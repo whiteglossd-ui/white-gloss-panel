@@ -1,6 +1,6 @@
 # Prüfbericht: Rundum-Service und Kundenkonto
 
-Die ursprünglichen Implementierungen sind in [Website-PR #347](https://github.com/White-Gloss/glanz-buchung-meister/pull/347) und [Panel-PR #100](https://github.com/White-Gloss/white-gloss-panel/pull/100) reviewbar. Beide PRs wurden während der Arbeit außerhalb der hier ausgeführten Aktionen zusammengeführt und produktiv veröffentlicht: Website `ca4fbc77`, Panel `14262776`. Die zusätzlichen Website-Korrekturen liegen im separaten [Entwurfs-PR #349](https://github.com/White-Gloss/glanz-buchung-meister/pull/349); die ergänzenden Panel-Nachweise auf `codex/rundum-service-nachweise-20261115`. In dieser Sitzung wurden keine Pull Requests nach main zusammengeführt, keine Entwürfe als bereit markiert und keine Produktionsworkflows ausgelöst. [Genaue Ereignis-/Releasebelege und Grenzen der Zuordnung](externe-veroeffentlichung.md).
+Die ursprünglichen Implementierungen sind in [Website-PR #347](https://github.com/White-Gloss/glanz-buchung-meister/pull/347) und [Panel-PR #100](https://github.com/White-Gloss/white-gloss-panel/pull/100) reviewbar. Beide PRs wurden während der Arbeit außerhalb der hier ausgeführten Aktionen zusammengeführt und produktiv veröffentlicht: Website `ca4fbc77`, Panel `14262776`. Die zusätzlichen Website-Korrekturen liegen im separaten [Entwurfs-PR #349](https://github.com/White-Gloss/glanz-buchung-meister/pull/349); die ergänzenden Panel-Nachweise in [Entwurfs-PR #102](https://github.com/White-Gloss/white-gloss-panel/pull/102). In dieser Sitzung wurden keine Pull Requests nach main zusammengeführt, keine Entwürfe als bereit markiert und keine Produktionsworkflows ausgelöst. [Genaue Ereignis-/Releasebelege und Grenzen der Zuordnung](externe-veroeffentlichung.md).
 
 Die verbindliche Anforderungsliste wurde vor der Implementierung erstellt: [Anforderungen](anforderungen.md). [Ablauf](ablauf.md), [aktuelle Live-Zuordnung mit Grenzen](live-zuordnung.md) und [Konfiguration, Migration, Reihenfolge und Rückfall](veroeffentlichung.md) sind separat dokumentiert. Externe Hauptbranch-Änderungen aus #346 und #348 sind erhalten.
 
@@ -68,7 +68,7 @@ Der Formularcode wird erst bei Annäherung oder dem direkten Anfrageanker gelade
 | R12 | Keine technischen Anfrage-/Mailduplikate | Parallel-/Reload-/Lost-Reply-/Ausfall-/Auswahlreihenfolge-Tests, dauerhafte Outbox |
 | R13 | Gespeichert, vorgemerkt, Anbieterannahme und Zustellung getrennt | Response-Snapshots, Mailledger, sichere Wiederholung, Anbieterstatus-Lesetest |
 | R14 | Getrennte A/B/C-Prüfung und unabhängige Reviews | Erfolgreicher Website-Gesamtlauf 43687237283, Panel 43667921311, 16 Cross-Repo-Gruppen, dieser Bericht und gezielte Reviews |
-| R15 | Reviewbare Repos/PRs, Bilder, Konfiguration, Migration, Rückfall | Original-Code-PRs #347/#100, Website-Abschlussentwurf #349 und separater Panel-Nachweiszweig; verifizierte `screenshots/`, Konfigurations-/Migrationsgrenzen und Rückfall in `veroeffentlichung.md` |
+| R15 | Reviewbare Repos/PRs, Bilder, Konfiguration, Migration, Rückfall | Original-Code-PRs #347/#100, Website-Abschlussentwurf #349 und [Panel-Nachweisentwurf #102](https://github.com/White-Gloss/white-gloss-panel/pull/102); verifizierte `screenshots/`, Konfigurations-/Migrationsgrenzen und Rückfall in `veroeffentlichung.md` |
 
 ## Budget des erweiterten Responsive-Laufs
 

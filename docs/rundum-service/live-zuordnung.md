@@ -113,6 +113,6 @@ Der Website-Abschluss-PR #349 ist bei der neuen Abfrage offen, Draft, `auto_merg
 
 Die erfolgreiche ca4-Push-CI [43685306512](https://github.com/White-Gloss/glanz-buchung-meister/actions/runs/43685306512), Verifyjob **132724442552**, hat isoliert Consent-Startup bestanden und Lighthouse mobil **98/98/98**, Desktop **100/100/100** gemessen; übrige Kategorien jeweils 100. Diese Werte gehören exakt zu ca4 und ersetzen keine fehlgeschlagene #349-Prüfung. Vollständige Einzelwerte, Zeiten und Grenzen stehen im [Ereignisbericht](externe-veroeffentlichung.md).
 
-## Abschließender Korrekturstand — 15.11.2026, 07:04 UTC
+## Abschließender Korrekturstand — nach dem CI-Abschluss am 15.11.2026 um 06:59 UTC
 
 Der zusätzliche Website-Entwurf #349 liegt inzwischen auf `9ff2e377408f8de9554ada976eeb4ebd01ed1ea4`. Die tatsächliche eigene CI [43687237283](https://github.com/White-Gloss/glanz-buchung-meister/actions/runs/43687237283) ist um 06:59 UTC vollständig erfolgreich abgeschlossen: alle vier Jobs grün, 919 Haupttests, SEO 9/9, native Consent-/Browser-/Lighthouse-/Hero-Suiten bestanden. Gegenüber d625 änderten sich ausschließlich sieben QA-Zeilen zum Abschluss laufender Leseanfragen vor Testnavigationen. Der Produktcode blieb identisch. Mobil-Lighthouse 98/98/98, Desktop 100/100/100 sind jetzt eigene Werte dieses Abschlussstands; [vollständiger Nachweis](website-ci-review.md). Dieser Entwurf wurde nicht produktiv veröffentlicht. Die externen ca4-/142-Releasebelege oben bleiben davon getrennt. Nachfolgende Abschlussdokumentation ändert keinen Laufzeitcode.
