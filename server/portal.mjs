@@ -231,7 +231,7 @@ export async function handlePortal(env,request,identity,isOwner){
     const note=text(input.note,500),chosen=ids.map(id=>offered.get(id)),id=randomUUID(),at=new Date(now).toISOString();
     const data={extras:chosen.map(e=>({id:e.id,name:e.name,priceCents:e.priceCents,inspect:e.inspect})),note};
     await env.DB.prepare("INSERT INTO portal_requests(id,order_id,kind,data,created_at) VALUES(?,?,'extras',?,?)").bind(id,o.id,JSON.stringify(data),at).run();
-    await portalNotice(env,o.id,'Zusatzleistungen über das Kundenportal angefragt (noch nicht gebucht):\n'+chosen.map(e=>'• '+e.name+' – '+(e.inspect?'ab ':'')+euro(e.priceCents)).join('\n')+(note?'\n\nHinweis: '+note:''),now).catch(()=>null);
+    await portalNotice(env,o.id,'Zusatzleistungen über das Kundenportal angefragt (noch nicht gebucht):\n'+chosen.map(e=>'• '+e.name+' – '+'ab '+euro(e.priceCents)).join('\n')+(note?'\n\nHinweis: '+note:''),now).catch(()=>null);
     return json({ok:true,id,message:'Danke! Ihre Anfrage ist bei uns. Wir prüfen sie und senden Ihnen ein ergänztes Angebot zur Unterschrift hier ins Portal.'});
   }
   if(op==='termin-bestaetigen'){

@@ -70,3 +70,7 @@ Preiseingabe, Speichern, Neuladen, Preisrechner, Rücksetzen und Überlaufprüfu
 Screenshots werden als `panel-browser-evidence` im jeweiligen CI-Lauf abgelegt.
 Der tatsächliche CI-/Veröffentlichungsstatus steht im PR; diese Beschreibung
 behauptet keinen bereits erfolgreichen Live-Release.
+
+## Ergänzung auf Betreiberwunsch
+
+Die Zusatzleistung „Zusätzliche Keramikschichten“ wird aus allen aktiven Auswahllisten entfernt. Historische Datensätze behalten ihre Zuordnung. Das Hauptpaket Ceramic bleibt erhalten. Katalog und unverbindliche Preisvorschauen zeigen Ab-Preise; vereinbarte Angebote und Rechnungen behalten feste Beträge.
