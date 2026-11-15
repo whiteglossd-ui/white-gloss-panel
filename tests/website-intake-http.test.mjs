@@ -20,7 +20,11 @@ test('server-only intake persists every Rundum field and one combined receipt ac
  const {env,send}=await fixture(t),mails=[];
  t.mock.method(globalThis,'fetch',async(url,options)=>{assert.equal(url,'https://api.resend.com/emails');mails.push({body:JSON.parse(options.body),key:options.headers['Idempotency-Key']});return Response.json({id:'synthetic-receipt'});});
  const [first,again]=await Promise.all([send(inquiry()),send(inquiry())]);
- assert.equal(first.status,200);assert.equal(again.status,200);const a=await first.json(),b=await again.json();assert.equal(a.saved,true);assert.equal(a.reference,b.reference);assert.equal(a.emailStatus,'accepted');
+ assert.equal(first.status,200);assert.equal(again.status,200);const a=await first.json(),b=await again.json();assert.equal(a.saved,true);assert.equal(a.reference,b.reference);
+ // Either caller may own delivery. The other returns its truthful snapshot
+ // while that lease is active; final acceptance is verified below.
+ assert.ok([a.emailStatus,b.emailStatus].every(status=>['unknown','accepted'].includes(status)));
+ assert.ok([a.emailStatus,b.emailStatus].includes('accepted'));
  assert.equal((await env.DB.prepare('SELECT count(*) n FROM orders').first()).n,1);
  assert.equal((await env.DB.prepare('SELECT count(*) n FROM customers').first()).n,1);
  const order=JSON.parse((await env.DB.prepare('SELECT data FROM orders').first()).data);
@@ -151,4 +155,27 @@ test('restricted retained requests cannot starve later eligible receipt recovery
  const active=await createOrder(env,normalizeSource(inquiry(41)));
  t.mock.method(globalThis,'fetch',async()=>{sent++;return Response.json({id:'synthetic-active-recovered'});});
  await deliverWebsiteReceipts(env);assert.equal(sent,1);assert.equal((await env.DB.prepare('SELECT count(*) n FROM orders').first()).n,41);assert.equal((await env.DB.prepare('SELECT count(*) n FROM website_receipts').first()).n,1);assert.equal((await env.DB.prepare('SELECT order_id FROM website_receipts').first()).order_id,active.id);
+});
+
+test('a concurrent replay reports pending provider work honestly without sending another receipt',{timeout:5000},async t=>{
+ const {env,send}=await fixture(t),mails=[];
+ let providerStarted,releaseProvider;
+ const started=new Promise(resolve=>{providerStarted=resolve;}),held=new Promise(resolve=>{releaseProvider=resolve;});
+ // Release even after an assertion fails, so the original request cannot leak
+ // work into the next test or outlive the isolated database.
+ t.after(()=>releaseProvider());
+ t.mock.method(globalThis,'fetch',async(_url,options)=>{
+  mails.push({body:options.body,key:options.headers['Idempotency-Key']});providerStarted();await held;
+  return Response.json({id:'synthetic-held-receipt'});
+ });
+ const original=send(inquiry());await started;
+ const replay=await send(inquiry()),pending=await replay.json();
+ assert.equal(replay.status,200);assert.equal(pending.saved,true);assert.equal(pending.emailStatus,'unknown');
+ assert.equal(mails.length,1);assert.equal((await env.DB.prepare('SELECT count(*) n FROM orders').first()).n,1);
+ assert.equal((await env.DB.prepare('SELECT count(*) n FROM customers').first()).n,1);
+ assert.equal((await env.DB.prepare("SELECT state FROM jobs WHERE kind='website-receipt'").first()).state,'pending');
+ releaseProvider();const result=await (await original).json();
+ assert.equal(result.saved,true);assert.equal(result.reference,pending.reference);assert.equal(result.emailStatus,'accepted');
+ assert.equal(mails.length,1);assert.equal((await env.DB.prepare("SELECT state FROM jobs WHERE kind='website-receipt'").first()).state,'sent');
+ const completed=await (await send(inquiry())).json();assert.equal(completed.emailStatus,'accepted');assert.equal(mails.length,1);
 });
