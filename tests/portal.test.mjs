@@ -62,7 +62,7 @@ test('extras are requests: stored, posted to the chat and applied only by the ow
   assert.equal((await f.post('/api/portal/o/'+o.id+'/extras',f.customer,{extraIds:['tierhaar']},{origin:'https://evil.example'})).status,403);
   const sent=await f.ok(await f.post('/api/portal/o/'+o.id+'/extras',f.customer,{extraIds:['tierhaar','ozon'],note:'Hund fährt oft mit'}));assert.match(sent.message,/ergänztes Angebot/);
   const msg=await f.env.DB.prepare("SELECT m.sender,m.body FROM chat_messages m JOIN chat_threads t ON t.id=m.thread_id WHERE t.order_id=?").bind(o.id).first();
-  assert.equal(msg.sender,'customer');assert.match(msg.body,/Tierhaarentfernung – 123,75 €/);assert.match(msg.body,/Hund fährt oft mit/);
+  assert.equal(msg.sender,'customer');assert.match(msg.body,/Tierhaarentfernung – ab 123,75 €/);assert.match(msg.body,/Hund fährt oft mit/);
   const me=await f.ok(await f.get('/api/portal/me',f.customer));assert.equal(me.orders[0].requests[0].status,'offen');
   const list=await f.ok(await f.get('/api/portal-admin/requests',f.owner));assert.equal(list.requests.length,1);
   assert.equal((await f.get('/api/portal-admin/requests',f.customer)).status,403);

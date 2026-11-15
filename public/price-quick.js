@@ -30,8 +30,8 @@ export function quoteView(input){
     const included=input.extraIds.filter(id=>extraIncluded(quote.packageId,id)).map(id=>extras.find(extra=>extra.id===id)?.name).filter(Boolean);
     if(quote.delivery==='Abholung')lines.push([quote.pickupIncluded?'Abholung (im Paket enthalten)':quote.pickupOnRequest&&quote.pickupCents===null?'Abholung (Preis auf Anfrage)':`Abholung${quote.distanceKm!==null?' · '+quote.distanceKm+' km':''}`,quote.pickupCents]);
     const open=quote.pickupCents===null;
-    return {quote,html:`<div class="pq-total"><span>Gesamt</span><strong>${open?money(quote.packageCents+quote.extrasCents)+' <small>+ Abholung auf Anfrage</small>':money(quote.totalCents)}</strong></div>
-      <dl class="pq-lines">${lines.map(([label,cents])=>`<div><dt>${esc(label)}</dt><dd>${cents===null?'auf Anfrage':cents===0?'inklusive':money(cents)}</dd></div>`).join('')}</dl>
+    return {quote,html:`<div class="pq-total"><span>Voraussichtlicher Gesamtpreis</span><strong>ab ${open?money(quote.packageCents+quote.extrasCents)+' <small>+ Abholung auf Anfrage</small>':money(quote.totalCents)}</strong></div>
+      <dl class="pq-lines">${lines.map(([label,cents])=>`<div><dt>${esc(label)}</dt><dd>${cents===null?'auf Anfrage':cents===0?'inklusive':(String(label).startsWith('Abholung')?'':'ab ')+money(cents)}</dd></div>`).join('')}</dl>
       ${included.length?`<p class="pq-note">Im Paket enthalten: ${esc(included.join(', '))}</p>`:''}
       <p class="pq-meta">Dauer ${esc(hours(packageMinutes[quote.packageId]??0))} · Preise inkl. MwSt. · Katalogstand ${esc(catalogCheckedAt)}</p><p class="pq-note">${esc(priceNote)}</p>`};
   }catch(error){return {quote:null,html:`<p class="pq-error" role="alert">${esc(error.message)}</p>`};}
@@ -40,7 +40,7 @@ export function mountPriceQuick(root){
   const host=root?.querySelector('#price-quick');if(!host)return;
   const update=()=>{
     const input=selection(host),klass=vehicleClasses.find(item=>item.id===input.classId);
-    for(const extra of options){const label=host.querySelector(`[data-extra-price="${extra.id}"]`);if(label)label.textContent=extraIncluded(input.packageId,extra.id)?' · im Paket enthalten':' · '+money(Math.round(extra.priceCents*(klass?.factorPercent??100)/100));}
+    for(const extra of options){const label=host.querySelector(`[data-extra-price="${extra.id}"]`);if(label)label.textContent=extraIncluded(input.packageId,extra.id)?' · im Paket enthalten':' · ab '+money(Math.round(extra.priceCents*(klass?.factorPercent??100)/100));}
     for(const field of host.querySelectorAll('[data-pickup-fields]'))field.hidden=!host.querySelector('[name="pickup"]').checked;
     const kmField=host.querySelector('[name="pickupKm"]').closest('label');kmField.hidden=!host.querySelector('[name="pickup"]').checked||Boolean(host.querySelector('[name="citySlug"]').value);
     host.querySelector('[data-quote]').innerHTML=quoteView(input).html;

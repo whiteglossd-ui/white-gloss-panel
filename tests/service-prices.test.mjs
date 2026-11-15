@@ -36,3 +36,10 @@ test('custom defaults respect vehicle factors, included extras and customer port
  const active=availableExtras({status:'Termin verbindlich',source:{classId:'suv',packageId:'basis'}},new Set(),{ozon:8900});assert.equal(active.find(e=>e.id==='ozon')?.priceCents,11125);
  assert.ok(Array.isArray(list));assert.throws(()=>normalizeServicePrices(null));
 });
+
+test('retired ceramic layers cannot be newly selected or repriced',()=>{
+ assert.throws(()=>catalogQuote({...selection,extraIds:['keramik-ultra']}),/nicht buchbar/);
+ assert.throws(()=>normalizeServicePrices({'keramik-ultra':50000}),/nicht buchbar/);
+ const active=availableExtras({status:'Termin verbindlich',source:{classId:'kompakt',packageId:'basis'}});
+ assert.equal(active.some(e=>e.id==='keramik-ultra'),false);
+});

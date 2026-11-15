@@ -18,7 +18,7 @@ export function manualCreateModal({synthetic,modal,customer=null,vehicles=[],qui
     <div class="sectiontitle">Paket & Fahrzeugklasse</div>
     <div class="grid2"><label>Paket<select name="packageId">${packages.map(p=>`<option value="${p.id}">${esc(p.name)} · ab ${money(p.priceCents)}</option>`).join('')}</select></label><label>Fahrzeugklasse<select name="classId">${vehicleClasses.map(c=>`<option value="${c.id}" ${c.id===v.classId?'selected':''}>${esc(c.label)}${c.factorPercent===100?'':` · +${c.factorPercent-100} %`}</option>`).join('')}</select></label></div>
     <div id="manual-package" class="catalog-package"></div>
-    <fieldset class="catalog-options"><legend>Zubuchbare Optionen</legend>${extras.map(e=>`<label class="catalog-option"><input type="checkbox" name="extraIds" value="${e.id}" ${e.requestable?'':'disabled'}><span><strong>${esc(e.name)}</strong><small>${esc(e.hint)}${e.inspect?' · Begutachtung erforderlich':''}</small></span><span class="catalog-option-price" data-extra-price="${e.id}"></span></label>`).join('')}</fieldset>
+    <fieldset class="catalog-options"><legend>Zubuchbare Optionen</legend>${extras.filter(e=>!e.retired).map(e=>`<label class="catalog-option"><input type="checkbox" name="extraIds" value="${e.id}" ${e.requestable?'':'disabled'}><span><strong>${esc(e.name)}</strong><small>${esc(e.hint)}${e.inspect?' · Begutachtung erforderlich':''}</small></span><span class="catalog-option-price" data-extra-price="${e.id}"></span></label>`).join('')}</fieldset>
     <div class="sectiontitle">Abholung / Kunde bringt</div>
     <label>Übergabeart<select name="delivery"><option>Kunde bringt</option><option>Abholung</option></select></label>
     <div id="manual-pickup" hidden><div class="grid2"><label>Abholort<select name="citySlug">${cities.map(c=>`<option value="${c.slug}">${esc(c.name)} · ${c.km} km</option>`).join('')}<option value="">Anderer Ort / individuelle Entfernung</option></select></label>${field('Einfache Entfernung ab Horb in km','pickupKm','number',0,'min="0" max="2000" step="0.1"')}</div><p class="hint">Bis 10 km kostenlos · bis 20 km 50,00 € · bis 50 km 70,00 € · darüber auf Anfrage. Keramikschutz: bis 60 km inklusive.</p><div id="manual-custom-pickup" hidden>${field('Individueller Abholpreis in € (brutto)','customPickupEuro','text','','inputmode="decimal" placeholder="z. B. 85,00"')}<p class="hint">Außerhalb der Staffel bitte einen eigenen Abholpreis angeben.</p></div></div>
@@ -45,7 +45,7 @@ function updateManualQuote(form){
   if(!bringing&&city)f.city.value=city.name;
   else if(f.city.dataset.knownCity===f.city.value)f.city.value='';
   f.city.dataset.knownCity=!bringing&&city?city.name:'';
-    for(const e of extras){
+    for(const e of extras.filter(e=>!e.retired)){
     const checkbox=form.querySelector(`[name=extraIds][value="${e.id}"]`),included=extraIncluded(pack.id,e.id);
     if(included)checkbox.checked=true;
     else if(checkbox.dataset.included==='true')checkbox.checked=false;
@@ -53,7 +53,7 @@ function updateManualQuote(form){
     checkbox.disabled=!e.requestable||included;
     form.querySelector(`[data-extra-price="${e.id}"]`).textContent=!e.requestable?'Derzeit nicht buchbar':included?'Im Paket enthalten':'ab '+money(Math.round(e.priceCents*klass.factorPercent/100));
   }
-  form.querySelector('#manual-package').innerHTML=`<strong>${esc(pack.name)} · ${money(Math.round(pack.priceCents*klass.factorPercent/100))}</strong><small>${esc(klass.hint)} · ${esc(pack.duration)}</small><ul>${pack.items.map(i=>`<li>${esc(i)}</li>`).join('')}</ul>`;
+  form.querySelector('#manual-package').innerHTML=`<strong>${esc(pack.name)} · ab ${money(Math.round(pack.priceCents*klass.factorPercent/100))}</strong><small>${esc(klass.hint)} · ${esc(pack.duration)}</small><ul>${pack.items.map(i=>`<li>${esc(i)}</li>`).join('')}</ul>`;
   const distance=city?city.km:Number(f.pickupKm.value);
   const onRequest=!bringing&&Number.isFinite(distance)&&distance>pickupPricing.maxKm&&!(pack.id==='keramik'&&distance<=pickupPricing.freeUpToKm);
   form.querySelector('#manual-custom-pickup').hidden=!onRequest;
@@ -61,6 +61,6 @@ function updateManualQuote(form){
   const output=form.querySelector('#manual-quote');
   try{
     const quote=catalogQuote(readManualSelection(form));
-    output.innerHTML=`<div><span>Paket</span><strong>${money(quote.packageCents)}</strong></div><div><span>Zusatzoptionen</span><strong>${money(quote.extrasCents)}</strong></div><div><span>${bringing?'Kunde bringt':quote.pickupIncluded?'Abholung im Paket enthalten':'Abholung'}</span><strong>${quote.pickupCents===null?'Preis auf Anfrage':money(quote.pickupCents)}</strong></div><div class="catalog-grand-total"><span>Anfragebetrag</span><strong>${quote.totalCents===null?'Abholpreis noch offen':money(quote.totalCents)}</strong></div>`;
+    output.innerHTML=`<div><span>Paket</span><strong>ab ${money(quote.packageCents)}</strong></div><div><span>Zusatzoptionen</span><strong>${quote.extrasCents>0?'ab ':''}${money(quote.extrasCents)}</strong></div><div><span>${bringing?'Kunde bringt':quote.pickupIncluded?'Abholung im Paket enthalten':'Abholung'}</span><strong>${quote.pickupCents===null?'Preis auf Anfrage':money(quote.pickupCents)}</strong></div><div class="catalog-grand-total"><span>Anfragebetrag</span><strong>${quote.totalCents===null?'Abholpreis noch offen':'ab '+money(quote.totalCents)}</strong></div>`;
   }catch(error){output.textContent=error.message;}
 }

@@ -207,7 +207,8 @@ export const extras = [
     "priceCents": 69900,
     "group": "pflege",
     "inspect": true,
-    "requestable": true
+    "requestable": false,
+    "retired": true
   },
   {
     "id": "cabrio",

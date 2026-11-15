@@ -4,6 +4,8 @@ import {browserFixture,origin} from './harness.mjs';
 for(const browserName of ['chromium','webkit','firefox'])test(`service prices remain editable and durable on ${browserName}`,async t=>{
  const f=await browserFixture(t,{browserName,viewport:{width:390,height:844}}),{page}=f;
  await page.goto(origin+'/#services');await page.locator('#services-form').waitFor();
+ assert.equal(await page.locator('[data-service-price="keramik-ultra"]').count(),0);
+ assert.equal(await page.getByText('Zusätzliche Keramikschichten',{exact:true}).count(),0);
  const input=page.locator('[data-service-price="ozon"]');assert.equal(await input.inputValue(),'99,00');
  await input.fill('89,00');await page.locator('#services-form [type="submit"]').click();await page.getByText('Dienstleistungspreise gespeichert.',{exact:true}).waitFor();
  await page.reload();await page.locator('#services-form').waitFor();assert.equal(await input.inputValue(),'89,00');
