@@ -12,9 +12,15 @@ for(const browserName of ['chromium','firefox','webkit'])for(const width of [390
  assert.equal(new URL(page.url()).hash,'');assert.equal((await env.DB.prepare('SELECT state FROM auth_customer_setup_links').first()).state,'active','GET does not consume setup token');
  assert.equal(f.requests.filter(request=>request.path==='/auth/customer/link').length,0);
  await capture('link');
- await page.getByRole('button',{name:'Passwort einrichten',exact:true}).click();await page.getByLabel('Neues Passwort',{exact:true}).waitFor();await capture('password');
+ await page.getByRole('button',{name:'Passwort einrichten',exact:true}).click();await page.getByLabel('Neues Passwort',{exact:true}).waitFor();
+ const setupCookieNames=(await f.context.cookies(origin)).map(cookie=>cookie.name);t.diagnostic(browserName+' setup cookie names '+JSON.stringify(setupCookieNames));assert.ok(setupCookieNames.includes('__Host-wg-setup'),'verified setup cookie must reach the browser');
+ await capture('password');
  const password='Synthetic browser account password';
- await page.getByLabel('Neues Passwort',{exact:true}).fill(password);await page.getByLabel('Passwort wiederholen',{exact:true}).fill(password);await page.getByRole('button',{name:'Passwort speichern',exact:true}).click();
+ await page.getByLabel('Neues Passwort',{exact:true}).fill(password);await page.getByLabel('Passwort wiederholen',{exact:true}).fill(password);
+ assert.equal(await page.locator('form').evaluate(form=>form.checkValidity()),true,'filled password form must pass browser validation');
+ const saving=page.waitForResponse(response=>new URL(response.url()).pathname==='/auth/customer/password'&&response.request().method()==='POST');
+ await page.getByRole('button',{name:'Passwort speichern',exact:true}).click();const saved=await saving;const saveResult=await saved.json();
+ t.diagnostic(browserName+' password save HTTP '+saved.status());assert.equal(saved.status(),200,'password save failed: '+String(saveResult.error??saveResult.message??'unknown response'));
  await page.getByRole('button',{name:'Jetzt anmelden',exact:true}).waitFor();await capture('success');
  await page.getByRole('button',{name:'Jetzt anmelden',exact:true}).click();await page.getByLabel('E-Mail-Adresse',{exact:true}).fill(customer);await page.getByLabel('Passwort',{exact:true}).fill(password);await page.getByRole('checkbox').check();await page.getByRole('button',{name:'Anmelden',exact:true}).click();
  await page.waitForURL(origin+'/kunde');await page.locator('.portal-hello').waitFor();assert.ok(!(await page.locator('body').textContent()).includes('FOREIGN PRIVATE DATA'));

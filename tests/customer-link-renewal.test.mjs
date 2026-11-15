@@ -30,7 +30,9 @@ test('expired setup link can be explicitly replaced once without extending the o
  assert.equal((await env.DB.prepare('SELECT expires_at FROM auth_customer_setup_links WHERE receipt_id=?').bind('self-setup-'+queued.id).first()).expires_at,now+86400000);
  assert.equal((await customerAuth(env,post('verify',{email,code:unusedCode}),now)).status,401,'link renewal never exposes the unused internal code as a grant');
  assert.equal((await customerAuth(env,post('link',{token:tokenFrom(old)}),now)).status,401);
+ assert.equal((await customerAuth(env,post('link',{token:fresh}),now+86400000)).status,401,'renewed link expires after exactly24 hours');
  const grant=await customerAuth(env,post('link',{token:fresh}),now);assert.equal(grant.status,200);
+ assert.equal((await customerAuth(env,post('link',{token:fresh}),now)).status,401,'renewed link is also single-use');
  const cookie=grant.headers.get('set-cookie').split(';')[0];assert.equal((await customerAuth(env,post('password',{password,confirmation:password},cookie),now)).status,200);
  assert.equal((await customerAuth(env,post('login',{email,password}),now)).status,200);
 });

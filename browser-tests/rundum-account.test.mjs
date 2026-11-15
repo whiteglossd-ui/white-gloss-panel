@@ -43,7 +43,9 @@ for(const width of [320,768,1024,1440])test(`RUNDUM001 customer setup, private p
  assert.deepEqual(foreignReads,[403,403],'authenticated customer cannot read another request or its files');
  const forbiddenUpload=await page.evaluate(async id=>{const r=await fetch('/api/order-media/'+id+'?stage=inquiry&name=forbidden.png',{method:'POST',headers:{'Content-Type':'image/png'},body:new Uint8Array([1,2,3])});return r.status;},foreign.id);
  assert.equal(forbiddenUpload,403);assert.equal((await env.DB.prepare('SELECT count(*) n FROM order_media').first()).n,1);
- await page.locator('[data-order-gallery]').scrollIntoViewIfNeeded();await page.screenshot({path:`test-results/RUNDUM001-${width}-protected-photo.png`});await compact('protected-photo');
+ await page.locator('.portal-jump a[href="#vehicle-gallery"]').click();
+ await page.waitForFunction(()=>{const section=document.querySelector('#vehicle-gallery'),nav=document.querySelector('.portal-jump');if(!section||!nav)return false;return section.getBoundingClientRect().top>=nav.getBoundingClientRect().bottom+8&&(section.querySelector('h2,h3')??section).getBoundingClientRect().top<innerHeight;});
+ await page.screenshot({path:`test-results/RUNDUM001-${width}-protected-photo.png`});await compact('protected-photo');
  await page.getByRole('button',{name:'Abmelden',exact:true}).click();await page.waitForURL(origin+'/auth/customer');
  const afterLogout=await page.evaluate(async path=>(await fetch(path)).status,'/api/order-media/'+order.id);
  assert.equal(afterLogout,401);
