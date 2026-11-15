@@ -1,13 +1,13 @@
 // Kundenchat: direkte Nachrichten zwischen Kunde und Betreiber mit Bildern, Videos und PDFs.
 // Ein Chat gehört genau zu einem Auftrag. Kunden erreichen ihn über einen persönlichen Link
-// und die bestehende Anmeldung mit E-Mail-Link und PIN; der Betreiber im Panel.
+// und ihr dauerhaftes Passwortkonto; der Betreiber im Panel.
 // Nachrichten werden nie verändert oder gelöscht. Dateien liegen privat im vorhandenen
 // Speicher und stehen in der Tabelle assets, damit die tägliche Sicherung sie erfasst.
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {AppError,need} from '../src/domain.mjs';
 import {COMPANY} from '../src/company.mjs';
 import {configuration,getOrder,init,protect,setting,unprotect} from '../src/worker.mjs';
-import {digest,issueCustomerAccess,limited} from './auth.mjs';
+import {digest,customerAccountAccess,limited} from './auth.mjs';
 import {recordOperationIssue,assertRecordOperation,assertCurrentRecordOperation} from '../src/record-compat.mjs';
 import {isTrashedOrder} from '../src/order-trash.mjs';
 import {notifyOwner} from './push.mjs';
@@ -303,10 +303,10 @@ async function invite(env,thread,now){
   need(config.resendKey&&config.emailVerified&&config.sendApproved&&config.sender,'E-Mail-Versand zuerst in den Einstellungen prüfen und freigeben.',409);
   need(!await limited(env,'chat-invite:'+thread.id,now,5),'Bitte später erneut einladen.',429);
   const link=await createLink(env,thread,false,now),token=link.url.slice(link.url.lastIndexOf('/')+1);
-  const access=await issueCustomerAccess(env,order.source.email,'/chat/'+token,now,now+86400000);
-  const id=await sendMail(config,{to:order.source.email,key:'wg-chat-invite-'+access.hash,beforeSend:()=>assertCurrentCustomerRecipient(env,order),subject:'Ihr direkter Chat mit White Gloss · '+order.wg,
-    text:'Guten Tag '+(order.source.name||'')+',\n\nfür Ihren Auftrag '+order.wg+' können Sie uns ab sofort direkt schreiben und Fotos, Videos oder PDF-Dateien senden – ganz ohne Telefon-Warteschleife.\n\nZum Chat:\n'+access.url+'\n\nIhre persönliche einmalige PIN: '+access.pin+'\n\nDer Link gilt 24 Stunden und kann einmal verwendet werden. Danach erreichen Sie Ihren Chat jederzeit hier und erhalten mit Ihrer E-Mail-Adresse einen neuen Zugang:\n'+link.url+signature});
-  return {ok:true,message:'Einladung mit persönlichem Link und PIN an '+order.source.email+' versendet.',providerId:id,link};
+  const access=customerAccountAccess(env,'/chat/'+token);
+  const id=await sendMail(config,{to:order.source.email,key:'wg-chat-invite-'+thread.id+'-'+digest(token+':'+String(order.source.email).trim().toLowerCase()),beforeSend:()=>assertCurrentCustomerRecipient(env,order),subject:'Ihr direkter Chat mit White Gloss · '+order.wg,
+    text:'Guten Tag '+(order.source.name||'')+',\n\nfür Ihren Auftrag '+order.wg+' können Sie uns ab sofort direkt schreiben und Fotos, Videos oder PDF-Dateien senden – ganz ohne Telefon-Warteschleife.\n\nZum Chat:\n'+access.url+'\n\n'+access.hint+signature});
+  return {ok:true,message:'Einladung zum persönlichen Kundenkonto an '+order.source.email+' vom Versanddienst angenommen. Die Zustellung ist noch nicht bestätigt.',providerId:id,link};
 }
 
 // Sends at most one email per side and pause while the other side is away and messages are unread.
@@ -338,11 +338,11 @@ export async function notifyThread(env,threadId,now=Date.now()){
   if(customerMailAllowed(order)&&config.sendApproved&&!thread.closed&&thread.token_hash&&Date.parse(thread.token_expires_at??'')>now&&ownerLatest>Number(thread.customer_read_id)&&ownerLatest>Number(thread.customer_notified_id)&&Number(thread.customer_seen_at)<now-PRESENCE&&Number(thread.customer_notified_at)<now-CUSTOMER_NOTIFY_PAUSE){
     const claimed=await env.DB.prepare('UPDATE chat_threads SET customer_notified_id=?,customer_notified_at=? WHERE id=? AND customer_notified_id=?').bind(ownerLatest,now,thread.id,thread.customer_notified_id).run();
     if(claimed.meta.changes)try{
-      const token=await unprotect(env,thread.token_sealed),chatUrl=env.PANEL_ORIGIN+'/chat/'+token;
-      const access=await issueCustomerAccess(env,order.source.email,'/chat/'+token,now,now+86400000);
+      const token=await unprotect(env,thread.token_sealed);
+      const access=customerAccountAccess(env,'/chat/'+token);
       const text=await preview('owner',Math.max(Number(thread.customer_read_id),Number(thread.customer_notified_id)));
       await sendMail(config,{to:order.source.email,key:'wg-chat-customer-'+thread.id+'-'+ownerLatest,beforeSend:()=>assertCurrentCustomerRecipient(env,order),subject:'Neue Nachricht von White Gloss · '+order.wg,
-        text:'Guten Tag '+(order.source.name||'')+',\n\nSie haben eine neue Nachricht zu Ihrem Auftrag '+order.wg+':\n\n'+text+'\n\nZum Chat:\n'+access.url+'\n\nIhre persönliche einmalige PIN: '+access.pin+'\n\nDer Link gilt 24 Stunden und kann einmal verwendet werden. Ihren Chat erreichen Sie jederzeit hier:\n'+chatUrl+signature});
+        text:'Guten Tag '+(order.source.name||'')+',\n\nSie haben eine neue Nachricht zu Ihrem Auftrag '+order.wg+':\n\n'+text+'\n\nZum Chat:\n'+access.url+'\n\n'+access.hint+signature});
       sent.customer=true;
     }catch(error){await release('customer',ownerLatest,thread.customer_notified_id,thread.customer_notified_at);throw error;}
   }

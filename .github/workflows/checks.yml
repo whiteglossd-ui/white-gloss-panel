@@ -57,6 +57,9 @@ jobs:
         run: chown "$(id -u):$(id -g)" "$HOME"
       - run: node scripts/check-ci-browsers.mjs 1.64.1 chromium firefox webkit
       - run: npm run test:browser
+      - name: Ausgewählte synthetische Bildschirmnachweise ausgeben
+        if: always()
+        run: node scripts/export-review-images.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -7,6 +7,12 @@ export const authResponse=(data,status=200)=>new Response(JSON.stringify(data),{
 const response=authResponse;
 export const customerPath=value=>/^\/(?:angebot|dokument|rechnung|chat)\/[a-f0-9]{64}$/.test(value??'');
 export const safeReturn=value=>['/auth/password','/vor-ort','/kunde'].includes(value)||customerPath(value)?value:'/';
+// Customer business emails use the permanent account; document references still require
+// the authenticated owner's email. Existing PIN links remain redeemable separately.
+export function customerAccountAccess(env,returnTo='/kunde'){
+ const url=new URL('/auth/customer',env.PANEL_ORIGIN);url.searchParams.set('returnTo',customerPath(returnTo)?returnTo:'/kunde');
+ return {url:url.href,hint:'Melden Sie sich mit Ihrer E-Mail-Adresse und Ihrem Passwort an. Noch kein Passwort? Wählen Sie „Erstmals einrichten“. Für ein vergessenes Passwort nutzen Sie „Passwort vergessen?“. Ihr Kundenkonto bleibt dauerhaft nutzbar.'};
+}
 function cookie(request,name){const entry=(request.headers.get('cookie')??'').split(';').map(x=>x.trim()).find(x=>x.startsWith(name+'='));return entry?.slice(name.length+1)??'';}
 export async function authSchema(env){await init(env);await env.DB.batch([
   'CREATE TABLE IF NOT EXISTS auth_tokens(hash TEXT PRIMARY KEY,email TEXT NOT NULL,return_to TEXT NOT NULL,expires_at INTEGER NOT NULL,consumed INTEGER NOT NULL DEFAULT 0)',

@@ -1,5 +1,5 @@
-// Kundenportal „Mein White Gloss“: Der Kunde meldet sich einmal mit der E-Mail-Adresse seines
-// Auftrags an (Link + PIN) und sieht dort alle seine Aufträge: Status, Termin, Leistungen,
+// Kundenportal „Mein White Gloss“: Der Kunde meldet sich mit E-Mail-Adresse und Passwort an
+// (bestehende Link-/PIN-Zugänge bleiben erhalten) und sieht eigene Aufträge: Status, Termin, Leistungen,
 // unterschriebene Dokumente als PDF, offene Unterschriften, Rechnung, Chat mit Fotos und den
 // Bewertungslink. Zusatzleistungen und Terminänderungen sind Anfragen: Erst der Betreiber
 // übernimmt sie, gebucht wird über ein Ersatzangebot, das der Kunde selbst unterschreibt.
@@ -104,6 +104,13 @@ function handoverPlan(input){
 const handoverSnapshot=(o,kind)=>({wg:o.wg,kind,appointment:appointmentSnapshot(o)});
 const handoverHash=(o,kind)=>digest(JSON.stringify(handoverSnapshot(o,kind)));
 function handoverView(o,kind){const plan=o.handover?.[kind];return {kind,...handoverPlan(plan),signed:Boolean(plan?.signature),signedAt:plan?.at??null,snapshotHash:handoverHash(o,kind),locked:Boolean(o[kind]?.customerSignature||o[kind]?.operatorSignature||o.pending?.[kind]?.content?.operatorSignature)};}
+// Only public inquiry fields cross into the customer projection; never the raw source.
+function rundumInquiry(source){
+  if(source?.requestKind!=='rundum-service')return {};
+  const services=Array.isArray(source.requestedServices)?source.requestedServices:[];
+  const clean=value=>typeof value==='string'?text(value,80):'';
+  return {requestKind:'rundum-service',requestedServices:[...new Set(services.filter(value=>typeof value==='string').map(clean).filter(Boolean))].slice(0,7),pickupRequested:source.pickupRequested===true,vehicleMake:clean(source.vehicleMake),vehicleModel:clean(source.vehicleModel)};
+}
 async function portalOrder(env,o,config,preview){
   const restricted=recordOperationIssue(o,'customer-document');
   // Gesperrte Akten: nur die Kopfzeile, keine Inhalte (wie bei Angebots-, Rechnungs- und Chatlinks).
@@ -127,12 +134,12 @@ async function portalOrder(env,o,config,preview){
     confirmed:Boolean(o.appointment.confirmation)||!CONFIRMABLE.includes(o.status),confirmedAt:o.appointment.confirmation?.at??null,confirmedHow:o.appointment.confirmation?.mode??null,
     // Der Kunde unterschreibt genau diesen Stand; der Server prüft den Hash beim Absenden.
     snapshotHash:digest(JSON.stringify(appointmentSnapshot(o))),canConfirm:!openOffer&&!o.appointment.confirmation&&CONFIRMABLE.includes(o.status)}:null;
-  const done=['Erledigt','Bezahlt'].includes(o.status);
+  const done=['Erledigt','Bezahlt'].includes(o.status),rundum=rundumInquiry(o.source);
   return {
-    id:o.id,wg:o.wg,status:o.status,statusText:o.status==='Angenommen'&&o.appointment&&!o.appointment.confirmation?'Ihr Termin ist vorgeschlagen. Bitte bestätigen Sie ihn mit Ihrer Unterschrift.':STATUS_TEXT[o.status]??o.status,step:STEP_OF[o.status]??null,steps:STEPS,closed:CLOSED.includes(o.status),restricted:false,canReschedule:Boolean(a)&&RESCHEDULE.includes(o.status),
-    createdAt:o.createdAt??null,vehicle:o.source?.vehicle??'',plate:o.source?.plate??'',package:packages.find(p=>p.id===packageOf(o))?.name??o.source?.package??'',vehicleClass:classOf(o)?.label??o.source?.vehicleClass??'',
+    id:o.id,wg:o.wg,status:o.status,statusText:o.status==='Angenommen'&&o.appointment&&!o.appointment.confirmation?'Ihr Termin ist vorgeschlagen. Bitte bestätigen Sie ihn mit Ihrer Unterschrift.':o.status==='Preise prüfen'&&rundum.requestKind?'Ihre Rundum-Service-Anfrage ist eingegangen. Nach Begutachtung und Abstimmung mit unseren Partnerbetrieben erhalten Sie ein individuelles Angebot.':STATUS_TEXT[o.status]??o.status,step:STEP_OF[o.status]??null,steps:STEPS,closed:CLOSED.includes(o.status),restricted:false,canReschedule:Boolean(a)&&RESCHEDULE.includes(o.status),
+    createdAt:o.createdAt??null,vehicle:o.source?.vehicle??'',plate:o.source?.plate??'',package:o.source?.requestKind==='rundum-service'?'Rundum-Service':packages.find(p=>p.id===packageOf(o))?.name??o.source?.package??'',vehicleClass:classOf(o)?.label??o.source?.vehicleClass??'',
     desiredDate:o.source?.desiredDate??'',delivery:o.source?.delivery??'',appointment:a,offer:offerView(o),todo,documents,invoice,handover,
-    inquiry:{name:o.source?.name??'',phone:o.source?.phone??'',vehicle:o.source?.vehicle??'',plate:o.source?.plate??'',vehicleClass:classOf(o)?.label??o.source?.vehicleClass??'',package:packages.find(p=>p.id===packageOf(o))?.name??o.source?.package??'',desiredDate:o.source?.desiredDate??'',timeWindow:o.source?.timeWindow??'',delivery:o.source?.delivery??'',address:[o.source?.address,o.source?.city].filter(Boolean).join(', '),note:o.source?.note??''},
+    inquiry:{...rundum,name:o.source?.name??'',phone:o.source?.phone??'',vehicle:o.source?.vehicle??'',plate:o.source?.plate??'',vehicleClass:classOf(o)?.label??o.source?.vehicleClass??'',package:o.source?.requestKind==='rundum-service'?'Rundum-Service':packages.find(p=>p.id===packageOf(o))?.name??o.source?.package??'',desiredDate:o.source?.desiredDate??'',timeWindow:o.source?.timeWindow??'',delivery:o.source?.delivery??'',address:[o.source?.address,o.source?.city].filter(Boolean).join(', '),note:o.source?.note??''},
     ...await (async()=>{const requests=await requestsOf(env,o.id);return {extras:availableExtras(o,requestedExtras(requests),(await readServicePrices(env)).prices),requests};})(),
     review:done&&/^https:\/\//.test(config.reviewUrl??'')?config.reviewUrl:null
   };

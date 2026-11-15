@@ -83,13 +83,14 @@ test('customer access refuses foreign, synthetic and revoked offers',async t=>{
   await assert.rejects(issueCustomerAccess(env,'stranger@example.invalid','/angebot/'+order.offerToken));await assert.rejects(issueCustomerAccess(env,customer,'/angebot/'+synthetic.offerToken));
   await env.DB.prepare('UPDATE offer_tokens SET revoked=1 WHERE order_id=?').bind(order.id).run();await assert.rejects(issueCustomerAccess(env,customer,'/angebot/'+order.offerToken));
 });
-test('offer email includes the personal link and its distinct PIN in one email and is not resent',async t=>{
+test('offer email links to the permanent password account without issuing a new PIN and is not resent',async t=>{
   const {env}=await fixture(t),order=await offer(env),messages=[];
   await setting(env,'resendKey',await protect(env,'synthetic-api-key'));await setting(env,'emailVerified',true);await setting(env,'sendApproved',true);await setting(env,'sender','test@example.invalid');
   t.mock.method(globalThis,'fetch',async(url,options)=>{assert.equal(url,'https://api.resend.com/emails');messages.push(JSON.parse(options.body));return new Response(JSON.stringify({id:'synthetic-message'}));});
-  await providerOperations.action(env,order,'sendOffer',{});assert.equal(messages.length,1);assert.deepEqual(messages[0].to,[customer]);assert.match(messages[0].text,/PIN: \d{6}/);
-  const url=new URL(/https:\/\/\S+/.exec(messages[0].text)[0]),pin=/PIN: (\d{6})/.exec(messages[0].text)[1];assert.equal(url.origin,origin);assert.equal(url.searchParams.get('pin'),'required');
-  assert.equal((await redeemLogin(env,post('/auth/redeem',{token:url.searchParams.get('token'),pin}))).status,200);
+  await providerOperations.action(env,order,'sendOffer',{});assert.equal(messages.length,1);assert.deepEqual(messages[0].to,[customer]);assert.doesNotMatch(messages[0].text,/PIN|24 Stunden/);assert.match(messages[0].text,/Passwort/);
+  const url=new URL(/https:\/\/\S+/.exec(messages[0].text)[0]);assert.equal(url.origin,origin);assert.equal(url.pathname,'/auth/customer');assert.equal(url.searchParams.get('returnTo'),'/angebot/'+order.offerToken);
+  assert.equal((await env.DB.prepare('SELECT count(*) n FROM auth_tokens').first()).n,0);
+  assert.equal((await env.DB.prepare('SELECT count(*) n FROM auth_customer_pins').first()).n,0);
   await assert.rejects(providerOperations.action(env,order,'sendOffer',{}));assert.equal(messages.length,1);
 });
 test('customer requesting a replacement receives link and PIN together, owner recovery stays email-only',async t=>{

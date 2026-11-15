@@ -3,7 +3,7 @@ import {handleMcp} from './mcp.mjs';
 import {orderMediaSchema,handleOrderMedia} from './order-media.mjs';
 import worker,{init,setting,protect,settings,configuration,background} from '../src/worker.mjs';
 import {AppError} from '../src/domain.mjs';
-import {authSchema,sessionIdentity,requestLogin,redeemLogin,logout,loginPage,pruneAuth,digest} from './auth.mjs';
+import {authSchema,sessionIdentity,requestLogin,redeemLogin,logout,loginPage,pruneAuth,digest,customerPath} from './auth.mjs';
 import {passwordLogin,savePassword,passwordPage} from './password-auth.mjs';
 import {customerAuthSchema,customerAuth,customerAuthPage,deliverCustomerCodes} from './customer-auth.mjs';
 import {readCustomerRecord} from './customer-record.mjs';
@@ -25,6 +25,8 @@ import {agentSchema,agentMaintenance,handleAgent,handleAgentBridge} from './agen
 import {whatsappSchema,initializeWhatsAppReview,handleWhatsApp,handleWhatsAppWebhook} from './whatsapp.mjs';
 import {pushSchema,handlePush,notifyOwner,revokePushSession,prunePush} from './push.mjs';
 import {releaseCommit} from './release.mjs';
+import {handleWebsiteIntake} from './website-intake.mjs';
+import {websiteReceiptSchema,ensureWebsiteReceipt,deliverWebsiteReceipts,retryWebsiteReceipt} from './website-receipts.mjs';
 import {readMailDelivery} from './mail-delivery-status.mjs';
 const lockedHeaders={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Strict-Transport-Security':'max-age=31536000','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com"};
 function errorResponse(message,status=500){return new Response(JSON.stringify({error:message}),{status,headers:{'Content-Type':'application/json'}});}
@@ -33,18 +35,26 @@ export async function createApplication(env){
   if(!/^[a-f0-9]{64}$/.test(env.OWNER_EMAIL_SHA256??''))throw Error('Betreiberidentität fehlt.');
   await init(env);await orderMediaSchema(env);await authSchema(env);await calendarOAuthSchema(env);await providerSchema(env);await chatSchema(env);await portalSchema(env);await businessPortalSchema(env);await accountingSchema(env);await bankAccountingSchema(env);await advisorSchema(env);await bookkeepingSchema(env);await mailboxSchema(env);await assistantSchema(env);await agentSchema(env);await whatsappSchema(env);await pushSchema(env);
   if(mcpConfig(env))await mcpSchema(env);
-  await customerAuthSchema(env);
+  await customerAuthSchema(env);await websiteReceiptSchema(env);
+  env.websiteReceipt=order=>ensureWebsiteReceipt(env,order);
   await initializeWhatsAppReview(env);
   env.CUSTOMER_ACCESS_APPROVED='true';env.STANDALONE_AUTH='true';env.operations=Object.create(providerOperations);env.operations.ownerActivity=notifyOwner;
   const handle=async request=>{
     try{
       const url=new URL(request.url);if(url.origin!==env.PANEL_ORIGIN)return errorResponse('Ungültiger Host.',400);
       if(url.pathname==='/healthz')return new Response('ok',{headers:{'Content-Type':'text/plain',...(releaseCommit?{'X-Panel-Commit':releaseCommit}:{}),...(env.agentSchemaError?{'X-Agent-Schema':env.agentSchemaError}:{})}});
+      if(url.pathname==='/api/website/intake')return await handleWebsiteIntake(env,request);
       const mcp=await handleMcp(env,request,r=>sessionIdentity(env,r));if(mcp)return mcp;
       // Scripts, styles, the web app manifest and icons are public; customer data never is.
       if(request.method==='GET'&&/^\/[a-zA-Z0-9_-]+\.(css|js|mjs|webmanifest|png|svg|woff2)$/.test(url.pathname))return env.ASSETS.fetch(request);
       if(request.method==='GET'&&['/auth/login','/auth/verify'].includes(url.pathname))return loginPage();
-      if(request.method==='GET'&&url.pathname==='/auth/customer')return customerAuthPage();
+      if(request.method==='GET'&&url.pathname==='/auth/customer'){
+        if(url.searchParams.has('returnTo')&&!url.searchParams.has('step')){
+          const activeCustomer=await sessionIdentity(env,request);
+          if(activeCustomer&&digest(activeCustomer)!==env.OWNER_EMAIL_SHA256){const returnTo=url.searchParams.get('returnTo');return Response.redirect(new URL(customerPath(returnTo)?returnTo:PORTAL_PATH,env.PANEL_ORIGIN),303);}
+        }
+        return customerAuthPage();
+      }
       if(request.method==='POST'&&url.pathname.startsWith('/auth/customer/'))return await customerAuth(env,request);
       if(request.method==='POST'&&url.pathname==='/auth/request')return await requestLogin(env,request);
       if(request.method==='POST'&&url.pathname==='/auth/redeem')return await redeemLogin(env,request);
@@ -55,9 +65,16 @@ export async function createApplication(env){
       const books=await handleBookkeeping(env,request);if(books)return books;
       const advisor=await handleAdvisor(env,request);if(advisor)return advisor;
       const identity=await sessionIdentity(env,request);
-      if(!identity&&request.method==='GET'&&url.pathname===PORTAL_PATH)return Response.redirect(new URL('/auth/customer',env.PANEL_ORIGIN),303);
+      if(!identity&&request.method==='GET'&&(url.pathname===PORTAL_PATH||/^\/(?:angebot|dokument|rechnung|chat)\/[a-f0-9]{64}$/.test(url.pathname))){const login=new URL('/auth/customer',env.PANEL_ORIGIN);if(url.pathname!==PORTAL_PATH)login.searchParams.set('returnTo',url.pathname);return Response.redirect(login,303);}
       if(!identity){if(request.method==='GET'&&!url.pathname.startsWith('/api/')){const login=new URL('/auth/login',env.PANEL_ORIGIN);if(/^\/(?:angebot|dokument|rechnung|chat)\/[a-f0-9]{64}$/.test(url.pathname)||url.pathname==='/vor-ort'||url.pathname===PORTAL_PATH)login.searchParams.set('returnTo',url.pathname);if(url.pathname==='/auth/password')login.searchParams.set('setup','1');return Response.redirect(login,303);}return errorResponse('Bitte persönlich anmelden.',401);}
       const isOwner=digest(identity)===env.OWNER_EMAIL_SHA256;
+      if(url.pathname==='/api/system/website-receipt/retry'){
+        if(!isOwner)return errorResponse('Nur für den Betreiber vorgesehen.',403);
+        if(request.method!=='POST')return errorResponse('Nur POST erlaubt.',405);
+        if(request.headers.get('origin')!==env.PANEL_ORIGIN||!request.headers.get('content-type')?.startsWith('application/json'))return errorResponse('Ungültiger Ursprung.',403);
+        const input=await request.json();if(typeof input.id!=='string'||input.id.length>256)return errorResponse('Versandnachweis fehlt.',400);
+        return Response.json(await retryWebsiteReceipt(env,input.id));
+      }
       if(url.pathname==='/api/system/mail-delivery'){
         if(!isOwner)return errorResponse('Nur für den Betreiber vorgesehen.',403);
         if(request.method!=='GET')return errorResponse('Nur lesender Zugriff vorgesehen.',405);
@@ -124,7 +141,8 @@ export async function maintenance(env,now=Date.now()){
     await setting(env,'lastScheduledAttempt',new Date(now).toISOString());await pruneAuth(env,now);await prunePush(env);
     await env.DB.prepare('DELETE FROM auth_customer_codes WHERE expires_at<?').bind(now-86400000).run();
     await env.DB.prepare('DELETE FROM calendar_oauth_states WHERE expires_at<?').bind(now).run();
-    let errors=[];try{await deliverCustomerCodes(env,now);}catch{errors.push('Kontoeinrichtung: Versandvorbereitung fehlgeschlagen.');}
+    let errors=[];try{await deliverWebsiteReceipts(env,now);}catch{errors.push('Anfragebestätigung: Versandvorbereitung fehlgeschlagen.');}
+    try{await deliverCustomerCodes(env,now);}catch{errors.push('Kontoeinrichtung: Versandvorbereitung fehlgeschlagen.');}
     try{errors.push(...(await providerOperations.background(env)).errors);}catch(error){errors.push('Anbieterabgleich: '+error.message);}
     try{await mailboxBackground(env);}catch(error){errors.push('Postfachabruf: '+error.message);}
     try{errors.push(...await chatBackground(env,now));}catch(error){errors.push('Kundenchat: '+error.message);}

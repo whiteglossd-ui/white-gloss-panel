@@ -225,3 +225,16 @@ test('customer plans and signs a contactless handover with a precise key locatio
   assert.match(ui.$('#toast').textContent,/Übergabeangaben sind unterschrieben/);assert.match(ui.$('.portal-handover').textContent,/Nur White Gloss füllt es aus/);assert.match(ui.$('.portal-handover').textContent,/Briefkasten neben der Garage/);assert.match(ui.$('.portal-handover').textContent,/Von Ihnen unterschrieben/);
   assert.deepEqual(ui.errors,[]);
 });
+
+
+test('customer portal renders Rundum wishes as an individual unconfirmed inquiry without a zero repair price',async t=>{
+ const f=await setup(t),order=structuredClone(f.order);
+ order.status='Preise prüfen';delete order.offer;delete order.assessment;delete order.acceptance;delete order.appointment;
+ order.source={name:'Erika Muster',email:customer,requestKind:'rundum-service',requestedServices:['Smart Repair','Felgenreparatur','<script>bad()</script>'],pickupRequested:true,package:'rundum-service',vehicleMake:'<Testmarke>',vehicleModel:'Modell',vehicle:'Testmarke Modell',desiredDate:'2030-10-14',amountCents:0,pickupCents:0,note:'Lackschaden prüfen'};
+ await f.env.DB.prepare('UPDATE orders SET data=?,status=?,version=version+1 WHERE id=?').bind(JSON.stringify(order),order.status,order.id).run();
+ const ui=await boot(t,{app:f.app,path:'/kunde',cookie:f.customerCookie}),text=ui.$('.portal-inquiry').textContent;
+ assert.match(ui.$('.portal-hero').textContent,/Rundum-Service/);assert.ok(!ui.$('.portal-hero').textContent.includes('rundum-service'));
+ assert.match(text,/Smart Repair · Felgenreparatur/);assert.match(text,/<Testmarke> Modell/);assert.match(text,/Hol- und BringserviceGewünscht · Kosten vorab abstimmen/);
+ assert.match(text,/14\.10\.2030 · unverbindlicher Wunsch/);assert.match(text,/individuelles Angebot/i);assert.match(text,/Erst nach Ihrer Freigabe/);assert.match(text,/noch kein bestätigter Termin/);
+ assert.ok(!/0,00\s*€|kostenlos/.test(text));assert.equal(ui.$('.portal-inquiry').querySelectorAll('script').length,0);assert.deepEqual(ui.errors,[]);
+});

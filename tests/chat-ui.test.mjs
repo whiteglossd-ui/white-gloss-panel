@@ -97,7 +97,7 @@ test('panel inbox: unread badge, open the chat from an order and reply',async t=
   assert.match(ui.$('.chat-head').textContent,/Erika Muster/);assert.match(ui.$('.chat-head').textContent,/WG-4711/);
   // Customer access: create the link from the menu.
   await ui.click('[data-chat-do="create"]');
-  assert.match(ui.$('[data-head-menu]').textContent,/Kundenlink kopieren/);assert.ok(ui.$('[data-head-menu] a[href^="https://wa.me/491512345678?text="]'));
+  assert.match(ui.$('[data-head-menu]').textContent,/Kundenlink kopieren/);assert.doesNotMatch(ui.$('[data-head-menu]').textContent,/PIN/);assert.match(ui.$('[data-head-menu]').textContent,/Passwort/);assert.ok(ui.$('[data-head-menu] a[href^="https://wa.me/491512345678?text="]'));
   const token=(await (await call(f.app,f.ownerCookie,'/api/chats/t/'+id)).json()).link.url.split('/').pop();
   // A customer message arrives while the owner looks elsewhere.
   await ui.click('[data-view="overview"]');
@@ -122,4 +122,15 @@ test('panel inbox: unread badge, open the chat from an order and reply',async t=
   const whole=await call(f.app,f.customerCookie,'/api/kundenchat/'+token+'/file/'+uploaded.id);
   assert.deepEqual(Buffer.from(await whole.arrayBuffer()),png);assert.equal(whole.headers.get('content-length'),String(png.length));
   assert.deepEqual(ui.errors,[]);
+});
+
+
+test('expired customer chat session leads to permanent password account access',async t=>{
+ const f=await setup(t);
+ const opened=await (await call(f.app,f.ownerCookie,'/api/chats/open',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({orderId:f.order.id})})).json();
+ const link=(await (await call(f.app,f.ownerCookie,'/api/chats/t/'+opened.id+'/link',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'create'})})).json()).link,token=link.url.split('/').pop();
+ const ui=await boot(t,{app:f.app,page:'chat.html',script:'kunde-chat.js',path:'/chat/'+token,cookie:''});
+ const login=ui.$('.chat-gate a.button');assert.ok(login);
+ const url=new URL(login.href);assert.equal(url.pathname,'/auth/customer');assert.equal(url.searchParams.get('returnTo'),'/chat/'+token);
+ assert.match(ui.text(),/Passwort/);assert.doesNotMatch(ui.text(),/PIN/);assert.deepEqual(ui.errors,[]);
 });

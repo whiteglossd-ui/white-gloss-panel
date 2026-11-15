@@ -7,7 +7,7 @@ import {
   assertRecordOperation,
   assertCurrentRecordOperation,
 } from "../src/record-compat.mjs";
-import { digest } from "./auth.mjs";
+import { digest, customerAccountAccess } from "./auth.mjs";
 import {
   QontoError,
   qontoSchema,
@@ -706,11 +706,12 @@ export function invoiceMail(env, order, kind, today = berlinDay()) {
   const inv = order.invoice,
     open = Math.max(0, inv.totalCents - paidCents(order)),
     name = order.source.name || "",
-    portal = env.PANEL_ORIGIN && inv.portalToken ? env.PANEL_ORIGIN + "/rechnung/" + inv.portalToken : "",
+    access = env.PANEL_ORIGIN && inv.portalToken ? customerAccountAccess(env, "/rechnung/" + inv.portalToken) : null,
+    portal = access?.url ?? "",
     links =
       (inv.url && inv.status === "unpaid" ? "\n\nRechnung online ansehen und bezahlen:\n" + inv.url : "") +
-      (portal ? "\n\nIhr Kundenbereich mit allen Rechnungsdaten (Anmeldung mit Ihrer E-Mail-Adresse):\n" + portal : "") +
-      (portal ? "\n\nAlle Aufträge, Dokumente und Nachrichten finden Sie in Ihrem Kundenportal:\n" + env.PANEL_ORIGIN + "/kunde" : ""),
+      (portal ? "\n\nIhr Kundenbereich mit allen Rechnungsdaten (Anmeldung mit E-Mail-Adresse und Passwort):\n" + portal : "") +
+      (portal ? "\n\n" + access.hint : ""),
     signature =
       "\n\nWenn Sie eine Frage haben, antworten Sie einfach auf diese E-Mail.\n\nViele Grüße\n" +
       [COMPANY.name, COMPANY.owner, COMPANY.street, COMPANY.city, COMPANY.phone, COMPANY.email].join("\n");
@@ -732,8 +733,8 @@ export function invoiceMail(env, order, kind, today = berlinDay()) {
           ". Der Betrag wurde vollständig bezahlt" +
           ({ Bar: " (bar)", Karte: " (Karte)", Überweisung: " (Überweisung)" }[inv.paymentMethod] ?? "") +
           "; die Rechnung gilt zugleich als Quittung." +
-          (portal ? "\n\nIhr Kundenbereich (Anmeldung mit Ihrer E-Mail-Adresse):\n" + portal : "") +
-          (portal ? "\n\nAlle Aufträge, Dokumente und Nachrichten finden Sie in Ihrem Kundenportal:\n" + env.PANEL_ORIGIN + "/kunde" : "") +
+          (portal ? "\n\nIhr Kundenbereich (Anmeldung mit E-Mail-Adresse und Passwort):\n" + portal : "") +
+          (portal ? "\n\n" + access.hint : "") +
           signature,
       };
     return {

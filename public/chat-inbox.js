@@ -66,14 +66,14 @@ function menuHTML(data){
   const wa=whatsappNumber(data.phone),canMail=Boolean(data.email)&&!data.synthetic;
   const rows=[];
   if(link.active){
-    rows.push(`<p class="chat-menu-note">Persönlicher Kundenlink aktiv bis ${esc(until)}. Der Kunde meldet sich mit der E-Mail-Adresse des Auftrags und einer PIN an.</p>`);
+    rows.push(`<p class="chat-menu-note">Persönlicher Kundenlink aktiv bis ${esc(until)}. Der Kunde meldet sich mit der E-Mail-Adresse des Auftrags und seinem Passwort an.</p>`);
     rows.push(`<button type="button" data-chat-do="copy">Kundenlink kopieren</button>`);
     if(wa)rows.push(`<a class="button" target="_blank" rel="noopener noreferrer" href="https://wa.me/${wa}?text=${encodeURIComponent('Hallo '+(data.name||'')+', hier können Sie uns direkt schreiben und Fotos schicken: '+link.url+' – Ihr White-Gloss-Team')}">Link per WhatsApp senden</a>`);
-    if(canMail)rows.push(`<button type="button" data-chat-do="invite">Einladung per E-Mail (Link + PIN)</button>`);
+    if(canMail)rows.push(`<button type="button" data-chat-do="invite">Einladung zum Kundenkonto per E-Mail</button>`);
     rows.push(`<button type="button" data-chat-do="renew">Neuen Link erzeugen</button>`,`<button type="button" class="danger" data-chat-do="revoke">Kundenlink sperren</button>`);
   }else{
-    rows.push(`<p class="chat-menu-note">${data.synthetic?'Testauftrag: Link nur zur Vorschau, kein E-Mail-Versand.':'Noch kein Kundenzugang. Mit der Einladung erhält der Kunde Link und PIN per E-Mail.'}</p>`);
-    if(canMail)rows.push(`<button type="button" class="primary" data-chat-do="invite">Einladung per E-Mail (Link + PIN)</button>`);
+    rows.push(`<p class="chat-menu-note">${data.synthetic?'Testauftrag: Link nur zur Vorschau, kein E-Mail-Versand.':'Noch kein Chatlink. Die Einladung führt zum Passwortkonto; die sichere Ersteinrichtung steht dort bereit.'}</p>`);
+    if(canMail)rows.push(`<button type="button" class="primary" data-chat-do="invite">Einladung zum Kundenkonto per E-Mail</button>`);
     rows.push(`<button type="button" data-chat-do="create">Kundenlink erstellen</button>`);
   }
   rows.push(data.closed?`<button type="button" data-chat-do="reopen">Chat wieder öffnen</button>`:`<button type="button" data-chat-do="close">Chat beenden (Kunde kann nur noch lesen)</button>`);

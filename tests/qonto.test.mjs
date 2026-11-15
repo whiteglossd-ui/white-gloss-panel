@@ -434,7 +434,9 @@ test("invoice mode creates one Qonto invoice, queues the PDF mail and sends it w
   assert.match(mail.subject, /Rechnung WG-000123/);
   assert.match(mail.text, /innerhalb von 7 Tagen/);
   assert.match(mail.text, /DE89 3704 0044 0532 0130 00/);
-  assert.match(mail.text, /\/rechnung\/[a-f0-9]{64}/);
+  const account=new URL(mail.text.match(/https:\/\/[^\s]+\/auth\/customer\?[^\s]+/)[0]);
+  assert.equal(account.searchParams.get("returnTo"),"/rechnung/"+result.order.invoice.portalToken);
+  assert.doesNotMatch(mail.text,/PIN|24 Stunden/);
   assert.equal(mail.attachments[0].filename, "WG-000123-Rechnung.pdf");
   assert.equal(Buffer.from(mail.attachments[0].content, "base64").subarray(0, 5).toString(), "%PDF-");
   assert.match(mail.idempotency, /^wg-invoice-/);
@@ -695,7 +697,10 @@ test("restoring an order keeps invoice work paused and explicit resend renews th
   assert.notEqual(newToken, originalToken);
   assert.match(newToken, /^[a-f0-9]{64}$/);
   assert.equal(qonto.mails.length, 1);
-  assert.match(qonto.mails[0].text, new RegExp("/rechnung/" + newToken));
+  const accountUrl=new URL(qonto.mails[0].text.match(/https:\/\/[^\s]+\/auth\/customer\?[^\s]+/)[0]);
+  assert.equal(accountUrl.searchParams.get("returnTo"),"/rechnung/"+newToken);
+  assert.doesNotMatch(qonto.mails[0].text,/PIN|24 Stunden/);
+  assert.match(qonto.mails[0].text,/E-Mail-Adresse und Passwort/);
   assert.ok(!qonto.mails[0].text.includes(originalToken));
   assert.equal((await env.DB.prepare("SELECT revoked FROM invoice_tokens WHERE hash=?").bind(digest(originalToken)).first()).revoked, 1);
   assert.equal((await env.DB.prepare("SELECT revoked FROM invoice_tokens WHERE hash=?").bind(digest(newToken)).first()).revoked, 0);

@@ -126,17 +126,27 @@ for(const kind of ['portal','offer','replacement']){
   });
 }
 
-test('chat customer emails stop when the recipient changes while a personal login is being prepared',async t=>{
+test('chat customer emails stop when the recipient changes after the dispatch snapshot was read',async t=>{
   for(const mode of ['invite','notification']){
     const f=await fixture(t),order=await insertOrder(f.env),threadId=randomUUID(),token='e'.repeat(64),now=Date.now(),at=new Date(now).toISOString();
     await f.env.DB.prepare('INSERT INTO chat_threads(id,order_id,token_hash,token_sealed,token_expires_at,created_at,last_at) VALUES(?,?,?,?,?,?,?)').bind(threadId,order.id,digest(token),await protect(f.env,token),new Date(now+86400000).toISOString(),at,at).run();
     await f.env.DB.prepare('INSERT INTO chat_messages(thread_id,sender,body,client_id,created_at) VALUES(?,?,?,?,?)').bind(threadId,'owner','TEST · Nachricht an den Kunden','synthetic-message',at).run();
     for(const [key,value] of Object.entries({resendKey:await protect(f.env,'synthetic-key'),emailVerified:true,sendApproved:true,sender:'sender@example.invalid'}))await setting(f.env,key,value);
-    const batch=f.env.DB.batch.bind(f.env.DB);let changed=false;
-    t.mock.method(f.env.DB,'batch',async statements=>{const result=await batch(statements);if(!changed&&(await f.env.DB.prepare('SELECT COUNT(*) n FROM auth_tokens').first()).n){changed=true;const current=await getOrder(f.env,order.id);await saveOrder(f.env,transition(current,'editSource',{source:{email:'corrected@example.invalid'}}),current.version,'Empfänger während der Zugangserstellung korrigiert','owner');}return result;});
+    const prepare=f.env.DB.prepare.bind(f.env.DB);let changed=false,orderReads=0;
+    // Return the dispatch snapshot after a concurrent edit has committed. The actual
+    // synchronous beforeSend guard must re-read the recipient immediately before fetch.
+    // invite reads once for route authorization, then once for its dispatch snapshot.
+    t.mock.method(f.env.DB,'prepare',query=>{
+      const statement=prepare(query);
+      if(query==='SELECT * FROM orders WHERE id=?'){
+        const first=statement.first.bind(statement);
+        statement.first=async()=>{const row=await first();if(!changed&&row?.id===order.id&&++orderReads===(mode==='invite'?2:1)){changed=true;const current=await getOrder(f.env,order.id);await saveOrder(f.env,transition(current,'editSource',{source:{email:'corrected@example.invalid'}}),current.version,'Empfänger während der Versandvorbereitung korrigiert','owner');}return row;};
+      }
+      return statement;
+    });
     const recipients=[];t.mock.method(globalThis,'fetch',async(url,options)=>{assert.equal(String(url),'https://api.resend.com/emails');recipients.push(...JSON.parse(options.body).to);return new Response(JSON.stringify({id:'synthetic-chat-mail'}));});
     const result=await(mode==='invite'?handleChat(f.env,new Request(origin+'/api/chats/t/'+threadId+'/invite',{method:'POST',headers:{origin,'Content-Type':'application/json'},body:'{}'}),owner,true):notifyThread(f.env,threadId,now)).catch(error=>error);
-    assert.equal(changed,true,'the test changes the recipient after issuing the login, before dispatch');
+    assert.equal(changed,true,'the test commits the recipient change after reading the dispatch snapshot, before dispatch');
     assert.deepEqual(recipients,[],mode+' must not disclose a login or message excerpt to the previous customer address');
     assert.equal(result.status,409);
     if(mode==='notification')assert.equal((await f.env.DB.prepare('SELECT customer_notified_id FROM chat_threads WHERE id=?').bind(threadId).first()).customer_notified_id,0,'notification slot remains available for a safe later attempt');

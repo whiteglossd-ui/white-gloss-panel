@@ -1,0 +1,52 @@
+// Isolated synthetic customer journey in genuine Linux GitHub CI only.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {browserFixture,origin,customer} from './harness.mjs';
+import {createCustomerSetupLink} from '../server/customer-auth.mjs';
+
+const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6ypcAAAAASUVORK5CYII=','base64');
+for(const width of [320,768,1024,1440])test(`RUNDUM001 customer setup, private photos and logout ${width}`,async t=>{
+ const f=await browserFixture(t,{viewport:{width,height:900},identity:null}),{page,env}=f;
+ const order=await f.seedOrder({status:'Preise prüfen',source:{name:'Synthetic Rundum customer',email:customer,vehicle:'Testmarke Testmodell',package:'rundum-service',requestKind:'rundum-service',requestedServices:['Fahrzeugaufbereitung','Felgenreparatur'],pickupRequested:true,note:'Synthetische unverbindliche Anfrage'}});
+ const foreign=await f.seedOrder({status:'Preise prüfen',source:{name:'FOREIGN PRIVATE CUSTOMER',email:'foreign@example.invalid',vehicle:'FOREIGN PRIVATE VEHICLE'}});
+ const url=await createCustomerSetupLink(env,customer,'synthetic-rundum-browser-'+width);
+ await page.goto(url);await page.getByRole('button',{name:'Passwort einrichten',exact:true}).waitFor();
+ assert.equal(new URL(page.url()).hash,'');
+ const compact=async name=>{if([320,1440].includes(width))await page.screenshot({path:`test-results/review-rundum-${width}-${name}.jpg`,type:'jpeg',quality:65,fullPage:false});};
+ const capture=async name=>{assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no horizontal overflow');await f.screenshot(`RUNDUM001-${width}-${name}`);if(name==='choose-password')await compact('password');};
+ await capture('setup-link');
+ await page.getByRole('button',{name:'Passwort einrichten',exact:true}).click();await page.getByLabel('Neues Passwort',{exact:true}).waitFor();await capture('choose-password');
+ const password='Synthetic Rundum account password only';
+ await page.getByLabel('Neues Passwort',{exact:true}).fill(password);await page.getByLabel('Passwort wiederholen',{exact:true}).fill(password);await page.getByRole('button',{name:'Passwort speichern',exact:true}).click();
+ await page.getByRole('button',{name:'Jetzt anmelden',exact:true}).click();
+ const login=async()=>{await page.getByLabel('E-Mail-Adresse',{exact:true}).fill(customer);await page.getByLabel('Passwort',{exact:true}).fill(password);await page.getByRole('checkbox').check();await page.getByRole('button',{name:'Anmelden',exact:true}).click();await page.waitForURL(origin+'/kunde');await page.locator('.portal-hello').waitFor();};
+ await login();
+ assert.ok(!(await page.locator('body').textContent()).includes('FOREIGN PRIVATE'));
+ await page.locator('[data-gallery-upload]').waitFor();
+ assert.equal(await page.locator('.gallery-photo').count(),0);
+ await page.locator('[data-gallery-upload] [name=stage]').selectOption('inquiry');
+ await page.locator('[name=photos]').setInputFiles({name:'invalid.png',mimeType:'image/png',buffer:Buffer.from('This is not an image')});
+ await page.locator('[data-gallery-upload] button[type=submit]').click();
+ await page.waitForFunction(()=>document.querySelector('[data-upload-status]')?.textContent.includes('vollständiges JPEG-, PNG- oder WebP-Bild'));
+ assert.equal(f.files.size,0,'invalid photo writes no private object');
+ await page.locator('[data-order-gallery]').scrollIntoViewIfNeeded();await page.screenshot({path:`test-results/RUNDUM001-${width}-invalid-photo.png`});
+ await page.locator('[name=photos]').setInputFiles({name:'synthetic-request-photo.png',mimeType:'image/png',buffer:png});
+ await page.locator('[data-gallery-upload] button[type=submit]').click();await page.locator('.gallery-photo').waitFor();
+ const stored=(await env.DB.prepare("SELECT a.id,a.order_id,m.role,m.shared,m.stage FROM assets a JOIN order_media m ON m.asset_id=a.id WHERE a.kind='gallery'").all()).results;
+ assert.equal(stored.length,1);assert.equal(stored[0].order_id,order.id);assert.equal(stored[0].role,'customer');assert.equal(stored[0].shared,1);assert.equal(stored[0].stage,'inquiry');
+ const ownRead=await page.evaluate(async path=>{const r=await fetch(path);return {status:r.status,type:r.headers.get('content-type')};},'/api/order-media/'+order.id+'/'+stored[0].id);
+ assert.deepEqual(ownRead,{status:200,type:'image/png'});
+ const foreignReads=await page.evaluate(async id=>{
+  const paths=['/api/order-media/'+id,'/api/order-media/'+id+'/known-asset'];
+  return Promise.all(paths.map(async path=>{const response=await fetch(path);return response.status;}));
+ },foreign.id);
+ assert.deepEqual(foreignReads,[403,403],'authenticated customer cannot read another request or its files');
+ const forbiddenUpload=await page.evaluate(async id=>{const r=await fetch('/api/order-media/'+id+'?stage=inquiry&name=forbidden.png',{method:'POST',headers:{'Content-Type':'image/png'},body:new Uint8Array([1,2,3])});return r.status;},foreign.id);
+ assert.equal(forbiddenUpload,403);assert.equal((await env.DB.prepare('SELECT count(*) n FROM order_media').first()).n,1);
+ await page.locator('[data-order-gallery]').scrollIntoViewIfNeeded();await page.screenshot({path:`test-results/RUNDUM001-${width}-protected-photo.png`});await compact('protected-photo');
+ await page.getByRole('button',{name:'Abmelden',exact:true}).click();await page.waitForURL(origin+'/auth/customer');
+ const afterLogout=await page.evaluate(async path=>(await fetch(path)).status,'/api/order-media/'+order.id);
+ assert.equal(afterLogout,401);
+ await login();await capture('reopened-account');
+ assert.deepEqual(f.errors,[]);
+});
