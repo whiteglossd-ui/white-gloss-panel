@@ -1,4 +1,8 @@
 export const SCHEMA=[
+`CREATE TABLE IF NOT EXISTS service_prices(id INTEGER PRIMARY KEY CHECK(id=1),version INTEGER NOT NULL,prices TEXT NOT NULL,updated_at TEXT)`,
+`INSERT OR IGNORE INTO service_prices VALUES(1,0,'{}',NULL)`,
+`CREATE TABLE IF NOT EXISTS service_price_history(version INTEGER PRIMARY KEY,prices TEXT NOT NULL,updated_at TEXT NOT NULL)`,
+`CREATE TRIGGER IF NOT EXISTS service_price_audit AFTER UPDATE ON service_prices BEGIN INSERT INTO service_price_history VALUES(NEW.version,NEW.prices,NEW.updated_at); END`,
 `CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)`,
 `CREATE TABLE IF NOT EXISTS sequences(name TEXT PRIMARY KEY,value INTEGER NOT NULL)`,
 `INSERT OR IGNORE INTO sequences VALUES('WG',0)`,

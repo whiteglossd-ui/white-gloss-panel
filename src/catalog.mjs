@@ -1,5 +1,5 @@
-// Geprüfter Auszug aus White-Gloss/glanz-buchung-meister, src/data/site.ts, 01.10.2026.
-export const catalogCheckedAt='2026-10-01';
+// Geprüfter Auszug aus White-Gloss/glanz-buchung-meister, src/data/site.ts, 15.11.2026.
+export const catalogCheckedAt='2026-11-15';
 function catalogNeed(ok,message){if(!ok)throw Object.assign(new Error(message),{status:400});}
 // Fester Kundenhinweis zu allen Preisen; gilt für Angebote, Vor-Ort-Annahme und PDFs.
 export const priceNote='Stellt sich der Aufwand vor Ort als höher heraus, kann sich der Preis nach Absprache mit dem Kunden noch ändern.';
@@ -18,7 +18,7 @@ export const damageKinds=['Kratzer','Delle','Steinschlag','Lackabplatzer','Riss'
 export const soilingLevels=['','1 · Leicht','2 · Normal','3 · Stark','4 · Extrem'];
 export const intakeChecks=[['valuablesRemoved','Wertsachen entnommen bzw. mit Kunde geklärt'],['warningLights','Warnleuchten im Kombiinstrument aktiv'],['damageKnown','Vorschäden mit dem Kunden besprochen'],['waterAvailable','Wasser vor Ort verfügbar'],['powerAvailable','Strom vor Ort verfügbar']];
 export function extraIncluded(packageId,extraId){return packageId==='keramik'&&['glas','leder'].includes(extraId);}
-export function catalogQuote(selection){
+export function catalogQuote(selection,prices=null){
   const pack=packages.find(p=>p.id===selection.packageId),klass=vehicleClasses.find(c=>c.id===selection.classId);
   catalogNeed(pack&&klass,'Bitte Paket und Fahrzeugklasse auswählen.');
   catalogNeed(Array.isArray(selection.extraIds)&&selection.extraIds.every(id=>typeof id==='string'),'Zusatzoptionen sind ungültig.');
@@ -43,13 +43,13 @@ export function catalogQuote(selection){
       catalogNeed(Number.isSafeInteger(pickupCents)&&pickupCents>=0,'Individuelle Abholung bitte in ganzen Centbeträgen angeben.');
     }
   }
-  const packageCents=Math.round(pack.priceCents*klass.factorPercent/100);
-  const extraLines=selectedExtras.map(e=>({id:e.id,name:e.name,amountCents:Math.round(e.priceCents*klass.factorPercent/100),inspect:e.inspect}));
+  const packageCents=Math.round(catalogPrice(pack,prices)*klass.factorPercent/100);
+  const extraLines=selectedExtras.map(e=>({id:e.id,name:e.name,amountCents:Math.round(catalogPrice(e,prices)*klass.factorPercent/100),inspect:e.inspect}));
   const extrasCents=extraLines.reduce((sum,e)=>sum+e.amountCents,0);
   return {packageId:pack.id,packageName:pack.name,classId:klass.id,className:klass.label,packageCents,extras:extraLines,extrasCents,delivery:selection.delivery,city:city?.name??'',citySlug:city?.slug??'',distanceKm,pickupIncluded,pickupOnRequest,pickupCents,totalCents:pickupCents===null?null:packageCents+extrasCents+pickupCents,checkedAt:catalogCheckedAt};
 }
-export function manualCatalogSource(selection){
-  const quote=catalogQuote(selection);
+export function manualCatalogSource(selection,prices=null){
+  const quote=catalogQuote(selection,prices);
   // A pickup outside the tiers without own price is recorded as "on request" with 0 € until priced.
   const pickupCents=quote.pickupCents??0;
   return {package:quote.packageName,packageId:quote.packageId,vehicleClass:quote.className,classId:quote.classId,extras:quote.extras.map(e=>e.name),extraIds:quote.extras.map(e=>e.id),delivery:quote.delivery,pickupKm:quote.distanceKm,amountCents:quote.packageCents+quote.extrasCents+pickupCents,pickupCents,pickupOnRequest:quote.pickupCents===null,...(quote.city?{city:quote.city,citySlug:quote.citySlug}:{}),catalogQuote:quote};
@@ -340,3 +340,18 @@ export const pickupPricing = {
   "freeWithPackageId": "keramik",
   "freeUpToKm": 60
 };
+
+// Website baseline stays immutable; only browser sessions apply panel defaults to display objects.
+export const websiteServicePrices=Object.freeze(Object.fromEntries([...packages,...extras].map(item=>[item.id,item.priceCents])));
+export function catalogPrice(item,prices=null){return prices&&Object.hasOwn(prices,item.id)?prices[item.id]:item.priceCents;}
+export function applyServicePrices(prices={}){for(const item of [...packages,...extras])item.priceCents=Object.hasOwn(prices,item.id)?prices[item.id]:websiteServicePrices[item.id];}
+export function normalizeServicePrices(input){
+  catalogNeed(input&&typeof input==='object'&&!Array.isArray(input),'Dienstleistungspreise fehlen.');
+  const result={};
+  for(const [id,value] of Object.entries(input)){
+    catalogNeed([...packages,...extras].some(item=>item.id===id&&(item.requestable!==false)),'Dienstleistung ist unbekannt oder nicht buchbar.');
+    catalogNeed(Number.isSafeInteger(value)&&value>=0&&value<=10000000,'Preis muss zwischen 0 und 100.000 Euro in ganzen Cent liegen.');
+    result[id]=value;
+  }
+  return result;
+}

@@ -6,8 +6,8 @@
 // Es werden keine Kundendaten gelöscht und keine E-Mails automatisch an Kunden versendet.
 import {randomUUID} from 'node:crypto';
 import {AppError,need,transition,text,appointmentSnapshot} from '../src/domain.mjs';
-import {getOrder,saveOrder,settings,documentLinkUpdate,storeDataSignature} from '../src/worker.mjs';
-import {packages,findPackage,extras,vehicleClasses,extraIncluded} from '../src/catalog.mjs';
+import {getOrder,saveOrder,settings,readServicePrices,documentLinkUpdate,storeDataSignature} from '../src/worker.mjs';
+import {packages,findPackage,extras,catalogPrice,vehicleClasses,extraIncluded} from '../src/catalog.mjs';
 import {COMPANY} from '../src/company.mjs';
 import {digest,limited} from './auth.mjs';
 import {recordOperationIssue,assertRecordOperation} from '../src/record-compat.mjs';
@@ -74,10 +74,10 @@ function packageOf(o){return o.source?.packageId??(o.offer??o.assessment)?.lines
 // Bereits enthaltene Zusatzleistungen werden nicht erneut angeboten.
 function bookedExtras(o){const ids=new Set(o.source?.extraIds??[]);for(const doc of [o.offer,o.assessment,o.pending?.offer?.content])for(const l of doc?.lines??[])if(l.kind==='extra'&&l.catalogId)ids.add(l.catalogId);return ids;}
 // requested: Extras aus offenen oder übernommenen Kundenwünschen werden nicht erneut angeboten.
-export function availableExtras(o,requested=new Set()){
+export function availableExtras(o,requested=new Set(),prices=null){
   if(!EXTRA_STATES.includes(o.status))return [];
   const klass=classOf(o),pack=packageOf(o),booked=bookedExtras(o),factor=klass?.factorPercent??100;for(const id of requested)booked.add(id);
-  return extras.filter(e=>e.requestable&&!booked.has(e.id)&&!extraIncluded(pack,e.id)).map(e=>({id:e.id,name:e.name,hint:e.hint,group:e.group,inspect:e.inspect===true,priceCents:Math.round(e.priceCents*factor/100),classKnown:Boolean(klass)}));
+  return extras.filter(e=>e.requestable&&!booked.has(e.id)&&!extraIncluded(pack,e.id)).map(e=>({id:e.id,name:e.name,hint:e.hint,group:e.group,inspect:e.inspect===true,priceCents:Math.round(catalogPrice(e,prices)*factor/100),classKnown:Boolean(klass)}));
 }
 function requestedExtras(requests){return new Set(requests.filter(r=>r.kind==='extras'&&['offen','übernommen'].includes(r.status)).flatMap(r=>(r.extras??[]).map(e=>e.id)));}
 async function requestsOf(env,orderId){
@@ -133,7 +133,7 @@ async function portalOrder(env,o,config,preview){
     createdAt:o.createdAt??null,vehicle:o.source?.vehicle??'',plate:o.source?.plate??'',package:packages.find(p=>p.id===packageOf(o))?.name??o.source?.package??'',vehicleClass:classOf(o)?.label??o.source?.vehicleClass??'',
     desiredDate:o.source?.desiredDate??'',delivery:o.source?.delivery??'',appointment:a,offer:offerView(o),todo,documents,invoice,handover,
     inquiry:{name:o.source?.name??'',phone:o.source?.phone??'',vehicle:o.source?.vehicle??'',plate:o.source?.plate??'',vehicleClass:classOf(o)?.label??o.source?.vehicleClass??'',package:packages.find(p=>p.id===packageOf(o))?.name??o.source?.package??'',desiredDate:o.source?.desiredDate??'',timeWindow:o.source?.timeWindow??'',delivery:o.source?.delivery??'',address:[o.source?.address,o.source?.city].filter(Boolean).join(', '),note:o.source?.note??''},
-    ...await (async()=>{const requests=await requestsOf(env,o.id);return {extras:availableExtras(o,requestedExtras(requests)),requests};})(),
+    ...await (async()=>{const requests=await requestsOf(env,o.id);return {extras:availableExtras(o,requestedExtras(requests),(await readServicePrices(env)).prices),requests};})(),
     review:done&&/^https:\/\//.test(config.reviewUrl??'')?config.reviewUrl:null
   };
 }
@@ -225,7 +225,7 @@ export async function handlePortal(env,request,identity,isOwner){
     return json({ok:true,message:'Vielen Dank! Ihre Übergabeangaben sind unterschrieben gespeichert.'});
   }
   if(op==='extras'){
-    const offered=new Map(availableExtras(o,requestedExtras(await requestsOf(env,o.id))).map(e=>[e.id,e]));
+    const offered=new Map(availableExtras(o,requestedExtras(await requestsOf(env,o.id)),(await readServicePrices(env)).prices).map(e=>[e.id,e]));
     const ids=[...new Set(Array.isArray(input.extraIds)?input.extraIds:[])];
     need(ids.length>0&&ids.length<=10&&ids.every(id=>offered.has(id)),'Bitte mindestens eine verfügbare Zusatzleistung auswählen.');
     const note=text(input.note,500),chosen=ids.map(id=>offered.get(id)),id=randomUUID(),at=new Date(now).toISOString();
