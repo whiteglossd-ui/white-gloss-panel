@@ -28,8 +28,17 @@ export async function browserFixture(t,{viewport={width:1280,height:720},identit
       if(!['GET','HEAD'].includes(request.method()))headers.set('origin',origin);
       // Avoid long-polling against a fixture which has no background process.
       if(url.searchParams.has('wait'))url.searchParams.set('wait','0');
+      // Auth transport diagnostics contain only cookie names and grant-presence booleans.
+      // Do not log cookie values, request bodies, password fields or access tokens.
+      let authTransport;
+      if(url.pathname==='/auth/customer/password'){
+        const pairs=(headers.get('cookie')??'').split(';').map(value=>value.trim()).filter(Boolean);
+        const setup=pairs.find(value=>value.startsWith('__Host-wg-setup='))?.slice(16)??'';
+        const grant=setup?await env.DB.prepare('SELECT state,grant_expires_at FROM auth_customer_setup_links WHERE setup_hash=?').bind(digest(setup)).first():null;
+        authTransport={cookieNames:pairs.map(value=>value.split('=')[0]),setupGrantFound:Boolean(grant),setupGrantActive:Boolean(grant&&grant.state==='verified'&&grant.grant_expires_at>Date.now()),verifiedSetupGrantAvailable:Boolean(await env.DB.prepare("SELECT 1 FROM auth_customer_setup_links WHERE state='verified' AND grant_expires_at>? LIMIT 1").bind(Date.now()).first())};
+      }
       const response=await app.fetch(new Request(url,{method:request.method(),headers,body:request.postDataBuffer()??undefined}));
-      requests.push({path:url.pathname,method:request.method(),status:response.status});
+      requests.push({path:url.pathname,method:request.method(),status:response.status,...(authTransport?{authTransport}:{})});
       await route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:Buffer.from(await response.arrayBuffer())});
     }catch(error){errors.push(String(error));await route.abort().catch(()=>{});}
   });
