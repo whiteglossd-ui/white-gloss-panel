@@ -45,12 +45,17 @@ test('background reminders and reviews do not resume for restricted records',asy
   await setting(f.env,'backgroundApproved',true);let calls=0;t.mock.method(globalThis,'fetch',()=>{calls++;throw Error('Restricted mail must not be sent');});
   await background(f.env);assert.equal(calls,0);assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM jobs').first()).n,0);
 });
-test('a block applied after login-link creation wins before the offer email is requested',async t=>{
-  const f=await fixture(t),batch=f.env.DB.batch.bind(f.env.DB);let blocked=false,calls=0;
-  t.mock.method(f.env.DB,'batch',async statements=>{
-    const result=await batch(statements);
-    if(!blocked&&(await f.env.DB.prepare('SELECT COUNT(*) n FROM auth_tokens').first()).n){blocked=true;await f.env.DB.prepare("UPDATE orders SET data=json_set(data,'$.recordsRestriction.status','blocked'),version=version+1 WHERE id=?").bind(f.order.id).run();}
-    return result;
+test('a block applied after the offer snapshot was read wins immediately before provider dispatch',async t=>{
+  const f=await fixture(t),prepare=f.env.DB.prepare.bind(f.env.DB);let blocked=false,calls=0;
+  // Simulate a restriction committed while the asynchronous order read is returning.
+  // Its stale snapshot still passes the earlier checks; beforeSend must catch the block.
+  t.mock.method(f.env.DB,'prepare',query=>{
+    const statement=prepare(query);
+    if(query==='SELECT * FROM orders WHERE id=?'){
+      const first=statement.first.bind(statement);
+      statement.first=async()=>{const row=await first();if(!blocked&&row?.id===f.order.id){blocked=true;await prepare("UPDATE orders SET data=json_set(data,'$.recordsRestriction.status','blocked'),version=version+1 WHERE id=?").bind(f.order.id).run();}return row;};
+    }
+    return statement;
   });
   t.mock.method(globalThis,'fetch',()=>{calls++;throw Error('Blocked offer must not be sent');});
   await assert.rejects(providerOperations.action(f.env,f.order,'sendOffer',{}),/verändert|gesperrt/);

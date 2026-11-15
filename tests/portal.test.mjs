@@ -298,3 +298,17 @@ test('50MiB actual PNG upload preserves bytes for customer and operator',async t
  const first=await f.ok(await upload(f.customer)),second=await f.ok(await upload(f.owner));assert.equal(first.id,second.id);assert.deepEqual(Buffer.from(f.files.get(first.id).body),image);
  const row=await f.env.DB.prepare('SELECT size FROM assets WHERE id=?').bind(first.id).first();assert.equal(row.size,size);
 });
+
+
+test('Rundum inquiry projection is bounded and exposes own customer wishes without price or raw fields',async t=>{
+ const f=await fixture(t),source={name:'Erika Muster',email:customer,vehicle:'Testmarke Modell',package:'rundum-service',requestKind:'rundum-service',requestedServices:['Smart Repair','Felgenreparatur','Smart Repair',null,{internal:'PRIVATE'},'x'.repeat(200),...Array.from({length:12},(_,i)=>'Wunsch '+i)],pickupRequested:true,vehicleMake:'M'.repeat(100),vehicleModel:'Modell',desiredDate:'2030-10-14',amountCents:0,pickupCents:0,raw:{secret:'PRIVATE RAW'},internal:'PRIVATE'};
+ const mine=await order(f.env,{status:'Preise prüfen',extra:{source}});
+ const response=await f.ok(await f.get('/api/portal/me',f.customer)),view=response.orders.find(value=>value.id===mine.id);
+ assert.equal(view.package,'Rundum-Service');assert.equal(view.inquiry.package,'Rundum-Service');assert.equal(view.inquiry.requestKind,'rundum-service');assert.equal(view.inquiry.pickupRequested,true);
+ assert.equal(view.inquiry.requestedServices.length,7);assert.deepEqual(view.inquiry.requestedServices.slice(0,2),['Smart Repair','Felgenreparatur']);assert.ok(view.inquiry.requestedServices.every(value=>typeof value==='string'&&value.length<=80));
+ assert.equal(view.inquiry.vehicleMake.length,80);assert.equal(view.inquiry.vehicleModel,'Modell');assert.equal(view.inquiry.desiredDate,'2030-10-14');assert.equal(view.offer,null);assert.match(view.statusText,/individuelles Angebot/);
+ assert.ok(!Object.hasOwn(view.inquiry,'amountCents'));assert.ok(!Object.hasOwn(view.inquiry,'raw'));assert.ok(!JSON.stringify(view).includes('PRIVATE'));
+ assert.deepEqual((await f.ok(await f.get('/api/portal/me',f.stranger))).orders,[]);
+ await f.env.DB.prepare("UPDATE orders SET data=json_set(data,'$.recordsRestriction',json(?)),version=version+1 WHERE id=?").bind(JSON.stringify({status:'blocked'}),mine.id).run();
+ const restricted=(await f.ok(await f.get('/api/portal/me',f.customer))).orders.find(value=>value.id===mine.id);assert.equal(restricted.restricted,true);assert.ok(!restricted.inquiry);
+});

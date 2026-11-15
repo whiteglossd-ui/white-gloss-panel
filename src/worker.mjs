@@ -55,10 +55,16 @@ async function createOrder(env,source,synthetic=false,options={}){const id=optio
 async function establishWebsiteBaseline(env,rows){const current=await settings(env);if(current.websiteBaseline!==undefined)return false;need(rows.every(r=>/^[1-9]\d*$/.test(r.id)&&Number.isSafeInteger(Number(r.id))),'Website-IDs müssen für den Neustart eindeutig nummeriert sein.',502);await env.DB.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES('websiteBaseline',?)").bind(JSON.stringify({maxId:Math.max(0,...rows.map(r=>Number(r.id))),at:new Date().toISOString()})).run();return true;}
 async function importWebsite(env,{preflight=false}={}){
   const cfg=await configuration(env,['hubKey']);need(cfg.hubKey,'Hub-Schlüssel fehlt.',409);need(cfg.hubVerified,'Lesenden Websitezugriff zuerst prüfen.',409);
-  const r=await fetch('https://white-gloss.de/api/hub',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+cfg.hubKey},body:JSON.stringify({action:'list',limit:40}),signal:AbortSignal.timeout(20000),redirect:'manual'});
-  if(r.status===401){await setting(env,'hubVerified',false);throw new AppError('Website-Schlüssel wurde abgewiesen (HTTP 401). Den aktuellen HUB_SYNC_TOKEN aus der Websitekonfiguration geschützt hinterlegen.',502);}
-  need(r.ok,'Website-Abfrage fehlgeschlagen: HTTP '+r.status,502);const data=await r.json();const list=Array.isArray(data)?data:(data.inquiries??data.bookings??data.requests??data.items);need(Array.isArray(list),'Website-Antwort enthält keine bestätigte Anfragenliste.',502);
-  const checkedAt=new Date().toISOString(),entries=list.slice(0,40).map((row,index)=>({...inspectWebsiteSource(row),inboxId:/^[1-9]\d*$/.test(text(row?.id??row?.booking_id,150))?text(row?.id??row?.booking_id,150):'unbekannt-'+index}));
+  const list=[];let afterId=0,pages=0;
+  for(;;){
+    need(pages++<100,'Website-Eingang überschreitet die sichere Seitengrenze. Bitte den Import gezielt prüfen; keine Anfragen werden verworfen.',502);
+    const r=await fetch('https://white-gloss.de/api/hub',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+cfg.hubKey},body:JSON.stringify({action:'list',limit:40,afterId}),signal:AbortSignal.timeout(20000),redirect:'manual'});
+    if(r.status===401){await setting(env,'hubVerified',false);throw new AppError('Website-Schlüssel wurde abgewiesen (HTTP 401). Den aktuellen HUB_SYNC_TOKEN aus der Websitekonfiguration geschützt hinterlegen.',502);}
+    need(r.ok,'Website-Abfrage fehlgeschlagen: HTTP '+r.status,502);const data=await r.json(),page=Array.isArray(data)?data:(data.inquiries??data.bookings??data.requests??data.items);need(Array.isArray(page)&&page.length<=40,'Website-Antwort enthält keine bestätigte Anfragenliste.',502);list.push(...page);
+    if(data.nextAfterId===undefined||data.nextAfterId===null)break;
+    need(Number.isSafeInteger(data.nextAfterId)&&data.nextAfterId>afterId&&page.length>0,'Website-Seitenfortsetzung ist ungültig.',502);afterId=data.nextAfterId;
+  }
+  const checkedAt=new Date().toISOString(),entries=list.map((row,index)=>({...inspectWebsiteSource(row),inboxId:/^[1-9]\d*$/.test(text(row?.id??row?.booking_id,150))?text(row?.id??row?.booking_id,150):'unbekannt-'+index}));
   await env.DB.batch(entries.map(entry=>env.DB.prepare("INSERT INTO website_inbox(website_id,source,validation,errors,first_seen_at,last_checked_at,order_id) VALUES(?,?,?,?,?,?,NULL) ON CONFLICT(website_id) DO UPDATE SET source=excluded.source,validation=excluded.validation,errors=excluded.errors,last_checked_at=excluded.last_checked_at").bind(entry.inboxId,JSON.stringify(websiteInboxSnapshot(entry.source)),entry.valid?'ready':'rejected',JSON.stringify(entry.errors),checkedAt,checkedAt)));
   const baselineInitialized=preflight?false:await establishWebsiteBaseline(env,entries.filter(entry=>entry.source&&/^[1-9]\d*$/.test(entry.id)&&Number.isSafeInteger(Number(entry.id))).map(entry=>entry.source));
   const baseline=preflight?null:(await settings(env)).websiteBaseline;
@@ -69,12 +75,12 @@ async function importWebsite(env,{preflight=false}={}){
     if(preflight)continue;
     const source=entry.source,row=await env.DB.prepare('SELECT * FROM orders WHERE website_id=?').bind(source.id).first();
     if(row){
-      await linkInbox(entry,row.id);const o=parse(row);
+      await linkInbox(entry,row.id);const o=parse(row);if(source.intakeVersion===1)await env.websiteReceipt?.(o);
       if(recordOperationIssue(o,'source')){skipped++;continue;}
       if(o.status==='Preise prüfen'&&!o.sourceEdited&&JSON.stringify(o.source)!==JSON.stringify(source)){o.source=source;try{await saveOrder(env,o,o.version,'Website-Angaben aktualisiert');updated++;}catch(e){if(!(e instanceof AppError&&e.status===409))throw e;}}else skipped++;
     }else{
-      if(Number(source.id)<=baseline.maxId){skipped++;continue;}
-      try{const order=await createOrder(env,source);created++;await linkInbox(entry,order.id);}
+      if(source.intakeVersion!==1&&Number(source.id)<=baseline.maxId){skipped++;continue;}
+      try{const order=await createOrder(env,source);created++;await linkInbox(entry,order.id);if(source.intakeVersion===1)await env.websiteReceipt?.(order);}
       catch(e){const duplicate=await env.DB.prepare('SELECT id FROM orders WHERE website_id=?').bind(source.id).first();if(!duplicate)throw e;await linkInbox(entry,duplicate.id);}
     }
   }

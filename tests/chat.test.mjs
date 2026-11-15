@@ -153,23 +153,23 @@ test('an abandoned waiting request does not mark new messages as read',async t=>
   assert.equal((await body(await get(f.app,'/api/chats/summary',f.owner))).unread,1);
 });
 
-test('invitation and notifications: link with PIN, owner alert, pause and presence',async t=>{
+test('invitation and notifications use permanent password access, owner alert, pause and presence',async t=>{
   const f=await fixture(t,COMPANY.email),o=await order(f.env),chat=await openChat(f,o),mails=[];
   t.mock.method(globalThis,'fetch',async(url,options)=>{assert.equal(url,'https://api.resend.com/emails');mails.push(JSON.parse(options.body));return new Response(JSON.stringify({id:'synthetic-'+mails.length}));});
   assert.equal((await post(f.app,'/api/chats/t/'+chat.id+'/invite',f.owner,{})).status,409,'mail must be verified and approved first');
   await configureMail(f.env);
-  const invited=await body(await post(f.app,'/api/chats/t/'+chat.id+'/invite',f.owner,{}));assert.match(invited.message,/versendet/);
+  const invited=await body(await post(f.app,'/api/chats/t/'+chat.id+'/invite',f.owner,{}));assert.match(invited.message,/Versanddienst angenommen/);
   const invitation=mails.at(-1);assert.deepEqual(invitation.to,[customer]);assert.equal(invitation.reply_to,COMPANY.email);
-  assert.match(invitation.text,/\/auth\/verify\?token=[a-f0-9]{64}&pin=required/);assert.match(invitation.text,/PIN: \d{6}/);assert.ok(invitation.text.includes(chat.link.url));
-  const login=await f.env.DB.prepare('SELECT return_to FROM auth_tokens ORDER BY rowid DESC LIMIT 1').first();assert.equal(login.return_to,'/chat/'+chat.token);
+  const account=new URL(/https:\/\/\S+/.exec(invitation.text)[0]);assert.equal(account.pathname,'/auth/customer');assert.equal(account.searchParams.get('returnTo'),'/chat/'+chat.token);assert.doesNotMatch(invitation.text,/PIN|24 Stunden/);assert.match(invitation.text,/Passwort/);
+  assert.equal((await f.env.DB.prepare('SELECT count(*) n FROM auth_tokens').first()).n,0);
   // Customer writes: the owner gets one email, a second message inside the pause gets none.
   await post(f.app,'/api/kundenchat/'+chat.token+'/message',f.customer,{text:'Kratzer an der Tür, Foto folgt.'});await chatNotificationsSettled();
   const alert=mails.at(-1);assert.deepEqual(alert.to,[COMPANY.email]);assert.match(alert.subject,/Neue Kundennachricht/);assert.match(alert.text,/Kratzer an der Tür/);assert.ok(alert.text.includes('/#chat='+chat.id));
   const count=mails.length;await post(f.app,'/api/kundenchat/'+chat.token+'/message',f.customer,{text:'Noch eine Frage'});await chatNotificationsSettled();assert.equal(mails.length,count,'pause between owner alerts');
-  // Owner answers while the customer is away: one email with fresh link and PIN.
+  // Owner answers while the customer is away: one email to the same permanent account.
   await f.env.DB.prepare('UPDATE chat_threads SET customer_seen_at=0 WHERE id=?').bind(chat.id).run();
   await post(f.app,'/api/chats/t/'+chat.id+'/message',f.owner,{text:'Danke, sehen wir uns morgen an.'});await chatNotificationsSettled();
-  const note=mails.at(-1);assert.deepEqual(note.to,[customer]);assert.match(note.text,/Danke, sehen wir uns morgen an/);assert.match(note.text,/PIN: \d{6}/);
+  const note=mails.at(-1);assert.deepEqual(note.to,[customer]);assert.match(note.text,/Danke, sehen wir uns morgen an/);assert.doesNotMatch(note.text,/PIN|24 Stunden/);assert.match(note.text,/auth\/customer/);assert.equal((await f.env.DB.prepare('SELECT count(*) n FROM auth_tokens').first()).n,0);
   const after=mails.length;await post(f.app,'/api/chats/t/'+chat.id+'/message',f.owner,{text:'Und bitte Schlüssel mitbringen.'});await chatNotificationsSettled();assert.equal(mails.length,after,'pause between customer emails');
   // A customer who is in the chat right now gets no email.
   await f.env.DB.prepare('UPDATE chat_threads SET customer_notified_at=0,customer_seen_at=? WHERE id=?').bind(Date.now(),chat.id).run();
