@@ -63,7 +63,7 @@ test('review sender and recipient restrictions apply before the idempotency ledg
 
 test('review settings, webhooks, analysis, order import, and media routes stay blocked',async t=>{
   const f=await fixture(t),before=await f.env.DB.prepare('SELECT * FROM whatsapp_settings').first();
-  for(const route of ['/settings','/settings?test=true','/analyze','/apply','/media/assign','/webhook']){
+  for(const route of ['/settings','/settings?test=true','/analyze','/apply','/media/assign','/documents/import','/documents/source','/webhook']){
     assert.equal((await f.call('/api/whatsapp'+route,{...input(),accessToken:'replacement',appSecret:'replacement',verifyToken:'replacement',reviewMode:false})).status,403,route);
   }
   assert.equal((await f.call('/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=anything&hub.challenge=123',undefined,false)).status,403);

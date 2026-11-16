@@ -42,6 +42,19 @@ test('stored connection diagnostics reveal readiness and unknown timestamps with
  await setting(env,'resendKey','unreadable-private-key');const unreadable=await readConnections(env);assert.deepEqual(unreadable.email.credential,{configured:true,decryptable:false});assert.equal(unreadable.email.firstReceiptConfigured,false);
 });
 
+test('calendar and WhatsApp readiness stays a secret-free read of stored configuration',async t=>{
+ const env=await fixture(t);t.mock.method(globalThis,'fetch',async()=>{throw Error('No provider request allowed');});
+ await setting(env,'calendarOAuth',true);await setting(env,'calendarReadApproved',false);await setting(env,'calendarRefreshToken',await protect(env,'PRIVATE refresh token'));
+ await env.DB.prepare('INSERT INTO whatsapp_settings(id,phone_number_id,graph_version,access_token,app_secret,verify_token,verified_at,last_error,updated_at) VALUES(1,?,?,?,?,?,?,?,?)').bind('PRIVATE phone','v26.0',await protect(env,'PRIVATE access token'),'PRIVATE app secret','PRIVATE verify token','2026-11-16T00:00:00Z','PRIVATE error','2026-11-16T00:00:00Z').run();
+ await env.DB.prepare('INSERT INTO whatsapp_document_sources(synthetic,phone_number_id,sender_phone,enabled,after_rowid,updated_at) VALUES(0,?,?,1,0,?)').bind('PRIVATE phone','PRIVATE sender','2026-11-16T00:00:00Z').run();
+ const before=businessSnapshot(env),result=await readConnections(env);
+ assert.equal(result.calendar.oauthConnected,true);assert.equal(result.calendar.additionalReadApproved,false);assert.deepEqual(result.calendar.refreshCredential,{configured:true,decryptable:true});assert.equal(result.calendar.additionalSources,0);
+ assert.deepEqual(result.whatsapp.credential,{configured:true,decryptable:true});assert.equal(result.whatsapp.automaticReceiptSources,1);assert.equal(result.whatsapp.lastCheckFailed,true);assert.equal(result.whatsapp.reviewMode,false);assert.equal(result.whatsapp.storedVerifiedAt,'2026-11-16T00:00:00.000Z');
+ assert.doesNotMatch(JSON.stringify(result),/PRIVATE|sender_phone|phone_number_id|app_secret|verify_token|refresh token/);assert.equal(businessSnapshot(env),before);
+ await env.DB.prepare('DROP TABLE whatsapp_document_sources').run();await env.DB.prepare('DROP TABLE whatsapp_settings').run();await env.DB.prepare('DROP TABLE calendar_cached_events').run();await env.DB.prepare('DROP TABLE calendar_sources').run();
+ const unavailable=await readConnections(env);assert.equal(unavailable.whatsapp.automaticReceiptSources,0);assert.equal(unavailable.calendar.additionalSources,0);assert.equal(unavailable.whatsapp.credential.configured,false);
+});
+
 test('delivery list and lookups share strict visibility including linked customer restrictions',async t=>{
  const env=await fixture(t);await seed(env);await seed(env,{id:'blocked',wg:'WG-000002',restriction:'blocked'});await seed(env,{id:'anonymous',wg:'WG-000003',restriction:'anonymized'});await seed(env,{id:'trash',wg:'WG-000004',trash:true});await seed(env,{id:'synthetic',wg:'WG-000005',synthetic:1});await seed(env,{id:'linked',wg:'WG-000006'});
  await env.DB.prepare('INSERT INTO customers(id,data,search,created_at,updated_at) VALUES(?,?,?,?,?)').bind('restricted',JSON.stringify({recordsRestriction:{status:'blocked'}}),'','2026-11-16','2026-11-16').run();await env.DB.prepare('INSERT INTO customer_orders(order_id,customer_id,vehicle_id) VALUES(?,?,NULL)').bind('linked','restricted').run();

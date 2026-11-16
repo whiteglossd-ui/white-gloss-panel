@@ -18,7 +18,17 @@ const files=[
  'review-kundenstart-320-request.jpg',
  'review-kundenstart-390-request.jpg',
  'review-kundenstart-1440-request.jpg',
- 'review-kundenstart-1440-password.jpg'
+ 'review-kundenstart-1440-password.jpg',
+ 'review-assistenz-quickentry-320.jpg',
+ 'review-assistenz-quickentry-1440.jpg',
+ 'review-assistenz-mail-320.jpg',
+ 'review-assistenz-mail-1440.jpg',
+ 'review-assistenz-calendar-320.jpg',
+ 'review-assistenz-calendar-1440.jpg',
+ 'review-assistenz-receipt-320.jpg',
+ 'review-assistenz-reminders-320.jpg',
+ 'review-assistenz-camera-320.jpg',
+ 'review-assistenz-review-320.jpg'
 ];
 for(const name of files){
  let bytes;

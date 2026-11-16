@@ -1,0 +1,13 @@
+.quick-entry .modalbody{overflow-wrap:anywhere}
+.quick-entry [hidden]{display:none!important}
+.quick-entry form[data-quick-preview]{margin-top:24px;padding-top:20px;border-top:1px solid var(--line)}
+.quick-entry h3{font-size:15px;margin:0 0 16px}
+.quick-entry .actions{display:flex;flex-wrap:wrap;gap:8px}
+.quick-entry button,.quick-entry .smallbtn{min-height:44px}
+.quick-entry .smallbtn{display:inline-flex;align-items:center;justify-content:center}
+.quick-entry-warnings{margin:0 0 20px;padding:12px 12px 12px 28px;border-left:2px solid var(--warn);background:var(--warn-bg);font-size:12px;line-height:1.7}
+.quick-entry-prices{margin-top:24px;padding-top:16px;border-top:1px solid var(--line)}
+.quick-entry summary{cursor:pointer;min-height:44px;line-height:1.7;font-size:13px}
+.quick-entry-source{font-size:12px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
+.quick-entry [data-quick-status]:empty{display:none}
+@media(max-width:600px){.quick-entry input,.quick-entry textarea,.quick-entry select{font-size:16px}.quick-entry .actions>button{flex:1 1 140px}}

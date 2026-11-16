@@ -8,6 +8,7 @@ import {passwordLogin,savePassword,passwordPage} from './password-auth.mjs';
 import {customerAuthSchema,customerAuth,customerAuthPage,deliverCustomerCodes} from './customer-auth.mjs';
 import {readCustomerRecord} from './customer-record.mjs';
 import {calendarOAuthSchema,calendarAuthorize,calendarCallback,calendarAccessToken} from './calendar-oauth.mjs';
+import {calendarSourcesSchema,handleCalendarSources,calendarSourcesBackground} from './calendar-sources.mjs';
 import {createStorage} from './storage.mjs';
 import {providerOperations,providerSchema} from './providers.mjs';
 import {chatSchema,handleChat,chatBackground,CUSTOMER_CHAT_PREFIXES} from './chat.mjs';
@@ -22,7 +23,7 @@ import {handleBookkeeping} from './bookkeeping.mjs';
 import {mailboxSchema,handleMailbox,mailboxBackground} from './mailbox.mjs';
 import {assistantSchema,handleAssistant} from './assistant.mjs';
 import {agentSchema,agentMaintenance,handleAgent,handleAgentBridge} from './agent.mjs';
-import {whatsappSchema,initializeWhatsAppReview,handleWhatsApp,handleWhatsAppWebhook} from './whatsapp.mjs';
+import {whatsappSchema,initializeWhatsAppReview,handleWhatsApp,handleWhatsAppWebhook,processWhatsAppDocumentImports} from './whatsapp.mjs';
 import {pushSchema,handlePush,notifyOwner,revokePushSession,prunePush} from './push.mjs';
 import {releaseCommit} from './release.mjs';
 import {handleWebsiteIntake} from './website-intake.mjs';
@@ -35,7 +36,7 @@ export async function createApplication(env){
   if(!/^[a-f0-9]{64}$/.test(env.OWNER_EMAIL_SHA256??''))throw Error('Betreiberidentität fehlt.');
   await init(env);await orderMediaSchema(env);await authSchema(env);await calendarOAuthSchema(env);await providerSchema(env);await chatSchema(env);await portalSchema(env);await businessPortalSchema(env);await accountingSchema(env);await bankAccountingSchema(env);await advisorSchema(env);await bookkeepingSchema(env);await mailboxSchema(env);await assistantSchema(env);await agentSchema(env);await whatsappSchema(env);await pushSchema(env);
   if(mcpConfig(env))await mcpSchema(env);
-  await customerAuthSchema(env);await websiteReceiptSchema(env);
+  await customerAuthSchema(env);await websiteReceiptSchema(env);await calendarSourcesSchema(env);
   env.websiteReceipt=order=>ensureWebsiteReceipt(env,order);
   await initializeWhatsAppReview(env);
   env.CUSTOMER_ACCESS_APPROVED='true';env.STANDALONE_AUTH='true';env.operations=Object.create(providerOperations);env.operations.ownerActivity=notifyOwner;
@@ -115,6 +116,7 @@ export async function createApplication(env){
       if(url.pathname.startsWith('/api/portal/')){const portal=await handlePortal(env,request,identity,isOwner);if(portal)return portal;}
       if(url.pathname.startsWith('/api/portal-admin/')){const admin=await handlePortalAdmin(env,request,isOwner);if(admin)return admin;}
       if(url.pathname==='/api/mailbox'||url.pathname.startsWith('/api/mailbox/')){const mailbox=await handleMailbox(env,request,isOwner);if(mailbox)return mailbox;}
+      if(url.pathname==='/api/calendar-sources'||url.pathname.startsWith('/api/calendar-sources/'))return await handleCalendarSources(env,request,isOwner);
       if(url.pathname==='/api/agent'||url.pathname.startsWith('/api/agent/'))return await handleAgent(env,request,isOwner);
       if(url.pathname==='/api/assistant'||url.pathname.startsWith('/api/assistant/')){const assistant=await handleAssistant(env,request,isOwner);if(assistant)return assistant;}
       if(url.pathname==='/api/whatsapp'||url.pathname.startsWith('/api/whatsapp/')){const whatsapp=await handleWhatsApp(env,request,isOwner);if(whatsapp)return whatsapp;}
@@ -131,7 +133,12 @@ export async function createApplication(env){
       return worker.fetch(trusted,env);
     }catch(error){if(error?.message?.includes('BOOK_PAYMENT_LOCKED'))return errorResponse('Diese Zahlung ist mit einem Bankumsatz abgeglichen. Bitte zuerst die Bankzuordnung in der Monatsbuchhaltung lösen.',409);if(error?.message==='Eine Anbieteraktion ist noch nicht bestätigt. Bitte zuerst lesend abgleichen und danach löschen.')return errorResponse(error.message,409);if(error?.message==='Terminüberschneidung')return errorResponse('Dieser Termin überschneidet sich mit einem anderen Auftrag. Bitte den Termin zuerst ändern.',409);return errorResponse(error instanceof AppError?error.message:'Verbindung oder Speicherung fehlgeschlagen. Kein Erfolg wurde bestätigt.',error instanceof AppError?error.status:500);}
   };
-  return {env,async fetch(request){const result=await handle(request);const secured=new Response(result.body,{status:result.status,headers:result.headers});const sandboxed=/^sandbox[\s;]/.test(result.headers.get('content-security-policy')??''),frameable=sandboxed&&result.headers.get('x-frame-options')==='SAMEORIGIN';
+  return {env,async fetch(request){const result=await handle(request);const secured=new Response(result.body,{status:result.status,headers:result.headers});
+    // Only already-authorized receipt PDFs may be embedded in their own panel.
+    // Errors, downloads, images and all other API responses retain frame denial.
+    const url=new URL(request.url),pdfPreview=request.method==='GET'&&url.searchParams.get('preview')==='1'&&url.searchParams.get('download')!=='1'&&/^\/api\/(?:accounting\/document|mailbox\/attachment)\/[a-f0-9-]{36}$/i.test(url.pathname)&&result.status===200&&result.headers.get('content-type')?.split(';')[0].trim().toLowerCase()==='application/pdf';
+    if(pdfPreview){secured.headers.set('Content-Security-Policy',"sandbox; default-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'");secured.headers.set('X-Frame-Options','SAMEORIGIN');}
+    const sandboxed=/^sandbox[\s;]/.test(secured.headers.get('content-security-policy')??''),frameable=sandboxed&&secured.headers.get('x-frame-options')==='SAMEORIGIN';
     // Preserve consent policies for a verifiable Origin and the registered OAuth callback.
     const consentPage=request.method==='GET'&&new URL(request.url).pathname==='/auth/mcp/authorize'&&result.status===200&&result.headers.get('content-type')?.startsWith('text/html')&&result.headers.get('referrer-policy')==='origin';
     for(const [key,value] of Object.entries(lockedHeaders))if(!(sandboxed&&key==='Content-Security-Policy')&&!(frameable&&key==='X-Frame-Options')&&!(consentPage&&['Referrer-Policy','Content-Security-Policy'].includes(key)))secured.headers.set(key,value);return secured;}};
@@ -151,6 +158,8 @@ export async function maintenance(env,now=Date.now()){
     try{await deliverCustomerCodes(env,now);}catch{errors.push('Kontoeinrichtung: Versandvorbereitung fehlgeschlagen.');}
     try{errors.push(...(await providerOperations.background(env)).errors);}catch(error){errors.push('Anbieterabgleich: '+error.message);}
     try{await mailboxBackground(env);}catch(error){errors.push('Postfachabruf: '+error.message);}
+    try{const imports=await processWhatsAppDocumentImports(env);if(imports.failed)errors.push('WhatsApp-Belege: '+imports.failed+' Importe fehlgeschlagen. Bitte im WhatsApp-Eingang prüfen.');}catch{errors.push('WhatsApp-Belegimporte konnten nicht geprüft werden.');}
+    try{errors.push(...(await calendarSourcesBackground(env,new Date(now))).errors);}catch{errors.push('Zusätzliche Kalender konnten nicht abgeglichen werden.');}
     try{errors.push(...await chatBackground(env,now));}catch(error){errors.push('Kundenchat: '+error.message);}
     let result;try{result=await background(env);if(result.deliveryError)errors.push(result.deliveryError);}catch(error){errors.push('Fälligkeitsprüfung: '+error.message);result={ok:false};}
     const deliveryError=errors.length?errors.join(' · '):null;await setting(env,'lastScheduledError',deliveryError);

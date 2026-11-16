@@ -80,6 +80,7 @@ test('a reminder rings once at the Berlin time and never for the test area',asyn
   const f=await fixture(t);
   assert.equal((await f.call('/api/mailbox/task',{title:'Ohne Zeit',remind:true})).status,400);
   assert.equal((await f.call('/api/mailbox/task',{title:'Schlechte Zeit',due:'2026-11-12',time:'25:00',remind:true})).status,400);
+  await enablePush(f);
   const live=await (await f.call('/api/mailbox/task',{title:'Rückruf',due:'2026-11-12',time:'09:30',remind:true})).json();
   assert.equal((await (await f.call('/api/mailbox')).json()).tasks[0].time,'09:30');
   assert.equal((await (await f.call('/api/mailbox')).json()).tasks[0].remind,true);
@@ -88,4 +89,37 @@ test('a reminder rings once at the Berlin time and never for the test area',asyn
   assert.equal(await remindDueTasks(f.env,new Date('2026-11-12T08:30:00Z')),1);
   assert.ok((await f.env.DB.prepare('SELECT reminded_at FROM mail_tasks WHERE id=?').bind(live.id).first()).reminded_at);
   assert.equal(await remindDueTasks(f.env,new Date('2026-11-12T08:45:00Z')),0);
+});
+
+async function enablePush(f,send=async()=>{}){
+  f.env.PUSH_ADAPTERS={send};
+  assert.equal((await f.call('/api/push/setup',{})).status,200);
+  assert.equal((await f.call('/api/push/subscription',{endpoint:'https://push.example.invalid/test',expirationTime:null,keys:{p256dh:Buffer.alloc(65,1).toString('base64url'),auth:Buffer.alloc(16,2).toString('base64url')}})).status,200);
+}
+test('task updates preserve links and reminder fields and reject impossible or ambiguous Berlin dates',async t=>{
+  const f=await fixture(t),message=await mail(f),id=randomUUID(),at=new Date().toISOString();
+  await f.env.DB.prepare('INSERT INTO orders(id,wg,status,data,updated_at,actor,action,synthetic) VALUES(?,?,?,?,?,?,?,0)').bind(id,'WG-LINK','Anfrage',JSON.stringify({id,source:{},notes:[]}),at,'test','fixture').run();
+  const task=await (await f.call('/api/mailbox/task',{title:'Rückruf',type:'call',orderId:id,messageId:message.id,body:'Behalten',due:'2027-01-12',time:'09:30',remind:true})).json();
+  assert.equal((await f.call('/api/mailbox/task',{id:task.id,important:true})).status,200);
+  const row=(await (await f.call('/api/mailbox')).json()).tasks[0];assert.equal(row.orderId,id);assert.equal(row.messageId,message.id);assert.equal(row.body,'Behalten');assert.equal(row.type,'call');assert.equal(row.time,'09:30');assert.equal(row.remind,true);
+  for(const input of [{due:'2026-02-31'},{due:'2027-03-28',time:'02:30',remind:true},{due:'2027-10-31',time:'02:30',remind:true},{type:'arbitrary'}])assert.equal((await f.call('/api/mailbox/task',{id:task.id,...input})).status,400);
+});
+test('no push device and provider failure remain visible without a success timestamp; explicit retry preserves the task',async t=>{
+  const f=await fixture(t),time=new Date('2026-11-12T09:00:00Z'),task=await (await f.call('/api/mailbox/task',{title:'Rückruf',due:'2026-11-12',time:'09:30',remind:true})).json();
+  assert.equal(await remindDueTasks(f.env,time),1);
+  let row=(await (await f.call('/api/mailbox')).json()).tasks[0];assert.equal(row.reminderState,'unavailable');assert.equal(row.remindedAt,null);assert.match(row.reminderError,/Push-Gerät/);
+  assert.equal(await remindDueTasks(f.env,time),0);
+  await enablePush(f,async()=>{throw Object.assign(new Error('private provider detail'),{statusCode:503});});
+  assert.equal((await f.call('/api/mailbox/task',{id:task.id,retryReminder:true})).status,200);assert.equal(await remindDueTasks(f.env,time),1);
+  row=(await (await f.call('/api/mailbox')).json()).tasks[0];assert.equal(row.reminderState,'failed');assert.equal(row.remindedAt,null);assert.ok(!JSON.stringify(row).includes('private provider detail'));
+  f.env.PUSH_ADAPTERS.send=async()=>{};await f.call('/api/mailbox/task',{id:task.id,retryReminder:true});assert.equal(await remindDueTasks(f.env,time),1);
+  row=(await (await f.call('/api/mailbox')).json()).tasks[0];assert.equal(row.reminderState,'accepted');assert.ok(row.remindedAt);assert.equal(row.title,'Rückruf');
+});
+test('parallel reminder runs claim once and a changed task does not inherit an old push result',async t=>{
+  const f=await fixture(t),time=new Date('2026-11-12T09:00:00Z');let calls=0,release,started;const entered=new Promise(resolve=>{started=resolve;});
+  await enablePush(f,async()=>{calls++;started();await new Promise(resolve=>{release=resolve;});});
+  const task=await (await f.call('/api/mailbox/task',{title:'Rückruf',due:'2026-11-12',time:'09:30',remind:true})).json();
+  const first=remindDueTasks(f.env,time);await entered;assert.equal(await remindDueTasks(f.env,time),0);
+  await f.call('/api/mailbox/task',{id:task.id,due:'2027-01-01'});release();await first;
+  const row=(await (await f.call('/api/mailbox')).json()).tasks[0];assert.equal(calls,1);assert.equal(row.due,'2027-01-01');assert.equal(row.reminderState,'scheduled');assert.equal(row.remindedAt,null);
 });

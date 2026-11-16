@@ -602,4 +602,10 @@ button.primary,a.button.primary{border-radius:980px}
 /* Geprüfte Bedienkorrekturen bleiben unabhängig von der Website-Schrift erhalten. */
 .books-header a.smallbtn{display:inline-flex;align-items:center;min-height:44px}
 .tabs.order-tabs button>*{min-width:0;max-width:100%;overflow-wrap:anywhere;-webkit-hyphens:auto;hyphens:auto}
+.panel-quick-actions{display:flex;flex-wrap:wrap;gap:8px;padding:8px 24px;border-bottom:1px solid var(--line);background:var(--surface)}
+.panel-quick-actions button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.cc-local-reply{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:16px 0}
+.cc-local-reply small{color:var(--muted)}
+button.cc-photo{padding:0;cursor:pointer}
+@media(max-width:760px){.panel-quick-actions{padding:8px 16px}.panel-quick-actions button{flex:1;min-width:0;font-size:14px}}
 @media(min-width:761px){.order-table tbody td:nth-child(4){white-space:normal;max-width:40ch;overflow-wrap:anywhere}}

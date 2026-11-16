@@ -335,6 +335,11 @@ export function invoiceView(order) {
     status = inv.status === "unpaid" && open === 0 ? "paid" : overdue ? "overdue" : inv.status;
   return { inv, info, open, overdue, status };
 }
+export function reviewMailHTML(order) {
+  const info=order.reviewMailInfo;
+  if(!info||!order.invoice)return '';
+  return `<section class="sectiongap" aria-label="Bewertungslink"><div class="sectiontitle">Bewertung anfragen</div><p class="hint">${invoiceEsc(info.message)}</p>${info.canSend?'<button data-click="reviewMail">Bewertungslink jetzt per E-Mail senden</button>':''}${info.at?'<small>Letzter Versandstatus: '+invoiceEsc(new Date(info.at).toLocaleString('de-DE',{timeZone:'Europe/Berlin'}))+'</small>':''}</section>`;
+}
 export function invoiceResultHTML(order) {
   const invoice = order.invoice;
   if (!invoice) return "";
@@ -347,7 +352,7 @@ export function invoiceResultHTML(order) {
     } catch {
       /* Historische Rechnungsdaten bleiben ohne ungültigen Link sichtbar. */
     }
-    return `<p><strong>Bestehende Rechnung ${invoiceEsc(invoice.number ?? "")}</strong> · ${invoiceStatusLabel(invoice.status)}</p><p class="hint">Früherer Rechnungsvorgang (${invoiceEsc(invoice.provider ?? "unbekannt")}). Zahlungen erfasst du wie gewohnt im Auftrag.</p>${link ? '<div class="actions">' + link + "</div>" : ""}`;
+    return `<p><strong>Bestehende Rechnung ${invoiceEsc(invoice.number ?? "")}</strong> · ${invoiceStatusLabel(invoice.status)}</p><p class="hint">Früherer Rechnungsvorgang (${invoiceEsc(invoice.provider ?? "unbekannt")}). Zahlungen erfasst du wie gewohnt im Auftrag.</p>${link ? '<div class="actions">' + link + "</div>" : ""}${reviewMailHTML(order)}`;
   }
   const { inv, info, open, overdue, status } = invoiceView(order),
     paidMode = inv.mode === "paid",
@@ -382,5 +387,5 @@ export function invoiceResultHTML(order) {
           : info?.next
             ? `<p class="hint">Nächste Stufe: <strong>${invoiceEsc(info.next.label)}</strong> ab ${invoiceGermanDay(info.next.on)} · ${info.dunningApproved ? "wird automatisch gesendet" : "automatischer Versand ist in den Einstellungen noch nicht freigegeben – du kannst sie hier manuell senden"}.</p>`
             : "";
-  return `<div class="sectiontitle">Qonto-Rechnung</div><p><strong>${invoiceEsc(inv.number)}</strong> <span class="badge ${badge}">${invoiceStatusLabel(status)}</span>${paidMode ? ' <span class="badge good">Quittung</span>' : ""}</p>${pair("Rechnungsdatum", invoiceGermanDay(inv.issueDate))}${paidMode ? pair("Bezahlt", invoiceEsc(inv.paymentMethod ?? "") + (inv.paidAt ? " am " + invoiceGermanDay(inv.paidAt) : "")) : pair("Zahlbar bis", invoiceGermanDay(inv.dueDate))}${pair("Betrag", invoiceMoney(inv.totalCents))}<p class="hint">Bereits in Qonto ausgestellt. Die Rechnung bleibt auch vor dem E-Mail-Versand unverändert. Korrekturen erfolgen über Storno und Neuausstellung in Qonto.</p>${paidMode ? "" : pair("Noch offen", invoiceMoney(open))}<div class="actions">${actions.join("")}</div>${dunning}${deliveries ? '<div class="sectiontitle">Versand & Mahnwesen</div><ul class="timeline">' + deliveries + "</ul>" : ""}`;
+  return `<div class="sectiontitle">Qonto-Rechnung</div><p><strong>${invoiceEsc(inv.number)}</strong> <span class="badge ${badge}">${invoiceStatusLabel(status)}</span>${paidMode ? ' <span class="badge good">Quittung</span>' : ""}</p>${pair("Rechnungsdatum", invoiceGermanDay(inv.issueDate))}${paidMode ? pair("Bezahlt", invoiceEsc(inv.paymentMethod ?? "") + (inv.paidAt ? " am " + invoiceGermanDay(inv.paidAt) : "")) : pair("Zahlbar bis", invoiceGermanDay(inv.dueDate))}${pair("Betrag", invoiceMoney(inv.totalCents))}<p class="hint">Bereits in Qonto ausgestellt. Die Rechnung bleibt auch vor dem E-Mail-Versand unverändert. Korrekturen erfolgen über Storno und Neuausstellung in Qonto.</p>${paidMode ? "" : pair("Noch offen", invoiceMoney(open))}<div class="actions">${actions.join("")}</div>${dunning}${deliveries ? '<div class="sectiontitle">Versand & Mahnwesen</div><ul class="timeline">' + deliveries + "</ul>" : ""}${reviewMailHTML(order)}`;
 }

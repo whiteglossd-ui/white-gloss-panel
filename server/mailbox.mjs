@@ -5,6 +5,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {protect,unprotect} from '../src/worker.mjs';
 import {AppError,need,text} from '../src/domain.mjs';
 import {mailCenterSchema,centerData,changeState,createFolder,deleteFolder,saveNote,deleteNote,saveTask,setTaskDone,deleteTask,saveDraft,deleteDraft,crmLinks,threadMessages,suggestReply,listQuery,listMessages,folderCounts,crmHints,resolveAttachments,storeUpload,deleteUpload,pruneUploads,ATTACHMENT_LIMITS} from './mailbox-center.mjs';
+import {MAIL_CATEGORIES,mailCategoryCounts} from './mail-categories.mjs';
 import {sanitizeInboundHtml,mailDocument,mailDocumentPolicy,sanitizeComposeHtml,htmlToText,outboundHtml} from './mail-html.mjs';
 import {notifyOwner} from './push.mjs';
 
@@ -269,8 +270,9 @@ async function mailboxView(env,synthetic,params){
   const page=await listMessages(env,synthetic,query),hints=await crmHints(env,synthetic,page.messages.map(partner));
   const deliveries=(await env.DB.prepare('SELECT d.* FROM mail_deliveries d JOIN mail_messages m ON m.id=d.message_id WHERE m.synthetic=? ORDER BY d.created_at DESC LIMIT 50').bind(synthetic).all()).results.map(deliveryView);
   const counts=await folderCounts(env,synthetic,query.accountId);
+  const categoryCounts=params.get('categories')==='true'||query.category?await mailCategoryCounts(env,synthetic,query.accountId):{};
   const totalUnread=(query.accountId===null?counts:await folderCounts(env,synthetic)).Unread.total;
-  return {account,accounts,totalUnread,messages:page.messages.map(row=>messageView(row,hints.get(partner(row)))),total:page.total,offset:page.offset,limit:page.limit,query:{folder:query.view,q:query.q,filter:query.filter,sort:query.sort},counts,deliveries,limits:{attachmentBytes:ATTACHMENT_LIMITS.fileBytes,totalBytes:ATTACHMENT_LIMITS.totalBytes,files:ATTACHMENT_LIMITS.files},...await centerData(env,synthetic,query.accountId)};
+  return {account,accounts,totalUnread,messages:page.messages.map(row=>messageView(row,hints.get(partner(row)))),total:page.total,offset:page.offset,limit:page.limit,query:{folder:query.view,q:query.q,filter:query.filter,sort:query.sort,category:query.category},counts,categories:MAIL_CATEGORIES,categoryCounts,deliveries,limits:{attachmentBytes:ATTACHMENT_LIMITS.fileBytes,totalBytes:ATTACHMENT_LIMITS.totalBytes,files:ATTACHMENT_LIMITS.files},...await centerData(env,synthetic,query.accountId)};
 }
 async function detailRow(env,id,synthetic){
   const row=await env.DB.prepare(`SELECT m.*,substr(m.text_body,1,600) text_preview,'' html_preview,s.read_at,s.flagged,s.work_folder,(SELECT COUNT(*) FROM mail_thread_links l WHERE l.message_id=m.id) reference_count FROM mail_messages m LEFT JOIN mail_message_state s ON s.message_id=m.id WHERE m.id=? AND m.synthetic=?`).bind(id,synthetic).first();
@@ -369,12 +371,17 @@ export function berlinClock(now=new Date()){
   return {day:`${parts.year}-${parts.month}-${parts.day}`,time:`${parts.hour}:${parts.minute}`};
 }
 export async function remindDueTasks(env,now=new Date()){
-  const clock=berlinClock(now);
-  const due=(await env.DB.prepare(`SELECT id FROM mail_tasks WHERE synthetic=0 AND done=0 AND remind=1 AND reminded_at IS NULL AND due_date IS NOT NULL AND due_time IS NOT NULL AND (due_date<? OR (due_date=? AND due_time<=?))`).bind(clock.day,clock.day,clock.time).all()).results;
-  if(!due.length)return 0;
-  await notifyOwner(env,'task').catch(()=>({sent:0,failed:0,removed:0}));
-  const at=new Date(now).toISOString();
-  await env.DB.batch(due.map(row=>env.DB.prepare('UPDATE mail_tasks SET reminded_at=? WHERE id=? AND reminded_at IS NULL').bind(at,row.id)));
+  const clock=berlinClock(now),at=new Date(now).toISOString(),stale=new Date(+now-10*60000).toISOString();
+  await env.DB.prepare("UPDATE mail_tasks SET reminder_state='unknown',reminder_error='Der letzte Push-Versuch wurde nicht abgeschlossen. Bitte prüfen und bei Bedarf erneut vormerken.',reminder_claim=NULL WHERE reminder_state='sending' AND reminder_attempt_at<?").bind(stale).run();
+  const claim=randomUUID();
+  // Claim before any provider await: overlapping runs cannot emit the same reminder twice.
+  await env.DB.prepare(`UPDATE mail_tasks SET reminder_state='sending',reminder_claim=?,reminder_attempt_at=?,reminder_error=NULL WHERE id IN
+    (SELECT id FROM mail_tasks WHERE synthetic=0 AND done=0 AND remind=1 AND reminded_at IS NULL AND reminder_state='scheduled' AND due_date IS NOT NULL AND due_time IS NOT NULL AND (due_date<? OR (due_date=? AND due_time<=?)) ORDER BY due_date,due_time LIMIT 100)`).bind(claim,at,clock.day,clock.day,clock.time).run();
+  const due=(await env.DB.prepare("SELECT id FROM mail_tasks WHERE reminder_claim=? AND done=0 AND remind=1").bind(claim).all()).results;if(!due.length)return 0;
+  let result;try{result=await notifyOwner(env,'task');}catch{result=null;}
+  const state=result?.sent>0?'accepted':result===null?'unknown':result.failed>0?'failed':'unavailable';
+  const detail=state==='accepted'?(result.failed>0?'Mindestens ein Push-Dienst hat die Meldung angenommen; weitere Geräte konnten nicht bestätigt werden.':null):state==='failed'?'Kein Push-Dienst hat die Meldung bestätigt. Geräteverbindung prüfen und erneut vormerken.':state==='unavailable'?'Kein erreichbares Push-Gerät eingerichtet. Meldungen in den Einstellungen aktivieren und erneut vormerken.':'Push-Ergebnis ist unklar. Geräte prüfen, bevor die Erinnerung erneut vorgemerkt wird.';
+  await env.DB.prepare('UPDATE mail_tasks SET reminder_state=?,reminder_error=?,reminded_at=?,reminder_claim=NULL WHERE reminder_claim=? AND done=0 AND remind=1').bind(state,detail,state==='accepted'?at:null,claim).run();
   return due.length;
 }
 export async function mailboxBackground(env){
