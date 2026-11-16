@@ -477,7 +477,15 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
   // ---------- Aktionen ----------
   function setSection(section){ui.section=section;railOpen=false;$('[data-cc]')?.classList.remove('cc-rail-open');try{localStorage.setItem('wg-cc-section',section);}catch{/* optional */}
     if(section==='mail'||section==='home'){list=[];listState='loading';drawMain();drawRail();return load().then(()=>{if(ui.section===section){drawMain();drawRail();drawStatus();}}).catch(error=>message(error.message,true));}
-    drawMain();drawRail();return Promise.resolve();}
+    drawMain();drawRail();
+    // Erinnerungsergebnisse schreibt die Hintergrundprüfung, nicht dieser Browser: beim Öffnen den gespeicherten Stand nachladen.
+    return section==='tasks'?refreshTasks():Promise.resolve();}
+  // Nur Zähler und Liste ersetzen: eine begonnene Eingabe und ihr Fokus bleiben erhalten.
+  async function refreshTasks(){
+    await refreshMeta();if(ui.section!=='tasks')return;
+    const fresh=root.ownerDocument.createElement('template');fresh.innerHTML=tasksHTML();
+    for(const selector of ['.cc-task-stats','[data-region="tasks"]']){const from=fresh.content.querySelector(selector),to=$(selector);if(from&&to)to.innerHTML=from.innerHTML;}
+  }
   // Ordnerwechsel startet wie in gängigen Mailprogrammen ohne alte Suche und Filter.
   function openFolder(folder){ui.category=null;ui.folder=folder;ui.query='';ui.filter='all';ui.openId=null;detail=null;selection.clear();selectMode=false;return setSection('mail');}
   async function openMessage(id,{markRead=true}={}){
