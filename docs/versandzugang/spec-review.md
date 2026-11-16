@@ -1,0 +1,13 @@
+# Spec-Review: lesender Versandzugang
+
+Geprüft: finaler Arbeitsdiff einschließlich neuer Dateien gegen die aufgelöste Basis `e5c413dbaf2d0ad9d163e0b61171aefeb4867347`; Anforderungen aus `docs/versandzugang/spec.md`. Ausschließlich unabhängige Spec-Achse. Keine Produktänderung, kein lokaler Server/Browser und keine echte Anbieteranfrage durch diesen Review.
+
+**Ergebnis: Keine verbleibende wesentliche Spec-Abweichung im geprüften Code gefunden.**
+
+- **Kriterien 1–2:** `readConnections` exportiert eine feste Statusauswahl, unterscheidet gespeicherte Prüfung von erneutem Anbieterabruf und behandelt unbekannte Zeitpunkte sowie fehlendes Mailboxschema ausdrücklich. Die Erstmailbereitschaft hängt nicht an `backgroundApproved` (`server/mcp-delivery.mjs:23–38`). Die paginierte Jobliste benennt ihre Abdeckung und trennt gespeicherte Anbieterannahme von ungeprüfter Zustellung; Empfänger, Inhalte und Providerreferenzen werden nicht ausgegeben (`:41–45`).
+- **Kriterien 3–5:** Die Einzelprüfung bindet den GET an einen vorhandenen sichtbaren Job und dessen ursprünglichen Empfänger. Sie meldet sicher getrennte Konfigurations-, Rechte-, Referenz-, Rate-Limit-, Antwort- und Ausfallzustände. `providerRequestMade` und `source` unterscheiden auch einen vorab verhinderten Abruf. Eine laufende Sperre oder Zuordnungsänderung unterdrückt das Ergebnis (`:47–84`). Bestehende Zustelltexte unterscheiden empfangenden Mailserver, Posteingang, Lesen und Mehrfachempfänger (`server/mail-delivery-status.mjs`).
+- **Kriterium 6:** Drei gezielte Lesewerkzeuge, weiterhin `panel:read`; nur die tatsächliche Anbieterprüfung ist als extern gekennzeichnet. `panel_profile` bleibt unverändert. Die kompakte Diagnose ergänzt das vorhandene Dashboard; Consent und Serverhinweis beschreiben den erweiterten Leseumfang (`server/mcp-tools.mjs:12–28,56–65`, `server/mcp-auth.mjs:93`).
+
+**Eigenständiger Nachweis:** 18/18 Fälle aus `mcp-delivery-integration` und `mcp-integration-regressions` bestanden, darunter echte Anwendungs-/OAuth-/JSON-RPC-Seams mit synthetischen GET-Antworten, unveränderten Geschäftstabellen, Redaction, Restriktionen und Widerruf während der Anbieterprüfung. Der zunächst gefundene Dashboardfehler bei fehlender Mailboxtabelle ist behoben und nachgeprüft. Diffprüfung sauber.
+
+**Abnahmegrenze zu Kriterien 7–8:** Vollständige finale CI, Hostinger-HTTPS-Release, Pluginpaketaktualisierung und tatsächlich im Host entdeckte/aufgerufene Werkzeuge müssen separat belegt werden. Der Codebericht beweist weder aktuelle Resend-Leseberechtigung noch reale Zustellung. Fehlender Host-Refresh oder Anbieterzugriff bleibt als konkreter Blocker zu benennen; ein erfolgreicher Profilabruf ersetzt diese Prüfungen nicht.
