@@ -13,12 +13,15 @@ async function setup(t){
 }
 test('MCP negotiates version, lists read-only tools and rejects unknown/write requests',async t=>{
  const f=await setup(t),init=await (await f.rpc('initialize',{protocolVersion:'2099-01-01'})).json();assert.equal(init.id,7);assert.equal(init.result.protocolVersion,'2025-06-18');
- const list=await (await f.rpc('tools/list')).json();assert.equal(list.result.tools.length,12);
+ const list=await (await f.rpc('tools/list')).json();assert.equal(list.result.tools.length,15);
  for(const tool of list.result.tools){assert.equal(tool.annotations.readOnlyHint,true);assert.equal(tool.annotations.destructiveHint,false);assert.deepEqual(tool.securitySchemes,[{type:'oauth2',scopes:['panel:read']}]);}
+ assert.deepEqual(list.result.tools.filter(tool=>tool.annotations.openWorldHint).map(tool=>tool.name),['panel_email_delivery_check']);
+ assert.deepEqual(list.result.tools.find(tool=>tool.name==='panel_email_delivery_check').inputSchema.required,['jobId']);
  assert.equal((await (await f.rpc('orders/delete')).json()).error.code,-32601);
  assert.equal((await (await f.rpc('tools/call',{name:'panel_delete',arguments:{}})).json()).error.code,-32602);
  assert.equal((await (await f.rpc('tools/call',{name:'panel_orders',arguments:{sql:'DELETE FROM orders'}})).json()).error.code,-32602);
  assert.equal((await (await f.rpc('tools/call',{name:'panel_orders',arguments:{constructor:'unexpected'}})).json()).error.code,-32602);
+ for(const args of [{},{jobId:''},{jobId:'x'.repeat(257)},{jobId:'known',providerId:'arbitrary'},{jobId:'known',url:'https://example.invalid'}])assert.equal((await (await f.rpc('tools/call',{name:'panel_email_delivery_check',arguments:args})).json()).error.code,-32602);
 });
 test('profile contains identity only; orders isolate wishes, proposals, confirmed appointments and secrets',async t=>{
  const f=await setup(t);await f.seed('000050',{source:{name:'Fixture',email:'fixture@example.test',vehicle:'Car',requestedDate:'2026-11-09',requestedTimeWindow:'Vormittags'},appointment:{start:'2026-11-09T09:00:00Z',end:'2026-11-09T10:00:00Z',duration:60},appointmentOptions:[{start:'2026-11-10T09:00:00Z'}],offer:{token:'never-leak',totalCents:20000},acceptance:{signature:'private-signature'},remoteHandover:{location:'secret-key-location'},assessment:{totalCents:10000}});

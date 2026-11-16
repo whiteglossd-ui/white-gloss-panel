@@ -18,22 +18,32 @@ const details={
 
 // A verified provider ID resolves an uncertain request without making it retryable.
 // The caller may persist state/detail while preserving the job and its provider ID.
-export async function checkMailDelivery(env,job,recipient){
-  need(job&&['unknown','sent'].includes(job.state)&&typeof job.provider_id==='string'&&job.provider_id.length>0&&job.provider_id.length<=256,'Für diese E-Mail liegt keine prüfbare Versandbestätigung vor.',409);
+export class MailDeliveryError extends AppError{
+  constructor(code,message,status=502){super(message,status);this.code=code;}
+}
+/** @param {{guard?:()=>void}} [options] */
+export async function checkMailDelivery(env,job,recipient,options={}){
+  if(!(job&&['unknown','sent'].includes(job.state)&&typeof job.provider_id==='string'&&job.provider_id.length>0&&job.provider_id.length<=256))throw new MailDeliveryError('not_checkable','Für diese E-Mail liegt keine prüfbare Versandbestätigung vor.',409);
   const expected=String(recipient??'').trim().toLowerCase();
-  need(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(expected),'Die Empfängeradresse für den Versandabgleich fehlt.',409);
-  const config=await configuration(env,['resendKey']);
-  need(config.resendKey,'Der Zugang zum E-Mail-Anbieter fehlt.',409);
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(expected))throw new MailDeliveryError('not_checkable','Die Empfängeradresse für den Versandabgleich fehlt.',409);
+  let config;try{config=await configuration(env,['resendKey']);}catch{throw new MailDeliveryError('credential_unreadable','Der Zugang zum E-Mail-Anbieter kann nicht sicher gelesen werden.',503);}
+  if(!config.resendKey)throw new MailDeliveryError('credential_missing','Der Zugang zum E-Mail-Anbieter fehlt.',409);
   let response;
+  options.guard?.();
   try{
     response=await fetch('https://api.resend.com/emails/'+encodeURIComponent(job.provider_id),{method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),headers:{Authorization:'Bearer '+config.resendKey}});
-  }catch{
-    throw new AppError('Der Zustellstatus konnte nicht gelesen werden. Der bisherige Versand bleibt unverändert.',502);
+  }catch(error){
+    throw new MailDeliveryError(['TimeoutError','AbortError'].includes(error?.name)?'provider_timeout':'provider_unavailable','Der Zustellstatus konnte nicht gelesen werden. Der bisherige Versand bleibt unverändert.');
   }
-  if(response.status===404)throw new AppError('Die Versandreferenz ist mit dem aktuellen Resend-Zugang nicht auffindbar. Älteren Anbieterzugang prüfen; die Zustellung bleibt unbestätigt.',404);
-  need(response.ok,'Der Zustellstatus konnte nicht gelesen werden. Der bisherige Versand bleibt unverändert.',502);
+  options.guard?.();
+  if([401,403].includes(response.status))throw new MailDeliveryError('provider_read_forbidden','Der vorhandene Resend-Zugang erlaubt diese Zustellprüfung nicht. Leseberechtigung beim Anbieter prüfen.');
+  if(response.status===404)throw new MailDeliveryError('provider_not_found','Die Versandreferenz ist mit dem aktuellen Resend-Zugang nicht auffindbar. Älteren Anbieterzugang prüfen; die Zustellung bleibt unbestätigt.',404);
+  if(response.status===429)throw new MailDeliveryError('provider_rate_limited','Der Versanddienst begrenzt derzeit Statusabfragen. Später erneut lesend prüfen.');
+  if(!response.ok)throw new MailDeliveryError('provider_unavailable','Der Zustellstatus konnte nicht gelesen werden. Der bisherige Versand bleibt unverändert.');
   const remote=await response.json().catch(()=>null);
-  need(remote?.id===job.provider_id&&Array.isArray(remote.to)&&remote.to.some(value=>typeof value==='string'&&value.trim().toLowerCase()===expected),'Die Anbieterantwort gehört nicht eindeutig zu dieser E-Mail und Empfängeradresse.',409);
+  options.guard?.();
+  if(!remote||typeof remote!=='object'||Array.isArray(remote))throw new MailDeliveryError('invalid_provider_response','Der Versanddienst hat keine gültige Statusantwort geliefert.',409);
+  if(!(remote.id===job.provider_id&&Array.isArray(remote.to)&&remote.to.some(value=>typeof value==='string'&&value.trim().toLowerCase()===expected)))throw new MailDeliveryError('provider_mismatch','Die Anbieterantwort gehört nicht eindeutig zu dieser E-Mail und Empfängeradresse.',409);
   const providerStatus=typeof remote.last_event==='string'&&Object.hasOwn(details,remote.last_event)?remote.last_event:'unknown';
   const multipleRecipients=remote.to.length>1||(Array.isArray(remote.cc)&&remote.cc.length>0)||(Array.isArray(remote.bcc)&&remote.bcc.length>0);
   const detail=(details[providerStatus]??'Der Versanddienst kennt die E-Mail, meldet aber keinen eindeutigen Zustellstatus. Keine neue E-Mail auslösen.')+(multipleRecipients?' Diese E-Mail hat mehrere Empfänger; der letzte Anbieterstatus belegt nicht die Zustellung an jeden Einzelnen.':'');
