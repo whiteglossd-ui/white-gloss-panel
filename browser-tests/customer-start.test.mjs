@@ -33,8 +33,8 @@ async function configureReceipt(t,f){
 async function intake(f,input){
   const response=await f.app.fetch(new Request(f.origin+'/api/website/intake',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+secret},body:JSON.stringify({inquiry:input})}));
   assert.equal(response.status,200);const result=await response.json();assert.equal(result.saved,true);assert.equal(result.emailStatus,'accepted','provider acceptance is distinct from delivery');
-  const row=await f.env.DB.prepare('SELECT data FROM orders WHERE website_id=?').bind(input.id).first();assert.ok(row);
-  return JSON.parse(row.data);
+  const row=await f.env.DB.prepare('SELECT id FROM orders WHERE website_id=?').bind(String(input.id)).first();assert.ok(row);
+  const order=await getOrder(f.env,row.id);assert.equal(order.wg,result.reference,'the receipt and saved inquiry share the same reference');return order;
 }
 
 function accessURL(mail,origin,setup){
@@ -60,7 +60,8 @@ async function choosePassword(f,url,target,value=password,onForm){
   await page.getByLabel('Neues Passwort',{exact:true}).fill(value);await page.getByLabel('Passwort wiederholen',{exact:true}).fill(value);
   const saved=page.waitForResponse(response=>new URL(response.url()).pathname==='/auth/customer/password'&&response.request().method()==='POST');
   await page.getByRole('button',{name:'Passwort speichern und weiter',exact:true}).click();const response=await saved;assert.equal(response.status(),200);
-  assert.equal((await response.json()).returnTo,target);await page.waitForURL(f.origin+target);await page.locator('.portal-hero').waitFor();
+  const result=f.requests.filter(request=>request.path==='/auth/customer/password').at(-1)?.authResult;
+  assert.equal(result?.status,200);assert.equal(result.returnTo,target);await page.waitForURL(f.origin+target);await page.locator('.portal-hero').waitFor();
 }
 
 async function capture(f,width,step){
