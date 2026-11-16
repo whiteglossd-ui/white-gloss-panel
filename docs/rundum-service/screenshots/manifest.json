@@ -1,0 +1,39 @@
+{
+  "repository": "White-Gloss/white-gloss-panel",
+  "head": "10972fce488c960662e1d7fcd6e88bdbe57b8c96",
+  "run": 43667921311,
+  "browserJob": 132671348250,
+  "scope": "synthetische Konten, Viewport-Emulation, keine echten Geräte/Kundendaten",
+  "images": [
+    {
+      "name": "passwort-mobil.jpg",
+      "source": "review-rundum-320-password.jpg",
+      "bytes": 21964,
+      "sha256": "c5227ccec99fe4601590fd2420660893b3f23bc8689e83a4ec784dbec2213975"
+    },
+    {
+      "name": "passwort-desktop.jpg",
+      "source": "review-rundum-1440-password.jpg",
+      "bytes": 33000,
+      "sha256": "c2823ce5ed712db6dc6df52badbd7a3a3fb4bbec21e041bd7eb8ad62c9b2fa20"
+    },
+    {
+      "name": "fotos-mobil.jpg",
+      "source": "review-rundum-320-protected-photo.jpg",
+      "bytes": 31520,
+      "sha256": "ddbfa8cbe36862494a2e2aad973d5e0a856c1deef8fc3f5d17ff0b0761a720ea"
+    },
+    {
+      "name": "fotos-desktop.jpg",
+      "source": "review-rundum-1440-protected-photo.jpg",
+      "bytes": 76289,
+      "sha256": "9050a4e9bb3348c5a955e2cacd9bc63675c5917c4ca48ee62a6e7ab885f7d8f0"
+    },
+    {
+      "name": "link-bereits-verwendet.png",
+      "source": "AUTH002-receipt-setup-webkit-390.png",
+      "bytes": 62267,
+      "sha256": "be27cd16ed60f09da7a9d8d5f29b32baa8de5f29e72ce740a9a320e5d2ba1d0d"
+    }
+  ]
+}
