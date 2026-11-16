@@ -8,6 +8,7 @@ import {bookingPhotos,syncBookingPhotos,bookingPhotoSchema} from './booking-phot
 import {protocolMailSchema,protocolQueueStatements,deliverProtocol,pendingProtocolMails,protocolDownload} from './protocol-mail.mjs';
 import {recordOperationIssue,assertRecordOperation,assertCurrentRecordOperation} from '../src/record-compat.mjs';
 import {checkMailDelivery} from './mail-delivery-status.mjs';
+import {reviewMailInfo,sendReviewMail} from './review-mail.mjs';
 export async function providerSchema(env){await bookingPhotoSchema(env);await protocolMailSchema(env);await qontoSchema(env);await env.DB.prepare('CREATE TABLE IF NOT EXISTS runtime_locks(name TEXT PRIMARY KEY,owner TEXT NOT NULL,expires_at INTEGER NOT NULL)').run();}
 /** @param {RequestInit & {beforeSend?:()=>void}} options */
 async function providerJSON(url,options={}){const {beforeSend,...requestOptions}=options;if(beforeSend)beforeSend();const result=await fetch(url,{...requestOptions,redirect:'manual',signal:AbortSignal.timeout(20000)});const data=await result.json().catch(()=>null);if(!result.ok)throw new AppError('Anbieteranfrage nicht bestätigt: HTTP '+result.status,502);need(data&&typeof data==='object','Anbieterergebnis ist nicht lesbar.',502);return data;}
@@ -97,7 +98,7 @@ async function reconcile(env,order){
   return current;
 }
 export const providerOperations={
-  qontoCheck,qontoNumberCheck,invoiceInfo,invoiceDownload,invoicePDF,invoicePortalView,pdfResponse,
+  qontoCheck,qontoNumberCheck,invoiceInfo,invoiceDownload,invoicePDF,invoicePortalView,pdfResponse,reviewMailInfo,
   protocolQueue:protocolQueueStatements,
   protocolDelivery:deliverProtocol,
   protocolDownload,
@@ -110,6 +111,7 @@ export const providerOperations={
     if(action==='invoiceSync')return withDetail(await syncQontoInvoice(env,order),'Zahlstatus mit Qonto abgeglichen.');
     if(action==='invoiceMarkPaid')return withDetail(await qontoMarkPaid(env,order),'Rechnung in Qonto als bezahlt markiert.');
     if(action==='invoiceMail'){const result=await resendInvoiceMail(env,order);return withDetail(order,result.message);}
+    if(action==='reviewMail'){const result=await sendReviewMail(env,order,input);return {...await orderDetail(env,order.id),...result};}
     if(action==='invoiceReminder'){const result=await sendReminderNow(env,order);return withDetail(order,result.message);}
     throw new AppError('Unbekannte Anbieteraktion.');},
   async background(env){

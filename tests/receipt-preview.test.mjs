@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {JSDOM} from 'jsdom';
+import {openReceiptPreview} from '../public/receipt-preview.js';
+const path='/api/accounting/document/00000000-0000-4000-8000-000000000001',tick=()=>new Promise(resolve=>setTimeout(resolve,0));
+function fixture(t,{pdfViewer=false}={}){
+ const dom=new JSDOM('<main><button id="open">Original öffnen</button></main>',{url:'https://panel.example.invalid/#finance-receipts'}),w=dom.window;
+ w.HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','');};w.HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');this.dispatchEvent(new w.Event('close'));};
+ Object.defineProperty(w.navigator,'pdfViewerEnabled',{value:pdfViewer,configurable:true});
+ const descriptors=[];for(const [key,value] of Object.entries({window:w,document:w.document})){descriptors.push([key,Object.getOwnPropertyDescriptor(globalThis,key)]);Object.defineProperty(globalThis,key,{value,configurable:true,writable:true});}
+ const opener=w.document.querySelector('#open'),dialog=()=>w.document.querySelector('.receipt-preview');
+ const errors=[];w.addEventListener('error',event=>errors.push(event.error??event.message));
+ t.after(()=>{dialog()?.close();dom.window.close();for(const [key,descriptor] of descriptors)if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key];assert.deepEqual(errors,[]);});return {w,opener,dialog,open:(extra={})=>openReceiptPreview({url:path,mime:'image/png',name:'Beleg.png',opener,...extra})};
+}
+for(const method of ['button','cancel','close','back','navigation','removed source'])test(`private receipt ${method} closes cleanly and can reopen`,async t=>{
+ const f=fixture(t);f.open();const image=f.dialog().querySelector('img');assert.equal(image.getAttribute('src'),path);image.dispatchEvent(new f.w.Event('load'));
+ if(method==='button')f.dialog().querySelector('[data-receipt-close]').click();
+ else if(method==='cancel')f.dialog().dispatchEvent(new f.w.Event('cancel',{cancelable:true}));
+ else if(method==='close')f.dialog().close();
+ else if(method==='back')f.w.dispatchEvent(new f.w.PopStateEvent('popstate'));
+ else if(method==='navigation')f.w.dispatchEvent(new f.w.HashChangeEvent('hashchange'));
+ else f.opener.remove();
+ await tick();assert.equal(f.dialog(),null);assert.equal(image.hasAttribute('src'),false);assert.equal(image.isConnected,false);
+ if(f.opener.isConnected){assert.equal(f.w.document.activeElement,f.opener);f.open();assert.ok(f.dialog());}
+});
+test('PDF without a browser viewer stays in the panel with an explicit download',t=>{
+ const f=fixture(t);f.open({mime:'application/pdf',name:'Rechnung.pdf'});assert.equal(f.dialog().querySelector('iframe'),null);
+ const download=f.dialog().querySelector('[data-receipt-download]');assert.equal(download.target,'');assert.equal(download.download,'Rechnung.pdf');assert.equal(download.getAttribute('href'),path);assert.match(f.dialog().textContent,/keine sichere PDF-Vorschau/);
+});
+test('PDF preview is restricted to an authenticated same-origin URL and keeps a fallback after frame load',t=>{
+ const f=fixture(t,{pdfViewer:true});f.open({url:path+'?test=true',mime:'application/pdf',name:'Test.pdf'});const frame=f.dialog().querySelector('iframe');
+ assert.equal(frame.getAttribute('src'),path+'?test=true&preview=1');assert.equal(frame.getAttribute('sandbox'),'allow-same-origin');assert.equal(frame.referrerPolicy,'no-referrer');
+ frame.dispatchEvent(new f.w.Event('load'));assert.match(f.dialog().textContent,/Bei leerer Vorschau/);assert.ok(f.dialog().querySelector('[data-receipt-download]'));
+});
+test('untrusted URLs, arbitrary paths and unsupported types cannot become a receipt viewer',t=>{
+ const f=fixture(t);for(const url of ['https://evil.invalid'+path,'//evil.invalid'+path,'javascript:alert(1)','/api/settings',path+'?redirect=https://evil.invalid',path+'#script'])assert.throws(()=>f.open({url}),/Belegadresse/);
+ assert.throws(()=>f.open({mime:'text/html'}),/Dateiformat/);assert.equal(f.dialog(),null);
+});
+test('image failures remain recoverable and filenames are text, not markup',t=>{
+ const f=fixture(t);f.open({name:'<img src=x onerror=alert(1)>'});assert.equal(f.dialog().querySelector('h2').textContent,'<img src=x onerror=alert(1)>');assert.equal(f.dialog().querySelector('h2 img'),null);
+ f.dialog().querySelector('img').dispatchEvent(new f.w.Event('error'));assert.match(f.dialog().querySelector('[role=status]').textContent,/nicht geladen/);assert.ok(f.dialog().querySelector('[data-receipt-download]'));
+});
+test('opening another receipt releases the previous media and dialog',t=>{
+ const f=fixture(t);f.open();const previous=f.dialog(),image=previous.querySelector('img');f.open({name:'Zweiter Beleg.png'});
+ assert.equal(previous.isConnected,false);assert.equal(image.hasAttribute('src'),false);assert.equal(f.w.document.querySelectorAll('.receipt-preview').length,1);assert.equal(f.dialog().querySelector('h2').textContent,'Zweiter Beleg.png');
+});

@@ -35,6 +35,17 @@ Header `x-panel-commit`, die Anmeldeseite und die Paneldateien gegen das Release
 Eine eigene Prüfung des Servers durch den Cloud-Agenten ist nicht möglich: Dessen Umgebung
 erreicht `panel.white-gloss.de` nicht (HTTP 403 durch die Netzwerkrichtlinie, 03.11.2026).
 
+**Stand 16.11.2026: automatischer Merge.** Ein Merge über „Auto-merge validated PRs“
+erfolgt mit dem Workflow-Token (`merged_by: github-actions[bot]`). Für solche Ereignisse
+startet GitHub keinen `push`-Lauf. Bei #103 und #102 liefen deshalb auf `main` weder die
+Prüfungen noch der Releasejob, bis ein Lauf von Hand gestartet wurde; #105 wurde vom
+Betreiber gemergt und regulär veröffentlicht. Der Workflow **Release after auto-merge**
+(`scripts/release-after-auto-merge.mjs`) wartet nach erfolgreichen PR-Prüfungen bis zu
+drei Minuten auf diesen Merge und stößt dann „Panel checks“ auf `main` per
+`workflow_dispatch` an. Er veröffentlicht selbst nichts und wirkt erst, sobald er auf
+`main` liegt. Nicht abgedeckt ist ein automatischer Merge, der erst später freigegeben
+wird: dann „Panel checks“ auf `main` von Hand starten.
+
 Die folgenden Abschnitte beschreiben die Einrichtung vom 25.10.2026. Der Releaseweg
 verwendet den vorhandenen VPS und verändert weder DNS noch die Hauptwebsite. Caddy in Docker bleibt unverändert; der Release wechselt nur den versionierten
 Panelstand unter `/srv/white-gloss-panel/releases` und startet den Paneldienst neu.

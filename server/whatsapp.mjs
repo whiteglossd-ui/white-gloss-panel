@@ -9,6 +9,7 @@ import {notifyOwner} from './push.mjs';
 import {readLimitedPhoto} from './booking-photos.mjs';
 import {assertRecordOperation} from '../src/record-compat.mjs';
 import {whatsappReplySchema,customerReplyTime,deliveryStatements,replyAvailability,outgoingReplyViews,sendWhatsAppReply,WhatsAppReplyNotSentError} from './whatsapp-replies.mjs';
+import {whatsappDocumentSchema,eligibleWhatsAppDocument,whatsappDocumentView,whatsappDocumentSource,saveWhatsAppDocumentSource,importWhatsAppDocument,processWhatsAppDocumentQueue} from './whatsapp-documents.mjs';
 
 const ROOT='/api/whatsapp',WEBHOOK=ROOT+'/webhook';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -80,7 +81,7 @@ export async function whatsappSchema(env){
   await env.DB.batch(tables.map(sql=>env.DB.prepare(sql)));
   const columns=(await env.DB.prepare('PRAGMA table_info(whatsapp_messages)').all()).results.map(column=>column.name);
   for(const column of ['media_id','media_mime','media_name','media_sha256'])if(!columns.includes(column))await env.DB.prepare('ALTER TABLE whatsapp_messages ADD COLUMN '+column+' TEXT').run();
-  await whatsappReplySchema(env);
+  await whatsappReplySchema(env);await whatsappDocumentSchema(env);
 }
 function safeEqual(left,right){const a=Buffer.from(String(left??'')),b=Buffer.from(String(right??''));return a.length===b.length&&timingSafeEqual(a,b);}
 async function bodyJSON(request,maximum=16000){
@@ -231,7 +232,7 @@ export async function handleWhatsAppWebhook(env,request){
   }
   return response({error:'Methode nicht erlaubt.'},405);
 }
-function messageView(row){return {id:row.id,providerMessageId:row.provider_message_id,direction:'incoming',profileName:row.profile_name,messageType:row.message_type,body:row.body,sentAt:row.sent_at,receivedAt:row.received_at,hasMedia:Boolean(row.media_id),mediaMime:row.media_mime??'',mediaName:row.media_name??'',assignedOrderId:row.assigned_order_id??null};}
+function messageView(row){return {id:row.id,providerMessageId:row.provider_message_id,direction:'incoming',profileName:row.profile_name,messageType:row.message_type,body:row.body,sentAt:row.sent_at,receivedAt:row.received_at,hasMedia:Boolean(row.media_id),receiptEligible:eligibleWhatsAppDocument(row),mediaMime:row.media_mime??'',mediaName:row.media_name??'',assignedOrderId:row.assigned_order_id??null};}
 function suggestionView(row){return {id:row.id,conversationKey:row.conversation_key,sourceHash:row.source_hash,model:row.model,result:JSON.parse(row.result_json),createdAt:row.created_at,decisionOrderId:row.order_id??null};}
 async function inbox(env,synthetic,conversationKey=''){
   const row=await env.DB.prepare('SELECT * FROM whatsapp_settings WHERE id=1').first(),policy=reviewPolicy(env);
@@ -248,6 +249,10 @@ async function inbox(env,synthetic,conversationKey=''){
     need(result.conversations.some(item=>item.conversationKey===conversationKey),'WhatsApp-Unterhaltung nicht gefunden.',404);
     result.messages=(await env.DB.prepare(`SELECT m.*,(SELECT a.order_id FROM whatsapp_media_assignments a WHERE a.message_id=m.id ORDER BY a.created_at LIMIT 1) assigned_order_id
       FROM whatsapp_messages m WHERE m.synthetic=? AND m.conversation_key=? ORDER BY m.sent_at DESC,m.received_at DESC,m.rowid DESC LIMIT 500`).bind(synthetic,conversationKey).all()).results.reverse().map(messageView);
+    const receipts=(await env.DB.prepare('SELECT j.* FROM whatsapp_document_imports j JOIN whatsapp_messages m ON m.id=j.message_id WHERE m.synthetic=? AND m.conversation_key=?').bind(synthetic,conversationKey).all()).results;
+    const receiptMap=new Map(receipts.map(item=>[item.message_id,whatsappDocumentView(item)]));
+    result.messages=result.messages.map(item=>({...item,receiptImport:receiptMap.get(item.id)??null}));
+    const selected=result.conversations.find(item=>item.conversationKey===conversationKey);result.receiptSource=await whatsappDocumentSource(env,synthetic,row?.phone_number_id??'',selected.senderPhone);
     result.messages=[...result.messages,...await outgoingReplyViews(env,conversationKey,synthetic)].sort((a,b)=>a.sentAt.localeCompare(b.sentAt)||a.receivedAt.localeCompare(b.receivedAt)).slice(-500);
     result.suggestions=(await env.DB.prepare('SELECT s.*,d.order_id FROM whatsapp_suggestions s LEFT JOIN whatsapp_decisions d ON d.suggestion_id=s.id WHERE s.synthetic=? AND s.conversation_key=? ORDER BY s.created_at DESC LIMIT 20').bind(synthetic,conversationKey).all()).results.map(suggestionView);
   }
@@ -348,6 +353,14 @@ async function assignMedia(env,input,synthetic){
   }catch(error){await env.BUCKET.delete(id);const existing=await env.DB.prepare('SELECT * FROM whatsapp_media_assignments WHERE message_id=?').bind(message.id).first();if(existing){need(existing.order_id===order.id,'Dieses Foto ist bereits einem anderen Auftrag zugeordnet.',409);return {ok:true,duplicate:true,orderId:existing.order_id,assetId:existing.asset_id};}throw error;}
   return {ok:true,orderId:order.id,assetId:id};
 }
+async function documentConfig(env){
+  const {row,accessToken}=await credentials(env);need(row.verified_at,'WhatsApp-Verbindung zuerst erfolgreich prüfen.',409);return {phoneNumberId:row.phone_number_id,graphVersion:row.graph_version,accessToken};
+}
+export async function processWhatsAppDocumentImports(env){
+  if(reviewPolicy(env))return {processed:0,imported:0,failed:0,unavailable:true};
+  const row=await env.DB.prepare('SELECT verified_at FROM whatsapp_settings WHERE id=1').first();if(!row?.verified_at)return {processed:0,imported:0,failed:0,unavailable:true};
+  return processWhatsAppDocumentQueue(env,()=>documentConfig(env));
+}
 export async function handleWhatsApp(env,request,isOwner){
   const url=new URL(request.url),path=url.pathname;if(path!==ROOT&&!path.startsWith(ROOT+'/'))return null;need(isOwner,'Nur für den Betreiber vorgesehen.',403);
   const policy=reviewPolicy(env);
@@ -361,6 +374,8 @@ export async function handleWhatsApp(env,request,isOwner){
     try{return response(await sendWhatsAppReply(env,await bodyJSON(request),synthetic,()=>credentials(env,{outbound:true})));}
     catch(error){if(error instanceof WhatsAppReplyNotSentError)return response({error:error.message,notSent:true},error.status);throw error;}
   }
+  if(request.method==='POST'&&path===ROOT+'/documents/source')return response(await saveWhatsAppDocumentSource(env,await bodyJSON(request),synthetic,await documentConfig(env)));
+  if(request.method==='POST'&&path===ROOT+'/documents/import')return response(await importWhatsAppDocument(env,await bodyJSON(request),synthetic,()=>documentConfig(env)));
   if(request.method==='POST'&&path===ROOT+'/analyze')return response(await analyze(env,await bodyJSON(request,20000),synthetic));
   if(request.method==='POST'&&path===ROOT+'/apply')return response(await applySuggestion(env,await bodyJSON(request,30000),synthetic));
   if(request.method==='POST'&&path===ROOT+'/media/assign')return response(await assignMedia(env,await bodyJSON(request),synthetic));

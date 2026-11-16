@@ -1,9 +1,10 @@
 // Veränderliche Arbeitsmetadaten des Communication Centers. Originalnachweise
 // bleiben in mailbox.mjs unverändert; Ordner sind bewusst lokale CRM-Ordner.
 import {createHash,randomUUID} from 'node:crypto';
-import {need,text,AppError} from '../src/domain.mjs';
+import {need,text,AppError,berlinISO} from '../src/domain.mjs';
 import {assistantCredentials,completeAssistant} from './assistant.mjs';
 import {sanitizeComposeHtml} from './mail-html.mjs';
+import {MAIL_CATEGORIES,MAIL_CATEGORY_SQL,MAIL_CATEGORY_ELIGIBLE} from './mail-categories.mjs';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const SYSTEM_FOLDERS=new Set(['INBOX','Sent','Archive','Spam','Trash']);
@@ -50,7 +51,7 @@ export async function mailCenterSchema(env){
   ].map(sql=>env.DB.prepare(sql)));
   await addColumns(env,'mail_drafts',[['account_id','INTEGER NOT NULL DEFAULT 1'],['order_id','TEXT'],['cc',"TEXT NOT NULL DEFAULT ''"],['bcc',"TEXT NOT NULL DEFAULT ''"],['html_body',"TEXT NOT NULL DEFAULT ''"],['attachments_json',"TEXT NOT NULL DEFAULT '[]'"],['mode',"TEXT NOT NULL DEFAULT 'new'"]]);
   await addColumns(env,'mail_notes',[['customer_id','TEXT'],['pinned','INTEGER NOT NULL DEFAULT 0']]);
-  await addColumns(env,'mail_tasks',[['due_time','TEXT'],['remind','INTEGER NOT NULL DEFAULT 0'],['reminded_at','TEXT']]);
+  await addColumns(env,'mail_tasks',[['due_time','TEXT'],['remind','INTEGER NOT NULL DEFAULT 0'],['reminded_at','TEXT'],['task_type',"TEXT NOT NULL DEFAULT 'task'"],['reminder_state',"TEXT NOT NULL DEFAULT 'scheduled'"],['reminder_error','TEXT'],['reminder_claim','TEXT'],['reminder_attempt_at','TEXT']]);
 }
 
 export async function centerData(env,synthetic,accountId=null){
@@ -58,7 +59,7 @@ export async function centerData(env,synthetic,accountId=null){
   const notes=(await env.DB.prepare(`SELECT n.*,o.wg,o.status order_status,m.subject,c.data customer_data FROM mail_notes n LEFT JOIN orders o ON o.id=n.order_id LEFT JOIN mail_messages m ON m.id=n.message_id LEFT JOIN customers c ON c.id=n.customer_id
     WHERE n.synthetic=? ORDER BY n.pinned DESC,n.updated_at DESC LIMIT 500`).bind(synthetic).all()).results.map(row=>{const customer=json(row.customer_data,null);return {id:row.id,body:row.body,orderId:row.order_id,wg:row.wg,orderStatus:row.order_status,messageId:row.message_id,subject:row.subject,customerId:row.customer_id,customerName:customer?customer.name||customer.company||'Kunde':null,pinned:row.pinned===1,createdAt:row.created_at,updatedAt:row.updated_at};});
   const drafts=(await env.DB.prepare('SELECT * FROM mail_drafts WHERE synthetic=? AND (? IS NULL OR account_id=?) ORDER BY updated_at DESC LIMIT 200').bind(synthetic,accountId,accountId).all()).results.map(draftView);
-  const tasks=(await env.DB.prepare(`SELECT t.*,o.wg FROM mail_tasks t LEFT JOIN orders o ON o.id=t.order_id WHERE t.synthetic=? ORDER BY t.done ASC,t.important DESC,COALESCE(t.due_date,'9999-12-31'),COALESCE(t.due_time,'99:99'),t.updated_at DESC LIMIT 500`).bind(synthetic).all()).results.map(row=>({id:row.id,title:row.title,body:row.body,due:row.due_date,time:row.due_time,remind:row.remind===1,done:row.done===1,important:row.important===1,orderId:row.order_id,wg:row.wg,messageId:row.message_id,createdAt:row.created_at,updatedAt:row.updated_at}));
+  const tasks=(await env.DB.prepare(`SELECT t.*,o.wg FROM mail_tasks t LEFT JOIN orders o ON o.id=t.order_id WHERE t.synthetic=? ORDER BY t.done ASC,t.important DESC,COALESCE(t.due_date,'9999-12-31'),COALESCE(t.due_time,'99:99'),t.updated_at DESC LIMIT 500`).bind(synthetic).all()).results.map(row=>({id:row.id,title:row.title,body:row.body,due:row.due_date,time:row.due_time,type:row.task_type,remind:row.remind===1,reminderState:row.done===1?'done':row.remind!==1?'off':row.reminded_at?'accepted':row.reminder_state,reminderError:row.reminder_error,remindedAt:row.reminded_at,reminderAttemptAt:row.reminder_attempt_at,done:row.done===1,important:row.important===1,orderId:row.order_id,wg:row.wg,messageId:row.message_id,createdAt:row.created_at,updatedAt:row.updated_at}));
   return {folders,notes,drafts,tasks};
 }
 function draftView(row){return {id:row.id,accountId:row.account_id,orderId:row.order_id??null,to:row.recipient,cc:row.cc??'',bcc:row.bcc??'',subject:row.subject,text:row.body,html:row.html_body??'',attachments:json(row.attachments_json,[]),mode:row.mode??'new',replyTo:row.reply_to,createdAt:row.created_at,updatedAt:row.updated_at};}
@@ -80,13 +81,15 @@ async function crmAddresses(env,synthetic){
 }
 export function listQuery(params){
   const view=params.get('folder')||'all',q=text(params.get('q'),200).toLowerCase(),filter=params.get('filter')||'all',sort=params.get('sort')||'newest';
+  const category=params.get('category')||null;need(category===null||MAIL_CATEGORIES.some(item=>item.id===category),'E-Mail-Kategorie ist ungültig.');
   const offset=Math.max(0,Math.min(100000,Number.parseInt(params.get('offset')??'0',10)||0)),limit=Math.max(1,Math.min(100,Number.parseInt(params.get('limit')??'50',10)||50));
   need(VIEWS.has(view)||view.length<=60,'Ordner ist ungültig.');need(['all','unread','flagged','attachments','crm'].includes(filter),'Filter ist ungültig.');need(['newest','oldest','sender'].includes(sort),'Sortierung ist ungültig.');
-  return {view,q,filter,sort,offset,limit};
+  return {view,q,filter,sort,offset,limit,category};
 }
-export async function listMessages(env,synthetic,{view,q,filter,sort,offset,limit,accountId=null}){
+export async function listMessages(env,synthetic,{view,q,filter,sort,offset,limit,accountId=null,category=null}){
   if(!VIEWS.has(view))need(await env.DB.prepare('SELECT id FROM mail_folders WHERE name=?').bind(view).first(),'Ordner nicht gefunden.',404);
   const [folderSql,folderValues]=viewClause(view),where=['m.synthetic=?',folderSql],values=[synthetic,...folderValues];
+  if(category){where.push(MAIL_CATEGORY_ELIGIBLE,`(${MAIL_CATEGORY_SQL})=?`);values.push(category);}
   if(accountId!==null){where.push('m.account_id=?');values.push(accountId);}
   for(const term of q.split(/\s+/).filter(Boolean).slice(0,6)){where.push(`instr(${fold("m.subject||' '||m.from_name||' '||m.from_address||' '||m.to_json||' '||COALESCE(m.cc_json,'')||' '||m.text_body")},?)>0`);values.push(term);}
   if(filter==='unread')where.push("m.direction='INBOUND' AND s.read_at IS NULL");
@@ -174,23 +177,27 @@ export async function saveNote(env,input,synthetic){
 export async function deleteNote(env,input,synthetic){need(UUID.test(input.id??''),'Notiz nicht gefunden.',404);await env.DB.prepare('DELETE FROM mail_notes WHERE id=? AND synthetic=?').bind(input.id,synthetic).run();return {ok:true};}
 
 export async function saveTask(env,input,synthetic){
-  const title=text(input.title,200);need(title,'Aufgabentitel fehlt.');const id=input.id?text(input.id,36):randomUUID();need(UUID.test(id),'Aufgaben-ID ist ungültig.');
-  const body=text(input.body??'',10000),due=input.due===undefined?null:input.due?text(input.due,10):null,orderId=input.orderId?text(input.orderId,36):null,messageId=input.messageId?text(input.messageId,36):null;
-  need(!due||/^\d{4}-\d{2}-\d{2}$/.test(due),'Fälligkeit ist ungültig.');need(!orderId||UUID.test(orderId),'Auftragsverknüpfung ist ungültig.');need(!messageId||UUID.test(messageId),'E-Mail-Verknüpfung ist ungültig.');
+  const id=input.id?text(input.id,36):randomUUID();need(UUID.test(id),'Aufgaben-ID ist ungültig.');
+  const old=await env.DB.prepare('SELECT * FROM mail_tasks WHERE id=? AND synthetic=?').bind(id,synthetic).first();if(input.id)need(old,'Aufgabe nicht gefunden.',404);
+  const title=text(input.title===undefined?old?.title:input.title,200);need(title,'Aufgabentitel fehlt.');
+  const body=text(input.body===undefined?old?.body:input.body,10000),dueDate=input.due===undefined?old?.due_date??null:input.due?text(input.due,10):null,dueTime=input.time===undefined?old?.due_time??null:input.time?text(input.time,5):null;
+  need(!dueDate||(/^\d{4}-\d{2}-\d{2}$/.test(dueDate)&&Number.isFinite(Date.parse(dueDate+'T12:00:00Z'))&&new Date(dueDate+'T12:00:00Z').toISOString().slice(0,10)===dueDate),'Fälligkeit ist ungültig.');
+  need(!dueTime||/^([01]\d|2[0-3]):[0-5]\d$/.test(dueTime),'Uhrzeit ist ungültig.');
+  const type=text(input.type===undefined?old?.task_type??'task':input.type,30);need(['task','call','appointment','followup'].includes(type),'Aufgabentyp ist ungültig.');
+  const orderId=input.orderId===undefined?old?.order_id??null:input.orderId?text(input.orderId,36):null,messageId=input.messageId===undefined?old?.message_id??null:input.messageId?text(input.messageId,36):null;
+  need(!orderId||UUID.test(orderId),'Auftragsverknüpfung ist ungültig.');need(!messageId||UUID.test(messageId),'E-Mail-Verknüpfung ist ungültig.');
   if(orderId)need(await env.DB.prepare('SELECT id FROM orders WHERE id=? AND synthetic=?').bind(orderId,synthetic).first(),'Auftrag nicht gefunden.',404);
   if(messageId)need(await ownMessage(env,messageId,synthetic),'E-Mail nicht gefunden.',404);
-  const at=new Date().toISOString(),old=await env.DB.prepare('SELECT * FROM mail_tasks WHERE id=? AND synthetic=?').bind(id,synthetic).first();if(input.id)need(old,'Aufgabe nicht gefunden.',404);
-  const dueDate=input.due===undefined?old?.due_date??null:due,dueTime=input.time===undefined?old?.due_time??null:input.time?text(input.time,5):null;
-  need(!dueTime||/^([01]\d|2[0-3]):[0-5]\d$/.test(dueTime),'Uhrzeit ist ungültig.');
   const done=input.done===undefined?old?.done??0:input.done===true?1:0,important=input.important===undefined?old?.important??0:input.important===true?1:0,remind=input.remind===undefined?old?.remind??0:input.remind===true?1:0;
-  if(remind)need(dueDate&&dueTime,'Für die Erinnerung fehlen Datum und Uhrzeit.');
-  const changed=dueDate!==(old?.due_date??null)||dueTime!==(old?.due_time??null)||remind!==(old?.remind??0);
-  const remindedAt=changed?null:old?.reminded_at??null;
-  await env.DB.prepare(`INSERT INTO mail_tasks(id,synthetic,title,body,due_date,due_time,remind,reminded_at,done,important,order_id,message_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-    ON CONFLICT(id) DO UPDATE SET title=excluded.title,body=excluded.body,due_date=excluded.due_date,due_time=excluded.due_time,remind=excluded.remind,reminded_at=excluded.reminded_at,done=excluded.done,important=excluded.important,order_id=excluded.order_id,message_id=excluded.message_id,updated_at=excluded.updated_at`)
-    .bind(id,synthetic,title,body,dueDate,dueTime,remind,remindedAt,done,important,orderId,messageId,old?.created_at??at,at).run();return {ok:true,id};
+  if(remind){need(dueDate&&dueTime,'Für die Erinnerung fehlen Datum und Uhrzeit.');berlinISO(dueDate+'T'+dueTime);}
+  if(input.retryReminder===true)need(old&&remind&&!done&&['failed','unavailable','unknown'].includes(old.reminder_state),'Diese Erinnerung kann nicht erneut vorgemerkt werden.',409);
+  const changed=dueDate!==(old?.due_date??null)||dueTime!==(old?.due_time??null)||remind!==(old?.remind??0)||input.retryReminder===true;
+  const at=new Date().toISOString(),remindedAt=changed?null:old?.reminded_at??null;
+  await env.DB.prepare(`INSERT INTO mail_tasks(id,synthetic,title,body,due_date,due_time,remind,reminded_at,done,important,order_id,message_id,created_at,updated_at,task_type,reminder_state,reminder_error,reminder_claim,reminder_attempt_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(id) DO UPDATE SET title=excluded.title,body=excluded.body,due_date=excluded.due_date,due_time=excluded.due_time,remind=excluded.remind,reminded_at=excluded.reminded_at,done=excluded.done,important=excluded.important,order_id=excluded.order_id,message_id=excluded.message_id,updated_at=excluded.updated_at,task_type=excluded.task_type,reminder_state=excluded.reminder_state,reminder_error=excluded.reminder_error,reminder_claim=excluded.reminder_claim,reminder_attempt_at=excluded.reminder_attempt_at`)
+    .bind(id,synthetic,title,body,dueDate,dueTime,remind,remindedAt,done,important,orderId,messageId,old?.created_at??at,at,type,changed?'scheduled':old?.reminder_state??'scheduled',changed?null:old?.reminder_error??null,changed||done?null:old?.reminder_claim??null,changed?null:old?.reminder_attempt_at??null).run();return {ok:true,id};
 }
-export async function setTaskDone(env,input,synthetic){need(UUID.test(input.id??''),'Aufgabe nicht gefunden.',404);const old=await env.DB.prepare('SELECT id FROM mail_tasks WHERE id=? AND synthetic=?').bind(input.id,synthetic).first();need(old,'Aufgabe nicht gefunden.',404);await env.DB.prepare('UPDATE mail_tasks SET done=?,updated_at=? WHERE id=? AND synthetic=?').bind(input.done===true?1:0,new Date().toISOString(),input.id,synthetic).run();return {ok:true};}
+export async function setTaskDone(env,input,synthetic){need(UUID.test(input.id??''),'Aufgabe nicht gefunden.',404);const old=await env.DB.prepare('SELECT id FROM mail_tasks WHERE id=? AND synthetic=?').bind(input.id,synthetic).first();need(old,'Aufgabe nicht gefunden.',404);await env.DB.prepare('UPDATE mail_tasks SET done=?,updated_at=?,reminder_claim=NULL WHERE id=? AND synthetic=?').bind(input.done===true?1:0,new Date().toISOString(),input.id,synthetic).run();return {ok:true};}
 export async function deleteTask(env,input,synthetic){need(UUID.test(input.id??''),'Aufgabe nicht gefunden.',404);await env.DB.prepare('DELETE FROM mail_tasks WHERE id=? AND synthetic=?').bind(input.id,synthetic).run();return {ok:true};}
 
 // Anhänge: eigene Uploads oder bereits archivierte Anhänge (Weiterleiten, erneuter Versand).

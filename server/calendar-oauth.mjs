@@ -2,7 +2,7 @@ import {randomBytes,createHash} from 'node:crypto';
 import {settings,setting,protect,unprotect} from '../src/worker.mjs';
 import {AppError,need} from '../src/domain.mjs';
 import {digest} from './auth.mjs';
-const calendarScopes=['openid','email','https://www.googleapis.com/auth/calendar.calendars.readonly','https://www.googleapis.com/auth/calendar.events.owned'];
+const calendarScopes=['openid','email','https://www.googleapis.com/auth/calendar.calendars.readonly','https://www.googleapis.com/auth/calendar.events.owned','https://www.googleapis.com/auth/calendar.calendarlist.readonly','https://www.googleapis.com/auth/calendar.events.readonly'];
 async function calendarCredentials(env){
   if(env.GOOGLE_CLIENT_ID&&env.GOOGLE_CLIENT_SECRET)return {id:env.GOOGLE_CLIENT_ID,secret:env.GOOGLE_CLIENT_SECRET};
   const config=await settings(env);need(config.googleClientId&&config.googleClientSecret,'Google-Webclient ist noch nicht eingerichtet.',409);
@@ -28,7 +28,7 @@ export async function calendarCallback(env,request,email,now=Date.now()){
   const granted=new Set(String(data.scope??'').split(' '));need(calendarScopes.slice(2).every(scope=>granted.has(scope)),'Bitte die benötigten Kalenderrechte freigeben.',409);
   const identityResponse=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{redirect:'manual',signal:AbortSignal.timeout(15000),headers:{Authorization:'Bearer '+data.access_token}});const identity=await identityResponse.json();need(identityResponse.ok&&identity.email_verified===true&&identity.sub&&identity.email?.toLowerCase()===(env.CALENDAR_OWNER_EMAIL??'anfrage@white-gloss.de').toLowerCase(),'Bitte den geschäftlichen Kalender mit dem vorgesehenen Google-Konto verbinden.',403);
   const config=await settings(env);need(data.refresh_token||config.calendarRefreshToken,'Google hat keinen dauerhaften Refresh-Token geliefert. Bitte Zugriff erneut freigeben.',409);
-  const statements=[['calendarToken',await protect(env,data.access_token)],['calendarExpiresAt',now+data.expires_in*1000],['calendarProvider','Google'],['calendarAccount',identity.email],['calendarSubject',identity.sub],['calendarVerified',false],['calendarOAuth',true]];
+  const statements=[['calendarToken',await protect(env,data.access_token)],['calendarExpiresAt',now+data.expires_in*1000],['calendarProvider','Google'],['calendarAccount',identity.email],['calendarSubject',identity.sub],['calendarVerified',false],['calendarOAuth',true],['calendarReadApproved',true]];
   if(data.refresh_token)statements.push(['calendarRefreshToken',await protect(env,data.refresh_token)]);
   await env.DB.batch(statements.map(([key,value])=>env.DB.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').bind(key,JSON.stringify(value))));
   return Response.redirect(env.PANEL_ORIGIN+'/#settings',303);
