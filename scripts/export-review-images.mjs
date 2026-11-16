@@ -1,4 +1,4 @@
-// Export only five exact screenshots of synthetic browser fixtures from this run.
+// Export only these exact screenshots of synthetic browser fixtures from this run.
 // Existing full PNG evidence and the normal artifact upload remain available.
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
@@ -10,7 +10,15 @@ const files=[
  'review-rundum-1440-password.jpg',
  'review-rundum-320-protected-photo.jpg',
  'review-rundum-1440-protected-photo.jpg',
- 'AUTH002-receipt-setup-webkit-390.png'
+ 'AUTH002-receipt-setup-webkit-390.png',
+ 'review-communication-owner-320.jpg',
+ 'review-communication-customer-320.jpg',
+ 'review-communication-owner-1440.jpg',
+ 'review-communication-customer-1440.jpg',
+ 'review-kundenstart-320-request.jpg',
+ 'review-kundenstart-390-request.jpg',
+ 'review-kundenstart-1440-request.jpg',
+ 'review-kundenstart-1440-password.jpg'
 ];
 for(const name of files){
  let bytes;

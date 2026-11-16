@@ -3,6 +3,19 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {browserFixture,origin,customer} from './harness.mjs';
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6ypcAAAAASUVORK5CYII=','base64');
+// The prominent inquiry conversation precedes the jump navigation in the document.
+// Other destinations follow it. Both layouts must expose the complete heading without
+// overlap from the sticky header/navigation; testing only "below nav" rejects the first layout.
+function anchorPosition({href,report=false}){
+ const el=document.querySelector(href),navigation=document.querySelector('.portal-jump'),heading=el.querySelector('h2,h3')??el;
+ const box=el.getBoundingClientRect(),nav=navigation.getBoundingClientRect(),title=heading.getBoundingClientRect(),header=document.querySelector('.portal-top').getBoundingClientRect();
+ const navigationFollows=Boolean(el.compareDocumentPosition(navigation)&Node.DOCUMENT_POSITION_FOLLOWING);
+ const separated=navigationFollows?box.bottom+8<=nav.top:box.top>=nav.bottom+8;
+ const visible=box.top>=header.bottom+8&&title.top>=header.bottom+8&&title.bottom<=innerHeight;
+ const hit=document.elementFromPoint((title.left+title.right)/2,(title.top+title.bottom)/2),unobscured=Boolean(hit&&heading.contains(hit));
+ const arrived=separated&&visible&&unobscured;
+ return report?{arrived,top:box.top,bottom:box.bottom,titleTop:title.top,titleBottom:title.bottom,headerBottom:header.bottom,navTop:nav.top,navBottom:nav.bottom,navigationFollows,unobscured,viewport:innerHeight,margin:parseFloat(getComputedStyle(el).scrollMarginTop)}:arrived;
+}
 for(const colorScheme of ['dark','light'])for(const width of [390,768,1440])for(const role of ['customer','owner'])test(`FLOW003 ${role} ${colorScheme} ${width}`,async t=>{
  const f=await browserFixture(t,{viewport:{width,height:1000},colorScheme,...role==='customer'?{identity:customer}:{}}),{page}=f,o=await f.seedOrder();
  const id=randomUUID();await f.env.DB.prepare('INSERT INTO assets VALUES(?,?,?,?,?,?,?)').bind(id,o.id,'gallery','image/png','synthetic',png.length,new Date().toISOString()).run();await f.env.DB.prepare('INSERT INTO order_media(asset_id,order_id,stage,shared,role,name,description) VALUES(?,?,?,?,?,?,?)').bind(id,o.id,'intake',1,'customer','Synthetisches Testbild','Aufnahme bei der Annahme').run();f.files.set(id,{body:png,httpMetadata:{contentType:'image/png'}});
@@ -22,10 +35,10 @@ for(const colorScheme of ['dark','light'])for(const width of [390,768,1440])for(
   for(const href of destinations){
     assert.equal(await page.locator(href).count(),1,'anchor target exists: '+href);
     await page.locator('.portal-jump a[href="'+href+'"]').click();
-    const arrived=await page.waitForFunction(href=>{const el=document.querySelector(href),nav=document.querySelector('.portal-jump').getBoundingClientRect(),title=(el.querySelector('h2,h3')??el).getBoundingClientRect();return el.getBoundingClientRect().top>=nav.bottom+8&&title.top<innerHeight;},href,{timeout:5000}).then(()=>true,()=>false);
-    const target=await page.locator(href).evaluate(el=>{const box=el.getBoundingClientRect(),nav=document.querySelector('.portal-jump').getBoundingClientRect(),title=(el.querySelector('h2,h3')??el).getBoundingClientRect();return {top:box.top,title:title.top,bottom:nav.bottom,viewport:innerHeight,margin:parseFloat(getComputedStyle(el).scrollMarginTop)};});
+    const arrived=await page.waitForFunction(anchorPosition,{href},{timeout:5000}).then(()=>true,()=>false);
+    const target=await page.evaluate(anchorPosition,{href,report:true});
     t.diagnostic('portal anchor '+width+' '+href.split('-')[0]+' '+JSON.stringify(target));
-    assert.ok(arrived&&target.top>=target.bottom+8&&target.title<target.viewport,'the destination heading is visible below the complete sticky navigation: '+href);
+    assert.ok(arrived&&target.arrived,'the complete destination heading is visible and unobscured, with navigation safely before or after its section: '+href);
   }
   assert.equal(f.requests.filter(request=>request.method==='POST').length,writes,'anchor navigation only reads existing content');
  }

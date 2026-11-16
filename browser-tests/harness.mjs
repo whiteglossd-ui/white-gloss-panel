@@ -35,7 +35,16 @@ export async function browserFixture(t,{viewport={width:1280,height:720},identit
       const grant=setup?await env.DB.prepare('SELECT state,grant_expires_at FROM auth_customer_setup_links WHERE setup_hash=?').bind(digest(setup)).first():null;
       authTransport={nativeHttps:httpsTransport,cookieNames:pairs.map(value=>value.split('=')[0]),setupGrantFound:Boolean(grant),setupGrantActive:Boolean(grant&&grant.state==='verified'&&grant.grant_expires_at>Date.now()),verifiedSetupGrantAvailable:Boolean(await env.DB.prepare("SELECT 1 FROM auth_customer_setup_links WHERE state='verified' AND grant_expires_at>? LIMIT 1").bind(Date.now()).first())};
     }
-    const response=await app.fetch(request);requests.push({path:url.pathname,method:request.method,status:response.status,...(authTransport?{authTransport}:{})});return response;
+    const response=await app.fetch(request);let authResult;
+    if(authTransport){
+      // Chromium can discard a response body when the application immediately
+      // navigates after password setup. Observe a clone before native delivery;
+      // do not rewrite the response or wait for browser assertions before delivery.
+      const result=await response.clone().json().catch(()=>null);
+      const portalTarget=typeof result?.returnTo==='string'&&/^\/kunde(?:#[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})?$/.test(result.returnTo)?result.returnTo:null;
+      authResult={status:response.status,returnTo:portalTarget,cookies:response.headers.getSetCookie().map(value=>({name:value.split('=')[0],cleared:/(?:^|;\s*)Max-Age=0(?:;|$)/i.test(value)}))};
+    }
+    requests.push({path:url.pathname,method:request.method,status:response.status,...(authTransport?{authTransport,authResult}:{})});return response;
   };
   if(httpsTransport){transport=await startCiHttpsTransport(dispatch);env.PANEL_ORIGIN=transport.origin;t.diagnostic('Synthetic loopback HTTPS; runtime self-signed certificate trusted only by this browser fixture.');}
   const fixtureOrigin=env.PANEL_ORIGIN;app=await createApplication(env);const raw=randomBytes(32).toString('hex');

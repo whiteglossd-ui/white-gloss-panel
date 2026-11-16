@@ -1,12 +1,12 @@
 // Isolated synthetic customer journey in genuine Linux GitHub CI only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {browserFixture,origin,customer} from './harness.mjs';
+import {browserFixture,customer} from './harness.mjs';
 import {createCustomerSetupLink} from '../server/customer-auth.mjs';
 
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6ypcAAAAASUVORK5CYII=','base64');
 for(const width of [320,768,1024,1440])test(`RUNDUM001 customer setup, private photos and logout ${width}`,async t=>{
- const f=await browserFixture(t,{viewport:{width,height:900},identity:null}),{page,env}=f;
+ const f=await browserFixture(t,{viewport:{width,height:900},identity:null,httpsTransport:true}),{page,env,origin}=f;
  const order=await f.seedOrder({status:'Preise prüfen',source:{name:'Synthetic Rundum customer',email:customer,vehicle:'Testmarke Testmodell',package:'rundum-service',requestKind:'rundum-service',requestedServices:['Fahrzeugaufbereitung','Felgenreparatur'],pickupRequested:true,note:'Synthetische unverbindliche Anfrage'}});
  const foreign=await f.seedOrder({status:'Preise prüfen',source:{name:'FOREIGN PRIVATE CUSTOMER',email:'foreign@example.invalid',vehicle:'FOREIGN PRIVATE VEHICLE'}});
  const url=await createCustomerSetupLink(env,customer,'synthetic-rundum-browser-'+width);
@@ -17,10 +17,9 @@ for(const width of [320,768,1024,1440])test(`RUNDUM001 customer setup, private p
  await capture('setup-link');
  await page.getByRole('button',{name:'Passwort einrichten',exact:true}).click();await page.getByLabel('Neues Passwort',{exact:true}).waitFor();await capture('choose-password');
  const password='Synthetic Rundum account password only';
- await page.getByLabel('Neues Passwort',{exact:true}).fill(password);await page.getByLabel('Passwort wiederholen',{exact:true}).fill(password);await page.getByRole('button',{name:'Passwort speichern',exact:true}).click();
- await page.getByRole('button',{name:'Jetzt anmelden',exact:true}).click();
+ await page.getByLabel('Neues Passwort',{exact:true}).fill(password);await page.getByLabel('Passwort wiederholen',{exact:true}).fill(password);await page.getByRole('button',{name:'Passwort speichern und weiter',exact:true}).click();
  const login=async()=>{await page.getByLabel('E-Mail-Adresse',{exact:true}).fill(customer);await page.getByLabel('Passwort',{exact:true}).fill(password);await page.getByRole('checkbox').check();await page.getByRole('button',{name:'Anmelden',exact:true}).click();await page.waitForURL(origin+'/kunde');await page.locator('.portal-hello').waitFor();};
- await login();
+ await page.waitForURL(origin+'/kunde');await page.locator('.portal-hello').waitFor();assert.equal(f.requests.filter(request=>request.path==='/auth/customer/login').length,0,'Rundum setup opens the customer account without a second login');
  assert.ok(!(await page.locator('body').textContent()).includes('FOREIGN PRIVATE'));
  await page.locator('[data-gallery-upload]').waitFor();
  assert.equal(await page.locator('.gallery-photo').count(),0);

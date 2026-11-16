@@ -81,6 +81,7 @@ export function mountConversation(root,options){
     <div class="chat-scroll" tabindex="0"><div class="chat-empty" hidden></div><ol class="chat-list" role="log" aria-live="polite" aria-label="Nachrichtenverlauf"></ol></div>
     <form class="chat-composer" novalidate>
       <div class="chat-pending" hidden></div>
+      <p class="chat-preparing" role="status" hidden>Dateien werden vorbereitet …</p>
       <p class="chat-error" role="alert"></p>
       <div class="chat-inputrow">
         <label class="chat-attach" title="Foto, Video oder PDF anhängen">${svg(chatIcons.attach)}<span class="sr-only">Foto, Video oder PDF anhängen</span><input class="sr-only" type="file" multiple accept="image/*,video/mp4,video/quicktime,application/pdf"></label>
@@ -95,7 +96,10 @@ export function mountConversation(root,options){
   if(options.header)$('.chat-head-slot').replaceWith(options.header);else $('.chat-head-slot').remove();
   emptyState.textContent=options.emptyText;
   const messages=new Map(),nodes=new Map(),outbox=[],listeners=new AbortController(),bound={signal:listeners.signal};
-  let opener=null,cursor=0,otherRead=0,alive=true,closed=false,controller=null,pending=[],queue=Promise.resolve(),wakeLoop=null,lastData=null;
+  let opener=null,cursor=0,otherRead=0,alive=true,closed=false,controller=null,pending=[],preparing=0,queue=Promise.resolve(),fileQueue=Promise.resolve(),wakeLoop=null,lastData=null;
+  const hasPending=()=>Boolean(textarea.value.trim()||pending.length||preparing||outbox.length);
+  const beforeUnload=event=>{if(!hasPending())return;event.preventDefault();event.returnValue='';};
+  window.addEventListener('beforeunload',beforeUnload);
 
   const nearBottom=()=>scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<90;
   const toBottom=()=>{scroll.scrollTop=scroll.scrollHeight;};
@@ -121,10 +125,10 @@ export function mountConversation(root,options){
     const meta=el('span','chat-meta');meta.append(el('time','',chatTime(message.at)));
     if(message.sender===mine){const tick=el('span','chat-tick');meta.append(tick);}
     box.append(meta);item.append(box);
-    if(local){item.classList.add('local',local.state);if(local.state==='failed'){const actions=el('span','chat-retry-row');const retry=el('button','chat-retry','Nicht gesendet · Erneut senden');retry.type='button';retry.dataset.retry=local.clientId;const discard=el('button','chat-retry discard','Verwerfen');discard.type='button';discard.dataset.discard=local.clientId;actions.append(retry,discard);item.append(actions);}}
+    if(local){item.classList.add('local',local.state);if(local.state==='failed'){const actions=el('span','chat-retry-row');const retry=el('button','chat-retry','Speicherung nicht bestätigt · Erneut versuchen');retry.type='button';retry.dataset.retry=local.clientId;const discard=el('button','chat-retry discard','Verwerfen');discard.type='button';discard.dataset.discard=local.clientId;actions.append(retry,discard);item.append(actions);}}
     return item;
   }
-  function updateTicks(){for(const [id,node] of nodes){const message=messages.get(id);if(message?.sender!==mine)continue;const read=id<=otherRead;node.classList.toggle('read',read);const tick=node.querySelector('.chat-tick');if(tick&&tick.dataset.read!==String(read)){tick.dataset.read=String(read);tick.innerHTML=svg(read?chatIcons.ticks:chatIcons.tick);tick.setAttribute('aria-label',read?'Gelesen':'Gesendet');tick.title=read?'Gelesen':'Gesendet';}}}
+  function updateTicks(){for(const [id,node] of nodes){const message=messages.get(id);if(message?.sender!==mine)continue;const read=id<=otherRead;node.classList.toggle('read',read);const tick=node.querySelector('.chat-tick');if(tick&&tick.dataset.read!==String(read)){const label=read?'Gelesen':'Im Kundenbereich gespeichert';tick.dataset.read=String(read);tick.innerHTML=svg(read?chatIcons.ticks:chatIcons.tick);tick.append(el('span','chat-delivery',label));tick.setAttribute('aria-label',label);tick.title=label;}}}
   let stuck=true;
   const separators=new Map();
   // Minimal DOM changes: nodes already in place are never moved, so playing videos keep playing.
@@ -145,7 +149,12 @@ export function mountConversation(root,options){
   }
   function apply(data){
     lastData=data;
-    for(const message of data.messages??[]){messages.set(message.id,message);if(message.id>cursor)cursor=message.id;}
+    for(const message of data.messages??[]){
+      messages.set(message.id,message);if(message.id>cursor)cursor=message.id;
+      // Eine verlorene POST-Antwort bedeutet nicht, dass die Speicherung fehlgeschlagen ist.
+      // Die eigene Client-ID gleicht die bestätigte Nachricht mit der lokalen Outbox ab, ohne erneut zu senden.
+      if(message.sender===mine&&message.clientId){const index=outbox.findIndex(entry=>entry.clientId===message.clientId);if(index>=0){outbox[index].confirmed=true;outbox.splice(index,1);showError('');}}
+    }
     if(data.read)otherRead=Number(data.read[other]??0);
     closed=Boolean(data.closed);
     const blocked=closed||options.readonly||data.ownerPreview;
@@ -184,6 +193,7 @@ export function mountConversation(root,options){
 
   // --- Composer ---
   function renderPending(){
+    $('.chat-preparing').hidden=!preparing;$('.chat-send').disabled=Boolean(preparing);
     pendingBox.hidden=!pending.length;pendingBox.replaceChildren(...pending.map((entry,index)=>{
       const chip=el('div','chat-chip');
       if(entry.thumb){const image=el('img');image.src=entry.thumb;image.alt='';chip.append(image);}else chip.innerHTML=svg(chatIcons.file);
@@ -191,29 +201,45 @@ export function mountConversation(root,options){
       const remove=el('button','chat-chip-remove');remove.type='button';remove.dataset.remove=String(index);remove.setAttribute('aria-label',entry.name+' entfernen');remove.innerHTML=svg(chatIcons.close);chip.append(remove);return chip;
     }));
   }
-  async function addFiles(files){
-    showError('');
-    for(const file of Array.from(files??[])){
-      if(pending.length>=MAX_FILES){showError('Höchstens 10 Dateien pro Nachricht.');break;}
-      try{const prepared=await prepareFile(file);if(prepared.blob.size>MAX_BYTES)throw Error('„'+prepared.name+'“ ist größer als 15 MB.');pending.push(prepared);}catch(error){showError(error.message);}
-    }
-    renderPending();
+  function addFiles(files){
+    if(!alive||closed||options.readonly||lastData?.ownerPreview)return;
+    const selected=Array.from(files??[]);preparing+=selected.length;renderPending();
+    // Aufbereitung serialisieren: Auch mehrere schnelle Dateiauswahlen respektieren die Dateigrenze.
+    fileQueue=fileQueue.then(async()=>{
+      showError('');
+      for(const file of selected){
+        try{
+          if(!alive)continue;
+          if(pending.length>=MAX_FILES)throw Error('Höchstens 10 Dateien pro Nachricht.');
+          const prepared=await prepareFile(file);if(prepared.blob.size>MAX_BYTES)throw Error('„'+prepared.name+'“ ist größer als 15 MB.');
+          if(alive)pending.push(prepared);
+        }catch(error){if(alive)showError(error.message);}
+        finally{preparing--;}
+      }
+      if(alive)renderPending();
+    });
+    return fileQueue;
   }
   function autosize(){textarea.style.height='auto';textarea.style.height=Math.min(textarea.scrollHeight,150)+'px';}
   async function deliver(local){
+    if(!alive||local.confirmed)return;
     try{
       for(const item of local.items){
         if(item.id)continue;
         const uploaded=await request(options.base+'/file?name='+encodeURIComponent(item.name),{method:'POST',headers:{'Content-Type':item.type},body:item.blob});
         item.id=uploaded.id;
+        if(!alive)return;
       }
+      if(!alive)return;
       const result=await request(options.base+'/message',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:local.text,files:local.items.map(item=>item.id),clientId:local.clientId})});
-      outbox.splice(outbox.indexOf(local),1);messages.set(result.message.id,result.message);render(true);
-    }catch(error){local.state='failed';showError(error.message);render();}
+      const index=outbox.indexOf(local);if(index>=0)outbox.splice(index,1);messages.set(result.message.id,result.message);
+      if(alive){render(true);lastData={...lastData,messages:[result.message],...(result.notificationStatus?{notificationStatus:result.notificationStatus}:{})};options.onData?.(lastData);}
+    }catch(error){if(local.confirmed)return;local.state='failed';if(alive){showError(error.message+' Ihre Nachricht bleibt hier erhalten.');render();}}
   }
   function enqueue(local){queue=queue.then(()=>deliver(local));return queue;}
   async function submit(){
-    if(closed)return;
+    if(!alive||closed||options.readonly||lastData?.ownerPreview)return;
+    if(preparing){showError('Ihre Dateien werden noch vorbereitet. Bitte anschließend auf Senden tippen.');return;}
     const text=textarea.value.trim();if(!text&&!pending.length)return;
     if(text.length>4000){showError('Eine Nachricht darf höchstens 4000 Zeichen lang sein.');return;}
     const local={clientId:uuid(),text,items:pending,at:new Date().toISOString(),state:'sending',node:null};
@@ -232,7 +258,7 @@ export function mountConversation(root,options){
     const target=/** @type {HTMLElement} */(event.target);
     const remove=target.closest('[data-remove]'),retry=target.closest('[data-retry]'),image=target.closest('[data-full]');
     if(remove){pending.splice(Number(remove.dataset.remove),1);renderPending();return;}
-    if(retry){const local=outbox.find(entry=>entry.clientId===retry.dataset.retry);if(local){local.state='sending';showError('');render();enqueue(local);}return;}
+    if(retry){const local=outbox.find(entry=>entry.clientId===retry.dataset.retry);if(local?.state==='failed'){local.state='sending';showError('');render();enqueue(local);}return;}
     const discard=target.closest('[data-discard]');if(discard){const index=outbox.findIndex(entry=>entry.clientId===discard.dataset.discard);if(index>=0){outbox.splice(index,1);showError('');render();}return;}
     if(image){opener=image;const big=lightbox.querySelector('img');big.src=image.dataset.full;big.alt=image.getAttribute('aria-label')??'';lightbox.hidden=false;lightbox.querySelector('button').focus();return;}
     if(target.closest('.chat-lightbox'))closeLightbox();
@@ -244,8 +270,13 @@ export function mountConversation(root,options){
 
   loop();
   return {
-    destroy(){alive=false;controller?.abort();listeners.abort();wakeLoop?.();document.removeEventListener('visibilitychange',visibility);document.removeEventListener('keydown',escape);},
+    destroy(){alive=false;controller?.abort();listeners.abort();wakeLoop?.();document.removeEventListener('visibilitychange',visibility);document.removeEventListener('keydown',escape);window.removeEventListener('beforeunload',beforeUnload);},
     focus(){textarea.focus();},
+    hasPending,
+    hasSending(){return outbox.some(entry=>entry.state==='sending');},
+    isDirty:hasPending,
+    getDraft(){return textarea.value;},
+    setDraft(text){if(!alive||closed||options.readonly||lastData?.ownerPreview||typeof text!=='string'||text.length>4000)return false;if(textarea.value.trim()&&textarea.value!==text)return false;textarea.value=text;autosize();textarea.focus();return true;},
     get data(){return lastData;}
   };
 }

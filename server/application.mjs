@@ -3,7 +3,7 @@ import {handleMcp} from './mcp.mjs';
 import {orderMediaSchema,handleOrderMedia} from './order-media.mjs';
 import worker,{init,setting,protect,settings,configuration,background} from '../src/worker.mjs';
 import {AppError} from '../src/domain.mjs';
-import {authSchema,sessionIdentity,requestLogin,redeemLogin,logout,loginPage,pruneAuth,digest,customerPath} from './auth.mjs';
+import {authSchema,sessionIdentity,requestLogin,redeemLogin,logout,loginPage,pruneAuth,digest,customerReturn} from './auth.mjs';
 import {passwordLogin,savePassword,passwordPage} from './password-auth.mjs';
 import {customerAuthSchema,customerAuth,customerAuthPage,deliverCustomerCodes} from './customer-auth.mjs';
 import {readCustomerRecord} from './customer-record.mjs';
@@ -51,7 +51,13 @@ export async function createApplication(env){
       if(request.method==='GET'&&url.pathname==='/auth/customer'){
         if(url.searchParams.has('returnTo')&&!url.searchParams.has('step')){
           const activeCustomer=await sessionIdentity(env,request);
-          if(activeCustomer&&digest(activeCustomer)!==env.OWNER_EMAIL_SHA256){const returnTo=url.searchParams.get('returnTo');return Response.redirect(new URL(customerPath(returnTo)?returnTo:PORTAL_PATH,env.PANEL_ORIGIN),303);}
+          if(activeCustomer&&digest(activeCustomer)!==env.OWNER_EMAIL_SHA256){
+            const destination=customerReturn(url.searchParams.get('returnTo')),inquiry=destination.startsWith('/kunde#')?destination.slice(7):null;
+            const own=!inquiry||await env.DB.prepare("SELECT 1 FROM orders WHERE id=? AND synthetic=0 AND lower(trim(json_extract(data,'$.source.email')))=? AND json_extract(data,'$.trash.deletedAt') IS NULL").bind(inquiry,String(activeCustomer).trim().toLowerCase()).first();
+            // A receipt for another account must show login instead of silently opening
+            // the currently signed-in person's unrelated overview.
+            if(own)return Response.redirect(new URL(destination,env.PANEL_ORIGIN),303);
+          }
         }
         return customerAuthPage();
       }

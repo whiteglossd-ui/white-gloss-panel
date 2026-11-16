@@ -5,6 +5,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {mkdtemp,readFile,chmod,rm} from 'node:fs/promises';
 import {isAbsolute,join,resolve} from 'node:path';
+import {nodeResponseHeaders} from '../server/http-headers.mjs';
 
 function assertGitHubBrowserJob(){
  const workspace=process.env.GITHUB_WORKSPACE,temporary=process.env.RUNNER_TEMP;
@@ -32,9 +33,7 @@ export async function startCiHttpsTransport(handle){
    // Cookie and Origin come from the real browser request, without synthesis.
    headers.delete('oai-authenticated-user-email');
    const method=incoming.method??'GET',request=new Request(url,{method,headers,...(!['GET','HEAD'].includes(method)?{body:Buffer.concat(chunks)}:{})});
-   const response=await handle(request);outgoing.statusCode=response.status;
-   for(const [name,value] of response.headers)if(name.toLowerCase()!=='set-cookie')outgoing.setHeader(name,value);
-   const cookies=response.headers.getSetCookie();if(cookies.length)outgoing.setHeader('set-cookie',cookies);
+   const response=await handle(request);outgoing.writeHead(response.status,nodeResponseHeaders(response));
    if(method==='HEAD'){outgoing.end();return;}outgoing.end(Buffer.from(await response.arrayBuffer()));
   }catch{if(!outgoing.headersSent)outgoing.writeHead(500);outgoing.end('Synthetische CI-Anfrage fehlgeschlagen.');}
  });

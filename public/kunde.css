@@ -151,6 +151,12 @@
 .portal-hero.is-closed{background:var(--accent)}
 .portal-hero h2{max-width:52ch;font-size:23px;line-height:1.45;font-weight:500;letter-spacing:-.015em}
 .portal-hero .portal-meta{line-height:1.6}
+.portal-inquiry-intro{margin:0 0 12px;max-width:64ch;font-size:14px;line-height:1.6;color:var(--wg-subtle)}
+.portal-inquiry-summary{margin:16px 0 8px}
+.portal-inquiry-description{margin:8px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere;white-space:pre-wrap}
+.portal-inquiry-description p{white-space:pre-wrap}
+.portal-inquiry-link{display:inline-flex;align-items:center;min-height:44px;color:var(--wg-copy);font-size:12px;text-underline-offset:3px}
+.portal-inquiry [data-form="angaben"]{scroll-margin-top:var(--portal-scroll-offset,122px)}
 .portal-rail{margin-top:22px;padding-top:20px;border-top:1px solid var(--line)}
 .portal-rail li.is-done::before,.portal-rail li.is-now::before{background:var(--accent)}
 .portal-rail .is-now .portal-dot{box-shadow:none}
@@ -185,6 +191,14 @@
 .portal-docs a .portal-icon:first-child{color:var(--wg-subtle)}
 .portal-contact{margin:13px 0 0;padding-top:13px;border-top:1px solid var(--wg-rule);color:var(--wg-subtle);font-size:12px!important;line-height:1.65!important}
 .portal-chatcard>.eyebrow{margin:0 0 7px;font-size:10px;letter-spacing:.11em}
+.portal-main>.portal-chatcard{margin:14px 0 18px}
+.portal-chatcard .portal-card-heading{margin-bottom:8px;flex-wrap:wrap}
+.portal-chat-summary{font-size:12px!important;color:var(--wg-subtle);overflow-wrap:anywhere}
+.portal-amend{min-height:44px;margin:4px 0 0}
+.portal-whatsapp{display:inline-flex;align-items:center;gap:8px;min-height:44px;font-weight:600}
+.portal-whatsapp-note,.portal-contact-other{display:block}
+.portal-whatsapp-note{margin:0 0 8px}
+.portal-card-heading>.portal-unread{border-radius:4px;background:var(--wg-paper);padding:5px 9px;font-weight:600;color:var(--ink);white-space:normal}
 .portal-amount{align-items:center;margin:6px 0 14px}
 .portal-amount>span:first-child{display:grid;gap:3px}
 .portal-amount small{color:var(--wg-subtle);font-size:11px;font-weight:500}
@@ -216,6 +230,8 @@
   .portal-card-heading{align-items:flex-start;gap:8px}
   .portal-card-heading>span{padding-top:3px;text-align:right}
   .portal-contact{overflow-wrap:anywhere}
+  .portal-chatactions{display:grid;grid-template-columns:1fr 1fr}
+  .portal-chatactions button{justify-content:center;white-space:normal;text-align:center;min-width:0}
 }
 @media(prefers-reduced-motion:reduce){.portal-page{scroll-behavior:auto}}
 
