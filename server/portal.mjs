@@ -54,8 +54,10 @@ export async function portalSchema(env){
 
 // Aufträge, die zu einer Kunden-E-Mail gehören (ohne Testdaten und ohne Papierkorb).
 async function ordersFor(env,email,synthetic=false){
-  const rows=(await env.DB.prepare("SELECT data,version FROM orders WHERE synthetic=? AND lower(trim(json_extract(data,'$.source.email')))=? ORDER BY updated_at DESC LIMIT 100").bind(synthetic?1:0,email).all()).results;
-  return rows.map(row=>({...JSON.parse(row.data),version:row.version})).filter(o=>!isTrashedOrder(o));
+  const rows=(await env.DB.prepare("SELECT id,wg,status,data,version FROM orders WHERE synthetic=? AND lower(trim(json_extract(data,'$.source.email')))=? ORDER BY updated_at DESC LIMIT 100").bind(synthetic?1:0,email).all()).results;
+  // Match getOrder's canonical SQL metadata: the initial JSON does not contain wg,
+  // and stale JSON identity must never select another inquiry's related records.
+  return rows.map(row=>({...JSON.parse(row.data),id:row.id,wg:row.wg,version:row.version,status:row.status})).filter(o=>!isTrashedOrder(o));
 }
 async function owned(env,identity,orderId,isOwner){
   need(UUID.test(orderId??''),'Auftrag nicht gefunden.',404);

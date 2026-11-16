@@ -6,7 +6,7 @@ import {PanelDatabase} from '../server/storage.mjs';
 import {createApplication} from '../server/application.mjs';
 import {digest,sessionIdentity,customerAccountAccess} from '../server/auth.mjs';
 import {createCustomerSetupLink,customerAuth,deliverCustomerCodes,customerAuthSchema} from '../server/customer-auth.mjs';
-import {setting,protect} from '../src/worker.mjs';
+import {setting,protect,getOrder} from '../src/worker.mjs';
 import {chatNotificationsSettled} from '../server/chat.mjs';
 import {nodeResponseHeaders} from '../server/http-headers.mjs';
 
@@ -43,7 +43,8 @@ test('receipt to chosen password creates a fresh session and returns the exact o
  const newCookie=cookie(response);assert.ok(newCookie);assert.notEqual(newCookie,foreignCookie);assert.notEqual(newCookie.split('=')[1],grantCookie.split('=')[1]);
  const cookies=nodeResponseHeaders(response)['set-cookie'];assert.equal(cookies.length,2);assert.match(cookies[0],/^__Host-wg-session=.*HttpOnly; Secure; SameSite=Lax/);assert.match(cookies[1],/^__Host-wg-setup=;.*Max-Age=0/);
  assert.equal(await sessionIdentity(f.env,new Request(origin,{headers:{cookie:newCookie}})),email);
- const view=await f.app.fetch(new Request(origin+'/api/portal/me',{headers:{cookie:newCookie}}));assert.equal(view.status,200);assert.deepEqual((await view.json()).orders.map(o=>o.id).sort(),[first,second].sort());
+ const view=await f.app.fetch(new Request(origin+'/api/portal/me',{headers:{cookie:newCookie}}));assert.equal(view.status,200);const portalOrders=(await view.json()).orders;assert.deepEqual(portalOrders.map(o=>o.id).sort(),[first,second].sort());
+ for(const id of [first,second]){const canonical=await getOrder(f.env,id),projected=portalOrders.find(o=>o.id===id);assert.equal(projected.wg,canonical.wg);assert.equal(projected.status,canonical.status);assert.ok(projected.wg,'real website inquiries preserve their database-issued reference');}
  const forbidden=await f.app.fetch(post('/api/portal/o/'+foreign+'/chat',{},newCookie));assert.equal(forbidden.status,403);
  const sessionsBefore=(await f.env.DB.prepare('SELECT COUNT(*) n FROM auth_sessions').first()).n;
  const replay=await f.app.fetch(auth('password',{password,confirmation:password},grantCookie));assert.equal(replay.status,401);assert.equal(cookie(replay),undefined);assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM auth_sessions').first()).n,sessionsBefore);
@@ -105,4 +106,18 @@ test('concurrent setup has one credential and one session, while old receipt tar
  const results=await Promise.all([0,1].map(()=>customerAuth(f.env,auth('password',{password,confirmation:password},cookie(proof,'setup')))));
  assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM auth_customer_credentials').first()).n,1);assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM auth_sessions').first()).n,1);
  const winner=results.find(r=>r.status===200);assert.equal((await winner.json()).returnTo,'/kunde#'+id);assert.equal(await sessionIdentity(f.env,new Request(origin,{headers:{cookie:cookie(winner)}})),email);
+});
+
+test('portal inquiry metadata uses canonical SQL identity, reference and status despite stale JSON copies',async t=>{
+ const f=await fixture(t),ownId=await f.send(),foreignId=await f.send(82,'foreign@example.invalid');
+ const {response}=await passwordFrom(f,mailURL(f.mails[0]));
+ const row=await f.env.DB.prepare('SELECT * FROM orders WHERE id=?').bind(ownId).first(),original=JSON.parse(row.data);
+ assert.equal(original.wg,undefined,'actual website intake stores the issued reference in SQL, not in the initial JSON');
+ const at=new Date().toISOString();await f.env.DB.prepare('INSERT INTO portal_change_requests(id,order_id,data,created_at) VALUES(?,?,?,?)').bind(randomUUID(),foreignId,JSON.stringify({wish:'PRIVATE FOREIGN REQUEST'}),at).run();
+ const stale={...original,id:foreignId,wg:'STALE-JSON-REFERENCE',status:'Storniert',version:9999};
+ await f.env.DB.prepare('UPDATE orders SET data=?,version=version+1 WHERE id=?').bind(JSON.stringify(stale),ownId).run();
+ const canonical=await getOrder(f.env,ownId);assert.equal(canonical.id,ownId);assert.equal(canonical.wg,row.wg);assert.equal(canonical.version,row.version+1);assert.equal(canonical.status,row.status);
+ const result=await f.app.fetch(new Request(origin+'/api/portal/me',{headers:{cookie:cookie(response)}}));assert.equal(result.status,200);const dto=await result.json();assert.equal(dto.orders.length,1);
+ const view=dto.orders[0];assert.equal(view.id,canonical.id);assert.equal(view.wg,canonical.wg);assert.equal(view.status,canonical.status);assert.equal(view.closed,false);assert.equal(view.step,0);assert.deepEqual(view.requests,[]);assert.doesNotMatch(JSON.stringify(dto),/PRIVATE FOREIGN REQUEST|STALE-JSON-REFERENCE/);
+ const denied=await f.app.fetch(new Request(origin+'/api/portal/o/'+foreignId+'/chat-summary',{headers:{cookie:cookie(response)}}));assert.equal(denied.status,403);
 });
