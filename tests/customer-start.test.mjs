@@ -1,0 +1,108 @@
+// Real application seams and in-memory SQLite; no HTTP server or real provider messages.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomBytes,randomUUID} from 'node:crypto';
+import {PanelDatabase} from '../server/storage.mjs';
+import {createApplication} from '../server/application.mjs';
+import {digest,sessionIdentity,customerAccountAccess} from '../server/auth.mjs';
+import {createCustomerSetupLink,customerAuth,deliverCustomerCodes,customerAuthSchema} from '../server/customer-auth.mjs';
+import {setting,protect} from '../src/worker.mjs';
+import {chatNotificationsSettled} from '../server/chat.mjs';
+import {nodeResponseHeaders} from '../server/http-headers.mjs';
+
+const origin='https://panel.example.invalid',email='customer@example.invalid',password='A synthetic password for the direct customer start',hub='synthetic-hub-secret-with-at-least-32-characters';
+const cookie=(response,name='session')=>response.headers.getSetCookie().find(value=>value.startsWith('__Host-wg-'+name+'='))?.split(';')[0];
+const post=(path,input,cookies='')=>new Request(origin+path,{method:'POST',headers:{origin,'content-type':'application/json',...(cookies?{cookie:cookies}:{})},body:JSON.stringify(input)});
+const auth=(action,input,cookies)=>post('/auth/customer/'+action,input,cookies);
+const token=url=>new URLSearchParams(new URL(url).hash.slice(1)).get('setup');
+const mailURL=mail=>/https:\/\/\S+/.exec(mail.text)?.[0];
+const inquiry=(id=81,address=email)=>({id,intake_version:1,customer_name:'Synthetic request',phone:'',email:address,vehicle:'Testmarke Modell',vehicle_make:'Testmarke',vehicle_model:'Modell',package_id:'rundum-service',class_id:'',extra_ids:[],city_slug:'',note:'Bitte den Kratzer begutachten.',total_cents:0,pickup_cents:0,preferred_date:'',preferred_slot:'',address:'',review_email_consent:false,request_kind:'rundum-service',requested_services:['Smart Repair'],pickup_requested:true});
+async function fixture(t){
+ const env={DB:new PanelDatabase(':memory:'),PANEL_ORIGIN:origin,OWNER_EMAIL_SHA256:digest('owner@example.invalid'),CONFIG_KEY:Buffer.alloc(32,6).toString('base64'),ASSETS:{fetch:async()=>new Response('asset')},BUCKET:{get:async()=>null}};
+ const app=await createApplication(env),mails=[];t.after(async()=>{await chatNotificationsSettled();env.DB.close();});
+ for(const [key,value] of Object.entries({numberAudit:true,hubKey:await protect(env,hub),hubVerified:true,websiteBaseline:{maxId:0},resendKey:await protect(env,'synthetic-provider-key'),emailVerified:true,sendApproved:true,sender:'synthetic@example.invalid'}))await setting(env,key,value);
+ t.mock.method(globalThis,'fetch',async(url,options)=>{assert.equal(url,'https://api.resend.com/emails');assert.ok((await env.DB.prepare('SELECT COUNT(*) n FROM orders').first()).n>0,'inquiry exists before provider call');mails.push(JSON.parse(options.body));return Response.json({id:'synthetic-mail-'+mails.length});});
+ const send=async(id=81,address=email)=>{const response=await app.fetch(new Request(origin+'/api/website/intake',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+hub},body:JSON.stringify({inquiry:inquiry(id,address)})}));assert.equal(response.status,200);return (await env.DB.prepare('SELECT order_id FROM website_intakes WHERE website_id=?').bind(String(id)).first()).order_id;};
+ return {env,app,mails,send};
+}
+async function grant(f,url,cookies=''){const response=await f.app.fetch(auth('link',{token:token(url)},cookies));assert.equal(response.status,200);return response;}
+async function passwordFrom(f,url,{remember=false,cookies='',value=password,returnTo}={}){
+ const proof=await grant(f,url,cookies),grantCookie=cookie(proof,'setup');
+ const response=await f.app.fetch(auth('password',{password:value,confirmation:value,remember,returnTo},[grantCookie,cookies].filter(Boolean).join('; ')));
+ assert.equal(response.status,200);return {response,grantCookie,proof};
+}
+
+test('receipt to chosen password creates a fresh session and returns the exact own inquiry among several orders',async t=>{
+ const f=await fixture(t),first=await f.send(81),second=await f.send(82),foreign=await f.send(83,'foreign@example.invalid'),url=mailURL(f.mails[1]);
+ assert.notEqual(first,second);assert.equal(new URL(url).searchParams.get('returnTo'),'/kunde#'+second);assert.equal(new URL(url).searchParams.get('step'),'link');assert.ok(!new URL(url).search.includes(token(url)));assert.match(f.mails[1].text,/Wünsche und Besonderheiten/);
+ const fixed=randomBytes(32).toString('hex');await f.env.DB.prepare('INSERT INTO auth_sessions VALUES(?,?,?,?)').bind(digest(fixed),'foreign@example.invalid',Date.now()+86400000,Date.now()).run();
+ const foreignCookie='__Host-wg-session='+fixed;
+ assert.equal((await f.app.fetch(new Request(url,{headers:{cookie:foreignCookie}}))).status,200,'setup page is not redirected into the signed-in foreign account');
+ const {response,grantCookie,proof}=await passwordFrom(f,url,{cookies:foreignCookie,returnTo:'//foreign.example.invalid'});
+ assert.equal((await proof.json()).customerReturnTo,'/kunde#'+second);assert.equal((await response.json()).returnTo,'/kunde#'+second);
+ const newCookie=cookie(response);assert.ok(newCookie);assert.notEqual(newCookie,foreignCookie);assert.notEqual(newCookie.split('=')[1],grantCookie.split('=')[1]);
+ const cookies=nodeResponseHeaders(response)['set-cookie'];assert.equal(cookies.length,2);assert.match(cookies[0],/^__Host-wg-session=.*HttpOnly; Secure; SameSite=Lax/);assert.match(cookies[1],/^__Host-wg-setup=;.*Max-Age=0/);
+ assert.equal(await sessionIdentity(f.env,new Request(origin,{headers:{cookie:newCookie}})),email);
+ const view=await f.app.fetch(new Request(origin+'/api/portal/me',{headers:{cookie:newCookie}}));assert.equal(view.status,200);assert.deepEqual((await view.json()).orders.map(o=>o.id).sort(),[first,second].sort());
+ const forbidden=await f.app.fetch(post('/api/portal/o/'+foreign+'/chat',{},newCookie));assert.equal(forbidden.status,403);
+ const sessionsBefore=(await f.env.DB.prepare('SELECT COUNT(*) n FROM auth_sessions').first()).n;
+ const replay=await f.app.fetch(auth('password',{password,confirmation:password},grantCookie));assert.equal(replay.status,401);assert.equal(cookie(replay),undefined);assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM auth_sessions').first()).n,sessionsBefore);
+ const session=await f.env.DB.prepare('SELECT s.*,p.revision FROM auth_sessions s JOIN auth_customer_sessions p ON p.session_hash=s.hash WHERE s.hash=?').bind(digest(newCookie.split('=')[1])).first();assert.ok(session);assert.equal(session.revision,(await f.env.DB.prepare('SELECT revision FROM auth_customer_credentials WHERE email=?').bind(email).first()).revision);assert.ok(!JSON.stringify(session).includes(newCookie.split('=')[1]));
+});
+
+test('existing credentials get only a normal login link to the new inquiry and authenticated redirects retain the target',async t=>{
+ const f=await fixture(t);await f.send();await passwordFrom(f,mailURL(f.mails[0]));
+ const before=await f.env.DB.prepare('SELECT * FROM auth_customer_credentials WHERE email=?').bind(email).first(),second=await f.send(82),url=mailURL(f.mails[1]);
+ assert.equal(new URL(url).hash,'');assert.equal(new URL(url).searchParams.get('returnTo'),'/kunde#'+second);assert.equal(new URL(url).searchParams.has('step'),false);assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM auth_customer_setup_links').first()).n,1);
+ assert.deepEqual(await f.env.DB.prepare('SELECT * FROM auth_customer_credentials WHERE email=?').bind(email).first(),before);
+ const login=await f.app.fetch(auth('login',{email,password,returnTo:'/kunde#'+second}));assert.equal(login.status,200);assert.equal((await login.json()).returnTo,'/kunde#'+second);
+ const redirected=await f.app.fetch(new Request(url,{headers:{cookie:cookie(login)}}));assert.equal(redirected.status,303);assert.equal(redirected.headers.get('location'),origin+'/kunde#'+second);
+ const foreignToken=randomBytes(32).toString('hex');await f.env.DB.prepare('INSERT INTO auth_sessions VALUES(?,?,?,?)').bind(digest(foreignToken),'foreign@example.invalid',Date.now()+86400000,Date.now()).run();assert.equal((await f.app.fetch(new Request(url,{headers:{cookie:'__Host-wg-session='+foreignToken}}))).status,200,'another signed-in customer sees login for this receipt');
+ for(const returnTo of ['https://foreign.example.invalid','//foreign.example.invalid','/auth/password','/kunde#'+second+'?other=1']){
+  const response=await f.app.fetch(new Request(origin+'/auth/customer?returnTo='+encodeURIComponent(returnTo),{headers:{cookie:cookie(login)}}));assert.equal(response.headers.get('location'),origin+'/kunde');
+ }
+});
+
+test('verified reset retains inquiry context, invalidates old sessions and grants only a fresh remembered session',async t=>{
+ const f=await fixture(t),id=await f.send(),now=Date.now();
+ const initial=await passwordFrom(f,mailURL(f.mails[0])),oldCookie=cookie(initial.response);
+ const login=await f.app.fetch(auth('login',{email,password})),secondCookie=cookie(login);
+ assert.equal(await sessionIdentity(f.env,new Request(origin,{headers:{cookie:oldCookie}}),now+5*3600000),null,'default setup session retains normal idle expiry');
+ const requested=await customerAuth(f.env,auth('request',{email,purpose:'reset',returnTo:'/kunde#'+id}),now+61000);assert.equal(requested.status,200);await deliverCustomerCodes(f.env,now+61000);
+ const codeMail=f.mails.at(-1),code=/\b\d{6}\b/.exec(codeMail.text)[0];assert.equal(new URL(mailURL(codeMail)).searchParams.get('returnTo'),'/kunde#'+id);
+ const proof=await customerAuth(f.env,auth('verify',{email,code}),now+61000);assert.equal((await proof.json()).customerReturnTo,'/kunde#'+id);
+ const changed=password+' changed',saved=await customerAuth(f.env,auth('password',{password:changed,confirmation:changed,remember:true,returnTo:'//foreign.example.invalid'},cookie(proof,'setup')),now+61000);assert.equal(saved.status,200);assert.equal((await saved.json()).returnTo,'/kunde#'+id);
+ for(const old of [oldCookie,secondCookie])assert.equal(await sessionIdentity(f.env,new Request(origin,{headers:{cookie:old}}),now+61000),null);
+ assert.equal(await sessionIdentity(f.env,new Request(origin,{headers:{cookie:cookie(saved)}}),now+5*3600000),email);assert.equal(await sessionIdentity(f.env,new Request(origin,{headers:{cookie:cookie(saved)}}),now+31*86400000),null);
+ assert.equal((await customerAuth(f.env,auth('login',{email,password}),now+61000)).status,401);assert.equal((await customerAuth(f.env,auth('login',{email,password:changed}),now+61000)).status,200);
+ assert.equal((await f.app.fetch(post('/auth/logout',{},cookie(saved)))).status,200);assert.equal(await sessionIdentity(f.env,new Request(origin,{headers:{cookie:cookie(saved)}}),now+61000),null);
+});
+
+test('expired receipt links can be explicitly renewed with the inquiry target and never expose tokens in query parameters',async t=>{
+ const f=await fixture(t),id=await f.send(),url=mailURL(f.mails[0]),later=Date.now()+86400001;
+ assert.equal((await customerAuth(f.env,auth('link',{token:token(url)}),later)).status,401);
+ const requested=await customerAuth(f.env,auth('request',{email,purpose:'setup-link',returnTo:'/kunde#'+id}),later);assert.equal(requested.status,200);assert.equal(f.mails.length,1,'renewal waits for the existing delivery worker');
+ await deliverCustomerCodes(f.env,later);const renewed=mailURL(f.mails[1]);assert.equal(new URL(renewed).searchParams.get('returnTo'),'/kunde#'+id);assert.equal(new URL(renewed).searchParams.get('step'),'link');assert.ok(!new URL(renewed).search.includes(token(renewed)));
+ const proof=await customerAuth(f.env,auth('link',{token:token(renewed),returnTo:'/kunde#'+randomUUID()}),later);assert.equal(proof.status,200);assert.equal((await proof.json()).customerReturnTo,'/kunde#'+id);
+ const saved=await customerAuth(f.env,auth('password',{password,confirmation:password},cookie(proof,'setup')),later);assert.equal(saved.status,200);assert.equal((await saved.json()).returnTo,'/kunde#'+id);
+ assert.equal(await sessionIdentity(f.env,new Request(origin,{headers:{cookie:cookie(saved)}}),later),email);assert.equal((await customerAuth(f.env,auth('link',{token:token(renewed)}),later)).status,401);
+});
+
+test('password and session creation roll back together if session persistence fails',async t=>{
+ const f=await fixture(t);await f.send();const proof=await grant(f,mailURL(f.mails[0])),grantCookie=cookie(proof,'setup'),prepare=f.env.DB.prepare.bind(f.env.DB);let block=true;
+ f.env.DB.prepare=query=>{const statement=prepare(query);if(query.startsWith('INSERT INTO auth_sessions SELECT')){const run=statement._run;statement._run=()=>{if(block)throw Error('synthetic session write failure');return run();};}return statement;};
+ await assert.rejects(customerAuth(f.env,auth('password',{password,confirmation:password},grantCookie)),/session write failure/);
+ assert.equal((await prepare('SELECT COUNT(*) n FROM auth_customer_credentials').first()).n,0);assert.equal((await prepare('SELECT COUNT(*) n FROM auth_sessions').first()).n,0);assert.equal((await prepare('SELECT state FROM auth_customer_setup_links').first()).state,'verified');
+ block=false;const saved=await customerAuth(f.env,auth('password',{password,confirmation:password},grantCookie));assert.equal(saved.status,200);assert.equal(await sessionIdentity(f.env,new Request(origin,{headers:{cookie:cookie(saved)}})),email);
+});
+
+test('concurrent setup has one credential and one session, while old receipt targets survive additive migration',async t=>{
+ const f=await fixture(t),id=await f.send(),url=mailURL(f.mails[0]);
+ const before=await f.env.DB.prepare('SELECT token_hash,token_sealed,expires_at FROM auth_customer_setup_links').first();
+ await f.env.DB.prepare('ALTER TABLE auth_customer_setup_links DROP COLUMN return_to').run();await f.env.DB.prepare('ALTER TABLE auth_customer_codes DROP COLUMN return_to').run();await customerAuthSchema(f.env);
+ assert.deepEqual(await f.env.DB.prepare('SELECT token_hash,token_sealed,expires_at FROM auth_customer_setup_links').first(),before);assert.equal((await f.env.DB.prepare('SELECT return_to FROM auth_customer_setup_links').first()).return_to,'/kunde');assert.equal(f.mails.length,1);
+ const proof=await grant(f,url);assert.equal((await proof.json()).customerReturnTo,'/kunde#'+id);
+ const results=await Promise.all([0,1].map(()=>customerAuth(f.env,auth('password',{password,confirmation:password},cookie(proof,'setup')))));
+ assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM auth_customer_credentials').first()).n,1);assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM auth_sessions').first()).n,1);
+ const winner=results.find(r=>r.status===200);assert.equal((await winner.json()).returnTo,'/kunde#'+id);assert.equal(await sessionIdentity(f.env,new Request(origin,{headers:{cookie:cookie(winner)}})),email);
+});

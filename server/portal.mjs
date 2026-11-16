@@ -144,7 +144,7 @@ async function portalOrder(env,o,config,preview){
     review:done&&/^https:\/\//.test(config.reviewUrl??'')?config.reviewUrl:null
   };
 }
-function company(){return {name:COMPANY.name,owner:COMPANY.owner,street:COMPANY.street,city:COMPANY.city,phone:COMPANY.phone,email:COMPANY.email};}
+function company(){return {name:COMPANY.name,owner:COMPANY.owner,street:COMPANY.street,city:COMPANY.city,phone:COMPANY.phone,email:COMPANY.email,whatsapp:COMPANY.whatsapp};}
 async function readJSON(request,max=8000){
   need(request.headers.get('origin')===new URL(request.url).origin,'Ungültiger Ursprung.',403);
   need(request.headers.get('content-type')?.startsWith('application/json'),'JSON-Eingabe erforderlich.',415);
@@ -268,10 +268,10 @@ export async function handlePortal(env,request,identity,isOwner){
     return json({ok:true,id,message:'Wunsch übermittelt. Leistungen und Preis bleiben unverändert, bis wir eine Änderung gemeinsam vereinbaren.'});
   }
   if(op==='angaben'){
-    const wish=text(input.wish,1000);need(wish.length>=3,'Bitte beschreiben Sie kurz, welche Angaben geändert werden sollen.');
+    const wish=text(input.wish,1000);need(wish.length>=3,'Bitte beschreiben Sie kurz, welche Wünsche oder Angaben Sie ergänzen oder ändern möchten.');
     const id=randomUUID(),at=new Date(now).toISOString();
     await env.DB.prepare('INSERT INTO portal_change_requests(id,order_id,data,created_at) VALUES(?,?,?,?)').bind(id,o.id,JSON.stringify({wish}),at).run();
-    await portalNotice(env,o.id,'Korrektur der Anfragedaten über das Kundenportal (noch nicht übernommen):\n'+wish,now).catch(()=>null);
+    await portalNotice(env,o.id,'Ergänzung oder Korrektur zur Anfrage (noch nicht übernommen):\n'+wish,now).catch(()=>null);
     return json({ok:true,id,message:'Danke! Ihr Änderungswunsch ist bei uns. Wir prüfen ihn und bestätigen die Übernahme hier im Portal.'});
   }
   if(op==='termin'){

@@ -79,7 +79,7 @@ test('customer sees the original inquiry and sends a traceable correction reques
   assert.match(ui.$('.portal-inquiry .portal-requests').textContent,/Kennzeichen FDS-WG 2.*Angefragt/);
   assert.match(ui.$('.portal-inquiry').textContent,/FDS-WG 1/,'the displayed order data stays unchanged until operator review');
   await ui.click('[data-act="chat"]');
-  assert.match(ui.$('#portal-chat').textContent,/Korrektur der Anfragedaten/);
+  assert.match(ui.$('#portal-chat').textContent,/Ergänzung oder Korrektur zur Anfrage/);
   assert.deepEqual(ui.errors,[]);
 });
 
@@ -271,4 +271,29 @@ test('customer drafts survive cancelled navigation, adjacent form refresh and ba
  ui.$('.chat-composer').requestSubmit();await ui.settle();assert.equal(area.value,'');
  assert.ok((await f.env.DB.prepare('SELECT COUNT(*) AS n FROM chat_messages WHERE body=?').bind('Zusätzliche Frage zur Felge').first()).n===1,'restored conversation still sends exactly once');
  assert.deepEqual(ui.errors,[]);
+});
+
+test('inquiry start shows relevant facts and opens the existing nonbinding amendment form',async t=>{
+ const f=await setup(t),order=structuredClone(f.order);order.status='Preise prüfen';delete order.offer;delete order.assessment;delete order.acceptance;delete order.appointment;
+ order.source={name:'Erika Muster',email:customer,requestKind:'rundum-service',requestedServices:['Smart Repair','Felgenreparatur'],vehicle:'Audi A3',desiredDate:'2030-10-14',pickupRequested:true,note:'Kratzer an der Tür <b>rechts</b>'};
+ await f.env.DB.prepare('UPDATE orders SET data=?,status=?,version=version+1 WHERE id=?').bind(JSON.stringify(order),order.status,order.id).run();
+ const ui=await boot(t,{app:f.app,path:'/kunde#'+order.id,cookie:f.customerCookie});
+ assert.equal(ui.$('.portal-hero.is-inquiry h2').textContent,'Ihre Anfrage ist eingegangen');assert.match(ui.$('[data-inquiry-summary]').textContent,/Smart Repair · Felgenreparatur/);assert.match(ui.$('[data-inquiry-summary]').textContent,/14\.10\.2030 · noch nicht bestätigt/);assert.match(ui.$('[data-inquiry-summary]').textContent,/Gewünscht · Kosten vorher abstimmen/);
+ assert.match(ui.$('.portal-chatcard').textContent,/Wünsche ergänzen.*Besonderheiten.*Fotos/s);assert.equal(ui.w.document.querySelectorAll('[data-form=angaben]').length,1);
+ await ui.click('[data-act=amend]');const form=ui.$('[data-form=angaben]');assert.equal(form.closest('details').open,true);assert.equal(ui.w.document.activeElement,form.elements.wish);assert.equal(ui.$('#portal-chat .chat'),null,'amending does not open a second communication flow');
+ form.elements.wish.value='Bitte zusätzlich die Ledersitze prüfen; Fleck auf dem Beifahrersitz.';form.requestSubmit();await ui.settle();
+ assert.equal((await f.env.DB.prepare('SELECT order_id FROM portal_change_requests').first()).order_id,order.id);
+ const saved=JSON.parse((await f.env.DB.prepare('SELECT data FROM orders WHERE id=?').bind(order.id).first()).data);assert.deepEqual(saved.source,order.source);assert.equal(saved.offer,undefined);assert.equal(saved.appointment,undefined,'an addition does not confirm or modify a date');
+ assert.deepEqual(ui.errors,[]);
+});
+
+test('WhatsApp uses the verified website number and only the inquiry reference, separately from the portal',async t=>{
+ const f=await setup(t),ui=await boot(t,{app:f.app,path:'/kunde',cookie:f.customerCookie});
+ const link=ui.$('a[data-customer-whatsapp]');assert.ok(link);const url=new URL(link.href);
+ // Website src/data/site.ts: public whatsappHref, identical in verified live ca4fbc77 and main b40e024.
+ assert.equal(url.origin,'https://api.whatsapp.com');assert.equal(url.pathname,'/send');assert.equal(url.searchParams.get('phone'),'4915233540284');
+ assert.equal(url.searchParams.get('text'),'Hallo White Gloss, ich habe eine Frage zu meiner Anfrage WG-4711.');assert.equal(link.target,'_blank');assert.match(link.rel,/noopener/);assert.match(link.rel,/noreferrer/);
+ assert.match(ui.$('.portal-contact').textContent,/WhatsApp öffnet separat/);assert.match(ui.$('.portal-contact').textContent,/nicht automatisch.*Kundenbereich/);
+ assert.equal((await f.env.DB.prepare('SELECT COUNT(*) AS n FROM chat_messages').first()).n,0,'displaying the contact never sends a panel message');
+ const preview=await boot(t,{app:f.app,path:'/kunde?vorschau='+f.order.id,cookie:f.ownerCookie});assert.equal(preview.$('a[data-customer-whatsapp]'),null);assert.equal(preview.$('[data-customer-whatsapp]').getAttribute('aria-disabled'),'true');
 });

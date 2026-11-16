@@ -20,7 +20,7 @@ const cookieFrom=response=>response.headers.get('set-cookie').split(';')[0];
 
 test('receipt setup link is encrypted at rest, fixed for 24 hours and idempotent per receipt',async t=>{
  const {env}=await fixture(t),now=Date.now(),url=await createCustomerSetupLink(env,email,'receipt-one',now),token=tokenFrom(url);
- assert.equal(new URL(url).pathname,'/auth/customer');assert.equal(new URL(url).search,'');assert.match(token,/^[a-f0-9]{64}$/);
+ assert.equal(new URL(url).pathname,'/auth/customer');assert.equal(new URL(url).searchParams.get('returnTo'),'/kunde');assert.equal(new URL(url).searchParams.get('step'),'link');assert.match(token,/^[a-f0-9]{64}$/);assert.ok(!new URL(url).search.includes(token));
  assert.equal(await createCustomerSetupLink(env,email.toUpperCase(),'receipt-one',now+60000),url);
  const stored=await env.DB.prepare('SELECT * FROM auth_customer_setup_links').first();
  assert.equal(stored.expires_at,now+86400000);assert.equal(stored.token_hash,digest(token));assert.ok(!JSON.stringify(stored).includes(token));
