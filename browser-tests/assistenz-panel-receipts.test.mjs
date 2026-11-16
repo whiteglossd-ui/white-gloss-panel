@@ -18,7 +18,9 @@ async function seedReceipt(page){
   const ctx=canvas.getContext('2d');ctx.fillStyle='#ffffff';ctx.fillRect(0,0,640,760);ctx.fillStyle='#171717';ctx.font='bold 26px sans-serif';ctx.fillText('SYNTHETISCHER TESTBELEG',40,70);ctx.font='20px sans-serif';
   for(const [line,y] of [['Nur fuer die Browserpruefung',115],['Keine echte Rechnung',150],['Testlieferant',230],['Belegnummer: TEST-001',270],['Datum: 16.11.2026',310],['Testposition',390],['Gesamt: 12,34 EUR',450],['Keine Buchung oder Zahlung',550]])ctx.fillText(line,40,y);
   const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
-  const response=await fetch('/api/accounting/document?name=Testbeleg.png',{method:'POST',headers:{'Content-Type':'image/png'},body:blob});
+  // Send the PNG as bytes: WebKit does not expose a Blob body to the intercepting
+  // CI fixture, so the protected endpoint would receive an empty upload.
+  const response=await fetch('/api/accounting/document?name=Testbeleg.png',{method:'POST',headers:{'Content-Type':'image/png'},body:await blob.arrayBuffer()});
   if(!response.ok)throw Error(await response.text());return response.json();
  });
 }
