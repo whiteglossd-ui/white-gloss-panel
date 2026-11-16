@@ -29,6 +29,7 @@ async function setup(t){
 async function boot(t,{app,path,cookie}){
   const html=readFileSync(new URL('../dist/client/kunde.html',import.meta.url),'utf8').replace(/<script[^>]*><\/script>/g,'');
   const dom=new JSDOM(html,{url:origin+path,pretendToBeVisual:true});const w=dom.window;
+  t.after(()=>{w.dispatchEvent(new w.Event('pagehide'));w.close();});
   w.Element.prototype.scrollIntoView=()=>{};w.matchMedia??=()=>({matches:false});
   const ctx=new Proxy({},{get:(_target,key)=>key==='canvas'?null:()=>{},set:()=>true});w.HTMLCanvasElement.prototype.getContext=()=>ctx;w.HTMLCanvasElement.prototype.toDataURL=()=>signatureURL;w.Element.prototype.setPointerCapture=()=>{};
   let pending=0;const errors=[];
@@ -180,7 +181,7 @@ for(const failed of [false,true])test('a '+(failed?'failed':'late')+' chat respo
   globalThis.fetch=async(url,options={})=>{const path=new URL(url,origin).pathname;if(path==='/api/portal/o/'+f.order.id+'/chat'&&options.method==='POST'){firstCalls++;await gate;if(failed)return Response.json({error:'TEST · verspäteter Fehler zum vorherigen Auftrag'},{status:502});}if(path==='/api/portal/o/'+secondId+'/chat'&&options.method==='POST')secondCalls++;return fetchBefore(url,options);};
   t.after(()=>{globalThis.fetch=fetchBefore;});
   await ui.click('[data-act="chat"]');assert.equal(firstCalls,1);await ui.click('[data-order="'+secondId+'"]');assert.match(ui.$('.portal-hero').textContent,/Audi A4/);release();await ui.settle();
-  assert.equal(ui.$('[data-act="chat"]').textContent,'Chat öffnen','the previous order cannot change the current chat button');assert.ok(!ui.$('#portal-chat .chat'),'no detached order conversation is reused');assert.ok(!ui.$('#toast').textContent.includes('vorherigen Auftrag'),'stale errors are not shown on another order');
+  assert.equal(ui.$('[data-act="chat"]').textContent,'Nachricht schreiben','the previous order cannot change the current chat button');assert.ok(!ui.$('#portal-chat .chat'),'no detached order conversation is reused');assert.ok(!ui.$('#toast').textContent.includes('vorherigen Auftrag'),'stale errors are not shown on another order');
   await ui.click('[data-act="chat"]');assert.equal(firstCalls,1);assert.equal(secondCalls,1,'current order opens exactly its own conversation');assert.ok(ui.$('#portal-chat .chat'));assert.equal(ui.$('#portal-chat').hidden,false);assert.deepEqual(ui.errors,[]);
   await ui.click('[data-order="'+f.order.id+'"]');
 });
@@ -237,4 +238,37 @@ test('customer portal renders Rundum wishes as an individual unconfirmed inquiry
  assert.match(text,/Smart Repair · Felgenreparatur/);assert.match(text,/<Testmarke> Modell/);assert.match(text,/Hol- und BringserviceGewünscht · Kosten vorab abstimmen/);
  assert.match(text,/14\.10\.2030 · unverbindlicher Wunsch/);assert.match(text,/individuelles Angebot/i);assert.match(text,/Erst nach Ihrer Freigabe/);assert.match(text,/noch kein bestätigter Termin/);
  assert.ok(!/0,00\s*€|kostenlos/.test(text));assert.equal(ui.$('.portal-inquiry').querySelectorAll('script').length,0);assert.deepEqual(ui.errors,[]);
+});
+
+test('Rundum inquiry exposes an unread reply beside its status without reading or creating a second chat',async t=>{
+ const f=await setup(t),order=structuredClone(f.order);order.status='Preise prüfen';delete order.offer;delete order.assessment;delete order.acceptance;delete order.appointment;
+ order.source={name:'Erika Muster',email:customer,requestKind:'rundum-service',requestedServices:['Smart Repair'],vehicle:'Testwagen Modell',pickupRequested:true};
+ await f.env.DB.prepare('UPDATE orders SET data=?,status=?,version=version+1 WHERE id=?').bind(JSON.stringify(order),order.status,order.id).run();
+ const call=async(path,body)=>f.app.fetch(new Request(origin+path,{method:body===undefined?'GET':'POST',headers:{origin,cookie:f.ownerCookie,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)}));
+ const opened=await (await call('/api/chats/open',{orderId:order.id})).json();
+ await call('/api/chats/t/'+opened.id+'/message',{text:'Können Sie ein Foto der Felge ergänzen?',clientId:'test-rundum-reply'});
+ const before=await f.env.DB.prepare('SELECT customer_read_id FROM chat_threads WHERE id=?').bind(opened.id).first();
+ const ui=await boot(t,{app:f.app,path:'/kunde',cookie:f.customerCookie});
+ assert.equal(ui.$('.portal-hero').nextElementSibling,ui.$('.portal-chatcard'),'conversation action immediately follows inquiry status');
+ assert.equal(ui.$('[data-act="chat"]').textContent,'Nachricht schreiben');assert.equal(ui.$('[data-chat-unread]').hidden,false);assert.match(ui.$('[data-chat-unread]').textContent,/1 neue Antwort/);
+ assert.equal((await f.env.DB.prepare('SELECT customer_read_id FROM chat_threads WHERE id=?').bind(opened.id).first()).customer_read_id,before.customer_read_id,'summary is not a read receipt');
+ assert.equal(ui.$('#portal-chat').hidden,true);
+ await ui.click('[data-act="chat"]');assert.match(ui.$('#portal-chat').textContent,/Foto der Felge/);assert.equal(ui.$('[data-chat-unread]').hidden,true);
+ assert.equal((await f.env.DB.prepare('SELECT COUNT(*) AS n FROM chat_threads WHERE order_id=?').bind(order.id).first()).n,1);assert.deepEqual(ui.errors,[]);
+});
+
+test('customer drafts survive cancelled navigation, adjacent form refresh and back-forward cache',async t=>{
+ const f=await setup(t),second={...structuredClone(f.order),id:randomUUID(),wg:'WG-4712',source:{...f.order.source,vehicle:'Zweitwagen'}};
+ await f.env.DB.prepare('INSERT INTO orders(id,wg,status,data,updated_at,actor,action,synthetic) VALUES(?,?,?,?,?,?,?,0)').bind(second.id,second.wg,second.status,JSON.stringify(second),new Date().toISOString(),'test','fixture').run();
+ const ui=await boot(t,{app:f.app,path:'/kunde#'+f.order.id,cookie:f.customerCookie});await ui.click('[data-act="chat"]');
+ const area=ui.$('.chat textarea');area.value='Zusätzliche Frage zur Felge';area.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
+ let confirmations=0;ui.w.confirm=()=>{confirmations++;return false;};
+ await ui.click('[data-order="'+second.id+'"]');assert.equal(confirmations,1);assert.equal(ui.$('.chat textarea'),area);assert.match(ui.$('.portal-hero').textContent,/VW Golf/);
+ const form=ui.$('[data-form="angaben"]');form.elements.wish.value='Fahrzeugmodell ergänzen';form.requestSubmit();await ui.settle();
+ assert.equal(ui.$('.chat textarea'),area,'adjacent form saves keep the same conversation instance and files');assert.equal(area.value,'Zusätzliche Frage zur Felge');
+ ui.w.dispatchEvent(new ui.w.PageTransitionEvent('pagehide',{persisted:true}));ui.w.dispatchEvent(new ui.w.PageTransitionEvent('pageshow',{persisted:true}));await ui.settle();
+ const unload=new ui.w.Event('beforeunload',{cancelable:true});ui.w.dispatchEvent(unload);assert.equal(unload.defaultPrevented,true,'back-forward cache retains draft protection');
+ ui.$('.chat-composer').requestSubmit();await ui.settle();assert.equal(area.value,'');
+ assert.ok((await f.env.DB.prepare('SELECT COUNT(*) AS n FROM chat_messages WHERE body=?').bind('Zusätzliche Frage zur Felge').first()).n===1,'restored conversation still sends exactly once');
+ assert.deepEqual(ui.errors,[]);
 });

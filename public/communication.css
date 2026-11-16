@@ -1,6 +1,27 @@
 /* Communication Center: ruhige Premium-Arbeitsfläche im White-Gloss-Stil.
    Desktop: Navigation · Liste · Lesebereich. Tablet: Liste · Lesebereich mit Navigationsschublade.
    Smartphone: eine Spalte, Lesebereich mit Zurück-Schaltfläche, Editor im Vollbild. */
+/* Direkte Abstimmung bleibt in der geöffneten Anfrage. */
+.order-communication{margin:0 24px 20px;padding:16px;border:1px solid var(--line);border-radius:var(--radius-card,16px);background:var(--bg);min-width:0}
+.order-communication-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.order-communication-heading>div{min-width:0}.order-communication-heading h3{margin:0;font-size:17px;line-height:1.4;color:var(--ink)}
+.order-communication-heading p{margin:4px 0 0;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.order-communication-summary{margin:12px 0;line-height:1.5;font-size:14px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.order-communication-actions,.order-communication-templates{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.order-communication button,.order-communication a.button{min-height:44px;white-space:normal;text-align:center}
+.order-communication-notification,.order-communication-draft-note{font-size:13px;line-height:1.5;color:var(--muted);margin:10px 0 0;overflow-wrap:anywhere}
+.order-communication-notification:empty{display:none}
+.order-communication .is-warning{color:var(--warn)}
+.order-communication-error{margin:12px 0 0;color:var(--danger);font-size:14px;overflow-wrap:anywhere}
+.order-communication-toolbar{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
+.order-communication-templates>span{font-size:13px;color:var(--muted);flex-basis:100%}
+.order-communication-toolbar button,.order-communication-footer button{font-size:13px;padding:8px 12px}
+.order-communication-conversation{height:clamp(340px,60vh,620px);margin-top:12px;border:1px solid var(--line);border-radius:8px;overflow:hidden;min-width:0}
+.order-communication-conversation .chat-empty{margin-top:24px}
+.order-communication-conversation .chat-composer{position:relative;bottom:auto}
+.order-communication-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:8px;color:var(--muted);font-size:12px}
+.order-communication [hidden]{display:none!important}
+@media(max-width:600px){.order-communication{margin:0 16px 16px;padding:12px}.order-communication-actions>*{flex:1 1 150px}.order-communication-toolbar{gap:8px}.order-communication-templates{width:100%}.order-communication-templates button{flex:1 1 120px}.order-communication-conversation{height:clamp(340px,65dvh,540px);margin-right:-4px;margin-left:-4px}.order-communication-conversation textarea{font-size:16px}}
 .mailbox-root{min-width:0}
 .cc{--cc-accent:var(--accent);--cc-accent-soft:var(--elevated);--cc-unread:var(--gold);--cc-hover:var(--elevated);--cc-radius:6px;display:grid;gap:14px;min-width:0;color:var(--wg-copy)}
 .cc .cc-icon{width:17px;height:17px;flex:none;stroke:currentColor;stroke-width:1.7;fill:none;stroke-linecap:round;stroke-linejoin:round}

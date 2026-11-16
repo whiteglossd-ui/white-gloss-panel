@@ -1,6 +1,7 @@
 import {orderGalleryHTML,mountOrderGallery} from './order-gallery.js';
 let disposeGallery=()=>{};
 let disposeNavigation=()=>{};
+let disposeChatSummary=()=>{},refreshChatSummary=()=>{};
 import {hoursLabel} from './appointment-hours.js';
 // Kundenportal „Mein White Gloss“ unter /kunde. Der Kunde ist über ein persönliches Kundenkonto (oder einen bestehenden Link mit PIN) angemeldet
 // und sieht nur Aufträge mit seiner E-Mail-Adresse. Der Betreiber öffnet mit ?vorschau=<Auftrag>
@@ -31,24 +32,27 @@ async function api(path,body){
 function toast(message){const t=document.querySelector('#toast');t.textContent=message;t.classList.add('visible');setTimeout(()=>t.classList.remove('visible'),6000);}
 function gate(message,login=false){
   disposeNavigation();
+  disposeChatSummary();chat?.destroy();chat=null;
   app.innerHTML=`<main class="appoff card portal-gate"><span class="brandmark">WG</span><h1>Mein White Gloss</h1><p>${esc(message)}</p>${login?`<p><a class="button primary" href="${esc(loginUrl)}">Mit E-Mail-Adresse anmelden</a></p><p class="hint">Melden Sie sich mit E-Mail-Adresse und Passwort an. Beim ersten Zugang bestätigen Sie Ihre E-Mail-Adresse mit einem Code.</p>`:''}<p class="hint">White Gloss Detailing, Horb am Neckar · <a href="tel:+4915233540284">0152 33540284</a> · <a href="mailto:info@white-gloss.de">info@white-gloss.de</a></p></main>`;
 }
-async function load(){
+async function load(preserveChat=false){
+  const previousId=selectedId;
   try{data=await api('me'+(previewId?'?vorschau='+encodeURIComponent(previewId):''));}
   catch(error){if(error.status===401){location.replace(loginUrl);return;}gate(error.message,error.status===403);return;}
   try{businessData=await api('business/me'+(previewId?'?vorschau='+encodeURIComponent(previewId):''));}
   catch(error){businessData={accounts:[]};toast('Der Firmenbereich konnte nicht geladen werden: '+error.message);}
-  const wanted=location.hash.slice(1);
+  const wanted=preserveChat?selectedId:location.hash.slice(1);
   selectedId=data.orders.find(o=>o.id===wanted)?.id??data.orders.find(o=>o.id===previewId)?.id??data.orders.find(o=>o.todo?.length)?.id??data.orders.find(o=>!o.closed&&o.step!==null&&o.step<5)?.id??data.orders.find(o=>!o.closed)?.id??data.orders[0]?.id??null;
   if(!data.orders.length&&businessData.accounts.length)portalSection='business';
-  render();
+  render(preserveChat&&selectedId===previousId);
 }
 
-function render(){
+function render(preserveChat=false){
+  const preservedBox=preserveChat&&chat?app.querySelector('#portal-chat'):null;
   disposeGallery();
   disposeNavigation();
-  chatGeneration++;chatOpening=null;
-  chat?.destroy();chat=null;
+  disposeChatSummary();
+  if(!preservedBox){chatGeneration++;chatOpening=null;chat?.destroy();chat=null;}
   const o=data.orders.find(x=>x.id===selectedId);
   const first=(data.customer.name||businessData.accounts[0]?.name||'').split(/\s+/)[0];
   app.innerHTML=`<div class="portal">
@@ -60,11 +64,13 @@ function render(){
     ${portalSection==='business'&&businessData.accounts.length?businessView():`${data.orders.length>1?`<nav class="portal-orders" aria-label="Ihre Aufträge">${data.orders.map(x=>`<button data-order="${x.id}" aria-current="${x.id===selectedId?'true':'false'}"><strong>${esc(x.vehicle||x.wg)}</strong><span>${esc(x.wg)}, ${esc(x.status)}</span></button>`).join('')}</nav>`:''}${o?orderView(o):'<section class="portal-card"><h2>Noch kein Auftrag</h2><p>Unter dieser E-Mail-Adresse gibt es keinen aktiven Auftrag. Neue Anfragen stellen Sie auf <a href="https://white-gloss.de">white-gloss.de</a>.</p></section>'}`}
   </main>
   <footer class="portal-foot"><strong>${esc(data.company.name)}</strong><span>${esc(data.company.owner)}, ${esc(data.company.street)}, ${esc(data.company.city)}</span><span><a href="tel:${esc(tel(data.company.phone))}">${esc(data.company.phone)}</a> · <a href="mailto:${esc(data.company.email)}">${esc(data.company.email)}</a></span></footer></div>`;
+  if(preservedBox){const replacement=app.querySelector('#portal-chat');if(replacement){replacement.replaceWith(preservedBox);const button=app.querySelector('[data-act="chat"]');button.textContent='Chat ist geöffnet';button.setAttribute('aria-expanded','true');}else{chatGeneration++;chat?.destroy();chat=null;}}
   // Alle sichtbaren Unterschriftsfelder werden nach jedem Neuzeichnen sauber neu aufgebaut.
   if(o)disposeGallery=mountOrderGallery(app.querySelector('[data-order-gallery]'),{id:o.id,preview:data.preview});
   pads=mountSignatures(app);
   for(const form of app.querySelectorAll('[data-form="handover"]'))form.querySelector('[data-contactless]').hidden=form.elements.mode.value!=='contactless';
   disposeNavigation=mountPortalNavigation(app);
+  if(o&&!o.restricted&&portalSection==='orders'&&!data.preview)disposeChatSummary=mountChatSummary(o);
 }
 
 // Die Sprungziele berücksichtigen die echte Höhe von Kopf und mehrzeiliger Navigation, auch nach Font-/Breitenwechsel.
@@ -82,10 +88,10 @@ function mountPortalNavigation(root){
 const tel=phone=>String(phone??'').replace(/[^\d+]/g,'').replace(/^0/,'+49');
 
 function orderView(o){
-  return `${hero(o)}${o.restricted?'':`<nav class="portal-jump" aria-label="Direkt zu Ihrem Auftrag"><a href="#leistungen-${esc(o.id)}">Termin & Leistungen</a><a href="#uebergabe-${esc(o.id)}">Übergabe & Schlüssel</a><a href="#angaben-${esc(o.id)}">Ihre Angaben</a><a href="#dokumente-${esc(o.id)}">Dokumente${o.documents.length?` <span>${o.documents.length}</span>`:''}</a><a href="#nachrichten-${esc(o.id)}">Nachrichten</a><a href="#vehicle-gallery">Fahrzeugfotos</a></nav>`}
+  return `${hero(o)}${messages(o)}${o.restricted?'':`<nav class="portal-jump" aria-label="Direkt zu Ihrem Auftrag"><a href="#leistungen-${esc(o.id)}">Termin & Leistungen</a><a href="#uebergabe-${esc(o.id)}">Übergabe & Schlüssel</a><a href="#angaben-${esc(o.id)}">Ihre Angaben</a><a href="#dokumente-${esc(o.id)}">Dokumente${o.documents.length?` <span>${o.documents.length}</span>`:''}</a><a href="#nachrichten-${esc(o.id)}">Nachrichten</a><a href="#vehicle-gallery">Fahrzeugfotos</a></nav>`}
   <div class="portal-grid">
   <div class="portal-col">${todo(o)}<div class="portal-section" id="leistungen-${esc(o.id)}">${appointment(o)}${handover(o)}${services(o)}${extrasView(o)}</div>${inquiry(o)}</div>
-  <div class="portal-col">${messages(o)}${orderGalleryHTML()}${documents(o)}${invoice(o)}${review(o)}</div></div>`;
+  <div class="portal-col">${orderGalleryHTML()}${documents(o)}${invoice(o)}${review(o)}</div></div>`;
 }
 const HANDOVER_METHODS={person:'Übergabe an eine benannte Person',deposit:'Schlüssel an einem vereinbarten Ort hinterlegen',vehicle:'Schlüssel im verschlossenen Fahrzeug belassen'};
 function handoverCard(o,kind){
@@ -154,7 +160,7 @@ function extrasView(o){
 }
 function messages(o){
   if(o.restricted)return '';
-  return `<section class="portal-card portal-chatcard" id="nachrichten-${esc(o.id)}"><p class="eyebrow">Persönlich für Sie da</p><h2>Nachrichten und Fotos</h2><p>Fragen zum Auftrag, Fotos vom Fahrzeug oder Wünsche: Schreiben Sie uns direkt hier. Ihre Nachricht bleibt diesem Auftrag zugeordnet.</p><div class="portal-chatactions"><button type="button" class="primary" data-act="chat"${data.preview?' disabled':''}>Chat öffnen</button><button type="button" data-act="photo"${data.preview?' disabled':''}>${icon(ICONS.camera)}Fotos senden</button></div><p class="portal-contact">Lieber direkt? <a href="tel:${esc(tel(data.company.phone))}">${esc(data.company.phone)}</a> · <a href="mailto:${esc(data.company.email)}">${esc(data.company.email)}</a></p><div class="portal-chat" id="portal-chat" hidden></div></section>`;
+  return `<section class="portal-card portal-chatcard" id="nachrichten-${esc(o.id)}" aria-labelledby="chat-heading-${esc(o.id)}"><p class="eyebrow">Direkt mit White Gloss</p><div class="portal-card-heading"><h2 id="chat-heading-${esc(o.id)}">Nachrichten zu Ihrer Anfrage</h2><span class="portal-unread" data-chat-unread hidden></span></div><p>Fragen, Wünsche oder Fotos? Schreiben Sie uns hier. Unsere Antworten und Ihre Fotos bleiben bei diesem Vorgang.</p><p class="portal-chat-summary" data-chat-summary role="status">${data.preview?'Betreibervorschau: Nachrichten bitte im Panel öffnen.':'Nachrichten werden geprüft …'}</p><div class="portal-chatactions"><button type="button" class="primary" data-act="chat" aria-controls="portal-chat" aria-expanded="false"${data.preview?' disabled':''}>Nachricht schreiben</button><button type="button" data-act="photo"${data.preview?' disabled':''}>${icon(ICONS.camera)}Fotos senden</button></div><p class="portal-contact">Lieber direkt? <a href="tel:${esc(tel(data.company.phone))}">${esc(data.company.phone)}</a> · <a href="mailto:${esc(data.company.email)}">${esc(data.company.email)}</a></p><div class="portal-chat" id="portal-chat" hidden></div></section>`;
 }
 function documents(o){
   if(o.restricted)return '';
@@ -189,26 +195,57 @@ async function openChat(attach=false,scroll=true){
       if(!current()||chatOpening!==opening)return;
       if(!result.available){toast(result.message);return;}
       box.hidden=false;
-      chat=mountConversation(box,{base:result.base,role:'customer',header:null,emptyText:'Schreiben Sie uns – zum Beispiel Fragen zum Termin oder Fotos von Ihrem Fahrzeug. Wir antworten so schnell wie möglich.',onData(d){if(current()&&d?.error)toast(d.error);}});
-      document.querySelector('[data-act="chat"]').textContent='Chat ist geöffnet';
+      chat=mountConversation(box,{base:result.base,role:'customer',header:null,emptyText:'Schreiben Sie uns Ihre Fragen oder ergänzen Sie Fotos. Hier finden Sie auch unsere Antworten – schon vor einem Angebot.',onData(d){if(!current())return;if(d?.error)toast(d.error);else if(d?.messages?.length)refreshChatSummary();}});
+      const button=document.querySelector('[data-act="chat"]');button.textContent='Chat ist geöffnet';button.setAttribute('aria-expanded','true');
     }catch(error){if(current())throw error;return;}
     finally{if(chatOpening===opening)chatOpening=null;}
   }
   if(!current())return;
   if(scroll)box.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
   if(attach)toast('Tippen Sie unten im Chat auf die Büroklammer, um Fotos aus der Kamera oder Galerie zu senden.');
+  else chat?.focus();
 }
+
+// Nur die Zusammenfassung abfragen: Eine geschlossene Unterhaltung wird dabei weder angelegt noch als gelesen markiert.
+function mountChatSummary(order){
+  const status=app.querySelector('[data-chat-summary]'),badge=app.querySelector('[data-chat-unread]');
+  if(!status||!badge)return ()=>{};
+  let alive=true,timer=null,busy=false;
+  async function refresh(){
+    if(!alive||busy||document.hidden)return;busy=true;
+    try{
+      const summary=await api('o/'+order.id+'/chat-summary');if(!alive)return;
+      // Im geöffneten, geladenen Chat sind die Antworten bereits sichtbar. Die Server-Lesemarkierung
+      // folgt mit der nächsten Chat-Abfrage; die Zusammenfassung selbst verändert sie weiterhin nicht.
+      const unread=chat?.data?.read?0:Math.max(0,Number(summary.unread)||0);
+      badge.hidden=!unread;badge.textContent=unread===1?'1 neue Antwort':unread+' neue Antworten';
+      if(summary.closed)status.textContent='Diese Unterhaltung ist beendet. Vorhandene Nachrichten können Sie weiterhin lesen.';
+      else if(summary.accessRevoked)status.textContent='Der Chat-Zugang ist derzeit gesperrt. Bitte melden Sie sich telefonisch oder per E-Mail bei uns.';
+      else if(unread)status.textContent='White Gloss hat geantwortet. Öffnen Sie die Unterhaltung, um die Antwort zu lesen.';
+      else if(summary.last?.sender==='owner')status.textContent='Letzte Antwort von White Gloss: '+(summary.last.text||'Foto oder Datei');
+      else if(summary.last)status.textContent='Ihre Nachricht ist im Kundenbereich gespeichert. Unsere Antwort finden Sie hier.';
+      else status.textContent='Ihre direkte Verbindung zu uns – auch vor dem Angebot.';
+    }catch{if(alive){badge.hidden=true;status.textContent='Der Nachrichtenstatus konnte gerade nicht aktualisiert werden. Sie können den Chat öffnen oder es später erneut versuchen.';}}
+    finally{busy=false;if(alive){clearTimeout(timer);timer=setTimeout(refresh,30000);timer.unref?.();}}
+  }
+  const visible=()=>{if(!document.hidden)refresh();};
+  refreshChatSummary=refresh;document.addEventListener('visibilitychange',visible);refresh();
+  return ()=>{alive=false;clearTimeout(timer);document.removeEventListener('visibilitychange',visible);if(refreshChatSummary===refresh)refreshChatSummary=()=>{};};
+}
+function confirmDiscardChat(){if(chat?.hasSending()){toast('Eine Nachricht wird gerade gespeichert. Bitte warten Sie kurz und versuchen Sie es erneut.');return false;}return !chat?.hasPending()||window.confirm('Im Chat gibt es noch ungesendeten Text, Dateien oder eine nicht bestätigte Nachricht. Diesen Entwurf verlassen und verwerfen?');}
+window.addEventListener('pagehide',event=>{if(!event.persisted){disposeChatSummary();chat?.destroy();}});
+window.addEventListener('pageshow',event=>{if(event.persisted)refreshChatSummary();});
 
 document.addEventListener('click',async event=>{
   const target=event.target.closest('[data-order],[data-act],[data-portal-section]');if(!target||!data)return;
-  if(target.dataset.portalSection){portalSection=target.dataset.portalSection;render();return;}
-  if(target.dataset.order){selectedId=target.dataset.order;history.replaceState(null,'','#'+selectedId);render();return;}
+  if(target.dataset.portalSection){if(target.dataset.portalSection===portalSection||!confirmDiscardChat())return;portalSection=target.dataset.portalSection;render();return;}
+  if(target.dataset.order){if(target.dataset.order===selectedId||!confirmDiscardChat())return;selectedId=target.dataset.order;history.replaceState(null,'','#'+selectedId);render();return;}
   const act=target.dataset.act;
   try{
-    if(act==='logout'){await fetch('/auth/logout',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin'});location.replace(loginUrl);}
+    if(act==='logout'){if(!confirmDiscardChat())return;const response=await fetch('/auth/logout',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin'});if(!response.ok)throw Error('Abmelden war nicht möglich. Bitte versuchen Sie es erneut.');chat?.destroy();location.replace(loginUrl);}
     if(act==='chat'||act==='contact')await openChat(false);
     if(act==='photo')await openChat(true);
-    if(act==='sign'){target.disabled=true;const r=await api('o/'+selectedId+'/sign/'+target.dataset.kind,{});location.assign(r.url);}
+    if(act==='sign'){if(!confirmDiscardChat())return;target.disabled=true;const r=await api('o/'+selectedId+'/sign/'+target.dataset.kind,{});chat?.destroy();location.assign(r.url);}
   }catch(error){target.disabled=false;toast(error.message);}
 });
 document.addEventListener('change',event=>{const mode=event.target.closest('[data-handover-mode]');if(mode)mode.form.querySelector('[data-contactless]').hidden=mode.value!=='contactless';});
@@ -225,7 +262,7 @@ document.addEventListener('submit',async event=>{
     if(form.dataset.form==='termin')r=await api('o/'+selectedId+'/termin',{wish:form.elements.wish.value});
     if(form.dataset.form==='confirm'){const signature=pads['confirm-sign']?.dataURL();if(!form.elements.confirmed.checked)throw Error('Bitte bestätigen Sie den angezeigten Termin.');if(!signature)throw Error('Bitte unterschreiben Sie im Feld „Ihre Unterschrift“.');r=await api('o/'+selectedId+'/termin-bestaetigen',{signature,confirmed:true,customerName:form.elements.customerName.value,snapshotHash:form.dataset.hash});}
     if(form.dataset.form==='handover'){const kind=form.dataset.kind,signature=pads['handover-'+kind]?.dataURL();if(!form.elements.confirmed.checked)throw Error('Bitte bestätigen Sie die Übergabe- und Schlüsselregelung.');if(form.elements.mode.value==='contactless'&&!form.elements.operatorOnlyProtocol.checked)throw Error('Bitte bestätigen Sie, dass der Schlüssel bereitliegt und nur White Gloss das Protokoll ausfüllt.');if(!signature)throw Error('Bitte unterschreiben Sie im Feld „Ihre Unterschrift“.');r=await api('o/'+selectedId+'/uebergabe',{kind,mode:form.elements.mode.value,keyMethod:form.elements.keyMethod.value,keyLocation:form.elements.keyLocation.value,recipientName:form.elements.recipientName.value,recipientContact:form.elements.recipientContact.value,handoverNote:form.elements.handoverNote.value,operatorOnlyProtocol:form.elements.operatorOnlyProtocol.checked,customerName:form.elements.customerName.value,confirmed:true,snapshotHash:form.dataset.hash,signature});}
-    const reopen=Boolean(chat);toast(r.message);await load();if(reopen||form.dataset.form==='termin')await openChat(false,false);
+    const reopen=Boolean(chat);toast(r.message);await load(true);if(reopen||form.dataset.form==='termin')await openChat(false,false);
   }catch(e){error.textContent=e.message;button.disabled=false;}
 });
 load();

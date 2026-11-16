@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {randomBytes,randomUUID,createHash} from 'node:crypto';
 import {PanelDatabase} from '../server/storage.mjs';
 import {createApplication,maintenance} from '../server/application.mjs';
-import {chatNotificationsSettled,pruneUnsentUploads} from '../server/chat.mjs';
+import {chatNotificationsSettled,pruneUnsentUploads,notifyThread,chatSchema} from '../server/chat.mjs';
 import {digest} from '../server/auth.mjs';
 import {protect,setting} from '../src/worker.mjs';
 import {COMPANY} from '../src/company.mjs';
@@ -23,9 +23,9 @@ async function fixture(t,owner='owner@example.invalid'){
   return {env,app,owner:await session(env,owner),customer:await session(env,customer),stranger:await session(env,'fremd@example.invalid')};
 }
 async function session(env,email){const raw=randomBytes(32).toString('hex');await env.DB.prepare('INSERT INTO auth_sessions VALUES(?,?,?,?)').bind(digest(raw),email,Date.now()+3600000,Date.now()).run();return '__Host-wg-session='+raw;}
-async function order(env,{synthetic=false,email=customer}={}){
+async function order(env,{synthetic=false,email=customer,status='Angenommen',source={}}={}){
   const id=randomUUID(),wg=(synthetic?'TEST-':'WG-')+id.slice(0,6);
-  const data={id,wg,version:1,status:'Angenommen',synthetic,source:{name:'Erika Muster',email,phone:'0151 2345678',vehicle:'VW Golf',plate:'FDS-WG 1'},notes:[],payments:[],createdAt:new Date().toISOString()};
+  const data={id,wg,version:1,status,synthetic,source:{name:'Erika Muster',email,phone:'0151 2345678',vehicle:'VW Golf',plate:'FDS-WG 1',...source},notes:[],payments:[],createdAt:new Date().toISOString()};
   await env.DB.prepare('INSERT INTO orders(id,wg,status,data,updated_at,actor,action,synthetic) VALUES(?,?,?,?,?,?,?,?)').bind(id,wg,data.status,JSON.stringify(data),new Date().toISOString(),'test','fixture',Number(synthetic)).run();
   return data;
 }
@@ -232,4 +232,144 @@ test('a failed file deletion is retried in the next cleanup run',async t=>{
   assert.equal((await get(f.app,page+'/file/'+photo.id,f.customer)).status,404);
   f.env.BUCKET.delete=remove;assert.equal(await pruneUnsentUploads(f.env),1);
   assert.equal(f.env.BUCKET.files.has(photo.id),false);assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM chat_attachments').first()).n,0);
+});
+
+test('Rundum inquiry summaries are read-only before an offer and stay isolated and private after revocation',async t=>{
+  const f=await fixture(t),o=await order(f.env,{status:'Preise prüfen',source:{requestKind:'rundum-service',requestedServices:['Smart Repair'],vehicleMake:'Audi',vehicleModel:'A3'}});
+  const ownerPath='/api/chats/order/'+o.id+'/summary',customerPath='/api/portal/o/'+o.id+'/chat-summary';
+  const empty=await body(await get(f.app,ownerPath,f.owner));assert.equal(empty.threadId,null);assert.equal(empty.unread,0);assert.equal(empty.last,null);assert.equal(empty.notification.state,'not_configured');
+  assert.equal((await get(f.app,ownerPath,f.customer)).status,403);assert.equal((await get(f.app,customerPath,f.stranger)).status,403);assert.equal((await get(f.app,customerPath)).status,401);
+  const customerEmpty=await body(await get(f.app,customerPath,f.customer));assert.equal(customerEmpty.threadId,null);assert.equal(customerEmpty.notification,undefined);
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM chat_threads').first()).n,0);
+  const chat=await body(await post(f.app,'/api/portal/o/'+o.id+'/chat',f.customer,{}));assert.equal(chat.available,true);
+  const sent=await body(await post(f.app,chat.base+'/message',f.customer,{text:'Bitte um Beratung',clientId:'summary-customer'}));
+  const summary=await body(await get(f.app,ownerPath,f.owner));assert.equal(summary.unread,1);assert.equal(summary.last.text,'Bitte um Beratung');assert.equal(summary.last.sender,'customer');assert.doesNotMatch(JSON.stringify(summary),/token|\/chat\/[a-f0-9]{64}|payload_sealed|provider_id/);
+  const before=await f.env.DB.prepare('SELECT * FROM chat_threads WHERE id=?').bind(summary.threadId).first();
+  await get(f.app,ownerPath,f.owner);await get(f.app,customerPath,f.customer);
+  const after=await f.env.DB.prepare('SELECT * FROM chat_threads WHERE id=?').bind(summary.threadId).first();assert.deepEqual(after,before,'summaries change no read, presence or access fields');
+  await post(f.app,'/api/chats/t/'+summary.threadId+'/message',f.owner,{text:'Gern, senden Sie uns ein Foto.'});await chatNotificationsSettled();
+  const customerUnread=await body(await get(f.app,customerPath,f.customer));assert.equal(customerUnread.unread,1);assert.equal(customerUnread.last.sender,'owner');
+  await post(f.app,'/api/chats/t/'+summary.threadId+'/link',f.owner,{action:'revoke'});
+  const locked=await body(await get(f.app,customerPath,f.customer));assert.equal(locked.accessRevoked,true);assert.equal(locked.unread,0);assert.equal(locked.last,null,'a revoked customer link cannot leak new message previews');
+  assert.equal((await body(await post(f.app,'/api/portal/o/'+o.id+'/chat',f.customer,{}))).available,false);
+  assert.ok(sent.message.id);
+});
+
+test('first operator reply before customer portal visit creates access and one accepted notice without changing passwords',async t=>{
+  const f=await fixture(t),o=await order(f.env,{status:'Preise prüfen'}),calls=[];await configureMail(f.env);
+  await f.env.DB.prepare('INSERT INTO auth_customer_credentials VALUES(?,?,?,?,?)').bind(customer,'a'.repeat(64),'b'.repeat(128),'kept-revision',Date.now()).run();
+  await f.env.DB.prepare('INSERT INTO auth_customer_sessions VALUES(?,?)').bind(digest(f.customer.split('=')[1]),'kept-revision').run();
+  const credential=await f.env.DB.prepare('SELECT * FROM auth_customer_credentials WHERE email=?').bind(customer).first();
+  t.mock.method(globalThis,'fetch',async(url,options)=>{calls.push({key:options.headers['Idempotency-Key'],mail:JSON.parse(options.body)});return new Response(JSON.stringify({id:'provider-first'}));});
+  const chat=await body(await post(f.app,'/api/chats/open',f.owner,{orderId:o.id})),base='/api/chats/t/'+chat.id;
+  assert.equal((await f.env.DB.prepare('SELECT token_hash FROM chat_threads WHERE id=?').bind(chat.id).first()).token_hash,null);
+  const payload={text:'Danke für Ihre Anfrage. Welche Stelle ist betroffen?',clientId:'first-reply'};
+  const sent=await body(await post(f.app,base+'/message',f.owner,payload));assert.ok(sent.message.id);assert.ok(sent.notificationStatus);await chatNotificationsSettled();
+  const summary=await body(await get(f.app,'/api/chats/order/'+o.id+'/summary',f.owner));assert.equal(summary.notification.state,'accepted');assert.match(summary.notification.message,/Zustellung noch nicht bestätigt/);
+  assert.equal(calls.length,1);assert.deepEqual(calls[0].mail.to,[customer]);assert.match(calls[0].mail.text,/Erstmals einrichten/);assert.match(calls[0].mail.text,/Passwort vergessen/);assert.doesNotMatch(calls[0].mail.text,/PIN|24 Stunden/);
+  const access=new URL(/https:\/\/\S+/.exec(calls[0].mail.text)[0]);assert.equal(access.pathname,'/auth/customer');assert.match(access.searchParams.get('returnTo'),/^\/chat\/[a-f0-9]{64}$/);
+  assert.equal((await get(f.app,'/api/kundenchat/'+access.searchParams.get('returnTo').split('/').pop(),f.customer)).status,200);
+  assert.deepEqual(await f.env.DB.prepare('SELECT * FROM auth_customer_credentials WHERE email=?').bind(customer).first(),credential);
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM auth_tokens').first()).n,0);
+  assert.equal((await body(await post(f.app,base+'/message',f.owner,payload))).duplicate,true);await chatNotificationsSettled();assert.equal(calls.length,1);
+  const notice=await f.env.DB.prepare('SELECT * FROM chat_notifications WHERE thread_id=?').bind(chat.id).first();assert.equal(notice.state,'accepted');assert.equal(notice.provider_id,'provider-first');assert.ok(!JSON.stringify(notice).includes(access.href),'stored notification payload is sealed');
+  await chatSchema(f.env);assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM chat_messages').first()).n,1,'additive startup migration preserves messages');assert.equal(calls.length,1,'migration sends no mail');
+});
+
+test('operator replies respect revoked access and unavailable mail without losing the saved message',async t=>{
+  const f=await fixture(t),o=await order(f.env),chat=await openChat(f,o),base='/api/chats/t/'+chat.id;let calls=0;
+  t.mock.method(globalThis,'fetch',async()=>{calls++;return new Response(JSON.stringify({id:'unused'}));});
+  const without=await body(await post(f.app,base+'/message',f.owner,{text:'Erste Antwort'}));await chatNotificationsSettled();assert.equal(without.notificationStatus.state,'not_configured');assert.equal(calls,0);
+  await configureMail(f.env);await post(f.app,base+'/link',f.owner,{action:'revoke'});
+  const revoked=await body(await post(f.app,base+'/message',f.owner,{text:'Interne Rückfrage bleibt gesperrt'}));await chatNotificationsSettled();assert.equal(revoked.notificationStatus.state,'revoked');assert.equal(calls,0);
+  const row=await f.env.DB.prepare('SELECT * FROM chat_threads WHERE id=?').bind(chat.id).first();assert.equal(row.link_revoked,1);assert.equal(row.token_hash,null);assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM chat_messages').first()).n,2);
+});
+
+test('message idempotency rejects changed text, attachments and another sender, including parallel conflicts',async t=>{
+  const f=await fixture(t),o=await order(f.env),chat=await openChat(f,o),customerBase='/api/kundenchat/'+chat.token,ownerBase='/api/chats/t/'+chat.id;
+  const photo=await body(await upload(f.app,customerBase,f.customer,image,'image/png'));
+  const sent=await body(await post(f.app,customerBase+'/message',f.customer,{text:'Foto',files:[photo.id],clientId:'immutable-replay'}));
+  assert.equal((await post(f.app,customerBase+'/message',f.customer,{text:'Geändert',files:[photo.id],clientId:'immutable-replay'})).status,409);
+  assert.equal((await post(f.app,customerBase+'/message',f.customer,{text:'Foto',clientId:'immutable-replay'})).status,409);
+  assert.equal((await post(f.app,ownerBase+'/message',f.owner,{text:'Foto',files:[photo.id],clientId:'immutable-replay'})).status,409);
+  const repeated=await body(await post(f.app,customerBase+'/message',f.customer,{text:'Foto',files:[photo.id],clientId:'immutable-replay'}));assert.equal(repeated.message.id,sent.message.id);assert.equal(repeated.duplicate,true);
+  const responses=await Promise.all(['A','B'].map(text=>post(f.app,customerBase+'/message',f.customer,{text,clientId:'parallel-conflict'})));assert.deepEqual(responses.map(r=>r.status).sort(),[200,409]);
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM chat_messages').first()).n,2);await chatNotificationsSettled();
+});
+
+test('mail rejection and uncertain acceptance retain exact payload and separate acceptance from a claim',async t=>{
+  const f=await fixture(t),o=await order(f.env),chat=await openChat(f,o),base='/api/chats/t/'+chat.id,calls=[];await configureMail(f.env);let mode='reject';
+  t.mock.method(globalThis,'fetch',async(url,options)=>{calls.push({key:options.headers['Idempotency-Key'],body:options.body});if(mode==='reject')return new Response('{}',{status:422});if(mode==='timeout')throw Error('simulated lost provider response');return new Response(JSON.stringify({id:'accepted-after-retry'}));});
+  const sent=await body(await post(f.app,base+'/message',f.owner,{text:'Unverbindliche Rückfrage',clientId:'mail-retry-one'}));await chatNotificationsSettled();
+  let summary=await body(await get(f.app,'/api/chats/order/'+o.id+'/summary',f.owner));assert.equal(summary.notification.state,'failed');assert.equal((await f.env.DB.prepare('SELECT customer_notified_id FROM chat_threads WHERE id=?').bind(chat.id).first()).customer_notified_id,0);
+  mode='timeout';await assert.rejects(notifyThread(f.env,chat.id),/simulated/);summary=await body(await get(f.app,'/api/chats/order/'+o.id+'/summary',f.owner));assert.equal(summary.notification.state,'uncertain');
+  mode='reject';await assert.rejects(notifyThread(f.env,chat.id));assert.equal((await f.env.DB.prepare('SELECT state FROM chat_notifications WHERE thread_id=?').bind(chat.id).first()).state,'uncertain','a later rejection cannot disprove earlier acceptance');
+  mode='ok';await notifyThread(f.env,chat.id);summary=await body(await get(f.app,'/api/chats/order/'+o.id+'/summary',f.owner));assert.equal(summary.notification.state,'accepted');assert.equal(calls.length,4);assert.ok(calls.every(call=>call.key===calls[0].key&&call.body===calls[0].body),'retry reuses the exact provider payload and key');
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM chat_messages WHERE id=?').bind(sent.message.id).first()).n,1);
+});
+
+test('uncertain attempts stop after the replay window; a new message sends only a new independent hint',async t=>{
+  const f=await fixture(t),o=await order(f.env),chat=await openChat(f,o),base='/api/chats/t/'+chat.id,calls=[];await configureMail(f.env);let fail=true;
+  t.mock.method(globalThis,'fetch',async(url,options)=>{calls.push({key:options.headers['Idempotency-Key'],mail:JSON.parse(options.body)});if(fail)throw Error('lost acknowledgement');return new Response(JSON.stringify({id:'new-notice'}));});
+  await post(f.app,base+'/message',f.owner,{text:'ALTE UNKLARE NACHRICHT'});await chatNotificationsSettled();
+  await f.env.DB.prepare('UPDATE chat_notifications SET first_attempt_at=?,attempted_at=? WHERE thread_id=?').bind(Date.now()-25*3600000,Date.now()-25*3600000,chat.id).run();
+  fail=false;await notifyThread(f.env,chat.id);assert.equal(calls.length,1,'old uncertain mail never replayed outside the provider window');
+  const stopped=await body(await get(f.app,'/api/chats/order/'+o.id+'/summary',f.owner));assert.equal(stopped.notification.state,'uncertain');assert.match(stopped.notification.message,/wird nicht wiederholt/);
+  await post(f.app,base+'/message',f.owner,{text:'NEUE NACHRICHT MIT AKTUELLER RÜCKFRAGE'});await chatNotificationsSettled();assert.equal(calls.length,2);assert.notEqual(calls[0].key,calls[1].key);assert.match(calls[1].mail.text,/NEUE NACHRICHT/);assert.doesNotMatch(calls[1].mail.text,/ALTE UNKLARE/);
+});
+
+test('a restarted notification claim is not accepted and replays the same payload within its safe lease window',async t=>{
+  const f=await fixture(t),o=await order(f.env),chat=await openChat(f,o),base='/api/chats/t/'+chat.id,calls=[];await configureMail(f.env);let fail=true;
+  t.mock.method(globalThis,'fetch',async(url,options)=>{calls.push({key:options.headers['Idempotency-Key'],body:options.body});if(fail)throw Error('simulated process lost response');return new Response(JSON.stringify({id:'recovered'}));});
+  await post(f.app,base+'/message',f.owner,{text:'Nachricht nach Neustart'});await chatNotificationsSettled();
+  await f.env.DB.prepare("UPDATE chat_notifications SET state='sending',attempted_at=? WHERE thread_id=?").bind(Date.now(),chat.id).run();
+  fail=false;await notifyThread(f.env,chat.id);assert.equal(calls.length,1,'active lease is not overrun');
+  const summary=await body(await get(f.app,'/api/chats/order/'+o.id+'/summary',f.owner));assert.notEqual(summary.notification.state,'accepted');
+  await f.env.DB.prepare('UPDATE chat_notifications SET attempted_at=? WHERE thread_id=?').bind(Date.now()-61000,chat.id).run();
+  await Promise.all([notifyThread(f.env,chat.id),notifyThread(f.env,chat.id)]);assert.equal(calls.length,2);assert.deepEqual(calls[1],calls[0]);
+  assert.equal((await f.env.DB.prepare('SELECT state FROM chat_notifications WHERE thread_id=?').bind(chat.id).first()).state,'accepted');
+});
+
+test('rotated links and reassigned customer email never replay an old payload; a new reply recovers with current access',async t=>{
+  const f=await fixture(t),o=await order(f.env),chat=await openChat(f,o),base='/api/chats/t/'+chat.id,calls=[];await configureMail(f.env);let fail=true;
+  t.mock.method(globalThis,'fetch',async(url,options)=>{calls.push(JSON.parse(options.body));if(fail)throw Error('lost response');return new Response(JSON.stringify({id:'new-access'}));});
+  await post(f.app,base+'/message',f.owner,{text:'Alter Hinweis'});await chatNotificationsSettled();fail=false;
+  const renewed=await body(await post(f.app,base+'/link',f.owner,{action:'renew'}));
+  await assert.rejects(notifyThread(f.env,chat.id),/Kundenlink wurde geändert/);assert.equal(calls.length,1);assert.equal((await f.env.DB.prepare('SELECT state FROM chat_notifications WHERE thread_id=?').bind(chat.id).first()).state,'blocked');
+  const old=await f.env.DB.prepare('SELECT data FROM orders WHERE id=?').bind(o.id).first(),changed=JSON.parse(old.data);changed.source.email='neu@example.invalid';changed.version++;await f.env.DB.prepare('UPDATE orders SET data=?,version=version+1 WHERE id=?').bind(JSON.stringify(changed),o.id).run();
+  await notifyThread(f.env,chat.id);assert.equal(calls.length,1,'blocked payload is not retried');
+  await post(f.app,base+'/message',f.owner,{text:'Neue Rückfrage'});await chatNotificationsSettled();assert.equal(calls.length,2);assert.deepEqual(calls[1].to,['neu@example.invalid']);assert.doesNotMatch(calls[1].text,/Alter Hinweis/);assert.ok(calls[1].text.includes(encodeURIComponent('/chat/'+renewed.link.url.split('/').pop())));
+});
+
+test('startup and background do not activate or mail historical threads that were never invited',async t=>{
+  const f=await fixture(t),o=await order(f.env);await configureMail(f.env);let mails=0;
+  t.mock.method(globalThis,'fetch',async()=>{mails++;return new Response(JSON.stringify({id:'explicit-only'}));});
+  const chat=await body(await post(f.app,'/api/chats/open',f.owner,{orderId:o.id}));
+  await f.env.DB.prepare("INSERT INTO chat_messages(thread_id,sender,body,client_id,created_at) VALUES(?,'owner','Historische nicht eingeladene Antwort','historical-row',?)").bind(chat.id,new Date().toISOString()).run();
+  await chatSchema(f.env);await maintenance(f.env);await chatNotificationsSettled();
+  const row=await f.env.DB.prepare('SELECT token_hash,link_revoked FROM chat_threads WHERE id=?').bind(chat.id).first();assert.equal(row.token_hash,null);assert.equal(row.link_revoked,0);assert.equal(mails,0);
+  const status=(await body(await get(f.app,'/api/chats/order/'+o.id+'/summary',f.owner))).notification;assert.equal(status.ready,false);assert.equal(status.state,'not_configured');assert.match(status.message,/Eine neue Antwort richtet ihn ein/);assert.match(status.message,/kein E-Mail-Hinweis vorgesehen/);
+  await post(f.app,'/api/chats/t/'+chat.id+'/message',f.owner,{text:'Neue ausdrückliche Antwort'});await chatNotificationsSettled();assert.equal(mails,1);assert.ok((await f.env.DB.prepare('SELECT token_hash FROM chat_threads WHERE id=?').bind(chat.id).first()).token_hash);
+});
+
+test('new reply access intent survives a lost immediate task while historical replies stay inactive',async t=>{
+  const f=await fixture(t),o=await order(f.env);await configureMail(f.env);let calls=0,failProtection=true;
+  t.mock.method(globalThis,'fetch',async()=>{calls++;return new Response(JSON.stringify({id:'recovered-access'}));});
+  const protectOriginal=globalThis.crypto.subtle.encrypt.bind(globalThis.crypto.subtle);
+  t.mock.method(globalThis.crypto.subtle,'encrypt',async(...args)=>{if(failProtection)throw Error('simulated interruption before access persistence');return protectOriginal(...args);});
+  const chat=await body(await post(f.app,'/api/chats/open',f.owner,{orderId:o.id}));
+  const sent=await body(await post(f.app,'/api/chats/t/'+chat.id+'/message',f.owner,{text:'Dauerhaft gesicherte erste Antwort',clientId:'durable-first-reply'}));await chatNotificationsSettled();
+  const row=await f.env.DB.prepare('SELECT token_hash,reply_access_requested FROM chat_threads WHERE id=?').bind(chat.id).first();assert.equal(row.token_hash,null);assert.equal(row.reply_access_requested,1,'explicit reply and access intent commit together');assert.equal(calls,0);assert.ok(sent.message.id);
+  failProtection=false;await maintenance(f.env);await chatNotificationsSettled();assert.equal(calls,1);assert.ok((await f.env.DB.prepare('SELECT token_hash FROM chat_threads WHERE id=?').bind(chat.id).first()).token_hash);
+  const view=await body(await get(f.app,'/api/chats/t/'+chat.id,f.owner));assert.equal(view.messages[0].clientId,'durable-first-reply','poll can reconcile an unacknowledged send');assert.equal(view.notificationStatus.state,'accepted');
+});
+
+test('old definitive failures stop promising background delivery and a new message starts a fresh hint',async t=>{
+  const f=await fixture(t),o=await order(f.env),chat=await openChat(f,o),base='/api/chats/t/'+chat.id,mails=[];await configureMail(f.env);let reject=true;
+  t.mock.method(globalThis,'fetch',async(url,options)=>{mails.push(JSON.parse(options.body));return reject?new Response('{}',{status:422}):new Response(JSON.stringify({id:'fresh-after-old-rejection'}));});
+  await post(f.app,base+'/message',f.owner,{text:'Alte abgelehnte Nachricht'});await chatNotificationsSettled();
+  await f.env.DB.prepare('UPDATE chat_notifications SET first_attempt_at=? WHERE thread_id=?').bind(Date.now()-15*86400000,chat.id).run();
+  const status=(await body(await get(f.app,'/api/chats/order/'+o.id+'/summary',f.owner))).notification;assert.equal(status.state,'failed');assert.match(status.message,/Wiederholung.*beendet/);assert.doesNotMatch(status.message,/versucht.*erneut/);
+  reject=false;await notifyThread(f.env,chat.id);assert.equal(mails.length,1);
+  await post(f.app,base+'/message',f.owner,{text:'Neue Rückfrage nach Pause'});await chatNotificationsSettled();assert.equal(mails.length,2);assert.match(mails[1].text,/Neue Rückfrage/);assert.doesNotMatch(mails[1].text,/Alte abgelehnte/);
 });

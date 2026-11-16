@@ -31,17 +31,18 @@
 .chat-msg.theirs .chat-bubble{background:var(--chat-theirs);color:var(--ink);border-bottom-left-radius:5px}
 .chat-text{margin:0;white-space:pre-wrap;user-select:text;-webkit-user-select:text}
 .chat-msg.mine .chat-text a{color:var(--on-accent);text-decoration:underline}
-.chat-meta{display:flex;justify-content:flex-end;align-items:center;gap:4px;margin-top:2px;font-size:11px;line-height:1;opacity:.72;font-variant-numeric:tabular-nums}
+.chat-meta{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:4px;margin-top:4px;font-size:11px;line-height:1.35;opacity:.72;font-variant-numeric:tabular-nums}
 .chat-msg.mine .chat-meta{opacity:.8}
-.chat-tick{display:inline-flex}
-.chat-tick .chat-icon{width:16px;height:16px;stroke-width:2}
+.chat-tick{display:inline-flex;align-items:center;gap:4px;min-width:0;text-align:right}
+.chat-tick .chat-icon{width:16px;height:16px;stroke-width:2;flex:none}
 .chat-msg.read .chat-tick{color:var(--chat-read);opacity:1}
 .chat-msg.local.sending .chat-bubble{opacity:.72}
 .chat-msg.local.sending .chat-meta time::after{content:' · wird gesendet …'}
 .chat-msg.local.failed .chat-bubble{outline:2px solid var(--danger)}
-.chat-retry-row{display:flex;gap:10px}
+.chat-retry-row{display:flex;flex-wrap:wrap;gap:4px 10px;max-width:100%}
 .chat-retry.discard{color:var(--muted)}
-.chat-retry{margin-top:4px;border:0;background:transparent;color:var(--red);font-size:12px;font-weight:600;padding:4px 2px}
+.chat-retry{margin-top:4px;border:0;background:transparent;color:var(--red);font-size:12px;font-weight:600;padding:8px 2px;min-height:44px;text-align:left;white-space:normal}
+.chat-preparing{margin:0;padding:6px 14px;color:var(--muted);font-size:12px}
 
 .chat-media{display:grid;gap:4px;margin:-3px -6px 5px;border-radius:12px;overflow:hidden}
 .chat-media.grid{grid-template-columns:1fr 1fr}

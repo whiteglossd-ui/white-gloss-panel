@@ -12,7 +12,7 @@ import {COMPANY} from '../src/company.mjs';
 import {digest,limited} from './auth.mjs';
 import {recordOperationIssue,assertRecordOperation} from '../src/record-compat.mjs';
 import {isTrashedOrder} from '../src/order-trash.mjs';
-import {portalChat,portalNotice} from './chat.mjs';
+import {portalChat,portalNotice,orderChatSummary} from './chat.mjs';
 import {protocolDownload} from './protocol-mail.mjs';
 import {invoicePDF,invoicePortalView,pdfResponse} from './qonto-billing.mjs';
 
@@ -175,6 +175,7 @@ export async function handlePortal(env,request,identity,isOwner){
   const o=await owned(env,email,rest[1],isOwner),op=rest.slice(2).join('/');
   if(request.method==='GET'){
     assertRecordOperation(o,'customer-document');
+    if(op==='chat-summary')return json(await orderChatSummary(env,o,'customer'));
     if(/^pdf\/(acceptance|intake|return)$/.test(op)){
       const kind=op.slice(4);need(kind==='acceptance'?o.acceptance:o[kind],'Dieses Dokument liegt noch nicht vor.',404);
       const r=await protocolDownload(env,o.id,kind);return new Response(r.body,{headers:{...Object.fromEntries(r.headers),...headers}});

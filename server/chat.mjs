@@ -16,6 +16,8 @@ export const CHAT_LIMITS=Object.freeze({text:4000,filesPerMessage:10,fileBytes:1
 const LINK_DAYS=365,UNSENT_HOURS=24;
 const LIMIT_SQL="SELECT COALESCE(SUM(CASE WHEN sender=? AND message_id IS NULL AND created_at>? THEN 1 ELSE 0 END),0) AS pending,(SELECT COUNT(*) FROM chat_attachments WHERE thread_id=?) AS total FROM chat_attachments WHERE thread_id=?";
 const OWNER_NOTIFY_PAUSE=10*60000,CUSTOMER_NOTIFY_PAUSE=30*60000,PRESENCE=60000;
+const NOTIFY_LEASE=60000,NOTIFY_REPLAY_WINDOW=23*3600000;
+const NOTIFY_HISTORY=14*86400000;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const TOKEN=/^[a-f0-9]{64}$/;
 const MIME={'image/jpeg':'Bild','image/png':'Bild','image/webp':'Bild','application/pdf':'PDF','video/mp4':'Video','video/quicktime':'Video'};
@@ -33,6 +35,8 @@ export async function chatSchema(env){
     'CREATE INDEX IF NOT EXISTS chat_messages_thread ON chat_messages(thread_id,id)',
     'CREATE TABLE IF NOT EXISTS chat_attachments(asset_id TEXT PRIMARY KEY,thread_id TEXT NOT NULL,sender TEXT NOT NULL,name TEXT NOT NULL,message_id INTEGER,created_at TEXT NOT NULL)',
     'CREATE INDEX IF NOT EXISTS chat_attachments_message ON chat_attachments(thread_id,message_id)',
+    // A claim is not provider acceptance. Keep the exact encrypted payload for safe retries.
+    "CREATE TABLE IF NOT EXISTS chat_notifications(thread_id TEXT NOT NULL,side TEXT NOT NULL CHECK(side IN ('owner','customer')),message_id INTEGER NOT NULL,state TEXT NOT NULL,first_attempt_at INTEGER NOT NULL,attempted_at INTEGER NOT NULL,payload_sealed TEXT NOT NULL,provider_id TEXT,uncertain INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(thread_id,side))",
     "CREATE TRIGGER IF NOT EXISTS no_chat_message_delete BEFORE DELETE ON chat_messages BEGIN SELECT RAISE(ABORT,'Chatnachrichten werden nicht gelöscht'); END",
     "CREATE TRIGGER IF NOT EXISTS no_chat_message_update BEFORE UPDATE ON chat_messages BEGIN SELECT RAISE(ABORT,'Chatnachrichten werden nicht verändert'); END",
     "CREATE TRIGGER IF NOT EXISTS no_chat_attachment_delete BEFORE DELETE ON chat_attachments WHEN OLD.message_id>0 BEGIN SELECT RAISE(ABORT,'Gesendete Chatdateien werden nicht gelöscht'); END"
@@ -42,6 +46,9 @@ export async function chatSchema(env){
   // Bestehende Chats ohne gültigen Link gelten einmalig als gesperrt: Ein früher widerrufener Link
   // ist nicht von einem nie erstellten zu unterscheiden. „Kundenlink erstellen“ gibt ihn wieder frei.
   if(!columns.includes('link_revoked'))await env.DB.batch([env.DB.prepare('ALTER TABLE chat_threads ADD COLUMN link_revoked INTEGER NOT NULL DEFAULT 0'),env.DB.prepare('UPDATE chat_threads SET link_revoked=1 WHERE token_hash IS NULL')]);
+  // Default zero preserves never-invited historical threads. New explicit replies persist
+  // their access intent in the same transaction as the message, before background work.
+  if(!columns.includes('reply_access_requested'))await env.DB.prepare('ALTER TABLE chat_threads ADD COLUMN reply_access_requested INTEGER NOT NULL DEFAULT 0').run();
 }
 
 // Customer paths that the application lets through for signed-in customers.
@@ -79,11 +86,11 @@ async function threadByToken(env,token){
 async function latestId(env,threadId,sender=null){const row=await env.DB.prepare('SELECT COALESCE(MAX(id),0) AS id FROM chat_messages WHERE thread_id=?'+(sender?' AND sender=?':'')).bind(...(sender?[threadId,sender]:[threadId])).first();return Number(row.id);}
 
 async function messagesAfter(env,threadId,after,fileUrl,only=null){
-  const rows=(only===null?(await env.DB.prepare('SELECT id,sender,body,created_at FROM chat_messages WHERE thread_id=? AND id>? ORDER BY id DESC LIMIT ?').bind(threadId,after,CHAT_LIMITS.history).all()):(await env.DB.prepare('SELECT id,sender,body,created_at FROM chat_messages WHERE thread_id=? AND id=?').bind(threadId,only).all())).results.reverse();
+  const rows=(only===null?(await env.DB.prepare('SELECT id,sender,body,client_id,created_at FROM chat_messages WHERE thread_id=? AND id>? ORDER BY id DESC LIMIT ?').bind(threadId,after,CHAT_LIMITS.history).all()):(await env.DB.prepare('SELECT id,sender,body,client_id,created_at FROM chat_messages WHERE thread_id=? AND id=?').bind(threadId,only).all())).results.reverse();
   if(!rows.length)return [];
   const files=(await env.DB.prepare('SELECT c.asset_id,c.message_id,c.name,a.mime,a.size FROM chat_attachments c JOIN assets a ON a.id=c.asset_id WHERE c.thread_id=? AND c.message_id BETWEEN ? AND ? ORDER BY c.created_at,c.asset_id').bind(threadId,rows[0].id,rows[rows.length-1].id).all()).results;
   const byMessage=new Map();for(const file of files){const list=byMessage.get(file.message_id)??[];list.push({id:file.asset_id,name:file.name,mime:file.mime,size:Number(file.size),url:fileUrl(file.asset_id)});byMessage.set(file.message_id,list);}
-  return rows.map(row=>({id:Number(row.id),sender:row.sender,text:row.body,at:row.created_at,files:byMessage.get(row.id)??[]}));
+  return rows.map(row=>({id:Number(row.id),clientId:row.client_id,sender:row.sender,text:row.body,at:row.created_at,files:byMessage.get(row.id)??[]}));
 }
 
 function orderSummary(order){return {orderId:order.id,wg:order.wg,name:order.source?.name??'',vehicle:[order.source?.vehicle,order.source?.plate].filter(Boolean).join(' · '),synthetic:order.synthetic===true};}
@@ -180,8 +187,13 @@ async function postMessage(env,thread,sender,request,now,fileUrl,notify=true){
   need(files.length<=CHAT_LIMITS.filesPerMessage&&files.every(id=>typeof id==='string'&&UUID.test(id)),'Höchstens 10 Dateien pro Nachricht.');
   need(text||files.length,'Die Nachricht ist leer.');
   const clientId=typeof input.clientId==='string'&&/^[A-Za-z0-9-]{8,64}$/.test(input.clientId)?input.clientId:randomUUID();
+  const replay=async row=>{
+    const message=(await messagesAfter(env,thread.id,0,fileUrl,Number(row.id)))[0];
+    need(message.sender===sender&&message.text===text&&JSON.stringify(message.files.map(file=>file.id).sort())===JSON.stringify([...files].sort()),'Diese Nachricht wurde mit anderen Angaben bereits gesendet. Bitte die neue Nachricht erneut senden.',409);
+    return {message,duplicate:true,...(sender==='owner'?{notificationStatus:await customerNotificationStatus(env,order,await threadById(env,thread.id))}:{})};
+  };
   const existing=await env.DB.prepare('SELECT id FROM chat_messages WHERE thread_id=? AND client_id=?').bind(thread.id,clientId).first();
-  if(existing)return {message:(await messagesAfter(env,thread.id,0,fileUrl,Number(existing.id)))[0],duplicate:true};
+  if(existing)return replay(existing);
   if(sender==='customer')need(!await limited(env,'chat-message:'+thread.id,now,120),'Zu viele Nachrichten in kurzer Zeit. Bitte später erneut versuchen.',429);
   if(files.length){
     const owned=await env.DB.prepare(`SELECT COUNT(*) AS n FROM chat_attachments WHERE thread_id=? AND sender=? AND message_id IS NULL AND asset_id IN (${files.map(()=>'?').join(',')})`).bind(thread.id,sender,...files).first();
@@ -197,24 +209,25 @@ async function postMessage(env,thread,sender,request,now,fileUrl,notify=true){
     [inserted]=await env.DB.batch([
       env.DB.prepare(`INSERT INTO chat_messages(thread_id,sender,body,client_id,created_at) SELECT ?,?,?,?,? WHERE ${unsent}=? AND EXISTS(SELECT 1 FROM chat_threads WHERE id=? AND closed=0)`).bind(thread.id,sender,text,clientId,at,thread.id,sender,...files,files.length,thread.id),
       ...(files.length?[env.DB.prepare(`UPDATE chat_attachments SET message_id=${created} WHERE thread_id=? AND sender=? AND message_id IS NULL AND asset_id IN (${list}) AND EXISTS${created}`).bind(thread.id,clientId,thread.id,sender,...files,thread.id,clientId)]:[]),
-      env.DB.prepare(`UPDATE chat_threads SET last_at=?,${column}_read_id=${created},${column}_seen_at=? WHERE id=? AND EXISTS${created}`).bind(at,thread.id,clientId,now,thread.id,thread.id,clientId)
+      env.DB.prepare(`UPDATE chat_threads SET last_at=?,${column}_read_id=${created},${column}_seen_at=?${sender==='owner'?',reply_access_requested=CASE WHEN link_revoked=0 THEN 1 ELSE reply_access_requested END':''} WHERE id=? AND EXISTS${created}`).bind(at,thread.id,clientId,now,thread.id,thread.id,clientId)
     ]);
   }catch(error){
     const again=await env.DB.prepare('SELECT id FROM chat_messages WHERE thread_id=? AND client_id=?').bind(thread.id,clientId).first();
     if(!again)throw error;
-    inserted={meta:{changes:1}};
+    return replay(again);
   }
   if(!inserted.meta.changes){
     const again=await env.DB.prepare('SELECT id FROM chat_messages WHERE thread_id=? AND client_id=?').bind(thread.id,clientId).first();
     need(again||!(await threadById(env,thread.id)).closed,'Dieser Chat ist beendet. Bitte telefonisch oder per E-Mail Kontakt aufnehmen.',409);
     need(again,'Eine Datei gehört nicht zu diesem Chat oder wurde bereits gesendet.',409);
+    return replay(again);
   }
   const row=await env.DB.prepare('SELECT id FROM chat_messages WHERE thread_id=? AND client_id=?').bind(thread.id,clientId).first();
   wake(thread.id);
   const message=(await messagesAfter(env,thread.id,0,fileUrl,Number(row.id)))[0];
   if(sender==='customer')ownerPush(env,order);
   if(notify){const task=notifyThread(env,thread.id,Date.now()).catch(error=>setting(env,'chatNotifyError',String(error?.message??error)).catch(()=>{}));inflight.add(task);task.finally(()=>inflight.delete(task));}
-  return {message};
+  return {message,...(sender==='owner'?{notificationStatus:await customerNotificationStatus(env,order,await threadById(env,thread.id))}:{})};
 }
 
 // Serves one chat file from disk without loading it completely into memory. Videos support byte
@@ -245,6 +258,51 @@ async function createLink(env,thread,renew,now){
   return linkInfo(env,await threadById(env,thread.id));
 }
 
+// Automatic availability must never undo an explicit revocation, including a concurrent one.
+async function ensureCustomerLink(env,thread,now){
+  if(thread.link_revoked)return null;
+  if(!thread.token_hash||Date.parse(thread.token_expires_at??'')<=now){
+    const token=randomBytes(32).toString('hex'),sealed=await protect(env,token);
+    await env.DB.prepare('UPDATE chat_threads SET token_hash=?,token_sealed=?,token_expires_at=? WHERE id=? AND link_revoked=0 AND (token_hash IS NULL OR token_expires_at<=?)').bind(digest(token),sealed,iso(now+LINK_DAYS*86400000),thread.id,iso(now)).run();
+  }
+  const current=await threadById(env,thread.id);
+  return current.link_revoked?null:linkInfo(env,current);
+}
+
+// Read-only summaries must not create a thread, issue a link or acknowledge messages.
+export async function orderChatSummary(env,order,side='owner'){
+  const thread=await env.DB.prepare('SELECT * FROM chat_threads WHERE order_id=?').bind(order.id).first();
+  const other=side==='owner'?'customer':'owner';
+  const unread=thread?await env.DB.prepare('SELECT COUNT(*) AS n FROM chat_messages WHERE thread_id=? AND sender=? AND id>?').bind(thread.id,other,Number(thread[side+'_read_id'])).first():null;
+  const last=thread?await env.DB.prepare('SELECT substr(body,1,160) AS text,created_at AS at,sender FROM chat_messages WHERE thread_id=? ORDER BY id DESC LIMIT 1').bind(thread.id).first():null;
+  const hidden=side==='customer'&&thread?.link_revoked;
+  return {threadId:thread?.id??null,unread:hidden?0:Number(unread?.n??0),last:!hidden&&last?{...last,text:last.text||'Anhang'}:null,closed:Boolean(thread?.closed),accessRevoked:Boolean(thread?.link_revoked),...(side==='owner'?{customerEmail:emailPattern.test(order.source?.email??''),notification:await customerNotificationStatus(env,order,thread)}:{})};
+}
+
+async function customerNotificationStatus(env,order,thread,now=Date.now()){
+  const status=(ready,state,message)=>({ready,state,message});
+  if(recordOperationIssue(order,'send'))return status(false,'restricted','Kundenkommunikation ist für diese Akte gesperrt.');
+  if(order.synthetic)return status(false,'test','Testbereich: Es werden keine Kunden-E-Mails versendet.');
+  if(!customerMailAllowed(order))return status(false,'no_email','Keine gültige Kunden-E-Mail hinterlegt. Nachrichten bleiben im Chat gespeichert.');
+  if(thread?.link_revoked)return status(false,'revoked','Kundenzugang gesperrt. Nachrichten bleiben gespeichert; zum Antworten muss der Zugang ausdrücklich wieder freigegeben werden.');
+  if(thread?.closed)return status(false,'closed','Der Chat ist beendet. Zum Antworten zuerst wieder öffnen.');
+  const config=await configuration(env,['resendKey']);
+  if(!config.resendKey||!config.emailVerified||!config.sendApproved||!config.sender)return status(false,'not_configured','E-Mail-Hinweise sind nicht freigegeben. Nachrichten bleiben im Kundenchat gespeichert. Bitte die E-Mail-Einstellungen prüfen.');
+  if(thread&&!thread.reply_access_requested&&(!thread.token_hash||!(Date.parse(thread.token_expires_at??'')>now)))return status(false,'not_configured','Für diesen bisherigen Chat ist noch kein aktiver Kundenzugang eingerichtet. Eine neue Antwort richtet ihn ein; bisher ist kein E-Mail-Hinweis vorgesehen.');
+  const latest=thread?await latestId(env,thread.id,'owner'):0;
+  if(!latest)return status(true,'ready','Nachrichten erscheinen im Kundenbereich. Bei Abwesenheit wird der Kunde per E-Mail auf neue Nachrichten hingewiesen.');
+  if(Number(thread.customer_read_id)>=latest)return status(true,'read','Der Kunde hat die Nachricht im Chat gelesen.');
+  const notice=await env.DB.prepare("SELECT state,message_id,first_attempt_at FROM chat_notifications WHERE thread_id=? AND side='customer'").bind(thread.id).first();
+  if(notice?.state==='accepted'&&Number(notice.message_id)>=latest)return status(true,'accepted','Nachricht gespeichert. E-Mail-Hinweis vom Versanddienst angenommen; Zustellung noch nicht bestätigt.');
+  if(notice&&notice.state!=='accepted'){
+    if(notice.state==='blocked')return status(false,'uncertain','Nachricht gespeichert. Der frühere E-Mail-Hinweis wurde nach einer Änderung des Kundenzugangs angehalten. Eine neue Nachricht kann einen neuen Hinweis mit aktuellem Zugang auslösen.');
+    if(notice.state==='uncertain'||notice.state==='sending'&&Number(notice.first_attempt_at)<now-NOTIFY_REPLAY_WINDOW)return status(false,'uncertain',Number(notice.first_attempt_at)<=now-NOTIFY_REPLAY_WINDOW?'Nachricht gespeichert. Der frühere E-Mail-Versand bleibt unbestätigt und wird nicht wiederholt. Bitte den Versanddienst prüfen; eine neue Nachricht kann einen eigenen E-Mail-Hinweis auslösen.':'Nachricht gespeichert. E-Mail-Versand ist unbestätigt; der Hintergrunddienst versucht eine sichere Wiederholung. Keine Zustellung bestätigt.');
+    if(notice.state==='failed')return status(true,'failed',Number(notice.first_attempt_at)<=now-NOTIFY_HISTORY||Date.parse(thread.last_at)<=now-NOTIFY_HISTORY?'Nachricht gespeichert. Die automatische Wiederholung des E-Mail-Hinweises ist beendet; eine neue Nachricht kann einen eigenen Hinweis auslösen.':'Nachricht gespeichert. E-Mail-Hinweis fehlgeschlagen; der Hintergrunddienst versucht den Versand erneut.');
+  }
+  if(Number(thread.customer_seen_at)>=now-PRESENCE)return status(true,'present','Nachricht gespeichert. Der Kunde war gerade im Chat; ein zusätzlicher E-Mail-Hinweis ist vorerst nicht nötig.');
+  return status(true,'queued','Nachricht gespeichert. E-Mail-Hinweis vorgesehen; mehrere Nachrichten werden zusammengefasst. Zustellung noch nicht bestätigt.');
+}
+
 // --- Kundenportal ---
 async function threadForOrder(env,orderId,now){
   await env.DB.prepare('INSERT OR IGNORE INTO chat_threads(id,order_id,created_at,last_at) VALUES(?,?,?,?)').bind(randomUUID(),orderId,iso(now),iso(now)).run();
@@ -255,7 +313,8 @@ export async function portalChat(env,orderId,now=Date.now()){
   const order=await getOrder(env,orderId);assertRecordOperation(order,'chat');
   const thread=await threadForOrder(env,orderId,now);
   if(thread.link_revoked)return {available:false,message:'Der Chat ist für diesen Auftrag derzeit nicht freigeschaltet. Bitte rufen Sie uns an oder schreiben Sie eine E-Mail.'};
-  const link=await createLink(env,thread,false,now);
+  const link=await ensureCustomerLink(env,thread,now);
+  if(!link?.active)return {available:false,message:'Der Chat ist für diesen Auftrag derzeit nicht freigeschaltet. Bitte rufen Sie uns an oder schreiben Sie eine E-Mail.'};
   const unread=await env.DB.prepare("SELECT COUNT(*) AS n FROM chat_messages WHERE thread_id=? AND sender='owner' AND id>?").bind(thread.id,thread.customer_read_id).first();
   return {available:true,closed:Boolean(thread.closed),base:'/api/kundenchat/'+link.url.split('/').pop(),url:link.url,unread:Number(unread.n)};
 }
@@ -276,11 +335,14 @@ export async function portalNotice(env,orderId,text,now=Date.now()){
   return true;
 }
 
-async function sendMail(config,{to,subject,text,key,beforeSend}){
+async function sendMail(config,{to,subject,text,key,beforeSend,from=config.sender}){
   if(beforeSend)beforeSend();
-  const response=await fetch('https://api.resend.com/emails',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(20000),headers:{Authorization:'Bearer '+config.resendKey,'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify({from:config.sender,to:[to],reply_to:COMPANY.email,subject,text})});
+  const response=await fetch('https://api.resend.com/emails',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(20000),headers:{Authorization:'Bearer '+config.resendKey,'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify({from,to:[to],reply_to:COMPANY.email,subject,text})});
   const result=await response.json().catch(()=>null);
-  need(response.ok&&typeof result?.id==='string','E-Mail-Versand wurde nicht bestätigt.',502);
+  if(!response.ok||typeof result?.id!=='string'){
+    // Only an explicit rejection is safe to retry beyond the provider's idempotency window.
+    throw Object.assign(new AppError('E-Mail-Versand wurde nicht bestätigt.',502),{providerRejected:[400,401,403,404,405,413,415,422].includes(response.status)});
+  }
   return result.id;
 }
 const signature='\n\n'+COMPANY.name+' · '+COMPANY.owner+'\n'+COMPANY.street+', '+COMPANY.city+'\nTelefon '+COMPANY.phone+' · '+COMPANY.email;
@@ -309,42 +371,77 @@ async function invite(env,thread,now){
   return {ok:true,message:'Einladung zum persönlichen Kundenkonto an '+order.source.email+' vom Versanddienst angenommen. Die Zustellung ist noch nicht bestätigt.',providerId:id,link};
 }
 
+// The payload and idempotency key survive a lost response/restart. Acceptance is recorded
+// separately from the lease; an uncertain old attempt must not be sent as a new email.
+async function sendNotification(env,config,thread,side,messageId,mail,beforeSend,now){
+  const previous=await env.DB.prepare('SELECT * FROM chat_notifications WHERE thread_id=? AND side=?').bind(thread.id,side).first();
+  if(previous?.state==='accepted'&&Number(previous.message_id)>=messageId)return false;
+  const superseded=previous&&messageId>Number(previous.message_id)&&stoppedNotification(previous,now);
+  const retry=previous&&previous.state!=='accepted'&&Number(previous.message_id)>Number(thread[side+'_read_id'])&&!superseded;
+  if(retry&&stoppedNotification(previous,now))return false;
+  if(retry&&previous.state==='sending'&&Number(previous.attempted_at)>now-NOTIFY_LEASE)return false;
+  if(retry&&previous.state!=='failed'&&Number(previous.first_attempt_at)<=now-NOTIFY_REPLAY_WINDOW)return false;
+  const id=retry?Number(previous.message_id):messageId;
+  const uncertain=Boolean(retry&&(previous.uncertain||['uncertain','sending'].includes(previous.state)));
+  const payload=retry?JSON.parse(await unprotect(env,previous.payload_sealed)):{...mail,from:config.sender};
+  const sealed=retry?previous.payload_sealed:await protect(env,JSON.stringify(payload));
+  const first=retry?Number(previous.first_attempt_at):now;
+  const claimed=previous?await env.DB.prepare('UPDATE chat_notifications SET message_id=?,state=\'sending\',first_attempt_at=?,attempted_at=?,payload_sealed=?,provider_id=NULL,uncertain=? WHERE thread_id=? AND side=? AND state=? AND attempted_at=?').bind(id,first,now,sealed,Number(uncertain),thread.id,side,previous.state,previous.attempted_at).run():await env.DB.prepare("INSERT OR IGNORE INTO chat_notifications(thread_id,side,message_id,state,first_attempt_at,attempted_at,payload_sealed) VALUES(?,?,?,'sending',?,?,?)").bind(thread.id,side,id,first,now,sealed).run();
+  if(!claimed.meta.changes)return false;
+  try{
+    const providerId=await sendMail(config,{...payload,beforeSend:()=>beforeSend(payload)});
+    await env.DB.batch([
+      env.DB.prepare("UPDATE chat_notifications SET state='accepted',provider_id=?,uncertain=0 WHERE thread_id=? AND side=? AND message_id=? AND attempted_at=?").bind(providerId,thread.id,side,id,now),
+      env.DB.prepare(`UPDATE chat_threads SET ${side}_notified_id=MAX(${side}_notified_id,?),${side}_notified_at=? WHERE id=?`).bind(id,now,thread.id)
+    ]);
+    return true;
+  }catch(error){
+    const remainsUncertain=uncertain||!error.providerRejected&&!error.notificationBlocked;
+    await env.DB.prepare('UPDATE chat_notifications SET state=?,uncertain=? WHERE thread_id=? AND side=? AND message_id=? AND attempted_at=?').bind(error.notificationBlocked?'blocked':remainsUncertain?'uncertain':'failed',Number(remainsUncertain),thread.id,side,id,now).run();
+    throw error;
+  }
+}
+
+function stoppedNotification(notice,now){return notice.state==='blocked'||['uncertain','sending'].includes(notice.state)&&Number(notice.first_attempt_at)<=now-NOTIFY_REPLAY_WINDOW||notice.state==='failed'&&Number(notice.first_attempt_at)<=now-NOTIFY_HISTORY;}
+
 // Sends at most one email per side and pause while the other side is away and messages are unread.
 export async function notifyThread(env,threadId,now=Date.now()){
   const config=await configuration(env,['resendKey']);
-  if(!config.resendKey||!config.emailVerified||!config.sender)return {owner:false,customer:false};
   const thread=await threadById(env,threadId),order=await getOrder(env,thread.order_id),sent={owner:false,customer:false};
   if(recordOperationIssue(order,'send'))return sent;
+  // Only a new explicit operator reply grants access automatically. A background run must
+  // not turn historical, never-invited threads into a customer mailing after an upgrade.
+  const link=customerMailAllowed(order)&&!thread.closed?(thread.reply_access_requested?await ensureCustomerLink(env,thread,now):await linkInfo(env,thread)):null;
+  if(!config.resendKey||!config.emailVerified||!config.sender)return sent;
   const preview=async(sender,afterId)=>{
+    const side=sender==='owner'?'customer':'owner';
+    const previous=await env.DB.prepare('SELECT state,message_id,first_attempt_at FROM chat_notifications WHERE thread_id=? AND side=?').bind(thread.id,side).first();
+    // A later message may start its own notice, but never replays an old uncertain email.
+    if(previous&&stoppedNotification(previous,now))afterId=Math.max(afterId,Number(previous.message_id));
     const rows=(await env.DB.prepare('SELECT m.body,(SELECT COUNT(*) FROM chat_attachments c WHERE c.message_id=m.id) AS files FROM chat_messages m WHERE m.thread_id=? AND m.sender=? AND m.id>? ORDER BY m.id').bind(thread.id,sender,afterId).all()).results;
     const files=rows.reduce((sum,row)=>sum+Number(row.files),0),texts=rows.map(row=>row.body).filter(Boolean);
     const quote=texts.join('\n').slice(0,600);
     return (quote?'„'+quote+(texts.join('\n').length>600?' …':'')+'“':'')+(files?(quote?'\n':'')+'('+files+(files===1?' Datei':' Dateien')+' angehängt)':'');
   };
-  // A failed send gives its slot back; the Idempotency-Key keeps a later retry from duplicating a delivered mail.
-  const release=(side,claimedId,oldId,oldAt)=>env.DB.prepare(`UPDATE chat_threads SET ${side}_notified_id=?,${side}_notified_at=? WHERE id=? AND ${side}_notified_id=?`).bind(oldId,oldAt,thread.id,claimedId).run();
   const ownerAddress=digest(COMPANY.email)===env.OWNER_EMAIL_SHA256?COMPANY.email:null;
   const customerLatest=await latestId(env,thread.id,'customer');
   if(ownerAddress&&customerLatest>Number(thread.owner_read_id)&&customerLatest>Number(thread.owner_notified_id)&&Number(thread.owner_seen_at)<now-PRESENCE&&Number(thread.owner_notified_at)<now-OWNER_NOTIFY_PAUSE){
-    const claimed=await env.DB.prepare('UPDATE chat_threads SET owner_notified_id=?,owner_notified_at=? WHERE id=? AND owner_notified_id=?').bind(customerLatest,now,thread.id,thread.owner_notified_id).run();
-    if(claimed.meta.changes)try{
-      const text=await preview('customer',Math.max(Number(thread.owner_read_id),Number(thread.owner_notified_id)));
-      await sendMail(config,{to:ownerAddress,key:'wg-chat-owner-'+thread.id+'-'+customerLatest,beforeSend:()=>assertCurrentRecordOperation(env,order,'send'),subject:'Neue Kundennachricht · '+order.wg+' · '+(order.source?.name||'Kunde'),
-        text:(order.source?.name||'Ein Kunde')+' hat dir im Kundenchat geschrieben:\n\n'+text+'\n\nIm Panel antworten:\n'+env.PANEL_ORIGIN+'/#chat='+thread.id});
-      sent.owner=true;
-    }catch(error){await release('owner',customerLatest,thread.owner_notified_id,thread.owner_notified_at);throw error;}
+    const text=await preview('customer',Math.max(Number(thread.owner_read_id),Number(thread.owner_notified_id)));
+    sent.owner=await sendNotification(env,config,thread,'owner',customerLatest,{to:ownerAddress,key:'wg-chat-owner-'+thread.id+'-'+customerLatest,subject:'Neue Kundennachricht · '+order.wg+' · '+(order.source?.name||'Kunde'),
+      text:(order.source?.name||'Ein Kunde')+' hat dir im Kundenchat geschrieben:\n\n'+text+'\n\nIm Panel antworten:\n'+env.PANEL_ORIGIN+'/#chat='+thread.id},()=>assertCurrentRecordOperation(env,order,'send'),now);
   }
   const ownerLatest=await latestId(env,thread.id,'owner');
-  if(customerMailAllowed(order)&&config.sendApproved&&!thread.closed&&thread.token_hash&&Date.parse(thread.token_expires_at??'')>now&&ownerLatest>Number(thread.customer_read_id)&&ownerLatest>Number(thread.customer_notified_id)&&Number(thread.customer_seen_at)<now-PRESENCE&&Number(thread.customer_notified_at)<now-CUSTOMER_NOTIFY_PAUSE){
-    const claimed=await env.DB.prepare('UPDATE chat_threads SET customer_notified_id=?,customer_notified_at=? WHERE id=? AND customer_notified_id=?').bind(ownerLatest,now,thread.id,thread.customer_notified_id).run();
-    if(claimed.meta.changes)try{
-      const token=await unprotect(env,thread.token_sealed);
-      const access=customerAccountAccess(env,'/chat/'+token);
-      const text=await preview('owner',Math.max(Number(thread.customer_read_id),Number(thread.customer_notified_id)));
-      await sendMail(config,{to:order.source.email,key:'wg-chat-customer-'+thread.id+'-'+ownerLatest,beforeSend:()=>assertCurrentCustomerRecipient(env,order),subject:'Neue Nachricht von White Gloss · '+order.wg,
-        text:'Guten Tag '+(order.source.name||'')+',\n\nSie haben eine neue Nachricht zu Ihrem Auftrag '+order.wg+':\n\n'+text+'\n\nZum Chat:\n'+access.url+'\n\n'+access.hint+signature});
-      sent.customer=true;
-    }catch(error){await release('customer',ownerLatest,thread.customer_notified_id,thread.customer_notified_at);throw error;}
+  if(customerMailAllowed(order)&&config.sendApproved&&!thread.closed&&link?.active&&ownerLatest>Number(thread.customer_read_id)&&ownerLatest>Number(thread.customer_notified_id)&&Number(thread.customer_seen_at)<now-PRESENCE&&Number(thread.customer_notified_at)<now-CUSTOMER_NOTIFY_PAUSE){
+    const linkToken=link.url.split('/').pop(),access=customerAccountAccess(env,'/chat/'+linkToken);
+    const text=await preview('owner',Math.max(Number(thread.customer_read_id),Number(thread.customer_notified_id)));
+    sent.customer=await sendNotification(env,config,thread,'customer',ownerLatest,{to:order.source.email,key:'wg-chat-customer-'+thread.id+'-'+ownerLatest,tokenHash:digest(linkToken),subject:'Neue Nachricht von White Gloss · '+order.wg,
+      text:'Guten Tag '+(order.source.name||'')+',\n\nSie haben eine neue Nachricht zu Ihrem Auftrag '+order.wg+':\n\n'+text+'\n\nZum Chat:\n'+access.url+'\n\n'+access.hint+signature},payload=>{
+        assertCurrentCustomerRecipient(env,order);
+        if(String(payload.to).trim().toLowerCase()!==String(order.source.email).trim().toLowerCase())throw Object.assign(new AppError('Kunden-E-Mail wurde geändert. Der bisherige E-Mail-Hinweis wird nicht erneut versendet.',409),{notificationBlocked:true});
+        const current=env.DB.sql.prepare('SELECT link_revoked,closed,token_hash FROM chat_threads WHERE id=?').get(thread.id);
+        need(current&&!current.link_revoked&&!current.closed,'Kundenzugang wurde gesperrt. E-Mail-Hinweis wird nicht versendet.',409);
+        if(current.token_hash!==payload.tokenHash)throw Object.assign(new AppError('Kundenlink wurde geändert. Der bisherige E-Mail-Hinweis wird nicht erneut versendet.',409),{notificationBlocked:true});
+      },now);
   }
   return sent;
 }
@@ -369,7 +466,7 @@ export async function chatBackground(env,now=Date.now()){
   const rows=(await env.DB.prepare(`SELECT t.id FROM chat_threads t JOIN orders o ON o.id=t.order_id WHERE json_extract(o.data,'$.trash.deletedAt') IS NULL AND t.last_at>? AND (
       (SELECT COALESCE(MAX(id),0) FROM chat_messages m WHERE m.thread_id=t.id AND m.sender='customer')>MAX(t.owner_read_id,t.owner_notified_id)
       OR (SELECT COALESCE(MAX(id),0) FROM chat_messages m WHERE m.thread_id=t.id AND m.sender='owner')>MAX(t.customer_read_id,t.customer_notified_id))
-    ORDER BY t.last_at ASC LIMIT 100`).bind(iso(now-14*86400000)).all()).results;
+    ORDER BY t.last_at ASC LIMIT 100`).bind(iso(now-NOTIFY_HISTORY)).all()).results;
   for(const row of rows){try{await notifyThread(env,row.id,now);}catch(error){errors.push('Kundenchat: '+(error?.message??'Benachrichtigung fehlgeschlagen.'));}}
   return errors.length?[errors[0]+(errors.length>1?' (+'+(errors.length-1)+' weitere)':'')]:[];
 }
@@ -412,6 +509,8 @@ export async function handleChat(env,request,identity,isOwner){
   need(isOwner,'Nur der Betreiber darf alle Chats öffnen.',403);
   if(request.method==='GET'&&path==='/api/chats')return json({threads:await threadList(env,url.searchParams.get('test')==='true')});
   if(request.method==='GET'&&path==='/api/chats/summary')return json({unread:await unreadCount(env,url.searchParams.get('test')==='true')});
+  const summary=/^\/api\/chats\/order\/([0-9a-f-]{36})\/summary$/.exec(path);
+  if(request.method==='GET'&&summary){const order=await getOrder(env,summary[1]);assertRecordOperation(order,'chat');return json(await orderChatSummary(env,order));}
   if(request.method==='POST'&&path==='/api/chats/open'){
     const input=await readJSON(env,request);const order=await getOrder(env,String(input.orderId??''));
     assertRecordOperation(order,'chat');
@@ -423,7 +522,7 @@ export async function handleChat(env,request,identity,isOwner){
   const thread=await threadById(env,match[1]),rest=(match[2]??'').split('/').filter(Boolean),fileUrl=id=>'/api/chats/t/'+thread.id+'/file/'+id;
   if(request.method==='GET'&&rest.length===0){
     const order=await getOrder(env,thread.order_id),view=await conversation(env,thread.id,'owner',{...viewParams(url),preview:isTrashedOrder(order),fileUrl,now});
-    return json({id:thread.id,...orderSummary(order),email:order.source?.email??'',phone:order.source?.phone??'',closed:Boolean(view.thread.closed),link:await linkInfo(env,view.thread),messages:view.messages,read:view.read,limits:{text:CHAT_LIMITS.text,files:CHAT_LIMITS.filesPerMessage,bytes:CHAT_LIMITS.fileBytes}});
+    return json({id:thread.id,...orderSummary(order),email:order.source?.email??'',phone:order.source?.phone??'',closed:Boolean(view.thread.closed),link:await linkInfo(env,view.thread),notificationStatus:await customerNotificationStatus(env,order,view.thread),messages:view.messages,read:view.read,limits:{text:CHAT_LIMITS.text,files:CHAT_LIMITS.filesPerMessage,bytes:CHAT_LIMITS.fileBytes}});
   }
   if(request.method==='GET'&&rest[0]==='file'&&rest.length===2)return serveFile(env,thread,rest[1],request,false);
   need(request.method==='POST','Methode nicht erlaubt.',405);
