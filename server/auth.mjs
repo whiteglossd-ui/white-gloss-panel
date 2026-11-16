@@ -6,11 +6,14 @@ const authHeaders={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X
 export const authResponse=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{...authHeaders,'Content-Type':'application/json'}});
 const response=authResponse;
 export const customerPath=value=>/^\/(?:angebot|dokument|rechnung|chat)\/[a-f0-9]{64}$/.test(value??'');
+// A destination selects a view; it never grants access to the referenced inquiry.
+// Keep customerPath limited to token routes because its callers query token tables.
+export const customerReturn=value=>typeof value==='string'&&(value==='/kunde'||/^\/kunde#[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value)||customerPath(value))?value:'/kunde';
 export const safeReturn=value=>['/auth/password','/vor-ort','/kunde'].includes(value)||customerPath(value)?value:'/';
 // Customer business emails use the permanent account; document references still require
 // the authenticated owner's email. Existing PIN links remain redeemable separately.
 export function customerAccountAccess(env,returnTo='/kunde'){
- const url=new URL('/auth/customer',env.PANEL_ORIGIN);url.searchParams.set('returnTo',customerPath(returnTo)?returnTo:'/kunde');
+ const url=new URL('/auth/customer',env.PANEL_ORIGIN);url.searchParams.set('returnTo',customerReturn(returnTo));
  return {url:url.href,hint:'Melden Sie sich mit Ihrer E-Mail-Adresse und Ihrem Passwort an. Noch kein Passwort? Wählen Sie „Erstmals einrichten“. Für ein vergessenes Passwort nutzen Sie „Passwort vergessen?“. Ihr Kundenkonto bleibt dauerhaft nutzbar.'};
 }
 function cookie(request,name){const entry=(request.headers.get('cookie')??'').split(';').map(x=>x.trim()).find(x=>x.startsWith(name+'='));return entry?.slice(name.length+1)??'';}

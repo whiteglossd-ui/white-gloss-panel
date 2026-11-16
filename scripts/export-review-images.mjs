@@ -14,7 +14,11 @@ const files=[
  'review-communication-owner-320.jpg',
  'review-communication-customer-320.jpg',
  'review-communication-owner-1440.jpg',
- 'review-communication-customer-1440.jpg'
+ 'review-communication-customer-1440.jpg',
+ 'review-kundenstart-320-request.jpg',
+ 'review-kundenstart-390-request.jpg',
+ 'review-kundenstart-1440-request.jpg',
+ 'review-kundenstart-1440-password.jpg'
 ];
 for(const name of files){
  let bytes;

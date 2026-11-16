@@ -54,8 +54,10 @@ export async function portalSchema(env){
 
 // Aufträge, die zu einer Kunden-E-Mail gehören (ohne Testdaten und ohne Papierkorb).
 async function ordersFor(env,email,synthetic=false){
-  const rows=(await env.DB.prepare("SELECT data,version FROM orders WHERE synthetic=? AND lower(trim(json_extract(data,'$.source.email')))=? ORDER BY updated_at DESC LIMIT 100").bind(synthetic?1:0,email).all()).results;
-  return rows.map(row=>({...JSON.parse(row.data),version:row.version})).filter(o=>!isTrashedOrder(o));
+  const rows=(await env.DB.prepare("SELECT id,wg,status,data,version FROM orders WHERE synthetic=? AND lower(trim(json_extract(data,'$.source.email')))=? ORDER BY updated_at DESC LIMIT 100").bind(synthetic?1:0,email).all()).results;
+  // Match getOrder's canonical SQL metadata: the initial JSON does not contain wg,
+  // and stale JSON identity must never select another inquiry's related records.
+  return rows.map(row=>({...JSON.parse(row.data),id:row.id,wg:row.wg,version:row.version,status:row.status})).filter(o=>!isTrashedOrder(o));
 }
 async function owned(env,identity,orderId,isOwner){
   need(UUID.test(orderId??''),'Auftrag nicht gefunden.',404);
@@ -144,7 +146,7 @@ async function portalOrder(env,o,config,preview){
     review:done&&/^https:\/\//.test(config.reviewUrl??'')?config.reviewUrl:null
   };
 }
-function company(){return {name:COMPANY.name,owner:COMPANY.owner,street:COMPANY.street,city:COMPANY.city,phone:COMPANY.phone,email:COMPANY.email};}
+function company(){return {name:COMPANY.name,owner:COMPANY.owner,street:COMPANY.street,city:COMPANY.city,phone:COMPANY.phone,email:COMPANY.email,whatsapp:COMPANY.whatsapp};}
 async function readJSON(request,max=8000){
   need(request.headers.get('origin')===new URL(request.url).origin,'Ungültiger Ursprung.',403);
   need(request.headers.get('content-type')?.startsWith('application/json'),'JSON-Eingabe erforderlich.',415);
@@ -268,10 +270,10 @@ export async function handlePortal(env,request,identity,isOwner){
     return json({ok:true,id,message:'Wunsch übermittelt. Leistungen und Preis bleiben unverändert, bis wir eine Änderung gemeinsam vereinbaren.'});
   }
   if(op==='angaben'){
-    const wish=text(input.wish,1000);need(wish.length>=3,'Bitte beschreiben Sie kurz, welche Angaben geändert werden sollen.');
+    const wish=text(input.wish,1000);need(wish.length>=3,'Bitte beschreiben Sie kurz, welche Wünsche oder Angaben Sie ergänzen oder ändern möchten.');
     const id=randomUUID(),at=new Date(now).toISOString();
     await env.DB.prepare('INSERT INTO portal_change_requests(id,order_id,data,created_at) VALUES(?,?,?,?)').bind(id,o.id,JSON.stringify({wish}),at).run();
-    await portalNotice(env,o.id,'Korrektur der Anfragedaten über das Kundenportal (noch nicht übernommen):\n'+wish,now).catch(()=>null);
+    await portalNotice(env,o.id,'Ergänzung oder Korrektur zur Anfrage (noch nicht übernommen):\n'+wish,now).catch(()=>null);
     return json({ok:true,id,message:'Danke! Ihr Änderungswunsch ist bei uns. Wir prüfen ihn und bestätigen die Übernahme hier im Portal.'});
   }
   if(op==='termin'){
