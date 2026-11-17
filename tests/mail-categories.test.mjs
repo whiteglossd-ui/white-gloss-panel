@@ -58,3 +58,21 @@ test('category UI opens local views and returns to the untouched inbox without m
   await click('[data-mail-category="invoices"]');assert.match(root.querySelector('[data-region="list"]').textContent,/Rechnungen/);assert.match(root.textContent,/Lokale Regeln/);assert.equal(root.querySelectorAll('[data-region="items"] [data-mail-open]').length,1);assert.ok(requests.some(item=>item.url.includes('category=invoices')));
   await click('[data-mail-folder="INBOX"]');assert.deepEqual([...root.querySelectorAll('[data-region="items"] [data-mail-open]')].map(node=>node.dataset.mailOpen),inbox);assert.equal(snapshot(f),before);assert.equal(requests.filter(item=>item.method==='POST').length,0);
 });
+test('an opened e-mail is reported as a history layer on narrow screens only, and the layer can close it',async t=>{
+  const f=await fixture(t);await f.mail('Frage zur Politur');
+  const dom=new JSDOM('<div id="root"></div>',{url:origin,pretendToBeVisual:true}),w=dom.window,previous=new Map();let pending=0,narrow=true;
+  w.matchMedia=()=>({matches:narrow});w.Element.prototype.scrollIntoView=()=>{};
+  for(const [name,value] of Object.entries({window:w,document:w.document,localStorage:w.localStorage,HTMLElement:w.HTMLElement,Event:w.Event,fetch:async(url,options={})=>{pending++;try{return await f.app.fetch(new Request(new URL(url,origin),{...options,headers:{...f.headers,...options.headers}}));}finally{pending--;}}})){previous.set(name,Object.getOwnPropertyDescriptor(globalThis,name));Object.defineProperty(globalThis,name,{value,writable:true,configurable:true});}
+  t.after(()=>{w.document.getElementById('root').replaceChildren();dom.window.close();for(const [name,descriptor] of previous)if(descriptor)Object.defineProperty(globalThis,name,descriptor);else delete globalThis[name];});
+  const settle=async()=>{for(let n=0;n<100;n++){await new Promise(resolve=>setTimeout(resolve,5));if(!pending){await new Promise(resolve=>setTimeout(resolve,5));if(!pending)return;}}throw Error('UI did not settle');};
+  const root=w.document.getElementById('root'),calls=[],last=()=>calls.at(-1),open=()=>Boolean(root.querySelector('.cc-mail.has-detail'));
+  mountMailbox(root,{layer:(target,isOpen,close,id)=>calls.push({target,isOpen,close,id})});
+  assert.deepEqual([calls.length,last().isOpen,last().target===root],[1,false,true],'the mount reports its state before anything is loaded');
+  await settle();const click=async selector=>{const node=root.querySelector(selector);assert.ok(node,selector);node.dispatchEvent(new w.MouseEvent('click',{bubbles:true}));await settle();};
+  await click('[data-mail-folder="INBOX"]');assert.equal(last().isOpen,false);
+  await click('[data-region="items"] [data-mail-open]');assert.ok(open());assert.equal(last().isOpen,true,'narrow: the opened mail is a layer');assert.equal(last().id,root.querySelector('[data-region="items"] [data-mail-open]').dataset.mailOpen,'the layer names the opened mail');assert.equal(typeof last().close,'function');
+  last().close();assert.equal(open(),false,'the layer closes the mail');assert.equal(last().isOpen,false);assert.equal(root.querySelectorAll('[data-region="items"] [data-mail-open]').length,1,'the list is still there');
+  await click('[data-region="items"] [data-mail-open]');assert.equal(last().isOpen,true);await click('[data-mail-close]');assert.equal(open(),false);assert.equal(last().isOpen,false,'the arrow in the reader ends the layer');
+  narrow=false;await click('[data-region="items"] [data-mail-open]');assert.ok(open());assert.equal(last().isOpen,false,'wide: list and mail stand side by side, no layer');
+  await click('[data-mail-close]');assert.equal(open(),false);
+});

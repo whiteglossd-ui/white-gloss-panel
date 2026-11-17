@@ -69,13 +69,19 @@ function remembered(synthetic){
   value={section,accountId:null,folder:'INBOX',query:'',filter:'all',sort:'newest',openId:null,images:new Set(),hiddenImages:new Set(),noteQuery:'',noteFilter:'all',orderQuery:'',calendarDay:null,taskView:'open'};memory.set(synthetic,value);return value;
 }
 
-export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],markSaved=()=>{},openMessageId=null}={}){
+export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],markSaved=()=>{},openMessageId=null,layer=()=>{}}={}){
   if(!root)return;
   const ui=remembered(synthetic);
   if(openMessageId){ui.accountId=null;ui.category=null;ui.section='mail';ui.folder='all';ui.query='';ui.filter='all';ui.openId=openMessageId;}
   if(root.dataset.openTasks==='1')ui.section='tasks';
   if(['notes','tasks'].includes(root.dataset.openSection))ui.section=root.dataset.openSection;
   let data=null,list=[],stale=new Set(),total=0,detail=null,detailState='idle',detailError='',listState='loading',listError='',busy=false,compose=null,selection=new Set(),selectMode=false,railOpen=false,settingsOpen=false,searchTimer=null,loadToken=0,observer=null,confirmDelete=null,settingsAccountId=null;
+
+  // Unter 1000 px ersetzt die geöffnete E-Mail die Liste. Das Panel führt sie dann als eigene Ebene im Verlauf,
+  // damit die Zurück-Geste zur Liste führt und nicht das Communication Center verlässt.
+  function closeDetail(){const previous=ui.openId;ui.openId=null;detail=null;drawReader();markActive();[...root.querySelectorAll('.cc-row[data-mail-open]')].find(row=>row.dataset.mailOpen===previous)?.scrollIntoView({block:'center'});}
+  function syncLayer(){if(root.isConnected)layer(root,ui.section==='mail'&&Boolean(ui.openId)&&Boolean(window.matchMedia?.('(max-width: 999px)').matches),closeDetail,ui.openId);}
+  syncLayer();
 
   async function api(path='',payload,params={}){
     const search=new URLSearchParams(params);if(synthetic)search.set('test','true');const query=search.toString();
@@ -162,7 +168,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     markSaved(element);
   }
   function drawMain(){
-    const element=region('main');if(!element)return;const title=$('[data-cc-title]');if(title)title.textContent=sectionTitle();$('[data-cc]')?.setAttribute('data-section',ui.section);
+    const element=region('main');if(!element)return;syncLayer();const title=$('[data-cc-title]');if(title)title.textContent=sectionTitle();$('[data-cc]')?.setAttribute('data-section',ui.section);
     disconnectObserver();
     if(ui.section==='mail'){element.innerHTML=`<div class="cc-mail ${ui.openId?'has-detail':''}"><section class="cc-list" data-region="list" aria-label="Nachrichtenliste"></section><section class="cc-reader" data-region="reader" aria-label="Nachricht"></section></div>`;drawList();drawReader();return;}
     element.innerHTML=ui.section==='orders'?ordersHTML():ui.section==='calendar'?calendarHTML():ui.section==='notes'?notesHTML():ui.section==='tasks'?tasksHTML():homeHTML();markSaved(element);
@@ -242,7 +248,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     </div></details>`;
   }
   function drawReader(){
-    const element=region('reader');if(!element)return;$('.cc-mail')?.classList.toggle('has-detail',Boolean(ui.openId));
+    const element=region('reader');if(!element)return;$('.cc-mail')?.classList.toggle('has-detail',Boolean(ui.openId));syncLayer();
     if(!ui.openId){element.innerHTML=empty('Keine Nachricht ausgewählt','Wählen Sie eine E-Mail. Verlauf, Anhänge und passende CRM-Vorgänge erscheinen hier.','unread');return;}
     if(detailState==='loading'||!detail){element.innerHTML=detailState==='error'?`<div class="cc-reader-bar"><button type="button" class="cc-icon-btn cc-back" data-mail-close aria-label="Zurück zur Liste">${icon('back')}</button></div>${empty('E-Mail konnte nicht geöffnet werden',detailError,'spam','<button type="button" class="smallbtn" data-mail-retry>Erneut versuchen</button>')}`:`<div class="cc-reader-loading" aria-hidden="true"><i></i><i></i><i></i><i></i></div><p class="visually-hidden">E-Mail wird geladen …</p>`;return;}
     const mail=detail.message,inbound=mail.direction==='INBOUND',sender=inbound?{name:mail.fromName,address:mail.fromAddress}:{name:mail.fromName||'White Gloss',address:mail.fromAddress},imagesAllowed=imagesShown(mail);
@@ -499,7 +505,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     catch(error){if(ui.openId!==token)return;detailState='error';detailError=error.message;}
     drawReader();drawItems();
   }
-  function markActive(){for(const row of root.querySelectorAll('.cc-row[data-mail-open]'))row.classList.toggle('active',row.dataset.mailOpen===ui.openId);$('.cc-mail')?.classList.toggle('has-detail',Boolean(ui.openId));}
+  function markActive(){for(const row of root.querySelectorAll('.cc-row[data-mail-open]'))row.classList.toggle('active',row.dataset.mailOpen===ui.openId);$('.cc-mail')?.classList.toggle('has-detail',Boolean(ui.openId));syncLayer();}
   // Ablage nach einer Verschiebung; null bzw. ein unpassender Systemordner bedeutet Ursprungsordner.
   function effectiveFolder(mail,target){if(target===null||target===undefined)return mail.originalFolder;if(target==='INBOX'&&mail.direction==='OUTBOUND')return mail.originalFolder;if(target==='Sent'&&mail.direction==='INBOUND')return mail.originalFolder;return target;}
   // Entspricht der serverseitigen Ordnerlogik; entscheidet, ob eine verschobene Nachricht in der Ansicht bleibt.
@@ -547,7 +553,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     const formatButton=target.closest('[data-format]');if(formatButton){format(formatButton.dataset.format);return;}
     if(target.closest('[data-mail-save-draft]'))return run(saveDraft);
     if(target.closest('[data-compose-delete-draft]')&&compose?.id)return run(async()=>{await api('/draft/delete',{id:compose.id});compose=null;drawCompose();await load();drawRail();drawMain();message('Entwurf gelöscht.');});
-    if(target.closest('[data-mail-close]')){const previous=ui.openId;ui.openId=null;detail=null;drawReader();markActive();[...root.querySelectorAll('.cc-row[data-mail-open]')].find(row=>row.dataset.mailOpen===previous)?.scrollIntoView({block:'center'});return;}
+    if(target.closest('[data-mail-close]')){closeDetail();return;}
     if(target.closest('[data-mail-retry]')&&ui.openId)return run(()=>openMessage(ui.openId));
     const folder=target.closest('[data-mail-folder]');if(folder){run(()=>openFolder(folder.dataset.mailFolder));return;}
     const categoryButton=target.closest('[data-mail-category]');if(categoryButton){run(async()=>{ui.folder='all';ui.category=categoryButton.dataset.mailCategory;ui.query='';ui.filter='all';ui.openId=null;detail=null;selection.clear();selectMode=false;await setSection('mail');});return;}
@@ -694,6 +700,6 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
 
   root.innerHTML='<div class="cc-boot card"><span></span><span></span><span></span><p>Communication Center wird geladen …</p></div>';
   const taskAlarms=mountTaskAlarms(root,{tasks:()=>data?.tasks??[],notify:message,synthetic});
-  load().then(()=>{drawAll();taskAlarms.check();if(ui.section==='mail'&&ui.openId)openMessage(ui.openId);}).catch(error=>{root.innerHTML=`<div class="cc-boot card">${empty('Communication Center nicht erreichbar',error.message,'spam','<button type="button" class="smallbtn" data-cc-reload>Erneut versuchen</button>')}</div>`;root.querySelector('[data-cc-reload]')?.addEventListener('click',()=>mountMailbox(root,{synthetic,toast,orders,markSaved,openMessageId}),{once:true});});
+  load().then(()=>{drawAll();taskAlarms.check();if(ui.section==='mail'&&ui.openId)openMessage(ui.openId);}).catch(error=>{root.innerHTML=`<div class="cc-boot card">${empty('Communication Center nicht erreichbar',error.message,'spam','<button type="button" class="smallbtn" data-cc-reload>Erneut versuchen</button>')}</div>`;root.querySelector('[data-cc-reload]')?.addEventListener('click',()=>mountMailbox(root,{synthetic,toast,orders,markSaved,openMessageId,layer}),{once:true});});
   return ()=>taskAlarms.dispose();
 }

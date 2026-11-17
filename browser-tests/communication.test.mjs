@@ -61,6 +61,8 @@ await f.screenshot('communication-home-'+tag,{fullPage:false});
   assert.equal(await page.locator('.cc-row.unread').count(),2);await noOverflow(page,'inbox');
 
   await page.locator('.cc-row',{hasText:'Sommeraktion'}).click();const frame=page.frameLocator('[data-mail-frame]');await frame.locator('.hero').waitFor();
+  // Nur wo die E-Mail die Liste ersetzt (unter 1000 px), bekommt sie einen eigenen Verlaufseintrag für die Zurück-Geste.
+  assert.equal(await page.evaluate(()=>history.state?.wgLayer??null),viewport.width<1000?'view':null,'the opened mail is a history layer on narrow screens only');
   assert.equal(await frame.locator('body').getAttribute('data-executed'),null,'scripts in mail never run');
   assert.ok(await page.locator('.cc-images-blocked').isVisible(),'blocked external images are announced');
   assert.equal(await frame.locator('.hero').evaluate(element=>getComputedStyle(element).fontSize),'22px','mail styles render inside the sandbox');

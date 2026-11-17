@@ -252,3 +252,67 @@ test('back gesture returns to the previous screen and closes the menu sheet', as
   assert.deepEqual(f.errors, []);
 });
 
+
+test('back gesture closes the opened e-mail before it leaves the Communication Center', async t => {
+  const f = await browserFixture(t, {viewport: {width: 390, height: 844}, colorScheme: 'dark'}), {page} = f;
+  const log = (step, data) => t.diagnostic('MAILBACK ' + step + ' ' + JSON.stringify(data));
+  const where = () => page.evaluate(() => ({hash: location.hash, layer: history.state?.wgLayer ?? null, detail: Boolean(document.querySelector('.cc-mail.has-detail')), rows: document.querySelectorAll('.cc-row[data-mail-open]').length}));
+  const until = check => page.waitForFunction(check, null, {timeout: 5000});
+  const openMailbox = async () => { await page.evaluate(() => { location.hash = '#mailbox'; }); await page.locator('.cc-head').waitFor(); };
+  const openMail = async () => { await page.locator('.cc-row[data-mail-open]').first().click(); await until(() => document.querySelector('.cc-mail.has-detail') && history.state?.wgLayer === 'view'); await page.locator('.cc-reader [data-mail-close]').waitFor(); };
+  page.setDefaultTimeout(10000);
+  await f.seedOrder({status: 'In Arbeit'});
+  const message = await ingestMessage(f.env, mail, {folder: 'INBOX', uid: 1, uidValidity: 'phone-back'});
+  await page.goto(origin); await page.locator('#action-center-title').waitFor();
+
+  // Start -> Communication Center -> Posteingang -> E-Mail. Zurück zeigt wieder die Liste, das zweite Zurück den Start.
+  await openMailbox();
+  await page.locator('[data-cc-rail]').click(); await page.locator('.cc-rail [data-mail-folder="INBOX"]').click(); await page.locator('.cc-row[data-mail-open]').first().waitFor();
+  await openMail();
+  log('mail open', await where());
+  await page.goBack(); await until(() => !document.querySelector('.cc-mail.has-detail'));
+  log('mail->list', await where());
+  assert.deepEqual(await where(), {hash: '#mailbox', layer: null, detail: false, rows: 1}, 'back closes the e-mail and stays in the Communication Center');
+  assert.ok(await page.locator('.cc-row[data-mail-open]').first().isVisible(), 'the list is visible again');
+  await page.goBack(); await page.locator('#action-center-title').waitFor();
+  assert.equal((await where()).hash, '', 'the next back leaves the Communication Center');
+
+  // Mit dem Pfeil im Lesefenster geschlossen bleibt kein toter Eintrag zurück.
+  await openMailbox(); await page.locator('.cc-row[data-mail-open]').first().waitFor(); await openMail();
+  await page.locator('.cc-reader [data-mail-close]').click(); await until(() => !document.querySelector('.cc-mail.has-detail') && history.state?.wgLayer !== 'view');
+  await page.goBack(); await page.locator('#action-center-title').waitFor();
+  assert.equal((await where()).hash, '', 'no dead back step after the arrow in the reader');
+
+  // Mit geöffneter E-Mail den Bildschirm gewechselt: Zurück zeigt die E-Mail wieder, dann die Liste, dann den Start.
+  await openMailbox(); await page.locator('.cc-row[data-mail-open]').first().waitFor(); await openMail();
+  await page.locator('.mobile-dock [data-view="orders"]').click(); await until(() => location.hash === '#orders' && !document.querySelector('.cc-mail'));
+  assert.equal((await where()).layer, null, 'the next screen is a plain entry');
+  await page.goBack(); await until(() => location.hash === '#mailbox' && document.querySelector('.cc-mail.has-detail') && history.state?.wgLayer === 'view');
+  log('screen->mail', await where());
+  await page.goBack(); await until(() => location.hash === '#mailbox' && document.querySelector('.cc-mail') && !document.querySelector('.cc-mail.has-detail'));
+  await page.goBack(); await page.locator('#action-center-title').waitFor();
+  assert.equal((await where()).hash, '', 'list, then start: no step is skipped or repeated');
+
+  // Blatt „Mehr“ über der geöffneten E-Mail: Zurück schließt nur das Blatt.
+  await openMailbox(); await page.locator('.cc-row[data-mail-open]').first().waitFor(); await openMail();
+  await page.locator('.mobile-dock [data-click="menu"]').click(); await page.locator('.sidebar.open').waitFor();
+  await page.goBack(); await until(() => !document.querySelector('.sidebar.open'));
+  assert.deepEqual([(await where()).detail, (await where()).layer], [true, 'view'], 'the e-mail stays open under the closed sheet');
+  await page.goBack(); await until(() => !document.querySelector('.cc-mail.has-detail'));
+  assert.equal((await where()).hash, '#mailbox');
+
+  // Neu geladen auf dem Eintrag der E-Mail: Die Liste erscheint, und ein Zurück führt ohne toten Schritt weiter.
+  await openMail(); await page.reload(); await page.locator('.cc-head').waitFor();
+  await until(() => history.state?.wgLayer !== 'view');
+  assert.equal((await where()).detail, false, 'a reload shows the list');
+  await page.goBack(); await page.locator('#action-center-title').waitFor();
+  assert.equal((await where()).hash, '', 'no dead back step after a reload');
+
+  // Von außen geöffnete E-Mail (#mail=…): Der Eintrag ist die E-Mail selbst, Zurück führt direkt zum Bildschirm davor.
+  await page.evaluate(id => { location.hash = '#mail=' + id; }, message.id); await until(() => document.querySelector('.cc-mail.has-detail')); await page.locator('.cc-reader [data-mail-close]').waitFor();
+  log('direct mail', await where());
+  assert.equal((await where()).layer, null, 'a directly opened e-mail gets no second entry');
+  await page.goBack(); await page.locator('#action-center-title').waitFor();
+  assert.equal((await where()).hash, '', 'one back step returns from a directly opened e-mail');
+  assert.deepEqual(f.errors, []);
+});
