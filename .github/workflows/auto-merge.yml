@@ -1,26 +1,15 @@
-name: Auto-merge validated PRs
+name: Automatic merge disabled - manual approval required
 
+# Intentionally manual-only. Pull requests must be reviewed and merged
+# explicitly by the repository owner. This workflow never merges a PR.
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
 
 permissions:
-  contents: write
-  pull-requests: write
-  checks: read
+  contents: read
 
 jobs:
-  enable-auto-merge:
-    # Only same-repository, non-draft PRs targeting main are eligible.
-    # Required checks are enforced by the main branch protection rule.
-    if: >-
-      github.event.pull_request.base.ref == 'main' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.draft == false
+  notice:
     runs-on: ubuntu-latest
     steps:
-      - name: Enable squash auto-merge
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_URL: ${{ github.event.pull_request.html_url }}
-        run: gh pr merge "$PR_URL" --auto --squash --delete-branch
+      - run: echo "Automatic merging is disabled. Approve and merge the reviewed PR manually."
