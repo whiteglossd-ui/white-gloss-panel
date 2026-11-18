@@ -1,44 +1,15 @@
-name: Release after auto-merge
+name: Automatic merge disabled - manual approval required
 
-# A pull request merged by "Auto-merge validated PRs" is merged with the workflow
-# token. GitHub starts no push workflow for such a merge, so "Panel checks" and its
-# Hostinger release job would not run on main. After successful pull request checks
-# this workflow waits for that automatic merge and then starts "Panel checks" on main.
+# Intentionally manual-only. Pull requests must be reviewed and merged
+# explicitly by the repository owner. This workflow never merges a PR.
 on:
-  workflow_run:
-    workflows: [Panel checks]
-    types: [completed]
+  workflow_dispatch:
 
 permissions:
   contents: read
-  pull-requests: read
-  actions: write
-
-concurrency:
-  group: release-after-auto-merge
-  cancel-in-progress: false
 
 jobs:
-  dispatch-main-release:
-    # Same-repository pull request runs only. This job runs the script from main and
-    # never checks out or executes code from the pull request.
-    if: >-
-      github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
+  notice:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22.23.2'
-      - name: Start main checks and release after an automatic merge
-        run: node scripts/release-after-auto-merge.mjs
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-          PR_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+      - run: echo "Automatic merging is disabled. Approve and merge the reviewed PR manually."
