@@ -1,7 +1,7 @@
 import {mcpConfig,mcpSchema,mcpMaintenance} from './mcp-auth.mjs';
 import {handleMcp} from './mcp.mjs';
 import {orderMediaSchema,handleOrderMedia} from './order-media.mjs';
-import worker,{init,setting,protect,settings,configuration,background} from '../src/worker.mjs';
+import worker,{init,setting,protect,settings,configuration,background,publishedWebsiteCatalog} from '../src/worker.mjs';
 import {AppError} from '../src/domain.mjs';
 import {authSchema,sessionIdentity,requestLogin,redeemLogin,logout,loginPage,pruneAuth,digest,customerReturn} from './auth.mjs';
 import {passwordLogin,savePassword,passwordPage} from './password-auth.mjs';
@@ -44,6 +44,7 @@ export async function createApplication(env){
     try{
       const url=new URL(request.url);if(url.origin!==env.PANEL_ORIGIN)return errorResponse('Ungültiger Host.',400);
       if(url.pathname==='/healthz')return new Response('ok',{headers:{'Content-Type':'text/plain',...(releaseCommit?{'X-Panel-Commit':releaseCommit}:{}),...(env.agentSchemaError?{'X-Agent-Schema':env.agentSchemaError}:{})}});
+      if(request.method==='GET'&&url.pathname==='/api/public/website-catalog')return Response.json(await publishedWebsiteCatalog(env));
       if(url.pathname==='/api/website/intake')return await handleWebsiteIntake(env,request);
       const mcp=await handleMcp(env,request,r=>sessionIdentity(env,r));if(mcp)return mcp;
       // Scripts, styles, the web app manifest and icons are public; customer data never is.

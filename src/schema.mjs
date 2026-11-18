@@ -30,4 +30,6 @@ export const SCHEMA=[
  ,`CREATE TABLE IF NOT EXISTS website_inbox(website_id TEXT PRIMARY KEY,source TEXT NOT NULL,validation TEXT NOT NULL,errors TEXT NOT NULL,first_seen_at TEXT NOT NULL,last_checked_at TEXT NOT NULL,order_id TEXT)`
  ,`CREATE INDEX IF NOT EXISTS website_inbox_checked ON website_inbox(last_checked_at DESC)`
  ,`CREATE TABLE IF NOT EXISTS website_import_runs(id TEXT PRIMARY KEY,mode TEXT NOT NULL,checked_count INTEGER NOT NULL,created_count INTEGER NOT NULL,updated_count INTEGER NOT NULL,skipped_count INTEGER NOT NULL,rejected_count INTEGER NOT NULL,baseline_initialized INTEGER NOT NULL,checked_at TEXT NOT NULL)`
+,`CREATE TABLE IF NOT EXISTS website_catalog(id INTEGER PRIMARY KEY CHECK(id=1),version INTEGER NOT NULL,draft TEXT NOT NULL,published TEXT NOT NULL,updated_at TEXT)`
+,`CREATE TABLE IF NOT EXISTS website_catalog_history(version INTEGER PRIMARY KEY,published TEXT NOT NULL,updated_at TEXT NOT NULL)`
 ];

@@ -3,12 +3,13 @@ import { AppError,need,cents,text,berlin,STATES,CLOSED_STATES,normalizeSource,pr
 import {COMPANY} from './company.mjs';
 import { SCHEMA } from './schema.mjs';
 import {manualCatalogSource,priceNote,packageMinutes,normalizeServicePrices} from './catalog.mjs';
+import {nextWebsiteDocument,operationalPriceOverrides,publicWebsiteDocument,seedWebsiteDocument} from './website-catalog.mjs';
 import {resolveOrderLink,linkStatement,searchCustomers,saveCustomer,saveVehicle,customerDetail,orderLink,getCustomer,getVehicle} from './customers.mjs';
 import {calendarExport} from './calendar.mjs';
 import {recordOperationIssue,assertRecordOperation,assertCurrentRecordOperation} from './record-compat.mjs';
 import {sealMigration} from './migration.mjs';
 import {inspectWebsiteSource,websiteInboxSnapshot,isMailJob} from './website-intake.mjs';
-export {readServicePrices,storeDataSignature,init,settings,setting,configuration,protect,unprotect,getOrder,createOrder,saveOrder,background,claimJob,importWebsite,websitePhotos,checkProvider,documentLinkUpdate,documentVisible,orderDetail};
+export {readServicePrices,readWebsiteCatalog,publishedWebsiteCatalog,storeDataSignature,init,settings,setting,configuration,protect,unprotect,getOrder,createOrder,saveOrder,background,claimJob,importWebsite,websitePhotos,checkProvider,documentLinkUpdate,documentVisible,orderDetail};
 const ready=new WeakMap();
 const security={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Permissions-Policy':'camera=(), microphone=(), geolocation=()'};
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{...security,'Content-Type':'application/json; charset=utf-8'}});
@@ -16,6 +17,42 @@ const hash=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SH
 const parse=row=>row?{...JSON.parse(row.data),id:row.id,wg:row.wg,version:row.version,status:row.status}:null;
 async function init(env){need(env.DB,'Dauerhafte Datenbank ist nicht gebunden.',503);if(!ready.has(env.DB))ready.set(env.DB,env.DB.batch(SCHEMA.map(sql=>env.DB.prepare(sql))).catch(e=>{ready.delete(env.DB);throw e;}));await ready.get(env.DB);}
 async function readServicePrices(env){const row=await env.DB.prepare('SELECT * FROM service_prices WHERE id=1').first();return {version:row.version,prices:JSON.parse(row.prices),updatedAt:row.updated_at};}
+function presentWebsiteCatalog(record){const {stored:_stored,...rest}=record;return rest;}
+function catalogFailure(error){if(Number.isInteger(error?.status))throw new AppError(error.message,error.status);throw error;}
+async function readWebsiteCatalog(env){
+  const row=await env.DB.prepare('SELECT * FROM website_catalog WHERE id=1').first();
+  const historyRows=row?(await env.DB.prepare('SELECT version,published,updated_at FROM website_catalog_history ORDER BY version DESC LIMIT 20').all()).results:[];
+  const seed=seedWebsiteDocument();
+  const history=historyRows.map(entry=>({version:entry.version,published:JSON.parse(entry.published),updatedAt:entry.updated_at}));
+  if(!row)return {version:0,updatedAt:null,draft:seed,published:seed,history,stored:false};
+  return {version:row.version,updatedAt:row.updated_at,draft:JSON.parse(row.draft),published:JSON.parse(row.published),history,stored:true};
+}
+async function publishedWebsiteCatalog(env){
+  await init(env);
+  const current=await readWebsiteCatalog(env);
+  return {version:current.version,updatedAt:current.updatedAt,...publicWebsiteDocument(current.published)};
+}
+async function saveWebsiteCatalog(env,input){
+  need(Number.isSafeInteger(input?.version)&&input.version>=0,'Website-Version fehlt.');
+  const current=await readWebsiteCatalog(env);
+  need(input.version===current.version,'Die Website wurde zwischenzeitlich geändert. Bitte neu laden.',409);
+  let next;try{next=nextWebsiteDocument(current,input);}catch(error){catalogFailure(error);}
+  const now=new Date().toISOString(),draft=JSON.stringify(next.draft),published=JSON.stringify(next.published);
+  const statements=current.stored
+    ?[env.DB.prepare('UPDATE website_catalog SET draft=?,published=?,version=version+1,updated_at=? WHERE id=1 AND version=?').bind(draft,published,now,current.version)]
+    :[env.DB.prepare('INSERT INTO website_catalog(id,version,draft,published,updated_at) SELECT 1,1,?,?,? WHERE NOT EXISTS (SELECT 1 FROM website_catalog WHERE id=1)').bind(draft,published,now)];
+  if(next.publish){
+    statements.push(env.DB.prepare('INSERT INTO website_catalog_history(version,published,updated_at) VALUES(?,?,?)').bind(current.version+1,published,now));
+    const prices=await readServicePrices(env);
+    let overrides;try{overrides=normalizeServicePrices(operationalPriceOverrides(next.published,prices.prices));}catch(error){throw new AppError(error.message,400);}
+    statements.push(env.DB.prepare('UPDATE service_prices SET prices=?,version=version+1,updated_at=? WHERE id=1 AND version=?').bind(JSON.stringify(overrides),now,prices.version));
+  }
+  const results=await env.DB.batch(statements);
+  need(results[0].meta.changes===1,'Die Website wurde zwischenzeitlich geändert. Bitte neu laden.',409);
+  // total_changes() zählt den Preis-Audit-Trigger mit; ein Treffer ist daher größer als 1.
+  if(next.publish)need(results[2].meta.changes>0,'Dienstleistungspreise wurden zwischenzeitlich geändert. Bitte neu laden.',409);
+  return readWebsiteCatalog(env);
+}
 async function saveServicePrices(env,input){
   need(Number.isSafeInteger(input.version)&&input.version>=0,'Katalogversion fehlt.');
   let prices;try{prices=normalizeServicePrices(input.prices);}catch(error){throw new AppError(error.message,400);}
@@ -192,6 +229,7 @@ export default {
     }
     if(request.method==='GET'&&u.pathname==='/api/calendar.ics'){const rows=await env.DB.prepare("SELECT * FROM orders WHERE status IN ('Termin verbindlich','In Arbeit','Erledigt','Bezahlt') AND json_extract(data,'$.appointment.start') IS NOT NULL ORDER BY updated_at DESC").all();const synthetic=u.searchParams.get('test')==='true';return new Response(calendarExport(rows.results.map(parse).filter(o=>o.synthetic===synthetic&&!isTrashedOrder(o))),{headers:{...security,'Content-Type':'text/calendar; charset=utf-8','Content-Disposition':'attachment; filename=white-gloss-termine.ics'}});}
     if(request.method==='GET'&&u.pathname==='/api/bookingphotos'&&env.operations)return json(await env.operations.endpoint(env,u));if(request.method==='GET'&&u.pathname==='/api/qonto/clients'&&env.operations)return json(await env.operations.endpoint(env,u));if(request.method==='GET'&&u.pathname==='/api/state')return json(await state(env));
+    if(request.method==='GET'&&u.pathname==='/api/website-catalog')return json(presentWebsiteCatalog(await readWebsiteCatalog(env)));
     if(request.method==='GET'&&u.pathname.startsWith('/api/order/'))return json(await orderDetail(env,decodeURIComponent(u.pathname.split('/').pop())));
     if(request.method==='GET'&&u.pathname==='/api/customers')return json({customers:await searchCustomers(env,u.searchParams.get('q')??'',u.searchParams.get('test')==='true')});
     if(request.method==='GET'&&u.pathname.startsWith('/api/customer/'))return json(await customerDetail(env,decodeURIComponent(u.pathname.split('/').pop())));
@@ -203,6 +241,7 @@ export default {
     if(u.pathname.startsWith('/api/upload/'))return json(await upload(request,env,u.pathname.split('/').pop()));
     csrf(request);const b=await body(request);
     if(u.pathname==='/api/service-prices')return json(await saveServicePrices(env,b));
+    if(u.pathname==='/api/website-catalog')return json(presentWebsiteCatalog(await saveWebsiteCatalog(env,b)));
     if(u.pathname==='/api/migration/ionos'){need(env.MIGRATION_PUBLIC_KEY&&env.MIGRATION_TARGET_ORIGIN==='https://panel.white-gloss.de','Geschütztes IONOS-Ziel wurde noch nicht eingerichtet.',409);const config=await configuration(env,['resendKey','qontoKey']);need(config.resendKey&&config.emailVerified,'Bitte Resend zuerst prüfen.',409);const values={resendKey:config.resendKey,sender:config.sender,reviewUrl:config.reviewUrl??'',emailVerified:true};if(config.qontoVerified&&config.qontoKey&&config.qontoLogin)Object.assign(values,{qontoKey:config.qontoKey,qontoLogin:config.qontoLogin,qontoVerified:true});return json(await sealMigration(values,env.MIGRATION_PUBLIC_KEY,env.MIGRATION_TARGET_ORIGIN));}if(u.pathname==='/api/settings')return json(await saveSettings(env,b));
     if(u.pathname==='/api/check'){need(['website','email','calendar','qonto'].includes(b.kind),'Unbekannte Verbindung.');try{const r=await checkProvider(env,b.kind);await setting(env,b.kind+'Error',null);await setting(env,b.kind+'CheckedAt',new Date().toISOString());return json(r);}catch(e){if(e instanceof AppError)await setting(env,b.kind+'Error',e.message);throw e;}}
     if(u.pathname==='/api/system/inbox/check')return json(await importWebsite(env,{preflight:true}));
