@@ -45,9 +45,15 @@ test('a reopened reply draft keeps the quoted original out of the grammar correc
   let editor=ui.$('[data-compose-editor]');editor.firstElementChild.textContent='Gerne bestätige ich den Termn.';editor.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
   await ui.click('[data-mail-save-draft]');const drafts=(await (await ui.call('/api/mailbox')).json()).drafts;assert.equal(drafts.length,1);assert.equal(drafts[0].replyTo,messageId);assert.doesNotMatch(drafts[0].html,/data-cc-quote/,'internal marker is not stored or sent');
   await ui.click('[data-mail-draft]');editor=ui.$('[data-compose-editor]');assert.ok(editor.querySelector('[data-cc-quote] blockquote'),'quote boundary is restored');
-  await ui.click('.cc-compose [data-assistant-start]');const dialog=ui.$('dialog.assistant-confirm');assert.ok(dialog,'confirmation dialog');dialog.querySelector('[name="confirmed"]').checked=true;dialog.querySelector('form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await ui.settle();
+  const assistant=ui.$('.cc-compose [data-compose-assistant]');assert.equal(assistant.open,false,'text improvement stays collapsed while writing');assert.equal(analyses.length,0);
+  await ui.click('.cc-compose [data-compose-assistant] > summary');assert.equal(assistant.open,true);assert.equal(analyses.length,0,'opening text tools does not request an analysis');
+  await ui.click('.cc-compose [data-assistant-start]');const dialog=ui.$('dialog.assistant-confirm');assert.ok(dialog,'confirmation dialog');assert.equal(analyses.length,0,'the provider is not called before confirmation');dialog.querySelector('[name="confirmed"]').checked=true;dialog.querySelector('form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await ui.settle();
   assert.equal(analyses.length,1);const sent=analyses[0].input[0].content.map(part=>part.text??'').join('\n');assert.match(sent,/Termn/);assert.doesNotMatch(sent,/Originaltext der Kundin/,'quoted original is not sent for correction');
-  await ui.click('.cc-compose [data-assistant-apply]');editor=ui.$('[data-compose-editor]');assert.match(editor.textContent,/Korrigierte Antwort\./);assert.match(editor.querySelector('[data-cc-quote]').textContent,/Originaltext der Kundin bleibt unverändert\./,'quote survives the correction');assert.deepEqual(ui.errors,[]);
+  assert.match(editor.textContent,/Termn/,'a suggestion does not overwrite the editable draft');
+  await ui.click('[data-compose-show="cc"]');ui.$('#mailbox-compose').elements.cc.value='partner@example.invalid';await ui.click('[data-compose-show="bcc"]');
+  assert.equal(ui.$('#mailbox-compose').elements.cc.value,'partner@example.invalid');assert.match(ui.$('.cc-compose [data-assistant-output]').textContent,/Korrigierte Antwort/,'opening recipient fields preserves the correction suggestion');assert.equal(ui.$('.cc-compose [data-compose-assistant]').open,true);
+  await ui.click('.cc-compose [data-assistant-apply]');editor=ui.$('[data-compose-editor]');assert.match(editor.textContent,/Korrigierte Antwort\./);assert.match(editor.querySelector('[data-cc-quote]').textContent,/Originaltext der Kundin bleibt unverändert\./,'quote survives the correction');assert.equal(ui.$('.cc-compose [data-compose-assistant]').open,false,'accepted correction returns room to the message');
+  assert.equal((await (await ui.call('/api/mailbox')).json()).deliveries.length,0,'correction and recipient options never send mail');assert.deepEqual(ui.errors,[]);
 });
 
 const mail=(index,stamp)=>Buffer.from(`From: Absender ${index} <absender${index}@example.invalid>\r\nTo: ${owner}\r\nSubject: Sammel ${index}\r\nMessage-ID: <${randomUUID()}@example.invalid>\r\nDate: ${new Date(stamp+index*60000).toUTCString()}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nText ${index}`);
@@ -102,8 +108,13 @@ test('operator can switch mailboxes and a reply selects the receiving account',a
   await ui.click('.cc-row[data-mail-open]');
   await ui.click('[data-mail-reply]');
   assert.equal(ui.$('select[aria-label="Absenderpostfach"]').value,String(accountId));
+  await ui.click('[data-compose-show="cc"]');ui.$('#mailbox-compose').elements.cc.value='partner@example.invalid';
+  await ui.click('[data-compose-show="bcc"]');ui.$('#mailbox-compose').elements.bcc.value='archiv@example.invalid';
+  assert.equal(ui.$('select[aria-label="Absenderpostfach"]').value,String(accountId),'recipient options preserve the receiving mailbox as sender');
+  assert.equal(ui.$('#mailbox-compose').elements.cc.value,'partner@example.invalid');
   await ui.click('[data-mail-save-draft]');
   const view=await (await ui.call('/api/mailbox?accountId='+accountId)).json();
   assert.equal(view.drafts[0].accountId,accountId);
+  assert.equal(view.drafts[0].cc,'partner@example.invalid');assert.equal(view.drafts[0].bcc,'archiv@example.invalid');
   assert.deepEqual(ui.errors,[]);
 });
