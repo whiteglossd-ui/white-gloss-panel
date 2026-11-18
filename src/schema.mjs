@@ -30,4 +30,17 @@ export const SCHEMA=[
  ,`CREATE TABLE IF NOT EXISTS website_inbox(website_id TEXT PRIMARY KEY,source TEXT NOT NULL,validation TEXT NOT NULL,errors TEXT NOT NULL,first_seen_at TEXT NOT NULL,last_checked_at TEXT NOT NULL,order_id TEXT)`
  ,`CREATE INDEX IF NOT EXISTS website_inbox_checked ON website_inbox(last_checked_at DESC)`
  ,`CREATE TABLE IF NOT EXISTS website_import_runs(id TEXT PRIMARY KEY,mode TEXT NOT NULL,checked_count INTEGER NOT NULL,created_count INTEGER NOT NULL,updated_count INTEGER NOT NULL,skipped_count INTEGER NOT NULL,rejected_count INTEGER NOT NULL,baseline_initialized INTEGER NOT NULL,checked_at TEXT NOT NULL)`
+ ,`CREATE TABLE IF NOT EXISTS website_version_guard(id INTEGER PRIMARY KEY CHECK(id=1),ok INTEGER NOT NULL CHECK(ok=1))`
+ ,`CREATE TABLE IF NOT EXISTS website_catalog_meta(id INTEGER PRIMARY KEY CHECK(id=1),revision INTEGER NOT NULL)`
+ ,`INSERT OR IGNORE INTO website_catalog_meta VALUES(1,0)`
+ ,`CREATE TABLE IF NOT EXISTS website_services(id TEXT PRIMARY KEY,catalog_id TEXT UNIQUE,slug TEXT NOT NULL,version INTEGER NOT NULL,status TEXT NOT NULL,sort_order INTEGER NOT NULL,draft TEXT NOT NULL,published TEXT,updated_at TEXT NOT NULL,published_at TEXT)`
+ ,`CREATE UNIQUE INDEX IF NOT EXISTS website_services_slug ON website_services(slug) WHERE status!='deleted'`
+ ,`CREATE TABLE IF NOT EXISTS website_service_revisions(id INTEGER PRIMARY KEY AUTOINCREMENT,service_id TEXT NOT NULL,version INTEGER NOT NULL,kind TEXT NOT NULL,content TEXT NOT NULL,actor TEXT NOT NULL,created_at TEXT NOT NULL)`
+ ,`CREATE TABLE IF NOT EXISTS website_pages(id TEXT PRIMARY KEY,service_id TEXT,slug TEXT NOT NULL,version INTEGER NOT NULL,status TEXT NOT NULL,draft TEXT NOT NULL,published TEXT,updated_at TEXT NOT NULL,published_at TEXT)`
+ ,`CREATE UNIQUE INDEX IF NOT EXISTS website_pages_slug ON website_pages(slug) WHERE status!='deleted'`
+ ,`CREATE TABLE IF NOT EXISTS website_page_revisions(id INTEGER PRIMARY KEY AUTOINCREMENT,page_id TEXT NOT NULL,version INTEGER NOT NULL,kind TEXT NOT NULL,content TEXT NOT NULL,actor TEXT NOT NULL,created_at TEXT NOT NULL)`
+ ,`CREATE TABLE IF NOT EXISTS website_settings(id INTEGER PRIMARY KEY CHECK(id=1),version INTEGER NOT NULL,draft TEXT NOT NULL,published TEXT,updated_at TEXT NOT NULL,published_at TEXT)`
+ ,`CREATE TABLE IF NOT EXISTS website_settings_revisions(id INTEGER PRIMARY KEY AUTOINCREMENT,version INTEGER NOT NULL,kind TEXT NOT NULL,content TEXT NOT NULL,actor TEXT NOT NULL,created_at TEXT NOT NULL)`
+ ,`CREATE TABLE IF NOT EXISTS website_redirects(source TEXT PRIMARY KEY,target TEXT NOT NULL,created_at TEXT NOT NULL)`
+ ,`CREATE TABLE IF NOT EXISTS website_publish_log(id INTEGER PRIMARY KEY AUTOINCREMENT,revision INTEGER NOT NULL,snapshot_hash TEXT NOT NULL,pushed INTEGER NOT NULL,detail TEXT NOT NULL,created_at TEXT NOT NULL)`
 ];

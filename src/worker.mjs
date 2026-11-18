@@ -8,6 +8,7 @@ import {calendarExport} from './calendar.mjs';
 import {recordOperationIssue,assertRecordOperation,assertCurrentRecordOperation} from './record-compat.mjs';
 import {sealMigration} from './migration.mjs';
 import {inspectWebsiteSource,websiteInboxSnapshot,isMailJob} from './website-intake.mjs';
+import {readWebsiteCatalog,mutateWebsiteCatalog,applyCatalogPrices} from './website-catalog.mjs';
 export {readServicePrices,storeDataSignature,init,settings,setting,configuration,protect,unprotect,getOrder,createOrder,saveOrder,background,claimJob,importWebsite,websitePhotos,checkProvider,documentLinkUpdate,documentVisible,orderDetail};
 const ready=new WeakMap();
 const security={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Permissions-Policy':'camera=(), microphone=(), geolocation=()'};
@@ -21,7 +22,26 @@ async function saveServicePrices(env,input){
   let prices;try{prices=normalizeServicePrices(input.prices);}catch(error){throw new AppError(error.message,400);}
   const result=await env.DB.prepare('UPDATE service_prices SET prices=?,version=version+1,updated_at=? WHERE id=1 AND version=?').bind(JSON.stringify(prices),new Date().toISOString(),input.version).run();
   need(result.meta.changes>0,'Dienstleistungen wurden zwischenzeitlich geändert. Bitte neu laden.',409);
-  return readServicePrices(env);
+  const saved=await readServicePrices(env);
+  await applyCatalogPrices(env,saved.prices);
+  return saved;
+}
+async function pushWebsiteSnapshot(env,snapshot){
+  let secret='';
+  try{
+    const cfg=await configuration(env,['hubKey']);
+    if(!cfg.hubKey||cfg.hubVerified!==true)return {pushed:false,detail:'Die Fassung ist im Panel veröffentlicht. Die Website behält den letzten Stand, bis der Hub-Zugang geprüft ist.'};
+    secret=cfg.hubKey;
+  }catch(error){return {pushed:false,detail:error instanceof AppError?error.message:'Hub-Zugang kann nicht gelesen werden. Die Website behält die letzte gültige Fassung.'};}
+  const raw=JSON.stringify(snapshot);
+  const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const signature=Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(raw)))).map(byte=>byte.toString(16).padStart(2,'0')).join('');
+  try{
+    const response=await fetch('https://white-gloss.de/api/panel-catalog',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+secret,'X-White-Gloss-Snapshot':signature},body:raw,redirect:'manual',signal:AbortSignal.timeout(20000)});
+    await response.body?.cancel();
+    if(!response.ok)return {pushed:false,detail:'Die Website hat die Fassung nicht übernommen (HTTP '+response.status+'). Die letzte gültige Fassung dort bleibt aktiv.'};
+    return {pushed:true,detail:'Die Website hat die veröffentlichte Fassung übernommen.'};
+  }catch{return {pushed:false,detail:'Die Website ist nicht erreichbar. Die letzte gültige Fassung dort bleibt aktiv.'};}
 }
 async function settings(env){const r=await env.DB.prepare('SELECT key,value FROM settings').all();return Object.fromEntries(r.results.map(v=>[v.key,JSON.parse(v.value)]));}
 async function setting(env,key,value){await env.DB.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').bind(key,JSON.stringify(value)).run();}
@@ -191,7 +211,7 @@ export default {
       return json({ok:health==='ok',state:health,status,latencyMs,checkedAt,...(error?{error}:{})});
     }
     if(request.method==='GET'&&u.pathname==='/api/calendar.ics'){const rows=await env.DB.prepare("SELECT * FROM orders WHERE status IN ('Termin verbindlich','In Arbeit','Erledigt','Bezahlt') AND json_extract(data,'$.appointment.start') IS NOT NULL ORDER BY updated_at DESC").all();const synthetic=u.searchParams.get('test')==='true';return new Response(calendarExport(rows.results.map(parse).filter(o=>o.synthetic===synthetic&&!isTrashedOrder(o))),{headers:{...security,'Content-Type':'text/calendar; charset=utf-8','Content-Disposition':'attachment; filename=white-gloss-termine.ics'}});}
-    if(request.method==='GET'&&u.pathname==='/api/bookingphotos'&&env.operations)return json(await env.operations.endpoint(env,u));if(request.method==='GET'&&u.pathname==='/api/qonto/clients'&&env.operations)return json(await env.operations.endpoint(env,u));if(request.method==='GET'&&u.pathname==='/api/state')return json(await state(env));
+    if(request.method==='GET'&&u.pathname==='/api/bookingphotos'&&env.operations)return json(await env.operations.endpoint(env,u));if(request.method==='GET'&&u.pathname==='/api/qonto/clients'&&env.operations)return json(await env.operations.endpoint(env,u));if(request.method==='GET'&&u.pathname==='/api/website-catalog')return json(await readWebsiteCatalog(env));if(request.method==='GET'&&u.pathname==='/api/state')return json(await state(env));
     if(request.method==='GET'&&u.pathname.startsWith('/api/order/'))return json(await orderDetail(env,decodeURIComponent(u.pathname.split('/').pop())));
     if(request.method==='GET'&&u.pathname==='/api/customers')return json({customers:await searchCustomers(env,u.searchParams.get('q')??'',u.searchParams.get('test')==='true')});
     if(request.method==='GET'&&u.pathname.startsWith('/api/customer/'))return json(await customerDetail(env,decodeURIComponent(u.pathname.split('/').pop())));
@@ -203,6 +223,7 @@ export default {
     if(u.pathname.startsWith('/api/upload/'))return json(await upload(request,env,u.pathname.split('/').pop()));
     csrf(request);const b=await body(request);
     if(u.pathname==='/api/service-prices')return json(await saveServicePrices(env,b));
+    if(u.pathname==='/api/website-catalog')return json(await mutateWebsiteCatalog(env,b,snapshot=>pushWebsiteSnapshot(env,snapshot)));
     if(u.pathname==='/api/migration/ionos'){need(env.MIGRATION_PUBLIC_KEY&&env.MIGRATION_TARGET_ORIGIN==='https://panel.white-gloss.de','Geschütztes IONOS-Ziel wurde noch nicht eingerichtet.',409);const config=await configuration(env,['resendKey','qontoKey']);need(config.resendKey&&config.emailVerified,'Bitte Resend zuerst prüfen.',409);const values={resendKey:config.resendKey,sender:config.sender,reviewUrl:config.reviewUrl??'',emailVerified:true};if(config.qontoVerified&&config.qontoKey&&config.qontoLogin)Object.assign(values,{qontoKey:config.qontoKey,qontoLogin:config.qontoLogin,qontoVerified:true});return json(await sealMigration(values,env.MIGRATION_PUBLIC_KEY,env.MIGRATION_TARGET_ORIGIN));}if(u.pathname==='/api/settings')return json(await saveSettings(env,b));
     if(u.pathname==='/api/check'){need(['website','email','calendar','qonto'].includes(b.kind),'Unbekannte Verbindung.');try{const r=await checkProvider(env,b.kind);await setting(env,b.kind+'Error',null);await setting(env,b.kind+'CheckedAt',new Date().toISOString());return json(r);}catch(e){if(e instanceof AppError)await setting(env,b.kind+'Error',e.message);throw e;}}
     if(u.pathname==='/api/system/inbox/check')return json(await importWebsite(env,{preflight:true}));
