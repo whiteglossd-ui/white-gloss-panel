@@ -11,5 +11,35 @@
   "calculator": true,
   "cameraText": "Fahrzeugfotos für dein Protokoll aufnehmen.",
   "photoText": "Ausgewählte Fotos einem Auftrag hinzufügen.",
-  "microphoneText": "Ton für ein selbst aufgenommenes Fahrzeugvideo aufnehmen."
+  "microphoneText": "Ton für ein selbst aufgenommenes Fahrzeugvideo aufnehmen.",
+  "anbindungen": [
+    {
+      "id": "buchung",
+      "titel": "Online-Buchung",
+      "beschreibung": "Geführter Buchungsablauf: Leistung wählen, Termin angeben, Daten hinterlegen, Bestätigung erhalten.",
+      "art": "buchung",
+      "schritte": [
+        {
+          "id": "leistung",
+          "titel": "Leistung wählen",
+          "beschreibung": "Fahrzeugaufbereitung, Dellenentfernung, Smart Repair oder Beratung aussuchen."
+        },
+        {
+          "id": "termin",
+          "titel": "Termin angeben",
+          "beschreibung": "Wunschtermin und Abholwunsch mitteilen."
+        },
+        {
+          "id": "daten",
+          "titel": "Daten eingeben",
+          "beschreibung": "Name, E-Mail, Telefon, Fahrzeug und Beschreibung hinterlegen."
+        },
+        {
+          "id": "bestaetigung",
+          "titel": "Bestätigung erhalten",
+          "beschreibung": "Die Anfrage wird als Auftrag gespeichert, die Antwort kommt per E-Mail."
+        }
+      ]
+    }
+  ]
 }
