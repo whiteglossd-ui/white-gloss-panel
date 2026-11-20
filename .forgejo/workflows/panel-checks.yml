@@ -1,0 +1,32 @@
+# Panel-Pruefungen auf dem eigenen Forgejo (VPS, Docker).
+# Spiegelt die Pruefschritte des GitHub-Workflows checks.yml (ohne Browser-
+# Container und ohne Deployment): Lint, Typen, Tests, Build, Skript-Checks.
+# Browser-Tests und Store-/Hostinger-Release bleiben Handarbeit bzw. EAS.
+name: Panel checks
+on:
+  push:
+    branches: [main, mobile/store-panel-ios-android]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.2'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: node --check dist/server/index.js
+      - run: bash -n deploy/install-panel.sh deploy/install-hostinger-ci.sh
+      - run: bash -n deploy/panel-release.sh scripts/deploy-hostinger.sh
+      - run: sudo visudo -cf deploy/white-gloss-panel-ci.sudoers
