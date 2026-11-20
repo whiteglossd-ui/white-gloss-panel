@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "White-Gloss Panel",
+    "slug": "white-gloss-panel",
+    "version": "1.0.0",
+    "orientation": "default",
+    "icon": "./icon.png",
+    "ios": {
+      "bundleIdentifier": "de.whitegloss.panel",
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSCameraUsageDescription": "Fahrzeugfotos für dein Protokoll aufnehmen.",
+        "NSPhotoLibraryUsageDescription": "Ausgewählte Fotos einem Auftrag hinzufügen.",
+        "NSMicrophoneUsageDescription": "Ton für ein selbst aufgenommenes Fahrzeugvideo aufnehmen."
+      }
+    },
+    "android": {
+      "package": "de.whitegloss.panel",
+      "allowBackup": false,
+      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW","android.permission.RECORD_AUDIO"]
+    }
+  }
+}
