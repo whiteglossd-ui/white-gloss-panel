@@ -10,6 +10,10 @@
 
 Die Panel-Adresse bestimmt, welches Backend die App öffnet. Logo und Farben innerhalb der Webseite, Leistungen, Dokumente, E-Mails, Benutzer und Kundendaten kommen aus dieser Panel-Installation. Für einen anderen Betrieb eine eigene entsprechend eingerichtete Installation oder einen mandantenfähigen Dienst bereitstellen. Das Auswählen eines App-Profils legt keine Datenbank oder Benutzer an.
 
+## Anbindungen und Buchungsablauf
+
+Anbindungen sind Einträge in der `anbindungen`-Liste der `profil.json`: der geführte Buchungsablauf (`buchung` mit einzeln einstellbaren Schritten), Panel-Seiten in der App (`panel-seite`) und externe Links (`externer-link`, etwa Telefon oder Anfahrt). Titel, Texte, Reihenfolge und Ziele stehen pro Firma im Profil. Neue Anbindung: Eintrag ergänzen, `npm run firma -- <firma>` und `npm test` laufen lassen. Die vollständige Anleitung mit allen Feldern steht in [`anbindungen/README.md`](anbindungen/README.md).
+
 ## Build
 
 Aus dem geklonten Repository im Verzeichnis `mobile` arbeiten. Mit Node 22.23 oder neuer zuerst `npm install`, dann `npx expo install --check` ausführen. Die Plattformerzeugung erfolgt mit `npx expo prebuild`. Für Android wird das Android SDK benötigt, für iOS ein Mac mit Xcode und CocoaPods. Der PR-Prüflauf erzeugt ein Android-Testpaket und baut die iOS-Simulator-App.
