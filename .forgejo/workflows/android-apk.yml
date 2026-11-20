@@ -8,6 +8,9 @@
 # `git clone` auschecken (FORGEJO_TOKEN als Secret hinterlegen).
 # Hinweis: Das Android-SDK wird beim ersten Lauf heruntergeladen (~10 Min.),
 # danach liegt es im Runner-Cache bzw. Docker-Volume.
+# Es wird bewusst die Debug-Variante gebaut: Sie ist mit dem Debug-Schluessel
+# signiert und laesst sich direkt zum Testen installieren. Store-Builds
+# laufen spaeter weiter ueber EAS mit den Firmenprofil-Kennungen.
 name: Android APK bauen
 on:
   push:
@@ -62,10 +65,10 @@ jobs:
         working-directory: mobile
       - run: npx expo prebuild --platform android
         working-directory: mobile
-      - run: ./gradlew :app:assembleRelease
+      - run: ./gradlew :app:assembleDebug
         working-directory: mobile/android
       - uses: actions/upload-artifact@v4
         with:
           name: panel-android-test
-          path: mobile/android/app/build/outputs/apk/release/*.apk
+          path: mobile/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
