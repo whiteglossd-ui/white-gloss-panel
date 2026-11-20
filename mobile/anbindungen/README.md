@@ -29,7 +29,7 @@ App-Code noetig: Eintrag ergaenzen, pruefen, fertig.
       { "id": "bestaetigung", "titel": "Bestaetigung erhalten", "beschreibung": "Anfrage wird gespeichert, Antwort per E-Mail." }
     ]
   },
-  { "id": "anruf", "titel": "Werkstatt anrufen", "beschreibung": "Direkter Draht bei Fragen.", "art": "externer-link", "ziel": "tel:+49 30 123456" },
+  { "id": "anruf", "titel": "Werkstatt anrufen", "beschreibung": "Direkter Draht bei Fragen.", "art": "externer-link", "ziel": "tel:+4930123456" },
   { "id": "termine", "titel": "Meine Termine", "beschreibung": "Gebuchte Termine im Panel ansehen.", "art": "panel-seite", "ziel": "/termine" }
 ]
 ```
@@ -39,7 +39,7 @@ App-Code noetig: Eintrag ergaenzen, pruefen, fertig.
 - `id`: Kleinbuchstaben, Zahlen, Bindestriche (z. B. `buchung`, `meine-termine`). Pro Firma einmalig, Schritt-Kennungen zusaetzlich pro Ablauf einmalig.
 - `titel`, `beschreibung`: die angezeigten Texte. Beschreibung hoechstens 500 Zeichen.
 - `art`: eine der drei Arten aus der Tabelle oben.
-- `ziel`: bei `panel-seite` Pflicht, ein Pfad auf der Panel-Adresse wie `/termine` (kein `..`, kein Leerzeichen, kein Backslash). Bei `externer-link` Pflicht, `https:`, `tel:` oder `mailto:` ohne Zugangsdaten. Bei Buchungsschritten optional: ohne `ziel` ist der Schritt eine abhakbare Anleitung und funktioniert auch offline, mit `ziel` oeffnet er zusaetzlich die Panel-Seite oder den externen Link.
+- `ziel`: bei `panel-seite` Pflicht, ein Pfad auf der Panel-Adresse wie `/termine` (kein `..`, kein Leerzeichen, kein Backslash). Bei `externer-link` Pflicht, `https:`, `tel:` oder `mailto:` ohne Zugangsdaten und ohne Leerzeichen (z. B. `tel:+4930123456`). Bei Buchungsschritten optional: ohne `ziel` ist der Schritt eine abhakbare Anleitung und funktioniert auch offline, mit `ziel` oeffnet er zusaetzlich die Panel-Seite (Pfad wie `/termine`) oder den externen Link.
 - `schritte` (nur `buchung`): 1 bis 20 Schritte in genau der angezeigten Reihenfolge.
 
 ## Pruefen
