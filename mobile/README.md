@@ -14,6 +14,16 @@ Die Panel-Adresse bestimmt, welches Backend die App öffnet. Logo und Farben inn
 
 Anbindungen sind Einträge in der `anbindungen`-Liste der `profil.json`: der geführte Buchungsablauf (`buchung` mit einzeln einstellbaren Schritten), Panel-Seiten in der App (`panel-seite`) und externe Links (`externer-link`, etwa Telefon oder Anfahrt). Titel, Texte, Reihenfolge und Ziele stehen pro Firma im Profil. Neue Anbindung: Eintrag ergänzen, `npm run firma -- <firma>` und `npm test` laufen lassen. Die vollständige Anleitung mit allen Feldern steht in [`anbindungen/README.md`](anbindungen/README.md).
 
+## Android-Test mit Testbetrieb
+
+Zum Ausprobieren gibt es das Profil `testbetrieb` (`mobile/firmen/testbetrieb/profil.json`). Es zeigt auf dasselbe Webpanel, trägt aber eigene App-Kennungen (`de.whitegloss.panel.test`) und Testfarben — die Test-App lässt sich also parallel zur späteren Produktions-App installieren. Das Webpanel selbst bleibt unverändert; für alle Testläufe ein separates Testkonto mit Testdaten verwenden, niemals echte Kundenaktionen auslösen.
+
+Schnelltest ohne Build (Expo Go): Im Ordner `mobile` `npm install` ausführen, dann `PANEL_FIRMA=testbetrieb npx expo start` starten und den QR-Code mit der Expo-Go-App auf dem Android-Gerät scannen.
+
+Testpaket als APK: Mit `npm run firma -- testbetrieb` das Testprofil wählen, dann `eas build --profile preview --platform android` ausführen und die APK auf dem Gerät installieren. Danach mit `npm run firma -- white-gloss` wieder das Produktionsprofil wählen.
+
+Testprotokoll für einen kompletten Durchlauf: Login mit Testkonto, Sitzungswechsel und Logout, Buchungsablauf Schritt für Schritt abhaken, Vor-Ort-Protokoll ausfüllen und absenden, weitere Formulare über den Panel-Start erreichen, Mischrechner im Flugmodus prüfen, Kamera und Fotoauswahl testen. Auffälligkeiten als Issue mit Schritt, Gerät und Screenshot festhalten — sie fließen in den Vollausbau zum CRM-System ein.
+
 ## Build
 
 Aus dem geklonten Repository im Verzeichnis `mobile` arbeiten. Mit Node 22.23 oder neuer zuerst `npm install`, dann `npx expo install --check` ausführen. Die Plattformerzeugung erfolgt mit `npx expo prebuild`. Für Android wird das Android SDK benötigt, für iOS ein Mac mit Xcode und CocoaPods. Der PR-Prüflauf erzeugt ein Android-Testpaket und baut die iOS-Simulator-App.
