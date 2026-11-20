@@ -13,6 +13,6 @@
   },
   "scripts": {
     "firma": "node firma.cjs",
-    ,"test": "node --test navigation.test.mjs anbindungen.test.mjs"
+    "test": "node --test navigation.test.mjs anbindungen.test.mjs"
   }
 }
