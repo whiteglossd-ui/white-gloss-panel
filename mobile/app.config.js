@@ -10,7 +10,8 @@ module.exports = ({config}) => {
     }},
     android:{...config.android, package:p.androidId},
     extra:{...config.extra, ...(p.easProjectId ? {eas:{projectId:p.easProjectId}} : {}), company:{
-      panelUrl:p.panelUrl, calculator:p.calculator, accent:p.accent, background:p.background, text:p.text
+      panelUrl:p.panelUrl, calculator:p.calculator, accent:p.accent, background:p.background, text:p.text,
+      anbindungen:p.anbindungen
     }}
   };
 };
