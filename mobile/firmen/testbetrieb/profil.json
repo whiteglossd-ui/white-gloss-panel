@@ -1,7 +1,7 @@
 {
   "name": "White-Gloss Panel (Test)",
   "slug": "white-gloss-panel-test",
-  "panelUrl": "https://panel.white-gloss.de/",
+  "panelUrl": "https://test.white-gloss.de/",
   "iosId": "de.whitegloss.panel.test",
   "androidId": "de.whitegloss.panel.test",
   "icon": "../../icon.png",
