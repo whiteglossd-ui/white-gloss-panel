@@ -28,12 +28,12 @@ jobs:
       - run: npx expo install --check
       - run: npm test
       - run: npx expo prebuild --platform android
-      - run: ./gradlew :app:assembleRelease
+      - run: ./gradlew :app:assembleDebug
         working-directory: mobile/android
       - uses: actions/upload-artifact@v4
         with:
           name: panel-android-test
-          path: mobile/android/app/build/outputs/apk/release/*.apk
+          path: mobile/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
   ios:
     runs-on: macos-26
