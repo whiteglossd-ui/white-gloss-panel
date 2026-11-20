@@ -1,0 +1,59 @@
+{
+  "name": "White-Gloss Panel (Test)",
+  "slug": "white-gloss-panel-test",
+  "panelUrl": "https://panel.white-gloss.de/",
+  "iosId": "de.whitegloss.panel.test",
+  "androidId": "de.whitegloss.panel.test",
+  "icon": "../../icon.png",
+  "accent": "#B45309",
+  "background": "#FFFBEB",
+  "text": "#121820",
+  "calculator": true,
+  "cameraText": "Test: Fahrzeugfotos für das Testprotokoll aufnehmen.",
+  "photoText": "Test: Ausgewählte Fotos einem Testauftrag hinzufügen.",
+  "microphoneText": "Test: Ton für ein selbst aufgenommenes Testvideo aufnehmen.",
+  "anbindungen": [
+    {
+      "id": "buchung",
+      "titel": "Online-Buchung (Test)",
+      "beschreibung": "Testlauf durch den Buchungsablauf: Leistung wählen, Termin angeben, Daten hinterlegen, Bestätigung erhalten. Nur mit Testkonto und Testdaten ausführen.",
+      "art": "buchung",
+      "schritte": [
+        {
+          "id": "leistung",
+          "titel": "Leistung wählen",
+          "beschreibung": "Test: Fahrzeugaufbereitung, Dellenentfernung, Smart Repair oder Beratung aussuchen."
+        },
+        {
+          "id": "termin",
+          "titel": "Termin angeben",
+          "beschreibung": "Test: Wunschtermin und Abholwunsch mitteilen."
+        },
+        {
+          "id": "daten",
+          "titel": "Daten eingeben",
+          "beschreibung": "Test: nur Testkontakt- und Testfahrzeugdaten hinterlegen."
+        },
+        {
+          "id": "bestaetigung",
+          "titel": "Bestätigung erhalten",
+          "beschreibung": "Test: prüfen, ob die Testanfrage gespeichert wurde und die Bestätigung ankommt."
+        }
+      ]
+    },
+    {
+      "id": "vor-ort",
+      "titel": "Vor-Ort-Protokoll (Test)",
+      "beschreibung": "Testlauf durch das Vor-Ort-Formular im Panel. Nur mit Testkonto ausführen.",
+      "art": "panel-seite",
+      "ziel": "/vor-ort"
+    },
+    {
+      "id": "panel-start",
+      "titel": "Panel-Start (Test)",
+      "beschreibung": "Einstieg für alle weiteren Formular-Testläufe mit Testkonto.",
+      "art": "panel-seite",
+      "ziel": "/"
+    }
+  ]
+}
