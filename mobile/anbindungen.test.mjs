@@ -41,13 +41,14 @@ test('unbekannte Art, doppelte Kennungen und leere Ablaeufe werden abgelehnt', (
 
 test('unsichere Ziele werden abgelehnt, erlaubte angenommen', () => {
   for (const ziel of ['javascript:alert(1)', 'http://example.org', 'https://admin:geheim@example.org',
-    '/pfad mit leerzeichen', '/..', '/termine\\heute', 'tone:123', '']) {
+    'tel:+49 30 123456', '/pfad mit leerzeichen', '/..', '/termine\\heute', 'tone:123', '']) {
     assert.equal(zielErlaubt(ziel, { extern: true }), false, ziel);
   }
   assert.equal(zielErlaubt('/termine'), true);
   assert.equal(zielErlaubt('/termine', { extern: true }), true);
   assert.equal(zielErlaubt('https://example.org/anfahrt', { extern: true }), true);
-  assert.equal(zielErlaubt('tel:+49 30 123456', { extern: true }), true);
+  assert.equal(zielErlaubt('tel:+4930123456', { extern: true }), true);
+  assert.equal(zielErlaubt('mailto:werkstatt@example.org', { extern: true }), true);
   assert.equal(zielErlaubt('https://example.org/anfahrt'), false);
   assert.throws(() => pruefeAnbindung(
     { id: 'seite', titel: 'Seite', beschreibung: 'Text.', art: 'panel-seite', ziel: 'https://example.org' }), /Panel-Pfad/);
