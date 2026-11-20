@@ -42,13 +42,6 @@
       ]
     },
     {
-      "id": "vor-ort",
-      "titel": "Vor-Ort-Protokoll (Test)",
-      "beschreibung": "Testlauf durch das Vor-Ort-Formular im Panel. Nur mit Testkonto ausführen.",
-      "art": "panel-seite",
-      "ziel": "/vor-ort"
-    },
-    {
       "id": "panel-start",
       "titel": "Panel-Start (Test)",
       "beschreibung": "Einstieg für alle weiteren Formular-Testläufe mit Testkonto.",
