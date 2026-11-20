@@ -12,6 +12,7 @@
     "expo-constants": "~56.0.27"
   },
   "scripts": {
-    "firma": "node firma.cjs"
+    "firma": "node firma.cjs",
+    ,"test": "node --test navigation.test.mjs anbindungen.test.mjs"
   }
 }
