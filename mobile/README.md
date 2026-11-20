@@ -22,7 +22,7 @@ Schnelltest ohne Build (Expo Go): Im Ordner `mobile` `npm install` ausführen, d
 
 Testpaket als APK: Mit `npm run firma -- testbetrieb` das Testprofil wählen, dann `eas build --profile preview --platform android` ausführen und die APK auf dem Gerät installieren. Danach mit `npm run firma -- white-gloss` wieder das Produktionsprofil wählen.
 
-Testprotokoll für einen kompletten Durchlauf: Login mit Testkonto, Sitzungswechsel und Logout, Buchungsablauf Schritt für Schritt abhaken, Vor-Ort-Protokoll ausfüllen und absenden, weitere Formulare über den Panel-Start erreichen, Mischrechner im Flugmodus prüfen, Kamera und Fotoauswahl testen. Auffälligkeiten als Issue mit Schritt, Gerät und Screenshot festhalten — sie fließen in den Vollausbau zum CRM-System ein.
+Testprotokoll für einen kompletten Durchlauf: Login mit Testkonto, Sitzungswechsel und Logout, Buchungsablauf Schritt für Schritt abhaken, alle weiteren Formulare ganz normal über die Menüleiste unten (Anbindungen → Panel-Start) erreichen und ausfüllen, Mischrechner im Flugmodus prüfen, Kamera und Fotoauswahl testen. Auffälligkeiten als Issue mit Schritt, Gerät und Screenshot festhalten — sie fließen in den Vollausbau zum CRM-System ein.
 
 ## Build
 
