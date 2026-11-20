@@ -11,7 +11,7 @@
 //   Das `ziel` ist ein Pfad auf der Panel-Adresse, z. B. `/termine`.
 // - `externer-link`: oeffnet einen Link im Systembrowser bzw. in der
 //   passenden App (Telefon, E-Mail, Anfahrt). Erlaubt sind `https:`,
-//   `tel:` und `mailto:` ohne Zugangsdaten.
+//   `tel:` und `mailto:` ohne Zugangsdaten und ohne Leerzeichen.
 //
 // Neue Anbindung hinzufuegen: Eintrag in die `profil.json` der Firma schreiben,
 // `npm run firma -- <firma>` und `npm test` laufen lassen, fertig. Die
@@ -41,6 +41,7 @@ export function zielErlaubt(ziel, { extern = false } = {}) {
     return true;
   }
   if (!extern) return false;
+  if (/\s/.test(ziel)) return false;
   if (!/^(https:|tel:|mailto:)/.test(ziel)) return false;
   try {
     const url = new URL(ziel);
