@@ -42,7 +42,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: matrix.platform == 'android'
         with:
-          name: white-gloss-android-test
+          name: panel-android-test
           path: mobile/android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
       - if: matrix.platform == 'ios'

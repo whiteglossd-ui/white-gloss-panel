@@ -1,6 +1,4 @@
-export const panelUrl = 'https://panel.white-gloss.de/';
-
-export function destination(value) {
+export function destination(value, panelUrl) {
   try {
     const url = new URL(value);
     if (url.username || url.password) return 'block';

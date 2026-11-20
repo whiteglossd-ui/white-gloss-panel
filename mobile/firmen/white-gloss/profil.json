@@ -1,0 +1,15 @@
+{
+  "name": "White-Gloss Panel",
+  "slug": "white-gloss-panel",
+  "panelUrl": "https://panel.white-gloss.de/",
+  "iosId": "de.whitegloss.panel",
+  "androidId": "de.whitegloss.panel",
+  "icon": "../../icon.png",
+  "accent": "#334155",
+  "background": "#FFFFFF",
+  "text": "#121820",
+  "calculator": true,
+  "cameraText": "Fahrzeugfotos für dein Protokoll aufnehmen.",
+  "photoText": "Ausgewählte Fotos einem Auftrag hinzufügen.",
+  "microphoneText": "Ton für ein selbst aufgenommenes Fahrzeugvideo aufnehmen."
+}

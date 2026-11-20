@@ -1,12 +1,20 @@
-# White-Gloss Panel für Android und iOS
+# Firmen-App für Android und iOS
 
-Die App startet auf https://panel.white-gloss.de/ und verwendet den dortigen Login. Der native Mischrechner nutzt die Rechenfunktion aus dem Panel und funktioniert ohne Internet. Ein Wechsel zum Rechner hält das Panel im Speicher.
+## Neue Firma einrichten
+
+1. Unter `mobile/firmen` den Ordner `white-gloss` kopieren. Die Kopie nach der neuen Firma benennen, etwa `mein-betrieb`.
+2. In deren `profil.json` den App-Namen, Expo-Projektnamen (`slug`), die HTTPS-Adresse des Firmenpanels, die beiden Store-Kennungen und die Berechtigungstexte eintragen. Eine bereits veröffentlichte App behält ihre Kennungen für Updates.
+3. Das eigene App-Symbol als quadratische PNG-Datei mit 1024 Pixeln im neuen Ordner ablegen. `icon` auf `./icon.png` setzen. `accent`, `background` und `text` steuern die Farben der nativen Bedienelemente. `calculator` schaltet den Mischrechner ein oder aus.
+4. Im Ordner `mobile` mit `npm run firma -- mein-betrieb` prüfen und auswählen. `npm run firma` zeigt die gespeicherten Profile. Die Auswahl in `firmen/aktiv.json` für den Build mit einchecken. Bei parallelen Builds kann der jeweilige Build-Prozess die Auswahl über `PANEL_FIRMA` setzen. Für EAS lokal und im Remote-Build dieselbe Auswahl verwenden.
+5. Für EAS jede Firma mit ihrem eigenen Projekt verknüpfen und dessen UUID im Profil als `easProjectId` eintragen. Entwicklerkonten und Signaturschlüssel gehören zum jeweiligen Store-Projekt.
+
+Die Panel-Adresse bestimmt, welches Backend die App öffnet. Logo und Farben innerhalb der Webseite, Leistungen, Dokumente, E-Mails, Benutzer und Kundendaten kommen aus dieser Panel-Installation. Für einen anderen Betrieb eine eigene entsprechend eingerichtete Installation oder einen mandantenfähigen Dienst bereitstellen. Das Auswählen eines App-Profils legt keine Datenbank oder Benutzer an.
 
 ## Build
 
 Aus dem geklonten Repository im Verzeichnis `mobile` arbeiten. Mit Node 22.23 oder neuer zuerst `npm install`, dann `npx expo install --check` ausführen. Die Plattformerzeugung erfolgt mit `npx expo prebuild`. Für Android wird das Android SDK benötigt, für iOS ein Mac mit Xcode und CocoaPods. Der PR-Prüflauf erzeugt ein Android-Testpaket und baut die iOS-Simulator-App.
 
-Für einen Store-Build das Projekt im eigenen Expo-Konto verknüpfen und mit EAS CLI `eas build --profile production --platform all` ausführen. Die Kennung `de.whitegloss.panel` ist ein Projektvorschlag. Vor der ersten Reservierung mit vorhandenen Store-Einträgen abgleichen. Apple-Team, Zertifikate und Android-Uploadschlüssel über die eigenen Entwicklerkonten verwalten.
+Für einen Store-Build das Projekt im eigenen Expo-Konto verknüpfen und mit EAS CLI `eas build --profile production --platform all` ausführen. Die Kennungen des Firmenprofils verwenden. Vor der ersten Reservierung mit vorhandenen Store-Einträgen abgleichen. Apple-Team, Zertifikate und Android-Uploadschlüssel über die eigenen Entwicklerkonten verwalten.
 
 ## Abnahme vor Einreichung
 
