@@ -1,4 +1,4 @@
-// Run browser checks only on the genuine Linux GitHub runner. Default tests stay serverless;
+// Run browser checks only on the approved Linux CI runner. Default tests stay serverless;
 // the explicit AUTH002 TLS option uses an isolated loopback transport only inside that CI job.
 import {mkdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
@@ -9,10 +9,11 @@ import {createApplication} from '../server/application.mjs';
 import {digest} from '../server/auth.mjs';
 import {chatNotificationsSettled} from '../server/chat.mjs';
 import {startCiHttpsTransport} from './https-transport.mjs';
+import {isForgejoBrowserJob} from '../scripts/forgejo-browser-ci.mjs';
 
 export const origin='https://panel.example.invalid',owner='owner@example.invalid',customer='customer@example.invalid';
 export async function browserFixture(t,{viewport={width:1280,height:720},identity=owner,colorScheme,browserName='chromium',httpsTransport=false}={}){
-  if(process.platform!=='linux'||process.env.GITHUB_ACTIONS!=='true'||process.env.RUNNER_OS!=='Linux')throw Error('Browserregressionen ausschließlich auf dem echten Linux-GitHub-Runner ausführen. Lokal nur veröffentlichte IONOS-Seiten prüfen.');
+  if(!isForgejoBrowserJob()&&(process.platform!=='linux'||process.env.GITHUB_ACTIONS!=='true'||process.env.RUNNER_OS!=='Linux'))throw Error('Browserregressionen ausschließlich im freigegebenen Linux-CI-Job ausführen.');
   if(httpsTransport&&identity!==null)throw Error('HTTPS-Kontoprüfungen müssen ohne vorbereitete Anmeldung beginnen.');
   t.mock.method(globalThis,'fetch',async()=>{throw Error('External provider requests are forbidden in browser fixtures.');});
   const files=new Map(),env={PANEL_ORIGIN:origin,OWNER_EMAIL_SHA256:digest(owner),CONFIG_KEY:Buffer.alloc(32,7).toString('base64'),DB:new PanelDatabase(':memory:'),ASSETS:new StaticAssets(resolve('dist/client')),BUCKET:{async put(id,bytes,options){files.set(id,{body:new Uint8Array(bytes),httpMetadata:options?.httpMetadata??{}});},async get(id){return files.get(id)??null;},async delete(id){files.delete(id);}}};

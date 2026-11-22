@@ -1,0 +1,82 @@
+name: Panel-Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: panel-ci-${{ forgejo.ref }}
+  cancel-in-progress: ${{ forgejo.ref != 'refs/heads/main' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    container: node:22-bookworm
+    timeout-minutes: 15
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: https://data.forgejo.org/actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.2'
+      - name: Prüfwerkzeuge im Container installieren
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3 openssh-client sudo
+      - name: Code, Typen, Tests und Build als regulärer Benutzer prüfen
+        run: |
+          workspace="$(realpath -- "${FORGEJO_WORKSPACE:?}")"
+          test "$workspace" = "$(pwd -P)"
+          chown -R node:node -- "$workspace"
+          runuser -u node -- env PATH="$PATH" bash -e -c '
+            npm ci
+            npm run lint
+            npm run typecheck
+            npm test
+            npm run build
+          '
+          node --check dist/server/index.js
+      - name: Installationsskripte prüfen
+        run: |
+          for script in deploy/install-panel.sh deploy/install-hostinger-ci.sh deploy/panel-release.sh scripts/deploy-hostinger.sh; do
+            bash -n "$script"
+          done
+      - name: Sudoers-Datei im Container prüfen
+        run: visudo -cf deploy/white-gloss-panel-ci.sudoers
+
+  browser:
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      options: --ipc=host
+    timeout-minutes: 15
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: https://data.forgejo.org/actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.2'
+      - name: Panel für Browserprüfungen bauen
+        run: |
+          npm ci
+          npm run build
+      - name: Browser und synthetische Prüfdaten prüfen
+        run: |
+          chown "$(id -u):$(id -g)" "$HOME"
+          node scripts/check-ci-browsers.mjs 1.64.1 chromium firefox webkit
+          npm run test:browser
+      - name: Synthetische Bildschirmnachweise sichern
+        if: always()
+        uses: https://data.forgejo.org/actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5
+        with:
+          name: panel-browser-evidence
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
