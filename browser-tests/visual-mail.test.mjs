@@ -73,11 +73,97 @@ for (const scheme of ['dark', 'light']) for (const viewport of [{width: 1366, he
     await compose.locator('[data-compose-editor]').click(); await page.keyboard.type('Gerne am Freitag, bite um Bestätigung.');
     await check('compose', '#mailbox-compose'); await f.screenshot('visual-mail-compose-' + tag, {fullPage: false});
     const ai = compose.locator('[data-assistant-start]');
-    assert.ok(await ai.isVisible(), 'AI correction button is visible in the editor'); log('ai-button', {text: (await ai.textContent()).trim(), disabled: await ai.isDisabled()});
+    assert.equal(await ai.isVisible(), false, 'AI correction stays out of the writing area until requested');
+    await compose.locator('[data-compose-assistant] > summary').click();
+    assert.ok(await ai.isVisible(), 'opening text tools reveals the correction action'); log('ai-button', {text: (await ai.textContent()).trim(), disabled: await ai.isDisabled()});
     await ai.click(); const dialog = page.locator('dialog.assistant-confirm'); await dialog.waitFor();
     await check('ai-dialog', 'dialog.assistant-confirm'); await f.screenshot('visual-mail-ai-' + tag, {fullPage: false});
     await dialog.locator('[data-assistant-cancel]').first().click();
     assert.deepEqual(problems, [], 'texts below 3:1 contrast');
+    assert.deepEqual(f.errors, []);
+  });
+}
+
+// Zusätzliche geringe Höhe: Kopf und Versand bleiben erreichbar, auch wenn
+// Empfänger, Anhänge und ein echter synthetischer KI-Vorschlag viel Platz brauchen.
+for (const viewport of [{width: 320, height: 480}, {width: 390, height: 480}]) {
+  test(`mail compose remains usable with a long correction at ${viewport.width}x${viewport.height}`, async t => {
+    const f = await browserFixture(t, {viewport, colorScheme: viewport.width === 320 ? 'light' : 'dark'}), {page, env} = f;
+    page.setDefaultTimeout(10000);
+    const analyses = [], correctedText = Array.from({length: 28}, (_, index) => `Absatz ${index + 1}: Vielen Dank für Ihre Nachricht. Wir stimmen die weiteren Schritte persönlich mit Ihnen ab.`).join('\n\n');
+    let sends = 0;
+    env.MAILBOX_ADAPTERS = {async verifySmtp(){}, async sendMail(){sends++; throw Error('Unexpected SMTP send during the visual composer check.');}};
+    env.ASSISTANT_ADAPTERS = {async check(){}, async analyze(_config, payload){analyses.push(payload); return {id: 'visual-compose-correction', status: 'completed', output: [{type: 'message', content: [{type: 'output_text', text: JSON.stringify({correctedText, changes: ['Schreibweise verbessert.'], note: 'Synthetischer Prüfvorschlag.'})}]}]};}};
+    const order = await f.seedOrder();
+    await page.goto(origin); await page.locator('#content h1').first().waitFor();
+    await page.evaluate(async owner => {
+      const post = async (path, body) => {const response = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}); if (!response.ok) throw Error(await response.text());};
+      await post('/api/mailbox/settings', {email: owner, displayName: 'White Gloss', imapHost: 'imap.example.invalid', imapPort: 993, imapSecure: true, smtpHost: 'smtp.example.invalid', smtpPort: 465, smtpSecure: true, username: owner, password: 'synthetic-browser-secret'});
+      await post('/api/mailbox/check', {kind: 'smtp'});
+      await post('/api/assistant/settings', {apiKey: 'synthetic-browser-key', model: 'synthetic-model', dataApproved: true});
+      await post('/api/assistant/check', {});
+    }, owner);
+    await page.goto(origin + '/#mailbox'); await page.locator('.cc-kpi').first().waitFor();
+    if (!await page.locator('[data-mail-compose]').isVisible()) await page.locator('[data-cc-rail]').click();
+    await page.locator('[data-mail-compose]').click();
+    const compose = page.locator('#mailbox-compose'), editor = compose.locator('[data-compose-editor]'), tools = compose.locator('[data-compose-assistant]');
+    const controlsFit = async step => {
+      for (const selector of ['.cc-compose-head', '.cc-compose-foot', '[data-mail-save-draft]', 'button[type="submit"]']) {
+        const rect = await compose.locator(selector).evaluate(element => {const r = element.getBoundingClientRect(); return {left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height, viewportWidth: innerWidth, viewportHeight: innerHeight};});
+        assert.ok(rect.width > 0 && rect.height > 0 && rect.left >= -1 && rect.right <= rect.viewportWidth + 1 && rect.top >= -1 && rect.bottom <= rect.viewportHeight + 1, `${step}: ${selector} remains within the viewport ${JSON.stringify(rect)}`);
+      }
+      await noOverflow(page, step);
+    };
+    assert.equal(await tools.getAttribute('open'), null, 'text tools start collapsed');
+    await compose.locator('[name="to"]').fill(customer);
+    await compose.locator('[name="orderId"]').selectOption(order.id);
+    await compose.locator('[name="subject"]').fill('Synthetischer Entwurf zur Prüfung');
+    await editor.fill('Vielen Dank für ihre Nachicht.');
+    await compose.locator('[data-compose-file]').setInputFiles({name: 'Synthetischer-Anhang.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7\nSynthetic attachment for UI testing only.\n%%EOF')});
+    await compose.locator('.cc-attach-chip:not(.pending)').waitFor();
+    await compose.locator('[data-compose-show="cc"]').click(); await compose.locator('[name="cc"]').fill('partner@example.invalid');
+    await compose.locator('[data-compose-show="bcc"]').click(); await compose.locator('[name="bcc"]').fill('archiv@example.invalid');
+    assert.equal(await compose.locator('[name="orderId"]').inputValue(), order.id, 'recipient options preserve the selected order');
+    assert.equal(await compose.locator('[name="cc"]').inputValue(), 'partner@example.invalid');
+    assert.match(await editor.textContent(), /Nachicht/);
+    assert.match(await compose.locator('.cc-attach-chip').textContent(), /Synthetischer-Anhang\.pdf/);
+    await controlsFit('expanded recipients and attachment');
+
+    await tools.locator('summary').click(); assert.equal(analyses.length, 0, 'opening tools does not contact the provider');
+    await tools.locator('[data-assistant-start]').click();
+    const dialog = page.locator('dialog.assistant-confirm'); await dialog.waitFor();
+    assert.equal(analyses.length, 0, 'the analysis still requires explicit confirmation');
+    await dialog.locator('[name="confirmed"]').check(); await dialog.locator('button[type="submit"]').click(); await dialog.waitFor({state: 'detached'});
+    await tools.locator('[data-assistant-apply]').waitFor();
+    assert.equal(analyses.length, 1); assert.match(await editor.textContent(), /Nachicht/, 'the long suggestion leaves the draft unchanged until applied');
+    await controlsFit('long correction preview');
+    const scroll = compose.locator('[data-compose-scroll]');
+    assert.ok(await scroll.evaluate(element => element.scrollHeight > element.clientHeight), 'the writing area can scroll instead of clipping its content');
+    await scroll.evaluate(element => {element.scrollTop = 0;});
+    await controlsFit('writing area scrolled to top');
+    await scroll.evaluate(element => {element.scrollTop = element.scrollHeight;});
+    assert.ok(await scroll.evaluate(element => element.scrollTop > 0), 'the bottom of the writing area is reachable');
+    await controlsFit('writing area scrolled to bottom');
+    await f.screenshot('visual-mail-compose-long-correction-' + viewport.width, {fullPage: false});
+
+    await tools.locator('[data-assistant-apply]').click();
+    assert.equal(await tools.getAttribute('open'), null, 'applying the correction collapses the tools');
+    assert.match(await editor.textContent(), /Absatz 28/);
+    assert.equal(await compose.locator('[name="bcc"]').inputValue(), 'archiv@example.invalid');
+    await controlsFit('correction applied');
+    await compose.locator('[data-mail-save-draft]').click(); await compose.waitFor({state: 'detached'});
+    // The mobile composer was opened from the folder drawer. Use its visible
+    // Drafts entry before selecting a list row behind the drawer.
+    const draftsFolder = page.locator('.cc-rail-open .cc-rail [data-mail-folder="Drafts"]');
+    if (await draftsFolder.isVisible()) await draftsFolder.click();
+    await page.locator('[data-mail-draft]').click();
+    assert.equal(await compose.locator('[name="orderId"]').inputValue(), order.id);
+    assert.equal(await compose.locator('[name="cc"]').inputValue(), 'partner@example.invalid');
+    assert.equal(await compose.locator('[name="bcc"]').inputValue(), 'archiv@example.invalid');
+    assert.match(await editor.textContent(), /Absatz 28/); assert.equal(await compose.locator('.cc-attach-chip').count(), 1);
+    await controlsFit('saved draft reopened');
+    assert.equal(sends, 0, 'editing, correction and draft save never call SMTP');
+    assert.equal(f.requests.some(request => request.path === '/api/mailbox/send'), false);
     assert.deepEqual(f.errors, []);
   });
 }

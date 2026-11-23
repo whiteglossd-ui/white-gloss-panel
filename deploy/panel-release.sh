@@ -97,9 +97,14 @@ PY
 
 panel_release() {
     [[ $(id -u) == 0 && $(uname -s) == Linux ]] || { echo 'Nur durch den Serveradministrator ausführen.' >&2; return 1; }
-    local operation=${1:-} installer=/usr/local/lib/white-gloss-panel/install-panel.sh active
+    local operation=${1:-} previous='' installer=/usr/local/lib/white-gloss-panel/install-panel.sh active
     case "$operation" in
         status) [[ $# == 1 ]] || return 1 ;;
+        install-if-current)
+            [[ $# == 5 && $2 =~ ^[a-f0-9]{40}$ ]] || return 1
+            previous=$2
+            shift 2
+            valid_install_arguments "$@" || return 1 ;;
         install) shift; valid_install_arguments "$@" || { echo 'Ungültiger Panel-Releaseauftrag.' >&2; return 1; } ;;
         *) echo 'Nur status oder install ARCHIV SHA256 COMMIT erlaubt.' >&2; return 1 ;;
     esac
@@ -107,6 +112,7 @@ panel_release() {
     if [[ $operation == status ]]; then release_status; return; fi
     active=$(release_status) || return 1
     if [[ $active == "$3" ]]; then printf '%s\n' "$active"; return; fi
+    [[ -z $previous || $previous == "$active" ]] || { echo 'Aktiver Panel-Stand hat sich geändert.' >&2; return 1; }
     validate_release_assets "${installer%/*}" || return 1
     cd / || return 1
     env -i PATH="$PATH" /bin/bash "$installer" "$@" >&2 || return 1

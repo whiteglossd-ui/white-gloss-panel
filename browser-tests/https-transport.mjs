@@ -7,9 +7,11 @@ import {mkdtemp,readFile,chmod,rm} from 'node:fs/promises';
 import {isAbsolute,join,resolve} from 'node:path';
 import {nodeResponseHeaders} from '../server/http-headers.mjs';
 
+import {isPanelGitHubBrowserJob} from '../scripts/github-browser-ci.mjs';
+
 function assertGitHubBrowserJob(){
  const workspace=process.env.GITHUB_WORKSPACE,temporary=process.env.RUNNER_TEMP;
- if(process.platform!=='linux'||process.env.GITHUB_ACTIONS!=='true'||process.env.RUNNER_OS!=='Linux'||process.env.GITHUB_JOB!=='browser'||process.env.GITHUB_REPOSITORY!=='White-Gloss/white-gloss-panel'||!(/^[1-9]\d*$/).test(process.env.GITHUB_RUN_ID??'')||!workspace||resolve(workspace)!==process.cwd()||!temporary||!isAbsolute(temporary))throw Error('WG_CI_TLS_BLOCKED: Synthetischer HTTPS-Transport ist ausschließlich im echten GitHub-Browserjob erlaubt.');
+ if(!isPanelGitHubBrowserJob()||!(/^[1-9]\d*$/).test(process.env.GITHUB_RUN_ID??'')||!workspace||resolve(workspace)!==process.cwd()||!temporary||!isAbsolute(temporary))throw Error('WG_CI_TLS_BLOCKED: Synthetischer HTTPS-Transport ist ausschließlich im echten GitHub-Browserjob erlaubt.');
 }
 
 export async function startCiHttpsTransport(handle){
