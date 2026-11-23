@@ -11,7 +11,13 @@ if ((${#missing[@]})); then
     printf '::error::Hostinger-Veröffentlichung blockiert. GitHub Actions Secrets fehlen: %s\n' "${missing[*]}" >&2
     exit 1
 fi
-[[ ${GITHUB_ACTIONS:-} == true && ${GITHUB_REPOSITORY:-} == White-Gloss/white-gloss-panel && ${GITHUB_REF:-} == refs/heads/main ]] || { echo 'Nur im freigegebenen GitHub-Hauptbranch ausführen.' >&2; exit 1; }
+if [[ ${GITHUB_ACTIONS:-} != true || ${GITHUB_SERVER_URL:-} != https://github.com ||
+      ${GITHUB_REF:-} != refs/heads/main || ! ${GITHUB_EVENT_NAME:-} =~ ^(push|workflow_dispatch)$ ||
+      ${PANEL_RELEASE_TARGET:-} != hostinger || ! ${PANEL_DEPLOY_REPOSITORY_ID:-} =~ ^[1-9][0-9]*$ ||
+      ${GITHUB_REPOSITORY_ID:-} != "$PANEL_DEPLOY_REPOSITORY_ID" ]]; then
+    echo 'Nur aus dem für Hostinger freigeschalteten GitHub-Repository auf main ausführen.' >&2
+    exit 1
+fi
 [[ $PANEL_HOSTINGER_HOST =~ ^[A-Za-z0-9.-]+$ && $PANEL_HOSTINGER_HOST != 217.154.124.239 ]] || { echo 'Unerwartetes Hostinger-Panelziel.' >&2; exit 1; }
 [[ $PANEL_HOSTINGER_PORT =~ ^[1-9][0-9]{0,4}$ ]] && ((PANEL_HOSTINGER_PORT<=65535)) || { echo 'Ungültiger SSH-Port.' >&2; exit 1; }
 commit=$(git rev-parse HEAD)
@@ -20,7 +26,7 @@ commit=$(git rev-parse HEAD)
 
 latest_main() {
     local latest
-    latest=$(gh api repos/White-Gloss/white-gloss-panel/git/ref/heads/main --jq .object.sha)
+    latest=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
     [[ $latest =~ ^[a-f0-9]{40}$ ]] || return 1
     if [[ $latest != "$commit" ]]; then
         echo '::notice::Dieser Commit wurde durch einen neueren Hauptbranch-Stand ersetzt; kein Release ausgeführt.'
@@ -39,8 +45,8 @@ printf '%s\n' "$PANEL_HOSTINGER_KNOWN_HOSTS" > "$temporary/known_hosts"
 unset PANEL_HOSTINGER_SSH_KEY PANEL_HOSTINGER_KNOWN_HOSTS
 ssh_options=(-i "$temporary/key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$temporary/known_hosts" -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o LogLevel=ERROR)
 destination="white-gloss-ci@$PANEL_HOSTINGER_HOST"
-remote() { ssh -p "$PANEL_HOSTINGER_PORT" "${ssh_options[@]}" "$destination" sudo -n /usr/local/sbin/white-gloss-panel-release "$@"; }
-if ! previous=$(remote status); then
+remote() { ssh -p "$PANEL_HOSTINGER_PORT" "${ssh_options[@]}" "$destination" "$@"; }
+if ! previous=$(remote panel-status); then
     echo 'Hostinger-Releasehilfe oder CI-Zugang fehlt. Zuerst deploy/install-hostinger-ci.sh auf dem VPS ausführen.' >&2
     exit 1
 fi
@@ -52,13 +58,11 @@ node scripts/package-ionos.mjs "$archive" > "$temporary/package.json"
 archive_hash=$(sha256sum "$archive")
 archive_hash=${archive_hash%% *}
 if [[ $previous != "$commit" ]]; then
-    remote_archive="/home/white-gloss-ci/white-gloss-panel-$commit.tar.gz"
-    scp -P "$PANEL_HOSTINGER_PORT" "${ssh_options[@]}" "$archive" "$destination:$remote_archive"
     # A queued older workflow must not replace a newer main release.
     if latest_main; then :; else code=$?; [[ $code == 2 ]] && exit 0; exit "$code"; fi
-    remote install "$remote_archive" "$archive_hash" "$commit"
+    remote panel-publish "$commit" "$archive_hash" "$previous" < "$archive"
 fi
-active=$(remote status)
+active=$(remote panel-status)
 [[ $active == "$commit" ]] || { echo 'Der aktive Panel-Commit stimmt nicht mit dem geprüften Commit überein.' >&2; exit 1; }
 
 curl_options=(--proto '=https' --tlsv1.2 --fail --silent --show-error --max-time 30 --retry 2)
