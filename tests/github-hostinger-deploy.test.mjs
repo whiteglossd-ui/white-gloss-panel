@@ -113,7 +113,7 @@ else if(tool==='curl'){
     await writeFile(path,'#!'+process.execPath+'\n'+stub);
     await chmod(path,0o700);
   }
-  for(const asset of ['app.js','unified-inbox.js','order-communication.js','chat-ui.js','customer-auth.js','kunde.js','kunde.css','chat.css','communication.css','style.css','enterprise.css','surface.css']){
+  for(const asset of ['app.js','mailbox.js','assistant.js','unified-inbox.js','order-communication.js','chat-ui.js','customer-auth.js','kunde.js','kunde.css','chat.css','communication.css','style.css','enterprise.css','surface.css']){
     await writeFile(join(repo,'dist/client',asset),'synthetic '+asset);
   }
   const git=(...args)=>execFileSync('git',args,{cwd:repo,env,encoding:'utf8'}).trim();
