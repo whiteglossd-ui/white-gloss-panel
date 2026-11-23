@@ -172,3 +172,18 @@ root_protected_path() { printf 'installer must not run\\n' >&2; return 1; }
 panel_release install "/home/white-gloss-ci/white-gloss-panel-$synthetic_commit.tar.gz" "$3" "$synthetic_commit"`,[helper,commit,hash]);
   assert.equal(result.status,0,result.stderr);assert.equal(result.stdout,commit+'\n');assert.equal(result.stderr,'');
 });
+
+shellTest('a changed panel predecessor blocks the new key under the release lock',()=>{
+  const result=shell(`source "$1"
+id() { printf '0\\n'; }
+uname() { printf 'Linux\\n'; }
+acquire_release_lock() { :; }
+release_status() { printf '%s\\n' "$synthetic_active"; }
+synthetic_active=$2
+validate_release_assets() { echo "installer reached unexpectedly" >&2; return 1; }
+panel_release install-if-current "$3" "/home/white-gloss-ci/white-gloss-panel-$4.tar.gz" "$5" "$4"`,
+    [helper,'f'.repeat(40),'e'.repeat(40),commit,hash]);
+  assert.notEqual(result.status,0);
+  assert.match(result.stderr,/Aktiver Panel-Stand hat sich geändert/);
+  assert.doesNotMatch(result.stderr,/installer reached/);
+});

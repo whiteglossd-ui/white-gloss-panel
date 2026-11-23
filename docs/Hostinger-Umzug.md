@@ -81,6 +81,13 @@ Enthalten sind:
    sudo bash deploy/install-hostinger-ci.sh /root/hostinger-panel-ci.pub
    ```
 
+   Der zusätzliche Panel-Schlüssel darf nur `panel-status` und
+   `panel-publish COMMIT SHA256 VORHERIGER_COMMIT` anfordern. Der GitHub-Job überträgt
+   das geprüfte Archiv im selben SSH-Aufruf. Der Gateway ruft den bisherigen
+   Panel-Installer mit Backup und Rollback auf. Bestehende Zugangsschlüssel für die
+   Website behalten ihre Einträge. Ein schon anderweitig berechtigter Schlüssel
+   kann nicht als neuer Panel-Schlüssel verwendet werden.
+
    Der Befehl richtet nur den CI-Zugang und den Releasehelfer ein. Er installiert keinen
    neuen Panelstand und muss den bereits aktiven Commit ausgeben.
 4. Im neuen privaten Repository unter **Settings → Secrets and variables → Actions**

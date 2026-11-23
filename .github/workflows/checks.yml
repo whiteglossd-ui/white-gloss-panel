@@ -33,6 +33,8 @@ jobs:
       - run: node --check dist/server/index.js
       - run: bash -n deploy/install-panel.sh deploy/install-hostinger-ci.sh
       - run: bash -n deploy/panel-release.sh scripts/deploy-hostinger.sh
+      - run: python3 -B tests/panel-ssh-gateway.py
+      - run: python3 -B tests/panel-release-key.py
       - run: sudo visudo -cf deploy/white-gloss-panel-ci.sudoers
   browser:
     env:

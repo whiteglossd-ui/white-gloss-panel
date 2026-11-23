@@ -45,8 +45,8 @@ printf '%s\n' "$PANEL_HOSTINGER_KNOWN_HOSTS" > "$temporary/known_hosts"
 unset PANEL_HOSTINGER_SSH_KEY PANEL_HOSTINGER_KNOWN_HOSTS
 ssh_options=(-i "$temporary/key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$temporary/known_hosts" -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o LogLevel=ERROR)
 destination="white-gloss-ci@$PANEL_HOSTINGER_HOST"
-remote() { ssh -p "$PANEL_HOSTINGER_PORT" "${ssh_options[@]}" "$destination" sudo -n /usr/local/sbin/white-gloss-panel-release "$@"; }
-if ! previous=$(remote status); then
+remote() { ssh -p "$PANEL_HOSTINGER_PORT" "${ssh_options[@]}" "$destination" "$@"; }
+if ! previous=$(remote panel-status); then
     echo 'Hostinger-Releasehilfe oder CI-Zugang fehlt. Zuerst deploy/install-hostinger-ci.sh auf dem VPS ausführen.' >&2
     exit 1
 fi
@@ -58,13 +58,11 @@ node scripts/package-ionos.mjs "$archive" > "$temporary/package.json"
 archive_hash=$(sha256sum "$archive")
 archive_hash=${archive_hash%% *}
 if [[ $previous != "$commit" ]]; then
-    remote_archive="/home/white-gloss-ci/white-gloss-panel-$commit.tar.gz"
-    scp -P "$PANEL_HOSTINGER_PORT" "${ssh_options[@]}" "$archive" "$destination:$remote_archive"
     # A queued older workflow must not replace a newer main release.
     if latest_main; then :; else code=$?; [[ $code == 2 ]] && exit 0; exit "$code"; fi
-    remote install "$remote_archive" "$archive_hash" "$commit"
+    remote panel-publish "$commit" "$archive_hash" "$previous" < "$archive"
 fi
-active=$(remote status)
+active=$(remote panel-status)
 [[ $active == "$commit" ]] || { echo 'Der aktive Panel-Commit stimmt nicht mit dem geprüften Commit überein.' >&2; exit 1; }
 
 curl_options=(--proto '=https' --tlsv1.2 --fail --silent --show-error --max-time 30 --retry 2)
