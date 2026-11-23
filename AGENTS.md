@@ -1,12 +1,36 @@
 # White Gloss Panel
 
+## GitHub und Hostinger (23.11.2026)
+
+Die Umstellung auf das neue private GitHub-Repository erfolgt gemäß
+`docs/Hostinger-Umzug.md`. Auf `main` veröffentlicht der freigeschaltete Job
+`Hostinger panel release` automatisch nach bestandenen Code- und Browserprüfungen.
+Die Einrichtung ist erst nach dem ersten erfolgreichen Release mit HTTPS-Nachweis
+abgeschlossen.
+
+## Frühere Forgejo-Regelung (22.11.2026)
+
+- `White-Gloss/white-gloss-panel` auf Forgejo ist die führende Codequelle.
+  GitHub dient als Lesearchiv. Vor Änderungen offene Branches und PRs prüfen.
+- Pro Aufgabe einen Arbeitsbranch und einen deutschsprachigen PR verwenden.
+  Direktpushes auf `main` sind untersagt.
+- Der Betreiber erlaubt Merge und Veröffentlichung beauftragter Standardänderungen
+  nach grüner Forgejo-CI und bestandenem Test mit einem Testkonto auf
+  `https://test.white-gloss.de`. Der Test muss zum freizugebenden Commit gehören.
+- Änderungen an Berechtigungen, Deployment, Datenbankmigrationen und Kundenversand
+  erfordern eine Einzelfreigabe. Die laufende Produktionsumgebung und Testdatenbank
+  bleiben getrennt. Für Prüfungen ausschließlich synthetische Daten verwenden.
+- Die Forgejo-CI baut und testet das Panel im isolierten Linux-Job. Für Produktion
+  den separaten Panel-Releaseweg mit bestätigtem Commit und Live-Nachweis nutzen.
+  Die nachfolgenden Angaben zu GitHub und IONOS dokumentieren den früheren Betrieb.
+
 ## Betreiberregel
 
 Lokales Hosting dieser White-Gloss-App ist auf dem Rechner des Betreibers
 ausdrücklich verboten. Keine Dev-, Preview-, QA-, Produktions-, statischen,
 Docker-, WSL- oder Tunnel-Server starten. Die Sperre nicht umgehen oder abschwächen.
 Dateibearbeitung, Builds, Lint, Typprüfung und Tests ohne Website-Server sind
-erlaubt. Vorhandene isolierte Linux-GitHub-Prüfungen dürfen dort laufen.
+erlaubt. Synthetische Browserprüfungen gehören in den isolierten Linux-CI-Job.
 
 ## Betrieb und Veröffentlichung
 
@@ -60,4 +84,6 @@ erfolgreicher Job `Hostinger panel release` mit der Logzeile
 
 ## Cloud Agent
 
-Dieselben Prüfungen wie im README unter „Prüfungen ohne lokalen Website-Server“ ausführen. Node.js 22.23.2 wird von der Entwicklungsumgebung bereitgestellt. `npm run test:browser` bleibt dem echten Linux-GitHub-Runner vorbehalten.
+Dieselben Prüfungen wie im README unter „Prüfungen ohne lokalen Website-Server“
+ausführen. Die CI verwendet Node.js 22.23.2. `npm run test:browser` läuft im
+isolierten Forgejo-Job `browser`.

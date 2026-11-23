@@ -81,10 +81,17 @@ Enthalten sind:
    sudo bash deploy/install-hostinger-ci.sh /root/hostinger-panel-ci.pub
    ```
 
+   Der zusätzliche Panel-Schlüssel darf nur `panel-status` und
+   `panel-publish COMMIT SHA256 VORHERIGER_COMMIT` anfordern. Der GitHub-Job überträgt
+   das geprüfte Archiv im selben SSH-Aufruf. Der Gateway ruft den bisherigen
+   Panel-Installer mit Backup und Rollback auf. Bestehende Zugangsschlüssel für die
+   Website behalten ihre Einträge. Ein schon anderweitig berechtigter Schlüssel
+   kann nicht als neuer Panel-Schlüssel verwendet werden.
+
    Der Befehl richtet nur den CI-Zugang und den Releasehelfer ein. Er installiert keinen
    neuen Panelstand und muss den bereits aktiven Commit ausgeben.
-4. In den Repository-Einstellungen unter **Secrets and variables → Actions → Environments**
-   die Umgebung `hostinger-panel` anlegen und dort folgende Secrets setzen:
+4. Im neuen privaten Repository unter **Settings → Secrets and variables → Actions**
+   diese vier **Repository secrets** für den Panel-Release hinterlegen:
    - `PANEL_HOSTINGER_HOST`: VPS-IP oder SSH-Hostname aus dem Hostinger-Dashboard.
    - `PANEL_HOSTINGER_PORT`: SSH-Port, derzeit laut Bestandsdokumentation `22`.
    - `PANEL_HOSTINGER_SSH_KEY`: vollständiger privater Schlüssel aus `hostinger-panel-ci`.
@@ -94,10 +101,12 @@ Enthalten sind:
 5. Den Inhalt von `deploy/checks-with-hostinger.yml` über die GitHub-Weboberfläche oder
    einen Git-Zugang mit Workflow-Berechtigung in `.github/workflows/checks.yml` übernehmen.
    Die Vorlage enthält alle bisherigen Prüfungen und den zusätzlichen Hostinger-Job.
-6. Die Repository-Variable `PANEL_RELEASE_TARGET` auf `hostinger` setzen. Erst danach ist
-   der automatische Releasejob freigeschaltet.
-7. Den Workflow **Panel checks** manuell auf `main` ausführen. Der erste Lauf ist der
-   erforderliche Probe-Release.
+6. Die numerische ID des privaten Ziel-Repositorys aus GitHub als Repository-Variable
+   `PANEL_DEPLOY_REPOSITORY_ID` eintragen. Nach dem Import **Panel checks** auf `main`
+   starten. Solange `PANEL_RELEASE_TARGET` fehlt, laufen nur Code- und Browserprüfungen.
+7. Nach der Prüfung die Repository-Variable `PANEL_RELEASE_TARGET` auf `hostinger`
+   setzen. Ein erneuter Start von **Panel checks** auf `main` veröffentlicht den geprüften
+   Stand. Spätere Pushes auf `main` veröffentlichen nach bestandenen Prüfungen automatisch.
 
 Der Weg gilt erst als betriebsbereit, wenn dieser Lauf den exakten Commit, den Header
 `x-panel-commit`, die Anmeldung sowie `app.js`, `unified-inbox.js`, `style.css`,

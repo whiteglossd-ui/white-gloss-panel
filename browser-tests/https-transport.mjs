@@ -1,20 +1,25 @@
-// Genuine GitHub browser CI only: synthetic TLS transport for native cookie delivery.
+// Approved browser CI only: synthetic TLS transport for native cookie delivery.
 // Importing this module never generates a certificate or opens a listener.
 import {createServer} from 'node:https';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {mkdtemp,readFile,chmod,rm} from 'node:fs/promises';
 import {isAbsolute,join,resolve} from 'node:path';
+import {tmpdir} from 'node:os';
 import {nodeResponseHeaders} from '../server/http-headers.mjs';
+import {isForgejoBrowserJob} from '../scripts/forgejo-browser-ci.mjs';
+import {isPanelGitHubBrowserJob} from '../scripts/github-browser-ci.mjs';
 
 function assertGitHubBrowserJob(){
  const workspace=process.env.GITHUB_WORKSPACE,temporary=process.env.RUNNER_TEMP;
- if(process.platform!=='linux'||process.env.GITHUB_ACTIONS!=='true'||process.env.RUNNER_OS!=='Linux'||process.env.GITHUB_JOB!=='browser'||process.env.GITHUB_REPOSITORY!=='White-Gloss/white-gloss-panel'||!(/^[1-9]\d*$/).test(process.env.GITHUB_RUN_ID??'')||!workspace||resolve(workspace)!==process.cwd()||!temporary||!isAbsolute(temporary))throw Error('WG_CI_TLS_BLOCKED: Synthetischer HTTPS-Transport ist ausschließlich im echten GitHub-Browserjob erlaubt.');
+ if(!isPanelGitHubBrowserJob()||!(/^[1-9]\d*$/).test(process.env.GITHUB_RUN_ID??'')||!workspace||resolve(workspace)!==process.cwd()||!temporary||!isAbsolute(temporary))throw Error('WG_CI_TLS_BLOCKED: Synthetischer HTTPS-Transport ist ausschließlich im echten GitHub-Browserjob erlaubt.');
 }
 
 export async function startCiHttpsTransport(handle){
- assertGitHubBrowserJob();
- const directory=await mkdtemp(join(process.env.RUNNER_TEMP,'wg-auth-tls-'));
+ const forgejo=isForgejoBrowserJob();
+ if(!forgejo)assertGitHubBrowserJob();
+ const baseDirectory=forgejo?tmpdir():process.env.RUNNER_TEMP;
+ const directory=await mkdtemp(join(baseDirectory,'wg-auth-tls-'));
  let key,cert;
  try{
   const keyPath=join(directory,'key.pem'),certPath=join(directory,'cert.pem');

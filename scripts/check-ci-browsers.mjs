@@ -1,11 +1,12 @@
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { chromium, firefox, webkit } from "playwright";
+import { isForgejoBrowserJob } from "./forgejo-browser-ci.mjs";
 
 // This validates the preinstalled image; it never starts an application or a
 // browser. The normal isolated CI tests still launch and exercise each engine.
-if (process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_OS !== "Linux") {
-  throw new Error("Preinstalled browsers are checked only in Linux GitHub CI.");
+if (!isForgejoBrowserJob() && (process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_OS !== "Linux")) {
+  throw new Error("Vorinstallierte Browser werden nur im freigegebenen Linux-CI-Job geprüft.");
 }
 const [expected, ...engines] = process.argv.slice(2);
 const actual = createRequire(import.meta.url)("playwright/package.json").version;
