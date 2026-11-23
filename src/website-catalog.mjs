@@ -1,6 +1,7 @@
 import {AppError,need} from './domain.mjs';
 import {extras,packages,websiteServicePrices} from './catalog.mjs';
 import {WEBSITE_BASELINE} from './website-baseline.mjs';
+import {normalizeCatalogReference} from './catalog-reference.mjs';
 
 const ACTOR='owner';
 const RESERVED=new Set(['admin','api','impressum','datenschutz','preise','kontakt','visitenkarte','agb','widerruf','faq','galerie','ratgeber','login','b2b']);
@@ -13,7 +14,9 @@ function fail(error){
 }
 function plain(value,max,label,{required=false,html=false}={}){
   need(value==null||typeof value==='string',label+' ist ungültig.');
-  const result=String(value??'').replace(/\u0000/g,'').trim();
+  const raw=String(value??'');
+  need(!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(raw),label+' darf keine Steuerzeichen enthalten.');
+  const result=raw.trim();
   need(!required||result.length>0,'Bitte '+label+' angeben.');
   need(result.length<=max,label+' ist zu lang (höchstens '+max+' Zeichen).');
   need(html||!result.includes('<'),label+' darf kein HTML enthalten.');
@@ -30,12 +33,18 @@ function lines(value,max,label){
   return list.map(item=>plain(item,300,label)).filter(Boolean);
 }
 function media(value,label){
-  const src=plain(value,500,label);
-  if(!src)return '';
-  if(src.startsWith('/')&&!src.startsWith('//')&&!src.includes('..')&&!src.includes('<'))return src;
-  let url;try{url=new URL(src);}catch{throw new AppError(label+' muss eine https-Adresse oder ein Website-Pfad sein.');}
-  need(url.protocol==='https:',label+' muss eine https-Adresse oder ein Website-Pfad sein.');
-  return src;
+  try{return normalizeCatalogReference(value??'');}
+  catch{throw new AppError(label+' muss ein sicherer Website-Pfad oder eine https-Adresse ohne Zugangsdaten sein (höchstens 500 Zeichen).');}
+}
+function references(value,max,label){
+  const list=value==null||value===''?[]:Array.isArray(value)?value:typeof value==='string'?value.split(/\r?\n/):null;
+  need(Array.isArray(list)&&list.length<=max,label+' hat ungültige oder zu viele Einträge.');
+  return list.map(item=>media(item,label)).filter(Boolean);
+}
+function sortOrderField(value){
+  const order=value==null||value===''?999:value;
+  need(Number.isSafeInteger(order)&&order>=0&&order<=1000000,'Die Sortierung muss eine ganze Zahl zwischen 0 und 1.000.000 sein.');
+  return order;
 }
 function slugOf(value,fallback){
   const raw=plain(value||fallback,80,'URL-Slug').toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
@@ -48,7 +57,11 @@ function pairs(value,max,fields,label){
   need(Array.isArray(list)&&list.length<=max,label+' hat zu viele Einträge.');
   return list.map(item=>{
     need(item&&typeof item==='object'&&!Array.isArray(item),label+' ist ungültig.');
-    return Object.fromEntries(fields.map(([key,itemLabel,limit])=>[key,plain(item[key],limit,itemLabel,{required:true})]));
+    return Object.fromEntries(fields.map(([key,itemLabel,limit,isReference])=>{
+      const value=isReference?media(item[key],itemLabel):plain(item[key],limit,itemLabel,{required:true});
+      need(value,'Bitte '+itemLabel+' angeben.');
+      return [key,value];
+    }));
   });
 }
 function gallery(value){
@@ -84,7 +97,7 @@ function serviceContent(input,{publishing}){
     category:plain(input.category,80,'Kategorie'),
     featured:input.featured===true,
     landingSlug:input.landingSlug?slugOf(input.landingSlug):'',
-    internalLinks:lines(input.internalLinks,12,'interne Verlinkung').map(link=>{need(link.startsWith('/')||link.startsWith('https://'),'Interne Verlinkung muss ein Website-Pfad oder eine https-Adresse sein.');return link;}),
+    internalLinks:references(input.internalLinks,12,'Interne Verlinkung'),
     slug:slugOf(input.slug,input.name),
     seoTitle:plain(input.seoTitle,160,'SEO-Titel'),
     metaDescription:plain(input.metaDescription,320,'Meta-Beschreibung'),
@@ -111,14 +124,14 @@ function pageContent(input,{publishing}){
     priceNote:plain(input.priceNote,500,'Preishinweis'),
     faqs:pairs(input.faqs,24,[['question','Frage',300],['answer','Antwort',4000]],'FAQs'),
     images:gallery(input.images),
-    beforeAfter:pairs(input.beforeAfter,12,[['before','Vorher-Bild',500],['after','Nachher-Bild',500],['alt','Alt-Text',300]],'Vorher-Nachher').map(item=>({before:media(item.before,'Vorher-Bild'),after:media(item.after,'Nachher-Bild'),alt:item.alt})),
+    beforeAfter:pairs(input.beforeAfter,12,[['before','Vorher-Bild',500,true],['after','Nachher-Bild',500,true],['alt','Alt-Text',300]],'Vorher-Nachher'),
     reviews:pairs(input.reviews,12,[['quote','Bewertung',1000],['author','Name',120]],'Kundenbewertungen'),
     ctaText:plain(input.ctaText,80,'Call-to-Action'),
     showForm:input.showForm!==false,
     seoTitle:plain(input.seoTitle,160,'SEO-Titel'),
     metaDescription:plain(input.metaDescription,320,'Meta-Beschreibung'),
     socialImage:media(input.socialImage,'Social-Media-Vorschaubild'),
-    links:lines(input.links,12,'interne Verlinkungen').map(link=>{need(link.startsWith('/')||link.startsWith('https://'),'Interne Verlinkung muss ein Website-Pfad oder eine https-Adresse sein.');return link;})
+    links:references(input.links,12,'Interne Verlinkung')
   };
   if(publishing)need(content.title.length>=2,'Bitte vor der Veröffentlichung einen Seitentitel angeben.');
   need(JSON.stringify(content).length<=100000,'Die Seite ist zu umfangreich.');
@@ -197,18 +210,25 @@ async function pages(env){await ensureWebsiteCatalog(env);return (await env.DB.p
 async function settingsRow(env){await ensureWebsiteCatalog(env);return env.DB.prepare('SELECT * FROM website_settings WHERE id=1').first();}
 function mapService(row){const draft=parseRow(row,'draft'),published=parseRow(row,'published');return {id:row.id,catalogId:row.catalog_id,slug:draft?.slug||row.slug,version:row.version,status:row.status,sortOrder:row.sort_order,updatedAt:row.updated_at,publishedAt:row.published_at,draft,published,changes:changed(published,draft)};}
 function mapPage(row){const draft=parseRow(row,'draft'),published=parseRow(row,'published');return {id:row.id,serviceId:row.service_id,slug:draft?.slug||row.slug,version:row.version,status:row.status,updatedAt:row.updated_at,publishedAt:row.published_at,draft,published,changes:changed(published,draft)};}
+function websitePublicationState(row,revision=0){
+  return row?{revision:row.revision,hash:row.snapshot_hash??null,state:row.state,active:false,detail:row.detail,attemptedAt:row.attempted_at??null}:{revision,hash:null,state:'unpublished',active:false,detail:'Noch keine Fassung zur Übertragung vorbereitet.',attemptedAt:null};
+}
 export async function readWebsiteCatalog(env){
-  const [serviceRows,pageRows,settings,meta,redirects,log]=await Promise.all([
+  await ensureWebsiteCatalog(env);
+  const [serviceRows,pageRows,settings,meta,redirects,log,publication,preparationState]=await Promise.all([
     services(env),pages(env),settingsRow(env),env.DB.prepare('SELECT revision FROM website_catalog_meta WHERE id=1').first(),
     env.DB.prepare('SELECT source,target,created_at FROM website_redirects ORDER BY source').all(),
-    env.DB.prepare('SELECT revision,snapshot_hash,pushed,detail,created_at FROM website_publish_log ORDER BY id DESC LIMIT 1').first()
+    env.DB.prepare('SELECT revision,snapshot_hash,pushed,detail,created_at FROM website_publish_log ORDER BY id DESC LIMIT 1').first(),
+    env.DB.prepare('SELECT revision,snapshot_hash,state,detail,attempted_at FROM website_publications ORDER BY revision DESC LIMIT 1').first(),
+    env.DB.prepare('SELECT pending FROM website_catalog_preparation WHERE id=1').first()
   ]);
   const current=parseRow(settings,'draft'),published=parseRow(settings,'published');
-  return {revision:meta?.revision??0,services:serviceRows.map(mapService),pages:pageRows.map(mapPage),settings:{version:settings.version,updatedAt:settings.updated_at,publishedAt:settings.published_at,draft:current,published,changes:changed(published,current)},redirects:redirects.results,publish:log??null};
+  return {revision:meta?.revision??0,services:serviceRows.map(mapService),pages:pageRows.map(mapPage),settings:{version:settings.version,updatedAt:settings.updated_at,publishedAt:settings.published_at,draft:current,published,changes:changed(published,current)},redirects:redirects.results,publish:log??null,publication:websitePublicationState(publication,meta?.revision??0),preparation:{...preparedCatalogState(serviceRows,pageRows,settings),pending:Boolean(preparationState?.pending)}};
 }
 export async function publicWebsiteSnapshot(env,{preview=null}={}){
   const catalog=await readWebsiteCatalog(env);
-  const use=(row,kind)=>preview?.kind==='catalog'||(preview?.kind===kind&&preview.id===row.id);
+  if(!preview){const stored=await env.DB.prepare('SELECT payload FROM website_publications WHERE revision=?').bind(catalog.revision).first();if(stored)return JSON.parse(stored.payload);}
+  const use=(row,kind)=>preview?.kind==='catalog'||(preview?.kind===kind&&(kind==='settings'||preview.id===row.id));
   const serviceRows=(await services(env)).filter(row=>row.status!=='deleted').map(row=>{
     const content=use(row,'service')?parseRow(row,'draft'):row.status==='active'?parseRow(row,'published'):null;
     return content?{...withoutInternal(content),id:row.id,catalogId:row.catalog_id,status:use(row,'service')?(content.status??row.status):row.status,sortOrder:row.sort_order,updatedAt:row.updated_at}:null;
@@ -221,13 +241,83 @@ export async function publicWebsiteSnapshot(env,{preview=null}={}){
   const settingsContent=use(settings,'settings')?parseRow(settings,'draft'):parseRow(settings,'published');
   return {source:'panel',revision:catalog.revision,publishedAt:new Date().toISOString(),preview:Boolean(preview),services:serviceRows,pages:pageRows,settings:settingsContent,redirects:catalog.redirects.map(({source,target})=>({source,target}))};
 }
-async function commit(env,statements){
+function websitePublicationStatement(env,requestId,now){
+  // Freeze the public JSON in the same transaction as the content and revision.
+  // A crash before delivery can therefore only retry these exact stored bytes.
+  return env.DB.prepare(`INSERT INTO website_publications(revision,request_id,payload,published_at,state,active,detail)
+    WITH RECURSIVE active_paths(path) AS (
+      SELECT '/leistungen/'||json_extract(published,'$.slug') FROM website_services WHERE status='active' AND published IS NOT NULL
+      UNION SELECT '/leistungen/'||COALESCE(NULLIF(json_extract(published,'$.slug'),''),slug) FROM website_pages WHERE status='active' AND published IS NOT NULL
+    ), resolved_redirects(source,target,visited) AS (
+      SELECT r.source,r.target,'|'||r.source||'|'||r.target||'|' FROM website_redirects r
+      WHERE NOT EXISTS(SELECT 1 FROM active_paths a WHERE a.path=r.source)
+      UNION ALL
+      SELECT walk.source,r.target,walk.visited||r.target||'|' FROM resolved_redirects walk
+      JOIN website_redirects r ON r.source=walk.target
+      WHERE NOT EXISTS(SELECT 1 FROM active_paths a WHERE a.path=walk.target)
+      AND instr(walk.visited,'|'||r.target||'|')=0
+    )
+    SELECT m.revision,?,json_object(
+      'source','panel','revision',m.revision,'publishedAt',?,'preview',json('false'),
+      'services',json((SELECT json_group_array(json(content)) FROM (
+        SELECT json_set(json_remove(published,'$.internalPriceCents'),'$.id',id,'$.catalogId',catalog_id,'$.status',status,'$.sortOrder',sort_order,'$.updatedAt',updated_at) AS content
+        FROM website_services WHERE status='active' AND published IS NOT NULL ORDER BY sort_order,id))),
+      'pages',json((SELECT json_group_array(json(content)) FROM (
+        SELECT json_set(published,'$.id',id,'$.serviceId',service_id,'$.slug',COALESCE(NULLIF(json_extract(published,'$.slug'),''),slug),'$.status','active','$.updatedAt',updated_at) AS content
+        FROM website_pages WHERE status='active' AND published IS NOT NULL ORDER BY slug))),
+      'settings',json((SELECT published FROM website_settings WHERE id=1)),
+      'redirects',json((SELECT json_group_array(json(content)) FROM (
+        SELECT json_object('source',r.source,'target',r.target) AS content FROM resolved_redirects r
+        JOIN active_paths a ON a.path=r.target ORDER BY r.source)))
+    ),?,'pending',0,? FROM website_catalog_meta m WHERE m.id=1`).bind(requestId,now,now,'Fassung vorbereitet. Die Übertragung steht noch aus; die Website ist unverändert.');
+}
+function preparedCatalogState(serviceRows,pageRows,settings,{skipServiceId=null,skipPageId=null,skipSettings=false}={}){
+  const issues=[];
+  const validate=(kind,id,name,check)=>{
+    try{check();}catch(error){
+      if(!(error instanceof AppError))throw error;
+      issues.push({kind,id,name:String(name||id).replace(/[<>\u0000-\u001f\u007f]/g,'').slice(0,200),message:error.message});
+    }
+  };
+  for(const row of serviceRows){
+    if(row.id===skipServiceId||row.status!=='active'||!row.published)continue;
+    const content=parseRow(row,'published');
+    validate('service',row.id,content?.name,()=>{serviceContent(content,{publishing:true});sortOrderField(row.sort_order);});
+  }
+  for(const row of pageRows){
+    if(row.id===skipPageId||row.status!=='active'||!row.published)continue;
+    const content=parseRow(row,'published');
+    validate('page',row.id,content?.title,()=>pageContent(content,{publishing:true}));
+  }
+  if(!skipSettings){const content=parseRow(settings,'published');validate('settings','settings',content?.name,()=>settingsContent(content));}
+  return {blocked:issues.length>0,pending:false,issues};
+}
+async function readPreparedCatalogState(env,replaced){
+  const [serviceRows,pageRows,settings]=await Promise.all([
+    env.DB.prepare("SELECT id,status,published,sort_order FROM website_services WHERE status='active' AND published IS NOT NULL ORDER BY sort_order,id").all(),
+    env.DB.prepare("SELECT id,status,published FROM website_pages WHERE status='active' AND published IS NOT NULL ORDER BY slug").all(),
+    env.DB.prepare('SELECT published FROM website_settings WHERE id=1').first()
+  ]);
+  return preparedCatalogState(serviceRows.results,pageRows.results,settings,replaced);
+}
+async function commit(env,statements,{publication=false,allowBlockedPreparation=false,skipServiceId=null,skipPageId=null,skipSettings=false}={}){
+  // Old invalid entries must not deadlock each other's repair. Explicit valid
+  // single-entry changes may be prepared locally, with no revision/outbox/send.
+  // Once every entry is valid, content and the frozen snapshot commit together.
+  const preparation=publication?await readPreparedCatalogState(env,{skipServiceId,skipPageId,skipSettings}):{blocked:false,pending:false,issues:[]};
+  need(!preparation.blocked||allowBlockedPreparation,'Übertragung blockiert: '+(preparation.issues[0]?.name??'Website')+'. '+(preparation.issues[0]?.message??'')+' Bitte die aufgeführten Einträge einzeln korrigieren und erneut übernehmen.');
+  preparation.pending=preparation.blocked;
   const runnable=[];
   for(const statement of statements){
     if(statement.abort)runnable.push(env.DB.prepare('INSERT INTO website_version_guard(id,ok) VALUES(1,CASE WHEN changes()>0 THEN 1 ELSE 0 END) ON CONFLICT(id) DO UPDATE SET ok=excluded.ok'));
     else runnable.push(statement);
   }
-  try{return await env.DB.batch(runnable);}catch(error){fail(error);}
+  const requestId=publication&&!preparation.blocked?crypto.randomUUID():null;
+  if(requestId)runnable.push(env.DB.prepare('UPDATE website_catalog_meta SET revision=revision+1 WHERE id=1'),websitePublicationStatement(env,requestId,new Date().toISOString()));
+  // A durable marker also covers two devices that both saw the other's old
+  // issue. Clearing it is atomic with the next successfully frozen snapshot.
+  if(publication)runnable.push(env.DB.prepare('UPDATE website_catalog_preparation SET pending=? WHERE id=1').bind(preparation.pending?1:0));
+  try{await env.DB.batch(runnable);return {requestId,preparation};}catch(error){fail(error);}
 }
 async function priceUpdate(env,catalogId,priceCents){
   const item=catalogItem(catalogId);
@@ -242,7 +332,6 @@ async function rememberRedirect(env,from,to,now){
   if(!from||from===to)return [];
   return [env.DB.prepare('INSERT INTO website_redirects(source,target,created_at) VALUES(?,?,?) ON CONFLICT(source) DO UPDATE SET target=excluded.target,created_at=excluded.created_at').bind('/leistungen/'+from,'/leistungen/'+to,now)];
 }
-async function bump(env){return env.DB.prepare('UPDATE website_catalog_meta SET revision=revision+1 WHERE id=1');}
 async function requireService(env,id){const row=await env.DB.prepare('SELECT * FROM website_services WHERE id=?').bind(id).first();need(row,'Leistung nicht gefunden.',404);return row;}
 async function requirePage(env,id){const row=await env.DB.prepare('SELECT * FROM website_pages WHERE id=?').bind(id).first();need(row,'Landingpage nicht gefunden.',404);return row;}
 function sameVersion(row,version){need(Number.isSafeInteger(version)&&row.version===version,'Diese Fassung wurde zwischenzeitlich geändert. Bitte neu laden und die Änderungen vergleichen.',409);}
@@ -266,31 +355,46 @@ export async function applyCatalogPrices(env,prices){
   }
   if(statements.length)await commit(env,statements);
 }
-async function logPush(env,push,snapshot){
-  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(snapshot))))).map(byte=>byte.toString(16).padStart(2,'0')).join('');
-  const detail=String(push.detail??'Übertragung ohne Rückmeldung.').replace(/[<>]/g,'').slice(0,500);
-  await env.DB.prepare('INSERT INTO website_publish_log(revision,snapshot_hash,pushed,detail,created_at) VALUES(?,?,?,?,?)').bind(snapshot.revision,hash,push.pushed?1:0,detail,new Date().toISOString()).run();
-  return {...push,hash};
+function websitePublicationResult(row){
+  const publication=websitePublicationState(row);
+  return {snapshot:JSON.parse(row.payload),publication,push:{pushed:row.state==='delivered',active:false,hash:row.snapshot_hash,detail:row.detail}};
 }
-async function deliverSnapshot(env,deliver){
-  const snapshot=await publicWebsiteSnapshot(env);
-  let push={pushed:false,detail:'Die Fassung ist im Panel veröffentlicht. Die Website behält den letzten Stand, bis der Hub-Zugang geprüft ist.'};
-  if(deliver){try{push=await deliver(snapshot);}catch(error){push={pushed:false,detail:error instanceof AppError?error.message:'Die Website ist nicht erreichbar. Die letzte gültige Fassung dort bleibt aktiv.'};}}
-  push=await logPush(env,push,snapshot);
-  return {snapshot,push};
+async function deliverSnapshot(env,deliver,requestId){
+  let row=await env.DB.prepare('SELECT * FROM website_publications WHERE request_id=?').bind(requestId).first();
+  need(row,'Diese vorbereitete Website-Fassung wurde nicht gefunden.',409);
+  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(row.payload)))).map(byte=>byte.toString(16).padStart(2,'0')).join('');
+  need(!row.snapshot_hash||row.snapshot_hash===hash,'Die gespeicherte Website-Fassung stimmt nicht mit ihrem Inhaltsschlüssel überein.',409);
+  if(!row.snapshot_hash)await env.DB.prepare('UPDATE website_publications SET snapshot_hash=? WHERE revision=? AND snapshot_hash IS NULL').bind(hash,row.revision).run();
+  row=await env.DB.prepare('SELECT * FROM website_publications WHERE revision=?').bind(row.revision).first();
+  if(row.state==='delivered')return websitePublicationResult(row);
+  const now=Date.now(),at=new Date(now).toISOString(),lease=crypto.randomUUID();
+  const claimed=await env.DB.prepare("UPDATE website_publications SET state='pending',detail=?,attempted_at=?,lease_token=?,lease_until=? WHERE revision=? AND state!='delivered' AND (lease_until IS NULL OR lease_until<=?)").bind('Übertragung läuft. Die Website ist noch nicht mit dieser Fassung aktiviert.',at,lease,now+60000,row.revision,now).run();
+  if(!claimed.meta.changes)return websitePublicationResult(await env.DB.prepare('SELECT * FROM website_publications WHERE revision=?').bind(row.revision).first());
+  let push={pushed:false,active:false,detail:'Die Fassung ist gespeichert. Die Übertragung ist noch nicht bestätigt; die Website bleibt unverändert.'};
+  if(deliver){try{push=await deliver({snapshot:JSON.parse(row.payload),body:row.payload,revision:row.revision,hash,publishedAt:row.published_at});}catch{push={pushed:false,active:false,detail:'Die Übertragung konnte nicht bestätigt werden. Die gespeicherte Fassung kann erneut übertragen werden.'};}}
+  const delivered=push.pushed===true&&push.active===false,detail=String(push.detail??'Übertragung ohne bestätigte Rückmeldung.').replace(/[<>]/g,'').slice(0,500);
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO website_publish_log(revision,snapshot_hash,pushed,detail,created_at) SELECT revision,snapshot_hash,?,?,? FROM website_publications WHERE revision=? AND lease_token=?').bind(delivered?1:0,detail,new Date().toISOString(),row.revision,lease),
+    env.DB.prepare('UPDATE website_publications SET state=?,detail=?,lease_token=NULL,lease_until=NULL WHERE revision=? AND lease_token=?').bind(delivered?'delivered':'failed',detail,row.revision,lease)
+  ]);
+  return websitePublicationResult(await env.DB.prepare('SELECT * FROM website_publications WHERE revision=?').bind(row.revision).first());
 }
-function messageFor(push,local){return push?.pushed?local+' Die Website hat die Fassung übernommen.':local+' '+(push?.detail??'');}
+function messageFor(push,local){return local+' '+(push?.detail??'Die Website ist unverändert.');}
+async function blockedPreparationResult(env,preparation,local,extra={}){
+  return {message:local+' Nur lokal vorbereitet und nicht übertragen. Weitere ungültige Einträge blockieren die Übertragung. Bitte die aufgeführten Einträge korrigieren oder archivieren und erneut übernehmen.',catalog:await readWebsiteCatalog(env),preparation,...extra};
+}
 export async function mutateWebsiteCatalog(env,input,deliver){
   await ensureWebsiteCatalog(env);
   const action=input?.action,now=new Date().toISOString();
   if(action==='preview')return {snapshot:await publicWebsiteSnapshot(env,{preview:{kind:input.kind??'catalog',id:input.id??null}}),message:'Vorschau der unveröffentlichten Fassung. Die Website ist unverändert.'};
   if(action==='create'){
     const content=serviceContent(input.content,{publishing:false});
+    const sortOrder=sortOrderField(input.sortOrder);
     await uniqueSlug(env,'website_services',content.slug,'');
     await landingExists(env,content.landingSlug);
     const id='svc:'+crypto.randomUUID();
     await env.DB.batch([
-      env.DB.prepare('INSERT INTO website_services(id,catalog_id,slug,version,status,sort_order,draft,published,updated_at,published_at) VALUES(?,NULL,?,1,?,?,?,NULL,?,NULL)').bind(id,content.slug,'inactive',Number(input.sortOrder)||999,JSON.stringify(content),now),
+      env.DB.prepare('INSERT INTO website_services(id,catalog_id,slug,version,status,sort_order,draft,published,updated_at,published_at) VALUES(?,NULL,?,1,?,?,?,NULL,?,NULL)').bind(id,content.slug,'inactive',sortOrder,JSON.stringify(content),now),
       env.DB.prepare('INSERT INTO website_service_revisions(service_id,version,kind,content,actor,created_at) VALUES(?,1,?,?,?,?)').bind(id,'draft',JSON.stringify(content),ACTOR,now)
     ]);
     return {message:'Leistung als Entwurf angelegt. Die Website ist unverändert.',catalog:await readWebsiteCatalog(env),id};
@@ -301,26 +405,30 @@ export async function mutateWebsiteCatalog(env,input,deliver){
       const copy={...draft,name:draft.name+' (Kopie)',slug:slugOf(draft.slug+'-kopie'),featured:false,kind:'custom'};
       let slug=copy.slug,n=2;while(await env.DB.prepare("SELECT id FROM website_services WHERE slug=? AND status!='deleted'").bind(slug).first())slug=slugOf(copy.slug+'-'+n++);
       copy.slug=slug;const id='svc:'+crypto.randomUUID();
-      await env.DB.prepare('INSERT INTO website_services(id,catalog_id,slug,version,status,sort_order,draft,published,updated_at,published_at) VALUES(?,NULL,?,1,?,?,?,NULL,?,NULL)').bind(id,slug,'inactive',row.sort_order+1,JSON.stringify(copy),now).run();
+      await env.DB.prepare('INSERT INTO website_services(id,catalog_id,slug,version,status,sort_order,draft,published,updated_at,published_at) VALUES(?,NULL,?,1,?,?,?,NULL,?,NULL)').bind(id,slug,'inactive',Math.min(sortOrderField(row.sort_order)+1,1000000),JSON.stringify(copy),now).run();
       return {message:'Kopie als inaktiver Entwurf angelegt. Die Website ist unverändert.',catalog:await readWebsiteCatalog(env),id};
     }
     if(action==='delete'){
       need(input.confirm===draft.name,'Bitte den Namen der Leistung zur Bestätigung genau eingeben.');
       need(!row.catalog_id,'Feste Katalogleistungen werden archiviert, nicht gelöscht. Bestehende Aufträge bleiben so zuordenbar.');
-      await commit(env,[env.DB.prepare("UPDATE website_services SET status='deleted',version=version+1,updated_at=? WHERE id=? AND version=?").bind(now,row.id,row.version),{abort:true}]);
-      return {message:'Leistung gelöscht. Sie erscheint nicht mehr auf der Website.',catalog:await readWebsiteCatalog(env)};
+      const {requestId:publicationId,preparation}=await commit(env,[env.DB.prepare("UPDATE website_services SET status='deleted',version=version+1,updated_at=? WHERE id=? AND version=?").bind(now,row.id,row.version),{abort:true},env.DB.prepare('INSERT INTO website_service_revisions(service_id,version,kind,content,actor,created_at) VALUES(?,?,?,?,?,?)').bind(row.id,row.version+1,'deleted',row.draft,ACTOR,now)],{publication:Boolean(row.published),allowBlockedPreparation:true,skipServiceId:row.id});
+      if(!row.published)return {message:'Leistungsentwurf gelöscht. Die Website ist unverändert.',catalog:await readWebsiteCatalog(env)};
+      if(preparation.blocked)return blockedPreparationResult(env,preparation,'Leistung im Panel gelöscht.');
+      const released=await deliverSnapshot(env,deliver,publicationId);
+      return {message:messageFor(released.push,'Leistung im Panel gelöscht.'),catalog:await readWebsiteCatalog(env),...released};
     }
     if(action==='archive'){
-      await commit(env,[env.DB.prepare("UPDATE website_services SET status='archived',version=version+1,updated_at=? WHERE id=? AND version=?").bind(now,row.id,row.version),{abort:true},env.DB.prepare('INSERT INTO website_service_revisions(service_id,version,kind,content,actor,created_at) VALUES(?,?,?,?,?,?)').bind(row.id,row.version+1,'archive',row.draft,ACTOR,now),await bump(env)]);
-      const released=await deliverSnapshot(env,deliver);
-      return {message:messageFor(released.push,'Leistung archiviert.'),catalog:await readWebsiteCatalog(env),...released};
+      const {requestId:publicationId,preparation}=await commit(env,[env.DB.prepare("UPDATE website_services SET status='archived',version=version+1,updated_at=? WHERE id=? AND version=?").bind(now,row.id,row.version),{abort:true},env.DB.prepare('INSERT INTO website_service_revisions(service_id,version,kind,content,actor,created_at) VALUES(?,?,?,?,?,?)').bind(row.id,row.version+1,'archive',row.draft,ACTOR,now)],{publication:true,allowBlockedPreparation:true,skipServiceId:row.id});
+      if(preparation.blocked)return blockedPreparationResult(env,preparation,'Leistung im Panel archiviert.');
+      const released=await deliverSnapshot(env,deliver,publicationId);
+      return {message:messageFor(released.push,'Leistung im Panel archiviert.'),catalog:await readWebsiteCatalog(env),...released};
     }
     if(action==='restore'){
       const stored=await env.DB.prepare('SELECT content FROM website_service_revisions WHERE service_id=? AND id=?').bind(row.id,input.revisionId).first();
       need(stored,'Diese Fassung wurde nicht gefunden.',404);
       const content=serviceContent(JSON.parse(stored.content),{publishing:false});
       await uniqueSlug(env,'website_services',content.slug,row.id);
-      await commit(env,[env.DB.prepare("UPDATE website_services SET draft=?,slug=?,status='inactive',version=version+1,updated_at=? WHERE id=? AND version=?").bind(JSON.stringify(content),content.slug,now,row.id,row.version),{abort:true},env.DB.prepare('INSERT INTO website_service_revisions(service_id,version,kind,content,actor,created_at) VALUES(?,?,?,?,?,?)').bind(row.id,row.version+1,'restore',JSON.stringify(content),ACTOR,now)]);
+      await commit(env,[env.DB.prepare("UPDATE website_services SET draft=?,status=CASE WHEN status='archived' THEN 'inactive' ELSE status END,version=version+1,updated_at=? WHERE id=? AND version=?").bind(JSON.stringify(content),now,row.id,row.version),{abort:true},env.DB.prepare('INSERT INTO website_service_revisions(service_id,version,kind,content,actor,created_at) VALUES(?,?,?,?,?,?)').bind(row.id,row.version+1,'restore',JSON.stringify(content),ACTOR,now)]);
       return {message:'Frühere Fassung als Entwurf wiederhergestellt. Die Website ist unverändert.',catalog:await readWebsiteCatalog(env)};
     }
     need(row.status!=='archived','Diese Leistung ist archiviert. Bitte zuerst eine Fassung als Entwurf wiederherstellen.');
@@ -328,14 +436,16 @@ export async function mutateWebsiteCatalog(env,input,deliver){
     if(row.catalog_id){content.kind=draft.kind;content.priceCents=draft.priceCents;}
     await uniqueSlug(env,'website_services',content.slug,row.id);await landingExists(env,content.landingSlug);
     const nextStatus=publishing?(input.status==='inactive'?'inactive':'active'):row.status;
+    if(publishing&&nextStatus==='active')sortOrderField(row.sort_order);
     need(!publishing||SERVICE_STATUSES.has(nextStatus),'Bitte die Leistung als aktiv oder inaktiv veröffentlichen.');
     const statements=[env.DB.prepare('UPDATE website_services SET draft=?,published=?,slug=?,status=?,version=version+1,updated_at=?,published_at=? WHERE id=? AND version=?').bind(JSON.stringify(content),publishing?JSON.stringify(content):row.published,publishing?content.slug:row.slug,nextStatus,now,publishing?now:row.published_at,row.id,row.version),{abort:true},env.DB.prepare('INSERT INTO website_service_revisions(service_id,version,kind,content,actor,created_at) VALUES(?,?,?,?,?,?)').bind(row.id,row.version+1,publishing?'published':'draft',JSON.stringify(content),ACTOR,now)];
-    if(publishing)statements.push(...await rememberRedirect(env,parseRow(row,'published')?.slug,content.slug,now),...await priceUpdate(env,row.catalog_id,content.priceCents),await bump(env));
-    await commit(env,statements);
+    if(publishing)statements.push(...await rememberRedirect(env,parseRow(row,'published')?.slug,content.slug,now),...await priceUpdate(env,row.catalog_id,content.priceCents));
+    const {requestId:publicationId,preparation}=await commit(env,statements,{publication:publishing,allowBlockedPreparation:true,skipServiceId:row.id});
     if(!publishing)return {message:'Entwurf gespeichert. Die Website ist unverändert.',changes:changed(parseRow(row,'published'),content),catalog:await readWebsiteCatalog(env)};
-    const released=await deliverSnapshot(env,deliver);
+    if(preparation.blocked)return blockedPreparationResult(env,preparation,'Leistungsfassung im Panel übernommen.',{changes:changed(parseRow(row,'published'),content)});
+    const released=await deliverSnapshot(env,deliver,publicationId);
     const priceRow=await env.DB.prepare('SELECT version,prices,updated_at FROM service_prices WHERE id=1').first();
-    return {message:messageFor(released.push,'Leistung veröffentlicht.'),changes:changed(parseRow(row,'published'),content),catalog:await readWebsiteCatalog(env),servicePrices:{version:priceRow.version,prices:JSON.parse(priceRow.prices),updatedAt:priceRow.updated_at},...released};
+    return {message:messageFor(released.push,'Leistungsfassung zur Übertragung vorbereitet.'),changes:changed(parseRow(row,'published'),content),catalog:await readWebsiteCatalog(env),servicePrices:{version:priceRow.version,prices:JSON.parse(priceRow.prices),updatedAt:priceRow.updated_at},...released};
   }
   if(action==='reorder'){
     need(Array.isArray(input.ids)&&input.ids.length===new Set(input.ids).size,'Die Sortierung ist ungültig.');
@@ -362,39 +472,44 @@ export async function mutateWebsiteCatalog(env,input,deliver){
     }
     if(action==='delete-page'){
       need(input.confirm===draft.title,'Bitte den Seitentitel zur Bestätigung genau eingeben.');
-      await commit(env,[env.DB.prepare("UPDATE website_pages SET status='deleted',version=version+1,updated_at=? WHERE id=? AND version=?").bind(now,row.id,row.version),{abort:true}]);
-      return {message:'Landingpage gelöscht.',catalog:await readWebsiteCatalog(env)};
+      const {requestId:publicationId,preparation}=await commit(env,[env.DB.prepare("UPDATE website_pages SET status='deleted',version=version+1,updated_at=? WHERE id=? AND version=?").bind(now,row.id,row.version),{abort:true},env.DB.prepare('INSERT INTO website_page_revisions(page_id,version,kind,content,actor,created_at) VALUES(?,?,?,?,?,?)').bind(row.id,row.version+1,'deleted',row.draft,ACTOR,now)],{publication:Boolean(row.published),allowBlockedPreparation:true,skipPageId:row.id});
+      if(!row.published)return {message:'Seitenentwurf gelöscht. Die Website ist unverändert.',catalog:await readWebsiteCatalog(env)};
+      if(preparation.blocked)return blockedPreparationResult(env,preparation,'Landingpage im Panel gelöscht.');
+      const released=await deliverSnapshot(env,deliver,publicationId);
+      return {message:messageFor(released.push,'Landingpage im Panel gelöscht.'),catalog:await readWebsiteCatalog(env),...released};
     }
     if(action==='archive-page'){
-      await commit(env,[env.DB.prepare("UPDATE website_pages SET status='archived',version=version+1,updated_at=? WHERE id=? AND version=?").bind(now,row.id,row.version),{abort:true},await bump(env)]);
-      const released=await deliverSnapshot(env,deliver);
-      return {message:messageFor(released.push,'Landingpage archiviert.'),catalog:await readWebsiteCatalog(env),...released};
+      const {requestId:publicationId,preparation}=await commit(env,[env.DB.prepare("UPDATE website_pages SET status='archived',version=version+1,updated_at=? WHERE id=? AND version=?").bind(now,row.id,row.version),{abort:true}],{publication:true,allowBlockedPreparation:true,skipPageId:row.id});
+      if(preparation.blocked)return blockedPreparationResult(env,preparation,'Landingpage im Panel archiviert.');
+      const released=await deliverSnapshot(env,deliver,publicationId);
+      return {message:messageFor(released.push,'Landingpage im Panel archiviert.'),catalog:await readWebsiteCatalog(env),...released};
     }
     if(action==='restore-page'){
       const stored=await env.DB.prepare('SELECT content FROM website_page_revisions WHERE page_id=? AND id=?').bind(row.id,input.revisionId).first();
       need(stored,'Diese Fassung wurde nicht gefunden.',404);
       const content=pageContent(JSON.parse(stored.content),{publishing:false});
-      await commit(env,[env.DB.prepare("UPDATE website_pages SET draft=?,status='draft',version=version+1,updated_at=? WHERE id=? AND version=?").bind(JSON.stringify(content),now,row.id,row.version),{abort:true}]);
+      await commit(env,[env.DB.prepare("UPDATE website_pages SET draft=?,status=CASE WHEN status='archived' THEN 'draft' ELSE status END,version=version+1,updated_at=? WHERE id=? AND version=?").bind(JSON.stringify(content),now,row.id,row.version),{abort:true},env.DB.prepare('INSERT INTO website_page_revisions(page_id,version,kind,content,actor,created_at) VALUES(?,?,?,?,?,?)').bind(row.id,row.version+1,'restore',JSON.stringify(content),ACTOR,now)]);
       return {message:'Frühere Seitenfassung als Entwurf wiederhergestellt. Die Website ist unverändert.',catalog:await readWebsiteCatalog(env)};
     }
     const publishing=action==='publish-page',content=pageContent(input.content,{publishing}),slug=slugOf(input.slug,content.title);
     content.slug=slug;
     await uniqueSlug(env,'website_pages',slug,row.id);
     const statements=[env.DB.prepare('UPDATE website_pages SET draft=?,published=?,slug=?,service_id=?,status=?,version=version+1,updated_at=?,published_at=? WHERE id=? AND version=?').bind(JSON.stringify(content),publishing?JSON.stringify(content):row.published,publishing?slug:row.slug,publishing?(input.serviceId||null):row.service_id,publishing?'active':row.status,now,publishing?now:row.published_at,row.id,row.version),{abort:true},env.DB.prepare('INSERT INTO website_page_revisions(page_id,version,kind,content,actor,created_at) VALUES(?,?,?,?,?,?)').bind(row.id,row.version+1,publishing?'published':'draft',JSON.stringify(content),ACTOR,now)];
-    if(publishing)statements.push(...await rememberRedirect(env,parseRow(row,'published')?.slug??row.slug,slug,now),await bump(env));
-    await commit(env,statements);
+    if(publishing)statements.push(...await rememberRedirect(env,parseRow(row,'published')?.slug??row.slug,slug,now));
+    const {requestId:publicationId,preparation}=await commit(env,statements,{publication:publishing,allowBlockedPreparation:true,skipPageId:row.id});
     if(!publishing)return {message:'Seitenentwurf gespeichert. Die Website ist unverändert.',catalog:await readWebsiteCatalog(env)};
-    const released=await deliverSnapshot(env,deliver);
-    return {message:messageFor(released.push,'Landingpage veröffentlicht.'),catalog:await readWebsiteCatalog(env),...released};
+    if(preparation.blocked)return blockedPreparationResult(env,preparation,'Seitenfassung im Panel übernommen.');
+    const released=await deliverSnapshot(env,deliver,publicationId);
+    return {message:messageFor(released.push,'Seitenfassung zur Übertragung vorbereitet.'),catalog:await readWebsiteCatalog(env),...released};
   }
   if(action==='save-settings'||action==='publish-settings'){
     const row=await settingsRow(env);sameVersion(row,input.version);const content=settingsContent(input.content);const publishing=action==='publish-settings';
     const statements=[env.DB.prepare('UPDATE website_settings SET draft=?,published=?,version=version+1,updated_at=?,published_at=? WHERE id=1 AND version=?').bind(JSON.stringify(content),publishing?JSON.stringify(content):row.published,now,publishing?now:row.published_at,row.version),{abort:true},env.DB.prepare('INSERT INTO website_settings_revisions(version,kind,content,actor,created_at) VALUES(?,?,?,?,?)').bind(row.version+1,publishing?'published':'draft',JSON.stringify(content),ACTOR,now)];
-    if(publishing)statements.push(await bump(env));
-    await commit(env,statements);
+    const {requestId:publicationId,preparation}=await commit(env,statements,{publication:publishing,allowBlockedPreparation:true,skipSettings:true});
     if(!publishing)return {message:'Entwurf gespeichert. Die Website ist unverändert.',catalog:await readWebsiteCatalog(env)};
-    const released=await deliverSnapshot(env,deliver);
-    return {message:messageFor(released.push,'Website-Einstellungen veröffentlicht.'),catalog:await readWebsiteCatalog(env),...released};
+    if(preparation.blocked)return blockedPreparationResult(env,preparation,'Website-Einstellungen im Panel übernommen.');
+    const released=await deliverSnapshot(env,deliver,publicationId);
+    return {message:messageFor(released.push,'Website-Einstellungen zur Übertragung vorbereitet.'),catalog:await readWebsiteCatalog(env),...released};
   }
   if(action==='history'){
     if(input.kind==='service'){need(input.id,'Leistung fehlt.');return {revisions:(await env.DB.prepare('SELECT id,version,kind,created_at FROM website_service_revisions WHERE service_id=? ORDER BY id DESC LIMIT 30').bind(input.id).all()).results};}
@@ -403,9 +518,17 @@ export async function mutateWebsiteCatalog(env,input,deliver){
     throw new AppError('Diese Website-Aktion ist unbekannt.');
   }
   if(action==='publish-site'){
-    await commit(env,[await bump(env)]);
-    const released=await deliverSnapshot(env,deliver);
-    return {message:messageFor(released.push,'Veröffentlichte Fassung übertragen.'),catalog:await readWebsiteCatalog(env),...released};
+    const {requestId:publicationId}=await commit(env,[],{publication:true});
+    const released=await deliverSnapshot(env,deliver,publicationId);
+    return {message:messageFor(released.push,'Fassung zur Übertragung vorbereitet.'),catalog:await readWebsiteCatalog(env),...released};
+  }
+  if(action==='retry-publish'){
+    const meta=await env.DB.prepare('SELECT revision FROM website_catalog_meta WHERE id=1').first();
+    need(Number.isSafeInteger(input.revision)&&input.revision>0&&input.revision===meta.revision,'Diese Fassung ist nicht mehr aktuell. Bitte die Website-Verwaltung neu laden.',409);
+    const stored=await env.DB.prepare('SELECT request_id FROM website_publications WHERE revision=?').bind(input.revision).first();
+    need(stored,'Es gibt noch keine gespeicherte Fassung für eine erneute Übertragung.',409);
+    const released=await deliverSnapshot(env,deliver,stored.request_id);
+    return {message:messageFor(released.push,'Gespeicherte Fassung geprüft.'),catalog:await readWebsiteCatalog(env),...released};
   }
   throw new AppError('Diese Website-Aktion ist unbekannt.');
 }

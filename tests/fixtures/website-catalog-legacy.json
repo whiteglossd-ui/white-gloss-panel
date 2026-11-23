@@ -1,0 +1,52 @@
+{
+  "provenance": {
+    "sourceCommit": "fb36e5fa1a4c5e237585a11ca642f7f48a7f326b",
+    "producer": "Original src/website-catalog.mjs mutateWebsiteCatalog create/publish and create-page/publish-page/publish-settings; in-memory SQLite only",
+    "data": "Synthetic names, addresses and credentials; no live data"
+  },
+  "services": [
+    {
+      "id": "svc:f6d8496a-e770-4058-8839-db0bc28eb01f",
+      "catalog_id": null,
+      "slug": "synthetic-legacy-a",
+      "version": 2,
+      "status": "active",
+      "sort_order": 999,
+      "draft": "{\"name\":\"Synthetic legacy A\",\"shortTitle\":\"\",\"summary\":\"\",\"description\":\"\",\"priceCents\":100,\"priceFrom\":true,\"internalPriceCents\":null,\"vehicleCategory\":\"\",\"scopeSummary\":\"\",\"steps\":[],\"addons\":[],\"duration\":\"\",\"previewImage\":\"https://legacy-user:legacy-pass@media.example.invalid/a.jpg\",\"gallery\":[],\"icon\":\"\",\"category\":\"\",\"featured\":false,\"landingSlug\":\"\",\"internalLinks\":[],\"slug\":\"synthetic-legacy-a\",\"seoTitle\":\"\",\"metaDescription\":\"\",\"socialImage\":\"\",\"ctaText\":\"\",\"kind\":\"custom\",\"status\":\"active\"}",
+      "published": "{\"name\":\"Synthetic legacy A\",\"shortTitle\":\"\",\"summary\":\"\",\"description\":\"\",\"priceCents\":100,\"priceFrom\":true,\"internalPriceCents\":null,\"vehicleCategory\":\"\",\"scopeSummary\":\"\",\"steps\":[],\"addons\":[],\"duration\":\"\",\"previewImage\":\"https://legacy-user:legacy-pass@media.example.invalid/a.jpg\",\"gallery\":[],\"icon\":\"\",\"category\":\"\",\"featured\":false,\"landingSlug\":\"\",\"internalLinks\":[],\"slug\":\"synthetic-legacy-a\",\"seoTitle\":\"\",\"metaDescription\":\"\",\"socialImage\":\"\",\"ctaText\":\"\",\"kind\":\"custom\",\"status\":\"active\"}",
+      "updated_at": "2026-11-23T23:25:23.245Z",
+      "published_at": "2026-11-23T23:25:23.245Z"
+    },
+    {
+      "id": "svc:f6a2c852-1812-492e-8b54-0aedd01d37ce",
+      "catalog_id": null,
+      "slug": "synthetic-legacy-b",
+      "version": 2,
+      "status": "active",
+      "sort_order": 999,
+      "draft": "{\"name\":\"Synthetic legacy B\",\"shortTitle\":\"\",\"summary\":\"\",\"description\":\"\",\"priceCents\":100,\"priceFrom\":true,\"internalPriceCents\":null,\"vehicleCategory\":\"\",\"scopeSummary\":\"\",\"steps\":[],\"addons\":[],\"duration\":\"\",\"previewImage\":\"/images/legacy%2Fcar.jpg\",\"gallery\":[],\"icon\":\"\",\"category\":\"\",\"featured\":false,\"landingSlug\":\"\",\"internalLinks\":[],\"slug\":\"synthetic-legacy-b\",\"seoTitle\":\"\",\"metaDescription\":\"\",\"socialImage\":\"\",\"ctaText\":\"\",\"kind\":\"custom\",\"status\":\"active\"}",
+      "published": "{\"name\":\"Synthetic legacy B\",\"shortTitle\":\"\",\"summary\":\"\",\"description\":\"\",\"priceCents\":100,\"priceFrom\":true,\"internalPriceCents\":null,\"vehicleCategory\":\"\",\"scopeSummary\":\"\",\"steps\":[],\"addons\":[],\"duration\":\"\",\"previewImage\":\"/images/legacy%2Fcar.jpg\",\"gallery\":[],\"icon\":\"\",\"category\":\"\",\"featured\":false,\"landingSlug\":\"\",\"internalLinks\":[],\"slug\":\"synthetic-legacy-b\",\"seoTitle\":\"\",\"metaDescription\":\"\",\"socialImage\":\"\",\"ctaText\":\"\",\"kind\":\"custom\",\"status\":\"active\"}",
+      "updated_at": "2026-11-23T23:25:23.257Z",
+      "published_at": "2026-11-23T23:25:23.257Z"
+    }
+  ],
+  "page": {
+    "id": "page:09be95ba-74c5-4c22-934b-fc5a8ff15c63",
+    "service_id": null,
+    "slug": "synthetic-legacy-page",
+    "version": 2,
+    "status": "active",
+    "draft": "{\"title\":\"Synthetic legacy page\",\"kicker\":\"\",\"lead\":\"\",\"body\":\"\",\"advantages\":[],\"steps\":[],\"priceNote\":\"\",\"faqs\":[],\"images\":[{\"src\":\"https://legacy-user:legacy-pass@media.example.invalid/page.jpg\",\"alt\":\"Synthetic legacy image\"}],\"beforeAfter\":[],\"reviews\":[],\"ctaText\":\"\",\"showForm\":true,\"seoTitle\":\"\",\"metaDescription\":\"\",\"socialImage\":\"\",\"links\":[],\"slug\":\"synthetic-legacy-page\"}",
+    "published": "{\"title\":\"Synthetic legacy page\",\"kicker\":\"\",\"lead\":\"\",\"body\":\"\",\"advantages\":[],\"steps\":[],\"priceNote\":\"\",\"faqs\":[],\"images\":[{\"src\":\"https://legacy-user:legacy-pass@media.example.invalid/page.jpg\",\"alt\":\"Synthetic legacy image\"}],\"beforeAfter\":[],\"reviews\":[],\"ctaText\":\"\",\"showForm\":true,\"seoTitle\":\"\",\"metaDescription\":\"\",\"socialImage\":\"\",\"links\":[],\"slug\":\"synthetic-legacy-page\"}",
+    "updated_at": "2026-11-23T23:25:23.262Z",
+    "published_at": "2026-11-23T23:25:23.262Z"
+  },
+  "settings": {
+    "id": 1,
+    "version": 2,
+    "draft": "{\"name\":\"Synthetic legacy business\",\"legalName\":\"Synthetic legacy business\",\"owner\":\"\",\"phone\":\"\",\"email\":\"\",\"street\":\"\",\"postalCode\":\"\",\"city\":\"\",\"country\":\"\",\"website\":\"https://example.invalid\",\"hoursLabel\":\"\",\"whatsapp\":\"\",\"instagram\":\"\",\"facebook\":\"\",\"logo\":\"https://legacy-user:legacy-pass@media.example.invalid/logo.jpg\",\"profileImage\":\"\",\"description\":\"Synthetic fixture\",\"ctaText\":\"\",\"imprintPath\":\"/imprint\",\"privacyPath\":\"/privacy\",\"seoTitle\":\"\",\"metaDescription\":\"\",\"socialImage\":\"\"}",
+    "published": "{\"name\":\"Synthetic legacy business\",\"legalName\":\"Synthetic legacy business\",\"owner\":\"\",\"phone\":\"\",\"email\":\"\",\"street\":\"\",\"postalCode\":\"\",\"city\":\"\",\"country\":\"\",\"website\":\"https://example.invalid\",\"hoursLabel\":\"\",\"whatsapp\":\"\",\"instagram\":\"\",\"facebook\":\"\",\"logo\":\"https://legacy-user:legacy-pass@media.example.invalid/logo.jpg\",\"profileImage\":\"\",\"description\":\"Synthetic fixture\",\"ctaText\":\"\",\"imprintPath\":\"/imprint\",\"privacyPath\":\"/privacy\",\"seoTitle\":\"\",\"metaDescription\":\"\",\"socialImage\":\"\"}",
+    "updated_at": "2026-11-23T23:29:13.503Z",
+    "published_at": "2026-11-23T23:29:13.503Z"
+  }
+}

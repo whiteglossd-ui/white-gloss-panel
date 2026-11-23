@@ -33,6 +33,8 @@ export const SCHEMA=[
  ,`CREATE TABLE IF NOT EXISTS website_version_guard(id INTEGER PRIMARY KEY CHECK(id=1),ok INTEGER NOT NULL CHECK(ok=1))`
  ,`CREATE TABLE IF NOT EXISTS website_catalog_meta(id INTEGER PRIMARY KEY CHECK(id=1),revision INTEGER NOT NULL)`
  ,`INSERT OR IGNORE INTO website_catalog_meta VALUES(1,0)`
+ ,`CREATE TABLE IF NOT EXISTS website_catalog_preparation(id INTEGER PRIMARY KEY CHECK(id=1),pending INTEGER NOT NULL DEFAULT 0 CHECK(pending IN (0,1)))`
+ ,`INSERT OR IGNORE INTO website_catalog_preparation(id,pending) VALUES(1,0)`
  ,`CREATE TABLE IF NOT EXISTS website_services(id TEXT PRIMARY KEY,catalog_id TEXT UNIQUE,slug TEXT NOT NULL,version INTEGER NOT NULL,status TEXT NOT NULL,sort_order INTEGER NOT NULL,draft TEXT NOT NULL,published TEXT,updated_at TEXT NOT NULL,published_at TEXT)`
  ,`CREATE UNIQUE INDEX IF NOT EXISTS website_services_slug ON website_services(slug) WHERE status!='deleted'`
  ,`CREATE TABLE IF NOT EXISTS website_service_revisions(id INTEGER PRIMARY KEY AUTOINCREMENT,service_id TEXT NOT NULL,version INTEGER NOT NULL,kind TEXT NOT NULL,content TEXT NOT NULL,actor TEXT NOT NULL,created_at TEXT NOT NULL)`
@@ -43,4 +45,7 @@ export const SCHEMA=[
  ,`CREATE TABLE IF NOT EXISTS website_settings_revisions(id INTEGER PRIMARY KEY AUTOINCREMENT,version INTEGER NOT NULL,kind TEXT NOT NULL,content TEXT NOT NULL,actor TEXT NOT NULL,created_at TEXT NOT NULL)`
  ,`CREATE TABLE IF NOT EXISTS website_redirects(source TEXT PRIMARY KEY,target TEXT NOT NULL,created_at TEXT NOT NULL)`
  ,`CREATE TABLE IF NOT EXISTS website_publish_log(id INTEGER PRIMARY KEY AUTOINCREMENT,revision INTEGER NOT NULL,snapshot_hash TEXT NOT NULL,pushed INTEGER NOT NULL,detail TEXT NOT NULL,created_at TEXT NOT NULL)`
+ ,`CREATE TABLE IF NOT EXISTS website_publications(revision INTEGER PRIMARY KEY CHECK(revision>0),request_id TEXT NOT NULL UNIQUE,payload TEXT NOT NULL,snapshot_hash TEXT,published_at TEXT NOT NULL,state TEXT NOT NULL CHECK(state IN ('pending','failed','delivered')),active INTEGER NOT NULL DEFAULT 0 CHECK(active=0),detail TEXT NOT NULL,attempted_at TEXT,lease_token TEXT,lease_until INTEGER)`
+ ,`CREATE TRIGGER IF NOT EXISTS website_publication_payload_immutable BEFORE UPDATE OF revision,request_id,payload,published_at ON website_publications WHEN NEW.revision IS NOT OLD.revision OR NEW.request_id IS NOT OLD.request_id OR NEW.payload IS NOT OLD.payload OR NEW.published_at IS NOT OLD.published_at BEGIN SELECT RAISE(ABORT,'Eine vorbereitete Website-Fassung ist unveränderlich.'); END`
+ ,`CREATE TRIGGER IF NOT EXISTS website_publication_hash_immutable BEFORE UPDATE OF snapshot_hash ON website_publications WHEN OLD.snapshot_hash IS NOT NULL AND NEW.snapshot_hash IS NOT OLD.snapshot_hash BEGIN SELECT RAISE(ABORT,'Der Inhaltsschlüssel einer Website-Fassung ist unveränderlich.'); END`
 ];
