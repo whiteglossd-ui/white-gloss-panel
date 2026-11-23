@@ -1,0 +1,71 @@
+name: Panel checks
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: panel-checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 63d37b73c3c1d29f0acb40b5caf08e0b7739d733
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.2'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: node --check dist/server/index.js
+      - run: bash -n deploy/install-panel.sh deploy/install-hostinger-ci.sh
+      - run: bash -n deploy/panel-release.sh scripts/deploy-hostinger.sh
+      - run: python3 -B tests/panel-ssh-gateway.py
+      - run: python3 -B tests/panel-release-key.py
+      - run: sudo visudo -cf deploy/white-gloss-panel-ci.sudoers
+  browser:
+    env:
+      PANEL_DEPLOY_REPOSITORY_ID: ${{ vars.PANEL_DEPLOY_REPOSITORY_ID }}
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      options: --ipc=host
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 63d37b73c3c1d29f0acb40b5caf08e0b7739d733
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.2'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      # GitHub mounts HOME with the image user's owner; Firefox requires the
+      # existing directory to belong to the process user inside this CI container.
+      - name: Firefox-Profilverzeichnis im CI-Container vorbereiten
+        if: ${{ job.container.id != '' }}
+        run: chown "$(id -u):$(id -g)" "$HOME"
+      - run: node scripts/check-ci-browsers.mjs 1.64.1 chromium firefox webkit
+      - run: npm run test:browser
+      - name: Ausgewählte synthetische Bildschirmnachweise ausgeben
+        if: always()
+        run: node scripts/export-review-images.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: panel-browser-evidence
+          path: test-results/
+          if-no-files-found: ignore
