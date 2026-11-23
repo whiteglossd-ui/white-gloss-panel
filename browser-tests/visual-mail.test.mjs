@@ -152,6 +152,10 @@ for (const viewport of [{width: 320, height: 480}, {width: 390, height: 480}]) {
     assert.equal(await compose.locator('[name="bcc"]').inputValue(), 'archiv@example.invalid');
     await controlsFit('correction applied');
     await compose.locator('[data-mail-save-draft]').click(); await compose.waitFor({state: 'detached'});
+    // The mobile composer was opened from the folder drawer. Use its visible
+    // Drafts entry before selecting a list row behind the drawer.
+    const draftsFolder = page.locator('.cc-rail-open .cc-rail [data-mail-folder="Drafts"]');
+    if (await draftsFolder.isVisible()) await draftsFolder.click();
     await page.locator('[data-mail-draft]').click();
     assert.equal(await compose.locator('[name="orderId"]').inputValue(), order.id);
     assert.equal(await compose.locator('[name="cc"]').inputValue(), 'partner@example.invalid');
