@@ -35,6 +35,8 @@ jobs:
       - run: bash -n deploy/panel-release.sh scripts/deploy-hostinger.sh
       - run: sudo visudo -cf deploy/white-gloss-panel-ci.sudoers
   browser:
+    env:
+      PANEL_DEPLOY_REPOSITORY_ID: ${{ vars.PANEL_DEPLOY_REPOSITORY_ID }}
     runs-on: ubuntu-latest
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
@@ -69,12 +71,14 @@ jobs:
   deploy-hostinger:
     name: Hostinger panel release
     needs: [check, browser]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      vars.PANEL_RELEASE_TARGET == 'hostinger' &&
+      vars.PANEL_DEPLOY_REPOSITORY_ID != '' &&
+      vars.PANEL_DEPLOY_REPOSITORY_ID == github.repository_id
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment:
-      name: hostinger-panel
-      url: https://panel.white-gloss.de
     concurrency:
       group: hostinger-panel-production
       cancel-in-progress: false
@@ -92,6 +96,8 @@ jobs:
         run: bash scripts/deploy-hostinger.sh
         env:
           GH_TOKEN: ${{ github.token }}
+          PANEL_DEPLOY_REPOSITORY_ID: ${{ vars.PANEL_DEPLOY_REPOSITORY_ID }}
+          PANEL_RELEASE_TARGET: ${{ vars.PANEL_RELEASE_TARGET }}
           PANEL_HOSTINGER_HOST: ${{ secrets.PANEL_HOSTINGER_HOST }}
           PANEL_HOSTINGER_PORT: ${{ secrets.PANEL_HOSTINGER_PORT }}
           PANEL_HOSTINGER_SSH_KEY: ${{ secrets.PANEL_HOSTINGER_SSH_KEY }}

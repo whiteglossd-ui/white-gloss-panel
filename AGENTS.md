@@ -1,6 +1,14 @@
 # White Gloss Panel
 
-## Forgejo und Freigaben (22.11.2026)
+## GitHub und Hostinger (23.11.2026)
+
+Die Umstellung auf das neue private GitHub-Repository erfolgt gemäß
+`docs/Hostinger-Umzug.md`. Auf `main` veröffentlicht der freigeschaltete Job
+`Hostinger panel release` automatisch nach bestandenen Code- und Browserprüfungen.
+Die Einrichtung ist erst nach dem ersten erfolgreichen Release mit HTTPS-Nachweis
+abgeschlossen.
+
+## Frühere Forgejo-Regelung (22.11.2026)
 
 - `White-Gloss/white-gloss-panel` auf Forgejo ist die führende Codequelle.
   GitHub dient als Lesearchiv. Vor Änderungen offene Branches und PRs prüfen.

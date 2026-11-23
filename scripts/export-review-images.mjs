@@ -3,8 +3,9 @@
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {resolve} from 'node:path';
+import {isPanelGitHubBrowserJob} from './github-browser-ci.mjs';
 
-if(process.platform!=='linux'||process.env.GITHUB_ACTIONS!=='true'||process.env.RUNNER_OS!=='Linux'||process.env.GITHUB_REPOSITORY!=='White-Gloss/white-gloss-panel')throw Error('Bildnachweise ausschließlich aus dem echten Panel-Linux-GitHub-Prüflauf ausgeben.');
+if(!isPanelGitHubBrowserJob())throw Error('Bildnachweise ausschließlich aus dem echten Panel-Linux-GitHub-Prüflauf ausgeben.');
 const files=[
  'review-rundum-320-password.jpg',
  'review-rundum-1440-password.jpg',
