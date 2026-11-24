@@ -46,7 +46,7 @@ test('owner catalog keeps drafts private, strips the internal price and leaves o
   const published=await send('website-catalog',{action:'publish',id:current.id,version:current.version,status:'active',content:{...current.draft,summary:'Veröffentlicht'}});
   assert.equal(published.status,200);
   const body=await published.json();
-  assert.match(body.message,/veröffentlicht/);
+  assert.match(body.message,/zur Übertragung vorbereitet/);
   assert.equal(body.push.pushed,false);
   snapshot=await publicWebsiteSnapshot(env);
   assert.equal(snapshot.services.find(item=>item.catalogId==='basis').summary,'Veröffentlicht');
@@ -107,5 +107,5 @@ test('catalog writes stay behind the owner session',async t=>{
   assert.match(html,/data-service-reset=/);
   assert.equal(html.includes('Zusätzliche Keramikschichten'),false);
   assert.match(html,/id="website-catalog"/);
-  assert.match(html,/Veröffentlichen/);
+  assert.match(html,/Katalogfassung übertragen/);
 });

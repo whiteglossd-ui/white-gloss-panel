@@ -482,3 +482,39 @@ details>summary{cursor:pointer;min-height:44px;line-height:1.55;padding:10px 0;c
 .website-diff{margin:8px 0;padding-left:1.2rem}
 .website-preview{min-width:0;overflow-wrap:anywhere}
 .website-preview pre{max-height:320px;overflow:auto;white-space:pre-wrap}
+
+/* Website: confirmed delivery is separate from public activation. */
+.website-editor [hidden]{display:none!important}
+.website-editor [data-content-preview]:empty,.website-operation:empty{display:none}
+.website-publication{min-width:0;padding:20px}
+.website-publication-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:18px}
+.website-publication-heading h3{margin:0;color:var(--ink);font-size:16px}
+.website-publication-badge{max-width:100%;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--pale);color:var(--ink);font-size:11px;line-height:1.5;overflow-wrap:anywhere}
+.website-publication[data-publication-state=failed],.website-publication[data-publication-state=blocked]{border-left:3px solid var(--danger)}
+.website-publication[data-publication-state=failed] .website-publication-badge,.website-publication[data-publication-state=blocked] .website-publication-badge{color:var(--danger);background:var(--danger-bg)}
+.website-publication-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.website-publication-grid>div{min-width:0;padding:15px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.website-publication-grid span{display:block;margin-bottom:6px;color:var(--muted);font-size:11px}
+.website-publication-grid strong{display:block;color:var(--ink);font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.website-publication-grid p{margin:8px 0 0;color:var(--muted);font-size:12px;line-height:1.65}
+.website-publication-message{margin:18px 0 10px;color:var(--ink);font-size:13px;line-height:1.6}
+.website-publication-error{padding:12px 14px;border-radius:8px;background:var(--danger-bg);color:var(--danger);font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+.website-preparation-issues{display:grid;gap:10px;margin:14px 0;padding:0;list-style:none}
+.website-preparation-issues li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.website-preparation-issues li>div{min-width:0;overflow-wrap:anywhere}
+.website-preparation-issues strong{color:var(--ink);font-size:12px;line-height:1.5}
+.website-preparation-issues p{margin:5px 0 0;color:var(--danger);font-size:12px;line-height:1.6}
+.website-preparation-actions{display:flex;flex-wrap:wrap;gap:8px;min-width:0}
+.website-publication-previous{padding-top:12px;border-top:1px solid var(--line);line-height:1.6}
+.website-publication-previous strong{display:block;margin-bottom:4px}
+.website-publication-actions{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 8px}
+.website-publication-details{margin-top:16px;border-top:1px solid var(--line)}
+.website-publication-details>summary{display:list-item;min-height:44px;padding:10px 0;color:var(--muted);font-size:12px;cursor:pointer;list-style:revert}
+.website-publication-details dl{display:grid;gap:14px;margin:6px 0 0}
+.website-publication-details dt{margin-bottom:4px;color:var(--muted);font-size:11px}
+.website-publication-details dd{margin:0;color:var(--ink);font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+.website-publication-details code{white-space:normal;overflow-wrap:anywhere}
+.website-operation{margin:0;color:var(--muted);font-size:12px;line-height:1.5}
+.website-editor button,.website-publication-details>summary{min-height:44px}
+.website-editor .website-preview pre{padding:12px;border-radius:8px;background:var(--bg);font-size:12px;overflow-wrap:anywhere}
+@media(max-width:620px){.website-publication{padding:16px}.website-publication-heading{align-items:flex-start;flex-direction:column;gap:10px}.website-publication-grid{grid-template-columns:1fr;gap:10px}.website-publication-actions>button{flex:1 1 100%;white-space:normal}.website-preparation-issues li{grid-template-columns:1fr}.website-preparation-issues button{width:100%;white-space:normal}.website-editor .actions>button{flex:1 1 auto;white-space:normal}}
