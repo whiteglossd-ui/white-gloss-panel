@@ -302,6 +302,7 @@
   .cc-shell{height:calc(100vh - 196px);min-height:560px}
   @supports(height:100dvh){.cc-shell{height:calc(100dvh - 196px)}}
   .cc-main>.cc-home,.cc-main>.cc-section{flex:1;padding-right:2px}
+  .cc-main>[data-region="unified-messages"]{flex:1;min-height:0;overflow-y:auto;padding-right:2px}
 }
 @media(min-width:1400px) and (max-width:1599px){.cc-shell{grid-template-columns:206px minmax(0,1fr)}.cc-mail{grid-template-columns:minmax(290px,340px) minmax(0,1fr)}.cc-reader-actions button span{display:none}.cc-reader-actions button{padding:6px 10px}}
 @media(max-width:1399px){

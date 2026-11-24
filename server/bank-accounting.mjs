@@ -91,6 +91,7 @@ export async function syncBankAccounting(env){
   return {ok:true,checked,imported,matched,accounts:accounts.length,message:`${checked} Qonto-Umsätze geprüft, ${imported} neue oder geänderte Stände gespeichert, ${matched} eindeutige Belege zugeordnet. Keine Zahlung ausgelöst.`};
 }
 export async function bankAccountingBackground(env,now=Date.now()){
+  await env.DB.prepare("UPDATE accounting_bank_attachment_jobs SET status='UNKNOWN',detail='Vorgang unterbrochen; Qonto-Anhang vor erneutem Versuch prüfen' WHERE status='PENDING' AND at<?").bind(new Date(now-30*60000).toISOString()).run();
   const state=await env.DB.prepare('SELECT last_sync_at FROM accounting_bank_automation_state WHERE id=1').first();
   if(state&&Date.parse(state.last_sync_at)>now-6*3600000)return {skipped:true};
   try{return await syncBankAccounting(env);}catch(error){if(error instanceof AppError&&error.status===409&&/Qonto zuerst/.test(error.message))return {skipped:true};throw error;}
@@ -101,7 +102,7 @@ export function bankDocumentMatch(bank,document){
   if(bank.status!=='completed'||bank.side!=='debit'||bank.currency!=='EUR'||bank.amount_minor!==document.amount_minor||!bank.settled_at||!document.document_date)return false;
   if(!['application/pdf','image/jpeg','image/png'].includes(document.mime))return false;
   if(!['QONTO_TRANSFER','QONTO_CARD','AI_REVIEW'].includes(document.payment_path)||!['CLEANING_SUPPLIES','RENT','OTHER_EXPENSE'].includes(document.category))return false;
-  const days=Math.abs(Date.parse(bank.settled_at.slice(0,10))-Date.parse(document.document_date))/86400000;if(!Number.isFinite(days)||days>45)return false;
+  const days=(Date.parse(bank.settled_at.slice(0,10))-Date.parse(document.document_date))/86400000;if(!Number.isFinite(days)||days< -3||days>45)return false;
   const details=normalizeWords(bank.label+' '+bank.reference),partner=normalizeWords(document.partner);
   const significant=partner.split(' ').filter(word=>word.length>=5&&!['gmbh','rechnung','the','und','firma'].includes(word)),words=new Set(details.split(' '));
   return significant.length>0&&significant.every(word=>words.has(word));
