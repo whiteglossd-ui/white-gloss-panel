@@ -299,8 +299,8 @@
    ≥1400 px: drei Spalten · 1000–1399 px: Navigation als Schublade, Liste + Lesebereich
    761–999 px: eine Spalte mit Zurück-Schaltfläche · ≤760 px: Smartphone-Layout mit Vollbild-Editor. */
 @media(min-width:1000px){
-  .cc-shell{height:calc(100vh - 196px);min-height:560px}
-  @supports(height:100dvh){.cc-shell{height:calc(100dvh - 196px)}}
+  .cc-shell{height:calc(100vh - 246px);min-height:560px}
+  @supports(height:100dvh){.cc-shell{height:calc(100dvh - 246px)}}
   .cc-main>.cc-home,.cc-main>.cc-section{flex:1;padding-right:2px}
   .cc-main>[data-region="unified-messages"]{flex:1;min-height:0;overflow-y:auto;padding-right:2px}
 }
