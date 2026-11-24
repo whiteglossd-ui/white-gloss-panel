@@ -15,7 +15,7 @@ import {chatSchema,handleChat,chatBackground,CUSTOMER_CHAT_PREFIXES} from './cha
 import {portalSchema,handlePortal,handlePortalAdmin,PORTAL_PATH,PORTAL_PREFIXES} from './portal.mjs';
 import {businessPortalSchema,handleBusinessPortal,handleBusinessAdmin} from './business-portal.mjs';
 import {accountingSchema,handleAccounting} from './accounting.mjs';
-import {bankAccountingSchema,handleBankAccounting} from './bank-accounting.mjs';
+import {bankAccountingSchema,handleBankAccounting,bankAccountingBackground} from './bank-accounting.mjs';
 import {advisorSchema} from './advisor-auth.mjs';
 import {handleAdvisor} from './advisor.mjs';
 import {bookkeepingSchema} from './bookkeeping-schema.mjs';
@@ -25,6 +25,10 @@ import {assistantSchema,handleAssistant} from './assistant.mjs';
 import {agentSchema,agentMaintenance,handleAgent,handleAgentBridge} from './agent.mjs';
 import {whatsappSchema,initializeWhatsAppReview,handleWhatsApp,handleWhatsAppWebhook,processWhatsAppDocumentImports} from './whatsapp.mjs';
 import {pushSchema,handlePush,notifyOwner,revokePushSession,prunePush} from './push.mjs';
+import {appointmentReminderSchema,sendAppointmentReminders} from './appointment-reminders.mjs';
+import {reviewPendingReceipts} from './receipt-ai.mjs';
+import {sendMonthEndReminder} from './month-reminders.mjs';
+import {autoBookConfiguredMatches} from './auto-bookkeeping.mjs';
 import {releaseCommit} from './release.mjs';
 import {handleWebsiteIntake} from './website-intake.mjs';
 import {websiteReceiptSchema,ensureWebsiteReceipt,deliverWebsiteReceipts,retryWebsiteReceipt} from './website-receipts.mjs';
@@ -34,7 +38,7 @@ function errorResponse(message,status=500){return new Response(JSON.stringify({e
 export async function createApplication(env){
   const origin=new URL(env.PANEL_ORIGIN);if(origin.protocol!=='https:'||origin.origin!==env.PANEL_ORIGIN||origin.username||origin.password)throw Error('PANEL_ORIGIN muss ein eindeutiger HTTPS-Ursprung sein.');
   if(!/^[a-f0-9]{64}$/.test(env.OWNER_EMAIL_SHA256??''))throw Error('Betreiberidentität fehlt.');
-  await init(env);await orderMediaSchema(env);await authSchema(env);await calendarOAuthSchema(env);await providerSchema(env);await chatSchema(env);await portalSchema(env);await businessPortalSchema(env);await accountingSchema(env);await bankAccountingSchema(env);await advisorSchema(env);await bookkeepingSchema(env);await mailboxSchema(env);await assistantSchema(env);await agentSchema(env);await whatsappSchema(env);await pushSchema(env);
+  await init(env);await orderMediaSchema(env);await authSchema(env);await calendarOAuthSchema(env);await providerSchema(env);await chatSchema(env);await portalSchema(env);await businessPortalSchema(env);await accountingSchema(env);await bankAccountingSchema(env);await advisorSchema(env);await bookkeepingSchema(env);await mailboxSchema(env);await assistantSchema(env);await agentSchema(env);await whatsappSchema(env);await pushSchema(env);await appointmentReminderSchema(env);
   if(mcpConfig(env))await mcpSchema(env);
   await customerAuthSchema(env);await websiteReceiptSchema(env);await calendarSourcesSchema(env);
   env.websiteReceipt=order=>ensureWebsiteReceipt(env,order);
@@ -158,6 +162,11 @@ export async function maintenance(env,now=Date.now()){
     try{await deliverCustomerCodes(env,now);}catch{errors.push('Kontoeinrichtung: Versandvorbereitung fehlgeschlagen.');}
     try{errors.push(...(await providerOperations.background(env)).errors);}catch(error){errors.push('Anbieterabgleich: '+error.message);}
     try{await mailboxBackground(env);}catch(error){errors.push('Postfachabruf: '+error.message);}
+    try{await reviewPendingReceipts(env);}catch(error){errors.push('KI-Belegprüfung: '+error.message);}
+    try{await bankAccountingBackground(env,now);}catch(error){errors.push('Bankabgleich: '+error.message);}
+    try{await autoBookConfiguredMatches(env);}catch(error){errors.push('Automatische Buchung: '+error.message);}
+    try{await sendAppointmentReminders(env,new Date(now));}catch(error){errors.push('Termin-Push: '+error.message);}
+    try{await sendMonthEndReminder(env,new Date(now));}catch(error){errors.push('Monatsprüfung: '+error.message);}
     try{const imports=await processWhatsAppDocumentImports(env);if(imports.failed)errors.push('WhatsApp-Belege: '+imports.failed+' Importe fehlgeschlagen. Bitte im WhatsApp-Eingang prüfen.');}catch{errors.push('WhatsApp-Belegimporte konnten nicht geprüft werden.');}
     try{errors.push(...(await calendarSourcesBackground(env,new Date(now))).errors);}catch{errors.push('Zusätzliche Kalender konnten nicht abgeglichen werden.');}
     try{errors.push(...await chatBackground(env,now));}catch(error){errors.push('Kundenchat: '+error.message);}

@@ -3,6 +3,7 @@ import {nextStep,offerAccepted,paidCents,berlinISO} from '../src/domain.mjs';
 import {McpError} from './mcp-auth.mjs';
 import {visible,customerVisible} from './mcp-visibility.mjs';
 import {readConnections,readEmailDeliveries,checkEmailDelivery} from './mcp-delivery.mjs';
+import {ACCOUNTING_DOCUMENT_VISIBLE} from './accounting.mjs';
 const str=(v,n=300)=>typeof v==='string'?v.slice(0,n):null;
 const amount=v=>Number.isSafeInteger(v)&&v>=0?v:null;
 const common={cursor:{type:'string',maxLength:2048},q:{type:'string',maxLength:100},limit:{type:'integer',minimum:1,maximum:50},offset:{type:'integer',minimum:0,maximum:100000}};
@@ -50,7 +51,7 @@ async function orderRows(env,args,extra='1=1',extraValues=[]){
  return rows(env,`SELECT o.id,o.wg,o.status,o.version,o.data,o.updated_at FROM orders o WHERE ${visible} AND (?='' OR o.wg=?) AND (?='' OR instr(lower(o.wg),lower(?))>0 OR instr(lower(COALESCE(json_extract(o.data,'$.source.name'),'')),lower(?))>0) AND ${extra} ORDER BY o.updated_at DESC,o.id LIMIT ? OFFSET ?`,[args.wg??'',args.wg??'',args.q,args.q,args.q,...extraValues,args.limit+1,args.offset]);
 }
 async function documents(env,args){
- const result=await rows(env,`SELECT d.id,d.filename,d.mime,d.size,d.received_at,c.category,c.payment_path,c.amount_minor,c.document_date,c.partner FROM accounting_documents d LEFT JOIN accounting_classifications c ON c.id=(SELECT id FROM accounting_classifications WHERE document_id=d.id ORDER BY version DESC LIMIT 1) WHERE d.synthetic=0 AND NOT EXISTS(SELECT 1 FROM mail_attachments attachment JOIN mail_order_links link ON link.message_id=attachment.message_id JOIN orders o ON o.id=link.order_id WHERE attachment.document_id=d.id AND NOT (${visible})) AND (?='' OR instr(lower(d.filename),lower(?))>0) ORDER BY d.received_at DESC,d.id LIMIT ? OFFSET ?`,[args.q,args.q,args.limit+1,args.offset]);
+ const result=await rows(env,`SELECT d.id,d.filename,d.mime,d.size,d.received_at,c.category,c.payment_path,c.amount_minor,c.document_date,c.partner FROM accounting_documents d LEFT JOIN accounting_classifications c ON c.id=(SELECT id FROM accounting_classifications WHERE document_id=d.id ORDER BY version DESC LIMIT 1) WHERE d.synthetic=0 AND ${ACCOUNTING_DOCUMENT_VISIBLE} AND NOT EXISTS(SELECT 1 FROM mail_attachments attachment JOIN mail_order_links link ON link.message_id=attachment.message_id JOIN orders o ON o.id=link.order_id WHERE attachment.document_id=d.id AND NOT (${visible})) AND (?='' OR instr(lower(d.filename),lower(?))>0) ORDER BY d.received_at DESC,d.id LIMIT ? OFFSET ?`,[args.q,args.q,args.limit+1,args.offset]);
  return result.map(d=>({id:d.id,filename:str(d.filename),mime:d.mime,size:d.size,receivedAt:d.received_at,category:d.category??null,paymentPath:d.payment_path??null,amountCents:d.amount_minor??null,documentDate:d.document_date??null,partner:str(d.partner),missing:[...(!d.category||d.category==='UNCLEAR'?['classification']:[]),...(d.amount_minor===null?['amount']:[]),...(!d.document_date?['documentDate']:[]),...(!d.partner?['partner']:[])]}));
 }
 /** @returns {Promise<any>} */

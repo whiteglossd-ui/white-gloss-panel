@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {need,paidCents} from '../src/domain.mjs';
 import {validDay} from './accounting.mjs';
+import {ACCOUNTING_DOCUMENT_VISIBLE} from './accounting.mjs';
 import {BOOK_TOKEN} from './bookkeeping-schema.mjs';
 export const hash=value=>createHash('sha256').update(typeof value==='string'||Buffer.isBuffer(value)?value:JSON.stringify(value)).digest('hex');
 export const bankKey=r=>'bank:'+JSON.stringify([r.organization_id,r.account_iban,r.provider_id]);
@@ -12,7 +13,8 @@ export async function bookData(env){
   for(let attempt=0;attempt<3;attempt++){
     const version=await token(env);
     const orders=await rows(env,'SELECT * FROM orders WHERE synthetic=0 ORDER BY id');
-    const documents=await rows(env,`SELECT d.*,c.version,c.amount_minor,c.document_date,c.partner,c.category,c.payment_path FROM accounting_documents d LEFT JOIN accounting_classifications c ON c.id=(SELECT id FROM accounting_classifications WHERE document_id=d.id ORDER BY version DESC LIMIT 1) WHERE d.synthetic=0 ORDER BY d.id`);
+    const documents=await rows(env,`SELECT d.*,c.version,c.amount_minor,c.document_date,c.partner,c.category,c.payment_path FROM accounting_documents d LEFT JOIN accounting_classifications c ON c.id=(SELECT id FROM accounting_classifications WHERE document_id=d.id ORDER BY version DESC LIMIT 1) WHERE d.synthetic=0 AND ${ACCOUNTING_DOCUMENT_VISIBLE} ORDER BY d.id`);
+    const cash=await rows(env,'SELECT * FROM accounting_cash_entries WHERE synthetic=0 ORDER BY id');
     const bank=await rows(env,`SELECT r.*,c.version AS classification_version,c.category,c.document_id,c.note AS classification_note FROM accounting_bank_revisions r LEFT JOIN accounting_bank_classifications c ON c.id=(SELECT id FROM accounting_bank_classifications WHERE bank_revision_id=r.revision_id ORDER BY version DESC LIMIT 1) WHERE r.revision_id IN (SELECT max(revision_id) FROM accounting_bank_revisions GROUP BY organization_id,account_iban,provider_id) ORDER BY r.revision_id`);
     const resolutions=await rows(env,'SELECT * FROM book_resolutions ORDER BY id');
     const entries=(await rows(env,'SELECT * FROM book_entries ORDER BY rowid')).map(r=>({...r,data:JSON.parse(r.data)}));
@@ -26,6 +28,7 @@ export async function bookData(env){
     const sources=[],invoices=[],orderMap=new Map();
     function add(value){sources.push({...value,hash:hash(value)});}
     for(const r of documents)add({key:'document:'+r.id,kind:'document',id:r.id,label:r.filename,date:r.document_date??day(r.received_at),amount:r.amount_minor,currency:'EUR',missing:!r.document_date||!r.amount_minor,revision:r.version??0,original:r.sha256,category:r.category,paymentPath:r.payment_path});
+    for(const r of cash)add({key:'cash:'+r.id,kind:'cash',id:r.id,label:r.description,date:r.entry_date,amount:r.amount_minor,currency:'EUR',missing:false,revision:1});
     for(const r of bank){const date=day(r.settled_at);add({key:bankKey(r),kind:'bank',id:String(r.revision_id),label:r.label+' · '+r.reference,date,amount:r.amount_minor,currency:r.currency,side:r.side,status:r.status,revision:r.revision_id,account:r.account_iban,classification:r.classification_version?{version:r.classification_version,category:r.category,documentId:r.document_id,note:r.classification_note}:null,missing:r.status==='completed'&&!date});}
     for(const row of orders){
       const o={...JSON.parse(row.data),id:row.id,wg:row.wg,version:row.version,status:row.status};orderMap.set(o.id,o);

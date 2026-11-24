@@ -27,6 +27,7 @@
     "mailparser": "3.12.4",
     "nodemailer": "10.2.1",
     "pdf-lib": "1.17.1",
+    "pdfjs-dist": "5.4.394",
     "web-push": "3.6.7"
   },
   "overrides": {

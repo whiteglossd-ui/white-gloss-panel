@@ -51,6 +51,16 @@
 .cc .cc-rail-backdrop{display:none}
 .cc-compose-btn{width:100%;min-height:42px;font-size:14px}
 .cc-nav{display:grid;gap:1px}
+.cc-nav-group{min-width:0;border-top:1px solid var(--wg-rule);padding-top:4px}
+.cc-nav-group>summary{display:flex;align-items:center;justify-content:space-between;min-height:32px;padding:5px 10px;cursor:pointer;list-style:none;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--wg-subtle)}
+.cc-nav-group>summary::-webkit-details-marker{display:none}
+.cc-nav-group>summary::after{content:'⌄';font-size:17px;line-height:1;transition:transform .15s}
+.cc-nav-group[open]>summary::after{transform:rotate(180deg)}
+.cc-nav-group>summary:hover{color:var(--wg-ink)}
+.cc-nav-group>.cc-nav{padding-top:2px}
+.cc-top-tabs{display:flex;align-items:center;gap:4px;max-width:100%;overflow-x:auto}
+.cc-top-tabs button{flex:none;min-height:36px;padding:6px 10px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--wg-subtle);font-size:12px}
+.cc-top-tabs button[aria-current="page"]{border-bottom-color:var(--cc-accent);color:var(--wg-ink);font-weight:700}
 .cc-nav [data-mail-account]{min-width:0;width:100%;margin:0 0 6px}
 .cc-nav-heading{padding:0 10px 6px;font-size:10px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--wg-subtle)}
 .cc-nav-item{justify-content:flex-start!important;width:100%;min-height:36px;padding:7px 10px!important;border:0!important;border-radius:4px;background:transparent!important;color:var(--wg-copy)!important;font-size:13px!important;font-weight:400!important;text-align:left}

@@ -23,14 +23,13 @@ for(const method of ['button','cancel','close','back','navigation','removed sour
  await tick();assert.equal(f.dialog(),null);assert.equal(image.hasAttribute('src'),false);assert.equal(image.isConnected,false);
  if(f.opener.isConnected){assert.equal(f.w.document.activeElement,f.opener);f.open();assert.ok(f.dialog());}
 });
-test('PDF without a browser viewer stays in the panel with an explicit download',t=>{
- const f=fixture(t);f.open({mime:'application/pdf',name:'Rechnung.pdf'});assert.equal(f.dialog().querySelector('iframe'),null);
- const download=f.dialog().querySelector('[data-receipt-download]');assert.equal(download.target,'');assert.equal(download.download,'Rechnung.pdf');assert.equal(download.getAttribute('href'),path);assert.match(f.dialog().textContent,/keine sichere PDF-Vorschau/);
+test('PDF is rendered in the panel independent of the browser viewer and keeps an explicit download',t=>{
+ const f=fixture(t);let opened=null;f.open({mime:'application/pdf',name:'Rechnung.pdf',renderPdf:async options=>{opened=options.url;}});assert.equal(f.dialog().querySelector('iframe'),null);assert.equal(opened,path);
+ const download=f.dialog().querySelector('[data-receipt-download]');assert.equal(download.target,'');assert.equal(download.download,'Rechnung.pdf');assert.equal(download.getAttribute('href'),path);assert.match(f.dialog().textContent,/PDF-Vorschau wird geladen/);
 });
-test('PDF preview is restricted to an authenticated same-origin URL and keeps a fallback after frame load',t=>{
- const f=fixture(t,{pdfViewer:true});f.open({url:path+'?test=true',mime:'application/pdf',name:'Test.pdf'});const frame=f.dialog().querySelector('iframe');
- assert.equal(frame.getAttribute('src'),path+'?test=true&preview=1');assert.equal(frame.getAttribute('sandbox'),'allow-same-origin');assert.equal(frame.referrerPolicy,'no-referrer');
- frame.dispatchEvent(new f.w.Event('load'));assert.match(f.dialog().textContent,/Bei leerer Vorschau/);assert.ok(f.dialog().querySelector('[data-receipt-download]'));
+test('PDF preview uses the authenticated same-origin URL and aborts on close',t=>{
+ const f=fixture(t,{pdfViewer:true});let options;f.open({url:path+'?test=true',mime:'application/pdf',name:'Test.pdf',renderPdf:async input=>{options=input;}});
+ assert.equal(options.url,path+'?test=true');assert.equal(options.signal.aborted,false);f.dialog().querySelector('[data-receipt-close]').click();assert.equal(options.signal.aborted,true);
 });
 test('untrusted URLs, arbitrary paths and unsupported types cannot become a receipt viewer',t=>{
  const f=fixture(t);for(const url of ['https://evil.invalid'+path,'//evil.invalid'+path,'javascript:alert(1)','/api/settings',path+'?redirect=https://evil.invalid',path+'#script'])assert.throws(()=>f.open({url}),/Belegadresse/);

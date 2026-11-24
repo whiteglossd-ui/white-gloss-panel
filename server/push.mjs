@@ -13,7 +13,24 @@ const MESSAGES=Object.freeze({
   whatsapp:{body:'Neue WhatsApp-Nachricht im Panel.',url:'/#whatsapp'},
   mail:{body:'Neue E-Mail im Panel.',url:'/#mailbox'},
   task:{body:'Eine Aufgabe ist fällig.',url:'/#tasks'}
+  ,month:{body:'Der Monatsabschluss ist zur Prüfung bereit.',url:'/buchhaltung'}
 });
+const appointmentStages={d3:'Termin in 3 Tagen',d2:'Termin in 2 Tagen',d1:'Termin morgen',morning:'Termin heute'};
+const appointmentDate=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
+function specificMessage(kind,details){
+  if(!details||typeof details!=='object')return null;
+  if(kind==='task'&&/^[a-f0-9-]{36}$/i.test(details.id??'')){
+    const title=String(details.title??'').replace(/[\x00-\x1f\x7f]/g,' ').trim().slice(0,100);
+    if(!title)return null;
+    const wg=/^(?:WG|TEST)-[A-Z0-9-]{1,30}$/.test(details.wg??'')?' · '+details.wg:'';
+    return {body:'Aufgabe fällig: '+title+wg,url:'/#tasks',tag:'wg-task-'+details.id,kind:'task',urgent:details.important===true};
+  }
+  if(kind==='appointment'&&/^[a-f0-9-]{36}$/i.test(details.orderId??'')&&/^WG-[0-9]{6}$/.test(details.wg??'')&&appointmentStages[details.stage]&&Number.isFinite(Date.parse(details.start??''))){
+    return {body:appointmentStages[details.stage]+': '+details.wg+' · '+appointmentDate.format(new Date(details.start)),url:'/#auftrag='+details.orderId,tag:'wg-appointment-'+details.orderId+'-'+details.stage,kind:'appointment',urgent:details.stage==='morning'};
+  }
+  if(kind==='month'&&/^20\d\d-(0[1-9]|1[0-2])$/.test(details.month??''))return {body:'Monatsabschluss '+details.month+': '+Math.max(0,Math.min(9999,Number(details.problems)||0))+' offene Prüfpunkte.',url:'/buchhaltung',tag:'wg-month-'+details.month,kind:'month',urgent:false};
+  return null;
+}
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
 const json=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{...headers,'Content-Type':'application/json; charset=utf-8'}});
 const endpointHash=value=>createHash('sha256').update(value).digest('hex');
@@ -74,9 +91,9 @@ export async function prunePush(env){
   await env.DB.prepare('DELETE FROM push_subscriptions WHERE NOT EXISTS(SELECT 1 FROM auth_sessions s WHERE s.hash=session_hash)').run();
 }
 
-/** Send only a generic activity hint, never an order, person, price or message body. */
-export async function notifyOwner(env,kind){
-  const message=MESSAGES[kind];if(!message)return {sent:0,failed:0,removed:0};
+/** Appointment and task details are limited to the operator's own schedule. */
+export async function notifyOwner(env,kind,details=null){
+  const specific=specificMessage(kind,details),message=specific??MESSAGES[kind];if(!message)return {sent:0,failed:0,removed:0};
   const rows=(await env.DB.prepare('SELECT * FROM push_subscriptions ORDER BY created_at LIMIT 20').all()).results;
   if(!rows.length)return {sent:0,failed:0,removed:0};
   const config=await env.DB.prepare('SELECT * FROM push_settings WHERE id=1').first();
@@ -86,7 +103,7 @@ export async function notifyOwner(env,kind){
     await env.DB.prepare("UPDATE push_settings SET last_error='Push-Schlüssel kann nicht entschlüsselt werden. Bitte Push neu einrichten.' WHERE id=1").run();
     return {sent:0,failed:rows.length,removed:0};
   }
-  const payload=JSON.stringify({title:'White Gloss',body:message.body,url:message.url,tag:'wg-'+kind});
+  const payload=JSON.stringify({title:'White Gloss',body:message.body,url:message.url,tag:specific?.tag??'wg-'+kind,...(specific?{kind:specific.kind,urgent:specific.urgent}:{})});
   const results=await Promise.all(rows.map(async row=>{
     try{
       const subscription=JSON.parse(await unprotect(env,row.subscription_sealed));

@@ -1,6 +1,6 @@
 // Service worker of the Vor-Ort app: keeps only the program files for poor reception.
 // Customer data, API answers and sign-in pages are never stored.
-const CACHE='wg-vor-ort-v7';
+const CACHE='wg-vor-ort-v8';
 const SHELL=['/vor-ort','/theme.js','/tokens.css','/style.css','/brand.css','/surface.css','/motion.js','/barlow-latin.woff2','/barlow-latin-medium.woff2','/barlow-latin-semibold.woff2','/vor-ort.js','/device.js','/dilution.js','/protocol-form.js','/protocol-photos.js','/signature.js','/pricing.js','/catalog.mjs','/assessment.mjs','/handover.mjs','/terms.js','/manifest.webmanifest','/icon-192.png'];
 // Installation succeeds only with a complete shell; otherwise the previous worker and cache stay in use.
 self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE+'-install').then(async staging=>{await Promise.all(SHELL.map(async url=>{const response=await fetch(url,{credentials:'same-origin',redirect:'manual'});if(!response.ok||response.redirected||response.type!=='basic')throw Error('Programmdatei fehlt: '+url);await staging.put(url,response);}));const cache=await caches.open(CACHE);for(const request of await staging.keys())await cache.put(request,await staging.match(request));await caches.delete(CACHE+'-install');}).then(()=>self.skipWaiting()));});
@@ -13,14 +13,19 @@ self.addEventListener('fetch',event=>{
 });
 self.addEventListener('push',event=>{
   let data={};try{data=event.data?.json()??{};}catch{return;}
-  const allowed={'/#requests':'Neue Website-Anfrage im Panel.','/#chat':'Neue Kundennachricht im Panel.','/#whatsapp':'Neue WhatsApp-Nachricht im Panel.','/#mailbox':'Neue E-Mail im Panel.','/#tasks':'Eine Aufgabe ist fällig.'};
-  if(data.title!=='White Gloss'||data.body!==allowed[data.url])return;
-  const alarm=data.url==='/#tasks';
-  event.waitUntil(self.registration.showNotification(data.title,{body:data.body,icon:'/icon-192.png',badge:'/icon-192.png',tag:typeof data.tag==='string'&&/^wg-[a-z]+$/.test(data.tag)?data.tag:'wg-activity',requireInteraction:alarm,vibrate:alarm?[300,120,300,120,500]:undefined,data:{url:data.url}}));
+  const allowed={'/#requests':'Neue Website-Anfrage im Panel.','/#chat':'Neue Kundennachricht im Panel.','/#whatsapp':'Neue WhatsApp-Nachricht im Panel.','/#mailbox':'Neue E-Mail im Panel.','/#tasks':'Eine Aufgabe ist fällig.','/buchhaltung':'Der Monatsabschluss ist zur Prüfung bereit.'};
+  const appointment=data.kind==='appointment'&&/^\/#auftrag=[a-f0-9-]{36}$/i.test(data.url??'')&&/^Termin (?:in [23] Tagen|morgen|heute): WG-[0-9]{6} · .{10,40}$/.test(data.body??'')&&/^wg-appointment-[a-f0-9-]{36}-(?:d[123]|morning)$/i.test(data.tag??'');
+  const task=data.kind==='task'&&data.url==='/#tasks'&&/^Aufgabe fällig: [^\x00-\x1f\x7f]{1,145}$/.test(data.body??'')&&/^wg-task-[a-f0-9-]{36}$/i.test(data.tag??'');
+  const month=data.kind==='month'&&data.url==='/buchhaltung'&&/^Monatsabschluss 20\d\d-(?:0[1-9]|1[0-2]): \d{1,4} offene Prüfpunkte\.$/.test(data.body??'')&&/^wg-month-20\d\d-(?:0[1-9]|1[0-2])$/.test(data.tag??'');
+  if(data.title!=='White Gloss'||!(appointment||task||month||data.body===allowed[data.url]))return;
+  const alarm=data.urgent===true&&(appointment||task)||data.url==='/#tasks'&&!task;
+  event.waitUntil(self.registration.showNotification(data.title,{body:data.body,icon:'/icon-192.png',badge:'/icon-192.png',tag:typeof data.tag==='string'&&/^wg-[a-z0-9-]{1,90}$/i.test(data.tag)?data.tag:'wg-activity',requireInteraction:alarm,vibrate:alarm?[300,120,300,120,500]:undefined,data:{url:data.url}}).then(async()=>{
+    if(appointment&&alarm){const clients=await self.clients.matchAll({type:'window',includeUncontrolled:true});(clients.find(client=>client.focused)??clients[0])?.postMessage({type:'wg-appointment-alarm',tag:data.tag});}
+  }));
 });
 self.addEventListener('notificationclick',event=>{
   event.notification.close();const path=event.notification.data?.url;
-  if(!['/#requests','/#chat','/#whatsapp','/#mailbox','/#tasks'].includes(path))return;
+  if(!['/#requests','/#chat','/#whatsapp','/#mailbox','/#tasks','/buchhaltung'].includes(path)&&!/^\/#auftrag=[a-f0-9-]{36}$/i.test(path??''))return;
   const target=new URL(path,self.location.origin).href;
   event.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(async clients=>{
     for(const client of clients){if(new URL(client.url).origin===self.location.origin){await client.focus();if(client.url!==target)await client.navigate(target);return;}}
