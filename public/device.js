@@ -4,6 +4,15 @@ let installPrompt=null,installAccepted=false,installCompleted=false;
 window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();installPrompt=event;installAccepted=false;installCompleted=false;updateInstallHint();});
 window.addEventListener('appinstalled',()=>{installPrompt=null;installAccepted=false;installCompleted=true;updateInstallHint();});
 const standalone=()=>installCompleted||window.matchMedia?.('(display-mode: standalone)')?.matches||navigator.standalone===true;
+const heardAlarms=new Set();
+if(typeof navigator.serviceWorker?.addEventListener==='function')navigator.serviceWorker.addEventListener('message',event=>{
+  const data=event.data;if(data?.type!=='wg-appointment-alarm'||!/^wg-appointment-[a-f0-9-]{36}-morning$/i.test(data.tag??'')||heardAlarms.has(data.tag))return;
+  heardAlarms.add(data.tag);if(heardAlarms.size>100)heardAlarms.delete(heardAlarms.values().next().value);
+  try{const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;const context=new Audio();
+    for(const [tone,delay] of [[880,0],[880,.35],[660,.7],[880,1.15],[880,1.5],[660,1.85]]){const oscillator=context.createOscillator(),gain=context.createGain();oscillator.frequency.value=tone;gain.gain.setValueAtTime(.0001,context.currentTime+delay);gain.gain.exponentialRampToValueAtTime(.28,context.currentTime+delay+.02);gain.gain.exponentialRampToValueAtTime(.0001,context.currentTime+delay+.26);oscillator.connect(gain).connect(context.destination);oscillator.start(context.currentTime+delay);oscillator.stop(context.currentTime+delay+.28);}
+    setTimeout(()=>void context.close().catch(()=>{}),2500);
+  }catch{/* Browser may block sound until the operator interacts with this page. */}
+});
 function updateInstallHint(){
   const button=document.querySelector('#device-install'),hint=document.querySelector('#device-install-hint');if(!button||!hint)return;
   const installed=standalone();button.hidden=installed||!installPrompt||installAccepted;
@@ -20,7 +29,7 @@ function keyBytes(value){
 function keyString(buffer){return btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
 export function mountDeviceCenter(container){
   if(!container)return;
-  container.innerHTML='<details class="card sectiongap device-center"><summary><strong>App & Benachrichtigungen</strong></summary><div class="device-grid"><section><h3>Vor-Ort-App installieren</h3><p class="hint" id="device-install-hint"></p><button type="button" id="device-install" hidden>App installieren</button></section><section><h3>Betreiber-Benachrichtigungen</h3><p class="hint">Nur ein neutraler Hinweis bei neuen Website-Anfragen, E-Mails, Kundenchat- und WhatsApp-Nachrichten. Keine Kundendaten auf dem Sperrbildschirm.</p><p id="device-push-status" class="hint" role="status">Status wird geprüft …</p><div class="actions"><button type="button" id="device-push-enable">Auf diesem Gerät aktivieren</button><button type="button" id="device-push-disable" hidden>Auf diesem Gerät deaktivieren</button></div></section></div></details>';
+  container.innerHTML='<details class="card sectiongap device-center"><summary><strong>App & Benachrichtigungen</strong></summary><div class="device-grid"><section><h3>Vor-Ort-App installieren</h3><p class="hint" id="device-install-hint"></p><button type="button" id="device-install" hidden>App installieren</button></section><section><h3>Betreiber-Benachrichtigungen</h3><p class="hint">Termine zeigen WG-Nummer und Uhrzeit, Aufgaben ihren Titel. Bei E-Mails und Chats bleibt der Hinweis neutral. Auf dem Sperrbildschirm können Termin- und Aufgabendaten sichtbar sein. Den Ton gesperrter Geräte steuert das Betriebssystem.</p><p id="device-push-status" class="hint" role="status">Status wird geprüft …</p><div class="actions"><button type="button" id="device-push-enable">Auf diesem Gerät aktivieren</button><button type="button" id="device-push-disable" hidden>Auf diesem Gerät deaktivieren</button></div></section></div></details>';
   const install=container.querySelector('#device-install'),enable=container.querySelector('#device-push-enable'),disable=container.querySelector('#device-push-disable'),status=container.querySelector('#device-push-status');
   updateInstallHint();
   install.onclick=async()=>{

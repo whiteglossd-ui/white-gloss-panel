@@ -8,11 +8,12 @@ const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MIMES={'application/pdf':'pdf','image/jpeg':'jpg','image/png':'png','image/webp':'webp'};
 export const CATEGORIES=['UNCLEAR','SERVICE_INCOME','PRIVATE_CONTRIBUTION','PRIVATE_WITHDRAWAL','CLEANING_SUPPLIES','RENT','OTHER_EXPENSE','PRIVATE_PAID_EXPENSE'];
 export const PAYMENT_PATHS=['UNKNOWN','QONTO_TRANSFER','QONTO_CARD','CASH','CUSTOMER_CARD','PRIVATE','UNPAID'];
+export const ACCOUNTING_DOCUMENT_VISIBLE="NOT EXISTS(SELECT 1 FROM accounting_events hidden WHERE hidden.document_id=d.id AND hidden.action='NON_FINANCIAL')";
 // Deliberate receipt uploads remain shared; automatic email attachments need release.
 // The outer accounting_documents table must use alias d.
-export const ADVISOR_DOCUMENT_VISIBLE=`COALESCE((SELECT e.action='ADVISOR_SHARED' FROM accounting_events e
+export const ADVISOR_DOCUMENT_VISIBLE=`(${ACCOUNTING_DOCUMENT_VISIBLE} AND COALESCE((SELECT e.action='ADVISOR_SHARED' FROM accounting_events e
   WHERE e.document_id=d.id AND e.action IN ('ADVISOR_SHARED','ADVISOR_WITHHELD') ORDER BY e.id DESC LIMIT 1),
-  NOT EXISTS(SELECT 1 FROM mail_attachments ma WHERE ma.document_id=d.id))`;
+  NOT EXISTS(SELECT 1 FROM mail_attachments ma WHERE ma.document_id=d.id)))`;
 const response=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 
@@ -38,7 +39,14 @@ export async function accountingSchema(env){
     `CREATE TABLE IF NOT EXISTS accounting_events(
       id INTEGER PRIMARY KEY AUTOINCREMENT,document_id TEXT NOT NULL REFERENCES accounting_documents(id),
       at TEXT NOT NULL,actor TEXT NOT NULL,action TEXT NOT NULL,payload TEXT NOT NULL)`,
-    ...['accounting_documents','accounting_classifications','accounting_events'].flatMap(table=>[
+    `CREATE TABLE IF NOT EXISTS accounting_ai_reviews(
+      document_id TEXT PRIMARY KEY REFERENCES accounting_documents(id),status TEXT NOT NULL,
+      result_json TEXT NOT NULL DEFAULT '{}',model TEXT NOT NULL DEFAULT '',attempted_at TEXT NOT NULL)`,
+    `CREATE TABLE IF NOT EXISTS accounting_cash_entries(
+      id TEXT PRIMARY KEY,synthetic INTEGER NOT NULL,kind TEXT NOT NULL CHECK(kind='INCOME'),
+      amount_minor INTEGER NOT NULL CHECK(amount_minor>0),entry_date TEXT NOT NULL,
+      description TEXT NOT NULL,created_at TEXT NOT NULL,actor TEXT NOT NULL)`,
+    ...['accounting_documents','accounting_classifications','accounting_events','accounting_cash_entries'].flatMap(table=>[
       `CREATE TRIGGER IF NOT EXISTS no_${table}_update BEFORE UPDATE ON ${table} BEGIN SELECT RAISE(ABORT,'Buchhaltungsnachweise sind unveränderlich'); END`,
       `CREATE TRIGGER IF NOT EXISTS no_${table}_delete BEFORE DELETE ON ${table} BEGIN SELECT RAISE(ABORT,'Buchhaltungsnachweise werden nicht gelöscht'); END`
     ])
@@ -68,12 +76,28 @@ function classification(row){return row?{id:row.id,version:row.version,category:
 export async function handleAccounting(env,request,isOwner){
   const url=new URL(request.url),path=url.pathname;if(path!==ROOT&&!path.startsWith(ROOT+'/'))return null;
   need(isOwner,'Nur für den Betreiber vorgesehen.',403);
+  if(path===ROOT+'/cash'&&request.method==='GET'){
+    const synthetic=url.searchParams.get('test')==='true'?1:0;
+    const entries=(await env.DB.prepare('SELECT id,kind,amount_minor amountMinor,entry_date entryDate,description,created_at createdAt FROM accounting_cash_entries WHERE synthetic=? ORDER BY entry_date DESC,created_at DESC LIMIT 300').bind(synthetic).all()).results;
+    const orders=(await env.DB.prepare('SELECT id,wg,data FROM orders WHERE synthetic=? AND json_extract(data,\'$.trash.deletedAt\') IS NULL').bind(synthetic).all()).results;
+    const payments=orders.flatMap(row=>{const order=JSON.parse(row.data);return (order.payments??[]).filter(p=>p.method==='Bar'&&!p.cancelledAt).map(p=>({id:p.id,orderId:row.id,wg:row.wg,amountMinor:p.amountCents,entryDate:String(p.at??'').slice(0,10),description:'Barzahlung '+row.wg}));}).sort((a,b)=>b.entryDate.localeCompare(a.entryDate));
+    return response({entries,payments});
+  }
+  if(path===ROOT+'/cash'&&request.method==='POST'){
+    const input=await bodyJSON(request),synthetic=url.searchParams.get('test')==='true'?1:0;
+    need(UUID.test(input.id??''),'Vorgangs-ID fehlt.');need(input.kind==='INCOME','Nur Bareinnahmen können hier erfasst werden.');
+    const amount=Number(input.amountMinor),date=input.entryDate,description=text(input.description,500);
+    need(Number.isSafeInteger(amount)&&amount>0&&amount<=1000000000,'Betrag muss centgenau und positiv sein.');need(validDay(date),'Datum ungültig.');need(description.length>=5,'Beschreibung mit mindestens 5 Zeichen erforderlich.');
+    const existing=await env.DB.prepare('SELECT * FROM accounting_cash_entries WHERE id=?').bind(input.id).first();
+    if(existing){need(existing.synthetic===synthetic&&existing.amount_minor===amount&&existing.entry_date===date&&existing.description===description,'Vorgangs-ID wurde bereits anders verwendet.',409);return response({ok:true,id:input.id,duplicate:true});}
+    await env.DB.prepare('INSERT INTO accounting_cash_entries VALUES(?,?,?,?,?,?,?,?)').bind(input.id,synthetic,'INCOME',amount,date,description,new Date().toISOString(),'owner').run();return response({ok:true,id:input.id});
+  }
   if(request.method==='GET'&&path===ROOT){
     const synthetic=url.searchParams.get('test')==='true'?1:0;
     const profile=await env.DB.prepare('SELECT * FROM accounting_profile WHERE id=1').first();
     const docs=(await env.DB.prepare(`SELECT d.*,${ADVISOR_DOCUMENT_VISIBLE} AS advisor_shared,ma.message_id AS mail_message_id, (SELECT COUNT(*) FROM accounting_documents duplicate WHERE duplicate.sha256=d.sha256 AND duplicate.synthetic=d.synthetic) AS duplicate_count
-      FROM accounting_documents d LEFT JOIN mail_attachments ma ON ma.document_id=d.id WHERE d.synthetic=? ORDER BY d.received_at DESC LIMIT 200`).bind(synthetic).all()).results;
-    const result=[];for(const doc of docs){const last=await env.DB.prepare('SELECT * FROM accounting_classifications WHERE document_id=? ORDER BY version DESC LIMIT 1').bind(doc.id).first();result.push({id:doc.id,filename:doc.filename,mime:doc.mime,size:doc.size,sha256:doc.sha256,receivedAt:doc.received_at,source:doc.mail_message_id?'EMAIL':(await env.DB.prepare("SELECT 1 FROM accounting_events WHERE document_id=? AND actor='whatsapp' AND action='RECEIVED' LIMIT 1").bind(doc.id).first())?'WHATSAPP':doc.source,mailMessageId:doc.mail_message_id??null,advisorShared:!!doc.advisor_shared,duplicateCount:doc.duplicate_count,classification:classification(last)});}
+      FROM accounting_documents d LEFT JOIN mail_attachments ma ON ma.document_id=d.id WHERE d.synthetic=? AND ${ACCOUNTING_DOCUMENT_VISIBLE} ORDER BY d.received_at DESC LIMIT 200`).bind(synthetic).all()).results;
+    const result=[];for(const doc of docs){const last=await env.DB.prepare('SELECT * FROM accounting_classifications WHERE document_id=? ORDER BY version DESC LIMIT 1').bind(doc.id).first(),review=await env.DB.prepare('SELECT status,result_json FROM accounting_ai_reviews WHERE document_id=?').bind(doc.id).first();result.push({id:doc.id,filename:doc.filename,mime:doc.mime,size:doc.size,sha256:doc.sha256,receivedAt:doc.received_at,source:doc.mail_message_id?'EMAIL':(await env.DB.prepare("SELECT 1 FROM accounting_events WHERE document_id=? AND actor='whatsapp' AND action='RECEIVED' LIMIT 1").bind(doc.id).first())?'WHATSAPP':doc.source,mailMessageId:doc.mail_message_id??null,advisorShared:!!doc.advisor_shared,duplicateCount:doc.duplicate_count,classification:classification(last),aiReview:review?{status:review.status,...JSON.parse(review.result_json)}:null});}
     return response({profile:{legalForm:profile.legal_form,profitMethod:profile.profit_method,vatRegime:profile.vat_regime,vatTiming:profile.vat_timing,vatTimingEvidence:profile.vat_timing_evidence,reserveMode:profile.reserve_mode,reserveTargetAccountId:profile.reserve_target_account_id,reservePolicy:profile.reserve_policy,datevTarget:profile.datev_target,ownerName:profile.owner_name,vatId:profile.vat_id},documents:result});
   }
   if(request.method==='GET'&&path.startsWith(ROOT+'/document/')){

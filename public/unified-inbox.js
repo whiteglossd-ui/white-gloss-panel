@@ -20,9 +20,9 @@ export function renderUnifiedInboxList(items,{query='',filter='all'}={}){
 
 export function mountUnifiedInbox(root,{synthetic=false}={}){
   if(!root)return;
-  root.innerHTML=`<section class="unified-inbox"><header class="unified-inbox-header"><div><h1>Gemeinsamer Posteingang</h1><p>E-Mail, Kundenchat und WhatsApp nach Eingang sortiert. Zum Antworten öffnet sich der jeweilige Kanal.</p></div><button type="button" class="smallbtn" data-unified-refresh>Aktualisieren</button></header><div class="unified-inbox-controls"><label><span class="visually-hidden">Nachrichten durchsuchen</span><input type="search" data-unified-search placeholder="Name, Nachricht oder Kanal suchen"></label><label><span class="visually-hidden">Nachrichten filtern</span><select data-unified-filter><option value="all">Alle Nachrichten</option><option value="unread">Ungelesene E-Mails und Chats</option></select></label></div><p class="unified-inbox-status" data-unified-status role="status" aria-live="polite">Nachrichten werden geladen …</p><div data-unified-list></div><p class="unified-inbox-note">Der gemeinsame Eingang bündelt die letzten 50 E-Mails sowie die gespeicherten Chats und WhatsApp-Unterhaltungen. Lesestatus und Antworten bleiben im jeweiligen Kanal.</p></section>`;
+  root.innerHTML=`<section class="unified-inbox"><header class="unified-inbox-header"><div><h1>Gemeinsamer Posteingang</h1><p>E-Mail, Kundenchat und WhatsApp nach Eingang sortiert. Zum Antworten öffnet sich der jeweilige Kanal.</p></div><button type="button" class="smallbtn" data-unified-refresh>Aktualisieren</button></header><div class="unified-inbox-controls"><label><span class="visually-hidden">Nachrichten durchsuchen</span><input type="search" data-unified-search placeholder="Name, Nachricht oder Kanal suchen"></label><label><span class="visually-hidden">Nachrichten filtern</span><select data-unified-filter><option value="all">Alle Nachrichten</option><option value="unread">Ungelesene E-Mails und Chats</option></select></label></div><p class="unified-inbox-status" data-unified-status role="status" aria-live="polite">Nachrichten werden geladen …</p><div data-unified-list></div><button type="button" class="smallbtn" data-unified-more hidden>Weitere E-Mails laden</button><p class="unified-inbox-note">Lesestatus und Antworten bleiben im jeweiligen Kanal.</p></section>`;
   const list=root.querySelector('[data-unified-list]'),status=root.querySelector('[data-unified-status]');
-  let items=[];
+  let items=[],mailbox={messages:[],total:0},chats=null,whatsapp=null,loading=false;
   const draw=()=>{list.innerHTML=renderUnifiedInboxList(items,{query:root.querySelector('[data-unified-search]').value,filter:root.querySelector('[data-unified-filter]').value});};
   async function get(path){
     const response=await fetch('/api/'+path,{credentials:'same-origin'});
@@ -31,17 +31,19 @@ export function mountUnifiedInbox(root,{synthetic=false}={}){
     return result;
   }
   async function reload(){
-    const button=root.querySelector('[data-unified-refresh]');button.disabled=true;status.textContent='Nachrichten werden geladen …';status.classList.remove('error');
+    const button=root.querySelector('[data-unified-refresh]');button.disabled=true;status.textContent='Nachrichten werden geladen …';status.classList.remove('error');loading=true;
     const params=synthetic?'?test=true':'';
     const results=await Promise.allSettled([get('mailbox?folder=INBOX&limit=50'+(synthetic?'&test=true':'')),get('chats'+params),get('whatsapp'+params)]);
     const sources=['E-Mail','Kundenchat','WhatsApp'],data={mailbox:null,chats:null,whatsapp:null},errors=[];
     results.forEach((result,index)=>{if(result.status==='fulfilled')data[['mailbox','chats','whatsapp'][index]]=result.value;else errors.push(sources[index]+': '+result.reason.message);});
-    items=combineInboxData(data);draw();
-    status.textContent=errors.length?errors.join(' · '):`${items.length} Nachrichten · E-Mail ${data.mailbox?.messages?.length??0}, Kundenchat ${data.chats?.threads?.length??0}, WhatsApp ${data.whatsapp?.conversations?.length??0}`;
-    status.classList.toggle('error',errors.length>0);button.disabled=false;
+    mailbox=data.mailbox??{messages:[],total:0};chats=data.chats;whatsapp=data.whatsapp;update();
+    status.textContent=errors.length?errors.join(' · '):`${items.length} Nachrichten · E-Mail ${mailbox.messages.length} von ${mailbox.total??mailbox.messages.length}, Kundenchat ${chats?.threads?.length??0}, WhatsApp ${whatsapp?.conversations?.length??0}`;
+    status.classList.toggle('error',errors.length>0);button.disabled=false;loading=false;
   }
+  function update(){items=combineInboxData({mailbox,chats,whatsapp});draw();root.querySelector('[data-unified-more]').hidden=mailbox.messages.length>=Number(mailbox.total??mailbox.messages.length);}
+  async function more(){if(loading)return;loading=true;const button=root.querySelector('[data-unified-more]');button.disabled=true;try{const next=await get(`mailbox?folder=INBOX&limit=50&offset=${mailbox.messages.length}${synthetic?'&test=true':''}`);const known=new Set(mailbox.messages.map(item=>item.id));mailbox.messages.push(...(next.messages??[]).filter(item=>!known.has(item.id)));mailbox.total=next.total;update();status.textContent=`${items.length} Nachrichten · E-Mail ${mailbox.messages.length} von ${mailbox.total}`;}catch(error){status.textContent=error.message;status.classList.add('error');}finally{loading=false;button.disabled=false;}}
   root.addEventListener('input',event=>{if(event.target.matches('[data-unified-search]'))draw();});
   root.addEventListener('change',event=>{if(event.target.matches('[data-unified-filter]'))draw();});
-  root.addEventListener('click',event=>{if(event.target.closest('[data-unified-refresh]'))reload().catch(error=>{status.textContent=error.message;status.classList.add('error');});});
+  root.addEventListener('click',event=>{if(event.target.closest('[data-unified-more]'))more();if(event.target.closest('[data-unified-refresh]'))reload().catch(error=>{loading=false;status.textContent=error.message;status.classList.add('error');root.querySelector('[data-unified-refresh]').disabled=false;});});
   reload().catch(error=>{status.textContent=error.message;status.classList.add('error');root.querySelector('[data-unified-refresh]').disabled=false;});
 }

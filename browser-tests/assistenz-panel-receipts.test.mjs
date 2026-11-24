@@ -2,6 +2,7 @@
 // authorization and private file storage are real; every receipt is synthetic.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {PDFDocument} from 'pdf-lib';
 import {browserFixture,origin} from './harness.mjs';
 
 const matrix=[['chromium',1440],['chromium',390],['chromium',320],['firefox',390],['webkit',390]];
@@ -51,5 +52,16 @@ for(const [browserName,width] of matrix)test(`assistenz receipt preview and anal
  await p.locator('[data-accounting-refresh]').click();await p.getByText('Beleg-Inbox aktualisiert.',{exact:true}).waitFor();
  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM accounting_documents').first()).n,1,'closing and refreshing preserve the single original');
  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM accounting_classifications').first()).n,0,'a preview creates no accounting classification');
+ if(browserName==='chromium'&&width===390){
+  const pdf=await PDFDocument.create();pdf.addPage([420,595]).drawText('SYNTHETISCHER TESTBELEG',{x:40,y:500,size:20});
+  const bytes=Array.from(await pdf.save());
+  const pdfReceipt=await p.evaluate(async data=>{const response=await fetch('/api/accounting/document?name=Testbeleg.pdf',{method:'POST',headers:{'Content-Type':'application/pdf'},body:Uint8Array.from(data)});if(!response.ok)throw Error(await response.text());return response.json();},bytes);
+  await p.locator('[data-accounting-refresh]').click();
+  await p.locator(`[data-receipt-id="${pdfReceipt.id}"] [data-receipt-open]`).click();
+  const pdfPreview=p.locator('dialog.receipt-preview');await pdfPreview.locator('canvas[aria-label="PDF-Seite"]').waitFor();
+  await p.waitForFunction(()=>{const canvas=document.querySelector('dialog.receipt-preview canvas[aria-label="PDF-Seite"]');return canvas?.width>100&&canvas?.height>100&&!document.querySelector('dialog.receipt-preview [data-receipt-status]')?.textContent;});
+  assert.equal(await pdfPreview.locator('iframe').count(),0,'PDF rendering does not depend on the browser PDF plugin');
+  await pdfPreview.locator('[data-receipt-close]').first().click();
+ }
  assert.deepEqual(f.errors,[]);
 });

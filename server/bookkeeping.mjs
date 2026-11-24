@@ -5,6 +5,7 @@ import {advisorContext,advisorStillActive,advisorJSON} from './advisor-auth.mjs'
 import {bookData,hash,day,monthValid,monthView,lastResolution,lastPeriod,openMonth} from './bookkeeping-data.mjs';
 import {datevConfig,datevLine,datevFile,fiscalContains} from './datev.mjs';
 import {ADVISOR_DOCUMENT_VISIBLE} from './accounting.mjs';
+import {saveAutoRule} from './auto-bookkeeping.mjs';
 
 async function requireSharedDocuments(env,context,keys){
   if(context.isOwner)return;
@@ -109,12 +110,15 @@ export async function handleBookkeeping(env,request){
   }
   if(request.method==='GET'&&path==='/api/books'){
     const data=await bookData(env),month=url.searchParams.get('month')??day(new Date().toISOString()).slice(0,7),view=monthView(data,month);await advisorStillActive(env,context);
+    const reminder=context.isOwner?await env.DB.prepare('SELECT month,problem_count,push_status,email_status FROM book_month_reminders WHERE month=?').bind(month).first():null;
+    const autoRules=context.isOwner?(await env.DB.prepare('SELECT * FROM book_auto_rules r WHERE version=(SELECT MAX(version) FROM book_auto_rules WHERE rule_key=r.rule_key) ORDER BY rule_key').all()).results:[];
     await requireSharedDocuments(env,context,[...view.items.map(s=>s.key),...view.items.filter(s=>s.classification?.documentId).map(s=>'document:'+s.classification.documentId),...data.resolutions.filter(r=>r.month===month).map(r=>r.source_key)]);
-    return advisorJSON({isOwner:context.isOwner,version:data.version,settings:data.settings,view,invoices:data.invoices,periods:data.periods.map(p=>({id:p.id,month:p.month,kind:p.kind,sha256:p.sha256}))});
+    return advisorJSON({isOwner:context.isOwner,version:data.version,settings:data.settings,view,reminder,autoRules,invoices:data.invoices,periods:data.periods.map(p=>({id:p.id,month:p.month,kind:p.kind,sha256:p.sha256}))});
   }
   need(context.isOwner,'Freigaben, Zahlungsabgleich, Abschluss und DATEV-Einstellungen sind dem Betreiber vorbehalten.',403);need(request.method==='POST','Methode nicht erlaubt.',405);
   const input=await inputFor(env,request,16384),data=await bookData(env);need(input.version===data.version,'Ansicht ist veraltet. Bitte neu laden.',409);
   if(path==='/api/books/settings'){const config=datevConfig(input);return commit(env,data,'settings','DATEV-Einstellungen manuell bestätigt',id=>[statement(env,'INSERT INTO book_settings(command_id,data) VALUES(?,?)',id,JSON.stringify(config))]);}
+  if(path==='/api/books/auto-rule')return saveAutoRule(env,data,input);
   if(path==='/api/books/reconcile')return reconcile(env,data,input);
   if(path==='/api/books/unmatch')return unmatch(env,data,input);
   if(path==='/api/books/resolve')return resolveSource(env,data,input);

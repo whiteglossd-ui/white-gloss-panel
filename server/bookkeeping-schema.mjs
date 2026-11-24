@@ -1,6 +1,6 @@
 // Append-only accounting evidence. Existing inboxes and provider data stay intact.
 export const BOOK_TOKEN=`(SELECT count(*)||':'||coalesce(sum(version),0) FROM orders)||':'||
- (SELECT count(*) FROM accounting_documents)||':'||(SELECT count(*) FROM accounting_classifications)||':'||
+ (SELECT count(*) FROM accounting_documents)||':'||(SELECT count(*) FROM accounting_cash_entries)||':'||(SELECT count(*) FROM accounting_classifications)||':'||
  (SELECT coalesce(max(revision_id),0) FROM accounting_bank_revisions)||':'||(SELECT count(*) FROM accounting_bank_classifications)||':'||
  (SELECT count(*) FROM advisor_proposals)||':'||(SELECT count(*) FROM advisor_decisions)||':'||(SELECT count(*) FROM book_commands)`;
 export async function bookkeepingSchema(env){
@@ -14,8 +14,11 @@ export async function bookkeepingSchema(env){
     `CREATE TABLE IF NOT EXISTS book_periods(id INTEGER PRIMARY KEY AUTOINCREMENT,command_id TEXT NOT NULL REFERENCES book_commands(id),month TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('close','reopen')),snapshot TEXT NOT NULL,sha256 TEXT NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS book_exports(id TEXT PRIMARY KEY,command_id TEXT NOT NULL REFERENCES book_commands(id),period_id INTEGER NOT NULL REFERENCES book_periods(id),month TEXT NOT NULL,filename TEXT NOT NULL,bytes_base64 TEXT NOT NULL,sha256 TEXT NOT NULL,entry_count INTEGER NOT NULL,profile_hash TEXT NOT NULL,UNIQUE(period_id,profile_hash))`,
     `CREATE TABLE IF NOT EXISTS book_export_entries(entry_id TEXT PRIMARY KEY REFERENCES book_entries(id),export_id TEXT NOT NULL REFERENCES book_exports(id))`,
+    `CREATE TABLE IF NOT EXISTS book_month_reminders(month TEXT PRIMARY KEY,created_at TEXT NOT NULL,problem_count INTEGER NOT NULL,push_status TEXT NOT NULL,email_status TEXT NOT NULL,email_detail TEXT NOT NULL)`,
+    `CREATE TABLE IF NOT EXISTS book_auto_rules(id TEXT PRIMARY KEY,command_id TEXT NOT NULL REFERENCES book_commands(id),rule_key TEXT NOT NULL,version INTEGER NOT NULL,enabled INTEGER NOT NULL,side TEXT NOT NULL,account TEXT NOT NULL,counter TEXT NOT NULL,tax TEXT NOT NULL,created_at TEXT NOT NULL,UNIQUE(rule_key,version))`,
     `CREATE INDEX IF NOT EXISTS book_source ON book_resolutions(source_key,id)`,
     `CREATE INDEX IF NOT EXISTS book_month ON book_entries(month)`,
+    'DROP TRIGGER IF EXISTS book_command_guard',
     `CREATE TRIGGER IF NOT EXISTS book_command_guard BEFORE INSERT ON book_commands WHEN NEW.expected!=(${BOOK_TOKEN}) BEGIN SELECT RAISE(ABORT,'BOOK_STALE'); END`,
     // A payment which is reconciled cannot be silently changed in the old order UI.
     `CREATE TRIGGER IF NOT EXISTS book_payment_guard BEFORE UPDATE ON orders WHEN EXISTS(
@@ -26,6 +29,6 @@ export async function bookkeepingSchema(env){
         AND json_extract(p.value,'$.method')='Überweisung'))
       BEGIN SELECT RAISE(ABORT,'BOOK_PAYMENT_LOCKED'); END`
   ];
-  for(const table of ['book_commands','book_settings','book_matches','book_match_reversals','book_resolutions','book_entries','book_periods','book_exports','book_export_entries'])for(const action of ['UPDATE','DELETE'])definitions.push(`CREATE TRIGGER IF NOT EXISTS ${table}_no_${action.toLowerCase()} BEFORE ${action} ON ${table} BEGIN SELECT RAISE(ABORT,'Buchhaltungsverlauf ist unveränderlich'); END`);
+  for(const table of ['book_commands','book_settings','book_matches','book_match_reversals','book_resolutions','book_entries','book_periods','book_exports','book_export_entries','book_auto_rules'])for(const action of ['UPDATE','DELETE'])definitions.push(`CREATE TRIGGER IF NOT EXISTS ${table}_no_${action.toLowerCase()} BEFORE ${action} ON ${table} BEGIN SELECT RAISE(ABORT,'Buchhaltungsverlauf ist unveränderlich'); END`);
   await env.DB.batch(definitions.map(sql=>env.DB.prepare(sql)));
 }

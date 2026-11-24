@@ -101,7 +101,7 @@ test('uploads are validated, drafts keep Cc/Bcc/HTML/attachments and sending car
 
 test('forwarding reuses archived attachments by copy and keeps the original receipt untouched',async t=>{
   const sent=[];const f=await fixture(t,{async verifySmtp(){},async sendMail(config,message){sent.push(message);return {accepted:[message.to],rejected:[],messageId:'<fwd@example.invalid>',response:'250 accepted'};}});await smtp(f);
-  const original=await ingest(f,{subject:'Beleg',attachment:PDF});const detail=await (await f.call('/api/mailbox/message/'+original.id)).json();const attachment=detail.attachments[0];assert.ok(attachment.documentId);
+  const original=await ingest(f,{subject:'Quittung',attachment:PDF});const detail=await (await f.call('/api/mailbox/message/'+original.id)).json();const attachment=detail.attachments[0];assert.ok(attachment.documentId);
   const response=await f.call('/api/mailbox/send',{requestId:randomUUID(),to:'steuer@example.invalid',subject:'Fwd: Beleg',text:'Zur Ablage',attachments:[attachment.id],confirmed:true});assert.equal(response.status,200,await response.clone().text());
   assert.equal(sent[0].attachments[0].content.equals(PDF),true);assert.equal(sent[0].inReplyTo,undefined);
   const sentView=await (await f.call('/api/mailbox?folder=Sent')).json(),sentDetail=await (await f.call('/api/mailbox/message/'+sentView.messages[0].id)).json();assert.notEqual(sentDetail.attachments[0].id,attachment.id);assert.equal(sentDetail.attachments[0].documentId,null);

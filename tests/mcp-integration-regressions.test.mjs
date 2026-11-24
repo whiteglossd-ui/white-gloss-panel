@@ -96,10 +96,13 @@ test('accounting and document metadata cannot bypass blocked orders through link
  const f=await fixture(t);await f.seed('000001',{recordsRestriction:{status:'blocked'}});await f.seed('000002');
  f.DB.sql.exec(`CREATE TABLE accounting_documents(id TEXT PRIMARY KEY,synthetic INTEGER,filename TEXT,mime TEXT,size INTEGER,received_at TEXT);
  CREATE TABLE accounting_classifications(id TEXT,document_id TEXT,version INTEGER,category TEXT,payment_path TEXT,amount_minor INTEGER,document_date TEXT,partner TEXT);
+ CREATE TABLE accounting_events(document_id TEXT,action TEXT);
  CREATE TABLE mail_attachments(message_id TEXT,document_id TEXT);`);
  for(const [id,order] of [['blocked','000001'],['public','000002'],['unlinked',null]]){
   f.DB.sql.prepare('INSERT INTO accounting_documents VALUES(?,0,?,?,100,?)').run(id,id+'.pdf','application/pdf','2026-11-08');
   if(order){f.DB.sql.prepare('INSERT INTO mail_order_links VALUES(?,?,?,?)').run(id,order,'fixture@example.invalid','2026-11-08');f.DB.sql.prepare('INSERT INTO mail_attachments VALUES(?,?)').run(id,id);}
  }
  for(const name of ['panel_accounting','panel_documents'])assert.deepEqual((await f.read(name)).items.map(d=>d.id).sort(),['public','unlinked']);
+ f.DB.sql.prepare("INSERT INTO accounting_events VALUES('unlinked','NON_FINANCIAL')").run();
+ for(const name of ['panel_accounting','panel_documents'])assert.deepEqual((await f.read(name)).items.map(d=>d.id),['public']);
 });

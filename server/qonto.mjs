@@ -97,7 +97,7 @@ export async function qontoRequest(config, path, options = {}) {
       headers: {
         Authorization: config.qontoLogin.trim() + ":" + config.qontoKey,
         Accept: "application/json",
-        ...(requestOptions.body ? { "Content-Type": "application/json" } : {}),
+        ...(requestOptions.body && !(requestOptions.body instanceof FormData) ? { "Content-Type": "application/json" } : {}),
         ...requestOptions.headers,
       },
       redirect: "manual",

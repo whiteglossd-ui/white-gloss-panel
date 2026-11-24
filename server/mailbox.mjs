@@ -6,6 +6,8 @@ import {protect,unprotect} from '../src/worker.mjs';
 import {AppError,need,text} from '../src/domain.mjs';
 import {mailCenterSchema,centerData,changeState,createFolder,deleteFolder,saveNote,deleteNote,saveTask,setTaskDone,deleteTask,saveDraft,deleteDraft,crmLinks,threadMessages,suggestReply,listQuery,listMessages,folderCounts,crmHints,resolveAttachments,storeUpload,deleteUpload,pruneUploads,ATTACHMENT_LIMITS} from './mailbox-center.mjs';
 import {MAIL_CATEGORIES,mailCategoryCounts} from './mail-categories.mjs';
+import {financialMailAttachment} from './mail-finance.mjs';
+import {classifyPendingMail} from './mail-ai.mjs';
 import {sanitizeInboundHtml,mailDocument,mailDocumentPolicy,sanitizeComposeHtml,htmlToText,outboundHtml} from './mail-html.mjs';
 import {notifyOwner} from './push.mjs';
 
@@ -52,6 +54,11 @@ export async function mailboxSchema(env){
       document_id TEXT REFERENCES accounting_documents(id))`,
     'CREATE INDEX IF NOT EXISTS mail_attachments_message ON mail_attachments(message_id)',
     'CREATE INDEX IF NOT EXISTS mail_attachments_document ON mail_attachments(document_id)',
+    'CREATE TABLE IF NOT EXISTS mailbox_backfill(account_id INTEGER PRIMARY KEY,uid_validity TEXT NOT NULL,next_sequence INTEGER NOT NULL)',
+    `CREATE TABLE IF NOT EXISTS mail_ai_classifications(
+      message_id TEXT PRIMARY KEY REFERENCES mail_messages(id),category TEXT,status TEXT NOT NULL,
+      confidence REAL,reason TEXT NOT NULL DEFAULT '',model TEXT NOT NULL DEFAULT '',
+      attempted_at TEXT NOT NULL,completed_at TEXT)`,
     `CREATE TABLE IF NOT EXISTS mail_deliveries(
       request_id TEXT PRIMARY KEY,message_id TEXT NOT NULL REFERENCES mail_messages(id),
       status TEXT NOT NULL CHECK(status IN ('PENDING','SENT','PARTIAL','FAILED','UNKNOWN')),
@@ -81,6 +88,17 @@ export async function mailboxSchema(env){
   // Postfach gewonnene Neuaufbereitung liegt getrennt; der unveränderliche Nachweis bleibt unberührt.
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS mail_message_render(
     message_id TEXT PRIMARY KEY REFERENCES mail_messages(id),html_body TEXT,cc_json TEXT,reply_to_json TEXT,message_id_header TEXT,references_header TEXT,fetched_at TEXT NOT NULL,error TEXT)`).run();
+  // Frühere Versionen legten jede PDF ungeprüft als Beleg an. Nur eindeutig
+  // fachfremde Mailanhänge werden aus den Finanzansichten ausgeblendet;
+  // Original und Audit-Trail bleiben unverändert erhalten.
+  await env.DB.prepare(`INSERT INTO accounting_events(document_id,at,actor,action,payload)
+    SELECT d.id,?,'migration','NON_FINANCIAL','{"reason":"order_confirmation"}'
+    FROM accounting_documents d JOIN mail_attachments a ON a.document_id=d.id
+    JOIN mail_messages m ON m.id=a.message_id
+    WHERE NOT EXISTS(SELECT 1 FROM accounting_classifications c WHERE c.document_id=d.id)
+      AND NOT EXISTS(SELECT 1 FROM accounting_events e WHERE e.document_id=d.id AND e.action='NON_FINANCIAL')
+      AND (lower(a.filename) LIKE '%auftragsbestaetigung%' OR lower(a.filename) LIKE '%auftragsbestätigung%'
+        OR lower(m.subject) LIKE '%auftragsbestaetigung%' OR lower(m.subject) LIKE '%auftragsbestätigung%')`).bind(new Date().toISOString()).run();
   await mailCenterSchema(env);await mailOrderSchema(env);
 }
 
@@ -111,9 +129,12 @@ export async function ingestMessage(env,raw,locator,{synthetic=false,notify=true
   const id=randomUUID(),at=new Date().toISOString(),parsedDate=parsed.date&&Number.isFinite(parsed.date.getTime())?parsed.date.toISOString():at;
   const sender=addresses(parsed.from)[0]??{name:'',address:''},recipients=addresses(parsed.to),copies=addresses(parsed.cc),replyAddresses=addresses(parsed.replyTo);
   const messageIdHeader=/^<[^<>\s]{3,900}>$/.test(text(parsed.messageId,1000))?text(parsed.messageId,1000):null,referencesHeader=(Array.isArray(parsed.references)?parsed.references:parsed.references?[parsed.references]:[]).map(value=>text(value,900)).filter(value=>/^<[^<>\s]{3,900}>$/.test(value)).slice(-20).join(' ')||null;
+  const subject=text(parsed.subject||'(Ohne Betreff)',500);
   const attachments=(parsed.attachments??[]).map((part,index)=>{
     const content=Buffer.from(part.content??[]),mime=text(part.contentType,120).toLowerCase(),archived=validAttachment(content,mime),attachmentId=randomUUID();
-    return {id:attachmentId,filename:safeName(part.filename,'Anhang-'+(index+1)+(MIMES[mime]?'.'+MIMES[mime]:'')),mime,size:content.length,sha256:hash(content),archived,content,contentId:text(part.contentId,300),inline:Boolean(part.contentId&&/^image\/(png|jpeg|gif|webp)$/.test(mime)&&content.length<=2*1024*1024&&typeof parsed.html==='string'&&parsed.html.includes('cid:'+String(part.contentId).replace(/^<|>$/g,''))),documentId:archived?attachmentId:null};
+    const filename=safeName(part.filename,'Anhang-'+(index+1)+(MIMES[mime]?'.'+MIMES[mime]:''));
+    const inline=Boolean(part.contentId&&/^image\/(png|jpeg|gif|webp)$/.test(mime)&&content.length<=2*1024*1024&&typeof parsed.html==='string'&&parsed.html.includes('cid:'+String(part.contentId).replace(/^<|>$/g,'')));
+    return {id:attachmentId,filename,mime,size:content.length,sha256:hash(content),archived,content,contentId:text(part.contentId,300),inline,documentId:archived&&financialMailAttachment({subject,filename,inline})?attachmentId:null};
   });
   const stored=[];try{
     for(const attachment of attachments)if(attachment.archived){await env.BUCKET.put(attachment.id,attachment.content,{httpMetadata:{contentType:attachment.mime}});stored.push(attachment.id);}
@@ -123,7 +144,7 @@ export async function ingestMessage(env,raw,locator,{synthetic=false,notify=true
       VALUES(?,?,?,'INBOUND',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,2,?)`).bind(id,key,synthetic?1:0,folder,uid,uidValidity,parsed.messageId?hash(parsed.messageId):null,sender.name,sender.address,JSON.stringify(recipients),text(parsed.subject||'(Ohne Betreff)',500),text(parsed.text,200000),sanitizeInboundHtml(parsed.html,inline),parsedDate,at,JSON.stringify(copies),JSON.stringify(replyAddresses),messageIdHeader,referencesHeader,accountId)];
     for(const reference of [parsed.inReplyTo,...(Array.isArray(parsed.references)?parsed.references:[])])if(reference)statements.push(env.DB.prepare('INSERT OR IGNORE INTO mail_thread_links VALUES(?,?)').bind(id,hash(reference)));
     for(const attachment of attachments){
-      if(attachment.archived){
+      if(attachment.documentId){
         statements.push(env.DB.prepare('INSERT INTO accounting_documents VALUES(?,?,?,?,?,?,?,?)').bind(attachment.documentId,synthetic?1:0,attachment.filename,attachment.mime,attachment.sha256,attachment.size,at,'PANEL'));
         statements.push(env.DB.prepare('INSERT INTO accounting_events(document_id,at,actor,action,payload) VALUES(?,?,?,?,?)').bind(attachment.documentId,at,'email','RECEIVED',JSON.stringify({sha256:attachment.sha256,size:attachment.size,mime:attachment.mime,source:'EMAIL',mailMessageId:id})));
       }
@@ -171,7 +192,11 @@ export async function syncMailbox(env,options={}){
     try{
       const mailbox=client.mailbox;if(!mailbox)throw new AppError('IMAP-Postfachstatus fehlt.',502);
       const total=mailbox.exists,uidValidity=String(mailbox.uidValidity??'0');
-      const entries=total?await client.fetchAll(`${Math.max(1,total-49)}:*`,{uid:true,size:true,envelope:true}):[];
+      const recent=total?await client.fetchAll(`${Math.max(1,total-49)}:*`,{uid:true,size:true,envelope:true}):[];
+      const cursor=await env.DB.prepare('SELECT uid_validity,next_sequence FROM mailbox_backfill WHERE account_id=?').bind(row.id).first();
+      const next=cursor?.uid_validity===uidValidity?Math.min(total,Number(cursor.next_sequence)):Math.max(0,total-50);
+      const older=next>0?await client.fetchAll(`${Math.max(1,next-49)}:${next}`,{uid:true,size:true,envelope:true}):[];
+      const entries=[...new Map([...recent,...older].filter(item=>item.uid).map(item=>[item.uid,item])).values()];
       for(const entry of entries){
         checked++;if(!entry.uid||entry.size>MAX_MAIL){skipped++;continue;}
         if(await env.DB.prepare('SELECT id FROM mail_messages WHERE dedupe_key=?').bind(inboundKey(row.id,'INBOX',uidValidity,entry.uid)).first()){skipped++;continue;}
@@ -179,6 +204,7 @@ export async function syncMailbox(env,options={}){
         if(!message||!message.source||message.size>MAX_MAIL){skipped++;continue;}
         await ingestMessage(env,message.source,{folder:'INBOX',uid:entry.uid,uidValidity},{notify:false,accountId:row.id});imported++;
       }
+      await env.DB.prepare('INSERT INTO mailbox_backfill(account_id,uid_validity,next_sequence) VALUES(?,?,?) ON CONFLICT(account_id) DO UPDATE SET uid_validity=excluded.uid_validity,next_sequence=excluded.next_sequence').bind(row.id,uidValidity,Math.max(0,next-50)).run();
     }finally{lock.release();}
     const at=new Date().toISOString();await env.DB.prepare('UPDATE mailbox_accounts SET last_sync_at=?,last_sync_error=NULL WHERE id=? AND updated_at=?').bind(at,row.id,row.updated_at).run();
     if(imported>0)await notifyOwner(env,'mail').catch(()=>({sent:0,failed:0,removed:0}));
@@ -377,11 +403,13 @@ export async function remindDueTasks(env,now=new Date()){
   // Claim before any provider await: overlapping runs cannot emit the same reminder twice.
   await env.DB.prepare(`UPDATE mail_tasks SET reminder_state='sending',reminder_claim=?,reminder_attempt_at=?,reminder_error=NULL WHERE id IN
     (SELECT id FROM mail_tasks WHERE synthetic=0 AND done=0 AND remind=1 AND reminded_at IS NULL AND reminder_state='scheduled' AND due_date IS NOT NULL AND due_time IS NOT NULL AND (due_date<? OR (due_date=? AND due_time<=?)) ORDER BY due_date,due_time LIMIT 100)`).bind(claim,at,clock.day,clock.day,clock.time).run();
-  const due=(await env.DB.prepare("SELECT id FROM mail_tasks WHERE reminder_claim=? AND done=0 AND remind=1").bind(claim).all()).results;if(!due.length)return 0;
-  let result;try{result=await notifyOwner(env,'task');}catch{result=null;}
-  const state=result?.sent>0?'accepted':result===null?'unknown':result.failed>0?'failed':'unavailable';
-  const detail=state==='accepted'?(result.failed>0?'Mindestens ein Push-Dienst hat die Meldung angenommen; weitere Geräte konnten nicht bestätigt werden.':null):state==='failed'?'Kein Push-Dienst hat die Meldung bestätigt. Geräteverbindung prüfen und erneut vormerken.':state==='unavailable'?'Kein erreichbares Push-Gerät eingerichtet. Meldungen in den Einstellungen aktivieren und erneut vormerken.':'Push-Ergebnis ist unklar. Geräte prüfen, bevor die Erinnerung erneut vorgemerkt wird.';
-  await env.DB.prepare('UPDATE mail_tasks SET reminder_state=?,reminder_error=?,reminded_at=?,reminder_claim=NULL WHERE reminder_claim=? AND done=0 AND remind=1').bind(state,detail,state==='accepted'?at:null,claim).run();
+  const due=(await env.DB.prepare('SELECT t.id,t.title,t.important,o.wg FROM mail_tasks t LEFT JOIN orders o ON o.id=t.order_id WHERE t.reminder_claim=? AND t.done=0 AND t.remind=1').bind(claim).all()).results;if(!due.length)return 0;
+  for(const task of due){
+    let result;try{result=await notifyOwner(env,'task',{id:task.id,title:task.title,important:task.important===1,wg:task.wg});}catch{result=null;}
+    const state=result?.sent>0?'accepted':result===null?'unknown':result.failed>0?'failed':'unavailable';
+    const detail=state==='accepted'?(result.failed>0?'Mindestens ein Push-Dienst hat die Meldung angenommen; weitere Geräte konnten nicht bestätigt werden.':null):state==='failed'?'Kein Push-Dienst hat die Meldung bestätigt. Geräteverbindung prüfen und erneut vormerken.':state==='unavailable'?'Kein erreichbares Push-Gerät eingerichtet. Meldungen in den Einstellungen aktivieren und erneut vormerken.':'Push-Ergebnis ist unklar. Geräte prüfen, bevor die Erinnerung erneut vorgemerkt wird.';
+    await env.DB.prepare('UPDATE mail_tasks SET reminder_state=?,reminder_error=?,reminded_at=?,reminder_claim=NULL WHERE id=? AND reminder_claim=? AND done=0 AND remind=1').bind(state,detail,state==='accepted'?at:null,task.id,claim).run();
+  }
   return due.length;
 }
 export async function mailboxBackground(env){
@@ -393,6 +421,7 @@ export async function mailboxBackground(env){
     try{await syncMailbox(env,{automatic:true,accountId:id});}
     catch(error){errors.push(error.message);}
   }
+  await classifyPendingMail(env).catch(error=>errors.push('KI-Zuordnung: '+error.message));
   if(errors.length)throw new Error(errors.join(' / '));
   return {skipped:accounts.length===0};
 }

@@ -8,6 +8,7 @@ import {ingestMessage} from '../server/mailbox.mjs';
 
 const cases=[['invoices','Rechnung TEST-101'],['receipts','Quittung TEST-102'],['inquiries','Anfrage zur Fahrzeugaufbereitung'],['appointments','Termin fuer Freitag'],['suppliers','Bestellung Testreiniger'],['other','Persoenliche Nachricht']];
 async function rail(page){if(!(await page.locator('.cc').evaluate(element=>element.classList.contains('cc-rail-open')))&&await page.locator('[data-cc-rail]').isVisible())await page.locator('[data-cc-rail]').click();}
+async function expand(page,name){const group=page.locator(`.cc-rail [data-cc-group="${name}"]`);if(!(await group.evaluate(element=>element.open)))await group.locator('summary').click();}
 async function message(env,subject,uid,folder='INBOX'){
  const raw=Buffer.from(`From: Testkontakt <kontakt@example.invalid>\r\nTo: ${owner}\r\nSubject: ${subject}\r\nMessage-ID: <${randomUUID()}@example.invalid>\r\nDate: Mon, 16 Nov 2026 09:00:00 +0100\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nSynthetische Nachricht fuer die Browserpruefung.\r\n`);
  await ingestMessage(env,raw,{folder,uid,uidValidity:'assistenz-mail'});
@@ -26,7 +27,7 @@ for(const width of [1440,390,320])test(`assistenz separate mail categories prese
  const originalIds=await p.locator('.cc-row[data-mail-open]').evaluateAll(rows=>rows.map(row=>row.dataset.mailOpen).sort());
  assert.equal(originalIds.length,6);
  for(const [category,subject] of cases){
-  await rail(p);const entry=p.locator(`.cc-rail [data-mail-category="${category}"]`);await entry.scrollIntoViewIfNeeded();await entry.click();
+  await rail(p);await expand(p,'categories');const entry=p.locator(`.cc-rail [data-mail-category="${category}"]`);await entry.scrollIntoViewIfNeeded();await entry.click();
   await p.locator('.cc-row[data-mail-open]',{hasText:subject}).waitFor();
   assert.equal(await p.locator('.cc-row[data-mail-open]').count(),1,category+' only contains its matching message');
   assert.equal(await p.locator('.cc-row.unread').count(),1,'view selection does not mark the matching message read');

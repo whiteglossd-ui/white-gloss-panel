@@ -86,7 +86,7 @@ test('every notification the server can send is shown by the service worker and 
   // Vertrag Server <-> Service Worker: sonst verwirft das Handy den Hinweis stumm (so war es bei „Neue E-Mail“).
   const serverSource=readFileSync(new URL('../server/push.mjs',import.meta.url),'utf8');
   const messages=[...serverSource.matchAll(/(\w+):\{body:'([^']+)',url:'([^']+)'\}/g)].map(m=>({kind:m[1],body:m[2],url:m[3]}));
-  assert.deepEqual(messages.map(m=>m.kind).sort(),['chat','mail','task','website','whatsapp']);
+  assert.deepEqual(messages.map(m=>m.kind).sort(),['chat','mail','month','task','website','whatsapp']);
   for(const message of messages){
     const listeners=new Map(),shown=[];
     const client={url:origin+'/',focused:0,navigated:'',async focus(){this.focused++;},async navigate(url){this.navigated=url;}};

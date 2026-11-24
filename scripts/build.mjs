@@ -12,5 +12,7 @@ const orderTrash=readFileSync('src/order-trash.mjs','utf8').replace(/^import .*;
 writeFileSync('dist/server/index.js',company+'\n'+catalog+'\n'+websiteBaseline+'\n'+assessment+'\n'+handover+'\n'+domain+'\n'+catalogReference+'\n'+websiteCatalog+'\n'+websiteIntake+'\n'+customers+'\n'+calendar+'\n'+schema+'\n'+migration+'\n'+orderTrash+'\n'+recordCompat+'\n'+worker);
 // Every file in public/ belongs to the client (pages, scripts, styles, manifest and icons).
 for(const f of readdirSync('public'))copyFileSync('public/'+f,'dist/client/'+f);
+copyFileSync('node_modules/pdfjs-dist/build/pdf.mjs','dist/client/pdf.mjs');
+copyFileSync('node_modules/pdfjs-dist/build/pdf.worker.mjs','dist/client/pdf.worker.mjs');
 copyFileSync('src/catalog.mjs','dist/client/catalog.mjs');copyFileSync('src/assessment.mjs','dist/client/assessment.mjs');copyFileSync('src/handover.mjs','dist/client/handover.mjs');
 copyFileSync('.openai/hosting.json','dist/.openai/hosting.json');console.log('Build abgeschlossen. Kein Server gestartet.');

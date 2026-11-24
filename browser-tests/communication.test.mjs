@@ -13,6 +13,7 @@ async function noOverflow(page,label){assert.ok(await page.evaluate(()=>document
 // Liefert bei Layoutfehlern die Lage von Knopf, Lesebereich und Treffer im Testprotokoll.
 async function geometry(page,selector){return page.evaluate(selector=>{const box=element=>{if(!element)return null;const r=element.getBoundingClientRect();return {x:Math.round(r.left),y:Math.round(r.top),w:Math.round(r.width),h:Math.round(r.height),sl:element.scrollLeft,st:element.scrollTop,sw:element.scrollWidth,cw:element.clientWidth};};const target=document.querySelector(selector),rect=target?.getBoundingClientRect(),hit=rect?document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2):null;return {target:box(target),reader:box(document.querySelector('.cc-reader')),mail:box(document.querySelector('.cc-mail')),shell:box(document.querySelector('.cc-shell')),page:{x:scrollX,y:scrollY,sw:document.documentElement.scrollWidth,iw:innerWidth,ih:innerHeight},hit:hit?(hit.tagName+'.'+String(hit.className)).slice(0,80):null};},selector);}
 async function openRail(page,width){if(width<1400&&!(await page.locator('.cc').evaluate(element=>element.classList.contains('cc-rail-open'))))await page.locator('[data-cc-rail]').click();}
+async function expandRailGroup(page,name){const group=page.locator(`.cc-rail [data-cc-group="${name}"]`);if(!(await group.evaluate(element=>element.open)))await group.locator('summary').click();}
 
 for(const viewport of viewports)test(`communication center layout and mail workflow at ${viewport.width}x${viewport.height}`,async t=>{
   const f=await browserFixture(t,{viewport}),{page}=f,tag=viewport.width+'x'+viewport.height;
@@ -28,6 +29,7 @@ for(const viewport of viewports)test(`communication center layout and mail workf
   await page.evaluate(async owner=>{const response=await fetch('/api/mailbox/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:owner,displayName:'White Gloss',imapHost:'imap.example.invalid',imapPort:993,imapSecure:true,smtpHost:'smtp.example.invalid',smtpPort:465,smtpSecure:true,username:owner,password:'synthetic-browser-secret'})});if(!response.ok)throw Error(await response.text());},owner);
   await page.goto(origin+'/#mailbox');await page.locator('.cc-head h1').waitFor();await page.locator('.cc-kpi').first().waitFor();
   assert.equal((await page.locator('.cc-head h1').textContent()).trim(),'Übersicht');await noOverflow(page,'start view');
+  assert.equal(await page.locator('.cc-rail [data-cc-group="crm"]').evaluate(element=>element.open),false,'CRM starts collapsed');
   // Kennzahlen stehen linksbündig mit gleichem Einzug; auf dem Handy liegt der Kopf in einer Reihe.
   const kpis=await page.locator('.cc-kpi').evaluateAll(cards=>cards.map(card=>{const box=card.getBoundingClientRect();return [...card.children].map(child=>Math.round(child.getBoundingClientRect().left-box.left));}));
   t.diagnostic('kpi insets '+tag+' '+JSON.stringify(kpis));
@@ -86,9 +88,9 @@ await f.screenshot('communication-home-'+tag,{fullPage:false});
   await compose.locator('[data-compose-editor]').click();await page.keyboard.type('Gerne am Freitag.');await f.screenshot('communication-compose-'+tag,{fullPage:false});
   await page.locator('[data-mail-compose-close]').click();await page.locator('[data-compose-discard]').click();await compose.waitFor({state:'detached'});
 
-  for(const section of ['orders','calendar']){await openRail(page,viewport.width);await page.locator(`.cc-rail [data-cc-section="${section}"]`).click();await page.locator(section==='orders'?'.cc-order-card':'.cc-day').first().waitFor();await noOverflow(page,section);}
+  for(const section of ['orders','calendar']){await openRail(page,viewport.width);await expandRailGroup(page,'crm');await page.locator(`.cc-rail [data-cc-section="${section}"]`).click();await page.locator(section==='orders'?'.cc-order-card':'.cc-day').first().waitFor();await noOverflow(page,section);}
   await f.screenshot('communication-calendar-'+tag,{fullPage:false});
-  await openRail(page,viewport.width);await page.locator('.cc-rail [data-mail-notes]').click();await page.locator('#cc-note-body').fill('Rückruf vor Terminbestätigung');await page.locator('#mail-note-form [type="submit"]').click();
+  await openRail(page,viewport.width);await expandRailGroup(page,'email');await page.locator('.cc-rail [data-mail-notes]').click();await page.locator('#cc-note-body').fill('Rückruf vor Terminbestätigung');await page.locator('#mail-note-form [type="submit"]').click();
   const noteShown=await page.locator('.cc-note',{hasText:'Rückruf'}).waitFor({timeout:8000}).then(()=>true,()=>false);
   if(!noteShown){
     // Protokolliert Zustand von Formular, Statuszeile, Anfragen und Seitenfehlern für die Ursachenanalyse.
@@ -96,5 +98,7 @@ await f.screenshot('communication-home-'+tag,{fullPage:false});
     t.diagnostic('note diagnostics '+tag+' '+JSON.stringify({...state,requests:f.requests.filter(item=>item.path.startsWith('/api/mailbox')).slice(-8),errors:f.errors}));
   }
   assert.ok(noteShown,'saved note appears in the notes list');await noOverflow(page,'notes');
+  await page.locator('.cc-top-tabs [data-cc-section="messages"]').click();await page.locator('.unified-inbox-item').first().waitFor();
+  await page.locator('.cc-top-tabs [data-cc-section="home"]').click();await page.locator('.cc[data-section="home"] .cc-kpi').first().waitFor();
   assert.ok(!f.requests.some(item=>item.path.startsWith('/pixel')),'tracking pixel was never requested');assert.deepEqual(f.errors,[]);
 });
