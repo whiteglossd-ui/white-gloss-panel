@@ -26,22 +26,31 @@ async function saveServicePrices(env,input){
   await applyCatalogPrices(env,saved.prices);
   return saved;
 }
-async function pushWebsiteSnapshot(env,snapshot){
+async function verifiedWebsiteReceipt(response,publication){
+  if(!response.ok){await response.body?.cancel();throw new AppError('Die Website hat die Übertragung nicht bestätigt (HTTP '+response.status+'). Die gespeicherte Fassung kann erneut übertragen werden.',502);}
+  if(response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()!=='application/json'){await response.body?.cancel();throw new AppError('Die Website hat keine gültige Empfangsbestätigung geliefert. Die Fassung bleibt zur erneuten Übertragung gespeichert.',502);}
+  const raw=await response.text();
+  need(raw.length<=16384,'Die Empfangsbestätigung der Website ist zu umfangreich.',502);
+  let receipt;try{receipt=JSON.parse(raw);}catch{throw new AppError('Die Empfangsbestätigung der Website ist nicht lesbar.',502);}
+  need(receipt&&receipt.ok===true&&receipt.protocol==='white-gloss-catalog/v1'&&receipt.ready===true&&receipt.status==='ready'&&Number.isSafeInteger(receipt.revision)&&receipt.revision===publication.revision&&receipt.hash===publication.hash&&receipt.publishedAt===publication.publishedAt&&receipt.active===false,'Die Empfangsbestätigung passt nicht zur gespeicherten Fassung. Eine Übertragung wurde nicht bestätigt.',502);
+}
+async function pushWebsiteSnapshot(env,publication){
   let secret='';
   try{
     const cfg=await configuration(env,['hubKey']);
-    if(!cfg.hubKey||cfg.hubVerified!==true)return {pushed:false,detail:'Die Fassung ist im Panel veröffentlicht. Die Website behält den letzten Stand, bis der Hub-Zugang geprüft ist.'};
+    if(!cfg.hubKey||cfg.hubVerified!==true)return {pushed:false,active:false,detail:'Die Fassung ist gespeichert. Vor der Übertragung muss der Hub-Zugang geprüft sein. Die Website bleibt unverändert.'};
     secret=cfg.hubKey;
-  }catch(error){return {pushed:false,detail:error instanceof AppError?error.message:'Hub-Zugang kann nicht gelesen werden. Die Website behält die letzte gültige Fassung.'};}
-  const raw=JSON.stringify(snapshot);
+  }catch{return {pushed:false,active:false,detail:'Der Hub-Zugang kann nicht gelesen werden. Die Fassung bleibt gespeichert; die Website ist unverändert.'};}
+  const raw=publication.body;
   const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
   const signature=Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(raw)))).map(byte=>byte.toString(16).padStart(2,'0')).join('');
   try{
-    const response=await fetch('https://white-gloss.de/api/panel-catalog',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+secret,'X-White-Gloss-Snapshot':signature},body:raw,redirect:'manual',signal:AbortSignal.timeout(20000)});
-    await response.body?.cancel();
-    if(!response.ok)return {pushed:false,detail:'Die Website hat die Fassung nicht übernommen (HTTP '+response.status+'). Die letzte gültige Fassung dort bleibt aktiv.'};
-    return {pushed:true,detail:'Die Website hat die veröffentlichte Fassung übernommen.'};
-  }catch{return {pushed:false,detail:'Die Website ist nicht erreichbar. Die letzte gültige Fassung dort bleibt aktiv.'};}
+    const response=await fetch('https://white-gloss.de/api/panel-catalog',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json',Authorization:'Bearer '+secret,'X-White-Gloss-Snapshot':signature},body:raw,redirect:'manual',signal:AbortSignal.timeout(20000)});
+    await verifiedWebsiteReceipt(response,publication);
+    const readback=await fetch('https://white-gloss.de/api/panel-catalog',{method:'GET',headers:{Accept:'application/json',Authorization:'Bearer '+secret,'Cache-Control':'no-cache'},redirect:'manual',signal:AbortSignal.timeout(20000)});
+    await verifiedWebsiteReceipt(readback,publication);
+    return {pushed:true,active:false,detail:'Fassung übertragen, aber noch nicht auf der Website aktiviert.'};
+  }catch(error){return {pushed:false,active:false,detail:error instanceof AppError?error.message:'Die Übertragung konnte nicht bestätigt werden. Die gespeicherte Fassung kann unverändert erneut übertragen werden.'};}
 }
 async function settings(env){const r=await env.DB.prepare('SELECT key,value FROM settings').all();return Object.fromEntries(r.results.map(v=>[v.key,JSON.parse(v.value)]));}
 async function setting(env,key,value){await env.DB.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').bind(key,JSON.stringify(value)).run();}
