@@ -30,8 +30,6 @@ for(const viewport of viewports)test(`communication center layout and mail workf
   await page.goto(origin+'/#mailbox');await page.locator('.cc-head h1').waitFor();await page.locator('.cc-kpi').first().waitFor();
   assert.equal((await page.locator('.cc-head h1').textContent()).trim(),'Übersicht');await noOverflow(page,'start view');
   assert.equal(await page.locator('.cc-rail [data-cc-group="crm"]').evaluate(element=>element.open),false,'CRM starts collapsed');
-  await page.locator('.cc-top-tabs [data-cc-section="messages"]').click();await page.locator('.unified-inbox-item').first().waitFor();
-  await page.locator('.cc-top-tabs [data-cc-section="home"]').click();await page.locator('.cc-kpi').first().waitFor();
   // Kennzahlen stehen linksbündig mit gleichem Einzug; auf dem Handy liegt der Kopf in einer Reihe.
   const kpis=await page.locator('.cc-kpi').evaluateAll(cards=>cards.map(card=>{const box=card.getBoundingClientRect();return [...card.children].map(child=>Math.round(child.getBoundingClientRect().left-box.left));}));
   t.diagnostic('kpi insets '+tag+' '+JSON.stringify(kpis));
@@ -100,5 +98,7 @@ await f.screenshot('communication-home-'+tag,{fullPage:false});
     t.diagnostic('note diagnostics '+tag+' '+JSON.stringify({...state,requests:f.requests.filter(item=>item.path.startsWith('/api/mailbox')).slice(-8),errors:f.errors}));
   }
   assert.ok(noteShown,'saved note appears in the notes list');await noOverflow(page,'notes');
+  await page.locator('.cc-top-tabs [data-cc-section="messages"]').click();await page.locator('.unified-inbox-item').first().waitFor();
+  await page.locator('.cc-top-tabs [data-cc-section="home"]').click();await page.locator('.cc[data-section="home"] .cc-kpi').first().waitFor();
   assert.ok(!f.requests.some(item=>item.path.startsWith('/pixel')),'tracking pixel was never requested');assert.deepEqual(f.errors,[]);
 });
