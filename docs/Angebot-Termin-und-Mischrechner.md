@@ -45,4 +45,4 @@ Protokoll- und Zahlungsformularen blendet die Vor-Ort-App die neue Navigation au
 damit ein zusätzlicher Navigationsweg keine Eingaben oder Unterschriften verwirft.
 
 Codeprüfung und Veröffentlichung sind getrennt. Die Änderungen benötigen einen
-eigenen freigegebenen IONOS-Release mit anschließendem Live-Nachweis.
+geprüften Hostinger-Release mit anschließendem Live-Nachweis.

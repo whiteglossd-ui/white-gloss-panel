@@ -8,14 +8,16 @@ laufende Aufträge und Finanzen sowie ein freischaltbarer B2B-Firmenbereich die
 bestehenden Abläufe. Der Finanzbereich besitzt einen ersten Belegeingang und
 manuelle Zuordnungsentwürfe; eine vollständige Buchhaltung ist noch im Aufbau.
 
-Das eigene Panel läuft seit 22.10.2026 auf Hostinger (Details und offene Punkte: [Hostinger-Umzug](docs/Hostinger-Umzug.md)). Der alte IONOS-Server ist nur noch Rückfall. Dieses Repository enthält
-die eigenständige Laufzeit mit Anmeldung, SQLite, privatem Fotospeicher,
-Google-OAuth, Qonto-Rechnungsablauf mit Mahnwesen und Kundenbereich sowie Zeitplänen und den bisherigen privaten Sites-Worker.
-Jede Änderung benötigt einen eigenen geprüften Release und einen Live-Nachweis. Der automatische Hostinger-Releaseweg ist seit dem 03.11.2026 belegt aktiv: Ein Merge auf `main` wird nach den Prüfungen veröffentlicht (siehe Hostinger-Umzug). Geplante Verbesserungen und ihre Reihenfolge stehen in der [Roadmap](docs/Roadmap.md).
+Das produktive Panel läuft seit 22.10.2026 auf dem Hostinger-VPS. Dieses
+Repository enthält die eigenständige Laufzeit mit Anmeldung, SQLite, privatem
+Fotospeicher, Google-OAuth, Qonto-Rechnungsablauf mit Mahnwesen, Kundenbereich
+und Zeitplänen sowie den bisherigen privaten Sites-Worker. Ein Merge auf
+`main` startet den [Hostinger-Releaseweg](docs/Hostinger-Umzug.md#hostinger-releaseweg).
+Geplante Verbesserungen stehen in der [Roadmap](docs/Roadmap.md).
 
 - [Eigenes Panel](https://panel.white-gloss.de/)
 - [Bisherige private Sites-Kopie](https://white-gloss-mein-panel.info261616.chatgpt.site/)
-- [IONOS und Google Einrichtung](docs/IONOS-und-Google.md)
+- [Hostinger-Betrieb und Kalenderanbindung](docs/Hostinger-Umzug.md)
 - [Passwort, Kunden-PIN und Protokoll-PDF](docs/Passwort-PIN-und-Protokoll-PDF.md)
 - [Qonto: Rechnungen, Quittungen und Mahnwesen](docs/Qonto-Rechnungen-und-Mahnwesen.md)
 - [Vor-Ort-App, Kundenstamm und Bearbeitung](docs/Vor-Ort-App-und-Bearbeitung.md)
@@ -34,9 +36,9 @@ Jede Änderung benötigt einen eigenen geprüften Release und einen Live-Nachwei
 `src/domain.mjs` prüft den Auftragsablauf; `src/customers.mjs` führt Kunden und Fahrzeuge;
 `src/schema.mjs` definiert SQLite-Tabellen und Trigger. `public/` enthält das Panel (`index.html`)
 und die installierbare Vor-Ort-Web-App (`vor-ort.html`, `/vor-ort`). Das Build erzeugt einen Sites-Worker
-und statische Dateien; `server/start.mjs` stellt separat die IONOS-Laufzeit bereit.
+und statische Dateien; `server/start.mjs` stellt separat die eigenständige Hostinger-Laufzeit bereit.
 
-Sites nutzt seine Anmeldung, D1 und R2. Die IONOS-Laufzeit nutzt Betreiberpasswörter,
+Sites nutzt seine Anmeldung, D1 und R2. Die eigenständige Hostinger-Laufzeit nutzt Betreiberpasswörter,
 persönliche E-Mail-Bestätigung zur Einrichtung/Wiederherstellung, Kundenlinks mit
 einmaliger PIN, serverseitige Sitzungen, SQLite und private Dateien außerhalb
 des Webroots. Alle Geheimnisse liegen außerhalb des Codes. Kundendaten,
@@ -61,7 +63,7 @@ führt dieselben Prüfungen auf einem Linux-Runner aus. Für den Hauptbranch fol
 nach erfolgreichen Code- und Browserprüfungen die automatische Veröffentlichung
 über den Job `Hostinger panel release` auf dem Hostinger-VPS. Dieser Releasejob
 benötigt die einmalig eingerichteten Hostinger-Zugänge; die Prüfjobs benötigen keine
-Anbieterzugänge. Der frühere IONOS-Releasejob bleibt abgeschaltet.
+Anbieterzugänge.
 Einrichtung und Live-Nachweise: [Hostinger-Umzug](docs/Hostinger-Umzug.md#hostinger-releaseweg).
 
 **Auf dem Rechner des Betreibers darf diese White-Gloss-App unter keinen Umständen
@@ -71,20 +73,23 @@ veröffentlichten Stand.
 
 ## Betriebsstand
 
-Der Ablauf, geschützte Buchungsfotos und die manuelle Auswahl sowie Anpassung von
-Paketen, Extras und Abholung sind implementiert. Die private Sites-Veröffentlichung
-und der separate IONOS-Release müssen jeweils ihrem tatsächlich veröffentlichten
-Commit zugeordnet werden.
+Das Panel unterstützt Website-Anfragen und geschützte Buchungsfotos sowie das
+manuelle Anpassen von Paketen, Extras und Abholung. Unter `/kunde` stehen
+Kundenportal mit Status, Termin, Dokumenten, Rechnung, Chat und Anfragen für
+Zusatzleistungen bereit (siehe [Kundenportal](docs/Kundenportal.md)).
 
-Website, Resend und Google wurden in der getrennten IONOS-Installation verbunden.
-Rechnungen laufen über Qonto (Rechnung mit 7 Tagen Zahlungsziel oder Quittung, Mahnwesen, Zahlungsabgleich, Kundenbereich).
-Kunden haben unter `/kunde` ein eigenes Kundenportal mit Status, Termin, Dokumenten, Rechnung, Chat und Zusatzleistungs-Anfragen (siehe `docs/Kundenportal.md`).
-Der Qonto-Zugang und die neue IONOS-Veröffentlichung benötigen
-eigene tatsächliche Nachweise. Der unabhängige Dienst und die Timer sind installiert. Der vollständige
-historische WG-Nummernabgleich bleibt eine gesonderte Voraussetzung für echte neue
-Aufträge und Rechnungen. Betriebsdaten, Zugangsprüfungen und Freigaben gehören zur
-geschützten Installation, nicht in GitHub. Ein bestandener Test oder GitHub-Upload
-beweist weder einen neuen Live-Release noch eine tatsächliche Kundenzustellung.
+Die Hostinger-Laufzeit unterstützt die Website-Hub-Anbindung, Hostinger-Mailpostfächer,
+Resend für den Transaktionsversand, Google-Kalender-Anbindung und Qonto für
+Rechnungen, Quittungen und Zahlungsabgleich. Den tatsächlichen Verbindungsstand
+zeigt das Panel in seinen Einstellungen. Der WG-Nummernabgleich ist eine
+gesonderte Voraussetzung für neue Aufträge und Rechnungen. Das Panel führt
+Wartung und Sicherungen über eigene Timer aus. Betriebsdaten, Zugangsprüfungen
+und Freigaben gehören zur geschützten Installation.
+
+Hostinger Mail verwendet `imap.hostinger.com` mit Port 993 und
+`smtp.hostinger.com` mit Port 465, jeweils mit direktem TLS. Der Benutzername
+ist die vollständige Postfachadresse. Die [Hostinger-Anleitung](https://www.hostinger.com/support/1575756-how-to-get-email-account-configuration-details-for-hostinger-email/)
+führt die Verbindungsdaten auf.
 
 `scripts/verify-live.mjs` ist eine frühere Prüfroutine mit schreibenden synthetischen
 Aktionen. Sie darf nicht ohne gezielt erlaubten Prüfzugang und vorherige Prüfung

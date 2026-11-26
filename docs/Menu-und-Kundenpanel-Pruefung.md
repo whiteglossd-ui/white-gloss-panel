@@ -49,8 +49,8 @@ Anwendung. Es wird kein HTTP-Listener und kein Website-Server gestartet.
 Die CI speichert Browser-Screenshots als `panel-browser-evidence`.
 Die Sperre darf lokal nicht durch vorgetäuschte Umgebungsvariablen umgangen werden.
 
-Auf dem Betreiberrechner werden nur veröffentlichte IONOS-Seiten im Browser
+Auf dem Betreiberrechner werden nur auf Hostinger veröffentlichte Seiten im Browser
 geprüft. Echte Kundensignaturen, Mails, Rechnungen, Nachrichten und Uploads
 gehören nicht zur Testdurchführung. Externe Anbieter werden in den
 fachlichen Tests kontrolliert simuliert. Ein erfolgreicher Test oder PR ist
-noch kein Nachweis einer IONOS-Veröffentlichung.
+noch kein Nachweis einer Hostinger-Veröffentlichung.
