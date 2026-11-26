@@ -1,7 +1,7 @@
 # Vor-Ort-App, Kundenstamm und Bearbeitung
 
 Stand: 11. Oktober 2026. Dieser Stand beschreibt den Code. Live verfügbar ist er erst nach einem
-eigenen, freigegebenen IONOS-Release mit Live-Nachweis.
+geprüften Hostinger-Release mit Live-Nachweis.
 
 ## Vor-Ort-App (Web-App für Android)
 
@@ -40,7 +40,7 @@ Am Laptop bleibt das Panel (`/`) die vollständige Oberfläche. Beide nutzen die
   der Kunde es unterschreibt:
   - vor Ort auf dem Gerät des Betreibers, oder
   - über einen persönlichen Link `/dokument/…` (Anmeldung mit E-Mail und einmaliger PIN, wie beim
-    Angebot). Der Link kann per WhatsApp geteilt oder im IONOS-Panel per E-Mail versendet werden.
+    Angebot). Der Link kann per WhatsApp geteilt oder im Hostinger-Panel per E-Mail versendet werden.
 - Das Ersatzdokument nennt ausdrücklich, welches Dokument es ersetzt („Ersetzt das am … unterschriebene
   Dokument“). Das PDF, die Versandmail und die Kundenseite zeigen diesen Vermerk.
 - Frühere Fassungen bleiben vollständig im Verlauf erhalten. Nicht unterschriebene Dokumente sind

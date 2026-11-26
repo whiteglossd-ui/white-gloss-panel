@@ -79,7 +79,7 @@ Identitäten und simulierte Anbieterantworten. Die Oberflächen werden ohne
 Website-Server geprüft. Kein Test versendet echte Kundenmails, erzeugt echte
 Rechnungen oder verändert produktive Kundenaufträge.
 
-Ein erfolgreicher Build oder GitHub-Prüflauf belegt noch keinen IONOS-Release.
+Ein erfolgreicher Build oder GitHub-Prüflauf belegt noch keinen Hostinger-Release.
 Die Veröffentlichung erfolgt nach gesonderter Betreiberfreigabe über den
 bestehenden Panel-Installer. Danach sind aktive Release-Version, Datenbestand,
 Dienste, Backup, Datenbankintegrität und öffentlicher Zugang getrennt zu prüfen.

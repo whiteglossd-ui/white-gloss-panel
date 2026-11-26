@@ -2,7 +2,7 @@
 
 ## Einrichtung durch den Betreiber
 
-Im IONOS-Panel **Finanzen → Steuerberaterzugang verwalten** öffnen.
+Im White-Gloss-Panel **Finanzen → Steuerberaterzugang verwalten** öffnen.
 Kanzleiname und die persönliche E-Mail-Adresse der berechtigten Person selbst
 eintragen. Pro Person einen eigenen Zugang anlegen.
 

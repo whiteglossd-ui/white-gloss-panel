@@ -60,6 +60,8 @@ test('approved AI classifies old mail and checks the original invoice without se
 });
 
 test('only one exact bank/document match uploads to Qonto and configured future rule books once',async t=>{
+ // The bank fixture must remain newer than the saved auto-booking rule.
+ t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-11-23T10:00:00Z')});
  const f=await fixture(t),docId=randomUUID(),providerId=randomUUID(),bytes=Buffer.from('%PDF-1.7\nsynthetic invoice\n%%EOF');
  f.files.set(docId,{body:new Uint8Array(bytes)});
  await f.env.DB.prepare('INSERT INTO accounting_documents VALUES(?,0,?,?,?,?,?,?)').bind(docId,'Rechnung-Miete.pdf','application/pdf',createHash('sha256').update(bytes).digest('hex'),bytes.length,iso,'PANEL').run();
