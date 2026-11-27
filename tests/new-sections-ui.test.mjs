@@ -53,3 +53,12 @@ test('operator finance section distinguishes a customer receipt from an owner pr
   assert.match(ui.$('.accounting-bank-row summary').textContent,/Dienstleistung · Privatkunde/);
   assert.equal((await ui.env.DB.prepare('SELECT category FROM accounting_bank_classifications').first()).category,'SERVICE_B2C');assert.deepEqual(ui.errors,[]);
 });
+
+test('top-bar search in the document library switches to orders and returns to a mounted library',async t=>{
+  const ui=await setup(t);
+  await ui.click('.sidebar [data-view="documents"]');assert.ok(ui.$('#document-library')?.children.length,'Dokumentenansicht ist eingebunden');
+  const input=ui.$('#search');input.value='Suche';input.dispatchEvent(new ui.w.Event('input',{bubbles:true}));await ui.settle();
+  assert.equal(ui.$('.workspace').dataset.screen,'orders');assert.ok(ui.$('[data-click="searchReturn"]'));
+  await ui.click('[data-click="searchReturn"]');assert.equal(ui.$('.workspace').dataset.screen,'documents');assert.ok(ui.$('#document-library')?.children.length,'Dokumentenansicht nach Rückkehr wieder eingebunden');
+  assert.deepEqual(ui.errors,[]);
+});
