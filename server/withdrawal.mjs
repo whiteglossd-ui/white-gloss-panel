@@ -35,7 +35,7 @@ export function receiptText(w){
   return 'Hallo '+w.name+',\n\nwir bestätigen den Eingang Ihrer Widerrufserklärung.\n\nInhalt Ihrer Erklärung:\n'+STATEMENT+'\nAuftrag: '+w.wg+'\nName: '+w.name+'\nE-Mail für diese Bestätigung: '+w.contactEmail+(w.note?'\nIhre Mitteilung: '+w.note:'')+'\n\nEingang: '+berlin(w.receivedAt)+' (Ortszeit Deutschland), '+new Date(w.receivedAt).toISOString()+' (UTC)\n\nDiese E-Mail bestätigt nur den Eingang Ihrer Erklärung. Wir prüfen sie und melden uns bei Ihnen. Bitte bewahren Sie diese E-Mail auf.\n\nViele Grüße\nLars Hägele\nWhite-Gloss Detailing';
 }
 
-const page=(title,body,status=200)=>new Response('<!doctype html><html lang="de" data-area="customer"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>'+esc(title)+' · White Gloss</title><script src="/theme.js"></script><link rel="stylesheet" href="/tokens.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/kunde.css"><link rel="stylesheet" href="/surface.css"></head><body class="portal-page"><main class="portal-withdrawal-page"><h1>'+esc(title)+'</h1>'+body+'<p><a href="/kunde">Zurück zum Kundenportal</a></p></main></body></html>',{status,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
+const page=(title,body,status=200)=>new Response('<!doctype html><html lang="de" data-area="customer"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>'+esc(title)+' · White Gloss</title><script src="/theme.js"></script><link rel="stylesheet" href="/tokens.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/kunde.css"><link rel="stylesheet" href="/surface.css"><link rel="stylesheet" href="/withdrawal.css"></head><body class="portal-page"><main class="portal-withdrawal-page"><h1>'+esc(title)+'</h1>'+body+'<p><a href="/kunde">Zurück zum Kundenportal</a></p></main></body></html>',{status,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
 
 async function ownContracts(env,email){
   const rows=(await env.DB.prepare("SELECT id,wg,status,data FROM orders WHERE synthetic=0 AND lower(trim(json_extract(data,'$.source.email')))=? ORDER BY updated_at DESC LIMIT 100").bind(email).all()).results;
@@ -112,7 +112,7 @@ export async function handleWithdrawal(env,request,identity,isOwner){
     await deliverWithdrawalReceipts(env,now,id).catch(()=>null);
     return see(url,id);
   }catch(error){
-    if(error instanceof AppError)return page('Hinweis','<p>'+esc(error.message)+'</p><p><a href="'+BASE+'">Zurück zum Widerruf</a></p>',error.status??400);
+    if(error instanceof AppError)return page('Hinweis','<p role="alert">'+esc(error.message)+'</p><p><a href="'+BASE+'">Zurück zum Widerruf</a></p>',error.status??400);
     throw error;
   }
 }
