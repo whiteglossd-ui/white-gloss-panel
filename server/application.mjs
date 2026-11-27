@@ -34,7 +34,7 @@ import {releaseCommit} from './release.mjs';
 import {handleWebsiteIntake} from './website-intake.mjs';
 import {websiteReceiptSchema,ensureWebsiteReceipt,deliverWebsiteReceipts,retryWebsiteReceipt} from './website-receipts.mjs';
 import {withdrawalSchema,handleWithdrawal,deliverWithdrawalReceipts} from './withdrawal.mjs';
-import {overviewWork} from './overview-work.mjs';
+import {overviewWork,reviewWithdrawal} from './overview-work.mjs';
 import {readMailDelivery} from './mail-delivery-status.mjs';
 const lockedHeaders={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Strict-Transport-Security':'max-age=31536000','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com"};
 function errorResponse(message,status=500){return new Response(JSON.stringify({error:message}),{status,headers:{'Content-Type':'application/json'}});}
@@ -124,6 +124,11 @@ export async function createApplication(env){
         if(!isOwner)return errorResponse('Nur für den Betreiber.',403);
         if(request.method!=='GET')return errorResponse('Nur GET erlaubt.',405);
         return new Response(JSON.stringify(await overviewWork(env)),{headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
+      }
+      if(url.pathname==='/api/overview/withdrawal/review'){
+        if(!isOwner)return errorResponse('Nur für den Betreiber.',403);
+        if(request.method!=='POST')return errorResponse('Nur POST erlaubt.',405);
+        return reviewWithdrawal(env,request);
       }
       if(url.pathname.startsWith('/api/portal/business/')){const business=await handleBusinessPortal(env,request,identity,isOwner);if(business)return business;}
       if(url.pathname.startsWith('/api/portal-admin/business/')){const business=await handleBusinessAdmin(env,request,isOwner);if(business)return business;}

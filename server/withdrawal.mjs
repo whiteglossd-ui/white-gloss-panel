@@ -27,7 +27,10 @@ export async function withdrawalSchema(env){
     'CREATE UNIQUE INDEX IF NOT EXISTS portal_withdrawals_order ON portal_withdrawals(order_id)',
     "CREATE TRIGGER IF NOT EXISTS no_portal_withdrawal_delete BEFORE DELETE ON portal_withdrawals BEGIN SELECT RAISE(ABORT,'Widerrufserklärungen werden nicht gelöscht'); END",
     "CREATE TRIGGER IF NOT EXISTS no_portal_withdrawal_update BEFORE UPDATE ON portal_withdrawals BEGIN SELECT RAISE(ABORT,'Widerrufserklärungen werden nicht geändert'); END",
-    "CREATE TABLE IF NOT EXISTS portal_withdrawal_receipts(withdrawal_id TEXT PRIMARY KEY,recipient TEXT NOT NULL,payload TEXT,state TEXT NOT NULL DEFAULT 'queued',detail TEXT NOT NULL DEFAULT '',provider_id TEXT,first_attempt_at INTEGER,next_attempt_at INTEGER NOT NULL,lease_until INTEGER NOT NULL DEFAULT 0,attempts INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL)"
+    "CREATE TABLE IF NOT EXISTS portal_withdrawal_receipts(withdrawal_id TEXT PRIMARY KEY,recipient TEXT NOT NULL,payload TEXT,state TEXT NOT NULL DEFAULT 'queued',detail TEXT NOT NULL DEFAULT '',provider_id TEXT,first_attempt_at INTEGER,next_attempt_at INTEGER NOT NULL,lease_until INTEGER NOT NULL DEFAULT 0,attempts INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL)",
+    'CREATE TABLE IF NOT EXISTS portal_withdrawal_reviews(withdrawal_id TEXT PRIMARY KEY REFERENCES portal_withdrawals(id),reviewed_at TEXT NOT NULL,actor TEXT NOT NULL)',
+    "CREATE TRIGGER IF NOT EXISTS no_portal_withdrawal_review_delete BEFORE DELETE ON portal_withdrawal_reviews BEGIN SELECT RAISE(ABORT,'Widerrufsprüfungen werden nicht gelöscht'); END",
+    "CREATE TRIGGER IF NOT EXISTS no_portal_withdrawal_review_update BEFORE UPDATE ON portal_withdrawal_reviews BEGIN SELECT RAISE(ABORT,'Widerrufsprüfungen werden nicht geändert'); END"
   ].map(sql=>env.DB.prepare(sql)));
 }
 

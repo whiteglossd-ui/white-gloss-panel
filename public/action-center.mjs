@@ -91,7 +91,7 @@ function requestItems(requests, synthetic) {
 
 function financeItems(finance,synthetic){
   if(synthetic||!finance)return [];
-  const withdrawals=(finance.withdrawals??[]).map(row=>({id:'withdrawal:'+row.id,kind:'withdrawal',level:'today',orderId:row.orderId,view:null,tab:'source',label:'Widerruf prüfen',title:row.wg+' · '+row.name,detail:'Eingegangen: '+new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',dateStyle:'short',timeStyle:'short'}).format(new Date(row.receivedAt)),sort:''}));
+  const withdrawals=(finance.withdrawals??[]).map(row=>({id:'withdrawal:'+row.id,withdrawalId:row.id,kind:'withdrawal',level:'today',orderId:row.orderId,view:null,tab:'source',label:'Widerruf prüfen',title:row.wg+' · '+row.name,detail:'Eingegangen: '+new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',dateStyle:'short',timeStyle:'short'}).format(new Date(row.receivedAt)),sort:''}));
   const dunning=(finance.dunning??[]).map(row=>({id:'dunning:'+row.orderId,kind:'dunning',level:'overdue',orderId:row.orderId,view:null,tab:'payment',label:'Mahnstufe fällig · '+row.label,title:row.wg+' · '+row.name,detail:'Fällig seit '+germanDay(row.on)+' · nur zur Prüfung',sort:row.on}));
   return [...withdrawals,...dunning];
 }

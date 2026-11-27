@@ -18,4 +18,12 @@ test('Betreiberübersicht liest fällige Mahnstufen und Widerrufe, ohne zu verse
   assert.equal(result.withdrawals[0].id,id);assert.equal((await env.DB.prepare('SELECT COUNT(*) n FROM jobs').first()).n,0);
   assert.notEqual(result.dunning[0].orderId,paid.id);
   assert.equal((await app.fetch(new Request(origin+'/api/overview/work'))).status,401);
+  const review=()=>app.fetch(new Request(origin+'/api/overview/withdrawal/review',{method:'POST',headers:{cookie:'__Host-wg-session='+raw,origin,'content-type':'application/json'},body:JSON.stringify({id})}));
+  assert.equal((await app.fetch(new Request(origin+'/api/overview/withdrawal/review',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({id})}))).status,401);
+  assert.equal((await review()).status,200);
+  assert.equal((await review()).status,200);
+  const after=await (await app.fetch(new Request(origin+'/api/overview/work',{headers:{cookie:'__Host-wg-session='+raw}}))).json();
+  assert.deepEqual(after.withdrawals,[]);
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) n FROM portal_withdrawals WHERE id=?').bind(id).first()).n,1);
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) n FROM portal_withdrawal_reviews WHERE withdrawal_id=?').bind(id).first()).n,1);
 });
