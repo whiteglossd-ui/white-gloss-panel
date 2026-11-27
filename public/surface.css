@@ -76,7 +76,7 @@ button:active,a.button:active{transform:scale(.97);transition:transform 100ms ea
 
 /* Druck und PDF-Ansichten immer hell auf Weiß */
 @media print{
-  :root,:root[data-theme]{
+  :root:not([data-theme="dark"]),:root[data-theme="dark"]{
     --bg:#ffffff;--surface:#ffffff;--elevated:#f1f1ef;--fg:#14181d;--muted:#4a525c;
     --accent:#1b2530;--on-accent:#ffffff;--gold:#7a5f26;--line:rgba(20,24,29,.25);
     --glass:#ffffff;--shadow-1:none;--shadow-2:none;--shadow-ink:transparent;
