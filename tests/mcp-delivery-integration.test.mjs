@@ -48,7 +48,7 @@ async function fixture(t){
 test('real OAuth MCP exposes read diagnostics while preserving profile, business data and existing dashboard',async t=>{
  const f=await fixture(t);await f.configure();
  const tools=(await (await f.rpc('tools/list')).json()).result.tools;
- assert.equal(tools.length,15);for(const tool of tools){assert.equal(tool.annotations.readOnlyHint,true);assert.equal(tool.annotations.destructiveHint,false);assert.deepEqual(tool.securitySchemes,[{type:'oauth2',scopes:['panel:read']}]);}
+ assert.equal(tools.length,18);for(const tool of tools){assert.equal(tool.annotations.readOnlyHint,true);assert.equal(tool.annotations.destructiveHint,false);assert.deepEqual(tool.securitySchemes,[{type:'oauth2',scopes:['panel:read']}]);}
  assert.deepEqual(tools.filter(tool=>tool.annotations.openWorldHint).map(tool=>tool.name),['panel_email_delivery_check']);
  const before=f.snapshot(),connections=await f.call('panel_connections'),dashboard=await f.call('panel_dashboard');
  assert.equal(connections.source,'stored-panel-configuration');assert.equal(connections.mode,'read-only');

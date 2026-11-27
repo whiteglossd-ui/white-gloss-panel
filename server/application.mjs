@@ -23,6 +23,7 @@ import {handleBookkeeping} from './bookkeeping.mjs';
 import {mailboxSchema,handleMailbox,mailboxBackground} from './mailbox.mjs';
 import {assistantSchema,handleAssistant} from './assistant.mjs';
 import {agentSchema,agentMaintenance,handleAgent,handleAgentBridge} from './agent.mjs';
+import {agentDraftSchema,handleAgentDraftBridge,handleAgentDraftOwner} from './agent-drafts.mjs';
 import {whatsappSchema,initializeWhatsAppReview,handleWhatsApp,handleWhatsAppWebhook,processWhatsAppDocumentImports} from './whatsapp.mjs';
 import {pushSchema,handlePush,notifyOwner,revokePushSession,prunePush} from './push.mjs';
 import {appointmentReminderSchema,sendAppointmentReminders} from './appointment-reminders.mjs';
@@ -33,6 +34,7 @@ import {releaseCommit} from './release.mjs';
 import {handleWebsiteIntake} from './website-intake.mjs';
 import {websiteReceiptSchema,ensureWebsiteReceipt,deliverWebsiteReceipts,retryWebsiteReceipt} from './website-receipts.mjs';
 import {withdrawalSchema,handleWithdrawal,deliverWithdrawalReceipts} from './withdrawal.mjs';
+import {overviewWork} from './overview-work.mjs';
 import {readMailDelivery} from './mail-delivery-status.mjs';
 const lockedHeaders={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Strict-Transport-Security':'max-age=31536000','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com"};
 function errorResponse(message,status=500){return new Response(JSON.stringify({error:message}),{status,headers:{'Content-Type':'application/json'}});}
@@ -41,7 +43,7 @@ export async function createApplication(env){
   if(!/^[a-f0-9]{64}$/.test(env.OWNER_EMAIL_SHA256??''))throw Error('Betreiberidentität fehlt.');
   await init(env);await orderMediaSchema(env);await authSchema(env);await calendarOAuthSchema(env);await providerSchema(env);await chatSchema(env);await portalSchema(env);await businessPortalSchema(env);await accountingSchema(env);await bankAccountingSchema(env);await advisorSchema(env);await bookkeepingSchema(env);await mailboxSchema(env);await assistantSchema(env);await agentSchema(env);await whatsappSchema(env);await pushSchema(env);await appointmentReminderSchema(env);
   if(mcpConfig(env))await mcpSchema(env);
-  await customerAuthSchema(env);await websiteReceiptSchema(env);await withdrawalSchema(env);await calendarSourcesSchema(env);
+  await customerAuthSchema(env);await websiteReceiptSchema(env);await withdrawalSchema(env);await agentDraftSchema(env);await calendarSourcesSchema(env);
   env.websiteReceipt=order=>ensureWebsiteReceipt(env,order);
   await initializeWhatsAppReview(env);
   env.CUSTOMER_ACCESS_APPROVED='true';env.STANDALONE_AUTH='true';env.operations=Object.create(providerOperations);env.operations.ownerActivity=notifyOwner;
@@ -74,6 +76,7 @@ export async function createApplication(env){
       if(request.method==='POST'&&url.pathname==='/auth/logout'){const result=await logout(env,request);if(result.status===200)await revokePushSession(env,digest((request.headers.get('cookie')??'').split(';').map(x=>x.trim()).find(x=>x.startsWith('__Host-wg-session='))?.slice(18)??''));return result;}
       if(url.pathname==='/api/whatsapp/webhook')return await handleWhatsAppWebhook(env,request);
       if(url.pathname==='/api/agent-bridge'||url.pathname.startsWith('/api/agent-bridge/'))return await handleAgentBridge(env,request);
+      if(url.pathname==='/api/agent-draft-bridge')return await handleAgentDraftBridge(env,request);
       const books=await handleBookkeeping(env,request);if(books)return books;
       const advisor=await handleAdvisor(env,request);if(advisor)return advisor;
       const identity=await sessionIdentity(env,request);
@@ -117,12 +120,18 @@ export async function createApplication(env){
       if(url.pathname.startsWith('/api/order-media/'))return await handleOrderMedia(env,request,identity,isOwner);
       if(url.pathname.startsWith('/api/chats')||url.pathname.startsWith('/api/kundenchat/')){const chat=await handleChat(env,request,identity,isOwner);if(chat)return chat;}
       if(url.pathname==='/api/portal/widerruf'||url.pathname.startsWith('/api/portal/widerruf/')){const withdrawal=await handleWithdrawal(env,request,identity,isOwner);if(withdrawal)return withdrawal;}
+      if(url.pathname==='/api/overview/work'){
+        if(!isOwner)return errorResponse('Nur für den Betreiber.',403);
+        if(request.method!=='GET')return errorResponse('Nur GET erlaubt.',405);
+        return new Response(JSON.stringify(await overviewWork(env)),{headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
+      }
       if(url.pathname.startsWith('/api/portal/business/')){const business=await handleBusinessPortal(env,request,identity,isOwner);if(business)return business;}
       if(url.pathname.startsWith('/api/portal-admin/business/')){const business=await handleBusinessAdmin(env,request,isOwner);if(business)return business;}
       if(url.pathname.startsWith('/api/portal/')){const portal=await handlePortal(env,request,identity,isOwner);if(portal)return portal;}
       if(url.pathname.startsWith('/api/portal-admin/')){const admin=await handlePortalAdmin(env,request,isOwner);if(admin)return admin;}
       if(url.pathname==='/api/mailbox'||url.pathname.startsWith('/api/mailbox/')){const mailbox=await handleMailbox(env,request,isOwner);if(mailbox)return mailbox;}
       if(url.pathname==='/api/calendar-sources'||url.pathname.startsWith('/api/calendar-sources/'))return await handleCalendarSources(env,request,isOwner);
+      if(url.pathname==='/api/agent/drafts'||url.pathname==='/api/agent/drafts/decision')return isOwner?handleAgentDraftOwner(env,request):errorResponse('Nur für den Betreiber.',403);
       if(url.pathname==='/api/agent'||url.pathname.startsWith('/api/agent/'))return await handleAgent(env,request,isOwner);
       if(url.pathname==='/api/assistant'||url.pathname.startsWith('/api/assistant/')){const assistant=await handleAssistant(env,request,isOwner);if(assistant)return assistant;}
       if(url.pathname==='/api/whatsapp'||url.pathname.startsWith('/api/whatsapp/')){const whatsapp=await handleWhatsApp(env,request,isOwner);if(whatsapp)return whatsapp;}

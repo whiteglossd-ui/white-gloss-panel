@@ -4,6 +4,7 @@ import {McpError} from './mcp-auth.mjs';
 import {visible,customerVisible} from './mcp-visibility.mjs';
 import {readConnections,readEmailDeliveries,checkEmailDelivery} from './mcp-delivery.mjs';
 import {ACCOUNTING_DOCUMENT_VISIBLE} from './accounting.mjs';
+import {deliveryStates,reminderPlan} from './qonto-billing.mjs';
 const str=(v,n=300)=>typeof v==='string'?v.slice(0,n):null;
 const amount=v=>Number.isSafeInteger(v)&&v>=0?v:null;
 const common={cursor:{type:'string',maxLength:2048},q:{type:'string',maxLength:100},limit:{type:'integer',minimum:1,maximum:50},offset:{type:'integer',minimum:0,maximum:100000}};
@@ -24,6 +25,9 @@ const specs=[
  ['panel_documents','Auftragsdokumentstatus oder Belegmetadaten. Keine PDF-Erzeugung, keine Zugriffstokens.',{...common,wg}],
  ['panel_media','Metadaten vorhandener Fahrzeugfotos je Auftrag, keine Signaturen und keine öffentlichen Downloadlinks.',{...common,wg}],
  ['panel_invoices','Gespeicherte Rechnungen und Zahlungsstand. Kein Liveabgleich mit Bank oder Anbieter; keine Angebotssumme als Rechnung behandeln.',{...common,wg}],
+ ['panel_open_items','Offene Rechnungsbeträge aus dem gespeicherten Panelstand. Kein Liveabgleich oder Zahlungsauftrag.',{...common,wg}],
+ ['panel_dunning','Fällige Mahnstufen aus dem gespeicherten Panelstand. Nur lesen, kein Versand.',{...common,wg}],
+ ['panel_receipt_inbox','Sichtbare Belegmetadaten im Eingang. Keine Dateien, internen Notizen oder Zuordnungsänderungen.',common],
  ['panel_accounting','Belege mit letzter Zuordnung und fehlenden Angaben zur manuellen Prüfung; keine Steuerentscheidung.',common]
 ];
 export const MCP_TOOLS=specs.map(([name,description,properties])=>({name,description,inputSchema:{type:'object',properties,additionalProperties:false,...(name==='panel_email_delivery_check'?{required:['jobId']}:{})},annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:name==='panel_email_delivery_check'},securitySchemes:[{type:'oauth2',scopes:['panel:read']}]}));
@@ -80,6 +84,18 @@ async function mcpReadData(env,name,args,identity){
   const result=await orderRows(env,args,"json_type(o.data,'$.invoice')='object'");
   return page(result.map(r=>{const o=JSON.parse(r.data),i=o.invoice,total=amount(i.totalCents),paid=paidCents(o);return {wg:r.wg,id:r.id,status:str(i.status),totalCents:total,recordedPaidCents:paid,outstandingCents:total===null||['canceled','cancelled','void','voided'].includes(i.status)?null:i.status==='paid'?0:Math.max(0,total-paid),dueDate:str(i.dueDate,50),providerPaid:i.status==='paid',paymentDiscrepancy:i.status==='paid'&&total!==null&&paid<total,updatedAt:r.updated_at,source:'stored-panel-state'};}),args);
  }
+ if(name==='panel_open_items'){
+  const result=await rows(env,`SELECT o.id,o.wg,o.data FROM orders o WHERE ${visible} AND json_type(o.data,'$.invoice')='object' AND json_extract(o.data,'$.invoice.status')='unpaid' AND (?='' OR o.wg=?) AND (?='' OR instr(lower(o.wg),lower(?))>0 OR instr(lower(COALESCE(json_extract(o.data,'$.source.name'),'')),lower(?))>0) ORDER BY json_extract(o.data,'$.invoice.dueDate'),o.id`,[args.wg??'',args.wg??'',args.q,args.q,args.q]);
+  const open=result.map(r=>{const o=JSON.parse(r.data),i=o.invoice;return {id:r.id,wg:r.wg,invoiceNumber:str(i.number,80),dueDate:str(i.dueDate,50),outstandingCents:Math.max(0,(amount(i.totalCents)??0)-paidCents(o)),source:'stored-panel-state'};}).filter(row=>row.outstandingCents>0);
+  return page(open.slice(args.offset,args.offset+args.limit+1),args);
+ }
+ if(name==='panel_dunning'){
+  const result=await rows(env,`SELECT o.id,o.wg,o.status,o.data FROM orders o WHERE ${visible} AND json_extract(o.data,'$.invoice.provider')='qonto' AND json_extract(o.data,'$.invoice.status')='unpaid' AND (?='' OR o.wg=?) AND (?='' OR instr(lower(o.wg),lower(?))>0 OR instr(lower(COALESCE(json_extract(o.data,'$.source.name'),'')),lower(?))>0) ORDER BY json_extract(o.data,'$.invoice.dueDate'),o.id`,[args.wg??'',args.wg??'',args.q,args.q,args.q]);
+  const due=[];
+  for(const r of result){const o={...JSON.parse(r.data),id:r.id,wg:r.wg,status:r.status},plan=reminderPlan(o,await deliveryStates(env,r.id));if(plan.due)due.push({id:r.id,wg:r.wg,label:plan.due.label,dueOn:plan.next.on,source:'stored-panel-state'});}
+  return page(due.slice(args.offset,args.offset+args.limit+1),args);
+ }
+ if(name==='panel_receipt_inbox')return page(await documents(env,args),args);
  if(name==='panel_accounting'||name==='panel_documents'&&!args.wg)return page(await documents(env,args),args);
  if(name==='panel_documents')return page((await orderRows(env,args)).map(r=>{const o=JSON.parse(r.data);return {wg:r.wg,offerPresent:!!o.offer,offerAccepted:offerAccepted({...o,status:r.status}),intakePresent:!!o.intake,returnPresent:!!o.return,invoicePresent:!!o.invoice};}),args);
  if(name==='panel_media'){
