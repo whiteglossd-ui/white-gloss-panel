@@ -32,6 +32,7 @@ import {autoBookConfiguredMatches} from './auto-bookkeeping.mjs';
 import {releaseCommit} from './release.mjs';
 import {handleWebsiteIntake} from './website-intake.mjs';
 import {websiteReceiptSchema,ensureWebsiteReceipt,deliverWebsiteReceipts,retryWebsiteReceipt} from './website-receipts.mjs';
+import {withdrawalSchema,handleWithdrawal,deliverWithdrawalReceipts} from './withdrawal.mjs';
 import {readMailDelivery} from './mail-delivery-status.mjs';
 const lockedHeaders={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Strict-Transport-Security':'max-age=31536000','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com"};
 function errorResponse(message,status=500){return new Response(JSON.stringify({error:message}),{status,headers:{'Content-Type':'application/json'}});}
@@ -40,7 +41,7 @@ export async function createApplication(env){
   if(!/^[a-f0-9]{64}$/.test(env.OWNER_EMAIL_SHA256??''))throw Error('Betreiberidentität fehlt.');
   await init(env);await orderMediaSchema(env);await authSchema(env);await calendarOAuthSchema(env);await providerSchema(env);await chatSchema(env);await portalSchema(env);await businessPortalSchema(env);await accountingSchema(env);await bankAccountingSchema(env);await advisorSchema(env);await bookkeepingSchema(env);await mailboxSchema(env);await assistantSchema(env);await agentSchema(env);await whatsappSchema(env);await pushSchema(env);await appointmentReminderSchema(env);
   if(mcpConfig(env))await mcpSchema(env);
-  await customerAuthSchema(env);await websiteReceiptSchema(env);await calendarSourcesSchema(env);
+  await customerAuthSchema(env);await websiteReceiptSchema(env);await withdrawalSchema(env);await calendarSourcesSchema(env);
   env.websiteReceipt=order=>ensureWebsiteReceipt(env,order);
   await initializeWhatsAppReview(env);
   env.CUSTOMER_ACCESS_APPROVED='true';env.STANDALONE_AUTH='true';env.operations=Object.create(providerOperations);env.operations.ownerActivity=notifyOwner;
@@ -115,6 +116,7 @@ export async function createApplication(env){
       if(!isOwner&&url.pathname!==PORTAL_PATH&&!['/api/order-media/','/angebot/','/api/offer/','/dokument/','/api/document/','/rechnung/','/api/rechnung/',...CUSTOMER_CHAT_PREFIXES,...PORTAL_PREFIXES].some(prefix=>url.pathname.startsWith(prefix)))return errorResponse('Dieser Zugang ist für das persönliche Angebot vorgesehen.',403);
       if(url.pathname.startsWith('/api/order-media/'))return await handleOrderMedia(env,request,identity,isOwner);
       if(url.pathname.startsWith('/api/chats')||url.pathname.startsWith('/api/kundenchat/')){const chat=await handleChat(env,request,identity,isOwner);if(chat)return chat;}
+      if(url.pathname==='/api/portal/widerruf'||url.pathname.startsWith('/api/portal/widerruf/')){const withdrawal=await handleWithdrawal(env,request,identity,isOwner);if(withdrawal)return withdrawal;}
       if(url.pathname.startsWith('/api/portal/business/')){const business=await handleBusinessPortal(env,request,identity,isOwner);if(business)return business;}
       if(url.pathname.startsWith('/api/portal-admin/business/')){const business=await handleBusinessAdmin(env,request,isOwner);if(business)return business;}
       if(url.pathname.startsWith('/api/portal/')){const portal=await handlePortal(env,request,identity,isOwner);if(portal)return portal;}
@@ -159,6 +161,7 @@ export async function maintenance(env,now=Date.now()){
     await env.DB.prepare('DELETE FROM auth_customer_codes WHERE expires_at<?').bind(now-86400000).run();
     await env.DB.prepare('DELETE FROM calendar_oauth_states WHERE expires_at<?').bind(now).run();
     let errors=[];try{await deliverWebsiteReceipts(env,now);}catch{errors.push('Anfragebestätigung: Versandvorbereitung fehlgeschlagen.');}
+    try{await deliverWithdrawalReceipts(env,now);}catch{errors.push('Widerrufsbestätigung: Versandvorbereitung fehlgeschlagen.');}
     try{await deliverCustomerCodes(env,now);}catch{errors.push('Kontoeinrichtung: Versandvorbereitung fehlgeschlagen.');}
     try{errors.push(...(await providerOperations.background(env)).errors);}catch(error){errors.push('Anbieterabgleich: '+error.message);}
     try{await mailboxBackground(env);}catch(error){errors.push('Postfachabruf: '+error.message);}
