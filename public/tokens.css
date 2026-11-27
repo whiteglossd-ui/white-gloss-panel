@@ -1,47 +1,61 @@
-/* White Gloss Design-Tokens „Obsidian & Platin“. Dunkel ist Standard (Farben wie die Webseite), Hell folgt dem Gerät
-   oder der Wahl mit dem Tag/Nacht-Schalter (html[data-theme]). Neue Farben nur hier eintragen. */
+/* White Gloss Dark Edition und die helle Platinvariante des Panels.
+   Die historischen --gold-Verweise kennzeichnen ausgewählte Elemente. */
+/* Barlow und Barlow Semi Condensed aus dem Website-Projekt, siehe barlow-OFL.txt. */
+@font-face{font-family:Barlow;font-style:normal;font-weight:400;font-display:swap;src:url('/barlow-latin.woff2') format('woff2')}
+@font-face{font-family:Barlow;font-style:normal;font-weight:500;font-display:swap;src:url('/barlow-latin-medium.woff2') format('woff2')}
+@font-face{font-family:Barlow;font-style:normal;font-weight:600;font-display:swap;src:url('/barlow-latin-semibold.woff2') format('woff2')}
+@font-face{font-family:"WG Display";font-style:normal;font-weight:400;font-display:swap;src:url('/wg-display-light.woff2') format('woff2')}
+@font-face{font-family:"WG Display";font-style:normal;font-weight:500;font-display:swap;src:url('/wg-display-regular.woff2') format('woff2')}
 :root{
   --calendar-blue:#7baaf7;--calendar-green:#6fc3a0;--calendar-orange:#e0b45c;--calendar-purple:#c6a6ef;--calendar-red:#ef8a84;--calendar-teal:#67c9ce;
+  --font-ui:Barlow,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --font-display:"WG Display",Barlow,ui-sans-serif,system-ui,sans-serif;
   color-scheme:dark light;
-  --bg:#0e1218;--surface:#151d27;--elevated:#202c3a;
-  --fg:#f4f3ed;--muted:#bbc5d1;
-  --accent:#d9dee5;--on-accent:#0e1218;--gold:#c9a96b;
+  --bg:#05060a;--surface:#0e1014;--elevated:#121419;
+  --fg:#eef0f3;--muted:#a9b0b9;
+  --accent:#eef0f3;--on-accent:#14171b;--gold:#b9c1cb;
   --good:#6fc3a0;--warn:#e0b45c;--danger:#ef8a84;
-  --line:rgba(191,209,229,.18);
+  --line:rgba(255,255,255,.12);
   --good-bg:rgba(111,195,160,.14);--warn-bg:rgba(224,180,92,.14);--danger-bg:rgba(239,138,132,.14);
-  --glass:rgba(14,18,24,.72);--scrim:rgba(0,0,0,.55);--shadow-ink:#000000;
+  --glass:rgba(5,6,10,.86);--scrim:rgba(0,0,0,.62);--shadow-ink:#000000;
   --shadow-1:0 1px 2px rgba(0,0,0,.4),0 4px 16px rgba(0,0,0,.28);
   --shadow-2:0 2px 4px rgba(0,0,0,.45),0 18px 48px rgba(0,0,0,.45);
-  --radius-s:10px;--radius-m:14px;--radius-l:20px;
+  --button-sheen:linear-gradient(100deg,#f6f7f9 0%,#d5dae0 28%,#ffffff 46%,#bcc3cb 68%,#eceef1 100%);
+  --card-sheen:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.015));
+  --radius-s:10px;--radius-m:14px;--radius-l:14px;
 }
 :root[data-theme="dark"]{color-scheme:dark}
 @media (prefers-color-scheme: light){
   :root:not([data-theme="dark"]){
     --calendar-blue:#3564a7;--calendar-green:#2f6b53;--calendar-orange:#946200;--calendar-purple:#7555a4;--calendar-red:#a63d38;--calendar-teal:#23757b;
     color-scheme:light;
-    --bg:#f5f3ee;--surface:#ffffff;--elevated:#ece9e2;
-    --fg:#14181d;--muted:#5b6470;
-    --accent:#1b2530;--on-accent:#f5f3ee;--gold:#7a5f26;
+    --bg:#f2f3f5;--surface:#ffffff;--elevated:#e8ebef;
+    --fg:#14171b;--muted:#4b5563;
+    --accent:#242931;--on-accent:#f6f7f9;--gold:#4d5664;
     --good:#2f6b53;--warn:#7d5a12;--danger:#a63d38;
     --line:rgba(20,24,29,.12);
     --good-bg:rgba(47,107,83,.12);--warn-bg:rgba(125,90,18,.12);--danger-bg:rgba(166,61,56,.12);
-    --glass:rgba(245,243,238,.78);--scrim:rgba(20,24,29,.4);--shadow-ink:#14181d;
+    --glass:rgba(242,243,245,.88);--scrim:rgba(20,24,29,.4);--shadow-ink:#14181d;
     --shadow-1:0 1px 2px rgba(20,24,29,.08),0 4px 16px rgba(20,24,29,.06);
     --shadow-2:0 2px 4px rgba(20,24,29,.1),0 18px 48px rgba(20,24,29,.16);
+    --button-sheen:linear-gradient(100deg,#323a44 0%,#222730 36%,#353e49 60%,#20252d 100%);
+    --card-sheen:linear-gradient(180deg,transparent,rgba(77,86,100,.025));
   }
 }
 :root[data-theme="light"]{
   --calendar-blue:#3564a7;--calendar-green:#2f6b53;--calendar-orange:#946200;--calendar-purple:#7555a4;--calendar-red:#a63d38;--calendar-teal:#23757b;
   color-scheme:light;
-  --bg:#f5f3ee;--surface:#ffffff;--elevated:#ece9e2;
-  --fg:#14181d;--muted:#5b6470;
-  --accent:#1b2530;--on-accent:#f5f3ee;--gold:#7a5f26;
+  --bg:#f2f3f5;--surface:#ffffff;--elevated:#e8ebef;
+  --fg:#14171b;--muted:#4b5563;
+  --accent:#242931;--on-accent:#f6f7f9;--gold:#4d5664;
   --good:#2f6b53;--warn:#7d5a12;--danger:#a63d38;
   --line:rgba(20,24,29,.12);
   --good-bg:rgba(47,107,83,.12);--warn-bg:rgba(125,90,18,.12);--danger-bg:rgba(166,61,56,.12);
-  --glass:rgba(245,243,238,.78);--scrim:rgba(20,24,29,.4);--shadow-ink:#14181d;
+  --glass:rgba(242,243,245,.88);--scrim:rgba(20,24,29,.4);--shadow-ink:#14181d;
   --shadow-1:0 1px 2px rgba(20,24,29,.08),0 4px 16px rgba(20,24,29,.06);
   --shadow-2:0 2px 4px rgba(20,24,29,.1),0 18px 48px rgba(20,24,29,.16);
+  --button-sheen:linear-gradient(100deg,#323a44 0%,#222730 36%,#353e49 60%,#20252d 100%);
+  --card-sheen:linear-gradient(180deg,transparent,rgba(77,86,100,.025));
 }
 @media (prefers-reduced-transparency: reduce){
   :root{--glass:var(--surface)}

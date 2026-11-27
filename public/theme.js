@@ -1,7 +1,7 @@
 // Tag/Nacht-Schalter. Läuft im <head> vor den Stylesheets, damit die gewählte Anzeige ohne Aufblitzen erscheint.
 // Ohne Wahl bestimmt das Gerät die Anzeige (prefers-color-scheme); die Wahl wird im Browser gemerkt.
 (function () {
-  var KEY = 'wg-theme', root = document.documentElement, COLORS = {dark: '#0e1218', light: '#f5f3ee'};
+  var KEY = 'wg-theme', root = document.documentElement, COLORS = {dark: '#05060a', light: '#f2f3f5'};
   function saved() { try { var v = localStorage.getItem(KEY); return v === 'dark' || v === 'light' ? v : null; } catch (e) { return null; } }
   function deviceLight() { try { return window.matchMedia('(prefers-color-scheme: light)').matches; } catch (e) { return false; } }
   function shown() { return root.dataset.theme || (deviceLight() ? 'light' : 'dark'); }
