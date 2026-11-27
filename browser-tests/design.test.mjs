@@ -46,3 +46,23 @@ for (const scheme of ['dark', 'light']) for (const viewport of viewports) for (c
     assert.deepEqual(f.errors, []);
   });
 }
+
+for(const colorScheme of ['dark','light'])for(const width of [320,1440])test(`Widerruf ${colorScheme} ${width}px und Druckansicht`,async t=>{
+  const f=await browserFixture(t,{identity:customer,colorScheme,viewport:{width,height:850}}),{page}=f;
+  await f.seedOrder();
+  await page.goto(origin+'/api/portal/widerruf');
+  await page.getByRole('heading',{name:'Vertrag widerrufen'}).waitFor();
+  assert.equal(await page.locator('link[href="/withdrawal.css"]').count(),1);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  const button=page.getByRole('button',{name:'Weiter zur Prüfung'});
+  assert.ok((await button.boundingBox()).height>=44);
+  await button.focus();assert.equal(await button.evaluate(el=>getComputedStyle(el).outlineStyle),'solid');
+  await page.getByLabel('Ihr Name').fill('Erika Muster');
+  await page.getByRole('button',{name:'Weiter zur Prüfung'}).click();
+  await page.getByRole('button',{name:'Widerruf bestätigen'}).click();
+  await page.getByRole('heading',{name:'Widerruf eingegangen'}).waitFor();
+  await page.emulateMedia({media:'print'});
+  assert.equal(await page.evaluate(()=>getComputedStyle(document.querySelector('main')).color),colorScheme==='dark'?'rgb(0, 0, 0)':'rgb(20, 24, 29)');
+  await f.screenshot(`withdrawal-${colorScheme}-${width}`);
+  assert.deepEqual(f.errors,[]);
+});
