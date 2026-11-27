@@ -4,6 +4,7 @@ import {configuration,settings,setting,getOrder,saveOrder,claimJob,importWebsite
 import {AppError,need,berlin,berlinISO} from '../src/domain.mjs';
 import {calendarAccessToken} from './calendar-oauth.mjs';
 import {digest,customerAccountAccess} from './auth.mjs';
+import {appointmentSnapshot} from '../src/domain.mjs';
 import {bookingPhotos,syncBookingPhotos,bookingPhotoSchema} from './booking-photos.mjs';
 import {protocolMailSchema,protocolQueueStatements,deliverProtocol,pendingProtocolMails,protocolDownload} from './protocol-mail.mjs';
 import {recordOperationIssue,assertRecordOperation,assertCurrentRecordOperation} from '../src/record-compat.mjs';
@@ -13,6 +14,25 @@ export async function providerSchema(env){await bookingPhotoSchema(env);await pr
 /** @param {RequestInit & {beforeSend?:()=>void}} options */
 async function providerJSON(url,options={}){const {beforeSend,...requestOptions}=options;if(beforeSend)beforeSend();const result=await fetch(url,{...requestOptions,redirect:'manual',signal:AbortSignal.timeout(20000)});const data=await result.json().catch(()=>null);if(!result.ok)throw new AppError('Anbieteranfrage nicht bestätigt: HTTP '+result.status,502);need(data&&typeof data==='object','Anbieterergebnis ist nicht lesbar.',502);return data;}
 async function finishJob(env,job,state,providerId,detail=null){await env.DB.prepare('UPDATE jobs SET state=?,provider_id=?,detail=?,updated_at=? WHERE id=?').bind(state,providerId??null,detail,new Date().toISOString(),job).run();}
+async function notifyAppointmentProposal(env,order){
+  if(order.synthetic||!order.appointment||order.appointment.confirmation||recordOperationIssue(order,'send'))return;
+  const email=String(order.source?.email??'').trim().toLowerCase();
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return;
+  const config=await configuration(env,['resendKey']);
+  if(!config.emailVerified||!config.sendApproved||!config.resendKey||!config.sender)return;
+  const kind='appointment-proposal-'+digest(JSON.stringify(appointmentSnapshot(order))),job=await claimJob(env,order,kind);
+  if(!job)return;
+  let attempted=false;
+  try{
+    const current=await getOrder(env,order.id);
+    need(current.version===order.version&&!current.appointment?.confirmation&&digest(JSON.stringify(appointmentSnapshot(current)))===kind.slice('appointment-proposal-'.length),'Terminvorschlag wurde geändert.',409);
+    const message='Hallo '+current.source.name+',\n\nWhite Gloss hat für Ihren Auftrag '+current.wg+' einen neuen Terminvorschlag eingetragen:\n'+berlin(current.appointment.start)+'\n\nBitte melden Sie sich persönlich im Kundenportal an, um den Vorschlag zu prüfen und zu bestätigen:\n'+env.PANEL_ORIGIN+'/kunde\n\nDer Termin ist bis zu Ihrer Bestätigung unverbindlich.\n\nViele Grüße\nLars Hägele\nWhite-Gloss Detailing';
+    assertCurrentRecordOperation(env,current,'send',current.version);attempted=true;
+    const result=await providerJSON('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+config.resendKey,'Content-Type':'application/json','Idempotency-Key':'wg-'+order.id+'-'+kind},body:JSON.stringify({from:config.sender,to:[email],subject:'Neuer Terminvorschlag · White Gloss '+current.wg,text:message})});
+    need(typeof result.id==='string'&&result.id.length>0,'Versand nicht eindeutig bestätigt.',502);
+    await finishJob(env,job,'sent',result.id,'Vom Versanddienst angenommen; Zustellung nicht bestätigt.');
+  }catch(error){await finishJob(env,job,attempted?'unknown':'failed',null,attempted?'Versandergebnis ungeklärt; kein automatischer Neuversuch.':'Vor dem Versand angehalten.');throw error;}
+}
 async function sendOffer(env,order){assertRecordOperation(order,'send');need(!order.synthetic,'Im Testbereich wird keine Kunden-E-Mail versendet.',409);need(order.status==='Angebot offen'&&order.offerToken&&Date.parse(order.offer.expiresAt)>Date.now(),'Das Angebot ist nicht mehr offen.',409);const tokenHash=digest(order.offerToken);need(await env.DB.prepare('SELECT hash FROM offer_tokens WHERE hash=? AND order_id=? AND revoked=0 AND expires_at>?').bind(tokenHash,order.id,new Date().toISOString()).first(),'Der Angebotslink ist nicht mehr aktiv. Bitte ausdrücklich einen neuen Link erstellen.',409);const config=await configuration(env,['resendKey']);need(config.emailVerified&&config.sendApproved&&config.resendKey,'E-Mail-Versand zuerst prüfen und freigeben.',409);need(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(order.source.email??''),'Gültige Kunden-E-Mail fehlt.');need(!await env.DB.prepare("SELECT id FROM jobs WHERE order_id=? AND (kind='offer' OR kind LIKE 'offer-%') AND state IN ('pending','unknown','draft')").bind(order.id).first(),'Der bisherige Angebotsversand ist noch ungeklärt. Bitte zuerst das Anbieterresultat prüfen.',409);const job=await claimJob(env,order,'offer-'+tokenHash);need(job,'Dieses Angebot wurde bereits versendet oder der Providerabgleich ist noch offen.',409);
   let attempted=false;try{const current=await getOrder(env,order.id);need(current.version===order.version&&current.status==='Angebot offen','Angebot wurde verändert.',409);const access=customerAccountAccess(env,'/angebot/'+order.offerToken);const result=await providerJSON('https://api.resend.com/emails',{method:'POST',beforeSend:()=>{assertCurrentRecordOperation(env,order,'send',order.version);attempted=true;},headers:{Authorization:'Bearer '+config.resendKey,'Content-Type':'application/json','Idempotency-Key':'wg-'+order.id+'-offer-'+tokenHash},body:JSON.stringify({from:config.sender,to:[order.source.email],subject:'Ihr persönliches White-Gloss-Angebot '+order.wg,text:'Hallo '+order.source.name+',\n\nvielen Dank für Ihre Geduld. Ich habe Ihre Anfrage geprüft und Ihr persönliches Angebot vorbereitet.\n\nIhr Angebot über '+(order.offer.totalCents/100).toFixed(2).replace('.',',')+' € inkl. MwSt. finden Sie hier:\n'+access.url+'\n\n'+access.hint+'\n\nSchauen Sie sich alles in Ruhe an. Wenn das Angebot für Sie passt, bestätigen Sie es mit Ihrer Unterschrift. Ein im Angebot genannter Termin wird damit ebenfalls verbindlich. Falls noch kein Termin angegeben ist, stimmen wir ihn persönlich ab.\n\nPasst der vorgeschlagene Termin nicht oder haben Sie eine Frage? Antworten Sie einfach auf diese E-Mail oder schreiben Sie mir im Kundenbereich.\n\nViele Grüße\nLars Hägele\nWhite-Gloss Detailing'})});need(typeof result.id==='string','Versand nicht eindeutig bestätigt.',502);await finishJob(env,job,'sent',result.id);return current;}catch(error){await finishJob(env,job,attempted?'unknown':'failed',null,attempted?'Versandergebnis ungeklärt. Kein automatischer Neuversuch.':'Vor dem Versand angehalten; keine Anbieteränderung.');throw error;}}
 async function sendPortalInvite(env,order){
@@ -98,6 +118,7 @@ async function reconcile(env,order){
   return current;
 }
 export const providerOperations={
+  proposalMail:notifyAppointmentProposal,
   qontoCheck,qontoNumberCheck,invoiceInfo,invoiceDownload,invoicePDF,invoicePortalView,pdfResponse,reviewMailInfo,
   protocolQueue:protocolQueueStatements,
   protocolDelivery:deliverProtocol,
