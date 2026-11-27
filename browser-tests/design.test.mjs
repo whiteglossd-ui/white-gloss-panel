@@ -62,7 +62,7 @@ for(const colorScheme of ['dark','light'])for(const width of [320,1440])test(`Wi
   const body=await page.locator('form[action$="/bestaetigen"]').evaluate(form=>new URLSearchParams(new FormData(form)).toString());
   const cookie=(await context.cookies(origin)).find(entry=>entry.name==='__Host-wg-session');
   const response=await app.fetch(new Request(origin+'/api/portal/widerruf/bestaetigen',{method:'POST',headers:{origin,'content-type':'application/x-www-form-urlencoded',cookie:'__Host-wg-session='+cookie.value},body}));
-  assert.equal(response.status(),303);
+  assert.equal(response.status,303);
   await page.goto(new URL(response.headers.get('location'),origin).href);
   await page.getByRole('heading',{name:'Widerruf eingegangen'}).waitFor();
   await page.emulateMedia({media:'print'});
