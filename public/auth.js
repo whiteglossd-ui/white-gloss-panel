@@ -1,5 +1,7 @@
 const authForm=document.querySelector('#auth-form'),authMessage=document.querySelector('#auth-message'),recovery=document.querySelector('#auth-recovery');
 const authURL=new URL(location.href),authToken=authURL.searchParams.get('token');
+// A redirect to login retains the fragment in the browser. Only restore opaque owner message links.
+const messageAfterLogin=authURL.pathname==='/auth/login'&&/^#(?:chat|whatsapp-message)=[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(authURL.hash)?'/'+authURL.hash:null;
 let authReturn=authURL.searchParams.get('returnTo')??'/',emailMode=false;
 function requirePin(){if(authForm.querySelector('#auth-pin'))return;document.querySelector('#auth-remember-label')?.remove();const label=document.createElement('label');label.textContent='Persönliche PIN aus deiner E-Mail';const field=document.createElement('input');field.id='auth-pin';field.type='text';field.inputMode='numeric';field.autocomplete='one-time-code';field.pattern='[0-9]{6}';field.minLength=6;field.maxLength=6;field.required=true;label.append(field);authForm.prepend(label);document.querySelector('#auth-description').textContent='Gib die sechsstellige PIN aus derselben E-Mail ein. Der persönliche Link kann einmal verwendet werden.';}
 function rememberDevice(){if(authForm.querySelector('#auth-remember'))return;const label=document.createElement('label');label.id='auth-remember-label';label.className='check';const input=document.createElement('input');input.id='auth-remember';input.type='checkbox';label.append(input,document.createTextNode('Auf diesem privaten Gerät 30 Tage angemeldet bleiben'));const hint=document.createElement('small');hint.textContent='Nur auf deinem eigenen Handy oder Computer. Abmelden beendet den Zugriff sofort.';label.append(hint);authForm.querySelector('[type=submit]').before(label);}
@@ -25,6 +27,6 @@ authForm.addEventListener('submit',async event=>{
     const body=authToken?{token:authToken,pin:document.querySelector('#auth-pin')?.value,remember}:emailMode?{email:document.querySelector('#auth-email').value,returnTo:authReturn}:{email:document.querySelector('#auth-email').value,password:document.querySelector('#auth-password').value,returnTo:authReturn,remember};
     const result=await fetch(authToken?'/auth/redeem':emailMode?'/auth/request':'/auth/password/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const data=await result.json();if(!result.ok){if(data.pinRequired)requirePin();throw Error(data.error);}
-    if(data.returnTo)location.replace(data.returnTo);else authMessage.textContent=data.message;
+    if(data.returnTo)location.replace(data.returnTo==='/'&&messageAfterLogin?messageAfterLogin:data.returnTo);else authMessage.textContent=data.message;
   }catch(error){authMessage.textContent=error.message;}finally{button.disabled=false;}
 });

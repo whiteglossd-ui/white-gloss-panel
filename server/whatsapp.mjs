@@ -60,8 +60,12 @@ export async function whatsappSchema(env){
       id TEXT PRIMARY KEY,provider_message_id TEXT NOT NULL UNIQUE,synthetic INTEGER NOT NULL CHECK(synthetic IN (0,1)),
       conversation_key TEXT NOT NULL,sender_phone TEXT NOT NULL,sender_key TEXT NOT NULL,profile_name TEXT NOT NULL,
       message_type TEXT NOT NULL,body TEXT NOT NULL,sent_at TEXT NOT NULL,received_at TEXT NOT NULL,phone_number_id TEXT NOT NULL,
-      media_id TEXT,media_mime TEXT,media_name TEXT,media_sha256 TEXT)`,
+      media_id TEXT,media_mime TEXT,media_name TEXT,media_sha256 TEXT,inbox_incoming INTEGER NOT NULL DEFAULT 1)`,
     'CREATE INDEX IF NOT EXISTS whatsapp_messages_conversation ON whatsapp_messages(synthetic,conversation_key,sent_at)',
+    'CREATE INDEX IF NOT EXISTS whatsapp_messages_received ON whatsapp_messages(synthetic,conversation_key,received_at)',
+    `CREATE TABLE IF NOT EXISTS whatsapp_unread(
+      message_id TEXT PRIMARY KEY REFERENCES whatsapp_messages(id),synthetic INTEGER NOT NULL,conversation_key TEXT NOT NULL)`,
+    'CREATE INDEX IF NOT EXISTS whatsapp_unread_conversation ON whatsapp_unread(synthetic,conversation_key)',
     `CREATE TABLE IF NOT EXISTS whatsapp_suggestions(
       id TEXT PRIMARY KEY,request_id TEXT NOT NULL UNIQUE,synthetic INTEGER NOT NULL CHECK(synthetic IN (0,1)),
       conversation_key TEXT NOT NULL,source_hash TEXT NOT NULL,provider_response_id TEXT,model TEXT NOT NULL,
@@ -81,6 +85,10 @@ export async function whatsappSchema(env){
   await env.DB.batch(tables.map(sql=>env.DB.prepare(sql)));
   const columns=(await env.DB.prepare('PRAGMA table_info(whatsapp_messages)').all()).results.map(column=>column.name);
   for(const column of ['media_id','media_mime','media_name','media_sha256'])if(!columns.includes(column))await env.DB.prepare('ALTER TABLE whatsapp_messages ADD COLUMN '+column+' TEXT').run();
+  if(!columns.includes('inbox_incoming'))await env.DB.prepare('ALTER TABLE whatsapp_messages ADD COLUMN inbox_incoming INTEGER NOT NULL DEFAULT 1').run();
+  // The trigger applies only to future incoming messages, so existing history and webhook replays stay read.
+  await env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS whatsapp_track_unread AFTER INSERT ON whatsapp_messages WHEN NEW.inbox_incoming=1
+    BEGIN INSERT INTO whatsapp_unread(message_id,synthetic,conversation_key) VALUES(NEW.id,NEW.synthetic,NEW.conversation_key); END`).run();
   await whatsappReplySchema(env);await whatsappDocumentSchema(env);
 }
 function safeEqual(left,right){const a=Buffer.from(String(left??'')),b=Buffer.from(String(right??''));return a.length===b.length&&timingSafeEqual(a,b);}
@@ -194,26 +202,37 @@ export async function ingestWhatsAppWebhook(env,raw,signature,{synthetic=false}=
   const expected='sha256='+createHmac('sha256',appSecret).update(bytes).digest('hex');need(safeEqual(signature,expected),'Webhook-Signatur ist ungültig.',401);
   let payload;try{payload=JSON.parse(bytes.toString('utf8'));}catch{throw new AppError('Webhook enthält kein gültiges JSON.',400);}
   need(payload?.object==='whatsapp_business_account'&&Array.isArray(payload.entry)&&payload.entry.length<=50,'Webhook-Objekt ist ungültig.',400);
-  const at=new Date().toISOString(),statements=[],statuses=[];let received=0,duplicates=0,ignored=0,count=0;
+  const at=new Date().toISOString(),statements=[],statuses=[],pushCandidates=[];let received=0,duplicates=0,ignored=0,count=0;
   for(const entry of payload.entry){
     need(Array.isArray(entry?.changes)&&entry.changes.length<=50,'Webhook-Änderungen sind ungültig.',400);
     for(const change of entry.changes){
       const value=change?.value;if(!value||typeof value!=='object')continue;
       if(value.metadata?.phone_number_id!==row.phone_number_id){ignored++;continue;}
       const messages=Array.isArray(value.messages)?value.messages:[],events=Array.isArray(value.statuses)?value.statuses:[];count+=messages.length+events.length;need(count<=100,'Webhook enthält zu viele Nachrichten.',413);
-      if(!synthetic&&change.field==='messages'&&value.messaging_product==='whatsapp'&&!value.is_echo&&!value.echo)statuses.push(...deliveryStatements(env,events,row.phone_number_id,at));
+      const incoming=change.field==='messages'&&value.messaging_product==='whatsapp'&&!value.is_echo&&!value.echo;
+      if(!synthetic&&incoming)statuses.push(...deliveryStatements(env,events,row.phone_number_id,at));
       const contacts=Array.isArray(value.contacts)?value.contacts:[];
       for(const message of messages){
         const providerId=text(message?.id,180),from=text(message?.from,30),digits=from.replace(/\D/g,'');need(providerId&&/^\d{6,20}$/.test(digits),'WhatsApp-Nachrichtenadresse ist ungültig.',400);
         const senderKey=phoneKey('+'+digits)||digits,contact=contacts.find(item=>String(item?.wa_id??'')===from),type=text(message?.type,40)||'unknown',media=message?.[type]&&typeof message[type]==='object'?message[type]:null;
         const body=type==='text'?text(message?.text?.body,20000):text(media?.caption,20000),id=randomUUID(),sentAt=messageTime(message?.timestamp,at);
-        statements.push(env.DB.prepare(`INSERT OR IGNORE INTO whatsapp_messages(id,provider_message_id,synthetic,conversation_key,sender_phone,sender_key,profile_name,message_type,body,sent_at,received_at,phone_number_id,media_id,media_mime,media_name,media_sha256,reply_window_at)
-          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id,providerId,synthetic?1:0,senderKey,'+'+digits,senderKey,text(contact?.profile?.name,180),type,body,sentAt,at,row.phone_number_id,text(media?.id,180)||null,text(media?.mime_type,100)||null,text(media?.filename,250)||null,text(media?.sha256,128)||null,synthetic||change.field!=='messages'||value.messaging_product!=='whatsapp'||value.is_echo||value.echo?null:customerReplyTime(message,Date.parse(at))));
+        const incomingMessage=incoming&&!message.is_echo&&!message.echo&&type!=='system';
+        pushCandidates.push(!synthetic&&incomingMessage?{messageId:id,conversationKey:senderKey}:null);
+        statements.push(env.DB.prepare(`INSERT OR IGNORE INTO whatsapp_messages(id,provider_message_id,synthetic,conversation_key,sender_phone,sender_key,profile_name,message_type,body,sent_at,received_at,phone_number_id,media_id,media_mime,media_name,media_sha256,inbox_incoming,reply_window_at)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id,providerId,synthetic?1:0,senderKey,'+'+digits,senderKey,text(contact?.profile?.name,180),type,body,sentAt,at,row.phone_number_id,text(media?.id,180)||null,text(media?.mime_type,100)||null,text(media?.filename,250)||null,text(media?.sha256,128)||null,Number(incomingMessage),synthetic||!incoming?null:customerReplyTime(message,Date.parse(at))));
       }
     }
   }
-  if(statements.length||statuses.length){const results=await env.DB.batch([...statements,...statuses]);for(const result of results.slice(0,statements.length))result.meta.changes?received++:duplicates++;if(received)await env.DB.prepare('UPDATE whatsapp_settings SET last_received_at=?,updated_at=? WHERE id=1').bind(at,at).run();}
-  if(received&&!synthetic)await notifyOwner(env,'whatsapp').catch(()=>({sent:0,failed:0,removed:0}));
+  if(statements.length||statuses.length){
+    const results=await env.DB.batch([...statements,...statuses]),changedThreads=new Map();
+    for(const [index,candidate] of pushCandidates.entries()){
+      if(!results[index].meta.changes){duplicates++;continue;}
+      received++;
+      if(candidate)changedThreads.set(candidate.conversationKey,candidate);
+    }
+    if(received)await env.DB.prepare('UPDATE whatsapp_settings SET last_received_at=?,updated_at=? WHERE id=1').bind(at,at).run();
+    await Promise.allSettled([...changedThreads.values()].map(details=>notifyOwner(env,'whatsapp',details)));
+  }
   return {ok:true,received,duplicates,ignored};
 }
 export async function handleWhatsAppWebhook(env,request){
@@ -234,19 +253,65 @@ export async function handleWhatsAppWebhook(env,request){
 }
 function messageView(row){return {id:row.id,providerMessageId:row.provider_message_id,direction:'incoming',profileName:row.profile_name,messageType:row.message_type,body:row.body,sentAt:row.sent_at,receivedAt:row.received_at,hasMedia:Boolean(row.media_id),receiptEligible:eligibleWhatsAppDocument(row),mediaMime:row.media_mime??'',mediaName:row.media_name??'',assignedOrderId:row.assigned_order_id??null};}
 function suggestionView(row){return {id:row.id,conversationKey:row.conversation_key,sourceHash:row.source_hash,model:row.model,result:JSON.parse(row.result_json),createdAt:row.created_at,decisionOrderId:row.order_id??null};}
-async function inbox(env,synthetic,conversationKey=''){
+export async function whatsappUnreadCount(env,synthetic){
+  if(reviewPolicy(env))return 0;
+  const row=await env.DB.prepare('SELECT COUNT(*) AS unread FROM whatsapp_unread WHERE synthetic=?').bind(Number(synthetic)).first();
+  return row.unread;
+}
+
+async function conversationList(env,synthetic,{key='',limit=-1,preview=false}={}){
+  const rows=(await env.DB.prepare(`WITH threads AS (
+      SELECT conversation_key,COUNT(*) AS message_count FROM whatsapp_messages
+      WHERE synthetic=? ${key?'AND conversation_key=?':''} GROUP BY conversation_key
+    ), latest AS (
+      SELECT m.*,t.message_count,o.body AS outgoing_body,
+        strftime('%Y-%m-%dT%H:%M:%fZ',o.created_at/1000.0,'unixepoch') AS outgoing_at,
+        (SELECT COUNT(*) FROM whatsapp_unread u WHERE u.synthetic=m.synthetic AND u.conversation_key=m.conversation_key) AS unread
+      FROM threads t JOIN whatsapp_messages m ON m.rowid=(
+        SELECT i.rowid FROM whatsapp_messages i WHERE i.synthetic=? AND i.conversation_key=t.conversation_key
+        ORDER BY i.received_at DESC,i.rowid DESC LIMIT 1)
+      LEFT JOIN whatsapp_outgoing o ON o.rowid=(
+        SELECT sent.rowid FROM whatsapp_outgoing sent WHERE m.synthetic=0 AND sent.conversation_key=t.conversation_key
+        ORDER BY sent.created_at DESC,sent.rowid DESC LIMIT 1)
+    )
+    SELECT conversation_key AS conversationKey,sender_phone AS senderPhone,profile_name AS profileName,
+      received_at AS lastReceivedAt,message_count AS messageCount,unread,
+      CASE WHEN outgoing_at>=received_at THEN outgoing_at ELSE received_at END AS lastAt,
+      CASE WHEN outgoing_at>=received_at THEN 'outgoing' ELSE 'incoming' END AS lastDirection,
+      substr(CASE WHEN outgoing_at>=received_at THEN outgoing_body ELSE body END,1,?) AS lastBody
+    FROM latest ORDER BY lastAt DESC,conversation_key LIMIT ?`).bind(synthetic,...(key?[key]:[]),synthetic,preview?180:20000,limit).all()).results;
+  return rows;
+}
+
+async function markWhatsAppRead(env,synthetic,input){
+  const {conversationKey,throughId}=input;
+  need(typeof conversationKey==='string'&&/^[0-9+]{6,30}$/.test(conversationKey)&&typeof throughId==='string'&&UUID.test(throughId),'Ungültiger WhatsApp-Lesestand.');
+  const cursor=await env.DB.prepare('SELECT id FROM whatsapp_messages WHERE id=? AND synthetic=? AND conversation_key=? AND inbox_incoming=1')
+    .bind(throughId,synthetic,conversationKey).first();
+  need(cursor,'WhatsApp-Nachricht nicht gefunden.',404);
+  // A concurrent acknowledgement may already have deleted this checkpoint. In that case this is a no-op.
+  await env.DB.prepare(`DELETE FROM whatsapp_unread WHERE synthetic=? AND conversation_key=?
+    AND rowid<=(SELECT rowid FROM whatsapp_unread WHERE message_id=?)`).bind(synthetic,conversationKey,throughId).run();
+  return {unread:await whatsappUnreadCount(env,synthetic)};
+}
+
+async function inbox(env,synthetic,conversationKey='',detailOnly=false){
   const row=await env.DB.prepare('SELECT * FROM whatsapp_settings WHERE id=1').first(),policy=reviewPolicy(env);
   await assertReviewSettings(env,row,policy);
   const settings={...publicSettings(row),...(policy?{configured:true,reviewMode:true,reviewRecipient:policy.recipient}:{} )};
-  const conversations=(await env.DB.prepare(`SELECT conversation_key,sender_phone,MAX(received_at) last_received_at,COUNT(*) message_count,
-    (SELECT profile_name FROM whatsapp_messages p WHERE p.synthetic=m.synthetic AND p.conversation_key=m.conversation_key ORDER BY p.received_at DESC LIMIT 1) profile_name,
-    (SELECT body FROM whatsapp_messages b WHERE b.synthetic=m.synthetic AND b.conversation_key=m.conversation_key ORDER BY b.received_at DESC LIMIT 1) last_body
-    FROM whatsapp_messages m WHERE synthetic=? GROUP BY conversation_key,sender_phone ORDER BY last_received_at DESC LIMIT 100`).bind(synthetic).all()).results;
-  const result={settings,conversations:conversations.map(row=>({conversationKey:row.conversation_key,senderPhone:row.sender_phone,profileName:row.profile_name,lastBody:row.last_body,lastReceivedAt:row.last_received_at,messageCount:row.message_count,matches:[],orderIds:[]})),messages:[],suggestions:[],orders:[]};
+  const conversations=policy?[]:await conversationList(env,synthetic,{key:detailOnly?conversationKey:'',limit:100});
+  if(!policy&&!detailOnly&&conversationKey&&!conversations.some(item=>item.conversationKey===conversationKey)){
+    conversations.push(...await conversationList(env,synthetic,{key:conversationKey}));
+  }
+  const result={settings,conversations:conversations.map(item=>({...item,matches:[],orderIds:[]})),messages:[],suggestions:[],orders:[],readThroughId:null};
   for(const conversation of result.conversations){const rows=(await env.DB.prepare("SELECT id,data FROM customers WHERE synthetic=? AND json_extract(data,'$.phoneKey')=? ORDER BY created_at LIMIT 5").bind(synthetic,conversation.conversationKey).all()).results;conversation.matches=rows.map(row=>{const data=JSON.parse(row.data);return {id:row.id,name:data.name,company:data.company,city:data.city,phone:data.phone};});if(rows.length){const marks=rows.map(()=>'?').join(',');conversation.orderIds=(await env.DB.prepare('SELECT order_id FROM customer_orders WHERE customer_id IN ('+marks+') ORDER BY order_id LIMIT 20').bind(...rows.map(row=>row.id)).all()).results.map(row=>row.order_id);}}
   result.orders=(await env.DB.prepare("SELECT id,wg,status,data,updated_at FROM orders WHERE synthetic=? AND json_extract(data,'$.trash.deletedAt') IS NULL ORDER BY updated_at DESC LIMIT 100").bind(synthetic).all()).results.map(row=>{const order=JSON.parse(row.data);return {id:row.id,wg:row.wg,status:row.status,name:order.source?.name??'',vehicle:order.source?.vehicle??''};});
   if(conversationKey){
     need(result.conversations.some(item=>item.conversationKey===conversationKey),'WhatsApp-Unterhaltung nicht gefunden.',404);
+    // Snapshot arrivals before loading the bounded transcript. Delayed messages can sort outside that window.
+    const checkpoint=await env.DB.prepare(`SELECT message_id FROM whatsapp_unread WHERE synthetic=? AND conversation_key=?
+      ORDER BY rowid DESC LIMIT 1`).bind(synthetic,conversationKey).first();
+    result.readThroughId=checkpoint?.message_id??null;
     result.messages=(await env.DB.prepare(`SELECT m.*,(SELECT a.order_id FROM whatsapp_media_assignments a WHERE a.message_id=m.id ORDER BY a.created_at LIMIT 1) assigned_order_id
       FROM whatsapp_messages m WHERE m.synthetic=? AND m.conversation_key=? ORDER BY m.sent_at DESC,m.received_at DESC,m.rowid DESC LIMIT 500`).bind(synthetic,conversationKey).all()).results.reverse().map(messageView);
     const receipts=(await env.DB.prepare('SELECT j.* FROM whatsapp_document_imports j JOIN whatsapp_messages m ON m.id=j.message_id WHERE m.synthetic=? AND m.conversation_key=?').bind(synthetic,conversationKey).all()).results;
@@ -366,7 +431,24 @@ export async function handleWhatsApp(env,request,isOwner){
   const policy=reviewPolicy(env);
   if(policy){need(url.origin===policy.origin,reviewError,503);need(request.method==='GET'&&path===ROOT||request.method==='POST'&&[ROOT+'/check',ROOT+'/test-send'].includes(path),'Im Meta-Prüfzugang sind nur Verbindungsprüfung und Versand an die feste eigene Testnummer erlaubt.',403);}
   const synthetic=url.searchParams.get('test')==='true';
-  if(request.method==='GET'&&path===ROOT)return response(await inbox(env,synthetic?1:0,text(url.searchParams.get('conversation'),40)));
+  if(request.method==='GET'&&path.startsWith(ROOT+'/message/')){
+    const id=path.slice((ROOT+'/message/').length);
+    need(UUID.test(id),'WhatsApp-Nachricht nicht gefunden.',404);
+    const message=await env.DB.prepare('SELECT conversation_key AS conversationKey FROM whatsapp_messages WHERE synthetic=? AND id=?').bind(synthetic?1:0,id).first();
+    need(message,'WhatsApp-Nachricht nicht gefunden.',404);
+    return response(message);
+  }
+  if(request.method==='GET'&&path===ROOT&&url.searchParams.get('list')==='true'){
+    if(policy){await assertReviewSettings(env,await env.DB.prepare('SELECT * FROM whatsapp_settings WHERE id=1').first(),policy);return response({conversations:[],unread:0});}
+    const conversations=await conversationList(env,Number(synthetic),{preview:true});
+    return response({conversations,unread:conversations.reduce((sum,item)=>sum+item.unread,0)});
+  }
+  if(request.method==='GET'&&path===ROOT){
+    const key=text(url.searchParams.get('conversation'),40),detailOnly=url.searchParams.get('detail')==='true';
+    need(!detailOnly||Boolean(key),'WhatsApp-Unterhaltung fehlt.');
+    return response(await inbox(env,Number(synthetic),key,detailOnly));
+  }
+  if(request.method==='POST'&&path===ROOT+'/read')return response(await markWhatsAppRead(env,Number(synthetic),await bodyJSON(request,24000)));
   if(request.method==='POST'&&path===ROOT+'/settings')return response(await saveSettings(env,await bodyJSON(request)));
   if(request.method==='POST'&&path===ROOT+'/check'){await bodyJSON(request);need(!synthetic,'Im Testbereich wird keine echte Verbindung abgerufen.',409);return response(await check(env));}
   if(request.method==='POST'&&path===ROOT+'/test-send')return response(await sendTest(env,await bodyJSON(request),synthetic));

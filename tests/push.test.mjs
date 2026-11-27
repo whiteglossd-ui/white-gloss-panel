@@ -81,7 +81,9 @@ test('portal notices send only generic chat hints and synthetic orders never tri
   const add=async(synthetic)=>{const id=randomUUID(),wg=synthetic?'TEST-PUSH':'WG-PUSH',order={id,wg,version:1,status:'Angenommen',synthetic,source:{name:'Synthetische Kundin',email:customer},notes:[],payments:[],createdAt:new Date().toISOString()};await f.env.DB.prepare('INSERT INTO orders(id,wg,status,data,updated_at,actor,action,synthetic) VALUES(?,?,?,?,?,?,?,?)').bind(id,wg,order.status,JSON.stringify(order),new Date().toISOString(),'test','fixture',synthetic?1:0).run();return id;};
   const real=await add(false),synthetic=await add(true);
   assert.equal(await portalNotice(f.env,real,'Bitte den Termin verschieben.'),true);await chatNotificationsSettled();assert.equal(f.sends.length,1);
-  assert.deepEqual(JSON.parse(f.sends[0].payload),{title:'White Gloss',body:'Neue Kundennachricht im Panel.',url:'/#chat',tag:'wg-chat'});
+  const thread=await f.env.DB.prepare('SELECT id FROM chat_threads WHERE order_id=?').bind(real).first();
+  assert.deepEqual(JSON.parse(f.sends[0].payload),{title:'White Gloss',body:'Neue Kundennachricht im Panel.',url:'/#chat',threadUrl:'/#chat='+thread.id,tag:'wg-chat-'+thread.id,kind:'chat'});
+  assert.equal(f.sends[0].urgency,'high');assert.equal(f.sends[0].TTL,86400);
   assert.equal(f.sends[0].payload.includes('Termin'),false);assert.equal(f.sends[0].payload.includes('Kundin'),false);
   assert.equal(await portalNotice(f.env,synthetic,'TEST · synthetischer Hinweis'),true);assert.equal(f.sends.length,1);
   assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM chat_messages').first()).n,2);

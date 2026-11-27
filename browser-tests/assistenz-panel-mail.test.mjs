@@ -19,9 +19,6 @@ for(const width of [1440,390,320])test(`assistenz separate mail categories prese
  for(const [index,[,subject]] of cases.entries())await message(f.env,subject,index+1);
  await message(f.env,'Rechnung im Spam',90,'Spam');await message(f.env,'Rechnung im Papierkorb',91,'Trash');
  const before=(await storedMail(f.env)).results;
- await p.goto(origin+'/#inbox');await p.locator('.unified-inbox-item').nth(5).waitFor();
- const unifiedBefore=await p.locator('.unified-inbox-item').evaluateAll(links=>links.map(link=>({href:link.getAttribute('href'),text:link.textContent})).sort((a,b)=>a.href.localeCompare(b.href)));
- assert.equal(unifiedBefore.length,6,'the regular shared inbox contains every original inbox message');
  await p.goto(origin+'/#mailbox');await p.locator('.cc-head h1').waitFor();
  await rail(p);await p.locator('.cc-rail [data-mail-folder="INBOX"]').click();await p.locator('.cc-row[data-mail-open]').nth(5).waitFor();
  const originalIds=await p.locator('.cc-row[data-mail-open]').evaluateAll(rows=>rows.map(row=>row.dataset.mailOpen).sort());
@@ -40,7 +37,5 @@ for(const width of [1440,390,320])test(`assistenz separate mail categories prese
  await rail(p);await p.locator('.cc-rail [data-mail-folder="INBOX"]').click();await p.locator('.cc-row[data-mail-open]').nth(5).waitFor();
  assert.deepEqual(await p.locator('.cc-row[data-mail-open]').evaluateAll(rows=>rows.map(row=>row.dataset.mailOpen).sort()),originalIds,'returning to INBOX retains the same original messages');
  assert.deepEqual((await storedMail(f.env)).results,before,'category browsing must not mutate original folders, work folders or read state');
- await p.goto(origin+'/#inbox');await p.locator('.unified-inbox-item').nth(5).waitFor();
- assert.deepEqual(await p.locator('.unified-inbox-item').evaluateAll(links=>links.map(link=>({href:link.getAttribute('href'),text:link.textContent})).sort((a,b)=>a.href.localeCompare(b.href))),unifiedBefore,'the normal unified inbox remains unchanged');
  assert.deepEqual(f.errors,[]);
 });

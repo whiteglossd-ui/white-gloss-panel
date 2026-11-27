@@ -29,4 +29,13 @@ test('operator mailbox opens plain text safely, exposes receipt link and keeps c
   await click('[data-mail-compose]');assert.ok($('#mailbox-compose'));await click('[data-mail-compose-close]');
   await click('[data-mail-open]');assert.match($('#mailbox-root').textContent,/bleibt reiner Text/);assert.equal($('#mailbox-root img'),null);assert.match($('#mailbox-root').textContent,/Beleg\.pdf/);assert.ok($('[data-mail-reply]'));
   const accounting=await (await call('/api/accounting')).json();assert.equal(accounting.documents[0].source,'EMAIL');assert.deepEqual(errors,[]);
+  await t.test('new mail appears while the inbox navigation group stays open',async()=>{
+    await click('.cc-rail [data-mail-folder="INBOX"]');
+    assert.equal($('[data-cc-group="email"]').open,true);
+    const next=Buffer.from('From: Kunde <kunde@example.invalid>\r\nTo: '+owner+'\r\nSubject: Frische Anfrage\r\nMessage-ID: <refresh@example.invalid>\r\n\r\nNachricht');
+    await ingestMessage(env,next,{folder:'INBOX',uid:17,uidValidity:'refresh'});
+    w.dispatchEvent(new w.Event('focus'));await settle();
+    assert.match($('[data-region="items"]').textContent,/Frische Anfrage/);
+    assert.equal($('[data-cc-group="email"]').open,true);
+  });
 });

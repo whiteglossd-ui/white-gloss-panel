@@ -11,24 +11,46 @@ self.addEventListener('fetch',event=>{
   const shell=url.pathname==='/vor-ort'||SHELL.includes(url.pathname);if(!shell)return;
   event.respondWith(fetch(event.request).then(response=>{if(response.ok&&!response.redirected&&response.type==='basic'){const copy=response.clone();caches.open(CACHE).then(cache=>cache.put(url.pathname,copy));}return response;}).catch(async()=>(await caches.match(url.pathname))??new Response('<!doctype html><html lang="de" data-area="field"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline</title><link rel="stylesheet" href="/tokens.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/brand.css"><link rel="stylesheet" href="/surface.css"></head><body><main class="appoff card"><p>Keine Verbindung. Bitte später erneut öffnen.</p></main></body></html>',{headers:{'Content-Type':'text/html; charset=utf-8'}})));
 });
+const messageLink=/^\/#(chat|whatsapp-message)=([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i;
 self.addEventListener('push',event=>{
   let data={};try{data=event.data?.json()??{};}catch{return;}
   const allowed={'/#requests':'Neue Website-Anfrage im Panel.','/#chat':'Neue Kundennachricht im Panel.','/#whatsapp':'Neue WhatsApp-Nachricht im Panel.','/#mailbox':'Neue E-Mail im Panel.','/#tasks':'Eine Aufgabe ist fällig.','/buchhaltung':'Der Monatsabschluss ist zur Prüfung bereit.'};
+  const link=messageLink.exec(data.threadUrl);
+  const chat=link?.[1]==='chat'&&data.kind==='chat'&&data.url==='/#chat'&&data.tag==='wg-chat-'+link[2]&&data.body===allowed['/#chat'];
+  const whatsapp=link?.[1]==='whatsapp-message'&&data.kind==='whatsapp'&&data.url==='/#whatsapp'&&/^wg-whatsapp-[a-f0-9]{32}$/.test(data.tag)&&data.body===allowed['/#whatsapp'];
+  const generic=Object.hasOwn(allowed,data.url)&&data.body===allowed[data.url];
   const appointment=data.kind==='appointment'&&/^\/#auftrag=[a-f0-9-]{36}$/i.test(data.url??'')&&/^Termin (?:in [23] Tagen|morgen|heute): WG-[0-9]{6} · .{10,40}$/.test(data.body??'')&&/^wg-appointment-[a-f0-9-]{36}-(?:d[123]|morning)$/i.test(data.tag??'');
   const task=data.kind==='task'&&data.url==='/#tasks'&&/^Aufgabe fällig: [^\x00-\x1f\x7f]{1,145}$/.test(data.body??'')&&/^wg-task-[a-f0-9-]{36}$/i.test(data.tag??'');
   const month=data.kind==='month'&&data.url==='/buchhaltung'&&/^Monatsabschluss 20\d\d-(?:0[1-9]|1[0-2]): \d{1,4} offene Prüfpunkte\.$/.test(data.body??'')&&/^wg-month-20\d\d-(?:0[1-9]|1[0-2])$/.test(data.tag??'');
-  if(data.title!=='White Gloss'||!(appointment||task||month||data.body===allowed[data.url]))return;
+  if(data.title!=='White Gloss'||!(appointment||task||month||chat||whatsapp||generic))return;
   const alarm=data.urgent===true&&(appointment||task)||data.url==='/#tasks'&&!task;
-  event.waitUntil(self.registration.showNotification(data.title,{body:data.body,icon:'/icon-192.png',badge:'/icon-192.png',tag:typeof data.tag==='string'&&/^wg-[a-z0-9-]{1,90}$/i.test(data.tag)?data.tag:'wg-activity',requireInteraction:alarm,vibrate:alarm?[300,120,300,120,500]:undefined,data:{url:data.url}}).then(async()=>{
+  const incoming=chat||whatsapp||(generic&&['/#chat','/#whatsapp'].includes(data.url));
+  event.waitUntil(self.registration.showNotification(data.title,{
+    body:data.body,icon:'/icon-192.png',badge:'/icon-192.png',
+    tag:typeof data.tag==='string'&&/^wg-[a-z0-9-]{1,90}$/i.test(data.tag)?data.tag:'wg-activity',
+    requireInteraction:alarm,renotify:incoming,vibrate:alarm?[300,120,300,120,500]:incoming?[180,80,180]:undefined,data:{url:chat||whatsapp?data.threadUrl:data.url}
+  }).then(async()=>{
+    if(incoming){
+      const clients=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+      for(const client of clients){
+        const url=new URL(client.url);
+        if(url.origin===self.location.origin&&url.pathname==='/')client.postMessage({type:'wg-incoming-message'});
+      }
+    }
     if(appointment&&alarm){const clients=await self.clients.matchAll({type:'window',includeUncontrolled:true});(clients.find(client=>client.focused)??clients[0])?.postMessage({type:'wg-appointment-alarm',tag:data.tag});}
   }));
 });
 self.addEventListener('notificationclick',event=>{
   event.notification.close();const path=event.notification.data?.url;
-  if(!['/#requests','/#chat','/#whatsapp','/#mailbox','/#tasks','/buchhaltung'].includes(path)&&!/^\/#auftrag=[a-f0-9-]{36}$/i.test(path??''))return;
+  if(!['/#requests','/#chat','/#whatsapp','/#mailbox','/#tasks','/buchhaltung'].includes(path)&&!/^\/#auftrag=[a-f0-9-]{36}$/i.test(path??'')&&!messageLink.test(path))return;
   const target=new URL(path,self.location.origin).href;
   event.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(async clients=>{
-    for(const client of clients){if(new URL(client.url).origin===self.location.origin){await client.focus();if(client.url!==target)await client.navigate(target);return;}}
+    const exact=clients.find(client=>client.url===target);
+    if(exact){await exact.focus();return;}
+    // Opening a different conversation must preserve drafts and work in other tabs.
+    if(messageLink.test(path))return self.clients.openWindow(target);
+    const panel=clients.find(client=>new URL(client.url).origin===self.location.origin);
+    if(panel){await panel.focus();await panel.navigate(target);return;}
     return self.clients.openWindow(target);
   }));
 });

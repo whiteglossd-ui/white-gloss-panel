@@ -83,6 +83,19 @@ test('customer page: sees the order, writes, attaches a photo and gets read rece
   assert.deepEqual(ui.errors,[]);
 });
 
+test('a panel notification opens its live thread when the operator is looking at test data',async t=>{
+  const f=await setup(t);
+  const opened=await (await call(f.app,f.ownerCookie,'/api/chats/open',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({orderId:f.order.id})})).json();
+  const path='/api/chats/t/'+opened.id+'/scope';
+  assert.deepEqual(await (await call(f.app,f.ownerCookie,path)).json(),{synthetic:false});
+  assert.equal((await call(f.app,f.customerCookie,path)).status,403);
+  const ui=await boot(t,{app:f.app,page:'index.html',script:'app.js',path:'/#inbox',cookie:f.ownerCookie});
+  await ui.click('[data-click="test"]');assert.ok(ui.$('.testbanner'));
+  ui.w.location.hash='#chat='+opened.id;await ui.settle();
+  assert.match(ui.$('#unified-inbox-root .chat-head').textContent,/WG-4711/);
+  assert.equal(ui.$('.testbanner'),null);
+});
+
 test('panel inbox: unread badge, open the chat from an order and reply',async t=>{
   const dir=mkdtempSync(join(tmpdir(),'wg-chat-'));
   const storage=await createStorage(join(dir,'data'),join(dir,'assets'));
@@ -102,10 +115,12 @@ test('panel inbox: unread badge, open the chat from an order and reply',async t=
   // A customer message arrives while the owner looks elsewhere.
   await ui.click('[data-view="overview"]');
   await call(f.app,f.customerCookie,'/api/kundenchat/'+token+'/message',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:'Kann ich den Wagen schon um 8 bringen?'})});
-  await ui.click('[data-view="chat"]');
-  const badge=ui.$('[data-chat-count]');assert.equal(badge.hidden,false);assert.equal(badge.textContent,'1');
-  assert.match(ui.$('.inbox-item.unread').textContent,/Kann ich den Wagen schon um 8 bringen\?/);
-  await ui.click('.inbox-item');
+  await ui.click('.sidebar [data-view="inbox"]');
+  const badge=ui.$('[data-unified-count]');assert.equal(badge.hidden,false);assert.equal(badge.textContent,'1');
+  assert.equal(ui.$('.unified-inbox-item .unified-inbox-unread').textContent,'1');
+  assert.match(ui.$('.unified-inbox-item').textContent,/Kann ich den Wagen schon um 8 bringen\?/);
+  await ui.click('.unified-inbox-item');
+  assert.ok(ui.$('#unified-inbox-root .chat-head'));
   assert.match(ui.$('.chat-msg.theirs').textContent,/um 8 bringen/);
   await ui.send('Ja, 8 Uhr passt.');
   assert.match([...ui.w.document.querySelectorAll('.chat-msg.mine')].at(-1).textContent,/8 Uhr passt/);
@@ -133,4 +148,26 @@ test('expired customer chat session leads to permanent password account access',
  const login=ui.$('.chat-gate a.button');assert.ok(login);
  const url=new URL(login.href);assert.equal(url.pathname,'/auth/customer');assert.equal(url.searchParams.get('returnTo'),'/chat/'+token);
  assert.match(ui.text(),/Passwort/);assert.doesNotMatch(ui.text(),/PIN/);assert.deepEqual(ui.errors,[]);
+});
+
+test('operator panel keeps a local order edit while a second session changes the same order',async t=>{
+  const f=await setup(t),ui=await boot(t,{app:f.app,page:'index.html',script:'app.js',path:'/#auftrag='+f.order.id,cookie:f.ownerCookie});
+  const form=ui.$('#sourceform'),field=form.elements.name;
+  const initialName=field.value;
+  const type=value=>{field.value=value;field.dispatchEvent(new ui.w.Event('input',{bubbles:true}));};
+  const wake=async()=>{ui.w.dispatchEvent(new ui.w.Event('focus'));await ui.settle();};
+  type('Ungespeicherter Name');
+  const raw=randomBytes(32).toString('hex');
+  await f.env.DB.prepare('INSERT INTO auth_sessions VALUES(?,?,?,?)').bind(digest(raw),owner,Date.now()+3600000,Date.now()).run();
+  const saved=await call(f.app,'__Host-wg-session='+raw,'/api/action',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({id:f.order.id,version:f.order.version,action:'editSource',input:{source:{name:'Geändert auf dem zweiten Gerät'}}})
+  });
+  assert.equal(saved.status,200,await saved.text());
+  await wake();
+  assert.equal(ui.$('#sourceform'),form);
+  assert.equal(field.value,'Ungespeicherter Name');
+  type(initialName);await wake();
+  assert.equal(ui.$('#sourceform').elements.name.value,'Geändert auf dem zweiten Gerät');
+  assert.deepEqual(ui.errors,[]);
 });

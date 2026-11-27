@@ -9,19 +9,19 @@ const endpoint='https://push.example.invalid/synthetic-device';
 const publicKey=Buffer.concat([Buffer.from([4]),Buffer.alloc(64,7)]).toString('base64url');
 const subscription={endpoint,expirationTime:null,keys:{p256dh:Buffer.alloc(65,1).toString('base64url'),auth:Buffer.alloc(16,2).toString('base64url')}};
 let loads=0;
-async function boot(t,{notification=false,fetchImpl,registration}={}){
+async function boot(t,{notification=false,fetchImpl,registration,userAgent='Synthetic Mobile',permission='default',open=false}={}){
   const dom=new JSDOM('<main id="device"></main>',{url:origin+'/vor-ort',pretendToBeVisual:true}),w=dom.window;
   w.matchMedia=()=>({matches:false});
   const saved=new Map();for(const key of ['window','document','navigator','fetch'])saved.set(key,Object.getOwnPropertyDescriptor(globalThis,key));
   t.after(()=>{for(const [key,descriptor] of saved){if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key];}dom.window.close();});
-  const nav={userAgent:'Synthetic Mobile',...(registration?{serviceWorker:{getRegistration:async()=>registration,ready:Promise.resolve(registration)}}:{})};let permissionRequests=0;
+  const nav={userAgent,...(registration?{serviceWorker:{getRegistration:async()=>registration,ready:Promise.resolve(registration)}}:{})};let permissionRequests=0;
   if(notification){
     w.PushManager=function SyntheticPushManager(){};
-    w.Notification={permission:'default',requestPermission:async()=>{permissionRequests++;w.Notification.permission='granted';return 'granted';}};
+    w.Notification={permission,requestPermission:async()=>{permissionRequests++;w.Notification.permission='granted';return 'granted';}};
   }
   Object.defineProperty(globalThis,'window',{value:w,configurable:true,writable:true});Object.defineProperty(globalThis,'document',{value:w.document,configurable:true,writable:true});Object.defineProperty(globalThis,'navigator',{value:nav,configurable:true,writable:true});Object.defineProperty(globalThis,'fetch',{value:fetchImpl??(async()=>{throw Error('Unerwarteter Zugriff');}),configurable:true,writable:true});
   const {mountDeviceCenter}=await import(new URL('../public/device.js?test='+(++loads),import.meta.url).href);
-  mountDeviceCenter(w.document.querySelector('#device'));
+  mountDeviceCenter(w.document.querySelector('#device'),{open});
   const settle=async()=>{for(let i=0;i<8;i++)await new Promise(resolve=>setTimeout(resolve,5));};
   await settle();return {w,nav,settle,permissionRequests:()=>permissionRequests};
 }
@@ -58,6 +58,9 @@ test('push permission is requested only on click; registration and removal use t
 });
 
 test('manifest and offline shell contain the installable app assets without customer data endpoints',()=>{
+  const panel=JSON.parse(readFileSync(new URL('../public/panel.webmanifest',import.meta.url),'utf8'));
+  assert.equal(panel.start_url,'/');assert.equal(panel.id,'/');assert.equal(panel.display,'standalone');
+  assert.match(readFileSync(new URL('../public/index.html',import.meta.url),'utf8'),/href="\/panel.webmanifest"/);
   const manifest=JSON.parse(readFileSync(new URL('../public/manifest.webmanifest',import.meta.url),'utf8'));
   assert.equal(manifest.start_url,'/vor-ort');assert.equal(manifest.scope,'/');assert.equal(manifest.display,'standalone');
   for(const icon of manifest.icons)assert.equal(existsSync(new URL('../public'+icon.src,import.meta.url)),true,icon.src);
@@ -89,12 +92,55 @@ test('every notification the server can send is shown by the service worker and 
   assert.deepEqual(messages.map(m=>m.kind).sort(),['chat','mail','month','task','website','whatsapp']);
   for(const message of messages){
     const listeners=new Map(),shown=[];
-    const client={url:origin+'/',focused:0,navigated:'',async focus(){this.focused++;},async navigate(url){this.navigated=url;}};
+    const client={url:origin+'/',focused:0,navigated:'',postMessage(){},async focus(){this.focused++;},async navigate(url){this.navigated=url;}};
     const self={location:{origin},registration:{showNotification:async(...args)=>{shown.push(args);}},clients:{matchAll:async()=>[client],openWindow:async()=>{},claim:async()=>{}},addEventListener:(type,handler)=>listeners.set(type,handler),skipWaiting(){}};
     vm.runInNewContext(readFileSync(new URL('../public/sw.js',import.meta.url),'utf8'),{self,URL,Response,console,caches:{}});
     let waiting;listeners.get('push')({data:{json:()=>({title:'White Gloss',body:message.body,url:message.url,tag:'wg-'+message.kind})},waitUntil:promise=>{waiting=promise;}});await waiting;
     assert.equal(shown.length,1,message.kind+' is displayed');assert.equal(shown[0][1].data.url,message.url);
     listeners.get('notificationclick')({notification:{data:{url:message.url},close(){}},waitUntil:promise=>{waiting=promise;}});await waiting;
     assert.equal(client.navigated,origin+message.url,message.kind+' click opens '+message.url);
+  }
+});
+
+test('iOS shows Home Screen steps before prompting and opens device settings at the linked section',async t=>{
+  const ui=await boot(t,{userAgent:'iPhone',open:true}),doc=ui.w.document;
+  assert.equal(doc.querySelector('details').open,true);assert.match(doc.querySelector('#device-push-status').textContent,/Home-Bildschirm/);
+  assert.equal(doc.querySelector('#device-push-enable').hidden,true);assert.equal(ui.permissionRequests(),0);
+});
+
+test('blocked permission remains visible even if the server has a registered device',async t=>{
+  const ui=await boot(t,{notification:true,permission:'denied',registration:{},fetchImpl:async()=>Response.json({configured:true,thisDevice:true})});
+  assert.match(ui.w.document.querySelector('#device-push-status').textContent,/blockiert/);
+  assert.equal(ui.w.document.querySelector('#device-push-enable').hidden,true);assert.equal(ui.permissionRequests(),0);
+});
+
+test('native incoming alerts renotify per conversation, refresh open panels and preserve other tabs on click',async()=>{
+  const id='7d36a58b-92e3-4d2a-a5c9-e7973c8a3b7f',shown=[],opened=[],messages=[],listeners=new Map();
+  const client={url:origin+'/#orders',postMessage:data=>messages.push(data.type),async focus(){throw Error('Existing order tab must be preserved');}};
+  const self={location:{origin},registration:{showNotification:async(_,options)=>shown.push(options)},clients:{matchAll:async()=>[client],openWindow:async url=>opened.push(url)},addEventListener:(type,handler)=>listeners.set(type,handler)};
+  vm.runInNewContext(readFileSync(new URL('../public/sw.js',import.meta.url),'utf8'),{self,URL});
+  let waiting;
+  for(const [kind,path,body,tag] of [['chat','chat','Neue Kundennachricht im Panel.','wg-chat-'+id],['whatsapp','whatsapp-message','Neue WhatsApp-Nachricht im Panel.','wg-whatsapp-'+'a'.repeat(32)]]){
+    const threadUrl='/#'+path+'='+id,payload={kind,title:'White Gloss',url:'/#'+kind,body,tag,threadUrl};
+    listeners.get('push')({data:{json:()=>payload},waitUntil:task=>{waiting=task;}});await waiting;
+    const options=shown.at(-1);assert.equal(options.renotify,true);assert.ok(options.vibrate.length);assert.equal(options.tag,tag);
+    assert.equal(options.data.url,threadUrl);assert.equal(messages.at(-1),'wg-incoming-message');
+    listeners.get('notificationclick')({notification:{data:options.data,close(){}},waitUntil:task=>{waiting=task;}});await waiting;
+    assert.equal(opened.at(-1),origin+threadUrl);
+  }
+  assert.equal(messages.length,2);
+});
+
+test('authentication restores an opaque notification link after an expired owner session',async t=>{
+  const source=readFileSync(new URL('../public/auth.js',import.meta.url),'utf8');
+  const id='7d36a58b-92e3-4d2a-a5c9-e7973c8a3b7f';
+  for(const fragment of ['#chat='+id,'#whatsapp-message='+id,'#whatsapp=4912345678']){
+    const dom=new JSDOM('<form id="auth-form"><input id="auth-email"><input id="auth-password"><button type="submit">Login</button></form><span id="auth-message"></span><button id="auth-recovery"></button>');t.after(()=>dom.window.close());
+    let target=null;
+    const doc=dom.window.document,location={href:origin+'/auth/login'+fragment,replace:path=>{target=path;}};
+    vm.runInNewContext(source,{URL,location,document:doc,fetch:async()=>Response.json({returnTo:'/'})});
+    doc.querySelector('form').dispatchEvent(new dom.window.Event('submit',{cancelable:true}));
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(target,fragment.startsWith('#whatsapp=')?'/':'/'+fragment);
   }
 });

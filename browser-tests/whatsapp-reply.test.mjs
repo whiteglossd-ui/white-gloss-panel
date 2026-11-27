@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
 import {browserFixture,origin} from './harness.mjs';
 import {ingestWhatsAppWebhook} from '../server/whatsapp.mjs';
+import {portalNotice} from '../server/chat.mjs';
 
 const settings={phoneNumberId:'123456789012345',graphVersion:'v99.1',accessToken:'synthetic-browser-whatsapp-token',appSecret:'synthetic-browser-whatsapp-secret',verifyToken:'synthetic-browser-whatsapp-verify'};
 const sender='491700000000';
@@ -13,13 +14,6 @@ const viewports=[{width:1280,height:850},{width:900,height:900},{width:390,heigh
 async function signedWebhook(env,value){
   const raw=Buffer.from(JSON.stringify({object:'whatsapp_business_account',entry:[{id:'synthetic-browser-waba',changes:[{field:'messages',value:{messaging_product:'whatsapp',metadata:{phone_number_id:settings.phoneNumberId},...value}}]}]}));
   return ingestWhatsAppWebhook(env,raw,'sha256='+createHmac('sha256',settings.appSecret).update(raw).digest('hex'));
-}
-async function refreshThread(page){
-  await Promise.all([
-    page.waitForResponse(response=>{const url=new URL(response.url());return url.pathname==='/api/whatsapp'&&url.searchParams.has('conversation');}),
-    page.locator('[data-wa-refresh]').click()
-  ]);
-  await page.locator('#whatsapp-root[aria-busy]').waitFor({state:'detached'});
 }
 async function assertReplyLayout(page,viewport){
   await page.evaluate(async()=>{await document.fonts.ready;});
@@ -41,7 +35,7 @@ async function assertReplyLayout(page,viewport){
   }
 }
 
-for(const viewport of viewports)test(`WhatsApp direct reply and delivery status at ${viewport.width}x${viewport.height}`,async t=>{
+for(const viewport of viewports)test(`Panel chat and WhatsApp replies in Nachrichten at ${viewport.width}x${viewport.height}`,async t=>{
   const f=await browserFixture(t,{viewport}),{page}=f,sends=[],providerMessageId='wamid.synthetic.browser.reply.'+viewport.width;
   page.setDefaultTimeout(10000);
   f.env.WHATSAPP_ADAPTERS={
@@ -58,8 +52,21 @@ for(const viewport of viewports)test(`WhatsApp direct reply and delivery status 
   const incoming=await signedWebhook(f.env,{contacts:[{wa_id:sender,profile:{name:'Synthetischer Kunde'}}],messages:[{from:sender,id:'wamid.synthetic.browser.incoming.'+viewport.width,timestamp:String(Math.floor(Date.now()/1000)),type:'text',text:{body:'Hallo, ist eine Innenreinigung möglich?'}}]});
   assert.equal(incoming.received,1);
 
-  await page.goto(origin+'/#whatsapp');
-  await page.locator('[data-wa-conversation]').click();
+  const order=await f.seedOrder();
+  assert.equal(await portalNotice(f.env,order.id,'Frage aus dem Kundenpanel'),true);
+  await page.goto(origin+'/#inbox');
+  const inbox=page.locator('#unified-inbox-root');
+  await inbox.getByRole('heading',{level:1,name:'Nachrichten'}).waitFor();
+  const panelThread=inbox.locator('.unified-inbox-item[href^="#chat="]'),waThread=inbox.locator('.unified-inbox-item[href^="#whatsapp="]');
+  await panelThread.waitFor();await waThread.waitFor();
+  await panelThread.click();await inbox.locator('.chat-msg.theirs',{hasText:'Frage aus dem Kundenpanel'}).waitFor();
+  await inbox.locator('.chat-composer textarea').fill('Antwort im Kundenpanel');
+  await inbox.getByRole('button',{name:'Senden',exact:true}).click();
+  await inbox.locator('.chat-msg.mine .chat-delivery',{hasText:'Im Kundenbereich gespeichert'}).waitFor();
+  assert.equal(sends.length,0);
+  if(!(await waThread.isVisible())){await inbox.getByRole('link',{name:'Zurück zu Nachrichten'}).click();await waThread.waitFor();}
+  await waThread.click();
+  await inbox.locator('.unified-inbox-item').nth(1).waitFor({state:'attached'});
   const textarea=page.locator('#whatsapp-reply-form textarea'),sendButton=page.locator('[data-wa-reply-send]');
   await textarea.waitFor({state:'visible'});
   assert.equal(await textarea.getAttribute('maxlength'),'4096');assert.equal(await textarea.evaluate(element=>element.readOnly),false);
@@ -70,7 +77,15 @@ for(const viewport of viewports)test(`WhatsApp direct reply and delivery status 
   await textarea.fill(first);await textarea.press('End');await textarea.press('Enter');
   assert.equal(await textarea.inputValue(),first+'\n','Enter inserts a newline');assert.equal(sends.length,0,'Enter never sends a message');
   const body=first+'\nWelche Fahrzeuggröße hat Ihr Auto?';await textarea.fill(body);
-  await refreshThread(page);assert.equal(await textarea.inputValue(),body,'manual refresh preserves the draft');assert.equal(sends.length,0);
+  const selection=[5,12];
+  await textarea.evaluate((input,[start,end])=>{input.focus();input.setSelectionRange(start,end);},selection);
+  const followUp='Zusatzfrage vom selben WhatsApp-Kontakt';
+  const arrived=await signedWebhook(f.env,{contacts:[{wa_id:sender,profile:{name:'Synthetischer Kunde'}}],messages:[{from:sender,id:'wamid.synthetic.browser.followup.'+viewport.width,timestamp:String(Math.floor(Date.now()/1000)),type:'text',text:{body:followUp}}]});
+  assert.equal(arrived.received,1);
+  await inbox.locator('.whatsapp-message',{hasText:followUp}).waitFor({timeout:20000});
+  assert.equal(await textarea.inputValue(),body,'a new incoming WhatsApp preserves the draft');
+  assert.deepEqual(await textarea.evaluate(input=>[input===document.activeElement,input.selectionStart,input.selectionEnd]),[true,...selection]);
+  assert.equal(sends.length,0);
   await assertReplyLayout(page,viewport);
 
   const [sent]=await Promise.all([page.waitForResponse(response=>new URL(response.url()).pathname==='/api/whatsapp/reply'&&response.request().method()==='POST'),sendButton.click()]);
@@ -83,8 +98,7 @@ for(const viewport of viewports)test(`WhatsApp direct reply and delivery status 
   assert.equal(await textarea.inputValue(),'','accepted ledger entry clears the sent draft');
 
   await signedWebhook(f.env,{statuses:[{id:providerMessageId,recipient_id:sender,status:'delivered',timestamp:String(Math.floor(Date.now()/1000))}]});
-  assert.equal(await page.locator('.whatsapp-message-outgoing [data-wa-delivery]').textContent(),'Von Meta angenommen','delivery updates appear only after refresh');
-  await refreshThread(page);await page.locator('.whatsapp-message-outgoing [data-wa-delivery="delivered"]').waitFor();
+  await inbox.locator('.whatsapp-message-outgoing [data-wa-delivery="delivered"]').waitFor({timeout:20000});
   assert.equal(await page.locator('.whatsapp-message-outgoing [data-wa-delivery]').textContent(),'Zugestellt');
   assert.equal(await page.locator('.whatsapp-message-outgoing [data-wa-delivery="accepted"]').count(),0);
   assert.equal(sends.length,1,'refresh and status updates never resend');

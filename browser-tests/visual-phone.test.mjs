@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {browserFixture, origin, customer, owner} from './harness.mjs';
 import {ingestMessage} from '../server/mailbox.mjs';
+import {portalNotice} from '../server/chat.mjs';
 
 const mail = Buffer.from(`From: Erika Muster <${customer}>\r\nTo: ${owner}\r\nSubject: Frage zur Politur\r\nMessage-ID: <${randomUUID()}@example.invalid>\r\nDate: Sat, 17 Oct 2026 10:00:00 +0200\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nGuten Tag, wann passt der Termin?`);
 
@@ -11,7 +12,7 @@ test('phone layout: equal header buttons, content clear of the tasks button, com
   const f = await browserFixture(t, {viewport: {width: 390, height: 844}, colorScheme: 'dark'}), {page} = f;
   const log = (step, data) => t.diagnostic('PHONE ' + step + ' ' + JSON.stringify(data));
   page.setDefaultTimeout(10000);
-  await f.seedOrder({status: 'In Arbeit'});
+  const order=await f.seedOrder({status: 'In Arbeit'});
   await ingestMessage(f.env, mail, {folder: 'INBOX', uid: 1, uidValidity: 'phone'});
   await page.goto(origin); await page.locator('#content h1').first().waitFor();
 
@@ -100,7 +101,8 @@ test('phone layout: equal header buttons, content clear of the tasks button, com
   await f.screenshot('ios-menu-390-dark', {fullPage: false});
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('.mobile-dock [data-click="menu"]').evaluate(el => el === document.activeElement), true, 'focus returns to the Mehr tab');
-  // Gemeinsamer Eingang: lesbare Zeilen innerhalb des Bildschirms.
+  // Synthetische Kundennachricht für die mobile Unterhaltungsansicht.
+  assert.equal(await portalNotice(f.env,order.id,'Wann kann ich mein Fahrzeug abholen?'),true);
   await page.locator('.mobile-dock [data-view="inbox"]').click(); await page.locator('.unified-inbox-item').first().waitFor();
   const inbox = await page.evaluate(() => {
     const px = sel => parseFloat(getComputedStyle(document.querySelector(sel)).fontSize), item = document.querySelector('.unified-inbox-item').getBoundingClientRect();

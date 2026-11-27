@@ -4,6 +4,7 @@ let installPrompt=null,installAccepted=false,installCompleted=false;
 window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();installPrompt=event;installAccepted=false;installCompleted=false;updateInstallHint();});
 window.addEventListener('appinstalled',()=>{installPrompt=null;installAccepted=false;installCompleted=true;updateInstallHint();});
 const standalone=()=>installCompleted||window.matchMedia?.('(display-mode: standalone)')?.matches||navigator.standalone===true;
+const appleMobile=()=>/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const heardAlarms=new Set();
 if(typeof navigator.serviceWorker?.addEventListener==='function')navigator.serviceWorker.addEventListener('message',event=>{
   const data=event.data;if(data?.type!=='wg-appointment-alarm'||!/^wg-appointment-[a-f0-9-]{36}-morning$/i.test(data.tag??'')||heardAlarms.has(data.tag))return;
@@ -16,7 +17,7 @@ if(typeof navigator.serviceWorker?.addEventListener==='function')navigator.servi
 function updateInstallHint(){
   const button=document.querySelector('#device-install'),hint=document.querySelector('#device-install-hint');if(!button||!hint)return;
   const installed=standalone();button.hidden=installed||!installPrompt||installAccepted;
-  hint.textContent=installed?'Die App ist auf diesem Gerät installiert.':installAccepted?'Die Installation wurde bestätigt. Der Browser schließt sie nun ab.':installPrompt?'Du kannst die Vor-Ort-App auf diesem Gerät installieren.':/iPad|iPhone|iPod/.test(navigator.userAgent)?'Auf diesem Gerät: Teilen → „Zum Home-Bildschirm“. Die Browser-Version bleibt ebenfalls nutzbar.':'Falls dein Browser die Installation anbietet, findest du sie im Browser-Menü unter „App installieren“ oder „Zum Home-Bildschirm hinzufügen“.';
+  hint.textContent=installed?'Die App ist auf diesem Gerät installiert.':installAccepted?'Die Installation wurde bestätigt. Der Browser schließt sie nun ab.':installPrompt?'Du kannst die App auf diesem Gerät installieren.':appleMobile()?'Auf diesem Gerät: Teilen → „Zum Home-Bildschirm“. Die Browser-Version bleibt ebenfalls nutzbar.':'Falls dein Browser die Installation anbietet, findest du sie im Browser-Menü unter „App installieren“ oder „Zum Home-Bildschirm hinzufügen“.';
 }
 async function request(path,data){
   const response=await fetch('/api/'+path,{method:data===undefined?'GET':'POST',headers:data===undefined?{}:{'Content-Type':'application/json'},body:data===undefined?undefined:JSON.stringify(data),credentials:'same-origin'});
@@ -27,19 +28,23 @@ function keyBytes(value){
   return Uint8Array.from(atob(base64),character=>character.charCodeAt(0));
 }
 function keyString(buffer){return btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
-export function mountDeviceCenter(container){
+export function mountDeviceCenter(container,{open=false}={}){
   if(!container)return;
-  container.innerHTML='<details class="card sectiongap device-center"><summary><strong>App & Benachrichtigungen</strong></summary><div class="device-grid"><section><h3>Vor-Ort-App installieren</h3><p class="hint" id="device-install-hint"></p><button type="button" id="device-install" hidden>App installieren</button></section><section><h3>Betreiber-Benachrichtigungen</h3><p class="hint">Termine zeigen WG-Nummer und Uhrzeit, Aufgaben ihren Titel. Bei E-Mails und Chats bleibt der Hinweis neutral. Auf dem Sperrbildschirm können Termin- und Aufgabendaten sichtbar sein. Den Ton gesperrter Geräte steuert das Betriebssystem.</p><p id="device-push-status" class="hint" role="status">Status wird geprüft …</p><div class="actions"><button type="button" id="device-push-enable">Auf diesem Gerät aktivieren</button><button type="button" id="device-push-disable" hidden>Auf diesem Gerät deaktivieren</button></div></section></div></details>';
+  container.innerHTML='<details class="card sectiongap device-center"><summary><strong>App & Benachrichtigungen</strong></summary><div class="device-grid"><section><h3>App installieren</h3><p class="hint" id="device-install-hint"></p><button type="button" id="device-install" hidden>App installieren</button></section><section><h3>Betreiber-Benachrichtigungen</h3><p class="hint">Termine zeigen WG-Nummer und Uhrzeit, Aufgaben ihren Titel. Neue WhatsApp- und Panelnachrichten erscheinen auch bei geschlossenem Panel, solange du angemeldet bist. Wähle bei der Anmeldung auf deinem privaten Gerät „30 Tage angemeldet bleiben“, wenn du länger erreichbar sein möchtest. Tippe auf die Mitteilung, um die Unterhaltung zu öffnen. Nachrichtentext und Telefonnummer bleiben privat. Ton und Vibration steuert dein Gerät.</p><p id="device-push-status" class="hint" role="status">Status wird geprüft …</p><div class="actions"><button type="button" id="device-push-enable">Auf diesem Gerät aktivieren</button><button type="button" id="device-push-disable" hidden>Auf diesem Gerät deaktivieren</button></div></section></div></details>';
   const install=container.querySelector('#device-install'),enable=container.querySelector('#device-push-enable'),disable=container.querySelector('#device-push-disable'),status=container.querySelector('#device-push-status');
+  if(open){container.querySelector('details').open=true;container.scrollIntoView?.({block:'start'});}
   updateInstallHint();
   install.onclick=async()=>{
     if(!installPrompt)return;install.disabled=true;try{const prompt=installPrompt;await prompt.prompt();const choice=await prompt.userChoice;installAccepted=choice.outcome==='accepted';installPrompt=null;if(!installAccepted)container.querySelector('#device-install-hint').textContent='Die Installation wurde abgebrochen. Du kannst sie über das Browser-Menü erneut starten.';}catch{installAccepted=false;container.querySelector('#device-install-hint').textContent='Die Installation wurde nicht bestätigt. Du kannst es über das Browser-Menü erneut versuchen.';}finally{install.disabled=false;updateInstallHint();}
   };
   const refresh=async()=>{
-    if(!('serviceWorker' in navigator)||!('PushManager' in window)||!window.Notification){status.textContent='Web Push wird von diesem Browser nicht unterstützt. Die App funktioniert trotzdem; neue Vorgänge siehst du nach dem Öffnen.';enable.hidden=true;disable.hidden=true;return;}
-    if(window.Notification.permission==='denied'){status.textContent='Benachrichtigungen sind im Browser blockiert. Du kannst sie in den Website-Einstellungen des Browsers wieder erlauben.';enable.hidden=false;disable.hidden=true;}
+    if(appleMobile()&&!standalone()){status.textContent='Auf iPhone und iPad ab iOS 16.4: In Safari „Teilen“ und „Zum Home-Bildschirm“ wählen. Öffne die installierte App und aktiviere dort die Benachrichtigungen.';enable.hidden=true;disable.hidden=true;return;}
+    if(!('serviceWorker' in navigator)||!('PushManager' in window)||!window.Notification){status.textContent='Web Push wird von diesem Browser nicht unterstützt.';enable.hidden=true;disable.hidden=true;return;}
+    if(window.Notification.permission==='denied'){status.textContent='Benachrichtigungen sind blockiert. Erlaube sie in den Mitteilungseinstellungen für diese App oder in den Website-Einstellungen des Browsers und öffne diese Ansicht erneut.';enable.hidden=true;disable.hidden=true;return;}
     try{
-      const current=await request('push');enable.hidden=false;disable.hidden=!current.thisDevice;
+      const [current,registration]=await Promise.all([request('push'),navigator.serviceWorker.getRegistration('/')]);
+      const subscribed=window.Notification.permission==='granted'&&await registration?.pushManager.getSubscription();
+      current.thisDevice=Boolean(current.thisDevice&&subscribed);enable.hidden=current.thisDevice;disable.hidden=!current.thisDevice;
       status.textContent=current.thisDevice?(current.lastStatus==='sent'?'Dieses Gerät ist registriert. Der Push-Dienst hat die letzte Nachricht angenommen; die Anzeige auf dem Gerät ist damit nicht garantiert.':current.lastStatus==='failed'?'Dieses Gerät ist registriert, aber die letzte Zustellung wurde nicht bestätigt. '+(current.lastError??''):'Dieses Gerät ist registriert. Die erste echte Zustellung steht noch aus.'):(current.configured?'Push ist eingerichtet, aber dieses Gerät ist noch nicht registriert.':'Push ist noch nicht eingerichtet. Beim Aktivieren wird ein geschützter Schlüssel erzeugt; es wird keine Testnachricht versendet.')+(current.lastError&&!current.thisDevice?' '+current.lastError:'');
     }catch(error){status.textContent=error.message;}
   };

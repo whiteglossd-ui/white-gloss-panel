@@ -24,10 +24,13 @@ export function mountBusinessAdmin(root,{synthetic=false}={}){
     <section class="card formsection"><h2>${editing?'Fahrzeug bearbeiten':'Erledigtes Fahrzeug anlegen'}</h2><p class="hint">Der Nettopreis ist eine Übersicht für den Firmenkunden. Diese Eingabe erstellt keine Rechnung.</p><form id="business-vehicle-form"><div class="grid2"><label>Fahrzeug<input name="title" maxlength="180" required value="${esc(editing?.title??'')}" placeholder="z. B. VW Transporter"></label><label>Kennzeichen<input name="plate" maxlength="40" value="${esc(editing?.plate??'')}"></label><label>Erledigt am<input name="completedOn" type="date" required value="${esc(editing?.completedOn??today())}"></label><label>Nettopreis in €<input name="netPrice" inputmode="decimal" required value="${editing?(editing.netPriceMinor/100).toFixed(2).replace('.',','):''}" placeholder="250,00"></label></div><label>Leistung / Hinweis<textarea name="note" maxlength="1000" rows="2">${esc(editing?.note??'')}</textarea></label><div class="actions"><button type="submit" class="primary">${editing?'Änderung speichern':'Als Entwurf speichern'}</button>${editing?'<button type="button" class="smallbtn" data-business-action="cancel-edit">Abbrechen</button>':''}</div></form></section>
     <section class="card formsection"><div class="card-title"><h2>Erledigte Fahrzeuge</h2><span class="badge">${account.vehicles.length}</span></div>${account.vehicles.length?`<div class="business-vehicles">${account.vehicles.map(vehicleCard).join('')}</div>`:'<p class="hint">Noch kein erledigtes Fahrzeug erfasst.</p>'}</section>`:''}`}</div></div></div>`;
   }
-  async function reload(keepMessage=''){
-    const result=await api('accounts'+(synthetic?'?test=true':''));accounts=result.accounts;
-    if(!accounts.some(x=>x.id===selectedId))selectedId=accounts[0]?.id??null;
-    detail=selectedId?await api('account/'+encodeURIComponent(selectedId)):null;draw();if(keepMessage)message(keepMessage);
+  async function reload(keepMessage='',canApply=()=>true){
+    const previous=selectedId,result=await api('accounts'+(synthetic?'?test=true':''));
+    const id=result.accounts.some(account=>account.id===previous)?previous:result.accounts[0]?.id??null;
+    const next=id?await api('account/'+encodeURIComponent(id)):null;
+    if(!canApply()||selectedId!==previous)return false;
+    accounts=result.accounts;selectedId=id;detail=next;draw();if(keepMessage)message(keepMessage);
+    return true;
   }
   root.addEventListener('click',async event=>{
     const button=event.target.closest('[data-business-action]');if(!button||busy)return;event.preventDefault();busy=true;
@@ -54,4 +57,8 @@ export function mountBusinessAdmin(root,{synthetic=false}={}){
     catch(error){message(error.message,true);button.disabled=false;}finally{busy=false;}
   });
   reload().catch(error=>message(error.message,true));
+  return canRender=>{
+    const ready=()=>root.isConnected&&!busy&&canRender();
+    return ready()?reload('',ready):false;
+  };
 }

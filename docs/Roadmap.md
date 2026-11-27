@@ -30,7 +30,7 @@ die Rollen bleiben Betreiber, Kunde und Steuerberater.
 | V1 | Handlungszentrale auf der Übersicht: alle fälligen Schritte in einer Liste, Monatszahlen statt Gesamtsumme, Arbeitsvorrat nach Dringlichkeit, Wiedervorlagen abhaken ([Details](Handlungszentrale.md)) | Hoch | Liste veröffentlicht (PR #39); Abhaken in Prüfung |
 | V8 | „Nächster Schritt“ an einer Stelle führen, ungenutzte `premium.*`/`agency.css` entfernen | Mittel | ungenutzte Dateien entfernt; Releaseprüfung auf aktive Paneldateien umgestellt |
 | V2 | Auftragsdetail mit einer statt zwei Navigationen (Ablaufschritte und Reiter zusammenführen) | Hoch | eine gemeinsame Tab-Leiste; Angebot und Termin liegen im selben Bereich |
-| V3 | Kommunikation bündeln: gemeinsamer Posteingang, „Nachrichten“ in der mobilen Leiste. E-Mail-Teil: Communication Center ([Details](Communication-Center.md)) | Hoch | Gemeinsamer, nach Eingang sortierter E-Mail-/Kundenchat-/WhatsApp-Eingang mit Rücksprung in den jeweiligen Kanal; E-Mail- und Chat-Ungelesenfilter; Veröffentlichung nach Prüfung |
+| V3 | WhatsApp und Panelchat unter „Nachrichten“ bündeln | Hoch | Desktop und Handy zeigen beide Kanäle in einer Liste mit Ungelesenfilter und Antworten im Gespräch. Geräte-Push öffnet die Unterhaltung. E-Mails liegen im [Communication Center](Communication-Center.md). |
 | V5 | Navigation straffen: gefilterte Auftragslisten zusammenführen | Mittel | umgesetzt: Anfragen, Laufend und Abgeschlossen filtern dieselbe Auftragsliste; Anfragealter sichtbar |
 | V7 | Übersicht fälliger Mahnstufen | Mittel | auf `sandbox/ki-assistent` umgesetzt; Prüfung und Veröffentlichung offen |
 | V6 | Offene Angebote nachfassen (Liste, Erinnerung nur mit Versandfreigabe) | Mittel | Liste und ausdrückliche einmalige Betreiber-Erinnerung auf `sandbox/ki-assistent` umgesetzt; Prüfung und Veröffentlichung offen |
@@ -40,7 +40,7 @@ die Rollen bleiben Betreiber, Kunde und Steuerberater.
 | V14 | Optik „Obsidian & Platin“ für alle Oberflächen, Vor-Ort-App zuerst ([Details](Obsidian-und-Platin.md)) | Hoch | umgesetzt (PR #48); Widerrufsseiten auf Arbeitsbranch ergänzt, Browserprüfung offen |
 | V15 | Panel auf dem Handy wie eine iOS-App: Tab-Leiste, Kopfleiste, Schrift, Listen, Auftragsdetail, Communication Center ([Plan](plans/2026-11-10-wg-ios-001.md)) | Hoch | Phase 1 bis 5 veröffentlicht (PR #81, #82, #83, #84, #89, #90, #91); Phase 6a in Prüfung |
 | V9 | `public/app.js` in Module aufteilen | Niedrig | offen |
-| V10 | Weniger Daten pro Aktualisierung als das vollständige `/api/state` | Niedrig | offen |
+| V10 | Daten beim Aktualisieren gezielt nachladen | Niedrig | Das sichtbare Betreiberpanel prüft alle vier Sekunden, welche Bereiche sich geändert haben. Bei Geräte-Push und beim Zurückkehren ins Panel prüft es sofort. |
 
 Entfallen: Mitarbeiterkonten und Rollen (V4). Der Betrieb hat keine Mitarbeiter
 (Betreiberantwort vom 03.11.2026 bestätigt).

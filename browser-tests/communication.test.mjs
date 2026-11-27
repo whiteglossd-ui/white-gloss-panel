@@ -98,7 +98,11 @@ await f.screenshot('communication-home-'+tag,{fullPage:false});
     t.diagnostic('note diagnostics '+tag+' '+JSON.stringify({...state,requests:f.requests.filter(item=>item.path.startsWith('/api/mailbox')).slice(-8),errors:f.errors}));
   }
   assert.ok(noteShown,'saved note appears in the notes list');await noOverflow(page,'notes');
-  await page.locator('.cc-top-tabs [data-cc-section="messages"]').click();await page.locator('.unified-inbox-item').first().waitFor();
-  await page.locator('.cc-top-tabs [data-cc-section="home"]').click();await page.locator('.cc[data-section="home"] .cc-kpi').first().waitFor();
+  await page.locator('.cc-top-tabs').getByRole('button',{name:'Nachrichten',exact:true}).click();await page.getByRole('heading',{name:'Nachrichten',exact:true,level:1}).waitFor();
+  assert.equal(new URL(page.url()).hash,'#inbox');assert.equal(await page.locator('.unified-inbox-item[href^="#mail="]').count(),0);
+  await page.goto(origin+'/#mailbox');
+  await page.locator('.cc[data-section="notes"] .cc-note',{hasText:'Rückruf'}).waitFor();
+  await page.locator('.cc-top-tabs').getByRole('button',{name:'Übersicht',exact:true}).click();
+  await page.locator('.cc[data-section="home"] .cc-kpi').first().waitFor();
   assert.ok(!f.requests.some(item=>item.path.startsWith('/pixel')),'tracking pixel was never requested');assert.deepEqual(f.errors,[]);
 });
