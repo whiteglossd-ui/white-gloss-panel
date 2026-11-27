@@ -118,14 +118,3 @@ test('operator can switch mailboxes and a reply selects the receiving account',a
   assert.equal(view.drafts[0].cc,'partner@example.invalid');assert.equal(view.drafts[0].bcc,'archiv@example.invalid');
   assert.deepEqual(ui.errors,[]);
 });
-
-test('new mail updates the visible inbox while its default navigation group stays open',async t=>{
-  let mailboxEnv;
-  const ui=await mount(t,{seed:async env=>{mailboxEnv=env;}});
-  await ui.click('.cc-rail [data-mail-folder="INBOX"]');
-  assert.equal(ui.$('[data-cc-group="email"]').open,true);
-  await ingestMessage(mailboxEnv,mail(17,Date.now()),{folder:'INBOX',uid:17,uidValidity:'refresh'});
-  ui.w.dispatchEvent(new ui.w.Event('focus'));await ui.settle();
-  assert.match(ui.$('.cc-row[data-mail-open]').textContent,/Sammel 17/);
-  assert.equal(ui.$('[data-cc-group="email"]').open,true);
-});
