@@ -76,3 +76,55 @@ for(const lateFailure of [false,true])test('a confirmed live update reconciles a
   assert.equal(ui.$('.chat-msg.local'),null);assert.equal(ui.$('[data-retry]'),null);assert.equal(ui.$('.chat-error').textContent,'');assert.equal(ui.conversation.hasPending(),false);
   assert.match(ui.$('.chat-tick').textContent,/Im Kundenbereich gespeichert/);
 });
+
+test('the emoji picker replaces selected draft text, respects its limit and never sends on selection',async t=>{
+  let sends=0;
+  const ui=setup(t,()=>{sends++;return Response.json({});});
+  await tick();
+  const textarea=ui.$('textarea'),toggle=ui.$('.chat-emoji-toggle'),heart=ui.$('.chat-emoji-options [aria-label="Herz"]');
+  textarea.value='Danke, hier!';
+  textarea.setSelectionRange(7,11);
+  let inputs=0;
+  textarea.addEventListener('input',()=>{inputs++;});
+  toggle.click();assert.equal(toggle.getAttribute('aria-expanded'),'true');heart.click();
+  assert.equal(textarea.value,'Danke, ❤️!');assert.equal(inputs,1);
+  assert.equal(textarea.selectionStart,'Danke, ❤️'.length);assert.equal(ui.w.document.activeElement,textarea);assert.equal(sends,0);
+  textarea.value='x'.repeat(textarea.maxLength-1);textarea.setSelectionRange(textarea.value.length,textarea.value.length);
+  toggle.click();heart.click();
+  assert.equal(textarea.value.length,textarea.maxLength-1);assert.equal(inputs,1);
+  toggle.click();heart.dispatchEvent(new ui.w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+  assert.equal(ui.$('.chat-emoji-options').hidden,true);assert.equal(ui.w.document.activeElement,toggle);
+});
+
+test('a received message shows its emoji, photo, video and PDF in the customer chat',async t=>{
+  let deliver;
+  const ui=setup(t,undefined,options=>new Promise((resolve,reject)=>{
+    deliver=resolve;
+    options.signal.addEventListener('abort',()=>reject(Object.assign(Error('aborted'),{name:'AbortError'})),{once:true});
+  }));
+  ui.w.HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','');};
+  ui.w.HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');};
+  await tick();
+  const base='/api/kundenchat/'+'a'.repeat(64)+'/file/00000000-0000-4000-8000-00000000000';
+  const files=[
+    {name:'Foto.jpg',mime:'image/jpeg',url:base+'1',size:800},
+    {name:'Video.mp4',mime:'video/mp4',url:base+'2',size:900},
+    {name:'Beleg 📄.pdf',mime:'application/pdf',url:base+'3',size:999}
+  ];
+  deliver(Response.json({messages:[{id:1,sender:'owner',text:'Fertig 👍',at:new Date().toISOString(),files}],read:{owner:1,customer:0}}));
+  await tick();
+  assert.equal(ui.$('.chat-text').textContent,'Fertig 👍');
+  assert.equal(ui.$('.chat-image img').alt,files[0].name);
+  assert.equal(ui.$('.chat-image img').getAttribute('src'),files[0].url);
+  assert.equal(ui.$('video').controls,true);
+  assert.equal(ui.$('video').getAttribute('src'),files[1].url);
+  ui.$('.chat-image img').dispatchEvent(new ui.w.Event('error'));
+  assert.equal(ui.$('a[download="Foto.jpg"]').getAttribute('href'),files[0].url);
+  assert.match(ui.$('a[download="Foto.jpg"]').textContent,/Herunterladen/);
+  ui.$('a[download="Beleg 📄.pdf"]').click();
+  const dialog=ui.w.document.querySelector('.receipt-preview[open]');
+  assert.equal(dialog.querySelector('h2').textContent,files[2].name);
+  assert.equal(dialog.querySelector('[data-receipt-download]').getAttribute('href'),files[2].url);
+  dialog.querySelector('[data-receipt-close]').click();
+  assert.equal(dialog.isConnected,false);
+});

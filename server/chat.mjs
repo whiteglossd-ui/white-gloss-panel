@@ -3,6 +3,7 @@
 // und ihr dauerhaftes Passwortkonto; der Betreiber im Panel.
 // Nachrichten werden nie verändert oder gelöscht. Dateien liegen privat im vorhandenen
 // Speicher und stehen in der Tabelle assets, damit die tägliche Sicherung sie erfasst.
+import {servePrivateFile} from './private-file.mjs';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {AppError,need} from '../src/domain.mjs';
 import {COMPANY} from '../src/company.mjs';
@@ -237,18 +238,7 @@ async function serveFile(env,thread,assetId,request,customer){
   need(UUID.test(assetId??''),'Datei nicht gefunden.',404);
   const row=await env.DB.prepare('SELECT c.sender,c.name,c.message_id,a.mime,a.size FROM chat_attachments c JOIN assets a ON a.id=c.asset_id WHERE c.asset_id=? AND c.thread_id=?').bind(assetId,thread.id).first();
   need(row&&Number(row.message_id??0)>=0&&(!customer||Number(row.message_id)>0||row.sender==='customer'),'Datei nicht gefunden.',404);
-  const size=Number(row.size);
-  const base={...headers,'Content-Type':row.mime,'Accept-Ranges':'bytes','Content-Disposition':(row.mime==='application/pdf'?'attachment':'inline')+"; filename*=UTF-8''"+encodeURIComponent(row.name),'Content-Security-Policy':"sandbox; default-src 'none'; img-src 'self'; media-src 'self'"};
-  const range=/^bytes=(\d*)-(\d*)$/.exec(request.headers.get('range')??'');
-  let start=0,end=size-1,status=200;
-  if(range&&(range[1]||range[2])){
-    start=range[1]?Number(range[1]):Math.max(0,size-Number(range[2]));end=range[1]&&range[2]?Math.min(Number(range[2]),size-1):size-1;
-    if(!(start<=end&&start<size))return new Response(null,{status:416,headers:{...base,'Content-Range':'bytes */'+size}});
-    status=206;
-  }
-  const body=env.BUCKET.stream?await env.BUCKET.stream(assetId,start,end):await (async()=>{const object=await env.BUCKET.get(assetId);return object?object.body.slice(start,end+1):null;})();
-  need(body,'Datei nicht gefunden.',404);
-  return new Response(body,{status,headers:{...base,'Content-Length':String(end-start+1),...(status===206?{'Content-Range':`bytes ${start}-${end}/${size}`}:{})}});
+  return servePrivateFile(env.BUCKET,request,{...row,id:assetId},row.mime==='application/pdf'?'attachment':'inline');
 }
 
 // --- Customer link and email ---

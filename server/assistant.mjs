@@ -60,7 +60,7 @@ function geminiOutputText(data){
   const content=steps.at(-1)?.content??[];
   return (Array.isArray(content)?content:[]).map(item=>typeof item?.text==='string'?item.text:'').filter(Boolean).join('');
 }
-async function geminiDocument(config,payload){
+async function geminiDocument(config,payload,timeoutMs){
   const parts=payload.input?.flatMap(item=>item?.content??[])??[];
   const files=parts.filter(part=>part.type==='input_file');
   need(files.length===1,'Es kann nur ein PDF-Beleg geprüft werden.',409);
@@ -69,7 +69,7 @@ async function geminiDocument(config,payload){
   const bytes=Buffer.from(match[1],'base64');
   need(bytes.length>0&&bytes.length<=12000000,'PDF-Beleg ist leer oder zu groß für die direkte Gemini-Prüfung.',413);
   const prompt=parts.filter(part=>part.type==='input_text').map(part=>part.text).join('\n')+'\nAntworte ausschließlich mit dem JSON-Objekt, ohne Markdown.\n'+schemaInstruction(payload);
-  const result=await fetch('https://generativelanguage.googleapis.com/v1beta/interactions',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(90000),headers:{'Content-Type':'application/json','x-goog-api-key':config.apiKey,'Api-Revision':'2026-05-20'},body:JSON.stringify({model:payload.model,input:[{type:'document',data:match[1].replace(/\s/g,''),mime_type:'application/pdf'},{type:'text',text:prompt}]})});
+  const result=await fetch('https://generativelanguage.googleapis.com/v1beta/interactions',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(timeoutMs),headers:{'Content-Type':'application/json','x-goog-api-key':config.apiKey,'Api-Revision':'2026-05-20'},body:JSON.stringify({model:payload.model,...(payload.store===false?{store:false}:{}),input:[{type:'document',data:match[1].replace(/\s/g,''),mime_type:'application/pdf'},{type:'text',text:prompt}]})});
   need(![301,302,303,307,308].includes(result.status),'Weiterleitung der KI-Adresse ist nicht erlaubt.',502);
   need(result.ok,'KI-Analyse fehlgeschlagen: HTTP '+result.status,502);
   const raw=await result.text();need(raw.length<=2000000,'KI-Antwort ist zu groß.',502);
@@ -78,10 +78,10 @@ async function geminiDocument(config,payload){
   need(textValue,'KI-Antwort enthält kein lesbares Ergebnis.',502);
   return {id:typeof data.id==='string'?data.id:'gemini-document',status:'completed',model:data.model||payload.model,output:[{type:'message',content:[{type:'output_text',text:textValue}]}]};
 }
-export async function completeAssistant(env,config,payload){
+export async function completeAssistant(env,config,payload,{timeoutMs=90000}={}){
   if(env.ASSISTANT_ADAPTERS?.analyze)return env.ASSISTANT_ADAPTERS.analyze(config,payload);
-  if(config.provider==='gemini'&&payload.input?.some(item=>item?.content?.some(part=>part.type==='input_file')))return geminiDocument(config,payload);
-  const responses=config.mode==='responses',result=await fetch(config.base+(responses?'/responses':'/chat/completions'),{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+config.apiKey},body:JSON.stringify(responses?payload:chatBody(payload)),redirect:'manual',signal:AbortSignal.timeout(90000)});
+  if(config.provider==='gemini'&&payload.input?.some(item=>item?.content?.some(part=>part.type==='input_file')))return geminiDocument(config,payload,timeoutMs);
+  const responses=config.mode==='responses',result=await fetch(config.base+(responses?'/responses':'/chat/completions'),{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+config.apiKey},body:JSON.stringify(responses?payload:chatBody(payload)),redirect:'manual',signal:AbortSignal.timeout(timeoutMs)});
   need(![301,302,303,307,308].includes(result.status),'Weiterleitung der KI-Adresse ist nicht erlaubt.',502);need(result.ok,'KI-Analyse fehlgeschlagen: HTTP '+result.status,502);
   const raw=await result.text();need(raw.length<=2000000,'KI-Antwort ist zu groß.',502);let data;try{data=JSON.parse(raw);}catch{throw new AppError('KI-Antwort konnte nicht gelesen werden.',502);}return responses?data:asResponses(data);
 }

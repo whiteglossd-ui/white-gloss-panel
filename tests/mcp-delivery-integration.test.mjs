@@ -56,6 +56,7 @@ test('real OAuth MCP exposes read diagnostics while preserving profile, business
  assert.equal(connections.email.firstReceiptConfigured,true);assert.equal(connections.customerAccount.setupEmailConfigured,true);assert.equal(connections.background.firstReceiptRequiresBackgroundApproval,false);assert.equal(connections.background.scheduledBusinessMailApproved,false);
  assert.equal(connections.email.checkedAt,'2026-11-16T01:00:00.000Z');assert.equal(connections.providerReadPerformed,false);
  const withoutTime=({retrievedAt,...value})=>value;assert.deepEqual(withoutTime(dashboard.connections),withoutTime(connections));
+ assert.deepEqual(dashboard.documentOrganization,{enabled:false,contents:false,providerState:'unconfigured',lastRun:null});
  assertRedacted(connections);assertRedacted(dashboard.connections);assert.equal(f.calls.length,0);assert.equal(f.snapshot(),before);
  const profile=await f.call('panel_profile');assert.deepEqual(Object.keys(profile).sort(),['mode','name','role','scope','subject','version']);assert.equal(profile.role,'owner');
  for(const args of [{},{jobId:''},{jobId:'x'.repeat(257)},{jobId:'existing',providerId:'arbitrary'},{jobId:'existing',url:'https://example.invalid'},{jobId:'existing',recipient:privateRecipient}])assert.equal((await (await f.rpc('tools/call',{name:'panel_email_delivery_check',arguments:args})).json()).error.code,-32602);

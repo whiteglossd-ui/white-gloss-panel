@@ -2,13 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac,createHash,randomBytes} from 'node:crypto';
 import {createApplication} from '../server/application.mjs';
-import {PanelDatabase} from '../server/storage.mjs';
+import {PanelDatabase,PrivateBucket} from '../server/storage.mjs';
+import {mkdtemp,readdir,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {digest} from '../server/auth.mjs';
 import {phoneKey} from '../src/customers.mjs';
 import {JSDOM} from 'jsdom';
 import {mountWhatsApp} from '../public/whatsapp.js';
 import {listAdvisorFinance} from '../server/advisor-finance.mjs';
-import {processWhatsAppDocumentImports,ingestWhatsAppWebhook} from '../server/whatsapp.mjs';
+import {processWhatsAppDocumentImports,ingestWhatsAppWebhook,readWhatsAppOriginal,retainRecentWhatsAppAttachments} from '../server/whatsapp.mjs';
 
 const origin='https://panel.example.invalid',owner='owner@example.invalid';
 const config={phoneNumberId:'123456789012345',graphVersion:'v99.1',accessToken:'synthetic-private-access',appSecret:'synthetic-private-app',verifyToken:'synthetic-private-verify'};
@@ -19,10 +22,10 @@ async function fixture(t,{download}={}){
   const env={PANEL_ORIGIN:origin,OWNER_EMAIL_SHA256:digest(owner),CONFIG_KEY:Buffer.alloc(32,7).toString('base64'),DB:new PanelDatabase(':memory:'),BUCKET:{async put(id,body){files.set(id,{body});},async get(id){return files.get(id);},async delete(id){files.delete(id);}},ASSETS:{fetch:async()=>new Response('asset')},WHATSAPP_ADAPTERS:{async check(){return {id:config.phoneNumberId};},async downloadDocument(settings,id){downloads.push({settings,id});return download?download(settings,id):{mime:'application/pdf',bytes:pdf};}}};
   t.after(()=>env.DB.close());const app=await createApplication(env),tokens={};
   for(const [role,email] of [['owner',owner],['customer','customer@example.invalid']]){tokens[role]=randomBytes(32).toString('hex');await env.DB.prepare('INSERT INTO auth_sessions VALUES(?,?,?,?)').bind(digest(tokens[role]),email,Date.now()+3600000,Date.now()).run();}
-  const call=(path,input,role='owner',requestOrigin=origin)=>app.fetch(new Request(origin+path,{method:input===undefined?'GET':'POST',headers:{origin:requestOrigin,cookie:'__Host-wg-session='+tokens[role],...(input===undefined?{}:{'Content-Type':'application/json'})},body:input===undefined?undefined:JSON.stringify(input)}));
+  const call=(path,input,role='owner',requestOrigin=origin,extraHeaders={})=>app.fetch(new Request(origin+path,{method:input===undefined?'GET':'POST',headers:{origin:requestOrigin,cookie:'__Host-wg-session='+tokens[role],...(input===undefined?{}:{'Content-Type':'application/json'}),...extraHeaders},body:input===undefined?undefined:JSON.stringify(input)}));
   assert.equal((await call('/api/whatsapp/settings',config)).status,200);assert.equal((await call('/api/whatsapp/check',{})).status,200);
-  async function incoming(id,{from=sender,mime='application/pdf',checksum=sha(pdf),synthetic=false,type='document',phoneNumberId=config.phoneNumberId}={}){
-    const mediaId='media-'+id,raw=Buffer.from(JSON.stringify({object:'whatsapp_business_account',entry:[{changes:[{field:'messages',value:{messaging_product:'whatsapp',metadata:{phone_number_id:phoneNumberId},messages:[{id:'wamid.'+id,from,timestamp:String(Math.floor(Date.now()/1000)),type,[type]:{id:mediaId,mime_type:mime,filename:'Beleg-'+id+'.pdf',sha256:checksum}}]}}]}]})),signature='sha256='+createHmac('sha256',config.appSecret).update(raw).digest('hex');
+  async function incoming(id,{from=sender,mime='application/pdf',checksum=sha(pdf),synthetic=false,type='document',phoneNumberId=config.phoneNumberId,filename='Beleg-'+id+'.pdf'}={}){
+    const mediaId='media-'+id,raw=Buffer.from(JSON.stringify({object:'whatsapp_business_account',entry:[{changes:[{field:'messages',value:{messaging_product:'whatsapp',metadata:{phone_number_id:phoneNumberId},messages:[{id:'wamid.'+id,from,timestamp:String(Math.floor(Date.now()/1000)),type,[type]:{id:mediaId,mime_type:mime,filename,sha256:checksum}}]}}]}]})),signature='sha256='+createHmac('sha256',config.appSecret).update(raw).digest('hex');
     if(synthetic)await ingestWhatsAppWebhook(env,raw,signature,{synthetic:true});else{const response=await app.fetch(new Request(origin+'/api/whatsapp/webhook',{method:'POST',headers:{'Content-Type':'application/json','X-Hub-Signature-256':signature},body:raw}));assert.equal(response.status,200,await response.text());}
     return env.DB.prepare('SELECT * FROM whatsapp_messages WHERE provider_message_id=? AND synthetic=?').bind('wamid.'+id,synthetic?1:0).first();
   }
@@ -97,4 +100,107 @@ test('WhatsApp screen exposes deliberate receipt import and explicit per-sender 
   form.elements.enabled.checked=true;form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await settle();assert.equal(root.querySelector('[data-wa-receipt-source] input').checked,true);assert.equal(f.downloads.length,0);
   const button=root.querySelector('[data-wa-receipt]');assert.ok(button);button.click();button.click();await settle();assert.equal(calls.filter(url=>url.includes('/documents/import')).length,1);assert.equal(f.downloads.length,1);
   assert.match(root.textContent,/Als interner Beleg gespeichert/);assert.equal(root.querySelector('[data-wa-receipt]'),null);assert.equal((await listAdvisorFinance(f.env,'documents')).items.length,0);
+});
+
+
+test('WhatsApp originals are owner-scoped, cached once and available to the document reader and subsequent manual import',async t=>{
+  const f=await fixture(t);
+  const message=await f.incoming('private-preview');
+  const path='/api/whatsapp/media/'+message.id;
+  assert.equal((await f.call(path,undefined,'customer')).status,403);
+  assert.equal((await f.call(path+'?test=true')).status,404);
+  assert.equal((await f.app.fetch(new Request(origin+path))).status,401);
+  assert.equal(f.downloads.length,0);
+  const [preview,download]=await Promise.all([f.call(path),f.call(path+'?download=1')]);
+  assert.equal(preview.status,200);assert.equal(preview.headers.get('content-type'),'application/pdf');
+  assert.equal(preview.headers.get('cache-control'),'no-store');
+  assert.match(preview.headers.get('content-disposition'),/^inline;.*Beleg-private-preview\.pdf$/);
+  assert.match(download.headers.get('content-disposition'),/^attachment;/);
+  assert.deepEqual(Buffer.from(await preview.arrayBuffer()),pdf);
+  assert.equal(f.downloads.length,1);
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM accounting_documents').first()).n,0);
+  await assert.rejects(readWhatsAppOriginal(f.env,message.id,false,{maxBytes:pdf.length-1}),error=>error.status===413);
+  assert.deepEqual(Buffer.from((await readWhatsAppOriginal(f.env,message.id,false,{maxBytes:pdf.length})).bytes),pdf);
+  assert.equal((await (await f.importFile(message)).json()).import.state,'imported');
+  assert.equal(f.downloads.length,1);
+  const retained=await f.env.DB.prepare('SELECT asset_id FROM whatsapp_attachment_files WHERE message_id=?').bind(message.id).first();
+  f.files.set(retained.asset_id,{body:Buffer.alloc(pdf.length)});
+  await assert.rejects(readWhatsAppOriginal(f.env,message.id,false,{maxBytes:pdf.length}),error=>error.status===503);
+});
+
+test('an imported WhatsApp file opens even after the provider connection is removed',async t=>{
+  const f=await fixture(t);
+  const message=await f.incoming('existing-document');
+  assert.equal((await (await f.importFile(message)).json()).ok,true);
+  await f.env.DB.prepare('DELETE FROM whatsapp_settings').run();
+  const reply=await f.call('/api/whatsapp/media/'+message.id);
+  assert.equal(reply.status,200);assert.deepEqual(Buffer.from(await reply.arrayBuffer()),pdf);
+  assert.equal(f.downloads.length,1);
+});
+
+test('maintenance retains unopened WhatsApp originals with bounded retries and no bookkeeping or test import',async t=>{
+  const f=await fixture(t),broken=await f.incoming('expired'),valid=await f.incoming('new');
+  await f.incoming('test',{synthetic:true});
+  f.env.WHATSAPP_ADAPTERS.downloadDocument=async(_config,id)=>{
+    f.downloads.push(id);
+    if(id===broken.media_id)throw Error('unavailable');
+    return {mime:'application/pdf',bytes:pdf};
+  };
+  await retainRecentWhatsAppAttachments(f.env);
+  await retainRecentWhatsAppAttachments(f.env);
+  assert.deepEqual(f.downloads.sort(),[broken.media_id,valid.media_id].sort());
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM accounting_documents').first()).n,0);
+  assert.equal((await f.env.DB.prepare('SELECT attempts FROM whatsapp_attachment_attempts WHERE message_id=?').bind(broken.id).first()).attempts,1);
+  await f.env.DB.prepare('DELETE FROM whatsapp_settings').run();
+  assert.deepEqual(Buffer.from(await (await f.call('/api/whatsapp/media/'+valid.id)).arrayBuffer()),pdf);
+});
+
+test('WhatsApp photos, stickers and playable media open inline while Office and unknown attachments download with their names',async t=>{
+  const f=await fixture(t);
+  const officeMime='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  for(const [type,mime,name,bytes,disposition,responseMime] of [
+    ['image','image/jpeg','Foto.jpg',Buffer.from([255,216,255,224]),'inline','image/jpeg'],
+    ['sticker','image/webp','Sticker.webp',Buffer.from('RIFF0000WEBP'),'inline','image/webp'],
+    ['audio','audio/ogg; codecs=opus','Sprache.ogg',Buffer.from('OggS0000'),'inline','audio/ogg'],
+    ['video','video/mp4','Film.mp4',Buffer.from('0000ftypisom'),'inline','video/mp4'],
+    ['document',officeMime,'Liste.docx',Buffer.from('Office test'),'attachment',officeMime],
+    ['document','text/html','Dokument.html',Buffer.from('synthetic content'),'attachment','application/octet-stream']
+  ]){
+    f.env.WHATSAPP_ADAPTERS.downloadMedia=f.env.WHATSAPP_ADAPTERS.downloadDocument=async()=>({mime,bytes});
+    const message=await f.incoming(name,{type,mime,checksum:sha(bytes),synthetic:true,filename:name});
+    const base='/api/whatsapp/media/'+message.id;
+    assert.equal((await f.call(base)).status,404);
+    const response=await f.call(base+'?test=true');
+    assert.equal(response.status,200);assert.equal(response.headers.get('content-type'),responseMime);
+    assert.equal(response.headers.get('content-disposition'),disposition+"; filename*=UTF-8''"+name);
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()),bytes);
+  }
+});
+
+test('private streamed WhatsApp originals verify host, owner account, file content and checksum before any durable cache entry',async t=>{
+  const f=await fixture(t),directory=await mkdtemp(join(tmpdir(),'wg-wa-original-'));
+  f.env.BUCKET=new PrivateBucket(directory);
+  t.after(()=>rm(directory,{recursive:true,force:true}));
+  delete f.env.WHATSAPP_ADAPTERS.downloadDocument;
+  const message=await f.incoming('read-original');
+  const requests=[];
+  let mode='host';
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    requests.push(String(url));assert.equal(options.redirect,'manual');
+    if(String(url).startsWith('https://graph.facebook.com/'))return Response.json({id:message.media_id,mime_type:'application/pdf',file_size:pdf.length,url:mode==='host'?'https://example.invalid/file':'https://lookaside.fbsbx.com/file'});
+    return new Response(mode==='type'?Buffer.alloc(pdf.length):mode==='hash'?Buffer.concat([pdf,Buffer.from('x')]):pdf,{headers:{'Content-Type':'application/pdf'}});
+  });
+  const path='/api/whatsapp/media/'+message.id;
+  assert.equal((await f.call(path)).status,502);assert.equal(requests.length,1);
+  mode='type';assert.equal((await f.call(path)).status,415);
+  mode='hash';assert.equal((await f.call(path)).status,422);
+  assert.deepEqual(await readdir(directory),[]);
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM whatsapp_attachment_files').first()).n,0);
+  mode='ok';
+  await assert.rejects(readWhatsAppOriginal(f.env,message.id,false,{maxBytes:10}),error=>error.status===413);
+  const result=await f.call(path);
+  assert.equal(result.status,200);assert.deepEqual(Buffer.from(await result.arrayBuffer()),pdf);
+  const partial=await f.call(path,undefined,'owner',origin,{Range:'bytes=1-4'});
+  assert.equal(partial.status,206);assert.equal(partial.headers.get('content-range'),'bytes 1-4/'+pdf.length);
+  assert.deepEqual(Buffer.from(await partial.arrayBuffer()),pdf.subarray(1,5));
 });

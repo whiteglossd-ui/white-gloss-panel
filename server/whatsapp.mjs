@@ -6,6 +6,7 @@ import {AppError,need,text} from '../src/domain.mjs';
 import {phoneKey} from '../src/customers.mjs';
 import {assistantCredentials,completeAssistant} from './assistant.mjs';
 import {notifyOwner} from './push.mjs';
+import {serveWhatsAppMedia,storedWhatsAppMedia,readStoredWhatsAppOriginal,retainWhatsAppMedia} from './whatsapp-media.mjs';
 import {readLimitedPhoto} from './booking-photos.mjs';
 import {assertRecordOperation} from '../src/record-compat.mjs';
 import {whatsappReplySchema,customerReplyTime,deliveryStatements,replyAvailability,outgoingReplyViews,sendWhatsAppReply,WhatsAppReplyNotSentError} from './whatsapp-replies.mjs';
@@ -60,7 +61,12 @@ export async function whatsappSchema(env){
       id TEXT PRIMARY KEY,provider_message_id TEXT NOT NULL UNIQUE,synthetic INTEGER NOT NULL CHECK(synthetic IN (0,1)),
       conversation_key TEXT NOT NULL,sender_phone TEXT NOT NULL,sender_key TEXT NOT NULL,profile_name TEXT NOT NULL,
       message_type TEXT NOT NULL,body TEXT NOT NULL,sent_at TEXT NOT NULL,received_at TEXT NOT NULL,phone_number_id TEXT NOT NULL,
-      media_id TEXT,media_mime TEXT,media_name TEXT,media_sha256 TEXT,inbox_incoming INTEGER NOT NULL DEFAULT 1)`,
+      media_id TEXT,media_mime TEXT,media_name TEXT,media_sha256 TEXT,reaction_to TEXT,inbox_incoming INTEGER NOT NULL DEFAULT 1)`,
+    `CREATE TABLE IF NOT EXISTS whatsapp_attachment_files(
+      message_id TEXT PRIMARY KEY REFERENCES whatsapp_messages(id),asset_id TEXT NOT NULL UNIQUE,
+      mime TEXT NOT NULL,size INTEGER NOT NULL,sha256 TEXT NOT NULL)`,
+    `CREATE TABLE IF NOT EXISTS whatsapp_attachment_attempts(
+      message_id TEXT PRIMARY KEY REFERENCES whatsapp_messages(id),attempts INTEGER NOT NULL,next_attempt INTEGER NOT NULL)`,
     'CREATE INDEX IF NOT EXISTS whatsapp_messages_conversation ON whatsapp_messages(synthetic,conversation_key,sent_at)',
     'CREATE INDEX IF NOT EXISTS whatsapp_messages_received ON whatsapp_messages(synthetic,conversation_key,received_at)',
     `CREATE TABLE IF NOT EXISTS whatsapp_unread(
@@ -84,7 +90,7 @@ export async function whatsappSchema(env){
   ];
   await env.DB.batch(tables.map(sql=>env.DB.prepare(sql)));
   const columns=(await env.DB.prepare('PRAGMA table_info(whatsapp_messages)').all()).results.map(column=>column.name);
-  for(const column of ['media_id','media_mime','media_name','media_sha256'])if(!columns.includes(column))await env.DB.prepare('ALTER TABLE whatsapp_messages ADD COLUMN '+column+' TEXT').run();
+  for(const column of ['media_id','media_mime','media_name','media_sha256','reaction_to'])if(!columns.includes(column))await env.DB.prepare('ALTER TABLE whatsapp_messages ADD COLUMN '+column+' TEXT').run();
   if(!columns.includes('inbox_incoming'))await env.DB.prepare('ALTER TABLE whatsapp_messages ADD COLUMN inbox_incoming INTEGER NOT NULL DEFAULT 1').run();
   // The trigger applies only to future incoming messages, so existing history and webhook replays stay read.
   await env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS whatsapp_track_unread AFTER INSERT ON whatsapp_messages WHEN NEW.inbox_incoming=1
@@ -196,6 +202,18 @@ async function sendTest(env,input,synthetic){
   }
 }
 function messageTime(value,fallback){const stamp=Number(value);return Number.isFinite(stamp)&&stamp>0&&stamp<=86400000000?new Date(stamp*1000).toISOString():fallback;}
+function incomingBody(type,message){
+  const content=message[type];
+  if(type==='text')return text(content?.body,20000);
+  if(type==='reaction')return text(content?.emoji,80);
+  if(type==='contacts'&&Array.isArray(content))return text(content.map(contact=>
+    [contact?.name?.formatted_name,...(Array.isArray(contact?.phones)?contact.phones.map(item=>item?.phone):[])].filter(Boolean).join(' · ')
+  ).filter(Boolean).join('\n'),20000);
+  if(type==='location')return text([content?.name,content?.address,Number.isFinite(content?.latitude)&&Number.isFinite(content?.longitude)?content.latitude+', '+content.longitude:''].filter(Boolean).join('\n'),2000);
+  if(type==='button')return text(content?.text,1000);
+  if(type==='interactive')return text(content?.button_reply?.title||content?.list_reply?.title,1000);
+  return text(content?.caption,20000);
+}
 export async function ingestWhatsAppWebhook(env,raw,signature,{synthetic=false}={}){
   need(!reviewPolicy(env),'Im Meta-Prüfzugang ist der Nachrichteneingang gesperrt.',403);
   const {row,appSecret}=await credentials(env),bytes=Buffer.from(raw);need(bytes.length>1&&bytes.length<=1000000,'Webhook ist leer oder zu groß.',413);
@@ -215,11 +233,11 @@ export async function ingestWhatsAppWebhook(env,raw,signature,{synthetic=false}=
       for(const message of messages){
         const providerId=text(message?.id,180),from=text(message?.from,30),digits=from.replace(/\D/g,'');need(providerId&&/^\d{6,20}$/.test(digits),'WhatsApp-Nachrichtenadresse ist ungültig.',400);
         const senderKey=phoneKey('+'+digits)||digits,contact=contacts.find(item=>String(item?.wa_id??'')===from),type=text(message?.type,40)||'unknown',media=message?.[type]&&typeof message[type]==='object'?message[type]:null;
-        const body=type==='text'?text(message?.text?.body,20000):text(media?.caption,20000),id=randomUUID(),sentAt=messageTime(message?.timestamp,at);
+        const body=incomingBody(type,message),id=randomUUID(),sentAt=messageTime(message?.timestamp,at);
         const incomingMessage=incoming&&!message.is_echo&&!message.echo&&type!=='system';
         pushCandidates.push(!synthetic&&incomingMessage?{messageId:id,conversationKey:senderKey}:null);
-        statements.push(env.DB.prepare(`INSERT OR IGNORE INTO whatsapp_messages(id,provider_message_id,synthetic,conversation_key,sender_phone,sender_key,profile_name,message_type,body,sent_at,received_at,phone_number_id,media_id,media_mime,media_name,media_sha256,inbox_incoming,reply_window_at)
-          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id,providerId,synthetic?1:0,senderKey,'+'+digits,senderKey,text(contact?.profile?.name,180),type,body,sentAt,at,row.phone_number_id,text(media?.id,180)||null,text(media?.mime_type,100)||null,text(media?.filename,250)||null,text(media?.sha256,128)||null,Number(incomingMessage),synthetic||!incoming?null:customerReplyTime(message,Date.parse(at))));
+        statements.push(env.DB.prepare(`INSERT OR IGNORE INTO whatsapp_messages(id,provider_message_id,synthetic,conversation_key,sender_phone,sender_key,profile_name,message_type,body,sent_at,received_at,phone_number_id,media_id,media_mime,media_name,media_sha256,reaction_to,inbox_incoming,reply_window_at)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id,providerId,synthetic?1:0,senderKey,'+'+digits,senderKey,text(contact?.profile?.name,180),type,body,sentAt,at,row.phone_number_id,text(media?.id,180)||null,text(media?.mime_type,100)||null,text(media?.filename,250)||null,text(media?.sha256,128)||null,type==='reaction'?text(media?.message_id,180)||null:null,Number(incomingMessage),synthetic||!incoming?null:customerReplyTime(message,Date.parse(at))));
       }
     }
   }
@@ -251,7 +269,7 @@ export async function handleWhatsAppWebhook(env,request){
   }
   return response({error:'Methode nicht erlaubt.'},405);
 }
-function messageView(row){return {id:row.id,providerMessageId:row.provider_message_id,direction:'incoming',profileName:row.profile_name,messageType:row.message_type,body:row.body,sentAt:row.sent_at,receivedAt:row.received_at,hasMedia:Boolean(row.media_id),receiptEligible:eligibleWhatsAppDocument(row),mediaMime:row.media_mime??'',mediaName:row.media_name??'',assignedOrderId:row.assigned_order_id??null};}
+function messageView(row){return {id:row.id,providerMessageId:row.provider_message_id,direction:'incoming',profileName:row.profile_name,messageType:row.message_type,body:row.body,sentAt:row.sent_at,receivedAt:row.received_at,hasMedia:Boolean(row.media_id),...(row.reaction_to?{reactionTo:row.reaction_to}:{}),receiptEligible:eligibleWhatsAppDocument(row),mediaMime:row.media_mime??'',mediaName:row.media_name??'',assignedOrderId:row.assigned_order_id??null};}
 function suggestionView(row){return {id:row.id,conversationKey:row.conversation_key,sourceHash:row.source_hash,model:row.model,result:JSON.parse(row.result_json),createdAt:row.created_at,decisionOrderId:row.order_id??null};}
 export async function whatsappUnreadCount(env,synthetic){
   if(reviewPolicy(env))return 0;
@@ -276,6 +294,7 @@ async function conversationList(env,synthetic,{key='',limit=-1,preview=false}={}
     )
     SELECT conversation_key AS conversationKey,sender_phone AS senderPhone,profile_name AS profileName,
       received_at AS lastReceivedAt,message_count AS messageCount,unread,
+      CASE WHEN outgoing_at>=received_at THEN 'text' ELSE message_type END AS lastMessageType,media_name AS lastMediaName,
       CASE WHEN outgoing_at>=received_at THEN outgoing_at ELSE received_at END AS lastAt,
       CASE WHEN outgoing_at>=received_at THEN 'outgoing' ELSE 'incoming' END AS lastDirection,
       substr(CASE WHEN outgoing_at>=received_at THEN outgoing_body ELSE body END,1,?) AS lastBody
@@ -319,6 +338,14 @@ async function inbox(env,synthetic,conversationKey='',detailOnly=false){
     result.messages=result.messages.map(item=>({...item,receiptImport:receiptMap.get(item.id)??null}));
     const selected=result.conversations.find(item=>item.conversationKey===conversationKey);result.receiptSource=await whatsappDocumentSource(env,synthetic,row?.phone_number_id??'',selected.senderPhone);
     result.messages=[...result.messages,...await outgoingReplyViews(env,conversationKey,synthetic)].sort((a,b)=>a.sentAt.localeCompare(b.sentAt)||a.receivedAt.localeCompare(b.receivedAt)).slice(-500);
+    // Reactions reference Meta's message ID, including when the customer reacts to an outgoing reply.
+    const byProvider=new Map(result.messages.map(message=>[message.providerMessageId,message]));
+    result.messages=result.messages.filter(message=>{
+      const target=message.reactionTo&&byProvider.get(message.reactionTo);
+      if(!target||target.messageType==='reaction')return true;
+      target.reaction=message.body;
+      return false;
+    });
     result.suggestions=(await env.DB.prepare('SELECT s.*,d.order_id FROM whatsapp_suggestions s LEFT JOIN whatsapp_decisions d ON d.suggestion_id=s.id WHERE s.synthetic=? AND s.conversation_key=? ORDER BY s.created_at DESC LIMIT 20').bind(synthetic,conversationKey).all()).results.map(suggestionView);
   }
   result.reply=await replyAvailability(env,row,conversationKey,synthetic,Boolean(policy));
@@ -384,6 +411,13 @@ async function applySuggestion(env,input,synthetic){
 }
 const MEDIA_MIME=new Set(['image/jpeg','image/png','image/webp']);
 async function downloadMedia(env,message,config){
+  need(message.phone_number_id===config.phoneNumberId,'Der Anhang gehört zu einer anderen WhatsApp-Verbindung.',409);
+  const stored=await storedWhatsAppMedia(env,message.id);
+  if(stored){
+    need(stored.size<=15*1024*1024,'WhatsApp-Foto überschreitet das Größenlimit.',413);
+    const object=await env.BUCKET.get(stored.id);
+    if(object)return {mime:stored.mime,bytes:object.body};
+  }
   if(env.WHATSAPP_ADAPTERS?.downloadMedia)return env.WHATSAPP_ADAPTERS.downloadMedia(config,message.media_id);
   need(!message.synthetic,'Im Testbereich wird kein echtes WhatsApp-Medium abgerufen.',409);
   const fetched=await fetch(`https://graph.facebook.com/${config.graphVersion}/${message.media_id}`,{headers:{Authorization:'Bearer '+config.accessToken},redirect:'manual',signal:AbortSignal.timeout(15000)});
@@ -418,6 +452,12 @@ async function assignMedia(env,input,synthetic){
   }catch(error){await env.BUCKET.delete(id);const existing=await env.DB.prepare('SELECT * FROM whatsapp_media_assignments WHERE message_id=?').bind(message.id).first();if(existing){need(existing.order_id===order.id,'Dieses Foto ist bereits einem anderen Auftrag zugeordnet.',409);return {ok:true,duplicate:true,orderId:existing.order_id,assetId:existing.asset_id};}throw error;}
   return {ok:true,orderId:order.id,assetId:id};
 }
+// Internal owner/document workflow, after that workflow has authorized access to this scope.
+export async function readWhatsAppOriginal(env,messageId,synthetic,{maxBytes}){
+  need(!reviewPolicy(env),'Medienzugriff im Prüfmodus gesperrt.',403);
+  need(UUID.test(messageId),'WhatsApp-Anhang nicht gefunden.',404);
+  return readStoredWhatsAppOriginal(env,messageId,synthetic,()=>documentConfig(env),maxBytes);
+}
 async function documentConfig(env){
   const {row,accessToken}=await credentials(env);need(row.verified_at,'WhatsApp-Verbindung zuerst erfolgreich prüfen.',409);return {phoneNumberId:row.phone_number_id,graphVersion:row.graph_version,accessToken};
 }
@@ -426,11 +466,21 @@ export async function processWhatsAppDocumentImports(env){
   const row=await env.DB.prepare('SELECT verified_at FROM whatsapp_settings WHERE id=1').first();if(!row?.verified_at)return {processed:0,imported:0,failed:0,unavailable:true};
   return processWhatsAppDocumentQueue(env,()=>documentConfig(env));
 }
+export async function retainRecentWhatsAppAttachments(env){
+  if(reviewPolicy(env))return;
+  const current=await env.DB.prepare('SELECT phone_number_id FROM whatsapp_settings WHERE id=1 AND verified_at IS NOT NULL').first();
+  if(current)await retainWhatsAppMedia(env,current.phone_number_id,()=>documentConfig(env));
+}
 export async function handleWhatsApp(env,request,isOwner){
   const url=new URL(request.url),path=url.pathname;if(path!==ROOT&&!path.startsWith(ROOT+'/'))return null;need(isOwner,'Nur für den Betreiber vorgesehen.',403);
   const policy=reviewPolicy(env);
   if(policy){need(url.origin===policy.origin,reviewError,503);need(request.method==='GET'&&path===ROOT||request.method==='POST'&&[ROOT+'/check',ROOT+'/test-send'].includes(path),'Im Meta-Prüfzugang sind nur Verbindungsprüfung und Versand an die feste eigene Testnummer erlaubt.',403);}
   const synthetic=url.searchParams.get('test')==='true';
+  if(request.method==='GET'&&path.startsWith(ROOT+'/media/')){
+    const id=path.slice((ROOT+'/media/').length);
+    need(UUID.test(id),'WhatsApp-Anhang nicht gefunden.',404);
+    return serveWhatsAppMedia(env,request,id,synthetic,()=>documentConfig(env));
+  }
   if(request.method==='GET'&&path.startsWith(ROOT+'/message/')){
     const id=path.slice((ROOT+'/message/').length);
     need(UUID.test(id),'WhatsApp-Nachricht nicht gefunden.',404);

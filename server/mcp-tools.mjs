@@ -5,6 +5,7 @@ import {visible,customerVisible} from './mcp-visibility.mjs';
 import {readConnections,readEmailDeliveries,checkEmailDelivery} from './mcp-delivery.mjs';
 import {ACCOUNTING_DOCUMENT_VISIBLE} from './accounting.mjs';
 import {deliveryStates,reminderPlan} from './qonto-billing.mjs';
+import {documentOrganizationStatus} from './document-organization.mjs';
 const str=(v,n=300)=>typeof v==='string'?v.slice(0,n):null;
 const amount=v=>Number.isSafeInteger(v)&&v>=0?v:null;
 const common={cursor:{type:'string',maxLength:2048},q:{type:'string',maxLength:100},limit:{type:'integer',minimum:1,maximum:50},offset:{type:'integer',minimum:0,maximum:100000}};
@@ -67,7 +68,8 @@ async function mcpReadData(env,name,args,identity){
  if(name==='panel_dashboard'){
   const counts=await rows(env,`SELECT o.status,COUNT(*) count FROM orders o WHERE ${visible} GROUP BY o.status ORDER BY o.status`);
   const openRequests=await rows(env,`SELECT COUNT(*) count FROM (SELECT order_id,status FROM portal_requests UNION ALL SELECT order_id,status FROM portal_change_requests) r JOIN orders o ON o.id=r.order_id WHERE ${visible} AND r.status='offen'`);
-  return {...page((await orderRows(env,args,"o.status NOT IN ('Bezahlt','Abgelehnt','Storniert','Abgelaufen')")).map(orderView),args),counts,openCustomerRequests:openRequests[0].count,requestTool:'panel_messages',requestArguments:{channel:'requests'},connections:await readConnections(env)};
+  const {enabled,contents,providerState,lastRun}=await documentOrganizationStatus(env);
+  return {...page((await orderRows(env,args,"o.status NOT IN ('Bezahlt','Abgelehnt','Storniert','Abgelaufen')")).map(orderView),args),counts,openCustomerRequests:openRequests[0].count,requestTool:'panel_messages',requestArguments:{channel:'requests'},connections:await readConnections(env),documentOrganization:{enabled,contents,providerState,lastRun}};
  }
  if(name==='panel_orders'||name==='panel_bookings')return page((await orderRows(env,args,name==='panel_bookings'?"o.status IN ('Preise prüfen','Angebot offen')":'1=1')).map(orderView),args);
  if(name==='panel_appointments'){
