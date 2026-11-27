@@ -1,6 +1,6 @@
 // Betreiber-Web-Push ohne Kundendaten im Sperrbildschirm. Abos und privater VAPID-Schlüssel
 // bleiben geschützt; nur der angemeldete Betreiber kann sein eigenes Gerät registrieren.
-import {createHash} from 'node:crypto';
+import {createHash,createHmac} from 'node:crypto';
 import {AppError,need} from '../src/domain.mjs';
 import {protect,unprotect} from '../src/worker.mjs';
 import {COMPANY} from '../src/company.mjs';
@@ -17,8 +17,16 @@ const MESSAGES=Object.freeze({
 });
 const appointmentStages={d3:'Termin in 3 Tagen',d2:'Termin in 2 Tagen',d1:'Termin morgen',morning:'Termin heute'};
 const appointmentDate=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
-function specificMessage(kind,details){
+const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+function specificMessage(env,kind,details){
   if(!details||typeof details!=='object')return null;
+  if(kind==='chat'&&uuid.test(details.threadId))
+    return {...MESSAGES.chat,threadUrl:'/#chat='+details.threadId,tag:'wg-chat-'+details.threadId,kind};
+  if(kind==='whatsapp'&&uuid.test(details.messageId)&&/^\d{6,20}$/.test(details.conversationKey)){
+    // WhatsApp uses phone numbers as conversation keys. Keep them out of both the URL and the notification tag.
+    const group=createHmac('sha256',env.CONFIG_KEY).update('whatsapp-push:'+details.conversationKey).digest('hex').slice(0,32);
+    return {...MESSAGES.whatsapp,threadUrl:'/#whatsapp-message='+details.messageId,tag:'wg-whatsapp-'+group,kind};
+  }
   if(kind==='task'&&/^[a-f0-9-]{36}$/i.test(details.id??'')){
     const title=String(details.title??'').replace(/[\x00-\x1f\x7f]/g,' ').trim().slice(0,100);
     if(!title)return null;
@@ -70,8 +78,9 @@ async function setup(env,renew=false){
   const validKey=(value,size)=>{if(typeof value!=='string'||value.length>200||!/^[A-Za-z0-9_-]+$/.test(value))return false;const bytes=Buffer.from(value,'base64url');return bytes.length===size&&bytes.toString('base64url')===value;};
   need(validKey(keys?.publicKey,65)&&validKey(keys?.privateKey,32),'Push-Schlüssel konnten nicht erzeugt werden.',502);
   const timestamp=at(),sealed=await protect(env,keys.privateKey);
+  const onConflict=renew?'DO UPDATE SET public_key=excluded.public_key,private_key=excluded.private_key,updated_at=excluded.updated_at,last_error=NULL':'DO NOTHING';
   await env.DB.batch([
-    env.DB.prepare(`INSERT INTO push_settings(id,public_key,private_key,created_at,updated_at) VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET public_key=excluded.public_key,private_key=excluded.private_key,updated_at=excluded.updated_at,last_error=NULL`).bind(keys.publicKey,sealed,timestamp,timestamp),
+    env.DB.prepare('INSERT INTO push_settings(id,public_key,private_key,created_at,updated_at) VALUES(1,?,?,?,?) ON CONFLICT(id) '+onConflict).bind(keys.publicKey,sealed,timestamp,timestamp),
     ...(renew?[env.DB.prepare('DELETE FROM push_subscriptions')]:[])
   ]);
   row=await env.DB.prepare('SELECT public_key FROM push_settings WHERE id=1').first();
@@ -93,7 +102,7 @@ export async function prunePush(env){
 
 /** Appointment and task details are limited to the operator's own schedule. */
 export async function notifyOwner(env,kind,details=null){
-  const specific=specificMessage(kind,details),message=specific??MESSAGES[kind];if(!message)return {sent:0,failed:0,removed:0};
+  const specific=specificMessage(env,kind,details),message=specific??MESSAGES[kind];if(!message)return {sent:0,failed:0,removed:0};
   const rows=(await env.DB.prepare('SELECT * FROM push_subscriptions ORDER BY created_at LIMIT 20').all()).results;
   if(!rows.length)return {sent:0,failed:0,removed:0};
   const config=await env.DB.prepare('SELECT * FROM push_settings WHERE id=1').first();
@@ -103,12 +112,13 @@ export async function notifyOwner(env,kind,details=null){
     await env.DB.prepare("UPDATE push_settings SET last_error='Push-Schlüssel kann nicht entschlüsselt werden. Bitte Push neu einrichten.' WHERE id=1").run();
     return {sent:0,failed:rows.length,removed:0};
   }
-  const payload=JSON.stringify({title:'White Gloss',body:message.body,url:message.url,tag:specific?.tag??'wg-'+kind,...(specific?{kind:specific.kind,urgent:specific.urgent}:{})});
+  const payload=JSON.stringify({title:'White Gloss',...message,tag:specific?.tag??'wg-'+kind});
+  const delivery=kind==='chat'||kind==='whatsapp'?{TTL:86400,urgency:'high'}:{TTL:300};
   const results=await Promise.all(rows.map(async row=>{
     try{
       const subscription=JSON.parse(await unprotect(env,row.subscription_sealed));
-      if(env.PUSH_ADAPTERS?.send)await env.PUSH_ADAPTERS.send({subscription,payload,publicKey:config.public_key,privateKey});
-      else await webPush.sendNotification(subscription,payload,{vapidDetails:{subject:'mailto:'+COMPANY.email,publicKey:config.public_key,privateKey},TTL:300});
+      if(env.PUSH_ADAPTERS?.send)await env.PUSH_ADAPTERS.send({subscription,payload,publicKey:config.public_key,privateKey,...delivery});
+      else await webPush.sendNotification(subscription,payload,{vapidDetails:{subject:'mailto:'+COMPANY.email,publicKey:config.public_key,privateKey},...delivery});
       await env.DB.prepare("UPDATE push_subscriptions SET last_used_at=?,last_status='sent',last_error=NULL WHERE endpoint_hash=?").bind(at(),row.endpoint_hash).run();
       return 'sent';
     }catch(error){

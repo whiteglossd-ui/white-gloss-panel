@@ -11,6 +11,7 @@ import {digest,customerAccountAccess,limited} from './auth.mjs';
 import {recordOperationIssue,assertRecordOperation,assertCurrentRecordOperation} from '../src/record-compat.mjs';
 import {isTrashedOrder} from '../src/order-trash.mjs';
 import {notifyOwner} from './push.mjs';
+import {whatsappUnreadCount} from './whatsapp.mjs';
 
 export const CHAT_LIMITS=Object.freeze({text:4000,filesPerMessage:10,fileBytes:15*1024*1024,pendingFiles:20,filesPerThread:1000,history:1000,waitSeconds:25});
 const LINK_DAYS=365,UNSENT_HOURS=24;
@@ -70,9 +71,9 @@ function waitFor(threadId,ms){
 // Email hints run after the answer to the sender; tests and shutdown can wait for them.
 const inflight=new Set();
 export async function chatNotificationsSettled(){await Promise.allSettled([...inflight]);}
-function ownerPush(env,order){
+function ownerPush(env,order,threadId){
   if(order.synthetic)return;
-  const task=notifyOwner(env,'chat').catch(()=>({sent:0,failed:0,removed:0}));inflight.add(task);task.finally(()=>inflight.delete(task));
+  const task=notifyOwner(env,'chat',{threadId}).catch(()=>({sent:0,failed:0,removed:0}));inflight.add(task);task.finally(()=>inflight.delete(task));
 }
 
 // --- Reading ---
@@ -225,7 +226,7 @@ async function postMessage(env,thread,sender,request,now,fileUrl,notify=true){
   const row=await env.DB.prepare('SELECT id FROM chat_messages WHERE thread_id=? AND client_id=?').bind(thread.id,clientId).first();
   wake(thread.id);
   const message=(await messagesAfter(env,thread.id,0,fileUrl,Number(row.id)))[0];
-  if(sender==='customer')ownerPush(env,order);
+  if(sender==='customer')ownerPush(env,order,thread.id);
   if(notify){const task=notifyThread(env,thread.id,Date.now()).catch(error=>setting(env,'chatNotifyError',String(error?.message??error)).catch(()=>{}));inflight.add(task);task.finally(()=>inflight.delete(task));}
   return {message,...(sender==='owner'?{notificationStatus:await customerNotificationStatus(env,order,await threadById(env,thread.id))}:{})};
 }
@@ -330,7 +331,7 @@ export async function portalNotice(env,orderId,text,now=Date.now()){
     env.DB.prepare('UPDATE chat_threads SET last_at=? WHERE id=? AND EXISTS(SELECT 1 FROM chat_messages WHERE thread_id=? AND client_id=?)').bind(at,thread.id,thread.id,clientId)
   ]);
   if(!inserted.meta.changes)return false;
-  wake(thread.id);ownerPush(env,order);
+  wake(thread.id);ownerPush(env,order,thread.id);
   const task=notifyThread(env,thread.id,Date.now()).catch(error=>setting(env,'chatNotifyError',String(error?.message??error)).catch(()=>{}));inflight.add(task);task.finally(()=>inflight.delete(task));
   return true;
 }
@@ -508,7 +509,11 @@ export async function handleChat(env,request,identity,isOwner){
   if(!path.startsWith('/api/chats'))return null;
   need(isOwner,'Nur der Betreiber darf alle Chats öffnen.',403);
   if(request.method==='GET'&&path==='/api/chats')return json({threads:await threadList(env,url.searchParams.get('test')==='true')});
-  if(request.method==='GET'&&path==='/api/chats/summary')return json({unread:await unreadCount(env,url.searchParams.get('test')==='true')});
+  if(request.method==='GET'&&path==='/api/chats/summary'){
+    const synthetic=url.searchParams.get('test')==='true';
+    const [unread,whatsappUnread]=await Promise.all([unreadCount(env,synthetic),whatsappUnreadCount(env,synthetic)]);
+    return json({unread,whatsappUnread});
+  }
   const summary=/^\/api\/chats\/order\/([0-9a-f-]{36})\/summary$/.exec(path);
   if(request.method==='GET'&&summary){const order=await getOrder(env,summary[1]);assertRecordOperation(order,'chat');return json(await orderChatSummary(env,order));}
   if(request.method==='POST'&&path==='/api/chats/open'){
@@ -520,6 +525,10 @@ export async function handleChat(env,request,identity,isOwner){
   }
   const match=/^\/api\/chats\/t\/([0-9a-f-]{36})(?:\/(.*))?$/.exec(path);need(match,'Funktion nicht gefunden.',404);
   const thread=await threadById(env,match[1]),rest=(match[2]??'').split('/').filter(Boolean),fileUrl=id=>'/api/chats/t/'+thread.id+'/file/'+id;
+  if(request.method==='GET'&&rest.length===1&&rest[0]==='scope'){
+    const order=await getOrder(env,thread.order_id);
+    return json({synthetic:order.synthetic===true});
+  }
   if(request.method==='GET'&&rest.length===0){
     const order=await getOrder(env,thread.order_id),view=await conversation(env,thread.id,'owner',{...viewParams(url),preview:isTrashedOrder(order),fileUrl,now});
     return json({id:thread.id,...orderSummary(order),email:order.source?.email??'',phone:order.source?.phone??'',closed:Boolean(view.thread.closed),link:await linkInfo(env,view.thread),notificationStatus:await customerNotificationStatus(env,order,view.thread),messages:view.messages,read:view.read,limits:{text:CHAT_LIMITS.text,files:CHAT_LIMITS.filesPerMessage,bytes:CHAT_LIMITS.fileBytes}});

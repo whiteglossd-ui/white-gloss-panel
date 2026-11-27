@@ -4,7 +4,6 @@ import {mountTextAssistant} from './assistant.js';
 import {openReceiptPreview} from './receipt-preview.js';
 import {openReplyTemplate} from './quick-entry.js';
 import {mountTaskAlarms,dueTaskAlarms} from './task-alarms.js';
-import {mountUnifiedInbox} from './unified-inbox.js';
 
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const TZ='Europe/Berlin';
@@ -37,7 +36,7 @@ const avatar=(name,address,extra='')=>`<span class="cc-avatar cc-hue-${hue(addre
 const ICONS={home:'M3 10 12 3l9 7M5 9v11h14V9M9 20v-7h6v7',inbox:'M3 13h5l1 3h6l1-3h5M5 5h14l2 8v6H3v-6z',unread:'M3 6h18v12H3zM3 6l9 7 9-7',flag:'M5 21V4M5 4h11l-2 4 2 4H5',draft:'M4 20h4L19 9l-4-4L4 16zM14 6l4 4',sent:'M3 11 21 3l-8 18-2-8z',archive:'M3 4h18v4H3zM5 8v12h14V8M10 12h4',spam:'M12 3 3 7v5c0 5 4 8 9 9 5-1 9-4 9-9V7zM12 8v5M12 16v.5',trash:'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',folder:'M3 6h6l2 2h10v11H3z',car:'M4 15h16l-2-7H6zM3 15v5M21 15v5M6 17h1M17 17h1M7 8l1-4h8l1 4',calendar:'M4 5h16v16H4zM8 3v4M16 3v4M4 10h16',note:'M5 3h11l3 3v15H5zM9 9h6M9 13h6M9 17h3',chat:'M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z',people:'M16 21v-3a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v3M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8',reply:'M10 9V5l-7 7 7 7v-4c5 0 8 1 11 5-1-6-4-10-11-11',replyAll:'M7 9V5l-6 7 6 7v-4M13 9V5l-7 7 7 7v-4c4 0 7 1 9 5-1-6-3-10-9-11',forward:'M14 9V5l7 7-7 7v-4c-5 0-8 1-11 5 1-6 4-10 11-11',clip:'M20 11l-8 8a5 5 0 0 1-7-7l8-8a3 3 0 0 1 5 4l-8 8a1 1 0 0 1-2-2l7-7',star:'M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z',eye:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6',close:'M6 6l12 12M18 6 6 18',back:'M20 12H4M10 6l-6 6 6 6',menu:'M4 6h16M4 12h16M4 18h16',plus:'M12 5v14M5 12h14',settings:'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2',sync:'M20 6v5h-5M4 18v-5h5M6 9a7 7 0 0 1 12-2l2 4M18 15a7 7 0 0 1-12 2l-2-4',search:'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M20 20l-4-4',check:'M4 12l5 5L20 6',move:'M3 6h6l2 2h10v11H3zM12 11v6M9 14l3 3 3-3',lock:'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4',arrow:'M5 12h14M13 6l6 6-6 6',pin:'M9 3h6l-1 6 4 4H6l4-4zM12 13v8',bold:'M7 4h6a4 4 0 0 1 0 8H7zM7 12h7a4 4 0 0 1 0 8H7z',italic:'M10 4h8M6 20h8M14 4 10 20',underline:'M7 4v7a5 5 0 0 0 10 0V4M5 20h14',list:'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01',olist:'M10 6h10M10 12h10M10 18h10M4 4v4M3 12h2l-2 3h2M3 17h2v4H3',link:'M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1',quote:'M7 7h4v6H5V9M15 7h4v6h-6V9M7 13l-2 4M15 13l-2 4',clear:'M5 5l14 14M9 5h9M12 5l-4 14',task:'M9 11l2 2 4-4M12 3a9 9 0 100 18 9 9 0 000-18z'};
 const icon=(name,extra='')=>`<svg class="cc-icon ${extra}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]??ICONS.folder}"/></svg>`;
 
-const SECTIONS=[['home','Übersicht','home'],['messages','Nachrichten','chat'],['mail','E-Mail','inbox'],['tasks','Aufgaben','task'],['orders','Laufende Aufträge','car'],['calendar','Kalender','calendar'],['notes','Notizen','note']];
+const SECTIONS=[['home','Übersicht','home'],['mail','E-Mail','inbox'],['tasks','Aufgaben','task'],['orders','Laufende Aufträge','car'],['calendar','Kalender','calendar'],['notes','Notizen','note']];
 const FOLDERS=[['INBOX','Posteingang','inbox'],['Unread','Ungelesen','unread'],['Flagged','Wichtig','flag'],['Drafts','Entwürfe','draft'],['Sent','Gesendet','sent'],['Archive','Archiv','archive'],['Spam','Spam','spam'],['Trash','Papierkorb','trash']];
 const FOLDER_LABEL={...Object.fromEntries(FOLDERS.map(([id,label])=>[id,label])),all:'Alle E-Mails'};
 const MOVE_TARGETS=[['INBOX','Posteingang'],['Archive','Archiv'],['Spam','Spam'],['Trash','Papierkorb']];
@@ -75,7 +74,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
   const ui=remembered(synthetic);
   if(openMessageId){ui.accountId=null;ui.category=null;ui.section='mail';ui.folder='all';ui.query='';ui.filter='all';ui.openId=openMessageId;}
   if(root.dataset.openTasks==='1')ui.section='tasks';
-  if(['notes','tasks'].includes(root.dataset.openSection))ui.section=root.dataset.openSection;
+  if(['mail','notes','tasks'].includes(root.dataset.openSection))ui.section=root.dataset.openSection;
   let data=null,list=[],stale=new Set(),total=0,detail=null,detailState='idle',detailError='',listState='loading',listError='',busy=false,compose=null,selection=new Set(),selectMode=false,railOpen=false,settingsOpen=false,searchTimer=null,loadToken=0,observer=null,confirmDelete=null,settingsAccountId=null;
 
   // Unter 1000 px ersetzt die geöffnete E-Mail die Liste. Das Panel führt sie dann als eigene Ebene im Verlauf,
@@ -131,7 +130,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
   function drawAll(){
     root.innerHTML=`<div class="cc ${railOpen?'cc-rail-open':''}" data-cc data-section="${ui.section}">
       <header class="cc-head"><div class="cc-head-title"><button type="button" class="cc-icon-btn cc-rail-toggle" data-cc-rail aria-label="Ordner und Bereiche öffnen" aria-expanded="${railOpen}">${icon('inbox')}</button><div><span class="eyebrow">COMMUNICATION CENTER${synthetic?' · TESTBEREICH':''}</span><h1 data-cc-title>${esc(sectionTitle())}</h1></div></div><div class="cc-head-status" data-region="status"></div></header>
-      <nav class="cc-top-tabs" aria-label="Communication Center Ansichten">${[['home','Übersicht'],['messages','Nachrichten'],['mail','E-Mail']].map(([id,label])=>`<button type="button" data-cc-section="${id}" ${ui.section===id?'aria-current="page"':''}>${label}</button>`).join('')}</nav>
+      <nav class="cc-top-tabs" aria-label="Communication Center Ansichten">${[['home','Übersicht'],['messages','Nachrichten'],['mail','E-Mail']].map(([id,label])=>`<button type="button" ${id==='messages'?'data-view="inbox"':'data-cc-section="'+id+'"'} ${ui.section===id?'aria-current="page"':''}>${label}</button>`).join('')}</nav>
       <div class="cc-shell"><aside class="cc-rail" data-region="rail" aria-label="Communication Center"></aside><button type="button" class="cc-rail-backdrop" data-cc-rail-close aria-label="Navigation schließen" tabindex="-1"></button><section class="cc-main" data-region="main"></section></div>
       <div data-region="compose"></div><div data-region="settings"></div><p class="cc-statusline" data-mailbox-message role="status" aria-live="polite"></p></div>`;
     drawStatus();drawRail();drawMain();drawCompose();drawSettings();
@@ -152,7 +151,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     const custom=(data?.folders??[]).map(item=>`<div class="cc-nav-row">${navButton({label:item.name,iconName:'folder',count:counts(item.name).total,unread:counts(item.name).unread,active:ui.section==='mail'&&ui.folder===item.name,attrs:`data-mail-folder="${esc(item.name)}"`})}${synthetic?'':`<button type="button" class="cc-nav-remove" data-mail-folder-delete="${item.id}" aria-label="Ordner ${esc(item.name)} entfernen" title="Ordner entfernen (E-Mails kehren zurück)">${icon('close')}</button>`}</div>`).join('');
     const categories=(data?.categories??[]).map(item=>navButton({label:item.label,iconName:'folder',count:data?.categoryCounts?.[item.id]?.total??0,active:ui.section==='mail'&&category()?.id===item.id,attrs:`data-mail-category="${esc(item.id)}"`})).join('');
     element.innerHTML=`<button type="button" class="primary cc-compose-btn" data-mail-compose>${icon('plus')}<span>Neue E-Mail</span></button>
-      <nav class="cc-nav" aria-label="Übersicht">${navButton({label:'Übersicht',iconName:'home',active:ui.section==='home',attrs:'data-cc-section="home"'})}${navButton({label:'Nachrichten',iconName:'chat',active:ui.section==='messages',attrs:'data-cc-section="messages"'})}</nav>
+      <nav class="cc-nav" aria-label="Übersicht">${navButton({label:'Übersicht',iconName:'home',active:ui.section==='home',attrs:'data-cc-section="home"'})}${navButton({label:'Nachrichten',iconName:'chat',attrs:'data-view="inbox"'})}</nav>
       <details class="cc-nav-group" data-cc-group="email" ${ui.section==='mail'||ui.section==='home'?'open':''}><summary>E-Mail</summary><nav class="cc-nav" aria-label="E-Mail-Ordner">${accounts().length>1?`<select data-mail-account aria-label="Postfach"><option value="">Alle Postfächer</option>${accountOptions(ui.accountId)}</select>`:''}${mailNav}
         ${navButton({label:'Aufgaben',iconName:'task',count:(data?.tasks??[]).filter(task=>!task.done).length,active:ui.section==='tasks',attrs:'data-mail-tasks'})}
         ${navButton({label:'Notizen',iconName:'note',count:data?.notes?.length??0,active:ui.section==='notes',attrs:'data-mail-notes'})}
@@ -162,7 +161,6 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
       <details class="cc-nav-group" data-cc-group="crm" ${['orders','calendar'].includes(ui.section)?'open':''}><summary>CRM</summary><nav class="cc-nav" aria-label="CRM">
         ${navButton({label:'Laufende Aufträge',iconName:'car',count:running().length,active:ui.section==='orders',attrs:'data-cc-section="orders"'})}
         ${navButton({label:'Kalender',iconName:'calendar',count:todayCount,active:ui.section==='calendar',attrs:'data-cc-section="calendar"'})}
-        <button type="button" class="cc-nav-item cc-nav-out" data-view="whatsapp">${icon('chat')}<span class="cc-nav-label">WhatsApp</span>${icon('arrow','cc-out')}</button>
         <button type="button" class="cc-nav-item cc-nav-out" data-view="customers">${icon('people')}<span class="cc-nav-label">Kunden</span>${icon('arrow','cc-out')}</button>
       </nav></details>
       <nav class="cc-nav cc-mobile-tools" aria-label="Postfach">${navButton({label:'Neue E-Mails abrufen',iconName:'sync',attrs:`data-mail-sync ${synthetic||!activeAccounts().some(item=>item.imapVerifiedAt)?'disabled':''}`})}</nav>
@@ -174,7 +172,6 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     const element=region('main');if(!element)return;syncLayer();const title=$('[data-cc-title]');if(title)title.textContent=sectionTitle();$('[data-cc]')?.setAttribute('data-section',ui.section);for(const tab of root.querySelectorAll('.cc-top-tabs [data-cc-section]')){if(tab.dataset.ccSection===ui.section)tab.setAttribute('aria-current','page');else tab.removeAttribute('aria-current');}
     disconnectObserver();
     if(ui.section==='mail'){element.innerHTML=`<div class="cc-mail ${ui.openId?'has-detail':''}"><section class="cc-list" data-region="list" aria-label="Nachrichtenliste"></section><section class="cc-reader" data-region="reader" aria-label="Nachricht"></section></div>`;drawList();drawReader();return;}
-    if(ui.section==='messages'){element.innerHTML='<div data-region="unified-messages"></div>';mountUnifiedInbox(region('unified-messages'),{synthetic});return;}
     element.innerHTML=ui.section==='orders'?ordersHTML():ui.section==='calendar'?calendarHTML():ui.section==='notes'?notesHTML():ui.section==='tasks'?tasksHTML():homeHTML();markSaved(element);
   }
   function empty(title,body,iconName='inbox',action=''){return `<div class="cc-empty">${icon(iconName,'cc-empty-icon')}<h3>${esc(title)}</h3><p>${esc(body)}</p>${action}</div>`;}
@@ -710,5 +707,22 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
   root.innerHTML='<div class="cc-boot card"><span></span><span></span><span></span><p>Communication Center wird geladen …</p></div>';
   const taskAlarms=mountTaskAlarms(root,{tasks:()=>data?.tasks??[],notify:message,synthetic});
   load().then(()=>{drawAll();taskAlarms.check();if(ui.section==='mail'&&ui.openId)openMessage(ui.openId);}).catch(error=>{root.innerHTML=`<div class="cc-boot card">${empty('Communication Center nicht erreichbar',error.message,'spam','<button type="button" class="smallbtn" data-cc-reload>Erneut versuchen</button>')}</div>`;root.querySelector('[data-cc-reload]')?.addEventListener('click',()=>mountMailbox(root,{synthetic,toast,orders,markSaved,openMessageId,layer}),{once:true});});
-  return ()=>taskAlarms.dispose();
+  const dispose=()=>taskAlarms.dispose();
+  dispose.refreshData=async canRender=>{
+    const ready=()=>root.isConnected&&canRender()&&!busy&&!compose&&!settingsOpen&&!railOpen&&!selectMode&&!confirmDelete&&!loadingMore;
+    if(!ready()||listState==='loading')return false;
+    // Preserve pagination, the open reader and any pending selection.
+    if(ui.section==='mail'&&(list.length>50||stale.size)){
+      await refreshMeta();
+      return true;
+    }
+    if(!await load()||!ready())return false;
+    if(listState==='error')return false;
+    drawRail();drawStatus();
+    if(ui.section==='mail'){drawItems();drawBulk();}
+    else drawMain();
+    taskAlarms.check();
+    return true;
+  };
+  return dispose;
 }

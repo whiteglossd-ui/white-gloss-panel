@@ -42,6 +42,21 @@ test('summary listeners use their document realm when the host has its own Abort
   ui.controller.destroy();assert.equal(ui.calls[0].signal.aborted,true);
 });
 
+test('chat changes refresh an open order and catch up once after overlapping updates',async t=>{
+  let finishFirst;
+  const ui=boot(t,()=>new Promise(resolve=>{finishFirst=resolve;}));
+  const changed=groups=>ui.w.dispatchEvent(new ui.w.CustomEvent('wg-panel-change',{detail:{groups}}));
+  changed(['whatsapp']);
+  changed(['chat']);changed(['chat']);
+  assert.equal(ui.calls.length,1);
+  finishFirst(defaultSummary);await settle();
+  assert.equal(ui.calls.length,2);
+  finishFirst({...defaultSummary,unread:2});await settle();
+  assert.match(ui.$('[data-order-communication-unread]').textContent,/2 ungelesene Nachrichten/);
+  changed(['whatsapp']);ui.controller.destroy();changed(['chat']);
+  assert.equal(ui.calls.length,2);
+});
+
 test('request summary stays read-only and safely displays unread messages and notification limits',async t=>{
   const ui=boot(t,request=>request.path.endsWith('/summary')?{...defaultSummary,unread:2,last:{text:'<img src=x onerror=alert(1)>',sender:'customer',at:new Date().toISOString()},notification:{ready:false,state:'not_configured',message:'E-Mail-Hinweise sind nicht eingerichtet. Nachrichten bleiben im Kundenbereich.'}}:null);
   await settle();

@@ -36,7 +36,7 @@ export function mountOrderCommunication(root,{order}){
   const document=root.ownerDocument,window=document.defaultView;
   const abort=new window.AbortController(),find=key=>root.querySelector(`[data-order-communication-${key}]`);
   const summary=find('summary'),notification=find('notification'),unread=find('unread'),retry=find('retry'),errorBox=find('error'),openButton=find('open'),panel=find('panel');
-  let currentOrder=order,disposed=false,loading=false,opening=false,conversation=null,lastSummary=null,summaryVersion=0,refreshSoon=null;
+  let currentOrder=order,disposed=false,loading=false,reloadPending=false,opening=false,conversation=null,lastSummary=null,summaryVersion=0,refreshSoon=null;
   const request=async(path,data)=>{
     const response=await fetch(path,{method:data===undefined?'GET':'POST',credentials:'same-origin',signal:abort.signal,...data===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}});
     const result=await response.json().catch(()=>({error:'Die Antwort konnte nicht gelesen werden.'}));
@@ -64,7 +64,8 @@ export function mountOrderCommunication(root,{order}){
     setNotification(data.notification);
   };
   const loadSummary=async()=>{
-    if(loading||disposed)return;
+    if(disposed)return;
+    if(loading){reloadPending=true;return;}
     loading=true;retry.disabled=true;
     const version=summaryVersion;
     try{
@@ -75,7 +76,10 @@ export function mountOrderCommunication(root,{order}){
       if(disposed)return;
       summary.textContent=lastSummary?'Nachrichtenstatus konnte nicht aktualisiert werden. Die letzte Anzeige kann veraltet sein.':'Nachrichtenstatus konnte nicht geladen werden. Du kannst die Unterhaltung trotzdem öffnen.';
       summary.classList.add('is-warning');retry.hidden=false;
-    }finally{loading=false;retry.disabled=false;}
+    }finally{
+      loading=false;retry.disabled=false;
+      if(reloadPending){reloadPending=false;void loadSummary();}
+    }
   };
   const open=async()=>{
     if(opening||disposed)return;
@@ -114,8 +118,9 @@ export function mountOrderCommunication(root,{order}){
       if(text)find('draft-note').textContent=conversation.setDraft(text)?'Entwurf vorbereitet. Bitte ergänzen und prüfen; erst „Senden“ verschickt die Nachricht.':'Dein vorhandener Entwurf bleibt erhalten. Bitte zuerst senden oder leeren, um eine Vorlage zu verwenden.';
     }
   },{signal:abort.signal});
-  const timer=setInterval(()=>{if(document.visibilityState!=='hidden')void loadSummary();},30000);
-  /** @type {any} */(timer).unref?.();
+  window.addEventListener('wg-panel-change',event=>{
+    if(event.detail?.groups.includes('chat')&&!document.hidden)void loadSummary();
+  },{signal:abort.signal});
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void loadSummary();},{signal:abort.signal});
   void loadSummary();
   return {
@@ -123,6 +128,6 @@ export function mountOrderCommunication(root,{order}){
     hasPending:()=>Boolean(conversation?.hasPending()),
     hasSending:()=>Boolean(conversation?.hasSending()),
     updateOrder(next){currentOrder=next;find('context').textContent=context(next);const call=find('call'),phone=phoneLink(next.source?.phone);call.hidden=!phone;if(phone)call.href=phone;else call.removeAttribute('href');},
-    destroy(){disposed=true;clearInterval(timer);clearTimeout(refreshSoon);abort.abort();conversation?.destroy();conversation=null;}
+    destroy(){disposed=true;clearTimeout(refreshSoon);abort.abort();conversation?.destroy();conversation=null;}
   };
 }

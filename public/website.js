@@ -60,7 +60,7 @@ function publicationPanel(catalog,{synthetic,studio}){
   const retryable=!blocked&&!prepared&&['failed','pending'].includes(status.state)&&Number.isSafeInteger(publication?.revision)&&publication.revision>0;
   return `<section class="card website-publication" data-publication-state="${status.state}"><div class="website-publication-heading"><h3>Inhalte und Übertragung</h3><span class="website-publication-badge" role="status">${esc(status.label)}</span></div><div class="website-publication-grid"><div><span>Öffentliche Website</span><strong>Bisheriger Website-Stand</strong><p>Die öffentlichen Seiten werden erst nach Übernahme des vollständigen Bestands auf die Panel-Inhalte umgestellt.</p></div><div><span>Entwürfe im Panel</span><strong>${drafts?drafts+' gespeicherte'+(drafts===1?'r Entwurf':' Entwürfe'):'Keine offenen Entwürfe'}</strong><p>„Entwurf speichern“ behält Änderungen im Panel. Im jeweiligen Formular kannst du sie zur Übertragung übernehmen.</p></div></div><p class="website-publication-message">${esc(status.message)}</p>${blocked?preparationIssues(catalog.preparation):''}${(blocked||prepared)&&publication?.revision>0?`<p class="hint website-publication-previous"><strong>Bisheriger Übertragungsstand: ${esc(receiptStatus.label)}.</strong> Dieser Stand gehört zu einer älteren Fassung. Die jetzt vorbereiteten Änderungen sind darin noch nicht enthalten.</p>`:''}${status.state==='failed'&&publication?.detail?`<p class="website-publication-error">${esc(publication.detail)}</p>`:''}${!blocked&&(studio||retryable||prepared)?`<div class="website-publication-actions">${retryable?`<button type="button" class="primary" data-retry-publish ${synthetic?'disabled':''}>Übertragung wiederholen</button>`:studio||prepared?`<button type="button" class="primary" data-publish-site ${synthetic?'disabled':''}>${prepared?'Fassung übertragen':'Zur Website übertragen'}</button>`:''}</div><p class="hint">${retryable?'Die Wiederholung verwendet genau die zuletzt vorbereitete Fassung.':'Dieser Button überträgt die vorbereitete Katalogfassung. Einzelne Entwürfe übernimmst du zuerst im jeweiligen Formular.'}</p>`:''}<details class="website-publication-details"><summary>Technische Details</summary><dl><div><dt>${blocked||prepared?'Bisherige Übertragungsfassung':'Fassung'}</dt><dd>${esc(publication?.revision??catalog.revision??'—')}</dd></div><div><dt>Prüfsumme</dt><dd><code>${esc(publication?.hash||'Noch keine')}</code></dd></div><div><dt>Letzter Übertragungsversuch</dt><dd>${esc(when(publication?.attemptedAt))}</dd></div><div><dt>Auf der Website aktiviert</dt><dd>${publication?.active===false?'Nein – vollständige Inhaltsübernahme steht aus':'Nicht bestätigt'}</dd></div>${publication?.detail&&status.state!=='failed'?`<div><dt>Empfangsprüfung</dt><dd>${esc(publication.detail)}</dd></div>`:''}</dl></details></section>`;
 }
-export async function mountWebsite(root,{api,synthetic=false,section='studio',toast,markSaved,onPrices}={}){
+export async function mountWebsite(root,{api,synthetic=false,section='studio',toast,markSaved,onPrices,registerRefresh}={}){
   if(!root)return;
   const token=crypto.randomUUID();root.dataset.mount=token;
   let catalog,tab='leistungen',selected=null,preview=null,error='',busy=false;
@@ -209,5 +209,11 @@ export async function mountWebsite(root,{api,synthetic=false,section='studio',to
   }
   root.addEventListener('click',onClick);
   root.addEventListener('submit',event=>{event.preventDefault();event.stopPropagation();});
+  registerRefresh?.(async canRender=>{
+    if(!alive()||busy||!catalog||!canRender())return false;
+    const next=await api('website-catalog');
+    if(!alive()||busy||!canRender())return false;
+    catalog=next;preview=null;paint();return true;
+  });
   try{catalog=await api('website-catalog');if(alive())paint();}catch(cause){if(alive())root.innerHTML=`<p class="error" role="alert">${esc(cause.message)}</p>`;}
 }

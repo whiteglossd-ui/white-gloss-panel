@@ -1,49 +1,138 @@
-const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-const dateFormat=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',dateStyle:'medium',timeStyle:'short'});
-const validTime=value=>{const time=Date.parse(value??'');return Number.isFinite(time)?time:0;};
+import {esc} from './chat-ui.js';
+import {mountPanelThread,setBadge} from './chat-inbox.js';
+import {mountWhatsApp} from './whatsapp.js';
 
-export function combineInboxData({mailbox,chats,whatsapp}){
-  const items=[
-    ...(mailbox?.messages??[]).map(mail=>({channel:'E-Mail',kind:'mail',id:mail.id,name:mail.fromName||mail.fromAddress||'Unbekannter Absender',preview:mail.preview||mail.subject||'Keine Textvorschau',at:mail.receivedAt,unread:!mail.read,href:'#mail='+encodeURIComponent(mail.id)})),
-    ...(chats?.threads??[]).map(thread=>({channel:'Kundenchat',kind:'chat',id:thread.id,name:thread.name||'Ohne Namen',preview:thread.last?.text||(thread.last?.files?'Anhang erhalten':'Noch keine Nachrichten'),at:thread.lastAt,unreadCount:Number(thread.unread)||0,href:'#chat='+encodeURIComponent(thread.id)})),
-    ...(whatsapp?.conversations??[]).map(conversation=>({channel:'WhatsApp',kind:'whatsapp',id:conversation.conversationKey,name:conversation.profileName||conversation.senderPhone||'Unbekannter Absender',preview:conversation.lastBody||'Anhang oder andere Nachricht',at:conversation.lastReceivedAt,href:'#whatsapp='+encodeURIComponent(conversation.conversationKey)}))
-  ];
-  return items.sort((a,b)=>validTime(b.at)-validTime(a.at));
+const dates=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',dateStyle:'medium',timeStyle:'short'});
+const timestamp=value=>Date.parse(value??'')||0;
+
+export function combineInboxData({chats,whatsapp}){
+  const items=(chats?.threads??[]).map(thread=>({
+    channel:'Panelchat',kind:'chat',id:thread.id,name:thread.name||'Ohne Namen',
+    description:[thread.wg,thread.vehicle,thread.closed?'beendet':''].filter(Boolean).join(' · '),
+    preview:(thread.last?.sender==='owner'?'Du: ':'')+(thread.last?.text||(thread.last?.files?'Anhang':'Noch keine Nachrichten')),
+    at:thread.lastAt,unreadCount:Number(thread.unread)||0,href:'#chat='+encodeURIComponent(thread.id)
+  }));
+  for(const conversation of whatsapp?.conversations??[]){
+    items.push({
+      channel:'WhatsApp',kind:'whatsapp',id:conversation.conversationKey,name:conversation.profileName||conversation.senderPhone||'Unbekannter Absender',
+      description:conversation.profileName?conversation.senderPhone:'',
+      preview:(conversation.lastDirection==='outgoing'?'Du: ':'')+(conversation.lastBody||'Anhang oder andere Nachricht'),
+      at:conversation.lastAt||conversation.lastReceivedAt,unreadCount:Number(conversation.unread)||0,href:'#whatsapp='+encodeURIComponent(conversation.conversationKey)
+    });
+  }
+  return items.sort((a,b)=>timestamp(b.at)-timestamp(a.at)||a.href.localeCompare(b.href));
 }
 
-export function renderUnifiedInboxList(items,{query='',filter='all'}={}){
+export function renderUnifiedInboxList(items,{query='',filter='all',active=''}={}){
   const needle=query.trim().toLocaleLowerCase('de-DE');
-  const visible=items.filter(item=>(filter!=='unread'||item.unread||item.unreadCount)&&(!needle||(item.name+' '+item.preview+' '+item.channel).toLocaleLowerCase('de-DE').includes(needle)));
-  if(!visible.length)return '<p class="unified-inbox-empty">Keine passenden Nachrichten.</p>';
-  return `<ul class="unified-inbox-list">${visible.map(item=>`<li><a href="${esc(item.href)}" class="unified-inbox-item"><span class="unified-inbox-channel">${esc(item.channel)}</span><span class="unified-inbox-main"><span class="unified-inbox-head"><strong>${esc(item.name)}</strong><time datetime="${esc(item.at??'')}">${esc(Number.isFinite(Date.parse(item.at??''))?dateFormat.format(new Date(item.at)):'—')}</time></span><span class="unified-inbox-preview">${esc(item.preview)}</span></span>${item.unreadCount?`<span class="unified-inbox-unread" aria-label="${item.unreadCount} ungelesen">${item.unreadCount}</span>`:item.unread?'<span class="unified-inbox-unread" aria-label="Ungelesen">Ungelesen</span>':''}</a></li>`).join('')}</ul>`;
+  const visible=items.filter(item=>(filter!=='unread'||item.unreadCount)&&[item.name,item.description,item.preview,item.channel].join(' ').toLocaleLowerCase('de-DE').includes(needle));
+  if(!visible.length)return '<p class="unified-inbox-empty">'+(items.length?'Keine passenden Unterhaltungen.':'Noch keine Unterhaltungen.')+'</p>';
+  return `<ul class="unified-inbox-list">${visible.map(item=>`<li><a href="${esc(item.href)}" class="unified-inbox-item" ${active===item.href?'aria-current="true"':''}><span class="unified-inbox-channel">${esc(item.channel)}</span><span class="unified-inbox-main"><span class="unified-inbox-head"><strong>${esc(item.name)}</strong><time datetime="${esc(item.at??'')}">${timestamp(item.at)?esc(dates.format(new Date(item.at))):''}</time></span>${item.description?`<small class="unified-inbox-description">${esc(item.description)}</small>`:''}<span class="unified-inbox-preview">${esc(item.preview)}</span></span>${item.unreadCount?`<span class="unified-inbox-unread" aria-label="${item.unreadCount} ungelesen">${item.unreadCount}</span>`:''}</a></li>`).join('')}</ul>`;
 }
 
-export function mountUnifiedInbox(root,{synthetic=false}={}){
-  if(!root)return;
-  root.innerHTML=`<section class="unified-inbox"><header class="unified-inbox-header"><div><h1>Gemeinsamer Posteingang</h1><p>E-Mail, Kundenchat und WhatsApp nach Eingang sortiert. Zum Antworten öffnet sich der jeweilige Kanal.</p></div><button type="button" class="smallbtn" data-unified-refresh>Aktualisieren</button></header><div class="unified-inbox-controls"><label><span class="visually-hidden">Nachrichten durchsuchen</span><input type="search" data-unified-search placeholder="Name, Nachricht oder Kanal suchen"></label><label><span class="visually-hidden">Nachrichten filtern</span><select data-unified-filter><option value="all">Alle Nachrichten</option><option value="unread">Ungelesene E-Mails und Chats</option></select></label></div><p class="unified-inbox-status" data-unified-status role="status" aria-live="polite">Nachrichten werden geladen …</p><div data-unified-list></div><button type="button" class="smallbtn" data-unified-more hidden>Weitere E-Mails laden</button><p class="unified-inbox-note">Lesestatus und Antworten bleiben im jeweiligen Kanal.</p></section>`;
-  const list=root.querySelector('[data-unified-list]'),status=root.querySelector('[data-unified-status]');
-  let items=[],mailbox={messages:[],total:0},chats=null,whatsapp=null,loading=false;
-  const draw=()=>{list.innerHTML=renderUnifiedInboxList(items,{query:root.querySelector('[data-unified-search]').value,filter:root.querySelector('[data-unified-filter]').value});};
-  async function get(path){
-    const response=await fetch('/api/'+path,{credentials:'same-origin'});
-    const result=await response.json().catch(()=>({error:'Antwort konnte nicht gelesen werden.'}));
-    if(!response.ok)throw Error(result.error??'Nachrichten konnten nicht geladen werden.');
-    return result;
+export function mountUnifiedInbox(root,{synthetic=false,threadId=null,conversationKey=null,toast}={}){
+  root.innerHTML=`<section class="unified-inbox"><header class="unified-inbox-header"><h1>Nachrichten</h1><div class="actions"><a class="smallbtn" href="#notifications">Benachrichtigungen</a><button class="smallbtn" type="button" data-unified-refresh>Aktualisieren</button></div></header>
+    <div class="messages-workspace"><aside class="messages-overview" aria-label="Unterhaltungen">
+    <div class="unified-inbox-controls"><label><span class="visually-hidden">Unterhaltungen durchsuchen</span><input type="search" data-unified-search placeholder="Name oder Nachricht suchen"></label><label><span class="visually-hidden">Nachrichten filtern</span><select data-unified-filter><option value="all">Alle Nachrichten</option><option value="unread">Ungelesen</option></select></label></div>
+    <p class="unified-inbox-status" data-unified-status role="status" aria-live="polite">Unterhaltungen werden geladen …</p><div data-unified-list></div></aside>
+    <section class="messages-detail" aria-label="Unterhaltung"><a href="#inbox" class="smallbtn messages-back">Zurück zu Nachrichten</a><div data-thread-content></div></section></div></section>`;
+  const list=root.querySelector('[data-unified-list]'),search=root.querySelector('[data-unified-search]'),filter=root.querySelector('[data-unified-filter]');
+  const content=root.querySelector('[data-thread-content]'),status=root.querySelector('[data-unified-status]'),refresh=root.querySelector('[data-unified-refresh]');
+  const scope=synthetic?'?test=true':'';
+  let chats=null,whatsapp=null,active='',previousHtml='',detail=null,disposeDetail=null,loading=false,queued=false,disposed=false,needsRetry=false,retryTimer=null,retryDelay=2000;
+  let acknowledgeVisible=()=>{};
+
+  async function request(path,data){
+    const options=data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{};
+    const response=await fetch('/api/'+path,{...options,credentials:'same-origin'});
+    if(!response.ok)throw Error((await response.json().catch(()=>({}))).error||'Abruf fehlgeschlagen.');
+    return response.json();
+  }
+  function draw(){
+    const html=renderUnifiedInboxList(combineInboxData({chats,whatsapp}),{query:search.value,filter:filter.value,active});
+    if(previousHtml===html)return;
+    const focusHref=list.contains(document.activeElement)?document.activeElement.getAttribute('href'):null;
+    previousHtml=html;list.innerHTML=html;
+    if(focusHref)[...list.querySelectorAll('a')].find(link=>link.getAttribute('href')===focusHref)?.focus({preventScroll:true});
   }
   async function reload(){
-    const button=root.querySelector('[data-unified-refresh]');button.disabled=true;status.textContent='Nachrichten werden geladen …';status.classList.remove('error');loading=true;
-    const params=synthetic?'?test=true':'';
-    const results=await Promise.allSettled([get('mailbox?folder=INBOX&limit=50'+(synthetic?'&test=true':'')),get('chats'+params),get('whatsapp'+params)]);
-    const sources=['E-Mail','Kundenchat','WhatsApp'],data={mailbox:null,chats:null,whatsapp:null},errors=[];
-    results.forEach((result,index)=>{if(result.status==='fulfilled')data[['mailbox','chats','whatsapp'][index]]=result.value;else errors.push(sources[index]+': '+result.reason.message);});
-    mailbox=data.mailbox??{messages:[],total:0};chats=data.chats;whatsapp=data.whatsapp;update();
-    status.textContent=errors.length?errors.join(' · '):`${items.length} Nachrichten · E-Mail ${mailbox.messages.length} von ${mailbox.total??mailbox.messages.length}, Kundenchat ${chats?.threads?.length??0}, WhatsApp ${whatsapp?.conversations?.length??0}`;
-    status.classList.toggle('error',errors.length>0);button.disabled=false;loading=false;
+    if(disposed)return;
+    if(loading){queued=true;return;}
+    clearTimeout(retryTimer);loading=true;refresh.disabled=true;
+    try{
+      const [chatResult,waResult]=await Promise.allSettled([request('chats'+scope),request('whatsapp?list=true'+(synthetic?'&test=true':''))]);
+      if(disposed)return;
+      const errors=[];
+      if(chatResult.status==='fulfilled'){
+        chats=chatResult.value;
+        if(chats.threads.length<500)setBadge(chats.threads.reduce((sum,thread)=>sum+Number(thread.unread||0),0));
+      }
+      else errors.push('Panelchat: '+chatResult.reason.message);
+      if(waResult.status==='fulfilled'){
+        whatsapp=waResult.value;
+        window.dispatchEvent(new window.CustomEvent('wg-whatsapp-count',{detail:{unread:whatsapp.unread}}));
+      }
+      else errors.push('WhatsApp: '+waResult.reason.message);
+      const count=(chats?.threads?.length??0)+(whatsapp?.conversations?.length??0);
+      status.textContent=errors.length?errors.join(' · '):count+(count===1?' Unterhaltung':' Unterhaltungen');
+      needsRetry=errors.length>0;
+      status.classList.toggle('error',needsRetry);draw();
+      if(needsRetry&&!document.hidden&&navigator.onLine!==false){
+        retryTimer=setTimeout(reload,retryDelay);retryTimer.unref?.();retryDelay=Math.min(30000,retryDelay*2);
+      }else retryDelay=2000;
+    }finally{
+      loading=false;refresh.disabled=false;
+      if(queued&&!disposed){queued=false;void reload();}
+    }
   }
-  function update(){items=combineInboxData({mailbox,chats,whatsapp});draw();root.querySelector('[data-unified-more]').hidden=mailbox.messages.length>=Number(mailbox.total??mailbox.messages.length);}
-  async function more(){if(loading)return;loading=true;const button=root.querySelector('[data-unified-more]');button.disabled=true;try{const next=await get(`mailbox?folder=INBOX&limit=50&offset=${mailbox.messages.length}${synthetic?'&test=true':''}`);const known=new Set(mailbox.messages.map(item=>item.id));mailbox.messages.push(...(next.messages??[]).filter(item=>!known.has(item.id)));mailbox.total=next.total;update();status.textContent=`${items.length} Nachrichten · E-Mail ${mailbox.messages.length} von ${mailbox.total}`;}catch(error){status.textContent=error.message;status.classList.add('error');}finally{loading=false;button.disabled=false;}}
-  root.addEventListener('input',event=>{if(event.target.matches('[data-unified-search]'))draw();});
-  root.addEventListener('change',event=>{if(event.target.matches('[data-unified-filter]'))draw();});
-  root.addEventListener('click',event=>{if(event.target.closest('[data-unified-more]'))more();if(event.target.closest('[data-unified-refresh]'))reload().catch(error=>{loading=false;status.textContent=error.message;status.classList.add('error');root.querySelector('[data-unified-refresh]').disabled=false;});});
-  reload().catch(error=>{status.textContent=error.message;status.classList.add('error');root.querySelector('[data-unified-refresh]').disabled=false;});
+  function select(chatId,waKey){
+    const next=chatId?'#chat='+encodeURIComponent(chatId):waKey?'#whatsapp='+encodeURIComponent(waKey):'';
+    if(active===next)return;
+    const previous=active;
+    active=next;disposeDetail?.();disposeDetail=null;detail=null;acknowledgeVisible=()=>{};
+    root.querySelector('.messages-workspace').classList.toggle('has-detail',Boolean(active));
+    content.replaceChildren();draw();
+    if(window.matchMedia?.('(max-width:850px)').matches){
+      if(active)root.querySelector('.messages-back').focus();
+      else ([...list.querySelectorAll('a')].find(link=>link.getAttribute('href')===previous)??search).focus();
+    }
+    if(chatId){
+      content.className='messages-panel-thread';
+      detail=mountPanelThread(content,chatId,{toast,onDisplayed(data){
+        if((data.messages??[]).length||chats?.threads?.some(thread=>thread.id===chatId&&thread.unread))void reload();
+      }});
+      disposeDetail=()=>detail.destroy();
+    }else if(waKey){
+      content.className='';
+      const pane=document.createElement('div');pane.id='whatsapp-root';content.append(pane);
+      let latest=null,acknowledged=null,reading=false;
+      acknowledgeVisible=async()=>{
+        if(reading||!pane.isConnected||document.hidden||!latest?.readThroughId||acknowledged===latest.readThroughId)return;
+        const data=latest;
+        reading=true;
+        try{
+          const result=await request('whatsapp/read'+scope,{conversationKey:waKey,throughId:data.readThroughId,messageIds:data.messages.filter(item=>item.direction==='incoming').map(item=>item.id)});
+          acknowledged=data.readThroughId;
+          if(!pane.isConnected)return;
+          window.dispatchEvent(new window.CustomEvent('wg-whatsapp-count',{detail:{unread:result.unread}}));
+          void reload();
+        }catch(error){if(pane.isConnected)toast?.(error.message);}
+        finally{reading=false;if(pane.isConnected&&latest!==data)void acknowledgeVisible();}
+      };
+      disposeDetail=mountWhatsApp(pane,{synthetic,toast,conversationKey:waKey,embedded:true,onDisplayed(data){latest=data;void acknowledgeVisible();}});
+    }
+  }
+  const onChange=event=>{if(event.detail?.groups?.some(group=>['chat','whatsapp','state'].includes(group)))void reload();};
+  const visibility=()=>{if(!document.hidden){void reload();void acknowledgeVisible();}};
+  const retry=()=>{if(needsRetry&&!document.hidden)void reload();};
+  window.addEventListener('focus',retry);window.addEventListener('online',retry);
+  window.addEventListener('wg-panel-change',onChange);
+  document.addEventListener('visibilitychange',visibility);
+  search.addEventListener('input',draw);filter.addEventListener('change',draw);
+  refresh.addEventListener('click',()=>window.dispatchEvent(new window.CustomEvent('wg-panel-change',{detail:{groups:['chat','whatsapp']}})));
+  select(threadId,conversationKey);void reload();
+  return {
+    select,listsChat:id=>Boolean(chats?.threads?.some(thread=>thread.id===id)),hasPending:()=>detail?.hasPending()??false,hasSending:()=>detail?.hasSending()??false,
+    destroy(){disposed=true;clearTimeout(retryTimer);disposeDetail?.();window.removeEventListener('focus',retry);window.removeEventListener('online',retry);window.removeEventListener('wg-panel-change',onChange);document.removeEventListener('visibilitychange',visibility);}
+  };
 }

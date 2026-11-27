@@ -624,10 +624,10 @@ test('panel: accordion navigation preserves manual choices and opens the active 
 test('panel: navigation groups daily work, customers, finance subpages and administration without dead routes',async t=>{
   const env=environment();env.STANDALONE_AUTH='true';const ui=await boot(t,{page:'index.html',script:'app.js',env});
   const ids=[...ui.w.document.querySelectorAll('.sidebar [data-view]')].map(button=>button.dataset.view);
-  assert.deepEqual(ids.slice(0,12),['inbox','mailbox','prices','calendar','overview','orders','customers','chat','whatsapp','care','business','protocols']);
-  assert.deepEqual(ids.slice(12,21),['finance','finance-income','finance-expenses','finance-invoices','finance-receipts','finance-cash','finance-private','finance-bank','finance-advisor']);
-  assert.equal(ids.at(-1),'settings');assert.equal(ids[0],'inbox','Gemeinsamer Posteingang steht oben');assert.ok(ui.$('.sidebar .nav-primary [data-view="mailbox"]'));
-  const mobileIds=[...ui.w.document.querySelectorAll('.mobile-dock [data-view]')].map(button=>button.dataset.view);assert.deepEqual(mobileIds,['overview','inbox','chat','orders']);assert.equal(ui.$('.mobile-dock [data-view="chat"]').getAttribute('aria-label'),'Nachrichten');assert.ok(mobileIds.includes('inbox'),'Gemeinsamer Posteingang in der mobilen Leiste');assert.equal(ui.w.document.querySelectorAll('.mobile-dock > button').length,5);
+  assert.deepEqual(ids.slice(0,10),['inbox','mailbox','prices','calendar','overview','orders','customers','care','business','protocols']);
+  assert.deepEqual(ids.slice(10,19),['finance','finance-income','finance-expenses','finance-invoices','finance-receipts','finance-cash','finance-private','finance-bank','finance-advisor']);
+  assert.equal(ids.at(-1),'settings');assert.equal(ui.$('.sidebar [data-view="inbox"] strong').textContent,'Nachrichten');assert.ok(ui.$('.sidebar .nav-primary [data-view="mailbox"]'));
+  const mobileIds=[...ui.w.document.querySelectorAll('.mobile-dock [data-view]')].map(button=>button.dataset.view);assert.deepEqual(mobileIds,['overview','inbox','mailbox','orders']);assert.match(ui.$('.mobile-dock [data-view="inbox"]').textContent,/Nachrichten/);assert.equal(ui.w.document.querySelectorAll('.mobile-dock > button').length,5);
   const agenda=ui.$('.overview-shell .action-center'),stats=ui.$('.overview-shell > .stats');
   assert.ok(agenda.compareDocumentPosition(stats)&ui.w.Node.DOCUMENT_POSITION_FOLLOWING,'Tagesplanung steht vor den Kennzahlen');
   for(const [view,title] of [['finance','Finanzübersicht'],['finance-income','Einnahmen'],['finance-expenses','Ausgaben'],['finance-invoices','Rechnungen'],['finance-receipts','Belege'],['finance-cash','Barkasse'],['finance-private','Privat'],['finance-bank','Bank'],['finance-advisor','Steuerberater']]){

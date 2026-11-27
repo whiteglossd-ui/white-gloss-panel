@@ -10,6 +10,7 @@ import {readCustomerRecord} from './customer-record.mjs';
 import {calendarOAuthSchema,calendarAuthorize,calendarCallback,calendarAccessToken} from './calendar-oauth.mjs';
 import {calendarSourcesSchema,handleCalendarSources,calendarSourcesBackground} from './calendar-sources.mjs';
 import {createStorage} from './storage.mjs';
+import {trackPanelRevisions} from './panel-revisions.mjs';
 import {providerOperations,providerSchema} from './providers.mjs';
 import {chatSchema,handleChat,chatBackground,CUSTOMER_CHAT_PREFIXES} from './chat.mjs';
 import {portalSchema,handlePortal,handlePortalAdmin,PORTAL_PATH,PORTAL_PREFIXES} from './portal.mjs';
@@ -46,6 +47,7 @@ export async function createApplication(env){
   await customerAuthSchema(env);await websiteReceiptSchema(env);await withdrawalSchema(env);await agentDraftSchema(env);await calendarSourcesSchema(env);
   env.websiteReceipt=order=>ensureWebsiteReceipt(env,order);
   await initializeWhatsAppReview(env);
+  env.panelRevisions=trackPanelRevisions(env.DB.sql);
   env.CUSTOMER_ACCESS_APPROVED='true';env.STANDALONE_AUTH='true';env.operations=Object.create(providerOperations);env.operations.ownerActivity=notifyOwner;
   const handle=async request=>{
     try{
@@ -79,10 +81,16 @@ export async function createApplication(env){
       if(url.pathname==='/api/agent-draft-bridge')return await handleAgentDraftBridge(env,request);
       const books=await handleBookkeeping(env,request);if(books)return books;
       const advisor=await handleAdvisor(env,request);if(advisor)return advisor;
-      const identity=await sessionIdentity(env,request);
+      const changes=url.pathname==='/api/panel/changes';
+      const identity=await sessionIdentity(env,request,Date.now(),!changes);
       if(!identity&&request.method==='GET'&&(url.pathname===PORTAL_PATH||/^\/(?:angebot|dokument|rechnung|chat)\/[a-f0-9]{64}$/.test(url.pathname))){const login=new URL('/auth/customer',env.PANEL_ORIGIN);if(url.pathname!==PORTAL_PATH)login.searchParams.set('returnTo',url.pathname);return Response.redirect(login,303);}
       if(!identity){if(request.method==='GET'&&!url.pathname.startsWith('/api/')){const login=new URL('/auth/login',env.PANEL_ORIGIN);if(/^\/(?:angebot|dokument|rechnung|chat)\/[a-f0-9]{64}$/.test(url.pathname)||url.pathname==='/vor-ort'||url.pathname===PORTAL_PATH)login.searchParams.set('returnTo',url.pathname);if(url.pathname==='/auth/password')login.searchParams.set('setup','1');return Response.redirect(login,303);}return errorResponse('Bitte persönlich anmelden.',401);}
       const isOwner=digest(identity)===env.OWNER_EMAIL_SHA256;
+      if(changes){
+        if(!isOwner)return errorResponse('Nur für den Betreiber.',403);
+        if(request.method!=='GET')return errorResponse('Nur GET erlaubt.',405);
+        return Response.json(env.panelRevisions());
+      }
       if(url.pathname==='/api/system/website-receipt/retry'){
         if(!isOwner)return errorResponse('Nur für den Betreiber vorgesehen.',403);
         if(request.method!=='POST')return errorResponse('Nur POST erlaubt.',405);

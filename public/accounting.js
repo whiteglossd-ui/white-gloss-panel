@@ -31,7 +31,16 @@ export function mountAccounting(root,{synthetic=false,section='receipts'}={}){
     root.innerHTML=`<div class="accounting">${receipts}${movements}${cash}${privateArea}<p data-accounting-message role="status" aria-live="polite"></p></div>`;
     for(const doc of docs)attachReceiptAssistant(root.querySelector(`[data-assistant-receipt="${doc.id}"]`),doc,{synthetic});
   };
-  async function reload(keepMessage=''){data=await api(synthetic?'?test=true':'');bankData=synthetic||['receipts','cash'].includes(section)?{items:[]}:await api('/bank');cashData=section==='cash'?await api('/cash'+(synthetic?'?test=true':'')):{entries:[],payments:[]};draw();if(keepMessage)message(keepMessage);}
+  async function reload(keepMessage='',canApply=()=>true){
+    const [next,nextBank,nextCash]=await Promise.all([
+      api(synthetic?'?test=true':''),
+      synthetic||['receipts','cash'].includes(section)?{items:[]}:api('/bank'),
+      section==='cash'?api('/cash'+(synthetic?'?test=true':'')):{entries:[],payments:[]}
+    ]);
+    if(!canApply())return false;
+    data=next;bankData=nextBank;cashData=nextCash;draw();if(keepMessage)message(keepMessage);
+    return true;
+  }
   root.addEventListener('submit',async event=>{const form=event.target.closest('[data-cash-income]');if(!form)return;event.preventDefault();if(busy)return;busy=true;const button=form.querySelector('[type=submit]');button.disabled=true;try{const fields=new FormData(form);await api('/cash'+(synthetic?'?test=true':''),{id:crypto.randomUUID(),kind:'INCOME',entryDate:fields.get('entryDate'),amountMinor:parseEuro(fields.get('amount')),description:fields.get('description')});await reload('Bareinnahme erfasst. Bitte im Monatsabschluss prüfen.');}catch(error){message(error.message,true);button.disabled=false;}finally{busy=false;}});
   root.addEventListener('click',event=>{const button=event.target.closest('[data-receipt-open]');if(!button)return;const doc=data?.documents.find(item=>item.id===button.dataset.receiptOpen);if(!doc)return;try{openReceiptPreview({url:'/api/accounting/document/'+doc.id+(synthetic?'?test=true':''),mime:doc.mime,name:doc.filename,opener:button,sourceRoot:root});}catch(error){message(error.message,true);}});
   root.addEventListener('change',async event=>{const input=event.target.closest('[data-accounting-upload]');if(!input||busy)return;busy=true;try{const files=[...input.files];for(const file of files)await upload(file,synthetic);await reload(files.length+' Beleg'+(files.length===1?'':'e')+' gespeichert.');}catch(error){message(error.message,true);input.value='';}finally{busy=false;}});
@@ -41,4 +50,8 @@ export function mountAccounting(root,{synthetic=false,section='receipts'}={}){
   root.addEventListener('submit',async event=>{const form=event.target.closest('[data-accounting-classify]');if(!form)return;event.preventDefault();event.stopPropagation();if(busy)return;busy=true;const button=form.querySelector('[type=submit]');button.disabled=true;try{const fields=new FormData(form);await api('/classify',{documentId:form.dataset.accountingClassify,version:Number(form.dataset.version),category:fields.get('category'),paymentPath:fields.get('paymentPath'),amountMinor:parseEuro(fields.get('amount')),documentDate:fields.get('documentDate'),partner:fields.get('partner'),note:fields.get('note')});await reload('Zuordnungsentwurf gespeichert.');}catch(error){message(error.message,true);button.disabled=false;}finally{busy=false;}});
   root.addEventListener('submit',async event=>{const form=event.target.closest('[data-bank-classify]');if(!form)return;event.preventDefault();event.stopPropagation();if(busy)return;busy=true;const button=form.querySelector('[type=submit]');button.disabled=true;try{const fields=new FormData(form);await api('/bank/classify',{revisionId:Number(form.dataset.bankClassify),version:Number(form.dataset.version),category:fields.get('category'),documentId:fields.get('documentId')||null,note:fields.get('note')});await reload('Bankzuordnung als Entwurf gespeichert.');}catch(error){message(error.message,true);button.disabled=false;}finally{busy=false;}});
   reload().catch(error=>message(error.message,true));
+  return canRender=>{
+    const ready=()=>root.isConnected&&!busy&&canRender();
+    return ready()?reload('',ready):false;
+  };
 }

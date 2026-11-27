@@ -1,30 +1,80 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {combineInboxData,renderUnifiedInboxList} from '../public/unified-inbox.js';
+import {JSDOM} from 'jsdom';
+import {combineInboxData,renderUnifiedInboxList,mountUnifiedInbox} from '../public/unified-inbox.js';
 
-test('shared inbox merges channel previews by date and links to the channel detail',()=>{
+const threadId='00000000-0000-4000-8000-000000000002';
+const chat={
+  id:threadId,name:'Chat Kunde',wg:'WG-4711',vehicle:'VW Golf',
+  last:{text:'Bitte zurückrufen'},lastAt:'2026-11-10T13:00:00Z',unread:2
+};
+
+test('messages lists WhatsApp and Panel chats by latest activity, including outgoing replies',()=>{
   const items=combineInboxData({
-    mailbox:{messages:[{id:'00000000-0000-4000-8000-000000000001',fromName:'E-Mail Kunde',preview:'Neue Anfrage',receivedAt:'2026-11-10T12:00:00Z',read:false}]},
-    chats:{threads:[{id:'00000000-0000-4000-8000-000000000002',name:'Chat Kunde',last:{text:'Bitte zurückrufen'},lastAt:'2026-11-10T13:00:00Z',unread:2}]},
-    whatsapp:{conversations:[{conversationKey:'4915123456789',senderPhone:'+4915123456789',profileName:'WhatsApp Kunde',lastBody:'Fahrzeugfoto',lastReceivedAt:'2026-11-10T14:00:00Z'}]}
+    mailbox:{messages:[{id:'ignored',subject:'Nur im Postfach'}]},
+    chats:{threads:[chat]},
+    whatsapp:{conversations:[{conversationKey:'4915123456789',senderPhone:'+4915123456789',profileName:'WhatsApp Kunde',lastBody:'Gerne am Freitag!',lastDirection:'outgoing',lastReceivedAt:'2026-11-10T10:00:00Z',lastAt:'2026-11-10T14:00:00Z',unread:1}]}
   });
-  assert.deepEqual(items.map(item=>item.channel),['WhatsApp','Kundenchat','E-Mail']);
+  assert.deepEqual(items.map(item=>item.href),['#whatsapp=4915123456789','#chat='+threadId]);
   const html=renderUnifiedInboxList(items);
-  assert.match(html,/href="#chat=00000000-0000-4000-8000-000000000002"/);
-  assert.match(html,/href="#mail=00000000-0000-4000-8000-000000000001"/);
-  assert.match(html,/href="#whatsapp=4915123456789"/);
+  assert.match(html,/Gerne am Freitag!/);
+  assert.match(html,/aria-label="1 ungelesen"/);
   assert.match(html,/aria-label="2 ungelesen"/);
+  assert.doesNotMatch(html,/Nur im Postfach/);
+  for(const query of ['WG-4711','Golf','zurückrufen']){
+    const result=renderUnifiedInboxList(items,{query});
+    assert.ok(result.includes('#chat='+threadId),query);
+    assert.doesNotMatch(result,/WhatsApp Kunde/);
+  }
 });
 
-test('shared inbox filters unread items and escapes provider content',()=>{
+test('unread filter includes WhatsApp, excludes read threads and escapes previews',()=>{
   const items=combineInboxData({
-    mailbox:{messages:[{id:'00000000-0000-4000-8000-000000000001',fromName:'<img src=x>',preview:'<script>alert(1)</script>',receivedAt:'2026-11-10T12:00:00Z',read:false}]},
-    chats:{threads:[]},
-    whatsapp:{conversations:[{conversationKey:'4915123456789',profileName:'Gelesen',lastBody:'Schon bearbeitet',lastReceivedAt:'2026-11-10T13:00:00Z'}]}
+    chats:{threads:[{...chat,unread:0}]},
+    whatsapp:{conversations:[{conversationKey:'4915123456789',profileName:'<img src=x>',lastBody:'<script>alert(1)</script>',unread:1}]}
   });
   const html=renderUnifiedInboxList(items,{filter:'unread'});
   assert.match(html,/&lt;img src=x&gt;/);
   assert.match(html,/&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
-  assert.doesNotMatch(html,/Schon bearbeitet/);
-  assert.doesNotMatch(html,/<script>/);
+  assert.doesNotMatch(html,/<script>|Chat Kunde/);
+});
+
+test('only the currently visible WhatsApp thread acknowledges displayed incoming messages',async t=>{
+  const dom=new JSDOM('<main></main>',{url:'https://panel.example.invalid',pretendToBeVisual:true});
+  const {window}=dom,{document}=window,root=document.querySelector('main');
+  let inbox;
+  t.after(()=>{inbox?.destroy();dom.window.close();});
+  for(const [key,value] of Object.entries({window,document})){
+    const previous=Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{configurable:true,value});
+    t.after(()=>previous?Object.defineProperty(globalThis,key,previous):delete globalThis[key]);
+  }
+  const keys=['4915111111111','4915222222222'];
+  const conversations=keys.map(conversationKey=>({conversationKey,senderPhone:'+'+conversationKey,unread:1,matches:[]}));
+  const reads=[],slow=Promise.withResolvers();
+  let hidden=false;
+  Object.defineProperty(document,'hidden',{get:()=>hidden});
+  t.mock.method(globalThis,'fetch',async(path,init={})=>{
+    const url=new URL(path,window.location.origin);
+    if(url.pathname==='/api/chats')return Response.json({threads:[]});
+    if(url.searchParams.has('list'))return Response.json({conversations,unread:2});
+    if(url.pathname==='/api/whatsapp/read'){reads.push(JSON.parse(init.body));return Response.json({unread:1});}
+    const key=url.searchParams.get('conversation');
+    assert.ok(keys.includes(key),url.pathname);
+    if(key===keys[0])await slow.promise;
+    return Response.json({
+      conversations:conversations.filter(thread=>thread.conversationKey===key),suggestions:[],orders:[],settings:{},
+      messages:[{id:'in-'+key,body:'Eingang',direction:'incoming',messageType:'text'},{id:'out-'+key,body:'Antwort',direction:'outgoing',messageType:'text'}],
+      readThroughId:'in-'+key
+    });
+  });
+  inbox=mountUnifiedInbox(root,{conversationKey:keys[0]});
+  hidden=true;inbox.select(null,keys[1]);
+  slow.resolve();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(root.querySelector('.whatsapp-thread-head').textContent,new RegExp(keys[1]));
+  assert.deepEqual(reads,[]);
+  hidden=false;document.dispatchEvent(new window.Event('visibilitychange'));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(reads,[{conversationKey:keys[1],throughId:'in-'+keys[1],messageIds:['in-'+keys[1]]}]);
 });

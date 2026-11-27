@@ -6,7 +6,7 @@ import {mountWhatsApp} from '../public/whatsapp.js';
 const sourceMessageId='10000000-0000-4000-8000-000000000001';
 const recipient='+491700000000';
 function outgoing(payload,extra={}){return {id:payload.requestId,requestId:payload.requestId,direction:'outgoing',body:payload.body,sentAt:new Date().toISOString(),messageType:'text',hasMedia:false,sendState:'accepted',deliveryStatus:'accepted',deliveryErrorCode:null,...extra};}
-async function fixture(t,{synthetic=false,reviewMode=false,allowed=true,send}={}){
+async function fixture(t,{synthetic=false,reviewMode=false,allowed=true,send,onDisplayed}={}){
   const dom=new JSDOM('<main id="root"></main>',{url:'https://panel.example.invalid'}),w=dom.window,calls=[];
   const server={messages:{one:[],two:[]},reply:{allowed,reason:allowed?'Antwort innerhalb von 24 Stunden möglich.':'Das 24-Stunden-Antwortfenster ist geschlossen.',windowExpiresAt:new Date(Date.now()+3600000).toISOString(),recipient,sourceMessageId}};
   const conversations=['one','two'].map((key,index)=>({conversationKey:key,profileName:'Kunde '+index,senderPhone:recipient,lastReceivedAt:new Date().toISOString(),lastBody:'Anfrage',matches:[],orderIds:[]}));
@@ -26,8 +26,8 @@ async function fixture(t,{synthetic=false,reviewMode=false,allowed=true,send}={}
   const $=selector=>root.querySelector(selector),click=async selector=>{const element=$(selector);assert.ok(element,'Element fehlt: '+selector);element.click();await settle();};
   const type=body=>{const textarea=$('#whatsapp-reply-form textarea');assert.ok(textarea);textarea.value=body;textarea.dispatchEvent(new w.Event('input',{bubbles:true}));};
   const select=key=>click('[data-wa-conversation="'+key+'"]');
-  const remount=async()=>{const next=w.document.createElement('main');root.replaceWith(next);root=next;mountWhatsApp(root,{synthetic});await settle();};
-  mountWhatsApp(root,{synthetic});await settle();await select('one');
+  const remount=async()=>{const next=w.document.createElement('main');root.replaceWith(next);root=next;mountWhatsApp(root,{synthetic,onDisplayed});await settle();};
+  mountWhatsApp(root,{synthetic,onDisplayed});await settle();await select('one');
   return {w,calls,server,$,click,type,select,settle,remount,get root(){return root;},sends:()=>calls.filter(call=>call.url==='/api/whatsapp/reply')};
 }
 
@@ -100,4 +100,49 @@ for(const options of [{reviewMode:true},{synthetic:true},{allowed:false}])test('
 
 test('unavailable attempt storage prevents sending',async t=>{
   const f=await fixture(t);t.mock.method(f.w.Storage.prototype,'setItem',()=>{throw Error('Storage unavailable');});f.type('Bitte behalten');await f.click('[data-wa-reply-send]');assert.equal(f.sends().length,0);assert.match(f.$('[data-whatsapp-message]').textContent,/Es wurde keine Nachricht gesendet/);assert.equal(f.$('#whatsapp-reply-form textarea').value,'Bitte behalten');
+});
+
+test('live transcript updates preserve the active reply, caret, scroll and unchanged message nodes',async t=>{
+  const f=await fixture(t);
+  Object.defineProperty(f.w.document,'hidden',{value:false,configurable:true});
+  const change=()=>f.w.dispatchEvent(new f.w.CustomEvent('wg-panel-change',{detail:{groups:['whatsapp']}}));
+  const previous=outgoing({requestId:'existing',body:'Bereits angezeigt'});
+  f.server.messages.one.push(previous);
+  await f.click('[data-wa-refresh]');
+  const message=f.$('[data-wa-message="existing"]'),textarea=f.$('#whatsapp-reply-form textarea'),list=f.$('.whatsapp-messages');
+  Object.defineProperties(list,{scrollHeight:{value:800},clientHeight:{value:180}});
+  list.scrollTop=100;
+  f.type('Mein Entwurf');textarea.focus();textarea.setSelectionRange(2,5);
+  f.server.messages.one.push({id:'incoming',direction:'incoming',body:'Neue Nachfrage',sentAt:new Date().toISOString(),messageType:'text'});
+  change();await f.settle();
+  assert.match(list.textContent,/Neue Nachfrage/);
+  assert.equal(f.$('[data-wa-message="existing"]'),message);
+  assert.equal(f.w.document.activeElement,textarea);
+  assert.equal(textarea.value,'Mein Entwurf');
+  assert.deepEqual([textarea.selectionStart,textarea.selectionEnd,list.scrollTop],[2,5,100]);
+  previous.deliveryStatus='delivered';change();await f.settle();
+  assert.match(f.$('[data-wa-message="existing"]').textContent,/Zugestellt/);
+  assert.equal(f.sends().length,0);
+});
+
+test('a refresh overtaken by a conversation switch cannot patch or acknowledge the new conversation',async t=>{
+  const displayed=[];
+  const f=await fixture(t,{onDisplayed:data=>displayed.push(...data.messages.map(message=>message.id))});
+  Object.defineProperty(f.w.document,'hidden',{value:false,configurable:true});
+  let release,started=0;
+  const blocked=new Promise(resolve=>{release=resolve;}),fetchBefore=globalThis.fetch;
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    const response=await fetchBefore(url,options);
+    if(url.includes('conversation=one')){started++;await blocked;}
+    return response;
+  });
+  f.server.messages.one.push({id:'delayed',direction:'incoming',body:'Erster Chat',sentAt:new Date().toISOString(),messageType:'text'});
+  const change=()=>f.w.dispatchEvent(new f.w.CustomEvent('wg-panel-change',{detail:{groups:['whatsapp-detail']}}));
+  change();change();await f.settle();assert.equal(started,1);
+  await f.select('two');
+  const textarea=f.$('#whatsapp-reply-form textarea');
+  f.type('Für den zweiten Chat');release();await f.settle();
+  assert.equal(f.$('.whatsapp-thread-head h2').textContent,'Kunde 1');
+  assert.equal(f.$('#whatsapp-reply-form textarea'),textarea);
+  assert.equal(textarea.value,'Für den zweiten Chat');assert.equal(displayed.includes('delayed'),false);assert.equal(f.sends().length,0);
 });

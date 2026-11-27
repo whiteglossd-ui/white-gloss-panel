@@ -4,7 +4,7 @@ import {randomBytes,randomUUID,createHmac} from 'node:crypto';
 import {PanelDatabase} from '../server/storage.mjs';
 import {createApplication} from '../server/application.mjs';
 import {digest} from '../server/auth.mjs';
-import {ingestWhatsAppWebhook} from '../server/whatsapp.mjs';
+import {ingestWhatsAppWebhook,whatsappSchema} from '../server/whatsapp.mjs';
 
 const origin='https://panel.example.invalid',owner='owner@example.invalid',appSecret='synthetic-meta-app-secret',verifyToken='synthetic-webhook-verify';
 const settingsInput={phoneNumberId:'123456789012345',graphVersion:'v99.1',accessToken:'synthetic-meta-access-token',appSecret,verifyToken};
@@ -52,6 +52,29 @@ test('signed webhook stores text and media metadata once without downloading med
   const list=await (await f.call('/api/whatsapp')).json();assert.equal(list.conversations.length,1);assert.equal(list.conversations[0].messageCount,2);assert.equal(list.conversations[0].conversationKey,'015123456789');
   const detail=await (await f.call('/api/whatsapp?conversation='+list.conversations[0].conversationKey)).json();assert.equal(detail.messages.length,2);assert.equal(detail.messages[1].messageType,'image');assert.equal(detail.messages[1].body,'');
   assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM whatsapp_messages').first()).n,2);assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM orders').first()).n,0);assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM customers').first()).n,0);assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM appointments').first()).n,0);
+});
+
+test('a WhatsApp webhook alerts each incoming conversation once and resolves its private link only in the owner panel',async t=>{
+  const f=await fixture(t);await configure(f);await f.call('/api/push/setup',{});await f.call('/api/push/subscription',pushSubscription);
+  const batch=payload(),messages=batch.entry[0].changes[0].value.messages,first=messages[0];
+  messages.push({...first,id:'wamid.second'}, {...first,id:'wamid.other',from:'4915122222222'}, {...first,id:'wamid.echo',is_echo:true,from:'4915133333333'});
+  assert.equal((await f.webhook(batch)).status,200);
+  assert.equal(f.pushSends.length,2);
+  const pushes=f.pushSends.map(send=>JSON.parse(send.payload));
+  assert.notEqual(pushes[0].tag,pushes[1].tag);
+  for(const [index,push] of pushes.entries()){
+    assert.equal(push.kind,'whatsapp');assert.match(push.tag,/^wg-whatsapp-[a-f0-9]{32}$/);
+    assert.doesNotMatch(JSON.stringify(push),/49151|0151|Alex|wamid/);
+    assert.equal(f.pushSends[index].urgency,'high');
+    assert.equal(push.url,'/#whatsapp');assert.match(push.threadUrl,/^\/#whatsapp-message=[a-f0-9-]{36}$/);
+    const path='/api/whatsapp/message/'+push.threadUrl.split('=')[1];
+    assert.equal((await (await f.call(path)).json()).conversationKey,index===0?'015123456789':'015122222222');
+    assert.equal((await f.call(path,undefined,'customer')).status,403);
+    assert.equal((await f.call(path+'?test=true')).status,404);
+  }
+  assert.equal((await f.webhook(batch)).status,200);assert.equal(f.pushSends.length,2);
+  assert.equal((await f.webhook(payload('wamid.next'))).status,200);
+  assert.equal(JSON.parse(f.pushSends[2].payload).tag,pushes[0].tag);
 });
 
 test('AI reads only the confirmed conversation and cannot create an order or appointment',async t=>{
@@ -104,4 +127,77 @@ test('confirmed WhatsApp photo assignment is idempotent and appears in the order
   const galleryResponse=await f.call('/api/bookingphotos?id='+orderId),gallery=await galleryResponse.json();assert.equal(galleryResponse.status,200,JSON.stringify(gallery));assert.equal(gallery.photos.length,1);assert.equal(gallery.photos[0].source,'WhatsApp');assert.equal(gallery.photos[0].name,'WhatsApp · Fahrzeugfoto');assert.match(gallery.photos[0].url,/\/api\/asset\//);
   const updated=await (await f.call('/api/whatsapp?conversation='+key)).json();assert.equal(updated.messages.find(item=>item.id===message.id).assignedOrderId,orderId);
   assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM assets').first()).n,1);assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM whatsapp_media_assignments').first()).n,1);assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM appointments').first()).n,0);assert.equal(f.pushSends.length,2);
+});
+
+test('only new WhatsApp arrivals count as unread, and read acknowledgements are scoped to the displayed snapshot',async t=>{
+  const f=await fixture(t);await configure(f);
+  // Simulate an installation which already received messages before read tracking existed.
+  await f.env.DB.prepare('DROP TRIGGER whatsapp_track_unread').run();
+  await f.webhook(payload('wamid.old'));
+  await whatsappSchema(f.env);
+  const list=async(query='')=>(await f.call('/api/whatsapp?list=true'+query)).json();
+  assert.equal((await list()).unread,0);
+  await f.webhook(payload('wamid.first','Erste Nachricht'));
+  await whatsappSchema(f.env);
+  await f.webhook(payload('wamid.first','Erste Nachricht'));
+  const inbox=await list();
+  const key=inbox.conversations[0].conversationKey;
+  assert.equal(inbox.unread,1);
+  assert.equal(inbox.conversations[0].unread,1);
+  assert.equal(inbox.conversations[0].lastBody,'Erste Nachricht');
+  assert.equal(inbox.conversations[0].lastDirection,'incoming');
+  const detail=await (await f.call('/api/whatsapp?detail=true&conversation='+key)).json();
+  const cursor=detail.readThroughId;
+  assert.equal(cursor,detail.messages.find(message=>message.body==='Erste Nachricht').id);
+  assert.deepEqual(await (await f.call('/api/chats/summary')).json(),{unread:0,whatsappUnread:1});
+  const echo=payload('wamid.echo');
+  echo.entry[0].changes[0].value.messages[0].is_echo=true;
+  const system=payload('wamid.system');
+  system.entry[0].changes[0].value.messages[0].type='system';
+  for(const other of [echo,system])assert.equal((await f.webhook(other)).status,200);
+  assert.equal((await list()).unread,1);
+  const synthetic=Buffer.from(JSON.stringify(payload('wamid.test','Getrennte Nachricht')));
+  await ingestWhatsAppWebhook(f.env,synthetic,signature(synthetic),{synthetic:true});
+  assert.equal((await list('&test=true')).unread,1);
+  assert.equal((await list()).unread,1);
+  const read={conversationKey:key,throughId:cursor};
+  assert.equal((await f.call('/api/whatsapp/read?test=true',read)).status,404);
+  assert.equal((await f.call('/api/whatsapp/read',{...read,conversationKey:'1234567890'})).status,404);
+  assert.equal((await f.call('/api/whatsapp/read',read,'customer')).status,403);
+  assert.equal((await f.call('/api/whatsapp?list=true',undefined,'customer')).status,403);
+  await f.webhook(payload('wamid.second','Neue Nachricht während des Lesens'));
+  const latest=await (await f.call('/api/whatsapp?detail=true&conversation='+key)).json();
+  // Clear exactly the selected incoming row, including on a retry with the older cursor.
+  assert.equal((await (await f.call('/api/whatsapp/read',{conversationKey:key,throughId:latest.readThroughId,messageIds:[cursor]})).json()).unread,1);
+  assert.equal((await (await f.call('/api/whatsapp/read',read)).json()).unread,1);
+  assert.equal((await (await f.call('/api/whatsapp/read',{conversationKey:key,throughId:latest.readThroughId})).json()).unread,0);
+  assert.equal((await (await f.call('/api/whatsapp?detail=true&conversation='+key)).json()).readThroughId,null);
+  assert.equal((await list('&test=true')).unread,1);
+});
+
+test('lightweight conversations include older threads and outgoing previews while details expand one conversation',async t=>{
+  const f=await fixture(t);
+  const base=Date.parse('2026-01-02T12:00:00Z'),keys=Array.from({length:105},(_,index)=>String(491700000000+index)),ids=keys.map(()=>randomUUID());
+  await f.env.DB.batch(keys.map((key,index)=>{
+    const at=new Date(base+index*1000).toISOString();
+    return f.env.DB.prepare(`INSERT INTO whatsapp_messages(id,provider_message_id,synthetic,conversation_key,sender_phone,sender_key,profile_name,message_type,body,sent_at,received_at,phone_number_id)
+      VALUES(?,?,0,?,?,?,?,'text',?,?,?,?)`).bind(ids[index],'wamid.'+key,key,'+'+key,key,'Profil '+index,'Eingang '+index,at,at,settingsInput.phoneNumberId);
+  }));
+  const oldDetail=await (await f.call('/api/whatsapp?detail=true&conversation='+keys[0])).json();
+  assert.equal(oldDetail.messages[0].id,ids[0]);
+  assert.deepEqual(oldDetail.conversations.map(item=>item.conversationKey),[keys[0]]);
+  assert.equal((await f.call('/api/whatsapp?conversation='+keys[0])).status,200);
+  await f.env.DB.prepare(`INSERT INTO whatsapp_outgoing(request_id,request_hash,conversation_key,source_message_id,phone_number_id,recipient_phone,body,created_at,send_state)
+    VALUES(?,?,?,?,?,?,'Unsere Antwort',?,'accepted')`).bind(randomUUID(),'hash',keys[0],ids[0],settingsInput.phoneNumberId,'+'+keys[0],base+86400000).run();
+  const prepares=t.mock.method(f.env.DB,'prepare');
+  const list=await (await f.call('/api/whatsapp?list=true')).json();
+  const queries=prepares.mock.calls.map(call=>call.arguments[0]);
+  assert.equal(queries.some(query=>/FROM (customers|orders|whatsapp_settings)\b/.test(query)),false);
+  assert.equal(list.conversations.length,keys.length);
+  assert.equal(list.unread,keys.length);
+  const first=list.conversations[0];
+  assert.equal(first.conversationKey,keys[0]);assert.equal(first.lastBody,'Unsere Antwort');assert.equal(first.lastDirection,'outgoing');
+  assert.equal(first.lastAt,new Date(base+86400000).toISOString());
+  assert.equal(first.lastReceivedAt,new Date(base).toISOString());
+  assert.equal(first.unread,1);assert.equal(list.orders,undefined);
 });

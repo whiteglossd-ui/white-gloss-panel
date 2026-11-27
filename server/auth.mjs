@@ -32,7 +32,7 @@ export async function authSchema(env){await init(env);await env.DB.batch([
 export const REMEMBER_DEVICE_MS=30*86400000;
 export const sessionHash=request=>digest(cookie(request,'__Host-wg-session'));
 export function sessionCookie(result,raw,remember=false){result.headers.set('Set-Cookie','__Host-wg-session='+raw+'; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age='+(remember?REMEMBER_DEVICE_MS/1000:86400));return result;}
-export async function sessionIdentity(env,request,now=Date.now()){
+export async function sessionIdentity(env,request,now=Date.now(),touch=true){
   const raw=cookie(request,'__Host-wg-session');if(!/^[a-f0-9]{64}$/.test(raw))return null;const hash=digest(raw);
   const row=await env.DB.prepare('SELECT s.email,s.expires_at,s.last_at,EXISTS(SELECT 1 FROM auth_session_preferences p WHERE p.session_hash=s.hash AND p.remember=1) AS remembered FROM auth_sessions s WHERE s.hash=?').bind(hash).first();
   const owner=row&&digest(row.email)===env.OWNER_EMAIL_SHA256;
@@ -42,7 +42,8 @@ export async function sessionIdentity(env,request,now=Date.now()){
   // devices need an explicit marker bound to their current credential revision.
   if(!row||row.expires_at<=now||row.last_at+idle<=now)return null;
   if(!owner){const credential=await env.DB.prepare('SELECT revision FROM auth_customer_credentials WHERE email=?').bind(row.email).first();if(credential){const proof=await env.DB.prepare('SELECT revision FROM auth_customer_sessions WHERE session_hash=?').bind(hash).first();if(proof?.revision!==credential.revision)return null;}}
-  await env.DB.prepare('UPDATE auth_sessions SET last_at=? WHERE hash=?').bind(now,hash).run();return row.email;
+  if(touch)await env.DB.prepare('UPDATE auth_sessions SET last_at=? WHERE hash=?').bind(now,hash).run();
+  return row.email;
 }
 export async function limited(env,subject,now,max){const bucket=Math.floor(now/3600000);await env.DB.prepare('INSERT INTO auth_rates(subject,bucket,count) VALUES(?,?,1) ON CONFLICT(subject,bucket) DO UPDATE SET count=count+1').bind(digest(subject),bucket).run();return (await env.DB.prepare('SELECT count FROM auth_rates WHERE subject=? AND bucket=?').bind(digest(subject),bucket).first()).count>max;}
 async function eligible(env,email,returnTo,now){if(digest(email)===env.OWNER_EMAIL_SHA256)return true;if(returnTo==='/kunde')return Boolean(await env.DB.prepare("SELECT 1 FROM orders WHERE synthetic=0 AND lower(trim(json_extract(data,'$.source.email')))=? AND json_extract(data,'$.trash.deletedAt') IS NULL LIMIT 1").bind(email.trim().toLowerCase()).first()||await env.DB.prepare("SELECT 1 FROM business_portal_access a JOIN customers c ON c.id=a.customer_id WHERE a.email=? AND a.active=1 AND c.synthetic=0 AND lower(trim(json_extract(c.data,'$.email')))=a.email LIMIT 1").bind(email.trim().toLowerCase()).first());if(!customerPath(returnTo))return false;const document=returnTo.startsWith('/dokument/'),invoice=returnTo.startsWith('/rechnung/'),chat=returnTo.startsWith('/chat/'),token=returnTo.slice(returnTo.lastIndexOf('/')+1);const row=await env.DB.prepare(chat?'SELECT o.data FROM chat_threads t JOIN orders o ON o.id=t.order_id WHERE t.token_hash=? AND t.token_expires_at>?':invoice?'SELECT o.data FROM invoice_tokens t JOIN orders o ON o.id=t.order_id WHERE t.hash=? AND t.revoked=0 AND t.expires_at>?':document?'SELECT o.data FROM document_requests t JOIN orders o ON o.id=t.order_id WHERE t.hash=? AND t.revoked=0 AND t.expires_at>?':'SELECT o.data FROM offer_tokens t JOIN orders o ON o.id=t.order_id WHERE t.hash=? AND t.revoked=0 AND t.expires_at>?').bind(digest(token),new Date(now).toISOString()).first();if(!row)return false;const order=JSON.parse(row.data);return !order.synthetic&&(order.source.email??'').trim().toLowerCase()===email;}
