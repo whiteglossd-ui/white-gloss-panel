@@ -16,4 +16,4 @@
 .portal-withdrawal-page dd{margin:0;font-weight:600}
 .portal-withdrawal-page [role="alert"]{padding:12px;border:1px solid var(--danger);border-radius:var(--radius-s);color:var(--danger)}
 @media(max-width:480px){.portal-withdrawal-page{width:calc(100% - 24px);padding:18px}.portal-withdrawal-page dl{grid-template-columns:1fr;gap:2px}.portal-withdrawal-page dd{margin-bottom:12px}}
-@media print{.portal-withdrawal-page{width:100%;margin:0;padding:0;border:0;box-shadow:none;color:var(--shadow-ink);background:transparent}.portal-withdrawal-page dt{color:var(--shadow-ink)}.portal-withdrawal-page form,.portal-withdrawal-page a{display:none}.portal-withdrawal-page dl{break-inside:avoid}}
+@media print{.portal-withdrawal-page{width:100%;margin:0;padding:0;border:0;box-shadow:none;color:#14181d;background:transparent}.portal-withdrawal-page dt{color:#14181d}.portal-withdrawal-page form,.portal-withdrawal-page a{display:none}.portal-withdrawal-page dl{break-inside:avoid}}

@@ -66,7 +66,7 @@ for(const colorScheme of ['dark','light'])for(const width of [320,1440])test(`Wi
   await page.goto(new URL(response.headers.get('location'),origin).href);
   await page.getByRole('heading',{name:'Widerruf eingegangen'}).waitFor();
   await page.emulateMedia({media:'print'});
-  assert.equal(await page.evaluate(()=>getComputedStyle(document.querySelector('main')).color),colorScheme==='dark'?'rgb(0, 0, 0)':'rgb(20, 24, 29)');
+  assert.equal(await page.evaluate(()=>getComputedStyle(document.querySelector('main')).color),'rgb(20, 24, 29)');
   await f.screenshot(`withdrawal-${colorScheme}-${width}`);
   assert.deepEqual(f.errors,[]);
 });
