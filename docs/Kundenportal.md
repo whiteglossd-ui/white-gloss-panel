@@ -1,7 +1,7 @@
 # Kundenportal „Mein White Gloss“
 
 Stand: 17. Oktober 2026. Dieser Stand beschreibt den Code. Live verfügbar ist er erst nach einem
-eigenen, freigegebenen IONOS-Release mit Live-Nachweis.
+eigenen, freigegebenen Hostinger-Release mit Live-Nachweis.
 
 Aktualisierung WG-QA-004 (07.11.2026): Der aktuelle bestätigte Release läuft auf Hostinger (PR #65 / `edaac91`). Das reguläre Angebot mit enthaltenem Termin wird durch **eine gemeinsame Kundenunterschrift** angenommen. Eine separate Terminbestätigung bleibt für Bestands-/Ausnahmefälle erhalten. Die folgenden älteren Einzelablaufbeschreibungen sind insoweit historisch. Galerie-Originale unterstützen JPEG/PNG/WebP bis 50 MiB; HEIC und tatsächliche produktive Proxygrenze sind weiterhin nicht abgenommen. Siehe [QA-Matrix](WG-QA-004.md).
 
@@ -124,7 +124,7 @@ antwortest, gilt der bisherige Termin. „Erledigt“ oder „Ablehnen“ zeigt 
   Kundenmails aus dem Portal hinaus; Benachrichtigungen an dich laufen über den Chat.
 - Begrenzung: 30 Portal-Aktionen je Kunde und Stunde.
 - **Hinweis:** Die Datenschutzerklärung auf white-gloss.de sollte das Kundenportal nennen
-  (Zweck: Auftragsabwicklung; Speicherort IONOS). Keine Rechtsberatung – bitte prüfen lassen.
+  (Zweck: Auftragsabwicklung; Speicherort Hostinger). Keine Rechtsberatung – bitte prüfen lassen.
 
 ## Technik
 
@@ -136,7 +136,7 @@ antwortest, gilt der bisherige Termin. „Erledigt“ oder „Ablehnen“ zeigt 
   `GET /api/portal/o/<id>/rechnung.pdf`, `POST /api/portal/o/<id>/(chat|extras|termin|sign/<art>)`.
 - Endpunkte Betreiber: `GET /api/portal/me?vorschau=<id>`, `GET /api/portal-admin/requests[?order=<id>]`,
   `POST /api/portal-admin/request` (`apply`, `done`, `decline`).
-- Nur IONOS-Laufzeit; die frühere Sites-Kopie hat kein Portal.
+- Nur Hostinger-Laufzeit; die frühere Sites-Kopie hat kein Portal.
 - Tests: `tests/portal.test.mjs` (Zugriff, Extras, Termin, Chat, Unterschrift, PDF, Vorschau),
   `tests/portal-ui.test.mjs` (Oberfläche in jsdom, keine Inline-Styles wegen CSP).
 
@@ -148,3 +148,7 @@ antwortest, gilt der bisherige Termin. „Erledigt“ oder „Ablehnen“ zeigt 
    gelbem Hinweis „Betreibervorschau“, Knöpfe sind gesperrt.
 3. Bei einem echten Auftrag (eigene E-Mail als Kunde, nur mit Freigabe): Anmeldung, Extras
    anfragen, Nachricht erscheint im Panel-Posteingang.
+
+## Rechtlich prüfen
+
+Die Angaben zu Datenschutz, Speicherort, Speicherdauer und Widerruf sind vom Betreiber rechtlich prüfen zu lassen.
