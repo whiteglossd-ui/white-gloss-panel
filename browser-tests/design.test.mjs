@@ -59,7 +59,11 @@ for(const colorScheme of ['dark','light'])for(const width of [320,1440])test(`Wi
   await button.focus();assert.equal(await button.evaluate(el=>getComputedStyle(el).outlineStyle),'solid');
   await page.getByLabel('Ihr Name').fill('Erika Muster');
   await page.getByRole('button',{name:'Weiter zur Prüfung'}).click();
+  const submitted=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/portal/widerruf/bestaetigen');
   await page.getByRole('button',{name:'Widerruf bestätigen'}).click();
+  const response=await submitted;
+  assert.equal(response.status(),303);
+  await page.goto(new URL(response.headers().location,origin).href);
   await page.getByRole('heading',{name:'Widerruf eingegangen'}).waitFor();
   await page.emulateMedia({media:'print'});
   assert.equal(await page.evaluate(()=>getComputedStyle(document.querySelector('main')).color),colorScheme==='dark'?'rgb(0, 0, 0)':'rgb(20, 24, 29)');
