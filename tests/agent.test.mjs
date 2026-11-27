@@ -237,7 +237,7 @@ test('two database connections share the identical-request guard',async t=>{
 
 test('owner-only status is fail closed and exposes no secrets',async t=>{
   const f=await fixture(t,{HERMES_AGENT_API_KEY:'secret'});
-  assert.deepEqual(await (await f.call()).json(),{configured:false,enabled:false,mode:'read-only',bridgeConfigured:false});
+  assert.deepEqual(await (await f.call()).json(),{configured:false,enabled:false,mode:'read-only',bridgeConfigured:false,draftEnabled:false});
   assert.equal((await f.call('/api/agent',undefined,'customer')).status,403);
   assert.equal((await f.call('/api/agent',undefined,'anonymous')).status,401);
 });

@@ -114,3 +114,10 @@ Verbleibende Grenzen:
 ## Nicht erledigt durch diese Quellcodeänderung
 
 Kein Hostinger-Serverzugang eingerichtet, keine API-Schlüssel generiert/übertragen, kein externes Hermes-Profil bereitgestellt, kein aktives Gateway umkonfiguriert, kein Live-Release und kein echter WhatsApp-CRM-Test. Die fehlenden Betriebszugänge müssen separat sicher bereitgestellt werden.
+
+## Erweiterung auf `sandbox/ki-assistent` (27.11.2026)
+
+- Die lesende Bridge `/api/agent-bridge/finance` stellt begrenzte Sichten auf Rechnungen, offene Posten, fällige Mahnstufen und Belegmetadaten bereit. Sie nutzt denselben deaktivierten Betreiber-Bridge-Zugang und die Sichtbarkeitsfilter der MCP-Werkzeuge. Die neuen MCP-Werkzeuge heißen `panel_open_items`, `panel_dunning` und `panel_receipt_inbox`; sie haben nur `panel:read`.
+- Der getrennte Entwurfsweg `/api/agent-draft-bridge` akzeptiert ausschließlich Beleg-Zuordnungsentwürfe. Dafür sind zusätzlich `PANEL_AGENT_DRAFT_ENABLED=true` und der SHA-256-Hash eines **eigenen**, zufälligen Tokens in `PANEL_AGENT_DRAFT_TOKEN_SHA256` erforderlich. Klartexttoken und Laufzeitgeheimnisse bleiben außerhalb des Repositorys. Dieser Zugang darf keine Rechnung, Zahlung, Mail oder Buchung auslösen.
+- Nur der angemeldete Betreiber kann unter `/api/agent/drafts/decision` einen Entwurf ausdrücklich übernehmen oder ablehnen. Entwurf, Entscheidung und Buchhaltungsereignis sind unveränderlich gespeichert; die Übernahme erzeugt nur eine versionierte Zuordnung, keine Buchung.
+- Beide Erweiterungen sind standardmäßig deaktiviert beziehungsweise ohne Zugang nicht nutzbar. Das dedizierte Hermes-Profil, die tatsächlichen Rechte und die datenschutzrechtliche Freigabe müssen vor Aktivierung geprüft werden.

@@ -1,10 +1,10 @@
 # Kundenchat im Panel
 
 Stand: 13. Oktober 2026. Dieser Stand beschreibt den Code. Live verfügbar ist er erst nach einem
-eigenen, freigegebenen IONOS-Release mit Live-Nachweis.
+eigenen, freigegebenen Hostinger-Release mit Live-Nachweis.
 
 Kunde und Betreiber schreiben sich direkt im Panel – wie bei WhatsApp, aber auf dem eigenen
-IONOS-Server: Text, Fotos, Videos und PDF-Dateien, mit Lesebestätigung und Live-Aktualisierung.
+Hostinger-Server: Text, Fotos, Videos und PDF-Dateien, mit Lesebestätigung und Live-Aktualisierung.
 
 ## Warum Eigenbau statt fertigem Chat-Programm
 
@@ -17,7 +17,7 @@ Platform (Stand Oktober 2026).
 | Crisp, Tidio, Userlike | Externe Skripte und Server, eigenes Besucherkonto statt Auftrag + PIN, zusätzlicher AV-Vertrag, teils kostenpflichtig ab 1 Platz. |
 | tawk.to | Daten in den USA, Tracking-Cookies, Einwilligung und Transferprüfung nötig. |
 | WhatsApp Business Platform | Seit 1. Oktober 2026 kostenpflichtige Antworten nach 1.000 Service-Nachrichten/Monat, Meta-Verifizierung, Vorlagenfreigaben, Medien nur 7 Tage abrufbar, Zuordnung über Telefonnummer statt Auftrag. |
-| **Eigenbau im Panel** | **0 €, keine Drittanbieter, Daten bleiben auf IONOS, nutzt den vorhandenen Kundenzugang mit Link + PIN, vorhandene Sicherung und vorhandenen Mailversand.** |
+| **Eigenbau im Panel** | **0 €, keine Drittanbieter, Daten bleiben auf Hostinger, nutzt den vorhandenen Kundenzugang mit Link + PIN, vorhandene Sicherung und vorhandenen Mailversand.** |
 
 Der kostenlose WhatsApp-Link (`wa.me`) bleibt als zusätzlicher Weg erhalten: Aus dem Chat kann der
 Kundenlink per WhatsApp verschickt werden.
@@ -60,7 +60,7 @@ keinen E-Mail-Versand; der Kundenlink dient nur der Betreibervorschau.
 
 ## Datenschutz und Sicherheit
 
-- Alles liegt auf dem IONOS-Server in Deutschland: Nachrichten in SQLite, Dateien im privaten
+- Alles liegt auf dem Hostinger-Server in Deutschland: Nachrichten in SQLite, Dateien im privaten
   Dateispeicher außerhalb des Webroots. Keine externen Skripte, keine Cookies außer der vorhandenen
   Anmeldesitzung.
 - Kunden sehen ausschließlich den Chat ihres eigenen Auftrags: gültiger Chatlink **und** Anmeldung
@@ -77,12 +77,12 @@ keinen E-Mail-Versand; der Kundenlink dient nur der Betreibervorschau.
   geöffnet. Videos und Bilder werden vom Speicher gestreamt, nicht komplett in den Arbeitsspeicher geladen.
 - Begrenzungen gegen Missbrauch: 120 Nachrichten und 80 Dateien pro Stunde und Chat für Kunden.
 - **Zu erledigen außerhalb des Codes:** Die Datenschutzerklärung auf white-gloss.de sollte den
-  Kundenchat nennen (Zweck: Kommunikation zum Auftrag; Speicherort IONOS; Speicherdauer wie
+  Kundenchat nennen (Zweck: Kommunikation zum Auftrag; Speicherort Hostinger; Speicherdauer wie
   Auftragsunterlagen). Das ist keine Rechtsberatung – bitte rechtlich prüfen lassen.
 
 ## Technik
 
-- Nur in der IONOS-Laufzeit: Die bisherige Sites-Kopie zeigt weder „Nachrichten“ noch „Kundenchat“.
+- Nur in der Hostinger-Laufzeit: Die bisherige Sites-Kopie zeigt weder „Nachrichten“ noch „Kundenchat“.
 - Server: `server/chat.mjs` (eingebunden in `server/application.mjs`), Tabellen `chat_threads`,
   `chat_messages`, `chat_attachments`; Dateien zusätzlich in `assets` mit `kind='chat'`.
   Die Tabellen entstehen beim Start automatisch. Keine neue Konfiguration, kein neuer Port.
@@ -114,3 +114,7 @@ keinen E-Mail-Versand; der Kundenlink dient nur der Betreibervorschau.
 - Push-Benachrichtigungen aufs Handy (Web Push mit VAPID) für Betreiber und Kunden.
 - Chatlink automatisch in Angebots- und Rechnungsmails sowie im Kundenbereich anzeigen.
 - Schnellantworten (Textbausteine) für häufige Fragen.
+
+## Rechtlich prüfen
+
+Die Angaben zu Datenschutz, Speicherort, Speicherdauer und Widerruf sind vom Betreiber rechtlich prüfen zu lassen.

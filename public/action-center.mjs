@@ -89,6 +89,13 @@ function requestItems(requests, synthetic) {
   });
 }
 
+function financeItems(finance,synthetic){
+  if(synthetic||!finance)return [];
+  const withdrawals=(finance.withdrawals??[]).map(row=>({id:'withdrawal:'+row.id,withdrawalId:row.id,kind:'withdrawal',level:'today',orderId:row.orderId,view:null,tab:'source',label:'Widerruf prüfen',title:row.wg+' · '+row.name,detail:'Eingegangen: '+new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',dateStyle:'short',timeStyle:'short'}).format(new Date(row.receivedAt)),sort:''}));
+  const dunning=(finance.dunning??[]).map(row=>({id:'dunning:'+row.orderId,kind:'dunning',level:'overdue',orderId:row.orderId,view:null,tab:'payment',label:'Mahnstufe fällig · '+row.label,title:row.wg+' · '+row.name,detail:'Fällig seit '+germanDay(row.on)+' · nur zur Prüfung',sort:row.on}));
+  return [...withdrawals,...dunning];
+}
+
 /**
  * Builds the overview work list from existing orders and the optional results of the
  * existing endpoints /api/portal-admin/requests and /api/chats/summary.
@@ -97,9 +104,10 @@ export function buildActionCenter(orders, now = new Date(), extras = {}) {
   const today = berlinDay.format(now), synthetic = extras.synthetic === true;
   const items = orders.flatMap(order => orderItems(order, now, today));
   items.push(...requestItems(extras.portalRequests, synthetic));
+  items.push(...financeItems(extras.finance,synthetic));
   const unread = Number.isSafeInteger(extras.unreadChats) ? extras.unreadChats : 0;
   if (unread > 0) items.push({id: 'chat', kind: 'chat', level: 'today', orderId: null, view: 'chat', tab: null, label: 'Nachrichten', title: unread + (unread === 1 ? ' neue Kundennachricht' : ' neue Kundennachrichten'), detail: 'Im Kundenchat antworten', sort: ''});
-  items.sort((a, b) => LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level) || String(a.sort).localeCompare(String(b.sort)) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+  items.sort((a, b) => Number(b.kind==='withdrawal')-Number(a.kind==='withdrawal') || LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level) || String(a.sort).localeCompare(String(b.sort)) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
   const counts = {overdue: 0, today: 0, waiting: 0};
   for (const entry of items) counts[entry.level]++;
   return {today, items, counts};
@@ -114,6 +122,13 @@ export function monthPayments(orders, now = new Date()) {
     if (dayOf(payment.at)?.slice(0, 7) === month) cents += payment.amountCents;
   }
   return {month, label: monthName.format(new Date(month + '-15T12:00:00Z')), cents};
+}
+
+/** Open offers before their expiry; the list never queues or sends a reminder. */
+export function openOfferFollowUps(orders,now=new Date()){
+  return orders.filter(order=>order.status==='Angebot offen'&&order.offer&&!order.acceptance&&!order.synthetic&&validTime(order.offer.expiresAt)>now.getTime())
+    .sort((a,b)=>Date.parse(a.offer.expiresAt)-Date.parse(b.offer.expiresAt))
+    .map(order=>item(order,'offer-followup','waiting','price','Angebot nachfassen','gültig bis '+germanDateTime(order.offer.expiresAt),order.offer.expiresAt));
 }
 
 /** Orders with overdue work first, then work for today, then all others by status. Waiting for a customer is no own work. */

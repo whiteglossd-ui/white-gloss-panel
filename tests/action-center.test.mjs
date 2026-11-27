@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildActionCenter,monthPayments,sortByUrgency} from '../public/action-center.mjs';
+import {buildActionCenter,monthPayments,openOfferFollowUps,sortByUrgency} from '../public/action-center.mjs';
+import {reminderPlan} from '../server/qonto-billing.mjs';
 
 // 03.11.2026, 10:00 in Europe/Berlin.
 const now = new Date('2026-11-03T09:00:00.000Z');
@@ -194,4 +195,24 @@ test('completed follow-ups disappear while open ones carry their note reference 
     ['followup', 'Alt ohne Zeitstempel', 2, null],
   ]);
   assert.deepEqual(model.counts, {overdue: 1, today: 1, waiting: 0});
+});
+
+test('fällige Mahnstufen und Widerrufe stehen lesend oben, ohne einen Versand auszulösen',()=>{
+  const invoice=order('invoice',{status:'Erledigt',invoice:{provider:'qonto',mode:'invoice',status:'unpaid',dueDate:'2026-10-20',totalCents:10000},payments:[]});
+  const plan=reminderPlan(invoice,[], '2026-11-03');
+  assert.equal(plan.due?.label,'Zahlungserinnerung');
+  const finance={dunning:[{orderId:invoice.id,wg:invoice.wg,name:'Muster',label:plan.due.label,on:plan.next.on}],withdrawals:[{id:'w1',orderId:'withdrawal',wg:'WG-withdrawal',name:'Kundin',receivedAt:Date.parse('2026-11-02T12:00:00Z')}]};
+  const before=JSON.stringify(finance),model=buildActionCenter([],now,{finance});
+  assert.deepEqual(model.items.map(item=>[item.kind,item.tab]),[['withdrawal','source'],['dunning','payment']]);
+  assert.equal(JSON.stringify(finance),before);
+  assert.equal(buildActionCenter([],now,{finance,synthetic:true}).items.length,0);
+  assert.equal(reminderPlan({...invoice,status:'Bezahlt'},[],'2026-11-03').due,null);
+  assert.equal(reminderPlan(invoice,[{kind:'reminder-1',state:'sent',updated_at:'2026-11-02T10:00:00Z'}],'2026-11-03').due,null);
+});
+
+test('Nachfassliste zeigt nur offene echte Angebote vor Ablauf nach Fälligkeit sortiert',()=>{
+  const offers=[order('later',{status:'Angebot offen',offer:{expiresAt:'2026-11-10T09:00:00Z'}}),order('soon',{status:'Angebot offen',offer:{expiresAt:'2026-11-04T09:00:00Z'}}),order('expired',{status:'Angebot offen',offer:{expiresAt:'2026-11-01T09:00:00Z'}}),order('test',{status:'Angebot offen',synthetic:true,offer:{expiresAt:'2026-11-04T09:00:00Z'}})];
+  const before=JSON.stringify(offers),list=openOfferFollowUps(offers,now);
+  assert.deepEqual(list.map(row=>[row.orderId,row.tab]),[['soon','price'],['later','price']]);
+  assert.equal(JSON.stringify(offers),before);
 });

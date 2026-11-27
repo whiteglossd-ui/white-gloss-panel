@@ -1,7 +1,7 @@
 # Roadmap Betriebspanel
 
-Stand: 10.11.2026. Ausgangsbasis: Code auf `main` (`e41906e`), Repository-Prüfung und
-GitHub-Lauf 42891989349.
+Stand: 27.11.2026. Die ursprüngliche Prüfbasis war Code auf `main` (`e41906e`) und
+GitHub-Lauf 42891989349. Neuere Änderungen auf `sandbox/ki-assistent` sind noch nicht veröffentlicht.
 
 ## Arbeitsweise
 
@@ -32,12 +32,12 @@ die Rollen bleiben Betreiber, Kunde und Steuerberater.
 | V2 | Auftragsdetail mit einer statt zwei Navigationen (Ablaufschritte und Reiter zusammenführen) | Hoch | eine gemeinsame Tab-Leiste; Angebot und Termin liegen im selben Bereich |
 | V3 | Kommunikation bündeln: gemeinsamer Posteingang, „Nachrichten“ in der mobilen Leiste. E-Mail-Teil: Communication Center ([Details](Communication-Center.md)) | Hoch | Gemeinsamer, nach Eingang sortierter E-Mail-/Kundenchat-/WhatsApp-Eingang mit Rücksprung in den jeweiligen Kanal; E-Mail- und Chat-Ungelesenfilter; Veröffentlichung nach Prüfung |
 | V5 | Navigation straffen: gefilterte Auftragslisten zusammenführen | Mittel | umgesetzt: Anfragen, Laufend und Abgeschlossen filtern dieselbe Auftragsliste; Anfragealter sichtbar |
-| V7 | Übersicht fälliger Mahnstufen | Mittel | offen |
-| V6 | Offene Angebote nachfassen (Liste, Erinnerung nur mit Versandfreigabe) | Mittel | offen |
-| V12 | Rechnungsregister zeigt Rohstatus „unpaid“ statt „Offen“ (`invoiceRegister()` in `public/app.js` nutzt die Bezeichnungen aus `public/invoice-ui.js` nicht) | Mittel | umgesetzt: gemeinsame Statusbezeichnungen aus `public/invoice-ui.js` |
+| V7 | Übersicht fälliger Mahnstufen | Mittel | auf `sandbox/ki-assistent` umgesetzt; Prüfung und Veröffentlichung offen |
+| V6 | Offene Angebote nachfassen (Liste, Erinnerung nur mit Versandfreigabe) | Mittel | Liste und ausdrückliche einmalige Betreiber-Erinnerung auf `sandbox/ki-assistent` umgesetzt; Prüfung und Veröffentlichung offen |
+| V12 | Rechnungsregister zeigt Rohstatus „unpaid“ statt „Offen“ (`invoiceRegister()` in `public/app.js` nutzt die Bezeichnungen aus `public/invoice-ui.js` nicht) | Mittel | umgesetzt: gemeinsame Statusbezeichnungen aus `public/invoice-ui.js`; erneute Sichtprüfung offen |
 | V13 | Externe Datensicherung prüfen: Panel-Backup liegt nur auf dem VPS (`/var/lib/white-gloss-panel`, Dienst ohne Netzwerk). Laut Betreiber sind Hostinger-Sicherungen aktiv; Umfang und Wiederherstellung sind ungeprüft | Mittel | offen, Betreiber |
-| V11 | Abhängigkeiten aktualisieren (`exceljs`-Kette, 8 mittlere Audit-Hinweise) | Niedrig | offen |
-| V14 | Optik „Obsidian & Platin“ für alle Oberflächen, Vor-Ort-App zuerst ([Details](Obsidian-und-Platin.md)) | Hoch | umgesetzt (PR #48), Prüfung offen |
+| V11 | Abhängigkeiten aktualisieren (`exceljs`-Kette, 8 mittlere Audit-Hinweise) | Niedrig | Neu geprüft: `exceljs` 4.4.0, `npm audit` 0 Hinweise; kein sicherheitsbedingtes Update nötig. Gesamtprüfungen laufen. |
+| V14 | Optik „Obsidian & Platin“ für alle Oberflächen, Vor-Ort-App zuerst ([Details](Obsidian-und-Platin.md)) | Hoch | umgesetzt (PR #48); Widerrufsseiten auf Arbeitsbranch ergänzt, Browserprüfung offen |
 | V15 | Panel auf dem Handy wie eine iOS-App: Tab-Leiste, Kopfleiste, Schrift, Listen, Auftragsdetail, Communication Center ([Plan](plans/2026-11-10-wg-ios-001.md)) | Hoch | Phase 1 bis 5 veröffentlicht (PR #81, #82, #83, #84, #89, #90, #91); Phase 6a in Prüfung |
 | V9 | `public/app.js` in Module aufteilen | Niedrig | offen |
 | V10 | Weniger Daten pro Aktualisierung als das vollständige `/api/state` | Niedrig | offen |
@@ -46,3 +46,11 @@ Entfallen: Mitarbeiterkonten und Rollen (V4). Der Betrieb hat keine Mitarbeiter
 (Betreiberantwort vom 03.11.2026 bestätigt).
 
 Grundlage und Belege aller Punkte: [Bestandsaufnahme](Bestandsaufnahme.md).
+
+## Ergänzungen auf `sandbox/ki-assistent`
+
+- Elektronischer Vertragswiderruf mit zweistufigem Formular, Eingangsbestätigung und Betreiberhinweis; rechtliche Texte und Fristen sind **rechtlich zu prüfen**.
+- Kundenmail bei neuem Terminvorschlag nur nach bestehender Versandfreigabe; Zustellstatus ist gesondert zu prüfen.
+- Lesende Übersicht fälliger Mahnstufen und offener Angebote; keine Aktion aus der Übersicht versendet eine Mail.
+- V11: `npm audit` meldet am 27.11.2026 null Hinweise; `exceljs` 4.4.0 ist die aktuelle Hauptversion der Kette. Ein Versionswechsel ist nicht erforderlich.
+- V13 bleibt bis zum externen Wiederherstellungstest offen.

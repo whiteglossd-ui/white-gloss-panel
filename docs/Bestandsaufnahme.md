@@ -1,18 +1,21 @@
 # Bestandsaufnahme des Betriebspanels
 
-Stand: 10.11.2026. Ausgangsbasis: Code auf `main` (`e41906e`), Dokumentation, Tests und
-GitHub-Lauf 42891989349. Jede Aussage nennt die Stelle im Code oder die Quelle. Nicht
+Stand: 27.11.2026. Ursprüngliche Ausgangsbasis: Code auf `main` (`e41906e`), Dokumentation, Tests und
+GitHub-Lauf 42891989349. Ergänzungen auf `sandbox/ki-assistent` sind unveröffentlicht. Nicht
 Geprüftes ist als offen markiert. Die Reihenfolge der Aufgaben steht in der [Roadmap](Roadmap.md).
 
 ## Prüfbasis
 
-- 6 Seiten: `/`, `/vor-ort`, `/kunde`, `/chat`, `/buchhaltung`, `/kanzlei`. Oberfläche ohne Framework.
+- 6 bisherige Seiten: `/`, `/vor-ort`, `/kunde`, `/chat`, `/buchhaltung`, `/kanzlei`;
+  der Arbeitsbranch ergänzt die zweistufige Widerrufsseite. Oberfläche ohne Framework.
 - Eigene Node-22-Laufzeit (`server/start.mjs`), SQLite mit 88 Tabellen (`src/schema.mjs` und
   `server/*.mjs`). Aufträge liegen als JSON in `orders.data`.
 - Prüfungen ohne Website-Server: lint, typecheck, `npm test`, build, `node --check`.
   Browserprüfungen laufen nur auf dem GitHub-Runner.
-- Im Cloud-Container scheitert `tests/deploy-installer.test.mjs` nur, weil er als `root` läuft.
-  Der Installer lehnt `root` absichtlich ab. Als normaler Benutzer ist der Test grün.
+- In der aktuellen Cloud-Sandbox scheitern zwei Tests in `tests/deploy-installer.test.mjs`,
+  weil `/etc/passwd`, `/etc` und `/` dort als UID 65534 statt root erscheinen. Die
+  Installerschutzprüfung darf dafür nicht abgeschwächt werden; der GitHub-Runner
+  muss diese beiden Tests in seiner normalen Dateisystemumgebung prüfen.
 - Ein Merge auf `main` wird automatisch veröffentlicht (Job „Hostinger panel release“, siehe
   [Hostinger-Umzug](Hostinger-Umzug.md)).
 
@@ -69,7 +72,7 @@ zusammengeführt. „Nachrichten“ ist mobil direkt erreichbar.
 ### Rechnungen
 - **Stand:** Qonto, Nummer = WG-Nummer, Summenprüfung, Mehrarbeitsentwurf, Kundenlink.
 - **Stärken:** Schutz vor Doppelrechnung und Doppelversand.
-- **Schwächen:** Das Rechnungsregister zeigt „unpaid“ statt „Offen“ (V12).
+- **V12:** Das Rechnungsregister verwendet die gemeinsamen deutschen Statusbezeichnungen aus `public/invoice-ui.js`; erneute Sichtprüfung offen.
 
 ### Zahlungen
 - **Stand:** Bar, Karte, Überweisung; korrigieren und stornieren (`cancelledAt`); Qonto-Abgleich.
@@ -77,8 +80,8 @@ zusammengeführt. „Nachrichten“ ist mobil direkt erreichbar.
 
 ### Mahnwesen
 - **Stand:** 3 Stufen ohne Gebühren, automatisch nur mit Freigabe (`server/qonto-billing.mjs`).
-- **Schwächen:** Die fällige Stufe wird nur beim Öffnen eines Auftrags berechnet
-  (`invoiceInfo` in `orderDetail`). Eine Sammelliste fehlt (V7).
+- **V7 auf Arbeitsbranch:** Die fällige Stufe wird mit `reminderPlan` aus `server/qonto-billing.mjs`
+  für die lesende Übersicht zusammengeführt (`server/overview-work.mjs`). Versand bleibt eine getrennte Aktion.
 
 ### Kommunikation
 - **Stand:** Kundenchat, WhatsApp Business API, Communication Center für E-Mail (PR #41,
@@ -98,8 +101,10 @@ zusammengeführt. „Nachrichten“ ist mobil direkt erreichbar.
 ### Kundenportal
 - **Stand:** `/kunde` mit Link und PIN, Status, Unterschriften, Termin, Extras, Chat,
   Dokumente, Rechnung, Bewertung, B2B-Bereich (`server/portal.mjs`).
-- **Schwächen:** Ein neuer Terminvorschlag erzeugt keine Kundenmail. Die Doku zum Datenschutz
-  nennt noch „IONOS“ als Speicherort ([Kundenportal](Kundenportal.md), [Kundenchat](Kundenchat.md)).
+- **Arbeitsbranch:** Ein neuer Terminvorschlag erzeugt bei bestehender Versandfreigabe eine Kundenmail.
+  Die Datenschutzdokumentation nennt Hostinger als Speicherort. Texte und Fristen sind rechtlich zu prüfen.
+- **Arbeitsbranch:** Zweistufiger Vertragswiderruf unter `/api/portal/widerruf` mit unveränderlicher
+  Erklärung und Eingangsbestätigung. Rechtliche Prüfung ist offen.
 
 ### Finanzen
 - **Stand:** 7 Unterpunkte plus `/buchhaltung` (Abgleich, Buchungsfreigabe, Monatsabschluss,

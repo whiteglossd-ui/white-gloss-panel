@@ -1,6 +1,7 @@
 import {timingSafeEqual} from 'node:crypto';
 import {digest} from './auth.mjs';
 import {AppError,offerAccepted,appointmentConfirmed} from '../src/domain.mjs';
+import {mcpRead} from './mcp-tools.mjs';
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}});
 function agentOrigin(env){try{const u=new URL(env.HERMES_AGENT_ORIGIN);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&u.origin===env.HERMES_AGENT_ORIGIN?u.origin:null;}catch{return null;}}
 const bridgeConfigured=env=>/^[a-f0-9]{64}$/.test(env.PANEL_AGENT_READ_TOKEN_SHA256??'');
@@ -52,7 +53,13 @@ export async function handleAgentBridge(env,request){
   const token=/^Bearer ([^\s]{1,512})$/.exec(request.headers.get('authorization')??'')?.[1];
   if(!bridgeConfigured(env)||!token||!timingSafeEqual(Buffer.from(digest(token),'hex'),Buffer.from(env.PANEL_AGENT_READ_TOKEN_SHA256,'hex')))return json({error:'Ungültiger Lesezugang.'},401);
   if(env.PANEL_AGENT_ENABLED!=='true')return json({error:'Agent ist deaktiviert.'},503);
-  if(new URL(request.url).pathname!=='/api/agent-bridge/context')return json({error:'Nicht gefunden.'},404);
+  const path=new URL(request.url).pathname;
+  if(path==='/api/agent-bridge/finance'){
+    const identity={id:'agent-finance',owner:env.OWNER_EMAIL_SHA256};
+    const [invoices,openItems,dunning,receipts]=await Promise.all(['panel_invoices','panel_open_items','panel_dunning','panel_receipt_inbox'].map(name=>mcpRead(env,name,{limit:20},identity)));
+    return json({mode:'read-only',invoices,openItems,dunning,receipts});
+  }
+  if(path!=='/api/agent-bridge/context')return json({error:'Nicht gefunden.'},404);
   return json(await agentContext(env,new URL(request.url).searchParams.get('q')??''));
 }
 async function cappedText(body,max){
@@ -112,7 +119,7 @@ export async function handleAgent(env,request,isOwner){
     if(row.state!=='completed'||!row.result)return json({error:row.state==='completed'?'Gespeicherte Antwort ist abgelaufen.':'Anfrage läuft oder Ergebnis ungeklärt. Nicht automatisch wiederholen.',existingRequestId:id},409);
     return json(JSON.parse(row.result));
   }
-  if(new URL(request.url).pathname==='/api/agent'&&request.method==='GET')return json({configured:configured(env),enabled:enabled(env),mode:'read-only',bridgeConfigured:bridgeConfigured(env)});
+  if(new URL(request.url).pathname==='/api/agent'&&request.method==='GET')return json({configured:configured(env),enabled:enabled(env),mode:'read-only',bridgeConfigured:bridgeConfigured(env),draftEnabled:env.PANEL_AGENT_ENABLED==='true'&&env.PANEL_AGENT_DRAFT_ENABLED==='true'&&/^[a-f0-9]{64}$/.test(env.PANEL_AGENT_DRAFT_TOKEN_SHA256??'')});
   if(new URL(request.url).pathname==='/api/agent/chat'&&request.method==='POST')return chat(env,request);
   return json({error:'Methode nicht erlaubt.'},405);
 }
