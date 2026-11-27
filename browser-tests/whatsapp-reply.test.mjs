@@ -41,12 +41,14 @@ test('a WhatsApp photo, reaction and PDF can be opened on a phone from Nachricht
     const original=originals.get(id);
     return {from:sender,id:'wamid.'+id,timestamp,type,[type]:{id,mime_type:original.mime,sha256:createHash('sha256').update(original.bytes).digest('base64'),...extra}};
   }
-  await signedWebhook(env,{messages:[
+  const incoming=await signedWebhook(env,{messages:[
     attachment('80001','image',{caption:'Fahrzeugfoto 🚗'}),
     attachment('80002','document',{filename:'Abholung.pdf'}),
     {from:sender,id:'wamid.reaction',timestamp,type:'reaction',reaction:{message_id:'wamid.80001',emoji:'👍'}}
   ]});
-  await page.goto(origin+'/#whatsapp='+sender);
+  assert.equal(incoming.received,3);
+  await page.goto(origin+'/#inbox');
+  await page.locator('#unified-inbox-root .unified-inbox-item[href^="#whatsapp="]').click();
   const photo=page.locator('.wa-attachment img');
   await photo.scrollIntoViewIfNeeded();
   await photo.evaluate(image=>image.decode());
