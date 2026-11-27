@@ -284,16 +284,14 @@ async function conversationList(env,synthetic,{key='',limit=-1,preview=false}={}
 }
 
 async function markWhatsAppRead(env,synthetic,input){
-  const {conversationKey,throughId,messageIds}=input;
+  const {conversationKey,throughId}=input;
   need(typeof conversationKey==='string'&&/^[0-9+]{6,30}$/.test(conversationKey)&&typeof throughId==='string'&&UUID.test(throughId),'Ungültiger WhatsApp-Lesestand.');
-  need(messageIds===undefined||Array.isArray(messageIds)&&messageIds.length<=500&&messageIds.every(id=>typeof id==='string'&&UUID.test(id)),'Ungültige WhatsApp-Nachrichten.');
-  const cursor=await env.DB.prepare('SELECT rowid AS arrival FROM whatsapp_messages WHERE synthetic=? AND conversation_key=? AND id=?')
-    .bind(synthetic,conversationKey,throughId).first();
+  const cursor=await env.DB.prepare('SELECT id FROM whatsapp_messages WHERE id=? AND synthetic=? AND conversation_key=? AND inbox_incoming=1')
+    .bind(throughId,synthetic,conversationKey).first();
   need(cursor,'WhatsApp-Nachricht nicht gefunden.',404);
-  await env.DB.prepare(`DELETE FROM whatsapp_unread WHERE synthetic=? AND conversation_key=? AND message_id IN (
-    SELECT id FROM whatsapp_messages WHERE synthetic=? AND conversation_key=? AND rowid<=?
-    ${messageIds?'AND id IN (SELECT value FROM json_each(?))':''})`)
-    .bind(synthetic,conversationKey,synthetic,conversationKey,cursor.arrival,...(messageIds?[JSON.stringify(messageIds)]:[])).run();
+  // A concurrent acknowledgement may already have deleted this checkpoint. In that case this is a no-op.
+  await env.DB.prepare(`DELETE FROM whatsapp_unread WHERE synthetic=? AND conversation_key=?
+    AND rowid<=(SELECT rowid FROM whatsapp_unread WHERE message_id=?)`).bind(synthetic,conversationKey,throughId).run();
   return {unread:await whatsappUnreadCount(env,synthetic)};
 }
 
@@ -310,18 +308,17 @@ async function inbox(env,synthetic,conversationKey='',detailOnly=false){
   result.orders=(await env.DB.prepare("SELECT id,wg,status,data,updated_at FROM orders WHERE synthetic=? AND json_extract(data,'$.trash.deletedAt') IS NULL ORDER BY updated_at DESC LIMIT 100").bind(synthetic).all()).results.map(row=>{const order=JSON.parse(row.data);return {id:row.id,wg:row.wg,status:row.status,name:order.source?.name??'',vehicle:order.source?.vehicle??''};});
   if(conversationKey){
     need(result.conversations.some(item=>item.conversationKey===conversationKey),'WhatsApp-Unterhaltung nicht gefunden.',404);
-    const incoming=(await env.DB.prepare(`SELECT m.*,m.rowid AS arrival,u.message_id AS unread_id,(SELECT a.order_id FROM whatsapp_media_assignments a WHERE a.message_id=m.id ORDER BY a.created_at LIMIT 1) assigned_order_id
-      FROM whatsapp_messages m LEFT JOIN whatsapp_unread u ON u.message_id=m.id WHERE m.synthetic=? AND m.conversation_key=? ORDER BY m.sent_at DESC,m.received_at DESC,m.rowid DESC LIMIT 500`).bind(synthetic,conversationKey).all()).results;
-    result.messages=incoming.slice().reverse().map(messageView);
+    // Snapshot arrivals before loading the bounded transcript. Delayed messages can sort outside that window.
+    const checkpoint=await env.DB.prepare(`SELECT message_id FROM whatsapp_unread WHERE synthetic=? AND conversation_key=?
+      ORDER BY rowid DESC LIMIT 1`).bind(synthetic,conversationKey).first();
+    result.readThroughId=checkpoint?.message_id??null;
+    result.messages=(await env.DB.prepare(`SELECT m.*,(SELECT a.order_id FROM whatsapp_media_assignments a WHERE a.message_id=m.id ORDER BY a.created_at LIMIT 1) assigned_order_id
+      FROM whatsapp_messages m WHERE m.synthetic=? AND m.conversation_key=? ORDER BY m.sent_at DESC,m.received_at DESC,m.rowid DESC LIMIT 500`).bind(synthetic,conversationKey).all()).results.reverse().map(messageView);
     const receipts=(await env.DB.prepare('SELECT j.* FROM whatsapp_document_imports j JOIN whatsapp_messages m ON m.id=j.message_id WHERE m.synthetic=? AND m.conversation_key=?').bind(synthetic,conversationKey).all()).results;
     const receiptMap=new Map(receipts.map(item=>[item.message_id,whatsappDocumentView(item)]));
     result.messages=result.messages.map(item=>({...item,receiptImport:receiptMap.get(item.id)??null}));
     const selected=result.conversations.find(item=>item.conversationKey===conversationKey);result.receiptSource=await whatsappDocumentSource(env,synthetic,row?.phone_number_id??'',selected.senderPhone);
     result.messages=[...result.messages,...await outgoingReplyViews(env,conversationKey,synthetic)].sort((a,b)=>a.sentAt.localeCompare(b.sentAt)||a.receivedAt.localeCompare(b.receivedAt)).slice(-500);
-    const displayed=new Set(result.messages.filter(message=>message.direction==='incoming').map(message=>message.id));
-    let latestUnread=null;
-    for(const item of incoming)if(item.unread_id&&displayed.has(item.id)&&(!latestUnread||item.arrival>latestUnread.arrival))latestUnread=item;
-    result.readThroughId=latestUnread?.id??null;
     result.suggestions=(await env.DB.prepare('SELECT s.*,d.order_id FROM whatsapp_suggestions s LEFT JOIN whatsapp_decisions d ON d.suggestion_id=s.id WHERE s.synthetic=? AND s.conversation_key=? ORDER BY s.created_at DESC LIMIT 20').bind(synthetic,conversationKey).all()).results.map(suggestionView);
   }
   result.reply=await replyAvailability(env,row,conversationKey,synthetic,Boolean(policy));

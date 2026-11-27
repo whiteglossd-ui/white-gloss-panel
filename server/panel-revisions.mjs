@@ -6,15 +6,16 @@ import {randomUUID} from 'node:crypto';
 const tableGroups={
   state:['orders','customer_orders','jobs','settings','service_prices','website_inbox','website_import_runs'],
   customers:['customers','vehicles'],
+  media:['order_media','order_media_history'],
   portal:['portal_requests','portal_change_requests','portal_withdrawals','portal_withdrawal_reviews'],
   chat:['chat_threads','chat_messages'],
   whatsapp:['whatsapp_messages','whatsapp_outgoing','whatsapp_delivery_events','whatsapp_suggestions','whatsapp_decisions','whatsapp_document_sources','whatsapp_document_imports','whatsapp_media_assignments','whatsapp_unread'],
-  mail:['mail_messages','mail_message_state','mail_notes','mail_tasks','mail_drafts','mail_folders','mail_thread_links'],
-  finance:['accounting_documents','accounting_events','accounting_classifications','accounting_cash_entries','accounting_bank_events','accounting_bank_revisions','accounting_bank_attachment_jobs','book_entries','book_matches','book_resolutions','book_periods'],
+  mail:['mail_messages','mail_message_state','mail_notes','mail_tasks','mail_drafts','mail_folders','mail_thread_links','mailbox_accounts','mail_ai_classifications','mail_order_links'],
+  finance:['accounting_documents','accounting_events','accounting_classifications','accounting_cash_entries','accounting_bank_events','accounting_bank_revisions','accounting_bank_attachment_jobs','book_entries','book_matches','book_resolutions','book_periods','accounting_ai_reviews','accounting_bank_classifications','accounting_profile'],
   calendar:['calendar_sources','calendar_cached_events'],
   business:['business_portal_access','business_vehicle_requests','business_completed_vehicles','business_vehicle_photos'],
-  website:['website_catalog_meta','website_services','website_pages','website_settings','website_publications'],
-  settings:['whatsapp_settings','assistant_settings']
+  website:['website_catalog_meta','website_services','website_pages','website_settings','website_publications','website_catalog_preparation'],
+  settings:['whatsapp_settings','assistant_settings','agent_assignment_drafts','agent_assignment_decisions','push_settings','push_subscriptions']
 };
 const updateConditions={
   chat_threads:'WHEN OLD.owner_read_id IS NOT NEW.owner_read_id OR OLD.closed IS NOT NEW.closed OR OLD.last_at IS NOT NEW.last_at',

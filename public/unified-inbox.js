@@ -111,7 +111,7 @@ export function mountUnifiedInbox(root,{synthetic=false,threadId=null,conversati
         const data=latest;
         reading=true;
         try{
-          const result=await request('whatsapp/read'+scope,{conversationKey:waKey,throughId:data.readThroughId,messageIds:data.messages.filter(item=>item.direction==='incoming').map(item=>item.id)});
+          const result=await request('whatsapp/read'+scope,{conversationKey:waKey,throughId:data.readThroughId});
           acknowledged=data.readThroughId;
           if(!pane.isConnected)return;
           window.dispatchEvent(new window.CustomEvent('wg-whatsapp-count',{detail:{unread:result.unread}}));

@@ -129,7 +129,7 @@ test('confirmed WhatsApp photo assignment is idempotent and appears in the order
   assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM assets').first()).n,1);assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM whatsapp_media_assignments').first()).n,1);assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM appointments').first()).n,0);assert.equal(f.pushSends.length,2);
 });
 
-test('only new WhatsApp arrivals count as unread, and read acknowledgements are scoped to the displayed snapshot',async t=>{
+test('only new WhatsApp arrivals count as unread, and read acknowledgements are scoped to the opened thread snapshot',async t=>{
   const f=await fixture(t);await configure(f);
   // Simulate an installation which already received messages before read tracking existed.
   await f.env.DB.prepare('DROP TRIGGER whatsapp_track_unread').run();
@@ -167,8 +167,8 @@ test('only new WhatsApp arrivals count as unread, and read acknowledgements are 
   assert.equal((await f.call('/api/whatsapp?list=true',undefined,'customer')).status,403);
   await f.webhook(payload('wamid.second','Neue Nachricht während des Lesens'));
   const latest=await (await f.call('/api/whatsapp?detail=true&conversation='+key)).json();
-  // Clear exactly the selected incoming row, including on a retry with the older cursor.
-  assert.equal((await (await f.call('/api/whatsapp/read',{conversationKey:key,throughId:latest.readThroughId,messageIds:[cursor]})).json()).unread,1);
+  // Reading an older snapshot twice must never clear a later arrival.
+  assert.equal((await (await f.call('/api/whatsapp/read',read)).json()).unread,1);
   assert.equal((await (await f.call('/api/whatsapp/read',read)).json()).unread,1);
   assert.equal((await (await f.call('/api/whatsapp/read',{conversationKey:key,throughId:latest.readThroughId})).json()).unread,0);
   assert.equal((await (await f.call('/api/whatsapp?detail=true&conversation='+key)).json()).readThroughId,null);
@@ -200,4 +200,33 @@ test('lightweight conversations include older threads and outgoing previews whil
   assert.equal(first.lastAt,new Date(base+86400000).toISOString());
   assert.equal(first.lastReceivedAt,new Date(base).toISOString());
   assert.equal(first.unread,1);assert.equal(list.orders,undefined);
+});
+
+test('opening a capped WhatsApp transcript acknowledges its entire snapshot and preserves concurrent arrivals',async t=>{
+  const f=await fixture(t),key='491700123456',ids=Array.from({length:503},()=>randomUUID()),at='2026-11-10T09:00:00.000Z';
+  const insert=`INSERT INTO whatsapp_messages(id,provider_message_id,synthetic,conversation_key,sender_phone,sender_key,profile_name,message_type,body,sent_at,received_at,phone_number_id)
+    VALUES(?,?,0,?,?,?,'Test','text','Nachricht',?,?,?)`;
+  const params=(id,sentAt)=>[id,'wamid.'+id,key,'+'+key,key,sentAt,at,settingsInput.phoneNumberId];
+  // The 502nd arrival is backdated far enough to be outside the latest 500 displayed messages.
+  await f.env.DB.batch(ids.slice(0,502).map((id,i)=>f.env.DB.prepare(insert).bind(...params(id,i===501?'2020-01-01T00:00:00.000Z':at))));
+  const original=f.env.DB.prepare.bind(f.env.DB);
+  let duringTranscript=false;
+  const interleave=t.mock.method(f.env.DB,'prepare',query=>{
+    if(!duringTranscript&&query.includes('FROM whatsapp_media_assignments a WHERE a.message_id=m.id')){
+      duringTranscript=true;
+      f.env.DB.sql.prepare(insert).run(...params(ids[502],'2026-11-10T09:00:01.000Z'));
+    }
+    return original(query);
+  });
+  const detail=await (await f.call('/api/whatsapp?detail=true&conversation='+key)).json();
+  interleave.mock.restore();
+  assert.equal(duringTranscript,true);assert.equal(detail.messages.length,500);
+  assert.ok(detail.messages.some(row=>row.id===ids[502]));
+  assert.ok(!detail.messages.some(row=>row.id===ids[501]));
+  assert.equal(detail.readThroughId,ids[501]);
+  const read=throughId=>f.call('/api/whatsapp/read',{conversationKey:key,throughId}).then(response=>response.json());
+  assert.equal((await read(detail.readThroughId)).unread,1);
+  const next=await (await f.call('/api/whatsapp?detail=true&conversation='+key)).json();
+  assert.equal(next.readThroughId,ids[502]);assert.equal((await read(next.readThroughId)).unread,0);
+  assert.equal((await (await f.call('/api/whatsapp?detail=true&conversation='+key)).json()).readThroughId,null);
 });

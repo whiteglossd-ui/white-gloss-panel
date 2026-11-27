@@ -404,7 +404,7 @@ async function openLocation(){
 }
 let panelRefresh;
 function canRefreshScreen(){
-  return !document.hidden&&!document.querySelector('dialog[open],.sidebar.open,[aria-busy="true"],#content details[open]')&&
+  return !document.hidden&&!document.querySelector('dialog[open],.sidebar.open,[aria-busy="true"]')&&
     !document.activeElement?.matches('input,textarea,select,[contenteditable="true"]')&&!hasUnsavedForms($('#content')??document);
 }
 async function refreshPanelChanges(groups){
@@ -423,7 +423,7 @@ async function refreshPanelChanges(groups){
   if(content!==$('#content')||synthetic!==area||order!==selected)return [...retry,...groups.filter(key=>key!=='counts')];
   // The inbox refreshes its list and the open transcript independently; a
   // rerender here would drop the draft and close its conversation.
-  const viewGroups={overview:['state','portal','finance','chat'],calendar:['state','calendar'],customers:['state','customers'],business:['business','customers'],services:['state','website'],website:['website'],settings:['settings','state']};
+  const viewGroups={overview:['state','portal','finance','chat'],calendar:['state','calendar'],customers:['state','customers'],business:['business','customers'],services:['state','website'],website:['website'],settings:['settings','state'],dilution:[],prices:['state']};
   if(!selected&&view==='inbox')return retry;
   if(!selected&&view==='mailbox'){
     if(groups.includes('mail')||groups.includes('mailboxView')||refreshState){
@@ -431,7 +431,7 @@ async function refreshPanelChanges(groups){
     }
     return retry;
   }
-  const relevant=selected?['state','portal','customers']:(viewGroups[view]??(view.startsWith('finance')?['state','finance']:['state']));
+  const relevant=selected?['state','portal','customers','media']:(viewGroups[view]??(view.startsWith('finance')?['state','finance']:['state']));
   if(!groups.includes('redraw')&&!groups.some(key=>relevant.includes(key)))return retry;
   // Defer only the redraw, without re-fetching all orders while the user types.
   if(!canRefreshScreen())return [...retry,'redraw'];

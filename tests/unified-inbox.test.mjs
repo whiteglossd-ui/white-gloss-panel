@@ -39,16 +39,39 @@ test('unread filter includes WhatsApp, excludes read threads and escapes preview
   assert.doesNotMatch(html,/<script>|Chat Kunde/);
 });
 
-test('only the currently visible WhatsApp thread acknowledges displayed incoming messages',async t=>{
+function inboxFixture(t){
   const dom=new JSDOM('<main></main>',{url:'https://panel.example.invalid',pretendToBeVisual:true});
   const {window}=dom,{document}=window,root=document.querySelector('main');
-  let inbox;
-  t.after(()=>{inbox?.destroy();dom.window.close();});
+  const cleanup=[];
+  t.after(()=>{for(const action of cleanup)action();dom.window.close();});
   for(const [key,value] of Object.entries({window,document})){
     const previous=Object.getOwnPropertyDescriptor(globalThis,key);
     Object.defineProperty(globalThis,key,{configurable:true,value});
     t.after(()=>previous?Object.defineProperty(globalThis,key,previous):delete globalThis[key]);
   }
+  return {window,document,root,cleanup};
+}
+
+test('the message list recovers on reconnect even when the server revision is unchanged',async t=>{
+  const {window,root,cleanup}=inboxFixture(t);
+  let online=false;
+  t.mock.method(globalThis,'fetch',async path=>{
+    if(path==='/api/chats')return Response.json({threads:[chat]});
+    return online?Response.json({conversations:[{conversationKey:'4915123456789',lastBody:'Neue Nachricht'}],unread:1}):Response.json({error:'Verbindung unterbrochen'},{status:503});
+  });
+  const inbox=mountUnifiedInbox(root);
+  cleanup.push(()=>inbox.destroy());
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(root.querySelectorAll('.unified-inbox-item').length,1);
+  assert.match(root.querySelector('[data-unified-status]').textContent,/unterbrochen/);
+  online=true;window.dispatchEvent(new window.Event('online'));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(root.querySelectorAll('.unified-inbox-item').length,2);
+  assert.equal(root.querySelector('[data-unified-status]').textContent,'2 Unterhaltungen');
+});
+
+test('only the currently visible WhatsApp thread acknowledges its read-through cursor',async t=>{
+  const {window,document,root,cleanup}=inboxFixture(t);
   const keys=['4915111111111','4915222222222'];
   const conversations=keys.map(conversationKey=>({conversationKey,senderPhone:'+'+conversationKey,unread:1,matches:[]}));
   const reads=[],slow=Promise.withResolvers();
@@ -68,7 +91,8 @@ test('only the currently visible WhatsApp thread acknowledges displayed incoming
       readThroughId:'in-'+key
     });
   });
-  inbox=mountUnifiedInbox(root,{conversationKey:keys[0]});
+  const inbox=mountUnifiedInbox(root,{conversationKey:keys[0]});
+  cleanup.push(()=>inbox.destroy());
   hidden=true;inbox.select(null,keys[1]);
   slow.resolve();
   await new Promise(resolve=>setImmediate(resolve));
@@ -76,5 +100,5 @@ test('only the currently visible WhatsApp thread acknowledges displayed incoming
   assert.deepEqual(reads,[]);
   hidden=false;document.dispatchEvent(new window.Event('visibilitychange'));
   await new Promise(resolve=>setImmediate(resolve));
-  assert.deepEqual(reads,[{conversationKey:keys[1],throughId:'in-'+keys[1],messageIds:['in-'+keys[1]]}]);
+  assert.deepEqual(reads,[{conversationKey:keys[1],throughId:'in-'+keys[1]}]);
 });
