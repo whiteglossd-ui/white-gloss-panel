@@ -23,7 +23,7 @@ test('photo thumbnails keep a 96px touch size in the field area', () => {
   assert.match(surface, /html\[data-area="field"\] \.photos img\s*\{[^}]*min-width:\s*96px[^}]*min-height:\s*96px|html\[data-area="field"\] \.photos img\s*\{[^}]*min-height:\s*96px[^}]*min-width:\s*96px/);
 });
 
-test('active dock item carries the gold marker line', () => {
+test('active dock item carries the selection marker line', () => {
   assert.match(surface, /html\[data-area="field"\] \.vo-dock a\[aria-current=page\][^{]*\{[^}]*var\(--gold\)/);
 });
 
@@ -42,11 +42,11 @@ test('the stored signature image stays white with a dark stroke (PDF)', () => {
   assert.ok(0.2126 * r + 0.7152 * g + 0.0722 * b < 0.2, 'stroke is dark');
 });
 
-test('service worker shell lists the design files and the original Barlow files in the new cache v8', () => {
+test('service worker caches the design files and both local font families', () => {
   const source = read('sw.js'), shell = vm.runInNewContext(/const SHELL=(\[[^;]+\]);/.exec(source)[1]);
-  for (const path of ['/tokens.css', '/surface.css', '/motion.js','/barlow-latin.woff2','/barlow-latin-medium.woff2','/barlow-latin-semibold.woff2']) assert.ok(shell.includes(path), path);
-  assert.ok(!shell.some(path=>/syne|jakarta/.test(path)),'website font files are not cached');
-  assert.match(source, /const CACHE='wg-vor-ort-v8'/);
+  for (const path of ['/tokens.css', '/surface.css', '/motion.js', '/barlow-latin.woff2', '/barlow-latin-medium.woff2', '/barlow-latin-semibold.woff2', '/wg-display-light.woff2', '/wg-display-regular.woff2']) assert.ok(shell.includes(path), path);
+  assert.ok(!shell.some(path=>/syne|jakarta/.test(path)),'unused font files are not cached');
+  assert.match(source, /const CACHE='wg-vor-ort-v9'/);
 });
 
 test('photo counter shows new and kept photos out of 20', () => {

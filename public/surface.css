@@ -1,4 +1,4 @@
-/* White Gloss Oberfläche „Obsidian & Platin“. Wird als letzte Stylesheet-Datei geladen.
+/* White Gloss Oberfläche in Stahl und Platin. Wird als letzte Stylesheet-Datei geladen.
    1) Alte Variablen zeigen auf die Tokens aus tokens.css.
    2) Gemeinsame Komponentenregeln.
    3) Bereichsregeln über html[data-area="field|operator|customer|advisor"]. */
@@ -20,7 +20,8 @@
 body{background:var(--bg);color:var(--fg);line-height:1.5}
 html{scroll-padding-bottom:env(safe-area-inset-bottom,0px)}
 
-/* 2) Typografie: Überschriften eng, Fließtext ruhig, Zahlen tabellarisch */
+/* 2) Typografie: die Schriften der Website, Zahlen tabellarisch */
+h1,h2,h3,.portal-hello,.sidebar .brand strong{font-family:var(--font-display)}
 h1,h2{letter-spacing:-.02em;line-height:1.1}
 h3{letter-spacing:-.01em;line-height:1.2}
 small,.eyebrow{letter-spacing:.02em}
@@ -33,10 +34,16 @@ input:not([type=checkbox]):not([type=radio]),select,textarea{
   border-radius:var(--radius-s);background:var(--surface);color:var(--fg);border-color:var(--line)
 }
 input::placeholder,textarea::placeholder{color:var(--muted);opacity:1}
-button.primary,a.button.primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
-button.primary:hover,a.button.primary:hover{background:var(--accent);color:var(--on-accent);filter:brightness(1.08)}
+button.primary,a.button.primary,.chat-gate a.button.primary,.portal-page a.button.primary,.vo-intro a.button.primary{
+  background-color:var(--accent);background-image:var(--button-sheen);background-size:160% 100%;
+  color:var(--on-accent);border-color:var(--accent);border-radius:var(--radius-m);
+  transition:background-position 240ms ease,border-color 160ms ease,filter 160ms ease
+}
+button.primary:hover,a.button.primary:hover,.chat-gate a.button.primary:hover,.portal-page a.button.primary:hover,.vo-intro a.button.primary:hover{
+  background-color:var(--accent);background-image:var(--button-sheen);background-position:right;color:var(--on-accent);filter:brightness(1.05)
+}
 .card,.portal-card,.signaturebox,.protocolreview,.offer-document,.offer-appointment,.portal-confirm{
-  border-radius:var(--radius-m);background:var(--surface);border-color:var(--line);box-shadow:var(--shadow-1)
+  border-radius:var(--radius-m);background-color:var(--surface);background-image:var(--card-sheen);border-color:var(--line);box-shadow:var(--shadow-1)
 }
 dialog{background:var(--surface);color:var(--fg);border:1px solid var(--line);box-shadow:var(--shadow-2)}
 dialog::backdrop{background:var(--scrim)}
@@ -45,7 +52,7 @@ button:active,a.button:active{transform:scale(.97);transition:transform 100ms ea
 
 /* Glasleisten: Inhalt scrollt darunter, Rückfall auf geschlossene Fläche */
 .topbar,.vo-top,.mobile-dock,.vo-dock,.portal-top,.chat-head{
-  background:var(--glass);-webkit-backdrop-filter:blur(20px) saturate(160%);backdrop-filter:blur(20px) saturate(160%);
+  background:var(--glass);-webkit-backdrop-filter:blur(18px) saturate(120%);backdrop-filter:blur(18px) saturate(120%);
   border-color:var(--line)
 }
 @supports not (backdrop-filter:blur(1px)){
@@ -73,6 +80,7 @@ button:active,a.button:active{transform:scale(.97);transition:transform 100ms ea
     --bg:#ffffff;--surface:#ffffff;--elevated:#f1f1ef;--fg:#14181d;--muted:#4a525c;
     --accent:#1b2530;--on-accent:#ffffff;--gold:#7a5f26;--line:rgba(20,24,29,.25);
     --glass:#ffffff;--shadow-1:none;--shadow-2:none;--shadow-ink:transparent;
+    --button-sheen:none;--card-sheen:none;
     --good:#2f6b53;--warn:#7d5a12;--danger:#a63d38;
     --good-bg:rgba(47,107,83,.12);--warn-bg:rgba(125,90,18,.12);--danger-bg:rgba(166,61,56,.12);
     color-scheme:light
@@ -119,21 +127,21 @@ html[data-area="advisor"] .advisor-shell{max-width:1160px}
   dialog .modalhead::before{content:"";position:absolute;top:6px;left:50%;width:36px;height:4px;margin-left:-18px;border-radius:999px;background:color-mix(in srgb,var(--fg) 35%,transparent)}
 }
 
-/* App-Fläche: Systemschrift, Glasleiste, die Arbeit zuerst. */
-body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:-.011em}
+/* App-Fläche mit der Glasleiste der Website. */
+body{font-family:var(--font-ui);letter-spacing:.005em}
 .layout{height:100dvh;overflow:hidden}
 .sidebar{overflow-y:auto;scrollbar-width:none;scrollbar-gutter:auto}
 .sidebar::-webkit-scrollbar{display:none}
 .workspace{overflow:auto}
 @media (min-width:761px){
-  .workspace .topbar{height:64px;background:color-mix(in srgb,var(--wg-bg) 72%,transparent);backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid color-mix(in srgb,var(--wg-line) 55%,transparent)}
+  .workspace .topbar{height:64px;background:var(--glass);border-bottom:1px solid var(--line)}
 }
 @media (max-width:760px){
   .layout{height:auto;min-height:100dvh;overflow:visible}
   .workspace{overflow:visible;height:auto}
 }
 .headerdate{display:none}
-.top-create{min-height:36px;border-radius:980px;padding:0 16px}
+.top-create{min-height:36px;border-radius:var(--radius-m);padding:0 16px}
 .sidebar .nav-primary-item{min-height:44px;background:transparent;border-color:transparent;border-radius:10px}
 .sidebar .nav-primary-label strong{white-space:normal}
 .sidebar .nav button,.sidebar .nav .navlink{border-radius:10px;font-size:15px;min-height:40px}
@@ -144,12 +152,11 @@ body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:-.
 .overview-shell .action-center{border:0;background:transparent;box-shadow:none;padding:0}
 .overview-shell .action-center .card-title{border:0;padding:0 2px 8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .overview-shell .action-center .card-title .primary,.overview-shell .action-center .card-title .smallbtn{white-space:nowrap}
-.overview-shell .action-center h2{font-size:34px;font-weight:600;letter-spacing:-.03em}
-.overview-shell .action-item,.overview-shell .agenda-item{border-radius:14px;background:var(--wg-paper)}
-.overview-shell .overview-orders,.card,.operations-panel,.stat{border-radius:16px}
-button.primary,a.button.primary{border-radius:980px}
+.overview-shell .action-center h2{font-size:34px;font-weight:500;letter-spacing:-.005em}
+.overview-shell .action-item,.overview-shell .agenda-item{border-radius:var(--radius-m);background-color:var(--wg-paper);background-image:var(--card-sheen)}
+.overview-shell .overview-orders,.operations-panel,.stat{border-radius:var(--radius-m)}
 
-/* Aufgaben unter den E-Mails: ruhige Platinfläche, Gold nur als Markierung. */
+/* Aufgaben unter den E-Mails: eine Kontur markiert die Auswahl. */
 .cc-tasks{display:grid;gap:22px;max-width:760px}
 .cc-task-hero{display:grid;gap:14px}
 .cc-task-kicker{margin:0;font-size:11px;font-weight:650;letter-spacing:.14em;text-transform:uppercase;color:var(--gold)}
@@ -304,7 +311,7 @@ button.primary,a.button.primary{border-radius:980px}
   /* Schriftstufen: großer Titel, ruhiger Untertitel, keine Firmenzeile über jedem Titel */
   html[data-area="operator"] .workspace .content{padding-top:16px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
   html[data-area="operator"] .heading .heading-brand{display:none}
-  html[data-area="operator"] .content .heading h1,html[data-area="operator"] .content .overview-shell .action-center .card-title h2{margin:0 0 6px;font-size:clamp(28px,8.2vw,32px);font-weight:700;line-height:1.12;letter-spacing:-.022em}
+  html[data-area="operator"] .content .heading h1,html[data-area="operator"] .content .overview-shell .action-center .card-title h2{margin:0 0 6px;font-size:clamp(28px,8.2vw,32px);font-weight:500;line-height:1.12;letter-spacing:-.005em}
   html[data-area="operator"] .content .heading p{font-size:15px;line-height:1.45}
   html[data-area="operator"] .content .card-title h2{font-size:17px;line-height:1.3;letter-spacing:-.015em}
   html[data-area="operator"] .content .card-title small{font-size:13px;line-height:1.4;text-align:left}
@@ -316,8 +323,8 @@ button.primary,a.button.primary{border-radius:980px}
   html[data-area="operator"] .content .fieldpair{font-size:15px}
   html[data-area="operator"] .workspace:not([data-screen="mailbox"]) .content .badge{padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600}
 
-  /* Knöpfe: eine Höhe, ein Radius, Hauptaktion als volle Kapsel */
-  html[data-area="operator"] .workspace:not([data-screen="mailbox"]) .content .smallbtn,html[data-area="operator"] .workspace:not([data-screen="mailbox"]) .content .heading>.actions>button,html[data-area="operator"] .workspace:not([data-screen="mailbox"]) .content .heading>.actions>a.button{min-height:44px;padding:10px 16px;border-radius:12px;font-size:15px;font-weight:600;letter-spacing:-.01em}
+  /* Knöpfe mit einheitlicher Höhe und gut erreichbaren Hauptaktionen. */
+  html[data-area="operator"] .workspace:not([data-screen="mailbox"]) .content .smallbtn,html[data-area="operator"] .workspace:not([data-screen="mailbox"]) .content .heading>.actions>button,html[data-area="operator"] .workspace:not([data-screen="mailbox"]) .content .heading>.actions>a.button{min-height:44px;padding:10px 16px;border-radius:var(--radius-m);font-size:15px;font-weight:600;letter-spacing:-.01em}
   html[data-area="operator"] .workspace:not([data-screen="mailbox"]) .content button.primary,html[data-area="operator"] .workspace:not([data-screen="mailbox"]) .content a.button.primary{min-height:50px;padding:12px 20px;font-size:17px;font-weight:600;letter-spacing:-.015em}
   html[data-area="operator"] .workspace:not([data-screen="mailbox"]) .content input:not([type=checkbox]):not([type=radio]),html[data-area="operator"] .workspace:not([data-screen="mailbox"]) .content select,html[data-area="operator"] .workspace:not([data-screen="mailbox"]) .content textarea{border-radius:12px}
 
@@ -326,15 +333,15 @@ button.primary,a.button.primary{border-radius:980px}
   html[data-area="operator"] .overview-shell .action-center .card-title{gap:8px;padding:0 0 12px}
   html[data-area="operator"] .overview-shell .action-center .card-title>div{flex:1 0 100%}
   html[data-area="operator"] .overview-shell .action-center .card-title .primary{flex:1 0 100%;justify-content:center;min-height:50px;font-size:17px}
-  html[data-area="operator"] .overview-shell .action-center .card-title .smallbtn{flex:1 1 0;justify-content:center;min-height:50px;border:0;border-radius:980px;background:color-mix(in srgb,var(--fg) 9%,transparent);color:var(--fg)}
+  html[data-area="operator"] .overview-shell .action-center .card-title .smallbtn{flex:1 1 0;justify-content:center;min-height:50px;border:1px solid var(--line);border-radius:var(--radius-m);background:color-mix(in srgb,var(--fg) 6%,transparent);color:var(--fg)}
   html[data-area="operator"] .action-center .action-summary{gap:8px;padding:0 0 14px;border-bottom:0;background:transparent}
   html[data-area="operator"] .action-center .action-summary span{padding:6px 12px;font-size:13px}
   html[data-area="operator"] .overview-shell .agenda-empty{border:1px solid var(--line);border-radius:16px;background:var(--surface)}
   html[data-area="operator"] .content .agenda-empty strong{font-size:17px}
   html[data-area="operator"] .content .agenda-empty span{font-size:15px;line-height:1.45}
 
-  /* Kennzahlen und Karten: 16 px Radius, lesbare Beschriftung */
-  html[data-area="operator"] .overview-shell>.stats,html[data-area="operator"] .content .system-ribbon,html[data-area="operator"] .content .finance-subnav,html[data-area="operator"] .content .calendar-month{border-radius:16px}
+  /* Kennzahlen und Karten. */
+  html[data-area="operator"] .overview-shell>.stats,html[data-area="operator"] .content .system-ribbon,html[data-area="operator"] .content .finance-subnav,html[data-area="operator"] .content .calendar-month{border-radius:var(--radius-m)}
   html[data-area="operator"] .overview-shell>.stats>.stat{padding:16px}
   html[data-area="operator"] .content .stat .top{min-height:36px;font-size:13px;line-height:1.35}
   html[data-area="operator"] .content .stat .value{margin:6px 0 4px;font-size:28px;font-weight:700;letter-spacing:-.03em}
@@ -369,7 +376,7 @@ button.primary,a.button.primary{border-radius:980px}
 @media (max-width:760px){
   html[data-area="operator"] .order-commandbar{align-items:center;margin-bottom:12px}
   html[data-area="operator"] .order-commandbar>.button{min-height:44px;padding:0 12px 0 4px;border:0;background:transparent;color:var(--gold);font-size:17px;font-weight:500;letter-spacing:-.015em}
-  html[data-area="operator"] .order-more>summary{min-height:44px;padding:0 16px;border:0;border-radius:980px;background:color-mix(in srgb,var(--fg) 9%,transparent);color:var(--fg);font-size:15px;font-weight:600;list-style:none}
+  html[data-area="operator"] .order-more>summary{min-height:44px;padding:0 16px;border:0;border-radius:var(--radius-m);background:color-mix(in srgb,var(--fg) 9%,transparent);color:var(--fg);font-size:15px;font-weight:600;list-style:none}
   html[data-area="operator"] .order-more>summary::-webkit-details-marker{display:none}
   html[data-area="operator"] .order-commandbar .back-long{display:none}
   html[data-area="operator"] .order-commandbar>.button,html[data-area="operator"] .order-more>summary{white-space:nowrap}
@@ -386,7 +393,7 @@ button.primary,a.button.primary{border-radius:980px}
   html[data-area="operator"] .order-overview>div{border-radius:14px}
   html[data-area="operator"] .order-next{flex-direction:column;align-items:stretch;gap:12px;margin:0 16px 16px;padding:16px;border:1px solid color-mix(in srgb,var(--gold) 40%,var(--line));border-radius:16px;background:color-mix(in srgb,var(--gold) 9%,transparent)}
   html[data-area="operator"] .order-next strong{font-size:17px;line-height:1.3;letter-spacing:-.015em}
-  html[data-area="operator"] .content .order-next button{max-width:none;justify-content:center;min-height:50px;border:0;border-radius:980px;background:var(--accent);color:var(--on-accent);font-size:17px}
+  html[data-area="operator"] .content .order-next button{max-width:none;justify-content:center;min-height:50px;border:0;border-radius:var(--radius-m);background-color:var(--accent);background-image:var(--button-sheen);color:var(--on-accent);font-size:17px}
   html[data-area="operator"] .tabs.order-tabs{border-top:1px solid var(--line)}
   html[data-area="operator"] .tabs.order-tabs button strong{font-size:15px;letter-spacing:-.01em}
   html[data-area="operator"] .tabs.order-tabs button small{font-size:12px}
@@ -562,7 +569,7 @@ button.primary,a.button.primary{border-radius:980px}
   html[data-area="operator"] .content .schedule-calendar .schedule-actions{display:flex;flex-wrap:wrap;gap:10px;width:100%;min-width:0}
   html[data-area="operator"] .content .schedule-calendar .schedule-view-toggle{flex:1 0 100%;min-width:0}
   html[data-area="operator"] .content .schedule-calendar .schedule-pager{flex:0 0 auto}
-  html[data-area="operator"] .content .schedule-calendar .schedule-actions>.button{flex:1 1 auto;justify-content:center;width:auto;min-height:44px;padding:0 16px;border-radius:980px;font-size:15px;font-weight:600;white-space:nowrap}
+  html[data-area="operator"] .content .schedule-calendar .schedule-actions>.button{flex:1 1 auto;justify-content:center;width:auto;min-height:44px;padding:0 16px;border-radius:var(--radius-m);font-size:15px;font-weight:600;white-space:nowrap}
   html[data-area="operator"] .content .schedule-calendar .schedule-weekdays>div{padding:8px 0;border-right:0;font-size:12px;letter-spacing:.04em}
   html[data-area="operator"] .content .schedule-calendar .schedule-grid{gap:0;background:transparent}
   html[data-area="operator"] .content .schedule-calendar .schedule-cell{min-height:58px;padding:6px 0 4px;border-top:1px solid var(--line);background:transparent;box-shadow:none}

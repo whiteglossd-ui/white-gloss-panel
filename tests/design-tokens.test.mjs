@@ -45,8 +45,8 @@ test('light mode overrides the colour tokens', () => {
 test('spec values are used verbatim', () => {
   const dark = parseTokens(css, 'dark'), light = parseTokens(css, 'light');
   const spec = {
-    dark: {bg: '#0e1218', surface: '#151d27', elevated: '#202c3a', fg: '#f4f3ed', muted: '#bbc5d1', accent: '#d9dee5', gold: '#c9a96b', good: '#6fc3a0', warn: '#e0b45c', danger: '#ef8a84', 'on-accent': '#0e1218'},
-    light: {bg: '#f5f3ee', surface: '#ffffff', elevated: '#ece9e2', fg: '#14181d', muted: '#5b6470', accent: '#1b2530', gold: '#7a5f26', good: '#2f6b53', warn: '#7d5a12', danger: '#a63d38', 'on-accent': '#f5f3ee'}
+    dark: {bg: '#05060a', surface: '#0e1014', elevated: '#121419', fg: '#eef0f3', muted: '#a9b0b9', accent: '#eef0f3', gold: '#b9c1cb', good: '#6fc3a0', warn: '#e0b45c', danger: '#ef8a84', 'on-accent': '#14171b'},
+    light: {bg: '#f2f3f5', surface: '#ffffff', elevated: '#e8ebef', fg: '#14171b', muted: '#4b5563', accent: '#242931', gold: '#4d5664', good: '#2f6b53', warn: '#7d5a12', danger: '#a63d38', 'on-accent': '#f6f7f9'}
   };
   for (const [name, value] of Object.entries(spec.dark)) assert.equal(dark[name].toLowerCase(), value, `dark --${name}`);
   for (const [name, value] of Object.entries(spec.light)) assert.equal(light[name].toLowerCase(), value, `light --${name}`);
@@ -75,5 +75,5 @@ test('a manual theme choice overrides the device setting in both directions', ()
   assert.match(css, /:root\[data-theme="dark"\]\s*\{[^}]*color-scheme:\s*dark/);
   assert.match(css, /:root\[data-theme="light"\]\s*\{[^}]*color-scheme:\s*light/);
   const light = parseTokens(css, 'light');
-  assert.equal(light.bg.toLowerCase(), '#f5f3ee');
+  assert.equal(light.bg.toLowerCase(), '#f2f3f5');
 });
