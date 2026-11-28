@@ -2,7 +2,7 @@ import {readFile} from 'node:fs/promises';
 import {digest} from './auth.mjs';
 import {need,berlin,paintSummary} from '../src/domain.mjs';
 import {soilingLevels,intakeChecks} from '../src/catalog.mjs';
-import {pdfLayout} from './pdf-layout.mjs';
+import {pdfLayout,embedLogo} from './pdf-layout.mjs';
 let rendering=false,fontBytes;
 const libraryURL=new URL('../dist/pdf/library.mjs',import.meta.url);
 const filename=(order,kind)=>order.wg.replace(/[^A-Za-z0-9_-]/g,'_')+'-'+(kind==='intake'?'Annahmeprotokoll':'Rueckgabeprotokoll')+'.pdf';
@@ -20,7 +20,7 @@ export async function protocolDocument(env,order,kind){
     fontBytes??=await readFile(new URL('../dist/pdf/NotoSans.ttf',import.meta.url));const font=await doc.embedFont(fontBytes,{subset:true});
     const title=kind==='intake'?'Fahrzeugannahme':'Fahrzeugrückgabe';
     doc.setTitle(title+' · '+order.wg);doc.setAuthor(p.business.name+' · '+p.business.owner);doc.setSubject('Persönlich geprüftes Fahrzeugprotokoll mit beiden Unterschriften');const stamp=new Date(p.at??p.savedAt??Date.now());doc.setCreationDate(stamp);doc.setModificationDate(new Date(p.savedAt??stamp));
-    const pdf=pdfLayout({doc,font,rgb,ops:{setCharacterSpacing},documentName:kind==='intake'?'Annahmeprotokoll':'Rückgabeprotokoll',reference:order.wg,company:p.business,synthetic:order.synthetic,testNotice:'TEST · Kein echtes Kundenprotokoll'});
+    const pdf=pdfLayout({doc,font,rgb,ops:{setCharacterSpacing},documentName:kind==='intake'?'Annahmeprotokoll':'Rückgabeprotokoll',reference:order.wg,company:p.business,synthetic:order.synthetic,testNotice:'TEST · Kein echtes Kundenprotokoll',logo:await embedLogo(doc)});
     const {paragraph,heading,field}=pdf,{muted:grey,red}=pdf.colors;
     pdf.newPage();pdf.title(title+'protokoll'+(p.replaces?' · Ersatz':''),'Auftrag '+order.wg+' · '+p.business.name+' · '+p.business.owner);
     if(p.replaces)pdf.callout('Dieses Protokoll ersetzt ausdrücklich das'+(p.replaces.signedAt?' am '+berlin(p.replaces.signedAt):' zuvor')+' unterschriebene Protokoll. Die frühere Fassung bleibt in der Kundenakte erhalten.',red);

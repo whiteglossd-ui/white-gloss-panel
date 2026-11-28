@@ -4,12 +4,16 @@
 // druckfreundlicher Hintergrund mit Haarlinien, dunklen Akzentbalken und Tabellen.
 // Fuß: Firmendaten auf jeder Seite. Alle Texte bleiben in Noto Sans und
 // innerhalb des Textbereichs x 42–554.
+import {readFile} from 'node:fs/promises';
 import {COMPANY} from '../src/company.mjs';
 
 export const BRAND=Object.freeze({wordmark:'WHITE GLOSS',sub:'DETAILING',slogan:'No compromise, only Resultat'});
 const W=595.28,H=841.89,L=42,R=554,TEXT=510,BOTTOM=104;
 
-export function pdfLayout({doc,font,rgb,ops,documentName,reference,company,synthetic,testNotice}){
+let logoBytes;
+// Offizielles Logo (transparent, Schriftzug silber/weiß) für den dunklen Kopf.
+export async function embedLogo(doc){logoBytes??=await readFile(new URL('../dist/pdf/logo.png',import.meta.url));return doc.embedPng(logoBytes);}
+export function pdfLayout({doc,font,rgb,ops,documentName,reference,company,synthetic,testNotice,logo=null,slogan=!logo}){
   const ink=rgb(0.039,0.039,0.039),text=rgb(0.1,0.11,0.13),muted=rgb(0.37,0.4,0.44),silver=rgb(0.725,0.757,0.796),rule=rgb(0.85,0.87,0.89),soft=rgb(0.955,0.96,0.965),white=rgb(1,1,1),red=rgb(0.65,0.08,0.08);
   const firm={...COMPANY,...(company??{})};
   /** @type {any} */ let page;let y=0;
@@ -18,18 +22,22 @@ export function pdfLayout({doc,font,rgb,ops,documentName,reference,company,synth
   const trackedWidth=(value,size,spacing)=>width(value,size)+spacing*Math.max(0,[...value].length-1);
   const right=(value,at,size,color)=>page.drawText(value,{x:R-width(value,size),y:at,font,size,color});
   const header=first=>{
-    const band=first?108:54;
+    const band=first?(logo?128:108):54;
     page.drawRectangle({x:0,y:H-band,width:W,height:band,color:ink});
     page.drawRectangle({x:0,y:H-band-1.6,width:W,height:1.6,color:silver});
     if(first){
-      tracked(BRAND.wordmark,{x:L,y:H-50,size:22,color:white,spacing:3.2});
-      tracked(BRAND.sub,{x:L+1,y:H-67,size:8.5,color:silver,spacing:5.2});
-      page.drawRectangle({x:L+1,y:H-79,width:28,height:0.8,color:silver});
-      page.drawText(BRAND.slogan,{x:L,y:H-93,font,size:8.5,color:silver});
+      if(logo){const h=band-26,w=logo.width*h/logo.height;page.drawImage(logo,{x:L,y:H-band+13,width:w,height:h});if(slogan)page.drawText(BRAND.slogan,{x:L,y:H-band+8,font,size:7.5,color:silver});}
+      else{
+        tracked(BRAND.wordmark,{x:L,y:H-50,size:22,color:white,spacing:3.2});
+        tracked(BRAND.sub,{x:L+1,y:H-67,size:8.5,color:silver,spacing:5.2});
+        page.drawRectangle({x:L+1,y:H-79,width:28,height:0.8,color:silver});
+        page.drawText(BRAND.slogan,{x:L,y:H-93,font,size:8.5,color:silver});
+      }
       const label=documentName.toUpperCase(),labelSize=7.5,spacing=1.8;
-      tracked(label,{x:R-trackedWidth(label,labelSize,spacing),y:H-48,size:labelSize,color:silver,spacing});
-      right(reference,H-67,13,white);
-      const site=(firm.website??'').replace(/^https?:\/\//,'');if(site)right(site,H-93,8.5,silver);
+      const mid=H-band/2;
+      tracked(label,{x:R-trackedWidth(label,labelSize,spacing),y:mid+14,size:labelSize,color:silver,spacing});
+      right(reference,mid-5,13,white);
+      const site=(firm.website??'').replace(/^https?:\/\//,'');if(site)right(site,mid-27,8.5,silver);
       y=H-band-40;
     }else{
       tracked(BRAND.wordmark,{x:L,y:H-33,size:13,color:white,spacing:2.4});
@@ -48,9 +56,10 @@ export function pdfLayout({doc,font,rgb,ops,documentName,reference,company,synth
     }
     return out;
   };
-  const paragraph=(value,size=10,color=text,{x=L,limit=TEXT}={})=>{for(const line of wrap(value,size,limit-(x-L))){ensure(size+6);page.drawText(line,{x,y,font,size,color});y-=size+6;}};
+  // Kurze Absätze (bis ca. 12 Zeilen) bleiben zusammen auf einer Seite.
+  const paragraph=(value,size=10,color=text,{x=L,limit=TEXT}={})=>{const lines=wrap(value,size,limit-(x-L));if(lines.length*(size+6)<=200)ensure(lines.length*(size+6));for(const line of lines){ensure(size+6);page.drawText(line,{x,y,font,size,color});y-=size+6;}};
   const title=(value,note)=>{paragraph(value,21,ink);y+=2;page.drawRectangle({x:L,y,width:36,height:2,color:ink});y-=16;if(note)paragraph(note,9,muted);y-=4;};
-  const heading=value=>{ensure(48);y-=16;page.drawRectangle({x:L,y:y-3,width:3.2,height:15,color:ink});page.drawText(value,{x:L+12,y,font,size:12,color:ink});page.drawRectangle({x:L,y:y-9,width:R-L,height:0.6,color:rule});y-=27;};
+  const heading=value=>{ensure(84);y-=16;page.drawRectangle({x:L,y:y-3,width:3.2,height:15,color:ink});page.drawText(value,{x:L+12,y,font,size:12,color:ink});page.drawRectangle({x:L,y:y-9,width:R-L,height:0.6,color:rule});y-=27;};
   const hairline=()=>{page.drawRectangle({x:L,y:y+3,width:R-L,height:0.5,color:rule});};
   // Zweispaltige Tabellenzeile: Bezeichnung links, Wert rechts, Haarlinie darunter.
   const LABEL=150,VALUE=L+158;

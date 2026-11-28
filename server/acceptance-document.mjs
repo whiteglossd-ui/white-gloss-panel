@@ -4,7 +4,7 @@ import {need,berlin} from '../src/domain.mjs';
 import {COMPANY} from '../src/company.mjs';
 import {priceNote} from '../src/catalog.mjs';
 import {protocolAsset} from './protocol-document.mjs';
-import {pdfLayout} from './pdf-layout.mjs';
+import {pdfLayout,embedLogo} from './pdf-layout.mjs';
 // Order confirmation on a durable medium: contract content, consents, signature and the withdrawal information shown.
 let rendering=false,fontBytes;
 const libraryURL=new URL('../dist/pdf/library.mjs',import.meta.url);
@@ -22,7 +22,7 @@ export async function acceptanceDocument(env,order){
     const {PDFDocument,rgb,fontkit,setCharacterSpacing}=await import(libraryURL.href),doc=await PDFDocument.create();doc.registerFontkit(fontkit);
     fontBytes??=await readFile(new URL('../dist/pdf/NotoSans.ttf',import.meta.url));const font=await doc.embedFont(fontBytes,{subset:true});
     doc.setTitle('Auftragsbestätigung · '+order.wg);doc.setAuthor(COMPANY.name+' · '+COMPANY.owner);doc.setSubject('Auftragsbestätigung mit Widerrufsbelehrung');doc.setCreationDate(new Date(a.at));doc.setModificationDate(new Date(a.at));
-    const pdf=pdfLayout({doc,font,rgb,ops:{setCharacterSpacing},documentName:'Auftragsbestätigung',reference:order.wg,company:COMPANY,synthetic:order.synthetic,testNotice:'TEST · Keine echte Auftragsbestätigung'});
+    const pdf=pdfLayout({doc,font,rgb,ops:{setCharacterSpacing},documentName:'Auftragsbestätigung',reference:order.wg,company:COMPANY,synthetic:order.synthetic,testNotice:'TEST · Keine echte Auftragsbestätigung',logo:await embedLogo(doc)});
     const {paragraph,heading,field}=pdf,{muted:grey,red}=pdf.colors;
     pdf.newPage();pdf.title('Auftragsbestätigung'+(offer.replaces||a.replaces?' · Ersatz':''),'Auftrag '+order.wg+' · '+COMPANY.name+' · '+COMPANY.owner);
     if(a.replaces)pdf.callout('Diese Annahme ersetzt ausdrücklich das'+(a.replaces.signedAt?' am '+berlin(a.replaces.signedAt):' zuvor')+' unterschriebene Angebot.',red);

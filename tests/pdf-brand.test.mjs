@@ -6,10 +6,11 @@ import {protocolDocument} from '../server/protocol-document.mjs';
 import {BRAND} from '../server/pdf-layout.mjs';
 import {COMPANY} from '../src/company.mjs';
 
-test('panel PDFs carry the dark White Gloss header, slogan and company footer on every page',async t=>{
+test('panel PDFs carry the dark White Gloss header with the official logo and company footer on every page',async t=>{
   const pages=[],addPage=PDFDocument.prototype.addPage;
   t.mock.method(PDFDocument.prototype,'addPage',function(...args){
-    const page=addPage.apply(this,args),entry={texts:[],rects:[]},drawText=page.drawText,drawRectangle=page.drawRectangle;pages.push(entry);
+    const page=addPage.apply(this,args),entry={texts:[],rects:[],images:[]},drawText=page.drawText,drawRectangle=page.drawRectangle,drawImage=page.drawImage;pages.push(entry);
+    page.drawImage=function(image,options){entry.images.push({image,...options});return drawImage.call(this,image,options);};
     page.drawText=function(value,options){entry.texts.push({value,...options});return drawText.call(this,value,options);};
     page.drawRectangle=function(options){entry.rects.push(options);return drawRectangle.call(this,options);};
     return page;
@@ -20,7 +21,10 @@ test('panel PDFs carry the dark White Gloss header, slogan and company footer on
     pages.length=0;await run();
     assert.ok(pages.length>=2,'long content flows onto a follow-up page');
     const first=pages[0].texts.map(row=>row.value);
-    assert.ok(first.includes(BRAND.wordmark)&&first.includes(BRAND.sub)&&first.includes(BRAND.slogan),'first page shows wordmark, DETAILING and slogan');
+    const logo=pages[0].images[0];
+    assert.ok(logo&&logo.y>=841.89-128&&logo.x>=42&&logo.x+logo.width<=554,'first page header shows the official logo inside the black band');
+    assert.ok(!first.includes(BRAND.slogan),'the logo already carries its slogan, so no second slogan line is printed');
+    assert.ok(pages.slice(1).every(page=>page.texts.some(row=>row.value===BRAND.wordmark)),'follow-up pages show the wordmark');
     for(const page of pages){
       const header=page.rects.find(rect=>rect.y+rect.height>=841&&rect.width>=595);
       assert.ok(header,'every page starts with a full-width header band');
