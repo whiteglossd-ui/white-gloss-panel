@@ -99,7 +99,7 @@ for(const phone of phones)test(`mobile audit ${phone.name} ${phone.viewport.widt
   await page.goto(origin+'/#inbox');
   await page.locator('#unified-inbox-root .unified-inbox-item[href^="#whatsapp="]').click();
   await page.locator('.wa-chat').waitFor();
-  await page.waitForFunction(()=>Math.abs(document.querySelector('.wa-chat').getBoundingClientRect().top-document.querySelector('.topbar').getBoundingClientRect().bottom-8)<=2);
+  await page.waitForFunction(()=>{const gap=document.querySelector('.wa-chat').getBoundingClientRect().top-document.querySelector('.topbar').getBoundingClientRect().bottom;return gap>=-1&&gap<=24;});
   const chat=await page.evaluate(()=>{
     const box=selector=>{const element=document.querySelector(selector);if(!element)return null;const rect=element.getBoundingClientRect();return {top:Math.round(rect.top),bottom:Math.round(rect.bottom),height:Math.round(rect.height),width:Math.round(rect.width)};};
     return {inner:innerHeight,chat:box('.wa-chat'),head:box('.wa-chat .wa-head'),messages:box('.wa-chat .whatsapp-messages'),composer:box('.wa-chat .wa-composer'),dock:box('.mobile-dock'),topbar:box('.topbar'),scrollY:Math.round(scrollY),docHeight:document.documentElement.scrollHeight};

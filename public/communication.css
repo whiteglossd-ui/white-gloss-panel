@@ -445,3 +445,5 @@
 .pq-lines{display:grid;gap:0;margin:8px 0}.pq-lines div{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--wg-rule);font-size:13.5px}.pq-lines dt{color:var(--wg-copy)}.pq-lines dd{margin:0;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--wg-ink)}
 .pq-meta,.pq-note{margin:10px 0 0;font-size:12px;line-height:1.5;color:var(--wg-subtle)}.pq-error{margin:0;color:var(--wg-error);font-size:13px}
 @media(max-width:1000px){.pq{grid-template-columns:minmax(0,1fr)}.pq-result{position:sticky;top:calc(var(--mobile-header-height,124px) + 6px);z-index:3;order:-1;max-height:42vh;overflow-y:auto;padding:14px 16px;box-shadow:0 8px 28px color-mix(in srgb,var(--shadow-ink) 14%,transparent)}.pq-total strong{font-size:30px}.pq-choices,.pq-extras{grid-template-columns:1fr}}
+/* Touch-Geräte: Reiter mit 44 px Fingerfläche. */
+@media(pointer:coarse){.cc-top-tabs button{min-height:44px}}
