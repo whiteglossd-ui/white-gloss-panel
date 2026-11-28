@@ -541,7 +541,8 @@ dialog{box-shadow:0 20px 60px color-mix(in srgb,var(--shadow-ink) 17%,transparen
 @media(max-width:850px){
   .messages-workspace.has-detail{display:block}
   .messages-workspace.has-detail .messages-overview{display:none}
-  .messages-panel-thread{height:max(320px,calc(100dvh - 305px - env(safe-area-inset-bottom,0px)))}
+  /* Volle Höhe zwischen Kopf- und Navigationsleiste (24 px = scroll-padding unter der Kopfleiste + Luft); unified-inbox.js schiebt das Gespräch darunter. */
+  .messages-panel-thread{height:max(320px,calc(100dvh - var(--mobile-header-height,60px) - var(--dock-height,58px) - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - 24px))}
 }
 .wa-attachment{display:grid;gap:7px;min-width:0;margin-bottom:5px;white-space:normal}
 .wa-attachment img,.wa-attachment video{display:block;max-width:100%;max-height:320px;width:auto;height:auto;object-fit:contain;border-radius:4px}
@@ -660,9 +661,15 @@ dialog{box-shadow:0 20px 60px color-mix(in srgb,var(--shadow-ink) 17%,transparen
 .cc-compose-assistant .ai-tools{margin:8px 0 0}
 .cc-compose-assistant .ai-menu-panel{bottom:auto;top:calc(100% + 6px)}
 @media(max-width:850px){
-  .wa-chat{height:max(360px,calc(100dvh - 305px - env(safe-area-inset-bottom,0px)));border-radius:10px}
+  .wa-chat{height:max(360px,calc(100dvh - var(--mobile-header-height,60px) - var(--dock-height,58px) - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - 24px));border-radius:10px}
   .wa-chat .whatsapp-message{max-width:86%}
   .wa-chat .wa-head{padding:8px 10px;gap:9px}
   .wa-chat .chat-head-actions .smallbtn,.wa-menu summary{padding:7px 9px;font-size:12px}
   .wa-composer-foot #whatsapp-reply-help{display:none}
+}
+/* Touch-Geräte: Reiter und KI-Knöpfe mit 44 px Fingerfläche (Apple/Google-Richtwert). */
+@media(pointer:coarse){
+  .finance-subnav button{min-height:44px}
+  .ai-menu-toggle,.ai-undo{min-height:44px}
+  .wa-chat .wa-media-download{display:inline-flex;align-items:center;min-height:44px}
 }

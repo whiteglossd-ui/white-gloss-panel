@@ -46,6 +46,12 @@ async function renderPdfInPanel({url,content,status,signal,isClosed,fullscreen=f
  zoomIn.addEventListener('click',()=>{zoom=Math.min(4,zoom*1.25);show(pageNumber).catch(failed);});
  zoomFit.addEventListener('click',()=>{zoom=1;sheet.scrollTo?.(0,0);show(pageNumber).catch(failed);});
  await show(1);
+ // Drehen des Handys: in Bildschirmbreite neu zeichnen, solange nicht manuell gezoomt ist.
+ if(fullscreen&&typeof window.ResizeObserver==='function'){
+  let width=sheet.clientWidth,timer=0;
+  const observer=new window.ResizeObserver(()=>{if(isClosed()){observer.disconnect();return;}if(Math.abs(sheet.clientWidth-width)<24||zoom!==1)return;width=sheet.clientWidth;clearTimeout(timer);timer=setTimeout(()=>show(pageNumber).catch(failed),150);});
+  observer.observe(sheet);signal.addEventListener('abort',()=>{observer.disconnect();clearTimeout(timer);},{once:true});
+ }
 }
 export function validateDocumentUrl(value){
  const url=new URL(value,window.location.href),params=url.searchParams;
@@ -71,7 +77,9 @@ export function openReceiptPreview({url,mime,name='Dokument',opener=document.act
  const close=()=>{
   if(closed)return;closed=true;abort.abort();clearTimeout(timer);observer.disconnect();
   for(const event of ['popstate','hashchange','pagehide'])window.removeEventListener(event,close);
-  for(const media of content.querySelectorAll('iframe,img')){media.removeAttribute('src');media.remove();}content.replaceChildren();
+  for(const media of content.querySelectorAll('iframe,img')){media.removeAttribute('src');media.remove();}
+  // iOS Safari gibt Canvas-Speicher erst frei, wenn die Fläche 0 ist; sonst scheitern spätere Vorschauen.
+  for(const canvas of content.querySelectorAll('canvas'))canvas.width=canvas.height=0;content.replaceChildren();
   if(dialog.open)dialog.close();dialog.remove();if(activePreview===close)activePreview=null;
   if(opener?.isConnected)opener.focus();
  };
