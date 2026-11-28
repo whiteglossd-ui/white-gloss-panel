@@ -15,6 +15,26 @@ export class WhatsAppReplyNotSentError extends AppError {}
 function timestamp(value,now){if(typeof value!=='string'||value!==value.trim()||!/^\d{1,12}$/.test(value))return null;const at=Number(value)*1000;return Number.isSafeInteger(at)&&at>0&&at<=now?at:null;}
 export function customerReplyTime(message,now){return CUSTOMER_TYPES.has(message?.type)&&providerId(message.id)&&message.id.length<=180&&!message.is_echo&&!message.echo&&digits(message.from)?timestamp(message.timestamp,now):null;}
 
+// Outside Meta's 24-hour window only an approved template may be sent. The owner names one
+// template without variables; the panel never guesses a name or language.
+const TEMPLATE_NAME=/^[a-z0-9_]{1,512}$/,TEMPLATE_LANGUAGE=/^[a-z]{2,3}(_[A-Z]{2,4})?$/;
+export async function reopenTemplate(env){
+  const row=await env.DB.prepare('SELECT name,language,preview FROM whatsapp_reopen_template WHERE id=1').first();
+  return row?{name:row.name,language:row.language,preview:row.preview}:null;
+}
+export async function saveReopenTemplate(env,input){
+  need(Object.keys(input).every(key=>['name','language','preview'].includes(key)),'Ungültige Eingabe.');
+  const name=typeof input.name==='string'?input.name.trim():'',language=typeof input.language==='string'?input.language.trim():'',preview=typeof input.preview==='string'?input.preview.trim():'';
+  if(!name){await env.DB.prepare('DELETE FROM whatsapp_reopen_template WHERE id=1').run();return {ok:true,template:null,message:'Vorlage entfernt. Alte Chats bleiben gesperrt, bis der Kunde schreibt.'};}
+  need(TEMPLATE_NAME.test(name),'Vorlagenname genau wie in Meta eintragen: nur Kleinbuchstaben, Ziffern und _.');
+  need(TEMPLATE_LANGUAGE.test(language),'Sprache genau wie in Meta eintragen, z. B. de oder de_DE.');
+  need(preview.length<=1024&&!preview.includes('\0'),'Vorschautext höchstens 1024 Zeichen.');
+  await env.DB.prepare(`INSERT INTO whatsapp_reopen_template(id,name,language,preview,updated_at) VALUES(1,?,?,?,?)
+    ON CONFLICT(id) DO UPDATE SET name=excluded.name,language=excluded.language,preview=excluded.preview,updated_at=excluded.updated_at`).bind(name,language,preview,new Date().toISOString()).run();
+  return {ok:true,template:{name,language,preview},message:'Vorlage gespeichert. Sie wird in Chats angeboten, deren 24-Stunden-Fenster zu ist.'};
+}
+const templateBody=template=>template.preview||`Vorlage „${template.name}“`;
+
 export async function whatsappReplySchema(env){
   const tables=[
     `CREATE TABLE IF NOT EXISTS whatsapp_outgoing(
@@ -33,6 +53,8 @@ export async function whatsappReplySchema(env){
     "CREATE TRIGGER IF NOT EXISTS no_whatsapp_delivery_update BEFORE UPDATE ON whatsapp_delivery_events BEGIN SELECT RAISE(ABORT,'WhatsApp-Statusnachweise sind unveränderlich'); END",
     "CREATE TRIGGER IF NOT EXISTS no_whatsapp_delivery_delete BEFORE DELETE ON whatsapp_delivery_events BEGIN SELECT RAISE(ABORT,'WhatsApp-Statusnachweise werden nicht gelöscht'); END",
     "CREATE TRIGGER IF NOT EXISTS no_whatsapp_outgoing_delete BEFORE DELETE ON whatsapp_outgoing BEGIN SELECT RAISE(ABORT,'WhatsApp-Versandnachweise werden nicht gelöscht'); END",
+    `CREATE TABLE IF NOT EXISTS whatsapp_reopen_template(
+      id INTEGER PRIMARY KEY CHECK(id=1),name TEXT NOT NULL,language TEXT NOT NULL,preview TEXT NOT NULL,updated_at TEXT NOT NULL)`,
     `CREATE TRIGGER IF NOT EXISTS no_whatsapp_outgoing_content_update BEFORE UPDATE OF request_id,request_hash,conversation_key,source_message_id,phone_number_id,recipient_phone,body,created_at ON whatsapp_outgoing BEGIN SELECT RAISE(ABORT,'WhatsApp-Versandinhalt ist unveränderlich'); END`
   ];
   await env.DB.batch(tables.map(sql=>env.DB.prepare(sql)));
@@ -87,32 +109,63 @@ export async function replyAvailability(env,settings,key,synthetic,review){
   Object.assign(result,{recipient:context.recipient,sourceMessageId:context.sourceMessageId,windowExpiresAt:context.windowExpiresAt});
   const unresolved=await env.DB.prepare("SELECT request_id FROM whatsapp_outgoing WHERE phone_number_id=? AND recipient_phone=? AND send_state IN ('pending','uncertain') LIMIT 1").bind(settings.phone_number_id,context.recipient).first();
   if(unresolved)return {...result,reason:'Ein vorheriger Versand ist noch offen oder unklar. Zuerst den Versand prüfen; es wird nicht erneut gesendet.'};
-  if(context.lastCustomerAt>Date.now()||context.lastCustomerAt+DAY<=Date.now())return {...result,reason:'Kunde hat seit über 24 Std. nicht geschrieben. WhatsApp erlaubt freie Antworten erst wieder nach seiner nächsten Nachricht.'};
+  if(context.lastCustomerAt>Date.now()||context.lastCustomerAt+DAY<=Date.now()){
+    const template=await reopenTemplate(env);
+    if(!template)return {...result,reason:'Kunde hat seit über 24 Std. nicht geschrieben. WhatsApp erlaubt freie Antworten erst wieder nach seiner nächsten Nachricht. Mit einer freigegebenen Vorlage (WhatsApp-Einstellungen) kannst du ihn anschreiben.'};
+    return {...result,reason:'Kunde hat seit über 24 Std. nicht geschrieben. Frei schreiben geht erst nach seiner Antwort. Sende ihm dafür die Vorlage.',reopen:{name:template.name,language:template.language,preview:template.preview}};
+  }
   return {...result,allowed:true,reason:'Direkte Antwort innerhalb von 24 Stunden nach der letzten Kundennachricht.'};
 }
 
 export async function sendWhatsAppReply(env,input,synthetic,loadCredentials){
+  return deliver(env,input,synthetic,loadCredentials,{
+    keys:['requestId','conversationKey','sourceMessageId','body','confirmed'],
+    validate(){need(typeof input.body==='string'&&input.body.length<=4096&&input.body.trim().length>0&&!input.body.includes('\0'),'Eine Nachricht mit 1 bis 4096 Zeichen ist erforderlich.');},
+    async prepare(){return {hashLabel:'whatsapp-reply',hashValue:{conversationKey:input.conversationKey,sourceMessageId:input.sourceMessageId,body:input.body},body:input.body};},
+    window(open){need(open,'Kunde hat seit über 24 Std. nicht geschrieben. WhatsApp erlaubt freie Antworten erst wieder nach seiner nächsten Nachricht.',409);},
+    payload:recipient=>({messaging_product:'whatsapp',recipient_type:'individual',to:recipient,type:'text',text:{preview_url:false,body:input.body}}),
+    accepted:'Meta hat die Nachricht angenommen. Die Zustellung wird separat bestätigt.'
+  });
+}
+
+export async function sendWhatsAppReopen(env,input,synthetic,loadCredentials){
+  let template;
+  return deliver(env,input,synthetic,loadCredentials,{
+    keys:['requestId','conversationKey','sourceMessageId','confirmed'],
+    validate(){},
+    async prepare(){
+      template=await reopenTemplate(env);need(template,'Zuerst in den WhatsApp-Einstellungen eine freigegebene Vorlage eintragen.',409);
+      return {hashLabel:'whatsapp-reopen',hashValue:{conversationKey:input.conversationKey,sourceMessageId:input.sourceMessageId,name:template.name,language:template.language},body:templateBody(template)};
+    },
+    window(open){need(!open,'Das Antwortfenster ist offen. Bitte normal antworten.',409);},
+    payload:recipient=>({messaging_product:'whatsapp',recipient_type:'individual',to:recipient,type:'template',template:{name:template.name,language:{code:template.language}}}),
+    accepted:'Meta hat die Vorlage angenommen. Sobald der Kunde antwortet, kannst du wieder frei schreiben.'
+  });
+}
+
+async function deliver(env,input,synthetic,loadCredentials,kind){
   let attempted=false;
   try{
     need(!synthetic,'Im Testbereich werden keine echten WhatsApp-Nachrichten gesendet.',409);
     need(input.confirmed===true,'Bitte den manuellen Versand ausdrücklich bestätigen.');
-    need(Object.keys(input).every(key=>['requestId','conversationKey','sourceMessageId','body','confirmed'].includes(key)),'Der Empfänger wird ausschließlich aus der gewählten Kundennachricht bestimmt.');
+    need(Object.keys(input).every(key=>kind.keys.includes(key)),'Der Empfänger wird ausschließlich aus der gewählten Kundennachricht bestimmt.');
     need(validUUID(input.requestId)&&validUUID(input.sourceMessageId),'Versand-ID oder Kundennachricht ist ungültig.');
     need(typeof input.conversationKey==='string'&&input.conversationKey===input.conversationKey.trim()&&/^[0-9+]{6,30}$/.test(input.conversationKey),'WhatsApp-Unterhaltung nicht gefunden.',404);
-    need(typeof input.body==='string'&&input.body.length<=4096&&input.body.trim().length>0&&!input.body.includes('\0'),'Eine Nachricht mit 1 bis 4096 Zeichen ist erforderlich.');
-    const requestHash=createHmac('sha256',Buffer.from(env.CONFIG_KEY,'base64')).update('whatsapp-reply\0'+JSON.stringify({conversationKey:input.conversationKey,sourceMessageId:input.sourceMessageId,body:input.body})).digest('hex');
+    kind.validate();
+    const prepared=await kind.prepare();
+    const requestHash=createHmac('sha256',Buffer.from(env.CONFIG_KEY,'base64')).update(prepared.hashLabel+'\0'+JSON.stringify(prepared.hashValue)).digest('hex');
     const previous=await env.DB.prepare('SELECT * FROM whatsapp_outgoing WHERE request_id=?').bind(input.requestId).first();
     if(previous){attempted=true;need(previous.request_hash===requestHash,'Diese Versand-ID gehört bereits zu einem anderen Inhalt.',409);need(previous.send_state==='accepted','Dieser Versand ist noch offen oder unklar. Nicht erneut senden; zuerst den Versand prüfen.',409);return {ok:true,accepted:true,duplicate:true,outgoing:await deliveryView(env,previous),message:'Die Nachricht wurde bereits von Meta angenommen.'};}
     const {row,accessToken}=await loadCredentials();need(row.verified_at,'WhatsApp-Verbindung zuerst erfolgreich prüfen.',409);need(row.graph_version===row.graph_version.trim()&&/^v\d{1,3}\.\d{1,2}$/.test(row.graph_version),'Gespeicherte Graph-Version ist ungültig.',409);
     const context=await customerContext(env,input.conversationKey,row.phone_number_id,input.sourceMessageId);need(context,'Die gewählte Kundennachricht gehört nicht eindeutig zur aktuellen WhatsApp-Verbindung.',409);
-    const now=Date.now();need(context.lastCustomerAt<=now&&context.lastCustomerAt+DAY>now,'Kunde hat seit über 24 Std. nicht geschrieben. WhatsApp erlaubt freie Antworten erst wieder nach seiner nächsten Nachricht.',409);
+    const now=Date.now();kind.window(context.lastCustomerAt<=now&&context.lastCustomerAt+DAY>now);
     const reserved=await env.DB.prepare(`INSERT INTO whatsapp_outgoing(request_id,request_hash,conversation_key,source_message_id,phone_number_id,recipient_phone,body,created_at,send_state)
       SELECT ?,?,?,?,?,?,?,?,'pending' WHERE EXISTS(SELECT 1 FROM whatsapp_settings WHERE id=1 AND ${configMatch})
       AND NOT EXISTS(SELECT 1 FROM whatsapp_outgoing WHERE phone_number_id=? AND recipient_phone=? AND send_state IN ('pending','uncertain')) ON CONFLICT(request_id) DO NOTHING`)
-      .bind(input.requestId,requestHash,input.conversationKey,input.sourceMessageId,row.phone_number_id,context.recipient,input.body,now,...configValues(row),row.phone_number_id,context.recipient).run();
+      .bind(input.requestId,requestHash,input.conversationKey,input.sourceMessageId,row.phone_number_id,context.recipient,prepared.body,now,...configValues(row),row.phone_number_id,context.recipient).run();
     if(reserved.meta.changes!==1){const existing=await env.DB.prepare('SELECT request_id FROM whatsapp_outgoing WHERE request_id=?').bind(input.requestId).first();attempted=Boolean(existing);throw new AppError('Ein Versand ist bereits offen oder die Verbindung wurde geändert. Zuerst den Verlauf neu laden.',409);}
     attempted=true;
-    const config={phoneNumberId:row.phone_number_id,graphVersion:row.graph_version,accessToken},payload={messaging_product:'whatsapp',recipient_type:'individual',to:context.recipient,type:'text',text:{preview_url:false,body:input.body}};
+    const config={phoneNumberId:row.phone_number_id,graphVersion:row.graph_version,accessToken},payload=kind.payload(context.recipient);
     try{
       let result;
       if(env.WHATSAPP_ADAPTERS?.sendReply)result=await env.WHATSAPP_ADAPTERS.sendReply(config,payload);
@@ -120,7 +173,7 @@ export async function sendWhatsAppReply(env,input,synthetic,loadCredentials){
       const id=result?.messages?.[0]?.id;need(Array.isArray(result?.messages)&&result.messages.length===1&&providerId(id),'Meta hat keine gültige Nachrichten-ID bestätigt.',502);
       const saved=await env.DB.prepare("UPDATE whatsapp_outgoing SET send_state='accepted',provider_message_id=?,completed_at=? WHERE request_id=? AND send_state='pending'").bind(id,new Date().toISOString(),input.requestId).run();need(saved.meta.changes===1,'Die Versandbestätigung konnte nicht gespeichert werden.',502);
       const outgoing=await env.DB.prepare('SELECT * FROM whatsapp_outgoing WHERE request_id=?').bind(input.requestId).first();
-      return {ok:true,accepted:true,duplicate:false,outgoing:await deliveryView(env,outgoing),message:'Meta hat die Nachricht angenommen. Die Zustellung wird separat bestätigt.'};
+      return {ok:true,accepted:true,duplicate:false,outgoing:await deliveryView(env,outgoing),message:kind.accepted};
     }catch{
       await env.DB.prepare("UPDATE whatsapp_outgoing SET send_state='uncertain',completed_at=? WHERE request_id=? AND send_state='pending'").bind(new Date().toISOString(),input.requestId).run().catch(()=>{});
       throw new AppError('Der Versand konnte nicht eindeutig bestätigt werden. Der Versuch bleibt gespeichert und wird nicht automatisch wiederholt.',502);

@@ -674,3 +674,9 @@ dialog{box-shadow:0 20px 60px color-mix(in srgb,var(--shadow-ink) 17%,transparen
   .wa-chat .wa-media-download{display:inline-flex;align-items:center;min-height:44px}
 }
 .wa-chat .wa-reply-soon{color:var(--warn)}
+.wa-chat .wa-reopen{display:grid;gap:8px;margin:6px 0}
+.wa-chat .wa-reopen[hidden]{display:none}
+.wa-chat .wa-reopen .actions{display:flex;gap:8px;flex-wrap:wrap}
+.wa-chat .wa-reopen button{min-height:44px}
+.wa-chat .wa-reopen-preview{margin:0;padding:8px 10px;border-left:3px solid var(--line);white-space:pre-wrap;font-size:.92em}
+.whatsapp-reopen-settings{margin-top:18px}

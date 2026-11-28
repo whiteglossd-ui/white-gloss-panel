@@ -10,7 +10,7 @@ import {notifyOwner} from './push.mjs';
 import {serveWhatsAppMedia,storedWhatsAppMedia,readStoredWhatsAppOriginal,retainWhatsAppMedia} from './whatsapp-media.mjs';
 import {readLimitedPhoto} from './booking-photos.mjs';
 import {assertRecordOperation} from '../src/record-compat.mjs';
-import {whatsappReplySchema,customerReplyTime,deliveryStatements,replyAvailability,outgoingReplyViews,sendWhatsAppReply,WhatsAppReplyNotSentError} from './whatsapp-replies.mjs';
+import {whatsappReplySchema,customerReplyTime,deliveryStatements,replyAvailability,outgoingReplyViews,sendWhatsAppReply,sendWhatsAppReopen,reopenTemplate,saveReopenTemplate,WhatsAppReplyNotSentError} from './whatsapp-replies.mjs';
 import {whatsappDocumentSchema,eligibleWhatsAppDocument,whatsappDocumentView,whatsappDocumentSource,saveWhatsAppDocumentSource,importWhatsAppDocument,processWhatsAppDocumentQueue} from './whatsapp-documents.mjs';
 
 const ROOT='/api/whatsapp',WEBHOOK=ROOT+'/webhook';
@@ -318,7 +318,7 @@ async function markWhatsAppRead(env,synthetic,input){
 async function inbox(env,synthetic,conversationKey='',detailOnly=false){
   const row=await env.DB.prepare('SELECT * FROM whatsapp_settings WHERE id=1').first(),policy=reviewPolicy(env);
   await assertReviewSettings(env,row,policy);
-  const settings={...publicSettings(row),...(policy?{configured:true,reviewMode:true,reviewRecipient:policy.recipient}:{} )};
+  const settings={...publicSettings(row),...(policy?{configured:true,reviewMode:true,reviewRecipient:policy.recipient}:{reopenTemplate:await reopenTemplate(env)})};
   const conversations=policy?[]:await conversationList(env,synthetic,{key:detailOnly?conversationKey:'',limit:100});
   if(!policy&&!detailOnly&&conversationKey&&!conversations.some(item=>item.conversationKey===conversationKey)){
     conversations.push(...await conversationList(env,synthetic,{key:conversationKey}));
@@ -517,10 +517,12 @@ export async function handleWhatsApp(env,request,isOwner){
   if(request.method==='POST'&&path===ROOT+'/settings')return response(await saveSettings(env,await bodyJSON(request)));
   if(request.method==='POST'&&path===ROOT+'/check'){await bodyJSON(request);need(!synthetic,'Im Testbereich wird keine echte Verbindung abgerufen.',409);return response(await check(env));}
   if(request.method==='POST'&&path===ROOT+'/test-send')return response(await sendTest(env,await bodyJSON(request),synthetic));
-  if(request.method==='POST'&&path===ROOT+'/reply'){
-    try{return response(await sendWhatsAppReply(env,await bodyJSON(request),synthetic,()=>credentials(env,{outbound:true})));}
+  if(request.method==='POST'&&(path===ROOT+'/reply'||path===ROOT+'/reopen')){
+    const send=path===ROOT+'/reply'?sendWhatsAppReply:sendWhatsAppReopen;
+    try{return response(await send(env,await bodyJSON(request),synthetic,()=>credentials(env,{outbound:true})));}
     catch(error){if(error instanceof WhatsAppReplyNotSentError)return response({error:error.message,notSent:true},error.status);throw error;}
   }
+  if(request.method==='POST'&&path===ROOT+'/reopen-template'){need(!synthetic,'Im Testbereich wird keine Vorlage gespeichert.',409);return response(await saveReopenTemplate(env,await bodyJSON(request)));}
   if(request.method==='POST'&&path===ROOT+'/documents/source')return response(await saveWhatsAppDocumentSource(env,await bodyJSON(request),synthetic,await documentConfig(env)));
   if(request.method==='POST'&&path===ROOT+'/documents/import')return response(await importWhatsAppDocument(env,await bodyJSON(request),synthetic,()=>documentConfig(env)));
   if(request.method==='POST'&&path===ROOT+'/reply-suggestion')return response(await suggestWhatsAppReply(env,await bodyJSON(request,24000),synthetic));
