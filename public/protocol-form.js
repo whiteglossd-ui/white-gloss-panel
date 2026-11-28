@@ -23,7 +23,7 @@ export function protocolFormHTML({kind,protocol={},order,company,submitLabel='Sp
   <div class="sectiontitle">Zustand</div>
   <div class="grid2"><label>Verschmutzung innen<select name="soilingInside">${soilingLevels.map((label,i)=>`<option value="${i||''}" ${String(p.soilingInside??'')===String(i||'')?'selected':''}>${label||'—'}</option>`).join('')}</select></label><label>Verschmutzung außen<select name="soilingOutside">${soilingLevels.map((label,i)=>`<option value="${i||''}" ${String(p.soilingOutside??'')===String(i||'')?'selected':''}>${label||'—'}</option>`).join('')}</select></label></div>
   <label>Fahrzeugzustand / Schäden<textarea name="condition">${esc(p.condition)}</textarea></label>
-  <fieldset class="catalog-options"><legend>Checkliste</legend>${intakeChecks.map(([key,label])=>`<label class="check"><input type="checkbox" name="check-${key}" ${checklist[key]?'checked':''}>${esc(label)}</label>`).join('')}${input('Anmerkung zur Checkliste','checklistNote',p.checklistNote??'')}</fieldset>
+  <fieldset class="catalog-options quick-checklist"><legend>Checkliste</legend><div class="quick-checklist-head"><button type="button" class="smallbtn" data-check-all>Alle abhaken</button><small>Warnleuchten bitte einzeln prüfen.</small></div>${intakeChecks.map(([key,label])=>`<label class="check check-tile"><input type="checkbox" name="check-${key}" ${key===FINDING_CHECK?'data-check-finding':''} ${checklist[key]?'checked':''}>${esc(label)}</label>`).join('')}${input('Anmerkung zur Checkliste','checklistNote',p.checklistNote??'')}</fieldset>
   <div class="sectiontitle">Schäden und Vorschäden</div><p class="hint">Bereich in der Skizze antippen oder Schaden manuell hinzufügen.</p>
   <div class="damage-layout">${damageSketch((p.damages??[]).map(d=>d.area))}<div><div data-damages>${(p.damages??[]).map(damageRow).join('')}</div><button type="button" data-damage-add>Schaden hinzufügen</button></div></div>
   <div class="sectiontitle">Lackschichtdicke messen</div><p class="hint">Bis zu 5 Messwerte pro Bauteil in µm. Werkslack liegt meist bei etwa 80–180 µm.</p>
@@ -41,11 +41,17 @@ export function protocolFormHTML({kind,protocol={},order,company,submitLabel='Sp
   <div class="actions sectiongap">${submitLabel?`<button class="primary" type="submit" data-submit="save">${submitLabel}</button>`:''}${signLabel?`<button type="submit" data-submit="sign">${signLabel}</button>`:''}${remoteLabel?`<button type="submit" data-submit="remote">${remoteLabel}</button>`:''}</div>
   <div class="error" id="form-error"></div></form>`;
 }
+// „Alle abhaken“ setzt nur die Routinepunkte. Warnleuchten sind ein Befund und werden nie automatisch angehakt.
+const FINDING_CHECK='warningLights';
+const routineBoxes=form=>[...form.querySelectorAll('input[type=checkbox][name^="check-"]:not([data-check-finding]),input[type=checkbox][name="workComplete"]')];
+function checkAll(form,button){const boxes=routineBoxes(form);const done=boxes.length>0&&boxes.every(box=>box.checked);for(const box of boxes){box.checked=!done;box.dispatchEvent(new box.ownerDocument.defaultView.Event('change',{bubbles:true}));}}
 export function mountProtocolForm(form){
   if(!form)return;const damages=form.querySelector('[data-damages]'),rows=form.querySelector('[data-paint-rows]');
+  const allButton=form.querySelector('[data-check-all]'),syncAll=()=>{if(allButton){const boxes=routineBoxes(form);allButton.textContent=boxes.length&&boxes.every(box=>box.checked)?'Alle zurücksetzen':'Alle abhaken';}};syncAll();form.addEventListener('change',e=>{if(e.target.matches?.('input[type=checkbox]'))syncAll();});
   const mark=()=>{const areas=[...damages.querySelectorAll('[data-damage-area]')].map(s=>s.value);for(const zone of form.querySelectorAll('[data-zone]'))zone.classList.toggle('marked',areas.includes(zone.dataset.zone));};
   const addDamage=area=>{damages.insertAdjacentHTML('beforeend',damageRow({area}));mark();damages.lastElementChild.querySelector('[data-damage-kind]').focus();};
   form.addEventListener('click',e=>{
+    const all=e.target.closest('[data-check-all]');if(all){checkAll(form,all);return;}
     const zone=e.target.closest('[data-zone]');if(zone){addDamage(zone.dataset.zone);return;}
     if(e.target.closest('[data-damage-add]'))addDamage('');
     if(e.target.closest('[data-damage-remove]')){e.target.closest('[data-damage-row]').remove();mark();}

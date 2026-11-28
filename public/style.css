@@ -518,3 +518,32 @@ details>summary{cursor:pointer;min-height:44px;line-height:1.55;padding:10px 0;c
 .website-editor button,.website-publication-details>summary{min-height:44px}
 .website-editor .website-preview pre{padding:12px;border-radius:8px;background:var(--bg);font-size:12px;overflow-wrap:anywhere}
 @media(max-width:620px){.website-publication{padding:16px}.website-publication-heading{align-items:flex-start;flex-direction:column;gap:10px}.website-publication-grid{grid-template-columns:1fr;gap:10px}.website-publication-actions>button{flex:1 1 100%;white-space:normal}.website-preparation-issues li{grid-template-columns:1fr}.website-preparation-issues button{width:100%;white-space:normal}.website-editor .actions>button{flex:1 1 auto;white-space:normal}}
+/* Angebot & Termin: eine gemeinsame Speicherleiste statt einzelner Speichern-/Senden-Knöpfe. */
+.booking-savebar{position:sticky;z-index:6;bottom:calc(var(--savebar-offset,12px) + env(safe-area-inset-bottom,0px));margin-top:22px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:0 8px 24px color-mix(in srgb,var(--shadow-ink) 9%,transparent)}
+.booking-savebar-actions{display:flex;gap:10px}
+.booking-savebar-actions>button{flex:1 1 0;min-height:48px;margin:0;white-space:normal}
+.booking-savebar-actions>button.primary{flex-grow:1.6}
+.booking-savebar .hint{margin:8px 0 0;font-size:12px}
+.booking-savebar .error:empty{display:none}
+/* Arbeitsschritt: Ein-Klick-Status statt Auswahlfeld und Speichern. */
+.workflow-quick{display:grid;gap:10px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.workflow-quick-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px}
+.workflow-quick-head small{color:var(--muted);font-size:12px}
+.workflow-quick-actions{display:flex;flex-wrap:wrap;gap:8px}
+.workflow-quick-actions>button{min-height:44px;margin:0}
+.workflow-quick details>summary{min-height:44px;display:flex;align-items:center;color:var(--muted);font-size:12px;cursor:pointer}
+/* Checkliste: große Abhak-Flächen und „Alle abhaken“. */
+.quick-checklist-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:4px 0 8px}
+.quick-checklist-head>button{min-height:44px;margin:0}
+.quick-checklist-head small{color:var(--muted);font-size:12px}
+.quick-checklist label.check-tile{display:flex;align-items:center;gap:12px;min-height:48px;margin:0 0 6px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);cursor:pointer}
+.quick-checklist label.check-tile input{width:22px;height:22px;flex:0 0 22px;margin:0}
+.quick-checklist label.check-tile:has(input:checked){border-color:var(--blue);background:var(--pale)}
+@media(max-width:760px){
+  :root{--savebar-offset:calc(var(--dock-height) + 10px)}
+  .booking-savebar{padding:10px}
+  .booking-savebar-actions{flex-direction:column-reverse}
+  .booking-savebar-actions>button{flex:none;width:100%}
+  .workflow-quick-actions>button{flex:1 1 auto}
+}
+body:has(.vo-dock:not([hidden])) .booking-savebar{bottom:calc(88px + env(safe-area-inset-bottom,0px))}
