@@ -87,7 +87,7 @@ export async function replyAvailability(env,settings,key,synthetic,review){
   Object.assign(result,{recipient:context.recipient,sourceMessageId:context.sourceMessageId,windowExpiresAt:context.windowExpiresAt});
   const unresolved=await env.DB.prepare("SELECT request_id FROM whatsapp_outgoing WHERE phone_number_id=? AND recipient_phone=? AND send_state IN ('pending','uncertain') LIMIT 1").bind(settings.phone_number_id,context.recipient).first();
   if(unresolved)return {...result,reason:'Ein vorheriger Versand ist noch offen oder unklar. Zuerst den Versand prüfen; es wird nicht erneut gesendet.'};
-  if(context.lastCustomerAt>Date.now()||context.lastCustomerAt+DAY<=Date.now())return {...result,reason:'Das 24-Stunden-Antwortfenster ist geschlossen. Eine genehmigte Vorlage oder eine neue Kundennachricht ist erforderlich.'};
+  if(context.lastCustomerAt>Date.now()||context.lastCustomerAt+DAY<=Date.now())return {...result,reason:'Kunde hat seit über 24 Std. nicht geschrieben. WhatsApp erlaubt freie Antworten erst wieder nach seiner nächsten Nachricht.'};
   return {...result,allowed:true,reason:'Direkte Antwort innerhalb von 24 Stunden nach der letzten Kundennachricht.'};
 }
 
@@ -105,7 +105,7 @@ export async function sendWhatsAppReply(env,input,synthetic,loadCredentials){
     if(previous){attempted=true;need(previous.request_hash===requestHash,'Diese Versand-ID gehört bereits zu einem anderen Inhalt.',409);need(previous.send_state==='accepted','Dieser Versand ist noch offen oder unklar. Nicht erneut senden; zuerst den Versand prüfen.',409);return {ok:true,accepted:true,duplicate:true,outgoing:await deliveryView(env,previous),message:'Die Nachricht wurde bereits von Meta angenommen.'};}
     const {row,accessToken}=await loadCredentials();need(row.verified_at,'WhatsApp-Verbindung zuerst erfolgreich prüfen.',409);need(row.graph_version===row.graph_version.trim()&&/^v\d{1,3}\.\d{1,2}$/.test(row.graph_version),'Gespeicherte Graph-Version ist ungültig.',409);
     const context=await customerContext(env,input.conversationKey,row.phone_number_id,input.sourceMessageId);need(context,'Die gewählte Kundennachricht gehört nicht eindeutig zur aktuellen WhatsApp-Verbindung.',409);
-    const now=Date.now();need(context.lastCustomerAt<=now&&context.lastCustomerAt+DAY>now,'Das 24-Stunden-Antwortfenster ist geschlossen. Eine genehmigte Vorlage oder eine neue Kundennachricht ist erforderlich.',409);
+    const now=Date.now();need(context.lastCustomerAt<=now&&context.lastCustomerAt+DAY>now,'Kunde hat seit über 24 Std. nicht geschrieben. WhatsApp erlaubt freie Antworten erst wieder nach seiner nächsten Nachricht.',409);
     const reserved=await env.DB.prepare(`INSERT INTO whatsapp_outgoing(request_id,request_hash,conversation_key,source_message_id,phone_number_id,recipient_phone,body,created_at,send_state)
       SELECT ?,?,?,?,?,?,?,?,'pending' WHERE EXISTS(SELECT 1 FROM whatsapp_settings WHERE id=1 AND ${configMatch})
       AND NOT EXISTS(SELECT 1 FROM whatsapp_outgoing WHERE phone_number_id=? AND recipient_phone=? AND send_state IN ('pending','uncertain')) ON CONFLICT(request_id) DO NOTHING`)

@@ -673,3 +673,4 @@ dialog{box-shadow:0 20px 60px color-mix(in srgb,var(--shadow-ink) 17%,transparen
   .ai-menu-toggle,.ai-undo{min-height:44px}
   .wa-chat .wa-media-download{display:inline-flex;align-items:center;min-height:44px}
 }
+.wa-chat .wa-reply-soon{color:var(--warn)}
