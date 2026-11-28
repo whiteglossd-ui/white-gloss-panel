@@ -243,3 +243,23 @@ test('unmatched early statuses are capped while later statuses for a known own m
   const view=await f.receive(),body=replyInput(view);assert.equal((await f.call('/api/whatsapp/reply',body)).status,200);assert.equal((await outgoing(f,body.conversationKey,body.requestId)).deliveryStatus,'accepted');
   assert.equal((await f.webhook(statusPayload({id:'wamid.synthetic.accepted.after-cap',status:'read'}))).status,200);assert.equal((await outgoing(f,body.conversationKey,body.requestId)).deliveryStatus,'read');assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM whatsapp_delivery_events').first()).n,1001);assert.equal(f.sends.length,1);
 });
+
+test('closed window offers the saved template; it sends type template once and never while the window is open',async t=>{
+  const f=await fixture(t),timestamp=stamp(),view=await f.receive({timestamp}),key=replyInput(view).conversationKey;
+  const reopen=()=>({requestId:randomUUID(),conversationKey:key,sourceMessageId:view.reply.sourceMessageId,confirmed:true});
+  await assertDenied(f,{name:'Kontakt Neu',language:'de',preview:''},400,'/api/whatsapp/reopen-template');
+  await assertDenied(f,{name:'kontakt_neu',language:'deutsch',preview:''},400,'/api/whatsapp/reopen-template');
+  assert.equal((await f.call('/api/whatsapp/reopen-template',{name:'kontakt_neu',language:'de',preview:'Hallo, hier ist White Gloss.'})).status,200);
+  assert.deepEqual((await f.view()).settings.reopenTemplate,{name:'kontakt_neu',language:'de',preview:'Hallo, hier ist White Gloss.'});
+  assert.equal((await f.view(key)).reply.reopen,undefined);
+  const open=await assertDenied(f,reopen(),409,'/api/whatsapp/reopen');assert.equal((await open.json()).notSent,true);assert.equal(f.sends.length,0);
+  const expiredAt=Number(timestamp)*1000+day;t.mock.method(Date,'now',()=>expiredAt);await f.env.DB.prepare('UPDATE auth_sessions SET last_at=?,expires_at=?').bind(expiredAt,expiredAt+day).run();
+  const closed=await f.view(key);assert.equal(closed.reply.allowed,false);assert.equal(closed.reply.reopen.name,'kontakt_neu');
+  await assertDenied(f,{...reopen(),body:'Freitext'},null,'/api/whatsapp/reopen');assert.equal(f.sends.length,0);
+  const body=reopen(),response=await f.call('/api/whatsapp/reopen',body),result=await response.json();assert.equal(response.status,200,JSON.stringify(result));
+  assert.equal(f.sends.length,1);assert.deepEqual(f.sends[0].payload,{messaging_product:'whatsapp',recipient_type:'individual',to:'+'+sender,type:'template',template:{name:'kontakt_neu',language:{code:'de'}}});
+  assert.equal(result.outgoing.body,'Hallo, hier ist White Gloss.');
+  const replay=await f.call('/api/whatsapp/reopen',body);assert.equal((await replay.json()).duplicate,true);assert.equal(f.sends.length,1);
+  assert.equal((await f.call('/api/whatsapp/reopen-template',{name:'',language:'',preview:''})).status,200);
+  const cleared=await f.view(key);assert.equal(cleared.reply.reopen,undefined);await assertDenied(f,reopen(),409,'/api/whatsapp/reopen');assert.equal(f.sends.length,1);
+});

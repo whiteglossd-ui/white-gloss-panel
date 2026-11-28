@@ -6,14 +6,15 @@ import {mountWhatsApp} from '../public/whatsapp.js';
 const sourceMessageId='10000000-0000-4000-8000-000000000001';
 const recipient='+491700000000';
 function outgoing(payload,extra={}){return {id:payload.requestId,requestId:payload.requestId,direction:'outgoing',body:payload.body,sentAt:new Date().toISOString(),messageType:'text',hasMedia:false,sendState:'accepted',deliveryStatus:'accepted',deliveryErrorCode:null,...extra};}
-async function fixture(t,{synthetic=false,reviewMode=false,allowed=true,send,onDisplayed}={}){
+async function fixture(t,{synthetic=false,reviewMode=false,allowed=true,send,onDisplayed,reply={}}={}){
   const dom=new JSDOM('<main id="root"></main>',{url:'https://panel.example.invalid'}),w=dom.window,calls=[];
-  const server={messages:{one:[],two:[]},reply:{allowed,reason:allowed?'Antwort innerhalb von 24 Stunden möglich.':'Das 24-Stunden-Antwortfenster ist geschlossen.',windowExpiresAt:new Date(Date.now()+3600000).toISOString(),recipient,sourceMessageId}};
+  const server={messages:{one:[],two:[]},reply:{allowed,reason:allowed?'Antwort innerhalb von 24 Stunden möglich.':'Das 24-Stunden-Antwortfenster ist geschlossen.',windowExpiresAt:new Date(Date.now()+3600000).toISOString(),recipient,sourceMessageId,...reply}};
   const conversations=['one','two'].map((key,index)=>({conversationKey:key,profileName:'Kunde '+index,senderPhone:recipient,lastReceivedAt:new Date().toISOString(),lastBody:'Anfrage',matches:[],orderIds:[]}));
   const previous=new Map();
   for(const [name,value] of Object.entries({window:w,document:w.document,location:w.location,FormData:w.FormData,fetch:async(url,options={})=>{
     const payload=options.body?JSON.parse(options.body):undefined;calls.push({url,payload});
     if(url==='/api/whatsapp/reply-suggestion'||url==='/api/assistant/rewrite')return Response.json({ok:true,text:'KI-Entwurf: '+(payload.style??payload.mode)+' / '+(payload.draft??payload.text)});
+    if(url==='/api/whatsapp/reopen'){const message=outgoing({...payload,body:server.reply.reopen.preview});server.messages[payload.conversationKey].push(message);return Response.json({ok:true,accepted:true,duplicate:false,outgoing:message,message:'Vorlage angenommen.'});}
     if(url==='/api/whatsapp/reply'){
       if(send)return send(payload,server);
       const message=outgoing(payload);server.messages[payload.conversationKey].push(message);return Response.json({ok:true,accepted:true,duplicate:false,outgoing:message,message:'Von Meta angenommen.'});
@@ -173,4 +174,24 @@ test('AI suggestion and text improvement only fill the draft, can be undone and 
 test('AI tools are inert in the synthetic area',async t=>{
   const f=await fixture(t,{synthetic:true});
   assert.equal(f.$('[data-ai-suggest]'),null);assert.equal(f.calls.some(call=>/suggestion|rewrite/.test(call.url)),false);
+});
+
+test('24-hour hint stays hidden while replying is open and shows a countdown only in the last two hours',async t=>{
+  const open=await fixture(t,{reply:{windowExpiresAt:new Date(Date.now()+10*3600000).toISOString()}});
+  assert.equal(open.$('.wa-reply-info'),null);assert.equal(open.$('.wa-reopen').hidden,true);
+  open.type('Hallo');assert.equal(open.$('.wa-reply-info'),null);
+});
+test('countdown appears shortly before the window closes',async t=>{
+  const f=await fixture(t);assert.match(f.$('.wa-reply-info').textContent,/^Noch (1 Std\. 0 Min\.|60 Min\.|59 Min\.) frei antworten\.$/);
+});
+test('closed window offers the template only after a second confirming tap',async t=>{
+  const f=await fixture(t,{allowed:false,reply:{reason:'Kunde hat seit über 24 Std. nicht geschrieben.',reopen:{name:'kontakt_neu',language:'de',preview:'Hallo, hier ist White Gloss.'}}});
+  const reopenCalls=()=>f.calls.filter(call=>call.url==='/api/whatsapp/reopen');
+  assert.match(f.$('.wa-reply-info').textContent,/24 Std/);assert.equal(f.$('#whatsapp-reply-form textarea').readOnly,true);
+  await f.click('[data-wa-reopen]');assert.equal(reopenCalls().length,0);assert.match(f.$('.wa-reopen').textContent,/\+491700000000/);
+  await f.click('[data-wa-reopen-cancel]');assert.ok(f.$('[data-wa-reopen]'));assert.equal(reopenCalls().length,0);
+  await f.click('[data-wa-reopen]');await f.click('[data-wa-reopen-send]');
+  assert.equal(reopenCalls().length,1);const payload=reopenCalls()[0].payload;
+  assert.deepEqual(Object.keys(payload).sort(),['confirmed','conversationKey','requestId','sourceMessageId']);assert.equal(payload.conversationKey,'one');assert.equal(payload.sourceMessageId,sourceMessageId);
+  assert.match(f.root.textContent,/Hallo, hier ist White Gloss\./);
 });
