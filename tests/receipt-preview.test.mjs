@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
-import {openReceiptPreview} from '../public/receipt-preview.js';
+import {openReceiptPreview,validateDocumentUrl} from '../public/receipt-preview.js';
 const path='/api/accounting/document/00000000-0000-4000-8000-000000000001',tick=()=>new Promise(resolve=>setTimeout(resolve,0));
 function fixture(t,{pdfViewer=false}={}){
  const dom=new JSDOM('<main><button id="open">Original öffnen</button></main>',{url:'https://panel.example.invalid/#finance-receipts'}),w=dom.window;
@@ -32,7 +32,7 @@ test('PDF preview uses the authenticated same-origin URL and aborts on close',t=
  assert.equal(options.url,path+'?test=true');assert.equal(options.signal.aborted,false);f.dialog().querySelector('[data-receipt-close]').click();assert.equal(options.signal.aborted,true);
 });
 test('untrusted URLs, arbitrary paths and unsupported types cannot become a receipt viewer',t=>{
- const f=fixture(t);for(const url of ['https://evil.invalid'+path,'//evil.invalid'+path,'javascript:alert(1)','/api/settings',path+'?redirect=https://evil.invalid',path+'#script'])assert.throws(()=>f.open({url}),/Belegadresse/);
+ const f=fixture(t);for(const url of ['https://evil.invalid'+path,'//evil.invalid'+path,'javascript:alert(1)','/api/settings',path+'?redirect=https://evil.invalid',path+'#script'])assert.throws(()=>f.open({url}),/Dokumentadresse/);
  assert.throws(()=>f.open({mime:'text/html'}),/Dateiformat/);assert.equal(f.dialog(),null);
 });
 test('image failures remain recoverable and filenames are text, not markup',t=>{
@@ -42,4 +42,14 @@ test('image failures remain recoverable and filenames are text, not markup',t=>{
 test('opening another receipt releases the previous media and dialog',t=>{
  const f=fixture(t);f.open();const previous=f.dialog(),image=previous.querySelector('img');f.open({name:'Zweiter Beleg.png'});
  assert.equal(previous.isConnected,false);assert.equal(image.hasAttribute('src'),false);assert.equal(f.w.document.querySelectorAll('.receipt-preview').length,1);assert.equal(f.dialog().querySelector('h2').textContent,'Zweiter Beleg.png');
+});
+
+test('document previews accept scoped file and generated PDF routes',t=>{
+ const f=fixture(t),id=path.split('/').pop();
+ for(const url of ['/api/asset/'+id,'/api/portal/business/photo/'+id,'/api/chats/t/'+id+'/file/'+id,'/api/kundenchat/'+'a'.repeat(64)+'/file/'+id,'/api/whatsapp/media/'+id+'?test=true','/api/invoice/pdf?id='+id,'/api/protocol/pdf?kind=intake&id='+id]){
+   const checked=validateDocumentUrl(url);assert.equal(checked.origin,f.w.location.origin);assert.equal(checked.pathname+checked.search,url);
+ }
+ for(const url of ['/api/asset/'+id+'?id='+id,'/api/invoice/pdf','/api/protocol/pdf?id='+id+'&kind=other','/api/invoice/pdf?id='+id+'&id='+id,'/api/chats/t/'+id+'/file/other','/api/kundenchat/invalid/file/'+id]){
+   assert.throws(()=>validateDocumentUrl(url),/Dokumentadresse/);
+ }
 });

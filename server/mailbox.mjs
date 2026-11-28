@@ -4,7 +4,7 @@ import {mailOrderSchema,mailOrderTarget,guardMailOrder,mailOrderStatement} from 
 import {createHash,randomUUID} from 'node:crypto';
 import {protect,unprotect} from '../src/worker.mjs';
 import {AppError,need,text} from '../src/domain.mjs';
-import {mailCenterSchema,centerData,changeState,createFolder,deleteFolder,saveNote,deleteNote,saveTask,setTaskDone,deleteTask,saveDraft,deleteDraft,crmLinks,threadMessages,suggestReply,listQuery,listMessages,folderCounts,crmHints,resolveAttachments,storeUpload,deleteUpload,pruneUploads,ATTACHMENT_LIMITS} from './mailbox-center.mjs';
+import {SAVED_MAIL_UPLOADS,mailCenterSchema,centerData,changeState,createFolder,deleteFolder,saveNote,deleteNote,saveTask,setTaskDone,deleteTask,saveDraft,deleteDraft,crmLinks,threadMessages,suggestReply,listQuery,listMessages,folderCounts,crmHints,resolveAttachments,storeUpload,deleteUpload,pruneUploads,ATTACHMENT_LIMITS} from './mailbox-center.mjs';
 import {MAIL_CATEGORIES,mailCategoryCounts} from './mail-categories.mjs';
 import {financialMailAttachment} from './mail-finance.mjs';
 import {classifyPendingMail} from './mail-ai.mjs';
@@ -367,7 +367,7 @@ export async function handleMailbox(env,request,isOwner){
   if(request.method==='GET'&&view){need(UUID.test(view[1]),'E-Mail nicht gefunden.',404);return messageDocument(env,view[1],synthetic,url.searchParams.get('images')==='1');}
   if(request.method==='GET'&&path.startsWith(ROOT+'/message/')){const id=path.slice((ROOT+'/message/').length);need(UUID.test(id),'E-Mail nicht gefunden.',404);return response(await messageDetail(env,id,synthetic));}
   if(request.method==='GET'&&path.startsWith(ROOT+'/attachment/')){
-    const id=path.slice((ROOT+'/attachment/').length);need(UUID.test(id),'Anhang nicht gefunden.',404);const row=await env.DB.prepare('SELECT a.* FROM mail_attachments a JOIN mail_messages m ON m.id=a.message_id WHERE a.id=? AND a.archived=1 AND m.synthetic=?').bind(id,synthetic).first();need(row,'Anhang nicht gefunden oder nicht unterstützt.',404);
+    const id=path.slice((ROOT+'/attachment/').length);need(UUID.test(id),'Anhang nicht gefunden.',404);const row=await env.DB.prepare(`SELECT a.filename,a.mime,a.sha256 FROM mail_attachments a JOIN mail_messages m ON m.id=a.message_id WHERE a.id=? AND a.archived=1 AND m.synthetic=? UNION ALL SELECT u.filename,u.mime,u.sha256 FROM (${SAVED_MAIL_UPLOADS}) u WHERE u.id=? AND u.synthetic=? LIMIT 1`).bind(id,synthetic,id,synthetic).first();need(row,'Anhang nicht gefunden oder nicht unterstützt.',404);
     const file=await env.BUCKET.get(id);need(file&&hash(file.body)===row.sha256,'Anhang nicht verfügbar oder Integritätsprüfung fehlgeschlagen.',503);
     return new Response(file.body,{headers:{'Content-Type':row.mime,'Content-Disposition':(url.searchParams.get('download')==='1'?'attachment':'inline')+"; filename=\"Anhang\"; filename*=UTF-8''"+encodeURIComponent(row.filename),'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
   }

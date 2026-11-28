@@ -1,6 +1,6 @@
 import {esc} from './chat-ui.js';
 import {mountPanelThread,setBadge} from './chat-inbox.js';
-import {mountWhatsApp} from './whatsapp.js';
+import {mountWhatsApp,whatsappPreview} from './whatsapp.js';
 
 const dates=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',dateStyle:'medium',timeStyle:'short'});
 const timestamp=value=>Date.parse(value??'')||0;
@@ -16,7 +16,7 @@ export function combineInboxData({chats,whatsapp}){
     items.push({
       channel:'WhatsApp',kind:'whatsapp',id:conversation.conversationKey,name:conversation.profileName||conversation.senderPhone||'Unbekannter Absender',
       description:conversation.profileName?conversation.senderPhone:'',
-      preview:(conversation.lastDirection==='outgoing'?'Du: ':'')+(conversation.lastBody||'Anhang oder andere Nachricht'),
+      preview:(conversation.lastDirection==='outgoing'?'Du: ':'')+whatsappPreview(conversation.lastMessageType,conversation.lastBody,conversation.lastMediaName),
       at:conversation.lastAt||conversation.lastReceivedAt,unreadCount:Number(conversation.unread)||0,href:'#whatsapp='+encodeURIComponent(conversation.conversationKey)
     });
   }

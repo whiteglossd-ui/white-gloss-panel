@@ -230,3 +230,21 @@ test('opening a capped WhatsApp transcript acknowledges its entire snapshot and 
   assert.equal(next.readThroughId,ids[502]);assert.equal((await read(next.readThroughId)).unread,0);
   assert.equal((await (await f.call('/api/whatsapp?detail=true&conversation='+key)).json()).readThroughId,null);
 });
+
+test('WhatsApp attributes emoji reactions to the referenced message and handles replacement and removal',async t=>{
+  const f=await fixture(t);await configure(f);
+  assert.equal((await f.webhook(payload('wamid.target','Heute 😊'))).status,200);
+  const latest=async()=> (await (await f.call('/api/whatsapp?conversation=015123456789')).json()).messages;
+  async function react(id,emoji,target='wamid.target'){
+    const value=payload(id),message=value.entry[0].changes[0].value.messages[0];
+    message.type='reaction';message.reaction={message_id:target,emoji};delete message.text;
+    assert.equal((await f.webhook(value)).status,200);
+  }
+  await react('wamid.1','👍🏽');
+  let messages=await latest();assert.equal(messages.length,1);
+  assert.equal(messages[0].body,'Heute 😊');assert.equal(messages[0].reaction,'👍🏽');
+  await react('wamid.2','❤️');assert.equal((await latest())[0].reaction,'❤️');
+  await react('wamid.3','');assert.equal((await latest())[0].reaction,'');
+  await react('wamid.4','🎉','wamid.outside-window');
+  messages=await latest();assert.equal(messages[1].messageType,'reaction');assert.equal(messages[1].body,'🎉');
+});

@@ -200,6 +200,13 @@ export async function saveTask(env,input,synthetic){
 export async function setTaskDone(env,input,synthetic){need(UUID.test(input.id??''),'Aufgabe nicht gefunden.',404);const old=await env.DB.prepare('SELECT id FROM mail_tasks WHERE id=? AND synthetic=?').bind(input.id,synthetic).first();need(old,'Aufgabe nicht gefunden.',404);await env.DB.prepare('UPDATE mail_tasks SET done=?,updated_at=?,reminder_claim=NULL WHERE id=? AND synthetic=?').bind(input.done===true?1:0,new Date().toISOString(),input.id,synthetic).run();return {ok:true};}
 export async function deleteTask(env,input,synthetic){need(UUID.test(input.id??''),'Aufgabe nicht gefunden.',404);await env.DB.prepare('DELETE FROM mail_tasks WHERE id=? AND synthetic=?').bind(input.id,synthetic).run();return {ok:true};}
 
+// A saved E-Mail draft may refer to a prepared upload or to an already archived
+// mail attachment. Only the former adds a new original to the catalog.
+export const SAVED_MAIL_UPLOADS = `SELECT d.id draftId,d.order_id orderId,u.*
+  FROM mail_drafts d JOIN json_each(d.attachments_json) item
+  JOIN mail_uploads u ON u.id=json_extract(item.value,'$.id') AND u.synthetic=d.synthetic
+  WHERE json_extract(item.value,'$.source')='upload'`;
+
 // Anhänge: eigene Uploads oder bereits archivierte Anhänge (Weiterleiten, erneuter Versand).
 export async function resolveAttachments(env,input,synthetic){
   const ids=Array.isArray(input)?input.map(item=>text(typeof item==='string'?item:item?.id,36)):[];need(ids.length<=ATTACHMENT_LIMITS.files,`Höchstens ${ATTACHMENT_LIMITS.files} Anhänge pro E-Mail.`);

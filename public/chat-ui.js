@@ -1,6 +1,9 @@
 // Gemeinsame Chatansicht für die Kundenseite und das Panel.
 // Nachrichten werden als DOM-Knoten aufgebaut (kein innerHTML für Inhalte), Bilder vor dem
 // Hochladen im Browser verkleinert, neue Nachrichten über wartende Abfragen live geladen.
+import {mountEmojiPicker} from './chat-emoji.js';
+import {openReceiptPreview,validateDocumentUrl} from './receipt-preview.js';
+
 const timeFormat=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',hour:'2-digit',minute:'2-digit'});
 const dayFormat=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',weekday:'short',day:'numeric',month:'short',year:'numeric'});
 const dayKey=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'});
@@ -47,7 +50,13 @@ async function decodeImage(file){
   return {width:image.naturalWidth,height:image.naturalHeight,source:image};
 }
 async function prepareFile(file){
-  const type=(file.type||'').toLowerCase();
+  // Mobile pickers can omit the MIME type. The server verifies every uploaded file signature.
+  let type=(file.type||'').toLowerCase();
+  if(!type||type==='application/octet-stream'){
+    const extension=file.name.split('.').at(-1).toLowerCase();
+    const byExtension={pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',heic:'image/heic',heif:'image/heif',gif:'image/gif',avif:'image/avif',mp4:'video/mp4',mov:'video/quicktime'};
+    if(Object.hasOwn(byExtension,extension))type=byExtension[extension];
+  }
   if(type.startsWith('image/')){
     try{
       const bitmap=await decodeImage(file),source=bitmap.source??bitmap;
@@ -85,6 +94,7 @@ export function mountConversation(root,options){
       <p class="chat-error" role="alert"></p>
       <div class="chat-inputrow">
         <label class="chat-attach" title="Foto, Video oder PDF anhängen">${svg(chatIcons.attach)}<span class="sr-only">Foto, Video oder PDF anhängen</span><input class="sr-only" type="file" multiple accept="image/*,video/mp4,video/quicktime,application/pdf"></label>
+        <span data-chat-emoji></span>
         <textarea rows="1" maxlength="4000" placeholder="Nachricht schreiben" aria-label="Nachricht" enterkeyhint="send" autocomplete="off"></textarea>
         <button type="submit" class="chat-send" aria-label="Senden">${svg(chatIcons.send)}</button>
       </div>
@@ -93,6 +103,7 @@ export function mountConversation(root,options){
   </div>`;
   const $=selector=>root.querySelector(selector);
   const scroll=$('.chat-scroll'),list=$('.chat-list'),emptyState=$('.chat-empty'),form=$('.chat-composer'),textarea=$('textarea'),fileInput=$('input[type=file]'),pendingBox=$('.chat-pending'),errorBox=$('.chat-error'),banner=$('.chat-banner'),lightbox=$('.chat-lightbox');
+  mountEmojiPicker($('[data-chat-emoji]'),textarea);
   if(options.header)$('.chat-head-slot').replaceWith(options.header);else $('.chat-head-slot').remove();
   emptyState.textContent=options.emptyText;
   const messages=new Map(),nodes=new Map(),outbox=[],listeners=new AbortController(),bound={signal:listeners.signal};
@@ -106,14 +117,34 @@ export function mountConversation(root,options){
   function showError(message){errorBox.textContent=message??'';}
 
   function fileNode(file,stick){
+    let url;
+    try{const original=validateDocumentUrl(file.url);url=original.pathname+original.search;}
+    catch{return el('span','chat-file',file.name+' · Datei nicht verfügbar');}
+    const link=el('a','chat-file');
+    link.href=url;link.download=file.name;link.innerHTML=svg(chatIcons.file);
+    const label=el('span');label.append(el('strong','',file.name));
+    const info=el('small','',(file.mime==='application/pdf'?'PDF':'Datei')+' · '+formatBytes(file.size));label.append(info);link.append(label);
+    function unavailable(media){
+      info.textContent='Vorschau nicht verfügbar · Herunterladen';
+      media.replaceWith(link);
+    }
     if(file.mime.startsWith('image/')){
-      const button=el('button','chat-image');button.type='button';button.dataset.full=file.url;button.setAttribute('aria-label','Bild vergrößern: '+file.name);
-      const image=el('img');image.src=file.url;image.alt=file.name;image.loading='lazy';image.decoding='async';
+      const button=el('button','chat-image');button.type='button';button.dataset.full=url;button.setAttribute('aria-label','Bild vergrößern: '+file.name);
+      const image=el('img');image.src=url;image.alt=file.name;image.loading='lazy';image.decoding='async';
+      image.addEventListener('error',()=>unavailable(button),{once:true});
       image.addEventListener('load',()=>{if(stick())toBottom();},{once:true});button.append(image);return button;
     }
-    if(file.mime.startsWith('video/')){const video=el('video','chat-video');video.controls=true;video.preload='metadata';video.setAttribute('playsinline','');video.src=file.url;return video;}
-    const link=el('a','chat-file');link.href=file.url;link.target='_blank';link.rel='noopener';link.innerHTML=svg(chatIcons.file);
-    const label=el('span');label.append(el('strong','',file.name),el('small','',(file.mime==='application/pdf'?'PDF':'Datei')+' · '+formatBytes(file.size)));link.append(label);return link;
+    if(file.mime.startsWith('video/')){
+      const video=el('video','chat-video');video.controls=true;video.preload='metadata';video.setAttribute('playsinline','');video.setAttribute('aria-label',file.name);
+      video.addEventListener('error',()=>unavailable(video),{once:true});video.src=url;return video;
+    }
+    if(file.mime==='application/pdf')link.addEventListener('click',event=>{
+      if(event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+      try{openReceiptPreview({url:file.url,mime:file.mime,name:file.name,opener:link,sourceRoot:root});}
+      catch{return;} // Browsers without dialog support retain the original download link.
+      event.preventDefault();
+    });
+    return link;
   }
   function bubble(message,local=null){
     const item=el('li','chat-msg '+(message.sender===mine?'mine':'theirs'));

@@ -2,6 +2,7 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {need,text} from '../src/domain.mjs';
 import {readLimitedPhoto} from './booking-photos.mjs';
+import {storedWhatsAppMedia} from './whatsapp-media.mjs';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX=12*1024*1024;
@@ -42,6 +43,12 @@ export async function queueAutomaticWhatsAppDocuments(env,config){
 }
 function fingerprint(config){return hash(JSON.stringify([config.phoneNumberId,config.graphVersion,config.accessToken]));}
 async function download(env,message,config){
+  const stored=await storedWhatsAppMedia(env,message.id);
+  if(stored){
+    need(stored.size<=MAX,'INVALID_FILE',413);
+    const object=await env.BUCKET.get(stored.id);
+    if(object)return {mime:stored.mime,bytes:object.body};
+  }
   if(env.WHATSAPP_ADAPTERS?.downloadDocument)return env.WHATSAPP_ADAPTERS.downloadDocument(config,message.media_id);
   need(!message.synthetic,'Im Testbereich wird kein echtes WhatsApp-Dokument abgerufen.',409);
   const metadataResponse=await fetch(`https://graph.facebook.com/${config.graphVersion}/${encodeURIComponent(message.media_id)}`,{headers:{Authorization:'Bearer '+config.accessToken},redirect:'manual',signal:AbortSignal.timeout(15000)});

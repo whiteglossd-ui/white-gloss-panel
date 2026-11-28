@@ -31,6 +31,7 @@ die Rollen bleiben Betreiber, Kunde und Steuerberater.
 | V8 | „Nächster Schritt“ an einer Stelle führen, ungenutzte `premium.*`/`agency.css` entfernen | Mittel | ungenutzte Dateien entfernt; Releaseprüfung auf aktive Paneldateien umgestellt |
 | V2 | Auftragsdetail mit einer statt zwei Navigationen (Ablaufschritte und Reiter zusammenführen) | Hoch | eine gemeinsame Tab-Leiste; Angebot und Termin liegen im selben Bereich |
 | V3 | WhatsApp und Panelchat unter „Nachrichten“ bündeln | Hoch | Desktop und Handy zeigen beide Kanäle in einer Liste mit Ungelesenfilter und Antworten im Gespräch. Geräte-Push öffnet die Unterhaltung. E-Mails liegen im [Communication Center](Communication-Center.md). |
+| V16 | Fotos, Emojis und Dateien im Gespräch anzeigen und Dokumente zentral zuordnen | Hoch | Unter „Dokumente“ findet der Betreiber auch ältere Dateien. Die automatische Zuordnung berücksichtigt vorhandene Auftragsbezüge. Der Betreiber kann die Inhaltsauswertung für PDF- und Bilddateien verwalten und Zuordnungen korrigieren. |
 | V5 | Navigation straffen: gefilterte Auftragslisten zusammenführen | Mittel | umgesetzt: Anfragen, Laufend und Abgeschlossen filtern dieselbe Auftragsliste; Anfragealter sichtbar |
 | V7 | Übersicht fälliger Mahnstufen | Mittel | auf `sandbox/ki-assistent` umgesetzt; Prüfung und Veröffentlichung offen |
 | V6 | Offene Angebote nachfassen (Liste, Erinnerung nur mit Versandfreigabe) | Mittel | Liste und ausdrückliche einmalige Betreiber-Erinnerung auf `sandbox/ki-assistent` umgesetzt; Prüfung und Veröffentlichung offen |

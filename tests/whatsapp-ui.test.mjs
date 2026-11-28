@@ -18,14 +18,35 @@ test('WhatsApp UI requires AI release, keeps fields editable and creates only a 
   t.after(()=>env.DB.close());const app=await createApplication(env),raw=randomBytes(32).toString('hex'),cookie='__Host-wg-session='+raw;await env.DB.prepare('INSERT INTO auth_sessions VALUES(?,?,?,?)').bind(digest(raw),owner,Date.now()+3600000,Date.now()).run();
   const call=(path,body)=>app.fetch(new Request(origin+path,{method:body===undefined?'GET':'POST',headers:{origin,cookie,...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)}));
   assert.equal((await call('/api/whatsapp/settings',meta)).status,200);assert.equal((await call('/api/whatsapp/check',{})).status,200);assert.equal((await call('/api/assistant/settings',{apiKey:'synthetic-ui-ai',model:'synthetic-text',dataApproved:true})).status,200);assert.equal((await call('/api/assistant/check',{})).status,200);await env.DB.prepare("INSERT INTO settings(key,value) VALUES('numberAudit','true')").run();
-  const webhook=Buffer.from(JSON.stringify(incoming())),signature='sha256='+createHmac('sha256',appSecret).update(webhook).digest('hex'),received=await app.fetch(new Request(origin+'/api/whatsapp/webhook',{method:'POST',headers:{'Content-Type':'application/json','X-Hub-Signature-256':signature},body:webhook}));assert.equal(received.status,200,await received.text());
+  const sample=incoming(),messages=sample.entry[0].changes[0].value.messages;
+  const from=messages[0].from,timestamp='1792000002';
+  messages.push(
+    {id:'wamid.synthetic.ui.pdf',from,timestamp,type:'document',document:{id:'ui-pdf',mime_type:'application/pdf',filename:'Prüfung & Rückgabe.pdf',caption:'Anliegend 🙂'}},
+    {id:'wamid.synthetic.ui.voice',from,timestamp,type:'audio',audio:{id:'ui-audio',mime_type:'audio/ogg; codecs=opus',voice:true}},
+    {id:'wamid.synthetic.ui.video',from,timestamp,type:'video',video:{id:'ui-video',mime_type:'video/mp4'}},
+    {id:'wamid.synthetic.ui.sticker',from,timestamp,type:'sticker',sticker:{id:'ui-sticker',mime_type:'image/webp'}},
+    {id:'wamid.synthetic.ui.reaction',from,timestamp,type:'reaction',reaction:{message_id:'wamid.synthetic.ui.photo',emoji:'👍🏽'}}
+  );
+  const webhook=Buffer.from(JSON.stringify(sample)),signature='sha256='+createHmac('sha256',appSecret).update(webhook).digest('hex'),received=await app.fetch(new Request(origin+'/api/whatsapp/webhook',{method:'POST',headers:{'Content-Type':'application/json','X-Hub-Signature-256':signature},body:webhook}));assert.equal(received.status,200,await received.text());
   const html=readFileSync(new URL('../dist/client/index.html',import.meta.url),'utf8').replace(/<script[^>]*><\/script>/g,''),dom=new JSDOM(html,{url:origin,pretendToBeVisual:true}),w=dom.window;
   w.Element.prototype.scrollIntoView=()=>{};w.scrollTo=()=>{};w.HTMLDialogElement.prototype.showModal??=function(){this.setAttribute('open','');};w.HTMLDialogElement.prototype.close??=function(){this.removeAttribute('open');};
   let pending=0;const errors=[],fetchImpl=async(url,options={})=>{pending++;try{const headers=new Headers(options.headers);headers.set('origin',origin);headers.set('cookie',cookie);return await app.fetch(new Request(new URL(url,origin),{...options,headers}));}finally{pending--;}};
   for(const [key,value] of Object.entries({window:w,document:w.document,location:w.location,history:w.history,localStorage:w.localStorage,FormData:w.FormData,HTMLElement:w.HTMLElement,Event:w.Event,fetch:fetchImpl}))Object.defineProperty(globalThis,key,{value,configurable:true,writable:true});Object.defineProperty(globalThis,'navigator',{value:{},configurable:true,writable:true});w.addEventListener('error',event=>errors.push(event.error??event.message));
   const settle=async()=>{for(let i=0;i<500;i++){await new Promise(resolve=>setTimeout(resolve,3));if(pending===0){await new Promise(resolve=>setTimeout(resolve,15));if(pending===0)return;}}throw Error('UI blieb beschäftigt.');};
   await import(new URL('../dist/client/app.js?whatsapp-ui='+randomUUID(),import.meta.url).href);await settle();const $=selector=>w.document.querySelector(selector),click=async selector=>{const element=$(selector);assert.ok(element,'Element fehlt: '+selector);element.dispatchEvent(new w.MouseEvent('click',{bubbles:true}));await settle();};
-  await click('.sidebar [data-view="inbox"]');assert.equal($('#unified-inbox-root h1').textContent,'Nachrichten');const whatsAppLink=[...w.document.querySelectorAll('.unified-inbox-item')].find(link=>link.getAttribute('href').startsWith('#whatsapp='));assert.ok(whatsAppLink);w.location.hash=whatsAppLink.getAttribute('href');await settle();assert.match($('#unified-inbox-root #whatsapp-root').textContent,/Alex Profil/);assert.ok($('.unified-inbox-item[href^="#whatsapp="]'));assert.match($('.whatsapp-messages').textContent,/onerror=alert/);assert.equal($('.whatsapp-messages img'),null);assert.equal($('.whatsapp-thread-head a').href,'https://wa.me/4915123456789');
+  await click('.sidebar [data-view="inbox"]');assert.equal($('#unified-inbox-root h1').textContent,'Nachrichten');const whatsAppLink=[...w.document.querySelectorAll('.unified-inbox-item')].find(link=>link.getAttribute('href').startsWith('#whatsapp='));assert.ok(whatsAppLink);w.location.hash=whatsAppLink.getAttribute('href');await settle();assert.match($('#unified-inbox-root #whatsapp-root').textContent,/Alex Profil/);assert.ok($('.unified-inbox-item[href^="#whatsapp="]'));assert.match($('.whatsapp-messages').textContent,/onerror=alert/);assert.equal($('.whatsapp-messages img[onerror]'),null);assert.equal($('.whatsapp-thread-head a').href,'https://wa.me/4915123456789');
+  const photo=$('.whatsapp-message .wa-attachment img[alt="Foto"]');
+  assert.match(photo.getAttribute('src'),/^\/api\/whatsapp\/media\/[a-f0-9-]{36}$/);
+  assert.equal(photo.closest('.whatsapp-message').querySelector('.wa-reaction').textContent,'👍🏽');
+  assert.match(photo.closest('.whatsapp-message').textContent,/Zustand vor der Aufbereitung/);
+  const doc=$('button[data-wa-preview][aria-label="Prüfung & Rückgabe.pdf öffnen"]');
+  assert.ok(doc);assert.match(doc.closest('article').textContent,/Anliegend 🙂/);
+  assert.match(doc.closest('article').querySelector('a[download]').href,/\?download=1$/);
+  assert.ok($('.wa-attachment audio[controls][preload="none"]'));
+  assert.ok($('.wa-attachment video[controls][preload="none"]'));
+  assert.ok($('.wa-sticker img[alt="Sticker"]'));
+  photo.dispatchEvent(new w.Event('error'));
+  assert.equal(photo.closest('.wa-attachment').querySelector('[data-wa-media-error]').hidden,false);
   const target=await env.DB.prepare('SELECT id FROM whatsapp_messages WHERE provider_message_id=?').bind('wamid.synthetic.ui').first();
   await click('.sidebar [data-view="inbox"]');assert.equal($('#whatsapp-root'),null);
   w.location.hash='#whatsapp-message='+target.id;await settle();

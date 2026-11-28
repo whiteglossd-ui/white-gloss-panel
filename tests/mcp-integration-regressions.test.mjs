@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {PanelDatabase} from '../server/storage.mjs';
 import {SCHEMA} from '../src/schema.mjs';
 import {mcpRead} from '../server/mcp-tools.mjs';
+import {assistantSchema} from '../server/assistant.mjs';
+import {documentOrganizationSchema} from '../server/document-organization.mjs';
 import {customerRecordModel} from '../server/customer-record.mjs';
 import {fixture as oauthFixture,origin} from './mcp-fixture.mjs';
 
@@ -15,6 +17,8 @@ async function fixture(t){
  CREATE TABLE mail_deliveries(message_id TEXT,status TEXT,created_at TEXT);
  CREATE TABLE order_media(asset_id TEXT,stage TEXT,description TEXT,shared INTEGER);`);
  const env={DB,CONFIG_KEY:Buffer.alloc(32,7).toString('base64')},identity={owner:'owner-fixture',id:'grant-fixture'};
+ await assistantSchema(env);
+ await documentOrganizationSchema(env);
  const seed=async(id,data={},status='Angenommen')=>DB.prepare('INSERT INTO orders(id,wg,status,data,updated_at,actor,action,synthetic) VALUES(?,?,?,?,?,?,?,0)').bind(id,'WG-'+id,status,JSON.stringify({source:{name:'Fixture',email:'shared@example.invalid'},...data}),'2026-11-08T12:00:00Z','test','seed').run();
  const read=(name,args={})=>mcpRead(env,name,args,identity);
  const customer=async(id,data={})=>DB.prepare('INSERT INTO customers(id,data,search,created_at,updated_at) VALUES(?,?,?,?,?)').bind(id,JSON.stringify({name:'Customer '+id,...data}),id,'2026-11-08','2026-11-08').run();
