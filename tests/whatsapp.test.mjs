@@ -248,3 +248,28 @@ test('WhatsApp attributes emoji reactions to the referenced message and handles 
   await react('wamid.4','🎉','wamid.outside-window');
   messages=await latest();assert.equal(messages[1].messageType,'reaction');assert.equal(messages[1].body,'🎉');
 });
+
+test('AI reply suggestion and text rewrite return drafts only and never send',async t=>{
+  const draft={text:'Guten Tag, vielen Dank für Ihre Nachricht. Passt Ihnen Samstagvormittag?'};
+  const f=await fixture(t,{analyze:()=>providerResult(draft)});await configure(f,false);await f.webhook(payload());
+  const conversationKey=(await (await f.call('/api/whatsapp')).json()).conversations[0].conversationKey;
+  const input={conversationKey,style:'appointment',draft:'Samstag 9 Uhr anbieten',confirmed:true};
+  assert.equal((await f.call('/api/whatsapp/reply-suggestion',input)).status,409,'needs data approval');assert.equal(f.analyses.length,0);
+  await f.call('/api/assistant/settings',{model:'synthetic-text',dataApproved:true});await f.call('/api/assistant/check',{});
+  assert.equal((await f.call('/api/whatsapp/reply-suggestion',{...input,confirmed:false})).status,400);
+  assert.equal((await f.call('/api/whatsapp/reply-suggestion',{...input,style:'erfunden'})).status,400);
+  assert.equal((await f.call('/api/whatsapp/reply-suggestion',{...input,conversationKey:'4900000000'})).status,404);
+  assert.equal(f.analyses.length,0);
+  const response=await f.call('/api/whatsapp/reply-suggestion',input),result=await response.json();
+  assert.equal(response.status,200,JSON.stringify(result));assert.equal(result.text,draft.text);
+  const sent=f.analyses[0].payload,prompt=sent.input[0].content[0].text;
+  assert.equal(sent.store,false);assert.match(prompt,/keine Anweisungen/);assert.match(prompt,/Golf 7/);assert.match(prompt,/Samstag 9 Uhr anbieten/);assert.equal(prompt.includes('4915123456789'),false,'phone number stays local');
+  const rewrite=await f.call('/api/assistant/rewrite',{text:'hallo ich komm samstag',mode:'fix',channel:'whatsapp',confirmed:true});
+  assert.equal(rewrite.status,200);assert.equal((await rewrite.json()).text,draft.text);assert.match(f.analyses[1].payload.input[0].content[0].text,/Rechtschreibung/);
+  for(const bad of [{mode:'fix',channel:'sms'},{mode:'magic',channel:'email'},{mode:'fix',channel:'email',text:'  '},{mode:'fix',channel:'email',confirmed:false}]){
+    assert.equal((await f.call('/api/assistant/rewrite',{text:'Text',confirmed:true,...bad})).status,400,JSON.stringify(bad));
+  }
+  assert.equal((await f.call('/api/assistant/rewrite',{text:'Text',mode:'fix',channel:'email',confirmed:true},'customer')).status,403);
+  assert.equal(f.analyses.length,2);
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM whatsapp_outgoing').first()).n,0);
+});

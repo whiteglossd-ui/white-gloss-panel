@@ -13,6 +13,7 @@ async function fixture(t,{synthetic=false,reviewMode=false,allowed=true,send,onD
   const previous=new Map();
   for(const [name,value] of Object.entries({window:w,document:w.document,location:w.location,FormData:w.FormData,fetch:async(url,options={})=>{
     const payload=options.body?JSON.parse(options.body):undefined;calls.push({url,payload});
+    if(url==='/api/whatsapp/reply-suggestion'||url==='/api/assistant/rewrite')return Response.json({ok:true,text:'KI-Entwurf: '+(payload.style??payload.mode)+' / '+(payload.draft??payload.text)});
     if(url==='/api/whatsapp/reply'){
       if(send)return send(payload,server);
       const message=outgoing(payload);server.messages[payload.conversationKey].push(message);return Response.json({ok:true,accepted:true,duplicate:false,outgoing:message,message:'Von Meta angenommen.'});
@@ -149,4 +150,27 @@ test('a refresh overtaken by a conversation switch cannot patch or acknowledge t
   assert.equal(f.$('.whatsapp-thread-head h2').textContent,'Kunde 1');
   assert.equal(f.$('#whatsapp-reply-form textarea'),textarea);
   assert.equal(textarea.value,'Für den zweiten Chat');assert.equal(displayed.includes('delayed'),false);assert.equal(f.sends().length,0);
+});
+
+test('AI suggestion and text improvement only fill the draft, can be undone and never send',async t=>{
+  const f=await fixture(t),form=f.$('#whatsapp-reply-form');
+  assert.ok(form.querySelector('[data-ai-suggest="appointment"]'));assert.ok(form.querySelector('[data-ai-rewrite="fix"]'));
+  f.type('Samstag anbieten');
+  await f.click('[data-ai-suggest="appointment"]');
+  const ask=f.calls.find(call=>call.url==='/api/whatsapp/reply-suggestion');
+  assert.deepEqual(ask.payload,{conversationKey:'one',style:'appointment',draft:'Samstag anbieten',confirmed:true});
+  assert.equal(f.$('#whatsapp-reply-form textarea').value,'KI-Entwurf: appointment / Samstag anbieten');
+  assert.equal(JSON.parse(f.w.sessionStorage.getItem('wg-whatsapp-reply:v1:live:one')).body,'KI-Entwurf: appointment / Samstag anbieten','AI text is kept as the normal draft');
+  assert.equal(f.$('[data-wa-reply-send]').disabled,false);assert.equal(f.sends().length,0);
+  await f.click('[data-ai-rewrite="fix"]');
+  assert.equal(f.calls.find(call=>call.url==='/api/assistant/rewrite').payload.channel,'whatsapp');
+  assert.match(f.$('#whatsapp-reply-form textarea').value,/^KI-Entwurf: fix \/ KI-Entwurf: appointment/);
+  await f.click('[data-ai-undo]');assert.equal(f.$('#whatsapp-reply-form textarea').value,'KI-Entwurf: appointment / Samstag anbieten');
+  f.type('');await f.click('[data-ai-rewrite="improve"]');assert.equal(f.calls.filter(call=>call.url==='/api/assistant/rewrite').length,1,'empty text is not sent');assert.match(f.$('[data-ai-status]').textContent,/zuerst einen Text/);
+  assert.equal(f.sends().length,0);
+});
+
+test('AI tools are inert in the synthetic area',async t=>{
+  const f=await fixture(t,{synthetic:true});
+  assert.equal(f.$('[data-ai-suggest]'),null);assert.equal(f.calls.some(call=>/suggestion|rewrite/.test(call.url)),false);
 });

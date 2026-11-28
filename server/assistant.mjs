@@ -5,6 +5,7 @@ import {protect,unprotect,getOrder} from '../src/worker.mjs';
 import {AppError,need,text} from '../src/domain.mjs';
 import {assertRecordOperation} from '../src/record-compat.mjs';
 import {CATEGORIES,PAYMENT_PATHS} from './accounting.mjs';
+import {rewriteText} from './compose-ai.mjs';
 
 const ROOT='/api/assistant',UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -187,6 +188,7 @@ export async function handleAssistant(env,request,isOwner){
   if(request.method==='GET'&&path===ROOT){const source=text(url.searchParams.get('source'),100),synthetic=url.searchParams.get('test')==='true'?1:0,settings=await env.DB.prepare('SELECT * FROM assistant_settings WHERE id=1').first();const rows=source?(await env.DB.prepare('SELECT * FROM assistant_suggestions WHERE source_id=? AND synthetic=? ORDER BY created_at DESC LIMIT 20').bind(source,synthetic).all()).results:(await env.DB.prepare('SELECT * FROM assistant_suggestions WHERE synthetic=? ORDER BY created_at DESC LIMIT 50').bind(synthetic).all()).results;return response({settings:publicSettings(settings),suggestions:rows.map(suggestionView)});}
   if(request.method==='POST'&&path===ROOT+'/settings')return response(await saveSettings(env,await bodyJSON(request)));
   if(request.method==='POST'&&path===ROOT+'/check'){await bodyJSON(request);return response(await check(env));}
+  if(request.method==='POST'&&path===ROOT+'/rewrite')return response(await rewriteText(env,await bodyJSON(request),url.searchParams.get('test')==='true'));
   if(request.method==='POST'&&path===ROOT+'/analyze')return response(await analyze(env,await bodyJSON(request),url.searchParams.get('test')==='true'));
   return response({error:'Funktion nicht gefunden.'},404);
 }

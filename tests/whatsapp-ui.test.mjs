@@ -42,6 +42,9 @@ test('WhatsApp UI requires AI release, keeps fields editable and creates only a 
   const doc=$('button[data-wa-preview][aria-label="Prüfung & Rückgabe.pdf öffnen"]');
   assert.ok(doc);assert.match(doc.closest('article').textContent,/Anliegend 🙂/);
   assert.match(doc.closest('article').querySelector('a[download]').href,/\?download=1$/);
+  assert.match(doc.querySelector('[data-pdf-thumb]').dataset.pdfThumb,/^\/api\/whatsapp\/media\/[a-f0-9-]{36}$/,'PDF shows a first-page preview in the bubble');
+  assert.match(doc.textContent,/Prüfung & Rückgabe\.pdf/);
+  assert.ok($('.whatsapp-messages [data-wa-day-sep]'),'day separator like in Panelchat');
   assert.ok($('.wa-attachment audio[controls][preload="none"]'));
   assert.ok($('.wa-attachment video[controls][preload="none"]'));
   assert.ok($('.wa-sticker img[alt="Sticker"]'));
@@ -55,7 +58,7 @@ test('WhatsApp UI requires AI release, keeps fields editable and creates only a 
   await click('[data-wa-analyze]');assert.equal(analyses.length,0);const confirmation=$('.whatsapp-confirm form');assert.ok(confirmation);confirmation.elements.confirmed.checked=true;confirmation.requestSubmit();await settle();assert.equal(analyses.length,1);assert.equal($('.whatsapp-confirm'),null);
   const form=$('#whatsapp-apply-form');assert.ok(form);assert.equal(form.elements.name.value,'<b>Alex Beispiel</b>');assert.equal(form.elements.phone.value,'+4915123456789');assert.equal(form.elements.desiredDate.value,'nächster Samstag');assert.equal((await env.DB.prepare('SELECT COUNT(*) n FROM orders').first()).n,0);form.elements.vehicle.value='VW Golf 7 GTI';form.elements.confirmed.checked=true;form.requestSubmit();await settle();
   assert.match($('#whatsapp-root').textContent,/ANFRAGE ERSTELLT/);assert.equal((await env.DB.prepare('SELECT COUNT(*) n FROM orders').first()).n,1);const orderRow=await env.DB.prepare('SELECT id,data FROM orders').first(),order=JSON.parse(orderRow.data);assert.equal(order.source.vehicle,'VW Golf 7 GTI');assert.equal(order.appointment,undefined);assert.equal((await env.DB.prepare('SELECT COUNT(*) n FROM appointments').first()).n,0);assert.equal((await env.DB.prepare('SELECT COUNT(*) n FROM jobs').first()).n,0);
-  const assign=$('[data-wa-assign]');assert.ok(assign);assert.equal(assign.elements.orderId.options.length,2);assign.elements.orderId.value=orderRow.id;assign.requestSubmit();await settle();assert.equal(downloads.length,1);assert.match($('.whatsapp-media-assignment').textContent,/Foto zugeordnet/);assert.equal($('[data-wa-assign]'),null);assert.equal((await env.DB.prepare('SELECT COUNT(*) n FROM assets').first()).n,1);
+  const assign=$('[data-wa-assign]');assert.ok(assign);assert.equal(assign.elements.orderId.options.length,2);assign.elements.orderId.value=orderRow.id;assign.requestSubmit();await settle();assert.equal(downloads.length,1);assert.match($('.whatsapp-message .whatsapp-media-assignment').textContent,/Foto zugeordnet/);assert.equal($('[data-wa-assign]'),null);assert.equal((await env.DB.prepare('SELECT COUNT(*) n FROM assets').first()).n,1);
   const gallery=await (await call('/api/bookingphotos?id='+orderRow.id)).json();assert.equal(gallery.photos.length,1);assert.equal(gallery.photos[0].source,'WhatsApp');
   await click('.sidebar [data-view="settings"]');assert.ok($('#whatsapp-settings-form'));assert.equal($('#settingsform #whatsapp-settings-form'),null);assert.equal(w.document.body.textContent.includes(meta.accessToken),false);assert.equal(w.document.body.textContent.includes(appSecret),false);assert.deepEqual(errors,[]);
 });

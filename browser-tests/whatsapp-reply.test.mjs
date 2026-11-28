@@ -89,8 +89,9 @@ async function assertReplyLayout(page,viewport){
     });
     assert.ok(box.left>=-1&&box.right<=viewport.width+1,selector+' fits horizontally: '+JSON.stringify(box));
     assert.ok(box.top>=-1&&box.bottom<=viewport.height+1,selector+' fits vertically after scrolling: '+JSON.stringify(box));
-    assert.ok(box.width>=140,selector+' remains wide enough to read');
-    assert.ok(box.height>=(selector.includes('textarea')?90:32),selector+' has usable height');
+    // Chat-style composer like Panelchat: wide text field, round 44 px send button (touch target).
+    assert.ok(box.width>=(selector.includes('textarea')?140:44),selector+' remains wide enough to use');
+    assert.ok(box.height>=44,selector+' has a usable touch height');
     assert.ok(box.fontSize>=(selector.includes('textarea')&&viewport.width<760?16:12),selector+' has readable text');
   }
 }

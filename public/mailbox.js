@@ -1,6 +1,7 @@
 // Communication Center: E-Mail, Termine, Notizen und laufende Aufträge in einer Arbeitsfläche.
 // Originalnachweise bleiben serverseitig unveränderlich; Ordner, Markierungen und Notizen sind CRM-Metadaten.
 import {mountTextAssistant} from './assistant.js';
+import {mountComposeAssistant} from './compose-ai.js';
 import {openReceiptPreview} from './receipt-preview.js';
 import {openReplyTemplate} from './quick-entry.js';
 import {mountTaskAlarms,dueTaskAlarms} from './task-alarms.js';
@@ -425,6 +426,9 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     if(compose.mode!=='new'&&!quoteNode(editor))findQuote(editor)?.setAttribute('data-cc-quote','');
     const assistant=element.querySelector('[data-compose-assistant]');
     mountTextAssistant(editor,{synthetic,container:assistant.querySelector('[data-compose-assistant-content]'),read:()=>ownText(editor),write:value=>{replaceOwnText(editor,value);assistant.open=false;}});
+    // Zusätzlich: Ton und Länge per KI anpassen. Ersetzt nur deinen eigenen Text, das Zitat bleibt.
+    const rewrite=document.createElement('div');assistant.querySelector('[data-compose-assistant-content]').prepend(rewrite);
+    mountComposeAssistant(rewrite,{channel:'email',synthetic,read:()=>ownText(editor),write:value=>{replaceOwnText(editor,value);markComposeDirty();}});
     drawComposeAttachments();drawComposeFoot(canSend);markSaved(element);if(compose.dirty)element.querySelector('#mailbox-compose').dataset.dirty='true';
   }
   function drawComposeAttachments(){

@@ -5,6 +5,7 @@ import {protect,unprotect,createOrder,getOrder} from '../src/worker.mjs';
 import {AppError,need,text} from '../src/domain.mjs';
 import {phoneKey} from '../src/customers.mjs';
 import {assistantCredentials,completeAssistant} from './assistant.mjs';
+import {suggestConversationReply} from './compose-ai.mjs';
 import {notifyOwner} from './push.mjs';
 import {serveWhatsAppMedia,storedWhatsAppMedia,readStoredWhatsAppOriginal,retainWhatsAppMedia} from './whatsapp-media.mjs';
 import {readLimitedPhoto} from './booking-photos.mjs';
@@ -383,6 +384,19 @@ async function analyze(env,input,synthetic){
     .bind(id,input.requestId,synthetic?1:0,key,source.sourceHash,text(data.id,180)||null,text(data.model||row.model,100),JSON.stringify(result),at,'owner').run();
   return {ok:true,suggestion:suggestionView(await env.DB.prepare('SELECT * FROM whatsapp_suggestions WHERE id=?').bind(id).first())};
 }
+async function suggestWhatsAppReply(env,input,synthetic){
+  need(input.confirmed===true,'Bitte die Übertragung des Verlaufs ausdrücklich bestätigen.');
+  const key=text(input.conversationKey,40);need(/^[0-9+]{6,30}$/.test(key),'WhatsApp-Unterhaltung nicht gefunden.',404);
+  const flag=synthetic?1:0;
+  const incoming=(await env.DB.prepare("SELECT message_type,body,media_name,sent_at,received_at FROM whatsapp_messages WHERE synthetic=? AND conversation_key=? AND message_type!='reaction' ORDER BY sent_at DESC,received_at DESC LIMIT 25").bind(flag,key).all()).results;
+  need(incoming.length,'WhatsApp-Unterhaltung nicht gefunden.',404);
+  const outgoing=(await outgoingReplyViews(env,key,flag)).slice(-25);
+  const messages=[
+    ...incoming.map(row=>({from:'customer',at:row.sent_at,text:row.body||(row.media_name?'[Anhang: '+row.media_name+']':row.message_type==='text'?'':'['+row.message_type+']')})),
+    ...outgoing.map(item=>({from:'owner',at:item.sentAt,text:item.body}))
+  ].sort((a,b)=>String(a.at).localeCompare(String(b.at)));
+  return suggestConversationReply(env,{channel:'whatsapp',style:input.style,messages,draft:input.draft},synthetic);
+}
 const SOURCE_LIMITS={name:180,company:180,phone:80,email:180,vehicle:180,plate:80,address:600,city:180,note:2000,desiredDate:80,timeWindow:100,package:180,vehicleClass:80};
 function sourceInput(input,suggestion,phone){
   need(input&&typeof input==='object'&&!Array.isArray(input),'Anfragedaten fehlen.');const source={};
@@ -508,6 +522,7 @@ export async function handleWhatsApp(env,request,isOwner){
   }
   if(request.method==='POST'&&path===ROOT+'/documents/source')return response(await saveWhatsAppDocumentSource(env,await bodyJSON(request),synthetic,await documentConfig(env)));
   if(request.method==='POST'&&path===ROOT+'/documents/import')return response(await importWhatsAppDocument(env,await bodyJSON(request),synthetic,()=>documentConfig(env)));
+  if(request.method==='POST'&&path===ROOT+'/reply-suggestion')return response(await suggestWhatsAppReply(env,await bodyJSON(request,24000),synthetic));
   if(request.method==='POST'&&path===ROOT+'/analyze')return response(await analyze(env,await bodyJSON(request,20000),synthetic));
   if(request.method==='POST'&&path===ROOT+'/apply')return response(await applySuggestion(env,await bodyJSON(request,30000),synthetic));
   if(request.method==='POST'&&path===ROOT+'/media/assign')return response(await assignMedia(env,await bodyJSON(request),synthetic));
