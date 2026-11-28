@@ -12,7 +12,9 @@ async function post(path,body){
   if(!response.ok)throw Error(data.error||'KI-Vorschlag konnte nicht erstellt werden.');
   return data;
 }
-const menu=(kind,label,items,note)=>`<details class="ai-menu" data-ai-menu="${kind}"><summary>${kind==='suggest'?sparkle:''}<span>${esc(label)}</span></summary><div class="ai-menu-panel" role="group" aria-label="${esc(label)}">${items.map(([id,name])=>`<button type="button" data-ai-${kind}="${esc(id)}">${esc(name)}</button>`).join('')}<small>${esc(note)}</small></div></details>`;
+// Buttons instead of <details>: the menu also sits inside the mail editor's own <details> tool area.
+let menuCount=0;
+const menu=(kind,label,items,note)=>{const id='ai-menu-'+(++menuCount);return `<div class="ai-menu" data-ai-menu="${kind}"><button type="button" class="ai-menu-toggle" aria-expanded="false" aria-controls="${id}">${kind==='suggest'?sparkle:''}<span>${esc(label)}</span></button><div class="ai-menu-panel" id="${id}" role="group" aria-label="${esc(label)}" hidden>${items.map(([value,name])=>`<button type="button" data-ai-${kind}="${esc(value)}">${esc(name)}</button>`).join('')}<small>${esc(note)}</small></div></div>`;};
 
 /**
  * @param {HTMLElement} host
@@ -29,7 +31,7 @@ export function mountComposeAssistant(host,options){
   const status=host.querySelector('[data-ai-status]'),undo=host.querySelector('[data-ai-undo]');
   let busy=false,previous=null;
   const say=(message,error=false)=>{status.textContent=message;status.classList.toggle('error',error);};
-  const closeMenus=()=>{for(const item of host.querySelectorAll('details[open]'))item.open=false;};
+  const closeMenus=(except=null)=>{for(const toggle of host.querySelectorAll('.ai-menu-toggle'))if(toggle!==except){toggle.setAttribute('aria-expanded','false');toggle.nextElementSibling.hidden=true;}};
   async function run(task){
     if(busy)return;
     if(synthetic){say('Im Testbereich wird kein Text an die KI übertragen.',true);closeMenus();return;}
@@ -47,6 +49,8 @@ export function mountComposeAssistant(host,options){
     finally{busy=false;host.removeAttribute('aria-busy');for(const button of host.querySelectorAll('button'))button.disabled=false;}
   }
   host.addEventListener('click',event=>{
+    const toggle=event.target.closest('.ai-menu-toggle');
+    if(toggle){const open=toggle.getAttribute('aria-expanded')!=='true';closeMenus(toggle);toggle.setAttribute('aria-expanded',String(open));toggle.nextElementSibling.hidden=!open;return;}
     const rewrite=event.target.closest('[data-ai-rewrite]'),style=event.target.closest('[data-ai-suggest]');
     if(rewrite)void run(async text=>{
       if(!text.trim())throw Error('Bitte zuerst einen Text eingeben.');
@@ -55,8 +59,8 @@ export function mountComposeAssistant(host,options){
     else if(style&&suggest)void run(text=>suggest(style.dataset.aiSuggest,text));
     else if(event.target.closest('[data-ai-undo]')&&previous!==null&&canWrite()){write(previous);previous=null;undo.hidden=true;say('Vorheriger Text wiederhergestellt.');}
   });
-  // Only one menu open at a time, closed by a tap outside.
-  host.addEventListener('toggle',event=>{if(event.target.open)for(const item of host.querySelectorAll('details[open]'))if(item!==event.target)item.open=false;},true);
+  // Closed by a tap outside or Escape.
+  host.addEventListener('keydown',event=>{if(event.key==='Escape'){const open=host.querySelector('.ai-menu-toggle[aria-expanded="true"]');if(open){event.stopPropagation();closeMenus();open.focus();}}});
   const outside=event=>{if(!host.isConnected){document.removeEventListener('pointerdown',outside);return;}if(!host.contains(event.target))closeMenus();};
   document.addEventListener('pointerdown',outside);
 }
