@@ -100,9 +100,10 @@ function tabHint(o,id){
 }
 function emptyPanel(title,text){return `<section class="portal-card portal-empty"><h2>${title}</h2><p>${text}</p></section>`;}
 function locationCard(o){
-  const c=data.company,address=[c.street,c.city].filter(Boolean).join(', '),place=o.appointment?.location;
+  // Bewusst nur der Ort, keine Straße (Betreiberwunsch vom 28.11.2026). Impressum und Rechnungen bleiben unverändert.
+  const c=data.company,area='Loßburg',place=o.appointment?.location;
   const maps=value=>'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(value);
-  return `<section class="portal-card portal-location" id="standort-${esc(o.id)}"><h2>Standort & Kontakt</h2><dl class="portal-facts"><div><dt>Betrieb</dt><dd>${esc(c.name)}${c.owner?`<small>${esc(c.owner)}</small>`:''}</dd></div>${address?`<div><dt>Adresse</dt><dd><a href="${esc(maps(address))}" target="_blank" rel="noopener noreferrer">${esc(address)} <span aria-hidden="true">↗</span></a></dd></div>`:''}${place&&place!==address?`<div><dt>Ort Ihres Termins</dt><dd><a href="${esc(maps(place))}" target="_blank" rel="noopener noreferrer">${esc(place)} <span aria-hidden="true">↗</span></a></dd></div>`:''}${c.phone?`<div><dt>Telefon</dt><dd><a href="tel:${esc(tel(c.phone))}">${esc(c.phone)}</a></dd></div>`:''}${c.email?`<div><dt>E-Mail</dt><dd><a href="mailto:${esc(c.email)}">${esc(c.email)}</a></dd></div>`:''}</dl></section>`;
+  return `<section class="portal-card portal-location" id="standort-${esc(o.id)}"><h2>Standort & Kontakt</h2><dl class="portal-facts"><div><dt>Betrieb</dt><dd>${esc(c.name)}${c.owner?`<small>${esc(c.owner)}</small>`:''}</dd></div><div><dt>Standort</dt><dd><a href="${esc(maps(area))}" target="_blank" rel="noopener noreferrer">${area} <span aria-hidden="true">↗</span></a></dd></div>${place?`<div><dt>Ort Ihres Termins</dt><dd><a href="${esc(maps(place))}" target="_blank" rel="noopener noreferrer">${esc(place)} <span aria-hidden="true">↗</span></a></dd></div>`:''}${c.phone?`<div><dt>Telefon</dt><dd><a href="tel:${esc(tel(c.phone))}">${esc(c.phone)}</a></dd></div>`:''}${c.email?`<div><dt>E-Mail</dt><dd><a href="mailto:${esc(c.email)}">${esc(c.email)}</a></dd></div>`:''}</dl></section>`;
 }
 function orderView(o){
   if(o.restricted)return `${hero(o)}<div class="portal-grid"><div class="portal-col">${todo(o)}<div class="portal-section">${appointment(o)}${handover(o)}${services(o)}${extrasView(o)}</div></div><div class="portal-col">${orderGalleryHTML()}${invoice(o)}${review(o)}</div></div>`;

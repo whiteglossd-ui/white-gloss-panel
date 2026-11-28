@@ -92,6 +92,7 @@ test('customer overview offers one contact path and valid direct navigation',asy
   assert.ok(ui.$('[data-portal-panel="fahrzeug"] #vehicle-gallery'),'vehicle photos live in the vehicle area');
   assert.ok(ui.$('[data-portal-panel="dokumente"] [id^="dokumente-"]'),'documents live in the documents area');
   assert.ok(ui.$('[data-portal-panel="profil"] .portal-inquiry')&&ui.$('[data-portal-panel="profil"] .portal-location'),'details and location live in the profile area');
+  assert.match(ui.$('.portal-location').textContent,/Loßburg/);assert.ok(!ui.$('.portal-location').textContent.includes('Arnistal'),'the location card shows only the place, no street');
   await ui.click('[data-portal-tab="fahrzeug"]');
   assert.equal(ui.$('[data-portal-tab="fahrzeug"]').getAttribute('aria-selected'),'true');assert.equal(ui.$('[data-portal-panel="fahrzeug"]').hidden,false);assert.equal(ui.$('[data-portal-panel="termin"]').hidden,true);
   const link=ui.$('a[href^="#angaben-"]');if(link){await ui.click('a[href^="#angaben-"]');assert.equal(ui.$('[data-portal-panel="profil"]').hidden,false,'a jump link opens the area of its target');}
