@@ -3,6 +3,7 @@ import {need} from '../src/domain.mjs';
 import {assistantCredentials,completeAssistant} from './assistant.mjs';
 import {visible} from './mcp-visibility.mjs';
 import {DOCUMENT_CATALOG_SQL,catalogOriginal} from './document-library.mjs';
+import {RECEIPT_CATEGORIES,importRecognizedReceipt} from './receipt-intake.mjs';
 
 const categories=['Rechnung','Quittung','Zahlungsbeleg','Angebot','Auftragsbestätigung','Protokoll','Lieferschein','Vertrag','Korrespondenz','Foto','Audio','Video','Buchhaltungsexport','Sonstiges'];
 const knownKinds={
@@ -210,6 +211,11 @@ async function organizeOne(env,doc,grant,config,endsAt){
       WHERE synthetic=0 AND document_key=? AND claim=? AND EXISTS(${allowedJobSql()})
         AND (? IS NULL OR EXISTS(SELECT 1 FROM orders o WHERE o.id=? AND ${visible}))`)
       .bind(status,category,orderId,type?'source':basis==='unavailable'?'':'ai',basis,doc.id,claim,...grantArgs,orderId,orderId).run();
+    if(written.meta.changes&&status==='assigned'&&basis==='content'&&RECEIPT_CATEGORIES.includes(category)){
+      // A recognized incoming invoice or receipt goes straight into the receipt
+      // inbox. A failed copy leaves the classification intact for the next run.
+      try{await importRecognizedReceipt(env,doc,original,category);}catch{/* The document stays visible under Dokumente. */}
+    }
     return written.meta.changes?status:null;
   }catch{
     const failed=await env.DB.prepare(`UPDATE document_organization SET status='failed',basis='error',claim=NULL,next_attempt=?,version=version+1

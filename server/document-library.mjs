@@ -59,6 +59,7 @@ restricted_customers AS (
   UNION ALL SELECT 'accounting:'||b.document_id,b.order_id FROM bank_orders b
   UNION ALL SELECT 'whatsapp:'||w.message_id,b.order_id FROM bank_orders b JOIN whatsapp_document_imports w ON w.document_id=b.document_id
   UNION ALL SELECT 'mail:'||m.id,b.order_id FROM bank_orders b JOIN mail_attachments m ON m.document_id=b.document_id
+  UNION ALL SELECT x.document_key,b.order_id FROM bank_orders b JOIN receipt_auto_imports x ON x.document_id=b.document_id
 ), associations AS (
   SELECT l.fileId,min(o.id) orderId,count(DISTINCT l.order_id)>1 ambiguous,min(o.synthetic) minScope,max(o.synthetic) maxScope,
     max(o.id IS NULL OR r.id IS NOT NULL) blocked FROM document_links l
@@ -96,10 +97,11 @@ restricted_customers AS (
   FROM accounting_documents d
   WHERE NOT EXISTS (SELECT 1 FROM mail_attachments m WHERE m.document_id=d.id)
     AND NOT EXISTS (SELECT 1 FROM whatsapp_document_imports w WHERE w.document_id=d.id)
+    AND NOT EXISTS (SELECT 1 FROM receipt_auto_imports x WHERE x.document_id=d.id)
 
   UNION ALL SELECT 'mail:'||ma.id,ma.filename,'mail',${typeLabel('ma.mime')},ma.mime,ma.size,m.received_at,o.id,m.synthetic,
     CASE WHEN ma.archived=1 THEN '/api/mailbox/attachment/'||ma.id||${testSuffix('m')} END,
-    '#mail='||m.id,ma.document_id,CASE WHEN ma.archived=1 THEN ma.id END,ma.sha256,NULL
+    '#mail='||m.id,COALESCE(ma.document_id,(SELECT x.document_id FROM receipt_auto_imports x WHERE x.document_key='mail:'||ma.id)),CASE WHEN ma.archived=1 THEN ma.id END,ma.sha256,NULL
   FROM mail_attachments ma JOIN mail_messages m ON m.id=ma.message_id
     LEFT JOIN mail_order_links l ON l.message_id=m.id LEFT JOIN orders o ON o.id=l.order_id AND o.synthetic=m.synthetic
 
@@ -116,7 +118,7 @@ restricted_customers AS (
     CASE w.message_type WHEN 'image' THEN 'WhatsApp-Foto' WHEN 'video' THEN 'WhatsApp-Video' WHEN 'audio' THEN 'WhatsApp-Audio' WHEN 'sticker' THEN 'WhatsApp-Sticker' ELSE 'WhatsApp-Dokument' END),
     'whatsapp',CASE w.message_type WHEN 'image' THEN 'Foto' WHEN 'video' THEN 'Video' WHEN 'audio' THEN 'Audio' WHEN 'sticker' THEN 'Sticker' ELSE 'Dokument' END,
     COALESCE(f.mime,d.mime,a.mime,w.media_mime),COALESCE(f.size,d.size,a.size),w.sent_at,o.id,w.synthetic,
-    CASE WHEN NULLIF(w.media_id,'') IS NOT NULL THEN '/api/whatsapp/media/'||w.id||${testSuffix('w')} END,'#whatsapp='||w.conversation_key,d.id,NULL,NULL,NULL
+    CASE WHEN NULLIF(w.media_id,'') IS NOT NULL THEN '/api/whatsapp/media/'||w.id||${testSuffix('w')} END,'#whatsapp='||w.conversation_key,COALESCE(d.id,(SELECT x.document_id FROM receipt_auto_imports x WHERE x.document_key='whatsapp:'||w.id)),NULL,NULL,NULL
   FROM whatsapp_messages w LEFT JOIN whatsapp_document_imports j ON j.message_id=w.id
     LEFT JOIN accounting_documents d ON d.id=j.document_id AND d.synthetic=w.synthetic
     LEFT JOIN whatsapp_attachment_files f ON f.message_id=w.id
