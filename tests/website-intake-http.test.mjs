@@ -127,7 +127,10 @@ test('recipient reassignment during awaited receipt preparation cannot send to t
   const statement=originalPrepare(query);
   if(query.startsWith('UPDATE website_receipts SET payload=')){
    const run=statement.run.bind(statement);
-   statement.run=async()=>{const result=await run();const row=env.DB.sql.prepare('SELECT id,data,version FROM orders').get(),order=JSON.parse(row.data);order.source.email='reassigned@example.invalid';env.DB.sql.prepare('UPDATE orders SET data=?,version=version+1 WHERE id=?').run(JSON.stringify(order),row.id);changed=true;return result;};
+   const reassign=()=>{const row=env.DB.sql.prepare('SELECT id,data,version FROM orders').get(),order=JSON.parse(row.data);order.source.email='reassigned@example.invalid';env.DB.sql.prepare('UPDATE orders SET data=?,version=version+1 WHERE id=?').run(JSON.stringify(order),row.id);changed=true;};
+   statement.run=async()=>{const result=await run();reassign();return result;};
+   // The payload is now stored inside the credential transaction (batch uses _run).
+   const runInBatch=statement._run.bind(statement);statement._run=()=>{const result=runInBatch();reassign();return result;};
   }
   return statement;
  });
@@ -178,4 +181,18 @@ test('a concurrent replay reports pending provider work honestly without sending
  assert.equal(result.saved,true);assert.equal(result.reference,pending.reference);assert.equal(result.emailStatus,'accepted');
  assert.equal(mails.length,1);assert.equal((await env.DB.prepare("SELECT state FROM jobs WHERE kind='website-receipt'").first()).state,'sent');
  const completed=await (await send(inquiry())).json();assert.equal(completed.emailStatus,'accepted');assert.equal(mails.length,1);
+});
+
+test('the mailed password and its account are stored together, so a failed save never loses the password',async t=>{
+ const {env,send}=await fixture(t),sent=[];
+ t.mock.method(globalThis,'fetch',async(_url,options)=>{sent.push(JSON.parse(options.body));return Response.json({id:'synthetic-atomic-'+sent.length});});
+ const prepare=env.DB.prepare.bind(env.DB);let block=true;
+ env.DB.prepare=query=>{const statement=prepare(query);if(block&&query.startsWith('UPDATE website_receipts SET payload=?')){statement._run=()=>{block=false;throw Error('synthetic payload write failure');};}return statement;};
+ assert.equal((await send(inquiry())).status,200);assert.equal(sent.length,0);
+ assert.equal((await prepare('SELECT count(*) n FROM auth_customer_credentials').first()).n,0,'no account without its stored mail');
+ env.DB.prepare=prepare;await deliverWebsiteReceipts(env,Date.now()+120000);
+ assert.equal(sent.length,1);const password=/^Passwort: ([A-Za-z2-9]{7})$/m.exec(sent[0].text)?.[1];assert.ok(password,'retry still carries access data');
+ const {customerAuth}=await import('../server/customer-auth.mjs');
+ const login=await customerAuth(env,new Request(origin+'/auth/customer/login',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({email:'request@example.invalid',password})}));
+ assert.equal(login.status,200);
 });

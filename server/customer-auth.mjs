@@ -83,12 +83,18 @@ export async function handleCustomerSetupLink(env,request,now=Date.now()){
 // Creates the customer account with a panel-generated 7-character password that is
 // mailed to the customer (operator decision 2026-11-28). Only scrypt output is stored;
 // callers seal the mail payload, so a provider retry reuses the same password.
-export async function issueCustomerPassword(env,email,now=Date.now()){
+// prepareCustomerPassword only builds the insert, so callers can commit it in the same
+// transaction as the encrypted mail that carries the password.
+export async function prepareCustomerPassword(env,email,now=Date.now()){
  email=emailKey(email);
  if(!validEmail(email)||!await eligible(env,email)||await env.DB.prepare('SELECT 1 FROM auth_customer_credentials WHERE email=?').bind(email).first())return null;
  const password=generateCustomerPassword(),salt=randomBytes(32).toString('hex'),derived=(await derive(password,salt)).toString('hex'),revision=randomBytes(32).toString('hex');
- const result=await env.DB.prepare('INSERT INTO auth_customer_credentials(email,salt,derived,revision,changed_at) VALUES(?,?,?,?,?) ON CONFLICT(email) DO NOTHING').bind(email,salt,derived,revision,now).run();
- return result.meta.changes?{password,revision}:null;
+ return {password,revision,statement:env.DB.prepare('INSERT INTO auth_customer_credentials(email,salt,derived,revision,changed_at) VALUES(?,?,?,?,?) ON CONFLICT(email) DO NOTHING').bind(email,salt,derived,revision,now)};
+}
+export async function issueCustomerPassword(env,email,now=Date.now()){
+ const prepared=await prepareCustomerPassword(env,email,now);if(!prepared)return null;
+ const result=await prepared.statement.run();
+ return result.meta.changes?{password:prepared.password,revision:prepared.revision}:null;
 }
 export function customerPasswordText(env,email,password,returnTo='/kunde'){
  return 'Ihre Zugangsdaten für Ihren Kundenbereich:\n\nE-Mail: '+email+'\nPasswort: '+password+'\n\nHier anmelden:\n'+customerAccountAccess(env,returnTo).url+'\n\nDas Passwort hat 7 Zeichen (Buchstaben und Zahlen). Bitte Groß- und Kleinschreibung beachten. Ihr Kundenkonto bleibt dauerhaft nutzbar. Ein neues Passwort erhalten Sie jederzeit über „Passwort vergessen?“.';

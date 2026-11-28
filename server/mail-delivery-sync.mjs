@@ -41,6 +41,8 @@ export async function recordMailCheck(env,job,result,now,errorCode=null){
   if(result&&!errorCode)await env.DB.prepare('UPDATE jobs SET detail=?,updated_at=? WHERE id=? AND state=? AND provider_id=?').bind(detail,new Date(now).toISOString(),job.id,job.state,job.provider_id).run();
 }
 
+// SQL mirror of isMailJob(), applied before LIMIT so other job kinds cannot fill the batch.
+const MAIL_KIND_SQL="(j.kind IN ('offer','reminder','review','invoice-mail','website-receipt') OR j.kind LIKE 'offer-%' OR j.kind LIKE 'document-%' OR j.kind LIKE 'protocol-%' OR j.kind LIKE 'invoice-reminder-%' OR j.kind LIKE 'invoice-copy-%' OR j.kind LIKE 'reminder-%' OR j.kind LIKE 'portal-invite-%')";
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
 /** @returns {Promise<{checked:number,problems:number,error:string|null}>} */
@@ -49,7 +51,7 @@ export async function syncMailDeliveries(env,now=Date.now(),{spacing=SPACING_MS}
   const config=await configuration(env,['resendKey']).catch(()=>null);
   if(!config?.resendKey||!config.emailVerified)return {checked:0,problems:0,error:null};
   const since=new Date(now-WINDOW_MS).toISOString(),firstLook=new Date(now-5*MINUTE).toISOString();
-  const rows=(await env.DB.prepare("SELECT j.*,o.data FROM jobs j JOIN orders o ON o.id=j.order_id LEFT JOIN mail_delivery_checks c ON c.job_id=j.id WHERE o.synthetic=0 AND j.state IN ('sent','unknown') AND j.provider_id IS NOT NULL AND j.created_at>=? AND ((c.job_id IS NULL AND j.updated_at<=?) OR (c.next_check_at IS NOT NULL AND c.next_check_at<=?)) ORDER BY COALESCE(c.checked_at,0),j.created_at DESC LIMIT ?").bind(since,firstLook,now,BATCH*2).all()).results.filter(job=>isMailJob(job.kind)).slice(0,BATCH);
+  const rows=(await env.DB.prepare("SELECT j.*,o.data FROM jobs j JOIN orders o ON o.id=j.order_id LEFT JOIN mail_delivery_checks c ON c.job_id=j.id WHERE o.synthetic=0 AND "+MAIL_KIND_SQL+" AND j.state IN ('sent','unknown') AND j.provider_id IS NOT NULL AND j.created_at>=? AND ((c.job_id IS NULL AND j.updated_at<=?) OR (c.next_check_at IS NOT NULL AND c.next_check_at<=?)) ORDER BY COALESCE(c.checked_at,0),j.created_at DESC LIMIT ?").bind(since,firstLook,now,BATCH).all()).results.filter(job=>isMailJob(job.kind));
   let checked=0,problems=0,error=null;
   for(const job of rows){
     if(checked)await pause(spacing);

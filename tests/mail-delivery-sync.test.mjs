@@ -78,3 +78,11 @@ test('without a verified email provider nothing is contacted',async t=>{
  const {env,now,job}=await fixture(t,{verified:false});await job('a','offer','prov-a');
  const calls=provider(t,{});assert.deepEqual(await syncMailDeliveries(env,now,{spacing:0}),{checked:0,problems:0,error:null});assert.equal(calls.length,0);
 });
+
+test('many recent non-mail jobs never starve the mail batch',async t=>{
+ const {env,now,job}=await fixture(t);await job('offer','offer','prov-bounce','sent',new Date(now-2*HOUR).toISOString());
+ await env.DB.prepare("INSERT INTO orders(id,wg,status,data,updated_at,actor,action) VALUES('order-2','WG-1002','Angebot offen','{\"source\":{}}',?,'test','fixture')").bind(new Date().toISOString()).run();
+ for(let index=0;index<45;index++)await env.DB.prepare("INSERT INTO jobs(id,order_id,kind,state,created_at,updated_at,provider_id) VALUES(?,?,?,?,?,?,?)").bind('cal2-'+index,'order-2','calendar-sync-'+index,'sent',new Date(now-10*MIN).toISOString(),new Date(now-10*MIN).toISOString(),'event-'+index).run();
+ provider(t,{'prov-bounce':'bounced'});
+ assert.deepEqual(await syncMailDeliveries(env,now,{spacing:0}),{checked:1,problems:1,error:null});
+});
