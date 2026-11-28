@@ -24,7 +24,7 @@ export async function acceptanceDocument(env,order){
     doc.setTitle('Auftragsbestätigung · '+order.wg);doc.setAuthor(COMPANY.name+' · '+COMPANY.owner);doc.setSubject('Auftragsbestätigung mit Widerrufsbelehrung');doc.setCreationDate(new Date(a.at));doc.setModificationDate(new Date(a.at));
     const pdf=pdfLayout({doc,font,rgb,ops:{setCharacterSpacing},documentName:'Auftragsbestätigung',reference:order.wg,company:COMPANY,synthetic:order.synthetic,testNotice:'TEST · Keine echte Auftragsbestätigung',logo:await embedLogo(doc)});
     const {paragraph,heading,field}=pdf,{muted:grey,red}=pdf.colors;
-    pdf.newPage();pdf.title('Auftragsbestätigung'+(offer.replaces||a.replaces?' · Ersatz':''),'Auftrag '+order.wg+' · '+COMPANY.name+' · '+COMPANY.owner);
+    pdf.newPage();pdf.title('Auftragsbestätigung'+(offer.replaces||a.replaces?' · Ersatz':''),['Auftrag '+order.wg+' · '+COMPANY.name+' · '+COMPANY.owner,COMPANY.street+' · '+COMPANY.city+' · '+COMPANY.phone+' · '+COMPANY.email]);
     if(a.replaces)pdf.callout('Diese Annahme ersetzt ausdrücklich das'+(a.replaces.signedAt?' am '+berlin(a.replaces.signedAt):' zuvor')+' unterschriebene Angebot.',red);
     heading('Kunde und Fahrzeug');
     for(const [label,value] of [['Kunde',[source.name,source.company].filter(Boolean).join(' · ')],['Anschrift',[source.address,source.city].filter(Boolean).join(', ')],['Kontakt',[source.phone,source.email].filter(Boolean).join(' · ')],['Fahrzeug',[source.vehicle,source.plate].filter(Boolean).join(' · ')],['Auftrag',order.wg]])field(label,value);

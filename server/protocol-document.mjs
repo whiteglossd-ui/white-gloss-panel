@@ -22,7 +22,7 @@ export async function protocolDocument(env,order,kind){
     doc.setTitle(title+' · '+order.wg);doc.setAuthor(p.business.name+' · '+p.business.owner);doc.setSubject('Persönlich geprüftes Fahrzeugprotokoll mit beiden Unterschriften');const stamp=new Date(p.at??p.savedAt??Date.now());doc.setCreationDate(stamp);doc.setModificationDate(new Date(p.savedAt??stamp));
     const pdf=pdfLayout({doc,font,rgb,ops:{setCharacterSpacing},documentName:kind==='intake'?'Annahmeprotokoll':'Rückgabeprotokoll',reference:order.wg,company:p.business,synthetic:order.synthetic,testNotice:'TEST · Kein echtes Kundenprotokoll',logo:await embedLogo(doc)});
     const {paragraph,heading,field}=pdf,{muted:grey,red}=pdf.colors;
-    pdf.newPage();pdf.title(title+'protokoll'+(p.replaces?' · Ersatz':''),'Auftrag '+order.wg+' · '+p.business.name+' · '+p.business.owner);
+    pdf.newPage();pdf.title(title+'protokoll'+(p.replaces?' · Ersatz':''),['Auftrag '+order.wg+' · '+p.business.name+' · '+p.business.owner,p.business.street+' · '+p.business.city+' · '+p.business.phone+' · '+p.business.email]);
     if(p.replaces)pdf.callout('Dieses Protokoll ersetzt ausdrücklich das'+(p.replaces.signedAt?' am '+berlin(p.replaces.signedAt):' zuvor')+' unterschriebene Protokoll. Die frühere Fassung bleibt in der Kundenakte erhalten.',red);
     if(!p.customerSignature)pdf.callout('Noch nicht vom Kunden unterschrieben.',red);
     heading('Fahrzeug und Übergabe');

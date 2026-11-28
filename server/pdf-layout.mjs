@@ -7,7 +7,7 @@
 import {readFile} from 'node:fs/promises';
 import {COMPANY} from '../src/company.mjs';
 
-export const BRAND=Object.freeze({wordmark:'WHITE GLOSS',sub:'DETAILING',slogan:'No compromise, only Resultat'});
+export const BRAND=Object.freeze({wordmark:'WHITE GLOSS',sub:'DETAILING',slogan:'No compromise, only Resultat',location:'Loßburg'});
 const W=595.28,H=841.89,L=42,R=554,TEXT=510,BOTTOM=104;
 
 let logoBytes;
@@ -58,7 +58,7 @@ export function pdfLayout({doc,font,rgb,ops,documentName,reference,company,synth
   };
   // Kurze Absätze (bis ca. 12 Zeilen) bleiben zusammen auf einer Seite.
   const paragraph=(value,size=10,color=text,{x=L,limit=TEXT}={})=>{const lines=wrap(value,size,limit-(x-L));if(lines.length*(size+6)<=200)ensure(lines.length*(size+6));for(const line of lines){ensure(size+6);page.drawText(line,{x,y,font,size,color});y-=size+6;}};
-  const title=(value,note)=>{paragraph(value,21,ink);y+=2;page.drawRectangle({x:L,y,width:36,height:2,color:ink});y-=16;if(note)paragraph(note,9,muted);y-=4;};
+  const title=(value,note)=>{paragraph(value,21,ink);y+=2;page.drawRectangle({x:L,y,width:36,height:2,color:ink});y-=16;for(const line of [note].flat().filter(Boolean))paragraph(line,9,muted);y-=4;};
   const heading=value=>{ensure(84);y-=16;page.drawRectangle({x:L,y:y-3,width:3.2,height:15,color:ink});page.drawText(value,{x:L+12,y,font,size:12,color:ink});page.drawRectangle({x:L,y:y-9,width:R-L,height:0.6,color:rule});y-=27;};
   const hairline=()=>{page.drawRectangle({x:L,y:y+3,width:R-L,height:0.5,color:rule});};
   // Zweispaltige Tabellenzeile: Bezeichnung links, Wert rechts, Haarlinie darunter.
@@ -91,7 +91,7 @@ export function pdfLayout({doc,font,rgb,ops,documentName,reference,company,synth
     const pages=doc.getPages(),site=(firm.website??'').replace(/^https?:\/\//,'');
     const columns=[
       [firm.name,firm.owner],
-      ['Standort '+String(firm.city??'').replace(/^\d{5}\s*/,''),[firm.street,firm.city].filter(Boolean).join(' · ')],
+      ['Standort',BRAND.location],
       [[firm.phone,firm.email].filter(Boolean).join(' · '),site],
     ];
     pages.forEach((item,index)=>{
