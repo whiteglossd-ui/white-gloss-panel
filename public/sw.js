@@ -22,7 +22,8 @@ self.addEventListener('push',event=>{
   const appointment=data.kind==='appointment'&&/^\/#auftrag=[a-f0-9-]{36}$/i.test(data.url??'')&&/^Termin (?:in [23] Tagen|morgen|heute): WG-[0-9]{6} · .{10,40}$/.test(data.body??'')&&/^wg-appointment-[a-f0-9-]{36}-(?:d[123]|morning)$/i.test(data.tag??'');
   const task=data.kind==='task'&&data.url==='/#tasks'&&/^Aufgabe fällig: [^\x00-\x1f\x7f]{1,145}$/.test(data.body??'')&&/^wg-task-[a-f0-9-]{36}$/i.test(data.tag??'');
   const month=data.kind==='month'&&data.url==='/buchhaltung'&&/^Monatsabschluss 20\d\d-(?:0[1-9]|1[0-2]): \d{1,4} offene Prüfpunkte\.$/.test(data.body??'')&&/^wg-month-20\d\d-(?:0[1-9]|1[0-2])$/.test(data.tag??'');
-  if(data.title!=='White Gloss'||!(appointment||task||month||chat||whatsapp||generic))return;
+  const receipts=data.kind==='receipts'&&data.url==='/#finance-receipts'&&/^Freitagsmappe: \d{1,4} Rechnungen, \d{1,4} Barbelege, \d{1,4} zu prüfen\.$/.test(data.body??'')&&/^wg-receipts-20\d\d-\d\d-\d\d$/.test(data.tag??'');
+  if(data.title!=='White Gloss'||!(appointment||task||month||receipts||chat||whatsapp||generic))return;
   const alarm=data.urgent===true&&(appointment||task)||data.url==='/#tasks'&&!task;
   const incoming=chat||whatsapp||(generic&&['/#chat','/#whatsapp'].includes(data.url));
   event.waitUntil(self.registration.showNotification(data.title,{
@@ -42,7 +43,7 @@ self.addEventListener('push',event=>{
 });
 self.addEventListener('notificationclick',event=>{
   event.notification.close();const path=event.notification.data?.url;
-  if(!['/#requests','/#chat','/#whatsapp','/#mailbox','/#tasks','/buchhaltung'].includes(path)&&!/^\/#auftrag=[a-f0-9-]{36}$/i.test(path??'')&&!messageLink.test(path))return;
+  if(!['/#requests','/#chat','/#whatsapp','/#mailbox','/#tasks','/buchhaltung','/#finance-receipts'].includes(path)&&!/^\/#auftrag=[a-f0-9-]{36}$/i.test(path??'')&&!messageLink.test(path))return;
   const target=new URL(path,self.location.origin).href;
   event.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(async clients=>{
     const exact=clients.find(client=>client.url===target);
