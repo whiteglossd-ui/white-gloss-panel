@@ -390,7 +390,8 @@ async function suggestWhatsAppReply(env,input,synthetic){
   const flag=synthetic?1:0;
   const incoming=(await env.DB.prepare("SELECT message_type,body,media_name,sent_at,received_at FROM whatsapp_messages WHERE synthetic=? AND conversation_key=? AND message_type!='reaction' ORDER BY sent_at DESC,received_at DESC LIMIT 25").bind(flag,key).all()).results;
   need(incoming.length,'WhatsApp-Unterhaltung nicht gefunden.',404);
-  const outgoing=(await outgoingReplyViews(env,key,flag)).slice(-25);
+  // outgoingReplyViews lists newest first: keep the 25 most recent replies.
+  const outgoing=(await outgoingReplyViews(env,key,flag)).slice(0,25);
   const messages=[
     ...incoming.map(row=>({from:'customer',at:row.sent_at,text:row.body||(row.media_name?'[Anhang: '+row.media_name+']':row.message_type==='text'?'':'['+row.message_type+']')})),
     ...outgoing.map(item=>({from:'owner',at:item.sentAt,text:item.body}))

@@ -36,7 +36,7 @@ async function renderPdfInPanel({url,content,status,signal,isClosed,fullscreen=f
   const page=await document.getPage(number);if(isClosed())return;const base=page.getViewport({scale:1}),fit=(fullscreen&&sheet.clientWidth?sheet.clientWidth-16:sheet.clientWidth||content.clientWidth||850)/base.width;
   // Fullscreen: sharp on retina screens, capped below the iOS Safari canvas limit (about 16.7 MP).
   const scale=fullscreen?Math.min(6,Math.max(0.2,fit*zoom)):Math.min(2,Math.max(0.5,fit)),viewport=page.getViewport({scale});
-  const ratio=fullscreen?Math.max(1,Math.min(window.devicePixelRatio||1,3,Math.sqrt(16000000/Math.max(1,viewport.width*viewport.height)))):1;
+  const ratio=fullscreen?Math.max(0.05,Math.min(window.devicePixelRatio||1,3,Math.sqrt(16000000/Math.max(1,viewport.width*viewport.height)))):1;
   canvas.width=Math.ceil(viewport.width*ratio);canvas.height=Math.ceil(viewport.height*ratio);
   if(fullscreen){canvas.style.width=Math.ceil(viewport.width)+'px';canvas.style.height=Math.ceil(viewport.height)+'px';}
   renderTask=page.render({canvasContext:canvas.getContext('2d'),viewport,...(ratio!==1?{transform:[ratio,0,0,ratio,0,0]}:{})});await renderTask.promise;if(!isClosed())status.textContent='';}
