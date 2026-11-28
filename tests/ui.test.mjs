@@ -391,10 +391,10 @@ test('panel: saving prices or appointment preserves the other form and saves uns
   assert.equal(ui.$('[data-kind="custom"] [data-line-price]').value,'123,45');
   assert.equal(ui.$('#priceform [type=submit]'),null,'no separate price save button');assert.equal(ui.$('#appointmentform [type=submit]'),null,'no separate appointment save button');
   await ui.submit('#priceform');
-  ui.fill(ui.$('#appointmentform'),{start:'2030-02-02T11:00',duration:'90'});
+  ui.fill(ui.$('#appointmentform'),{start:'2030-02-02T11:00',durationHours:'1,5'});
   const updatedPrice=ui.$('[data-kind="custom"] [data-line-price]');updatedPrice.value='150,00';updatedPrice.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
   await ui.submit('#priceform');
-  assert.equal(ui.$('#appointmentform').elements.start.value,'2030-02-02T11:00');assert.equal(ui.$('#appointmentform').elements.duration.value,'90');
+  assert.equal(ui.$('#appointmentform').elements.start.value,'2030-02-02T11:00');assert.equal(ui.$('#appointmentform').elements.durationHours.value,'1,5');
   // One click saves both forms; the customer then signs exactly the saved terms.
   await ui.click('[data-click="onsiteAccept"]');assert.equal(ui.$('#modal').open,true);
   const saved=await getOrder(ui.env,(await ui.env.DB.prepare('SELECT id FROM orders').first()).id);
@@ -418,6 +418,19 @@ test('panel: one save bar stores prices and appointment, combined send asks once
   await ui.click('[data-click="bookingSendConfirmed"]');
   saved=await getOrder(ui.env,id);assert.equal(saved.status,'Angebot offen');
   assert.match(ui.$('#modal').textContent,/Angebotslink/);
+  assert.deepEqual(ui.errors,[]);
+});
+
+test('panel: save bar keeps seeded prices and rejects an invalid visible duration',async t=>{
+  const ui=await boot(t,{page:'index.html',script:'app.js'});
+  await ui.click('[data-click="test"]');await ui.click('[data-click="create"]');await ui.submit('#createform');await ui.click('[data-tab="price"]');
+  const id=(await ui.env.DB.prepare('SELECT id FROM orders').first()).id;assert.equal((await getOrder(ui.env,id)).assessment,undefined);
+  ui.fill(ui.$('#appointmentform'),{start:'2030-04-01T09:00'});const hours=ui.$('#appointmentform [name=durationHours]');hours.value='73';hours.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
+  await ui.click('[data-click="bookingSave"]');
+  let saved=await getOrder(ui.env,id);assert.ok(saved.assessment,'displayed seeded prices are stored');assert.equal(saved.appointment,undefined,'invalid duration is not saved');
+  assert.match(ui.$('#appointmentform .error').textContent,/72 Stunden/);
+  hours.value='2';hours.dispatchEvent(new ui.w.Event('input',{bubbles:true}));await ui.click('[data-click="bookingSave"]');
+  saved=await getOrder(ui.env,id);assert.equal(saved.appointment.duration,120);
   assert.deepEqual(ui.errors,[]);
 });
 
