@@ -22,7 +22,7 @@ const INVOICE_STATUS={open:'Offen',overdue:'Überfällig',paid:'Bezahlt',cancele
 const REQUEST_STATUS={offen:'Angefragt – wir prüfen',übernommen:'Übernommen – ergänztes Angebot folgt',erledigt:'Erledigt',abgelehnt:'Leider nicht möglich'};
 const icon=path=>`<svg class="portal-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
 const ICONS={doc:'M6 3h8l4 4v14H6zM14 3v5h4M9 13h6M9 17h6',down:'M12 4v11M7 10l5 5 5-5M5 20h14',sign:'M4 18c3-6 5-9 7-9s-1 9 2 9 3-4 4-4 1 2 3 2M4 21h16',star:'M12 3l2.6 5.5 6 .7-4.5 4.1 1.2 5.9L12 16.3 6.7 19.2l1.2-5.9L3.4 9.2l6-.7z',phone:'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2',mail:'M3 6h18v12H3zM3 7l9 6 9-6',cal:'M4 5h16v16H4zM8 3v4M16 3v4M4 10h16',camera:'M4 8h4l2-3h4l2 3h4v11H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8',plus:'M12 5v14M5 12h14'};
-let data=null,businessData={accounts:[]},portalSection='orders',selectedId=null,chat=null,pads={},chatOpening=null,chatGeneration=0;
+let data=null,businessData={accounts:[]},portalSection='orders',portalTab='termin',selectedId=null,chat=null,pads={},chatOpening=null,chatGeneration=0;
 
 async function api(path,body){
   const r=await fetch('/api/portal/'+path,{method:body===undefined?'GET':'POST',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),credentials:'same-origin'});
@@ -70,28 +70,68 @@ function render(preserveChat=false){
   pads=mountSignatures(app);
   for(const form of app.querySelectorAll('[data-form="handover"]'))form.querySelector('[data-contactless]').hidden=form.elements.mode.value!=='contactless';
   disposeNavigation=mountPortalNavigation(app);
+  markPendingTabs(app);
   if(o&&!o.restricted&&portalSection==='orders'&&!data.preview)disposeChatSummary=mountChatSummary(o);
 }
 
 // Die Sprungziele berücksichtigen die echte Höhe von Kopf und mehrzeiliger Navigation, auch nach Font-/Breitenwechsel.
 function mountPortalNavigation(root){
-  const portal=root.querySelector('.portal'),top=root.querySelector('.portal-top'),jump=root.querySelector('.portal-jump');
+  const portal=root.querySelector('.portal'),top=root.querySelector('.portal-top');
   // Vorhandene Same-Origin-CSS-Regel verwenden: kein Inline-Style und keine Lockerung der CSP.
   const rule=[...(root.ownerDocument.querySelector('link[href="/kunde.css"]')?.sheet?.cssRules??[])].find(rule=>rule.selectorText==='.portal');
   if(!portal||!rule)return ()=>{};
-  const measure=()=>{if(!portal.isConnected)return;const header=top?.getBoundingClientRect().height??0,navigation=jump?.getBoundingClientRect().height??0;rule.style.setProperty('--portal-top-height',header+'px');rule.style.setProperty('--portal-scroll-offset',Math.ceil(header+navigation+16)+'px');};
+  const measure=()=>{if(!portal.isConnected)return;const header=top?.getBoundingClientRect().height??0;rule.style.setProperty('--portal-top-height',header+'px');rule.style.setProperty('--portal-scroll-offset',Math.ceil(header+16)+'px');};
   const observer=typeof window.ResizeObserver==='function'?new window.ResizeObserver(measure):null;
-  for(const element of [top,jump])if(element)observer?.observe(element);
+  if(top)observer?.observe(top);
   window.addEventListener('resize',measure);document.fonts?.ready.then(measure);measure();
   return ()=>{observer?.disconnect();window.removeEventListener('resize',measure);rule.style.removeProperty('--portal-top-height');rule.style.removeProperty('--portal-scroll-offset');};
 }
 const tel=phone=>String(phone??'').replace(/[^\d+]/g,'').replace(/^0/,'+49');
 
+// Auftrag wie im Admin-Panel: Status und Kontakt oben, darunter vier klar getrennte Bereiche als Tabs.
+// Alle Bereiche bleiben im DOM (nur ausgeblendet), damit Chat, Unterschriften und Formulare beim Wechsel erhalten bleiben.
+const PORTAL_TABS=[{id:'termin',label:'Termin & Status'},{id:'dokumente',label:'Angebot & Rechnung'},{id:'fahrzeug',label:'Fahrzeug & Übergabe'},{id:'profil',label:'Angaben & Standort'}];
+function tabHint(o,id){
+  const a=o.appointment,inv=o.invoice;
+  if(id==='termin')return a?(a.confirmed?'Bestätigt · '+day(a.start):a.canConfirm?'Bitte bestätigen':'Vorgeschlagen'):o.closed?'Abgeschlossen':'Wird abgestimmt';
+  if(id==='dokumente'){if(inv)return 'Rechnung '+(INVOICE_STATUS[inv.status]??inv.status).toLowerCase();if(o.documents.length)return o.documents.length+(o.documents.length===1?' PDF':' PDFs');if(o.offer)return o.offer.signed?'Leistungen gebucht':'Angebot liegt vor';return 'Noch keine Dokumente';}
+  if(id==='fahrzeug'){const h=o.handover??{},signed=['intake','return'].filter(kind=>h[kind]?.signed||h[kind]?.locked).length;return signed?signed+' von 2 Übergaben geregelt':'Schlüssel, Protokoll, Fotos';}
+  return o.requests.some(r=>r.kind==='details'&&r.status==='offen')?'Änderung angefragt':'Ihre Daten · Kontakt';
+}
+function emptyPanel(title,text){return `<section class="portal-card portal-empty"><h2>${title}</h2><p>${text}</p></section>`;}
+function locationCard(o){
+  const c=data.company,address=[c.street,c.city].filter(Boolean).join(', '),place=o.appointment?.location;
+  const maps=value=>'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(value);
+  return `<section class="portal-card portal-location" id="standort-${esc(o.id)}"><h2>Standort & Kontakt</h2><dl class="portal-facts"><div><dt>Betrieb</dt><dd>${esc(c.name)}${c.owner?`<small>${esc(c.owner)}</small>`:''}</dd></div>${address?`<div><dt>Adresse</dt><dd><a href="${esc(maps(address))}" target="_blank" rel="noopener noreferrer">${esc(address)} <span aria-hidden="true">↗</span></a></dd></div>`:''}${place&&place!==address?`<div><dt>Ort Ihres Termins</dt><dd><a href="${esc(maps(place))}" target="_blank" rel="noopener noreferrer">${esc(place)} <span aria-hidden="true">↗</span></a></dd></div>`:''}${c.phone?`<div><dt>Telefon</dt><dd><a href="tel:${esc(tel(c.phone))}">${esc(c.phone)}</a></dd></div>`:''}${c.email?`<div><dt>E-Mail</dt><dd><a href="mailto:${esc(c.email)}">${esc(c.email)}</a></dd></div>`:''}</dl></section>`;
+}
 function orderView(o){
-  return `${hero(o)}${messages(o)}${o.restricted?'':`<nav class="portal-jump" aria-label="Direkt zu Ihrem Auftrag"><a href="#leistungen-${esc(o.id)}">Termin & Leistungen</a><a href="#uebergabe-${esc(o.id)}">Übergabe & Schlüssel</a><a href="#angaben-${esc(o.id)}">Ihre Angaben</a><a href="#dokumente-${esc(o.id)}">Dokumente${o.documents.length?` <span>${o.documents.length}</span>`:''}</a><a href="#nachrichten-${esc(o.id)}">Nachrichten</a><a href="#vehicle-gallery">Fahrzeugfotos</a></nav>`}
-  <div class="portal-grid">
-  <div class="portal-col">${todo(o)}<div class="portal-section" id="leistungen-${esc(o.id)}">${appointment(o)}${handover(o)}${services(o)}${extrasView(o)}</div>${inquiry(o)}</div>
-  <div class="portal-col">${orderGalleryHTML()}${documents(o)}${invoice(o)}${review(o)}</div></div>`;
+  if(o.restricted)return `${hero(o)}<div class="portal-grid"><div class="portal-col">${todo(o)}<div class="portal-section">${appointment(o)}${handover(o)}${services(o)}${extrasView(o)}</div></div><div class="portal-col">${orderGalleryHTML()}${invoice(o)}${review(o)}</div></div>`;
+  const panels={
+    termin:`${appointment(o)}${extrasView(o)}`||emptyPanel('Termin',o.closed?'Für diesen Auftrag ist kein Termin mehr offen.':'Den genauen Termin stimmen wir mit Ihnen ab und tragen ihn hier ein.'),
+    dokumente:`${services(o)}${invoice(o)}${documents(o)}${review(o)}`,
+    fahrzeug:`${handover(o)}${orderGalleryHTML()}`,
+    profil:`${inquiry(o)}${locationCard(o)}`
+  };
+  if(!PORTAL_TABS.some(t=>t.id===portalTab))portalTab='termin';
+  return `${hero(o)}${messages(o)}${todo(o)}
+  <div class="portal-tabs" role="tablist" aria-label="Bereiche Ihres Auftrags">${PORTAL_TABS.map(t=>`<button type="button" role="tab" id="portal-tab-${t.id}" aria-controls="portal-panel-${t.id}" aria-selected="${portalTab===t.id}" tabindex="${portalTab===t.id?'0':'-1'}" data-portal-tab="${t.id}"><strong>${t.label}</strong><small>${esc(tabHint(o,t.id))}</small></button>`).join('')}</div>
+  ${PORTAL_TABS.map(t=>`<div class="portal-panel" role="tabpanel" id="portal-panel-${t.id}" aria-labelledby="portal-tab-${t.id}" data-portal-panel="${t.id}" tabindex="0"${portalTab===t.id?'':' hidden'}>${panels[t.id]}</div>`).join('')}`;
+}
+// Wechselt den Tab ohne Neuzeichnen: Chat, Unterschriftsfelder und angefangene Eingaben bleiben erhalten.
+function selectPortalTab(id,{focus=false,scroll=false}={}){
+  const tabs=[...app.querySelectorAll('[data-portal-tab]')];if(!tabs.some(tab=>tab.dataset.portalTab===id))return false;
+  portalTab=id;
+  for(const tab of tabs){const active=tab.dataset.portalTab===id;tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;}
+  for(const panel of app.querySelectorAll('[data-portal-panel]'))panel.hidden=panel.dataset.portalPanel!==id;
+  const current=app.querySelector('#portal-tab-'+id);if(focus)current?.focus({preventScroll:true});
+  if(scroll){const bar=app.querySelector('.portal-tabs'),header=app.querySelector('.portal-top')?.getBoundingClientRect().bottom??0;if(bar&&bar.getBoundingClientRect().top<header)bar.scrollIntoView({behavior:motion(),block:'start'});}
+  return true;
+}
+// Ein Sprungziel in einem ausgeblendeten Bereich öffnet zuerst dessen Tab.
+function revealPortalTarget(element){const panel=element?.closest('[data-portal-panel]');if(panel&&panel.hidden)selectPortalTab(panel.dataset.portalPanel);return Boolean(element);}
+const motion=()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth';
+function markPendingTabs(root){
+  for(const link of root.querySelectorAll('.portal-todo a[href^="#"]')){const id=link.getAttribute('href').slice(1),panel=id&&root.ownerDocument.getElementById(id)?.closest('[data-portal-panel]');if(panel)root.querySelector('[data-portal-tab="'+panel.dataset.portalPanel+'"]')?.setAttribute('data-pending','true');}
 }
 const HANDOVER_METHODS={person:'Übergabe an eine benannte Person',deposit:'Schlüssel an einem vereinbarten Ort hinterlegen',vehicle:'Schlüssel im verschlossenen Fahrzeug belassen'};
 function handoverCard(o,kind){
@@ -242,17 +282,25 @@ window.addEventListener('pagehide',event=>{if(!event.persisted){disposeChatSumma
 window.addEventListener('pageshow',event=>{if(event.persisted)refreshChatSummary();});
 
 document.addEventListener('click',async event=>{
+  const tab=event.target.closest('[data-portal-tab]');if(tab&&data){selectPortalTab(tab.dataset.portalTab,{scroll:true});return;}
+  const link=event.target.closest('a[href^="#"]');
+  if(link&&data&&app.contains(link)){const id=decodeURIComponent(link.getAttribute('href').slice(1)),destination=id&&document.getElementById(id);if(destination&&app.contains(destination)){event.preventDefault();revealPortalTarget(destination);destination.scrollIntoView({behavior:motion(),block:'start'});return;}}
   const target=event.target.closest('[data-order],[data-act],[data-portal-section]');if(!target||!data)return;
   if(target.dataset.portalSection){if(target.dataset.portalSection===portalSection||!confirmDiscardChat())return;portalSection=target.dataset.portalSection;render();return;}
-  if(target.dataset.order){if(target.dataset.order===selectedId||!confirmDiscardChat())return;selectedId=target.dataset.order;history.replaceState(null,'','#'+selectedId);render();return;}
+  if(target.dataset.order){if(target.dataset.order===selectedId||!confirmDiscardChat())return;selectedId=target.dataset.order;portalTab='termin';history.replaceState(null,'','#'+selectedId);render();return;}
   const act=target.dataset.act;
   try{
     if(act==='logout'){if(!confirmDiscardChat())return;const response=await fetch('/auth/logout',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin'});if(!response.ok)throw Error('Abmelden war nicht möglich. Bitte versuchen Sie es erneut.');chat?.destroy();location.replace(loginUrl);}
     if(act==='chat'||act==='contact')await openChat(false);
     if(act==='photo')await openChat(true);
-    if(act==='amend'){const section=document.getElementById('angaben-'+selectedId),form=section?.querySelector('[data-form="angaben"]');if(form){form.closest('details').open=true;form.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});form.querySelector('[name="wish"]').focus({preventScroll:true});}}
+    if(act==='amend'){const section=document.getElementById('angaben-'+selectedId),form=section?.querySelector('[data-form="angaben"]');if(form){revealPortalTarget(form);form.closest('details').open=true;form.scrollIntoView({behavior:motion(),block:'start'});form.querySelector('[name="wish"]').focus({preventScroll:true});}}
     if(act==='sign'){if(!confirmDiscardChat())return;target.disabled=true;const r=await api('o/'+selectedId+'/sign/'+target.dataset.kind,{});chat?.destroy();location.assign(r.url);}
   }catch(error){target.disabled=false;toast(error.message);}
+});
+document.addEventListener('keydown',event=>{
+  const current=event.target.closest?.('[data-portal-tab]');if(!current||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();
+  const tabs=[...current.parentElement.querySelectorAll('[data-portal-tab]')],index=tabs.indexOf(current),next=event.key==='Home'?tabs[0]:event.key==='End'?tabs.at(-1):tabs[(index+(event.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length];
+  selectPortalTab(next.dataset.portalTab,{focus:true});
 });
 document.addEventListener('change',event=>{const mode=event.target.closest('[data-handover-mode]');if(mode)mode.form.querySelector('[data-contactless]').hidden=mode.value!=='contactless';});
 document.addEventListener('submit',async event=>{
