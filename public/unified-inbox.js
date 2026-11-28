@@ -85,6 +85,14 @@ export function mountUnifiedInbox(root,{synthetic=false,threadId=null,conversati
       if(queued&&!disposed){queued=false;void reload();}
     }
   }
+  // Handy: Gespräch bündig unter die Kopfleiste schieben. Es füllt dann genau den Platz bis zur
+  // Navigationsleiste, die Eingabe liegt nicht mehr dahinter (WhatsApp lädt verzögert, daher kurz warten).
+  function alignThread(target,tries=30){
+    if(disposed||active!==target)return;
+    const chat=content.querySelector('.wa-chat')??(content.classList.contains('messages-panel-thread')?content:null);
+    if(chat?.offsetHeight){chat.scrollIntoView({block:'start',behavior:'instant'});return;}
+    if(tries>0)setTimeout(()=>alignThread(target,tries-1),100);
+  }
   function select(chatId,waKey){
     const next=chatId?'#chat='+encodeURIComponent(chatId):waKey?'#whatsapp='+encodeURIComponent(waKey):'';
     if(active===next)return;
@@ -93,7 +101,7 @@ export function mountUnifiedInbox(root,{synthetic=false,threadId=null,conversati
     root.querySelector('.messages-workspace').classList.toggle('has-detail',Boolean(active));
     content.replaceChildren();draw();
     if(window.matchMedia?.('(max-width:850px)').matches){
-      if(active)root.querySelector('.messages-back').focus();
+      if(active){root.querySelector('.messages-back').focus();alignThread(active);}
       else ([...list.querySelectorAll('a')].find(link=>link.getAttribute('href')===previous)??search).focus();
     }
     if(chatId){

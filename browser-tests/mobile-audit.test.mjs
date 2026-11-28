@@ -99,12 +99,16 @@ for(const phone of phones)test(`mobile audit ${phone.name} ${phone.viewport.widt
   await page.goto(origin+'/#inbox');
   await page.locator('#unified-inbox-root .unified-inbox-item[href^="#whatsapp="]').click();
   await page.locator('.wa-chat').waitFor();
-  await page.waitForTimeout(300);
+  await page.waitForFunction(()=>Math.abs(document.querySelector('.wa-chat').getBoundingClientRect().top-document.querySelector('.topbar').getBoundingClientRect().bottom-8)<=2);
   const chat=await page.evaluate(()=>{
     const box=selector=>{const element=document.querySelector(selector);if(!element)return null;const rect=element.getBoundingClientRect();return {top:Math.round(rect.top),bottom:Math.round(rect.bottom),height:Math.round(rect.height),width:Math.round(rect.width)};};
     return {inner:innerHeight,chat:box('.wa-chat'),head:box('.wa-chat .wa-head'),messages:box('.wa-chat .whatsapp-messages'),composer:box('.wa-chat .wa-composer'),dock:box('.mobile-dock'),topbar:box('.topbar'),scrollY:Math.round(scrollY),docHeight:document.documentElement.scrollHeight};
   });
   log('whatsapp layout',chat);
+  // Eingabe liegt vollständig über der Navigationsleiste, Verlauf bleibt nutzbar hoch.
+  assert.ok(chat.composer.bottom<=chat.dock.top+1,'WhatsApp composer is not covered by the dock: '+JSON.stringify(chat));
+  assert.ok(chat.head.top>=chat.topbar.bottom-1,'WhatsApp head is below the top bar: '+JSON.stringify(chat));
+  assert.ok(chat.messages.height>=200,'WhatsApp history keeps usable height: '+JSON.stringify(chat));
   log('whatsapp audit',await audit(page));
   // Tastatur simulieren: sichtbarer Bereich schrumpft wie bei iOS/Android.
   await page.locator('#whatsapp-reply-form textarea').focus();
@@ -131,9 +135,11 @@ for(const phone of phones)test(`mobile audit ${phone.name} ${phone.viewport.widt
   const panelChat=page.locator('#unified-inbox-root .unified-inbox-item[href^="#chat="]');
   if(await panelChat.count()){
     await panelChat.first().click();
-    await page.locator('.chat').first().waitFor();
+    await page.locator('.messages-panel-thread .chat-composer').waitFor();
     await page.waitForTimeout(300);
-    log('panelchat layout',await page.evaluate(()=>{const box=selector=>{const element=document.querySelector(selector);if(!element)return null;const rect=element.getBoundingClientRect();return {top:Math.round(rect.top),bottom:Math.round(rect.bottom),height:Math.round(rect.height)};};return {inner:innerHeight,root:box('.chatroot'),composer:box('.chat-composer'),dock:box('.mobile-dock'),docHeight:document.documentElement.scrollHeight};}));
+    const layout=await page.evaluate(()=>{const box=selector=>{const element=document.querySelector(selector);if(!element)return null;const rect=element.getBoundingClientRect();return {top:Math.round(rect.top),bottom:Math.round(rect.bottom),height:Math.round(rect.height)};};return {inner:innerHeight,thread:box('.messages-panel-thread'),composer:box('.messages-panel-thread .chat-composer'),dock:box('.mobile-dock'),docHeight:document.documentElement.scrollHeight};});
+    log('panelchat layout',layout);
+    assert.ok(layout.composer.bottom<=layout.dock.top+1,'panel chat composer is not covered by the dock: '+JSON.stringify(layout));
     log('panelchat audit',await audit(page));
   }
   assert.deepEqual(overflowing,[],'no horizontal page overflow');
