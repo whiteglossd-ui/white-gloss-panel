@@ -6,7 +6,7 @@ const uuid='[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}';
 const uuidPattern=new RegExp('^'+uuid+'$','i');
 const filePath=new RegExp('^/api/(?:accounting/document|mailbox/attachment|asset|whatsapp/media|portal/business/photo|chats/t/'+uuid+'/file|kundenchat/[a-f0-9]{64}/file)/'+uuid+'$','i');
 const maxPdfBytes=15*1024*1024;
-async function renderPdfInPanel({url,content,status,signal,isClosed}){
+async function renderPdfInPanel({url,content,status,signal,isClosed,fullscreen=false}){
  const pdfjs=await import('/pdf.mjs');pdfjs.GlobalWorkerOptions.workerSrc='/pdf.worker.mjs';
  if(isClosed())return;
  let source;
@@ -23,14 +23,28 @@ async function renderPdfInPanel({url,content,status,signal,isClosed}){
  if(isClosed())return;
  const task=pdfjs.getDocument({...source,useSystemFonts:true,isEvalSupported:false});signal.addEventListener('abort',()=>task.destroy(),{once:true});
  const document=await task.promise;if(isClosed())return;
- let pageNumber=1,renderTask=null;
- const controls=content.ownerDocument.createElement('div');controls.className='receipt-preview-pages';
- const previous=content.ownerDocument.createElement('button'),next=content.ownerDocument.createElement('button'),label=content.ownerDocument.createElement('span');
- previous.type=next.type='button';previous.textContent='← Vorherige Seite';next.textContent='Nächste Seite →';controls.append(previous,label,next);
- const canvas=content.ownerDocument.createElement('canvas');canvas.setAttribute('aria-label','PDF-Seite');content.append(controls,canvas);
- async function show(number){if(isClosed())return;renderTask?.cancel();pageNumber=number;previous.disabled=number<=1;next.disabled=number>=document.numPages;label.textContent=`Seite ${number} von ${document.numPages}`;status.textContent='PDF-Seite wird angezeigt …';
-  const page=await document.getPage(number);if(isClosed())return;const base=page.getViewport({scale:1}),scale=Math.min(2,Math.max(0.5,(content.clientWidth||850)/base.width)),viewport=page.getViewport({scale});canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);renderTask=page.render({canvasContext:canvas.getContext('2d'),viewport});await renderTask.promise;if(!isClosed())status.textContent='';}
- previous.addEventListener('click',()=>show(pageNumber-1).catch(()=>{status.textContent='PDF-Seite konnte nicht angezeigt werden.';}));next.addEventListener('click',()=>show(pageNumber+1).catch(()=>{status.textContent='PDF-Seite konnte nicht angezeigt werden.';}));
+ let pageNumber=1,renderTask=null,zoom=1;
+ const make=(tag,text,cls)=>{const node=content.ownerDocument.createElement(tag);if(text)node.textContent=text;if(cls)node.className=cls;return node;};
+ const controls=make('div','','receipt-preview-pages');
+ const previous=make('button',fullscreen?'←':'← Vorherige Seite'),next=make('button',fullscreen?'→':'Nächste Seite →'),label=make('span');
+ previous.type=next.type='button';previous.setAttribute('aria-label','Vorherige Seite');next.setAttribute('aria-label','Nächste Seite');controls.append(previous,label,next);
+ const zoomOut=make('button','−','receipt-preview-zoom'),zoomFit=make('button','Breite','receipt-preview-zoom'),zoomIn=make('button','+','receipt-preview-zoom');
+ if(fullscreen){for(const button of [zoomOut,zoomFit,zoomIn])button.type='button';zoomOut.setAttribute('aria-label','Verkleinern');zoomIn.setAttribute('aria-label','Vergrößern');zoomFit.setAttribute('aria-label','Auf Bildschirmbreite');controls.append(zoomOut,zoomFit,zoomIn);}
+ const canvas=make('canvas');canvas.setAttribute('aria-label','PDF-Seite');
+ const sheet=make('div','','receipt-preview-sheet');sheet.append(canvas);content.append(controls,sheet);
+ async function show(number){if(isClosed())return;renderTask?.cancel();pageNumber=number;previous.disabled=number<=1;next.disabled=number>=document.numPages;zoomOut.disabled=zoom<=0.5;zoomIn.disabled=zoom>=4;label.textContent=`Seite ${number} von ${document.numPages}`;status.textContent='PDF-Seite wird angezeigt …';
+  const page=await document.getPage(number);if(isClosed())return;const base=page.getViewport({scale:1}),fit=(fullscreen&&sheet.clientWidth?sheet.clientWidth-16:sheet.clientWidth||content.clientWidth||850)/base.width;
+  // Fullscreen: sharp on retina screens, capped below the iOS Safari canvas limit (about 16.7 MP).
+  const scale=fullscreen?Math.min(6,Math.max(0.2,fit*zoom)):Math.min(2,Math.max(0.5,fit)),viewport=page.getViewport({scale});
+  const ratio=fullscreen?Math.max(0.05,Math.min(window.devicePixelRatio||1,3,Math.sqrt(16000000/Math.max(1,viewport.width*viewport.height)))):1;
+  canvas.width=Math.ceil(viewport.width*ratio);canvas.height=Math.ceil(viewport.height*ratio);
+  if(fullscreen){canvas.style.width=Math.ceil(viewport.width)+'px';canvas.style.height=Math.ceil(viewport.height)+'px';}
+  renderTask=page.render({canvasContext:canvas.getContext('2d'),viewport,...(ratio!==1?{transform:[ratio,0,0,ratio,0,0]}:{})});await renderTask.promise;if(!isClosed())status.textContent='';}
+ const failed=()=>{status.textContent='PDF-Seite konnte nicht angezeigt werden.';};
+ previous.addEventListener('click',()=>show(pageNumber-1).catch(failed));next.addEventListener('click',()=>show(pageNumber+1).catch(failed));
+ zoomOut.addEventListener('click',()=>{zoom=Math.max(0.5,zoom/1.25);show(pageNumber).catch(failed);});
+ zoomIn.addEventListener('click',()=>{zoom=Math.min(4,zoom*1.25);show(pageNumber).catch(failed);});
+ zoomFit.addEventListener('click',()=>{zoom=1;sheet.scrollTo?.(0,0);show(pageNumber).catch(failed);});
  await show(1);
 }
 export function validateDocumentUrl(value){
@@ -45,10 +59,10 @@ export function validateDocumentUrl(value){
  return url;
 }
 
-export function openReceiptPreview({url,mime,name='Dokument',opener=document.activeElement,sourceRoot=opener,renderPdf=renderPdfInPanel}){
+export function openReceiptPreview({url,mime,name='Dokument',opener=document.activeElement,sourceRoot=opener,renderPdf=renderPdfInPanel,fullscreen=false}){
  if(!canPreviewDocument(mime))throw Error('Für dieses Dateiformat ist keine Dokumentvorschau verfügbar.');
  const original=validateDocumentUrl(url);activePreview?.();
- const dialog=document.createElement('dialog');dialog.className='modal receipt-preview';dialog.setAttribute('aria-label','Dokumentvorschau');
+ const dialog=document.createElement('dialog');dialog.className='modal receipt-preview'+(fullscreen?' receipt-preview-full':'');dialog.setAttribute('aria-label','Dokumentvorschau');
  dialog.innerHTML='<div class="modalhead"><h2></h2><button type="button" data-receipt-close aria-label="Vorschau schließen">×</button></div><div class="modalbody"><p data-receipt-status role="status" aria-live="polite"></p><div class="receipt-preview-content"></div><div class="receipt-preview-actions"><a class="button smallbtn" data-receipt-download>Original herunterladen</a><button type="button" data-receipt-close>Schließen</button></div><p class="hint">Die Originaldatei bleibt unverändert. Heruntergeladene Dateien können außerhalb des geschützten Panels liegen.</p></div>';
  dialog.querySelector('h2').textContent=name;
  const content=dialog.querySelector('.receipt-preview-content'),status=dialog.querySelector('[data-receipt-status]'),download=dialog.querySelector('[data-receipt-download]');
@@ -75,6 +89,6 @@ export function openReceiptPreview({url,mime,name='Dokument',opener=document.act
  for(const button of dialog.querySelectorAll('[data-receipt-close]'))button.addEventListener('click',close);
  if(mime.startsWith('image/'))timer=setTimeout(showError,15000);
  try{dialog.showModal();dialog.querySelector('[data-receipt-close]').focus();}catch(error){close();throw error;}
- if(mime==='application/pdf')void renderPdf({url:original.pathname+original.search,content,status,signal:abort.signal,isClosed:()=>closed}).catch(()=>{if(!closed)showError();});
+ if(mime==='application/pdf')void renderPdf({url:original.pathname+original.search,content,status,signal:abort.signal,isClosed:()=>closed,fullscreen}).catch(()=>{if(!closed)showError();});
  return close;
 }

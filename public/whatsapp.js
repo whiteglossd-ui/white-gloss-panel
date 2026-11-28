@@ -1,6 +1,9 @@
 // WhatsApp Business: lesen, Vorschlag prüfen, Anfrage bewusst anlegen.
 import {mountEmojiPicker} from './chat-emoji.js';
 import {canPreviewDocument,openReceiptPreview} from './receipt-preview.js';
+import {chatDay,chatIcons,chatTime} from './chat-ui.js';
+import {watchPdfThumbs} from './pdf-thumb.js';
+import {mountComposeAssistant,postComposeAssistant} from './compose-ai.js';
 
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const date=value=>value?new Intl.DateTimeFormat('de-DE',{dateStyle:'medium',timeStyle:'short'}).format(new Date(value)):'—';
@@ -87,10 +90,14 @@ function outgoingStatus(message){
   const labels={pending:'Versand angefragt · Ergebnis offen',uncertain:'Versand unklar · nicht erneut senden',accepted:'Von Meta angenommen',sent:'Gesendet',delivered:'Zugestellt',read:'Gelesen',failed:'Zustellung fehlgeschlagen'};
   return labels[message.deliveryStatus]??labels[message.sendState]??'Versandstatus unbekannt';
 }
+const initials=value=>!/\p{L}/u.test(String(value??''))?'WA':String(value).replace(/[^\p{L}\p{N} ]/gu,' ').trim().split(/\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase()||'WA';
+// Grows with the text like in Panelchat, up to about six lines; then it scrolls.
+function autosize(textarea){if(!textarea)return;textarea.style.height='auto';const height=Math.min(textarea.scrollHeight||0,160);if(height)textarea.style.height=height+'px';}
+const icon=path=>`<svg class="chat-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
 function replyComposer(reply,state,{synthetic,reviewMode}){
-  if(synthetic||reviewMode)return '<section class="whatsapp-reply"><h3>Im Panel antworten</h3><p class="hint">Direkte Antworten sind in diesem Prüf- oder Testbereich deaktiviert.</p></section>';
+  if(synthetic||reviewMode)return '<section class="whatsapp-reply wa-composer wa-composer-off"><p class="hint">Direkte Antworten sind in diesem Prüf- oder Testbereich deaktiviert.</p></section>';
   const attempt=state.attempt,allowed=reply?.allowed===true&&Boolean(reply.recipient&&reply.sourceMessageId),blocked=!allowed||Boolean(attempt);
-  return `<form id="whatsapp-reply-form" class="whatsapp-reply"><h3>Im Panel antworten</h3>${reply?.recipient?`<p>Empfänger: <strong>${esc(reply.recipient)}</strong></p>`:''}<p class="hint">${esc(reply?.reason||'Wähle einen verfügbaren Nachrichteneingang.')} ${reply?.windowExpiresAt?'Antwortfenster bis '+esc(date(reply.windowExpiresAt))+'.':''}</p><label>Deine Nachricht<textarea name="body" rows="4" maxlength="4096" ${blocked?'readonly':''} aria-describedby="whatsapp-reply-help">${esc(state.body)}</textarea></label><div class="whatsapp-reply-actions"><span data-wa-emoji></span><small data-wa-reply-count>${state.body.length}/4096 Zeichen</small><button type="button" class="primary" data-wa-reply-send ${blocked||!state.body.trim()||state.body.length>4096?'disabled':''}>Nachricht jetzt senden</button></div><p id="whatsapp-reply-help" class="hint">Nur ein Klick auf „Nachricht jetzt senden“ versendet diesen Text an den angezeigten Empfänger. Enter fügt einen Zeilenumbruch ein.</p>${attempt?`<p class="whatsapp-reply-pending" role="status">${attempt.state==='accepted'?'Meta hat den Versand angenommen.':attempt.state==='pending'?'Versand angefragt.':'Das Versandergebnis ist unklar.'} Nicht erneut senden. Über „Aktualisieren“ den gespeicherten Status prüfen. Text und Versand-ID bleiben in diesem Tab erhalten.</p>`:''}</form>`;
+  return `<form id="whatsapp-reply-form" class="whatsapp-reply wa-composer${allowed?'':' wa-composer-closed'}"><p class="hint wa-reply-info">${esc(reply?.reason||'Wähle einen verfügbaren Nachrichteneingang.')} ${reply?.windowExpiresAt?'Antwortfenster bis '+esc(date(reply.windowExpiresAt))+'.':''}</p>${reply?.recipient?`<p class="wa-recipient">An <strong>${esc(reply.recipient)}</strong></p>`:''}<div class="wa-ai" data-wa-ai></div><div class="chat-inputrow wa-inputrow"><span data-wa-emoji></span><label class="wa-input"><span class="sr-only">Deine Nachricht</span><textarea name="body" rows="1" maxlength="4096" placeholder="Nachricht schreiben" enterkeyhint="enter" ${blocked?'readonly':''} aria-describedby="whatsapp-reply-help">${esc(state.body)}</textarea></label><button type="button" class="chat-send" data-wa-reply-send aria-label="Nachricht jetzt senden" title="Nachricht jetzt senden" ${blocked||!state.body.trim()||state.body.length>4096?'disabled':''}>${icon(chatIcons.send)}</button></div><div class="wa-composer-foot"><small id="whatsapp-reply-help">Enter = neue Zeile. Gesendet wird nur mit dem Pfeil.</small><small data-wa-reply-count>${state.body.length}/4096 Zeichen</small></div>${attempt?`<p class="whatsapp-reply-pending" role="status">${attempt.state==='accepted'?'Meta hat den Versand angenommen.':attempt.state==='pending'?'Versand angefragt.':'Das Versandergebnis ist unklar.'} Nicht erneut senden. Über „Aktualisieren“ den gespeicherten Status prüfen. Text und Versand-ID bleiben in diesem Tab erhalten.</p>`:''}</form>`;
 }
 const attachmentNames={image:'Foto',sticker:'Sticker',video:'Video',audio:'Audio',document:'Dokument'};
 const messageNames={...attachmentNames,location:'Standort',contacts:'Kontakt',button:'Antwort',interactive:'Antwort'};
@@ -117,8 +124,8 @@ function attachmentHTML(message,synthetic){
     preview=previewButton(image);
   }else if(type==='video')preview=`<video controls playsinline preload="none" src="${url}" aria-label="${esc(name)}"></video>`;
   else if(type==='audio')preview=`<audio controls preload="none" src="${url}" aria-label="${esc(name)}"></audio>`;
-  else if(mime==='application/pdf')preview=previewButton(esc(name)+' öffnen');
-  return `<div class="wa-attachment${type==='sticker'?' wa-sticker':''}">${preview}${download}<small data-wa-media-error role="status" hidden>Vorschau nicht verfügbar.</small></div>`;
+  else if(mime==='application/pdf')preview=previewButton(`<span class="wa-pdf" data-pdf-card><span class="wa-pdf-thumb" data-pdf-thumb="${url}">${icon(chatIcons.file)}</span><span class="wa-pdf-meta">${icon(chatIcons.file)}<span><strong>${esc(name)}</strong><small><span data-pdf-pages>PDF</span> · Tippen zum Öffnen</small></span></span></span>`);
+  return `<div class="wa-attachment${type==='sticker'?' wa-sticker':''}${mime==='application/pdf'?' wa-attachment-pdf':''}">${preview}${download}<small data-wa-media-error role="status" hidden>Vorschau nicht verfügbar.</small></div>`;
 }
 function reactionHTML(emoji){
   return emoji?`<span class="wa-reaction" aria-label="Reaktion des Kunden">${esc(emoji)}</span>`:'';
@@ -131,7 +138,7 @@ function messageHTML(message,current,data,synthetic){
   if(message.messageType==='reaction'&&message.reactionTo&&!message.body)body='Reaktion entfernt';
   const actions=outgoing?'':mediaAssignment(message,current,data.orders)+receiptImport(message,data.settings?.reviewMode);
   const reaction=reactionHTML(message.reaction);
-  return `<article class="whatsapp-message ${outgoing?'whatsapp-message-outgoing':''}" data-wa-message="${esc(message.id)}" data-wa-direction="${outgoing?'outgoing':'incoming'}"><div>${attachment}${esc(body)}${actions}</div>${reaction}<time>${esc(date(message.sentAt))}</time>${outgoing?`<small class="whatsapp-delivery-status" data-wa-delivery="${esc(message.deliveryStatus||message.sendState||'unknown')}">${esc(outgoingStatus(message))}${message.deliveryStatus==='failed'&&message.deliveryErrorCode?' · Fehlercode '+esc(message.deliveryErrorCode):''}</small>`:''}</article>`;
+  return `<article class="whatsapp-message ${outgoing?'whatsapp-message-outgoing':''}" data-wa-message="${esc(message.id)}" data-wa-direction="${outgoing?'outgoing':'incoming'}"><div>${attachment}${esc(body)}${actions}</div>${reaction}<time datetime="${esc(message.sentAt??'')}" title="${esc(date(message.sentAt))}">${esc(message.sentAt?chatTime(message.sentAt):'—')}</time>${outgoing?`<small class="whatsapp-delivery-status" data-wa-delivery="${esc(message.deliveryStatus||message.sendState||'unknown')}">${esc(outgoingStatus(message))}${message.deliveryStatus==='failed'&&message.deliveryErrorCode?' · Fehlercode '+esc(message.deliveryErrorCode):''}</small>`:''}</article>`;
 }
 
 function reconcileMessages(list,previous,next,current,synthetic){
@@ -156,7 +163,19 @@ function reconcileMessages(list,previous,next,current,synthetic){
     }
     if(node!==list.children[index])list.insertBefore(node,list.children[index]??null);
   }
+  applyDays(list,next.messages);
   if(pinned)list.scrollTop=list.scrollHeight;
+}
+// Day labels like in Panelchat. Separators are rebuilt between unchanged message nodes, so media keeps playing.
+function applyDays(list,messages){
+  for(const separator of list.querySelectorAll(':scope>[data-wa-day-sep]'))separator.remove();
+  const byId=new Map(messages.map(message=>[message.id,message]));let day='';
+  for(const node of [...list.children]){
+    const sentAt=byId.get(node.dataset.waMessage)?.sentAt;if(!sentAt||!Date.parse(sentAt))continue;
+    const label=chatDay(sentAt);if(label===day)continue;day=label;
+    const separator=document.createElement('div');separator.className='chat-day wa-day';separator.dataset.waDaySep='';separator.setAttribute('role','separator');
+    const text=document.createElement('span');text.textContent=label;separator.append(text);list.insertBefore(separator,node);
+  }
 }
 
 export function mountWhatsApp(root,{synthetic=false,toast=()=>{},conversationKey='',embedded=false,onDisplayed}={}){
@@ -177,8 +196,12 @@ export function mountWhatsApp(root,{synthetic=false,toast=()=>{},conversationKey
   const draw=()=>{
     const current=conversation(),suggestion=data.suggestions.find(item=>item.id===selectedSuggestion)??data.suggestions[0];
     const overview=embedded?'':`<section class="card whatsapp-status"><div><span class="eyebrow">WHATSAPP BUSINESS</span>${data.settings?.reviewMode?'<span class="badge">Meta-Prüfzugang</span>':''}<strong>${esc(data.settings?.verifiedName||(data.settings?.reviewMode?'Verbindung und manueller Versandtest':'Cloud-API-Nachrichteneingang'))}</strong><small>${data.settings?.reviewMode?'Nachrichteneingang ist in diesem Prüfzugang deaktiviert.':data.settings?.lastReceivedAt?'Letzter Eingang: '+esc(date(data.settings.lastReceivedAt)):'Noch kein Nachrichteneingang gespeichert'}</small></div><div><span class="badge ${data.settings?.verifiedAt?'good':'warn'}">${data.settings?.verifiedAt?'Verbindung geprüft':'Einrichtung offen'}</span><button class="smallbtn" data-view="settings">Einstellungen</button><button class="smallbtn" data-wa-refresh>Aktualisieren</button></div></section><div class="whatsapp-workspace"><section class="card whatsapp-conversations"><div class="card-title"><div><h2>Unterhaltungen</h2><small>${data.conversations.length} Absender</small></div></div>${data.conversations.length?data.conversations.map(item=>`<button class="whatsapp-conversation ${item.conversationKey===key?'active':''}" data-wa-conversation="${esc(item.conversationKey)}"><span><strong>${esc(item.profileName||'Unbekannter Absender')}</strong><time>${esc(date(item.lastReceivedAt))}</time></span><small>${esc(item.senderPhone)}</small><p>${esc(whatsappPreview(item.lastMessageType,item.lastBody,item.lastMediaName))}</p>${item.matches.length?'<span class="badge good">Kunde erkannt</span>':''}</button>`).join(''):data.settings?.reviewMode?'<div class="empty-whatsapp"><h3>Prüfzugang bereit</h3><p>In den Einstellungen kannst du die Verbindung lesend prüfen und den einmaligen Versand an die vom Betreiber freigegebene Testnummer bestätigen.</p><button class="smallbtn" data-view="settings">Verbindung und Versandtest</button></div>':'<div class="empty-whatsapp"><h3>Noch keine Nachrichten</h3><p>Nach dem Einrichten des Meta-Webhooks erscheinen neue eingehende Nachrichten hier.</p><button class="smallbtn" data-view="settings">Cloud API einrichten</button></div>'}</section>`;
-    root.innerHTML=`${overview}<section class="card whatsapp-thread">${current?`<div class="whatsapp-thread-head"><div><h2>${esc(current.profileName||'Unbekannter Absender')}</h2><p>${esc(current.senderPhone)}${current.matches.length?' · '+esc(current.matches.map(item=>item.name||item.company).filter(Boolean).join(', ')):' · kein eindeutiger Kundenstammtreffer'}</p></div><a class="smallbtn" href="https://wa.me/${esc(current.senderPhone.replace(/\D/g,''))}" target="_blank" rel="noopener noreferrer">Chat in WhatsApp öffnen</a></div><div class="whatsapp-messages" aria-label="Nachrichtenverlauf">${data.messages.map(message=>messageHTML(message,current,data,synthetic)).join('')}</div>${receiptSource(data,current,synthetic)}${replyComposer(data.reply,draft(),{synthetic,reviewMode:data.settings?.reviewMode})}<div class="whatsapp-analysis"><div><strong>Interne Anfrageerfassung</strong><p>Name, Fahrzeug, Ort, Leistung und Terminwunsch als bearbeitbaren Vorschlag ermitteln.</p></div><button data-wa-analyze ${data.messages.length?'':'disabled'}>Kundendaten & Termin analysieren</button></div>${suggestion?suggestionForm(suggestion,current):''}`:data.settings?.reviewMode?'<div class="empty-whatsapp thread-empty"><h2>Verbindung und Versand prüfen</h2><p>Öffne die Einstellungen für den manuellen Test mit festgelegtem Absender und Empfänger.</p></div>':'<div class="empty-whatsapp thread-empty"><h2>Unterhaltung auswählen</h2><p>Der Verlauf bleibt im Panel. Der Direktlink öffnet den bestehenden WhatsApp-Chat erst nach deinem Klick.</p></div>'}</section>${embedded?'':'</div>'}<p data-whatsapp-message role="status" aria-live="polite"></p>`;
-    syncEmojiPicker();
+    const matchText=current?(current.matches.length?esc(current.matches.map(item=>item.name||item.company).filter(Boolean).join(', ')):'kein eindeutiger Kundenstammtreffer'):'';
+    const tools=current?`<details class="chat-menu wa-menu"><summary aria-label="Weitere Funktionen">Mehr</summary><div class="chat-menu-panel"><div class="whatsapp-analysis"><div><strong>Interne Anfrageerfassung</strong><p>Name, Fahrzeug, Ort, Leistung und Terminwunsch als bearbeitbaren Vorschlag ermitteln.</p></div><button type="button" data-wa-analyze ${data.messages.length?'':'disabled'}>Kundendaten & Termin analysieren</button></div>${receiptSource(data,current,synthetic)}</div></details>`:'';
+    root.innerHTML=`${overview}<section class="card whatsapp-thread wa-chat">${current?`<header class="whatsapp-thread-head wa-head"><span class="chat-avatar" aria-hidden="true">${esc(initials(current.profileName||current.senderPhone))}</span><div class="chat-title"><h2>${esc(current.profileName||'Unbekannter Absender')}</h2><p>${esc(current.senderPhone)} · ${matchText}</p></div><div class="chat-head-actions"><a class="smallbtn" href="https://wa.me/${esc(current.senderPhone.replace(/\D/g,''))}" target="_blank" rel="noopener noreferrer" aria-label="Chat in WhatsApp öffnen">In WhatsApp</a>${tools}</div></header><div class="whatsapp-messages" aria-label="Nachrichtenverlauf" tabindex="0">${data.messages.map(message=>messageHTML(message,current,data,synthetic)).join('')}</div>${replyComposer(data.reply,draft(),{synthetic,reviewMode:data.settings?.reviewMode})}`:data.settings?.reviewMode?'<div class="empty-whatsapp thread-empty"><h2>Verbindung und Versand prüfen</h2><p>Öffne die Einstellungen für den manuellen Test mit festgelegtem Absender und Empfänger.</p></div>':'<div class="empty-whatsapp thread-empty"><h2>Unterhaltung auswählen</h2><p>Der Verlauf bleibt im Panel. Der Direktlink öffnet den bestehenden WhatsApp-Chat erst nach deinem Klick.</p></div>'}</section>${current&&suggestion?suggestionForm(suggestion,current):''}${embedded?'':'</div>'}<p data-whatsapp-message role="status" aria-live="polite"></p>`;
+    const list=root.querySelector('.whatsapp-messages');
+    if(list){applyDays(list,data.messages);list.scrollTop=list.scrollHeight;stuck=true;}
+    afterRender();
     if(suggestion)selectedSuggestion=suggestion.id;
     if(current&&root.isConnected&&!document.hidden)onDisplayed?.(data);
   };
@@ -207,6 +230,7 @@ export function mountWhatsApp(root,{synthetic=false,toast=()=>{},conversationKey
       const current=conversation();
       if(!list||!current){draw();return;}
       reconcileMessages(list,previous.messages,next,current,synthetic);
+      watchPdfThumbs(list);
       updateReply();
       onDisplayed?.(data);
     }catch(error){
@@ -225,8 +249,21 @@ export function mountWhatsApp(root,{synthetic=false,toast=()=>{},conversationKey
 
   function syncEmojiPicker(){
     const form=root.querySelector('#whatsapp-reply-form');
-    if(form)mountEmojiPicker(form.querySelector('[data-wa-emoji]'),form.elements.body);
+    if(!form)return;
+    mountEmojiPicker(form.querySelector('[data-wa-emoji]'),form.elements.body);
+    autosize(form.elements.body);
+    mountComposeAssistant(form.querySelector('[data-wa-ai]'),{
+      channel:'whatsapp',synthetic,context:()=>key,
+      canWrite:()=>{const textarea=root.querySelector('#whatsapp-reply-form textarea');return Boolean(textarea&&!textarea.readOnly&&!draft().attempt);},
+      read:()=>root.querySelector('#whatsapp-reply-form textarea')?.value??'',
+      write:value=>{
+        const textarea=root.querySelector('#whatsapp-reply-form textarea');if(!textarea||textarea.readOnly)return false;
+        textarea.value=value.slice(0,4096);textarea.dispatchEvent(new window.Event('input',{bubbles:true}));textarea.focus({preventScroll:true});return true;
+      },
+      suggest:async(style,text)=>(await postComposeAssistant('/api/whatsapp/reply-suggestion',{conversationKey:key,style,draft:text,confirmed:true})).text
+    });
   }
+  function afterRender(){syncEmojiPicker();watchPdfThumbs(root);}
 
   function updateReply(){
     const composer=root.querySelector('.whatsapp-reply'),state=draft();
@@ -236,10 +273,11 @@ export function mountWhatsApp(root,{synthetic=false,toast=()=>{},conversationKey
     const next=template.content.firstElementChild;
     if(composer.tagName!==next.tagName){composer.replaceWith(next);syncEmojiPicker();return;}
     if(!composer.matches('form'))return;
+    composer.className=next.className;
     // Keep the active textarea (and its IME composition, selection and scroll) in place.
     const textarea=composer.elements.body;
     textarea.readOnly=next.elements.body.readOnly;syncEmojiPicker();
-    if(textarea.value!==state.body)textarea.value=state.body;
+    if(textarea.value!==state.body){textarea.value=state.body;autosize(textarea);}
     composer.querySelector('p.hint').textContent=next.querySelector('p.hint').textContent;
     composer.querySelector('[data-wa-reply-count]').textContent=next.querySelector('[data-wa-reply-count]').textContent;
     composer.querySelector('[data-wa-reply-send]').disabled=next.querySelector('[data-wa-reply-send]').disabled;
@@ -296,6 +334,11 @@ export function mountWhatsApp(root,{synthetic=false,toast=()=>{},conversationKey
     try{await action();}catch(error){status(root,error.message,true);}
     finally{busy=false;root.removeAttribute('aria-busy');if(refreshPending)void refreshTranscript();}
   }
+  // Like Panelchat: stay at the newest message while photos and PDF previews finish loading.
+  let stuck=true;
+  root.addEventListener('scroll',event=>{const list=event.target;if(list.matches?.('.whatsapp-messages'))stuck=list.scrollHeight-list.scrollTop-list.clientHeight<90;},true);
+  const keepBottom=event=>{const list=event.target.closest?.('.whatsapp-messages');if(stuck&&list)list.scrollTop=list.scrollHeight;};
+  root.addEventListener('load',keepBottom,true);root.addEventListener('pdf-thumb-ready',keepBottom);
   root.addEventListener('error',event=>{
     if(!event.target.matches?.('.wa-attachment img,.wa-attachment audio,.wa-attachment video'))return;
     const attachment=event.target.closest('.wa-attachment');
@@ -303,6 +346,9 @@ export function mountWhatsApp(root,{synthetic=false,toast=()=>{},conversationKey
   },true);
   root.addEventListener('input',event=>{
     if(!event.target.matches('#whatsapp-reply-form textarea[name=body]')||!key)return;
+    // A growing input field must not hide the newest message, unless the reader scrolled up.
+    const list=root.querySelector('.whatsapp-messages'),pinned=list&&list.scrollHeight-list.scrollTop-list.clientHeight<90;
+    autosize(event.target);if(pinned)list.scrollTop=list.scrollHeight;
     const state=draft();if(state.attempt)return;state.body=event.target.value;saveDraft(state);
     const form=event.target.form;form.querySelector('[data-wa-reply-count]').textContent=state.body.length+'/4096 Zeichen';
     form.querySelector('[data-wa-reply-send]').disabled=synthetic||data.settings?.reviewMode||data.reply?.allowed!==true||!data.reply.recipient||!data.reply.sourceMessageId||!state.body.trim()||state.body.length>4096;
@@ -312,7 +358,7 @@ export function mountWhatsApp(root,{synthetic=false,toast=()=>{},conversationKey
     if(preview){
       const message=data.messages.find(item=>item.id===preview.dataset.waPreview);
       if(message?.hasMedia){
-        try{openReceiptPreview({url:mediaUrl(message.id,synthetic),mime:mediaMime(message),name:mediaName(message),opener:preview,sourceRoot:root});}
+        try{openReceiptPreview({url:mediaUrl(message.id,synthetic),mime:mediaMime(message),name:mediaName(message),opener:preview,sourceRoot:root,fullscreen:true});}
         catch(error){status(root,error.message,true);}
       }
       return;

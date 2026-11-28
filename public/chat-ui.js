@@ -3,6 +3,7 @@
 // Hochladen im Browser verkleinert, neue Nachrichten über wartende Abfragen live geladen.
 import {mountEmojiPicker} from './chat-emoji.js';
 import {openReceiptPreview,validateDocumentUrl} from './receipt-preview.js';
+import {watchPdfThumbs} from './pdf-thumb.js';
 
 const timeFormat=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',hour:'2-digit',minute:'2-digit'});
 const dayFormat=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',weekday:'short',day:'numeric',month:'short',year:'numeric'});
@@ -138,9 +139,15 @@ export function mountConversation(root,options){
       const video=el('video','chat-video');video.controls=true;video.preload='metadata';video.setAttribute('playsinline','');video.setAttribute('aria-label',file.name);
       video.addEventListener('error',()=>unavailable(video),{once:true});video.src=url;return video;
     }
+    if(file.mime==='application/pdf'){
+      // Erste Seite als Vorschau in der Blase; Tippen öffnet das PDF im Vollbild.
+      link.classList.add('chat-pdf');link.dataset.pdfCard='';info.textContent='';info.append(el('span','','PDF'));info.lastChild.dataset.pdfPages='';info.append(' · '+formatBytes(file.size)+' · Tippen zum Öffnen');
+      const thumb=el('span','chat-pdf-thumb');thumb.dataset.pdfThumb=url;link.prepend(thumb);
+      thumb.addEventListener('pdf-thumb-ready',()=>{if(stick())toBottom();});
+    }
     if(file.mime==='application/pdf')link.addEventListener('click',event=>{
       if(event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
-      try{openReceiptPreview({url:file.url,mime:file.mime,name:file.name,opener:link,sourceRoot:root});}
+      try{openReceiptPreview({url:file.url,mime:file.mime,name:file.name,opener:link,sourceRoot:root,fullscreen:true});}
       catch{return;} // Browsers without dialog support retain the original download link.
       event.preventDefault();
     });
@@ -175,7 +182,7 @@ export function mountConversation(root,options){
     children.forEach((node,index)=>{if(list.children[index]!==node)list.insertBefore(node,list.children[index]??null);});
     while(list.children.length>children.length)list.lastElementChild.remove();
     emptyState.hidden=children.length>0;
-    updateTicks();
+    updateTicks();watchPdfThumbs(list);
     if(stuck)toBottom();
   }
   function apply(data){

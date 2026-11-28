@@ -53,3 +53,12 @@ test('document previews accept scoped file and generated PDF routes',t=>{
    assert.throws(()=>validateDocumentUrl(url),/Dokumentadresse/);
  }
 });
+test('chat previews open full screen and pass the mode to the PDF renderer',async t=>{
+ const f=fixture(t),calls=[];
+ f.open({mime:'application/pdf',name:'Rechnung.pdf',fullscreen:true,renderPdf:async input=>{calls.push(input);}});
+ assert.ok(f.dialog().classList.contains('receipt-preview-full'));assert.equal(calls.length,1);assert.equal(calls[0].fullscreen,true);
+ f.dialog().querySelector('[data-receipt-close]').click();
+ f.open({mime:'application/pdf',name:'Rechnung.pdf',renderPdf:async input=>{calls.push(input);}});
+ assert.equal(f.dialog().classList.contains('receipt-preview-full'),false,'other areas keep the compact dialog');assert.equal(calls[1].fullscreen,false);
+ f.dialog().querySelector('[data-receipt-close]').click();
+});
