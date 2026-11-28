@@ -2,6 +2,7 @@
 // Steuerfestsetzung, Zahlung oder DATEV-Ausgabe wird durch diese Endpunkte ausgelöst.
 import {createHash,randomUUID} from 'node:crypto';
 import {AppError,need,text} from '../src/domain.mjs';
+import {receiptFolder} from './receipt-intake.mjs';
 
 const ROOT='/api/accounting';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -95,9 +96,9 @@ export async function handleAccounting(env,request,isOwner){
   if(request.method==='GET'&&path===ROOT){
     const synthetic=url.searchParams.get('test')==='true'?1:0;
     const profile=await env.DB.prepare('SELECT * FROM accounting_profile WHERE id=1').first();
-    const docs=(await env.DB.prepare(`SELECT d.*,${ADVISOR_DOCUMENT_VISIBLE} AS advisor_shared,ma.message_id AS mail_message_id, (SELECT COUNT(*) FROM accounting_documents duplicate WHERE duplicate.sha256=d.sha256 AND duplicate.synthetic=d.synthetic) AS duplicate_count
+    const docs=(await env.DB.prepare(`SELECT d.*,${ADVISOR_DOCUMENT_VISIBLE} AS advisor_shared,ma.message_id AS mail_message_id, (SELECT COUNT(*) FROM accounting_documents duplicate WHERE duplicate.sha256=d.sha256 AND duplicate.synthetic=d.synthetic) AS duplicate_count,(SELECT x.source FROM receipt_auto_imports x WHERE x.document_id=d.id) AS auto_source
       FROM accounting_documents d LEFT JOIN mail_attachments ma ON ma.document_id=d.id WHERE d.synthetic=? AND ${ACCOUNTING_DOCUMENT_VISIBLE} ORDER BY d.received_at DESC LIMIT 200`).bind(synthetic).all()).results;
-    const result=[];for(const doc of docs){const last=await env.DB.prepare('SELECT * FROM accounting_classifications WHERE document_id=? ORDER BY version DESC LIMIT 1').bind(doc.id).first(),review=await env.DB.prepare('SELECT status,result_json FROM accounting_ai_reviews WHERE document_id=?').bind(doc.id).first();result.push({id:doc.id,filename:doc.filename,mime:doc.mime,size:doc.size,sha256:doc.sha256,receivedAt:doc.received_at,source:doc.mail_message_id?'EMAIL':(await env.DB.prepare("SELECT 1 FROM accounting_events WHERE document_id=? AND actor='whatsapp' AND action='RECEIVED' LIMIT 1").bind(doc.id).first())?'WHATSAPP':doc.source,mailMessageId:doc.mail_message_id??null,advisorShared:!!doc.advisor_shared,duplicateCount:doc.duplicate_count,classification:classification(last),aiReview:review?{status:review.status,...JSON.parse(review.result_json)}:null});}
+    const result=[];for(const doc of docs){const last=await env.DB.prepare('SELECT * FROM accounting_classifications WHERE document_id=? ORDER BY version DESC LIMIT 1').bind(doc.id).first(),review=await env.DB.prepare('SELECT status,result_json FROM accounting_ai_reviews WHERE document_id=?').bind(doc.id).first();result.push({id:doc.id,filename:doc.filename,mime:doc.mime,size:doc.size,sha256:doc.sha256,receivedAt:doc.received_at,source:doc.mail_message_id||doc.auto_source==='mail'?'EMAIL':doc.auto_source==='whatsapp'||(await env.DB.prepare("SELECT 1 FROM accounting_events WHERE document_id=? AND actor='whatsapp' AND action='RECEIVED' LIMIT 1").bind(doc.id).first())?'WHATSAPP':doc.source,autoImported:Boolean(doc.auto_source),mailMessageId:doc.mail_message_id??null,advisorShared:!!doc.advisor_shared,duplicateCount:doc.duplicate_count,classification:classification(last),aiReview:review?{status:review.status,...JSON.parse(review.result_json)}:null});const item=result.at(-1);Object.assign(item,{folder:receiptFolder({classification:item.classification,review:item.aiReview,receivedAt:item.receivedAt})});}
     return response({profile:{legalForm:profile.legal_form,profitMethod:profile.profit_method,vatRegime:profile.vat_regime,vatTiming:profile.vat_timing,vatTimingEvidence:profile.vat_timing_evidence,reserveMode:profile.reserve_mode,reserveTargetAccountId:profile.reserve_target_account_id,reservePolicy:profile.reserve_policy,datevTarget:profile.datev_target,ownerName:profile.owner_name,vatId:profile.vat_id},documents:result});
   }
   if(request.method==='GET'&&path.startsWith(ROOT+'/document/')){

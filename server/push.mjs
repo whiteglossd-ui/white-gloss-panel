@@ -36,6 +36,10 @@ function specificMessage(env,kind,details){
   if(kind==='appointment'&&/^[a-f0-9-]{36}$/i.test(details.orderId??'')&&/^WG-[0-9]{6}$/.test(details.wg??'')&&appointmentStages[details.stage]&&Number.isFinite(Date.parse(details.start??''))){
     return {body:appointmentStages[details.stage]+': '+details.wg+' · '+appointmentDate.format(new Date(details.start)),url:'/#auftrag='+details.orderId,tag:'wg-appointment-'+details.orderId+'-'+details.stage,kind:'appointment',urgent:details.stage==='morning'};
   }
+  if(kind==='receipts'&&/^20\d\d-\d\d-\d\d$/.test(details.day??'')){
+    const n=value=>Math.max(0,Math.min(9999,Number(value)||0));
+    return {body:'Freitagsmappe: '+n(details.invoices)+' Rechnungen, '+n(details.cash)+' Barbelege, '+n(details.review)+' zu prüfen.',url:'/#finance-receipts',tag:'wg-receipts-'+details.day,kind:'receipts',urgent:false};
+  }
   if(kind==='month'&&/^20\d\d-(0[1-9]|1[0-2])$/.test(details.month??''))return {body:'Monatsabschluss '+details.month+': '+Math.max(0,Math.min(9999,Number(details.problems)||0))+' offene Prüfpunkte.',url:'/buchhaltung',tag:'wg-month-'+details.month,kind:'month',urgent:false};
   return null;
 }
