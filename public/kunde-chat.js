@@ -1,5 +1,7 @@
 // Kundenseite des Chats: /chat/<persönlicher Link>. Anmeldung erfolgt vorher über das dauerhafte Kundenkonto.
 import {mountConversation,esc} from './chat-ui.js';
+import {installMobileKeyboard} from './mobile-keyboard.js';
+installMobileKeyboard();
 const app=document.querySelector('#app'),token=location.pathname.split('/').pop()??'';
 const loginUrl='/auth/customer?returnTo='+encodeURIComponent('/chat/'+token);
 function header(){

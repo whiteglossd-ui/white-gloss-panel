@@ -160,3 +160,12 @@ body.chat-page{background:var(--surface)}
   .inbox-search input{font-size:16px}
 }
 .chat-gate a.button.primary{background:var(--ink);color:var(--on-accent);border-color:var(--ink)}
+/* Handy-Tastatur (mobile-keyboard.js): Navigationsleiste weg, Chat füllt genau den sichtbaren Bereich über der Tastatur. */
+@media(max-width:850px){
+  html.kb-open .mobile-dock{display:none}
+  html.kb-chat .kb-chat-host{position:fixed;z-index:65;left:0;right:0;top:var(--vv-top,0px);height:var(--vv-height,100dvh)!important;max-height:none;min-height:0;margin:0;border:0;border-radius:0}
+  html.kb-chat .kb-chat-host>.chat{border:0;border-radius:0}
+  html.kb-chat .kb-chat-host :is(.wa-composer,.chat-composer){padding-bottom:8px}
+  html.kb-chat .kb-chat-host :is(.wa-head,.chat-head){padding-top:8px}
+  html.kb-chat .kb-chat-host .wa-composer-foot{display:none}
+}

@@ -15,7 +15,10 @@ async function render(url){
     const canvas=window.document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.min(Math.ceil(viewport.height),Math.ceil(viewport.width*1.5));
     const context=canvas.getContext('2d');context.fillStyle='#ffffff';context.fillRect(0,0,canvas.width,canvas.height);
     await page.render({canvasContext:context,viewport}).promise;
-    return {src:canvas.toDataURL('image/jpeg',0.82),pages:document.numPages};
+    const src=canvas.toDataURL('image/jpeg',0.82);
+    // iOS Safari zählt Canvas-Speicher, bis die Fläche freigegeben ist: sofort auf 0 setzen.
+    canvas.width=canvas.height=0;
+    return {src,pages:document.numPages};
   }finally{void task.destroy();}
 }
 function pump(){

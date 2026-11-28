@@ -1,4 +1,5 @@
 import {startPanelRefresh} from './panel-refresh.js';
+import {installMobileKeyboard} from './mobile-keyboard.js';
 import {rundumRequestHTML} from './rundum-request.js';
 import {orderCommunicationHTML,mountOrderCommunication} from './order-communication.js';
 let orderCommunication=null;
@@ -452,6 +453,7 @@ async function refreshPanelChanges(groups){
   return retry;
 }
 async function start(){
+  installMobileKeyboard();
   state=await api('state');applyServicePrices(state.servicePrices?.prices);await openLocation();
   if(state.settings.standaloneAuth)panelRefresh=startPanelRefresh({initial:state.revisions,read:()=>api('panel/changes'),apply:refreshPanelChanges});
 }
