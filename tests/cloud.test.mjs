@@ -200,6 +200,35 @@ test('AI search is off by default and only sends the question, never document co
   assert.doesNotMatch(sent, /Fahrzeugversicherung|Allianz/);
 });
 
+test('review fixes: trashed hits do not hide live ones, crossing moves cannot form a cycle, big folders page, broken PDFs stop retrying', async t => {
+  const f = await fixture(t);
+  for (let i = 0; i < 85; i++) {
+    const file = (await f.upload('root', 'alt' + i + '.txt', Buffer.from('Lackpflege alt'), 'text/plain')).body;
+    await f.call('/api/cloud/files/' + file.id, {action:'trash'});
+  }
+  await f.upload('root', 'neu.txt', Buffer.from('Lackpflege neu'), 'text/plain');
+  assert.deepEqual((await f.call('/api/cloud/search?q=lackpflege')).body.results.map(r => r.name), ['neu.txt']);
+
+  const a = (await f.call('/api/cloud/folders', {parentId:'root', name:'A'})).body, b = (await f.call('/api/cloud/folders', {parentId:'root', name:'B'})).body;
+  const moves = await Promise.all([f.call('/api/cloud/folders/' + a.id, {action:'move', parentId:b.id}), f.call('/api/cloud/folders/' + b.id, {action:'move', parentId:a.id})]);
+  assert.deepEqual(moves.map(m => m.status).sort(), [200, 409]);
+
+  const now = new Date().toISOString(), insert = f.db.prepare("INSERT INTO cloud_files(id,synthetic,folder_id,name,mime,size,sha256,created_at,updated_at,text_status) VALUES(?,0,'fotos',?,'text/plain',1,'x',?,?,'none')");
+  for (let i = 0; i < 1003; i++) insert.run(randomUUID(), 'Bild ' + String(i).padStart(4, '0'), now, now);
+  const page = (await f.call('/api/cloud/folder?id=fotos')).body;
+  assert.equal(page.files.length, 1000); assert.equal(page.filesTotal, 1003);
+  assert.equal((await f.call('/api/cloud/folder?id=fotos&fileOffset=1000')).body.files.length, 3);
+
+  const orderId = randomUUID(), assetId = randomUUID(), broken = Buffer.from('%PDF-1.4 kaputt');
+  const data = {id:orderId, wg:'WG-009999', status:'Angenommen', version:1, synthetic:false, source:{}, intake:{savedAt:at}};
+  f.db.prepare('INSERT INTO orders(id,wg,status,data,updated_at,actor,action,synthetic) VALUES(?,?,?,?,?,?,?,0)').run(orderId, 'WG-009999', data.status, JSON.stringify(data), at, 'test', 'fixture');
+  await f.env.BUCKET.put(assetId, broken);
+  f.db.prepare('INSERT INTO assets VALUES(?,?,?,?,?,?,?)').run(assetId, orderId, 'protocol', 'application/pdf', hash(broken), broken.length, at);
+  f.db.prepare("INSERT INTO protocol_deliveries(job_id,order_id,kind,snapshot_hash,recipient,copy_to,asset_id) VALUES(?,?,?,?,'','',?)").run(randomUUID(), orderId, 'intake', at, assetId);
+  for (let i = 0; i < 4; i++) await cloudBackground(f.env);
+  assert.equal(f.db.prepare('SELECT attempts FROM cloud_catalog_text').get().attempts, 3);
+});
+
 test('PDF text extraction runs isolated and gives up on broken files', async () => {
   assert.match(await extractPdfText(await pdf('Rechnung Lackschutz Keramik')), /Lackschutz Keramik/);
   assert.equal(await extractPdfText(Buffer.from('%PDF-1.4 kaputt')), null);

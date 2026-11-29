@@ -444,7 +444,7 @@ async function refreshPanelChanges(groups){
   if(content!==$('#content')||synthetic!==area||order!==selected)return [...retry,...groups.filter(key=>key!=='counts')];
   // The inbox refreshes its list and the open transcript independently; a
   // rerender here would drop the draft and close its conversation.
-  const viewGroups={documents:['state','finance','chat','whatsapp','mail','media','business','customers','settings'],overview:['state','portal','finance','chat'],calendar:['state','calendar'],customers:['state','customers'],business:['business','customers'],services:['state','website'],website:['website'],settings:['settings','state'],dilution:[],prices:['state']};
+  const viewGroups={documents:['cloud','state','finance','chat','whatsapp','mail','media','business','customers','settings'],overview:['state','portal','finance','chat'],calendar:['state','calendar'],customers:['state','customers'],business:['business','customers'],services:['state','website'],website:['website'],settings:['settings','state'],dilution:[],prices:['state']};
   if(!selected&&view==='inbox')return retry;
   if(!selected&&view==='mailbox'){
     if(groups.includes('mail')||groups.includes('mailboxView')||refreshState){

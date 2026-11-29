@@ -12,7 +12,7 @@ import {assistantCredentials, completeAssistant} from './assistant.mjs';
 
 export const CLOUD_LIMITS = {
   fileBytes:50 * 1024 * 1024, folderDepth:12, pageSize:50, folderFiles:1000,
-  pdfTextBytes:25 * 1024 * 1024, textChars:200_000, textPages:200, textTimeoutMs:20_000,
+  pdfTextBytes:25 * 1024 * 1024, previewPdfBytes:15 * 1024 * 1024, textChars:200_000, textPages:200, textTimeoutMs:20_000,
   reserveBytes:2 * 1024 * 1024 * 1024, reserveShare:0.05, trashDays:30
 };
 const ROOT = 'root', TRASH = 'trash';
@@ -73,7 +73,7 @@ export async function cloudSchema(env) {
     'CREATE INDEX IF NOT EXISTS cloud_files_folder ON cloud_files(synthetic,folder_id)',
     `CREATE VIRTUAL TABLE IF NOT EXISTS cloud_search USING fts5(doc_key UNINDEXED, synthetic UNINDEXED, name, body,
       tokenize="unicode61 remove_diacritics 2")`,
-    'CREATE TABLE IF NOT EXISTS cloud_catalog_text(document_key TEXT PRIMARY KEY, sha256 TEXT, status TEXT NOT NULL, at TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS cloud_catalog_text(document_key TEXT PRIMARY KEY, sha256 TEXT, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, at TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS cloud_settings(id INTEGER PRIMARY KEY CHECK(id=1), ai_search INTEGER NOT NULL DEFAULT 0, updated_at TEXT)',
     'INSERT OR IGNORE INTO cloud_settings(id,ai_search) VALUES(1,0)'
   ]) await env.DB.prepare(query).run();
@@ -139,13 +139,14 @@ async function descendants(env, id, synthetic, live = true) {
 }
 
 const fileView = row => ({id:row.id, name:row.name, mime:row.mime, size:row.size, at:row.updated_at, createdAt:row.created_at,
-  deletedAt:row.deleted_at ?? null, folderId:row.folder_id, textStatus:row.text_status, preview:PREVIEW.has(row.mime)});
+  deletedAt:row.deleted_at ?? null, folderId:row.folder_id, textStatus:row.text_status,
+  preview:PREVIEW.has(row.mime) && (row.mime !== 'application/pdf' || row.size <= CLOUD_LIMITS.previewPdfBytes)});
 const folderView = row => ({id:row.id, name:row.name, parentId:row.parent_id, fixed:false, at:row.updated_at, deletedAt:row.deleted_at ?? null});
 const catalogView = row => ({id:row.id, name:row.name, source:row.source, kind:row.kind, mime:row.mime, size:row.size, at:row.at,
   wg:row.wg, orderId:row.orderId, url:row.url, contextUrl:row.contextUrl, folderId:autoFolderOf(row), readonly:true});
 const reviewFilter = env => env.WHATSAPP_REVIEW_MODE === 'true' ? " AND d.source!='whatsapp'" : '';
 
-export async function listFolder(env, id, synthetic, offset = 0) {
+export async function listFolder(env, id, synthetic, offset = 0, fileOffset = 0) {
   if (id === TRASH) {
     const [folders, files] = await Promise.all([
       env.DB.prepare('SELECT * FROM cloud_folders WHERE synthetic=? AND deleted_at IS NOT NULL AND trashed_with=id ORDER BY deleted_at DESC').bind(synthetic).all(),
@@ -155,10 +156,11 @@ export async function listFolder(env, id, synthetic, offset = 0) {
       folders:folders.results.map(folderView), files:files.results.map(fileView), auto:null};
   }
   const place = await requirePlace(env, id, synthetic);
-  const [path, own, files] = await Promise.all([
+  const [path, own, files, fileCount] = await Promise.all([
     ancestry(env, id, synthetic),
     env.DB.prepare('SELECT * FROM cloud_folders WHERE synthetic=? AND parent_id=? AND deleted_at IS NULL ORDER BY name COLLATE NOCASE').bind(synthetic, id).all(),
-    env.DB.prepare('SELECT * FROM cloud_files WHERE synthetic=? AND folder_id=? AND deleted_at IS NULL ORDER BY name COLLATE NOCASE LIMIT ?').bind(synthetic, id, CLOUD_LIMITS.folderFiles).all()
+    env.DB.prepare('SELECT * FROM cloud_files WHERE synthetic=? AND folder_id=? AND deleted_at IS NULL ORDER BY name COLLATE NOCASE,id LIMIT ? OFFSET ?').bind(synthetic, id, CLOUD_LIMITS.folderFiles, fileOffset).all(),
+    env.DB.prepare('SELECT COUNT(*) total FROM cloud_files WHERE synthetic=? AND folder_id=? AND deleted_at IS NULL').bind(synthetic, id).first()
   ]);
   const folders = [...SYSTEM_FOLDERS.filter(folder => folder.parent === id).map(folder => ({id:folder.id, name:folder.name, parentId:folder.parent, fixed:true, auto:Boolean(AUTO[folder.id])})), ...own.results.map(folderView)];
   let auto = null;
@@ -170,7 +172,8 @@ export async function listFolder(env, id, synthetic, offset = 0) {
     ]);
     auto = {items:rows.results.map(catalogView), total:count.total, offset, limit:CLOUD_LIMITS.pageSize};
   }
-  return {folder:{id:place.id, name:place.name, fixed:place.fixed, auto:Boolean(AUTO[id])}, path, folders, files:files.results.map(fileView), auto};
+  return {folder:{id:place.id, name:place.name, fixed:place.fixed, auto:Boolean(AUTO[id])}, path, folders, files:files.results.map(fileView),
+    filesTotal:fileCount.total, fileOffset, fileLimit:CLOUD_LIMITS.folderFiles, auto};
 }
 
 // All places a file or folder can be moved to, with their readable path.
@@ -341,7 +344,11 @@ async function folderAction(env, id, synthetic, body) {
     const depth = await depthOf(env, parentId, synthetic), below = await subtreeHeight(env, id, synthetic);
     need(depth + 1 + below <= CLOUD_LIMITS.folderDepth, 'So tief verschachtelte Ordner sind nicht möglich.', 409);
     await ensureFolderName(env, synthetic, parentId, row.name, id);
-    await env.DB.prepare('UPDATE cloud_folders SET parent_id=?,updated_at=? WHERE id=?').bind(parentId, now(), id).run();
+    // The cycle check is part of the single UPDATE, so two crossing moves cannot both succeed.
+    const moved = await env.DB.prepare(`UPDATE cloud_folders SET parent_id=?,updated_at=? WHERE id=? AND ? NOT IN (
+      WITH RECURSIVE tree(id) AS (SELECT ? UNION SELECT f.id FROM cloud_folders f JOIN tree t ON f.parent_id=t.id WHERE f.synthetic=?) SELECT id FROM tree)`)
+      .bind(parentId, now(), id, parentId, id, synthetic).run();
+    need(moved.meta.changes === 1, 'Ein Ordner kann nicht in sich selbst verschoben werden.', 409);
   } else if (action === 'trash') await trashFolder(env, id, synthetic);
   else throw new AppError('Unbekannte Aktion.', 400);
   return folderView(await env.DB.prepare('SELECT * FROM cloud_folders WHERE id=?').bind(id).first());
@@ -387,7 +394,8 @@ export async function searchCloud(env, synthetic, q, {any = false} = {}) {
   const words = tokens(q);
   if (!words.length) return [];
   const hits = (await env.DB.prepare(`SELECT doc_key,snippet(cloud_search,3,'\u0002','\u0003','…',14) snip FROM cloud_search
-    WHERE cloud_search MATCH ? AND synthetic=? ORDER BY bm25(cloud_search,0,0,5,1) LIMIT 80`).bind(ftsQuery(words, any), synthetic).all()).results;
+    WHERE cloud_search MATCH ? AND synthetic=?
+    AND doc_key NOT IN (SELECT 'cloud:'||id FROM cloud_files WHERE deleted_at IS NOT NULL) ORDER BY bm25(cloud_search,0,0,5,1) LIMIT 80`).bind(ftsQuery(words, any), synthetic).all()).results;
   const ownIds = hits.filter(h => h.doc_key.startsWith('cloud:')).map(h => h.doc_key.slice(6));
   const docIds = hits.filter(h => !h.doc_key.startsWith('cloud:')).map(h => h.doc_key);
   const snippets = new Map(hits.map(h => [h.doc_key, h.snip]));
@@ -454,7 +462,7 @@ export async function cloudBackground(env, at = Date.now()) {
   const pending = (await env.DB.prepare("SELECT id FROM cloud_files WHERE text_status='pending' AND deleted_at IS NULL ORDER BY created_at LIMIT 20").all()).results;
   for (const row of pending) await indexOwnFile(env, row.id).catch(() => {});
   // Panel PDFs: only live, unrestricted documents. Revoked ones lose their text again.
-  const eligible = (await env.DB.prepare(`SELECT d.id,d.name,d.sha256,d.mime,d.storageKey,t.sha256 indexed_sha FROM (${DOCUMENT_CATALOG_SQL}) d
+  const eligible = (await env.DB.prepare(`SELECT d.id,d.name,d.sha256,d.mime,d.storageKey,t.sha256 indexed_sha,t.status indexed_status,t.attempts indexed_attempts FROM (${DOCUMENT_CATALOG_SQL}) d
     LEFT JOIN cloud_catalog_text t ON t.document_key=d.id WHERE d.synthetic=0 AND d.aiEligible=1`).all()).results;
   const keep = new Set(eligible.map(row => row.id));
   const stale = (await env.DB.prepare("SELECT document_key FROM cloud_catalog_text").all()).results.filter(row => !keep.has(row.document_key));
@@ -465,13 +473,20 @@ export async function cloudBackground(env, at = Date.now()) {
   let indexed = 0;
   for (const doc of eligible) {
     if (indexed >= 10) break;
-    if (doc.mime !== 'application/pdf' || !doc.storageKey || !doc.sha256 || doc.indexed_sha === doc.sha256) continue;
+    if (doc.mime !== 'application/pdf' || !doc.storageKey || !doc.sha256) continue;
+    // Unreadable PDFs get three tries per version, then stay name-only and stop blocking the queue.
+    if (doc.indexed_sha === doc.sha256 && (doc.indexed_status !== 'failed' || doc.indexed_attempts >= 3)) continue;
     indexed++;
     let text = null;
     try { const original = await catalogOriginal(env, {id:doc.id, synthetic:0}); text = original ? await extractPdfText(original.bytes) : ''; } catch { text = null; }
-    if (text === null) continue;
+    if (text === null) {
+      await env.DB.prepare(`INSERT INTO cloud_catalog_text(document_key,sha256,status,attempts,at) VALUES(?,?,'failed',1,?)
+        ON CONFLICT(document_key) DO UPDATE SET attempts=CASE WHEN sha256=excluded.sha256 AND status='failed' THEN attempts+1 ELSE 1 END,
+        sha256=excluded.sha256,status='failed',at=excluded.at`).bind(doc.id, doc.sha256, new Date(at).toISOString()).run();
+      continue;
+    }
     await setSearchText(env, doc.id, 0, doc.name, text);
-    await env.DB.prepare('INSERT INTO cloud_catalog_text(document_key,sha256,status,at) VALUES(?,?,?,?) ON CONFLICT(document_key) DO UPDATE SET sha256=excluded.sha256,status=excluded.status,at=excluded.at')
+    await env.DB.prepare('INSERT INTO cloud_catalog_text(document_key,sha256,status,at) VALUES(?,?,?,?) ON CONFLICT(document_key) DO UPDATE SET sha256=excluded.sha256,status=excluded.status,attempts=0,at=excluded.at')
       .bind(doc.id, doc.sha256, text ? 'done' : 'none', new Date(at).toISOString()).run();
   }
   return {indexed};
@@ -485,7 +500,9 @@ export async function handleCloud(env, request, isOwner) {
   if (path === '/api/cloud/folder' && method === 'GET') {
     const offset = Number(url.searchParams.get('offset') ?? 0);
     need(Number.isSafeInteger(offset) && offset >= 0, 'Ungültige Seite.');
-    return json(await listFolder(env, url.searchParams.get('id') || ROOT, synthetic, offset));
+    const fileOffset = Number(url.searchParams.get('fileOffset') ?? 0);
+    need(Number.isSafeInteger(fileOffset) && fileOffset >= 0, 'Ungültige Seite.');
+    return json(await listFolder(env, url.searchParams.get('id') || ROOT, synthetic, offset, fileOffset));
   }
   if (path === '/api/cloud/search' && method === 'GET') {
     const q = url.searchParams.get('q') ?? ''; need(q.length <= 200, 'Der Suchbegriff ist zu lang.');

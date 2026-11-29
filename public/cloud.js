@@ -137,7 +137,7 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
     crumbs(view.path);
     toolbar.hidden = trash;
     const folders = view.folders.length ? `<ul class="cloud-grid" aria-label="Ordner">${view.folders.map(f => folderTile(f, trash)).join('')}</ul>` : '';
-    const files = view.files.length ? `<h2 class="cloud-sub">${trash ? 'Dateien' : 'Eigene Dateien'}</h2><ul class="cloud-list">${view.files.map(f => fileRow(f, {trash})).join('')}</ul>` : '';
+    const files = view.files.length ? `<h2 class="cloud-sub">${trash ? 'Dateien' : 'Eigene Dateien'}</h2><ul class="cloud-list">${view.files.map(f => fileRow(f, {trash})).join('')}</ul>${!trash && view.filesTotal > view.files.length ? `<button type="button" class="smallbtn" data-cloud-more-files>Weitere Dateien laden (${view.filesTotal - view.files.length})</button>` : ''}` : '';
     autoItems = view.auto?.items ?? [];
     const auto = view.auto ? `<h2 class="cloud-sub">Automatisch aus dem Panel <small>(${view.auto.total})</small></h2>${autoItems.length ? `<ul class="cloud-list">${autoItems.map((d, i) => docRow(d, i)).join('')}</ul>` : '<p class="hint">Noch keine Dokumente.</p>'}
       ${view.auto.offset + autoItems.length < view.auto.total ? `<button type="button" class="smallbtn" data-cloud-more-auto>Weitere laden</button>` : ''}` : '';
@@ -163,6 +163,11 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
     const offset = view.auto.offset + view.auto.items.length;
     const next = await api(q('cloud/folder?id=' + encodeURIComponent(current) + '&offset=' + offset));
     view.auto = {...next.auto, offset:0, items:[...view.auto.items, ...next.auto.items]};
+    render();
+  }
+  async function moreFiles() {
+    const next = await api(q('cloud/folder?id=' + encodeURIComponent(current) + '&fileOffset=' + view.files.length));
+    view.files = [...view.files, ...next.files]; view.filesTotal = next.filesTotal;
     render();
   }
   function showResults(results, label) {
@@ -242,6 +247,7 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
       });
       return;
     }
+    if (target.matches('[data-cloud-more-files]')) { void moreFiles().catch(error => toast(error.message, {error:true})); return; }
     if (target.matches('[data-cloud-more-auto]')) { void moreAuto().catch(error => toast(error.message, {error:true})); return; }
     if (target.dataset.cloudPreview) {
       const key = target.dataset.cloudPreview, item = key.startsWith('a:') ? autoItems[Number(key.slice(2))] : items.get(key);
