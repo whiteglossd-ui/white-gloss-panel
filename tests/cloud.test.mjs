@@ -1,0 +1,206 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash, randomUUID} from 'node:crypto';
+import {mkdtemp, rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {PDFDocument, StandardFonts} from 'pdf-lib';
+import {assistantSchema} from '../server/assistant.mjs';
+import {createApplication} from '../server/application.mjs';
+import {digest} from '../server/auth.mjs';
+import {cloudBackground, extractPdfText, cleanName} from '../server/cloud.mjs';
+import {PanelDatabase, PrivateBucket} from '../server/storage.mjs';
+import {protect} from '../src/worker.mjs';
+
+const origin = 'https://panel.example.invalid', owner = 'owner@example.invalid', at = '2026-11-02T11:00:00Z';
+const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+
+async function pdf(text) {
+  const doc = await PDFDocument.create(), font = await doc.embedFont(StandardFonts.Helvetica);
+  doc.addPage().drawText(text, {x:40, y:700, size:12, font});
+  return Buffer.from(await doc.save());
+}
+
+async function fixture(t) {
+  const directory = await mkdtemp(join(tmpdir(), 'wg-cloud-'));
+  const calls = [];
+  const env = {
+    PANEL_ORIGIN:origin, OWNER_EMAIL_SHA256:digest(owner), CONFIG_KEY:Buffer.alloc(32, 5).toString('base64'),
+    DB:new PanelDatabase(':memory:'), BUCKET:new PrivateBucket(directory), ASSETS:{fetch:async () => new Response('shell')},
+    ASSISTANT_ADAPTERS:{analyze:async (_config, payload) => { calls.push(payload); return {status:'completed', output:[{content:[{type:'output_text', text:JSON.stringify({keywords:['Police', 'Kfz'], folder:'versicherung'})}]}]}; }}
+  };
+  t.after(async () => { env.DB.close(); await rm(directory, {recursive:true, force:true}); });
+  await assistantSchema(env);
+  const app = await createApplication(env), db = env.DB.sql, cookie = {};
+  for (const email of [owner, 'customer@example.invalid']) {
+    const token = digest(randomUUID());
+    db.prepare('INSERT INTO auth_sessions VALUES(?,?,?,?)').run(digest(token), email, Date.now() + 600_000, Date.now());
+    cookie[email] = '__Host-wg-session=' + token;
+  }
+  const call = async (path, body, {email = owner, raw = false} = {}) => {
+    const response = await app.fetch(new Request(origin + path, {method:body === undefined ? 'GET' : 'POST',
+      headers:{origin, cookie:cookie[email], 'content-type':'application/json'}, body:body === undefined ? undefined : JSON.stringify(body)}));
+    if (raw) return response;
+    const value = await response.json();
+    return {status:response.status, body:value};
+  };
+  const upload = async (folder, name, bytes, mime, query = '') => {
+    const response = await app.fetch(new Request(origin + '/api/cloud/upload/' + folder + query, {method:'POST',
+      headers:{origin, cookie:cookie[owner], 'content-type':mime, 'x-file-name':encodeURIComponent(name), 'content-length':String(bytes.length)}, body:bytes}));
+    return {status:response.status, body:await response.json()};
+  };
+  return {app, env, db, call, upload, calls};
+}
+
+test('cloud shows fixed areas, accepts own folders and files and keeps them owner-only', async t => {
+  const f = await fixture(t);
+  const root = await f.call('/api/cloud/folder');
+  assert.equal(root.status, 200);
+  assert.deepEqual(root.body.folders.map(folder => folder.name), ['Belege', 'Rechnungen', 'Fotos', 'Versicherung', 'Automatische PDFs']);
+  const auto = await f.call('/api/cloud/folder?id=auto-pdf');
+  assert.deepEqual(auto.body.folders.map(folder => folder.name), ['Auftragsbestätigungen', 'Annahmeprotokolle', 'Rückgabeprotokolle']);
+
+  const created = await f.call('/api/cloud/folders', {parentId:'versicherung', name:'KFZ'});
+  assert.equal(created.status, 201);
+  assert.equal((await f.call('/api/cloud/folders', {parentId:'versicherung', name:'kfz'})).status, 409);
+  assert.equal((await f.call('/api/cloud/folders', {parentId:'root', name:'Belege'})).status, 409);
+
+  const bytes = await pdf('Versicherungspolice Kfz Allianz Nummer 4711');
+  const first = await f.upload(created.body.id, 'Police.pdf', bytes, 'application/pdf');
+  assert.equal(first.status, 201, JSON.stringify(first.body));
+  assert.equal(first.body.mime, 'application/pdf');
+  assert.equal(first.body.textStatus, 'done');
+  const second = await f.upload(created.body.id, 'Police.pdf', bytes, 'application/pdf');
+  assert.equal(second.body.name, 'Police (2).pdf');
+
+  const folder = await f.call('/api/cloud/folder?id=' + created.body.id);
+  assert.deepEqual(folder.body.path.map(p => p.name), ['Cloud', 'Versicherung', 'KFZ']);
+  assert.deepEqual(folder.body.files.map(file => file.name), ['Police (2).pdf', 'Police.pdf']);
+
+  const download = await f.call('/api/cloud/file/' + first.body.id + '?download=1', undefined, {raw:true});
+  assert.equal(download.status, 200);
+  assert.match(download.headers.get('content-disposition'), /^attachment/);
+  assert.equal(hash(Buffer.from(await download.arrayBuffer())), hash(bytes));
+  const preview = await f.call('/api/cloud/file/' + first.body.id + '?preview=1', undefined, {raw:true});
+  assert.match(preview.headers.get('content-disposition'), /^inline/);
+  assert.equal(preview.headers.get('x-frame-options'), 'SAMEORIGIN');
+
+  // Customers never reach the cloud, test data stays separate.
+  assert.equal((await f.call('/api/cloud/folder', undefined, {email:'customer@example.invalid'})).status, 403);
+  assert.equal((await f.call('/api/cloud/folder?id=' + created.body.id + '&test=true')).status, 404);
+  assert.equal((await f.call('/api/cloud/file/' + first.body.id + '?test=true', undefined, {raw:true})).status, 404);
+});
+
+test('cloud rejects disguised and active files and invalid names', async t => {
+  const f = await fixture(t);
+  const fake = await f.upload('belege', 'Beleg.pdf', Buffer.from('<html><script>alert(1)</script></html>'), 'application/pdf');
+  assert.equal(fake.status, 201);
+  assert.equal(fake.body.mime, 'application/octet-stream');
+  const html = await f.upload('belege', 'Seite.html', Buffer.from('<html></html>'), 'text/html');
+  assert.equal(html.body.mime, 'application/octet-stream');
+  const served = await f.call('/api/cloud/file/' + html.body.id, undefined, {raw:true});
+  assert.match(served.headers.get('content-disposition'), /^attachment/);
+  assert.equal(cleanName(' a/b\\c\u0000.pdf '), 'abc.pdf');
+  assert.throws(() => cleanName('..'));
+  assert.equal((await f.upload('belege', 'leer.txt', Buffer.alloc(0), 'text/plain')).status, 400);
+  assert.equal((await f.upload('unbekannt', 'x.txt', Buffer.from('x'), 'text/plain')).status, 404);
+});
+
+test('rename, move, trash, restore and permanent delete work like a file explorer', async t => {
+  const f = await fixture(t);
+  const a = (await f.call('/api/cloud/folders', {parentId:'root', name:'Steuer'})).body;
+  const b = (await f.call('/api/cloud/folders', {parentId:a.id, name:'2026'})).body;
+  const file = (await f.upload(b.id, 'notiz.txt', Buffer.from('Steuerberater Termin Januar'), 'text/plain')).body;
+  assert.equal(file.textStatus, 'done');
+
+  assert.equal((await f.call('/api/cloud/folders/' + a.id, {action:'move', parentId:b.id})).status, 409);
+  assert.equal((await f.call('/api/cloud/folders/belege', {action:'rename', name:'X'})).status, 409);
+  assert.equal((await f.call('/api/cloud/files/' + file.id, {action:'rename', name:'Termin.txt'})).body.name, 'Termin.txt');
+  assert.equal((await f.call('/api/cloud/files/' + file.id, {action:'move', folderId:'versicherung'})).body.folderId, 'versicherung');
+  await f.call('/api/cloud/files/' + file.id, {action:'move', folderId:b.id});
+
+  assert.equal((await f.call('/api/cloud/folders/' + a.id, {action:'trash'})).status, 200);
+  assert.equal((await f.call('/api/cloud/folder')).body.folders.some(folder => folder.id === a.id), false);
+  assert.equal((await f.call('/api/cloud/search?q=Steuerberater')).body.results.length, 0);
+  const trash = (await f.call('/api/cloud/folder?id=trash')).body;
+  assert.deepEqual(trash.folders.map(folder => folder.name), ['Steuer']);
+  assert.equal(trash.files.length, 0, 'files inside a trashed folder are restored with it');
+
+  assert.equal((await f.call('/api/cloud/folders/' + a.id, {action:'restore'})).status, 200);
+  assert.equal((await f.call('/api/cloud/folder?id=' + b.id)).body.files[0].name, 'Termin.txt');
+  assert.equal((await f.call('/api/cloud/search?q=steuerberater')).body.results[0].location, 'Cloud / Steuer / 2026');
+
+  await f.call('/api/cloud/files/' + file.id, {action:'trash'});
+  assert.equal((await f.call('/api/cloud/files/' + file.id, {action:'rename', name:'x'})).status, 409);
+  assert.equal((await f.call('/api/cloud/files/' + file.id, {action:'delete'})).status, 200);
+  assert.equal(await f.env.BUCKET.get(file.id), null);
+  assert.equal(f.db.prepare("SELECT COUNT(*) n FROM cloud_search WHERE doc_key=?").get('cloud:' + file.id).n, 0);
+
+  // Old trash is emptied automatically after 30 days.
+  const old = (await f.upload('root', 'alt.txt', Buffer.from('alt'), 'text/plain')).body;
+  await f.call('/api/cloud/files/' + old.id, {action:'trash'});
+  f.db.prepare('UPDATE cloud_files SET deleted_at=? WHERE id=?').run('2026-01-01T00:00:00.000Z', old.id);
+  await cloudBackground(f.env, Date.parse('2026-11-29T00:00:00Z'));
+  assert.equal(f.db.prepare('SELECT COUNT(*) n FROM cloud_files WHERE id=?').get(old.id).n, 0);
+});
+
+test('panel documents appear in their fixed area and their PDF text becomes searchable', async t => {
+  const f = await fixture(t);
+  const orderId = randomUUID(), assetId = randomUUID(), bytes = await pdf('Annahmeprotokoll Porsche Cayenne Kratzer Heckklappe');
+  const data = {id:orderId, wg:'WG-004711', status:'Angenommen', version:1, synthetic:false, source:{}, intake:{savedAt:at}};
+  f.db.prepare('INSERT INTO orders(id,wg,status,data,updated_at,actor,action,synthetic) VALUES(?,?,?,?,?,?,?,0)').run(orderId, 'WG-004711', data.status, JSON.stringify(data), at, 'test', 'fixture');
+  await f.env.BUCKET.put(assetId, bytes);
+  f.db.prepare('INSERT INTO assets VALUES(?,?,?,?,?,?,?)').run(assetId, orderId, 'protocol', 'application/pdf', hash(bytes), bytes.length, at);
+  f.db.prepare("INSERT INTO protocol_deliveries(job_id,order_id,kind,snapshot_hash,recipient,copy_to,asset_id) VALUES(?,?,?,?,'','',?)").run(randomUUID(), orderId, 'intake', at, assetId);
+  const receiptId = randomUUID(), receipt = await pdf('Tankquittung Aral');
+  await f.env.BUCKET.put(receiptId, receipt);
+  f.db.prepare('INSERT INTO accounting_documents VALUES(?,?,?,?,?,?,?,?)').run(receiptId, 0, 'Tankbeleg.pdf', 'application/pdf', hash(receipt), receipt.length, at, 'PANEL');
+
+  const intake = (await f.call('/api/cloud/folder?id=annahmeprotokolle')).body;
+  assert.equal(intake.auto.total, 1);
+  assert.equal(intake.auto.items[0].wg, 'WG-004711');
+  assert.equal(intake.auto.items[0].readonly, true);
+  assert.equal((await f.call('/api/cloud/folder?id=belege')).body.auto.items[0].name, 'Tankbeleg.pdf');
+  assert.equal((await f.call('/api/cloud/folder?id=rueckgabeprotokolle')).body.auto.total, 0);
+
+  // Before indexing, names are found; after indexing also the PDF text.
+  assert.equal((await f.call('/api/cloud/search?q=WG-004711')).body.results[0].location, 'Cloud / Automatische PDFs / Annahmeprotokolle');
+  assert.equal((await f.call('/api/cloud/search?q=Heckklappe')).body.results.length, 0);
+  await cloudBackground(f.env);
+  const found = (await f.call('/api/cloud/search?q=heckklappe')).body.results;
+  assert.equal(found.length, 1);
+  assert.match(found[0].snippet, /\u0002Heckklappe\u0003/);
+  assert.equal((await f.call('/api/cloud/search?q=aral')).body.results[0].name, 'Tankbeleg.pdf');
+
+  // A restricted customer record loses its indexed text again.
+  f.db.prepare("UPDATE orders SET data=json_set(data,'$.recordsRestriction.status','blocked'),version=version+1 WHERE id=?").run(orderId);
+  await cloudBackground(f.env);
+  assert.equal(f.db.prepare("SELECT COUNT(*) n FROM cloud_search WHERE body LIKE '%Heckklappe%'").get().n, 0);
+});
+
+test('AI search is off by default and only sends the question, never document contents', async t => {
+  const f = await fixture(t);
+  await f.upload('versicherung', 'Allianz.pdf', await pdf('Police Kfz Allianz Fahrzeugversicherung'), 'application/pdf');
+  const off = await f.call('/api/cloud/ai-search', {q:'Wo ist meine Autoversicherung?'});
+  assert.equal(off.status, 409);
+  assert.equal((await f.call('/api/cloud/settings')).body.aiSearch, false);
+  assert.equal((await f.call('/api/cloud/settings', {aiSearch:true})).body.aiSearch, true);
+  const missing = await f.call('/api/cloud/ai-search', {q:'Wo ist meine Autoversicherung?'});
+  assert.equal(missing.status, 409);
+
+  const key = await protect(f.env, 'synthetic-only');
+  f.db.prepare("INSERT INTO assistant_settings(id,api_key,model,data_approved,verified_at,updated_at,provider) VALUES(1,?,'fixture-model',1,?,?,'openai')").run(key, at, at);
+  const answer = await f.call('/api/cloud/ai-search', {q:'Wo ist meine Autoversicherung?'});
+  assert.equal(answer.status, 200, JSON.stringify(answer.body));
+  assert.equal(answer.body.results[0].name, 'Allianz.pdf');
+  assert.equal(answer.body.folder, 'versicherung');
+  assert.equal(f.calls.length, 1);
+  const sent = JSON.stringify(f.calls[0]);
+  assert.match(sent, /Autoversicherung/);
+  assert.doesNotMatch(sent, /Fahrzeugversicherung|Allianz/);
+});
+
+test('PDF text extraction runs isolated and gives up on broken files', async () => {
+  assert.match(await extractPdfText(await pdf('Rechnung Lackschutz Keramik')), /Lackschutz Keramik/);
+  assert.equal(await extractPdfText(Buffer.from('%PDF-1.4 kaputt')), null);
+});
