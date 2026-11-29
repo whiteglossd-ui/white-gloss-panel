@@ -79,8 +79,18 @@ export async function cloudSchema(env) {
       tokenize="unicode61 remove_diacritics 2")`,
     'CREATE TABLE IF NOT EXISTS cloud_catalog_text(document_key TEXT PRIMARY KEY, sha256 TEXT, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, at TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS cloud_settings(id INTEGER PRIMARY KEY CHECK(id=1), ai_search INTEGER NOT NULL DEFAULT 0, updated_at TEXT)',
-    'INSERT OR IGNORE INTO cloud_settings(id,ai_search) VALUES(1,0)'
+    'INSERT OR IGNORE INTO cloud_settings(id,ai_search) VALUES(1,0)',
+    'CREATE TABLE IF NOT EXISTS cloud_meta(key TEXT PRIMARY KEY, at TEXT NOT NULL)'
   ]) await env.DB.prepare(query).run();
+  // Once: photos/scans uploaded before OCR existed were stored as "no text". Queue them again,
+  // and re-read panel files that were skipped as too large for the old 12-MB read limit.
+  if (!await env.DB.prepare("SELECT 1 FROM cloud_meta WHERE key='ocr-backfill'").first()) {
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE cloud_files SET text_status='pending',text_attempts=0 WHERE text_status='none' AND mime IN (${[...OCR_TYPES].map(type => `'${type}'`).join(',')})`),
+      env.DB.prepare("DELETE FROM cloud_catalog_text WHERE status='none'"),
+      env.DB.prepare("INSERT OR IGNORE INTO cloud_meta(key,at) VALUES('ocr-backfill',?)").bind(new Date().toISOString())
+    ]);
+  }
 }
 
 const json = (value, status = 200) => Response.json(value, {status, headers:{'Cache-Control':'no-store'}});
@@ -557,7 +567,7 @@ export async function cloudBackground(env, at = Date.now()) {
       sha256=excluded.sha256,status='failed',at=excluded.at`).bind(doc.id, doc.sha256, new Date(at).toISOString()).run();
     let text = null;
     try {
-      const original = await catalogOriginal(env, {id:doc.id, synthetic:0});
+      const original = await catalogOriginal(env, {id:doc.id, synthetic:0}, {maxBytes:image ? CLOUD_LIMITS.ocrBytes : CLOUD_LIMITS.pdfTextBytes});
       text = !original ? '' : image ? await extractImageText(original.bytes) : await extractPdfText(original.bytes);
     } catch { text = null; }
     if (text === null) continue;

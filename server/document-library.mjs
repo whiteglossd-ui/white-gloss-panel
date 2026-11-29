@@ -176,14 +176,15 @@ export async function listDocuments(env,params){
 
 const contentMimes=new Set(['application/pdf','image/jpeg','image/png','image/webp','image/gif']);
 const maxOriginal=12*1024*1024;
-export async function catalogOriginal(env,doc){
+// maxBytes: callers that only read text locally (cloud search) may allow larger originals.
+export async function catalogOriginal(env,doc,{maxBytes=maxOriginal}={}){
   // Only a source ID and scope travel across this boundary. Never dereference a supplied path, key or URL.
   if(!doc||doc.synthetic!==0)return null;
   const row=await env.DB.prepare(`SELECT id,source,mime,size,storageKey,sha256,aiEligible FROM (${DOCUMENT_CATALOG_SQL}) WHERE id=? AND synthetic=0`).bind(doc.id).first();
-  if(!row?.aiEligible||row.size>maxOriginal||!contentMimes.has(row.mime))return null;
-  if(row.source==='whatsapp')return readWhatsAppOriginal(env,row.id.slice('whatsapp:'.length),false,{maxBytes:maxOriginal});
+  if(!row?.aiEligible||row.size>maxBytes||!contentMimes.has(row.mime))return null;
+  if(row.source==='whatsapp')return readWhatsAppOriginal(env,row.id.slice('whatsapp:'.length),false,{maxBytes});
   if(!row.storageKey)return null;
   const file=await env.BUCKET.get(row.storageKey);
-  need(file&&file.body.byteLength===row.size&&file.body.byteLength<=maxOriginal&&createHash('sha256').update(file.body).digest('hex')===row.sha256,'Dokument fehlt oder die Integritätsprüfung ist fehlgeschlagen.',503);
+  need(file&&file.body.byteLength===row.size&&file.body.byteLength<=maxBytes&&createHash('sha256').update(file.body).digest('hex')===row.sha256,'Dokument fehlt oder die Integritätsprüfung ist fehlgeschlagen.',503);
   return {bytes:file.body,mime:row.mime};
 }

@@ -8,7 +8,7 @@ import {PDFDocument, StandardFonts} from 'pdf-lib';
 import {assistantSchema} from '../server/assistant.mjs';
 import {createApplication} from '../server/application.mjs';
 import {digest} from '../server/auth.mjs';
-import {cloudBackground, extractPdfText, extractImageText, imagePixels, cleanName} from '../server/cloud.mjs';
+import {cloudBackground, cloudSchema, extractPdfText, extractImageText, imagePixels, cleanName} from '../server/cloud.mjs';
 import {PanelDatabase, PrivateBucket} from '../server/storage.mjs';
 import {protect} from '../src/worker.mjs';
 
@@ -274,4 +274,24 @@ test('OCR skips oversized or unknown images and stops after three unfinished tri
   f.db.prepare('UPDATE cloud_files SET text_attempts=3 WHERE id=?').run(own.id);
   assert.equal((await cloudBackground(f.env)).ocr, 0);
   assert.equal(f.db.prepare('SELECT text_status s FROM cloud_files WHERE id=?').get(own.id).s, 'failed');
+});
+
+test('review fixes: older photos are queued once for OCR and large receipt photos are read', async t => {
+  const f = await fixture(t);
+  const photo = await readFile(new URL('./fixtures/ocr-quittung.png', import.meta.url));
+  const old = (await f.upload('root', 'Alt.png', photo, 'image/png')).body;
+  // State before OCR existed: images were stored as "no text"; the backfill already ran for this DB.
+  f.db.prepare("UPDATE cloud_files SET text_status='none' WHERE id=?").run(old.id);
+  await cloudSchema(f.env);
+  assert.equal(f.db.prepare('SELECT text_status s FROM cloud_files WHERE id=?').get(old.id).s, 'none');
+  f.db.prepare("DELETE FROM cloud_meta WHERE key='ocr-backfill'").run();
+  await cloudSchema(f.env);
+  assert.equal(f.db.prepare('SELECT text_status s FROM cloud_files WHERE id=?').get(old.id).s, 'pending');
+
+  // A 13-MB receipt photo (above the old 12-MB read limit) is still read.
+  const big = Buffer.concat([photo, Buffer.alloc(13 * 1024 * 1024)]), receiptId = randomUUID();
+  await f.env.BUCKET.put(receiptId, big);
+  f.db.prepare('INSERT INTO accounting_documents VALUES(?,?,?,?,?,?,?,?)').run(receiptId, 0, 'Gross.png', 'image/png', hash(big), big.length, at, 'PANEL');
+  await cloudBackground(f.env);
+  assert.deepEqual((await f.call('/api/cloud/search?q=waschanlage')).body.results.map(r => r.name).sort(), ['Alt.png', 'Gross.png']);
 });
