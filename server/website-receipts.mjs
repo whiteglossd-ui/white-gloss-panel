@@ -1,7 +1,7 @@
 import {configuration,protect,unprotect,getOrder} from '../src/worker.mjs';
 import {need} from '../src/domain.mjs';
 import {recordOperationIssue,assertRecordOperation} from '../src/record-compat.mjs';
-import {createCustomerSetupLink} from './customer-auth.mjs';
+import {prepareCustomerPassword,customerPasswordText} from './customer-auth.mjs';
 import {customerAccountAccess} from './auth.mjs';
 
 // Resend retains idempotency keys for 24h. Stop an hour earlier, including a
@@ -37,10 +37,19 @@ export async function receiptStatus(env,orderId){
 async function preparePayload(env,row,config,now){
  const order=await getOrder(env,row.order_id),email=String(order.source.email??'').trim().toLowerCase();
  need(email===row.recipient&&!recordOperationIssue(order,'customer-communication'),'Kundenakte oder Empfänger wurde verändert. Eingangsbestätigung bleibt gesperrt.',409);
- const destination='/kunde#'+order.id,setup=await createCustomerSetupLink(env,email,row.job_id,now,destination),login=customerAccountAccess(env,destination).url;
- const access=setup?'Hier legen Sie Ihr persönliches Passwort fest und gelangen direkt zu Ihrer Anfrage:\n'+setup+'\n\nDer Link ist einmalig und 24 Stunden gültig. Ihr Kundenkonto bleibt bestehen. Falls der Link abgelaufen ist, können Sie unter '+login+'&step=renew einen neuen Einrichtungslink anfordern.':'Direkt zu Ihrer Anfrage:\n'+login+'\n\nMelden Sie sich mit Ihrer E-Mail-Adresse und Ihrem Passwort an. Falls noch kein Passwort besteht, wählen Sie „Erstmals einrichten“.';
- const payload={from:config.sender,to:[email],subject:'Anfrage eingegangen · White Gloss '+order.wg,text:'Hallo '+order.source.name+',\n\nIhre unverbindliche '+(order.source.requestKind==='rundum-service'?'Rundum-Service-':'')+'Anfrage '+order.wg+' ist bei uns eingegangen. Wir prüfen Ihre Angaben und stimmen das individuelle Angebot mit Ihnen ab. Diese E-Mail bestätigt keinen verbindlichen Auftrag oder Termin. Vereinbarte Arbeiten beginnen erst nach Ihrer Freigabe.\n\n'+access+'\n\nIn Ihrem Kundenbereich können Sie uns schreiben, Wünsche und Besonderheiten mitteilen und Fotos direkt bei Ihrer Anfrage ergänzen.\n\nViele Grüße\nLars Hägele\nWhite-Gloss Detailing'};
- const encrypted=await protect(env,JSON.stringify(payload));
+ // The credential and the encrypted mail carrying its password are committed together,
+ // so a crash cannot leave an account whose password no mail will ever contain.
+ const destination='/kunde#'+order.id,login=customerAccountAccess(env,destination).url;
+ const build=password=>{const access=password?customerPasswordText(env,email,password,destination):'Direkt zu Ihrer Anfrage:\n'+login+'\n\nMelden Sie sich mit Ihrer E-Mail-Adresse und Ihrem Passwort an. Passwort vergessen? Dort erhalten Sie einen neuen Zugang.';
+  return {from:config.sender,to:[email],subject:'Anfrage eingegangen · White Gloss '+order.wg,text:'Hallo '+order.source.name+',\n\nIhre unverbindliche '+(order.source.requestKind==='rundum-service'?'Rundum-Service-':'')+'Anfrage '+order.wg+' ist bei uns eingegangen. Wir prüfen Ihre Angaben und stimmen das individuelle Angebot mit Ihnen ab. Diese E-Mail bestätigt keinen verbindlichen Auftrag oder Termin. Vereinbarte Arbeiten beginnen erst nach Ihrer Freigabe.\n\n'+access+'\n\nIn Ihrem Kundenbereich können Sie uns schreiben, Wünsche und Besonderheiten mitteilen und Fotos direkt bei Ihrer Anfrage ergänzen.\n\nViele Grüße\nLars Hägele\nWhite-Gloss Detailing'};};
+ const prepared=await prepareCustomerPassword(env,email,now);
+ let encrypted=await protect(env,JSON.stringify(build(prepared?.password)));
+ if(prepared){
+  const [,stored]=await env.DB.batch([prepared.statement,env.DB.prepare('UPDATE website_receipts SET payload=? WHERE job_id=? AND payload IS NULL AND EXISTS(SELECT 1 FROM auth_customer_credentials WHERE email=? AND revision=?)').bind(encrypted,row.job_id,email,prepared.revision)]);
+  if(stored.meta.changes)return encrypted;
+  // Another account appeared meanwhile: send the plain login mail instead.
+  encrypted=await protect(env,JSON.stringify(build(null)));
+ }
  await env.DB.prepare('UPDATE website_receipts SET payload=? WHERE job_id=? AND payload IS NULL').bind(encrypted,row.job_id).run();
  return encrypted;
 }

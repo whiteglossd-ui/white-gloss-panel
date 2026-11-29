@@ -17,24 +17,20 @@ async function fixture(t){
  return env;
 }
 
-test('expired setup link can be explicitly replaced once without extending the old link or requiring a code',async t=>{
+test('expired setup link is replaced once by mailed access data with a 7-character password',async t=>{
  const env=await fixture(t),now=Date.now(),old=await createCustomerSetupLink(env,email,'expired-receipt',now-86400001);
  assert.equal((await customerAuth(env,post('link',{token:tokenFrom(old)}),now)).status,401);
  const requests=await Promise.all([customerAuth(env,post('request',{email,purpose:'setup-link'}),now),customerAuth(env,post('request',{email:email.toUpperCase(),purpose:'setup-link'}),now)]);
  assert.deepEqual(await requests[0].json(),await requests[1].json());
  const queued=await env.DB.prepare('SELECT * FROM auth_customer_codes').first(),unusedCode=await unprotect(env,queued.payload);assert.equal(queued.purpose,'setup-link');
- const mails=[];t.mock.method(globalThis,'fetch',async(_url,options)=>{mails.push({body:JSON.parse(options.body),key:options.headers['Idempotency-Key']});return Response.json({id:'synthetic-renewed-link'});});
+ const mails=[];t.mock.method(globalThis,'fetch',async(_url,options)=>{mails.push({body:JSON.parse(options.body),key:options.headers['Idempotency-Key']});return Response.json({id:'synthetic-access-mail'});});
  await deliverCustomerCodes(env,now);await deliverCustomerCodes(env,now+1);assert.equal(mails.length,1);assert.deepEqual(mails[0].body.to,[email]);assert.equal(mails[0].key,'wg-account-'+queued.id);
- assert.doesNotMatch(mails[0].body.text,/PIN|Bestätigungscode/);assert.match(mails[0].body.text,/24 Stunden|keinen Auftrag oder Termin/);
- const url=/https:\/\/\S+/.exec(mails[0].body.text)[0],fresh=tokenFrom(url);assert.notEqual(fresh,tokenFrom(old));
- assert.equal((await env.DB.prepare('SELECT expires_at FROM auth_customer_setup_links WHERE receipt_id=?').bind('self-setup-'+queued.id).first()).expires_at,now+86400000);
- assert.equal((await customerAuth(env,post('verify',{email,code:unusedCode}),now)).status,401,'link renewal never exposes the unused internal code as a grant');
+ assert.doesNotMatch(mails[0].body.text,/PIN|Bestätigungscode|#setup=/);assert.match(mails[0].body.text,/keinen Auftrag oder Termin/);
+ const mailed=/^Passwort: ([A-Za-z2-9]{7})$/m.exec(mails[0].body.text)?.[1];assert.ok(mailed);
+ assert.equal((await customerAuth(env,post('verify',{email,code:unusedCode}),now)).status,401,'renewal never exposes the unused internal code as a grant');
  assert.equal((await customerAuth(env,post('link',{token:tokenFrom(old)}),now)).status,401);
- assert.equal((await customerAuth(env,post('link',{token:fresh}),now+86400000)).status,401,'renewed link expires after exactly24 hours');
- const grant=await customerAuth(env,post('link',{token:fresh}),now);assert.equal(grant.status,200);
- assert.equal((await customerAuth(env,post('link',{token:fresh}),now)).status,401,'renewed link is also single-use');
- const cookie=grant.headers.get('set-cookie').split(';')[0];assert.equal((await customerAuth(env,post('password',{password,confirmation:password},cookie),now)).status,200);
- assert.equal((await customerAuth(env,post('login',{email,password}),now)).status,200);
+ assert.equal((await customerAuth(env,post('login',{email,password:mailed}),now)).status,200);
+ assert.equal((await customerAuth(env,post('login',{email,password}),now)).status,401);
 });
 
 test('link renewal responses are neutral for unknown and existing-password accounts, preserving the password',async t=>{
@@ -54,5 +50,5 @@ test('uncertain replacement-link email is retained and never automatically dupli
  await deliverCustomerCodes(env,now);await deliverCustomerCodes(env,now+1000);
  await customerAuth(env,post('request',{email,purpose:'setup-link'}),now+1000);await deliverCustomerCodes(env,now+2000);
  assert.equal(sent,1);assert.equal((await env.DB.prepare('SELECT state FROM auth_customer_codes').first()).state,'unknown');
- assert.equal((await env.DB.prepare('SELECT count(*) n FROM auth_customer_setup_links').first()).n,1);
+ assert.equal((await env.DB.prepare('SELECT count(*) n FROM auth_customer_credentials').first()).n,1,'the password exists; recovery uses „Passwort vergessen?“');
 });

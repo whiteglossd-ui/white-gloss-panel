@@ -42,6 +42,7 @@ import {withdrawalSchema,handleWithdrawal,deliverWithdrawalReceipts} from './wit
 import {overviewWork,reviewWithdrawal} from './overview-work.mjs';
 import {readMailDelivery} from './mail-delivery-status.mjs';
 import {cloudSchema,handleCloud,cloudBackground} from './cloud.mjs';
+import {syncMailDeliveries,acknowledgeMailProblem} from './mail-delivery-sync.mjs';
 const lockedHeaders={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Strict-Transport-Security':'max-age=31536000','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com"};
 function errorResponse(message,status=500){return new Response(JSON.stringify({error:message}),{status,headers:{'Content-Type':'application/json'}});}
 export async function createApplication(env){
@@ -102,6 +103,13 @@ export async function createApplication(env){
         if(request.headers.get('origin')!==env.PANEL_ORIGIN||!request.headers.get('content-type')?.startsWith('application/json'))return errorResponse('Ungültiger Ursprung.',403);
         const input=await request.json();if(typeof input.id!=='string'||input.id.length>256)return errorResponse('Versandnachweis fehlt.',400);
         return Response.json(await retryWebsiteReceipt(env,input.id));
+      }
+      if(url.pathname==='/api/system/mail-problem/ack'){
+        if(!isOwner)return errorResponse('Nur für den Betreiber vorgesehen.',403);
+        if(request.method!=='POST')return errorResponse('Nur POST erlaubt.',405);
+        if(request.headers.get('origin')!==env.PANEL_ORIGIN||!request.headers.get('content-type')?.startsWith('application/json'))return errorResponse('Ungültiger Ursprung.',403);
+        const input=await request.json().catch(()=>null);if(typeof input?.id!=='string'||!input.id||input.id.length>256)return errorResponse('Versandnachweis fehlt.',400);
+        return Response.json({ok:await acknowledgeMailProblem(env,input.id)});
       }
       if(url.pathname==='/api/system/mail-delivery'){
         if(!isOwner)return errorResponse('Nur für den Betreiber vorgesehen.',403);
@@ -198,6 +206,8 @@ export async function maintenance(env,now=Date.now()){
     try{await deliverWithdrawalReceipts(env,now);}catch{errors.push('Widerrufsbestätigung: Versandvorbereitung fehlgeschlagen.');}
     try{await deliverCustomerCodes(env,now);}catch{errors.push('Kontoeinrichtung: Versandvorbereitung fehlgeschlagen.');}
     try{errors.push(...(await providerOperations.background(env)).errors);}catch(error){errors.push('Anbieterabgleich: '+error.message);}
+    // Read-only provider check; its findings appear as admin hints, not as job errors.
+    try{await syncMailDeliveries(env,now);}catch(error){errors.push('E-Mail-Zustellprüfung: '+error.message);}
     try{await mailboxBackground(env);}catch(error){errors.push('Postfachabruf: '+error.message);}
     try{await reviewPendingReceipts(env);}catch(error){errors.push('KI-Belegprüfung: '+error.message);}
     try{await bankAccountingBackground(env,now);}catch(error){errors.push('Bankabgleich: '+error.message);}

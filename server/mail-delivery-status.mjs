@@ -50,11 +50,16 @@ export async function checkMailDelivery(env,job,recipient,options={}){
   return {state:'sent',providerStatus,detail};
 }
 
+/** Stored recipient of a mail job; falls back to the order's customer address. */
+export async function mailRecipient(env,job){
+  const id=job.id,recipient=await env.DB.prepare('SELECT recipient FROM protocol_deliveries WHERE job_id=? UNION ALL SELECT recipient FROM acceptance_deliveries WHERE job_id=? UNION ALL SELECT recipient FROM invoice_deliveries WHERE job_id=? UNION ALL SELECT recipient FROM website_receipts WHERE job_id=?').bind(id,id,id,id).first();
+  return recipient?.recipient??JSON.parse(job.data).source?.email;
+}
+
 export async function readMailDelivery(env,id){
   need(typeof id==='string'&&id.length>0&&id.length<=256,'Versandnachweis nicht gefunden.',404);
   const job=await env.DB.prepare('SELECT j.*,o.data,o.synthetic FROM jobs j JOIN orders o ON o.id=j.order_id WHERE j.id=?').bind(id).first();
   need(job&&job.synthetic===0&&isMailJob(job.kind),'Versandnachweis nicht gefunden.',404);
-  const recipient=await env.DB.prepare('SELECT recipient FROM protocol_deliveries WHERE job_id=? UNION ALL SELECT recipient FROM acceptance_deliveries WHERE job_id=? UNION ALL SELECT recipient FROM invoice_deliveries WHERE job_id=? UNION ALL SELECT recipient FROM website_receipts WHERE job_id=?').bind(id,id,id,id).first();
-  const result=await checkMailDelivery(env,job,recipient?.recipient??JSON.parse(job.data).source?.email);
+  const result=await checkMailDelivery(env,job,await mailRecipient(env,job));
   return {providerStatus:result.providerStatus,detail:result.detail,checkedAt:new Date().toISOString()};
 }

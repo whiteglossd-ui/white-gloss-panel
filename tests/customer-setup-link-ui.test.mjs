@@ -4,16 +4,16 @@ import {readFile} from 'node:fs/promises';
 import {JSDOM} from 'jsdom';
 import {customerAuthPage} from '../server/customer-auth.mjs';
 
-async function boot(t,url,respond){
+async function boot(t,url,respond,suggest=async()=>Response.json({error:'Kein Vorschlag.'},{status:401})){
  const html=await customerAuthPage().text(),dom=new JSDOM(html,{url,runScripts:'outside-only'}),calls=[],navigations=[];
  t.after(()=>dom.window.close());
- dom.window.fetch=async(path,options)=>{calls.push({path,input:JSON.parse(options.body)});return respond(path,options);};
+ const suggestions=[];dom.window.fetch=async(path,options)=>{if(path==='/auth/customer/suggest'){suggestions.push(options);return suggest();}calls.push({path,input:JSON.parse(options.body)});return respond(path,options);};
  const location={get hash(){return dom.window.location.hash;},get href(){return dom.window.location.href;},get pathname(){return dom.window.location.pathname;},get search(){return dom.window.location.search;},replace(target){navigations.push(target);}};
  new dom.window.Function('location',await readFile(new URL('../public/customer-auth.js',import.meta.url),'utf8'))(location);
  const $=selector=>dom.window.document.querySelector(selector);
  const submit=()=>{const form=$('form');form.dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));};
  const settle=()=>new Promise(resolve=>setTimeout(resolve,10));
- return {dom,$,calls,navigations,submit,settle};
+ return {dom,$,calls,suggestions,navigations,submit,settle};
 }
 
 test('setup landing removes fragment without network call, then verifies only on explicit submit',async t=>{
@@ -37,7 +37,7 @@ test('expired link displays useful recovery without granting access or silently 
 test('expired link offers explicit replacement-link request with neutral feedback and no automatic send',async t=>{
  const ui=await boot(t,'https://panel.example.invalid/auth/customer#setup='+'c'.repeat(64),async(path)=>path.endsWith('/link')?Response.json({error:'Dieser Einrichtungslink ist abgelaufen oder bereits verwendet.'},{status:401}):Response.json({message:'Wenn Ihre E-Mail-Adresse berechtigt ist und noch kein Passwort hat, erhalten Sie einen neuen Einrichtungslink.'}));
  ui.submit();await ui.settle();ui.$('[data-step=renew]').click();assert.equal(ui.calls.length,1);
- ui.$('[name=email]').value='customer@example.invalid';assert.equal(ui.$('[type=submit]').textContent,'Einrichtungslink anfordern');
+ ui.$('[name=email]').value='customer@example.invalid';assert.equal(ui.$('[type=submit]').textContent,'Zugangsdaten anfordern');
  ui.submit();ui.submit();await ui.settle();assert.equal(ui.calls.length,2);assert.equal(ui.calls[1].path,'/auth/customer/request');assert.deepEqual(ui.calls[1].input,{email:'customer@example.invalid',purpose:'setup-link',returnTo:'/kunde'});
  assert.match(ui.$('[role=status]').textContent,/Wenn Ihre E-Mail-Adresse berechtigt/);assert.equal(ui.$('[name=code]'),null);assert.match(ui.$('h1').textContent,/E-Mail prüfen/);
 });
@@ -73,4 +73,23 @@ test('a lost password-save response explains the uncertain state and offers norm
  ui.$('[name=password]').value='Eine lange synthetische Testphrase';ui.$('[name=confirmation]').value=ui.$('[name=password]').value;ui.submit();await ui.settle();
  assert.equal(ui.calls.length,1);assert.deepEqual(ui.navigations,[]);assert.match(ui.$('[role=status]').textContent,/kann bereits gespeichert sein/);assert.match(ui.$('[role=status]').textContent,/gerade gewählten Passwort/);
  ui.$('[data-step=login]').click();assert.ok(ui.$('[name=email]'));assert.equal(ui.$('[name=password]').autocomplete,'current-password');assert.equal(ui.calls.length,1);
+});
+
+test('verified setup offers a server-generated 7-character password that is saved with one tap',async t=>{
+ const target='/kunde#33333333-3333-4333-8333-333333333333',password='Kp4mX7a';
+ const ui=await boot(t,'https://panel.example.invalid/auth/customer?returnTo=%2Fkunde#setup='+'e'.repeat(64),async path=>Response.json(path.endsWith('/link')?{customerReturnTo:target}:{returnTo:target}),async()=>Response.json({password,length:7}));
+ ui.submit();await ui.settle();
+ assert.equal(ui.suggestions.length,1);assert.equal(ui.$('form').dataset.action,'suggested');
+ assert.equal(ui.$('[name=password]').value,password);assert.equal(ui.$('[name=password]').readOnly,true);assert.equal(ui.$('[name=confirmation]').value,password);
+ assert.match(ui.$('[type=submit]').textContent,/übernehmen/);assert.ok(ui.$('[data-step=password]'),'own password remains possible');
+ ui.submit();await ui.settle();
+ assert.equal(ui.calls.at(-1).path,'/auth/customer/password');assert.deepEqual(ui.calls.at(-1).input,{password,confirmation:password,returnTo:target,remember:false});
+ assert.deepEqual(ui.navigations,[target]);
+});
+
+test('switching to an own password keeps the 15-character form and can return to the suggestion',async t=>{
+ const ui=await boot(t,'https://panel.example.invalid/auth/customer?step=password',async()=>Response.json({returnTo:'/kunde'}),async()=>Response.json({password:'Ab3cdEf'}));
+ await ui.settle();assert.equal(ui.$('form').dataset.action,'suggested');
+ ui.$('[data-step=password]').click();assert.equal(ui.$('[name=password]').minLength,15);assert.equal(ui.$('[name=password]').type,'password');
+ ui.$('[data-step=suggested]').click();assert.equal(ui.$('[name=password]').value,'Ab3cdEf');
 });
