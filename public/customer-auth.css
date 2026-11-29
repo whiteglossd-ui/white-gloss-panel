@@ -10,3 +10,7 @@
 .customer-access footer { margin-top: 32px; font-size: .875rem; }
 .customer-access [role="status"] { overflow-wrap: anywhere; }
 @media (max-width: 520px) { .customer-access { margin: 16px; padding: 24px 20px; max-width: none; } }
+.customer-password-suggestion { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
+.customer-password-suggestion input { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 1.5rem; letter-spacing: .2em; text-align: center; font-variant-ligatures: none; }
+.customer-password-suggestion button { min-width: 96px; }
+.customer-password-hint { color: var(--muted); font-size: .875rem; margin: 0; }

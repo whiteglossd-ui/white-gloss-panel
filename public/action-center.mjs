@@ -93,7 +93,10 @@ function financeItems(finance,synthetic){
   if(synthetic||!finance)return [];
   const withdrawals=(finance.withdrawals??[]).map(row=>({id:'withdrawal:'+row.id,withdrawalId:row.id,kind:'withdrawal',level:'today',orderId:row.orderId,view:null,tab:'source',label:'Widerruf prüfen',title:row.wg+' · '+row.name,detail:'Eingegangen: '+new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',dateStyle:'short',timeStyle:'short'}).format(new Date(row.receivedAt)),sort:''}));
   const dunning=(finance.dunning??[]).map(row=>({id:'dunning:'+row.orderId,kind:'dunning',level:'overdue',orderId:row.orderId,view:null,tab:'payment',label:'Mahnstufe fällig · '+row.label,title:row.wg+' · '+row.name,detail:'Fällig seit '+germanDay(row.on)+' · nur zur Prüfung',sort:row.on}));
-  return [...withdrawals,...dunning];
+  const mailLabels={bounced:'E-Mail nicht zugestellt',suppressed:'E-Mail-Adresse gesperrt',complained:'E-Mail als Spam gemeldet',failed:'E-Mail-Versand fehlgeschlagen'};
+  const mail=(finance.mailProblems??[]).map(row=>({id:'mail:'+row.jobId,mailJobId:row.jobId,kind:'mail-problem',level:'overdue',orderId:row.orderId,view:null,tab:'source',label:(mailLabels[row.status]??'E-Mail-Problem')+' · '+row.label,title:(row.wg??'Ohne Nummer')+' · '+(row.name??''),detail:'Adresse prüfen, dann Kunde anders erreichen',sort:''}));
+  if(finance.mailCheck?.error)mail.push({id:'mail-check',kind:'mail-check',level:'today',orderId:null,view:'system',tab:null,label:'Zustellprüfung angehalten',title:finance.mailCheck.error,detail:'',sort:''});
+  return [...withdrawals,...mail,...dunning];
 }
 
 /**
