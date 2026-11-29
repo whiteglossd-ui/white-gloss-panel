@@ -15,9 +15,9 @@ for(const width of [320,768,1024,1440])test(`RUNDUM001 customer setup, private p
  const compact=async name=>{if([320,1440].includes(width))await page.screenshot({path:`test-results/review-rundum-${width}-${name}.jpg`,type:'jpeg',quality:65,fullPage:false});};
  const capture=async name=>{assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no horizontal overflow');await f.screenshot(`RUNDUM001-${width}-${name}`);if(name==='choose-password')await compact('password');};
  await capture('setup-link');
- await page.getByRole('button',{name:'Passwort einrichten',exact:true}).click();await page.getByLabel('Neues Passwort',{exact:true}).waitFor();await capture('choose-password');
- const password='Synthetic Rundum account password only';
- await page.getByLabel('Neues Passwort',{exact:true}).fill(password);await page.getByLabel('Passwort wiederholen',{exact:true}).fill(password);await page.getByRole('button',{name:'Passwort speichern und weiter',exact:true}).click();
+ await page.getByRole('button',{name:'Passwort einrichten',exact:true}).click();await page.getByLabel('Vorgeschlagenes Passwort',{exact:true}).waitFor();await capture('choose-password');
+ const password=await page.getByLabel('Vorgeschlagenes Passwort',{exact:true}).inputValue();assert.match(password,/^[A-Za-z2-9]{7}$/,'the panel suggests a readable 7-character password');
+ await page.getByRole('button',{name:'Passwort übernehmen und weiter',exact:true}).click();
  const login=async()=>{await page.getByLabel('E-Mail-Adresse',{exact:true}).fill(customer);await page.getByLabel('Passwort',{exact:true}).fill(password);await page.getByRole('checkbox').check();await page.getByRole('button',{name:'Anmelden',exact:true}).click();await page.waitForURL(origin+'/kunde');await page.locator('.portal-hello').waitFor();};
  await page.waitForURL(origin+'/kunde');await page.locator('.portal-hello').waitFor();assert.equal(f.requests.filter(request=>request.path==='/auth/customer/login').length,0,'Rundum setup opens the customer account without a second login');
  assert.ok(!(await page.locator('body').textContent()).includes('FOREIGN PRIVATE'));

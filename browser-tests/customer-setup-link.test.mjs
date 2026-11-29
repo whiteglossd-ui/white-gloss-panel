@@ -16,7 +16,7 @@ for(const browserName of ['chromium','firefox','webkit'])for(const width of [390
  assert.ok(new URL(page.url()).hash==='','setup fragment must be removed from the browser URL');assert.equal((await env.DB.prepare('SELECT state FROM auth_customer_setup_links').first()).state,'active','GET does not consume setup token');
  assert.equal(f.requests.filter(request=>request.path==='/auth/customer/link').length,0);
  await capture('link');
- await page.getByRole('button',{name:'Passwort einrichten',exact:true}).click();await page.getByLabel('Neues Passwort',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Passwort einrichten',exact:true}).click();await page.getByRole('button',{name:'Eigenes Passwort wählen',exact:true}).click();await page.getByLabel('Neues Passwort',{exact:true}).waitFor();
  const browserCookies=await f.context.cookies(origin),setupCookieNames=browserCookies.map(cookie=>cookie.name);t.diagnostic(browserName+' setup cookie names '+JSON.stringify(setupCookieNames));assert.ok(setupCookieNames.includes('__Host-wg-setup'),'verified setup cookie must reach the browser');
  const browserSetup=browserCookies.find(cookie=>cookie.name==='__Host-wg-setup');assert.equal(browserSetup.secure,true);assert.equal(browserSetup.httpOnly,true);assert.equal(browserSetup.sameSite,'Strict');
  const browserGrant=await env.DB.prepare("SELECT 1 FROM auth_customer_setup_links WHERE setup_hash=? AND state='verified' AND grant_expires_at>?").bind(digest(browserSetup.value),Date.now()).first();t.diagnostic(browserName+' browser cookie matches active grant '+Boolean(browserGrant));assert.ok(browserGrant,'browser setup cookie must match an active server grant');
@@ -57,8 +57,8 @@ test('AUTH003 expired receipt link at 320px offers safe self-service recovery',a
  // Expiration is checked on redemption, not by rendering the public landing page.
  await page.goto(url).catch(()=>{throw Error('Synthetische Einrichtungsseite konnte nicht geöffnet werden.');});await page.getByRole('button',{name:'Passwort einrichten',exact:true}).click();await page.getByRole('status').filter({hasText:'abgelaufen oder bereits verwendet'}).waitFor();
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no horizontal overflow');await f.screenshot('AUTH003-320-expired');
- await page.getByRole('button',{name:'Neuen Einrichtungslink anfordern',exact:true}).click();await page.getByRole('button',{name:'Einrichtungslink anfordern',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Zugangsdaten per E-Mail anfordern',exact:true}).click();await page.getByRole('button',{name:'Zugangsdaten anfordern',exact:true}).waitFor();
  assert.equal((await env.DB.prepare('SELECT count(*) n FROM auth_customer_codes').first()).n,0,'opening recovery does not send an email');
- await f.screenshot('AUTH003-320-renewal');await page.getByLabel('E-Mail-Adresse',{exact:true}).fill(customer);await page.getByRole('button',{name:'Einrichtungslink anfordern',exact:true}).click();await page.getByRole('heading',{name:'Bitte E-Mail prüfen',exact:true}).waitFor();
+ await f.screenshot('AUTH003-320-renewal');await page.getByLabel('E-Mail-Adresse',{exact:true}).fill(customer);await page.getByRole('button',{name:'Zugangsdaten anfordern',exact:true}).click();await page.getByRole('heading',{name:'Bitte E-Mail prüfen',exact:true}).waitFor();
  assert.equal((await env.DB.prepare('SELECT purpose,state FROM auth_customer_codes').first()).purpose,'setup-link');assert.equal((await env.DB.prepare('SELECT purpose,state FROM auth_customer_codes').first()).state,'queued');assert.deepEqual(f.errors,[]);
 });

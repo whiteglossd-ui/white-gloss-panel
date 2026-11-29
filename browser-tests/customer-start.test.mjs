@@ -44,10 +44,20 @@ function accessURL(mail,origin,setup){
   assert.ok(url,'the actual combined receipt contains the expected access route');return url;
 }
 
+// Since 2026-11-28 the receipt carries the generated 7-character password instead of a setup link.
+function mailedPassword(mail){const value=/^Passwort: ([A-Za-z2-9]{7})$/m.exec(mail.text)?.[1];assert.ok(value,'the receipt carries readable access data');assert.ok(!mail.text.includes('#setup='));return value;}
+async function loginFromMail(f,url,email,value,target){
+  const {page}=f;await page.goto(url.href??url);
+  await page.getByLabel('E-Mail-Adresse',{exact:true}).fill(email);await page.getByLabel('Passwort',{exact:true}).fill(value);
+  await page.getByRole('button',{name:'Anmelden',exact:true}).click();
+  if(target){await page.waitForURL(f.origin+target);}else await page.waitForURL(url=>url.pathname==='/kunde');
+  await page.locator('.portal-hero').waitFor();
+}
+
 async function nativeSession(f,email){
   const cookies=await f.context.cookies(f.origin),session=cookies.find(cookie=>cookie.name==='__Host-wg-session');
   assert.ok(session?.httpOnly&&session.secure&&session.sameSite==='Lax','native setup response creates a protected session');
-  assert.ok(!cookies.some(cookie=>cookie.name==='__Host-wg-setup'),'the used setup cookie is cleared');
+  assert.ok(!cookies.some(cookie=>cookie.name==='__Host-wg-setup'&&cookie.value),'no setup cookie remains');
   assert.ok(await f.env.DB.prepare('SELECT 1 FROM auth_sessions s JOIN auth_customer_sessions b ON b.session_hash=s.hash JOIN auth_customer_credentials c ON c.email=s.email AND c.revision=b.revision WHERE s.hash=? AND s.email=?').bind(digest(session.value),email).first(),'the browser session belongs to the verified customer and credential revision');
 }
 
@@ -55,7 +65,8 @@ async function choosePassword(f,url,target,value=password,onForm){
   const {page}=f;
   await page.goto(url.href??url).catch(()=>{throw Error('Synthetic setup page could not be opened.');});
   await page.getByRole('button',{name:'Passwort einrichten',exact:true}).waitFor();assert.equal(new URL(page.url()).hash,'','the bearer fragment is removed before interaction');
-  await page.getByRole('button',{name:'Passwort einrichten',exact:true}).click();await page.getByLabel('Neues Passwort',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Passwort einrichten',exact:true}).click();
+  await page.getByRole('button',{name:'Eigenes Passwort wählen',exact:true}).click();await page.getByLabel('Neues Passwort',{exact:true}).waitFor();
   if(onForm)await onForm();
   await page.getByLabel('Neues Passwort',{exact:true}).fill(value);await page.getByLabel('Passwort wiederholen',{exact:true}).fill(value);
   const saved=page.waitForResponse(response=>new URL(response.url()).pathname==='/auth/customer/password'&&response.request().method()==='POST');
@@ -85,9 +96,9 @@ for(const width of [320,390,1440])test(`START001 combined receipt opens exact ow
   await f.seedOrder({source:{email:customer,name:'Synthetische zweite Anfrage',vehicle:'ANDERES EIGENES FAHRZEUG'}});
   const foreign=await f.seedOrder({source:{email:'foreign@example.invalid',name:'FOREIGN PRIVATE CUSTOMER',vehicle:'FOREIGN PRIVATE VEHICLE'}});
   await intake(f,input);assert.equal(mails.length,1,'replaying the stored inquiry sends no second receipt');
-  const setup=accessURL(mails[0],origin,true);assert.equal(setup.searchParams.get('returnTo'),target);
-  await choosePassword(f,setup,target,password,()=>capture(f,width,'password'));await nativeSession(f,customer);
-  assert.equal(f.requests.filter(request=>request.path==='/auth/customer/login').length,0,'no second login after choosing the password');
+  const access=accessURL(mails[0],origin,false),mailed=mailedPassword(mails[0]);assert.equal(access.searchParams.get('returnTo'),target);
+  await page.goto(access.href);await page.getByLabel('Passwort',{exact:true}).waitFor();await capture(f,width,'password');
+  await loginFromMail(f,access,customer,mailed,target);await nativeSession(f,customer);
   assert.equal(await page.locator('[data-order="'+order.id+'"]').getAttribute('aria-current'),'true');
   assert.match(await page.locator('.portal-hero').textContent(),/Testmarke Wunschmodell/);assert.match(await page.locator('[data-inquiry-summary]').textContent(),/Smart Repair/);
   assert.ok(!(await page.locator('body').textContent()).includes('FOREIGN PRIVATE'));
@@ -125,12 +136,12 @@ for(const width of [320,390,1440])test(`START001 combined receipt opens exact ow
 
   const credential=await env.DB.prepare('SELECT revision FROM auth_customer_credentials WHERE email=?').bind(customer).first();
   const next=await intake(f,inquiry(width+10000,{vehicle:'Testmarke Bestandsanfrage',vehicle_model:'Bestandsanfrage'}));assert.equal(mails.length,2);
-  const existing=accessURL(mails[1],origin,false),nextTarget='/kunde#'+next.id;assert.equal(existing.searchParams.get('returnTo'),nextTarget);assert.ok(!mails[1].text.includes('#setup='));
+  const existing=accessURL(mails[1],origin,false),nextTarget='/kunde#'+next.id;assert.equal(existing.searchParams.get('returnTo'),nextTarget);assert.ok(!mails[1].text.includes('#setup='));assert.doesNotMatch(mails[1].text,/^Passwort: /m,'an existing account gets no new password');
   assert.ok((await env.DB.prepare('SELECT revision FROM auth_customer_credentials WHERE email=?').bind(customer).first()).revision===credential.revision,'a new request never resets an existing password');
   await page.getByRole('button',{name:'Abmelden',exact:true}).click();await page.waitForURL(origin+'/auth/customer');await page.goto(existing.href);
-  await page.getByLabel('E-Mail-Adresse',{exact:true}).fill(customer);await page.getByLabel('Passwort',{exact:true}).fill(password);await page.getByRole('button',{name:'Anmelden',exact:true}).click();
+  await page.getByLabel('E-Mail-Adresse',{exact:true}).fill(customer);await page.getByLabel('Passwort',{exact:true}).fill(mailed);await page.getByRole('button',{name:'Anmelden',exact:true}).click();
   await page.waitForURL(origin+nextTarget);await page.locator('.portal-hero').waitFor();assert.match(await page.locator('.portal-hero').textContent(),/Testmarke Bestandsanfrage/);await nativeSession(f,customer);
-  assert.equal(f.requests.filter(request=>request.path==='/auth/customer/password').length,1);assert.deepEqual(f.errors,[]);
+  assert.equal(f.requests.filter(request=>request.path==='/auth/customer/password').length,0,'no password form is needed');assert.deepEqual(f.errors,[]);
 });
 
 test('START002 a foreign existing session and manipulated receipt target cannot replace ownership',async t=>{
@@ -139,14 +150,16 @@ test('START002 a foreign existing session and manipulated receipt target cannot 
   const foreignURL=await createCustomerSetupLink(env,foreignEmail,'synthetic-foreign-start',Date.now(),'/kunde#'+foreign.id);
   await choosePassword(f,foreignURL,'/kunde#'+foreign.id,'Synthetic foreign account password only');await nativeSession(f,foreignEmail);
   const prior=await env.DB.prepare('SELECT revision FROM auth_customer_credentials WHERE email=?').bind(foreignEmail).first();
-  const order=await intake(f,inquiry(90390)),target='/kunde#'+order.id,url=accessURL(mails[0],origin,true);
+  // Another person's browser: the foreign session stays valid on the server.
+  await f.context.clearCookies();
+  const order=await intake(f,inquiry(90390)),url=accessURL(mails[0],origin,false),mailed=mailedPassword(mails[0]);assert.equal(url.searchParams.get('returnTo'),'/kunde#'+order.id);
   url.searchParams.set('returnTo','/kunde#'+foreign.id);
-  await choosePassword(f,url,target);await nativeSession(f,customer);assert.ok(!(await page.locator('body').textContent()).includes('FOREIGN PRIVATE'));
+  await loginFromMail(f,url,customer,mailed);await nativeSession(f,customer);assert.ok(!(await page.locator('body').textContent()).includes('FOREIGN PRIVATE'),'a manipulated target never reveals another account');
   assert.ok((await env.DB.prepare('SELECT revision FROM auth_customer_credentials WHERE email=?').bind(foreignEmail).first()).revision===prior.revision,'the verified new customer never overwrites the previously signed-in account');
   assert.equal((await env.DB.prepare('SELECT count(*) n FROM auth_sessions WHERE email=?').bind(foreignEmail).first()).n,1,'another customer\'s session remains associated with that customer');
   await page.getByRole('button',{name:'Abmelden',exact:true}).click();await page.waitForURL(origin+'/auth/customer');
   await page.goto(origin+'/auth/customer?returnTo='+encodeURIComponent('https://external.example.invalid/'));
-  await page.getByLabel('E-Mail-Adresse',{exact:true}).fill(customer);await page.getByLabel('Passwort',{exact:true}).fill(password);await page.getByRole('button',{name:'Anmelden',exact:true}).click();
+  await page.getByLabel('E-Mail-Adresse',{exact:true}).fill(customer);await page.getByLabel('Passwort',{exact:true}).fill(mailed);await page.getByRole('button',{name:'Anmelden',exact:true}).click();
   await page.waitForURL(origin+'/kunde');await page.locator('.portal-hero').waitFor();await nativeSession(f,customer);
   assert.deepEqual(f.errors,[],'untrusted return targets never cause an external browser request');
 });
