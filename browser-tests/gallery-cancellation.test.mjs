@@ -6,7 +6,7 @@ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42
 for(const role of ['customer','owner'])test(`QA004 ${role} batch cancellation during preview`,async t=>{
  const f=await browserFixture(t,{identity:role==='customer'?customer:undefined,viewport:{width:390,height:844},colorScheme:'dark'}),o=await f.seedOrder(),{page}=f;
  await page.addInitScript(()=>{window.createImageBitmap=()=>{window.qaPreviewStarted=true;return new Promise((_resolve,reject)=>{window.qaFinishPreview=()=>reject(Error('Synthetic preview interruption'));});};});
- await page.goto(origin+(role==='customer'?'/kunde':'/#auftrag='+o.id));if(role==='owner')await page.locator('#order-tab-notes').click();
+ await page.goto(origin+(role==='customer'?'/kunde':'/#auftrag='+o.id));await page.locator(role==='owner'?'#order-tab-notes':'[data-portal-tab="fahrzeug"]').click();
  const form=page.locator('[data-gallery-upload]');await form.waitFor();await form.locator('[name=photos]').setInputFiles(['one.png','two.png'].map(name=>({name,mimeType:'image/png',buffer:png})));
  await form.locator('[type=submit]').click();await page.waitForFunction(()=>window.qaPreviewStarted===true);
  assert.equal(await page.locator('[data-gallery-filter]').isDisabled(),true);
