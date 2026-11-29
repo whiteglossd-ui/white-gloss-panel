@@ -86,8 +86,17 @@ test('customer sees the original inquiry and sends a traceable correction reques
 test('customer overview offers one contact path and valid direct navigation',async t=>{
   const f=await setup(t),ui=await boot(t,{app:f.app,path:'/kunde',cookie:f.customerCookie});
   assert.match(ui.$('.portal-next-clear h2').textContent,/Termin ist verbindlich bestätigt/);
-  const links=[...ui.w.document.querySelectorAll('.portal-jump a')];assert.equal(links.length,6);assert.ok(links.some(link=>link.getAttribute('href')==='#vehicle-gallery'));
-  for(const link of links)assert.ok(ui.w.document.querySelector(link.getAttribute('href')),'navigation target exists: '+link.getAttribute('href'));
+  const tabs=[...ui.w.document.querySelectorAll('.portal-tabs [role="tab"]')];assert.deepEqual(tabs.map(tab=>tab.dataset.portalTab),['termin','dokumente','fahrzeug','profil']);
+  for(const tab of tabs)assert.ok(ui.w.document.getElementById(tab.getAttribute('aria-controls')),'tab panel exists: '+tab.dataset.portalTab);
+  assert.deepEqual([...ui.w.document.querySelectorAll('[data-portal-panel]')].filter(panel=>!panel.hidden).map(panel=>panel.dataset.portalPanel),['termin'],'only the first area is open');
+  assert.ok(ui.$('[data-portal-panel="fahrzeug"] #vehicle-gallery'),'vehicle photos live in the vehicle area');
+  assert.ok(ui.$('[data-portal-panel="dokumente"] [id^="dokumente-"]'),'documents live in the documents area');
+  assert.ok(ui.$('[data-portal-panel="profil"] .portal-inquiry')&&ui.$('[data-portal-panel="profil"] .portal-location'),'details and location live in the profile area');
+  assert.match(ui.$('.portal-location').textContent,/Loßburg/);assert.ok(!ui.$('.portal-location').textContent.includes('Arnistal'),'the location card shows only the place, no street');
+  await ui.click('[data-portal-tab="fahrzeug"]');
+  assert.equal(ui.$('[data-portal-tab="fahrzeug"]').getAttribute('aria-selected'),'true');assert.equal(ui.$('[data-portal-panel="fahrzeug"]').hidden,false);assert.equal(ui.$('[data-portal-panel="termin"]').hidden,true);
+  const link=ui.$('a[href^="#angaben-"]');if(link){await ui.click('a[href^="#angaben-"]');assert.equal(ui.$('[data-portal-panel="profil"]').hidden,false,'a jump link opens the area of its target');}
+  await ui.click('[data-portal-tab="termin"]');
   const ids=[...ui.w.document.querySelectorAll('[id]')].map(el=>el.id);assert.equal(new Set(ids).size,ids.length,'no duplicate anchors or form IDs');
   assert.equal(ui.w.document.querySelectorAll('[data-act="chat"]').length,1,'the real chat button stays unique');
   await ui.click('[data-act="contact"]');assert.ok(ui.$('#portal-chat .chat'),'the secondary contact action opens the same order chat');

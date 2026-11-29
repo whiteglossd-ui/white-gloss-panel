@@ -148,7 +148,7 @@ for(const scenario of scenarios)test(`COMM001 request conversation before offer 
   assert.equal(await customerPage.locator('[data-act="chat"]').count(),1,'one unambiguous customer chat action');
   assert.equal(await threadFor(f,order.id),null,'customer summary creates no chat either');
   assert.ok(!(await customerPage.locator('body').textContent()).includes('FREMDER PRIVATER'),'other customers remain absent');
-  assert.ok(await customerPage.evaluate(()=>Boolean(document.querySelector('.portal-chatcard').compareDocumentPosition(document.querySelector('.portal-jump'))&Node.DOCUMENT_POSITION_FOLLOWING)),'customer communication precedes detailed sections');
+  assert.ok(await customerPage.evaluate(()=>Boolean(document.querySelector('.portal-chatcard').compareDocumentPosition(document.querySelector('.portal-tabs'))&Node.DOCUMENT_POSITION_FOLLOWING)),'customer communication precedes detailed sections');
 
   await customerPage.locator('[data-act="chat"]').click();await customerPage.locator(customerRoot+' textarea').waitFor();
   await send(customerPage,customerRoot,'TEST · Können wir den Kratzer zusammen mit der Aufbereitung besprechen?');
