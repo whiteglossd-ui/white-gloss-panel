@@ -65,6 +65,8 @@ test('a WhatsApp photo, reaction and PDF can be opened on a phone from Nachricht
   assert.match(await page.locator('.receipt-preview-pages').textContent(),/Seite 1 von 1/);
   await page.locator('.receipt-preview [data-receipt-close]').first().click();
   await page.goto(origin+'/#documents');
+  // The cloud keeps the central list as its second tab.
+  await page.locator('[data-cloud-tab="all"]').click();
   await page.locator('[data-document-source]').selectOption('whatsapp');
   await page.locator('[data-document-search]').fill('Abholung');
   const file=page.locator('[data-document-id]',{hasText:'Abholung.pdf'});

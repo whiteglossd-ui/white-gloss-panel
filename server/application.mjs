@@ -41,13 +41,14 @@ import {websiteReceiptSchema,ensureWebsiteReceipt,deliverWebsiteReceipts,retryWe
 import {withdrawalSchema,handleWithdrawal,deliverWithdrawalReceipts} from './withdrawal.mjs';
 import {overviewWork,reviewWithdrawal} from './overview-work.mjs';
 import {readMailDelivery} from './mail-delivery-status.mjs';
+import {cloudSchema,handleCloud,cloudBackground} from './cloud.mjs';
 import {syncMailDeliveries,acknowledgeMailProblem} from './mail-delivery-sync.mjs';
 const lockedHeaders={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Strict-Transport-Security':'max-age=31536000','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com"};
 function errorResponse(message,status=500){return new Response(JSON.stringify({error:message}),{status,headers:{'Content-Type':'application/json'}});}
 export async function createApplication(env){
   const origin=new URL(env.PANEL_ORIGIN);if(origin.protocol!=='https:'||origin.origin!==env.PANEL_ORIGIN||origin.username||origin.password)throw Error('PANEL_ORIGIN muss ein eindeutiger HTTPS-Ursprung sein.');
   if(!/^[a-f0-9]{64}$/.test(env.OWNER_EMAIL_SHA256??''))throw Error('Betreiberidentität fehlt.');
-  await init(env);await orderMediaSchema(env);await authSchema(env);await calendarOAuthSchema(env);await providerSchema(env);await chatSchema(env);await portalSchema(env);await businessPortalSchema(env);await accountingSchema(env);await receiptIntakeSchema(env);await bankAccountingSchema(env);await advisorSchema(env);await bookkeepingSchema(env);await mailboxSchema(env);await assistantSchema(env);await documentOrganizationSchema(env);await agentSchema(env);await whatsappSchema(env);await pushSchema(env);await appointmentReminderSchema(env);
+  await init(env);await orderMediaSchema(env);await authSchema(env);await calendarOAuthSchema(env);await providerSchema(env);await chatSchema(env);await portalSchema(env);await businessPortalSchema(env);await accountingSchema(env);await receiptIntakeSchema(env);await bankAccountingSchema(env);await advisorSchema(env);await bookkeepingSchema(env);await mailboxSchema(env);await assistantSchema(env);await documentOrganizationSchema(env);await cloudSchema(env);await agentSchema(env);await whatsappSchema(env);await pushSchema(env);await appointmentReminderSchema(env);
   if(mcpConfig(env))await mcpSchema(env);
   await customerAuthSchema(env);await websiteReceiptSchema(env);await withdrawalSchema(env);await agentDraftSchema(env);await calendarSourcesSchema(env);
   env.websiteReceipt=order=>ensureWebsiteReceipt(env,order);
@@ -164,6 +165,7 @@ export async function createApplication(env){
       if(url.pathname==='/api/agent/drafts'||url.pathname==='/api/agent/drafts/decision')return isOwner?handleAgentDraftOwner(env,request):errorResponse('Nur für den Betreiber.',403);
       if(url.pathname==='/api/agent'||url.pathname.startsWith('/api/agent/'))return await handleAgent(env,request,isOwner);
       if(url.pathname==='/api/assistant'||url.pathname.startsWith('/api/assistant/')){const assistant=await handleAssistant(env,request,isOwner);if(assistant)return assistant;}
+      if(url.pathname==='/api/cloud'||url.pathname.startsWith('/api/cloud/')){const cloud=await handleCloud(env,request,isOwner);if(cloud)return cloud;}
       if(url.pathname.startsWith('/api/document-organization/'))return await handleDocumentOrganization(env,request,isOwner);
       if(url.pathname==='/api/whatsapp'||url.pathname.startsWith('/api/whatsapp/')){const whatsapp=await handleWhatsApp(env,request,isOwner);if(whatsapp)return whatsapp;}
       if(url.pathname==='/api/accounting/bank'||url.pathname.startsWith('/api/accounting/bank/')){const bank=await handleBankAccounting(env,request,isOwner);if(bank)return bank;}
@@ -182,7 +184,7 @@ export async function createApplication(env){
   return {env,async fetch(request){const result=await handle(request);const secured=new Response(result.body,{status:result.status,headers:result.headers});
     // Only already-authorized receipt PDFs may be embedded in their own panel.
     // Errors, downloads, images and all other API responses retain frame denial.
-    const url=new URL(request.url),pdfPreview=request.method==='GET'&&url.searchParams.get('preview')==='1'&&url.searchParams.get('download')!=='1'&&/^\/api\/(?:accounting\/document|mailbox\/attachment)\/[a-f0-9-]{36}$/i.test(url.pathname)&&result.status===200&&result.headers.get('content-type')?.split(';')[0].trim().toLowerCase()==='application/pdf';
+    const url=new URL(request.url),pdfPreview=request.method==='GET'&&url.searchParams.get('preview')==='1'&&url.searchParams.get('download')!=='1'&&/^\/api\/(?:accounting\/document|mailbox\/attachment|cloud\/file)\/[a-f0-9-]{36}$/i.test(url.pathname)&&result.status===200&&result.headers.get('content-type')?.split(';')[0].trim().toLowerCase()==='application/pdf';
     if(pdfPreview){secured.headers.set('Content-Security-Policy',"sandbox; default-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'");secured.headers.set('X-Frame-Options','SAMEORIGIN');}
     const sandboxed=/^sandbox[\s;]/.test(secured.headers.get('content-security-policy')??''),frameable=sandboxed&&secured.headers.get('x-frame-options')==='SAMEORIGIN';
     // Preserve consent policies for a verifiable Origin and the registered OAuth callback.
@@ -219,6 +221,7 @@ export async function maintenance(env,now=Date.now()){
     try{await retainRecentWhatsAppAttachments(env);}catch{errors.push('WhatsApp-Anhänge konnten nicht gesichert werden.');}
     let result;try{result=await background(env);if(result.deliveryError)errors.push(result.deliveryError);}catch(error){errors.push('Fälligkeitsprüfung: '+error.message);result={ok:false};}
     try{await organizePendingDocuments(env);}catch{errors.push('Automatische Dokumentzuordnung konnte nicht abgeschlossen werden.');}
+    try{await cloudBackground(env,now);}catch{errors.push('Cloud-Suchindex konnte nicht aktualisiert werden.');}
     const deliveryError=errors.length?errors.join(' · '):null;await setting(env,'lastScheduledError',deliveryError);
     if(!deliveryError)await setting(env,'lastScheduledAt',new Date().toISOString());
     return {...result,ok:!deliveryError,deliveryError};

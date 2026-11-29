@@ -4,7 +4,7 @@ const types=new Set(['application/pdf','image/jpeg','image/png','image/webp','im
 export const canPreviewDocument=mime=>types.has(mime);
 const uuid='[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}';
 const uuidPattern=new RegExp('^'+uuid+'$','i');
-const filePath=new RegExp('^/api/(?:accounting/document|mailbox/attachment|asset|whatsapp/media|portal/business/photo|chats/t/'+uuid+'/file|kundenchat/[a-f0-9]{64}/file)/'+uuid+'$','i');
+const filePath=new RegExp('^/api/(?:accounting/document|mailbox/attachment|cloud/file|asset|whatsapp/media|portal/business/photo|chats/t/'+uuid+'/file|kundenchat/[a-f0-9]{64}/file)/'+uuid+'$','i');
 const maxPdfBytes=15*1024*1024;
 async function renderPdfInPanel({url,content,status,signal,isClosed,fullscreen=false}){
  const pdfjs=await import('/pdf.mjs');pdfjs.GlobalWorkerOptions.workerSrc='/pdf.worker.mjs';

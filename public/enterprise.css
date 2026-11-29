@@ -680,3 +680,61 @@ dialog{box-shadow:0 20px 60px color-mix(in srgb,var(--shadow-ink) 17%,transparen
 .wa-chat .wa-reopen button{min-height:44px}
 .wa-chat .wa-reopen-preview{margin:0;padding:8px 10px;border-left:3px solid var(--line);white-space:pre-wrap;font-size:.92em}
 .whatsapp-reopen-settings{margin-top:18px}
+
+/* Firmen-Cloud */
+.cloud{max-width:1180px;margin-inline:auto}
+.cloud.cloud-drop{outline:2px dashed var(--accent);outline-offset:8px;border-radius:var(--radius-m)}
+.cloud-header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:12px}
+.cloud-header h1{margin:0}
+.cloud-storage{display:grid;gap:6px;min-width:min(100%,18rem);font-size:.9rem;color:var(--muted)}
+.cloud-meter{width:100%;height:10px}
+.cloud-warn{color:var(--warn)}
+.cloud-tabs{display:flex;gap:8px;margin:8px 0 16px;border-bottom:1px solid var(--line)}
+.cloud-tabs button{background:none;border:0;border-bottom:2px solid transparent;border-radius:0;padding:10px 4px;min-height:44px;color:var(--muted);font:inherit;cursor:pointer}
+.cloud-tabs button[aria-selected="true"]{color:var(--fg);border-bottom-color:var(--accent);font-weight:600}
+.cloud-search{display:flex;gap:8px;flex-wrap:wrap}
+.cloud-search input{flex:1 1 14rem;min-height:44px;font-size:16px}
+.cloud-path{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:14px 0 8px;overflow-wrap:anywhere}
+.cloud-path .linkbtn{background:none;border:0;padding:8px 2px;min-height:44px;color:var(--accent);font:inherit;cursor:pointer;text-decoration:underline}
+.cloud-toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.cloud-toolbar .smallbtn,.cloud-search .smallbtn{min-height:44px;display:inline-flex;align-items:center;gap:6px}
+.cloud-upload{cursor:pointer}
+.cloud-grid{list-style:none;padding:0;margin:12px 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(10.5rem,1fr));gap:10px}
+.cloud-tile{position:relative}
+.cloud-folder{width:100%;min-height:92px;display:grid;justify-items:start;align-content:center;gap:4px;padding:14px;border:1px solid var(--line);border-radius:var(--radius-m);background:var(--surface);color:var(--fg);font:inherit;text-align:left;cursor:pointer;overflow-wrap:anywhere}
+.cloud-folder:hover,.cloud-folder:focus-visible{border-color:var(--accent)}
+.cloud-folder .icon{width:28px;height:28px;color:var(--gold,var(--accent))}
+.cloud-folder small{color:var(--muted);font-size:.78rem}
+.cloud-tile .cloud-more{position:absolute;top:6px;right:6px}
+.cloud-sub{font-size:1rem;margin:20px 0 4px}
+.cloud-sub small{color:var(--muted);font-weight:400}
+.cloud-list{list-style:none;padding:0;margin:0}
+.cloud-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.cloud-row>.icon{width:24px;height:24px;color:var(--muted)}
+.cloud-info{min-width:0;overflow-wrap:anywhere}
+.cloud-info p{margin:3px 0 0;color:var(--muted);font-size:.88rem}
+.cloud-snippet mark{background:var(--warn-bg);color:var(--fg);padding:0 2px;border-radius:3px}
+.cloud-auto{display:inline-flex;align-items:center;gap:3px;font-size:.78rem}
+.cloud-auto .icon{width:12px;height:12px}
+.cloud-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;align-items:center}
+.cloud-actions .smallbtn,.cloud-actions a{min-height:40px;display:inline-flex;align-items:center}
+.cloud-actions .danger{color:var(--danger)}
+.cloud-more{position:relative}
+.cloud-more summary{list-style:none;cursor:pointer;min-width:40px;min-height:40px;display:inline-flex;align-items:center;justify-content:center}
+.cloud-more summary::-webkit-details-marker{display:none}
+.cloud-menu{position:absolute;right:0;top:calc(100% + 4px);z-index:20;display:grid;min-width:11rem;padding:6px;background:var(--elevated,var(--surface));border:1px solid var(--line);border-radius:var(--radius-m);box-shadow:var(--shadow-2)}
+.cloud-menu button{background:none;border:0;text-align:left;padding:10px 12px;min-height:44px;color:var(--fg);font:inherit;border-radius:var(--radius-s);cursor:pointer}
+.cloud-menu button:hover,.cloud-menu button:focus-visible{background:color-mix(in srgb,var(--fg) 8%,transparent)}
+.cloud-empty{padding:28px 0;color:var(--muted);text-align:center}
+.cloud-settings{margin-top:28px;border-top:1px solid var(--line);padding-top:12px}
+.cloud-settings summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
+.cloud-switch{display:flex;align-items:center;gap:10px;min-height:44px}
+.cloud-dialog{max-width:min(92vw,30rem);width:100%}
+.cloud-dialog label{display:grid;gap:6px}
+.cloud-dialog input,.cloud-dialog select{min-height:44px;font-size:16px;width:100%}
+.cloud-dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+@media (max-width:640px){
+  .cloud-row{grid-template-columns:auto minmax(0,1fr)}
+  .cloud-actions{grid-column:1/-1;justify-content:flex-start}
+  .cloud-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}

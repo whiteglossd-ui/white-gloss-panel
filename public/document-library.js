@@ -16,7 +16,7 @@ const size = new Intl.NumberFormat('de-DE', {maximumFractionDigits:1});
 const pageSize = 50;
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
-function downloadUrl(value) {
+export function downloadUrl(value) {
   if (typeof value !== 'string' || !value.startsWith('/api/')) return '';
   try {
     const url = new URL(value, window.location.href);
@@ -28,7 +28,7 @@ function downloadUrl(value) {
   } catch { return ''; }
 }
 
-function contextLink(doc) {
+export function contextLink(doc) {
   const hash = doc.contextUrl;
   if (typeof hash !== 'string') return '';
   const labels = {auftrag:'Auftrag öffnen', chat:'Panelchat öffnen', mail:'E-Mail öffnen', whatsapp:'WhatsApp öffnen'};
