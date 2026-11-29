@@ -13,8 +13,12 @@ import {assistantCredentials, completeAssistant} from './assistant.mjs';
 export const CLOUD_LIMITS = {
   fileBytes:50 * 1024 * 1024, folderDepth:12, pageSize:50, folderFiles:1000,
   pdfTextBytes:25 * 1024 * 1024, previewPdfBytes:15 * 1024 * 1024, textChars:200_000, textPages:200, textTimeoutMs:20_000,
-  reserveBytes:2 * 1024 * 1024 * 1024, reserveShare:0.05, trashDays:30
+  reserveBytes:2 * 1024 * 1024 * 1024, reserveShare:0.05, trashDays:30,
+  // Texterkennung in Fotos/Scans: bis 25 MP (24-MP-Handyfotos), eins nach dem anderen, nur im Hintergrundlauf.
+  ocrBytes:25 * 1024 * 1024, ocrPixels:25_000_000, ocrTimeoutMs:60_000, ocrPerRun:8, ocrBudgetMs:240_000
 };
+// Tesseract reads these formats directly. GIF/HEIC stay name-only.
+export const OCR_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const ROOT = 'root', TRASH = 'trash';
 export const SYSTEM_FOLDERS = [
   {id:'belege', parent:ROOT, name:'Belege'},
@@ -75,8 +79,18 @@ export async function cloudSchema(env) {
       tokenize="unicode61 remove_diacritics 2")`,
     'CREATE TABLE IF NOT EXISTS cloud_catalog_text(document_key TEXT PRIMARY KEY, sha256 TEXT, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, at TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS cloud_settings(id INTEGER PRIMARY KEY CHECK(id=1), ai_search INTEGER NOT NULL DEFAULT 0, updated_at TEXT)',
-    'INSERT OR IGNORE INTO cloud_settings(id,ai_search) VALUES(1,0)'
+    'INSERT OR IGNORE INTO cloud_settings(id,ai_search) VALUES(1,0)',
+    'CREATE TABLE IF NOT EXISTS cloud_meta(key TEXT PRIMARY KEY, at TEXT NOT NULL)'
   ]) await env.DB.prepare(query).run();
+  // Once: photos/scans uploaded before OCR existed were stored as "no text". Queue them again,
+  // and re-read panel files that were skipped as too large for the old 12-MB read limit.
+  if (!await env.DB.prepare("SELECT 1 FROM cloud_meta WHERE key='ocr-backfill'").first()) {
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE cloud_files SET text_status='pending',text_attempts=0 WHERE text_status='none' AND mime IN (${[...OCR_TYPES].map(type => `'${type}'`).join(',')})`),
+      env.DB.prepare("DELETE FROM cloud_catalog_text WHERE status='none'"),
+      env.DB.prepare("INSERT OR IGNORE INTO cloud_meta(key,at) VALUES('ocr-backfill',?)").bind(new Date().toISOString())
+    ]);
+  }
 }
 
 const json = (value, status = 200) => Response.json(value, {status, headers:{'Cache-Control':'no-store'}});
@@ -266,7 +280,55 @@ export function extractPdfText(bytes, timeoutMs = CLOUD_LIMITS.textTimeoutMs) {
     worker.once('exit', () => done(null));
   });
 }
+// Width × height from the file header, without decoding. 0 = unknown (then no OCR).
+export function imagePixels(b) {
+  try {
+    if (b[0] === 0x89 && b.toString('ascii', 1, 4) === 'PNG') return b.readUInt32BE(16) * b.readUInt32BE(20);
+    if (b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP') {
+      const kind = b.toString('ascii', 12, 16);
+      if (kind === 'VP8X') return (b.readUIntLE(24, 3) + 1) * (b.readUIntLE(27, 3) + 1);
+      if (kind === 'VP8 ') return (b.readUInt16LE(26) & 0x3fff) * (b.readUInt16LE(28) & 0x3fff);
+      if (kind === 'VP8L') { const v = b.readUInt32LE(21); return ((v & 0x3fff) + 1) * (((v >> 14) & 0x3fff) + 1); }
+      return 0;
+    }
+    if (b[0] === 0xff && b[1] === 0xd8) {
+      for (let at = 2; at + 9 < b.length;) {
+        if (b[at] !== 0xff) return 0;
+        const marker = b[at + 1];
+        if (marker === 0xff) { at++; continue; }
+        if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) { at += 2; continue; }
+        // Start-of-frame markers (not DHT 0xc4, JPG 0xc8, DAC 0xcc) carry the size.
+        if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return b.readUInt16BE(at + 5) * b.readUInt16BE(at + 7);
+        if (marker === 0xda || marker === 0xd9) return 0;
+        at += 2 + b.readUInt16BE(at + 2);
+      }
+    }
+  } catch { /* broken header */ }
+  return 0;
+}
+export function extractImageText(bytes, timeoutMs = CLOUD_LIMITS.ocrTimeoutMs) {
+  const pixels = imagePixels(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+  // Too large or unknown: stays searchable by name only. Protects the 512-MB-class memory limits.
+  if (!pixels || pixels > CLOUD_LIMITS.ocrPixels || bytes.byteLength > CLOUD_LIMITS.ocrBytes) return Promise.resolve('');
+  return new Promise(resolve => {
+    const copy = new Uint8Array(bytes);
+    let worker;
+    try {
+      worker = new Worker(new URL('./cloud-ocr-worker.mjs', import.meta.url), {
+        workerData:{bytes:copy, maxChars:CLOUD_LIMITS.textChars}, transferList:[copy.buffer],
+        resourceLimits:{maxOldGenerationSizeMb:128}, stdout:true, stderr:true
+      });
+    } catch { resolve(null); return; }
+    worker.stdout.resume(); worker.stderr.resume();
+    const done = value => { clearTimeout(timer); resolve(value); void worker.terminate(); };
+    const timer = setTimeout(() => done(null), timeoutMs);
+    worker.once('message', message => done(typeof message?.text === 'string' ? message.text : null));
+    worker.once('error', () => done(null));
+    worker.once('exit', () => done(null));
+  });
+}
 async function textOf(bytes, mime) {
+  if (OCR_TYPES.has(mime)) return extractImageText(bytes);
   if (mime === 'application/pdf') return bytes.byteLength <= CLOUD_LIMITS.pdfTextBytes ? extractPdfText(bytes) : '';
   if (mime === 'text/plain' || mime === 'text/csv') return new TextDecoder('utf-8', {fatal:false}).decode(bytes.subarray(0, CLOUD_LIMITS.textChars * 2)).slice(0, CLOUD_LIMITS.textChars);
   return '';
@@ -277,17 +339,24 @@ async function setSearchText(env, key, synthetic, name, body) {
     env.DB.prepare('INSERT INTO cloud_search(doc_key,synthetic,name,body) VALUES(?,?,?,?)').bind(key, synthetic, name, body)
   ]);
 }
-async function indexOwnFile(env, id) {
+// Images are read only in the background run (ocr=true): OCR needs CPU and memory
+// and must never slow down an upload. Returns true when an OCR run was started.
+async function indexOwnFile(env, id, {ocr = false} = {}) {
   const row = await env.DB.prepare("SELECT * FROM cloud_files WHERE id=? AND text_status='pending'").bind(id).first();
-  if (!row) return;
+  if (!row) return false;
+  const image = OCR_TYPES.has(row.mime);
+  if (image && !ocr) return false;
+  // The try is counted before it starts: a run that is killed (e.g. memory) cannot loop forever.
+  await env.DB.prepare('UPDATE cloud_files SET text_attempts=text_attempts+1 WHERE id=?').bind(id).run();
   const file = await env.BUCKET.get(id);
   const text = file ? await textOf(file.body, row.mime) : null;
   if (text === null) {
-    await env.DB.prepare("UPDATE cloud_files SET text_attempts=text_attempts+1,text_status=CASE WHEN text_attempts>=2 THEN 'failed' ELSE 'pending' END WHERE id=?").bind(id).run();
-    return;
+    await env.DB.prepare("UPDATE cloud_files SET text_status=CASE WHEN text_attempts>=3 THEN 'failed' ELSE 'pending' END WHERE id=?").bind(id).run();
+    return image;
   }
   await setSearchText(env, 'cloud:' + id, row.synthetic, row.name, text);
   await env.DB.prepare('UPDATE cloud_files SET text_status=? WHERE id=?').bind(text ? 'done' : 'none', id).run();
+  return image;
 }
 
 async function trashFolder(env, id, synthetic) {
@@ -459,10 +528,22 @@ export async function cloudBackground(env, at = Date.now()) {
     const roots = (await env.DB.prepare(`SELECT id,synthetic FROM ${kind} WHERE deleted_at IS NOT NULL AND trashed_with=id AND deleted_at<?`).bind(cutoff).all()).results;
     for (const root of roots) await purgeTrashRoot(env, root.id, root.synthetic);
   }
-  const pending = (await env.DB.prepare("SELECT id FROM cloud_files WHERE text_status='pending' AND deleted_at IS NULL ORDER BY created_at LIMIT 20").all()).results;
-  for (const row of pending) await indexOwnFile(env, row.id).catch(() => {});
+  // Tries that never finished (process ended) count as failed after three starts.
+  await env.DB.prepare("UPDATE cloud_files SET text_status='failed' WHERE text_status='pending' AND text_attempts>=3").run();
+  const ocrStart = Date.now(); let ocrRuns = 0;
+  const ocrAllowed = () => ocrRuns < CLOUD_LIMITS.ocrPerRun && Date.now() - ocrStart < CLOUD_LIMITS.ocrBudgetMs;
+  const pending = (await env.DB.prepare(`SELECT id,mime FROM cloud_files WHERE text_status='pending' AND deleted_at IS NULL
+    ORDER BY created_at LIMIT 200`).all()).results;
+  let documents = 0;
+  for (const row of pending) {
+    const image = OCR_TYPES.has(row.mime);
+    if (image ? !ocrAllowed() : documents >= 20) continue;
+    if (image) ocrRuns++; else documents++;
+    await indexOwnFile(env, row.id, {ocr:true}).catch(() => {});
+  }
   // Panel PDFs: only live, unrestricted documents. Revoked ones lose their text again.
-  const eligible = (await env.DB.prepare(`SELECT d.id,d.name,d.sha256,d.mime,d.storageKey,t.sha256 indexed_sha,t.status indexed_status,t.attempts indexed_attempts FROM (${DOCUMENT_CATALOG_SQL}) d
+  const eligible = (await env.DB.prepare(`SELECT d.id,d.name,d.sha256,d.mime,d.storageKey,d.source,d.kind,a.category,
+    t.sha256 indexed_sha,t.status indexed_status,t.attempts indexed_attempts ${CATALOG_FROM}
     LEFT JOIN cloud_catalog_text t ON t.document_key=d.id WHERE d.synthetic=0 AND d.aiEligible=1`).all()).results;
   const keep = new Set(eligible.map(row => row.id));
   const stale = (await env.DB.prepare("SELECT document_key FROM cloud_catalog_text").all()).results.filter(row => !keep.has(row.document_key));
@@ -473,23 +554,28 @@ export async function cloudBackground(env, at = Date.now()) {
   let indexed = 0;
   for (const doc of eligible) {
     if (indexed >= 10) break;
-    if (doc.mime !== 'application/pdf' || !doc.storageKey || !doc.sha256) continue;
-    // Unreadable PDFs get three tries per version, then stay name-only and stop blocking the queue.
+    // Photos: only receipts and invoices (Belege/Rechnungen). Car photos have no text worth reading.
+    const image = OCR_TYPES.has(doc.mime) && ['belege', 'rechnungen'].includes(autoFolderOf(doc));
+    if ((doc.mime !== 'application/pdf' && !image) || !doc.storageKey || !doc.sha256) continue;
+    // Unreadable files get three tries per version, then stay name-only and stop blocking the queue.
     if (doc.indexed_sha === doc.sha256 && (doc.indexed_status !== 'failed' || doc.indexed_attempts >= 3)) continue;
-    indexed++;
+    if (image && !ocrAllowed()) continue;
+    indexed++; if (image) ocrRuns++;
+    // Counted as a failed try first; success overwrites it. A killed run therefore still counts.
+    await env.DB.prepare(`INSERT INTO cloud_catalog_text(document_key,sha256,status,attempts,at) VALUES(?,?,'failed',1,?)
+      ON CONFLICT(document_key) DO UPDATE SET attempts=CASE WHEN sha256=excluded.sha256 AND status='failed' THEN attempts+1 ELSE 1 END,
+      sha256=excluded.sha256,status='failed',at=excluded.at`).bind(doc.id, doc.sha256, new Date(at).toISOString()).run();
     let text = null;
-    try { const original = await catalogOriginal(env, {id:doc.id, synthetic:0}); text = original ? await extractPdfText(original.bytes) : ''; } catch { text = null; }
-    if (text === null) {
-      await env.DB.prepare(`INSERT INTO cloud_catalog_text(document_key,sha256,status,attempts,at) VALUES(?,?,'failed',1,?)
-        ON CONFLICT(document_key) DO UPDATE SET attempts=CASE WHEN sha256=excluded.sha256 AND status='failed' THEN attempts+1 ELSE 1 END,
-        sha256=excluded.sha256,status='failed',at=excluded.at`).bind(doc.id, doc.sha256, new Date(at).toISOString()).run();
-      continue;
-    }
+    try {
+      const original = await catalogOriginal(env, {id:doc.id, synthetic:0}, {maxBytes:image ? CLOUD_LIMITS.ocrBytes : CLOUD_LIMITS.pdfTextBytes});
+      text = !original ? '' : image ? await extractImageText(original.bytes) : await extractPdfText(original.bytes);
+    } catch { text = null; }
+    if (text === null) continue;
     await setSearchText(env, doc.id, 0, doc.name, text);
     await env.DB.prepare('INSERT INTO cloud_catalog_text(document_key,sha256,status,at) VALUES(?,?,?,?) ON CONFLICT(document_key) DO UPDATE SET sha256=excluded.sha256,status=excluded.status,attempts=0,at=excluded.at')
       .bind(doc.id, doc.sha256, text ? 'done' : 'none', new Date(at).toISOString()).run();
   }
-  return {indexed};
+  return {indexed, ocr:ocrRuns};
 }
 
 export async function handleCloud(env, request, isOwner) {
