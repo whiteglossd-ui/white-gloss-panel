@@ -37,7 +37,20 @@ Eine in „Belege“ hochgeladene Datei ist **kein** Buchhaltungsbeleg; dafür b
   Worker-Thread (`server/cloud-text-worker.mjs`, 192 MB Limit, 20 s Zeitlimit).
 - Eigene Uploads werden sofort gelesen, Panel-PDFs alle 15 Minuten im Hintergrundlauf
   (max. 10 je Lauf). Gesperrte/anonymisierte Kundendaten verlieren ihren Suchtext wieder.
-- Fotos/Scans ohne Textebene: nur Name durchsuchbar (OCR = Phase 2, braucht Paket auf dem VPS).
+- **Fotos/Scans (JPG, PNG, WebP):** Texterkennung (OCR) mit Tesseract als WebAssembly,
+  komplett offline. Engine + deutsche Sprachdaten liegen im Release (`dist/runtime/ocr/`),
+  keine Installation auf dem VPS, kein externer Dienst.
+  - Läuft **nur im Hintergrundlauf** (alle 15 Min), nie beim Hochladen. Bis dahin zeigt die
+    Datei „Text wird gelesen“.
+  - Gelesen werden eigene Uploads und Belegfotos/Rechnungsfotos aus dem Panel.
+    Auftrags- und Fahrzeugfotos nicht (kein sinnvoller Text).
+  - Grenzen: max. 25 Megapixel und 25 MB je Bild, 60 s je Bild, 8 Bilder bzw. 4 Minuten je Lauf.
+    Größere Bilder bleiben nur über den Namen auffindbar.
+  - Ein Versuch zählt schon beim Start. Nach 3 Fehlversuchen bleibt die Datei nur über den Namen auffindbar.
+  - Speicher: ein 24-MP-Foto braucht bis ca. 360 MB. Darum hat der Hintergrunddienst
+    `MemoryMax=1G` (das Panel selbst bleibt bei 512 MB und macht keine OCR).
+- Nicht erkannt: Handschrift (unzuverlässig), HEIC/GIF, gescannte PDFs ohne Textebene
+  (bräuchten Seiten-Rendering, noch nicht gebaut).
 
 ## KI-Suche
 

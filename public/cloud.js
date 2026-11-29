@@ -97,6 +97,8 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
     pathNav.innerHTML = path.map((p, i) => i === path.length - 1 ? `<strong aria-current="page">${esc(p.name)}</strong>`
       : `<button type="button" class="linkbtn" data-cloud-open="${esc(p.id)}">${esc(p.name)}</button><span aria-hidden="true">›</span>`).join('');
   }
+  // Photos/scans are read in the background run (every 15 minutes).
+  const ocrHint = file => /^image\/(?:jpeg|png|webp)$/.test(file.mime || '') && file.textStatus === 'pending' ? 'Text wird gelesen' : '';
   const meta = (...parts) => parts.filter(Boolean).map(esc).join(' · ');
   function fileRow(file, {trash = false, location = ''} = {}) {
     items.set('f:' + file.id, file);
@@ -110,7 +112,7 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
           <button type="button" data-cloud-act="move" data-kind="file" data-id="${esc(file.id)}">Verschieben</button>
           <button type="button" data-cloud-act="trash" data-kind="file" data-id="${esc(file.id)}">Löschen</button></div></details>`;
     return `<li class="cloud-row" data-cloud-file="${esc(file.id)}">${fileIcon(file.mime)}<div class="cloud-info"><strong>${esc(file.name)}</strong>
-      <p>${meta(location, formatBytes(file.size), Number.isFinite(when) ? (trash ? 'gelöscht am ' : '') + day.format(new Date(when)) : '')}</p>${file.snippet ? `<p class="cloud-snippet">${snippet(file.snippet)}</p>` : ''}</div>
+      <p>${meta(location, formatBytes(file.size), Number.isFinite(when) ? (trash ? 'gelöscht am ' : '') + day.format(new Date(when)) : '', ocrHint(file))}</p>${file.snippet ? `<p class="cloud-snippet">${snippet(file.snippet)}</p>` : ''}</div>
       <div class="cloud-actions">${actions}</div></li>`;
   }
   function docRow(doc, index, location = '') {

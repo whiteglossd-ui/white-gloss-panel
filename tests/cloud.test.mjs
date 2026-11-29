@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash, randomUUID} from 'node:crypto';
-import {mkdtemp, rm} from 'node:fs/promises';
+import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {PDFDocument, StandardFonts} from 'pdf-lib';
 import {assistantSchema} from '../server/assistant.mjs';
 import {createApplication} from '../server/application.mjs';
 import {digest} from '../server/auth.mjs';
-import {cloudBackground, extractPdfText, cleanName} from '../server/cloud.mjs';
+import {cloudBackground, extractPdfText, extractImageText, imagePixels, cleanName} from '../server/cloud.mjs';
 import {PanelDatabase, PrivateBucket} from '../server/storage.mjs';
 import {protect} from '../src/worker.mjs';
 
@@ -232,4 +232,46 @@ test('review fixes: trashed hits do not hide live ones, crossing moves cannot fo
 test('PDF text extraction runs isolated and gives up on broken files', async () => {
   assert.match(await extractPdfText(await pdf('Rechnung Lackschutz Keramik')), /Lackschutz Keramik/);
   assert.equal(await extractPdfText(Buffer.from('%PDF-1.4 kaputt')), null);
+});
+
+test('photos and scans become searchable by their text, only in the background run', async t => {
+  const f = await fixture(t);
+  const photo = await readFile(new URL('./fixtures/ocr-quittung.png', import.meta.url));
+  const own = await f.upload('belege', 'IMG_0815.png', photo, 'image/png');
+  assert.equal(own.status, 201, JSON.stringify(own.body));
+  // The upload itself never runs OCR; the background run does.
+  assert.equal(own.body.textStatus, 'pending');
+  assert.equal((await f.call('/api/cloud/search?q=waschanlage')).body.results.length, 0);
+
+  // A receipt photo from the Belegablage is read too.
+  const receiptId = randomUUID();
+  await f.env.BUCKET.put(receiptId, photo);
+  f.db.prepare('INSERT INTO accounting_documents VALUES(?,?,?,?,?,?,?,?)').run(receiptId, 0, 'Beleg-Foto.png', 'image/png', hash(photo), photo.length, at, 'PANEL');
+
+  const result = await cloudBackground(f.env);
+  assert.equal(result.ocr, 2);
+  const found = (await f.call('/api/cloud/search?q=waschanlage')).body.results.map(r => r.name).sort();
+  assert.deepEqual(found, ['Beleg-Foto.png', 'IMG_0815.png']);
+  assert.equal(f.db.prepare('SELECT text_status s FROM cloud_files WHERE id=?').get(own.body.id).s, 'done');
+  // Nothing is read twice.
+  assert.equal((await cloudBackground(f.env)).ocr, 0);
+});
+
+test('OCR skips oversized or unknown images and stops after three unfinished tries', async t => {
+  assert.equal(imagePixels(Buffer.from('kaputt')), 0);
+  const photo = await readFile(new URL('./fixtures/ocr-quittung.png', import.meta.url));
+  assert.equal(imagePixels(photo), 900 * 220);
+  // A PNG header claiming 10000 × 10000 pixels is never decoded.
+  const huge = Buffer.from(photo); huge.writeUInt32BE(10000, 16); huge.writeUInt32BE(10000, 20);
+  assert.equal(await extractImageText(huge), '');
+  assert.equal(await extractImageText(Buffer.from('kaputt')), '');
+  const broken = Buffer.from(photo.subarray(0, 120));
+  assert.equal(await extractImageText(broken), null);
+
+  const f = await fixture(t);
+  const own = (await f.upload('root', 'Scan.png', photo, 'image/png')).body;
+  // Simulates three runs that were killed mid-OCR.
+  f.db.prepare('UPDATE cloud_files SET text_attempts=3 WHERE id=?').run(own.id);
+  assert.equal((await cloudBackground(f.env)).ocr, 0);
+  assert.equal(f.db.prepare('SELECT text_status s FROM cloud_files WHERE id=?').get(own.id).s, 'failed');
 });

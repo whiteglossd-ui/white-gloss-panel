@@ -12,4 +12,10 @@ await build({
 // pdf.js stays unbundled: its fake worker imports pdf.worker.mjs next to it. Used only for PDF text in the cloud search.
 await mkdir('dist/runtime/pdfjs',{recursive:true});
 for(const name of ['pdf.mjs','pdf.worker.mjs'])await copyFile('node_modules/pdfjs-dist/legacy/build/'+name,'dist/runtime/pdfjs/'+name);
+// Tesseract (WASM) reads text in photos/scans for the cloud search. Fully offline:
+// engine and German language data ship with the release, nothing is downloaded at runtime.
+await mkdir('dist/runtime/ocr',{recursive:true});
+await copyFile('node_modules/tesseract.js-core/tesseract-core-simd-lstm.js','dist/runtime/ocr/tesseract-core.cjs');
+await copyFile('node_modules/tesseract.js-core/tesseract-core-simd-lstm.wasm','dist/runtime/ocr/tesseract-core.wasm');
+await copyFile('node_modules/@tesseract.js-data/deu/4.0.0_best_int/deu.traineddata.gz','dist/runtime/ocr/deu.traineddata.gz');
 console.log('Laufzeitbibliotheken paketiert. Kein Server gestartet.');
