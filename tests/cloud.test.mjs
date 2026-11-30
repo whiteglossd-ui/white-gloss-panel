@@ -8,7 +8,7 @@ import {PDFDocument, StandardFonts} from 'pdf-lib';
 import {assistantSchema} from '../server/assistant.mjs';
 import {createApplication} from '../server/application.mjs';
 import {digest} from '../server/auth.mjs';
-import {cloudBackground, cloudSchema, extractPdfText, extractImageText, imagePixels, cleanName} from '../server/cloud.mjs';
+import {cloudBackground, cloudSchema, extractPdfText, extractImageText, extractScanText, imagePixels, cleanName} from '../server/cloud.mjs';
 import {PanelDatabase, PrivateBucket} from '../server/storage.mjs';
 import {protect} from '../src/worker.mjs';
 
@@ -294,4 +294,51 @@ test('review fixes: older photos are queued once for OCR and large receipt photo
   f.db.prepare('INSERT INTO accounting_documents VALUES(?,?,?,?,?,?,?,?)').run(receiptId, 0, 'Gross.png', 'image/png', hash(big), big.length, at, 'PANEL');
   await cloudBackground(f.env);
   assert.deepEqual((await f.call('/api/cloud/search?q=waschanlage')).body.results.map(r => r.name).sort(), ['Alt.png', 'Gross.png']);
+});
+
+async function scannedPdf(pages = 1) {
+  const doc = await PDFDocument.create(), photo = await doc.embedPng(await readFile(new URL('./fixtures/ocr-quittung.png', import.meta.url)));
+  for (let i = 0; i < pages; i++) doc.addPage([900, 220]).drawImage(photo, {x:0, y:0, width:900, height:220});
+  return Buffer.from(await doc.save());
+}
+
+test('scanned PDFs without a text layer become searchable through OCR in the background run', async t => {
+  const f = await fixture(t);
+  const scan = await scannedPdf(2);
+  assert.match(await extractScanText(scan), /Waschanlage[\s\S]*Waschanlage/);
+  assert.equal(await extractScanText(Buffer.from('%PDF-1.4 kaputt')), null);
+
+  const own = (await f.upload('belege', 'Scan_0001.pdf', scan, 'application/pdf')).body;
+  // The upload reads the (missing) text layer at once and leaves OCR to the background run.
+  assert.equal(own.textStatus, 'pending');
+  assert.equal(f.db.prepare('SELECT text_attempts n FROM cloud_files WHERE id=?').get(own.id).n, 0);
+  // A normal PDF is still searchable right after upload.
+  assert.equal((await f.upload('root', 'Text.pdf', await pdf('Lackversiegelung Angebot'), 'application/pdf')).body.textStatus, 'done');
+
+  const receiptId = randomUUID(), receipt = await scannedPdf();
+  await f.env.BUCKET.put(receiptId, receipt);
+  f.db.prepare('INSERT INTO accounting_documents VALUES(?,?,?,?,?,?,?,?)').run(receiptId, 0, 'Beleg-Scan.pdf', 'application/pdf', hash(receipt), receipt.length, at, 'PANEL');
+
+  const result = await cloudBackground(f.env);
+  assert.equal(result.ocr, 2);
+  assert.deepEqual((await f.call('/api/cloud/search?q=waschanlage')).body.results.map(r => r.name).sort(), ['Beleg-Scan.pdf', 'Scan_0001.pdf']);
+  assert.equal(f.db.prepare('SELECT text_status s FROM cloud_files WHERE id=?').get(own.id).s, 'done');
+  assert.equal((await cloudBackground(f.env)).ocr, 0);
+});
+
+test('older scanned PDFs are queued once and wait for OCR budget without losing tries', async t => {
+  const f = await fixture(t);
+  const old = (await f.upload('root', 'Alt-Scan.pdf', await scannedPdf(), 'application/pdf')).body;
+  f.db.prepare("UPDATE cloud_files SET text_status='none' WHERE id=?").run(old.id);
+  f.db.prepare("DELETE FROM cloud_meta WHERE key='ocr-pdf-backfill'").run();
+  await cloudSchema(f.env);
+  assert.equal(f.db.prepare('SELECT text_status s FROM cloud_files WHERE id=?').get(old.id).s, 'pending');
+  // Eight photos use up the OCR budget of one run; the scan waits without a counted try.
+  const photo = await readFile(new URL('./fixtures/ocr-quittung.png', import.meta.url));
+  for (let i = 0; i < 8; i++) await f.upload('root', `Foto${i}.png`, photo, 'image/png');
+  f.db.prepare("UPDATE cloud_files SET created_at='2000-01-01T00:00:00Z' WHERE mime='image/png'").run();
+  assert.equal((await cloudBackground(f.env)).ocr, 8);
+  assert.deepEqual({...f.db.prepare('SELECT text_status s,text_attempts n FROM cloud_files WHERE id=?').get(old.id)}, {s:'pending', n:0});
+  assert.equal((await cloudBackground(f.env)).ocr, 1);
+  assert.equal(f.db.prepare('SELECT text_status s FROM cloud_files WHERE id=?').get(old.id).s, 'done');
 });
