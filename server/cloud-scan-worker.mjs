@@ -32,7 +32,9 @@ function pnm(image) {
 const object = (page, id) => new Promise(resolve => (id.startsWith('g_') ? page.commonObjs : page.objs).get(id, resolve));
 
 const task = pdfjs.getDocument({data:workerData.bytes, isEvalSupported:false, disableFontFace:true, useSystemFonts:false,
-  verbosity:0, stopAtErrors:false, isOffscreenCanvasSupported:false, isImageDecoderSupported:false});
+  verbosity:0, stopAtErrors:false, isOffscreenCanvasSupported:false, isImageDecoderSupported:false,
+  // Oversized pictures are skipped before decoding, so a tiny but huge-pixel scan cannot exhaust memory.
+  maxImageSize:maxPixels});
 let ocr;
 try {
   const doc = await task.promise;
