@@ -49,8 +49,15 @@ Eine in „Belege“ hochgeladene Datei ist **kein** Buchhaltungsbeleg; dafür b
   - Ein Versuch zählt schon beim Start. Nach 3 Fehlversuchen bleibt die Datei nur über den Namen auffindbar.
   - Speicher: ein 24-MP-Foto braucht bis ca. 360 MB. Darum hat der Hintergrunddienst
     `MemoryMax=1G` (das Panel selbst bleibt bei 512 MB und macht keine OCR).
-- Nicht erkannt: Handschrift (unzuverlässig), HEIC/GIF, gescannte PDFs ohne Textebene
-  (bräuchten Seiten-Rendering, noch nicht gebaut).
+- **Gescannte PDFs** (kein Textebene, unter 10 Zeichen echter Text): pdf.js entpackt die
+  Seitenbilder (JPEG, CCITT/Fax, JBIG2, Flate) ohne Rendering, Tesseract liest sie.
+  Je Seite zählt das größte Bild; Bilder unter 0,1 MP (Logos, Stempel) werden übersprungen.
+  - Erste **12 Seiten**, max. 150 s je PDF (bei Zeitüberschreitung bleiben die gelesenen Seiten).
+  - Zählt zum gleichen OCR-Budget (8 je Lauf). Ohne Budget wartet das PDF ohne Fehlversuch.
+  - Gemessen: 10 Seiten A4 (300 dpi) ≈ 520 MB Spitze, 14 s.
+  - Gemischte PDFs (teils Text, teils Scan) behalten nur die Textebene.
+- Ältere Bilder und Scan-PDFs werden einmalig nachgelesen (`cloud_meta`: `ocr-backfill`, `ocr-pdf-backfill`).
+- Nicht erkannt: Handschrift (unzuverlässig), HEIC/GIF.
 
 ## KI-Suche
 

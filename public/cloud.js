@@ -97,8 +97,8 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
     pathNav.innerHTML = path.map((p, i) => i === path.length - 1 ? `<strong aria-current="page">${esc(p.name)}</strong>`
       : `<button type="button" class="linkbtn" data-cloud-open="${esc(p.id)}">${esc(p.name)}</button><span aria-hidden="true">›</span>`).join('');
   }
-  // Photos/scans are read in the background run (every 15 minutes).
-  const ocrHint = file => /^image\/(?:jpeg|png|webp)$/.test(file.mime || '') && file.textStatus === 'pending' ? 'Text wird gelesen' : '';
+  // Photos and scanned PDFs are read in the background run (every 15 minutes).
+  const ocrHint = file => /^(?:image\/(?:jpeg|png|webp)|application\/pdf)$/.test(file.mime || '') && file.textStatus === 'pending' ? 'Text wird gelesen' : '';
   const meta = (...parts) => parts.filter(Boolean).map(esc).join(' · ');
   function fileRow(file, {trash = false, location = ''} = {}) {
     items.set('f:' + file.id, file);

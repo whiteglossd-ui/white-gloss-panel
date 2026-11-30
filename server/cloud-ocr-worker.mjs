@@ -1,10 +1,7 @@
 // Runs in its own worker thread: reads text in a photo/scan with Tesseract (WASM).
-// Fully offline; engine and German language data come from dist/runtime/ocr/.
-// The WASM memory is released when the thread ends, so the caller always terminates it.
+// Fully offline (see ocr-engine.mjs). The caller always terminates the thread.
 import {parentPort, workerData} from 'node:worker_threads';
-import {createRequire} from 'node:module';
-import {readFile} from 'node:fs/promises';
-import {gunzipSync} from 'node:zlib';
+import {createOcr} from './ocr-engine.mjs';
 
 // Phone photos are often stored sideways with an EXIF orientation tag (1-8).
 // Tesseract turns the image upright when it gets that value.
@@ -28,25 +25,14 @@ function orientation(b) {
   return 1;
 }
 
-const base = new URL('../dist/runtime/ocr/', import.meta.url);
 const {maxChars} = workerData, bytes = Buffer.from(workerData.bytes);
-let api;
+let ocr;
 try {
-  const Core = createRequire(import.meta.url)(new URL('tesseract-core.cjs', base).pathname);
-  const [wasmBinary, language] = await Promise.all([readFile(new URL('tesseract-core.wasm', base)), readFile(new URL('deu.traineddata.gz', base))]);
-  const tess = await Core({wasmBinary, print:() => {}, printErr:() => {}});
-  tess.FS.writeFile('/deu.traineddata', gunzipSync(language));
-  api = new tess.TessBaseAPI();
-  // 1 = LSTM engine, the only one in this build.
-  if (api.Init('/', 'deu', 1)) throw Error('init');
-  api.SetVariable('tessedit_pageseg_mode', '3');
-  tess.FS.writeFile('/input', bytes);
+  ocr = await createOcr();
   let turn = 1; try { turn = orientation(bytes); } catch { turn = 1; }
-  if (api.SetImageFile(turn, 0) === 1) throw Error('image');
-  const text = api.GetUTF8Text() ?? '';
-  parentPort.postMessage({text:text.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, maxChars)});
+  parentPort.postMessage({text:ocr.read(bytes, turn).slice(0, maxChars)});
 } catch {
   parentPort.postMessage({error:'unreadable'});
 } finally {
-  try { api?.End(); } catch { /* thread ends anyway */ }
+  ocr?.end();
 }
