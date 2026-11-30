@@ -1,0 +1,47 @@
+/* KI-Assistent: schwebender Knopf und Befehlsfenster im Betreiber-Panel. */
+.ki-fab{position:fixed;right:20px;bottom:calc(20px + env(safe-area-inset-bottom,0px));z-index:35;display:inline-flex;align-items:center;gap:8px;min-height:52px;padding:0 18px;border:0;border-radius:999px;background:var(--accent);color:var(--on-accent);font:inherit;font-weight:600;box-shadow:0 8px 24px color-mix(in srgb,var(--shadow-ink) 28%,transparent);cursor:pointer}
+.ki-fab svg{width:22px;height:22px;flex-shrink:0}
+.ki-fab:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+html.kb-open .ki-fab{display:none}
+@media(max-width:760px){
+  .ki-fab{right:14px;bottom:calc(var(--dock-height,70px) + 12px + env(safe-area-inset-bottom,0px));width:56px;height:56px;min-height:56px;padding:0;justify-content:center}
+  .ki-fab span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  html:has(main[data-screen="inbox"]) .ki-fab,html:has(main[data-screen="mailbox"]) .ki-fab{display:none}
+}
+.ki-dialog{width:min(580px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;border:1px solid var(--line);border-radius:var(--radius-l,18px);background:var(--surface);color:var(--fg);overflow:auto}
+.ki-dialog::backdrop{background:var(--scrim)}
+@media(max-width:760px){
+  .ki-dialog{width:100vw;max-width:100vw;margin:auto 0 0;border-radius:var(--radius-l,18px) var(--radius-l,18px) 0 0;max-height:92dvh;padding-bottom:env(safe-area-inset-bottom,0px)}
+}
+.ki-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px 8px}
+.ki-head h2{margin:0;font-size:18px}
+.ki-close{min-width:44px;min-height:44px;border:0;background:transparent;color:var(--fg);font-size:26px;cursor:pointer}
+.ki-body{display:grid;gap:12px;padding:0 18px 18px}
+.ki-input{width:100%;min-height:84px;resize:vertical;font:inherit;font-size:16px;padding:12px;border:1px solid var(--line);border-radius:var(--radius-m,12px);background:var(--bg);color:var(--fg)}
+.ki-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ki-row>button{min-height:44px}
+.ki-mic{display:inline-flex;align-items:center;gap:8px}
+.ki-mic svg{width:20px;height:20px}
+.ki-mic[aria-pressed="true"]{background:var(--danger);color:var(--on-accent);border-color:var(--danger)}
+.ki-hint{margin:0;font-size:13px;color:var(--muted)}
+.ki-status{margin:0;font-size:14px}
+.ki-status.error{color:var(--danger)}
+.ki-card{display:grid;gap:10px;padding:14px;border:1px solid var(--line);border-radius:var(--radius-m,12px);background:var(--bg)}
+.ki-card h3{margin:0;font-size:15px}
+.ki-reply{margin:0;font-weight:600}
+.ki-notice{margin:0;padding:10px 12px;border-radius:var(--radius-s,8px);background:var(--warn-bg);color:var(--fg);font-size:14px}
+.ki-candidates{display:grid;gap:6px;margin:0;padding:0;border:0}
+.ki-candidates legend{margin-bottom:4px;font-weight:600;font-size:14px}
+.ki-candidate{display:flex;gap:10px;align-items:flex-start;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:var(--radius-s,8px);background:var(--surface);cursor:pointer}
+.ki-candidate input{margin-top:3px;width:20px;height:20px}
+.ki-candidate small{display:block;color:var(--muted)}
+.ki-channels{display:flex;flex-wrap:wrap;gap:6px}
+.ki-channels button{min-height:44px}
+.ki-channels button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.ki-field{display:grid;gap:4px;font-size:14px}
+.ki-field input,.ki-field textarea{font:inherit;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:var(--radius-s,8px);background:var(--surface);color:var(--fg)}
+.ki-field textarea{min-height:120px;resize:vertical}
+.ki-blocked{margin:0;font-size:14px;color:var(--danger)}
+.ki-send{min-height:48px;font-weight:600}
+.ki-speak{display:flex;gap:8px;align-items:center;min-height:44px;font-size:14px}
+.ki-speak input{width:20px;height:20px}

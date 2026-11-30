@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {JSDOM} from 'jsdom';
+import {mountKiAssistent} from '../public/ki-assistent.js';
+
+const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
+async function settle(){for(let i=0;i<8;i++)await tick();}
+const candidate=(overrides={})=>({key:'c:1',customerId:'1',name:'Sabine Müller',vehicle:'VW Golf',phone:'0170 1234567',orderId:'00000000-0000-4000-8000-000000000001',
+  channels:{whatsapp:{conversationKey:'491701234567',allowed:true,reason:'',sourceMessageId:'00000000-0000-4000-8000-0000000000aa',reopen:false},email:{address:'sabine@example.invalid'},portal:{orderId:'00000000-0000-4000-8000-000000000001'}},...overrides});
+
+function fixture(t,{planResult}){
+  const dom=new JSDOM('<!doctype html><body></body>',{url:'https://panel.example.invalid/'});
+  t.after(()=>dom.window.close());
+  const proto=dom.window.HTMLDialogElement.prototype;
+  if(!proto.showModal)proto.showModal=function(){this.setAttribute('open','');};
+  if(!proto.close)proto.close=function(){this.removeAttribute('open');};
+  const calls=[],toasts=[],hashes=[];
+  const fetchImpl=async(url,options={})=>{
+    const body=options.body?JSON.parse(options.body):undefined;calls.push({url,body});
+    const reply=data=>({ok:true,status:200,json:async()=>data});
+    if(url==='/api/ki-assistent/plan')return reply(planResult);
+    if(url==='/api/whatsapp/reply'||url==='/api/mailbox/send')return reply({ok:true});
+    if(url==='/api/chats/open')return reply({id:'00000000-0000-4000-8000-0000000000cc'});
+    if(url.startsWith('/api/chats/t/'))return reply({ok:true});
+    if(url==='/api/ki-assistent')return reply({ok:true,ai:{ready:true},voice:{ready:false}});
+    throw Error('unexpected '+url);
+  };
+  const handle=mountKiAssistent({doc:dom.window.document,fetchImpl,toast:message=>toasts.push(message),navigate:hash=>hashes.push(hash)});
+  return {dom,doc:dom.window.document,handle,calls,toasts,hashes};
+}
+async function command(f,value){
+  f.doc.querySelector('.ki-fab').click();
+  f.doc.querySelector('[data-ki-input]').value=value;
+  f.doc.querySelector('[data-ki-form]').dispatchEvent(new f.dom.window.Event('submit',{cancelable:true}));
+  await settle();
+}
+
+test('one matching customer: WhatsApp draft is shown and only sent after tapping Senden',async t=>{
+  const f=fixture(t,{planResult:{ok:true,plan:{action:'whatsapp',customer:'Müller',subject:'',message:'Hallo Frau Müller, ich hole das Auto um 9 Uhr ab.',view:'',reply:'Entwurf bereit.',question:''},candidates:[candidate()],notice:''}});
+  await command(f,'Schreib Frau Müller, ich hole das Auto um 9 Uhr ab');
+  assert.equal(f.calls.filter(c=>c.url==='/api/whatsapp/reply').length,0,'nothing is sent automatically');
+  const draft=f.doc.querySelector('[data-ki-message]');assert.equal(draft.value,'Hallo Frau Müller, ich hole das Auto um 9 Uhr ab.');
+  draft.value='Hallo Frau Müller, ich hole das Auto um 9:15 Uhr ab.';draft.dispatchEvent(new f.dom.window.Event('input'));
+  const send=f.doc.querySelector('[data-ki-send]');assert.match(send.textContent,/WhatsApp an Sabine Müller/);
+  send.click();await settle();
+  const sent=f.calls.find(c=>c.url==='/api/whatsapp/reply');
+  assert.deepEqual(Object.keys(sent.body).sort(),['body','confirmed','conversationKey','requestId','sourceMessageId']);
+  assert.equal(sent.body.body,'Hallo Frau Müller, ich hole das Auto um 9:15 Uhr ab.');assert.equal(sent.body.confirmed,true);
+  assert.equal(f.doc.querySelector('.ki-dialog'),null);assert.match(f.toasts[0],/übergeben/);
+});
+
+test('ambiguous customer must be chosen and a blocked channel cannot be sent',async t=>{
+  const blocked=candidate({key:'c:2',name:'Peter Müller',channels:{whatsapp:{conversationKey:'4917000',allowed:false,reason:'Kunde hat seit über 24 Std. nicht geschrieben.'},email:{address:'peter@example.invalid'},portal:null}});
+  const f=fixture(t,{planResult:{ok:true,plan:{action:'message',customer:'Müller',subject:'Abholung',message:'Hallo, ich komme um 9 Uhr.',view:'',reply:'',question:''},candidates:[candidate(),blocked],notice:'Mehrere Kunden passen.'}});
+  await command(f,'Sag Müller Bescheid, ich komme um 9');
+  assert.equal(f.doc.querySelector('[data-ki-send]'),null,'no send button before a customer is chosen');
+  const radios=f.doc.querySelectorAll('input[name="ki-candidate"]');assert.equal(radios.length,2);
+  radios[1].checked=true;radios[1].dispatchEvent(new f.dom.window.Event('change'));
+  assert.equal(f.doc.querySelector('[data-ki-channel][aria-pressed="true"]').dataset.kiChannel,'email','closed WhatsApp window falls back to e-mail');
+  f.doc.querySelector('[data-ki-channel="whatsapp"]').click();
+  assert.equal(f.doc.querySelector('[data-ki-send]').disabled,true);assert.match(f.doc.querySelector('.ki-blocked').textContent,/24 Std/);
+  f.doc.querySelector('[data-ki-channel="email"]').click();
+  f.doc.querySelector('[data-ki-send]').click();await settle();
+  const mail=f.calls.find(c=>c.url==='/api/mailbox/send');
+  assert.equal(mail.body.to,'peter@example.invalid');assert.equal(mail.body.subject,'Abholung');assert.equal(mail.body.confirmed,true);
+});
+
+test('navigation closes the assistant and opens the panel area',async t=>{
+  const f=fixture(t,{planResult:{ok:true,plan:{action:'navigate',customer:'',subject:'',message:'',view:'calendar',reply:'Kalender.',question:''},candidates:[],notice:''}});
+  await command(f,'Öffne den Kalender');
+  assert.deepEqual(f.hashes,['#calendar']);assert.equal(f.doc.querySelector('.ki-dialog'),null);
+});
+
+test('portal chat sends through the existing chat with an idempotent client id',async t=>{
+  const f=fixture(t,{planResult:{ok:true,plan:{action:'portal_chat',customer:'Müller',subject:'',message:'Ihr Auto ist fertig.',view:'',reply:'',question:''},candidates:[candidate()],notice:''}});
+  await command(f,'Schreib Müller im Portal, das Auto ist fertig');
+  f.doc.querySelector('[data-ki-send]').click();await settle();
+  const message=f.calls.find(c=>c.url.endsWith('/message'));
+  assert.equal(message.url,'/api/chats/t/00000000-0000-4000-8000-0000000000cc/message');assert.equal(message.body.text,'Ihr Auto ist fertig.');assert.match(message.body.clientId,/^[0-9a-f-]{36}$/);
+});
