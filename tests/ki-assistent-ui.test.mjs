@@ -8,7 +8,7 @@ async function settle(){for(let i=0;i<8;i++)await tick();}
 const candidate=(overrides={})=>({key:'c:1',customerId:'1',name:'Sabine Müller',vehicle:'VW Golf',phone:'0170 1234567',orderId:'00000000-0000-4000-8000-000000000001',
   channels:{whatsapp:{conversationKey:'491701234567',allowed:true,reason:'',sourceMessageId:'00000000-0000-4000-8000-0000000000aa',reopen:false},email:{address:'sabine@example.invalid'},portal:{orderId:'00000000-0000-4000-8000-000000000001'}},...overrides});
 
-function fixture(t,{planResult}){
+function fixture(t,{planResult,respond}={}){
   const dom=new JSDOM('<!doctype html><body></body>',{url:'https://panel.example.invalid/'});
   t.after(()=>dom.window.close());
   const proto=dom.window.HTMLDialogElement.prototype;
@@ -18,6 +18,7 @@ function fixture(t,{planResult}){
   const fetchImpl=async(url,options={})=>{
     const body=options.body?JSON.parse(options.body):undefined;calls.push({url,body});
     const reply=data=>({ok:true,status:200,json:async()=>data});
+    if(respond){const custom=await respond(url,body);if(custom)return custom;}
     if(url==='/api/ki-assistent/plan')return reply(planResult);
     if(url==='/api/whatsapp/reply'||url==='/api/mailbox/send')return reply({ok:true});
     if(url==='/api/chats/open')return reply({id:'00000000-0000-4000-8000-0000000000cc'});
@@ -77,4 +78,43 @@ test('portal chat sends through the existing chat with an idempotent client id',
   f.doc.querySelector('[data-ki-send]').click();await settle();
   const message=f.calls.find(c=>c.url.endsWith('/message'));
   assert.equal(message.url,'/api/chats/t/00000000-0000-4000-8000-0000000000cc/message');assert.equal(message.body.text,'Ihr Auto ist fertig.');assert.match(message.body.clientId,/^[0-9a-f-]{36}$/);
+});
+
+test('a command answer for a closed window does not touch the reopened window',async t=>{
+  let release;const pending=new Promise(resolve=>{release=resolve;});
+  const result={ok:true,plan:{action:'navigate',customer:'',subject:'',message:'',view:'calendar',reply:'',question:''},candidates:[],notice:''};
+  const f=fixture(t,{planResult:result,respond:async url=>{if(url==='/api/ki-assistent/plan'){await pending;return {ok:true,status:200,json:async()=>result};}return null;}});
+  await command(f,'Öffne den Kalender');
+  f.doc.querySelector('[data-ki-close]').click();
+  f.doc.querySelector('.ki-fab').click();
+  release();await settle();
+  assert.deepEqual(f.hashes,[],'abandoned command must not navigate');
+  assert.ok(f.doc.querySelector('.ki-dialog'),'reopened window stays open');
+});
+
+test('retry after an unclear send keeps the send id, also when the active channel is tapped again',async t=>{
+  let attempts=0;
+  const f=fixture(t,{planResult:{ok:true,plan:{action:'email',customer:'Müller',subject:'Abholung',message:'Hallo, ich komme um 9 Uhr.',view:'',reply:'',question:''},candidates:[candidate()],notice:''},
+    respond:async url=>{if(url==='/api/mailbox/send'&&++attempts===1)return {ok:false,status:502,json:async()=>({error:'Versand unklar.'})};return null;}});
+  await command(f,'Mail an Müller');
+  f.doc.querySelector('[data-ki-send]').click();await settle();
+  assert.match(f.doc.querySelector('[data-ki-status]').textContent,/unklar/);
+  f.doc.querySelector('[data-ki-channel="email"]').click();
+  f.doc.querySelector('[data-ki-send]').click();await settle();
+  const sends=f.calls.filter(c=>c.url==='/api/mailbox/send');
+  assert.equal(sends.length,2);assert.equal(sends[0].body.requestId,sends[1].body.requestId);
+});
+
+test('closing while the microphone permission is pending releases the microphone',async t=>{
+  let grant;const stopped=[];
+  const f=fixture(t,{planResult:{ok:true,plan:{action:'unclear',customer:'',subject:'',message:'',view:'',reply:'',question:'?'},candidates:[],notice:''},
+    respond:async url=>url==='/api/ki-assistent'?{ok:true,status:200,json:async()=>({ok:true,voice:{ready:true}})}:null});
+  const win=f.dom.window;let started=0;
+  Object.defineProperty(win.navigator,'mediaDevices',{value:{getUserMedia:()=>new Promise(resolve=>{grant=()=>resolve({getTracks:()=>[{stop:()=>stopped.push(true)}]});})},configurable:true});
+  win.MediaRecorder=class{static isTypeSupported(){return true;}constructor(){this.state='inactive';}addEventListener(){}start(){started++;}stop(){}};
+  f.doc.querySelector('.ki-fab').click();
+  f.doc.querySelector('[data-ki-mic]').click();await settle();
+  f.doc.querySelector('[data-ki-close]').click();
+  grant();await settle();
+  assert.equal(started,0,'no recording after close');assert.equal(stopped.length,1,'microphone track stopped');
 });

@@ -44,6 +44,9 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
   fab.innerHTML=SPARK+'<span>KI-Assistent</span>';
   doc.body.append(fab);
   let dialog=null,status=null,busy=false,recorder=null,recognition=null,stopTimer=null,plan=null,state=null;
+  // Jede Fensteröffnung ist eine eigene Sitzung. Antworten und Mikrofonzugriffe einer
+  // geschlossenen Sitzung werden verworfen und dürfen das neue Fenster nicht verändern.
+  let session=0;
   const query=()=>getSynthetic()?'?test=true':'';
   async function call(path,body,{raw=false,type='application/json'}={}){
     const response=await fetchImpl('/api/'+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',headers:body===undefined?{}:{'Content-Type':type},body:body===undefined?undefined:raw?body:JSON.stringify(body)});
@@ -65,7 +68,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
   function close(){
     stopRecording(true);
     if(dialog?.open)dialog.close();
-    dialog?.remove();dialog=null;status=null;plan=null;state=null;busy=false;
+    dialog?.remove();dialog=null;status=null;plan=null;state=null;busy=false;session++;
     fab.focus();
   }
   function open(){
@@ -106,34 +109,38 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
   async function toggleRecording(){
     if(recorder||recognition){stopRecording(false);return;}
     if(busy)return;
+    const mine=session;
     let voice=null;
     try{voice=(await call('ki-assistent'+query())).voice;}catch{voice=null;}
+    if(mine!==session||!dialog||recorder||recognition)return;
     if(voice?.ready&&win.navigator.mediaDevices?.getUserMedia&&win.MediaRecorder){
-      try{await recordForServer();return;}
+      try{await recordForServer(mine);return;}
       catch(error){setStatus(error.message+' Ich versuche das Diktat des Browsers.',true);}
     }
     browserDictation();
   }
-  async function recordForServer(){
+  async function recordForServer(mine){
     let stream;
     try{stream=await win.navigator.mediaDevices.getUserMedia({audio:true});}
     catch{throw Error('Kein Zugriff auf das Mikrofon. Bitte in den Browser-Einstellungen erlauben.');}
+    // Fenster inzwischen geschlossen: Mikrofon sofort wieder freigeben.
+    if(mine!==session||!dialog||recorder||recognition){stream.getTracks().forEach(track=>track.stop());return;}
     const type=recordingType(win.MediaRecorder),chunks=[];
     const active=new win.MediaRecorder(stream,type?{mimeType:type}:undefined);recorder=active;
     active.addEventListener('dataavailable',event=>{if(event.data?.size)chunks.push(event.data);});
     active.addEventListener('stop',async()=>{
       stream.getTracks().forEach(track=>track.stop());recorder=null;setMic(false,'Sprechen');
-      if(active.discard||!dialog)return;
+      if(active.discard||!dialog||mine!==session)return;
       const mime=(active.mimeType||type||'audio/webm').split(';')[0];
       const blob=new win.Blob(chunks,{type:mime});
       if(!blob.size){setStatus('Die Aufnahme ist leer. Bitte noch einmal sprechen.',true);return;}
       busy=true;setStatus('Sprache wird erkannt …');
       try{
         const result=await call('ki-assistent/transcribe'+query(),blob,{raw:true,type:mime});
-        if(!dialog)return;
+        if(mine!==session||!dialog)return;
         dialog.querySelector('[data-ki-input]').value=result.text;busy=false;
         await runCommand();
-      }catch(error){busy=false;setStatus(error.message+' Du kannst den Befehl auch eintippen.',true);}
+      }catch(error){if(mine!==session)return;busy=false;setStatus(error.message+' Du kannst den Befehl auch eintippen.',true);}
     });
     active.start();setMic(true,'Stopp');setStatus('Ich höre zu … Tippe auf „Stopp“, wenn du fertig bist.');
     stopTimer=setTimeout(()=>stopRecording(false),MAX_RECORDING_MS);
@@ -156,18 +163,19 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     if(busy||!dialog)return;
     const input=dialog.querySelector('[data-ki-input]'),command=input.value.trim();
     if(!command){setStatus('Bitte zuerst einen Befehl sprechen oder eintippen.',true);input.focus();return;}
+    const mine=session;
     busy=true;dialog.querySelector('[data-ki-run]').disabled=true;setStatus('KI denkt nach …');dialog.querySelector('[data-ki-result]').innerHTML='';
     try{
       const result=await call('ki-assistent/plan'+query(),{text:command,confirmed:true});
-      if(!dialog)return;
+      if(mine!==session||!dialog)return;
       plan=result.plan;
       if(plan.action==='navigate'){setStatus(plan.reply||'Bereich wird geöffnet.');speak(plan.reply);const target='#'+plan.view;close();navigate(target);return;}
       if(plan.action==='unclear'){setStatus(plan.question,true);speak(plan.question);input.focus();return;}
       state={candidates:result.candidates,selected:result.candidates.length===1?0:-1,channel:null,requestId:newRequestId(),notice:result.notice};
       if(plan.action==='open_customer'&&state.selected===0){openCustomer(state.candidates[0]);return;}
       setStatus('');renderDraft();speak(result.notice||plan.reply);
-    }catch(error){setStatus(error.message,true);}
-    finally{busy=false;const run=dialog?.querySelector('[data-ki-run]');if(run)run.disabled=false;}
+    }catch(error){if(mine===session)setStatus(error.message,true);}
+    finally{if(mine===session){busy=false;const run=dialog?.querySelector('[data-ki-run]');if(run)run.disabled=false;}}
   }
   function openCustomer(candidate){
     const reply=plan.reply||'Ich öffne '+candidate.name+'.';
@@ -200,10 +208,12 @@ ${problem?`<p class="ki-blocked">${esc(problem)}</p>`:''}
 ${candidate.channels.whatsapp?.conversationKey&&state.channel==='whatsapp'&&problem?`<button type="button" class="smallbtn" data-ki-open-whatsapp>WhatsApp-Verlauf öffnen</button>`:''}
 <button type="button" class="primary ki-send" data-ki-send ${problem?'disabled':''}>Per ${CHANNEL_LABELS[state.channel]} an ${target} senden</button>`:''}
 </section>`;
-    root.querySelectorAll('input[name="ki-candidate"]').forEach(radio=>radio.addEventListener('change',()=>{state.selected=Number(radio.value);state.channel=null;state.notice='';state.requestId=newRequestId();renderDraft();}));
-    root.querySelectorAll('[data-ki-channel]').forEach(button=>button.addEventListener('click',()=>{state.channel=button.dataset.kiChannel;state.requestId=newRequestId();renderDraft();}));
-    root.querySelector('[data-ki-message]')?.addEventListener('input',()=>{state.requestId=newRequestId();});
-    root.querySelector('[data-ki-subject]')?.addEventListener('input',()=>{state.requestId=newRequestId();});
+    // Eine neue Versand-ID gibt es nur, wenn sich Empfänger, Kanal oder Text wirklich ändern.
+    // So erkennt der Server einen erneuten Tipp nach unklarer Antwort als denselben Versand.
+    root.querySelectorAll('input[name="ki-candidate"]').forEach(radio=>radio.addEventListener('change',()=>{if(busy||Number(radio.value)===state.selected)return;state.selected=Number(radio.value);state.channel=null;state.notice='';state.requestId=newRequestId();renderDraft();}));
+    root.querySelectorAll('[data-ki-channel]').forEach(button=>button.addEventListener('click',()=>{if(busy||button.dataset.kiChannel===state.channel)return;state.channel=button.dataset.kiChannel;state.requestId=newRequestId();renderDraft();}));
+    root.querySelector('[data-ki-message]')?.addEventListener('input',()=>{if(!busy)state.requestId=newRequestId();});
+    root.querySelector('[data-ki-subject]')?.addEventListener('input',()=>{if(!busy)state.requestId=newRequestId();});
     root.querySelector('[data-ki-open]')?.addEventListener('click',()=>openCustomer(candidate));
     root.querySelector('[data-ki-open-whatsapp]')?.addEventListener('click',()=>{const key=candidate.channels.whatsapp.conversationKey;close();navigate('#whatsapp='+key);});
     root.querySelector('[data-ki-send]')?.addEventListener('click',()=>send(candidate));
@@ -213,8 +223,10 @@ ${candidate.channels.whatsapp?.conversationKey&&state.channel==='whatsapp'&&prob
     const root=dialog.querySelector('[data-ki-result]'),message=root.querySelector('[data-ki-message]')?.value.trim()??'',subject=root.querySelector('[data-ki-subject]')?.value.trim()??'';
     if(!message){setStatus('Die Nachricht ist leer.',true);return;}
     if(state.channel==='email'&&!subject){setStatus('Bitte einen Betreff eintragen.',true);return;}
-    const button=root.querySelector('[data-ki-send]'),channel=state.channel,requestId=state.requestId;
-    busy=true;button.disabled=true;setStatus('Wird gesendet …');
+    const button=root.querySelector('[data-ki-send]'),channel=state.channel,requestId=state.requestId,mine=session;
+    // Während des Versands sind Kunde, Kanal und Text gesperrt.
+    const controls=[...root.querySelectorAll('input,textarea,button')];
+    busy=true;controls.forEach(control=>{control.disabled=true;});setStatus('Wird gesendet …');
     try{
       if(channel==='whatsapp'){
         const wa=candidate.channels.whatsapp;
@@ -226,11 +238,12 @@ ${candidate.channels.whatsapp?.conversationKey&&state.channel==='whatsapp'&&prob
         await call('chats/t/'+thread.id+'/message',{text:message,clientId:requestId});
       }
       const done=CHANNEL_LABELS[channel]+' an '+candidate.name+' wurde übergeben.';
-      toast(done);speak(done);close();
+      toast(done);speak(done);if(mine===session)close();
     }catch(error){
+      if(mine!==session)return;
       busy=false;
       // Bei unklarem Ausgang bleibt die Versand-ID gleich: ein erneuter Tipp kann nicht doppelt senden.
-      setStatus(error.message,true);if(button.isConnected)button.disabled=false;
+      setStatus(error.message,true);controls.forEach(control=>{if(control.isConnected)control.disabled=false;});
       return;
     }
     busy=false;
