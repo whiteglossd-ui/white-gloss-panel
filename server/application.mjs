@@ -42,6 +42,7 @@ import {withdrawalSchema,handleWithdrawal,deliverWithdrawalReceipts} from './wit
 import {overviewWork,reviewWithdrawal} from './overview-work.mjs';
 import {readMailDelivery} from './mail-delivery-status.mjs';
 import {cloudSchema,handleCloud,cloudBackground} from './cloud.mjs';
+import {kiAssistentSchema,handleKiAssistent} from './ki-assistent.mjs';
 import {syncMailDeliveries,acknowledgeMailProblem} from './mail-delivery-sync.mjs';
 const lockedHeaders={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Strict-Transport-Security':'max-age=31536000','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com"};
 function errorResponse(message,status=500){return new Response(JSON.stringify({error:message}),{status,headers:{'Content-Type':'application/json'}});}
@@ -50,7 +51,7 @@ export async function createApplication(env){
   if(!/^[a-f0-9]{64}$/.test(env.OWNER_EMAIL_SHA256??''))throw Error('Betreiberidentität fehlt.');
   await init(env);await orderMediaSchema(env);await authSchema(env);await calendarOAuthSchema(env);await providerSchema(env);await chatSchema(env);await portalSchema(env);await businessPortalSchema(env);await accountingSchema(env);await receiptIntakeSchema(env);await bankAccountingSchema(env);await advisorSchema(env);await bookkeepingSchema(env);await mailboxSchema(env);await assistantSchema(env);await documentOrganizationSchema(env);await cloudSchema(env);await agentSchema(env);await whatsappSchema(env);await pushSchema(env);await appointmentReminderSchema(env);
   if(mcpConfig(env))await mcpSchema(env);
-  await customerAuthSchema(env);await websiteReceiptSchema(env);await withdrawalSchema(env);await agentDraftSchema(env);await calendarSourcesSchema(env);
+  await customerAuthSchema(env);await websiteReceiptSchema(env);await withdrawalSchema(env);await agentDraftSchema(env);await calendarSourcesSchema(env);await kiAssistentSchema(env);
   env.websiteReceipt=order=>ensureWebsiteReceipt(env,order);
   await initializeWhatsAppReview(env);
   env.panelRevisions=trackPanelRevisions(env.DB.sql);
@@ -165,6 +166,7 @@ export async function createApplication(env){
       if(url.pathname==='/api/agent/drafts'||url.pathname==='/api/agent/drafts/decision')return isOwner?handleAgentDraftOwner(env,request):errorResponse('Nur für den Betreiber.',403);
       if(url.pathname==='/api/agent'||url.pathname.startsWith('/api/agent/'))return await handleAgent(env,request,isOwner);
       if(url.pathname==='/api/assistant'||url.pathname.startsWith('/api/assistant/')){const assistant=await handleAssistant(env,request,isOwner);if(assistant)return assistant;}
+      if(url.pathname==='/api/ki-assistent'||url.pathname.startsWith('/api/ki-assistent/')){const ki=await handleKiAssistent(env,request,isOwner);if(ki)return ki;}
       if(url.pathname==='/api/cloud'||url.pathname.startsWith('/api/cloud/')){const cloud=await handleCloud(env,request,isOwner);if(cloud)return cloud;}
       if(url.pathname.startsWith('/api/document-organization/'))return await handleDocumentOrganization(env,request,isOwner);
       if(url.pathname==='/api/whatsapp'||url.pathname.startsWith('/api/whatsapp/')){const whatsapp=await handleWhatsApp(env,request,isOwner);if(whatsapp)return whatsapp;}
@@ -189,7 +191,11 @@ export async function createApplication(env){
     const sandboxed=/^sandbox[\s;]/.test(secured.headers.get('content-security-policy')??''),frameable=sandboxed&&secured.headers.get('x-frame-options')==='SAMEORIGIN';
     // Preserve consent policies for a verifiable Origin and the registered OAuth callback.
     const consentPage=request.method==='GET'&&new URL(request.url).pathname==='/auth/mcp/authorize'&&result.status===200&&result.headers.get('content-type')?.startsWith('text/html')&&result.headers.get('referrer-policy')==='origin';
-    for(const [key,value] of Object.entries(lockedHeaders))if(!(sandboxed&&key==='Content-Security-Policy')&&!(frameable&&key==='X-Frame-Options')&&!(consentPage&&['Referrer-Policy','Content-Security-Policy'].includes(key)))secured.headers.set(key,value);return secured;}};
+    // Only the operator panel itself may ask for the microphone (KI-Assistent). Customer pages keep it blocked.
+    const operatorPage=request.method==='GET'&&url.pathname==='/'&&result.status===200&&result.headers.get('content-type')?.startsWith('text/html');
+    for(const [key,value] of Object.entries(lockedHeaders))if(!(sandboxed&&key==='Content-Security-Policy')&&!(frameable&&key==='X-Frame-Options')&&!(consentPage&&['Referrer-Policy','Content-Security-Policy'].includes(key)))secured.headers.set(key,value);
+    if(operatorPage)secured.headers.set('Permissions-Policy','camera=(), microphone=(self), geolocation=()');
+    return secured;}};
 }
 export async function configureFromEnvironment(env){await init(env);const old=await settings(env);const secrets={HUB_SYNC_TOKEN:'hubKey',RESEND_API_KEY:'resendKey'};for(const [key,settingKey] of Object.entries(secrets))if(env[key]&&!old[settingKey])await setting(env,settingKey,await protect(env,env[key]));for(const [key,settingKey] of Object.entries({EMAIL_SENDER:'sender',CALENDAR_ID:'calendarId',REVIEW_URL:'reviewUrl'}))if(env[key]&&old[settingKey]===undefined)await setting(env,settingKey,env[key]);await setting(env,'standaloneAuth',true);}
 /** @returns {Promise<any>} */

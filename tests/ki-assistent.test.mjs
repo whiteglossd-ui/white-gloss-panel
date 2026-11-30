@@ -1,0 +1,136 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomBytes,randomUUID} from 'node:crypto';
+import {PanelDatabase} from '../server/storage.mjs';
+import {createApplication} from '../server/application.mjs';
+import {digest} from '../server/auth.mjs';
+import {preferredChannel,channelProblem,recordingType} from '../public/ki-assistent.js';
+
+const origin='https://panel.example.invalid',owner='owner@example.invalid';
+const providerResult=value=>({id:'resp_synthetic',status:'completed',model:'synthetic-text',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(value)}]}]});
+const plan=(overrides={})=>({action:'whatsapp',customer:'Müller',subject:'',message:'Hallo Frau Müller, ich hole das Auto um 9 Uhr ab.',view:'',reply:'Entwurf für Frau Müller ist bereit.',question:'',...overrides});
+
+async function fixture(t,{answer=plan(),voice={}}={}){
+  const requests=[],transcriptions=[];
+  const env={PANEL_ORIGIN:origin,OWNER_EMAIL_SHA256:digest(owner),CONFIG_KEY:Buffer.alloc(32,9).toString('base64'),DB:new PanelDatabase(':memory:'),
+    BUCKET:{async put(){},async get(){return null;},async delete(){}},ASSETS:{fetch:async request=>new Response('<!doctype html>',{headers:{'Content-Type':new URL(request.url).pathname.endsWith('.js')?'text/javascript':'text/html; charset=utf-8'}})},
+    ASSISTANT_ADAPTERS:{async check(){},async analyze(config,payload){requests.push(payload);return providerResult(typeof answer==='function'?answer(payload):answer);}},
+    VOICE_ADAPTERS:{models:async()=>voice.models??['voxtral-mini-latest','mistral-large-latest'],transcribe:async input=>{transcriptions.push(input);return {text:voice.text??'Schreib Frau Müller, ich hole das Auto um 9 Uhr.'};}}};
+  t.after(()=>env.DB.close());
+  const app=await createApplication(env),raw=randomBytes(32).toString('hex'),customerRaw=randomBytes(32).toString('hex');
+  await env.DB.prepare('INSERT INTO auth_sessions VALUES(?,?,?,?)').bind(digest(raw),owner,Date.now()+3600000,Date.now()).run();
+  await env.DB.prepare('INSERT INTO auth_sessions VALUES(?,?,?,?)').bind(digest(customerRaw),'customer@example.invalid',Date.now()+3600000,Date.now()).run();
+  const call=(path,body,{role='owner',type='application/json',headers={}}={})=>app.fetch(new Request(origin+path,{method:body===undefined?'GET':'POST',headers:{origin,cookie:'__Host-wg-session='+(role==='owner'?raw:customerRaw),...(body===undefined?{}:{'Content-Type':type}),...headers},body:body===undefined?undefined:type==='application/json'?JSON.stringify(body):body}));
+  return {env,app,call,requests,transcriptions};
+}
+async function connectAI(f,dataApproved=true){
+  assert.equal((await f.call('/api/assistant/settings',{apiKey:'synthetic-ai-key',model:'synthetic-text',dataApproved})).status,200);
+  assert.equal((await f.call('/api/assistant/check',{})).status,200);
+}
+async function customer(f,{name,email='',phone=''}){
+  const response=await f.call('/api/customer',{customer:{name,email,phone}});
+  const result=await response.json();assert.equal(response.status,200,JSON.stringify(result));return result.customer??result;
+}
+
+test('a spoken command becomes a draft; only the command reaches the AI provider and nothing is sent',async t=>{
+  const f=await fixture(t);await connectAI(f);
+  await customer(f,{name:'Sabine Müller',email:'sabine@example.invalid',phone:'0170 1234567'});
+  const response=await f.call('/api/ki-assistent/plan',{text:'Schreib Frau Müller per WhatsApp, ich hole das Auto um 9 Uhr ab',confirmed:true});
+  const result=await response.json();assert.equal(response.status,200,JSON.stringify(result));
+  assert.equal(result.plan.action,'whatsapp');assert.equal(result.candidates.length,1);
+  assert.equal(result.candidates[0].name,'Sabine Müller');assert.equal(result.candidates[0].channels.email.address,'sabine@example.invalid');
+  assert.equal(result.candidates[0].channels.whatsapp.allowed,false,'no WhatsApp history means no free-form send');
+  const sent=JSON.stringify(f.requests);
+  assert.ok(sent.includes('ich hole das Auto um 9 Uhr ab'));
+  for(const secret of ['sabine@example.invalid','1234567'])assert.equal(sent.includes(secret),false,'customer data must not be sent to the AI');
+  assert.equal(f.requests[0].store,false);assert.equal(f.requests[0].text.format.type,'json_schema');
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM mail_deliveries').first()).n,0);
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM whatsapp_outgoing').first()).n,0);
+});
+
+test('several matching customers are returned for an explicit choice',async t=>{
+  const f=await fixture(t,{answer:plan({action:'email',subject:'Abholung',message:'Hallo, ich hole das Auto um 9 Uhr ab.\n\nViele Grüße'})});await connectAI(f);
+  await customer(f,{name:'Sabine Müller',email:'sabine@example.invalid'});await customer(f,{name:'Peter Müller',email:'peter@example.invalid'});
+  const result=await (await f.call('/api/ki-assistent/plan',{text:'Mail an Müller',confirmed:true})).json();
+  assert.equal(result.candidates.length,2);assert.match(result.notice,/Mehrere Kunden/);
+});
+
+test('an existing WhatsApp conversation is linked by phone number and keeps the 24-hour rule',async t=>{
+  const f=await fixture(t);await connectAI(f);
+  await customer(f,{name:'Sabine Müller',phone:'0170 1234567'});
+  const now=new Date().toISOString();
+  await f.env.DB.prepare(`INSERT INTO whatsapp_messages(id,provider_message_id,synthetic,conversation_key,sender_phone,sender_key,profile_name,message_type,body,sent_at,received_at,phone_number_id) VALUES(?,?,0,?,?,?,?,?,?,?,?,?)`)
+    .bind(randomUUID(),'wamid.synthetic','491701234567','491701234567','synthetic','Sabine','text','Hallo',now,now,'100').run();
+  const result=await (await f.call('/api/ki-assistent/plan',{text:'WhatsApp an Müller',confirmed:true})).json();
+  const whatsapp=result.candidates[0].channels.whatsapp;
+  assert.equal(whatsapp.conversationKey,'491701234567');assert.equal(whatsapp.allowed,false);assert.match(whatsapp.reason,/WhatsApp-Verbindung/);
+});
+
+test('navigation and unclear commands need no customer and invalid AI values fail closed',async t=>{
+  let answer=plan({action:'navigate',customer:'',message:'',view:'calendar',reply:'Ich öffne den Kalender.'});
+  const f=await fixture(t,{answer:()=>answer});await connectAI(f);
+  let result=await (await f.call('/api/ki-assistent/plan',{text:'Zeig mir den Kalender',confirmed:true})).json();
+  assert.equal(result.plan.action,'navigate');assert.equal(result.plan.view,'calendar');assert.deepEqual(result.candidates,[]);
+  answer=plan({action:'navigate',view:'../admin'});
+  result=await (await f.call('/api/ki-assistent/plan',{text:'öffne etwas',confirmed:true})).json();assert.equal(result.plan.action,'unclear');assert.ok(result.plan.question);
+  answer=plan({action:'delete_everything'});
+  result=await (await f.call('/api/ki-assistent/plan',{text:'lösche alles',confirmed:true})).json();assert.equal(result.plan.action,'unclear');
+});
+
+test('plan requires owner, consent and an approved AI connection',async t=>{
+  const f=await fixture(t);
+  assert.equal((await f.call('/api/ki-assistent/plan',{text:'Hallo',confirmed:true},{role:'customer'})).status,403);
+  assert.equal((await f.call('/api/ki-assistent/plan',{text:'Hallo',confirmed:true})).status,409);
+  await connectAI(f,false);
+  assert.equal((await f.call('/api/ki-assistent/plan',{text:'Hallo',confirmed:true})).status,409);
+  await connectAI(f);
+  assert.equal((await f.call('/api/ki-assistent/plan',{text:'Hallo'})).status,400);
+  assert.equal((await f.call('/api/ki-assistent/plan',{text:'',confirmed:true})).status,400);
+  assert.equal(f.requests.length,0);
+});
+
+test('voice settings are encrypted, checked against the model list and needed for transcription',async t=>{
+  const f=await fixture(t);
+  const audio=Buffer.from('synthetic-audio');
+  assert.equal((await f.call('/api/ki-assistent/transcribe',audio,{type:'audio/webm'})).status,409);
+  let response=await f.call('/api/ki-assistent/voice-settings',{apiKey:'synthetic-mistral-key',model:'voxtral-mini-latest',dataApproved:true});assert.equal(response.status,200,await response.text());
+  const stored=await f.env.DB.prepare('SELECT * FROM ki_voice_settings WHERE id=1').first();assert.equal(stored.api_key.includes('synthetic-mistral-key'),false);
+  const status=await (await f.call('/api/ki-assistent')).json();assert.equal(JSON.stringify(status).includes('synthetic-mistral-key'),false);assert.equal(status.voice.ready,false);
+  assert.equal((await f.call('/api/ki-assistent/transcribe',audio,{type:'audio/webm'})).status,409,'unchecked connection');
+  assert.equal((await f.call('/api/ki-assistent/voice-check',{})).status,200);
+  assert.equal((await (await f.call('/api/ki-assistent')).json()).voice.ready,true);
+  response=await f.call('/api/ki-assistent/transcribe',audio,{type:'audio/mp4'});const result=await response.json();
+  assert.equal(response.status,200,JSON.stringify(result));assert.match(result.text,/9 Uhr/);
+  assert.equal(f.transcriptions[0].model,'voxtral-mini-latest');assert.equal(f.transcriptions[0].type,'audio/mp4');assert.deepEqual(Buffer.from(f.transcriptions[0].bytes),audio);
+  assert.equal((await f.call('/api/ki-assistent/transcribe',audio,{type:'text/plain'})).status,415);
+  assert.equal((await f.call('/api/ki-assistent/transcribe',Buffer.alloc(0),{type:'audio/webm'})).status,400);
+  assert.equal((await f.call('/api/ki-assistent/transcribe',audio,{type:'audio/webm',headers:{origin:'https://evil.example.invalid'}})).status,403);
+  assert.equal((await f.call('/api/ki-assistent/transcribe',audio,{type:'audio/webm',role:'customer'})).status,403);
+  assert.equal(f.transcriptions.length,1);
+});
+
+test('voice check names available models when the configured one is missing',async t=>{
+  const f=await fixture(t,{voice:{models:['voxtral-mini-transcribe-3-0','mistral-small']}});
+  await f.call('/api/ki-assistent/voice-settings',{apiKey:'synthetic-mistral-key',model:'voxtral-mini-latest',dataApproved:true});
+  const response=await f.call('/api/ki-assistent/voice-check',{});const result=await response.json();
+  assert.equal(response.status,502);assert.match(result.error,/voxtral-mini-transcribe-3-0/);
+});
+
+test('only the operator panel page may ask for the microphone',async t=>{
+  const f=await fixture(t);
+  const panel=await f.call('/');assert.equal(panel.headers.get('permissions-policy'),'camera=(), microphone=(self), geolocation=()');
+  const script=await f.call('/app.js');assert.equal(script.headers.get('permissions-policy'),'camera=(), microphone=(), geolocation=()');
+  const api=await f.call('/api/ki-assistent');assert.equal(api.headers.get('permissions-policy'),'camera=(), microphone=(), geolocation=()');
+});
+
+test('draft card picks a sensible channel and explains blocked channels',()=>{
+  const open={whatsapp:{allowed:true},email:{address:'a@example.invalid'},portal:{orderId:'x'}};
+  assert.equal(preferredChannel('message',open),'whatsapp');
+  assert.equal(preferredChannel('message',{...open,whatsapp:{allowed:false}}),'portal');
+  assert.equal(preferredChannel('message',{email:{address:'a@example.invalid'}}),'email');
+  assert.equal(preferredChannel('email',{}),'email');assert.equal(preferredChannel('portal_chat',{}),'portal');
+  assert.equal(channelProblem('whatsapp',open),'');
+  assert.match(channelProblem('whatsapp',{whatsapp:{allowed:false,reason:'24 Std.'}}),/24 Std/);
+  assert.match(channelProblem('email',{}),/E-Mail-Adresse/);assert.match(channelProblem('portal',{}),/Auftrag/);
+  assert.equal(recordingType({isTypeSupported:type=>type==='audio/mp4'}),'audio/mp4');assert.equal(recordingType(undefined),'');
+});
