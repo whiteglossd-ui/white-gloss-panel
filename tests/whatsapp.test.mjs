@@ -62,19 +62,22 @@ test('a WhatsApp webhook alerts each incoming conversation once and resolves its
   assert.equal(f.pushSends.length,2);
   const pushes=f.pushSends.map(send=>JSON.parse(send.payload));
   assert.notEqual(pushes[0].tag,pushes[1].tag);
+  const tagsByConversation=new Map();
   for(const [index,push] of pushes.entries()){
     assert.equal(push.kind,'whatsapp');assert.match(push.tag,/^wg-whatsapp-[a-f0-9]{32}$/);
     assert.doesNotMatch(JSON.stringify(push),/49151|0151|Alex|wamid/);
     assert.equal(f.pushSends[index].urgency,'high');
     assert.equal(push.url,'/#whatsapp');assert.match(push.threadUrl,/^\/#whatsapp-message=[a-f0-9-]{36}$/);
     const path='/api/whatsapp/message/'+push.threadUrl.split('=')[1];
-    assert.equal((await (await f.call(path)).json()).conversationKey,index===0?'015123456789':'015122222222');
+    const {conversationKey}=await (await f.call(path)).json();
+    tagsByConversation.set(conversationKey,push.tag);
     assert.equal((await f.call(path,undefined,'customer')).status,403);
     assert.equal((await f.call(path+'?test=true')).status,404);
   }
+  assert.deepEqual([...tagsByConversation.keys()].sort(),['015122222222','015123456789']);
   assert.equal((await f.webhook(batch)).status,200);assert.equal(f.pushSends.length,2);
   assert.equal((await f.webhook(payload('wamid.next'))).status,200);
-  assert.equal(JSON.parse(f.pushSends[2].payload).tag,pushes[0].tag);
+  assert.equal(JSON.parse(f.pushSends[2].payload).tag,tagsByConversation.get('015123456789'));
 });
 
 test('AI reads only the confirmed conversation and cannot create an order or appointment',async t=>{

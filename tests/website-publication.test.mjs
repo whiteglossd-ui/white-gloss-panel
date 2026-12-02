@@ -105,12 +105,14 @@ test('concurrent retry reports pending work while one immutable delivery is in p
  const f=await fixture(t);f.setBehavior('404');const failed=await f.publish(),revision=failed.body.publication.revision;
  f.setBehavior('ok');let release;const hold=new Promise(resolve=>{release=resolve;});t.after(()=>release());f.hold(hold);
  const first=f.call({action:'retry-publish',revision});
- for(let attempts=0;attempts<100&&f.calls.filter(call=>call.method==='POST').length<2;attempts++)await new Promise(resolve=>setImmediate(resolve));
- assert.equal(f.calls.filter(call=>call.method==='POST').length,2);
- const during=await f.call({action:'retry-publish',revision});
- assert.equal(during.status,200);assert.equal(during.body.publication.state,'pending');
- assert.equal(f.calls.filter(call=>call.method==='POST').length,2);
- release();assert.equal((await first).body.publication.state,'delivered');
+ try{
+  for(let attempts=0;attempts<200&&f.calls.filter(call=>call.method==='POST').length<2;attempts++)await new Promise(resolve=>setTimeout(resolve,10));
+  assert.equal(f.calls.filter(call=>call.method==='POST').length,2);
+  const during=await f.call({action:'retry-publish',revision});
+  assert.equal(during.status,200);assert.equal(during.body.publication.state,'pending');
+  assert.equal(f.calls.filter(call=>call.method==='POST').length,2);
+ }finally{release();await first;}
+ assert.equal((await first).body.publication.state,'delivered');
 });
 test('outbox storage failure rolls back the prepared content and the catalog revision together',async t=>{
  const f=await fixture(t),before=(await f.call()).body,service=before.services.find(item=>item.catalogId==='basis');

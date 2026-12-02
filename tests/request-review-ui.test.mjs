@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {requestReviewHTML,requestBriefingHTML} from '../public/request-review.js';
+import {receiptExceptionReasons} from '../public/accounting.js';
+import {bankMatchExceptions} from '../server/bank-accounting.mjs';
+
+test('request review renders safe draft, current catalogue price label and deep link to price tab',()=>{
+  const html=requestReviewHTML({checklist:{missing:['Foto fehlt'],photoCount:1},photos:['x/y'],catalog:[{id:'p',name:'Signature',priceCents:34900}],
+    review:{packageId:'p',missing:['Foto fehlt'],photosAnalyzed:1,draft:'<script>Entwurf</script>',createdAt:'2026-12-02T09:00:00Z'}});
+  assert.match(html,/\/api\/asset\/x%2Fy/);
+  assert.match(html,/Katalogpreis, kein Angebot/);
+  assert.match(html,/&lt;script&gt;Entwurf/);
+  assert.equal((html.match(/Foto fehlt/g)??[]).length,1);
+  assert.match(requestBriefingHTML([{orderId:'xyz',wg:'WG-X',next:'Foto fehlt',draftReady:true}]),/data-order="xyz" data-order-tab="price".*Entwurf liegt vor/);
+});
+test('receipt exceptions explain missing values and distinguish both kinds of ambiguous bank match',()=>{
+  assert.deepEqual(receiptExceptionReasons({folder:'review',aiReview:{status:'REVIEW',amountMinor:null,documentDate:'',partner:'Firma X'}}),['Bruttobetrag nicht eindeutig erkannt','Belegdatum fehlt oder ist nicht lesbar']);
+  const a={id:'a'},b={id:'b'},c={id:'c'};
+  const issues=bankMatchExceptions([{matches:[a,b]},{matches:[a]},{matches:[c]}]);
+  assert.equal(issues.get('a'),'Mehrere passende Qonto-Abbuchungen');
+  assert.equal(issues.get('b'),'Mehrere Belege passen zur gleichen Qonto-Abbuchung');
+  assert.equal(issues.has('c'),false);
+});
+
+test('request review UI waits for confirmation and updates only the internal preview',async t=>{
+  const {JSDOM}=await import('jsdom');
+  const {mountRequestReview}=await import('../public/request-review.js');
+  const fixture=new JSDOM('<section id="review"><div data-review-output></div><form hidden><p data-review-provider></p><input type="checkbox" name="confirmed" required><button>Prüfen</button></form><p role="status"></p></section>');
+  t.after(()=>fixture.window.close());
+  const root=fixture.window.document.getElementById('review'),calls=[];
+  await mountRequestReview(root,{order:{id:'xyz'},synthetic:false,api:async(path,payload)=>{
+    calls.push({path,payload});
+    if(!payload)return {checklist:{missing:['Foto fehlt'],photoCount:0},photos:[],catalog:[],provider:{id:'gemini',revision:'v1',label:'Google / Gemini',ready:true}};
+    return {review:{photosAnalyzed:0,draft:'Noch ein Foto bitte.',createdAt:'2026-12-02T09:00:00Z'}};
+  }});
+  const form=root.querySelector('form');
+  assert.equal(form.hidden,false);
+  assert.match(form.textContent,/Google \/ Gemini/);
+  assert.equal(calls.length,1);
+  form.elements.confirmed.checked=true;
+  form.dispatchEvent(new fixture.window.Event('submit',{bubbles:true,cancelable:true}));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(calls[1].payload,{confirmed:true,provider:'gemini',revision:'v1'});
+  assert.equal(root.querySelector('textarea').value,'Noch ein Foto bitte.');
+  assert.match(root.querySelector('[role=status]').textContent,/Nichts wurde versendet/);
+});

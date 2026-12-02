@@ -107,7 +107,7 @@ export function bankDocumentMatch(bank,document){
   const significant=partner.split(' ').filter(word=>word.length>=5&&!['gmbh','rechnung','the','und','firma'].includes(word)),words=new Set(details.split(' '));
   return significant.length>0&&significant.every(word=>words.has(word));
 }
-export async function autoLinkBankDocuments(env,config){
+async function bankDocumentCandidates(env){
   const bank=(await env.DB.prepare(`SELECT r.* FROM accounting_bank_revisions r WHERE r.revision_id IN
     (SELECT MAX(revision_id) FROM accounting_bank_revisions GROUP BY organization_id,account_iban,provider_id)
     AND r.status='completed' AND r.side='debit' AND r.currency='EUR'
@@ -122,9 +122,24 @@ export async function autoLinkBankDocuments(env,config){
     WHERE d.synthetic=0 AND ${ACCOUNTING_DOCUMENT_VISIBLE} AND (c.id IS NOT NULL OR ai.status='READY')
     AND NOT EXISTS(SELECT 1 FROM accounting_bank_classifications bc WHERE bc.document_id=d.id)
     ORDER BY d.received_at DESC LIMIT 500`).all()).results;
-  const candidates=bank.map(row=>[row,documents.filter(doc=>bankDocumentMatch(row,doc))]);
+  return bank.map(row=>({row,matches:documents.filter(doc=>bankDocumentMatch(row,doc))}));
+}
+export function bankMatchExceptions(candidates){
+  const count=new Map(),blocked=new Set();
+  for(const {matches} of candidates)for(const doc of matches){
+    count.set(doc.id,(count.get(doc.id)??0)+1);
+    if(matches.length>1)blocked.add(doc.id);
+  }
+  return new Map([...count].flatMap(([id,n])=>n>1?[[id,'Mehrere passende Qonto-Abbuchungen']]:blocked.has(id)?[[id,'Mehrere Belege passen zur gleichen Qonto-Abbuchung']]:[]));
+}
+export async function receiptBankExceptions(env){
+  return bankMatchExceptions(await bankDocumentCandidates(env));
+}
+export async function autoLinkBankDocuments(env,config){
+  const candidates=await bankDocumentCandidates(env);
+  const exceptions=bankMatchExceptions(candidates);
   let linked=0;
-  for(const [row,matches] of candidates){if(matches.length!==1||candidates.filter(([,list])=>list.some(doc=>doc.id===matches[0].id)).length!==1)continue;
+  for(const {row,matches} of candidates){if(matches.length!==1||exceptions.has(matches[0].id))continue;
     const doc=matches[0],at=new Date().toISOString(),id=randomUUID(),jobId=randomUUID();
     const result=await env.DB.batch([
       env.DB.prepare(`INSERT INTO accounting_bank_classifications(id,bank_revision_id,version,category,document_id,note,created_at,actor)
