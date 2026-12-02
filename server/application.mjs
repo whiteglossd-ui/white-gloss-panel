@@ -39,6 +39,7 @@ import {releaseCommit} from './release.mjs';
 import {handleWebsiteIntake} from './website-intake.mjs';
 import {websiteReceiptSchema,ensureWebsiteReceipt,deliverWebsiteReceipts,retryWebsiteReceipt} from './website-receipts.mjs';
 import {withdrawalSchema,handleWithdrawal,deliverWithdrawalReceipts} from './withdrawal.mjs';
+import {dayPlannerSchema,handleDayPlanner} from './day-planner.mjs';
 import {overviewWork,reviewWithdrawal} from './overview-work.mjs';
 import {readMailDelivery} from './mail-delivery-status.mjs';
 import {cloudSchema,handleCloud,cloudBackground} from './cloud.mjs';
@@ -51,7 +52,7 @@ export async function createApplication(env){
   if(!/^[a-f0-9]{64}$/.test(env.OWNER_EMAIL_SHA256??''))throw Error('Betreiberidentität fehlt.');
   await init(env);await orderMediaSchema(env);await authSchema(env);await calendarOAuthSchema(env);await providerSchema(env);await chatSchema(env);await portalSchema(env);await businessPortalSchema(env);await accountingSchema(env);await receiptIntakeSchema(env);await bankAccountingSchema(env);await advisorSchema(env);await bookkeepingSchema(env);await mailboxSchema(env);await assistantSchema(env);await documentOrganizationSchema(env);await cloudSchema(env);await agentSchema(env);await whatsappSchema(env);await pushSchema(env);await appointmentReminderSchema(env);
   if(mcpConfig(env))await mcpSchema(env);
-  await customerAuthSchema(env);await websiteReceiptSchema(env);await withdrawalSchema(env);await agentDraftSchema(env);await calendarSourcesSchema(env);await kiAssistentSchema(env);
+  await customerAuthSchema(env);await websiteReceiptSchema(env);await withdrawalSchema(env);await agentDraftSchema(env);await calendarSourcesSchema(env);await kiAssistentSchema(env);await dayPlannerSchema(env);
   env.websiteReceipt=order=>ensureWebsiteReceipt(env,order);
   await initializeWhatsAppReview(env);
   env.panelRevisions=trackPanelRevisions(env.DB.sql);
@@ -147,6 +148,7 @@ export async function createApplication(env){
       if(url.pathname.startsWith('/api/order-media/'))return await handleOrderMedia(env,request,identity,isOwner);
       if(url.pathname.startsWith('/api/chats')||url.pathname.startsWith('/api/kundenchat/')){const chat=await handleChat(env,request,identity,isOwner);if(chat)return chat;}
       if(url.pathname==='/api/portal/widerruf'||url.pathname.startsWith('/api/portal/widerruf/')){const withdrawal=await handleWithdrawal(env,request,identity,isOwner);if(withdrawal)return withdrawal;}
+      if(url.pathname==='/api/day-planner'||url.pathname==='/api/day-planner/delete')return await handleDayPlanner(env,request,isOwner);
       if(url.pathname==='/api/overview/work'){
         if(!isOwner)return errorResponse('Nur für den Betreiber.',403);
         if(request.method!=='GET')return errorResponse('Nur GET erlaubt.',405);

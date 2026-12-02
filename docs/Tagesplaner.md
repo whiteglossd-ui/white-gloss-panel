@@ -1,0 +1,6 @@
+# Startseite und Tagesplan
+- Die Übersicht verwendet denselben Monatskalender und dieselbe Agenda wie der Kalendermenüpunkt. Unter dem Kalender folgt der ausgewählte Tag. Die bisherige Handlungszentrale bleibt darunter erreichbar.
+- Arbeit ist rot, Bad Seven schwarz, Privat blau. Farben werden zusätzlich beschriftet. Bestätigte Auftragstermine und Vorschläge bleiben unterscheidbar. Eigene Arbeitsblöcke können mit bestehenden Aufträgen verknüpft werden; der Auftragsstatus und der Kundentermin bleiben dabei unverändert.
+- Ein eigener Eintrag kann ein Termin, ein Zeitblock oder eine Notiz sein. Die bestehende Aufgabenliste liefert datierte Aufgaben für Kalender und Tagesplan. Änderungen dort und im Planer betreffen dieselbe Aufgabe. Aufgaben ohne Datum bleiben in der Aufgabenliste und werden im Briefing gezählt.
+- Das Morgenbriefing erscheint nach dem Öffnen der Übersicht und verwendet Europe/Berlin. „Gesehen“ klappt die ausführliche Vorschau für den Tag auf diesem Browser ein. Das Briefing ist keine Systembenachrichtigung; für einzelne Aufgaben bleibt die vorhandene Erinnerung verfügbar.
+- Eigene Einträge sind serverseitig gespeichert, nur für den Betreiber abrufbar und strikt nach Test- und Live-Bereich getrennt. Es wird nichts an Google, Kunden oder andere Anbieter geschickt. Bestehende Kalenderquellen und der Auftrags-ICS-Export bleiben unverändert.

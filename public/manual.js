@@ -7,7 +7,7 @@ export function readManualSelection(form){
   const f=form.elements;
   const euro=f.customPickupEuro.value.trim();return {packageId:f.packageId.value,classId:f.classId.value,extraIds:[...form.querySelectorAll('[name=extraIds]:checked:not(:disabled)')].map(e=>e.value),delivery:f.delivery.value,citySlug:f.citySlug.value,pickupKm:f.pickupKm.value,customPickupCents:euro?euroCents(euro):''};
 }
-export function manualCreateModal({synthetic,modal,customer=null,vehicles=[],quickBooking=false}){
+export function manualCreateModal({synthetic,modal,customer=null,vehicles=[],quickBooking=false,desiredDate=''}){
   const c=customer??{},v=vehicles[0]??{};
   modal(synthetic?'Synthetischen Testauftrag anlegen':quickBooking?'Sofort buchen':'Neue manuelle Anfrage',`<form id="createform" data-quick-booking="${quickBooking}">
     <div class="sectiontitle">Kunde & Fahrzeug</div>
@@ -22,7 +22,7 @@ export function manualCreateModal({synthetic,modal,customer=null,vehicles=[],qui
     <div class="sectiontitle">Abholung / Kunde bringt</div>
     <label>Übergabeart<select name="delivery"><option>Kunde bringt</option><option>Abholung</option></select></label>
     <div id="manual-pickup" hidden><div class="grid2"><label>Abholort<select name="citySlug">${cities.map(c=>`<option value="${c.slug}">${esc(c.name)} · ${c.km} km</option>`).join('')}<option value="">Anderer Ort / individuelle Entfernung</option></select></label>${field('Einfache Entfernung ab Horb in km','pickupKm','number',0,'min="0" max="2000" step="0.1"')}</div><p class="hint">Bis 10 km kostenlos · bis 20 km 50,00 € · bis 50 km 70,00 € · darüber auf Anfrage. Keramikschutz: bis 60 km inklusive.</p><div id="manual-custom-pickup" hidden>${field('Individueller Abholpreis in € (brutto)','customPickupEuro','text','','inputmode="decimal" placeholder="z. B. 85,00"')}<p class="hint">Außerhalb der Staffel bitte einen eigenen Abholpreis angeben.</p></div></div>
-    <div class="grid2">${field('Ort / individueller Abholort','city','text',c.city??'')}${field('Adresse','address','text',c.address??'')}${field('Wunschdatum','desiredDate','date')}${field('Zeitfenster','timeWindow')}</div>
+    <div class="grid2">${field('Ort / individueller Abholort','city','text',c.city??'')}${field('Adresse','address','text',c.address??'')}${field('Wunschdatum','desiredDate','date',desiredDate)}${field('Zeitfenster','timeWindow')}</div>
     <div id="manual-quote" class="catalog-total" role="status" aria-live="polite"></div>
     <p class="hint">Bruttopreise inklusive 19 % MwSt. Die Berechnung ist der Anfragebetrag. Deinen Fixpreis legst du nach der Begutachtung fest. ${esc(priceNote)}</p>
     <label>Hinweis / zusätzliche Wünsche<textarea name="note"></textarea></label><label class="check"><input type="checkbox" name="reviewConsent" ${c.reviewConsent?'checked':''}>Kundeneinwilligung zur Bewertungsmail liegt vor.</label>

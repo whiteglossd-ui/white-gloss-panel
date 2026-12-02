@@ -1,0 +1,33 @@
+.planner-briefing{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:16px;padding:clamp(16px,3vw,26px);border-inline-start:3px solid var(--accent)}
+.planner-briefing-seen{border-inline-start-color:var(--line)}
+.planner-briefing h2{margin:.3em 0}
+.planner-briefing p{margin:0;color:var(--wg-subtle)}
+.planner-day-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.schedule-planner .planner-day-actions{margin-top:12px}
+#day-planner-root .schedule-body{display:grid;grid-template-columns:minmax(0,1fr)}
+#day-planner-root .schedule-month{border-inline-end:0;border-bottom:1px solid var(--wg-rule)}
+#day-planner-root .schedule-day-list{display:grid;grid-template-columns:minmax(0,1fr)}
+.schedule-planner .schedule-legend{flex-wrap:wrap}
+.planner-work{--planner-color:#e34c58}
+.planner-bad-seven{--planner-color:#131313}
+.planner-private{--planner-color:#3989e7}
+#day-planner-root .schedule-event[class*="planner-"]{border-inline-start-color:var(--planner-color)}
+#day-planner-root .schedule-legend i[class*="planner-"]{border:1px solid #878787;border-radius:50%;background:var(--planner-color)}
+#day-planner-root .schedule-day-list>.planner-work,#day-planner-root .planner-row{border-inline-start:3px solid var(--planner-color)}
+#day-planner-root .schedule-day-list>.schedule-detail{border-radius:0}
+.planner-row{display:flex;align-items:center;border-bottom:1px solid var(--wg-rule);min-width:0}
+.planner-row .schedule-detail{flex:1;min-width:0;border-bottom:0}
+.planner-row>.smallbtn{flex:none;margin-inline:8px}
+.planner-row .planner-note{white-space:pre-wrap;overflow-wrap:anywhere}
+.planner-done .schedule-detail-main>strong{text-decoration:line-through}
+.planner-editor{max-width:min(100% - 24px,620px);max-height:calc(100dvh - 24px)}
+.planner-editor .modalbody{overflow:auto}
+.planner-editor .modalfooter{flex-wrap:wrap}
+@media(max-width:760px){
+  html[data-area="operator"] .content #day-planner-root .schedule-calendar .schedule-event[data-planner-open]{background:var(--planner-color);outline:1px solid #878787}
+  .planner-briefing{align-items:flex-start;flex-direction:column}
+  .planner-row{align-items:flex-start;flex-direction:column}
+  .planner-row>.smallbtn{margin-bottom:8px}
+}
+.planner-brief-next{display:grid;gap:4px;padding-inline-start:18px;margin:12px 0 0;color:var(--wg-copy);overflow-wrap:anywhere}
+.planner-brief-next strong{margin-inline-end:6px;font-variant-numeric:tabular-nums}
