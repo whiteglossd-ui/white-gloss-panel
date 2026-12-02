@@ -13,8 +13,8 @@ for(const width of [390,1440])test(`day planner on home: saved appointments, not
 
   await timeline.getByRole('button',{name:'+ Eintrag',exact:true}).click();
   const dialog=page.getByRole('dialog',{name:'Neuer Kalendereintrag'});
-  await dialog.getByLabel('Kategorie').selectOption('bad-seven');
-  await dialog.getByLabel('Titel').fill('Bad Seven Planung');
+  await dialog.locator('select[name=category]').selectOption('bad-seven');
+  await dialog.getByLabel('Titel',{exact:true}).fill('Bad Seven Planung');
   await dialog.getByLabel('Von',{exact:true}).fill('09:00');
   await dialog.getByLabel('Bis',{exact:true}).fill('10:30');
   await dialog.getByRole('textbox',{name:'Notiz',exact:true}).fill('Ausrüstung einpacken');
@@ -24,8 +24,8 @@ for(const width of [390,1440])test(`day planner on home: saved appointments, not
 
   await timeline.getByRole('button',{name:'+ Aufgabe',exact:true}).click();
   const task=page.getByRole('dialog',{name:'Neue Aufgabe'});
-  await task.getByLabel('Titel').fill('Fahrzeug vorbereiten');
-  await task.getByLabel('Uhrzeit').fill('12:15');
+  await task.getByLabel('Titel',{exact:true}).fill('Fahrzeug vorbereiten');
+  await task.getByLabel('Uhrzeit',{exact:true}).fill('12:15');
   await task.getByRole('button',{name:'Speichern',exact:true}).click();
   await timeline.getByText('Fahrzeug vorbereiten',{exact:true}).waitFor();
   assert.equal((await env.DB.prepare("SELECT count(*) n FROM mail_tasks WHERE title='Fahrzeug vorbereiten'").first()).n,1);
