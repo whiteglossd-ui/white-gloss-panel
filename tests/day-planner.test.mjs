@@ -9,8 +9,12 @@ import {dailyBriefing,plannerRange} from '../public/day-planner.js';
 
 const origin='https://panel.example.invalid',owner='owner@example.invalid',day='2026-03-29';
 const root='/api/day-planner',range='?from=2026-03-01&to=2026-04-04';
-async function fixture(t){
+async function fixture(t,{legacyEntry=false}={}){
   const env={PANEL_ORIGIN:origin,OWNER_EMAIL_SHA256:digest(owner),CONFIG_KEY:Buffer.alloc(32,21).toString('base64'),DB:new PanelDatabase(':memory:'),BUCKET:{},ASSETS:{fetch:async()=>new Response('asset')}};
+  if(legacyEntry){
+    await env.DB.prepare('CREATE TABLE day_planner_entries(id TEXT PRIMARY KEY, synthetic INTEGER NOT NULL, day TEXT NOT NULL, category TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, start TEXT, end TEXT, note TEXT NOT NULL, order_id TEXT)').run();
+    await env.DB.prepare("INSERT INTO day_planner_entries (id,synthetic,day,category,kind,title,note) VALUES ('legacy',0,?,'work','event','Alter Eintrag','')").bind(day).run();
+  }
   const app=await createApplication(env);t.after(()=>env.DB.close());
   async function session(email){
     const raw=randomBytes(32).toString('hex');
@@ -36,7 +40,7 @@ test('planner entries persist, are owner-only and live/test stay separate',async
   assert.equal((await call(root, {...entry,id,category:'work',orderId:'520fea46-68af-4ca7-b13d-3ea37aa35b10'})).status,404);
   const snapshot=await call(root+range);
   assert.equal(snapshot.headers.get('cache-control'),'no-store');
-  assert.deepEqual((await snapshot.json()).entries,[{...entry,id,category:'bad-seven',kind:'note',title:'Aktualisiert',orderId:null,wg:null}]);
+  assert.deepEqual((await snapshot.json()).entries,[{...entry,id,endDay:day,category:'bad-seven',kind:'note',title:'Aktualisiert',orderId:null,wg:null}]);
   assert.deepEqual((await (await call(root+range+'&test=true')).json()).entries,[]);
   assert.equal((await call(root+'/delete?test=true',{id})).status,404);
   assert.equal((await call(root+'/delete',{id})).status,200);
@@ -73,4 +77,35 @@ test('month and timeline show mixed entries in time order and escape notes',()=>
   assert.match(html,/planner-bad-seven/);
   assert.match(html,/planner-private/);
   assert.match(timeline,/data-order="job"/);
+});
+
+test('calendar reads overlapping multi-day entries once and preserves legacy single days',async t=>{
+  const {call,env}=await fixture(t,{legacyEntry:true});
+  const dayView=async date=>(await (await call(`${root}?from=${date}&to=${date}`)).json()).entries;
+  const legacy=await dayView(day);
+  assert.deepEqual(legacy.map(item=>[item.id,item.day,item.endDay]),[['legacy',day,day]]);
+  const block={...entry,day:'2026-03-30',endDay:'2026-04-02',start:'17:00',end:'09:00'};
+  for(const endDay of ['2026-03-28','2026-04-31',12])assert.equal((await call(root,{...block,endDay})).status,400);
+  const added=await call(root,block);assert.equal(added.status,200);const {id}=await added.json();
+  for(const date of ['2026-03-30','2026-04-01','2026-04-02']){
+    assert.deepEqual((await dayView(date)).map(item=>[item.id,item.day,item.endDay,item.start,item.end]),[[id,block.day,block.endDay,block.start,block.end]]);
+  }
+  assert.deepEqual(await dayView('2026-04-03'),[]);
+  assert.equal((await env.DB.prepare("SELECT count(*) n FROM day_planner_entries WHERE id=?").bind(id).first()).n,1);
+  assert.equal((await call(root,{...block,id,endDay:'',end:'18:00'})).status,200);
+  assert.deepEqual(await dayView('2026-04-01'),[]);
+  assert.equal((await dayView(block.day))[0].endDay,block.day);
+});
+test('a planner entry appears only within its inclusive range and shows the right time for that day',()=>{
+  const entry={id:'trip',kind:'event',title:'Reise',category:'private',day:'2026-03-29',endDay:'2026-04-02',start:'17:00',end:'09:00'};
+  function html(day,mode='month'){return calendarWorkspaceHTML([],{offset:calendarOffsetFor(day),selectedDay:day,mode,planner:{entries:[entry]}});}
+  const timeline=day=>html(day).split('class="schedule-day-list"')[1];
+  assert.match(timeline('2026-03-29'),/17:00[\s\S]*Reise/);
+  assert.match(timeline('2026-04-01'),/Ganztägig[\s\S]*Reise/);
+  assert.match(timeline('2026-04-02'),/Bis 09:00[\s\S]*Reise/);
+  assert.doesNotMatch(timeline('2026-04-03'),/Reise/);
+  assert.match(html('2026-04-01','agenda'),/1 Eintrag/);
+  const briefing=dailyBriefing([],{entries:[entry],tasks:[],undated:0},'2026-04-01');
+  assert.equal(briefing.entryCount,1);
+  assert.deepEqual(briefing.next,[{title:'Reise',start:'Ganztägig'}]);
 });

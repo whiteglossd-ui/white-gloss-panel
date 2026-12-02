@@ -1,4 +1,4 @@
-import {calendarMonthFirst,calendarToday,calendarWorkspaceHTML,plannerCategories} from './calendar-ui.js';
+import {calendarMonthFirst,calendarToday,calendarWorkspaceHTML,plannerCategories,plannerEntryOnDay} from './calendar-ui.js';
 
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const berlinDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'});
@@ -17,11 +17,11 @@ export function dailyBriefing(orders,data,today=calendarToday()){
   const jobs=orders.filter(order=>order.appointment?.start&&!closed.includes(order.status)&&
     (order.appointment.confirmation||['Termin verbindlich','In Arbeit'].includes(order.status))&&
     berlinDay.format(new Date(order.appointment.start))===today);
-  const appointments=data.entries.filter(entry=>entry.day===today&&entry.kind==='event'&&!jobs.some(order=>entry.orderId===order.id));
+  const appointments=data.entries.filter(entry=>entry.kind==='event'&&!jobs.some(order=>entry.orderId===order.id)).map(entry=>plannerEntryOnDay(entry,today)).filter(Boolean);
   const tasks=data.tasks.filter(task=>task.day===today&&!task.done);
   const localTime=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
   const next=[...jobs.map(order=>({title:[order.wg,order.source?.name].filter(Boolean).join(' · '),start:localTime.format(new Date(order.appointment.start))})),...appointments,...tasks]
-    .sort((a,b)=>(a.start??'99:99').localeCompare(b.start??'99:99')).slice(0,3).map(({title,start})=>({title,start}));
+    .sort((a,b)=>(a.start??'99:99').localeCompare(b.start??'99:99')).slice(0,3).map(({title,start,end,rangeLabel})=>({title,start:start??(rangeLabel?(end?'Bis '+end:'Ganztägig'):start)}));
   return {orderCount:jobs.length,entryCount:appointments.length,taskCount:tasks.length,undated:data.undated,next};
 }
 function briefingHTML(orders,data,today){
@@ -67,7 +67,7 @@ export function mountDayPlanner(root,{api,orders,options,briefing=false,linkedOr
     box.innerHTML=`<div class="modalhead"><h2>${title}</h2><button type="button" data-planner-close aria-label="Schließen">×</button></div><form><div class="modalbody">
       ${task?'':`<div class="grid2"><label>Kategorie<select name="category">${Object.entries(plannerCategories).map(([id,label])=>`<option value="${id}"${id===item?.category?' selected':''}>${label}</option>`).join('')}</select></label><label>Art<select name="kind"><option value="event">Termin / Zeitblock</option><option value="note"${item?.kind==='note'?' selected':''}>Notiz</option></select></label></div>`}
       <label>Titel<input name="title" value="${esc(item?.title)}" required maxlength="200"></label>
-      <label>Tag<input type="date" name="day" required value="${esc(date)}"></label>
+      ${task?`<label>Tag<input type="date" name="day" required value="${esc(date)}"></label>`:`<div class="grid2"><label>Startdatum<input type="date" name="day" required value="${esc(date)}"></label><label>Enddatum (optional)<input type="date" name="endDay" aria-describedby="planner-end-day-hint" min="${esc(date)}" value="${esc(item?.endDay&&item.endDay!==date?item.endDay:'')}"></label></div><p id="planner-end-day-hint" class="hint">Das Enddatum zählt mit. Die Uhrzeiten gelten für den ersten und letzten Tag. Für einen eintägigen Eintrag lass das Enddatum leer.</p>`}
       <div class="grid2"><label>${task?'Uhrzeit':'Von'}<input type="time" name="start" value="${esc(item?.start)}"></label>${task?'':`<label>Bis<input type="time" name="end" value="${esc(item?.end)}"></label>`}</div>
       ${!task||!existing||item?.orderId?`<label data-planner-order-field>Auftrag verknüpfen<select name="orderId"><option value="">Kein Auftrag</option>${orderOptions}</select></label>`:''}
       <label>Notiz<textarea name="note" rows="3" maxlength="4000">${esc(item?.note)}</textarea></label>
@@ -79,6 +79,7 @@ export function mountDayPlanner(root,{api,orders,options,briefing=false,linkedOr
     let busy=false,confirmDelete=false;
     const showOrder=()=>{if(!task){fields.orderId.disabled=fields.category.value!=='work';box.querySelector('[data-planner-order-field]').hidden=fields.orderId.disabled;}};
     showOrder();fields.category?.addEventListener('change',showOrder);
+    if(!task)fields.day.addEventListener('input',()=>{fields.endDay.min=fields.day.value;});
     box.addEventListener('close',()=>{box.remove();dialog=null;if(origin?.isConnected)origin.focus({preventScroll:true});});
     box.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
     async function save(path,payload){
@@ -97,9 +98,9 @@ export function mountDayPlanner(root,{api,orders,options,briefing=false,linkedOr
     }
     form.addEventListener('submit',event=>{
       event.preventDefault();event.stopPropagation();
-      const values=Object.fromEntries(new FormData(form)),{day,title,start,note,orderId,category,kind,end}=values;
+      const values=Object.fromEntries(new FormData(form)),{day,endDay,title,start,note,orderId,category,kind,end}=values;
       if(task)return void save('mailbox/task',{id:item?.id,day,title,body:note,due:day,time:start||null,remind:fields.remind.checked,...(fields.orderId?{orderId:orderId||null}:{})});
-      void save('day-planner',{id:item?.id,day,title,start,end,note,category,kind,orderId});
+      void save('day-planner',{id:item?.id,day,endDay,title,start,end,note,category,kind,orderId});
     });
     box.addEventListener('click',event=>{
       if(event.target.closest('[data-planner-close]')&&!busy)box.close();

@@ -15,12 +15,25 @@ for(const width of [390,1440])test(`day planner on home: saved appointments, not
   const dialog=page.getByRole('dialog',{name:'Neuer Kalendereintrag'});
   await dialog.locator('select[name=category]').selectOption('bad-seven');
   await dialog.getByLabel('Titel',{exact:true}).fill('Bad Seven Planung');
+  const startDay=await dialog.locator('[name=day]').inputValue();
+  const after=new Date(startDay+'T12:00:00Z');after.setUTCDate(after.getUTCDate()+1);
+  const endDay=after.toISOString().slice(0,10);
+  await dialog.locator('[name=endDay]').fill(endDay);
   await dialog.getByLabel('Von',{exact:true}).fill('09:00');
   await dialog.getByLabel('Bis',{exact:true}).fill('10:30');
   await dialog.getByRole('textbox',{name:'Notiz',exact:true}).fill('Ausrüstung einpacken');
   await dialog.getByRole('button',{name:'Speichern',exact:true}).click();
   await timeline.getByText('Ausrüstung einpacken',{exact:true}).waitFor();
-  assert.equal(await planner.locator('.schedule-grid .planner-bad-seven').count(),1);
+  assert.equal(await planner.locator('.schedule-grid .planner-bad-seven').count(),2);
+  await planner.locator(`.schedule-date[data-day="${endDay}"]`).click();
+  await timeline.getByText('Bis 10:30',{exact:true}).waitFor();
+  await timeline.getByRole('button',{name:/Bad Seven Planung/}).click();
+  const edit=page.getByRole('dialog',{name:'Eintrag bearbeiten'});
+  assert.equal(await edit.locator('[name=day]').inputValue(),startDay);
+  assert.equal(await edit.locator('[name=endDay]').inputValue(),endDay);
+  await edit.getByRole('button',{name:'Schließen',exact:true}).last().click();
+  await planner.locator(`.schedule-date[data-day="${startDay}"]`).click();
+  await timeline.getByText('09:00',{exact:true}).waitFor();
 
   await timeline.getByRole('button',{name:'+ Aufgabe',exact:true}).click();
   const task=page.getByRole('dialog',{name:'Neue Aufgabe'});
