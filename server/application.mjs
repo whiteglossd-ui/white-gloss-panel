@@ -1,3 +1,4 @@
+import {paypalLinkSchema} from './paypal-link.mjs';
 import {mcpConfig,mcpSchema,mcpMaintenance} from './mcp-auth.mjs';
 import {handleMcp} from './mcp.mjs';
 import {orderMediaSchema,handleOrderMedia} from './order-media.mjs';
@@ -51,7 +52,7 @@ function errorResponse(message,status=500){return new Response(JSON.stringify({e
 export async function createApplication(env){
   const origin=new URL(env.PANEL_ORIGIN);if(origin.protocol!=='https:'||origin.origin!==env.PANEL_ORIGIN||origin.username||origin.password)throw Error('PANEL_ORIGIN muss ein eindeutiger HTTPS-Ursprung sein.');
   if(!/^[a-f0-9]{64}$/.test(env.OWNER_EMAIL_SHA256??''))throw Error('Betreiberidentität fehlt.');
-  await init(env);await orderMediaSchema(env);await authSchema(env);await calendarOAuthSchema(env);await providerSchema(env);await chatSchema(env);await portalSchema(env);await businessPortalSchema(env);await accountingSchema(env);await receiptIntakeSchema(env);await bankAccountingSchema(env);await advisorSchema(env);await bookkeepingSchema(env);await mailboxSchema(env);await assistantSchema(env);await requestReviewSchema(env);await documentOrganizationSchema(env);await cloudSchema(env);await agentSchema(env);await whatsappSchema(env);await pushSchema(env);await appointmentReminderSchema(env);
+  await init(env);await orderMediaSchema(env);await authSchema(env);await calendarOAuthSchema(env);await providerSchema(env);await paypalLinkSchema(env);await chatSchema(env);await portalSchema(env);await businessPortalSchema(env);await accountingSchema(env);await receiptIntakeSchema(env);await bankAccountingSchema(env);await advisorSchema(env);await bookkeepingSchema(env);await mailboxSchema(env);await assistantSchema(env);await requestReviewSchema(env);await documentOrganizationSchema(env);await cloudSchema(env);await agentSchema(env);await whatsappSchema(env);await pushSchema(env);await appointmentReminderSchema(env);
   if(mcpConfig(env))await mcpSchema(env);
   await customerAuthSchema(env);await websiteReceiptSchema(env);await withdrawalSchema(env);await agentDraftSchema(env);await calendarSourcesSchema(env);await kiAssistentSchema(env);await dayPlannerSchema(env);
   env.websiteReceipt=order=>ensureWebsiteReceipt(env,order);
@@ -205,7 +206,7 @@ export async function configureFromEnvironment(env){await init(env);const old=aw
 /** @returns {Promise<any>} */
 export async function applicationEnvironment(variables=process.env){const env={...variables,...await createStorage(variables.PANEL_DATA_DIR,variables.PANEL_ASSETS_DIR)};await configureFromEnvironment(env);return env;}
 export async function maintenance(env,now=Date.now()){
-  await providerSchema(env);const lease=digest(String(now)+crypto.randomUUID());const claimed=await env.DB.prepare("INSERT INTO runtime_locks(name,owner,expires_at) VALUES('maintenance',?,?) ON CONFLICT(name) DO UPDATE SET owner=excluded.owner,expires_at=excluded.expires_at WHERE runtime_locks.expires_at<?").bind(lease,now+30*60000,now).run();if(!claimed.meta.changes)return {skipped:true,ok:true,deliveryError:null};
+  await providerSchema(env);await paypalLinkSchema(env);const lease=digest(String(now)+crypto.randomUUID());const claimed=await env.DB.prepare("INSERT INTO runtime_locks(name,owner,expires_at) VALUES('maintenance',?,?) ON CONFLICT(name) DO UPDATE SET owner=excluded.owner,expires_at=excluded.expires_at WHERE runtime_locks.expires_at<?").bind(lease,now+30*60000,now).run();if(!claimed.meta.changes)return {skipped:true,ok:true,deliveryError:null};
   try{
     await agentMaintenance(env,now);
     if(mcpConfig(env)){await mcpSchema(env);await mcpMaintenance(env,now);}

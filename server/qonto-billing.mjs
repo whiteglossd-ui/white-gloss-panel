@@ -1,3 +1,4 @@
+import {payablePayPalLink} from '../src/paypal-link.mjs';
 import { randomUUID, randomBytes } from "node:crypto";
 import { configuration, settings, getOrder, saveOrder, claimJob } from "../src/worker.mjs";
 import { AppError, need, transition, paidCents, optionalTime } from "../src/domain.mjs";
@@ -711,6 +712,7 @@ export function invoiceMail(env, order, kind, today = berlinDay()) {
     links =
       (inv.url && inv.status === "unpaid" ? "\n\nRechnung online ansehen und bezahlen:\n" + inv.url : "") +
       (portal ? "\n\nIhr Kundenbereich mit allen Rechnungsdaten (Anmeldung mit E-Mail-Adresse und Passwort):\n" + portal : "") +
+      (portal && payablePayPalLink(order) ? "\nIm Kundenbereich steht für diese Rechnung auch PayPal zur Verfügung." : "") +
       (portal ? "\n\n" + access.hint : ""),
     signature =
       "\n\nWenn Sie eine Frage haben, antworten Sie einfach auf diese E-Mail.\n\nViele Grüße\n" +
@@ -731,7 +733,7 @@ export function invoiceMail(env, order, kind, today = berlinDay()) {
           " über " +
           total +
           ". Der Betrag wurde vollständig bezahlt" +
-          ({ Bar: " (bar)", Karte: " (Karte)", Überweisung: " (Überweisung)" }[inv.paymentMethod] ?? "") +
+          ({ Bar: " (bar)", Karte: " (Karte)", Überweisung: " (Überweisung)", PayPal: " (PayPal)" }[inv.paymentMethod] ?? "") +
           "; die Rechnung gilt zugleich als Quittung." +
           (portal ? "\n\nIhr Kundenbereich (Anmeldung mit E-Mail-Adresse und Passwort):\n" + portal : "") +
           (portal ? "\n\n" + access.hint : "") +
@@ -1097,6 +1099,7 @@ export async function invoiceInfo(env, order) {
     openCents: Math.max(0, inv.totalCents - paidCents(order)),
     pdfStored: Boolean(stored),
     portalUrl: env.PANEL_ORIGIN && await activeInvoiceToken(env, order) ? env.PANEL_ORIGIN + "/rechnung/" + inv.portalToken : null,
+    paypalUrl: payablePayPalLink(order),
     dunningApproved: config.dunningApproved === true,
     mailReady: config.emailVerified === true && config.sendApproved === true,
     paymentTermDays: PAYMENT_TERM_DAYS,
@@ -1136,6 +1139,7 @@ export function invoicePortalView(order, ownerPreview = false) {
     })),
     vat: VAT_OPTIONS[inv.vatBasisPoints]?.label ?? "",
     payment: { ...(inv.payment ?? {}), reference: inv.number },
+    paypalUrl: payablePayPalLink(order),
     payUrl: status === "open" || status === "overdue" ? (inv.url ?? null) : null,
     company: { name: COMPANY.name, owner: COMPANY.owner, street: COMPANY.street, city: COMPANY.city, phone: COMPANY.phone, email: COMPANY.email },
     ownerPreview,

@@ -7,10 +7,11 @@ export function readManualSelection(form){
   const f=form.elements;
   const euro=f.customPickupEuro.value.trim();return {packageId:f.packageId.value,classId:f.classId.value,extraIds:[...form.querySelectorAll('[name=extraIds]:checked:not(:disabled)')].map(e=>e.value),delivery:f.delivery.value,citySlug:f.citySlug.value,pickupKm:f.pickupKm.value,customPickupCents:euro?euroCents(euro):''};
 }
-export function manualCreateModal({synthetic,modal,customer=null,vehicles=[],quickBooking=false,desiredDate=''}){
+export function manualCreateModal({synthetic,modal,customer=null,vehicles=[],quickBooking=false,desiredDate='',onCustomerSearch=null,onCustomerLoad=null}){
   const c=customer??{},v=vehicles[0]??{};
   modal(synthetic?'Synthetischen Testauftrag anlegen':quickBooking?'Sofort buchen':'Neue manuelle Anfrage',`<form id="createform" data-quick-booking="${quickBooking}">
     <div class="sectiontitle">Kunde & Fahrzeug</div>
+    ${!customer&&onCustomerSearch?`<details class="sectiongap"><summary>Bestehenden Kunden auswählen</summary><label>Suche nach Name, E-Mail, Telefon oder Kennzeichen<input type="search" data-manual-customer-search></label><div data-manual-customer-results aria-live="polite"></div></details><input type="hidden" name="customerId" value=""><label data-manual-vehicles hidden>Gespeichertes Fahrzeug<select name="vehicleId"></select></label>`:''}
     ${customer?`<input type="hidden" name="customerId" value="${esc(c.id)}"><p class="notice blue">Kunde aus dem Kundenstamm: <strong>${esc(c.name||c.company||'Ohne Namen')}</strong></p>`:''}
     <div class="grid2">${field('Name','name','text',c.name??(synthetic?'Musterkunde':''))}${field('Firma','company','text',c.company??'')}${field('Telefon','phone','tel',c.phone??'')}${field('E-Mail','email','email',c.email??'')}</div>
     ${vehicles.length?`<label>Fahrzeug aus dem Kundenstamm<select name="vehicleId"><option value="">Neues Fahrzeug eingeben</option>${vehicles.map(x=>`<option value="${esc(x.id)}" ${x.id===v.id?'selected':''}>${esc([x.label,x.plate].filter(Boolean).join(' · ')||'Fahrzeug')}</option>`).join('')}</select></label>`:''}
@@ -29,8 +30,48 @@ export function manualCreateModal({synthetic,modal,customer=null,vehicles=[],qui
     ${synthetic?'<p class="hint">Testauftrag mit eigener TEST-Nummer. Kein Versand und keine Rechnungen.</p>':''}
     <div class="error" id="modal-error"></div><button class="primary" type="submit">${synthetic?'Testauftrag':quickBooking?'Auftrag':'Anfrage'} speichern${quickBooking?' und mit Preis & Termin fortfahren':''}</button></form>`);
   const form=document.getElementById('createform');
+  let availableVehicles=vehicles;
+  const search=form.querySelector('[data-manual-customer-search]'),results=form.querySelector('[data-manual-customer-results]');
+  let searchVersion=0,searchTimer;
+  search?.addEventListener('input',()=>{
+    clearTimeout(searchTimer);const term=search.value.trim(),version=++searchVersion;
+    if(term.length<2){results.textContent='Mindestens zwei Zeichen eingeben.';return;}
+    searchTimer=setTimeout(async()=>{
+      try{
+        const matches=await onCustomerSearch(term);
+        if(!form.isConnected||version!==searchVersion)return;
+        results.replaceChildren();
+        const pick=(label,id)=>{
+          const button=document.createElement('button');button.type='button';button.className='smallbtn';button.textContent=label;
+          button.addEventListener('click',async()=>{
+            const selection=++searchVersion;button.disabled=true;const submit=form.querySelector('button[type=submit]');submit.disabled=true;
+            try{
+              const entry=id?await onCustomerLoad(id):{customer:{},vehicles:[]};
+              if(!form.isConnected||selection!==searchVersion)return;
+              const f=form.elements;f.customerId.value=entry.customer.id??'';
+              for(const key of ['name','company','phone','email','address','city']){f[key].value=entry.customer[key]??'';if(!['address','city'].includes(key))f[key].readOnly=Boolean(id);}
+              f.reviewConsent.checked=entry.customer.reviewConsent===true;
+              availableVehicles=entry.vehicles??[];
+              const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Neues Fahrzeug';
+              f.vehicleId.replaceChildren(placeholder);
+              for(const vehicle of availableVehicles){const opt=document.createElement('option');opt.value=vehicle.id;opt.textContent=[vehicle.label,vehicle.plate].filter(Boolean).join(' · ');f.vehicleId.append(opt);}
+              f.vehicleId.closest('label').hidden=!availableVehicles.length;
+              f.vehicleId.value=availableVehicles.length===1?availableVehicles[0].id:'';
+              f.vehicleId.dispatchEvent(new window.Event('change'));
+              search.value='';
+              results.textContent=id?'Kundendaten übernommen. Leistungen und Termin bleiben unverändert.':'Neuer Kunde. Bitte Daten einmal eingeben.';
+              if(id)pick('Auswahl aufheben',null);
+            }catch(error){results.textContent=error.message;}finally{button.disabled=false;if(selection===searchVersion||form.isConnected)submit.disabled=false;}
+          });
+          results.append(button);
+        };
+        for(const entry of matches.slice(0,8))pick([entry.name||entry.company,entry.email||entry.phone].filter(Boolean).join(' · ')||'Kunde',entry.id);
+        if(!matches.length)results.textContent='Kein passender Kunde gefunden.';
+      }catch(error){if(form.isConnected&&version===searchVersion)results.textContent=error.message;}
+    },220);
+  });
   // The class follows the chosen vehicle from the customer master so its quote uses the right price.
-  form.elements.vehicleId?.addEventListener('change',event=>{const chosen=vehicles.find(x=>x.id===event.target.value);if(chosen?.classId)form.elements.classId.value=chosen.classId;updateManualQuote(form);});
+  form.elements.vehicleId?.addEventListener('change',event=>{const chosen=availableVehicles.find(x=>x.id===event.target.value);if(chosen){form.elements.vehicle.value=chosen.label??'';form.elements.plate.value=chosen.plate??'';}else{form.elements.vehicle.value='';form.elements.plate.value='';}if(chosen?.classId)form.elements.classId.value=chosen.classId;updateManualQuote(form);});
   form.addEventListener('change',()=>updateManualQuote(form));
   form.addEventListener('input',event=>{if(['pickupKm','customPickupEuro'].includes(event.target.name))updateManualQuote(form);});
   updateManualQuote(form);

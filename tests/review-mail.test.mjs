@@ -61,3 +61,23 @@ for(const value of ['', 'http://example.invalid/review','javascript:alert(1)','h
 test('missing sending approval blocks review without creating a job or resetting customer consent',async t=>{
   const f=await fixture(t),sent=mockSend(t);await setting(f.env,'sendApproved',false);assert.equal((await f.send()).status,409);assert.equal((await getOrder(f.env,f.id)).source.reviewConsent,true);assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM jobs').first()).n,0);assert.equal(sent.length,0);
 });
+
+test('a confirmed invoice-specific PayPal link does not mark the invoice paid or contact a provider',async t=>{
+  const invoice={provider:'qonto',id:'sandbox-invoice',number:'WG-REVIEW-TEST',status:'unpaid',mode:'invoice',issueDate:'2026-01-01',totalCents:11900};
+  const f=await fixture(t,{invoice}),received=[];
+  t.mock.method(globalThis,'fetch',async()=>{received.push(true);throw Error('No external call expected');});
+  const action=(input,version=1)=>f.call('/api/action',{id:f.id,version,action:'invoicePayPalLink',input});
+  const url='https://www.paypal.com/ncp/payment/SANDBOX123';
+  assert.equal((await action({url:'https://paypal.com.example.invalid/ncp/payment/SANDBOX123',amountCents:11900,confirmed:true})).status,400);
+  assert.equal((await action({url,amountCents:9900,confirmed:true})).status,409);
+  assert.equal((await action({url,amountCents:11900,confirmed:false})).status,409);
+  const added=await action({url,amountCents:11900,confirmed:true});
+  assert.equal(added.status,200,await added.clone().text());
+  const view=await f.view();
+  assert.equal(view.invoiceInfo.paypalUrl,url);
+  assert.equal(view.invoice.status,'unpaid');
+  assert.deepEqual(view.payments,[]);
+  assert.equal(received.length,0);
+  assert.equal((await action({remove:true},view.version)).status,200);
+  assert.equal((await f.view()).invoiceInfo.paypalUrl,null);
+});
