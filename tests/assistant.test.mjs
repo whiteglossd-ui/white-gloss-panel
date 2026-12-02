@@ -111,3 +111,36 @@ test('gemini reads one pdf receipt and other chat providers still refuse it',asy
     await assert.rejects(()=>completeAssistant({},{provider:'xai',mode:'chat',base:'https://api.x.ai/v1',apiKey:'x'},payload),/OpenAI oder Google Gemini/);
   }finally{globalThis.fetch=original;}
 });
+
+test('request preview is owner-only and only confirmed review sends scoped evidence, then appears in briefing',async t=>{
+  const calls=[];
+  const f=await fixture(t,{async check(){},async analyze(config,payload){
+    calls.push(payload);
+    return providerResult({observations:['Feine Spuren an der Tür'],missing:['Foto vom Kofferraum fehlt'],uncertainties:['Licht ist schwach'],packageId:'premium',reason:'Innen und außen gewünscht.',draft:'Hallo, kannst du mir noch ein Foto vom Kofferraum schicken?'});
+  }});
+  await settings(f);
+  const id=randomUUID(),other=randomUUID(),photo=randomUUID(),at=new Date().toISOString();
+  const data={id,wg:'WG-000010',version:1,status:'Preise prüfen',synthetic:false,source:{name:'Nicht übertragen',email:'private@example.invalid',vehicle:'BMW',package:'premium',note:'Innen und außen'},notes:[],payments:[]};
+  const seed=f.env.DB.prepare('INSERT INTO orders(id,wg,status,data,updated_at,actor,action,synthetic) VALUES(?,?,?,?,?,?,?,0)');
+  await seed.bind(id,data.wg,data.status,JSON.stringify(data),at,'test','fixture').run();
+  await seed.bind(other,'WG-000011',data.status,JSON.stringify({...data,id:other}),at,'test','fixture').run();
+  const image=Buffer.from('synthetic image');
+  await f.env.DB.prepare('INSERT INTO assets VALUES(?,?,?,?,?,?,?)').bind(photo,id,'booking','image/jpeg',sha256(image),image.length,at).run();
+  f.files.set(photo,{body:image});
+  const path='/api/request-review?order='+id;
+  assert.equal((await f.call(path,undefined,'customer')).status,403);
+  const initial=await (await f.call(path)).json();
+  assert.equal(initial.checklist.photoCount,1);assert.deepEqual(initial.photos,[photo]);assert.equal(initial.review,null);assert.equal(calls.length,0);
+  assert.equal((await f.call(path,{provider:'openai'})).status,400);
+  assert.equal((await f.call(path,{provider:'gemini',revision:initial.provider.revision,confirmed:true})).status,409);
+  const result=await f.call(path,{provider:'openai',revision:initial.provider.revision,confirmed:true});assert.equal(result.status,200,await result.clone().text());
+  const {review}=await result.json();assert.equal(review.photosAnalyzed,1);assert.equal(review.packageId,'premium');
+  assert.equal(calls.length,1);assert.equal(calls[0].store,false);
+  assert.ok(calls[0].input[0].content.some(part=>part.type==='input_image'));
+  assert.doesNotMatch(JSON.stringify(calls[0]),/private@example.invalid|Nicht übertragen/);
+  const brief=await (await f.call('/api/request-review/briefing')).json();
+  assert.deepEqual(brief.items.find(item=>item.orderId===id),{orderId:id,wg:data.wg,vehicle:'BMW',next:'Foto vom Kofferraum fehlt',draftReady:true});
+  assert.equal((await f.env.DB.prepare('SELECT data FROM orders WHERE id=?').bind(id).first()).data,JSON.stringify(data));
+  await f.env.DB.prepare('UPDATE orders SET version=2 WHERE id=?').bind(id).run();
+  assert.equal((await (await f.call(path)).json()).review,null);
+});

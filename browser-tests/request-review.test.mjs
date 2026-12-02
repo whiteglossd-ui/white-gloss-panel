@@ -1,0 +1,18 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {browserFixture,origin} from './harness.mjs';
+
+for(const width of [390,1440])test(`request checklist opens from the morning briefing at ${width}px`,async t=>{
+  const f=await browserFixture(t,{viewport:{width,height:900}});
+  await f.seedOrder({status:'Preise prüfen'});
+  await f.page.goto(origin+'/#overview');
+  const briefing=f.page.locator('.planner-briefing');
+  const next=briefing.getByRole('button',{name:/Fahrzeugfotos nachfragen/});
+  await next.click();
+  const review=f.page.locator('#request-review');
+  await review.getByRole('heading',{name:'Anfrage vorprüfen'}).waitFor();
+  await review.getByText('Fahrzeugfotos nachfragen',{exact:true}).waitFor();
+  assert.ok(await f.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  assert.equal(f.requests.some(request=>request.path.startsWith('/api/request-review')&&request.method==='POST'),false);
+  assert.deepEqual(f.errors,[]);
+});
