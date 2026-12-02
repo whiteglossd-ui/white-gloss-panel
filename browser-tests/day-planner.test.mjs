@@ -17,7 +17,7 @@ for(const width of [390,1440])test(`day planner on home: saved appointments, not
   await dialog.getByLabel('Titel').fill('Bad Seven Planung');
   await dialog.getByLabel('Von',{exact:true}).fill('09:00');
   await dialog.getByLabel('Bis',{exact:true}).fill('10:30');
-  await dialog.getByLabel('Notiz').fill('Ausrüstung einpacken');
+  await dialog.getByRole('textbox',{name:'Notiz',exact:true}).fill('Ausrüstung einpacken');
   await dialog.getByRole('button',{name:'Speichern',exact:true}).click();
   await timeline.getByText('Ausrüstung einpacken',{exact:true}).waitFor();
   assert.equal(await planner.locator('.schedule-grid .planner-bad-seven').count(),1);
