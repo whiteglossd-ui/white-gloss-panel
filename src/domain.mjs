@@ -191,7 +191,7 @@ export function transition(order,action,input,now=new Date().toISOString(),role=
   else if(action==='payment') {
     const amount=cents(input.amountCents); need(amount>0,'Zahlungsbetrag muss positiv sein.');
     const at=input.at?optionalTime(input.at):now;need(Date.parse(at)<=Date.parse(now)+86400000,'Zahlungszeitpunkt liegt in der Zukunft.');
-    const method=text(input.method,40)||'Überweisung';need(['Überweisung','Karte','Bar'].includes(method),'Zahlungsart ist ungültig.');
+    const method=text(input.method,40)||'Überweisung';need(['Überweisung','Karte','Bar','PayPal'].includes(method),'Zahlungsart ist ungültig.');
     const payment={id:crypto.randomUUID(),amountCents:amount,at,method,receipt:text(input.receipt,100)||null,cashConfirmed:input.cashConfirmed===true,note:text(input.note,500)};
     o.payments=[...(o.payments??[]),payment];
     need(input.allowOverpayment===true||!Number.isSafeInteger(billedTotalCents(o))||paidCents(o)<=billedTotalCents(o),'Zahlung überschreitet den Rechnungsbetrag bzw. vereinbarten Festpreis. Bitte Betrag prüfen oder Überzahlung ausdrücklich bestätigen.',409);
@@ -201,7 +201,7 @@ export function transition(order,action,input,now=new Date().toISOString(),role=
     const payments=o.payments??[];const index=input.id?payments.findIndex(p=>p.id===input.id):Number(input.index);need(Number.isInteger(index)&&payments[index],'Zahlung nicht gefunden.',404);
     const old=payments[index],{history:previous=[],...snapshot}=old,next={...old,history:[...previous,{...snapshot,changedAt:now}]};
     if(input.cancelled===true)next.cancelledAt=now;
-    else{if(input.amountCents!==undefined){next.amountCents=cents(input.amountCents);need(next.amountCents>0,'Zahlungsbetrag muss positiv sein.');}if(input.at){next.at=optionalTime(input.at);need(Date.parse(next.at)<=Date.parse(now)+86400000,'Zahlungszeitpunkt liegt in der Zukunft.');}if(input.method!==undefined){next.method=text(input.method,40);need(['Überweisung','Karte','Bar'].includes(next.method),'Zahlungsart ist ungültig.');}if(input.note!==undefined)next.note=text(input.note,500);if(input.reactivate===true)delete next.cancelledAt;}
+    else{if(input.amountCents!==undefined){next.amountCents=cents(input.amountCents);need(next.amountCents>0,'Zahlungsbetrag muss positiv sein.');}if(input.at){next.at=optionalTime(input.at);need(Date.parse(next.at)<=Date.parse(now)+86400000,'Zahlungszeitpunkt liegt in der Zukunft.');}if(input.method!==undefined){next.method=text(input.method,40);need(['Überweisung','Karte','Bar','PayPal'].includes(next.method),'Zahlungsart ist ungültig.');}if(input.note!==undefined)next.note=text(input.note,500);if(input.reactivate===true)delete next.cancelledAt;}
     o.payments=payments.map((p,i)=>i===index?next:p);
     need(input.allowOverpayment===true||!Number.isSafeInteger(billedTotalCents(o))||paidCents(o)<=billedTotalCents(o)||paidCents(o)<=paidCents(order),'Korrektur überschreitet den Rechnungsbetrag bzw. vereinbarten Festpreis. Bitte Betrag prüfen oder Überzahlung ausdrücklich bestätigen.',409);settle(o);
   }

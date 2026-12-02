@@ -9,6 +9,7 @@ import {bookingPhotos,syncBookingPhotos,bookingPhotoSchema} from './booking-phot
 import {protocolMailSchema,protocolQueueStatements,deliverProtocol,pendingProtocolMails,protocolDownload} from './protocol-mail.mjs';
 import {recordOperationIssue,assertRecordOperation,assertCurrentRecordOperation} from '../src/record-compat.mjs';
 import {checkMailDelivery} from './mail-delivery-status.mjs';
+import {savePayPalLink} from './paypal-link.mjs';
 import {reviewMailInfo,sendReviewMail} from './review-mail.mjs';
 export async function providerSchema(env){await bookingPhotoSchema(env);await protocolMailSchema(env);await qontoSchema(env);await env.DB.prepare('CREATE TABLE IF NOT EXISTS runtime_locks(name TEXT PRIMARY KEY,owner TEXT NOT NULL,expires_at INTEGER NOT NULL)').run();}
 /** @param {RequestInit & {beforeSend?:()=>void}} options */
@@ -148,6 +149,7 @@ export const providerOperations={
   async action(env,order,action,input){assertRecordOperation(order,action==='calendarSync'&&order.status==='Storniert'?'calendarCancel':action);if(action==='portalInvite')return sendPortalInvite(env,order);if(action==='sendOffer')return sendOffer(env,order);if(action==='offerFollowUp')return sendOfferFollowUp(env,order);if(action==='sendDocument')return sendDocument(env,order,input);if(action==='calendarSync')return order.status==='Storniert'?cancelCalendar(env,order):syncCalendar(env,order);if(action==='reconcile')return reconcile(env,order);
     // Qonto-Abrechnung: Antwort enthält die vollständige Auftragsansicht und eine Versandmeldung.
     const withDetail=async(saved,message)=>({...(await orderDetail(env,saved.id)),...(message?{invoiceMessage:message}:{})});
+    if(action==='invoicePayPalLink')return withDetail(await savePayPalLink(env,order,input),'PayPal-Einstellung gespeichert. Es wurde nichts versendet.');
     if(action==='invoiceDraft')return withDetail(await saveInvoiceDraft(env,order,input),'Rechnungsentwurf gespeichert. Noch keine Rechnung ausgestellt oder versendet.');
     if(action==='invoice'){const result=await qontoInvoice(env,order,input);return withDetail(result.order,result.delivery?.message??null);}
     if(action==='invoiceSync')return withDetail(await syncQontoInvoice(env,order),'Zahlstatus mit Qonto abgeglichen.');

@@ -509,7 +509,7 @@ export function eligibleForInvoice(order, input) {
       409,
     );
   if (input.mode === "paid") {
-    need(["Bar", "Karte", "Überweisung"].includes(input.paymentMethod), "Bitte die Zahlungsart auswählen.");
+    need(["Bar", "Karte", "Überweisung", "PayPal"].includes(input.paymentMethod), "Bitte die Zahlungsart auswählen.");
     need(validDay(input.paidAt) && input.paidAt <= berlinDay(), "Zahlungsdatum muss ein gültiger Tag bis heute sein.");
   }
   invoiceLines(order);
@@ -535,7 +535,7 @@ export function invoiceTexts(order, input, issueDate, dueDate, number = invoiceN
         total +
         " wurde am " +
         germanDay(input.paidAt) +
-        ({ Bar: " in bar", Karte: " per Kartenzahlung", Überweisung: " per Überweisung" }[input.paymentMethod] ?? "") +
+        ({ Bar: " in bar", Karte: " per Kartenzahlung", Überweisung: " per Überweisung", PayPal: " per PayPal" }[input.paymentMethod] ?? "") +
         " vollständig bezahlt. Diese Rechnung gilt zugleich als Quittung." +
         tax +
         " Vielen Dank!"
