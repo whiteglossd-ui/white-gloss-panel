@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes,randomUUID,createHash} from 'node:crypto';
+import {crc32,deflateSync} from 'node:zlib';
 import {PanelDatabase} from '../server/storage.mjs';
 import {createApplication} from '../server/application.mjs';
 import {digest} from '../server/auth.mjs';
@@ -13,10 +14,11 @@ async function fixture(t,adapter){
   const files=new Map(),env={PANEL_ORIGIN:origin,OWNER_EMAIL_SHA256:digest(owner),CONFIG_KEY:Buffer.alloc(32,9).toString('base64'),DB:new PanelDatabase(':memory:'),BUCKET:{async put(id,body,options){files.set(id,{body:new Uint8Array(body),httpMetadata:options?.httpMetadata??{}});},async get(id){return files.get(id)??null;},async delete(id){files.delete(id);}},ASSETS:{fetch:async()=>new Response('asset')},ASSISTANT_ADAPTERS:adapter};
   t.after(()=>env.DB.close());const app=await createApplication(env),raw=randomBytes(32).toString('hex');await env.DB.prepare('INSERT INTO auth_sessions VALUES(?,?,?,?)').bind(digest(raw),owner,Date.now()+3600000,Date.now()).run();
   const customerRaw=randomBytes(32).toString('hex');await env.DB.prepare('INSERT INTO auth_sessions VALUES(?,?,?,?)').bind(digest(customerRaw),'customer@example.invalid',Date.now()+3600000,Date.now()).run();
-  const call=(path,body,role='owner')=>app.fetch(new Request(origin+path,{method:body===undefined?'GET':'POST',headers:{origin,cookie:'__Host-wg-session='+(role==='owner'?raw:customerRaw),...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)}));
-  return {env,app,call,files};
+  const as=(path,role='owner',init={})=>app.fetch(new Request(origin+path,{...init,headers:{origin,cookie:'__Host-wg-session='+(role==='owner'?raw:customerRaw),...init.headers}}));
+  const call=(path,body,role='owner')=>as(path,role,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  return {env,app,as,call,files};
 }
-async function settings(f){const response=await f.call('/api/assistant/settings',{apiKey:'synthetic-assistant-secret',model:'synthetic-vision',dataApproved:true});assert.equal(response.status,200,await response.text());assert.equal((await f.call('/api/assistant/check',{})).status,200);}
+async function settings(f,options={}){const response=await f.call('/api/assistant/settings',{apiKey:'synthetic-assistant-secret',model:'synthetic-vision',dataApproved:true,...options});assert.equal(response.status,200,await response.text());assert.equal((await f.call('/api/assistant/check',{})).status,200);}
 async function receipt(f){const id=randomUUID(),at=new Date().toISOString();await f.files.set(id,{body:pdf,httpMetadata:{contentType:'application/pdf'}});await f.env.DB.prepare('INSERT INTO accounting_documents VALUES(?,?,?,?,?,?,?,?)').bind(id,0,'Lieferant.pdf','application/pdf',sha256(pdf),pdf.length,at,'PANEL').run();return id;}
 
 test('assistant credentials stay encrypted and connection check sends no customer content',async t=>{
@@ -119,28 +121,191 @@ test('request preview is owner-only and only confirmed review sends scoped evide
     return providerResult({observations:['Feine Spuren an der Tür'],missing:['Foto vom Kofferraum fehlt'],uncertainties:['Licht ist schwach'],packageId:'premium',reason:'Innen und außen gewünscht.',draft:'Hallo, kannst du mir noch ein Foto vom Kofferraum schicken?'});
   }});
   await settings(f);
-  const id=randomUUID(),other=randomUUID(),photo=randomUUID(),at=new Date().toISOString();
-  const data={id,wg:'WG-000010',version:1,status:'Preise prüfen',synthetic:false,source:{name:'Nicht übertragen',email:'private@example.invalid',vehicle:'BMW',package:'premium',note:'Innen und außen'},notes:[],payments:[]};
+  const id=randomUUID(),other=randomUUID(),photo=randomUUID(),legacy=randomUUID(),at=new Date().toISOString();
+  const data={id,wg:'WG-000010',version:1,status:'Preise prüfen',synthetic:false,source:{
+    name:'Nicht übertragen',email:'private@example.invalid',phone:'privater Anrufkontakt',address:'private Abholadresse',
+    vehicle:'BMW',package:'premium',note:'Innen und außen',
+    extras:['Geruchsbehandlung mit Ozon','motor',' Historische Sonderleistung ','', {email:'private@example.invalid'}],
+    extraIds:['ozon','felgen','ozon',null],raw:{internal:'private Rohdaten'},catalogQuote:{amountCents:99900}
+  },notes:[],payments:[]};
   const seed=f.env.DB.prepare('INSERT INTO orders(id,wg,status,data,updated_at,actor,action,synthetic) VALUES(?,?,?,?,?,?,?,0)');
   await seed.bind(id,data.wg,data.status,JSON.stringify(data),at,'test','fixture').run();
   await seed.bind(other,'WG-000011',data.status,JSON.stringify({...data,id:other}),at,'test','fixture').run();
   const image=Buffer.from('synthetic image');
-  await f.env.DB.prepare('INSERT INTO assets VALUES(?,?,?,?,?,?,?)').bind(photo,id,'booking','image/jpeg',sha256(image),image.length,at).run();
-  f.files.set(photo,{body:image});
+  for(const [assetId,kind] of [[photo,'booking'],[legacy,'photo']]){
+    await f.env.DB.prepare('INSERT INTO assets VALUES(?,?,?,?,?,?,?)').bind(assetId,id,kind,'image/jpeg',sha256(image),image.length,at).run();
+    f.files.set(assetId,{body:image});
+  }
   const path='/api/request-review?order='+id;
   assert.equal((await f.call(path,undefined,'customer')).status,403);
   const initial=await (await f.call(path)).json();
-  assert.equal(initial.checklist.photoCount,1);assert.deepEqual(initial.photos,[photo]);assert.equal(initial.review,null);assert.equal(calls.length,0);
+  assert.equal(initial.checklist.photoCount,2);assert.deepEqual(initial.photos,[photo,legacy]);assert.equal(initial.review,null);assert.equal(calls.length,0);
   assert.equal((await f.call(path,{provider:'openai'})).status,400);
   assert.equal((await f.call(path,{provider:'gemini',revision:initial.provider.revision,confirmed:true})).status,409);
-  const result=await f.call(path,{provider:'openai',revision:initial.provider.revision,confirmed:true});assert.equal(result.status,200,await result.clone().text());
-  const {review}=await result.json();assert.equal(review.photosAnalyzed,1);assert.equal(review.packageId,'premium');
+  const approved={provider:'openai',revision:initial.provider.revision,confirmed:true};
+  assert.equal((await f.call(path,{...approved,revision:'outdated'})).status,409);
+  assert.equal((await f.as(path,'owner',{method:'POST',headers:{origin:'https://other.example.invalid','Content-Type':'application/json'},body:JSON.stringify(approved)})).status,403);
+  await f.env.DB.prepare('UPDATE assistant_settings SET data_approved=0 WHERE id=1').run();
+  assert.equal((await f.call(path,approved)).status,409);
+  const {verified_at}=await f.env.DB.prepare('SELECT verified_at FROM assistant_settings WHERE id=1').first();
+  await f.env.DB.prepare('UPDATE assistant_settings SET data_approved=1,verified_at=NULL WHERE id=1').run();
+  assert.equal((await f.call(path,approved)).status,409);
+  await f.env.DB.prepare('UPDATE assistant_settings SET verified_at=? WHERE id=1').bind(verified_at).run();
+  assert.equal(calls.length,0);
+  const result=await f.call(path,approved);assert.equal(result.status,200,await result.clone().text());
+  const {review}=await result.json();assert.equal(review.photosAnalyzed,2);assert.equal(review.packageId,'premium');
   assert.equal(calls.length,1);assert.equal(calls[0].store,false);
-  assert.ok(calls[0].input[0].content.some(part=>part.type==='input_image'));
-  assert.doesNotMatch(JSON.stringify(calls[0]),/private@example.invalid|Nicht übertragen/);
+  assert.ok(calls[0].input[0].content.some(part=>part.type==='input_image'&&part.detail==='high'));
+  const evidence=JSON.parse(calls[0].input[0].content[0].text.split('\n').at(-1));
+  assert.deepEqual(evidence.inquiry,{vehicle:'BMW',requestedPackage:'premium',note:'Innen und außen',
+    extras:['Geruchsbehandlung mit Ozon','Motorraumreinigung','Historische Sonderleistung','Felgenreinigung und Versiegelung'],
+    extraIds:['ozon','felgen']});
+  assert.doesNotMatch(JSON.stringify(calls[0]),/private@example.invalid|Nicht übertragen|privater Anrufkontakt|private Abholadresse|private Rohdaten|99900/);
   const brief=await (await f.call('/api/request-review/briefing')).json();
   assert.deepEqual(brief.items.find(item=>item.orderId===id),{orderId:id,wg:data.wg,vehicle:'BMW',next:'Foto vom Kofferraum fehlt',draftReady:true});
   assert.equal((await f.env.DB.prepare('SELECT data FROM orders WHERE id=?').bind(id).first()).data,JSON.stringify(data));
   await f.env.DB.prepare('UPDATE orders SET version=2 WHERE id=?').bind(id).run();
   assert.equal((await (await f.call(path)).json()).review,null);
+});
+
+test('only inquiry gallery originals are shown, counted in briefing and sent after approval',async t=>{
+  const calls=[];
+  const f=await fixture(t,{async check(){},async analyze(_config,payload){
+    calls.push(payload);
+    return providerResult({observations:['Fahrzeug sichtbar'],missing:[],uncertainties:[],packageId:'',reason:'',draft:'Danke für die Fotos.'});
+  }});
+  await settings(f);
+  const at=new Date().toISOString();
+  async function seedOrder(wg,synthetic,source){
+    // All records are invented. The non-test lane is exercised only against the in-memory provider.
+    const data={id:randomUUID(),wg,version:1,status:'Preise prüfen',synthetic,source,notes:[],payments:[]};
+    await f.env.DB.prepare('INSERT INTO orders(id,wg,status,data,updated_at,actor,action,synthetic) VALUES(?,?,?,?,?,?,?,?)')
+      .bind(data.id,wg,data.status,JSON.stringify(data),at,'test','fixture',Number(synthetic)).run();
+    return data.id;
+  }
+  const id=await seedOrder('WG-000020',false,{email:'customer@example.invalid',vehicle:'Testwagen',extraIds:['ozon']});
+  const other=await seedOrder('WG-000021',false,{vehicle:'Testwagen B',extras:['Historische Zusatzleistung']});
+  const synthetic=await seedOrder('WG-TEST',true,{vehicle:'Testwagen C',extras:['Lederpflege']});
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC','base64');
+  const workPng=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNg+M8AAAICAQB7CYF4AAAAAElFTkSuQmCC','base64');
+  async function upload(order,stage,role,body=png){
+    const response=await f.as('/api/order-media/'+order+'?stage='+stage,role,{method:'POST',headers:{'Content-Type':'image/png'},body});
+    assert.equal(response.status,200,await response.clone().text());
+    return (await response.json()).id;
+  }
+  const inquiry=await upload(id,'inquiry','customer');
+  const work=await upload(id,'work','owner',workPng);
+  const foreign=await upload(other,'inquiry','owner');
+  await upload(synthetic,'return','owner',workPng);
+  const preview=await f.as('/api/order-media/'+id+'/'+inquiry+'?preview=true','customer',{method:'POST',headers:{'Content-Type':'image/png'},body:png});
+  assert.equal(preview.status,200,await preview.text());
+  const orphan=randomUUID();
+  await f.env.DB.prepare('INSERT INTO assets VALUES(?,?,?,?,?,?,?)').bind(orphan,id,'gallery','image/png',sha256(png),png.length,at).run();
+  f.files.set(orphan,{body:png});
+  const path='/api/request-review?order='+id;
+  const initial=await (await f.call(path)).json();
+  assert.deepEqual(initial.photos,[inquiry]);
+  assert.equal(initial.checklist.photoCount,1);
+  assert.deepEqual(initial.checklist.missing,[]);
+  assert.deepEqual((await (await f.call(path.replace(id,other))).json()).photos,[foreign]);
+  const briefPath='/api/request-review/briefing';
+  assert.equal((await f.call(briefPath,undefined,'customer')).status,403);
+  const brief=await (await f.call(briefPath)).json();
+  assert.deepEqual(brief.items.find(item=>item.orderId===id),{orderId:id,wg:'WG-000020',vehicle:'Testwagen',next:'Anfrage und Fotos prüfen',draftReady:false});
+  assert.equal(brief.items.some(item=>item.orderId===synthetic),false);
+  const testBrief=await (await f.call(briefPath+'?test=true')).json();
+  assert.deepEqual(testBrief.items.map(({orderId,next})=>[orderId,next]),[[synthetic,'Fahrzeugfotos nachfragen']]);
+  const approved={provider:initial.provider.id,revision:initial.provider.revision,confirmed:true};
+  assert.equal((await f.call('/api/request-review?test=true&order='+synthetic,approved)).status,409);
+  assert.equal((await f.call(path,approved,'customer')).status,403);
+  assert.equal(calls.length,0);
+
+  const reads=[];
+  let moveDuringRead=false;
+  const get=f.env.BUCKET.get.bind(f.env.BUCKET);
+  t.mock.method(f.env.BUCKET,'get',async assetId=>{
+    reads.push(assetId);
+    if(moveDuringRead&&assetId===inquiry)await f.env.DB.prepare("UPDATE order_media SET stage='work' WHERE asset_id=?").bind(assetId).run();
+    return get(assetId);
+  });
+  const result=await f.call(path,approved);
+  assert.equal(result.status,200,await result.clone().text());
+  assert.equal((await result.json()).review.photosAnalyzed,1);
+  assert.notEqual(work,inquiry);
+  assert.deepEqual(reads,[inquiry]);
+  const content=calls[0].input[0].content;
+  assert.deepEqual(content.slice(1).map(part=>part.image_url),['data:image/png;base64,'+png.toString('base64')]);
+  assert.deepEqual(JSON.parse(content[0].text.split('\n').at(-1)).inquiry,
+    {vehicle:'Testwagen',extras:['Geruchsbehandlung mit Ozon'],extraIds:['ozon']});
+  moveDuringRead=true;
+  assert.equal((await f.call(path,approved)).status,409);
+  assert.equal(calls.length,1);
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM jobs').first()).n,0);
+});
+
+test('request review transfers large originals unchanged within the provider photo budget',async t=>{
+  const calls=[];
+  const f=await fixture(t,{async check(){},async analyze(config,payload){
+    const images=payload.input[0].content.filter(part=>part.type==='input_image');
+    calls.push({provider:config.provider,store:payload.store,details:images.map(part=>part.detail),
+      hashes:images.map(part=>sha256(Buffer.from(part.image_url.split(',')[1],'base64')))});
+    return providerResult({observations:[],missing:[],uncertainties:[],packageId:'',reason:'',draft:''});
+  }});
+  function syntheticPng(width,height,compact=false){
+    const chunk=(type,data)=>{
+      const buffer=Buffer.alloc(data.length+12);
+      buffer.writeUInt32BE(data.length);buffer.write(type,4);data.copy(buffer,8);
+      buffer.writeUInt32BE(crc32(buffer.subarray(4,-4)),buffer.length-4);
+      return buffer;
+    };
+    const header=Buffer.alloc(13);header.writeUInt32BE(width);header.writeUInt32BE(height,4);
+    header[8]=compact?1:8;header[9]=compact?0:2;
+    const rowBytes=compact?Math.ceil(width/8):width*3;
+    return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',header),
+      chunk('IDAT',deflateSync(Buffer.alloc(height*(rowBytes+1)),{level:compact?6:0})),chunk('IEND',Buffer.alloc(0))]);
+  }
+  const large=syntheticPng(2500,1700),small=syntheticPng(1,1),oversizedDimensions=syntheticPng(8000,6000,true);
+  assert.ok(large.length>12000000&&large.length<14000000);
+  const id=randomUUID(),at='2026-12-03T13:00:00Z';
+  const data={id,wg:'WG-000030',version:1,status:'Preise prüfen',synthetic:false,source:{vehicle:'Testwagen'},notes:[],payments:[]};
+  await f.env.DB.prepare('INSERT INTO orders(id,wg,status,data,updated_at,actor,action,synthetic) VALUES(?,?,?,?,?,?,?,0)')
+    .bind(id,data.wg,data.status,JSON.stringify(data),at,'test','fixture').run();
+  const ids=[],images=[null,large,large,large,small,oversizedDimensions,small];
+  for(const [index,bytes] of images.entries()){
+    const assetId=randomUUID();ids.push(assetId);
+    await f.env.DB.prepare('INSERT INTO assets VALUES(?,?,?,?,?,?,?)')
+      .bind(assetId,id,'booking','image/png',bytes?sha256(bytes):'',bytes?.length??20000001,new Date(Date.parse(at)-index*1000).toISOString()).run();
+    if(bytes)f.files.set(assetId,{body:bytes});
+  }
+  const reads=[],get=f.env.BUCKET.get.bind(f.env.BUCKET);
+  t.mock.method(f.env.BUCKET,'get',async assetId=>{reads.push(assetId);return get(assetId);});
+  const path='/api/request-review?order='+id;
+  for(const [provider,model,maxBytesPerPhoto,maxTotalBytes,indexes,details] of [
+    ['openai','gpt-6-astra',20000000,32000000,[1,2,4,5],['original','original','original','high']],
+    ['xai','grok-4',20000000,24000000,[1,4,5,6],['high','high','high','high']],
+    ['gemini','gemini-2.5-flash',14000000,14000000,[1,4,5,6],['high','high','high','high']],
+    ['mistral','pixtral-large-latest',9000000,14000000,[4,5,6],['high','high','high']],
+    ['compatible','custom-vision',8000000,8000000,[4,5,6],['high','high','high']]
+  ]){
+    await settings(f,{provider,model,...(provider==='compatible'?{baseUrl:'https://ki.example.invalid'}:{})});
+    const initial=await (await f.call(path)).json();
+    assert.deepEqual(initial.provider.photoLimits,{maxPhotos:4,maxBytesPerPhoto,maxTotalBytes});
+    reads.length=0;
+    const response=await f.call(path,{provider,revision:initial.provider.revision,confirmed:true});
+    assert.equal(response.status,200,await response.clone().text());
+    assert.equal((await response.json()).review.photosAnalyzed,indexes.length);
+    assert.deepEqual(reads,indexes.map(index=>ids[index]));
+    assert.deepEqual(calls.at(-1),{provider,store:false,details,hashes:indexes.map(index=>sha256(images[index]))});
+  }
+});
+
+test('original detail reads JPEG and WebP dimensions and falls back on unreadable headers',async()=>{
+  const {requestPhotoDetail}=await import('../server/request-review-images.mjs');
+  const config={provider:'openai',model:'gpt-6-astra'};
+  const jpegHeader=Buffer.from('ffd8ffc0000b0806a409c401011100ffd9','hex');
+  const webpHeader=Buffer.from('524946461600000057454250565038580a00000000000000c30900a30600','hex');
+  for(const [bytes,mime] of [[jpegHeader,'image/jpeg'],[webpHeader,'image/webp']]){
+    assert.equal(requestPhotoDetail(config,bytes,mime),'original');
+    assert.equal(requestPhotoDetail(config,bytes.subarray(0,8),mime),'high');
+  }
 });
