@@ -45,3 +45,6 @@ html.kb-open .ki-fab{display:none}
 .ki-send{min-height:48px;font-weight:600}
 .ki-speak{display:flex;gap:8px;align-items:center;min-height:44px;font-size:14px}
 .ki-speak input{width:20px;height:20px}
+.ki-card details{padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius-s,8px);overflow-wrap:anywhere}
+.ki-card summary{min-height:44px;padding:10px 0;cursor:pointer;font-weight:600}
+.ki-card details button{min-height:44px}

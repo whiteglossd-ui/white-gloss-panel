@@ -251,6 +251,15 @@ function markFormsSaved(scope=document){for(const form of scope.querySelectorAll
 function hasUnsavedForms(scope=document){return Boolean(messagesView&&scope.contains($('#unified-inbox-root'))&&messagesView.hasPending())||Boolean(orderCommunication&&(scope===orderCommunication.element||scope.contains(orderCommunication.element))&&orderCommunication.hasPending())||[...scope.querySelectorAll?.('form')??[]].filter(form=>!form.closest('[data-order-communication]')).some(bookingFormDirty);}
 const formObserver=new window.MutationObserver(records=>{for(const record of records)for(const node of record.addedNodes){if(node.nodeType!==1)continue;for(const form of node.matches('form')?[node]:node.querySelectorAll('form'))if(!bookingFormStates.has(form))markFormsSaved(form.parentElement??form);}});
 for(const id of ['app','modal']){const root=document.getElementById(id);if(root)formObserver.observe(root,{childList:true,subtree:true});}
+function showQuickEntry(initialCommand,closeAssistant){
+  if(!confirmDiscard())return;
+  closeAssistant?.();
+  const entryArea=synthetic,entryContext=location.hash;
+  openQuickEntry({synthetic:entryArea,initialCommand,onCatalog:()=>{selected=null;view='prices';go('#prices');render();},onSaved:({kind})=>{
+    if(entryArea===synthetic&&entryContext===location.hash){selected=null;view='mailbox';mailboxSection=kind==='task'?'tasks':'notes';mobileTasks=kind==='task';go('#mailbox');render();}
+    toast(kind==='task'?'Aufgabe gespeichert.':'Notiz gespeichert.');
+  }});
+}
 function confirmDiscard(scope=document){if(messagesView&&scope.contains($('#unified-inbox-root'))&&messagesView.hasSending()){toast('Die Nachricht wird gerade gespeichert. Bitte kurz warten.',{error:true});return false;}if(orderCommunication&&(scope===orderCommunication.element||scope.contains(orderCommunication.element))&&orderCommunication.hasSending()){toast('Eine Nachricht wird gerade gespeichert. Bitte kurz warten und anschließend erneut versuchen.',{error:true});return false;}return !hasUnsavedForms(scope)||window.confirm('Es gibt ungespeicherte Änderungen. Wirklich verwerfen und fortfahren?');}
 function closeModal(){const m=$('#modal');if(!m.open||confirmDiscard(m))m.close();}
 function modal(title,content,footer=''){const m=$('#modal');m.innerHTML=`<div class="modalhead"><h2>${title}</h2><button data-click="close" aria-label="Schließen">×</button></div><div class="modalbody">${content}</div>${footer?`<div class="modalfooter">${footer}</div>`:''}`;if(!m.open)m.showModal();enableSheet(m,{canClose:()=>confirmDiscard(m)});markFormsSaved(m);return m;}
@@ -291,7 +300,7 @@ document.addEventListener('click',async e=>{if(isOffer||isDocument||isInvoicePag
   if(systemCheck){systemCheck.disabled=true;try{const r=await api('check',{kind:systemCheck.dataset.systemCheck});toast(r.message);await refresh();}catch(error){await refresh().catch(()=>{});throw error;}finally{systemCheck.disabled=false;}return;}
   if(check){$('#settings-error').textContent='';const form=$('#settingsform');const data=formData(form);const fields={website:['hubKey'],email:['resendKey','sender','reviewUrl'],calendar:['calendarProvider','calendarId','calendarToken'],qonto:['qontoLogin','qontoKey']}[check.dataset.check];check.disabled=true;try{await api('settings',Object.fromEntries(fields.map(k=>[k,data[k]])));const r=await api('check',{kind:check.dataset.check});toast(r.message);state=await api('state');applyServicePrices(state.servicePrices?.prices);for(const key of fields)if(form.elements[key]?.type==='password')form.elements[key].value='';if(check.dataset.check==='qonto')render();}finally{check.disabled=false;}return;}
   if(!click)return;const k=click.dataset.click,kind=click.dataset.kind;
-  if(k==='quickEntry'){e.preventDefault();if(!confirmDiscard())return;const entryArea=synthetic,entryContext=location.hash;openQuickEntry({synthetic:entryArea,onCatalog:()=>{selected=null;view='prices';go('#prices');render();},onSaved:({kind})=>{if(entryArea===synthetic&&entryContext===location.hash){selected=null;view='mailbox';mailboxSection=kind==='task'?'tasks':'notes';mobileTasks=kind==='task';go('#mailbox');render();}toast(kind==='task'?'Aufgabe gespeichert.':'Notiz gespeichert.');}});return;}
+  if(k==='quickEntry'){e.preventDefault();showQuickEntry();return;}
   if(k==='receiptCapture'){e.preventDefault();if(!confirmDiscard())return;const captureArea=synthetic,captureContext=location.hash;click.disabled=true;try{const saved=await openReceiptCapture({synthetic:captureArea,onStatus:text=>toast(text)});if(saved&&captureArea===synthetic&&captureContext===location.hash){selected=null;view='finance-receipts';go('#finance-receipts');render();toast('Beleg gespeichert. Du findest ihn oben im Belegeingang.');}}finally{if(click.isConnected)click.disabled=false;}return;}
   if(k==='reviewMail'){e.preventDefault();if(reviewMailBusy||!selected)return;reviewMailBusy=true;click.disabled=true;const orderId=selected.id,version=selected.version;try{const result=await api('action',{id:orderId,version,action:'reviewMail',input:{confirmed:true}});state=await api('state');applyServicePrices(state.servicePrices?.prices);if(selected?.id===orderId)selected=result;render();toast(result.message??'Versandstatus gespeichert.');}finally{reviewMailBusy=false;if(click.isConnected)click.disabled=false;}return;}
   if(k==='navGroup'){const group=Number(click.dataset.navGroup);if(!openNavGroups.delete(group))openNavGroups.add(group);const open=openNavGroups.has(group);saveNavGroups();click.setAttribute('aria-expanded',String(open));document.getElementById(click.getAttribute('aria-controls')).hidden=!open;return;}
@@ -488,7 +497,9 @@ async function refreshPanelChanges(groups){
 async function start(){
   installMobileKeyboard();
   state=await api('state');applyServicePrices(state.servicePrices?.prices);await openLocation();
-  if(state.settings.standaloneAuth)mountKiAssistent({getSynthetic:()=>synthetic,toast,navigate:hash=>{if(location.hash===hash)openLocation();else location.hash=hash;}});
+  if(state.settings.standaloneAuth)mountKiAssistent({getSynthetic:()=>synthetic,getCurrentOrder:()=>selected?.id??'',openTask:showQuickEntry,
+    openOffer:(id,close)=>{if(!confirmDiscard())return;close();void openOrder(id,'price').catch(error=>toast(error.message,{error:true}));},
+    toast,navigate:hash=>{if(location.hash===hash)openLocation();else location.hash=hash;}});
   if(state.settings.standaloneAuth)panelRefresh=startPanelRefresh({initial:state.revisions,read:()=>api('panel/changes'),apply:refreshPanelChanges});
 }
 window.addEventListener('hashchange',()=>{if(isOffer||isDocument||isInvoicePage)return;if(location.hash===locationHash)return;if(!confirmDiscard()){const delta=historyDelta;historyDelta=0;if(delta&&entryIndex()!==null)historyGo(delta);else history.replaceState(history.state,'',locationHash||'#overview');return;}if(!historyTraversed&&entryIndex()===null){historyIndex+=1;history.replaceState({...(history.state??{}),wgIndex:historyIndex},'');}searchReturn=null;historyRestoring=true;openLocation().catch(error=>toast(error.message,{error:true})).finally(()=>{historyRestoring=false;syncMenuLayer();});});

@@ -21,7 +21,7 @@ const priceTools=()=>`<details class="quick-entry-prices"><summary>Preise nachsc
 function previewHTML(value){
   return `<h3>Vorschau prüfen</h3>${value.warnings.length?`<ul class="quick-entry-warnings">${value.warnings.map(warning=>`<li>${esc(warning)}</li>`).join('')}</ul>`:''}<label>Art<select name="kind"><option value="note" ${value.kind==='note'?'selected':''}>Notiz</option><option value="task" ${value.kind==='task'?'selected':''}>Aufgabe / Erinnerung</option></select></label><div data-quick-task ${value.kind==='note'?'hidden':''}><label>Typ<select name="type">${taskTypes.map(([id,label])=>`<option value="${id}" ${id===value.type?'selected':''}>${label}</option>`).join('')}</select></label><label>Titel<input name="title" maxlength="200" value="${esc(value.title)}"></label><div class="grid2"><label>Datum · Europe/Berlin<input type="date" name="due" value="${esc(value.due)}"></label><label>Uhrzeit<input type="time" name="time" value="${esc(value.time)}"></label></div><label class="check"><input type="checkbox" name="remind" ${value.remind?'checked':''}>An diese Aufgabe erinnern</label><p class="hint">Hintergrund-Erinnerungen benötigen einen aktivierten Gerätezugang. Browser-Push ist kein garantierter Systemwecker.</p></div><label>Notiz<textarea name="body" rows="3" maxlength="10000">${esc(value.body)}</textarea></label><div class="actions"><button class="primary" type="submit" data-quick-save>Geprüft speichern</button><button type="button" data-quick-close>Abbrechen</button></div>`;
 }
-export function openQuickEntry({document:doc=globalThis.document,fetchImpl=globalThis.fetch,synthetic=false,now=()=>new Date(),onSaved,onCatalog}={}){
+export function openQuickEntry({document:doc=globalThis.document,fetchImpl=globalThis.fetch,synthetic=false,now=()=>new Date(),initialCommand,onSaved,onCatalog}={}){
   const handle=dialogFor(doc,'Schnelleingabe',`<div class="modalbody"><p class="hint">Notizen und Aufgaben mit lokalen Regeln vorbereiten. Tippe den Text oder nutze das Diktat deiner Tastatur, zum Beispiel Gboard. Die Sprachverarbeitung bestimmt deine Tastatur.</p><form data-quick-input><label>Deine Eingabe<textarea name="command" rows="3" maxlength="10000" placeholder="Erinnerung morgen um 9 Uhr Kunde zurückrufen" autocomplete="off" spellcheck="true" required></textarea></label><button type="submit">Vorschau erstellen</button></form><form data-quick-preview hidden></form><p data-quick-status role="status" aria-live="polite"></p>${priceTools()}</div>`);
   if(handle.existing)return handle.existing;const {dialog,close,isClosed}=handle,inputForm=dialog.querySelector('[data-quick-input]'),preview=dialog.querySelector('[data-quick-preview]'),status=dialog.querySelector('[data-quick-status]');
   let busy=false,uncertain=false,parsed=false;
@@ -55,7 +55,11 @@ export function openQuickEntry({document:doc=globalThis.document,fetchImpl=globa
   });
   dialog.querySelector('[data-quick-service]').addEventListener('change',event=>{dialog.querySelector('[data-quick-research]').href=researchURL(event.target.value);});
   dialog.querySelector('[data-quick-catalog]').addEventListener('click',event=>{if(onCatalog){event.preventDefault();close();onCatalog();}else close();});
-  inputForm.elements.command.focus();return handle;
+  if(typeof initialCommand==='string'&&initialCommand.trim()){
+    inputForm.elements.command.value=initialCommand;
+    inputForm.dispatchEvent(new doc.defaultView.Event('submit',{cancelable:true}));
+  }else inputForm.elements.command.focus();
+  return handle;
 }
 export function openReplyTemplate({document:doc=globalThis.document,text='',onApply}={}){
   const first=/termin|datum|zeitfenster/i.test(text)?'appointment':'received';

@@ -4,6 +4,10 @@ Schwebender Knopf **„KI-Assistent“** unten rechts im Betreiber-Panel (Handy:
 
 ## Was er kann
 
+- **Interne Aufgabe vorbereiten:** „Aufgabe: morgen Material bestellen“ oder „Trag mir für Freitag eine Aufgabe ein: Stühle reinigen“. Erst „Geprüft speichern“ legt sie an. Eine datierte Aufgabe erscheint im Tagesplaner; ohne ausdrücklich gewählte Erinnerung gibt es keine Benachrichtigung.
+- **Angebotsvorschau öffnen:** „Angebotsentwurf“ übernimmt die aktuell geöffnete Anfrage oder zeigt passende offene Preisprüfungen. Mit „Angebotsentwurf für WG-000321“ lässt sich gezielt suchen. Die Vorschau zeigt nur vorhandene Positionen und Preisgrundlagen; fehlende Preise bleiben offen. „Preisprüfung öffnen“ wechselt zum bestehenden Formular. Nichts wird automatisch gespeichert, freigegeben oder verschickt.
+- Die beiden Befehle und die Schnellwahl funktionieren als Texteingabe auch ohne KI-Schlüssel. Für das Diktat gelten weiterhin die gewählten Spracheinstellungen.
+
 - **Nachrichten an Kunden vorbereiten:** WhatsApp, E-Mail oder Portal-Chat.
   Beispiel: „Schreib Frau Müller per WhatsApp, ich hole das Auto um 9 Uhr ab.“
 - **Kunde oder Auftrag öffnen:** „Öffne Müller“.

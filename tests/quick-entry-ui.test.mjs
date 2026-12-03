@@ -15,7 +15,7 @@ async function fixture(t,options={}){
   w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};
   t.after(()=>{w.close();env.DB.close();});
   const fetchImpl=async(path,request)=>{assert.match(path,/^\/api\/mailbox\/(note|task)(\?test=true)?$/);calls.push({path,request});const response=await app.fetch(new Request(origin+path,{...request,headers:{...request.headers,origin,cookie:'__Host-wg-session='+token}}));return options.respond?options.respond(response):response;};
-  const ui=openQuickEntry({document:doc,fetchImpl,now,synthetic:options.synthetic??true,onSaved:result=>saved.push(result)});
+  const ui=openQuickEntry({document:doc,fetchImpl,now,initialCommand:options.initialCommand,synthetic:options.synthetic??true,onSaved:result=>saved.push(result)});
   const $=selector=>doc.querySelector(selector),settle=async()=>{for(let i=0;i<8;i++)await new Promise(resolve=>setImmediate(resolve));};
   const input=(selector,value)=>{$(selector).value=value;$(selector).dispatchEvent(new w.Event('input',{bubbles:true}));};
   const submit=selector=>$(selector).dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
@@ -64,4 +64,15 @@ test('reply templates stay local, escape source data and only apply an edited dr
 test('price tools make own catalog and external research distinct and transmit no command text',async t=>{
   const f=await fixture(t);f.preview('Notiz Erika erika@example.invalid');const link=f.$('[data-quick-research]');assert.match(link.href,/Fahrzeugaufbereitung/);assert.doesNotMatch(link.href,/Erika|example/);assert.equal(link.target,'_blank');assert.match(link.rel,/noreferrer/);assert.equal(f.calls.length,0);
   assert.match(f.$('dialog').textContent,/Eigene Katalogpreise/);assert.match(f.$('dialog').textContent,/keine geprüften Marktpreise/);
+});
+
+test('a prefilled assistant task waits for confirmation and is saved exactly once without a reminder',async t=>{
+  const f=await fixture(t,{initialCommand:'Aufgabe: morgen Material bestellen'});
+  assert.equal(f.$('[name="due"]').value,'2026-11-17');
+  assert.equal(f.$('[name="remind"]').checked,false);
+  assert.equal(f.calls.length,0);
+  f.submit('[data-quick-preview]');f.submit('[data-quick-preview]');await f.settle();
+  assert.equal(f.calls.length,1);
+  const row=await f.env.DB.prepare('SELECT * FROM mail_tasks').first();
+  assert.equal(row.title,'Material bestellen');assert.equal(row.due_date,'2026-11-17');assert.equal(row.remind,0);
 });
