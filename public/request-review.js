@@ -22,7 +22,8 @@ export async function mountRequestReview(root,{api,order,synthetic}){
     const provider=root.querySelector('[data-review-provider]');
     output.innerHTML=requestReviewHTML(data);
     if(!synthetic&&data.provider?.ready){
-      provider.textContent='Für diesen Auftrag werden Angaben aus der Anfrage, zugeordnete Kundenchat- und WhatsApp-Texte sowie bis zu vier gespeicherte Fahrzeugfotos an '+data.provider.label+' übertragen.';
+      const {maxPhotos,maxBytesPerPhoto,maxTotalBytes}=data.provider.photoLimits;
+      provider.textContent=`Für diesen Auftrag werden Angaben aus der Anfrage einschließlich gewählter Zusatzleistungen, zugeordnete Kundenchat- und WhatsApp-Texte sowie bis zu ${maxPhotos} Fahrzeugfotos aus der Anfrage an ${data.provider.label} übertragen. Das Panel überträgt die Originale bis ${maxBytesPerPhoto/1000000} MB pro Foto und ${maxTotalBytes/1000000} MB insgesamt.`;
       form.hidden=false;
     }else status.textContent=synthetic?'Im Testbereich wird nichts übertragen.':'KI-Prüfassistent zuerst unter Einstellungen verbinden und freigeben.';
     form.addEventListener('submit',async event=>{
