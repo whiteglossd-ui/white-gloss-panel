@@ -8,7 +8,7 @@ async function settle(){for(let i=0;i<8;i++)await tick();}
 const candidate=(overrides={})=>({key:'c:1',customerId:'1',name:'Sabine Müller',vehicle:'VW Golf',phone:'0170 1234567',orderId:'00000000-0000-4000-8000-000000000001',
   channels:{whatsapp:{conversationKey:'491701234567',allowed:true,reason:'',sourceMessageId:'00000000-0000-4000-8000-0000000000aa',reopen:false},email:{address:'sabine@example.invalid'},portal:{orderId:'00000000-0000-4000-8000-000000000001'}},...overrides});
 
-function fixture(t,{planResult,respond}={}){
+function fixture(t,{planResult,respond,openTask,openOffer}={}){
   const dom=new JSDOM('<!doctype html><body></body>',{url:'https://panel.example.invalid/'});
   t.after(()=>dom.window.close());
   const proto=dom.window.HTMLDialogElement.prototype;
@@ -26,7 +26,7 @@ function fixture(t,{planResult,respond}={}){
     if(url==='/api/ki-assistent')return reply({ok:true,ai:{ready:true},voice:{ready:false}});
     throw Error('unexpected '+url);
   };
-  const handle=mountKiAssistent({doc:dom.window.document,fetchImpl,toast:message=>toasts.push(message),navigate:hash=>hashes.push(hash)});
+  const handle=mountKiAssistent({doc:dom.window.document,fetchImpl,openTask,openOffer,toast:message=>toasts.push(message),navigate:hash=>hashes.push(hash)});
   return {dom,doc:dom.window.document,handle,calls,toasts,hashes};
 }
 async function command(f,value){
@@ -117,4 +117,29 @@ test('closing while the microphone permission is pending releases the microphone
   f.doc.querySelector('[data-ki-close]').click();
   grant();await settle();
   assert.equal(started,0,'no recording after close');assert.equal(stopped.length,1,'microphone track stopped');
+});
+
+test('task command hands off locally without a provider request or an automatic save',async t=>{
+  const opened=[];
+  const f=fixture(t,{openTask:(command,close)=>{opened.push(command);close();}});
+  await command(f,'Aufgabe: morgen Material bestellen');
+  assert.deepEqual(opened,['Aufgabe: morgen Material bestellen']);
+  assert.deepEqual(f.calls,[]);
+});
+test('offer preview does not open or modify anything until a specific request is chosen',async t=>{
+  const opened=[];
+  const f=fixture(t,{openOffer:(id,close)=>{opened.push(id);close();},respond:async url=>{
+    if(url.endsWith('/offer-preview'))return {ok:true,status:200,json:async()=>({candidates:[
+      {orderId:'1',wg:'WG-000001',name:'Müller',lines:[{title:'Classic',amountCents:null}]},
+      {orderId:'2',wg:'WG-000002',name:'<img src=x>',lines:[]}
+    ]})};
+  }});
+  await command(f,'Angebotsentwurf für Müller');
+  assert.deepEqual(f.calls.map(c=>c.url),['/api/ki-assistent/offer-preview']);
+  assert.deepEqual(opened,[]);
+  assert.equal(f.doc.querySelector('img'),null);
+  assert.match(f.doc.querySelector('.ki-card').textContent,/Preis prüfen/);
+  const second=f.doc.querySelectorAll('details')[1];second.open=true;
+  second.querySelector('[data-ki-price]').click();assert.deepEqual(opened,['2']);
+  assert.equal(f.calls.length,1);
 });

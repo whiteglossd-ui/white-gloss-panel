@@ -4,10 +4,12 @@
 // Versandwege, nachdem der Betreiber auf der Entwurfskarte „Senden“ tippt.
 // An den KI-Anbieter geht nur der Befehl selbst; Kundendaten werden lokal im
 // Panel zugeordnet und nicht übertragen.
-import {protect,unprotect} from '../src/worker.mjs';
+import {protect,unprotect,getOrder} from '../src/worker.mjs';
 import {AppError,need,text} from '../src/domain.mjs';
 import {searchCustomers,phoneKey,emailKey,vehicleTitle} from '../src/customers.mjs';
 import {COMPANY} from '../src/company.mjs';
+import {assessmentSeed} from '../src/assessment.mjs';
+import {recordOperationIssue} from '../src/record-compat.mjs';
 import {assistantCredentials,completeAssistant} from './assistant.mjs';
 import {replyAvailability} from './whatsapp-replies.mjs';
 
@@ -150,6 +152,36 @@ export async function planCommand(env,input,synthetic){
   return {ok:true,plan,candidates,notice};
 }
 
+// Vorschau aus vorhandenen Anfragen. Kein KI-Transfer und kein Schreibzugriff.
+async function offerPreviews(env,input,synthetic){
+  const current=text(input.orderId,36),query=text(input.query,120),term=lower(query);
+  const scope=synthetic?1:0;
+  let rows;
+  if(!term&&current){
+    rows=(await env.DB.prepare("SELECT id FROM orders WHERE synthetic=? AND status='Preise prüfen' AND json_extract(data,'$.trash.deletedAt') IS NULL AND id=?").bind(scope,current).all()).results;
+  }else if(/^wg-?\d+$/i.test(query)){
+    const wg='WG-'+query.replace(/^wg-?/i,'').padStart(6,'0');
+    rows=(await env.DB.prepare("SELECT id FROM orders WHERE synthetic=? AND status='Preise prüfen' AND json_extract(data,'$.trash.deletedAt') IS NULL AND wg=?").bind(scope,wg).all()).results;
+  }else{
+    rows=(await env.DB.prepare(`SELECT id FROM orders WHERE synthetic=? AND status='Preise prüfen'
+      AND json_extract(data,'$.trash.deletedAt') IS NULL AND (?='' OR instr(lower(COALESCE(json_extract(data,'$.source.name'),'')),?)>0
+      OR instr(lower(COALESCE(json_extract(data,'$.source.vehicle'),'')),?)>0
+      OR instr(lower(COALESCE(json_extract(data,'$.source.plate'),'')),?)>0)
+      ORDER BY updated_at DESC,id LIMIT 9`).bind(scope,term,term,term,term).all()).results;
+  }
+  const candidates=[];
+  for(const entry of rows.slice(0,8)){
+    const order=await getOrder(env,entry.id);
+    if(order.synthetic!==synthetic||order.status!=='Preise prüfen'||order.offer||order.acceptance||order.trash?.deletedAt||recordOperationIssue(order,'assistant'))continue;
+    let assessment=null;
+    try{assessment=order.assessment?.lines?order.assessment:assessmentSeed(order.source);}catch{/* Unvollständige Preise bleiben offen. */}
+    candidates.push({orderId:order.id,wg:order.wg,name:text(order.source.name,180),vehicle:text(order.source.vehicle||[order.source.vehicleMake,order.source.vehicleModel].filter(Boolean).join(' '),180),
+      lines:(assessment?.lines??[]).slice(0,30).map(line=>({title:text(line.title,180),amountCents:Number.isSafeInteger(line.amountCents)&&line.amountCents>0?line.amountCents:null})),
+      priceUnclear:!assessment||Boolean(assessment.reconciliationRequired)});
+  }
+  return {ok:true,candidates,more:rows.length>8};
+}
+
 // ---- Spracherkennung (Mistral Voxtral) ----
 async function voiceRow(env){return env.DB.prepare('SELECT * FROM ki_voice_settings WHERE id=1').first();}
 function voiceView(row){return {configured:Boolean(row?.api_key),model:row?.model||DEFAULT_VOICE_MODEL,dataApproved:row?.data_approved===1,verifiedAt:row?.verified_at??null,lastError:row?.last_error??null,ready:Boolean(row?.api_key&&row.data_approved===1&&row.verified_at)};}
@@ -224,6 +256,7 @@ export async function handleKiAssistent(env,request,isOwner){
   need(isOwner,'Nur für den Betreiber vorgesehen.',403);
   const synthetic=url.searchParams.get('test')==='true';
   if(request.method==='GET'&&path===ROOT)return response(await kiAssistentStatus(env));
+  if(request.method==='POST'&&path===ROOT+'/offer-preview')return response(await offerPreviews(env,await bodyJSON(request,2000),synthetic));
   if(request.method==='POST'&&path===ROOT+'/plan')return response(await planCommand(env,await bodyJSON(request),synthetic));
   if(request.method==='POST'&&path===ROOT+'/transcribe')return response(await transcribe(env,request,synthetic));
   if(request.method==='POST'&&path===ROOT+'/voice-settings')return response(await saveVoiceSettings(env,await bodyJSON(request)));

@@ -1,3 +1,4 @@
+import {localKiAction} from './ki-assistent-actions.js';
 // KI-Assistent: schwebender Knopf im Betreiber-Panel. Befehl per Sprache oder Text,
 // Ergebnis ist immer eine Entwurfskarte. Gesendet wird nur über die bestehenden
 // Versandwege und erst, wenn der Betreiber auf „Senden“ tippt.
@@ -36,7 +37,7 @@ export function recordingType(Recorder=globalThis.MediaRecorder){
 const readSpeak=()=>{try{return globalThis.localStorage?.getItem(SPEAK_KEY)==='1';}catch{return false;}};
 const writeSpeak=value=>{try{globalThis.localStorage?.setItem(SPEAK_KEY,value?'1':'0');}catch{/* Speicher gesperrt: Einstellung gilt nur bis zum Neuladen. */}};
 
-export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.fetch.bind(globalThis),getSynthetic=()=>false,navigate=hash=>{doc.defaultView.location.hash=hash;},toast=()=>{}}={}){
+export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.fetch.bind(globalThis),getSynthetic=()=>false,getCurrentOrder=()=>'',openTask=()=>false,openOffer=()=>{},navigate=hash=>{doc.defaultView.location.hash=hash;},toast=()=>{}}={}){
   if(!doc?.body||doc.querySelector('.ki-fab'))return null;
   const win=doc.defaultView;
   const fab=doc.createElement('button');
@@ -78,9 +79,10 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
 <form class="ki-body" data-ki-form>
 <label class="visually-hidden" for="ki-input">Befehl</label>
 <textarea id="ki-input" class="ki-input" data-ki-input maxlength="2000" placeholder="z. B. „Schreib Frau Müller per WhatsApp, ich hole das Auto um 9 Uhr ab“" enterkeyhint="send"></textarea>
-<div class="ki-row"><button type="button" class="smallbtn ki-mic" data-ki-mic aria-pressed="false">${MIC}<span>Sprechen</span></button><button type="submit" class="primary" data-ki-run>Ausführen</button></div>
+<div class="ki-row" aria-label="Beispielbefehle"><button type="button" class="smallbtn" data-ki-example="Aufgabe: morgen ">Aufgabe anlegen</button><button type="button" class="smallbtn" data-ki-example="Angebotsentwurf">Angebot vorbereiten</button></div>
+<div class="ki-row"><button type="button" class="smallbtn ki-mic" data-ki-mic aria-pressed="false">${MIC}<span>Sprechen</span></button><button type="submit" class="primary" data-ki-run>Befehl prüfen</button></div>
 <label class="ki-speak"><input type="checkbox" data-ki-speak ${readSpeak()?'checked':''}> Antwort vorlesen</label>
-<p class="ki-hint">Nur dein Befehl geht an deinen KI-Anbieter. Kundendaten werden im Panel zugeordnet. Nichts wird ohne dein „Senden“ verschickt.</p>
+<p class="ki-hint">Aufgaben und Angebotsvorschauen bleiben im Panel. Bei anderen Befehlen geht nur dein Befehl an den KI-Anbieter. Nichts wird ohne dein „Senden“ verschickt.</p>
 <p class="ki-status" data-ki-status role="status" aria-live="polite"></p>
 <div data-ki-result></div>
 </form>`;
@@ -91,6 +93,11 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     dialog.querySelector('[data-ki-speak]').addEventListener('change',event=>{writeSpeak(event.target.checked);if(!event.target.checked)win.speechSynthesis?.cancel();});
     dialog.querySelector('[data-ki-form]').addEventListener('submit',event=>{event.preventDefault();unlockSpeech();runCommand();});
     dialog.querySelector('[data-ki-input]').addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();unlockSpeech();runCommand();}});
+    dialog.querySelectorAll('[data-ki-example]').forEach(button=>button.addEventListener('click',()=>{
+      if(busy)return;
+      const input=dialog.querySelector('[data-ki-input]');input.value=button.dataset.kiExample;input.focus();
+      if(input.value==='Angebotsentwurf')void runCommand();
+    }));
     dialog.querySelector('[data-ki-mic]').addEventListener('click',()=>{unlockSpeech();toggleRecording();});
     dialog.showModal();
     dialog.querySelector('[data-ki-input]').focus();
@@ -163,9 +170,17 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     if(busy||!dialog)return;
     const input=dialog.querySelector('[data-ki-input]'),command=input.value.trim();
     if(!command){setStatus('Bitte zuerst einen Befehl sprechen oder eintippen.',true);input.focus();return;}
-    const mine=session;
-    busy=true;dialog.querySelector('[data-ki-run]').disabled=true;setStatus('KI denkt nach …');dialog.querySelector('[data-ki-result]').innerHTML='';
+    const local=localKiAction(command);
+    if(local?.kind==='task'){openTask(local.command,close);return;}
+    const mine=session,synthetic=getSynthetic();
+    busy=true;dialog.querySelector('[data-ki-run]').disabled=true;setStatus(local?.kind==='offer'?'Passende Anfragen werden gesucht …':'KI denkt nach …');dialog.querySelector('[data-ki-result]').innerHTML='';
     try{
+      if(local?.kind==='offer'){
+        const result=await call('ki-assistent/offer-preview'+query(),{query:local.query,orderId:getCurrentOrder()});
+        if(mine===session&&dialog&&synthetic===getSynthetic()){if(input.value.trim()!==command){setStatus('Der Befehl wurde geändert. Bitte erneut prüfen.');return;}
+          setStatus('');showOffer(result,synthetic,command);speak('Die Angebotsvorschau verändert keine Anfrage.');}
+        return;
+      }
       const result=await call('ki-assistent/plan'+query(),{text:command,confirmed:true});
       if(mine!==session||!dialog)return;
       plan=result.plan;
@@ -176,6 +191,22 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
       setStatus('');renderDraft();speak(result.notice||plan.reply);
     }catch(error){if(mine===session)setStatus(error.message,true);}
     finally{if(mine===session){busy=false;const run=dialog?.querySelector('[data-ki-run]');if(run)run.disabled=false;}}
+  }
+  function showOffer({candidates=[],more=false},synthetic,command){
+    const root=dialog.querySelector('[data-ki-result]'),money=new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'});
+    root.innerHTML=`<section class="ki-card" aria-label="Interne Angebotsvorschau">
+<h3>Interne Angebotsvorschau</h3><p class="ki-hint">Grundlage sind die vorhandenen Anfragepreise. Kein Angebot wurde gespeichert, freigegeben oder versendet.</p>
+${!candidates.length?'<p>Keine passende offene Preisprüfung. Gib die WG-Nummer oder den Kundennamen ein, zum Beispiel „Angebotsentwurf für WG-000321“.</p>':''}
+${more?'<p>Weitere Treffer sind möglich. Suche bei Bedarf nach WG-Nummer.</p>':''}
+${candidates.map((candidate,index)=>`<details ${candidates.length===1?'open':''}><summary>${esc([candidate.wg,candidate.name,candidate.vehicle].filter(Boolean).join(' · '))}</summary>
+${candidate.lines?.length?`<ul>${candidate.lines.map(line=>`<li>${esc(line.title)}: ${line.amountCents===null?'Preis prüfen':esc(money.format(line.amountCents/100))}</li>`).join('')}</ul>`:''}
+${candidate.priceUnclear?'<p>Einzelpreise sind nicht vollständig aufgeschlüsselt. Bitte in der Preisprüfung klären.</p>':''}
+<button type="button" class="smallbtn" data-ki-price="${index}">Preisprüfung öffnen</button></details>`).join('')}
+</section>`;
+    root.querySelectorAll('[data-ki-price]').forEach(button=>button.addEventListener('click',()=>{
+      if(dialog.querySelector('[data-ki-input]').value.trim()!==command){setStatus('Der Befehl wurde geändert. Bitte erneut prüfen.',true);return;}
+      if(!busy&&synthetic===getSynthetic())openOffer(candidates[Number(button.dataset.kiPrice)].orderId,close);
+    }));
   }
   function openCustomer(candidate){
     const reply=plan.reply||'Ich öffne '+candidate.name+'.';

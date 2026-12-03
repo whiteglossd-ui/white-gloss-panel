@@ -134,3 +134,26 @@ test('draft card picks a sensible channel and explains blocked channels',()=>{
   assert.match(channelProblem('email',{}),/E-Mail-Adresse/);assert.match(channelProblem('portal',{}),/Auftrag/);
   assert.equal(recordingType({isTypeSupported:type=>type==='audio/mp4'}),'audio/mp4');assert.equal(recordingType(undefined),'');
 });
+
+test('offer previews isolate owner and test area and never release an offer or send mail',async t=>{
+  const f=await fixture(t);const {createOrder}=await import('../src/worker.mjs');
+  const first=await createOrder(f.env,{name:'Müller Test',vehicle:'Golf',package:'Classic',amountCents:14900},true);
+  const second=await createOrder(f.env,{name:'Müller Beispiel',vehicle:'Polo',package:'Classic',amountCents:0},true);
+  const discarded=await createOrder(f.env,{name:'Müller Entfernt',vehicle:'Bora',package:'Classic',amountCents:0},true,{prepare:o=>({...o,trash:{deletedAt:'2026-12-01'}})});
+  const path='/api/ki-assistent/offer-preview';
+  assert.equal((await f.call(path+'?test=true',{query:'Müller'},{role:'customer'})).status,403);
+  assert.equal((await f.call(path+'?test=true',{query:'Müller'},{headers:{origin:'https://outside.example.invalid'}})).status,403);
+  assert.deepEqual((await (await f.call(path,{orderId:first.id})).json()).candidates,[]);
+  const before=await f.env.DB.prepare('SELECT * FROM orders ORDER BY id').all();
+  const reply=await f.call(path+'?test=true',{query:'Müller'});assert.equal(reply.status,200);
+  const result=await reply.json();
+  assert.deepEqual(new Set(result.candidates.map(c=>c.orderId)),new Set([first.id,second.id]));
+  assert.equal(result.candidates.find(c=>c.orderId===first.id).lines[0].amountCents,14900);
+  assert.equal(result.candidates.find(c=>c.orderId===second.id).lines[0].amountCents,null);
+  assert.ok(!result.candidates.some(c=>c.orderId===discarded.id));
+  const selected=await (await f.call(path+'?test=true',{orderId:first.id})).json();
+  assert.equal(selected.candidates[0].orderId,first.id);
+  assert.equal(f.requests.length,0);
+  assert.deepEqual(await f.env.DB.prepare('SELECT * FROM orders ORDER BY id').all(),before);
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM mail_deliveries').first()).n,0);
+});

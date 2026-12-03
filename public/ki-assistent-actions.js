@@ -1,0 +1,24 @@
+const days=['sonntag','montag','dienstag','mittwoch','donnerstag','freitag','samstag'];
+const berlinDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'});
+const weekday=/(?<!\p{L})(sonntag|montag|dienstag|mittwoch|donnerstag|freitag|samstag)(?!\p{L})/giu;
+
+function explicitWeekday(value,now){
+  // Nur eine ausdrücklich mit „für/am“ genannte Woche ohne konkurrierende Daten auflösen.
+  const matches=[...value.matchAll(weekday)];
+  if(matches.length!==1||/\b(?:heute|morgen|übermorgen|woche|nächsten?|kommenden?)\b|\d{1,2}\.\d{1,2}\.|\d{4}-\d{2}-\d{2}/iu.test(value))return value;
+  const match=/\b(?:für|am)\s+(sonntag|montag|dienstag|mittwoch|donnerstag|freitag|samstag)\b/iu.exec(value);
+  if(!match)return value;
+  const date=new Date(berlinDay.format(now)+'T12:00:00Z');
+  date.setUTCDate(date.getUTCDate()+(days.indexOf(match[1].toLowerCase())-date.getUTCDay()+7)%7);
+  return value.replace(match[0],'am '+date.toISOString().slice(0,10));
+}
+export function localKiAction(value,{now=new Date()}={}){
+  const command=String(value??'').trim();
+  const task=/^(aufgabe|todo|to-do|erinnerung)\b\s*:?\s*/iu.exec(command);
+  if(task)return {kind:'task',command:task[1]+': '+explicitWeekday(command.slice(task[0].length),now)};
+  const natural=/^(?:bitte\s+)?(?:trag(?:e)?(?:\s+mir)?|erstell(?:e)?(?:\s+mir)?|leg(?:e)?(?:\s+mir)?)\s+((?:für\s+\p{L}+\s+)?)(?:eine?\s+)?aufgabe(?:\s+ein|\s+an)?(?=\s|:|$)\s*:?\s*(.*)$/iu.exec(command);
+  if(natural)return {kind:'task',command:'Aufgabe: '+explicitWeekday((natural[1]+natural[2]).trim(),now)};
+  const offer=/^(?:bitte\s+)?(?:mach(?:e)?\s+aus\s+der\s+anfrage\s+einen\s+|(?:erstell(?:e)?|bereit(e)?)(?:\s+mir)?\s+(?:einen\s+)?)?angebotsentwurf(?:\s+(?:für|zu)\s+(.+)|\s*:\s*(.+))?\s*\.?$/iu.exec(command);
+  if(offer)return {kind:'offer',query:(offer[2]??offer[3]??'').trim().replace(/\.$/,'')};
+  return null;
+}
