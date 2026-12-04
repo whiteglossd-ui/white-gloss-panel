@@ -68,6 +68,10 @@ for (const scheme of ['dark', 'light']) for (const viewport of [{width: 1366, he
     }
 
     await page.locator('.cc-row', {hasText: 'Frage zur Politur'}).click(); await page.locator('.cc-crm').waitFor();
+    const bodyBox=await page.locator('.cc-bubble.expanded .cc-body').boundingBox();
+    const crmBox=await page.locator('.cc-crm').boundingBox();
+    assert.ok(bodyBox && crmBox && bodyBox.y < crmBox.y, 'message precedes customer information');
+    if(viewport.width < 1000)assert.ok(bodyBox.y >= 0 && bodyBox.y < viewport.height-64, 'opened message starts inside the mobile viewport');
     await check('reader plain', '.cc'); await f.screenshot('visual-mail-plain-' + tag, {fullPage: false});
     await page.locator('[data-mail-reply-all]').click(); const compose = page.locator('#mailbox-compose'); await compose.waitFor();
     await compose.locator('[data-compose-editor]').click(); await page.keyboard.type('Gerne am Freitag, bite um Bestätigung.');

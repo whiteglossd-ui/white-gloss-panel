@@ -458,3 +458,15 @@
 button.cc-bubble-preview{display:grid;gap:6px;width:100%;text-align:start;background:transparent;color:inherit;border:0;padding:8px 0;white-space:normal}
 .cc-attach-row{flex-wrap:wrap}
 .cc-attach-add:focus-within{outline:2px solid currentColor;outline-offset:2px}
+
+.cc-envelope>summary,.cc-crm>summary{cursor:pointer;color:var(--wg-subtle);font-size:.875rem}
+.cc-envelope[open]>.cc-sender-block{margin-top:10px}
+.cc-reader-inner .cc-crm{display:block}
+.cc-reader-inner .cc-conversation{margin:0 clamp(10px,3vw,24px) 14px}
+@media(max-width:999px){
+  .cc-reader-inner .cc-message-head{padding:10px 12px 6px;gap:4px}
+  .cc-reader-inner .cc-message-head h2{font-size:1.13rem;line-height:1.22}
+  .cc-reader-inner .cc-bubble.expanded{width:100%;padding:8px}
+  .cc-reader-inner .cc-reader-bar{position:static;gap:2px;padding:4px 6px}
+  .cc-reader-bar .cc-reader-actions,.cc-reader-bar .cc-reader-tools{gap:0}
+}
