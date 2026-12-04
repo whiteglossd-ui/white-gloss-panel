@@ -64,6 +64,7 @@ export async function mailboxSchema(env){
       status TEXT NOT NULL CHECK(status IN ('PENDING','SENT','PARTIAL','FAILED','UNKNOWN')),
       accepted_count INTEGER NOT NULL DEFAULT 0,rejected_count INTEGER NOT NULL DEFAULT 0,
       provider_message_id TEXT,provider_response TEXT,error TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)`,
+    'CREATE INDEX IF NOT EXISTS mail_deliveries_message_status ON mail_deliveries(message_id,status)',
     ...['mail_messages','mail_attachments'].flatMap(table=>[
       `CREATE TRIGGER IF NOT EXISTS no_${table}_update BEFORE UPDATE ON ${table} BEGIN SELECT RAISE(ABORT,'E-Mail-Nachweise sind unveränderlich'); END`,
       `CREATE TRIGGER IF NOT EXISTS no_${table}_delete BEFORE DELETE ON ${table} BEGIN SELECT RAISE(ABORT,'E-Mail-Nachweise werden nicht gelöscht'); END`
