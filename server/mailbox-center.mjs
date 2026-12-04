@@ -83,7 +83,7 @@ export function listQuery(params){
   const view=params.get('folder')||'all',q=text(params.get('q'),200).toLowerCase(),filter=params.get('filter')||'all',sort=params.get('sort')||'newest';
   const category=params.get('category')||null;need(category===null||MAIL_CATEGORIES.some(item=>item.id===category),'E-Mail-Kategorie ist ungültig.');
   const offset=Math.max(0,Math.min(100000,Number.parseInt(params.get('offset')??'0',10)||0)),limit=Math.max(1,Math.min(100,Number.parseInt(params.get('limit')??'50',10)||50));
-  need(VIEWS.has(view)||view.length<=60,'Ordner ist ungültig.');need(['all','unread','flagged','attachments','crm'].includes(filter),'Filter ist ungültig.');need(['newest','oldest','sender'].includes(sort),'Sortierung ist ungültig.');
+  need(VIEWS.has(view)||view.length<=60,'Ordner ist ungültig.');need(['all','unread','flagged','attachments','crm','openRequests'].includes(filter),'Filter ist ungültig.');need(['newest','oldest','sender'].includes(sort),'Sortierung ist ungültig.');
   return {view,q,filter,sort,offset,limit,category};
 }
 export async function listMessages(env,synthetic,{view,q,filter,sort,offset,limit,accountId=null,category=null}){
@@ -92,6 +92,10 @@ export async function listMessages(env,synthetic,{view,q,filter,sort,offset,limi
   if(category){where.push(MAIL_CATEGORY_ELIGIBLE,`(${MAIL_CATEGORY_SQL})=?`);values.push(category);}
   if(accountId!==null){where.push('m.account_id=?');values.push(accountId);}
   for(const term of q.split(/\s+/).filter(Boolean).slice(0,6)){where.push(`instr(${fold("m.subject||' '||m.from_name||' '||m.from_address||' '||m.to_json||' '||COALESCE(m.cc_json,'')||' '||m.text_body")},?)>0`);values.push(term);}
+  if(filter==='openRequests')where.push(MAIL_CATEGORY_ELIGIBLE,`(${MAIL_CATEGORY_SQL}) IN ('inquiries','appointments')`,
+    `NOT EXISTS(SELECT 1 FROM mail_thread_links link JOIN mail_messages reply ON reply.id=link.message_id
+      WHERE link.reference_hash=m.message_id_hash AND reply.direction='OUTBOUND' AND reply.synthetic=m.synthetic
+      AND reply.account_id=m.account_id AND reply.received_at>=m.received_at)`);
   if(filter==='unread')where.push("m.direction='INBOUND' AND s.read_at IS NULL");
   if(filter==='flagged')where.push('COALESCE(s.flagged,0)=1');
   if(filter==='attachments')where.push('EXISTS(SELECT 1 FROM mail_attachments a WHERE a.message_id=m.id)');

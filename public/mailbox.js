@@ -41,7 +41,7 @@ const SECTIONS=[['home','Übersicht','home'],['mail','E-Mail','inbox'],['tasks',
 const FOLDERS=[['INBOX','Posteingang','inbox'],['Unread','Ungelesen','unread'],['Flagged','Wichtig','flag'],['Drafts','Entwürfe','draft'],['Sent','Gesendet','sent'],['Archive','Archiv','archive'],['Spam','Spam','spam'],['Trash','Papierkorb','trash']];
 const FOLDER_LABEL={...Object.fromEntries(FOLDERS.map(([id,label])=>[id,label])),all:'Alle E-Mails'};
 const MOVE_TARGETS=[['INBOX','Posteingang'],['Archive','Archiv'],['Spam','Spam'],['Trash','Papierkorb']];
-const FILTERS=[['all','Alle'],['unread','Ungelesen'],['flagged','Markiert'],['attachments','Mit Anhang'],['crm','CRM-Bezug']];
+const FILTERS=[['all','Alle'],['openRequests','Offene Anfragen'],['unread','Ungelesen'],['flagged','Markiert'],['attachments','Mit Anhang'],['crm','CRM-Bezug']];
 const STYLES=[['short','Kurz'],['friendly','Freundlich'],['professional','Professionell'],['appointment','Termin erfragen'],['question','Rückfrage'],['detailed','Ausführlich']];
 const RUNNING=['Angenommen','Termin verbindlich','In Arbeit'];
 const CLOSED=['Abgelehnt','Storniert','Abgelaufen'];
@@ -150,14 +150,14 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     const element=region('rail');if(!element)return;const today=dayKey(Date.now()),todayCount=appointments().filter(order=>dayKey(order.appointment.start)===today).length;
     const mailNav=FOLDERS.map(([id,label,iconName])=>{const c=id==='Drafts'?{total:data?.drafts?.length??0,unread:0}:counts(id);return navButton({id,label,iconName,count:['INBOX','Archive','Spam','Trash'].includes(id)?0:c.total,unread:['INBOX','Unread'].includes(id)?c.unread||(id==='Unread'?c.total:0):['Archive','Spam'].includes(id)?c.unread:0,active:ui.section==='mail'&&ui.folder===id,attrs:`data-mail-folder="${id}"`});}).join('');
     const custom=(data?.folders??[]).map(item=>`<div class="cc-nav-row">${navButton({label:item.name,iconName:'folder',count:counts(item.name).total,unread:counts(item.name).unread,active:ui.section==='mail'&&ui.folder===item.name,attrs:`data-mail-folder="${esc(item.name)}"`})}${synthetic?'':`<button type="button" class="cc-nav-remove" data-mail-folder-delete="${item.id}" aria-label="Ordner ${esc(item.name)} entfernen" title="Ordner entfernen (E-Mails kehren zurück)">${icon('close')}</button>`}</div>`).join('');
-    const categories=(data?.categories??[]).map(item=>navButton({label:item.label,iconName:'folder',count:data?.categoryCounts?.[item.id]?.total??0,active:ui.section==='mail'&&category()?.id===item.id,attrs:`data-mail-category="${esc(item.id)}"`})).join('');
+    const categories=(data?.categories??[]).map(item=>navButton({label:item.label,iconName:'folder',count:data?.categoryCounts?.[item.id]?.total??0,unread:data?.categoryCounts?.[item.id]?.unread??0,active:ui.section==='mail'&&category()?.id===item.id,attrs:`data-mail-category="${esc(item.id)}"`})).join('');
     element.innerHTML=`<button type="button" class="primary cc-compose-btn" data-mail-compose>${icon('plus')}<span>Neue E-Mail</span></button>
       <nav class="cc-nav" aria-label="Übersicht">${navButton({label:'Übersicht',iconName:'home',active:ui.section==='home',attrs:'data-cc-section="home"'})}${navButton({label:'Nachrichten',iconName:'chat',attrs:'data-view="inbox"'})}</nav>
       <details class="cc-nav-group" data-cc-group="email" ${ui.section==='mail'||ui.section==='home'?'open':''}><summary>E-Mail</summary><nav class="cc-nav" aria-label="E-Mail-Ordner">${accounts().length>1?`<select data-mail-account aria-label="Postfach"><option value="">Alle Postfächer</option>${accountOptions(ui.accountId)}</select>`:''}${mailNav}
         ${navButton({label:'Aufgaben',iconName:'task',count:(data?.tasks??[]).filter(task=>!task.done).length,active:ui.section==='tasks',attrs:'data-mail-tasks'})}
         ${navButton({label:'Notizen',iconName:'note',count:data?.notes?.length??0,active:ui.section==='notes',attrs:'data-mail-notes'})}
       </nav></details>
-      ${categories?`<details class="cc-nav-group" data-cc-group="categories" ${ui.category?'open':''}><summary>Automatisch zugeordnet</summary><nav class="cc-nav" aria-label="Automatische E-Mail-Ansichten">${categories}<small class="cc-nav-empty">KI bei Freigabe, sonst Lokale Regeln · E-Mails bleiben im Posteingang.</small></nav></details>`:''}
+      ${categories?`<details class="cc-nav-group" data-cc-group="categories" ${ui.category||ui.section==='mail'?'open':''}><summary>Automatisch zugeordnet</summary><nav class="cc-nav" aria-label="Automatische E-Mail-Ansichten">${categories}<small class="cc-nav-empty">KI bei Freigabe, sonst Lokale Regeln · E-Mails bleiben im Posteingang.</small></nav></details>`:''}
       <details class="cc-nav-group" data-cc-group="custom"><summary>Eigene Ordner</summary><div class="cc-nav">${custom||'<small class="cc-nav-empty">Noch keine eigenen Ordner</small>'}<form class="cc-new-folder" data-mail-new-folder><input name="name" maxlength="60" required placeholder="Neuer Ordner" aria-label="Name für eigenen Ordner"><button type="submit" class="cc-icon-btn" aria-label="Ordner anlegen">${icon('plus')}</button></form></div></details>
       <details class="cc-nav-group" data-cc-group="crm" ${['orders','calendar'].includes(ui.section)?'open':''}><summary>CRM</summary><nav class="cc-nav" aria-label="CRM">
         ${navButton({label:'Laufende Aufträge',iconName:'car',count:running().length,active:ui.section==='orders',attrs:'data-cc-section="orders"'})}
@@ -266,9 +266,9 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
         <div class="cc-sender-block">${avatar(sender.name,sender.address,'large')}<div><strong>${esc(sender.name||sender.address)}</strong>${sender.name?`<span>&lt;${esc(sender.address)}&gt;</span>`:''}<details class="cc-recipients-toggle"><summary>an ${esc(mail.to.map(item=>item.name||item.address).join(', ')||'—')}${mail.cc?.length?' · Cc '+mail.cc.length:''}</summary><dl class="cc-recipients">${recipients('An',mail.to)}${recipients('Cc',mail.cc)}${recipients('Bcc',mail.bcc)}${mail.replyTo?.length&&mail.replyTo[0].address!==mail.fromAddress?recipients('Antwort an',mail.replyTo):''}</dl></details></div><time datetime="${esc(mail.receivedAt)}">${esc(full(mail.receivedAt))}</time></div>
         ${mail.flagged||!inbound||mail.folder!=='INBOX'?`<div class="cc-message-tags">${mail.folder!=='INBOX'?`<span class="cc-tag">${esc(FOLDER_LABEL[mail.folder]??mail.folder)}</span>`:''}${mail.flagged?'<span class="cc-tag warn">Wichtig</span>':''}${inbound?'':'<span class="cc-tag">Ausgehend</span>'}</div>`:''}</header>
       ${crmHTML()}
-      ${photosHTML()}
+      ${threadHTML(`${photosHTML()}
       <div class="cc-body">${frame}${mail.restoreError&&mail.hasHtml?`<p class="cc-restore-note">Originaldarstellung derzeit nicht abrufbar (${esc(mail.restoreError)}). Angezeigt wird der beim Empfang gespeicherte Stand.</p>`:''}</div>
-      ${attachmentsHTML()}${threadHTML()}
+      ${attachmentsHTML()}`)}
       ${inbound?'<div class="cc-local-reply"><button type="button" class="smallbtn" data-mail-local-reply>Lokale Antwortvorlage</button><small>Ohne API-Schlüssel · kein automatischer Versand</small></div>':''}
       ${inbound?`<details class="cc-ai"><summary>${icon('chat')}<span>KI-Antwortvorschlag</span></summary><div class="mail-ai-replies"><small>Der Nachrichtentext wird erst nach Ihrem Klick übertragen. Es wird nichts versendet; der Entwurf öffnet sich im Editor.</small><div>${STYLES.map(([id,label])=>`<button type="button" class="smallbtn" data-mail-ai="${id}">${label}</button>`).join('')}</div></div></details>`:''}
     </article>`;
@@ -303,9 +303,18 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     const files=detail.attachments.filter(item=>!item.inline);if(!files.length)return '';
     return `<section class="cc-attachments"><h3>${icon('clip')}${plural(files.length,'Anhang','Anhänge')}</h3><div class="cc-attachment-grid">${files.map(item=>`<div class="cc-attachment"><span class="cc-file-icon ${item.mime==='application/pdf'?'pdf':'img'}">${esc(UPLOAD_TYPES[item.mime]??'DATEI')}</span><div><strong title="${esc(item.filename)}">${esc(item.filename)}</strong><small>${esc(size(item.size))}${item.documentId?' · ungeklärter Beleg':item.archived?'':' · Format nicht unterstützt'}</small></div>${item.archived?`<button type="button" class="smallbtn" data-mail-receipt-open="${item.id}">Öffnen</button><a class="smallbtn button" href="/api/mailbox/attachment/${item.id}?download=1${synthetic?'&amp;test=true':''}" download>Laden</a>`:''}${item.documentId?'<button type="button" class="smallbtn" data-view="finance-receipts">Belegprüfung</button>':''}</div>`).join('')}</div></section>`;
   }
-  function threadHTML(){
-    if(detail.thread.length<2)return '';
-    return `<section class="cc-thread"><h3>Unterhaltung · ${detail.thread.length} Nachrichten</h3>${detail.thread.map(item=>{const own=item.direction==='OUTBOUND';return `<button type="button" class="cc-thread-item ${item.id===detail.message.id?'active':''} ${item.read?'':'unread'}" data-mail-open="${item.id}">${avatar(own?'White Gloss':item.fromName,item.fromAddress)}<span><strong>${esc(own?'Sie':item.fromName||item.fromAddress)}</strong><span>${esc(item.preview||item.subject)}</span></span><time>${esc(when(item.receivedAt))}</time></button>`;}).join('')}</section>`;
+  function threadHTML(selectedBody){
+    const current=detail.message;
+    const entries=[...detail.thread.filter(item=>item.id!==current.id),current]
+      .sort((a,b)=>a.receivedAt.localeCompare(b.receivedAt));
+    const bubbles=entries.map(item=>{
+      const selected=item.id===current.id,own=item.direction==='OUTBOUND';
+      const name=own?'Sie':item.fromName||item.fromAddress;
+      const header=`<header><strong>${esc(name)}</strong><time datetime="${esc(item.receivedAt)}">${esc(full(item.receivedAt))}</time></header>`;
+      const content=selected?selectedBody:`<button type="button" class="cc-bubble-preview" data-mail-open="${esc(item.id)}"><span>${esc(item.preview||item.subject)}</span><small>${item.attachmentCount?icon('clip')+' '+plural(item.attachmentCount,'Anhang','Anhänge')+' · ':''}Nachricht öffnen</small></button>`;
+      return `<div class="cc-bubble ${own?'outgoing':'incoming'} ${selected?'expanded':''}">${header}${content}</div>`;
+    }).join('');
+    return `<section class="cc-conversation" aria-label="Gesprächsverlauf">${bubbles}</section>`;
   }
 
   // ---------- Laufende Aufträge ----------
@@ -434,7 +443,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
   function drawComposeAttachments(){
     const element=region('compose-attachments');if(!element||!compose)return;const used=compose.attachments.reduce((sum,item)=>sum+Number(item.size??0),0);
     element.innerHTML=`${compose.attachments.length?`<div class="cc-attach-list">${compose.attachments.map(item=>`<span class="cc-attach-chip ${item.pending?'pending':''}"><span class="cc-file-icon ${item.mime==='application/pdf'?'pdf':'img'}">${esc(UPLOAD_TYPES[item.mime]??'DATEI')}</span><span><strong title="${esc(item.filename)}">${esc(item.filename)}</strong><small>${item.pending?'Wird hochgeladen …':esc(size(item.size))}</small></span>${item.pending?'':`<button type="button" class="cc-icon-btn" data-compose-remove="${esc(item.id)}" aria-label="Anhang ${esc(item.filename)} entfernen">${icon('close')}</button>`}</span>`).join('')}</div>`:''}
-      <div class="cc-attach-row"><label class="smallbtn button cc-attach-add">${icon('clip')}Datei anhängen<input type="file" multiple accept="application/pdf,image/jpeg,image/png,image/webp" data-compose-file class="visually-hidden"></label><details class="cc-attach-info"><summary>${compose.attachments.length?plural(compose.attachments.length,'Anhang','Anhänge')+' · '+size(used):'Dateiformate & Größe'}</summary><small>PDF, JPG, PNG, WebP · max. 12 MB je Datei · ${size(used)} von 15 MB</small></details></div>`;
+      <div class="cc-attach-row"><label class="smallbtn button cc-attach-add">Fotos auswählen<input type="file" multiple accept="image/jpeg,image/png,image/webp" data-compose-photos class="visually-hidden"></label><label class="smallbtn button cc-attach-add">${icon('clip')}Datei anhängen<input type="file" multiple accept="application/pdf,image/jpeg,image/png,image/webp" data-compose-file class="visually-hidden"></label><details class="cc-attach-info"><summary>${compose.attachments.length?plural(compose.attachments.length,'Anhang','Anhänge')+' · '+size(used):'Dateiformate & Größe'}</summary><small>PDF, JPG, PNG, WebP · max. 12 MB je Datei · ${size(used)} von 15 MB</small></details></div>`;
   }
   function drawComposeFoot(canSend=!synthetic&&Boolean(composeAccount()?.smtpVerifiedAt)){
     const element=region('compose-foot');if(!element||!compose)return;
@@ -667,7 +676,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     if(target.matches('[data-mail-sort]')){ui.sort=target.value;listState='loading';drawItems();run(async()=>{await load();drawItems();});return;}
     if(target.matches('[data-mail-move]')&&target.value&&detail){const value=target.value;run(()=>changeState([detail.message.id],{folder:value},moveNote(value)));return;}
     if(target.matches('[data-mail-bulk-move]')&&target.value&&selection.size){const value=target.value,ids=[...selection];run(()=>changeState(ids,{folder:value},moveNote(value)));return;}
-    if(target.matches('[data-compose-file]')){const files=[...(target.files??[])];target.value='';if(files.length&&compose)uploadFiles(files);return;}
+    if(target.matches('[data-compose-file],[data-compose-photos]')){const files=[...(target.files??[])];target.value='';if(files.length&&compose)uploadFiles(files);return;}
   });
   root.addEventListener('submit',event=>{
     // getAttribute statt form.id: ein Formularfeld namens „id“ würde form.id im Browser überdecken.

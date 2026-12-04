@@ -58,3 +58,21 @@ test('category UI opens local views and returns to the untouched inbox without m
   await click('[data-mail-category="invoices"]');assert.match(root.querySelector('[data-region="list"]').textContent,/Rechnungen/);assert.match(root.textContent,/Lokale Regeln/);assert.equal(root.querySelectorAll('[data-region="items"] [data-mail-open]').length,1);assert.ok(requests.some(item=>item.url.includes('category=invoices')));
   await click('[data-mail-folder="INBOX"]');assert.deepEqual([...root.querySelectorAll('[data-region="items"] [data-mail-open]')].map(node=>node.dataset.mailOpen),inbox);assert.equal(snapshot(f),before);assert.equal(requests.filter(item=>item.method==='POST').length,0);
 });
+
+test('open requests include appointments and inquiries until a linked reply exists in the same mailbox',async t=>{
+  const f=await fixture(t);
+  const inquiry=await f.mail('Anfrage zur Politur'),appointment=await f.mail('Termin verschieben');
+  await f.mail('Rechnung November');
+  const open=async()=>new Set((await f.view('folder=INBOX&filter=openRequests')).messages.map(message=>message.id));
+  assert.deepEqual(await open(),new Set([inquiry.id,appointment.id]));
+  async function addReply(accountId){
+    const id=randomUUID(),at=new Date().toISOString();
+    await f.env.DB.prepare(`INSERT INTO mail_messages(id,dedupe_key,synthetic,direction,folder,from_name,from_address,to_json,subject,text_body,html_body,received_at,imported_at,account_id)
+      VALUES(?,?,0,'OUTBOUND','Sent','Sender',?,'[]','Antwort','','',?,?,?)`).bind(id,randomUUID(),owner,at,at,accountId).run();
+    await f.env.DB.prepare('INSERT INTO mail_thread_links SELECT ?,message_id_hash FROM mail_messages WHERE id=?').bind(id,inquiry.id).run();
+  }
+  await addReply(2);
+  assert.deepEqual(await open(),new Set([inquiry.id,appointment.id]));
+  await addReply(1);
+  assert.deepEqual(await open(),new Set([appointment.id]));
+});
