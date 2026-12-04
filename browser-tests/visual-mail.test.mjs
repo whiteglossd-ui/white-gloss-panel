@@ -119,6 +119,12 @@ for (const viewport of [{width: 320, height: 480}, {width: 390, height: 480}]) {
     await compose.locator('[name="orderId"]').selectOption(order.id);
     await compose.locator('[name="subject"]').fill('Synthetischer Entwurf zur Prüfung');
     await editor.fill('Vielen Dank für ihre Nachicht.');
+    const photoPicker = compose.locator('[data-compose-photos]');
+    assert.equal(await photoPicker.getAttribute('accept'), 'image/jpeg,image/png,image/webp');
+    await photoPicker.setInputFiles({name: 'Testfoto.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aGN8AAAAASUVORK5CYII=', 'base64')});
+    const photo = compose.locator('.cc-attach-chip:not(.pending)').filter({hasText: 'Testfoto.png'});
+    await photo.locator('[data-compose-remove]').click();
+    await photo.waitFor({state: 'detached'});
     await compose.locator('[data-compose-file]').setInputFiles({name: 'Synthetischer-Anhang.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7\nSynthetic attachment for UI testing only.\n%%EOF')});
     await compose.locator('.cc-attach-chip:not(.pending)').waitFor();
     await compose.locator('[data-compose-show="cc"]').click(); await compose.locator('[name="cc"]').fill('partner@example.invalid');

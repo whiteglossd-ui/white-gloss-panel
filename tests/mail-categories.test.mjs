@@ -58,3 +58,17 @@ test('category UI opens local views and returns to the untouched inbox without m
   await click('[data-mail-category="invoices"]');assert.match(root.querySelector('[data-region="list"]').textContent,/Rechnungen/);assert.match(root.textContent,/Lokale Regeln/);assert.equal(root.querySelectorAll('[data-region="items"] [data-mail-open]').length,1);assert.ok(requests.some(item=>item.url.includes('category=invoices')));
   await click('[data-mail-folder="INBOX"]');assert.deepEqual([...root.querySelectorAll('[data-region="items"] [data-mail-open]')].map(node=>node.dataset.mailOpen),inbox);assert.equal(snapshot(f),before);assert.equal(requests.filter(item=>item.method==='POST').length,0);
 });
+
+test('open requests include appointments and inquiries until a linked reply exists in the same mailbox',async t=>{
+  const f=await fixture(t);
+  const inquiry=await f.mail('Anfrage zur Politur'),appointment=await f.mail('Termin verschieben');
+  await f.mail('Rechnung November');
+  const open=async()=>new Set((await f.view('folder=INBOX&filter=openRequests')).messages.map(message=>message.id));
+  assert.deepEqual(await open(),new Set([inquiry.id,appointment.id]));
+  const reply=await f.mail('Antwort',{accountId:2});
+  await f.env.DB.prepare("UPDATE mail_messages SET direction='OUTBOUND' WHERE id=?").bind(reply.id).run();
+  await f.env.DB.prepare('INSERT INTO mail_thread_links SELECT ?,message_id_hash FROM mail_messages WHERE id=?').bind(reply.id,inquiry.id).run();
+  assert.deepEqual(await open(),new Set([inquiry.id,appointment.id]));
+  await f.env.DB.prepare('UPDATE mail_messages SET account_id=1 WHERE id=?').bind(reply.id).run();
+  assert.deepEqual(await open(),new Set([appointment.id]));
+});

@@ -447,3 +447,14 @@
 @media(max-width:1000px){.pq{grid-template-columns:minmax(0,1fr)}.pq-result{position:sticky;top:calc(var(--mobile-header-height,124px) + 6px);z-index:3;order:-1;max-height:42vh;overflow-y:auto;padding:14px 16px;box-shadow:0 8px 28px color-mix(in srgb,var(--shadow-ink) 14%,transparent)}.pq-total strong{font-size:30px}.pq-choices,.pq-extras{grid-template-columns:1fr}}
 /* Touch-Geräte: Reiter mit 44 px Fingerfläche. */
 @media(pointer:coarse){.cc-top-tabs button{min-height:44px}}
+
+.cc-conversation{display:grid;gap:12px;min-width:0;margin-block:16px}
+.cc-bubble{box-sizing:border-box;min-width:0;max-width:92%;justify-self:start;padding:12px;border:1px solid var(--wg-rule);border-radius:16px 16px 16px 4px;overflow-wrap:anywhere}
+.cc-bubble.outgoing{justify-self:end;background:var(--wg-chrome-soft);border-radius:16px 16px 4px 16px}
+.cc-bubble.expanded{width:96%;max-width:100%}
+.cc-bubble>header{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 14px;font-size:.85rem}
+.cc-bubble time,.cc-bubble-preview small{color:var(--wg-subtle);font-size:.75rem}
+.cc-bubble .cc-body{margin:8px 0 0}
+button.cc-bubble-preview{display:grid;gap:6px;width:100%;text-align:start;background:transparent;color:inherit;border:0;padding:8px 0;white-space:normal}
+.cc-attach-row{flex-wrap:wrap}
+.cc-attach-add:focus-within{outline:2px solid currentColor;outline-offset:2px}
