@@ -38,7 +38,7 @@ test('HTML is sanitized and synthetic working states, notes and drafts stay isol
 
 test('CRM links require exact stored addresses and never fuzzy-match another customer',async t=>{
   const f=await fixture(t),message=await mail(f,{from:'exact@example.invalid'}),at=new Date().toISOString();
-  for(const [name,email] of [['Exakt Treffer','exact@example.invalid'],['Ähnlich Kein Treffer','exact.other@example.invalid']])await f.env.DB.prepare('INSERT INTO customers(id,data,search,synthetic,version,created_at,updated_at) VALUES(?,?,?,0,1,?,?)').bind(randomUUID(),JSON.stringify({name,email,emailKey:email}),name.toLowerCase(),at,at).run();
+  for(const [name,email] of [['Exakt Treffer','exact@example.invalid'],['Ähnlich Kein Treffer','exact.other@example.invalid'],['Eigenes Postfach',owner]])await f.env.DB.prepare('INSERT INTO customers(id,data,search,synthetic,version,created_at,updated_at) VALUES(?,?,?,0,1,?,?)').bind(randomUUID(),JSON.stringify({name,email,emailKey:email}),name.toLowerCase(),at,at).run();
   for(const [wg,email] of [['WG-EXAKT','exact@example.invalid'],['WG-FALSCH','other@example.invalid']]){const id=randomUUID(),data={id,wg,version:1,status:'Anfrage',source:{name:wg,email},notes:[],payments:[]};await f.env.DB.prepare('INSERT INTO orders(id,wg,status,data,updated_at,actor,action,synthetic) VALUES(?,?,?,?,?,?,?,0)').bind(id,wg,data.status,JSON.stringify(data),at,'test','fixture').run();}
   const detail=await (await f.call('/api/mailbox/message/'+message.id)).json();assert.deepEqual(detail.crm.customers.map(item=>item.name),['Exakt Treffer']);assert.deepEqual(detail.crm.orders.map(item=>item.wg),['WG-EXAKT']);
 });

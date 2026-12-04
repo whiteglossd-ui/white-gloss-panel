@@ -291,7 +291,8 @@ export async function deleteDraft(env,id,synthetic){need(UUID.test(id),'Entwurf 
 
 // CRM-Kontext ausschließlich über exakt gespeicherte E-Mail-Adressen und feste Verknüpfungen.
 export async function crmLinks(env,row,synthetic){
-  const addresses=new Set([row.from_address,...json(row.to_json,[]).map(item=>item.address),...json(row.cc_json,[]).map(item=>item.address)].filter(Boolean).map(value=>String(value).toLowerCase()));
+  const partners=row.direction==='INBOUND'?[row.from_address]:[...json(row.to_json,[]),...json(row.cc_json,[])].map(item=>item.address);
+  const addresses=new Set(partners.filter(Boolean).map(value=>String(value).trim().toLowerCase()));
   const customers=[],orders=[];
   const addOrder=(item,via)=>{if(orders.some(o=>o.id===item.id))return;const data=json(item.data,{});if(data.trash?.deletedAt)return;orders.push({id:item.id,wg:item.wg,status:item.status,running:RUNNING.includes(item.status),name:data.source?.name??'',email:data.source?.email??'',vehicle:data.source?.vehicle??'',plate:data.source?.plate??'',appointment:data.appointment?{start:data.appointment.start,end:data.appointment.end}:null,updatedAt:item.updated_at,via});};
   for(const address of addresses){
