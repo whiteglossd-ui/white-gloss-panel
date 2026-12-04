@@ -65,10 +65,14 @@ test('open requests include appointments and inquiries until a linked reply exis
   await f.mail('Rechnung November');
   const open=async()=>new Set((await f.view('folder=INBOX&filter=openRequests')).messages.map(message=>message.id));
   assert.deepEqual(await open(),new Set([inquiry.id,appointment.id]));
-  const reply=await f.mail('Antwort',{accountId:2});
-  await f.env.DB.prepare("UPDATE mail_messages SET direction='OUTBOUND' WHERE id=?").bind(reply.id).run();
-  await f.env.DB.prepare('INSERT INTO mail_thread_links SELECT ?,message_id_hash FROM mail_messages WHERE id=?').bind(reply.id,inquiry.id).run();
+  async function addReply(accountId){
+    const id=randomUUID(),at=new Date().toISOString();
+    await f.env.DB.prepare(`INSERT INTO mail_messages(id,dedupe_key,synthetic,direction,folder,from_name,from_address,to_json,subject,text_body,html_body,received_at,imported_at,account_id)
+      VALUES(?,?,0,'OUTBOUND','Sent','Sender',?,'[]','Antwort','','',?,?,?)`).bind(id,randomUUID(),owner,at,at,accountId).run();
+    await f.env.DB.prepare('INSERT INTO mail_thread_links SELECT ?,message_id_hash FROM mail_messages WHERE id=?').bind(id,inquiry.id).run();
+  }
+  await addReply(2);
   assert.deepEqual(await open(),new Set([inquiry.id,appointment.id]));
-  await f.env.DB.prepare('UPDATE mail_messages SET account_id=1 WHERE id=?').bind(reply.id).run();
+  await addReply(1);
   assert.deepEqual(await open(),new Set([appointment.id]));
 });
