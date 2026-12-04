@@ -13,9 +13,9 @@ async function fixture(t,{mailbox={},assistant}={}){
   const call=(path,body)=>app.fetch(new Request(origin+path,{method:body===undefined?'GET':'POST',headers:{origin,cookie:'__Host-wg-session='+raw,...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)}));
   return {env,call};
 }
-async function mail(f,{synthetic=false,from='kunde@example.invalid',html=false}={}){
+async function mail(f,{synthetic=false,from='kunde@example.invalid',html=false,subject='Kommunikationstest',references=''}={}){
   const body=html?`<html><body><script>alert(1)</script><style>body{display:none}</style><p onmouseover="alert(2)"><strong>Sicherer Inhalt</strong></p><img src="https://tracker.example.invalid/pixel"><a href="javascript:alert(3)">Link</a></body></html>`:'';
-  const raw=Buffer.from(`From: Testkunde <${from}>\r\nTo: ${owner}\r\nSubject: Kommunikationstest\r\nMessage-ID: <${randomUUID()}@example.invalid>\r\nDate: Sat, 17 Oct 2026 10:00:00 +0200\r\nMIME-Version: 1.0\r\nContent-Type: ${html?'text/html':'text/plain'}; charset=utf-8\r\n\r\n${html?body:'Guten Tag, bitte um Rückmeldung.'}\r\n`);
+  const raw=Buffer.from(`From: Testkunde <${from}>\r\nTo: ${owner}\r\nSubject: ${subject}\r\n${references?'In-Reply-To: '+references+'\r\nReferences: '+references+'\r\n':''}Message-ID: <${randomUUID()}@example.invalid>\r\nDate: Sat, 17 Oct 2026 10:00:00 +0200\r\nMIME-Version: 1.0\r\nContent-Type: ${html?'text/html':'text/plain'}; charset=utf-8\r\n\r\n${html?body:'Guten Tag, bitte um Rückmeldung.'}\r\n`);
   return ingestMessage(f.env,raw,{folder:'INBOX',uid:Math.floor(Math.random()*100000)+1,uidValidity:'center-test'},{synthetic});
 }
 async function smtp(f){await f.call('/api/mailbox/settings',{email:owner,imapHost:'imap.example.invalid',imapPort:993,imapSecure:true,smtpHost:'smtp.example.invalid',smtpPort:465,smtpSecure:true,username:owner,password:'synthetic-secret'});assert.equal((await f.call('/api/mailbox/check',{kind:'smtp'})).status,200);}
@@ -51,6 +51,38 @@ test('draft survives unknown SMTP result and is removed only after accepted deli
   const second=await (await f.call('/api/mailbox/draft',{to:'kunde@example.invalid',subject:'Angenommen',text:'Entwurf wird nach Versand gelöscht'})).json();fail=false;
   assert.equal((await f.call('/api/mailbox/send',{requestId:randomUUID(),draftId:second.id,to:'kunde@example.invalid',subject:'Angenommen',text:'Entwurf wird nach Versand gelöscht',confirmed:true})).status,200);
   const view=await (await f.call('/api/mailbox')).json();assert.deepEqual(view.drafts.map(item=>item.id),[first.id]);assert.equal(sent.length,2);
+});
+
+test('open inquiry follows real send transitions with fixture-only SMTP and reopens for a customer follow-up',async t=>{
+  const calls=[];let outcome='FAILED',started,resolve;
+  let entered=new Promise(r=>{started=r;});const blocked=new Promise(r=>{resolve=r;});
+  const f=await fixture(t,{mailbox:{async verifySmtp(){},async sendMail(config,message){
+    calls.push(message);
+    if(outcome==='FAILED'){started();await blocked;return {accepted:[],rejected:[message.to]};}
+    if(outcome==='UNKNOWN')throw Error('fixture timeout');
+    if(outcome==='PARTIAL')return {accepted:[message.cc],rejected:[message.to]};
+    return {accepted:[message.to],rejected:[]};
+  }}});
+  await smtp(f);
+  const original=await mail(f,{subject:'Anfrage Fahrzeugaufbereitung'});
+  const check=async expected=>{
+    const response=await f.call('/api/mailbox?folder=INBOX&filter=openRequests');
+    assert.equal(response.status,200,await response.clone().text());
+    assert.deepEqual((await response.json()).messages.map(m=>m.id),expected);
+  };
+  const submit=(data={})=>f.call('/api/mailbox/send',{requestId:randomUUID(),replyTo:original.id,to:'kunde@example.invalid',subject:'Antwort',text:'Synthetische Antwort',confirmed:true,...data});
+  await check([original.id]);
+  const first=submit();await entered;
+  try{await check([original.id]);}finally{resolve();}
+  assert.equal((await (await first).json()).status,'FAILED');await check([original.id]);
+  outcome='UNKNOWN';const requestId=randomUUID();
+  assert.equal((await submit({requestId})).status,502);await check([original.id]);
+  assert.equal((await submit({requestId})).status,409);assert.equal(calls.length,2);
+  outcome='PARTIAL';assert.equal((await (await submit({cc:'copy@example.invalid'})).json()).status,'PARTIAL');await check([original.id]);
+  outcome='SENT';
+  const accepted=await (await submit()).json();assert.equal(accepted.status,'SENT');await check([]);
+  const followup=await mail(f,{subject:'Termin zur Fahrzeugaufbereitung',references:calls.at(-1).messageId});
+  await check([followup.id]);assert.equal(calls.length,4);
 });
 
 test('AI reply requires confirmation, returns an editable draft and never sends mail',async t=>{

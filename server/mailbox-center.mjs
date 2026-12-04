@@ -92,10 +92,25 @@ export async function listMessages(env,synthetic,{view,q,filter,sort,offset,limi
   if(category){where.push(MAIL_CATEGORY_ELIGIBLE,`(${MAIL_CATEGORY_SQL})=?`);values.push(category);}
   if(accountId!==null){where.push('m.account_id=?');values.push(accountId);}
   for(const term of q.split(/\s+/).filter(Boolean).slice(0,6)){where.push(`instr(${fold("m.subject||' '||m.from_name||' '||m.from_address||' '||m.to_json||' '||COALESCE(m.cc_json,'')||' '||m.text_body")},?)>0`);values.push(term);}
+  // The outgoing row and thread link are created before SMTP. Only a fully
+  // accepted send to the inquiry's reply address can close the inquiry.
   if(filter==='openRequests')where.push(MAIL_CATEGORY_ELIGIBLE,`(${MAIL_CATEGORY_SQL}) IN ('inquiries','appointments')`,
     `NOT EXISTS(SELECT 1 FROM mail_thread_links link JOIN mail_messages reply ON reply.id=link.message_id
+      JOIN mail_deliveries delivery ON delivery.message_id=reply.id AND delivery.status='SENT'
+      LEFT JOIN mail_message_render render ON render.message_id=m.id AND render.error IS NULL AND render.html_body IS NOT NULL
       WHERE link.reference_hash=m.message_id_hash AND reply.direction='OUTBOUND' AND reply.synthetic=m.synthetic
-      AND reply.account_id=m.account_id AND reply.received_at>=m.received_at)`);
+      AND reply.account_id=m.account_id AND reply.received_at>=m.received_at
+      AND delivery.rejected_count=0 AND delivery.accepted_count>0
+      AND EXISTS(SELECT 1 FROM json_each(reply.to_json) recipient
+        WHERE lower(json_extract(recipient.value,'$.address')) IN (
+          SELECT lower(json_extract(value,'$.address')) FROM json_each(COALESCE(render.reply_to_json,m.reply_to_json))
+          UNION ALL SELECT lower(m.from_address) WHERE json_array_length(COALESCE(render.reply_to_json,m.reply_to_json))=0
+        ))
+      AND delivery.accepted_count >= (SELECT COUNT(*) FROM (
+        SELECT lower(json_extract(value,'$.address')) AS address FROM json_each(reply.to_json)
+        UNION SELECT lower(json_extract(value,'$.address')) FROM json_each(reply.cc_json)
+        UNION SELECT lower(json_extract(value,'$.address')) FROM json_each(reply.bcc_json)
+      )))`);
   if(filter==='unread')where.push("m.direction='INBOUND' AND s.read_at IS NULL");
   if(filter==='flagged')where.push('COALESCE(s.flagged,0)=1');
   if(filter==='attachments')where.push('EXISTS(SELECT 1 FROM mail_attachments a WHERE a.message_id=m.id)');
