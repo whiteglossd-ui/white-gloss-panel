@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildActionCenter,monthPayments,openOfferFollowUps,sortByUrgency} from '../public/action-center.mjs';
+import {buildActionCenter,monthPayments,sortByUrgency} from '../public/action-center.mjs';
 import {reminderPlan} from '../server/qonto-billing.mjs';
 
 // 03.11.2026, 10:00 in Europe/Berlin.
@@ -206,13 +206,21 @@ test('fällige Mahnstufen und Widerrufe stehen lesend oben, ohne einen Versand a
   assert.deepEqual(model.items.map(item=>[item.kind,item.tab]),[['withdrawal','source'],['dunning','payment']]);
   assert.equal(JSON.stringify(finance),before);
   assert.equal(buildActionCenter([],now,{finance,synthetic:true}).items.length,0);
+  const withOrder=buildActionCenter([invoice],now,{finance}).items.filter(item=>item.orderId===invoice.id);
+  assert.deepEqual(withOrder.map(item=>item.kind),['dunning']);
+  assert.match(withOrder[0].detail,/100,00\s*€/);
   assert.equal(reminderPlan({...invoice,status:'Bezahlt'},[],'2026-11-03').due,null);
   assert.equal(reminderPlan(invoice,[{kind:'reminder-1',state:'sent',updated_at:'2026-11-02T10:00:00Z'}],'2026-11-03').due,null);
 });
 
 test('Nachfassliste zeigt nur offene echte Angebote vor Ablauf nach Fälligkeit sortiert',()=>{
   const offers=[order('later',{status:'Angebot offen',offer:{expiresAt:'2026-11-10T09:00:00Z'}}),order('soon',{status:'Angebot offen',offer:{expiresAt:'2026-11-04T09:00:00Z'}}),order('expired',{status:'Angebot offen',offer:{expiresAt:'2026-11-01T09:00:00Z'}}),order('test',{status:'Angebot offen',synthetic:true,offer:{expiresAt:'2026-11-04T09:00:00Z'}})];
-  const before=JSON.stringify(offers),list=openOfferFollowUps(offers,now);
+  const before=JSON.stringify(offers),model=buildActionCenter(offers,now);
+  const list=model.items.filter(row=>(row.label+' '+row.detail).includes('Angebot nachfassen'));
   assert.deepEqual(list.map(row=>[row.orderId,row.tab]),[['soon','price'],['later','price']]);
+  const pending={...offers[1],pending:{offer:{}}};
+  const matches=buildActionCenter([pending],now).items;
+  assert.equal(matches.length,1);
+  assert.match(matches[0].detail,/Unterschrift offen.*Angebot nachfassen/);
   assert.equal(JSON.stringify(offers),before);
 });

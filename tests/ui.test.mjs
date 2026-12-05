@@ -98,8 +98,11 @@ test('panel: create, edit every step, sign on site, protocol with paint thicknes
   await ui.click('[data-tab="notes"]');ui.fill(ui.$('#statusform'),{status:'Bezahlt',reason:'Rest bar erhalten'});await ui.submit('#statusform');
   current=await getOrder(ui.env,o.id);assert.equal(current.status,'Bezahlt');
   assert.equal(ui.w.document.querySelectorAll('.order-tabs [role="tab"]').length,6);assert.match(ui.$('.order-next').textContent,/Auftrag abgeschlossen/);
-  // Customer master lists the customer with the vehicle.
-  await ui.click('[data-click="back"]');await ui.click('[data-view="customers"]');await ui.settle();assert.match(ui.text(),/Erika Test/);assert.match(ui.text(),/HOR-WG 1/);
+  // Vehicle details stay available in the record linked from the compact directory.
+  await ui.click('[data-click="back"]');await ui.click('[data-view="customers"]');
+  assert.match(ui.$('#customer-list').textContent,/Erika Test/);
+  assert.doesNotMatch(ui.$('#customer-list').textContent,/HOR-WG 1/);
+  await ui.click('#customer-list [data-customer]');assert.match(ui.$('#modal').textContent,/HOR-WG 1/);
   assert.deepEqual(ui.errors,[]);
 });
 
@@ -143,7 +146,15 @@ test('panel: customer master with vehicles and a new order prefilled from the cu
   await ui.click(ui.$('#modal [data-new-order]'));const create=ui.$('#createform');assert.equal(create.elements.name.value,'Stamm Kunde');assert.equal(create.elements.vehicleId.value,vehicle.id);await ui.submit(create);
   const link=await ui.env.DB.prepare('SELECT * FROM customer_orders').first();assert.equal(link.customer_id,customer.id);assert.equal(link.vehicle_id,vehicle.id);
   const o=await getOrder(ui.env,link.order_id);assert.equal(o.source.name,'TEST · Stamm Kunde');assert.equal(o.source.plate,'FDS-K 2');
-  await ui.click('[data-click="back"]');await ui.click('[data-view="customers"]');await ui.settle();assert.match(ui.text(),/1 Auftrag/);
+  await ui.click('[data-click="back"]');await ui.click('[data-view="customers"]');
+  const directory=ui.$('#customer-list'),menu=directory.querySelector('details');
+  assert.match(directory.textContent,/1 Auftrag/);
+  assert.equal(menu.open,false);
+  await ui.click(menu.querySelector('summary'));assert.equal(menu.open,true);
+  assert.equal(menu.querySelector('a[href^="tel:"]').getAttribute('href'),'tel:0711123456');
+  assert.equal(menu.querySelector('a[href^="mailto:"]').getAttribute('href'),'mailto:stamm@example.invalid');
+  assert.ok(menu.querySelector('a[href^="https://wa.me/"]'));assert.ok(menu.querySelector('a[href^="https://www.google.com/maps/"]'));
+  await ui.click(menu.querySelector('[data-new-order]'));assert.equal(ui.$('#createform').elements.customerId.value,customer.id);
   assert.deepEqual(ui.errors,[]);
 });
 
@@ -606,7 +617,7 @@ test('panel: due follow-ups are completed from the work list, the care queue and
   assert.deepEqual(ui.errors,[]);
 });
 
-test('panel: overview work list starts empty, counts monthly payments and sorts the work queue by urgency',async t=>{
+test('panel: overview shows each task once, monthly payments and the chronological workflow with working return paths',async t=>{
   const ui=await boot(t,{page:'index.html',script:'app.js'});await ui.click('[data-click="test"]');
   assert.match(ui.$('.action-center').textContent,/Alles erledigt/);assert.equal(ui.w.document.querySelectorAll('.action-center .action-item').length,0);
   for(const name of ['Dringend Kunde','Ruhig Kunde']){await ui.click('[data-click="create"]');ui.fill(ui.$('#createform'),{name,vehicle:'Audi A4'});await ui.submit('#createform');await ui.click('[data-click="back"]');}
@@ -615,11 +626,20 @@ test('panel: overview work list starts empty, counts monthly payments and sorts 
   calm.pending={offer:{content:{}}};await saveOrder(ui.env,calm,calm.version,'Synthetischer Übersichtstest');
   await ui.click('.sidebar [data-view="overview"]');await ui.click('[data-click="refresh"]');
   const month=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',month:'long'}).format(new Date());
-  const payments=[...ui.w.document.querySelectorAll('.overview-shell > .stats .stat')].find(card=>card.textContent.includes('Zahlungen · '+month));assert.ok(payments,'Monatskennzahl statt Gesamtsumme');assert.match(payments.textContent,/120,00\s*€/);
-  assert.equal(ui.w.document.querySelectorAll('.overview-shell > .notice').length,0,'Unterschriften stehen in der Handlungszentrale, nicht als eigener Hinweis');
+  const payments=ui.$('.overview-payment');assert.ok(payments.textContent.includes('Zahlungen · '+month));assert.match(payments.textContent,/120,00\s*€/);
+  assert.equal(ui.w.document.querySelectorAll('.overview-shell .notice').length,0,'Unterschriften stehen in der Handlungszentrale, nicht als eigener Hinweis');
   assert.match(ui.$('.action-center .action-item[data-action-kind="signature"]').textContent,/Unterschrift offen · Angebot/);
-  assert.match(ui.$('.overview-orders tbody tr').textContent,/Dringend Kunde/,'Preise prüfen steht vor einem wartenden Angebot');
+  assert.deepEqual([...ui.w.document.querySelectorAll('[data-stage]')].map(link=>link.dataset.stage),['Preise prüfen','Angebot offen','Angenommen','Termin verbindlich','In Arbeit','Erledigt']);
+  assert.equal(ui.$('[data-stage="Preise prüfen"] strong').textContent,'1');
+  assert.doesNotMatch(ui.$('.overview-orders').textContent,/Dringend Kunde/);
+  await ui.click('[data-stage="Angebot offen"]');assert.equal(ui.w.location.hash,'#orders?status=Angebot%20offen');
+  assert.equal(ui.$('[data-filter="Angebot offen"]').getAttribute('aria-pressed'),'true');
+  assert.equal(ui.w.document.querySelectorAll('.order-table tbody tr').length,1);assert.match(ui.$('.order-table').textContent,/Ruhig Kunde/);
+  await ui.click('.order-table [data-order]');await ui.click('[data-click="back"]');assert.equal(ui.$('[data-filter="Angebot offen"]').getAttribute('aria-pressed'),'true');
+  await ui.click('[data-click="backOverview"]');
   await ui.click('.action-center .action-item[data-action-kind="price-check"]');assert.equal(ui.$('#order-tab-price').getAttribute('aria-selected'),'true');assert.match(ui.$('.detail-header').textContent,/Dringend Kunde/);
+  await ui.click('[data-click="back"]');assert.ok(ui.$('#action-center'));
+  await ui.click('.overview-payment');assert.equal(ui.w.location.hash,'#finance');
   assert.deepEqual(ui.errors,[]);
 });
 
@@ -671,7 +691,7 @@ test('panel: navigation groups daily work, customers, finance subpages and admin
   assert.deepEqual(ids.slice(11,20),['finance','finance-income','finance-expenses','finance-invoices','finance-receipts','finance-cash','finance-private','finance-bank','finance-advisor']);
   assert.equal(ids.at(-1),'settings');assert.equal(ui.$('.sidebar [data-view="inbox"] strong').textContent,'Nachrichten');assert.ok(ui.$('.sidebar .nav-primary [data-view="mailbox"]'));
   const mobileIds=[...ui.w.document.querySelectorAll('.mobile-dock [data-view]')].map(button=>button.dataset.view);assert.deepEqual(mobileIds,['overview','inbox','mailbox','orders']);assert.match(ui.$('.mobile-dock [data-view="inbox"]').textContent,/Nachrichten/);assert.equal(ui.w.document.querySelectorAll('.mobile-dock > button').length,5);
-  const agenda=ui.$('.overview-shell .action-center'),stats=ui.$('.overview-shell > .stats');
+  const agenda=ui.$('.overview-shell .action-center'),stats=ui.$('.overview-payment');
   assert.ok(agenda.compareDocumentPosition(stats)&ui.w.Node.DOCUMENT_POSITION_FOLLOWING,'Tagesplanung steht vor den Kennzahlen');
   for(const [view,title] of [['finance','Finanzübersicht'],['finance-income','Einnahmen'],['finance-expenses','Ausgaben'],['finance-invoices','Rechnungen'],['finance-receipts','Belege'],['finance-cash','Barkasse'],['finance-private','Privat'],['finance-bank','Bank'],['finance-advisor','Steuerberater']]){
     await ui.go('#'+view);assert.equal(ui.$('.content > .heading h1').textContent,title,view);assert.equal(ui.$(`.sidebar [data-view="${view}"]`).getAttribute('aria-current'),'page',view);

@@ -42,7 +42,3 @@ export async function mountRequestReview(root,{api,order,synthetic}){
     });
   }catch(error){if(root.isConnected)status.textContent=error.message;}
 }
-export function requestBriefingHTML(items){
-  if(!items?.length)return '';
-  return `<div class="planner-brief-next"><strong>Preisprüfungen</strong><ul>${items.map(item=>`<li><button type="button" class="smallbtn" data-order="${esc(item.orderId)}" data-order-tab="price">${esc([item.wg,item.vehicle,item.next,item.draftReady?'Entwurf liegt vor':''].filter(Boolean).join(' · '))}</button></li>`).join('')}</ul></div>`;
-}

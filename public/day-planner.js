@@ -1,4 +1,3 @@
-import {requestBriefingHTML} from './request-review.js';
 import {calendarMonthFirst,calendarToday,calendarWorkspaceHTML,plannerCategories,plannerEntryOnDay} from './calendar-ui.js';
 
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -6,8 +5,8 @@ const berlinDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'
 const iso=date=>date.toISOString().slice(0,10);
 const closed=['Storniert','Abgelehnt','Abgelaufen','Bezahlt','Erledigt'];
 const empty={entries:[],tasks:[],undated:0};
-const briefKey='wg-day-briefing-date';
-let acknowledged='';
+const briefKey=synthetic=>synthetic?'wg-test-day-briefing-date':'wg-day-briefing-date';
+const acknowledged=new Map();
 export function plannerRange(offset,today=calendarToday()){
   const first=calendarMonthFirst(offset,today);
   first.setUTCDate(first.getUTCDate()-((first.getUTCDay()+6)%7));
@@ -15,48 +14,69 @@ export function plannerRange(offset,today=calendarToday()){
   return {from:iso(first),to:iso(last)};
 }
 export function dailyBriefing(orders,data,today=calendarToday()){
-  const jobs=orders.filter(order=>order.appointment?.start&&!closed.includes(order.status)&&
-    (order.appointment.confirmation||['Termin verbindlich','In Arbeit'].includes(order.status))&&
-    berlinDay.format(new Date(order.appointment.start))===today);
-  const appointments=data.entries.filter(entry=>entry.kind==='event'&&!jobs.some(order=>entry.orderId===order.id)).map(entry=>plannerEntryOnDay(entry,today)).filter(Boolean);
+  const booked=new Set(orders.filter(order=>{
+    const start=Date.parse(order.appointment?.start);
+    return Number.isFinite(start)&&!closed.includes(order.status)&&
+      (order.appointment.confirmation||['Termin verbindlich','In Arbeit'].includes(order.status))&&
+      berlinDay.format(new Date(start))===today;
+  }).map(order=>order.id));
+  const appointments=data.entries.filter(entry=>entry.kind==='event'&&!booked.has(entry.orderId))
+    .map(entry=>plannerEntryOnDay(entry,today)).filter(Boolean);
   const tasks=data.tasks.filter(task=>task.day===today&&!task.done);
-  const localTime=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
-  const next=[...jobs.map(order=>({title:[order.wg,order.source?.name].filter(Boolean).join(' · '),start:localTime.format(new Date(order.appointment.start))})),...appointments,...tasks]
-    .sort((a,b)=>(a.start??'99:99').localeCompare(b.start??'99:99')).slice(0,3).map(({title,start,end,rangeLabel})=>({title,start:start??(rangeLabel?(end?'Bis '+end:'Ganztägig'):start)}));
-  return {orderCount:jobs.length,entryCount:appointments.length,taskCount:tasks.length,undated:data.undated,next};
+  const next=[...appointments,...tasks].sort((a,b)=>(a.start??'99:99').localeCompare(b.start??'99:99')).slice(0,3)
+    .map(({title,start,end,rangeLabel})=>({title,start:start??(rangeLabel?(end?'Bis '+end:'Ganztägig'):start)}));
+  return {entryCount:appointments.length,taskCount:tasks.length,undated:data.undated,next};
 }
-function briefingHTML(orders,data,today,requests){
-  const summary=dailyBriefing(orders,data,today);
-  let seen=acknowledged===today;
-  try{seen||=localStorage.getItem(briefKey)===today;}catch{/* Storage is optional. */}
-  return `<section class="card planner-briefing${seen?' planner-briefing-seen':''}" aria-labelledby="planner-brief-title"><div><span class="eyebrow">MORGENBRIEFING</span><h2 id="planner-brief-title">Das steht heute an</h2><p aria-live="polite">${summary.orderCount} ${summary.orderCount===1?'bestätigter Auftrag':'bestätigte Aufträge'} · ${summary.entryCount} ${summary.entryCount===1?'weiterer Termin':'weitere Termine'} · ${summary.taskCount} ${summary.taskCount===1?'offene Aufgabe':'offene Aufgaben'}${summary.undated?` · <button type="button" class="smallbtn" data-click="tasks">${summary.undated} ohne Datum</button>`:''}</p>${!seen&&summary.next.length?`<ul class="planner-brief-next">${summary.next.map(item=>`<li><strong>${esc(item.start??'Ohne Uhrzeit')}</strong> ${esc(item.title)}</li>`).join('')}</ul>`:''}${requestBriefingHTML(requests)}</div><div class="planner-day-actions"><button type="button" class="smallbtn" data-click="today">Heute anzeigen</button>${seen?'':'<button type="button" class="smallbtn" data-planner-dismiss>Gesehen</button>'}</div></section>`;
+
+export function acknowledgeBriefing(today,synthetic){
+  const key=briefKey(synthetic);
+  acknowledged.set(key,today);
+  try{localStorage.setItem(key,today);}catch{/* Storage is optional. */}
 }
-export function mountDayPlanner(root,{api,orders,options,briefing=false,linkedOrders=orders}){
+
+export function briefingHTML(orders,data,today,synthetic){
+  if(!data)return '';
+  const {entryCount,taskCount,undated,next}=dailyBriefing(orders,data,today);
+  if(!entryCount&&!taskCount&&!undated)return '';
+  const key=briefKey(synthetic);
+  let seen=acknowledged.get(key)===today;
+  try{seen||=localStorage.getItem(key)===today;}catch{/* Storage is optional. */}
+  const counts=[
+    entryCount&&`${entryCount} ${entryCount===1?'Termin':'Termine'}`,
+    taskCount&&`${taskCount} ${taskCount===1?'offene Aufgabe':'offene Aufgaben'}`,
+    undated&&`<button type="button" class="smallbtn" data-click="tasks">${undated} ohne Datum</button>`
+  ].filter(Boolean).join(' · ');
+  return `<section class="card planner-briefing${seen?' planner-briefing-seen':''}" aria-labelledby="planner-brief-title">
+    <div><h2 id="planner-brief-title">Tagesplanung</h2><p>${counts}</p>
+    ${!seen&&next.length?`<ul class="planner-brief-next">${next.map(item=>`<li><strong>${esc(item.start??'Ohne Uhrzeit')}</strong> ${esc(item.title)}</li>`).join('')}</ul>`:''}</div>
+    <div class="planner-day-actions"><button type="button" class="smallbtn" data-click="today">Heute anzeigen</button>
+    ${!seen&&next.length?'<button type="button" class="smallbtn" data-click="dismissBriefing">Gesehen</button>':''}</div></section>`;
+}
+
+export function mountDayPlanner(root,{api,orders,options,linkedOrders=orders}){
   if(!root)return;
   const {offset,selectedDay,synthetic,connectionLabel,mode}=options;
   const area=synthetic?'&test=true':'',suffix=synthetic?'?test=true':'';
   const today=calendarToday(),range=plannerRange(offset,today);
-  const ownToday=today>=range.from&&today<=range.to;
-  let requests=[],data=empty,briefData=null,loading=true,failed=false,briefFailed=false,request=0,dialog=null;
+  let data=empty,loading=true,failed=false,request=0,dialog=null;
   function draw(){
     const focused=root.contains(document.activeElement)?document.activeElement:null;
     const token=focused&&[...focused.attributes].filter(attr=>attr.name.startsWith('data-')).map(attr=>[attr.name,attr.value]);
     const status=loading?'<p role="status">Aufgaben und eigene Einträge werden geladen …</p>':failed?'<p role="status">Aufgaben und eigene Einträge konnten nicht geladen werden. <button type="button" class="smallbtn" data-planner-retry>Erneut laden</button></p>':'';
-    root.innerHTML=(briefing&&!synthetic?briefData?briefingHTML(orders,briefData,today,requests):briefFailed&&!failed?'<p role="status">Das Morgenbriefing konnte nicht geladen werden. <button type="button" class="smallbtn" data-planner-retry>Erneut laden</button></p>':'':'')+
-      calendarWorkspaceHTML(orders,{offset,selectedDay,synthetic,connectionLabel,mode,planner:{...data,status}});
+    root.innerHTML=calendarWorkspaceHTML(orders,{offset,selectedDay,synthetic,connectionLabel,mode,planner:{...data,status}});
     if(token?.length)[...root.querySelectorAll('button')].find(button=>token.every(([key,value])=>button.getAttribute(key)===value))?.focus({preventScroll:true});
   }
   async function load(){
     const version=++request;
-    const loadRange=({from,to})=>api('day-planner?from='+from+'&to='+to+area);
-    const results=await Promise.allSettled([loadRange(range),briefing&&!synthetic&&!ownToday?loadRange({from:today,to:today}):Promise.resolve(null)]);
-    if(!root.isConnected||version!==request)return;
-    const [main,brief]=results;
-    loading=false;failed=main.status==='rejected';
-    if(main.status==='fulfilled')data=main.value;
-    briefFailed=ownToday?failed:brief.status==='rejected';
-    if(!briefFailed)briefData=ownToday?data:brief.value;
-    draw();
+    try{
+      const result=await api('day-planner?from='+range.from+'&to='+range.to+area);
+      if(!root.isConnected||version!==request)return;
+      data=result;failed=false;
+    }catch{
+      if(!root.isConnected||version!==request)return;
+      failed=true;
+    }
+    loading=false;draw();
   }
   function editor({task=false,item=null,day=today}={}){
     if(dialog?.open)return;
@@ -115,14 +135,9 @@ export function mountDayPlanner(root,{api,orders,options,briefing=false,linkedOr
     const button=event.target.closest('button');
     if(!button)return;
     if(button.hasAttribute('data-planner-retry')){void load();return;}
-    if(button.hasAttribute('data-planner-dismiss')){
-      acknowledged=today;try{localStorage.setItem(briefKey,today);}catch{/* Storage is optional. */}
-      draw();root.querySelector('.planner-briefing [data-click="today"]')?.focus();return;
-    }
     const {plannerNew,plannerTask,plannerOpen,plannerKind}=button.dataset;
     if(plannerNew||plannerTask)return editor({day:plannerNew??plannerTask,task:Boolean(plannerTask)});
     if(plannerOpen){const task=plannerKind==='task',item=(task?data.tasks:data.entries).find(entry=>entry.id===plannerOpen);if(item)editor({task,item});}
   });
   draw();void load();
-  if(briefing&&!synthetic)void api('request-review/briefing').then(result=>{if(root.isConnected){requests=result?.items??[];if(briefData)draw();}}).catch(()=>{});
 }

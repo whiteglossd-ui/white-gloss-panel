@@ -3,11 +3,14 @@ import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 import {browserFixture,origin} from './harness.mjs';
 
-for(const width of [390,1440])test(`day planner on home: saved appointments, notes and tasks at ${width}px`,async t=>{
+for(const width of [390,1440])test(`overview opens the day planner and summarizes saved appointments and tasks at ${width}px`,async t=>{
   const {page,env,errors}=await browserFixture(t,{viewport:{width,height:900}});
   await page.goto(origin+'/#overview');
-  const planner=page.locator('#day-planner-root'),timeline=planner.locator('.schedule-day');
-  await planner.getByRole('heading',{name:'Das steht heute an'}).waitFor();
+  const menu=page.locator('.action-center .context-actions');
+  await menu.locator('summary').click();
+  await menu.getByRole('button',{name:'Planung öffnen'}).click();
+  const planner=page.locator('#day-planner-root'),timeline=planner.locator('.schedule-day'),briefing=page.locator('#overview-briefing');
+  await timeline.waitFor();
   assert.ok(await planner.evaluate(el=>el.querySelector('.schedule-day').getBoundingClientRect().top>=el.querySelector('.schedule-month').getBoundingClientRect().bottom-1));
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
 
@@ -43,18 +46,24 @@ for(const width of [390,1440])test(`day planner on home: saved appointments, not
   await timeline.getByText('Fahrzeug vorbereiten',{exact:true}).waitFor();
   assert.equal((await env.DB.prepare("SELECT count(*) n FROM mail_tasks WHERE title='Fahrzeug vorbereiten'").first()).n,1);
   assert.match(await timeline.locator('.schedule-day-list').innerText(),/09:00[\s\S]*12:15/);
-  assert.match(await planner.locator('.planner-briefing').innerText(),/1 offene Aufgabe/);
+  await page.getByRole('button',{name:'Zurück zur Übersicht',exact:true}).click();
+  await briefing.getByText('Fahrzeug vorbereiten').waitFor();
+  assert.equal(await page.locator('.schedule-calendar').count(),0);
+  assert.match(await briefing.innerText(),/1 offene Aufgabe/);
 
   await mkdir('test-results',{recursive:true});
-  await planner.locator('.planner-briefing').scrollIntoViewIfNeeded();
+  await briefing.scrollIntoViewIfNeeded();
   await page.screenshot({path:`test-results/day-planner-${width}.png`});
 
+  await briefing.getByRole('button',{name:'Heute anzeigen'}).click();
   await timeline.getByRole('button',{name:/Fahrzeug vorbereiten/}).click();
   await page.getByRole('dialog',{name:'Aufgabe',exact:true}).getByRole('button',{name:'Erledigt markieren'}).click();
   await timeline.getByText(/Aufgabe · Erledigt/).waitFor();
-  await planner.getByRole('button',{name:'Gesehen'}).click();
+  await page.getByRole('button',{name:'Zurück zur Übersicht',exact:true}).click();
+  await briefing.getByRole('button',{name:'Gesehen'}).click();
   await page.reload();
-  await planner.locator('.planner-briefing-seen').waitFor();
+  await briefing.locator('.planner-briefing-seen').waitFor();
+  await briefing.getByRole('button',{name:'Heute anzeigen'}).click();
   await timeline.getByText('Bad Seven Planung',{exact:true}).waitFor();
   assert.deepEqual(errors,[]);
 });

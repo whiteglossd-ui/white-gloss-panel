@@ -63,7 +63,7 @@ test('briefing uses Berlin date, omits suggestions and avoids double-counting li
   const confirmed={id:'job',wg:'WG-TEST',status:'Termin verbindlich',source:{name:'Muster'},appointment:{start:'2026-03-28T23:30:00Z'}};
   const data={entries:[{day,kind:'event',orderId:'job'},{day,kind:'note'},{day,kind:'event',title:'Privat',start:'12:00'}],tasks:[{day,title:'Aufgabe',start:'08:30'},{day,done:true}],undated:2};
   assert.deepEqual(dailyBriefing([confirmed,{...confirmed,status:'Angebot offen'}],data,day),{
-    orderCount:1,entryCount:1,taskCount:1,undated:2,next:[{title:'WG-TEST · Muster',start:'00:30'},{title:'Aufgabe',start:'08:30'},{title:'Privat',start:'12:00'}]
+    entryCount:1,taskCount:1,undated:2,next:[{title:'Aufgabe',start:'08:30'},{title:'Privat',start:'12:00'}]
   });
   assert.deepEqual(plannerRange(0,day),{from:'2026-02-23',to:'2026-04-05'});
 });
