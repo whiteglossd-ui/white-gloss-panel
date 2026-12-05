@@ -89,6 +89,8 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
   if(['mail','notes','tasks'].includes(root.dataset.openSection))ui.section=root.dataset.openSection;
   let data=null,list=[],stale=new Set(),total=0,detail=null,detailState='idle',detailError='',listState='loading',listError='',busy=false,compose=null,selection=new Set(),selectMode=false,railOpen=false,settingsOpen=false,searchTimer=null,loadToken=0,observer=null,confirmDelete=null,settingsAccountId=null;
 
+  const quickReplies=new Map();
+
   // Unter 1000 px ersetzt die geöffnete E-Mail die Liste. Das Panel führt sie dann als eigene Ebene im Verlauf,
   // damit die Zurück-Geste zur Liste führt und nicht das Communication Center verlässt.
   function closeDetail(){
@@ -272,7 +274,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     const archived=mail.folder==='Archive',trashed=mail.folder==='Trash';
     element.innerHTML=`<article class="cc-reader-inner">
       <div class="cc-reader-bar"><button type="button" class="cc-icon-btn cc-back" data-mail-close aria-label="Zurück zur Liste">${icon('back')}</button>
-        <div class="cc-reader-actions">${inbound?`<button type="button" class="primary" data-mail-reply>${icon('reply')}<span>Antworten</span></button><button type="button" class="cc-icon-btn" data-mail-reply-all aria-label="Allen antworten" title="Allen antworten">${icon('replyAll')}</button>`:''}<button type="button" class="cc-icon-btn" data-mail-forward aria-label="Weiterleiten" title="Weiterleiten">${icon('forward')}</button></div>
+        <div class="cc-reader-actions">${inbound?`<button type="button" class="cc-icon-btn" data-jump-reply aria-label="Antwort schreiben" title="Antwort schreiben">${icon('reply')}</button><button type="button" class="cc-icon-btn" data-mail-reply-all aria-label="Allen antworten" title="Allen antworten">${icon('replyAll')}</button>`:''}<button type="button" class="cc-icon-btn" data-mail-forward aria-label="Weiterleiten" title="Weiterleiten">${icon('forward')}</button></div>
         <div class="cc-reader-tools"><button type="button" class="cc-icon-btn ${mail.flagged?'active':''}" data-mail-state="flagged" aria-pressed="${mail.flagged}" aria-label="${mail.flagged?'Markierung entfernen':'Als wichtig markieren'}" title="Wichtig">${icon('star')}</button>${archived?'':`<button type="button" class="cc-icon-btn" data-mail-move-to="Archive" aria-label="Archivieren" title="Archivieren">${icon('archive')}</button>`}<button type="button" class="cc-icon-btn" data-mail-move-to="${trashed?'':'Trash'}" aria-label="${trashed?'Wiederherstellen':'In den Papierkorb'}" title="${trashed?'Wiederherstellen':'Löschen'}">${icon(trashed?'inbox':'trash')}</button>${moreMenu(mail)}</div></div>
       <header class="cc-message-head"><h2>${esc(mail.subject)}</h2>
         <details class="cc-envelope"><summary>Absender und Empfänger</summary><div class="cc-sender-block">${avatar(sender.name,sender.address,'large')}<div><strong>${esc(sender.name||sender.address)}</strong>${sender.name?`<span>&lt;${esc(sender.address)}&gt;</span>`:''}<details class="cc-recipients-toggle"><summary>an ${esc(mail.to.map(item=>item.name||item.address).join(', ')||'—')}${mail.cc?.length?' · Cc '+mail.cc.length:''}</summary><dl class="cc-recipients">${recipients('An',mail.to)}${recipients('Cc',mail.cc)}${recipients('Bcc',mail.bcc)}${mail.replyTo?.length&&mail.replyTo[0].address!==mail.fromAddress?recipients('Antwort an',mail.replyTo):''}</dl></details></div><time datetime="${esc(mail.receivedAt)}">${esc(full(mail.receivedAt))}</time></div></details>
@@ -280,6 +282,10 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
       ${threadHTML(`
       <div class="cc-body">${frame}${mail.restoreError&&mail.hasHtml?`<p class="cc-restore-note">Originaldarstellung derzeit nicht abrufbar (${esc(mail.restoreError)}). Angezeigt wird der beim Empfang gespeicherte Stand.</p>`:''}</div>
       ${photosHTML()}${attachmentsHTML()}`)}
+      ${inbound?`<form class="cc-quick-reply" data-quick-form="${esc(mail.id)}" data-dirty="${Boolean(quickReplies.get(mail.id))}">
+        <label><span>Antwort an ${esc(mail.replyTo?.[0]?.address||sender.address)}</span><textarea rows="2" maxlength="16000" data-quick-text placeholder="Antwort schreiben …" aria-label="Antwort schreiben">${esc(quickReplies.get(mail.id)||'')}</textarea></label>
+        <div><button type="button" class="cc-icon-btn" data-mail-reply title="Anhänge und Antwortoptionen" aria-label="Anhänge und Antwortoptionen">${icon('clip')}</button>
+        <button type="submit" class="primary" ${quickReplies.get(mail.id)?.trim()?'':'disabled'}>${icon('sent')}<span>Senden</span></button></div></form>`:''}
       ${crmHTML()}
       ${inbound?'<div class="cc-local-reply"><button type="button" class="smallbtn" data-mail-local-reply>Lokale Antwortvorlage</button></div>':''}
       ${inbound?`<details class="cc-ai"><summary>${icon('chat')}<span>KI-Antwortvorschlag</span></summary><div class="mail-ai-replies"><small>Der Nachrichtentext wird erst nach Ihrem Klick übertragen. Es wird nichts versendet; der Entwurf öffnet sich im Editor.</small><div>${STYLES.map(([id,label])=>`<button type="button" class="smallbtn" data-mail-ai="${id}">${label}</button>`).join('')}</div></div></details>`:''}
@@ -305,7 +311,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
   }
   function crmHTML(){
     const {customers=[],orders:linked=[]}=detail.crm??{};
-    if(!customers.length&&!linked.length)return `<div class="cc-crm cc-crm-none">${icon('people')}<span>Kein CRM-Bezug: Die Adresse ist keinem Kunden oder Auftrag exakt zugeordnet.</span></div>`;
+    if(!customers.length&&!linked.length)return '';
     return `<details class="cc-crm" aria-label="CRM-Zuordnung"><summary>Kunden und Aufträge</summary>
       ${customers.map(customer=>`<div class="cc-crm-customer">${avatar(customer.name||customer.company,customer.email)}<div><strong>${esc(customer.name||customer.company||'Kunde')}</strong><span>${esc([customer.company&&customer.name?customer.company:'',customer.city].filter(Boolean).join(' · '))}</span>${customer.vehicles?.length?`<div class="cc-crm-vehicles">${customer.vehicles.map(vehicle=>`<span class="cc-tag">${icon('car')}${esc([vehicle.label,vehicle.plate].filter(Boolean).join(' · ')||'Fahrzeug')}</span>`).join('')}</div>`:''}</div><div class="cc-crm-actions">${customer.phone?`<a class="smallbtn button" href="tel:${esc(customer.phone.replace(/[^+0-9]/g,''))}">Anrufen</a>`:''}<button type="button" class="smallbtn" data-customer="${esc(customer.id)}">Kundenakte</button><button type="button" class="smallbtn" data-cc-note-customer="${esc(customer.id)}">Notiz</button></div></div>`).join('')}
       ${linked.length?`<div class="cc-crm-orders">${linked.map(order=>`<div class="cc-crm-order ${order.running?'running':''}"><span class="cc-status-dot ${order.status==='In Arbeit'?'running':order.running?'confirmed':'open'}"></span><div><strong>${esc(order.wg)} · ${esc(order.status)}</strong><span>${esc([order.vehicle,order.plate].filter(Boolean).join(' · ')||order.name)}${order.appointment?' · Termin '+esc(full(order.appointment.start)):''}</span></div><button type="button" class="smallbtn" data-order="${esc(order.id)}">Auftrag öffnen</button><button type="button" class="smallbtn" data-cc-note-order="${esc(order.id)}">Notiz</button></div>`).join('')}</div>`:''}</details>`;
@@ -319,12 +325,13 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     const current=detail.message;
     const entries=[...detail.thread.filter(item=>item.id!==current.id),current]
       .sort((a,b)=>a.receivedAt.localeCompare(b.receivedAt));
-    const bubbles=entries.map(item=>{
+    const bubbles=entries.map((item,index)=>{
       const selected=item.id===current.id,own=item.direction==='OUTBOUND';
       const name=own?'Sie':item.fromName||item.fromAddress;
-      const header=`<header><strong>${esc(name)}</strong><time datetime="${esc(item.receivedAt)}">${esc(full(item.receivedAt))}</time></header>`;
+      const header=`<header><strong>${esc(name)}</strong><time datetime="${esc(item.receivedAt)}">${valid(item.receivedAt)?esc(fmt.time.format(new Date(item.receivedAt))):'—'}</time></header>`;
       const content=selected?selectedBody:`<button type="button" class="cc-bubble-preview" data-mail-open="${esc(item.id)}"><span>${esc(item.preview||item.subject)}</span><small>${item.attachmentCount?icon('clip')+' '+plural(item.attachmentCount,'Anhang','Anhänge')+' · ':''}Nachricht öffnen</small></button>`;
-      return `<div class="cc-bubble ${own?'outgoing':'incoming'} ${selected?'expanded':''}">${header}${content}</div>`;
+      const showDay=valid(item.receivedAt)&&(!index||!valid(entries[index-1].receivedAt)||dayKey(item.receivedAt)!==dayKey(entries[index-1].receivedAt));
+      return `${showDay?'<div class="cc-chat-day">'+esc(fmt.dayLabel.format(new Date(item.receivedAt)))+'</div>':''}<div class="cc-bubble ${own?'outgoing':'incoming'} ${selected?'expanded':''}">${header}${content}</div>`;
     }).join('');
     return `<section class="cc-conversation" aria-label="Gesprächsverlauf">${bubbles}</section>`;
   }
@@ -412,6 +419,13 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     return {mode,accountId:mail.accountId,to:[...new Set(to)].join(', '),cc:[...new Set(cc)].join(', '),subject:subjectWith('Re',mail.subject),html:(draftText?textToHtml(draftText):'<p><br></p>')+'<p><br></p>'+quoteHTML(mail),replyTo:mail.id};
   }
   function forwardValues(){const mail=detail.message;return {mode:'forward',accountId:mail.accountId,subject:subjectWith('Fwd',mail.subject),html:'<p><br></p>'+quoteHTML(mail,{forward:true}),attachments:detail.attachments.filter(item=>item.archived).map(item=>({id:item.id,source:'mail',filename:item.filename,mime:item.mime,size:item.size}))};}
+  function openThreadReply(review,mode='reply'){
+    if(compose||!detail||detail.message.direction!=='INBOUND')return;
+    const id=detail.message.id,body=quickReplies.get(id)||'';
+    openCompose({...replyValues(mode,body),threadReturn:id,quickReview:review});
+    if(body)markComposeDirty();
+    if(review)$('#mailbox-compose')?.requestSubmit();
+  }
   function openCompose(values={}){
     compose={id:null,accountId:ui.accountId??accounts().find(item=>item.smtpVerifiedAt)?.id??accounts()[0]?.id??null,orderId:'',mode:'new',to:'',cc:'',bcc:'',subject:'',html:'',text:'',attachments:[],replyTo:null,requestId:null,stage:'edit',dirty:false,...values};compose.accountId??=ui.accountId??accounts()[0]?.id??null;compose.showCc=Boolean(compose.cc);compose.showBcc=Boolean(compose.bcc);
     if(!compose.html&&compose.text)compose.html=textToHtml(compose.text);drawCompose();
@@ -422,7 +436,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     const element=region('compose');if(!element)return;if(!compose){element.innerHTML='';return;}
     const account=composeAccount(),canSend=!synthetic&&Boolean(account?.smtpVerifiedAt),title={reply:'Antworten',replyAll:'Allen antworten',forward:'Weiterleiten'}[compose.mode]??'Neue E-Mail';
     const contacts=[...new Map([...allOrders().filter(order=>order.source?.email).map(order=>[order.source.email.toLowerCase(),order.source.name]),...list.map(mail=>[partnerOf(mail).address,partnerOf(mail).name])].filter(([address])=>address)).entries()].slice(0,200);
-    element.innerHTML=`<div class="cc-compose-layer" data-compose-layer><form id="mailbox-compose" class="cc-compose" role="dialog" aria-modal="true" aria-labelledby="cc-compose-title" novalidate>
+    element.innerHTML=`<div class="cc-compose-layer" data-compose-layer><form id="mailbox-compose" class="cc-compose${compose.quickReview?' cc-quick-review':''}" role="dialog" aria-modal="true" aria-labelledby="cc-compose-title" novalidate>
       <header class="cc-compose-head"><div><strong id="cc-compose-title">${esc(title)}</strong><span class="cc-compose-sender">Von: <span data-compose-from>${esc(account?.email||'Postfach nicht eingerichtet')}</span></span></div><button type="button" class="cc-icon-btn" data-mail-compose-close aria-label="Editor schließen">${icon('close')}</button></header>
       <div class="cc-compose-scroll" data-compose-scroll>
       <div class="cc-compose-fields">
@@ -459,7 +473,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
   }
   function drawComposeFoot(canSend=!synthetic&&Boolean(composeAccount()?.smtpVerifiedAt)){
     const element=region('compose-foot');if(!element||!compose)return;
-    if(compose.stage==='confirm'){const value=readCompose();compose.confirmedSnapshot=JSON.stringify(value);const recipients=[value.to,value.cc,value.bcc].join(',').split(/[,;\n]+/).map(item=>item.trim()).filter(Boolean).length;element.innerHTML=`<div class="cc-confirm" role="alertdialog" aria-label="Versand bestätigen"><div><strong>Jetzt an ${plural(recipients,'Empfänger','Empfänger')} senden?</strong><small>Kanal: E-Mail · ${esc(allOrders().find(o=>o.id===value.orderId)?.wg||'Auftrag nicht zugeordnet')} · ${esc(allOrders().find(o=>o.id===value.orderId)?.source?.name||'Kunde nicht zugeordnet')}</small><small>Von: ${esc(composeAccount()?.email??'')}</small><small>An: ${esc(value.to)}${value.cc?' · Cc: '+esc(value.cc):''}${value.bcc?' · Bcc: '+esc(value.bcc):''}</small><small>Betreff: ${esc(value.subject)}</small><small>Anhänge: ${esc(compose.attachments.map(a=>a.filename).join(', ')||'Keine')}. Ein Versand lässt sich nicht zurückholen.</small></div><div><button type="button" data-compose-stage="edit">Zurück</button><button type="button" class="primary" data-compose-send-confirmed>Jetzt senden</button></div></div>`;element.querySelector('[data-compose-send-confirmed]')?.focus();return;}
+    if(compose.stage==='confirm'){const value=readCompose();compose.confirmedSnapshot=JSON.stringify(value);const recipients=[value.to,value.cc,value.bcc].join(',').split(/[,;\n]+/).map(item=>item.trim()).filter(Boolean).length;element.innerHTML=`<div class="cc-confirm" role="alertdialog" aria-label="Versand bestätigen"><div><strong>Jetzt an ${plural(recipients,'Empfänger','Empfänger')} senden?</strong>${compose.quickReview?'<p class="cc-quick-preview">'+esc(ownText($('[data-compose-editor]')))+'</p>':''}<small>Kanal: E-Mail · ${esc(allOrders().find(o=>o.id===value.orderId)?.wg||'Auftrag nicht zugeordnet')} · ${esc(allOrders().find(o=>o.id===value.orderId)?.source?.name||'Kunde nicht zugeordnet')}</small><small>Von: ${esc(composeAccount()?.email??'')}</small><small>An: ${esc(value.to)}${value.cc?' · Cc: '+esc(value.cc):''}${value.bcc?' · Bcc: '+esc(value.bcc):''}</small><small>Betreff: ${esc(value.subject)}</small><small>Anhänge: ${esc(compose.attachments.map(a=>a.filename).join(', ')||'Keine')}. Ein Versand lässt sich nicht zurückholen.</small></div><div><button type="button" data-compose-stage="edit">Zurück</button><button type="button" class="primary" data-compose-send-confirmed>Jetzt senden</button></div></div>`;element.querySelector('[data-compose-send-confirmed]')?.focus();return;}
     if(compose.stage==='closing'){element.innerHTML=`<div class="cc-confirm" role="alertdialog" aria-label="Ungespeicherte Änderungen"><div><strong>Ungespeicherte Änderungen</strong><small>Als Entwurf sichern oder verwerfen?</small></div><div><button type="button" data-compose-stage="edit">Weiter schreiben</button><button type="button" class="danger" data-compose-discard>Verwerfen</button><button type="button" class="primary" data-mail-save-draft>Entwurf speichern</button></div></div>`;return;}
     element.innerHTML=`<div class="cc-compose-actions">${compose.id?'<button type="button" class="danger" data-compose-delete-draft>Entwurf löschen</button>':''}<button type="button" data-mail-save-draft>Entwurf speichern</button><button type="submit" class="primary" ${canSend?'':'disabled'}>${icon('sent')}<span>Senden</span></button></div><p class="hint">${synthetic?'Im Testbereich ist der Versand gesperrt.':!composeAccount()?.smtpVerifiedAt?'Zum Senden bitte das Absenderpostfach in den Einstellungen prüfen.':'Vor dem Versand folgt eine kurze Zusammenfassung.'}</p>`;
   }
@@ -470,7 +484,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
   function closeCompose(force=false){if(!compose)return;if(!force&&compose.dirty){compose.stage='closing';drawComposeFoot();return;}compose=null;drawCompose();}
   async function saveDraft(){
     if(compose.attachments.some(item=>item.pending))throw Error('Bitte warten, bis alle Anhänge hochgeladen sind.');
-    const value=readCompose();const result=await api('/draft',{id:compose.id,...value,mode:compose.mode,replyTo:compose.replyTo});if(ui.accountId!==null&&value.accountId!==null)ui.accountId=String(value.accountId);compose=null;drawCompose();ui.section='mail';ui.folder='Drafts';ui.openId=null;await load();drawRail();drawMain();message('Entwurf gespeichert.');return result;
+    const thread=compose.threadReturn,value=readCompose();const result=await api('/draft',{id:compose.id,...value,mode:compose.mode,replyTo:compose.replyTo});if(thread)quickReplies.delete(thread);if(ui.accountId!==null&&value.accountId!==null)ui.accountId=String(value.accountId);compose=null;drawCompose();ui.section='mail';ui.folder='Drafts';ui.openId=null;await load();drawRail();drawMain();message('Entwurf gespeichert.');return result;
   }
   async function uploadFiles(files){
     const session=compose;if(!session)return;
@@ -571,6 +585,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
   root.addEventListener('click',event=>{
     const target=event.target;if(!(target instanceof window.Element))return;
     const receipt=target.closest('[data-mail-receipt-open]');if(receipt){event.preventDefault();const item=detail?.attachments.find(value=>value.id===receipt.dataset.mailReceiptOpen&&value.archived);if(item)try{openReceiptPreview({url:'/api/mailbox/attachment/'+item.id+(synthetic?'?test=true':''),mime:item.mime,name:item.filename,opener:receipt,sourceRoot:root});}catch(error){message(error.message,true);}return;}
+    if(target.closest('[data-jump-reply]')){root.querySelector('[data-quick-text]')?.focus();return;}
     if(target.closest('[data-mail-local-reply]')&&detail){const source=detail;openReplyTemplate({text:source.message.textBody||source.message.preview||'',onApply:draft=>{if(!root.isConnected||detail!==source)throw Error('Die Nachricht wurde gewechselt. Bitte die Vorlage erneut öffnen.');openCompose(replyValues('reply',draft));markComposeDirty();}});return;}
     if(target.closest('[data-compose-local-reply]')&&compose){const session=compose,editor=$('[data-compose-editor]');openReplyTemplate({text:detail?.message.textBody||'',onApply:draft=>{if(!root.isConnected||compose!==session||!editor?.isConnected)throw Error('Der Entwurf wurde gewechselt. Bitte die Vorlage erneut öffnen.');replaceOwnText(editor,draft);markComposeDirty();}});return;}
     const quick=target.closest('[data-mail-quick-action]');if(quick){event.stopPropagation();quickAction(quick.dataset.mailQuickAction,quick.dataset.id);return;}
@@ -579,7 +594,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     if(target.closest('[data-mail-compose]')){openCompose();return;}
     if(target.closest('[data-mail-compose-close]')){closeCompose();return;}
     if(target.closest('[data-compose-discard]')){closeCompose(true);return;}
-    const stage=target.closest('[data-compose-stage]');if(stage&&compose){compose.stage=stage.dataset.composeStage;drawComposeFoot();return;}
+    const stage=target.closest('[data-compose-stage]');if(stage&&compose){compose.stage=stage.dataset.composeStage;$('#mailbox-compose')?.classList.remove('cc-quick-review');drawComposeFoot();return;}
     if(target.closest('[data-compose-send-confirmed]'))return run(sendCompose);
     const show=target.closest('[data-compose-show]');if(show&&compose){const name=show.dataset.composeShow;compose[name==='cc'?'showCc':'showBcc']=true;$(`[data-compose-recipient="${name}"]`).hidden=false;show.hidden=true;$('#mailbox-compose')?.elements[name]?.focus();return;}
     const remove=target.closest('[data-compose-remove]');if(remove&&compose){const id=remove.dataset.composeRemove,item=compose.attachments.find(entry=>entry.id===id);compose.attachments=compose.attachments.filter(entry=>entry.id!==id);markComposeDirty();drawComposeAttachments();if(item?.source==='upload')api('/upload/delete',{id}).catch(()=>{});return;}
@@ -614,8 +629,8 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
       if(action==='none'){selection.clear();drawItems();drawBulk();return;}if(action==='all'){selection=new Set(list.map(mail=>mail.id));drawItems();drawBulk();return;}
       const patch={read:{read:true},unread:{read:false},flag:{flagged:true},archive:{folder:'Archive'},trash:{folder:'Trash'}}[action];if(patch&&ids.length)return run(()=>changeState(ids,patch,plural(ids.length,'E-Mail','E-Mails')+' aktualisiert.'));return;}
     if(detail){
-      if(target.closest('[data-mail-reply]')){openCompose(replyValues('reply'));return;}
-      if(target.closest('[data-mail-reply-all]')){openCompose(replyValues('replyAll'));return;}
+      if(target.closest('[data-mail-reply]')){openThreadReply(false);return;}
+      if(target.closest('[data-mail-reply-all]')){openThreadReply(false,'replyAll');return;}
       if(target.closest('[data-mail-forward]')){openCompose(forwardValues());return;}
       const state=target.closest('[data-mail-state]');if(state)return run(()=>changeState([detail.message.id],state.dataset.mailState==='read'?{read:!detail.message.read}:{flagged:!detail.message.flagged}));
       const moveTo=target.closest('[data-mail-move-to]');if(moveTo){const value=moveTo.dataset.mailMoveTo||null;return run(()=>changeState([detail.message.id],{folder:value},moveNote(value)));}
@@ -654,16 +669,29 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
   async function sendCompose(){
     const value=readCompose();if(JSON.stringify(value)!==compose.confirmedSnapshot){compose.stage='confirm';drawComposeFoot();message('Die Nachricht wurde geändert. Bitte die aktualisierten Angaben nochmals bestätigen.',true);return;}compose.requestId??=crypto.randomUUID();
     const result=await api('/send',{requestId:compose.requestId,draftId:compose.id,...value,replyTo:compose.replyTo,confirmed:true});
-    if(ui.accountId!==null&&value.accountId!==null)ui.accountId=String(value.accountId);compose=null;drawCompose();ui.section='mail';ui.folder='Sent';ui.openId=null;await load();drawRail();drawMain();
+    const thread=compose.threadReturn;
+    if(thread)quickReplies.delete(thread);
+    compose=null;drawCompose();
+    if(thread&&ui.openId===thread){await openMessage(thread,{markRead:false});}
+    else{
+      if(ui.accountId!==null&&value.accountId!==null)ui.accountId=String(value.accountId);
+      ui.section='mail';ui.folder='Sent';ui.openId=null;await load();drawRail();drawMain();
+    }
     message(result.status==='PARTIAL'?'Nur ein Teil der Empfänger wurde angenommen. Bitte Versandprotokoll prüfen.':'SMTP hat die E-Mail angenommen. Die endgültige Zustellung ist damit noch nicht bestätigt.');
   }
   root.addEventListener('keydown',event=>{
     const row=event.target.closest?.('.cc-row[data-mail-open],.cc-row[data-mail-draft]');if(row&&(event.key==='Enter'||event.key===' ')&&event.target===row){event.preventDefault();row.click();return;}
+    if(event.target.matches?.('[data-quick-text]')&&(event.metaKey||event.ctrlKey)&&event.key==='Enter'&&event.target.value.trim()){event.preventDefault();event.target.form.requestSubmit();return;}
     if(event.target.matches?.('[data-compose-editor]')&&(event.metaKey||event.ctrlKey)&&event.key==='Enter'){event.preventDefault();$('#mailbox-compose')?.requestSubmit?.();return;}
     if(event.target.matches?.('#cc-note-body')&&(event.metaKey||event.ctrlKey)&&event.key==='Enter'){event.preventDefault();root.querySelector('#mail-note-form')?.requestSubmit?.();return;}
     if(event.key==='Escape'){if(compose){event.preventDefault();closeCompose();return;}if(settingsOpen){settingsOpen=false;drawSettings();return;}if(railOpen){railOpen=false;$('[data-cc]').classList.remove('cc-rail-open');return;}}
   });
   root.addEventListener('input',event=>{
+    if(event.target.matches('[data-quick-text]')){
+      const form=event.target.form,id=form.dataset.quickForm,value=event.target.value;
+      if(value)quickReplies.set(id,value);else quickReplies.delete(id);
+      form.dataset.dirty=String(Boolean(value));form.querySelector('[type=submit]').disabled=!value.trim();return;
+    }
     if(event.target.matches('[data-mail-search]')){ui.query=event.target.value;listState='loading';const count=$('[data-cc-list-count]');if(count)count.textContent='Suche läuft …';scheduleSearch();return;}
     if(event.target.matches('[data-cc-order-search]')){ui.orderQuery=event.target.value;const position=event.target.selectionStart;drawMain();const input=$('[data-cc-order-search]');input?.focus();input?.setSelectionRange(position,position);return;}
     if(event.target.matches('[data-cc-note-search]')){ui.noteQuery=event.target.value;const position=event.target.selectionStart;noteDraft={...noteDraft,...readNoteForm()};drawMain();const input=$('[data-cc-note-search]');input?.focus();input?.setSelectionRange(position,position);return;}
@@ -696,6 +724,10 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
   root.addEventListener('submit',event=>{
     // getAttribute statt form.id: ein Formularfeld namens „id“ würde form.id im Browser überdecken.
     event.preventDefault();event.stopPropagation();const form=event.target,formId=form.getAttribute('id');
+    if(form.hasAttribute('data-quick-form')){
+      if(detail?.message.id===form.dataset.quickForm&&form.querySelector('textarea').value.trim())openThreadReply(true);
+      return;
+    }
     if(formId==='mailbox-account')return run(async()=>{const fields=new FormData(form),result=await api('/settings',{accountId:settingsAccountId,create:settingsAccountId===null&&accounts().length>0,email:fields.get('email'),displayName:fields.get('displayName'),imapHost:fields.get('imapHost'),imapPort:Number(fields.get('imapPort')),imapSecure:form.elements.imapSecure.checked,smtpHost:fields.get('smtpHost'),smtpPort:Number(fields.get('smtpPort')),smtpSecure:form.elements.smtpSecure.checked,username:fields.get('username'),password:fields.get('password'),syncApproved:form.elements.syncApproved.checked});settingsAccountId=result.accountId??settingsAccountId??1;await refreshMeta();drawSettings();message(result.message);});
     if(formId==='mailbox-compose'){if(!compose)return;const value=readCompose();
       if(!value.to.trim()){message('Bitte mindestens einen Empfänger angeben.',true);form.elements.to.focus();return;}
@@ -721,8 +753,8 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     if(key==='j'||key==='ArrowDown'&&target.closest?.('.cc-items')){event.preventDefault();moveFocus(1);return;}
     if(key==='k'||key==='ArrowUp'&&target.closest?.('.cc-items')){event.preventDefault();moveFocus(-1);return;}
     if(!detail)return;
-    if(key==='r'&&detail.message.direction==='INBOUND'){event.preventDefault();openCompose(replyValues('reply'));}
-    else if(key==='a'&&detail.message.direction==='INBOUND'){event.preventDefault();openCompose(replyValues('replyAll'));}
+    if(key==='r'&&detail.message.direction==='INBOUND'){event.preventDefault();$('[data-quick-text]')?.focus();}
+    else if(key==='a'&&detail.message.direction==='INBOUND'){event.preventDefault();openThreadReply(false,'replyAll');}
     else if(key==='f'){event.preventDefault();openCompose(forwardValues());}
     else if(key==='e'){event.preventDefault();quickAction('archive',detail.message.id);}
     else if(key==='#'||key==='Delete'){event.preventDefault();quickAction('trash',detail.message.id);}

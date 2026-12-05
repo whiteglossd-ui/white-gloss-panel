@@ -6,11 +6,11 @@ async function api(path,body){
 function matrix(grants,selected){
   return '<fieldset><legend>Berechtigungen</legend>'+Object.entries(grants).map(([id,label])=>'<label><input type="checkbox" name="permission" value="'+escape(id)+'" '+(selected.includes(id)?'checked':'')+'>'+escape(label)+'</label>').join('')+'</fieldset>';
 }
-export async function mountAccessSettings(root){
+export async function mountAccessSettings(root,endpoint='/api/team'){
   if(!root)return;
   async function load(message='',link=''){
-    const {grants,accounts}=await api('/api/team');
-    root.innerHTML='<details class="card formsection"><summary>Mitarbeiter und Rechte</summary><p role="status"></p><div data-link></div>'+accounts.map(a=>'<details><summary>'+escape(a.email)+(a.enabled?'':' · Gesperrt')+'</summary><form data-id="'+escape(a.id)+'" data-revision="'+a.revision+'"><label><input type="checkbox" name="enabled" '+(a.enabled?'checked':'')+'>Zugang aktiv</label>'+matrix(grants,a.permissions)+'<button type="submit" value="update">Rechte speichern</button> <button type="submit" value="reset">Neuer Einrichtungslink</button></form></details>').join('')+'<details><summary>Mitarbeiter hinzufügen</summary><form><label>E-Mail-Adresse<input type="email" name="email" maxlength="180" required></label>'+matrix(grants,[])+'<button type="submit" value="create">Zugang erstellen</button></form></details></details>';
+    const {grants,accounts}=await api(endpoint);
+    root.innerHTML='<details class="card formsection"><summary>Mitarbeiter und Rechte</summary><p role="status"></p><div data-link></div>'+accounts.map(a=>a.editable===false?'<p>'+escape(a.email)+' · vom Betreiber verwaltet</p>':'<details><summary>'+escape(a.email)+(a.enabled?'':' · Gesperrt')+'</summary><form data-id="'+escape(a.id)+'" data-revision="'+a.revision+'"><label><input type="checkbox" name="enabled" '+(a.enabled?'checked':'')+'>Zugang aktiv</label>'+matrix(grants,a.permissions)+'<button type="submit" value="update">Rechte speichern</button> <button type="submit" value="reset">Neuer Einrichtungslink</button></form></details>').join('')+'<details><summary>Mitarbeiter hinzufügen</summary><form><label>E-Mail-Adresse<input type="email" name="email" maxlength="180" required></label>'+matrix(grants,[])+'<button type="submit" value="create">Zugang erstellen</button></form></details></details>';
     if(message){root.querySelector('details').open=true;root.querySelector('[role=status]').textContent=message;}
     if(link){const label=document.createElement('label'),input=document.createElement('input');label.textContent='Einmaliger Einrichtungslink · 24 Stunden gültig';input.readOnly=true;input.value=link;label.append(input);root.querySelector('[data-link]').append(label);}
   }
@@ -20,7 +20,7 @@ export async function mountAccessSettings(root){
   };
   root.onsubmit=async e=>{
     e.preventDefault();e.stopPropagation();const form=e.target,data=new FormData(form),action=e.submitter?.value||(form.dataset.id?'update':'create');
-    try{const response=await api('/api/team',{action,email:data.get('email'),permissions:data.getAll('permission'),enabled:data.has('enabled'),id:form.dataset.id,revision:Number(form.dataset.revision)});
+    try{const response=await api(endpoint,{action,email:data.get('email'),permissions:data.getAll('permission'),enabled:data.has('enabled'),id:form.dataset.id,revision:Number(form.dataset.revision)});
       await load('Zugang gespeichert.',response.activationUrl);
     }catch(error){root.querySelector('[role=status]').textContent=error.message;}
   };
@@ -29,6 +29,7 @@ export async function mountAccessSettings(root){
 const work=document.querySelector('#team-work');
 if(work){
   const status=document.querySelector('#team-status'),modules={orders:'Aufträge',appointments:'Termine',customers:'Kundenkontakte'};
+  const special={team:['team.manage','Mitarbeiterverwaltung'],bank:['bank.assign','Bankkonto']};
   let token=new URLSearchParams(location.hash.slice(1)).get('einrichten'),who,active='',next=null,sequence=0;
   if(token)history.replaceState(null,'',location.pathname);
   function login(){
@@ -37,10 +38,24 @@ if(work){
     work.innerHTML='<form class="card formsection"><label>E-Mail-Adresse<input type="email" name="email" maxlength="180" autocomplete="username" required></label><label>'+ (token?'Neues Passwort (mindestens 15 Zeichen)':'Passwort')+'<input type="password" name="password" autocomplete="'+(token?'new-password':'current-password')+'" minlength="'+(token?15:1)+'" maxlength="128" required></label><button class="primary">'+(token?'Zugang einrichten':'Anmelden')+'</button></form>';
   }
   async function show(module,append=false){
-    active=module;const seq=++sequence,data=await api('/api/team-work/'+module+'?offset='+(append?next:0));
+    active=module;const seq=++sequence;
+    const container=work.querySelector('[data-list]');
+    if(!container)return;
+    if(!append){container.replaceChildren();work.querySelector('[data-more]').hidden=true;}
+    if(module==='team'){
+      const panel=document.createElement('section');container.append(panel);
+      work.querySelectorAll('[data-module]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.module===module)));
+      await mountAccessSettings(panel,'/api/team-work/team');if(panel.isConnected)panel.querySelector('details')?.setAttribute('open','');return;
+    }
+    const data=await api('/api/team-work/'+module+'?offset='+(append?next:0));
     if(seq!==sequence||!work.querySelector('[data-list]'))return;
     const list=work.querySelector('[data-list]');if(!append)list.replaceChildren();
     work.querySelectorAll('[data-module]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.module===module)));
+    if(module==='bank'){
+      const {bankCard}=await import('./accounting.js');if(seq!==sequence)return;
+      list.innerHTML=data.items.map(row=>bankCard(row,data.documents)).join('')||'Keine gespeicherten Bankumsätze.';
+      return;
+    }
     for(const row of data.items){
       const detail=module==='appointments'?[row.start,row.end].map(d=>new Date(d).toLocaleString('de-DE',{timeZone:'Europe/Berlin'})).join(' – '):[row.detail,row.email,row.phone].filter(Boolean).join(' · ');
       list.insertAdjacentHTML('beforeend','<article class="card"><h3>'+escape(row.title)+'</h3><p>'+escape(detail)+'</p>'+(module==='orders'&&who.permissions.includes('orders.note')?'<details><summary>Notiz hinzufügen</summary><form data-order="'+escape(row.id)+'" data-version="'+row.version+'"><label>Auftragsnotiz<textarea name="note" maxlength="2000" required></textarea></label><button>Notiz speichern</button></form></details>':'')+'</article>');
@@ -52,13 +67,16 @@ if(work){
     who=await api('/api/team-work/session');
     document.querySelector('#team-title').textContent='Arbeitsbereich';
     document.querySelector('#team-login-back').hidden=true;
-    const allowed=Object.keys(modules).filter(m=>who.permissions.includes(m+'.read'));
-    work.innerHTML='<header><strong>'+escape(who.email)+'</strong> <button data-logout>Abmelden</button></header><nav aria-label="Arbeitsbereiche">'+allowed.map(m=>'<button data-module="'+m+'">'+modules[m]+'</button>').join('')+'</nav><div data-list></div><button hidden data-more>Weitere laden</button>';
+    const allowed=[...Object.keys(modules).filter(m=>who.permissions.includes(m+'.read')),...Object.keys(special).filter(m=>who.permissions.includes(special[m][0]))];
+    work.innerHTML='<header><strong>'+escape(who.email)+'</strong> <button data-logout>Abmelden</button></header><nav aria-label="Arbeitsbereiche">'+allowed.map(m=>'<button data-module="'+m+'">'+(modules[m]??special[m][1])+'</button>').join('')+'</nav><div data-list></div><button hidden data-more>Weitere laden</button>';
     if(allowed.length)await show(allowed[0]);else status.textContent='Noch keine Bereiche freigegeben.';
   }
   function failed(error){status.textContent=error.message;if(error.status===401){sequence++;who=null;login();}}
   work.onsubmit=async e=>{e.preventDefault();const form=e.target,data=Object.fromEntries(new FormData(form));
-    try{if(form.dataset.order){await api('/api/team-work/orders/note',{id:form.dataset.order,version:Number(form.dataset.version),note:data.note});await show('orders');status.textContent='Notiz gespeichert.';}
+    try{if(form.hasAttribute('data-bank-classify')){
+        await api('/api/team-work/bank/classify',{revisionId:Number(form.dataset.bankClassify),version:Number(form.dataset.version),category:data.category,documentId:data.documentId||null,note:data.note});
+        if(active==='bank')await show('bank');status.textContent='Zuordnung gespeichert.';
+      }else if(form.dataset.order){await api('/api/team-work/orders/note',{id:form.dataset.order,version:Number(form.dataset.version),note:data.note});await show('orders');status.textContent='Notiz gespeichert.';}
       else{await api(token?'/api/team-activate':'/api/team-login',{...data,token});token=null;status.textContent='';await session();}
     }catch(error){failed(error);}
   };

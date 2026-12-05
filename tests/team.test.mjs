@@ -40,3 +40,43 @@ test('owner provisions scoped staff, notes require an explicit grant and access 
   assert.equal((await call('/api/team-work/orders',staff)).status,401);
   assert.equal((await call('/api/team-login','',{email,password})).status,401);
 });
+
+test('team management and bank assignment are independently delegated, audited and revocable',async t=>{
+  const origin='https://panel.example.invalid',owner='owner@example.invalid',password='Persönlicher Mitarbeiter-Testsatz';
+  const env={PANEL_ORIGIN:origin,OWNER_EMAIL_SHA256:digest(owner),CONFIG_KEY:Buffer.alloc(32,3).toString('base64'),DB:new PanelDatabase(':memory:'),ASSETS:{fetch:async()=>new Response('shell')}};
+  t.after(()=>env.DB.close());
+  const app=await createApplication(env),db=env.DB.sql;
+  function call(path,cookie='',body){return app.fetch(new Request(origin+path,{method:body?'POST':'GET',headers:{origin,cookie,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined}));}
+  const raw=randomBytes(32).toString('hex'),ownerCookie='__Host-wg-session='+raw;
+  db.prepare('INSERT INTO auth_sessions VALUES(?,?,?,?)').run(digest(raw),owner,Date.now()+3600000,Date.now());
+  async function provision(email,permissions){
+    const grant=await (await call('/api/team',ownerCookie,{action:'create',permissions,email})).json();
+    const response=await call('/api/team-activate','',{token:grant.activationUrl.split('=').pop(),email,password});
+    return {...grant,cookie:response.headers.get('set-cookie').split(';')[0]};
+  }
+  const manager=await provision('lead@example.invalid',['team.manage']),bank=await provision('bank@example.invalid',['bank.assign']);
+  const team='/api/team-work/team',account='/api/team-work/bank',assign=account+'/classify';
+  assert.equal((await call(team,bank.cookie)).status,403);
+  assert.equal((await call(account,manager.cookie)).status,403);
+  const matrix=await (await call(team,manager.cookie)).json();
+  assert.ok(!matrix.grants['bank.assign']&&!matrix.grants['team.manage']);
+  assert.ok(matrix.accounts.every(a=>a.editable===false));
+  const create={action:'create',email:'employee@example.invalid',permissions:['orders.read']};
+  assert.equal((await call(team,manager.cookie,{...create,permissions:['bank.assign']})).status,403);
+  assert.equal((await call(team,manager.cookie,{...create,permissions:['team.manage']})).status,403);
+  assert.ok((await (await call(team,manager.cookie,create)).json()).activationUrl);
+  const update={action:'reset',id:bank.id,enabled:true,revision:1,permissions:[]};
+  assert.equal((await call(team,manager.cookie,update)).status,403);
+  assert.equal((await call(team,manager.cookie,{...update,id:manager.id})).status,403);
+  db.prepare('INSERT INTO accounting_bank_revisions(organization_id,account_iban,provider_id,sha256,status,side,amount_minor,currency,label,reference,provider_updated_at,raw_json,received_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').run('demo','DE00','one','hash','completed','debit',1000,'EUR','Pflege','Test','2026-01-01','{}','2026-01-01');
+  const list=await (await call(account,bank.cookie)).json();
+  assert.equal(list.items[0].label,'Pflege');
+  const classification={revisionId:list.items[0].revisionId,version:0,category:'OPERATING_EXPENSE',note:'Pflegeprodukte'};
+  assert.equal((await call(assign,manager.cookie,classification)).status,403);
+  assert.equal((await call(assign,bank.cookie,classification)).status,200);
+  assert.equal((await call(assign,bank.cookie,classification)).status,409);
+  assert.equal(db.prepare('SELECT actor FROM accounting_bank_events').get().actor,'staff:'+bank.id);
+  for(const path of ['/api/team','/api/accounting/bank/sync','/api/ki-assistent'])assert.ok([401,403].includes((await call(path,bank.cookie)).status));
+  await call('/api/team',ownerCookie,{...update,action:'update'});
+  assert.equal((await call(account,bank.cookie)).status,401);
+});

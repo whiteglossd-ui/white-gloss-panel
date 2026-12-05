@@ -198,3 +198,11 @@ test('chat voice notes and operator dictation have independent grants',async t=>
   await assert.rejects(transcribeAudio(f.env,audio,false,true),/Sprachnotizen/);
   assert.equal(f.transcriptions.length,1);
 });
+
+test('spoken follow-ups use only four bounded turns and the approved provider',async t=>{
+  const f=await fixture(t);await connectAI(f);
+  const history=Array.from({length:6},(_,i)=>({user:'Frage '+i,answer:i===5?'x'.repeat(500)+'TOO_LONG':'Antwort '+i,internal:'PRIVATE'}));
+  await f.call('/api/ki-assistent/plan',{text:'Und danach?',confirmed:true,history});
+  const sent=JSON.stringify(f.requests[0]);
+  assert.match(sent,/Frage 2/);assert.match(sent,/Frage 5/);assert.match(sent,/Und danach/);assert.doesNotMatch(sent,/Frage 0|Frage 1|TOO_LONG|PRIVATE/);
+});

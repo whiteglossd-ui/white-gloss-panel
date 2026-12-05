@@ -171,21 +171,28 @@ async function list(env){
   const items=[];for(const r of rows){const c=await env.DB.prepare('SELECT * FROM accounting_bank_classifications WHERE bank_revision_id=? ORDER BY version DESC LIMIT 1').bind(r.revision_id).first(),attachment=await env.DB.prepare('SELECT status,detail FROM accounting_bank_attachment_jobs WHERE bank_revision_id=? ORDER BY at DESC LIMIT 1').bind(r.revision_id).first();items.push({revisionId:r.revision_id,accountIban:r.account_iban,providerId:r.provider_id,status:r.status,side:r.side,amountMinor:r.amount_minor,currency:r.currency,label:r.label,reference:r.reference,settledAt:r.settled_at,updatedAt:r.provider_updated_at,classification:c?{version:c.version,category:c.category,documentId:c.document_id,note:c.note,createdAt:c.created_at,actor:c.actor}:null,attachment:attachment??null});}return {items};
 }
 
-async function classify(env,request){
+export async function listTeamBank(env){
+  const {items}=await list(env);
+  const documents=(await env.DB.prepare(`SELECT d.id,d.filename FROM accounting_documents d WHERE d.synthetic=0 AND ${ACCOUNTING_DOCUMENT_VISIBLE} ORDER BY d.received_at DESC LIMIT 200`).all()).results;
+  return {items,documents};
+}
+
+export async function classifyBank(env,request,authorize=()=>'owner'){
   const input=await readJSON(request),revision=Number(input.revisionId);need(Number.isSafeInteger(revision)&&revision>0,'Umsatz nicht gefunden.',404);
   const row=await env.DB.prepare('SELECT * FROM accounting_bank_revisions WHERE revision_id=?').bind(revision).first();need(row,'Umsatz nicht gefunden.',404);
   const latest=await env.DB.prepare('SELECT MAX(revision_id) AS id FROM accounting_bank_revisions WHERE organization_id=? AND account_iban=? AND provider_id=?').bind(row.organization_id,row.account_iban,row.provider_id).first();
   need(latest.id===revision,'Qonto-Umsatz wurde geändert. Bitte neu prüfen.',409);
   need((row.side==='credit'?CREDIT:DEBIT).includes(input.category),'Kategorie passt nicht zur Umsatzrichtung.');
-  const documentId=input.documentId||null;if(documentId){need(uuid(documentId),'Beleg nicht gefunden.',404);need(await env.DB.prepare('SELECT id FROM accounting_documents WHERE id=? AND synthetic=0').bind(documentId).first(),'Beleg nicht gefunden.',404);}
+  const documentId=input.documentId||null;if(documentId){need(uuid(documentId),'Beleg nicht gefunden.',404);need(await env.DB.prepare(`SELECT d.id FROM accounting_documents d WHERE d.id=? AND d.synthetic=0 AND ${ACCOUNTING_DOCUMENT_VISIBLE}`).bind(documentId).first(),'Beleg nicht gefunden.',404);}
   const note=text(input.note,800),at=new Date().toISOString(),id=randomUUID(),version=Number(input.version??0);
   need(Number.isSafeInteger(version)&&version>=0,'Version ungültig.');
+  const actor=authorize();
   const result=await env.DB.batch([
     env.DB.prepare(`INSERT INTO accounting_bank_classifications(id,bank_revision_id,version,category,document_id,note,created_at,actor)
-      SELECT ?,?,COALESCE(MAX(version),0)+1,?,?,?,?, 'owner' FROM accounting_bank_classifications WHERE bank_revision_id=?
-      HAVING COALESCE(MAX(version),0)=? AND ?=(SELECT MAX(revision_id) FROM accounting_bank_revisions WHERE organization_id=? AND account_iban=? AND provider_id=?)`).bind(id,revision,input.category,documentId,note,at,revision,version,revision,row.organization_id,row.account_iban,row.provider_id),
+      SELECT ?,?,COALESCE(MAX(version),0)+1,?,?,?,?,? FROM accounting_bank_classifications WHERE bank_revision_id=?
+      HAVING COALESCE(MAX(version),0)=? AND ?=(SELECT MAX(revision_id) FROM accounting_bank_revisions WHERE organization_id=? AND account_iban=? AND provider_id=?)`).bind(id,revision,input.category,documentId,note,at,actor,revision,version,revision,row.organization_id,row.account_iban,row.provider_id),
     env.DB.prepare(`INSERT INTO accounting_bank_events(bank_revision_id,at,actor,action,payload)
-      SELECT ?,?,?,?,? WHERE changes()=1`).bind(revision,at,'owner','CLASSIFIED',JSON.stringify({id,category:input.category,documentId,note}))
+      SELECT ?,?,?,?,? WHERE changes()=1`).bind(revision,at,actor,'CLASSIFIED',JSON.stringify({id,category:input.category,documentId,note}))
   ]);
   need(result[0].meta.changes===1,'Umsatz wurde zwischenzeitlich zugeordnet. Bitte neu laden.',409);
   return json({ok:true,id,version:version+1});
@@ -196,6 +203,6 @@ export async function handleBankAccounting(env,request,isOwner){
   need(isOwner,'Nur für den Betreiber vorgesehen.',403);
   if(path===ROOT&&request.method==='GET')return json(await list(env));
   if(path===ROOT+'/sync'&&request.method==='POST'){await readJSON(request);return json(await syncBankAccounting(env));}
-  if(path===ROOT+'/classify'&&request.method==='POST')return classify(env,request);
+  if(path===ROOT+'/classify'&&request.method==='POST')return classifyBank(env,request);
   return json({error:'Funktion nicht gefunden.'},404);
 }

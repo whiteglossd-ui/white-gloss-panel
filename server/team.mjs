@@ -2,11 +2,13 @@ import {randomBytes,timingSafeEqual} from 'node:crypto';
 import {need,transition} from '../src/domain.mjs';
 import {assertRecordOperation} from '../src/record-compat.mjs';
 import {authResponse,digest,limited} from './auth.mjs';
+import {listTeamBank,classifyBank} from './bank-accounting.mjs';
 import {derive,inputFor} from './password-auth.mjs';
 
 const grants={
   'orders.read':'Aufträge ansehen','orders.note':'Auftragsnotizen hinzufügen',
-  'customers.read':'Kundenkontakte ansehen','appointments.read':'Auftragstermine ansehen'
+  'customers.read':'Kundenkontakte ansehen','appointments.read':'Auftragstermine ansehen',
+  'team.manage':'Adminrecht · Mitarbeiter verwalten','bank.assign':'Kontorecht · Bankumsätze ansehen und zuordnen'
 };
 const token=()=>randomBytes(32).toString('hex');
 const cookie='__Host-wg-team';
@@ -27,10 +29,28 @@ function permissions(input){
 }
 export async function administerTeam(env,request,isOwner){
   need(isOwner,'Nur für den Betreiber.',403);
-  const db=env.DB.sql;
-  if(request.method==='GET')return authResponse({grants,accounts:db.prepare('SELECT '+accountFields+' FROM team_accounts ORDER BY email').all().map(account)});
+  return manageAccounts(env,request,false);
+}
+function managerAccess(env,request,delegated){
+  if(!delegated)return {allowed:grants,who:null};
+  const who=session(env,request);
+  need(who.permissions.includes('team.manage'),'Mitarbeiterverwaltung nicht freigegeben.',403);
+  const allowed=Object.fromEntries(Object.entries(grants).filter(([grant])=>grant!=='team.manage'&&(grant!=='bank.assign'||who.permissions.includes(grant))));
+  return {allowed,who};
+}
+function mayManage(person,access){
+  return !access.who||person.id!==access.who.id&&person.permissions.every(grant=>Object.hasOwn(access.allowed,grant));
+}
+async function manageAccounts(env,request,delegated){
+  const db=env.DB.sql,access=managerAccess(env,request,delegated);
+  if(request.method==='GET'){
+    const accounts=db.prepare('SELECT '+accountFields+' FROM team_accounts ORDER BY email').all().map(account);
+    return authResponse({grants:access.allowed,accounts:accounts.map(person=>({...person,editable:mayManage(person,access)}))});
+  }
   need(request.method==='POST','Methode nicht erlaubt.',405);
   const data=await inputFor(env,request),rules=permissions(data.permissions);
+  const current=managerAccess(env,request,delegated);
+  need(data.permissions.every(grant=>Object.hasOwn(current.allowed,grant)),'Diese Berechtigung kann hier nicht vergeben werden.',403);
   if(data.action==='create'){
     const email=String(data.email||'').trim().toLowerCase();
     need(email.length<=180&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)&&digest(email)!==env.OWNER_EMAIL_SHA256,'Gültige Mitarbeiteradresse eingeben.');
@@ -40,6 +60,8 @@ export async function administerTeam(env,request,isOwner){
     return authResponse({id,activationUrl:env.PANEL_ORIGIN+'/mitarbeiter#einrichten='+raw});
   }
   need(['update','reset'].includes(data.action)&&typeof data.enabled==='boolean'&&typeof data.id==='string'&&Number.isSafeInteger(data.revision),'Ungültige Änderung.');
+  const previous=db.prepare('SELECT '+accountFields+' FROM team_accounts WHERE id=?').get(data.id);
+  if(previous)need(mayManage(account(previous),current),'Dieser Zugang wird vom Betreiber verwaltet.',403);
   const raw=data.action==='reset'?token():'';
   const reset=raw?',salt=NULL,derived=NULL,activation=?,activation_until=?':'';
   const result=db.prepare('UPDATE team_accounts SET enabled=?,permissions=?,revision=revision+1'+reset+' WHERE id=? AND revision=?')
@@ -89,6 +111,16 @@ export async function handleTeam(env,request){
     need(request.method==='POST','Methode nicht erlaubt.',405);return authenticate(env,request,path.endsWith('activate'));
   }
   const who=session(env,request);
+  if(path==='/api/team-work/team')return manageAccounts(env,request,true);
+  if(path==='/api/team-work/bank'||path==='/api/team-work/bank/classify'){
+    const authorize=()=>{
+      const member=session(env,request);need(member.permissions.includes('bank.assign'),'Kontorecht fehlt.',403);
+      return 'staff:'+member.id;
+    };
+    authorize();
+    if(path.endsWith('/classify')){need(request.method==='POST','Methode nicht erlaubt.',405);return classifyBank(env,request,authorize);}
+    need(request.method==='GET','Methode nicht erlaubt.',405);return authResponse(await listTeamBank(env));
+  }
   if(path==='/api/team-work/logout'){
     need(request.method==='POST','Methode nicht erlaubt.',405);await inputFor(env,request);
     db.prepare('DELETE FROM team_sessions WHERE hash=?').run(cookieHash(request));
