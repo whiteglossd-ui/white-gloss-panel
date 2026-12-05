@@ -203,3 +203,22 @@ test('Mira listens after her answer, resolves a follow-up, and releases the micr
   f.handle.close();assert.equal(microphones[2].aborted,true);
   await command(f,'Guten Morgen');assert.equal(f.calls.at(-1).body.history,undefined);
 });
+
+test('natural voice plays provider audio and an interrupted download stays silent',async t=>{
+  const {providerSpeechPlayer}=await import('../public/ki-voice-dialog.js');
+  const dom=new JSDOM('',{url:'https://panel.example.invalid'});t.after(()=>dom.window.close());
+  const win=dom.window,nodes=[],requests=[];let resume;
+  win.AudioContext=class{
+    state='running';async resume(){}async close(){this.state='closed';}
+    async decodeAudioData(bytes){return bytes;}
+    createBufferSource(){const node={connect(){},start(){nodes.push(this);},stop(){this.onended?.();}};return node;}
+  };
+  const fetchImpl=async(url,options)=>{
+    requests.push({url,options});if(requests.length===2)await new Promise(r=>{resume=r;});
+    return new Response(new Uint8Array([0,1]));
+  };
+  const player=providerSpeechPlayer(win,fetchImpl);player.prime();assert.ok(player.available());
+  const first=player.play('Hallo.','');await settle();assert.equal(nodes.length,1);nodes[0].onended();await first;
+  const next=player.play('Zweiter Satz.','');await settle();player.stop();resume();await next;
+  assert.ok(requests[1].options.signal.aborted);assert.equal(nodes.length,1);player.close();
+});

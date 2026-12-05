@@ -19,8 +19,8 @@ export function setupVoiceChoice(select){
   const win=select.ownerDocument.defaultView,synth=win.speechSynthesis;
   function refresh(){
     const choices=germanVoices(synth);
-    select.replaceChildren(new win.Option('Automatisch',''),...choices.map(voice=>new win.Option(voice.name,voice.voiceURI)));
-    select.value=choices.some(voice=>voice.voiceURI===storedVoice(win))?storedVoice(win):'';
+    select.replaceChildren(new win.Option('Mira · automatisch',''),new win.Option('Gerätestimme','device'),...choices.map(voice=>new win.Option(voice.name,voice.voiceURI)));
+    select.value=storedVoice(win)==='device'||choices.some(voice=>voice.voiceURI===storedVoice(win))?storedVoice(win):'';
   }
   refresh();
   select.addEventListener('focus',refresh);
@@ -53,4 +53,33 @@ export function listenForPause(win,stream,onPause){
     },100);
   }catch{cleanup();}
   return cleanup;
+}
+
+export function providerSpeechPlayer(win,fetchImpl){
+  let context=null,controller=null,source=null;
+  function stop(){
+    controller?.abort();controller=null;
+    if(source){try{source.stop();}catch{/* schon beendet */}source=null;}
+  }
+  return {
+    prime(){
+      if(storedVoice(win))return;
+      const Audio=win.AudioContext||win.webkitAudioContext;
+      try{if(Audio){context??=new Audio();void context.resume().catch(()=>{});}}catch{/* Gerätestimme verfügbar. */}
+    },
+    available(){return !storedVoice(win)&&context?.state==='running';},
+    async play(message,query){
+      const ctx=context;
+      const request=new win.AbortController();controller=request;
+      const response=await fetchImpl('/api/ki-assistent/speech'+query,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:message,confirmed:true}),signal:request.signal});
+      if(!response.ok)throw Error('Sprachdienst nicht verfügbar.');
+      const buffer=await ctx.decodeAudioData(await response.arrayBuffer());
+      if(request.signal.aborted||ctx!==context)return;
+      const node=ctx.createBufferSource();node.buffer=buffer;node.connect(ctx.destination);source=node;
+      await new Promise(resolve=>{node.onended=resolve;node.start();});
+      if(source===node)source=null;
+    },
+    stop,
+    close(){stop();const ctx=context;context=null;if(ctx)void ctx.close().catch(()=>{});}
+  };
 }

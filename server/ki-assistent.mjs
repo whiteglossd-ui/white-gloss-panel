@@ -1,3 +1,4 @@
+import {synthesizeSpeech,supportsSpeech} from './ki-speech.mjs';
 import {panelConnections} from './panel-connections.mjs';
 import {organizePendingDocuments,documentOrganizationStatus} from './document-organization.mjs';
 import {overviewWork} from './overview-work.mjs';
@@ -261,8 +262,8 @@ export async function transcribeAudio(env,audio,synthetic,customerAudio=false){
 }
 
 export async function kiAssistentStatus(env){
-  const ai=await env.DB.prepare('SELECT data_approved,verified_at FROM assistant_settings WHERE id=1').first().catch(()=>null);
-  return {ok:true,ai:{ready:Boolean(ai&&ai.data_approved===1&&ai.verified_at)},voice:voiceView(await voiceRow(env))};
+  const ai=await env.DB.prepare('SELECT data_approved,verified_at,provider FROM assistant_settings WHERE id=1').first().catch(()=>null);
+  return {ok:true,ai:{ready:Boolean(ai&&ai.data_approved===1&&ai.verified_at),speech:Boolean(ai?.data_approved===1&&ai.verified_at&&supportsSpeech(ai.provider))},voice:voiceView(await voiceRow(env))};
 }
 
 export async function handleKiAssistent(env,request,isOwner){
@@ -306,6 +307,7 @@ export async function handleKiAssistent(env,request,isOwner){
   }
   if(request.method==='POST'&&path===ROOT+'/offer-preview')return response(await offerPreviews(env,await bodyJSON(request,2000),synthetic));
   if(request.method==='POST'&&path===ROOT+'/plan')return response(await planCommand(env,await bodyJSON(request),synthetic));
+  if(request.method==='POST'&&path===ROOT+'/speech')return synthesizeSpeech(env,await bodyJSON(request,6000),synthetic,request.signal);
   if(request.method==='POST'&&path===ROOT+'/transcribe')return response(await transcribe(env,request,synthetic));
   if(request.method==='POST'&&path===ROOT+'/voice-settings')return response(await saveVoiceSettings(env,await bodyJSON(request)));
   if(request.method==='POST'&&path===ROOT+'/voice-check'){await bodyJSON(request);return response(await checkVoice(env));}
