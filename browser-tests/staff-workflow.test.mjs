@@ -1,12 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {browserFixture,owner} from './harness.mjs';
+import {randomBytes} from 'node:crypto';
+import {derive} from '../server/password-auth.mjs';
 import {protect,setting} from '../src/worker.mjs';
 import {deliverWorkflowMail} from '../server/workflow-mail.mjs';
 
 test('admin grants order notes; employee enrolls and records a note over HTTPS',async t=>{
-  const f=await browserFixture(t,{httpsTransport:true,viewport:{width:390,height:844}}),{page,context}=f;
+  const f=await browserFixture(t,{httpsTransport:true,identity:null,viewport:{width:390,height:844}}),{page,context}=f;
   const order=await f.seedOrder(),email='staff@example.invalid',password='Ein eigener Mitarbeiter-Testsatz';
+  const adminPassword='Eigener Betreiberzugang im Test',salt=randomBytes(32).toString('hex');
+  f.env.DB.sql.prepare('INSERT INTO auth_passwords VALUES(?,?,?,?,?)').run(f.env.OWNER_EMAIL_SHA256,salt,(await derive(adminPassword,salt)).toString('hex'),'test',Date.now());
+  await page.goto(f.origin+'/auth/login');await page.getByLabel('E-Mail-Adresse').fill(owner);await page.getByLabel('Passwort',{exact:true}).fill(adminPassword);
+  await page.getByRole('button',{name:'Anmelden',exact:true}).click();await page.waitForURL(f.origin+'/');
   await page.goto(f.origin+'/#settings-rechte');
   await page.getByText('Mitarbeiter und Rechte',{exact:true}).click();
   await page.getByText('Mitarbeiter hinzufügen',{exact:true}).click();
