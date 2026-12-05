@@ -6,6 +6,7 @@ import {localKiAction,directSend} from './ki-assistent-actions.js';
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const MIC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
 const SPARK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>';
+export const mobileAssistantButton='<button type="button" class="ki-header-button" data-ki-mobile aria-label="KI-Assistent öffnen" aria-haspopup="dialog">'+SPARK+'</button>';
 const CHANNEL_LABELS={whatsapp:'WhatsApp',email:'E-Mail',portal:'Portal-Chat'};
 const MAX_RECORDING_MS=60000;
 const SPEAK_KEY='wg-ki-speak';
@@ -48,7 +49,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
   let dialog=null,status=null,busy=false,recorder=null,recognition=null,stopTimer=null,plan=null,state=null;
   // Jede Fensteröffnung ist eine eigene Sitzung. Antworten und Mikrofonzugriffe einer
   // geschlossenen Sitzung werden verworfen und dürfen das neue Fenster nicht verändern.
-  let session=0,attempt=null;
+  let session=0,attempt=null,opener=fab;
   function commandId(command,synthetic){
     if(attempt?.command!==command||attempt.synthetic!==synthetic)attempt={command,synthetic,id:newRequestId()};
     return attempt.id;
@@ -148,7 +149,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     endConversation();history=[];lastOrderId=null;lastSpoken=null;
     if(dialog?.open)dialog.close();
     dialog?.remove();dialog=null;status=null;plan=null;state=null;busy=false;session++;
-    fab.focus();
+    (opener.isConnected?opener:fab).focus();
   }
   function open(){
     if(dialog){dialog.querySelector('[data-ki-input]')?.focus();return;}
@@ -188,7 +189,10 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     dialog.showModal();
     dialog.querySelector('[data-ki-input]').focus();
   }
-  fab.addEventListener('click',open);
+  fab.addEventListener('click',()=>{opener=fab;open();});
+  doc.addEventListener('click',event=>{
+    const button=event.target.closest?.('[data-ki-mobile]');if(button){opener=button;open();}
+  });
   win.addEventListener('hashchange',()=>{if(dialog&&!busy)close();});
 
   doc.addEventListener('visibilitychange',()=>{if(doc.hidden&&dialog){endConversation();}});

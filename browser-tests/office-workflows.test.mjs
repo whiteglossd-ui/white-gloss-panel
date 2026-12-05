@@ -43,7 +43,8 @@ for(const width of [390,1440]){
       await page.goto(origin+'/#'+prefix+'='+id);
       if(prefix==='mail')await page.locator('[data-quick-form="'+id+'"]').waitFor();
       else await page.locator('[data-wa-message="'+id+'"][data-wa-selected]').waitFor();
-      await page.locator('.ki-fab').click();await page.locator('[data-ki-talk]').click();
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      await page.getByRole('button',{name:'KI-Assistent öffnen',exact:true}).click();await page.locator('[data-ki-talk]').click();
       await page.waitForFunction(()=>window.testMic?.continuous&&window.testUtterance?.text.includes('Mira'));
       const before=await page.evaluate(()=>window.testCancellations);
       await page.evaluate(()=>window.testMic.onresult({results:[{0:{transcript:'Hey ich bin Mira'},isFinal:false}]}));
