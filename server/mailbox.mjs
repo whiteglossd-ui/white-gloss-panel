@@ -53,6 +53,7 @@ export async function mailboxSchema(env){
       id TEXT PRIMARY KEY,message_id TEXT NOT NULL REFERENCES mail_messages(id),filename TEXT NOT NULL,
       mime TEXT NOT NULL,size INTEGER NOT NULL,sha256 TEXT NOT NULL,archived INTEGER NOT NULL CHECK(archived IN (0,1)),
       document_id TEXT REFERENCES accounting_documents(id))`,
+    'CREATE TABLE IF NOT EXISTS mail_attachment_restorations(attachment_id TEXT PRIMARY KEY REFERENCES mail_attachments(id),restored_at TEXT NOT NULL)',
     'CREATE INDEX IF NOT EXISTS mail_attachments_message ON mail_attachments(message_id)',
     'CREATE INDEX IF NOT EXISTS mail_attachments_document ON mail_attachments(document_id)',
     'CREATE TABLE IF NOT EXISTS mailbox_backfill(account_id INTEGER PRIMARY KEY,uid_validity TEXT NOT NULL,next_sequence INTEGER NOT NULL)',
@@ -385,14 +386,14 @@ async function recoverOriginalAttachment(env,id,synthetic){
     if(part.contentType!==item.mime||part.content?.length!==item.size||hash(part.content)!==item.sha256)continue;
     if(!await validIncoming(part.content,item.mime))return null;
     await env.BUCKET.put(id,part.content,{httpMetadata:{contentType:item.mime}});
-    await env.DB.prepare('UPDATE mail_attachments SET archived=1 WHERE id=? AND sha256=?').bind(id,item.sha256).run();
+    await env.DB.prepare('INSERT OR IGNORE INTO mail_attachment_restorations(attachment_id,restored_at) VALUES(?,?)').bind(id,new Date().toISOString()).run();
     return item;
   }
   return null;
 }
 async function messageDetail(env,id,synthetic){
   const {row,render}=await effectiveRow(env,await detailRow(env,id,synthetic));
-  const attachments=(await env.DB.prepare('SELECT * FROM mail_attachments WHERE message_id=? ORDER BY filename').bind(id).all()).results.map(item=>({id:item.id,filename:item.filename,mime:item.mime,size:item.size,archived:item.archived===1,recoverable:item.archived!==1&&recoverable(item,row),documentId:item.document_id,inline:item.inline===1}));
+  const attachments=(await env.DB.prepare('SELECT a.*,r.attachment_id restored FROM mail_attachments a LEFT JOIN mail_attachment_restorations r ON r.attachment_id=a.id WHERE a.message_id=? ORDER BY a.filename').bind(id).all()).results.map(item=>({id:item.id,filename:item.filename,mime:item.mime,size:item.size,archived:item.archived===1||Boolean(item.restored),recoverable:item.archived!==1&&!item.restored&&recoverable(item,row),documentId:item.document_id,inline:item.inline===1}));
   const rendered=row.html_body?mailDocument(row.html_body,{images:false}):null;
   return {inlineReply:await inlineReply(env,id,synthetic),message:{...messageView({...row,attachment_count:attachments.length,receipt_count:attachments.filter(item=>item.documentId).length}),bcc:parse(row.bcc_json),replyTo:parse(row.reply_to_json),textBody:row.text_body,hasHtml:Boolean(row.html_body),htmlBody:rendered?rendered.html:'',blockedImages:rendered?rendered.blockedImages:0,threadable:Boolean(row.message_id_header),restored:Boolean(render&&!render.error&&render.html_body!==null),restoreError:render?.error??null},attachments,crm:await crmLinks(env,row,synthetic),thread:await threadMessages(env,row,synthetic)};
 }
@@ -412,7 +413,7 @@ export async function handleMailbox(env,request,isOwner){
   if(request.method==='GET'&&view){need(UUID.test(view[1]),'E-Mail nicht gefunden.',404);return messageDocument(env,view[1],synthetic,url.searchParams.get('images')==='1');}
   if(request.method==='GET'&&path.startsWith(ROOT+'/message/')){const id=path.slice((ROOT+'/message/').length);need(UUID.test(id),'E-Mail nicht gefunden.',404);return response(await messageDetail(env,id,synthetic));}
   if(request.method==='GET'&&path.startsWith(ROOT+'/attachment/')){
-    const id=path.slice((ROOT+'/attachment/').length);need(UUID.test(id),'Anhang nicht gefunden.',404);const row=await env.DB.prepare(`SELECT a.filename,a.mime,a.sha256 FROM mail_attachments a JOIN mail_messages m ON m.id=a.message_id WHERE a.id=? AND a.archived=1 AND m.synthetic=? UNION ALL SELECT u.filename,u.mime,u.sha256 FROM (${SAVED_MAIL_UPLOADS}) u WHERE u.id=? AND u.synthetic=? LIMIT 1`).bind(id,synthetic,id,synthetic).first()??await recoverOriginalAttachment(env,id,synthetic);need(row,'Anhang nicht gefunden oder nicht unterstützt.',404);
+    const id=path.slice((ROOT+'/attachment/').length);need(UUID.test(id),'Anhang nicht gefunden.',404);const row=await env.DB.prepare(`SELECT a.filename,a.mime,a.sha256 FROM mail_attachments a JOIN mail_messages m ON m.id=a.message_id WHERE a.id=? AND (a.archived=1 OR EXISTS(SELECT 1 FROM mail_attachment_restorations WHERE attachment_id=a.id)) AND m.synthetic=? UNION ALL SELECT u.filename,u.mime,u.sha256 FROM (${SAVED_MAIL_UPLOADS}) u WHERE u.id=? AND u.synthetic=? LIMIT 1`).bind(id,synthetic,id,synthetic).first()??await recoverOriginalAttachment(env,id,synthetic);need(row,'Anhang nicht gefunden oder nicht unterstützt.',404);
     const file=await env.BUCKET.get(id);need(file&&hash(file.body)===row.sha256,'Anhang nicht verfügbar oder Integritätsprüfung fehlgeschlagen.',503);
     return new Response(file.body,{headers:{'Content-Type':row.mime,'Content-Disposition':(url.searchParams.get('download')==='1'?'attachment':'inline')+"; filename=\"Anhang\"; filename*=UTF-8''"+encodeURIComponent(row.filename),'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
   }

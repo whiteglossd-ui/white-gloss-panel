@@ -254,7 +254,7 @@ export async function resolveAttachments(env,input,synthetic){
     need(UUID.test(id),'Anhang nicht gefunden.',404);
     const upload=await env.DB.prepare('SELECT * FROM mail_uploads WHERE id=? AND synthetic=?').bind(id,synthetic).first();
     if(upload){result.push({id,source:'upload',filename:upload.filename,mime:upload.mime,size:upload.size,sha256:upload.sha256});continue;}
-    const archived=await env.DB.prepare('SELECT a.* FROM mail_attachments a JOIN mail_messages m ON m.id=a.message_id WHERE a.id=? AND a.archived=1 AND m.synthetic=?').bind(id,synthetic).first();
+    const archived=await env.DB.prepare('SELECT a.* FROM mail_attachments a JOIN mail_messages m ON m.id=a.message_id WHERE a.id=? AND (a.archived=1 OR EXISTS(SELECT 1 FROM mail_attachment_restorations WHERE attachment_id=a.id)) AND m.synthetic=?').bind(id,synthetic).first();
     need(archived,'Anhang nicht gefunden oder nicht mehr verfügbar.',404);result.push({id,source:'mail',filename:archived.filename,mime:archived.mime,size:archived.size,sha256:archived.sha256});
   }
   need(result.reduce((sum,item)=>sum+Number(item.size),0)<=ATTACHMENT_LIMITS.totalBytes,'Anhänge sind zusammen größer als 15 MB.',413);
