@@ -88,3 +88,24 @@ test('review compares two plausible receipts, records one choice, and rejects st
   assert.deepEqual((await (await f.call(path,'owner')).json()).items,[]);
   assert.equal((await f.env.DB.prepare('SELECT document_id FROM accounting_bank_classifications').first()).document_id,ids[1]);
 });
+
+test('a later receipt retains a previous expense classification after 100 newer debits',async t=>{
+  const f=await fixture(t),db=f.env.DB.sql,when='2026-10-17T11:00:00Z';
+  const insert=db.prepare("INSERT INTO accounting_bank_revisions(organization_id,account_iban,provider_id,sha256,status,side,amount_minor,currency,label,reference,settled_at,provider_updated_at,raw_json,received_at) VALUES(?,?,?,?,'completed','debit',?,'EUR','Lieferant','RE-00742',?,?,'{}',?)");
+  const old=Number(insert.run(f.org,iban,randomUUID(),randomUUID(),5000,when,when,when).lastInsertRowid);
+  for(let i=0;i<101;i++)insert.run(f.org,iban,randomUUID(),randomUUID(),2000,when,when,when);
+  assert.equal((await f.call('/api/accounting/bank/classify','owner',{revisionId:old,version:0,category:'OPERATING_EXPENSE',note:'Betriebsausgabe geprüft'})).status,200);
+  assert.equal((await (await f.call('/api/accounting/bank/review','owner')).json()).missingCount,102);
+  db.prepare('INSERT INTO accounting_bank_automation_state VALUES(1,?)').run(new Date().toISOString());
+  const doc=randomUUID(),ai={kind:'invoice',amountMinor:5000,documentDate:'2026-10-17',partner:'Beispiel GmbH',invoiceNumber:'RE-00742',currency:'USD',payment:'transfer'};
+  db.prepare('INSERT INTO accounting_documents VALUES(?,0,?,?,?,?,?,?)').run(doc,'Später.pdf','application/pdf','hash',52,when,'PANEL');
+  db.prepare("INSERT INTO accounting_ai_reviews(document_id,status,result_json,attempted_at) VALUES(?,'READY',?,?)").run(doc,JSON.stringify(ai),when);
+  const {bankAccountingBackground}=await import('../server/bank-accounting.mjs');
+  const update=()=>db.prepare('UPDATE accounting_ai_reviews SET result_json=? WHERE document_id=?').run(JSON.stringify(ai),doc);
+  assert.equal((await bankAccountingBackground(f.env)).skipped,true);
+  ai.currency='EUR';ai.payment='cash';update();assert.equal((await bankAccountingBackground(f.env)).skipped,true);
+  ai.payment='transfer';update();assert.equal((await bankAccountingBackground(f.env)).matched,1);
+  const row=db.prepare('SELECT * FROM accounting_bank_classifications WHERE bank_revision_id=? ORDER BY version DESC LIMIT 1').get(old);
+  assert.equal(row.document_id,doc);assert.equal(row.version,2);assert.match(row.note,/Betriebsausgabe geprüft/);
+  assert.equal((await bankAccountingBackground(f.env)).skipped,true);
+});

@@ -85,12 +85,12 @@ export function deliveryStatements(env,statuses,phoneNumberId,receivedAt){
 async function deliveryView(env,row){
   const event=row.provider_message_id?await env.DB.prepare(`SELECT status,error_code FROM whatsapp_delivery_events WHERE phone_number_id=? AND provider_message_id=? AND recipient_phone=?
     ORDER BY CASE status WHEN 'read' THEN 4 WHEN 'delivered' THEN 3 WHEN 'failed' THEN 2 WHEN 'sent' THEN 1 END DESC,status_at DESC LIMIT 1`).bind(row.phone_number_id,row.provider_message_id,row.recipient_phone).first():null;
-  const file=row.file_name===undefined?await env.DB.prepare('SELECT name AS file_name FROM whatsapp_reply_files WHERE request_id=?').bind(row.request_id).first():row;
-  return {...(file?.file_name?{attachmentName:file.file_name}:{}),id:row.request_id,requestId:row.request_id,providerMessageId:row.provider_message_id,direction:'outgoing',profileName:'White Gloss',messageType:'text',body:row.body,sentAt:new Date(row.created_at).toISOString(),receivedAt:new Date(row.created_at).toISOString(),hasMedia:false,sendState:row.send_state,deliveryStatus:event?.status??row.send_state,deliveryErrorCode:event?.error_code??null};
+  const file=row.file_name===undefined?await env.DB.prepare('SELECT name AS file_name,mime AS file_mime FROM whatsapp_reply_files WHERE request_id=?').bind(row.request_id).first():row;
+  return {...(file?.file_name?{attachmentName:file.file_name,attachmentMime:file.file_mime}:{}),id:row.request_id,requestId:row.request_id,providerMessageId:row.provider_message_id,direction:'outgoing',profileName:'White Gloss',messageType:'text',body:row.body,sentAt:new Date(row.created_at).toISOString(),receivedAt:new Date(row.created_at).toISOString(),hasMedia:false,sendState:row.send_state,deliveryStatus:event?.status??row.send_state,deliveryErrorCode:event?.error_code??null};
 }
 export async function outgoingReplyViews(env,key,synthetic){
   if(synthetic)return [];
-  const rows=(await env.DB.prepare('SELECT o.*,f.name AS file_name FROM whatsapp_outgoing o LEFT JOIN whatsapp_reply_files f ON f.request_id=o.request_id WHERE conversation_key=? ORDER BY created_at DESC LIMIT 500').bind(key).all()).results;
+  const rows=(await env.DB.prepare('SELECT o.*,f.name AS file_name,f.mime AS file_mime FROM whatsapp_outgoing o LEFT JOIN whatsapp_reply_files f ON f.request_id=o.request_id WHERE conversation_key=? ORDER BY created_at DESC LIMIT 500').bind(key).all()).results;
   return Promise.all(rows.map(row=>deliveryView(env,row)));
 }
 async function customerContext(env,key,phoneNumberId,sourceMessageId){

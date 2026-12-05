@@ -25,7 +25,7 @@ import {bankAccountingSchema,handleBankAccounting,bankAccountingBackground} from
 import {advisorSchema} from './advisor-auth.mjs';
 import {handleAdvisor} from './advisor.mjs';
 import {bookkeepingSchema} from './bookkeeping-schema.mjs';
-import {handleBookkeeping} from './bookkeeping.mjs';
+import {handleBookkeeping,reconcileInvoiceCredits} from './bookkeeping.mjs';
 import {mailboxSchema,handleMailbox,mailboxBackground} from './mailbox.mjs';
 import {requestReviewSchema,handleRequestReview} from './request-review.mjs';
 import {assistantSchema,handleAssistant} from './assistant.mjs';
@@ -218,7 +218,10 @@ export async function createApplication(env){
     // Only the operator panel itself may ask for the microphone (KI-Assistent). Customer pages keep it blocked.
     const operatorPage=request.method==='GET'&&url.pathname==='/'&&result.status===200&&result.headers.get('content-type')?.startsWith('text/html');
     for(const [key,value] of Object.entries(lockedHeaders))if(!(sandboxed&&key==='Content-Security-Policy')&&!(frameable&&key==='X-Frame-Options')&&!(consentPage&&['Referrer-Policy','Content-Security-Policy'].includes(key)))secured.headers.set(key,value);
-    if(operatorPage)secured.headers.set('Permissions-Policy','camera=(), microphone=(self), geolocation=()');
+    if(operatorPage){
+      secured.headers.set('Permissions-Policy','camera=(), microphone=(self), geolocation=()');
+      secured.headers.set('Content-Security-Policy',lockedHeaders['Content-Security-Policy']+"; frame-src 'self' https://drive.google.com");
+    }
     return secured;}};
 }
 export async function configureFromEnvironment(env){await init(env);const old=await settings(env);const secrets={HUB_SYNC_TOKEN:'hubKey',RESEND_API_KEY:'resendKey'};for(const [key,settingKey] of Object.entries(secrets))if(env[key]&&!old[settingKey])await setting(env,settingKey,await protect(env,env[key]));for(const [key,settingKey] of Object.entries({EMAIL_SENDER:'sender',CALENDAR_ID:'calendarId',REVIEW_URL:'reviewUrl'}))if(env[key]&&old[settingKey]===undefined)await setting(env,settingKey,env[key]);await setting(env,'standaloneAuth',true);}
@@ -242,6 +245,7 @@ export async function maintenance(env,now=Date.now()){
     try{await mailboxBackground(env);}catch(error){errors.push('Postfachabruf: '+error.message);}
     try{await reviewPendingReceipts(env);}catch(error){errors.push('KI-Belegprüfung: '+error.message);}
     try{await bankAccountingBackground(env,now);}catch(error){errors.push('Bankabgleich: '+error.message);}
+    try{await reconcileInvoiceCredits(env);}catch(error){errors.push('Rechnungsabgleich: '+error.message);}
     try{await autoBookConfiguredMatches(env);}catch(error){errors.push('Automatische Buchung: '+error.message);}
     try{await sendAppointmentReminders(env,new Date(now));}catch(error){errors.push('Termin-Push: '+error.message);}
     try{await sendMonthEndReminder(env,new Date(now));}catch(error){errors.push('Monatsprüfung: '+error.message);}

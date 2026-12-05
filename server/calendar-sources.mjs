@@ -14,6 +14,7 @@ export async function calendarSourcesSchema(env){
   await env.DB.batch([
     `CREATE TABLE IF NOT EXISTS calendar_sources(id TEXT PRIMARY KEY,provider_id TEXT NOT NULL UNIQUE,name TEXT NOT NULL,color TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,auto_sync INTEGER NOT NULL DEFAULT 1,revision INTEGER NOT NULL DEFAULT 1,sync_token TEXT,window_start TEXT,window_end TEXT,full_sync_at TEXT,last_attempt_at TEXT,last_success_at TEXT,last_error TEXT,sync_lock TEXT,sync_started_at TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS calendar_cached_events(source_id TEXT NOT NULL REFERENCES calendar_sources(id),event_id TEXT NOT NULL,title TEXT NOT NULL,start TEXT NOT NULL,end TEXT NOT NULL,all_day INTEGER NOT NULL,event_timezone TEXT,PRIMARY KEY(source_id,event_id))`,
+    `CREATE TABLE IF NOT EXISTS calendar_event_files(source_id TEXT NOT NULL,event_id TEXT NOT NULL,files TEXT NOT NULL,PRIMARY KEY(source_id,event_id),FOREIGN KEY(source_id,event_id) REFERENCES calendar_cached_events(source_id,event_id) ON DELETE CASCADE)`,
     'CREATE INDEX IF NOT EXISTS calendar_cached_events_start ON calendar_cached_events(start)'
   ].map(sql=>env.DB.prepare(sql)));
 }
@@ -57,8 +58,8 @@ async function snapshot(env,params){
   const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),from=params.get('from')||today;need(day(from),'Das Startdatum ist ungültig.');const to=params.get('to')||new Date(Date.parse(from+'T12:00:00Z')+31*86400000).toISOString().slice(0,10);
   need(day(from)&&day(to)&&to>from&&Date.parse(to)-Date.parse(from)<=366*86400000,'Bitte einen Zeitraum von höchstens 366 Tagen auswählen.');
   const fromInstant=berlinISO(from+'T00:00'),toInstant=berlinISO(to+'T00:00');
-  const rows=(await env.DB.prepare('SELECT e.*,s.name source_name,s.color source_color FROM calendar_cached_events e JOIN calendar_sources s ON s.id=e.source_id WHERE s.enabled=1 AND ((e.all_day=1 AND e.start<? AND e.end>?) OR (e.all_day=0 AND e.start<? AND e.end>?)) ORDER BY e.start,e.event_id LIMIT 1001').bind(to,from,toInstant,fromInstant).all()).results;
-  return {sources:sources.map(sourceView),events:rows.slice(0,1000).map(row=>({id:row.source_id+':'+row.event_id,sourceId:row.source_id,sourceName:row.source_name,color:row.source_color,title:row.title,start:row.start,end:row.end,allDay:row.all_day===1,timeZone:row.event_timezone})),hasMore:rows.length>1000,range:{from,to},connection:{oauthConnected:saved.calendarOAuth===true,readApproved:saved.calendarReadApproved===true},timezone:'Europe/Berlin',cadenceMinutes:15,source:'stored-calendar-cache',retrievedAt:new Date().toISOString()};
+  const rows=(await env.DB.prepare('SELECT e.*,f.files,s.name source_name,s.color source_color FROM calendar_cached_events e LEFT JOIN calendar_event_files f USING(source_id,event_id) JOIN calendar_sources s ON s.id=e.source_id WHERE s.enabled=1 AND ((e.all_day=1 AND e.start<? AND e.end>?) OR (e.all_day=0 AND e.start<? AND e.end>?)) ORDER BY e.start,e.event_id LIMIT 1001').bind(to,from,toInstant,fromInstant).all()).results;
+  return {sources:sources.map(sourceView),events:rows.slice(0,1000).map(row=>({id:row.source_id+':'+row.event_id,sourceId:row.source_id,sourceName:row.source_name,color:row.source_color,title:row.title,start:row.start,end:row.end,allDay:row.all_day===1,timeZone:row.event_timezone,...(row.files&&row.files!=='[]'?{files:JSON.parse(row.files)}:{})})),hasMore:rows.length>1000,range:{from,to},connection:{oauthConnected:saved.calendarOAuth===true,readApproved:saved.calendarReadApproved===true},timezone:'Europe/Berlin',cadenceMinutes:15,source:'stored-calendar-cache',retrievedAt:new Date().toISOString()};
 }
 async function saveSource(env,value){
   need(COLORS.includes(value.color),'Bitte eine Kalenderfarbe auswählen.');
@@ -74,6 +75,17 @@ async function saveSource(env,value){
   const saved=await env.DB.prepare(`INSERT INTO calendar_sources(id,provider_id,name,color,enabled,auto_sync,created_at,updated_at) SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM calendar_sources WHERE id=?) OR (SELECT COUNT(*) FROM calendar_sources)<8 ON CONFLICT(id) DO UPDATE SET name=excluded.name,color=excluded.color,enabled=excluded.enabled,auto_sync=excluded.auto_sync,revision=revision+1,updated_at=excluded.updated_at`)
     .bind(id,providerId,name,value.color,value.enabled===undefined?old?.enabled??1:value.enabled===false?0:1,value.autoSync===undefined?old?.auto_sync??1:value.autoSync===false?0:1,at,at,id).run();need(saved.meta.changes,'Höchstens acht zusätzliche Kalender sind möglich.',409);return {ok:true,id};
 }
+function driveAttachments(item){
+  if(!Array.isArray(item.attachments))return [];
+  return item.attachments.slice(0,25).flatMap(file=>{
+    let url;try{url=new URL(file.fileUrl);}catch{return [];}
+    if(url.protocol!=='https:'||!['drive.google.com','docs.google.com'].includes(url.hostname))return [];
+    const id=file.fileId||/\/d\/([A-Za-z0-9_-]+)(?:\/|$)/.exec(url.pathname)?.[1]||url.searchParams.get('id');
+    if(!/^[A-Za-z0-9_-]{10,180}$/.test(id??''))return [];
+    const key=url.searchParams.get('resourcekey');
+    return [{id,name:text(file.title,200)||'Datei',...(key&&/^[A-Za-z0-9_-]{1,180}$/.test(key)?{key}:{})}];
+  });
+}
 function eventView(item,windowStart,windowEnd){
   need(typeof item.id==='string'&&item.id.length>0&&item.id.length<=1024,'Google-Terminreferenz ist ungültig.',502);
   if(item.status==='cancelled'||item.extendedProperties?.private?.whiteGlossOrder)return {id:item.id,deleted:true};
@@ -83,7 +95,7 @@ function eventView(item,windowStart,windowEnd){
   const startMs=Date.parse(start),endMs=Date.parse(end);need(endMs>startMs,'Ein Google-Termin hat eine ungültige Dauer.',502);
   if(startMs>=Date.parse(windowEnd)||endMs<=Date.parse(windowStart))return {id:item.id,deleted:true};
   const timeZone=text(item.start?.timeZone,100)||null;
-  return {id:item.id,title:text(item.summary,500)||'Privater Termin',start:allDay?start:new Date(start).toISOString(),end:allDay?end:new Date(end).toISOString(),allDay,timeZone};
+  return {id:item.id,files:driveAttachments(item),title:text(item.summary,500)||'Privater Termin',start:allDay?start:new Date(start).toISOString(),end:allDay?end:new Date(end).toISOString(),allDay,timeZone};
 }
 async function readEvents(env,source,full,now){
   const start=full?new Date(+now-31*86400000).toISOString():source.window_start,end=full?new Date(+now+366*86400000).toISOString():source.window_end;
@@ -104,7 +116,7 @@ export async function syncCalendarSource(env,id,now=new Date()){
   const claim=randomUUID(),at=new Date(now).toISOString(),stale=new Date(+now-10*60000).toISOString();
   const claimed=await env.DB.prepare('UPDATE calendar_sources SET sync_lock=?,sync_started_at=?,last_attempt_at=? WHERE id=? AND enabled=1 AND revision=? AND (sync_lock IS NULL OR sync_started_at<?)').bind(claim,at,at,id,source.revision,stale).run();need(claimed.meta.changes,'Dieser Kalender wird bereits synchronisiert.',409);
   try{
-    let result;const full=!source.sync_token||!source.window_start||!source.window_end||Date.parse(source.full_sync_at??'')<+now-30*86400000;
+    let result;const oldCache=await env.DB.prepare('SELECT 1 FROM calendar_cached_events e LEFT JOIN calendar_event_files f USING(source_id,event_id) WHERE e.source_id=? AND f.source_id IS NULL LIMIT 1').bind(id).first();const full=Boolean(oldCache)||!source.sync_token||!source.window_start||!source.window_end||Date.parse(source.full_sync_at??'')<+now-30*86400000;
     try{result=await readEvents(env,source,full,now);}catch(error){if(error.name!=='CalendarSyncExpired'||full)throw error;result=await readEvents(env,source,true,now);}
     const current=await env.DB.prepare('SELECT * FROM calendar_sources WHERE id=? AND revision=? AND sync_lock=? AND enabled=1').bind(id,source.revision,claim).first();need(current,'Kalenderquelle wurde während des Abrufs geändert; bitte erneut synchronisieren.',409);
     const guard='EXISTS(SELECT 1 FROM calendar_sources WHERE id=? AND revision=? AND sync_lock=? AND enabled=1)',guardArgs=[id,source.revision,claim],statements=[];
@@ -112,6 +124,7 @@ export async function syncCalendarSource(env,id,now=new Date()){
     for(const event of result.events){
       if(event.deleted)statements.push(env.DB.prepare('DELETE FROM calendar_cached_events WHERE source_id=? AND event_id=? AND '+guard).bind(id,event.id,...guardArgs));
       else statements.push(env.DB.prepare('INSERT INTO calendar_cached_events(source_id,event_id,title,start,end,all_day,event_timezone) SELECT ?,?,?,?,?,?,? WHERE '+guard+' ON CONFLICT(source_id,event_id) DO UPDATE SET title=excluded.title,start=excluded.start,end=excluded.end,all_day=excluded.all_day,event_timezone=excluded.event_timezone').bind(id,event.id,event.title,event.start,event.end,event.allDay?1:0,event.timeZone,...guardArgs));
+      if(!event.deleted)statements.push(env.DB.prepare('INSERT INTO calendar_event_files(source_id,event_id,files) SELECT ?,?,? WHERE '+guard+' ON CONFLICT(source_id,event_id) DO UPDATE SET files=excluded.files').bind(id,event.id,JSON.stringify(event.files),...guardArgs));
     }
     // Enforce the cache bound before committing the new delta, including unchanged entries.
     const currentIds=new Set(result.full?[]:(await env.DB.prepare('SELECT event_id FROM calendar_cached_events WHERE source_id=?').bind(id).all()).results.map(row=>row.event_id));for(const event of result.events){if(event.deleted)currentIds.delete(event.id);else currentIds.add(event.id);}need(currentIds.size<=MAX_EVENTS,'Kalenderbestand ist zu groß. Der bisherige Stand bleibt erhalten.',413);

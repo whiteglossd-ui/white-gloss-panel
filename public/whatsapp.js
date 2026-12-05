@@ -1,6 +1,7 @@
 import {mountChatVoice,voiceButton} from './chat-voice.js';
 // WhatsApp Business: lesen, Vorschlag prüfen, Anfrage bewusst anlegen.
 import {mountEmojiPicker} from './chat-emoji.js';
+import {fileMime} from './file-content.js';
 import {canPreviewDocument,openReceiptPreview} from './receipt-preview.js';
 import {chatDay,chatFileType,chatIcons,chatTime} from './chat-ui.js';
 import {watchPdfThumbs} from './pdf-thumb.js';
@@ -144,6 +145,7 @@ function attachmentHTML(message,synthetic){
   }else if(type==='video')preview=`<video controls playsinline preload="none" src="${url}" aria-label="${esc(name)}"></video>`;
   else if(type==='audio')preview=`<audio controls preload="none" src="${url}" aria-label="${esc(name)}"></audio><button type="button" class="smallbtn" data-wa-transcribe="${esc(message.id)}">Transkribieren</button><p class="wa-transcript" data-wa-transcript hidden></p>`;
   else if(mime==='application/pdf')preview=previewButton(`<span class="wa-pdf" data-pdf-card><span class="wa-pdf-thumb" data-pdf-thumb="${url}">${icon(chatIcons.file)}</span><span class="wa-pdf-meta">${icon(chatIcons.file)}<span><strong>${esc(name)}</strong><small><span data-pdf-pages>PDF</span> · Tippen zum Öffnen</small></span></span></span>`);
+  else preview=previewButton(icon(chatIcons.file)+' '+esc(name));
   return `<div class="wa-attachment${type==='sticker'?' wa-sticker':''}${mime==='application/pdf'?' wa-attachment-pdf':''}">${preview}${download}<small data-wa-media-error role="status" hidden>Vorschau nicht verfügbar.</small></div>`;
 }
 function reactionHTML(emoji){
@@ -151,7 +153,7 @@ function reactionHTML(emoji){
 }
 function messageHTML(message,current,data,synthetic){
   const outgoing=message.direction==='outgoing';
-  const attachment=message.attachmentName&&outgoing?`<a class="wa-media-download" href="/api/whatsapp/outgoing-file/${encodeURIComponent(message.id)}" download>${icon(chatIcons.attach)} ${esc(message.attachmentName)}</a>`:message.hasMedia?attachmentHTML(message,synthetic):'';
+  const attachment=message.attachmentName&&outgoing?`<button type="button" class="wa-media-preview" data-wa-preview="${esc(message.id)}">${icon(chatIcons.attach)} ${esc(message.attachmentName)}</button>`:message.hasMedia?attachmentHTML(message,synthetic):'';
   let body=outgoing&&message.attachmentName===message.body?'':message.body||'';
   if(!attachment&&!outgoing)body=whatsappPreview(message.messageType,body,message.mediaName);
   if(message.messageType==='reaction'&&message.reactionTo&&!message.body)body='Reaktion entfernt';
@@ -419,8 +421,11 @@ export function mountWhatsApp(root,{synthetic=false,toast=()=>{},conversationKey
     const preview=event.target.closest('[data-wa-preview]');
     if(preview){
       const message=data.messages.find(item=>item.id===preview.dataset.waPreview);
-      if(message?.hasMedia){
-        try{openReceiptPreview({url:mediaUrl(message.id,synthetic),mime:mediaMime(message),name:mediaName(message),opener:preview,sourceRoot:root,fullscreen:true});}
+      if(message?.hasMedia||message?.attachmentName){
+        const sent=message.direction==='outgoing',name=sent?message.attachmentName:mediaName(message);
+        const declared=sent?message.attachmentMime:mediaMime(message);
+        const mime=canPreviewDocument(declared)&&declared!=='application/octet-stream'?declared:fileMime(name);
+        try{openReceiptPreview({url:sent?'/api/whatsapp/outgoing-file/'+encodeURIComponent(message.id):mediaUrl(message.id,synthetic),mime,name,opener:preview,sourceRoot:root,fullscreen:true});}
         catch(error){status(root,error.message,true);}
       }
       return;

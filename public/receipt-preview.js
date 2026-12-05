@@ -1,10 +1,11 @@
+import {otherPreviewType,renderFileContent} from './file-content.js';
 // Private originals stay in the panel. No object URLs, remote viewer or automatic new tab.
 let activePreview=null;
 const types=new Set(['application/pdf','image/jpeg','image/png','image/webp','image/gif']);
-export const canPreviewDocument=mime=>types.has(mime);
+export const canPreviewDocument=mime=>types.has(mime)||otherPreviewType(mime);
 const uuid='[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}';
 const uuidPattern=new RegExp('^'+uuid+'$','i');
-const filePath=new RegExp('^/api/(?:accounting/document|mailbox/attachment|cloud/file|asset|whatsapp/media|portal/business/photo|chats/t/'+uuid+'/file|kundenchat/[a-f0-9]{64}/file)/'+uuid+'$','i');
+const filePath=new RegExp('^/api/(?:accounting/document|advisor/document|mailbox/attachment|cloud/file|asset|whatsapp/(?:media|outgoing-file)|portal/business/photo|chats/t/'+uuid+'/file|kundenchat/[a-f0-9]{64}/file)/'+uuid+'$','i');
 const maxPdfBytes=15*1024*1024;
 async function renderPdfInPanel({url,content,status,signal,isClosed,fullscreen=false}){
  const pdfjs=await import('/pdf.mjs');pdfjs.GlobalWorkerOptions.workerSrc='/pdf.worker.mjs';
@@ -56,12 +57,13 @@ async function renderPdfInPanel({url,content,status,signal,isClosed,fullscreen=f
 export function validateDocumentUrl(value){
  const url=new URL(value,window.location.href),params=url.searchParams;
  const protocol=url.pathname==='/api/protocol/pdf',invoice=url.pathname==='/api/invoice/pdf';
+ const calendar=url.pathname==='/api/calendar.ics',books=url.pathname==='/api/books/download';
  const keys=new Set(['test']);
- if(protocol||invoice)keys.add('id');
+ if(protocol||invoice||books)keys.add('id');
  if(protocol)keys.add('kind');
  const paramsValid=[...params.keys()].every(key=>keys.has(key)&&params.getAll(key).length===1)&&(!params.has('test')||params.get('test')==='true');
- const generated=(protocol||invoice)&&uuidPattern.test(params.get('id')??'')&&(!protocol||['acceptance','intake','return'].includes(params.get('kind')));
- if(url.origin!==window.location.origin||url.username||url.password||url.hash||!paramsValid||!(filePath.test(url.pathname)||generated))throw Error('Diese Dokumentadresse kann nicht im Panel geöffnet werden.');
+ const generated=(protocol||invoice||books)&&uuidPattern.test(params.get('id')??'')&&(!protocol||['acceptance','intake','return'].includes(params.get('kind')));
+ if(url.origin!==window.location.origin||url.username||url.password||url.hash||!paramsValid||!(filePath.test(url.pathname)||generated||calendar))throw Error('Diese Dokumentadresse kann nicht im Panel geöffnet werden.');
  return url;
 }
 
@@ -77,7 +79,7 @@ export function openReceiptPreview({url,mime,name='Dokument',opener=document.act
  const close=()=>{
   if(closed)return;closed=true;abort.abort();clearTimeout(timer);observer.disconnect();
   for(const event of ['popstate','hashchange','pagehide'])window.removeEventListener(event,close);
-  for(const media of content.querySelectorAll('iframe,img')){media.removeAttribute('src');media.remove();}
+  for(const media of content.querySelectorAll('iframe,img,audio,video')){media.removeAttribute('src');media.remove();}
   // iOS Safari gibt Canvas-Speicher erst frei, wenn die Fläche 0 ist; sonst scheitern spätere Vorschauen.
   for(const canvas of content.querySelectorAll('canvas'))canvas.width=canvas.height=0;content.replaceChildren();
   if(dialog.open)dialog.close();dialog.remove();if(activePreview===close)activePreview=null;
@@ -89,7 +91,10 @@ export function openReceiptPreview({url,mime,name='Dokument',opener=document.act
   status.textContent='Vorschau wird geladen …';const image=document.createElement('img');image.dataset.receiptImage='';image.alt=name;
   image.addEventListener('load',()=>{if(!closed){clearTimeout(timer);status.textContent='';}});image.addEventListener('error',showError);
   image.src=original.pathname+original.search;content.append(image);
- }else status.textContent='PDF-Vorschau wird geladen …';
+ }else if(/^(audio|video)\//.test(mime)){
+  const media=document.createElement(mime.split('/')[0]);media.controls=true;media.preload='metadata';media.setAttribute('playsinline','');
+  media.addEventListener('error',showError);media.src=original.pathname+original.search;content.append(media);
+ }else status.textContent=mime==='application/pdf'?'PDF-Vorschau wird geladen …':'Vorschau wird geladen …';
  document.body.append(dialog);activePreview=close;
  for(const event of ['popstate','hashchange','pagehide'])window.addEventListener(event,close);
  observer.observe(document.body,{childList:true,subtree:true});
@@ -98,5 +103,30 @@ export function openReceiptPreview({url,mime,name='Dokument',opener=document.act
  if(mime.startsWith('image/'))timer=setTimeout(showError,15000);
  try{dialog.showModal();dialog.querySelector('[data-receipt-close]').focus();}catch(error){close();throw error;}
  if(mime==='application/pdf')void renderPdf({url:original.pathname+original.search,content,status,signal:abort.signal,isClosed:()=>closed,fullscreen}).catch(()=>{if(!closed)showError();});
+ if(!/^(image|audio|video)\//.test(mime)&&mime!=='application/pdf')void renderFileContent({url:original.pathname+original.search,mime,name,content,status,signal:abort.signal}).catch(error=>{if(!closed)status.textContent=error.message||'Vorschau nicht verfügbar.';});
  return close;
+}
+
+export function mountFileLinks(root){
+  root.addEventListener('click',async event=>{
+    const link=event.target.closest?.('a[data-file-preview]');
+    if(!link||event.defaultPrevented||event.ctrlKey||event.metaKey||event.shiftKey)return;
+    event.preventDefault();
+    let mime=link.dataset.filePreview;
+    try{
+      const url=validateDocumentUrl(link.href);
+      if(mime==='auto'){
+        const res=await fetch(url,{headers:{Range:'bytes=0-31'},credentials:'same-origin',cache:'no-store',redirect:'error'});
+        const type=res.headers.get('content-type')?.split(';')[0];await res.body?.cancel();
+        if(!res.ok)throw Error('Datei ist nicht verfügbar.');
+        mime=type||'application/octet-stream';
+      }
+      if(link.isConnected)openReceiptPreview({url:url.href,mime,name:link.dataset.fileName||link.textContent.trim(),opener:link,fullscreen:true});
+    }catch(error){
+      if(!link.isConnected)return;
+      let status=link.nextElementSibling;
+      if(!status?.hasAttribute('data-file-error')){status=link.ownerDocument.createElement('span');status.dataset.fileError='';status.setAttribute('role','status');link.after(status);}
+      status.textContent=error.message;
+    }
+  });
 }

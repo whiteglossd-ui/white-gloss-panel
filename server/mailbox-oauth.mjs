@@ -32,12 +32,15 @@ export async function mailboxOAuth(env,request,isOwner){
   need(isOwner,'Nur für den Betreiber.',403);
   const url=new URL(request.url),db=env.DB.sql,session=sessionHash(request);
   if(url.pathname==='/auth/mailbox/start'){
-    need(request.method==='POST','Methode nicht erlaubt.',405);await inputFor(env,request);
+    need(request.method==='POST','Methode nicht erlaubt.',405);const input=await inputFor(env,request);
+    const email=String(input.email??'').trim().toLowerCase();
+    need(!email||/^[a-z0-9._%+-]{1,64}@gmail\.com$/.test(email),'Gmail-Adresse ungültig.');
+    if(email)need(!db.prepare('SELECT 1 FROM mailbox_accounts WHERE lower(email)=?').get(email),'Dieses Postfach besteht bereits. Verbindungen im Postfach prüfen.',409);
     const client=await googleWebClient(env),state=randomBytes(32).toString('hex'),verifier=randomBytes(48).toString('base64url');
     db.prepare('DELETE FROM mailbox_oauth_states WHERE expires<=?').run(Date.now());
-    db.prepare('INSERT INTO mailbox_oauth_states VALUES(?,?,?,?)').run(digest(state),session,await protect(env,verifier),Date.now()+600000);
+    db.prepare('INSERT INTO mailbox_oauth_states VALUES(?,?,?,?)').run(digest(state),session,await protect(env,JSON.stringify({verifier,email})),Date.now()+600000);
     const destination=new URL('https://accounts.google.com/o/oauth2/v2/auth');
-    destination.search=new URLSearchParams({client_id:client.id,response_type:'code',redirect_uri:env.PANEL_ORIGIN+callback,scope,access_type:'offline',prompt:'consent select_account',state,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256'}).toString();
+    destination.search=new URLSearchParams({client_id:client.id,...(email?{login_hint:email}:{}),response_type:'code',redirect_uri:env.PANEL_ORIGIN+callback,scope,access_type:'offline',prompt:'consent select_account',state,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256'}).toString();
     return authResponse({authorizationUrl:destination.href});
   }
   need(request.method==='GET','Methode nicht erlaubt.',405);
@@ -45,15 +48,27 @@ export async function mailboxOAuth(env,request,isOwner){
   const pending=db.prepare('DELETE FROM mailbox_oauth_states WHERE hash=? AND session=? AND expires>? RETURNING verifier').get(digest(state),session,Date.now());
   need(pending,'Freigabe abgelaufen oder bereits verwendet.',403);
   const code=url.searchParams.get('code');need(code&&!url.searchParams.has('error'),'Postfachfreigabe abgebrochen.',409);
-  const data=await exchange(env,{grant_type:'authorization_code',code,code_verifier:await unprotect(env,pending.verifier),redirect_uri:env.PANEL_ORIGIN+callback});
+  const stored=await unprotect(env,pending.verifier);
+  const grant=stored.startsWith('{')?JSON.parse(stored):{verifier:stored,email:''};
+  const data=await exchange(env,{grant_type:'authorization_code',code,code_verifier:grant.verifier,redirect_uri:env.PANEL_ORIGIN+callback});
   need(data.refresh_token&&String(data.scope).split(' ').includes(scope),'Dauerhafte IMAP-/SMTP-Freigabe fehlt.',409);
   const profile=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/profile',{redirect:'error',signal:AbortSignal.timeout(15000),headers:{Authorization:'Bearer '+data.access_token}});
   const email=String((await profile.json().catch(()=>null))?.emailAddress||'').trim().toLowerCase();
   need(profile.ok&&email.length<=320&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),'Google-Postfachadresse konnte nicht bestätigt werden.',502);
+  need(!grant.email||email===grant.email,'Das ausgewählte Google-Konto stimmt nicht mit dem angeforderten Postfach überein.',409);
   const credential=prefix+await protect(env,JSON.stringify({email,refresh:data.refresh_token}));
   const saved=db.prepare(`INSERT INTO mailbox_accounts(email,display_name,imap_host,imap_port,imap_secure,smtp_host,smtp_port,smtp_secure,username,password,updated_at)
     VALUES(?,?,'imap.gmail.com',993,1,'smtp.gmail.com',465,1,?,?,?)
-    ON CONFLICT(email) DO UPDATE SET password=excluded.password,updated_at=excluded.updated_at WHERE mailbox_accounts.password LIKE 'google-oauth:%'`).run(email,email,email,credential,new Date().toISOString());
+    ON CONFLICT(email) DO UPDATE SET password=excluded.password,updated_at=excluded.updated_at WHERE mailbox_accounts.password LIKE 'google-oauth:%' AND ?=0`).run(email,email,email,credential,new Date().toISOString(),Number(Boolean(grant.email)));
   need(saved.changes,'Diese Adresse ist bereits per Passwort angebunden.',409);
+  if(grant.email){
+    const row=db.prepare('SELECT id FROM mailbox_accounts WHERE email=?').get(email);
+    const {checkMailbox}=await import('./mailbox.mjs');
+    // Each check persists its own status. Serialize because verification uses an account revision.
+    let verified=false;
+    try{await checkMailbox(env,'imap',row.id);verified=true;}catch{/* The settings show the outstanding check. */}
+    if(verified)db.prepare('UPDATE mailbox_accounts SET sync_approved=1 WHERE id=? AND password=? AND imap_verified_at IS NOT NULL').run(row.id,credential);
+    try{await checkMailbox(env,'smtp',row.id);}catch{/* Incoming mail can still sync. */}
+  }
   return Response.redirect(env.PANEL_ORIGIN+'/#postfach-einstellungen',303);
 }

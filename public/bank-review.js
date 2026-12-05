@@ -12,6 +12,9 @@ export function mountBankReview(root,{api,synthetic}){
       root.innerHTML=items.length?'<h2>Bankzuordnung prüfen</h2>'+items.map(b=>`<article class="card bank-review-case" data-bank-case="${b.revisionId}">
         <div><h3>${esc(b.label||'Abbuchung')}</h3><strong>−${money(b.amount)}</strong><small>${date(b.date)} · ${esc(b.reference)}</small><p>${esc(b.reason)}</p></div>
         <div>${b.documents.map(d=>`<div class="bank-review-option"><strong>${esc(d.name)}</strong><small>${esc(d.partner)} · ${date(d.date)} · ${money(d.amount)}</small><div><button type="button" class="smallbtn" data-bank-preview="${esc(d.id)}">Ansehen</button> <button type="button" class="primary" data-bank-choose="${esc(d.id)}">Diesen Beleg zuordnen</button></div></div>`).join('')}</div></article>`).join(''):'';
+      if(data.missingCount){
+        root.insertAdjacentHTML('beforeend',`<details class="card"><summary>Buchungen ohne passenden Beleg (${Number(data.missingCount)})</summary>${data.missing.map(b=>`<p><strong>${esc(b.label||'Abbuchung')}</strong> · ${date(b.date)} · ${money(b.amount)} <small>${esc(b.reference)}</small></p>`).join('')}${data.missingCount>data.missing.length?'<small>Die neuesten 100 Buchungen werden angezeigt.</small>':''}</details>`);
+      }
     }catch(error){if(mine===sequence)root.textContent=error.message;}
   }
   root.addEventListener('click',async event=>{
@@ -21,7 +24,7 @@ export function mountBankReview(root,{api,synthetic}){
     if(button.dataset.bankPreview){openReceiptPreview({url:'/api/accounting/document/'+doc.id,mime:doc.mime,name:doc.name,opener:button,sourceRoot:root});return;}
     busy=true;sequence++;button.disabled=true;
     let message='Zuordnung gespeichert.';
-    try{await api('accounting/bank/review',{revisionId:bank.revisionId,version:0,category:'OPERATING_EXPENSE',documentId:doc.id});}
+    try{await api('accounting/bank/review',{revisionId:bank.revisionId,version:bank.version,category:'OPERATING_EXPENSE',documentId:doc.id});}
     catch(error){message=error.message;}
     finally{busy=false;await refresh();if(root.isConnected){const status=document.createElement('p');status.setAttribute('role','status');status.textContent=message;root.prepend(status);}}
   });

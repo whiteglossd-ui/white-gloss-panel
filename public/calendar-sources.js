@@ -5,6 +5,13 @@ const date=value=>value&&Number.isFinite(Date.parse(value))?time.format(new Date
 const colorOptions=value=>Object.entries(COLORS).map(([id,label])=>`<option value="${id}" ${value===id?'selected':''}>${label}</option>`).join('');
 const color=value=>Object.hasOwn(COLORS,value)?value:'blue';
 function eventTime(event){return event.allDay?`${event.start.split('-').reverse().join('.')} · ganztägig${Date.parse(event.end)-Date.parse(event.start)>86400000?' bis '+new Date(Date.parse(event.end)-86400000).toISOString().slice(0,10).split('-').reverse().join('.'):''}`:date(event.start)+' – '+date(event.end);}
+function calendarFiles(event){
+  return (event.files??[]).map(file=>{
+    if(!/^[A-Za-z0-9_-]{10,180}$/.test(file.id))return '';
+    const url='https://drive.google.com/file/d/'+file.id+'/preview'+(file.key?'?resourcekey='+encodeURIComponent(file.key):'');
+    return `<details data-calendar-file><summary>${esc(file.name)}</summary><a class="smallbtn" href="${esc(url)}" target="_blank" rel="noopener noreferrer">In Google Drive öffnen</a></details>`;
+  }).join('');
+}
 function calendarEventsHTML(data,message){
   if(!data.sources.some(source=>source.enabled))return '';
   const rangeLabel=day=>day.split('-').reverse().join('.');
@@ -18,7 +25,7 @@ function calendarEventsHTML(data,message){
         <button type="submit">Zeitraum anzeigen</button>
       </form>${message?`<p role="alert">${esc(message)}</p>`:''}
     </details>
-    <div class="calendar-external-events" aria-label="Termine aus weiteren Kalendern">${data.events.length?data.events.map(event=>`<article class="calendar-external-event calendar-source-color-${color(event.color)}"><strong>${esc(event.title)}</strong><span>${esc(eventTime(event))}</span><small>${esc(event.sourceName)}</small></article>`).join(''):'<p class="hint">Keine Termine in diesem Zeitraum.</p>'}</div>
+    <div class="calendar-external-events" aria-label="Termine aus weiteren Kalendern">${data.events.length?data.events.map(event=>`<article class="calendar-external-event calendar-source-color-${color(event.color)}"><strong>${esc(event.title)}</strong><span>${esc(eventTime(event))}</span><small>${esc(event.sourceName)}</small>${calendarFiles(event)}</article>`).join(''):'<p class="hint">Keine Termine in diesem Zeitraum.</p>'}</div>
     ${data.hasMore?'<p class="hint">Die ersten 1.000 Termine werden gezeigt. Bitte den Zeitraum eingrenzen.</p>':''}</section>`;
 }
 export function calendarSourcesHTML(data,{available=[],message='',error=false,settings=false}={}){
@@ -42,6 +49,14 @@ export function mountCalendarSources(root,{synthetic=false,settings=false}={}){
   function render(message='',error=false){if(root.isConnected&&data){root.innerHTML=calendarSourcesHTML(data,{available,message,error,settings});root.setAttribute('aria-busy',String(busy));}}
   async function load(nextRange=range){const token=++generation,result=await api(nextRange);if(token===generation&&root.isConnected){data=result;range=nextRange;}}
   async function run(action){if(busy)return;busy=true;root.setAttribute('aria-busy','true');try{await action();}catch(error){if(root.isConnected){if(data)render(error.message,true);else root.innerHTML=`<section class="card formsection"><h2>Weitere Kalender</h2><p role="alert">${esc(error.message)}</p><button type="button" data-calendar-reload>Erneut laden</button></section>`;}}finally{busy=false;root.setAttribute('aria-busy','false');}}
+  root.addEventListener('toggle',event=>{
+    const details=event.target;if(!details.matches?.('[data-calendar-file]'))return;
+    if(!details.open){details.querySelector('iframe')?.remove();return;}
+    if(details.querySelector('iframe'))return;
+    const frame=document.createElement('iframe');frame.title=details.querySelector('summary').textContent;
+    frame.referrerPolicy='no-referrer';frame.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms');
+    frame.src=details.querySelector('a').href;details.insertBefore(frame,details.querySelector('a'));
+  },true);
   root.addEventListener('click',event=>{
     const target=event.target.closest('button');if(!target)return;
     if(target.hasAttribute('data-calendar-reload')){event.stopPropagation();void run(async()=>{await load();render();});}

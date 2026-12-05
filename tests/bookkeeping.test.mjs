@@ -152,3 +152,19 @@ test('monthly completeness includes receipts beyond the legacy 200-row inbox and
   assert.ok(view.problems.some(p=>p.includes('Kanzleivorschlag')),'proposal remains relevant after a provider revision');
   assert.equal(view.problems.filter(p=>p.includes('Testbeleg.pdf')).length,205);
 });
+
+test('automatic invoice settlement uses one exact bank reference, preserves reversals and skips duplicate credits',async t=>{
+  const f=await fixture(t),{setting}=await import('../src/worker.mjs'),{reconcileInvoiceCredits}=await import('../server/bookkeeping.mjs');
+  await f.order();await f.bank();
+  assert.equal((await reconcileInvoiceCredits(f.env)).linked,0);
+  for(const [key,value] of Object.entries({qontoVerified:true,qontoOrganizationId:'org',qontoAccounts:[{iban:'DE123456789'}]}))await setting(f.env,key,value);
+  assert.equal((await reconcileInvoiceCredits(f.env)).linked,1);
+  assert.equal((await reconcileInvoiceCredits(f.env)).linked,0);
+  const active=(await f.view()).view.items.find(s=>s.kind==='bank').matches[0];
+  assert.ok(active.created_payment);assert.equal((await f.env.DB.prepare('SELECT actor FROM orders').first()).actor,'system');
+  await f.post('/unmatch',{id:active.id,note:'Falscher Zahlungsbezug'});
+  assert.equal((await reconcileInvoiceCredits(f.env)).linked,0);
+  await f.bank();await f.bank();
+  assert.equal((await reconcileInvoiceCredits(f.env)).linked,0);
+  assert.equal((await f.view()).invoices[0].paid,0);
+});
