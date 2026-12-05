@@ -46,7 +46,7 @@ for(const width of [390,1440])test(`overview opens the day planner and summarize
   await timeline.getByText('Fahrzeug vorbereiten',{exact:true}).waitFor();
   assert.equal((await env.DB.prepare("SELECT count(*) n FROM mail_tasks WHERE title='Fahrzeug vorbereiten'").first()).n,1);
   assert.match(await timeline.locator('.schedule-day-list').innerText(),/09:00[\s\S]*12:15/);
-  await page.getByRole('button',{name:'Zurück zur Übersicht',exact:true}).click();
+  await page.locator('.section-back').getByRole('button',{name:'Zurück',exact:true}).click();
   await briefing.getByText('Fahrzeug vorbereiten').waitFor();
   assert.equal(await page.locator('.schedule-calendar').count(),0);
   assert.match(await briefing.innerText(),/1 offene Aufgabe/);
@@ -59,7 +59,7 @@ for(const width of [390,1440])test(`overview opens the day planner and summarize
   await timeline.getByRole('button',{name:/Fahrzeug vorbereiten/}).click();
   await page.getByRole('dialog',{name:'Aufgabe',exact:true}).getByRole('button',{name:'Erledigt markieren'}).click();
   await timeline.getByText(/Aufgabe · Erledigt/).waitFor();
-  await page.getByRole('button',{name:'Zurück zur Übersicht',exact:true}).click();
+  await page.locator('.section-back').getByRole('button',{name:'Zurück',exact:true}).click();
   await briefing.getByRole('button',{name:'Gesehen'}).click();
   await page.reload();
   await briefing.locator('.planner-briefing-seen').waitFor();

@@ -173,6 +173,8 @@ body{font-family:var(--font-ui);letter-spacing:.005em}
 .overview-side .planner-briefing{align-items:flex-start;flex-direction:column;padding:16px}
 #overview-briefing:empty{display:none}
 .overview-shell .agenda-main{overflow-wrap:anywhere}
+.overview-shell .agenda-main>strong{font-size:15px}
+.overview-shell .agenda-main>span{font-size:13px;font-weight:400;line-height:1.45}
 .section-back{margin-bottom:8px}
 .section-back .button{display:inline-flex;align-items:center;gap:8px;min-height:44px}
 .context-actions{position:relative;flex:none;margin:0;padding:0;border:0}
@@ -372,6 +374,12 @@ body{font-family:var(--font-ui);letter-spacing:.005em}
   html[data-area="operator"] .overview-shell .action-center .card-title>div{flex:1 0 100%}
   html[data-area="operator"] .overview-shell .action-center .card-title .primary{flex:1 1 auto;justify-content:center;min-height:50px;font-size:17px}
   html[data-area="operator"] .workspace[data-screen="overview"] .action-center .context-actions>summary{min-width:50px;min-height:50px}
+  .overview-side .overview-orders .card-title{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:8px 16px}
+  .workflow-stages{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .workflow-stages li+li{border-top:0}
+  .workflow-stages li:nth-child(n+3){border-top:1px solid var(--line)}
+  .workflow-stages li:nth-child(even){border-inline-start:1px solid var(--line)}
+  .workflow-stages a{height:100%;min-height:48px;gap:4px;padding:8px;overflow-wrap:anywhere}
   html[data-area="operator"] .overview-shell .action-center .card-title .smallbtn{flex:1 1 0;justify-content:center;min-height:50px;border:1px solid var(--line);border-radius:var(--radius-m);background:color-mix(in srgb,var(--fg) 6%,transparent);color:var(--fg)}
   html[data-area="operator"] .action-center .action-summary{gap:8px;padding:0 0 14px;border-bottom:0;background:transparent}
   html[data-area="operator"] .action-center .action-summary span{padding:6px 12px;font-size:13px}

@@ -78,12 +78,12 @@ for(const width of [1440,1024,805,390,320])test(`compact operator workspace rema
   await menu.getByRole('button',{name:'Aktualisieren',exact:true}).focus();await page.keyboard.press('Escape');
   assert.equal(await menu.evaluate(el=>!el.open&&el.querySelector('summary')===document.activeElement),true);
   await menu.locator('summary').click();await menu.getByRole('button',{name:'System & Status'}).click();await page.locator('.system-page').waitFor();
-  await page.getByRole('button',{name:'Zurück zur Übersicht',exact:true}).click();
+  await page.locator('.section-back').getByRole('button',{name:'Zurück',exact:true}).click();
   await page.locator('[data-stage="Preise prüfen"]').click();await page.locator('.order-table').waitFor();
   await page.reload();await page.locator('[data-filter="Preise prüfen"][aria-pressed=true]').waitFor();
   await page.locator(`.order-table button[data-order="${order.id}"]`).click();await page.locator('.order-tabs').waitFor();
   await page.locator('[data-click="back"]').click();await page.locator('[data-filter="Preise prüfen"][aria-pressed=true]').waitFor();
-  await page.getByRole('button',{name:'Zurück zur Übersicht',exact:true}).click();await page.locator('.overview-shell').waitFor();assert.equal(await page.locator('.sidebar [data-view="overview"]').getAttribute('aria-current'),'page');
+  await page.locator('.section-back').getByRole('button',{name:'Zurück',exact:true}).click();await page.locator('.overview-shell').waitFor();assert.equal(await page.locator('.sidebar [data-view="overview"]').getAttribute('aria-current'),'page');
   await f.screenshot('operator-workspace-'+width,{fullPage:true});assert.deepEqual(f.errors,[]);
 });
 
