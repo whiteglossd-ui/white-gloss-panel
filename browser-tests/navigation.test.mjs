@@ -59,6 +59,21 @@ test('accordion navigation works by keyboard, persists after reload and reveals 
   await f.screenshot('operator-navigation-accordion',{fullPage:false});assert.deepEqual(f.errors,[]);
 });
 
+test('invoice register keeps the whole invoice visible at phone and tablet widths',async t=>{
+  const f=await browserFixture(t,{viewport:{width:320,height:740}}),{page}=f;
+  await f.seedOrder({invoice:{number:'WG-2026-123456',provider:'qonto',status:'unpaid',issueDate:'2026-11-20',dueDate:'2026-11-27',totalCents:43625}});
+  await page.goto(origin+'/#finance-invoices');
+  for(const width of [320,390,768,1280]){
+    await page.setViewportSize({width,height:820});
+    const register=page.locator('.invoice-register .tablewrap');
+    await register.waitFor();
+    assert.ok(await register.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'invoice register fits '+width);
+    assert.ok(await page.getByText('WG-2026-123456',{exact:true}).isVisible());
+    assert.ok(await register.locator('[data-order-tab="payment"]').isVisible());
+  }
+  assert.deepEqual(f.errors,[]);
+});
+
 for(const width of [1440,1024,805,390,320])test(`compact operator workspace remains usable without page overflow at ${width}px`,async t=>{
   const f=await browserFixture(t,{viewport:{width,height:900}}),{page}=f;
   const order=await f.seedOrder({status:'Preise prüfen'});

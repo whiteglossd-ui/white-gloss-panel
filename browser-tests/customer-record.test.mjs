@@ -15,5 +15,12 @@ for(const width of [320,390,768,1440])for(const colorScheme of ['dark','light'])
  assert.equal(await page.locator('.record-order').count(),2);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  assert.ok(await page.locator('#modal').evaluate(el=>el.scrollWidth<=el.clientWidth),'no modal overflow');await f.screenshot(`UX005-${width}-${colorScheme}-dossier`);
  const select=page.locator('[data-record-filter]');await select.scrollIntoViewIfNeeded();await select.selectOption(b.id);assert.equal(await page.locator('[data-record-message]:visible').count(),0);await select.selectOption(a.id);assert.equal(await page.locator('[data-record-message]:visible').count(),1);await f.screenshot(`UX005-${width}-${colorScheme}-communications`);
+ if(width===390||width===1440){
+   const intake=page.locator(`.record-order [data-order="${a.id}"][data-order-tab="intake"]`);
+   await intake.click();await page.locator('#order-panel-intake').waitFor();
+   if(width===390)await page.goBack();else await page.locator('.order-commandbar [data-click="back"]').first().click();
+   await page.locator('#modal[open] .customer-record').waitFor();
+   assert.match(await page.locator('#modal h2').first().textContent(),/Erika Muster/);
+ }
  assert.equal((await env.DB.prepare('SELECT owner_read_id FROM chat_threads').first()).owner_read_id,0);assert.deepEqual(f.errors,[]);
 });

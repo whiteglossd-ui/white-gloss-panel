@@ -12,6 +12,22 @@ test('external calendar presentation separates cached data, source colors, autho
   const events=new JSDOM(calendarSourcesHTML(data)).window.document;assert.equal(events.querySelector('[data-calendar-connect]'),null);
   assert.equal(d.querySelectorAll('.calendar-source-color-green').length,1);assert.equal(d.querySelectorAll('script,img').length,0);assert.match(d.body.textContent,/Google-Freigabe erforderlich/);assert.match(d.body.textContent,/veraltet/);assert.match(d.body.textContent,/FamilyWall/);assert.match(events.body.textContent,/ganztägig/);assert.match(d.body.textContent,/15 Minuten/);assert.ok(events.querySelector('[data-calendar-range] [name=from]'));dom.window.close();
 });
+test('calendar date filter includes its last day, preserves the cached dates on error and can be reopened',async t=>{
+  const dom=new JSDOM('<main></main>'),w=dom.window;t.after(()=>w.close());
+  for(const [key,value] of Object.entries({window:w,document:w.document,FormData:w.FormData}))globalValue(t,key,value);
+  const calls=[];
+  t.mock.method(globalThis,'fetch',async path=>{calls.push(String(path));return Response.json(data);});
+  const root=w.document.querySelector('main'),tick=()=>new Promise(resolve=>setImmediate(resolve));
+  mountCalendarSources(root);await tick();
+  assert.equal(root.querySelector('.calendar-period').open,false);
+  const submit=(from,to)=>{const form=root.querySelector('[data-calendar-range]');form.elements.from.value=from;form.elements.to.value=to;form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));};
+  submit('2026-11-29','2026-11-28');await tick();
+  assert.equal(calls.length,1);assert.equal(root.querySelector('.calendar-period').open,true);
+  assert.match(root.querySelector('[role=alert]').textContent,/Enddatum/);
+  submit('2026-12-31','2026-12-31');await tick();
+  assert.equal(calls.at(-1),'/api/calendar-sources?from=2026-12-31&to=2027-01-01');
+});
+
 test('calendar UI performs no provider action on opening and rejects a malformed authorization URL',async t=>{
   const dom=new JSDOM('<main id="calendar"></main>',{url:'https://panel.example.invalid'}),w=dom.window;const calls=[];
   t.after(()=>w.close());for(const [key,value] of Object.entries({document:w.document,window:w,location:w.location,FormData:w.FormData}))globalValue(t,key,value);

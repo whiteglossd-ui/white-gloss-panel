@@ -273,6 +273,7 @@ async function readRequest(request){
 export async function handleDocumentOrganization(env,request,isOwner){
   const url=new URL(request.url),path=url.pathname;
   need(isOwner,'Nur für den Betreiber vorgesehen.',403);
+  if(path==='/api/document-organization/settings'&&request.method==='GET')return Response.json(await documentOrganizationStatus(env));
   need(request.method==='POST','Nur POST erlaubt.',405);
   const body=await readRequest(request),synthetic=url.searchParams.get('test')==='true'?1:0;
   if(path==='/api/document-organization/settings'){

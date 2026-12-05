@@ -55,6 +55,15 @@ async function pdf(){
   return Buffer.from(await doc.save());
 }
 
+test('owner can read organization settings without a provider request or changing a grant',async t=>{
+  const f=await fixture(t);
+  const before=await documentOrganizationStatus(f.env);
+  const response=await f.call('/api/document-organization/settings');
+  assert.equal(response.status,200);assert.deepEqual(await response.json(),before);
+  assert.equal((await f.call('/api/document-organization/settings',undefined,'customer@example.invalid')).status,403);
+  assert.deepEqual(await documentOrganizationStatus(f.env),before);
+});
+
 test('organizes historical and incoming neutral scans from private PDF and image bytes under the separate grant',async t=>{
   const f=await fixture(t),bytes=await pdf(),known=f.order('WG-12345678'),historical=f.add('Scan.pdf',bytes);
   const testId=f.add('Nur-Testdaten.pdf',bytes,'application/pdf',1);

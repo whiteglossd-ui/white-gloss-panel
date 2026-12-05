@@ -7,7 +7,19 @@ const color=value=>Object.hasOwn(COLORS,value)?value:'blue';
 function eventTime(event){return event.allDay?`${event.start.split('-').reverse().join('.')} · ganztägig${Date.parse(event.end)-Date.parse(event.start)>86400000?' bis '+new Date(Date.parse(event.end)-86400000).toISOString().slice(0,10).split('-').reverse().join('.'):''}`:date(event.start)+' – '+date(event.end);}
 function calendarEventsHTML(data,message){
   if(!data.sources.some(source=>source.enabled))return '';
-  return `<section class="calendar-sources card" data-calendar-events aria-labelledby="calendar-events-title"><h2 id="calendar-events-title">Weitere Termine</h2>${message?`<p role="alert">${esc(message)}</p>`:''}${data.sources.length?`<form class="calendar-source-range" data-calendar-range><label>Von<input type="date" name="from" required value="${esc(data.range.from)}"></label><label>Bis (ausschließlich)<input type="date" name="to" required value="${esc(data.range.to)}"></label><button type="submit">Zeitraum anzeigen</button></form><div class="calendar-external-events" aria-label="Termine aus weiteren Kalendern">${data.events.length?data.events.map(event=>`<article class="calendar-external-event calendar-source-color-${color(event.color)}"><strong>${esc(event.title)}</strong><span>${esc(eventTime(event))}</span><small>${esc(event.sourceName)}</small></article>`).join(''):'<p class="hint">Keine Termine in diesem Zeitraum.</p>'}</div>${data.hasMore?'<p class="hint">Die ersten 1.000 Termine werden gezeigt. Bitte den Zeitraum eingrenzen.</p>':''}`:''}</section>`;
+  const rangeLabel=day=>day.split('-').reverse().join('.');
+  const lastDay=new Date(Date.parse(data.range.to)-86400000).toISOString().slice(0,10);
+  return `<section class="calendar-sources card" data-calendar-events aria-labelledby="calendar-events-title">
+    <h2 id="calendar-events-title">Weitere Termine</h2>
+    <details class="calendar-period" ${message?'open':''}><summary>Zeitraum · ${esc(rangeLabel(data.range.from))} – ${esc(rangeLabel(lastDay))}</summary>
+      <form class="calendar-source-range" data-calendar-range>
+        <label>Von<input type="date" name="from" required value="${esc(data.range.from)}"></label>
+        <label>Bis einschließlich<input type="date" name="to" required value="${esc(lastDay)}"></label>
+        <button type="submit">Zeitraum anzeigen</button>
+      </form>${message?`<p role="alert">${esc(message)}</p>`:''}
+    </details>
+    <div class="calendar-external-events" aria-label="Termine aus weiteren Kalendern">${data.events.length?data.events.map(event=>`<article class="calendar-external-event calendar-source-color-${color(event.color)}"><strong>${esc(event.title)}</strong><span>${esc(eventTime(event))}</span><small>${esc(event.sourceName)}</small></article>`).join(''):'<p class="hint">Keine Termine in diesem Zeitraum.</p>'}</div>
+    ${data.hasMore?'<p class="hint">Die ersten 1.000 Termine werden gezeigt. Bitte den Zeitraum eingrenzen.</p>':''}</section>`;
 }
 export function calendarSourcesHTML(data,{available=[],message='',error=false,settings=false}={}){
   if(!settings)return calendarEventsHTML(data,message);
@@ -28,7 +40,7 @@ export function mountCalendarSources(root,{synthetic=false,settings=false}={}){
   let data=null,available=[],busy=false,range='',generation=0;
   async function api(path='',body){const response=await fetch('/api/calendar-sources'+path,{credentials:'same-origin',method:body===undefined?'GET':'POST',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const value=await response.json().catch(()=>({error:'Kalenderantwort konnte nicht gelesen werden.'}));if(!response.ok)throw Error(value.error||'Kalenderzugriff fehlgeschlagen.');return value;}
   function render(message='',error=false){if(root.isConnected&&data){root.innerHTML=calendarSourcesHTML(data,{available,message,error,settings});root.setAttribute('aria-busy',String(busy));}}
-  async function load(){const token=++generation,result=await api(range);if(token===generation&&root.isConnected)data=result;}
+  async function load(nextRange=range){const token=++generation,result=await api(nextRange);if(token===generation&&root.isConnected){data=result;range=nextRange;}}
   async function run(action){if(busy)return;busy=true;root.setAttribute('aria-busy','true');try{await action();}catch(error){if(root.isConnected){if(data)render(error.message,true);else root.innerHTML=`<section class="card formsection"><h2>Weitere Kalender</h2><p role="alert">${esc(error.message)}</p><button type="button" data-calendar-reload>Erneut laden</button></section>`;}}finally{busy=false;root.setAttribute('aria-busy','false');}}
   root.addEventListener('click',event=>{
     const target=event.target.closest('button');if(!target)return;
@@ -42,7 +54,13 @@ export function mountCalendarSources(root,{synthetic=false,settings=false}={}){
     const form=event.target;if(!form.matches('[data-calendar-add],[data-calendar-source],[data-calendar-range]'))return;event.preventDefault();event.stopPropagation();
     void run(async()=>{
       const fields=new FormData(form);
-      if(form.hasAttribute('data-calendar-range')){range='?'+new URLSearchParams({from:String(fields.get('from')),to:String(fields.get('to'))});await load();render();return;}
+      if(form.hasAttribute('data-calendar-range')){
+        const from=String(fields.get('from')),through=String(fields.get('to'));
+        if(through<from)throw Error('Das Enddatum liegt vor dem Beginn.');
+        const to=new Date(Date.parse(through)+86400000).toISOString().slice(0,10);
+        await load('?'+new URLSearchParams({from,to}));render();
+        root.querySelector('.calendar-period summary')?.focus();return;
+      }
       const id=form.dataset.calendarSource,value={id,providerId:fields.get('providerId'),name:fields.get('name'),color:fields.get('color'),enabled:id?fields.get('enabled')==='on':true,autoSync:id?fields.get('autoSync')==='on':true};
       const result=await api('/source',value);available=[];await load();render('Kalenderquelle gespeichert.');if(!id){try{await api('/sync',{id:result.id});await load();render('Kalender gespeichert und lesend abgeglichen.');}catch(error){await load();render('Kalender gespeichert. '+error.message,true);}}
     });

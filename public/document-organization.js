@@ -13,15 +13,36 @@ export function organizationControls(setup){
   const run=setup.lastRun;
   const stamp=run&&new Date(run.at);
   const activity=stamp&&Number.isFinite(stamp.getTime())?`<p>Letzter Lauf am ${esc(stamp.toLocaleString('de-DE'))}. Neu erfasst: ${Number(run.indexed)} · Zugeordnet: ${Number(run.assigned)} · Zu prüfen: ${Number(run.review)} · Fehlgeschlagen: ${Number(run.failed)}.</p>`:'';
-  const categories=(setup.categories??[]).map(value=>`<option>${esc(value)}</option>`).join('');
-  return `<details class="document-organization-controls"><summary>Automatische Zuordnung · ${setup.enabled?(readyLabel[setup.providerState]??'aktiv'):'pausiert'}</summary>
+  return `<section class="document-organization-controls"><p>Automatische Zuordnung · ${setup.enabled?(readyLabel[setup.providerState]??'aktiv'):'pausiert'}</p>
     <p>Der Hintergrundlauf ordnet bestehende und neue Dateien nach Dokumentart und eindeutiger Auftragsnummer zu. Manuelle Zuordnungen haben Vorrang.</p>
     ${activity}<p>${esc(providerLabels[setup.providerState]??'')} ${setup.providerState==='ready'?'':'<a href="#settings-ki">KI-Verbindung öffnen</a>'}</p>
     <p>${setup.contents?'Für unklare PDFs und Bilder darf die KI das Original einsehen.':'Der KI-Dienst erhält nur Dateiname, Typ und Quelle.'}</p>
     ${setup.synthetic?'':`<button type="button" class="smallbtn" data-org-contents="${setup.contents?'off':'on'}">${setup.contents?'Dateiinhalte sperren':'PDF- und Bildinhalte freigeben'}</button>
     ${setup.providerState==='changed'?'<button type="button" class="smallbtn" data-org-provider>Gewählten KI-Dienst freigeben</button>':''}
     <button type="button" class="smallbtn" data-org-toggle="${setup.enabled?'off':'on'}">${setup.enabled?'Zuordnung pausieren':'Zuordnung aktivieren'}</button>`}
-    <template data-org-categories><select name="category" required>${categories}</select></template></details>`;
+    </section>`;
+}
+
+export function categoryOptions(categories=[]){
+  return `<template data-org-categories><select name="category" required>${categories.map(value=>`<option>${esc(value)}</option>`).join('')}</select></template>`;
+}
+
+export async function mountOrganizationSettings(root,{api,synthetic,toast}){
+  if(!root)return;
+  async function load(){
+    root.setAttribute('aria-busy','true');
+    try{
+      const data=await api('document-organization/settings');
+      if(root.isConnected)root.innerHTML=organizationControls({...data,synthetic});
+    }catch(error){
+      if(root.isConnected){
+        root.innerHTML=`<p role="alert">${esc(error.message)}</p><button type="button" data-reload>Erneut laden</button>`;
+        root.querySelector('[data-reload]').addEventListener('click',load,{once:true});
+      }
+    }finally{root.removeAttribute('aria-busy');}
+  }
+  bindOrganization(root,{synthetic,refresh:load,toast});
+  await load();
 }
 
 export function organizationRow(doc){

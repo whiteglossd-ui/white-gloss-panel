@@ -734,3 +734,15 @@ html[data-area="operator"] .workspace:has(#mailbox-root) .content {max-width:non
 @media(min-width:1000px){
   .workspace:has(#mailbox-root) .topbar {min-height:48px; height:auto; padding:2px clamp(8px,1vw,16px)}
 }
+
+@media(max-width:1100px){
+  .invoice-register .tablewrap {overflow:visible}
+  .invoice-register table,.invoice-register tbody {display:block; min-width:0; width:100%}
+  .invoice-register thead {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)}
+  .invoice-register tbody tr {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; padding:12px; border-bottom:1px solid var(--line)}
+  .invoice-register .tablewrap td {padding:0; min-width:0; border:0; white-space:normal; overflow-wrap:anywhere}
+  .invoice-register td:first-child {grid-column:1/-1}
+  .invoice-register td[data-label]::before {content:attr(data-label); display:block; font-size:.8rem; color:var(--muted)}
+  .invoice-register td.money {text-align:end}
+  .invoice-register td:last-child {grid-column:1/-1}
+}
