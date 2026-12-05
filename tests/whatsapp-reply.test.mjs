@@ -33,7 +33,11 @@ async function fixture(t,{send,filename=':memory:',verify=true,review=false}={})
   if(verify)assert.equal((await call('/api/whatsapp/check',{})).status,200);
   const view=async key=>{const response=await call('/api/whatsapp'+(key?'?conversation='+encodeURIComponent(key):''));assert.equal(response.status,200,await response.clone().text());return response.json();};
   const receive=async options=>{const response=await webhook(inbound(options));assert.equal(response.status,200,await response.clone().text());const listing=await view();const conversation=listing.conversations.find(item=>item.senderPhone==='+'+(options?.from??sender));assert.ok(conversation);return view(conversation.conversationKey);};
-  return {env,call,webhook,view,receive,sends,checks,async restart(){env.DB.close();env.DB=new PanelDatabase(filename);app=await createApplication(env);}};
+  const upload=(reply,bytes,name='Beleg.pdf',mime='application/pdf')=>{
+    const form=new FormData();form.set('reply',JSON.stringify(reply));form.set('file',new Blob([bytes],{type:mime}),name);
+    return app.fetch(new Request(appOrigin+'/api/whatsapp/reply',{method:'POST',headers:{origin:appOrigin,cookie:'__Host-wg-session='+cookies.owner},body:form}));
+  };
+  return {env,call,webhook,view,receive,sends,checks,upload,async restart(){env.DB.close();env.DB=new PanelDatabase(filename);app=await createApplication(env);}};
 }
 function replyInput(view,body='Danke. Wir melden uns mit einem Terminvorschlag.'){
   return {requestId:randomUUID(),conversationKey:view.conversations.find(item=>item.senderPhone===view.reply.recipient)?.conversationKey??view.conversations[0].conversationKey,sourceMessageId:view.reply.sourceMessageId??view.messages.find(message=>message.direction==='incoming')?.id,body,confirmed:true};
@@ -262,4 +266,33 @@ test('closed window offers the saved template; it sends type template once and n
   const replay=await f.call('/api/whatsapp/reopen',body);assert.equal((await replay.json()).duplicate,true);assert.equal(f.sends.length,1);
   assert.equal((await f.call('/api/whatsapp/reopen-template',{name:'',language:'',preview:''})).status,200);
   const cleared=await f.view(key);assert.equal(cleared.reply.reopen,undefined);await assertDenied(f,reopen(),409,'/api/whatsapp/reopen');assert.equal(f.sends.length,1);
+});
+
+test('owner uploads a WhatsApp attachment once, reopens its private original and rejects other content on retry',async t=>{
+  const f=await fixture(t),draft=replyInput(await f.receive(),'');
+  const bytes=Buffer.from('%PDF-1.4 test fixture'),files=new Map();
+  f.env.BUCKET={async put(id,body){files.set(id,{body});},async get(id){return files.get(id);},async delete(id){files.delete(id);}};
+  let uploads=0;
+  f.env.WHATSAPP_ADAPTERS.uploadMedia=async(config,form)=>{uploads++;assert.equal(form.get('file').name,'Beleg.pdf');return {id:'123456789'};};
+  let result=await f.upload(draft,bytes);
+  assert.equal(result.status,200,await result.clone().text());
+  const sent=await result.json();assert.equal(sent.outgoing.attachmentName,'Beleg.pdf');
+  assert.equal(f.sends[0].payload.type,'document');assert.equal(f.sends[0].payload.document.id,'123456789');
+  assert.equal((await f.upload(draft,bytes)).status,200);assert.equal(uploads,1);assert.equal(f.sends.length,1);
+  assert.equal((await f.upload(draft,Buffer.from('%PDF-changed'))).status,409);
+  const original=await f.call('/api/whatsapp/outgoing-file/'+draft.requestId);
+  assert.equal(original.status,200);assert.deepEqual(Buffer.from(await original.arrayBuffer()),bytes);
+  assert.equal((await f.upload({...draft,requestId:randomUUID()},Buffer.from('Wrong format'))).status,415);
+});
+
+test('WhatsApp sends photographs as images and preserves the caption',async t=>{
+  const f=await fixture(t),draft=replyInput(await f.receive(),'Fahrzeug bei der Annahme');
+  const bytes=Buffer.from('89504e470d0a1a0a0000','hex');
+  f.env.WHATSAPP_ADAPTERS.uploadMedia=async(_config,form)=>{
+    assert.equal(form.get('file').type,'image/png');return {id:'543210'};
+  };
+  const response=await f.upload(draft,bytes,'Fahrzeug.png','image/png');
+  assert.equal(response.status,200,await response.text());
+  assert.equal(f.sends[0].payload.type,'image');
+  assert.deepEqual(f.sends[0].payload.image,{id:'543210',caption:draft.body});
 });

@@ -390,6 +390,10 @@ export async function handleMailbox(env,request,isOwner){
   if(request.method==='POST'&&path===ROOT+'/folder/delete'){const input=await bodyJSON(request);need(!synthetic,'Im Testbereich können keine Ordner entfernt werden.',409);return response(await deleteFolder(env,input));}
   if(request.method==='POST'&&path===ROOT+'/note')return response(await saveNote(env,await bodyJSON(request),synthetic));
   if(request.method==='POST'&&path===ROOT+'/note/delete')return response(await deleteNote(env,await bodyJSON(request),synthetic));
+  if(request.method==='GET'&&path===ROOT+'/task-alarms'){
+    const {results}=await env.DB.prepare("SELECT t.id,t.title,t.due_date AS due,t.due_time AS time,t.important,o.wg FROM mail_tasks t LEFT JOIN orders o ON o.id=t.order_id WHERE t.synthetic=? AND t.done=0 AND t.remind=1 AND t.due_date BETWEEN date('now','-2 days') AND date('now','+2 days') ORDER BY t.due_date,t.due_time").bind(synthetic).all();
+    return response({tasks:results.map(row=>({...row,important:Boolean(row.important),remind:true}))});
+  }
   if(request.method==='POST'&&path===ROOT+'/task')return response(await saveTask(env,await bodyJSON(request),synthetic));
   if(request.method==='POST'&&path===ROOT+'/task/done')return response(await setTaskDone(env,await bodyJSON(request),synthetic));
   if(request.method==='POST'&&path===ROOT+'/task/delete')return response(await deleteTask(env,await bodyJSON(request),synthetic));

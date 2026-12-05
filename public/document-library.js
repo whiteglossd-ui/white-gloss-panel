@@ -1,6 +1,6 @@
 import {esc} from './chat-ui.js';
 import {openReceiptPreview, validateDocumentUrl, canPreviewDocument} from './receipt-preview.js';
-import {bindOrganization, organizationControls, organizationRow} from './document-organization.js';
+import {bindOrganization, categoryOptions, organizationRow} from './document-organization.js';
 
 const sources = {
   order: 'Auftrag',
@@ -111,13 +111,8 @@ export function mountDocumentLibrary(root, {api, synthetic, toast, queue=''}) {
       }
       documents = result.documents;
       list.innerHTML = documents.map(documentRow).join('');
-      const setupHtml = result.organization ? organizationControls({...result.organization, synthetic}) : '';
-      if (setupHtml !== lastSetupHtml) {
-        const wasOpen = controls.querySelector('details')?.open;
-        controls.innerHTML = setupHtml;
-        if (wasOpen && controls.firstElementChild) controls.firstElementChild.open = true;
-        lastSetupHtml = setupHtml;
-      }
+      const setupHtml=result.organization?categoryOptions(result.organization.categories)+(queue?'':'<a class="smallbtn" href="#settings-zuordnung">Zuordnungseinstellungen</a>'):'';
+      if(setupHtml!==lastSetupHtml){controls.innerHTML=setupHtml;lastSetupHtml=setupHtml;}
       status.textContent = total ? `${offset + 1}–${offset + documents.length} von ${total} ${total === 1 ? 'Dokument' : 'Dokumenten'}` : (search.value || source.value ? 'Keine Dokumente für diese Auswahl gefunden.' : queue==='review'?'Keine Zuordnungen zu überprüfen.':queue==='ai'?'Noch keine KI-Zuordnungen.':'Noch keine Dokumente vorhanden.');
       return true;
     } catch (error) {

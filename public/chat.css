@@ -169,3 +169,8 @@ body.chat-page{background:var(--surface)}
   html.kb-chat .kb-chat-host :is(.wa-head,.chat-head){padding-top:8px}
   html.kb-chat .kb-chat-host .wa-composer-foot{display:none}
 }
+.chat-inputrow .chat-voice{display:inline-grid;place-items:center;flex:none;width:40px;height:44px;padding:4px;border:0;background:transparent;color:var(--muted)}
+.chat-voice[aria-pressed=true]{color:var(--danger);background:var(--surface);border-radius:50%}
+.wa-inputrow .wa-input,.chat-inputrow textarea{min-width:0}
+[data-wa-file-chip]:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 8px;overflow-wrap:anywhere}
+.wa-transcript{white-space:pre-wrap;overflow-wrap:anywhere}

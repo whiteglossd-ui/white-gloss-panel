@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
+import {mountChatVoice,voiceButton} from '../public/chat-voice.js';
 import {mountKiAssistent} from '../public/ki-assistent.js';
 
 const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
@@ -150,4 +151,33 @@ test('explicit email goes to the unique named customer without another click',as
   await command(f,'Sende E-Mail an Sabine Müller: Ihr Wagen ist bereit.');
   assert.deepEqual(f.calls.map(c=>c.url),['/api/ki-assistent/plan','/api/mailbox/send']);
   assert.equal(f.calls[1].body.to,'sabine@example.invalid');
+});
+
+test('chat dictation appends speech to the editable message and releases the microphone',async t=>{
+  const dom=new JSDOM(voiceButton+'<textarea maxlength="4000">Hallo</textarea>'),w=dom.window;
+  t.after(()=>w.close());
+  let released=0;
+  Object.defineProperty(w.navigator,'mediaDevices',{value:{getUserMedia:async()=>({getTracks:()=>[{stop:()=>released++}]})}});
+  w.MediaRecorder=class{
+    state='inactive';
+    static isTypeSupported(type){return type==='audio/webm';}
+    start(){this.state='recording';}
+    stop(){
+      this.state='inactive';
+      this.ondataavailable({data:new w.Blob(['synthetic'],{type:'audio/webm'})});
+      this.onstop();
+    }
+  };
+  const calls=[];
+  t.mock.method(globalThis,'fetch',async(path,options)=>{
+    calls.push(path);
+    if(path==='/api/ki-assistent')return Response.json({voice:{ready:true}});
+    assert.equal(options.body.type,'audio/webm');return Response.json({text:'der Wagen ist fertig.'});
+  });
+  const button=w.document.querySelector('button'),textarea=w.document.querySelector('textarea');
+  const dispose=mountChatVoice(button,textarea,{report:()=>{}});t.after(dispose);
+  button.click();await settle();assert.equal(button.getAttribute('aria-pressed'),'true');
+  button.click();await settle();
+  assert.equal(textarea.value,'Hallo der Wagen ist fertig.');
+  assert.equal(released,1);assert.deepEqual(calls,['/api/ki-assistent','/api/ki-assistent/transcribe']);
 });

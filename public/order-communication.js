@@ -82,7 +82,7 @@ export function mountOrderCommunication(root,{order}){
       if(disposed)return;
       if(!thread.id)throw Error('Die Unterhaltung konnte nicht zugeordnet werden. Bitte erneut öffnen.');
       panel.hidden=false;openButton.setAttribute('aria-expanded','true');
-      conversation=mountConversation(find('conversation'),{base:'/api/chats/t/'+encodeURIComponent(thread.id),role:'owner',emptyText:'Hier könnt ihr Rückfragen, Fotos und die nächsten Schritte zu dieser Anfrage besprechen.',onData:data=>{
+      conversation=mountConversation(find('conversation'),{base:'/api/chats/t/'+encodeURIComponent(thread.id),role:'owner',synthetic:order.synthetic,emptyText:'Hier könnt ihr Rückfragen, Fotos und die nächsten Schritte zu dieser Anfrage besprechen.',onData:data=>{
         if(disposed)return;
         summaryVersion+=1;
         if(!data.error)showError('');

@@ -4,7 +4,7 @@ import {mountTextAssistant} from './assistant.js';
 import {mountComposeAssistant} from './compose-ai.js';
 import {openReceiptPreview} from './receipt-preview.js';
 import {openReplyTemplate} from './quick-entry.js';
-import {mountTaskAlarms,dueTaskAlarms} from './task-alarms.js';
+import {dueTaskAlarms} from './task-alarms.js';
 
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const TZ='Europe/Berlin';
@@ -91,7 +91,11 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
 
   // Unter 1000 px ersetzt die geöffnete E-Mail die Liste. Das Panel führt sie dann als eigene Ebene im Verlauf,
   // damit die Zurück-Geste zur Liste führt und nicht das Communication Center verlässt.
-  function closeDetail(){const previous=ui.openId;ui.openId=null;detail=null;drawReader();markActive();[...root.querySelectorAll('.cc-row[data-mail-open]')].find(row=>row.dataset.mailOpen===previous)?.scrollIntoView({block:'center'});}
+  function closeDetail(){
+    const previous=ui.openId;ui.openId=null;detail=null;drawReader();markActive();
+    const row=[...root.querySelectorAll('.cc-row[data-mail-open]')].find(item=>item.dataset.mailOpen===previous);
+    row?.focus({preventScroll:true});row?.scrollIntoView({block:'nearest'});
+  }
   function syncLayer(){if(root.isConnected)layer(root,ui.section==='mail'&&Boolean(ui.openId)&&Boolean(window.matchMedia?.('(max-width: 999px)').matches),closeDetail,ui.openId);}
   syncLayer();
 
@@ -174,8 +178,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
         ${navButton({label:'Kalender',iconName:'calendar',count:todayCount,active:ui.section==='calendar',attrs:'data-cc-section="calendar"'})}
         <button type="button" class="cc-nav-item cc-nav-out" data-view="customers">${icon('people')}<span class="cc-nav-label">Kunden</span>${icon('arrow','cc-out')}</button>
       </nav></details>
-      <nav class="cc-nav cc-mobile-tools" aria-label="Postfach">${navButton({label:'Neue E-Mails abrufen',iconName:'sync',attrs:`data-mail-sync ${synthetic||!activeAccounts().some(item=>item.imapVerifiedAt)?'disabled':''}`})}</nav>
-      <p class="cc-rail-note">${icon('lock')}Ordner und Markierungen gelten im Panel. Das Postfach beim Anbieter bleibt unverändert.</p>`;
+      <nav class="cc-nav cc-mobile-tools" aria-label="Postfach">${navButton({label:'Neue E-Mails abrufen',iconName:'sync',attrs:`data-mail-sync ${synthetic||!activeAccounts().some(item=>item.imapVerifiedAt)?'disabled':''}`})}</nav>`;
     for(const group of element.querySelectorAll('[data-cc-group]')){const saved=ui.openGroups?.[group.dataset.ccGroup];if(saved!==undefined)group.open=saved;group.addEventListener('toggle',()=>{ui.openGroups??={};ui.openGroups[group.dataset.ccGroup]=group.open;});}
     markSaved(element);
   }
@@ -209,9 +212,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     const c=counts(ui.folder);
     element.innerHTML=`<div class="cc-list-head"><div><small data-cc-list-count>${listCountText(c)}</small></div><button type="button" class="cc-toggle ${selectMode?'active':''}" data-mail-select-mode aria-pressed="${selectMode}">${icon('check')}<span>Auswählen</span></button></div>
       <div class="cc-search">${icon('search','cc-search-icon')}<input type="search" value="${esc(ui.query)}" placeholder="Absender, Betreff oder Inhalt suchen" aria-label="E-Mails durchsuchen" data-mail-search enterkeyhint="search" autocomplete="off"><select aria-label="Sortierung" data-mail-sort><option value="newest" ${ui.sort==='newest'?'selected':''}>Neueste zuerst</option><option value="oldest" ${ui.sort==='oldest'?'selected':''}>Älteste zuerst</option><option value="sender" ${ui.sort==='sender'?'selected':''}>Nach Absender</option></select></div>
-      ${category()?'<p class="hint">Zusätzliche Ansicht durch KI bei Freigabe, sonst nach lokalen Textregeln. Zuordnung bitte prüfen; keine Nachricht wird verschoben oder als gelesen markiert.</p>':''}
       <div class="cc-chips" role="group" aria-label="Filter">${FILTERS.map(([id,text])=>`<button type="button" class="cc-chip ${ui.filter===id?'active':''}" data-mail-filter="${id}" aria-pressed="${ui.filter===id}">${esc(text)}</button>`).join('')}</div>
-      ${ui.filter==='openRequests'?'<p class="hint">Antworten zählen erst nach bestätigter Versandannahme im Panel. Fehlgeschlagene, unklare oder teilweise angenommene Antworten bleiben offen. Antworten von außerhalb des Panels werden hier nicht erkannt.</p>':''}
       <div class="cc-bulk" data-region="bulk" ${selection.size?'':'hidden'}></div>
       <div class="cc-items" data-region="items" role="list" aria-busy="${listState==='loading'}"></div>`;
     drawBulk();drawItems();
@@ -229,10 +230,11 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
       <div class="cc-row-actions" data-mail-quick><button type="button" data-mail-quick-action="read" data-id="${mail.id}" aria-label="${mail.read?'Als ungelesen markieren':'Als gelesen markieren'}" title="${mail.read?'Ungelesen':'Gelesen'}">${icon('unread')}</button><button type="button" data-mail-quick-action="flag" data-id="${mail.id}" aria-label="${mail.flagged?'Markierung entfernen':'Als wichtig markieren'}" title="Wichtig">${icon('star')}</button><button type="button" data-mail-quick-action="archive" data-id="${mail.id}" aria-label="Archivieren" title="Archivieren">${icon('archive')}</button><button type="button" data-mail-quick-action="trash" data-id="${mail.id}" aria-label="In den Papierkorb" title="Löschen">${icon('trash')}</button></div></div>`;
   }
   function drawItems(){
+    if(ui.folder==='Drafts'){drawList();return;}
     const element=region('items');if(!element)return;const count=$('[data-cc-list-count]');if(count)count.textContent=listCountText(counts(ui.folder));element.setAttribute('aria-busy',String(listState==='loading'));disconnectObserver();
     if(listState==='loading'&&!list.length){element.innerHTML=skeleton();return;}
     if(listState==='error'){element.innerHTML=empty('Liste konnte nicht geladen werden',listError,'spam','<button type="button" class="smallbtn" data-mail-refresh>Erneut versuchen</button>');return;}
-    if(!list.length){element.innerHTML=ui.query||ui.filter!=='all'?empty('Keine E-Mails gefunden','Passen Sie Suche oder Filter an.','search','<button type="button" class="smallbtn" data-mail-reset>Suche zurücksetzen</button>'):empty(ui.folder==='INBOX'?'Posteingang ist leer':'Keine Nachrichten',ui.folder==='INBOX'&&!data?.account?'Verbinden Sie zuerst das Postfach.':'Dieser Bereich enthält derzeit keine Nachrichten.','inbox',ui.folder==='INBOX'&&!data?.account?'<button type="button" class="smallbtn" data-mail-settings>Postfach einrichten</button>':'');return;}
+    if(!list.length){element.innerHTML=ui.query||ui.filter!=='all'?empty('Keine E-Mails gefunden','Passen Sie Suche oder Filter an.','search','<button type="button" class="smallbtn" data-mail-reset>Suche zurücksetzen</button>'):empty(ui.folder==='INBOX'?'Posteingang ist leer':'Keine Nachrichten',ui.folder==='INBOX'&&!data?.account?'Verbinden Sie zuerst das Postfach.':'','inbox',ui.folder==='INBOX'&&!data?.account?'<button type="button" class="smallbtn" data-mail-settings>Postfach einrichten</button>':'');return;}
     element.innerHTML=list.map(rowHTML).join('')+(list.length<total?`<div class="cc-more"><button type="button" class="smallbtn" data-mail-more>Weitere laden · ${list.length} von ${total}</button></div>`:list.length>20?`<p class="cc-end">Alle ${total} E-Mails geladen</p>`:'');
     const more=element.querySelector('[data-mail-more]');
     if(more&&typeof window.IntersectionObserver==='function'){observer=new window.IntersectionObserver(entries=>{if(entries.some(entry=>entry.isIntersecting))loadMore();},{rootMargin:'0px 0px 240px 0px'});observer.observe(more);}
@@ -279,7 +281,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
       <div class="cc-body">${frame}${mail.restoreError&&mail.hasHtml?`<p class="cc-restore-note">Originaldarstellung derzeit nicht abrufbar (${esc(mail.restoreError)}). Angezeigt wird der beim Empfang gespeicherte Stand.</p>`:''}</div>
       ${photosHTML()}${attachmentsHTML()}`)}
       ${crmHTML()}
-      ${inbound?'<div class="cc-local-reply"><button type="button" class="smallbtn" data-mail-local-reply>Lokale Antwortvorlage</button><small>Ohne API-Schlüssel · kein automatischer Versand</small></div>':''}
+      ${inbound?'<div class="cc-local-reply"><button type="button" class="smallbtn" data-mail-local-reply>Lokale Antwortvorlage</button></div>':''}
       ${inbound?`<details class="cc-ai"><summary>${icon('chat')}<span>KI-Antwortvorschlag</span></summary><div class="mail-ai-replies"><small>Der Nachrichtentext wird erst nach Ihrem Klick übertragen. Es wird nichts versendet; der Entwurf öffnet sich im Editor.</small><div>${STYLES.map(([id,label])=>`<button type="button" class="smallbtn" data-mail-ai="${id}">${label}</button>`).join('')}</div></div></details>`:''}
     </article>`;
     const iframe=element.querySelector('[data-mail-frame]');if(iframe)iframe.addEventListener('load',()=>fitFrame(iframe));
@@ -290,7 +292,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     frameObserver?.disconnect();frameObserver=null;
     try{const doc=frame.contentDocument;if(!doc?.documentElement)return;
       // Höhe zuerst auf 0 setzen: Stile wie „min-height:100vh“ messen dann die Inhaltshöhe, nicht die bisherige Rahmenhöhe.
-      const fit=()=>{if(!frame.isConnected){frameObserver?.disconnect();return;}const before=frame.style.height;frame.style.height='0px';const height=Math.max(doc.documentElement.scrollHeight,doc.body?.scrollHeight??0),next=Math.min(Math.max(height+2,160),40000)+'px';frame.style.height=next===before?before:next;};
+      const fit=()=>{if(!frame.isConnected)return;const before=frame.style.height;frame.style.height='0px';const height=Math.max(doc.documentElement.scrollHeight,doc.body?.scrollHeight??0),next=Math.min(Math.max(height+2,160),40000)+'px';frame.style.height=next===before?before:next;};
       fit();
       for(const image of doc.images)if(!image.complete){image.addEventListener('load',fit,{once:true});image.addEventListener('error',fit,{once:true});}
       if(typeof window.ResizeObserver==='function'&&doc.body){frameObserver=new window.ResizeObserver(fit);frameObserver.observe(doc.body);}
@@ -358,8 +360,8 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     const row=task=>`<article class="cc-task ${task.done?'done':''} ${task.important?'important':''}"><button type="button" class="cc-task-check ${task.done?'on':''}" data-task-done="${task.id}" aria-pressed="${task.done}" aria-label="${task.done?'Als offen markieren':'Erledigt'}">${icon('check')}</button><div class="cc-task-body"><strong>${esc(task.title)}</strong>${task.body?`<p>${esc(task.body)}</p>`:''}<small>${task.due?`<span class="cc-due">${esc(task.due)}${task.time?' · '+esc(task.time):''}</span>`:''}<span class="cc-mark quiet">${esc(types[task.type]??'Aufgabe')}</span>${task.remind?`<span class="cc-mark">${esc(task.reminderState==='scheduled'&&dueTaskAlarms([task]).length?'Fällig – Push ausstehend':statuses[task.reminderState]??'Geplant')}</span>`:''}${task.wg?`<span class="cc-mark quiet">${esc(task.wg)}</span>`:''}</small>${task.reminderError?`<p class="hint">${esc(task.reminderError)}</p>`:''}${task.remind&&!task.done&&['failed','unavailable','unknown'].includes(task.reminderState)?`<button type="button" class="smallbtn" data-task-retry="${task.id}">Erinnerung erneut vormerken</button>`:''}</div><div class="cc-task-tools"><button type="button" class="cc-icon-btn cc-task-star ${task.important?'on':''}" data-task-important="${task.id}" aria-pressed="${task.important}" aria-label="${task.important?'Nicht mehr wichtig':'Wichtig'}">${icon('star')}</button><button type="button" class="cc-icon-btn" data-task-edit="${task.id}" aria-label="Bearbeiten">${icon('draft')}</button><button type="button" class="cc-icon-btn" data-task-delete="${task.id}" aria-label="${confirmDelete===task.id?'Wirklich löschen':'Löschen'}">${confirmDelete===task.id?'?':icon('trash')}</button></div></article>`;
     const stat=(id,label,count)=>`<button type="button" class="cc-task-stat ${view===id?'active':''}" data-task-view="${id}" aria-pressed="${view===id}"><span>${label}</span><strong>${count}</strong></button>`;
     return `<div class="cc-section cc-tasks"><header class="cc-task-hero"><p class="cc-task-kicker">Postfach</p><div class="cc-section-head"><div><h2>Aufgaben</h2><small>Tippe zum Abhaken. Interne Aufgaben ohne Kundenbenachrichtigung.</small></div></div><div class="cc-task-stats" aria-label="Ansicht">${stat('open','Offen',open.length)}${stat('important','Wichtig',open.filter(task=>task.important).length)}${stat('done','Erledigt',done.length)}</div></header>
-      <form id="mail-task-form" class="cc-note-editor cc-task-compose"><input type="hidden" name="taskId" value="${esc(taskDraft.id??'')}"><div class="cc-task-quick"><label class="visually-hidden" for="cc-task-title">Aufgabe</label><input id="cc-task-title" name="title" maxlength="200" required placeholder="Neue Aufgabe" value="${esc(taskDraft.title)}" enterkeyhint="done"><button class="primary" type="submit">${taskDraft.id?'Sichern':'Hinzufügen'}</button></div><button type="button" class="cc-task-more" data-task-more aria-expanded="${showMore}">${showMore?'Weniger':'Uhrzeit und Erinnerung'}</button>${showMore?`<label class="visually-hidden" for="cc-task-body">Notiz zur Aufgabe</label><textarea id="cc-task-body" name="body" rows="2" maxlength="10000" placeholder="Notiz, nur für dich">${esc(taskDraft.body)}</textarea><div class="cc-note-options"><label>Typ<select name="type">${Object.entries(types).map(([id,label])=>`<option value="${id}" ${(taskDraft.type??'task')===id?'selected':''}>${label}</option>`).join('')}</select></label><label>Datum<input type="date" name="due" value="${esc(taskDraft.due)}"></label><label>Uhrzeit<input type="time" name="time" value="${esc(taskDraft.time)}"></label><label class="check"><input type="checkbox" name="remind" ${taskDraft.remind?'checked':''}>Erinnern</label><label class="check"><input type="checkbox" name="important" ${taskDraft.important?'checked':''}>Wichtig</label>${taskDraft.id?'<button type="button" class="smallbtn" data-task-cancel>Abbrechen</button>':''}</div>`:''}</form>
-      <p class="hint">Uhrzeiten gelten in Europe/Berlin. Hintergrundprüfung alle 15 Minuten; Push kann später eintreffen. Ton nur bei aktivem, freigegebenem Browser. Kein garantierter Systemwecker.</p><div class="cc-task-list" data-region="tasks">${shown.length?shown.map(row).join(''):empty(view==='important'?'Nichts markiert':view==='done'?'Noch nichts erledigt':'Noch nichts offen','Oben den Titel eintippen und Hinzufügen tippen.','task')}</div>
+      <form id="mail-task-form" class="cc-note-editor cc-task-compose"><input type="hidden" name="taskId" value="${esc(taskDraft.id??'')}"><div class="cc-task-quick"><label class="visually-hidden" for="cc-task-title">Aufgabe</label><input id="cc-task-title" name="title" maxlength="200" required placeholder="Neue Aufgabe" value="${esc(taskDraft.title)}" enterkeyhint="done"><button class="primary" type="submit">${taskDraft.id?'Sichern':'Hinzufügen'}</button></div><button type="button" class="cc-task-more" data-task-more aria-expanded="${showMore}">${showMore?'Weniger':'Wecker stellen'}</button>${showMore?`<label class="visually-hidden" for="cc-task-body">Notiz zur Aufgabe</label><textarea id="cc-task-body" name="body" rows="2" maxlength="10000" placeholder="Notiz, nur für dich">${esc(taskDraft.body)}</textarea><div class="cc-note-options"><label>Typ<select name="type">${Object.entries(types).map(([id,label])=>`<option value="${id}" ${(taskDraft.type??'task')===id?'selected':''}>${label}</option>`).join('')}</select></label><label>Datum<input type="date" name="due" value="${esc(taskDraft.due)}"></label><label>Uhrzeit<input type="time" name="time" value="${esc(taskDraft.time)}"></label><label class="check"><input type="checkbox" name="remind" ${taskDraft.remind?'checked':''}>Wecker aktivieren</label><label class="check"><input type="checkbox" name="important" ${taskDraft.important?'checked':''}>Wichtig</label>${taskDraft.id?'<button type="button" class="smallbtn" data-task-cancel>Abbrechen</button>':''}</div>`:''}</form>
+      <div class="cc-task-list" data-region="tasks">${shown.length?shown.map(row).join(''):empty(view==='important'?'Nichts markiert':view==='done'?'Noch nichts erledigt':'Noch nichts offen','Oben den Titel eintippen und Hinzufügen tippen.','task')}</div>
       ${notesHTML()}</div>`;
   }
   function openTasks(){taskDraft={id:null,title:'',body:'',due:'',time:'',important:false,remind:false};confirmDelete=null;setSection('tasks');root.querySelector('#cc-task-title')?.focus();}
@@ -531,7 +533,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     if(window.matchMedia?.('(min-width: 1000px)').matches&&$('.cc-reader')?.getBoundingClientRect().top<0)$('.cc-shell')?.scrollIntoView?.({block:'start'});
     if(window.matchMedia?.('(max-width: 999px)').matches)$('.cc-mail')?.scrollIntoView({block:'start'});
     try{let result=await api('/message/'+id);if(ui.openId!==token)return;
-      if(markRead&&!result.message.read){await api('/state',{messageId:id,read:true});if(list.some(mail=>mail.id===id))trackFilter(id,{read:true});result={...result,message:{...result.message,read:true}};const row=list.find(mail=>mail.id===id);if(row)row.read=true;refreshMeta();}
+      if(markRead&&!result.message.read){await api('/state',{messageId:id,read:true});if(ui.openId!==token||!root.isConnected)return;if(list.some(mail=>mail.id===id))trackFilter(id,{read:true});result={...result,message:{...result.message,read:true}};const row=list.find(mail=>mail.id===id);if(row)row.read=true;refreshMeta();}
       detail=result;detailState='ready';}
     catch(error){if(ui.openId!==token)return;detailState='error';detailError=error.message;}
     drawReader();drawItems();
@@ -731,9 +733,24 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
   document.addEventListener('keydown',keyHandler);
 
   root.innerHTML='<div class="cc-boot card"><span></span><span></span><span></span><p>Postfach wird geladen …</p></div>';
-  const taskAlarms=mountTaskAlarms(root,{tasks:()=>data?.tasks??[],notify:message,synthetic});
-  load().then(()=>{if(openSettings){settingsAccountId=ui.accountId??accounts()[0]?.id??null;settingsOpen=true;}drawAll();if(initialDraft){openCompose(initialDraft);markComposeDirty();}taskAlarms.check();if(ui.section==='mail'&&ui.openId)openMessage(ui.openId);}).catch(error=>{root.innerHTML=`<div class="cc-boot card">${empty('Postfach nicht erreichbar',error.message,'spam','<button type="button" class="smallbtn" data-cc-reload>Erneut versuchen</button>')}</div>`;root.querySelector('[data-cc-reload]')?.addEventListener('click',()=>mountMailbox(root,{synthetic,toast,orders,markSaved,openMessageId,initialDraft,layer}),{once:true});});
-  const dispose=()=>taskAlarms.dispose();
+  async function boot(){
+    try{
+      await load();
+      if(!root.isConnected)return;
+      if(listState==='error')throw Error(listError);
+      if(openSettings){settingsAccountId=ui.accountId??accounts()[0]?.id??null;settingsOpen=true;}
+      drawAll();
+      if(initialDraft){openCompose(initialDraft);markComposeDirty();}
+
+      if(ui.section==='mail'&&ui.openId)await openMessage(ui.openId);
+    }catch(error){
+      if(!root.isConnected)return;
+      root.innerHTML=`<div class="cc-boot card">${empty('Postfach nicht erreichbar',error.message,'spam','<button type="button" class="smallbtn" data-cc-reload>Erneut versuchen</button>')}</div>`;
+      root.querySelector('[data-cc-reload]')?.addEventListener('click',event=>{event.currentTarget.disabled=true;void boot();},{once:true});
+    }
+  }
+  void boot();
+  const dispose=()=>{disconnectObserver();frameObserver?.disconnect();};
   dispose.refreshData=async canRender=>{
     const ready=()=>root.isConnected&&canRender()&&!busy&&!compose&&!settingsOpen&&!railOpen&&!selectMode&&!confirmDelete&&!loadingMore;
     if(!ready()||listState==='loading')return false;
@@ -747,7 +764,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     drawRail();drawStatus();
     if(ui.section==='mail'){drawItems();drawBulk();}
     else drawMain();
-    taskAlarms.check();
+
     return true;
   };
   return dispose;

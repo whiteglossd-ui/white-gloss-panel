@@ -20,6 +20,8 @@ const appointmentDate=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 function specificMessage(env,kind,details){
   if(!details||typeof details!=='object')return null;
+  if(kind==='businessInquiry'&&uuid.test(details.requestId))return {body:'Neue Fahrzeuganfrage eingegangen.',url:'/#business',tag:'wg-fleet-'+details.requestId,kind:'fleetInquiry'};
+  if(kind==='website'&&uuid.test(details.orderId))return {body:'Neue Auftragsanfrage eingegangen.',url:'/#auftrag='+details.orderId,tag:'wg-inquiry-'+details.orderId,kind:'inquiry'};
   if(kind==='chat'&&uuid.test(details.threadId))
     return {...MESSAGES.chat,threadUrl:'/#chat='+details.threadId,tag:'wg-chat-'+details.threadId,kind};
   if(kind==='whatsapp'&&uuid.test(details.messageId)&&/^\d{6,20}$/.test(details.conversationKey)){
@@ -117,7 +119,7 @@ export async function notifyOwner(env,kind,details=null){
     return {sent:0,failed:rows.length,removed:0};
   }
   const payload=JSON.stringify({title:'White Gloss',...message,tag:specific?.tag??'wg-'+kind});
-  const delivery=kind==='chat'||kind==='whatsapp'?{TTL:86400,urgency:'high'}:{TTL:300};
+  const delivery=['chat','whatsapp','website','businessInquiry','task'].includes(kind)?{TTL:86400,urgency:'high'}:{TTL:300};
   const results=await Promise.all(rows.map(async row=>{
     try{
       const subscription=JSON.parse(await unprotect(env,row.subscription_sealed));

@@ -38,6 +38,17 @@ test('reading mail in the unread view never skips unread messages when loading t
   assert.equal(ids.length,55,'all 55 messages are reachable');assert.equal(new Set(ids).size,55,'no message appears twice');assert.equal(ui.$('[data-mail-more]'),null);assert.deepEqual(ui.errors,[]);
 });
 
+test('a background mail revision updates visible drafts without mixing in inbox messages',async t=>{
+  const ui=await mount(t);
+  await ui.click('.cc-rail [data-mail-folder="Drafts"]');
+  assert.equal(ui.$$('[data-mail-draft]').length,0);
+  assert.equal((await ui.call('/api/mailbox/draft',{to:'kunde@example.invalid',subject:'Rückruf planen',text:'Entwurf'})).status,200);
+  ui.w.dispatchEvent(new ui.w.Event('focus'));
+  for(let i=0;i<100&&!ui.$('[data-mail-draft]');i++)await pause(20);
+  assert.match(ui.$('.cc-items').textContent,/Rückruf planen/);
+  assert.equal(ui.$$('.cc-row[data-mail-open]').length,0);
+});
+
 test('a reopened reply draft keeps the quoted original out of the grammar correction',async t=>{
   const analyses=[];let messageId;
   const ui=await mount(t,{analyses,seed:async(env,call)=>{messageId=(await ingestMessage(env,Buffer.from(`From: Erika <erika@example.invalid>\r\nTo: ${owner}\r\nSubject: Termin\r\nMessage-ID: <quote-root@example.invalid>\r\nDate: Sat, 17 Oct 2026 10:00:00 +0200\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nOriginaltext der Kundin bleibt unverändert.`),{folder:'INBOX',uid:1,uidValidity:'quote'})).id;await call('/api/assistant/settings',{apiKey:'synthetic-key',model:'synthetic-model',dataApproved:true});assert.equal((await call('/api/assistant/check',{})).status,200);}});
