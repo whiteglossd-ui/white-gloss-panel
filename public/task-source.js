@@ -5,7 +5,7 @@ export function taskSourcePath(task){
   return '';
 }
 export function displayedMessage(doc){
-  const mail=doc.querySelector('.cc-reader [data-quick-form]')?.dataset.quickForm;
+  const mail=doc.querySelector('.cc-reader [data-mail-source]')?.dataset.mailSource;
   if(uuid.test(mail))return {messageId:mail};
   const chat=doc.querySelector('#whatsapp-root .wa-chat');
   const id=chat?.querySelector('[data-wa-selected]')?.dataset.waMessage??Array.from(chat?.querySelectorAll('[data-wa-direction="incoming"]')??[]).at(-1)?.dataset.waMessage;

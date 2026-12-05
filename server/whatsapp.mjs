@@ -346,7 +346,12 @@ async function inbox(env,synthetic,conversationKey='',detailOnly=false,focusId=n
     const receiptMap=new Map(receipts.map(item=>[item.message_id,whatsappDocumentView(item)]));
     result.messages=result.messages.map(item=>({...item,receiptImport:receiptMap.get(item.id)??null}));
     const selected=result.conversations.find(item=>item.conversationKey===conversationKey);result.receiptSource=await whatsappDocumentSource(env,synthetic,row?.phone_number_id??'',selected.senderPhone);
-    result.messages=[...result.messages,...await outgoingReplyViews(env,conversationKey,synthetic)].sort((a,b)=>a.sentAt.localeCompare(b.sentAt)||a.receivedAt.localeCompare(b.receivedAt)).slice(-500);
+    const timeline=[...result.messages,...await outgoingReplyViews(env,conversationKey,synthetic)].sort((a,b)=>a.sentAt.localeCompare(b.sentAt)||a.receivedAt.localeCompare(b.receivedAt));
+    result.messages=timeline.slice(-500);
+    if(focusId&&timeline.length>500&&!result.messages.some(message=>message.id===focusId)){
+      const source=timeline.find(message=>message.id===focusId);
+      if(source)result.messages=[source,...result.messages.slice(1)];
+    }
     // Reactions reference Meta's message ID, including when the customer reacts to an outgoing reply.
     const byProvider=new Map(result.messages.map(message=>[message.providerMessageId,message]));
     result.messages=result.messages.filter(message=>{

@@ -681,10 +681,13 @@ async function openLocation(destination=location.hash){
   else if(['chat','whatsapp','inbox'].includes(decodedHash)||chatThread||whatsappThread)requested='inbox';
   else if(/^whatsapp-message=[0-9a-f-]{36}$/i.test(decodedHash)&&state.settings.standaloneAuth){
     let resolved;
-    try{resolved=await api('whatsapp/message/'+decodedHash.slice(17));}
+    try{
+      const path='whatsapp/message/'+decodedHash.slice(17);
+      if(synthetic)try{resolved=await api(path+'?test=true');}catch(error){if(error.status!==404)throw error;}
+      if(!resolved){resolved=await api(path);if(location.hash==='#'+hash)setPanelArea(false);}
+    }
     catch(error){if(location.hash==='#'+hash)toast(error.message,{error:true});}
     if(location.hash!=='#'+hash)return;
-    if(resolved)setPanelArea(false);
     whatsappFocus=resolved?decodedHash.slice(17):null;whatsappThread=resolved?.conversationKey??null;requested='inbox';
   }
   else if(mailMessage)requested='mailbox';
