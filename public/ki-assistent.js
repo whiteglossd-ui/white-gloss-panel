@@ -61,8 +61,8 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
   function setStatus(message,error=false){if(!status)return;status.textContent=message;status.classList.toggle('error',error);}
   let talking=false,playing=false,starting=false,micGeneration=0,speechGeneration=0;
   const player=providerSpeechPlayer(win,fetchImpl);
-  let cloudVoice=false,cloudFailed=false;
-  let history=[],scope=false,transcribing=false,lastOrderId=null,lastSpoken="";
+  let cloudVoice=null,cloudFailed=false;
+  let history=[],scope=false,transcribing=false,lastOrderId=null,lastSpoken=null;
   function cancelSpeech(){
     speechGeneration++;playing=false;player.stop();
     try{win.speechSynthesis?.cancel();}catch{/* Browser ohne Sprachausgabe. */}
@@ -78,9 +78,9 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     if(transcribing){busy=false;transcribing=false;}
     stopRecording(true);setMic(false,'Diktieren');
   }
-  function speak(message,resume=false,generated=false){
+  function speak(message,resume=false,allowProvider=false){
     if(!message||(!talking&&!dialog?.querySelector('[data-ki-speak]')?.checked))return;
-    lastSpoken=message;cancelSpeech();
+    lastSpoken={message,allowProvider};cancelSpeech();
     const version=speechGeneration;
     const finished=()=>{
       if(version!==speechGeneration)return;
@@ -96,7 +96,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
       }catch{finished();}
     }
     playing=true;if(talking)setMic(false,'Unterbrechen');
-    if(talking&&generated&&cloudVoice&&!cloudFailed&&player.available()){
+    if(talking&&allowProvider&&cloudVoice!==false&&!cloudFailed&&player.available()){
       void player.play(message,query()).then(finished,()=>{
         if(version===speechGeneration){cloudFailed=true;device();}
       });
@@ -112,7 +112,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     try{synth.speak(new win.SpeechSynthesisUtterance(''));}catch{/* optional */}
   }
   function close(){
-    endConversation();history=[];lastOrderId=null;lastSpoken='';
+    endConversation();history=[];lastOrderId=null;lastSpoken=null;
     if(dialog?.open)dialog.close();
     dialog?.remove();dialog=null;status=null;plan=null;state=null;busy=false;session++;
     fab.focus();
@@ -145,9 +145,11 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
       if(input.value==='Angebotsentwurf')void runCommand();
     }));
     dialog.querySelector('[data-ki-talk]').addEventListener('click',()=>{
-      if(talking){endConversation();history=[];lastOrderId=null;lastSpoken='';setStatus('Gespräch beendet.');return;}
+      if(talking){endConversation();history=[];lastOrderId=null;lastSpoken=null;setStatus('Gespräch beendet.');return;}
       if(busy||starting||recognition||recorder)return;
-      player.prime();cloudFailed=false;conversation(true);const greeting='Ich bin Mira. Was steht bei dir an?';setStatus(greeting);speak(greeting,true);
+      player.prime();cloudVoice=null;cloudFailed=false;conversation(true);
+      const greeting='Hey, ich bin Mira. Was liegt bei dir an?';
+      setStatus(greeting);speak(greeting,true,true);
     });
     dialog.querySelector('[data-ki-mic]').addEventListener('click',()=>{if(playing)cancelSpeech();else unlockSpeech();void toggleRecording();});
     dialog.showModal();
@@ -246,10 +248,10 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     if(busy||!dialog)return;
     const input=dialog.querySelector('[data-ki-input]'),command=input.value.trim();
     if(!command){setStatus('Bitte zuerst einen Befehl sprechen oder eintippen.',true);input.focus();return;}
-    if(scope!==getSynthetic()){endConversation();scope=getSynthetic();history=[];lastOrderId=null;lastSpoken='';}
-    if(/^(?:bitte )?(?:wiederhole (?:das|es)(?: bitte)?|noch ?mal bitte)[.?!]?$/iu.test(command)&&lastSpoken){setStatus(lastSpoken);speak(lastSpoken,true);return;}
+    if(scope!==getSynthetic()){endConversation();scope=getSynthetic();history=[];lastOrderId=null;lastSpoken=null;}
+    if(/^(?:bitte )?(?:wiederhole (?:das|es)(?: bitte)?|noch ?mal bitte)[.?!]?$/iu.test(command)&&lastSpoken){setStatus(lastSpoken.message);speak(lastSpoken.message,true,lastSpoken.allowProvider);return;}
     if(talking&&/^(?:danke[, ]+)?(?:gespräch beenden|bis später|das war'?s|das war alles)[.!]?$/iu.test(command)){
-      endConversation();history=[];lastOrderId=null;lastSpoken='';setStatus('Bis später.');return;
+      endConversation();history=[];lastOrderId=null;lastSpoken=null;setStatus('Bis später.');return;
     }
     const local=localKiAction(command);
     const mine=session,synthetic=getSynthetic();

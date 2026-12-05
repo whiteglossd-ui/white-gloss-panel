@@ -222,3 +222,36 @@ test('natural voice plays provider audio and an interrupted download stays silen
   const next=player.play('Zweiter Satz.','');await settle();player.stop();resume();await next;
   assert.ok(requests[1].options.signal.aborted);assert.equal(nodes.length,1);player.close();
 });
+
+test('Mira greets in her conversation voice and repeats local CRM details on the device',async t=>{
+  const localReply='Dein Testauftrag ist heute zur Abholung bereit.',spoken=[];
+  const f=fixture(t,{respond:async url=>{
+    if(url.endsWith('/speech'))return new Response(new Uint8Array([0,1]));
+    if(url.endsWith('/briefing'))return Response.json({reply:localReply});
+  }});
+  const win=f.dom.window;
+  win.AudioContext=class{
+    state='suspended';
+    async resume(){await tick();this.state='running';}
+    async close(){this.state='closed';}
+    async decodeAudioData(bytes){await tick();return bytes;}
+    createBufferSource(){return {connect(){},start(){},stop(){this.onended?.();}};}
+  };
+  win.SpeechSynthesisUtterance=class{constructor(text){this.text=text;}};
+  win.speechSynthesis={cancel(){},getVoices:()=>[],speak(turn){spoken.push(turn.text);}};
+  const providerText=()=>f.calls.filter(call=>call.url.endsWith('/speech')).map(call=>call.body.text);
+  f.handle.open();f.doc.querySelector('[data-ki-talk]').click();await settle();
+  const greeting=f.doc.querySelector('[data-ki-status]').textContent;
+  assert.match(greeting,/Mira/);assert.deepEqual(providerText(),[greeting]);assert.deepEqual(spoken,[]);
+  await command(f,'Noch mal bitte');assert.deepEqual(providerText(),[greeting,greeting]);
+  await command(f,'Tagesüberblick');await command(f,'Noch mal bitte');
+  assert.deepEqual(spoken,[localReply,localReply]);assert.deepEqual(providerText(),[greeting,greeting]);
+  f.handle.close();
+});
+
+test('device voice prefers a natural German female voice and respects a saved selection',async()=>{
+  const {selectVoice}=await import('../public/ki-voice-dialog.js');
+  const standard={voiceURI:'anna',name:'Anna'},natural={voiceURI:'seraphina',name:'Microsoft SeraphinaMultilingualNeural (de-DE)'};
+  assert.equal(selectVoice([standard,natural],''),natural);
+  assert.equal(selectVoice([standard,natural],'anna'),standard);
+});

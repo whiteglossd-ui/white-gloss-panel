@@ -1,18 +1,21 @@
 const VOICE_KEY='wg-ki-german-voice';
-const preferredNames=/\b(katja|seraphina|amelie|amala|petra|anna|helena|hedda|marlene|vicki|katrin|sabine|sandra|lara|lea)\b/i;
+const preferredNames=/\b(katja|seraphina|amelie|amala|petra|anna|helena|hedda|marlene|vicki|katrin|sabine|sandra|lara|lea)(?:multilingual)?(?:neural)?\b/i;
 
 function storedVoice(win){try{return win.localStorage.getItem(VOICE_KEY);}catch{return '';}}
 export function germanVoices(synth){
   return (synth?.getVoices?.()||[]).filter(voice=>/^de(?:[-_]|$)/i.test(voice.lang));
 }
 export function selectVoice(voices,selected){
-  return voices.find(voice=>selected&&voice.voiceURI===selected)||voices.find(voice=>preferredNames.test(voice.name))||voices.find(voice=>voice.default)||voices[0];
+  const feminine=voices.filter(voice=>preferredNames.test(voice.name));
+  const natural=feminine.find(voice=>/natural|neural|premium|enhanced|hochwertig|verbessert/i.test(voice.name));
+  return voices.find(voice=>selected&&voice.voiceURI===selected)||natural||feminine[0]||voices.find(voice=>voice.default)||voices[0];
 }
 export function spokenReply(win,message){
   const utterance=new win.SpeechSynthesisUtterance(message);
   const voice=selectVoice(germanVoices(win.speechSynthesis),storedVoice(win));
   if(voice)utterance.voice=voice;
   utterance.lang=voice?.lang||'de-DE';
+  utterance.rate=0.96;
   return utterance;
 }
 export function setupVoiceChoice(select){
@@ -67,7 +70,7 @@ export function providerSpeechPlayer(win,fetchImpl){
       const Audio=win.AudioContext||win.webkitAudioContext;
       try{if(Audio){context??=new Audio();void context.resume().catch(()=>{});}}catch{/* Gerätestimme verfügbar. */}
     },
-    available(){return !storedVoice(win)&&context?.state==='running';},
+    available(){return !storedVoice(win)&&(context?.state==='running'||context?.state==='suspended');},
     async play(message,query){
       const ctx=context;
       const request=new win.AbortController();controller=request;
@@ -75,6 +78,7 @@ export function providerSpeechPlayer(win,fetchImpl){
       if(!response.ok)throw Error('Sprachdienst nicht verfügbar.');
       const buffer=await ctx.decodeAudioData(await response.arrayBuffer());
       if(request.signal.aborted||ctx!==context)return;
+      if(ctx.state!=='running')throw Error('Audiowiedergabe auf diesem Gerät gesperrt.');
       const node=ctx.createBufferSource();node.buffer=buffer;node.connect(ctx.destination);source=node;
       await new Promise(resolve=>{node.onended=resolve;node.start();});
       if(source===node)source=null;

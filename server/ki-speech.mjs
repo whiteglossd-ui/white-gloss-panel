@@ -1,7 +1,12 @@
 import {need} from '../src/domain.mjs';
 import {assistantCredentials} from './assistant.mjs';
 
-const instructions='Sprich auf Deutsch als Mira, eine erwachsene, offene Büroassistentin. Warm und lebendig, in natürlichem Gesprächston, mit kurzen Pausen. Lies ausschließlich den angegebenen Text.';
+const instructions=[
+  'Du bist Mira. Sprich Deutsch mit einer erwachsenen, femininen Stimme in einer entspannten mittleren Lage.',
+  'Klinge warm und ein wenig sinnlich, wie in einem persönlichen Gespräch. Lass gelegentlich ein Lächeln durchklingen.',
+  'Setze die Betonung auf das wichtige Wort. Variiere das Tempo leicht und lass am Ende eines Gedankens eine kurze Pause.',
+  'Namen, Uhrzeiten und Beträge bleiben klar verständlich. Sprich ausschließlich den vorgegebenen Text.'
+].join(' ');
 const maxAudioBytes=4*1024*1024;
 export function supportsSpeech(provider){return provider==='gemini'||provider==='openai';}
 
@@ -22,7 +27,7 @@ export async function synthesizeSpeech(env,input,synthetic,requestSignal){
   const google=config.provider==='gemini';
   const url=google?'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent':'https://api.openai.com/v1/audio/speech';
   const headers=google?{'x-goog-api-key':config.apiKey}:{Authorization:'Bearer '+config.apiKey};
-  const body=google?{contents:[{parts:[{text:instructions+'\n\n'+input.text}]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Aoede'}}}}}:{model:'gpt-4o-mini-tts',voice:'coral',input:input.text,instructions,response_format:'mp3'};
+  const body=google?{contents:[{parts:[{text:instructions+'\n\n'+input.text}]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Achernar'}}}}}:{model:'gpt-4o-mini-tts',voice:'marin',input:input.text,instructions,response_format:'mp3'};
   const result=await (transport||fetch)(url,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.any([requestSignal,AbortSignal.timeout(14000)])});
   need(result.ok,'KI-Stimme gerade nicht verfügbar.',502);
   let audio;
