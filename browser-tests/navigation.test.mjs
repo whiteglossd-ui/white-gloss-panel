@@ -6,7 +6,7 @@ async function openGroup(sidebar,index){const button=sidebar.locator(`[data-nav-
 
 for(const viewport of [{width:1366,height:600},{width:1024,height:360}])test(`desktop menu scrolls by wheel and every destination remains reachable at ${viewport.width}x${viewport.height}`,async t=>{
   const f=await browserFixture(t,{viewport}),{page}=f;await page.goto(origin);await page.locator('h1').waitFor();
-  const sidebar=page.locator('.sidebar');for(let index=0;index<4;index++)await openGroup(sidebar,index);
+  const sidebar=page.locator('.sidebar');for(const toggle of await sidebar.locator('[data-nav-group]').all()){if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click();}
   assert.equal(await sidebar.evaluate(el=>getComputedStyle(el).overflowY),'auto');
   assert.ok(await sidebar.evaluate(el=>el.scrollHeight>el.clientHeight),'short viewport reproduces overflowing navigation');
   await sidebar.hover();await page.mouse.wheel(0,1800);
