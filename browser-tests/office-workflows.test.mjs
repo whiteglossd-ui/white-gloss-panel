@@ -34,8 +34,8 @@ for(const width of [390,1440]){
       Object.defineProperty(window,'speechSynthesis',{configurable:true,value:{getVoices:()=>[],speak(turn){window.testUtterance=turn;},cancel(){window.testCancellations=(window.testCancellations||0)+1;}}});
       Object.defineProperty(window,'AudioContext',{configurable:true,value:undefined});
       window.SpeechRecognition=class{
-        start(){window.testMic=this;}
-        abort(){this.aborted=true;this.onend?.();}
+        start(){window.testMic=this;window.testMicStarts=(window.testMicStarts||0)+1;}
+        abort(){this.aborted=true;if(window.testMic===this)window.testMic=null;this.onend?.();}
         stop(){this.onend?.();}
       };
     });
@@ -44,13 +44,16 @@ for(const width of [390,1440]){
       if(prefix==='mail')await page.locator('[data-quick-form="'+id+'"]').waitFor();
       else await page.locator('[data-wa-message="'+id+'"][data-wa-selected]').waitFor();
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-      await page.getByRole('button',{name:'KI-Assistent öffnen',exact:true}).click();await page.locator('[data-ki-talk]').click();
-      await page.waitForFunction(()=>window.testMic?.continuous&&window.testUtterance?.text.includes('Mira'));
+      await page.getByRole('button',{name:'KI-Assistent öffnen',exact:true}).click();
+      const previousStart=await page.evaluate(()=>window.testMicStarts||0);
+      await page.locator('[data-ki-talk]').click();
+      await page.waitForFunction(previous=>window.testMicStarts>previous&&window.testMic?.continuous&&!window.testMic.aborted&&window.testUtterance?.text.includes('Mira'),previousStart);
       const before=await page.evaluate(()=>window.testCancellations);
       await page.evaluate(()=>window.testMic.onresult({results:[{0:{transcript:'Hey ich bin Mira'},isFinal:false}]}));
       assert.equal(await page.evaluate(()=>window.testCancellations),before);
       await page.evaluate(()=>window.testMic.onresult({results:[{0:{transcript:'Erinnere mich morgen um neun an den Rückruf'},isFinal:true}]}));
-      await page.locator('[data-ki-status]').filter({hasText:'eingetragen'}).waitFor();
+      try{await page.locator('[data-ki-status]').filter({hasText:'eingetragen'}).waitFor({timeout:15000});}
+      catch(cause){throw Error(prefix+' · '+(await page.locator('[data-ki-status]').allTextContents()).join(' '),{cause});}
       assert.ok(await page.evaluate(()=>window.testCancellations)>before);
       const task=await env.DB.prepare('SELECT * FROM mail_tasks WHERE '+column+'=?').bind(id).first();
       assert.equal(task.task_type,'call');assert.equal(task.due_time,'09:00');assert.equal(task.remind,1);
