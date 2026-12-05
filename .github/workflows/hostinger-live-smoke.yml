@@ -1,0 +1,46 @@
+name: Hostinger live smoke
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [qa/hostinger-live-smoke]
+    paths:
+      - .github/workflows/hostinger-live-smoke.yml
+      - scripts/verify-hostinger-live.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hostinger-live-smoke
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'whiteglossd-ui/white-gloss-panel' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/qa/hostinger-live-smoke')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Freigegebenen Hauptstand lesen
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - name: Live-Anmeldung, Rechte und Postfach prüfen
+        env:
+          EXPECTED_PANEL_COMMIT: ${{ steps.release.outputs.commit }}
+          PANEL_TEST_ADMIN_EMAIL: ${{ secrets.PANEL_TEST_ADMIN_EMAIL }}
+          PANEL_TEST_ADMIN_PASSWORD: ${{ secrets.PANEL_TEST_ADMIN_PASSWORD }}
+          PANEL_TEST_STAFF_EMAIL: ${{ secrets.PANEL_TEST_STAFF_EMAIL }}
+          PANEL_TEST_STAFF_PASSWORD: ${{ secrets.PANEL_TEST_STAFF_PASSWORD }}
+          PANEL_TEST_CUSTOMER_EMAIL: ${{ secrets.PANEL_TEST_CUSTOMER_EMAIL }}
+          PANEL_TEST_CUSTOMER_PASSWORD: ${{ secrets.PANEL_TEST_CUSTOMER_PASSWORD }}
+          PANEL_TEST_ADVISOR_EMAIL: ${{ secrets.PANEL_TEST_ADVISOR_EMAIL }}
+          PANEL_TEST_ADVISOR_PASSWORD: ${{ secrets.PANEL_TEST_ADVISOR_PASSWORD }}
+          PANEL_TEST_MAILBOX_EMAIL: ${{ secrets.PANEL_TEST_MAILBOX_EMAIL }}
+        run: python3 -B scripts/verify-hostinger-live.py
