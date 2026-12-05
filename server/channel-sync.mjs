@@ -1,5 +1,5 @@
 import {importWebsite,settings} from '../src/worker.mjs';
-import {syncMailbox} from './mailbox.mjs';
+import {remindDueTasks,syncMailbox} from './mailbox.mjs';
 
 export const CHANNEL_INTERVAL=15000;
 const observations=new WeakMap();
@@ -8,7 +8,7 @@ export const channelObservations=env=>observations.get(env)??new Map();
 export function startChannelSync(env){
   const active=new Set(),results=new Map();
   observations.set(env,results);
-  let stopped=false;
+  let stopped=false,alarmMinute=-1;
   async function run(key,work){
     if(stopped||active.has(key)||(results.get(key)?.next??0)>Date.now())return;
     active.add(key);
@@ -22,6 +22,10 @@ export function startChannelSync(env){
   }
   async function tick(){
     await Promise.all([
+      run('task-alarms',async()=>{
+        const minute=Math.floor(Date.now()/60000);
+        if(minute!==alarmMinute){await remindDueTasks(env);alarmMinute=minute;}
+      }),
       run('website-input',async()=>{
         const s=await settings(env);
         if(s.hubVerified&&s.numberAudit&&s.autoImportApproved)await run('website',()=>importWebsite(env,{recentOnly:true}));

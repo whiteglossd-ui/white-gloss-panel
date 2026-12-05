@@ -1,3 +1,4 @@
+import {mountChatVoice,voiceButton} from './chat-voice.js';
 // Gemeinsame Chatansicht für die Kundenseite und das Panel.
 // Nachrichten werden als DOM-Knoten aufgebaut (kein innerHTML für Inhalte), Bilder vor dem
 // Hochladen im Browser verkleinert, neue Nachrichten über wartende Abfragen live geladen.
@@ -81,7 +82,7 @@ async function prepareFile(file){
 
 /**
  * @param {HTMLElement} root
- * @param {{base:string, role:'customer'|'owner', header:HTMLElement|null, emptyText:string, readonly?:boolean, onData?:(data:any)=>void}} options
+ * @param {{base:string, role:'customer'|'owner', header:HTMLElement|null, emptyText:string, readonly?:boolean, synthetic?:boolean, onData?:(data:any)=>void}} options
  */
 export function mountConversation(root,options){
   const mine=options.role,other=mine==='owner'?'customer':'owner';
@@ -95,7 +96,7 @@ export function mountConversation(root,options){
       <p class="chat-error" role="alert"></p>
       <div class="chat-inputrow">
         <label class="chat-attach" title="Foto, Video oder PDF anhängen">${svg(chatIcons.attach)}<span class="sr-only">Foto, Video oder PDF anhängen</span><input class="sr-only" type="file" multiple accept="image/*,video/mp4,video/quicktime,application/pdf"></label>
-        <span data-chat-emoji></span>
+        <span data-chat-emoji></span>${options.role==='owner'&&!options.readonly?voiceButton:''}
         <textarea rows="1" maxlength="4000" placeholder="Nachricht schreiben" aria-label="Nachricht" enterkeyhint="send" autocomplete="off"></textarea>
         <button type="submit" class="chat-send" aria-label="Senden">${svg(chatIcons.send)}</button>
       </div>
@@ -104,6 +105,7 @@ export function mountConversation(root,options){
   </div>`;
   const $=selector=>root.querySelector(selector);
   const scroll=$('.chat-scroll'),list=$('.chat-list'),emptyState=$('.chat-empty'),form=$('.chat-composer'),textarea=$('textarea'),fileInput=$('input[type=file]'),pendingBox=$('.chat-pending'),errorBox=$('.chat-error'),banner=$('.chat-banner'),lightbox=$('.chat-lightbox');
+  const stopVoice=mountChatVoice($('[data-chat-voice]'),textarea,{synthetic:options.synthetic,report:value=>{errorBox.textContent=value;}});
   mountEmojiPicker($('[data-chat-emoji]'),textarea);
   if(options.header)$('.chat-head-slot').replaceWith(options.header);else $('.chat-head-slot').remove();
   emptyState.textContent=options.emptyText;
@@ -308,7 +310,7 @@ export function mountConversation(root,options){
 
   loop();
   return {
-    destroy(){alive=false;controller?.abort();listeners.abort();wakeLoop?.();document.removeEventListener('visibilitychange',visibility);document.removeEventListener('keydown',escape);window.removeEventListener('beforeunload',beforeUnload);},
+    destroy(){stopVoice();alive=false;controller?.abort();listeners.abort();wakeLoop?.();document.removeEventListener('visibilitychange',visibility);document.removeEventListener('keydown',escape);window.removeEventListener('beforeunload',beforeUnload);},
     focus(){textarea.focus();},
     hasPending,
     hasSending(){return outbox.some(entry=>entry.state==='sending');},

@@ -117,14 +117,13 @@ async function importWebsite(env,{preflight=false,recentOnly=false}={}){
       if(o.status==='Preise prüfen'&&!o.sourceEdited&&JSON.stringify(o.source)!==JSON.stringify(source)){o.source=source;try{await saveOrder(env,o,o.version,'Website-Angaben aktualisiert');updated++;}catch(e){if(!(e instanceof AppError&&e.status===409))throw e;}}else skipped++;
     }else{
       if(source.intakeVersion!==1&&Number(source.id)<=baseline.maxId){skipped++;continue;}
-      try{const order=await createOrder(env,source);created++;await linkInbox(entry,order.id);if(source.intakeVersion===1)await env.websiteReceipt?.(order);}
+      try{const order=await createOrder(env,source);created++;await env.operations?.ownerActivity?.(env,'website',{orderId:order.id}).catch(()=>null);await linkInbox(entry,order.id);if(source.intakeVersion===1)await env.websiteReceipt?.(order);}
       catch(e){const duplicate=await env.DB.prepare('SELECT id FROM orders WHERE website_id=?').bind(source.id).first();if(!duplicate)throw e;await linkInbox(entry,duplicate.id);}
     }
   }
   const result={created,updated,checked:entries.length,skipped,rejected,baselineInitialized,preflight};
   await env.DB.prepare('INSERT INTO website_import_runs(id,mode,checked_count,created_count,updated_count,skipped_count,rejected_count,baseline_initialized,checked_at) VALUES(?,?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),preflight?'preflight':'import',result.checked,created,updated,skipped,rejected,baselineInitialized?1:0,checkedAt).run();
   // A notification failure must not undo or disguise the already committed website import.
-  if(created>0)await env.operations?.ownerActivity?.(env,'website').catch(()=>({sent:0,failed:0,removed:0}));
   return result;
 }
 async function websitePhotos(env,id){const o=await getOrder(env,id);need(o.source.id&&!o.synthetic,'Dieser Auftrag hat keine Website-Fotos.',409);const c=await configuration(env,['hubKey']);need(c.hubKey&&c.hubVerified,'Website-Verbindung noch nicht geprüft.',409);const r=await fetch('https://white-gloss.de/api/hub',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+c.hubKey},body:JSON.stringify({action:'photos',id:Number(o.source.id)}),signal:AbortSignal.timeout(20000),redirect:'manual'});need(r.ok,'Lesende Fotoabfrage fehlgeschlagen: HTTP '+r.status,502);const d=await r.json();need(Array.isArray(d.photos),'Fotoantwort ungültig.',502);return d.photos.slice(0,8);}

@@ -7,6 +7,8 @@ import {phoneKey} from '../src/customers.mjs';
 import {assistantCredentials,completeAssistant} from './assistant.mjs';
 import {suggestConversationReply} from './compose-ai.mjs';
 import {notifyOwner} from './push.mjs';
+import {AUDIO_LIMIT,transcribeAudio,voiceAccess} from './ki-assistent.mjs';
+import {readReplyUpload,outgoingFile} from './whatsapp-uploads.mjs';
 import {serveWhatsAppMedia,storedWhatsAppMedia,readStoredWhatsAppOriginal,retainWhatsAppMedia} from './whatsapp-media.mjs';
 import {readLimitedPhoto} from './booking-photos.mjs';
 import {assertRecordOperation} from '../src/record-compat.mjs';
@@ -493,6 +495,10 @@ export async function handleWhatsApp(env,request,isOwner){
   const policy=reviewPolicy(env);
   if(policy){need(url.origin===policy.origin,reviewError,503);need(request.method==='GET'&&path===ROOT||request.method==='POST'&&[ROOT+'/check',ROOT+'/test-send'].includes(path),'Im Meta-Prüfzugang sind nur Verbindungsprüfung und Versand an die feste eigene Testnummer erlaubt.',403);}
   const synthetic=url.searchParams.get('test')==='true';
+  if(request.method==='GET'&&path.startsWith(ROOT+'/outgoing-file/')){
+    const id=path.slice((ROOT+'/outgoing-file/').length);
+    need(!synthetic&&UUID.test(id),'Anhang nicht gefunden.',404);return outgoingFile(env,request,id);
+  }
   if(request.method==='GET'&&path.startsWith(ROOT+'/media/')){
     const id=path.slice((ROOT+'/media/').length);
     need(UUID.test(id),'WhatsApp-Anhang nicht gefunden.',404);
@@ -515,13 +521,28 @@ export async function handleWhatsApp(env,request,isOwner){
     need(!detailOnly||Boolean(key),'WhatsApp-Unterhaltung fehlt.');
     return response(await inbox(env,Number(synthetic),key,detailOnly));
   }
+  if(request.method==='POST'&&path===ROOT+'/transcribe'){
+    const {messageId}=await bodyJSON(request);
+    need(UUID.test(messageId),'Sprachnotiz nicht gefunden.',404);
+    const message=await env.DB.prepare("SELECT id FROM whatsapp_messages WHERE id=? AND synthetic=? AND message_type='audio'").bind(messageId,Number(synthetic)).first();
+    need(message,'Sprachnotiz nicht gefunden.',404);
+    await voiceAccess(env,synthetic,true);
+    const source=await readWhatsAppOriginal(env,messageId,synthetic,{maxBytes:AUDIO_LIMIT});
+    return response(await transcribeAudio(env,{type:source.mime,bytes:source.bytes},synthetic,true));
+  }
   if(request.method==='POST'&&path===ROOT+'/read')return response(await markWhatsAppRead(env,Number(synthetic),await bodyJSON(request,24000)));
   if(request.method==='POST'&&path===ROOT+'/settings')return response(await saveSettings(env,await bodyJSON(request)));
   if(request.method==='POST'&&path===ROOT+'/check'){await bodyJSON(request);need(!synthetic,'Im Testbereich wird keine echte Verbindung abgerufen.',409);return response(await checkWhatsApp(env));}
   if(request.method==='POST'&&path===ROOT+'/test-send')return response(await sendTest(env,await bodyJSON(request),synthetic));
   if(request.method==='POST'&&(path===ROOT+'/reply'||path===ROOT+'/reopen')){
     const send=path===ROOT+'/reply'?sendWhatsAppReply:sendWhatsAppReopen;
-    try{return response(await send(env,await bodyJSON(request),synthetic,()=>credentials(env,{outbound:true})));}
+    try{
+      if(path===ROOT+'/reply'&&request.headers.get('content-type')?.startsWith('multipart/form-data')){
+        const {input,file}=await readReplyUpload(request);
+        return response(await sendWhatsAppReply(env,input,synthetic,()=>credentials(env,{outbound:true}),file));
+      }
+      return response(await send(env,await bodyJSON(request),synthetic,()=>credentials(env,{outbound:true})));
+    }
     catch(error){if(error instanceof WhatsAppReplyNotSentError)return response({error:error.message,notSent:true},error.status);throw error;}
   }
   if(request.method==='POST'&&path===ROOT+'/reopen-template'){need(!synthetic,'Im Testbereich wird keine Vorlage gespeichert.',409);return response(await saveReopenTemplate(env,await bodyJSON(request)));}

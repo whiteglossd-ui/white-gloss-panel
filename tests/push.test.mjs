@@ -98,3 +98,15 @@ test('mail and customer alerts stay generic',async t=>{
   assert.equal(payload.url,'/#mailbox');
   assert.doesNotMatch(payload.body,/@|Betreff|Kunde/);
 });
+
+test('distinct website and fleet inquiries deliver high priority notifications with the correct destinations',async t=>{
+  const f=await fixture(t);await register(f);
+  const first='00000000-0000-4000-8000-000000000001',second='00000000-0000-4000-8000-000000000002';
+  await notifyOwner(f.env,'website',{orderId:first});
+  await notifyOwner(f.env,'website',{orderId:second});
+  await notifyOwner(f.env,'businessInquiry',{requestId:first});
+  const sent=f.sends.map(entry=>JSON.parse(entry.payload));
+  assert.deepEqual(sent.map(entry=>entry.url),['/#auftrag='+first,'/#auftrag='+second,'/#business']);
+  assert.equal(new Set(sent.map(entry=>entry.tag)).size,3);
+  assert.ok(f.sends.every(entry=>entry.urgency==='high'));
+});

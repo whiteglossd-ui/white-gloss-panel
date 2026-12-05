@@ -746,3 +746,10 @@ html[data-area="operator"] .workspace:has(#mailbox-root) .content {max-width:non
   .invoice-register td.money {text-align:end}
   .invoice-register td:last-child {grid-column:1/-1}
 }
+
+@media (max-width: 700px) {
+  .wa-chat .wa-inputrow, .chat .chat-inputrow {gap: 4px; max-width: none}
+}
+@media (max-width: 360px) {
+  .chat-inputrow [data-wa-emoji], .chat-inputrow [data-chat-emoji] {display: none}
+}

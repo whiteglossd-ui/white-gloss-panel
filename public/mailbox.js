@@ -4,7 +4,7 @@ import {mountTextAssistant} from './assistant.js';
 import {mountComposeAssistant} from './compose-ai.js';
 import {openReceiptPreview} from './receipt-preview.js';
 import {openReplyTemplate} from './quick-entry.js';
-import {mountTaskAlarms,dueTaskAlarms} from './task-alarms.js';
+import {dueTaskAlarms} from './task-alarms.js';
 
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const TZ='Europe/Berlin';
@@ -360,8 +360,8 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     const row=task=>`<article class="cc-task ${task.done?'done':''} ${task.important?'important':''}"><button type="button" class="cc-task-check ${task.done?'on':''}" data-task-done="${task.id}" aria-pressed="${task.done}" aria-label="${task.done?'Als offen markieren':'Erledigt'}">${icon('check')}</button><div class="cc-task-body"><strong>${esc(task.title)}</strong>${task.body?`<p>${esc(task.body)}</p>`:''}<small>${task.due?`<span class="cc-due">${esc(task.due)}${task.time?' · '+esc(task.time):''}</span>`:''}<span class="cc-mark quiet">${esc(types[task.type]??'Aufgabe')}</span>${task.remind?`<span class="cc-mark">${esc(task.reminderState==='scheduled'&&dueTaskAlarms([task]).length?'Fällig – Push ausstehend':statuses[task.reminderState]??'Geplant')}</span>`:''}${task.wg?`<span class="cc-mark quiet">${esc(task.wg)}</span>`:''}</small>${task.reminderError?`<p class="hint">${esc(task.reminderError)}</p>`:''}${task.remind&&!task.done&&['failed','unavailable','unknown'].includes(task.reminderState)?`<button type="button" class="smallbtn" data-task-retry="${task.id}">Erinnerung erneut vormerken</button>`:''}</div><div class="cc-task-tools"><button type="button" class="cc-icon-btn cc-task-star ${task.important?'on':''}" data-task-important="${task.id}" aria-pressed="${task.important}" aria-label="${task.important?'Nicht mehr wichtig':'Wichtig'}">${icon('star')}</button><button type="button" class="cc-icon-btn" data-task-edit="${task.id}" aria-label="Bearbeiten">${icon('draft')}</button><button type="button" class="cc-icon-btn" data-task-delete="${task.id}" aria-label="${confirmDelete===task.id?'Wirklich löschen':'Löschen'}">${confirmDelete===task.id?'?':icon('trash')}</button></div></article>`;
     const stat=(id,label,count)=>`<button type="button" class="cc-task-stat ${view===id?'active':''}" data-task-view="${id}" aria-pressed="${view===id}"><span>${label}</span><strong>${count}</strong></button>`;
     return `<div class="cc-section cc-tasks"><header class="cc-task-hero"><p class="cc-task-kicker">Postfach</p><div class="cc-section-head"><div><h2>Aufgaben</h2><small>Tippe zum Abhaken. Interne Aufgaben ohne Kundenbenachrichtigung.</small></div></div><div class="cc-task-stats" aria-label="Ansicht">${stat('open','Offen',open.length)}${stat('important','Wichtig',open.filter(task=>task.important).length)}${stat('done','Erledigt',done.length)}</div></header>
-      <form id="mail-task-form" class="cc-note-editor cc-task-compose"><input type="hidden" name="taskId" value="${esc(taskDraft.id??'')}"><div class="cc-task-quick"><label class="visually-hidden" for="cc-task-title">Aufgabe</label><input id="cc-task-title" name="title" maxlength="200" required placeholder="Neue Aufgabe" value="${esc(taskDraft.title)}" enterkeyhint="done"><button class="primary" type="submit">${taskDraft.id?'Sichern':'Hinzufügen'}</button></div><button type="button" class="cc-task-more" data-task-more aria-expanded="${showMore}">${showMore?'Weniger':'Uhrzeit und Erinnerung'}</button>${showMore?`<label class="visually-hidden" for="cc-task-body">Notiz zur Aufgabe</label><textarea id="cc-task-body" name="body" rows="2" maxlength="10000" placeholder="Notiz, nur für dich">${esc(taskDraft.body)}</textarea><div class="cc-note-options"><label>Typ<select name="type">${Object.entries(types).map(([id,label])=>`<option value="${id}" ${(taskDraft.type??'task')===id?'selected':''}>${label}</option>`).join('')}</select></label><label>Datum<input type="date" name="due" value="${esc(taskDraft.due)}"></label><label>Uhrzeit<input type="time" name="time" value="${esc(taskDraft.time)}"></label><label class="check"><input type="checkbox" name="remind" ${taskDraft.remind?'checked':''}>Erinnern</label><label class="check"><input type="checkbox" name="important" ${taskDraft.important?'checked':''}>Wichtig</label>${taskDraft.id?'<button type="button" class="smallbtn" data-task-cancel>Abbrechen</button>':''}</div>`:''}</form>
-      <p class="hint">Uhrzeiten gelten in Europe/Berlin. Hintergrundprüfung alle 15 Minuten; Push kann später eintreffen. Ton nur bei aktivem, freigegebenem Browser. Kein garantierter Systemwecker.</p><div class="cc-task-list" data-region="tasks">${shown.length?shown.map(row).join(''):empty(view==='important'?'Nichts markiert':view==='done'?'Noch nichts erledigt':'Noch nichts offen','Oben den Titel eintippen und Hinzufügen tippen.','task')}</div>
+      <form id="mail-task-form" class="cc-note-editor cc-task-compose"><input type="hidden" name="taskId" value="${esc(taskDraft.id??'')}"><div class="cc-task-quick"><label class="visually-hidden" for="cc-task-title">Aufgabe</label><input id="cc-task-title" name="title" maxlength="200" required placeholder="Neue Aufgabe" value="${esc(taskDraft.title)}" enterkeyhint="done"><button class="primary" type="submit">${taskDraft.id?'Sichern':'Hinzufügen'}</button></div><button type="button" class="cc-task-more" data-task-more aria-expanded="${showMore}">${showMore?'Weniger':'Wecker stellen'}</button>${showMore?`<label class="visually-hidden" for="cc-task-body">Notiz zur Aufgabe</label><textarea id="cc-task-body" name="body" rows="2" maxlength="10000" placeholder="Notiz, nur für dich">${esc(taskDraft.body)}</textarea><div class="cc-note-options"><label>Typ<select name="type">${Object.entries(types).map(([id,label])=>`<option value="${id}" ${(taskDraft.type??'task')===id?'selected':''}>${label}</option>`).join('')}</select></label><label>Datum<input type="date" name="due" value="${esc(taskDraft.due)}"></label><label>Uhrzeit<input type="time" name="time" value="${esc(taskDraft.time)}"></label><label class="check"><input type="checkbox" name="remind" ${taskDraft.remind?'checked':''}>Wecker aktivieren</label><label class="check"><input type="checkbox" name="important" ${taskDraft.important?'checked':''}>Wichtig</label>${taskDraft.id?'<button type="button" class="smallbtn" data-task-cancel>Abbrechen</button>':''}</div>`:''}</form>
+      <div class="cc-task-list" data-region="tasks">${shown.length?shown.map(row).join(''):empty(view==='important'?'Nichts markiert':view==='done'?'Noch nichts erledigt':'Noch nichts offen','Oben den Titel eintippen und Hinzufügen tippen.','task')}</div>
       ${notesHTML()}</div>`;
   }
   function openTasks(){taskDraft={id:null,title:'',body:'',due:'',time:'',important:false,remind:false};confirmDelete=null;setSection('tasks');root.querySelector('#cc-task-title')?.focus();}
@@ -733,7 +733,6 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
   document.addEventListener('keydown',keyHandler);
 
   root.innerHTML='<div class="cc-boot card"><span></span><span></span><span></span><p>Postfach wird geladen …</p></div>';
-  const taskAlarms=mountTaskAlarms(root,{tasks:()=>data?.tasks??[],notify:message,synthetic});
   async function boot(){
     try{
       await load();
@@ -742,7 +741,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
       if(openSettings){settingsAccountId=ui.accountId??accounts()[0]?.id??null;settingsOpen=true;}
       drawAll();
       if(initialDraft){openCompose(initialDraft);markComposeDirty();}
-      taskAlarms.check();
+
       if(ui.section==='mail'&&ui.openId)await openMessage(ui.openId);
     }catch(error){
       if(!root.isConnected)return;
@@ -751,7 +750,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     }
   }
   void boot();
-  const dispose=()=>{taskAlarms.dispose();disconnectObserver();frameObserver?.disconnect();};
+  const dispose=()=>{disconnectObserver();frameObserver?.disconnect();};
   dispose.refreshData=async canRender=>{
     const ready=()=>root.isConnected&&canRender()&&!busy&&!compose&&!settingsOpen&&!railOpen&&!selectMode&&!confirmDelete&&!loadingMore;
     if(!ready()||listState==='loading')return false;
@@ -765,7 +764,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     drawRail();drawStatus();
     if(ui.section==='mail'){drawItems();drawBulk();}
     else drawMain();
-    taskAlarms.check();
+
     return true;
   };
   return dispose;

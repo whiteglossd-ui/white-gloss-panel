@@ -1,5 +1,6 @@
 // Manual replies only: signed customer evidence, a bounded service window and a durable send reservation.
 import {createHash,createHmac} from 'node:crypto';
+import {stageReplyUpload} from './whatsapp-uploads.mjs';
 import {AppError,need} from '../src/domain.mjs';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -43,6 +44,7 @@ export async function whatsappReplySchema(env){
       recipient_phone TEXT NOT NULL,body TEXT NOT NULL,created_at INTEGER NOT NULL,
       send_state TEXT NOT NULL CHECK(send_state IN ('pending','accepted','uncertain')),
       provider_message_id TEXT UNIQUE,completed_at TEXT)`,
+    'CREATE TABLE IF NOT EXISTS whatsapp_reply_files(request_id TEXT PRIMARY KEY REFERENCES whatsapp_outgoing(request_id),blob_id TEXT NOT NULL UNIQUE,name TEXT NOT NULL,mime TEXT NOT NULL,size INTEGER NOT NULL)',
     'CREATE INDEX IF NOT EXISTS whatsapp_outgoing_conversation ON whatsapp_outgoing(conversation_key,created_at)',
     'CREATE INDEX IF NOT EXISTS whatsapp_outgoing_pending ON whatsapp_outgoing(phone_number_id,recipient_phone,send_state)',
     `CREATE TABLE IF NOT EXISTS whatsapp_delivery_events(
@@ -83,11 +85,12 @@ export function deliveryStatements(env,statuses,phoneNumberId,receivedAt){
 async function deliveryView(env,row){
   const event=row.provider_message_id?await env.DB.prepare(`SELECT status,error_code FROM whatsapp_delivery_events WHERE phone_number_id=? AND provider_message_id=? AND recipient_phone=?
     ORDER BY CASE status WHEN 'read' THEN 4 WHEN 'delivered' THEN 3 WHEN 'failed' THEN 2 WHEN 'sent' THEN 1 END DESC,status_at DESC LIMIT 1`).bind(row.phone_number_id,row.provider_message_id,row.recipient_phone).first():null;
-  return {id:row.request_id,requestId:row.request_id,providerMessageId:row.provider_message_id,direction:'outgoing',profileName:'White Gloss',messageType:'text',body:row.body,sentAt:new Date(row.created_at).toISOString(),receivedAt:new Date(row.created_at).toISOString(),hasMedia:false,sendState:row.send_state,deliveryStatus:event?.status??row.send_state,deliveryErrorCode:event?.error_code??null};
+  const file=row.file_name===undefined?await env.DB.prepare('SELECT name AS file_name FROM whatsapp_reply_files WHERE request_id=?').bind(row.request_id).first():row;
+  return {...(file?.file_name?{attachmentName:file.file_name}:{}),id:row.request_id,requestId:row.request_id,providerMessageId:row.provider_message_id,direction:'outgoing',profileName:'White Gloss',messageType:'text',body:row.body,sentAt:new Date(row.created_at).toISOString(),receivedAt:new Date(row.created_at).toISOString(),hasMedia:false,sendState:row.send_state,deliveryStatus:event?.status??row.send_state,deliveryErrorCode:event?.error_code??null};
 }
 export async function outgoingReplyViews(env,key,synthetic){
   if(synthetic)return [];
-  const rows=(await env.DB.prepare('SELECT * FROM whatsapp_outgoing WHERE conversation_key=? ORDER BY created_at DESC LIMIT 500').bind(key).all()).results;
+  const rows=(await env.DB.prepare('SELECT o.*,f.name AS file_name FROM whatsapp_outgoing o LEFT JOIN whatsapp_reply_files f ON f.request_id=o.request_id WHERE conversation_key=? ORDER BY created_at DESC LIMIT 500').bind(key).all()).results;
   return Promise.all(rows.map(row=>deliveryView(env,row)));
 }
 async function customerContext(env,key,phoneNumberId,sourceMessageId){
@@ -117,7 +120,15 @@ export async function replyAvailability(env,settings,key,synthetic,review){
   return {...result,allowed:true,reason:'Direkte Antwort innerhalb von 24 Stunden nach der letzten Kundennachricht.'};
 }
 
-export async function sendWhatsAppReply(env,input,synthetic,loadCredentials){
+export async function sendWhatsAppReply(env,input,synthetic,loadCredentials,file=null){
+  if(file)return deliver(env,input,synthetic,loadCredentials,{
+    keys:['requestId','conversationKey','sourceMessageId','body','confirmed'],file,
+    validate(){need(typeof input.body==='string'&&input.body.length<=1024&&!input.body.includes('\0'),'Die Bildunterschrift darf höchstens 1024 Zeichen haben.');},
+    async prepare(){return {hashLabel:'whatsapp-media',hashValue:[input.conversationKey,input.sourceMessageId,input.body,file.name,file.mime,file.sha256],body:input.body||file.name};},
+    window(open){need(open,'Das WhatsApp-Antwortfenster ist geschlossen.',409);},
+    payload(recipient,mediaId){const type=file.mime.startsWith('image/')?'image':'document';return {messaging_product:'whatsapp',to:recipient,type,[type]:{id:mediaId,...(input.body?{caption:input.body}:{}),...(type==='document'?{filename:file.name}:{})}};},
+    accepted:'Meta hat den Anhang angenommen.'
+  });
   return deliver(env,input,synthetic,loadCredentials,{
     keys:['requestId','conversationKey','sourceMessageId','body','confirmed'],
     validate(){need(typeof input.body==='string'&&input.body.length<=4096&&input.body.trim().length>0&&!input.body.includes('\0'),'Eine Nachricht mit 1 bis 4096 Zeichen ist erforderlich.');},
@@ -159,13 +170,25 @@ async function deliver(env,input,synthetic,loadCredentials,kind){
     const {row,accessToken}=await loadCredentials();need(row.verified_at,'WhatsApp-Verbindung zuerst erfolgreich prüfen.',409);need(row.graph_version===row.graph_version.trim()&&/^v\d{1,3}\.\d{1,2}$/.test(row.graph_version),'Gespeicherte Graph-Version ist ungültig.',409);
     const context=await customerContext(env,input.conversationKey,row.phone_number_id,input.sourceMessageId);need(context,'Die gewählte Kundennachricht gehört nicht eindeutig zur aktuellen WhatsApp-Verbindung.',409);
     const now=Date.now();kind.window(context.lastCustomerAt<=now&&context.lastCustomerAt+DAY>now);
-    const reserved=await env.DB.prepare(`INSERT INTO whatsapp_outgoing(request_id,request_hash,conversation_key,source_message_id,phone_number_id,recipient_phone,body,created_at,send_state)
+    const config={phoneNumberId:row.phone_number_id,graphVersion:row.graph_version,accessToken};
+    const uploaded=kind.file?await stageReplyUpload(env,config,kind.file):null;
+    const reserve=env.DB.prepare(`INSERT INTO whatsapp_outgoing(request_id,request_hash,conversation_key,source_message_id,phone_number_id,recipient_phone,body,created_at,send_state)
       SELECT ?,?,?,?,?,?,?,?,'pending' WHERE EXISTS(SELECT 1 FROM whatsapp_settings WHERE id=1 AND ${configMatch})
       AND NOT EXISTS(SELECT 1 FROM whatsapp_outgoing WHERE phone_number_id=? AND recipient_phone=? AND send_state IN ('pending','uncertain')) ON CONFLICT(request_id) DO NOTHING`)
-      .bind(input.requestId,requestHash,input.conversationKey,input.sourceMessageId,row.phone_number_id,context.recipient,prepared.body,now,...configValues(row),row.phone_number_id,context.recipient).run();
+      .bind(input.requestId,requestHash,input.conversationKey,input.sourceMessageId,row.phone_number_id,context.recipient,prepared.body,now,...configValues(row),row.phone_number_id,context.recipient);
+    let reserved;
+    if(uploaded){
+      try{
+        const sendAt=Date.now();
+        kind.window(context.lastCustomerAt<=sendAt&&context.lastCustomerAt+DAY>sendAt);
+        const file=kind.file;
+        [reserved]=await env.DB.batch([reserve,env.DB.prepare('INSERT INTO whatsapp_reply_files(request_id,blob_id,name,mime,size) SELECT ?,?,?,?,? WHERE changes()=1').bind(input.requestId,uploaded.id,file.name,file.mime,file.bytes.length)]);
+      }catch(error){await env.BUCKET.delete(uploaded.id);throw error;}
+      if(!reserved.meta.changes)await env.BUCKET.delete(uploaded.id);
+    }else reserved=await reserve.run();
     if(reserved.meta.changes!==1){const existing=await env.DB.prepare('SELECT request_id FROM whatsapp_outgoing WHERE request_id=?').bind(input.requestId).first();attempted=Boolean(existing);throw new AppError('Ein Versand ist bereits offen oder die Verbindung wurde geändert. Zuerst den Verlauf neu laden.',409);}
     attempted=true;
-    const config={phoneNumberId:row.phone_number_id,graphVersion:row.graph_version,accessToken},payload=kind.payload(context.recipient);
+    const payload=kind.payload(context.recipient,uploaded?.mediaId);
     try{
       let result;
       if(env.WHATSAPP_ADAPTERS?.sendReply)result=await env.WHATSAPP_ADAPTERS.sendReply(config,payload);

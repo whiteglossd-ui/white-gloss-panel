@@ -103,7 +103,8 @@ for(const viewport of viewports)test(`Panel chat and WhatsApp replies in Nachric
   page.setDefaultTimeout(10000);
   f.env.WHATSAPP_ADAPTERS={
     async check(){return {id:settings.phoneNumberId,verified_name:'Synthetischer Betrieb',display_phone_number:'+1 555 0000000'};},
-    async sendReply(config,payload){sends.push({config,payload});return {messages:[{id:providerMessageId}]};}
+    async uploadMedia(config,form){assert.equal(form.get('file').name,'Auftrag.pdf');return {id:'543210'};},
+    async sendReply(config,payload){sends.push({config,payload});return {messages:[{id:payload.type==='text'?providerMessageId:providerMessageId+'.file'}]};}
   };
   await page.goto(origin+'/');
   const setup=await page.evaluate(async settings=>{
@@ -134,7 +135,7 @@ for(const viewport of viewports)test(`Panel chat and WhatsApp replies in Nachric
   await textarea.waitFor({state:'visible'});
   assert.equal(await textarea.getAttribute('maxlength'),'4096');assert.equal(await textarea.evaluate(element=>element.readOnly),false);
   assert.equal(await sendButton.getAttribute('type'),'button');
-  assert.match(await page.locator('#whatsapp-reply-form').textContent(),/\+491700000000/);
+  assert.match(await page.locator('.wa-head').textContent(),/\+491700000000/);
   assert.equal(await page.locator('#whatsapp-reply-form [name=recipient]').count(),0);
   const first='Guten Tag, eine Innenreinigung ist möglich.';
   await textarea.fill(first);await textarea.press('End');await textarea.press('Enter');
@@ -168,5 +169,16 @@ for(const viewport of viewports)test(`Panel chat and WhatsApp replies in Nachric
   assert.equal(sends.length,1,'refresh and status updates never resend');
   await assertReplyLayout(page,viewport);await f.screenshot('whatsapp-direct-reply-'+viewport.width);
   assert.equal(f.requests.filter(request=>request.path==='/api/whatsapp/reply'&&request.method==='POST').length,1);
+  const bytes=Buffer.from('%PDF-1.6\n% Testdokument');
+  await page.locator('[data-wa-upload]').setInputFiles({name:'Auftrag.pdf',mimeType:'application/pdf',buffer:bytes});
+  await page.locator('[data-wa-file-chip]').waitFor({state:'visible'});
+  assert.equal(await sendButton.isEnabled(),true,'an attachment can be sent without text');
+  const [uploaded]=await Promise.all([page.waitForResponse(response=>new URL(response.url()).pathname==='/api/whatsapp/reply'),sendButton.click()]);
+  assert.equal(uploaded.status(),200);
+  const link=page.getByRole('link',{name:'Auftrag.pdf'});
+  await link.waitFor();
+  const stored=await page.request.get(await link.evaluate(element=>element.href));
+  assert.equal(stored.status(),200);assert.deepEqual(await stored.body(),bytes);
+  assert.equal(sends.length,2);assert.deepEqual(sends[1].payload.document,{id:'543210',filename:'Auftrag.pdf'});
   assert.equal(f.requests.some(request=>request.status>=400),false);assert.deepEqual(f.errors,[]);
 });

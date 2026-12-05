@@ -328,12 +328,13 @@ export async function mountVoiceSettings(root,{fetchImpl=globalThis.fetch.bind(g
 <form data-voice-form>
 <label>Mistral-Schlüssel<input name="apiKey" type="password" autocomplete="off" placeholder="${voice.configured?'gespeichert · nur zum Ändern eintragen':'Schlüssel aus console.mistral.ai'}"></label>
 <label>Modell<input name="model" value="${esc(voice.model)}" maxlength="100" autocomplete="off"></label>
-<label class="check"><input type="checkbox" name="dataApproved" ${voice.dataApproved?'checked':''}> Ich erlaube, Sprachaufnahmen meiner Befehle an Mistral zu übertragen.</label>
+<label class="check"><input type="checkbox" name="dataApproved" ${voice.dataApproved?'checked':''}> Eigene Befehle und Chat-Diktate mit Mistral transkribieren.</label>
+<label class="check"><input type="checkbox" name="chatApproved" ${voice.chatApproved?'checked':''}> Ausgewählte WhatsApp-Sprachnotizen von Kunden mit Mistral transkribieren.</label>
 <div class="actions"><button class="primary" type="submit">Speichern</button> <button class="smallbtn" type="button" data-voice-check ${voice.configured?'':'disabled'}>Verbindung prüfen</button></div>
 <p class="hint" data-voice-status role="status" aria-live="polite"></p>
 </form></section>`;
     const form=root.querySelector('[data-voice-form]'),status=root.querySelector('[data-voice-status]');
-    form.addEventListener('submit',async event=>{event.preventDefault();status.textContent='Wird gespeichert …';try{const result=await call('/voice-settings',{apiKey:form.elements.apiKey.value,model:form.elements.model.value,dataApproved:form.elements.dataApproved.checked});voice=result.voice;render();root.querySelector('[data-voice-status]').textContent=result.message;}catch(error){status.textContent=error.message;}});
+    form.addEventListener('submit',async event=>{event.preventDefault();status.textContent='Wird gespeichert …';try{const result=await call('/voice-settings',{apiKey:form.elements.apiKey.value,model:form.elements.model.value,dataApproved:form.elements.dataApproved.checked,chatApproved:form.elements.chatApproved.checked});voice=result.voice;render();root.querySelector('[data-voice-status]').textContent=result.message;}catch(error){status.textContent=error.message;}});
     root.querySelector('[data-voice-check]').addEventListener('click',async()=>{status.textContent='Wird geprüft …';try{const result=await call('/voice-check',{});voice=result.voice;render();root.querySelector('[data-voice-status]').textContent=result.message;}catch(error){status.textContent=error.message;try{voice=(await call('')).voice;}catch{/* Status bleibt */}}});
   };
   render();

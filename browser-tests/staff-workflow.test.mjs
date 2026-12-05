@@ -35,7 +35,7 @@ test('admin grants order notes; employee enrolls and records a note over HTTPS',
 test('operator saves status notifications, opens mailbox connections and returns to settings',async t=>{
   const f=await browserFixture(t),{env,page}=f,order=await f.seedOrder();
   for(const [key,value] of Object.entries({sender:'qa@example.invalid',emailVerified:true,sendApproved:true,resendKey:await protect(env,'synthetic-key')}))await setting(env,key,value);
-  await page.goto(f.origin+'/#settings');await page.getByRole('navigation',{name:'Einstellungsbereiche'}).getByRole('link',{name:'Postfach'}).click();
+  await page.goto(f.origin+'/#settings');await page.getByRole('navigation',{name:'Einstellungsbereiche'}).getByRole('link',{name:'Verbindungen'}).click();await page.getByRole('navigation',{name:'Verbindungen',exact:true}).getByRole('link',{name:'Postfach'}).click();
   const checkbox=page.getByLabel('Erledigt',{exact:true});await checkbox.check();await page.getByRole('button',{name:'Benachrichtigungen speichern'}).click();
   await page.getByText('Benachrichtigungen gespeichert.',{exact:true}).waitFor();await page.reload();await checkbox.waitFor();assert.ok(await checkbox.isChecked());
   const messages=[];t.mock.method(globalThis,'fetch',async(url,params)=>{assert.equal(url,'https://api.resend.com/emails');messages.push(JSON.parse(params.body));return Response.json({id:'synthetic-provider-id'});});
@@ -58,12 +58,12 @@ test('mobile settings opens a single integration and keeps secondary inbox contr
   assert.deepEqual(await directory.getByRole('link').allTextContents(),['Verbindungen','KI','Team','Rechtliches','Abläufe','Konto','Hilfe']);
   for(const [name,labels] of [['Verbindungen',['Status','Postfach','WhatsApp','Kalender','Website','Resend','Qonto']],['Team',['Mitarbeiter','Steuerberater']],['Rechtliches',['Vertragstexte','AGB','Widerruf','Datenschutz','Impressum']]]){
     await directory.getByRole('link',{name,exact:true}).click();
-    assert.deepEqual(await page.getByRole('navigation',{name,exact:true}).getByRole('link').allTextContents(),labels);
+    const submenu=page.getByRole('navigation',{name,exact:true});await submenu.waitFor();assert.deepEqual(await submenu.getByRole('link').allTextContents(),labels);
     await page.locator('.settings-back').click();await directory.waitFor();
   }
   await directory.getByRole('link',{name:'KI',exact:true}).click();
   const assistant=page.getByRole('navigation',{name:'KI',exact:true});
-  assert.deepEqual(await assistant.getByRole('link').allTextContents(),['Anbieter','Sprache','Hermes','Dokumentzuordnung']);
+  await assistant.waitFor();assert.deepEqual(await assistant.getByRole('link').allTextContents(),['Anbieter','Sprache','Hermes','Dokumentzuordnung']);
   await assistant.getByRole('link',{name:'Dokumentzuordnung'}).click();
   await page.locator('#organization-settings [data-org-toggle]').waitFor();
   await page.locator('.settings-back').click();await assistant.getByRole('link',{name:'Anbieter',exact:true}).click();

@@ -35,7 +35,7 @@ async function fixture(t,{synthetic=false,reviewMode=false,allowed=true,send,onD
 
 test('reply uses a fixed recipient, plain text, a 4096-character limit and only an explicit send button',async t=>{
   const f=await fixture(t),form=f.$('#whatsapp-reply-form');
-  assert.equal(form.querySelector('[data-wa-reply-send]').type,'button');assert.equal(form.elements.body.maxLength,4096);assert.equal(form.querySelector('[name=recipient]'),null);assert.match(form.textContent,/\+491700000000/);
+  assert.equal(form.querySelector('[data-wa-reply-send]').type,'button');assert.equal(form.elements.body.maxLength,4096);assert.equal(form.querySelector('[name=recipient]'),null);assert.match(f.$(".wa-head").textContent,/\+491700000000/);
   f.type('Hallo\n<img src=x onerror=alert(1)>');
   form.elements.body.dispatchEvent(new f.w.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));form.dispatchEvent(new f.w.Event('submit',{bubbles:true,cancelable:true}));await f.settle();assert.equal(f.sends().length,0);
   f.type('a'.repeat(4097));assert.equal(f.$('[data-wa-reply-send]').disabled,true);f.$('[data-wa-reply-send]').dispatchEvent(new f.w.MouseEvent('click',{bubbles:true}));await f.settle();assert.equal(f.sends().length,0);

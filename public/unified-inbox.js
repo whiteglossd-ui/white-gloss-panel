@@ -39,6 +39,7 @@ export function mountUnifiedInbox(root,{synthetic=false,threadId=null,conversati
   const list=root.querySelector('[data-unified-list]'),search=root.querySelector('[data-unified-search]'),filter=root.querySelector('[data-unified-filter]');
   const content=root.querySelector('[data-thread-content]'),status=root.querySelector('[data-unified-status]'),refresh=root.querySelector('[data-unified-refresh]');
   const scope=synthetic?'?test=true':'';
+  const whatsappFiles=new Map();
   let chats=null,whatsapp=null,active='',previousHtml='',detail=null,disposeDetail=null,loading=false,queued=false,disposed=false,needsRetry=false,retryTimer=null,retryDelay=2000;
   let acknowledgeVisible=()=>{};
 
@@ -106,7 +107,7 @@ export function mountUnifiedInbox(root,{synthetic=false,threadId=null,conversati
     }
     if(chatId){
       content.className='messages-panel-thread';
-      detail=mountPanelThread(content,chatId,{toast,onDisplayed(data){
+      detail=mountPanelThread(content,chatId,{synthetic,toast,onDisplayed(data){
         if((data.messages??[]).length||chats?.threads?.some(thread=>thread.id===chatId&&thread.unread))void reload();
       }});
       disposeDetail=()=>detail.destroy();
@@ -127,7 +128,7 @@ export function mountUnifiedInbox(root,{synthetic=false,threadId=null,conversati
         }catch(error){if(pane.isConnected)toast?.(error.message);}
         finally{reading=false;if(pane.isConnected&&latest!==data)void acknowledgeVisible();}
       };
-      disposeDetail=mountWhatsApp(pane,{synthetic,toast,conversationKey:waKey,embedded:true,onDisplayed(data){latest=data;void acknowledgeVisible();}});
+      disposeDetail=mountWhatsApp(pane,{synthetic,files:whatsappFiles,toast,conversationKey:waKey,embedded:true,onDisplayed(data){latest=data;void acknowledgeVisible();}});
     }
   }
   const onChange=event=>{if(event.detail?.groups?.some(group=>['chat','whatsapp','state'].includes(group)))void reload();};
@@ -140,7 +141,7 @@ export function mountUnifiedInbox(root,{synthetic=false,threadId=null,conversati
   refresh.addEventListener('click',()=>window.dispatchEvent(new window.CustomEvent('wg-panel-change',{detail:{groups:['chat','whatsapp']}})));
   select(threadId,conversationKey);void reload();
   return {
-    select,listsChat:id=>Boolean(chats?.threads?.some(thread=>thread.id===id)),hasPending:()=>detail?.hasPending()??false,hasSending:()=>detail?.hasSending()??false,
+    select,listsChat:id=>Boolean(chats?.threads?.some(thread=>thread.id===id)),hasPending:()=>detail?.hasPending()??disposeDetail?.hasPending?.()??false,hasSending:()=>detail?.hasSending()??disposeDetail?.hasSending?.()??false,
     destroy(){disposed=true;clearTimeout(retryTimer);disposeDetail?.();window.removeEventListener('focus',retry);window.removeEventListener('online',retry);window.removeEventListener('wg-panel-change',onChange);document.removeEventListener('visibilitychange',visibility);}
   };
 }

@@ -40,7 +40,7 @@ function menuHTML(data){
   return rows.join('');
 }
 
-export function mountPanelThread(pane,id,{toast,onDisplayed}){
+export function mountPanelThread(pane,id,{synthetic=false,toast,onDisplayed}){
   const head=ownerHeader();
   let meta=null;
   const describe=data=>{
@@ -53,7 +53,7 @@ export function mountPanelThread(pane,id,{toast,onDisplayed}){
     head.querySelector('[data-head-menu]').innerHTML=menuHTML(meta);
     if(data.read&&head.isConnected)onDisplayed?.(data);
   };
-  const conversation=mountConversation(pane,{base:'/api/chats/t/'+id,role:'owner',header:head,emptyText:'Noch keine Nachrichten. Schreib dem Kunden oder sende ihm zuerst den Kundenlink über „Kundenzugang“.',onData:describe});
+  const conversation=mountConversation(pane,{base:'/api/chats/t/'+id,role:'owner',synthetic,header:head,emptyText:'Noch keine Nachrichten. Schreib dem Kunden oder sende ihm zuerst den Kundenlink über „Kundenzugang“.',onData:describe});
   head.addEventListener('click',async event=>{
     const target=/** @type {HTMLElement} */(event.target),action=target.closest('[data-chat-do]');
     if(!action)return;

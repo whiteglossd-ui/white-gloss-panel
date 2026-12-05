@@ -113,6 +113,7 @@ export async function handleBusinessPortal(env,request,identity,isOwner){
     env.DB.prepare('INSERT INTO business_vehicle_requests(id,customer_id,request_key,vehicle_count,desired_date,note,submitted_email,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)').bind(requestId,id,key,count,desired,note,emailKey(identity),at,at),
     event(env,'vehicle_request',requestId,emailKey(identity),'CREATED',null,{customerId:id,count,desiredDate:desired,note})
   ]);}catch(error){const replay=await env.DB.prepare('SELECT id,customer_id FROM business_vehicle_requests WHERE request_key=?').bind(key).first();if(replay?.customer_id===id)return json({ok:true,id:replay.id,message:'Ihre Fahrzeuganfrage ist eingegangen.'});throw error;}
+  await env.operations?.ownerActivity?.(env,'businessInquiry',{requestId}).catch(()=>null);
   return json({ok:true,id:requestId,message:'Ihre Fahrzeuganfrage ist eingegangen. Wir melden uns zur Abstimmung.'});
 }
 

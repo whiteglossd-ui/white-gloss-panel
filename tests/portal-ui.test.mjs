@@ -288,7 +288,7 @@ test('inquiry start shows relevant facts and opens the existing nonbinding amend
  await f.env.DB.prepare('UPDATE orders SET data=?,status=?,version=version+1 WHERE id=?').bind(JSON.stringify(order),order.status,order.id).run();
  const ui=await boot(t,{app:f.app,path:'/kunde#'+order.id,cookie:f.customerCookie});
  assert.equal(ui.$('.portal-hero.is-inquiry h2').textContent,'Ihre Anfrage ist eingegangen');assert.match(ui.$('[data-inquiry-summary]').textContent,/Smart Repair · Felgenreparatur/);assert.match(ui.$('[data-inquiry-summary]').textContent,/14\.10\.2030 · noch nicht bestätigt/);assert.match(ui.$('[data-inquiry-summary]').textContent,/Gewünscht · Kosten vorher abstimmen/);
- assert.match(ui.$('.portal-chatcard').textContent,/Wünsche ergänzen.*Besonderheiten.*Fotos/s);assert.equal(ui.w.document.querySelectorAll('[data-form=angaben]').length,1);
+ assert.ok(ui.$('.portal-chatcard [data-act="photo"]'));assert.equal(ui.w.document.querySelectorAll('[data-form=angaben]').length,1);
  await ui.click('[data-act=amend]');const form=ui.$('[data-form=angaben]');assert.equal(form.closest('details').open,true);assert.equal(ui.w.document.activeElement,form.elements.wish);assert.equal(ui.$('#portal-chat .chat'),null,'amending does not open a second communication flow');
  form.elements.wish.value='Bitte zusätzlich die Ledersitze prüfen; Fleck auf dem Beifahrersitz.';form.requestSubmit();await ui.settle();
  assert.equal((await f.env.DB.prepare('SELECT order_id FROM portal_change_requests').first()).order_id,order.id);

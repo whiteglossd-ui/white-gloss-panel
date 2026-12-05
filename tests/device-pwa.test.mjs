@@ -90,12 +90,14 @@ test('every notification the server can send is shown by the service worker and 
   const serverSource=readFileSync(new URL('../server/push.mjs',import.meta.url),'utf8');
   const messages=[...serverSource.matchAll(/(\w+):\{body:'([^']+)',url:'([^']+)'\}/g)].map(m=>({kind:m[1],body:m[2],url:m[3]}));
   assert.deepEqual(messages.map(m=>m.kind).sort(),['chat','mail','month','task','website','whatsapp']);
+  const id='00000000-0000-4000-8000-000000000001';
+  messages.push({kind:'inquiry',body:'Neue Auftragsanfrage eingegangen.',url:'/#auftrag='+id,tag:'wg-inquiry-'+id},{kind:'fleetInquiry',body:'Neue Fahrzeuganfrage eingegangen.',url:'/#business',tag:'wg-fleet-'+id});
   for(const message of messages){
     const listeners=new Map(),shown=[];
     const client={url:origin+'/',focused:0,navigated:'',postMessage(){},async focus(){this.focused++;},async navigate(url){this.navigated=url;}};
     const self={location:{origin},registration:{showNotification:async(...args)=>{shown.push(args);}},clients:{matchAll:async()=>[client],openWindow:async()=>{},claim:async()=>{}},addEventListener:(type,handler)=>listeners.set(type,handler),skipWaiting(){}};
     vm.runInNewContext(readFileSync(new URL('../public/sw.js',import.meta.url),'utf8'),{self,URL,Response,console,caches:{}});
-    let waiting;listeners.get('push')({data:{json:()=>({title:'White Gloss',body:message.body,url:message.url,tag:'wg-'+message.kind})},waitUntil:promise=>{waiting=promise;}});await waiting;
+    let waiting;listeners.get('push')({data:{json:()=>({title:'White Gloss',...message,tag:message.tag??'wg-'+message.kind})},waitUntil:promise=>{waiting=promise;}});await waiting;
     assert.equal(shown.length,1,message.kind+' is displayed');assert.equal(shown[0][1].data.url,message.url);
     listeners.get('notificationclick')({notification:{data:{url:message.url},close(){}},waitUntil:promise=>{waiting=promise;}});await waiting;
     assert.equal(client.navigated,origin+message.url,message.kind+' click opens '+message.url);

@@ -57,6 +57,7 @@ async function bodyJSON(request,max=20000){
 }
 
 export async function kiAssistentSchema(env){
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS ki_chat_voice_consent(id INTEGER PRIMARY KEY CHECK(id=1),approved INTEGER NOT NULL DEFAULT 0)").run();
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS ki_voice_settings(
     id INTEGER PRIMARY KEY CHECK(id=1),api_key TEXT NOT NULL,model TEXT NOT NULL,
     data_approved INTEGER NOT NULL CHECK(data_approved IN (0,1)),verified_at TEXT,last_error TEXT,updated_at TEXT NOT NULL)`).run();
@@ -186,16 +187,17 @@ async function offerPreviews(env,input,synthetic){
 }
 
 // ---- Spracherkennung (Mistral Voxtral) ----
-async function voiceRow(env){return env.DB.prepare('SELECT * FROM ki_voice_settings WHERE id=1').first();}
-function voiceView(row){return {configured:Boolean(row?.api_key),model:row?.model||DEFAULT_VOICE_MODEL,dataApproved:row?.data_approved===1,verifiedAt:row?.verified_at??null,lastError:row?.last_error??null,ready:Boolean(row?.api_key&&row.data_approved===1&&row.verified_at)};}
+async function voiceRow(env){return env.DB.prepare('SELECT v.*,COALESCE((SELECT approved FROM ki_chat_voice_consent WHERE id=1),0) AS chat_approved FROM ki_voice_settings v WHERE v.id=1').first();}
+function voiceView(row){return {configured:Boolean(row?.api_key),model:row?.model||DEFAULT_VOICE_MODEL,chatApproved:row?.chat_approved===1,dataApproved:row?.data_approved===1,verifiedAt:row?.verified_at??null,lastError:row?.last_error??null,ready:Boolean(row?.api_key&&row.data_approved===1&&row.verified_at)};}
 async function saveVoiceSettings(env,input){
   const old=await voiceRow(env),model=text(input.model||old?.model||DEFAULT_VOICE_MODEL,100),rawKey=text(input.apiKey,500);
   need(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(model),'Modellname ist ungültig.');
   const apiKey=rawKey?await protect(env,rawKey):old?.api_key??'';need(apiKey,'Mistral-Schlüssel fehlt.',400);
   const changed=!old||old.model!==model||Boolean(rawKey),at=new Date().toISOString();
-  await env.DB.prepare(`INSERT INTO ki_voice_settings(id,api_key,model,data_approved,verified_at,last_error,updated_at) VALUES(1,?,?,?,?,NULL,?)
+  const update=env.DB.prepare(`INSERT INTO ki_voice_settings(id,api_key,model,data_approved,verified_at,last_error,updated_at) VALUES(1,?,?,?,?,NULL,?)
     ON CONFLICT(id) DO UPDATE SET api_key=excluded.api_key,model=excluded.model,data_approved=excluded.data_approved,verified_at=excluded.verified_at,last_error=NULL,updated_at=excluded.updated_at`)
-    .bind(apiKey,model,input.dataApproved===true?1:0,changed?null:old.verified_at,at).run();
+    .bind(apiKey,model,input.dataApproved===true?1:0,changed?null:old.verified_at,at);
+  await env.DB.batch([update,...(Object.hasOwn(input,'chatApproved')?[env.DB.prepare('INSERT INTO ki_chat_voice_consent(id,approved) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET approved=excluded.approved').bind(Number(input.chatApproved===true))]:[])]);
   return {ok:true,voice:voiceView(await voiceRow(env)),message:'Spracherkennung geschützt gespeichert. Bitte jetzt „Verbindung prüfen“.'};
 }
 async function voiceKey(env){
@@ -230,10 +232,17 @@ async function readAudio(request){
   return {type,bytes};
 }
 export async function transcribe(env,request,synthetic){
-  const audio=await readAudio(request);
+  return transcribeAudio(env,await readAudio(request),synthetic);
+}
+export async function voiceAccess(env,synthetic,customerAudio){
   const {row,apiKey}=await voiceKey(env);
-  need(row.data_approved===1&&row.verified_at,'Spracherkennung zuerst in den Einstellungen freigeben und prüfen.',409);
+  need(row.verified_at&&(customerAudio?row.chat_approved===1:row.data_approved===1),customerAudio?'WhatsApp-Sprachnotizen unter Einstellungen → KI → Sprache freigeben und die Verbindung prüfen.':'Spracherkennung unter Einstellungen → KI → Sprache freigeben und prüfen.',409);
   need(!synthetic||env.VOICE_ADAPTERS?.transcribe,'Im Testbereich wird keine Aufnahme an Mistral übertragen.',409);
+  return {row,apiKey};
+}
+export async function transcribeAudio(env,audio,synthetic,customerAudio=false){
+  need(Object.hasOwn(AUDIO_TYPES,audio.type)&&audio.bytes.length>0&&audio.bytes.length<=AUDIO_LIMIT,'Audioformat oder Größe wird nicht unterstützt.',415);
+  const {row,apiKey}=await voiceAccess(env,synthetic,customerAudio);
   let value;
   if(env.VOICE_ADAPTERS?.transcribe)value=await env.VOICE_ADAPTERS.transcribe({model:row.model,type:audio.type,bytes:audio.bytes});
   else{

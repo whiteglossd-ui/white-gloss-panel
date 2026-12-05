@@ -34,6 +34,7 @@ import {mountBusinessAdmin} from './business.js';
 import {mountAccounting} from './accounting.js';
 import {mountDocumentLibrary} from './document-library.js';
 import {mountOrganizationSettings} from './document-organization.js';
+import {mountPanelTaskAlarms} from './task-alarms.js';
 import {mountCloud} from './cloud.js';
 import {openReceiptCapture} from './receipt-capture.js';
 import {openQuickEntry} from './quick-entry.js';
@@ -395,7 +396,7 @@ function settingsPage(back){
   if(group)return '<section class="settings-screen">'+up('')+heading(group.label)+links(group.items,group.label)+'</section>';
   if(!current)return back+'<section class="settings-screen">'+heading('Einstellungen')+links([...sections.map(({id,label})=>[id,label]),['hilfe','Hilfe']],'Einstellungsbereiche')+'</section>';
   const content={
-    hilfe:()=>'<dl class="panel-help"><dt>Kundenchat</dt><dd>Nachrichten und Fotos gehören zum Auftrag. Bei aktiviertem Versand erhalten abwesende Kunden einen E-Mail-Hinweis.</dd><dt>Kundenportal</dt><dd>Kunden bestätigen ihre E-Mail-Adresse beim Einrichten des Passworts. Im Portal sehen sie ihre Aufträge, Termine, Nachrichten und freigegebenen Dokumente.</dd><dt>E-Mail</dt><dd>Die Postfachansichten gruppieren Nachrichten nach lokalen Regeln oder freigegebener KI-Zuordnung. Ordner und Markierungen gelten im Panel. Unter „Offene Anfragen“ zählen im Panel bestätigte Antworten. Antworten außerhalb des Panels werden dort nicht erfasst.</dd></dl>',
+    hilfe:()=>'<dl class="panel-help"><dt>Kundenchat</dt><dd>Nachrichten und Fotos gehören zum Auftrag. Bei aktiviertem Versand erhalten abwesende Kunden einen E-Mail-Hinweis.</dd><dt>Kundenportal</dt><dd>Kunden bestätigen ihre E-Mail-Adresse beim Einrichten des Passworts. Im Portal sehen sie ihre Aufträge, Termine, Nachrichten und freigegebenen Dokumente.</dd><dt>E-Mail</dt><dd>Die Postfachansichten gruppieren Nachrichten nach lokalen Regeln oder freigegebener KI-Zuordnung. Ordner und Markierungen gelten im Panel. Unter „Offene Anfragen“ zählen im Panel bestätigte Antworten. Antworten außerhalb des Panels werden dort nicht erfasst.</dd><dt>Aufgabenwecker</dt><dd>Uhrzeiten gelten für Berlin. Bei geöffnetem Panel kann ein Ton erklingen. Für Hinweise bei geschlossenem Panel Gerätebenachrichtigungen aktivieren. Die Hintergrundprüfung läuft alle 15 Minuten.</dd></dl>',
     status:()=>'<div id="connection-check"></div>',
     postfach:()=>'<a class="smallbtn" href="#postfach-einstellungen">Postfachverbindungen verwalten</a><section class="formsection"><h2>Statusmails</h2><div id="workflow-mail"></div></section>',
     rechte:()=>'<div id="team-settings"></div>',
@@ -747,6 +748,7 @@ async function start(){
     openMailDraft:(draft,close)=>{if(!confirmDiscard())return;close();pendingMailDraft=draft;go('#mailbox');void openLocation();},
     openOffer:(id,close)=>{if(!confirmDiscard())return;close();void openOrder(id,'price').catch(error=>toast(error.message,{error:true}));},
     toast,navigate:hash=>{if(location.hash===hash)openLocation();else location.hash=hash;}});
+  if(state.settings.standaloneAuth)mountPanelTaskAlarms($('#app'),{api,enabled:()=>!synthetic,notify:toast});
   if(state.settings.standaloneAuth)panelRefresh=startPanelRefresh({initial:state.revisions,read:()=>api('panel/changes'),apply:refreshPanelChanges});
 }
 window.addEventListener('hashchange',()=>{if(isOffer||isDocument||isInvoicePage)return;if(location.hash===locationHash)return;if(!confirmDiscard()){const delta=historyDelta;historyDelta=0;if(delta&&entryIndex()!==null)historyGo(delta);else history.replaceState(history.state,'',locationHash||'#overview');return;}if(!historyTraversed&&entryIndex()===null){historyIndex+=1;history.replaceState({...(history.state??{}),wgIndex:historyIndex},'');}searchReturn=null;historyRestoring=true;openLocation().catch(error=>toast(error.message,{error:true})).finally(()=>{historyRestoring=false;syncMenuLayer();});});

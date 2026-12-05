@@ -52,6 +52,6 @@ export async function handleWebsiteIntake(env,request){
  // the successful stored intake into an apparent failed booking.
  let emailStatus='queued';
  try{await ensureWebsiteReceipt(env,order);await deliverWebsiteReceipts(env,Date.now(),order.id);emailStatus=await receiptStatus(env,order.id);}catch{emailStatus='failed';}
- if(created)await env.operations?.ownerActivity?.(env,'website').catch(()=>null);
+ if(created)await env.operations?.ownerActivity?.(env,'website',{orderId:order.id}).catch(()=>null);
  return json({saved:true,reference:order.wg,emailStatus});
 }

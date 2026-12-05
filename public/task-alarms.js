@@ -18,15 +18,34 @@ export function mountTaskAlarms(root,{tasks,notify,synthetic=false}){
   try{for(const key of JSON.parse(localStorage.getItem(storageKey)||'[]'))if(typeof key==='string'&&key.length<100)memory.add(key);}catch{/* Browser storage is optional. */}
   function check(){
     if(stopped)return;if(!root.isConnected){dispose();return;}
+    const candidates=dueTaskAlarms(tasks()).filter(task=>!memory.has(taskAlarmKey(task)));if(!candidates.length)return;
     // A second tab may already have displayed this schedule on this device.
     try{for(const key of JSON.parse(localStorage.getItem(storageKey)||'[]'))if(typeof key==='string')memory.add(key);}catch{/* In-memory fallback. */}
-    const due=dueTaskAlarms(tasks()).filter(task=>!memory.has(taskAlarmKey(task)));if(!due.length)return;
+    const due=candidates.filter(task=>!memory.has(taskAlarmKey(task)));if(!due.length)return;
     for(const task of due)memory.add(taskAlarmKey(task));while(memory.size>500)memory.delete(memory.values().next().value);
     try{localStorage.setItem(storageKey,JSON.stringify([...memory]));}catch{/* The reminder stays visible without storage. */}
     try{stopSound();stopSound=play(due.some(task=>task.important));}catch{/* Sound depends on browser permission and activity. */}
     notify(due.length===1?'Aufgabe fällig: '+due[0].title+(due[0].wg?' · '+due[0].wg:''):'Aufgaben fällig: '+due.slice(0,2).map(task=>task.title).join(' · ')+(due.length>2?' und '+(due.length-2)+' weitere':''));
   }
-  const timer=setInterval(check,30000);timer.unref?.();
+  const timer=setInterval(check,1000);timer.unref?.();
   function dispose(){if(stopped)return;stopped=true;clearInterval(timer);stopSound();}
   disposeActive=dispose;return {check,dispose};
+}
+
+export function mountPanelTaskAlarms(root,{api,enabled,notify}){
+  let tasks=[],version=0;
+  const alarm=mountTaskAlarms(root,{tasks:()=>enabled()?tasks:[],notify});
+  async function reload(){
+    const token=++version;
+    if(document.hidden||!enabled()){tasks=[];return;}
+    try{
+      const data=await api('mailbox/task-alarms');
+      if(token===version&&enabled()){tasks=data.tasks;alarm.check();}
+    }catch{ /* The next visible update retries. */ }
+  }
+  window.addEventListener('wg-panel-change',event=>{if(event.detail?.groups?.includes('mail'))void reload();});
+  window.addEventListener('focus',reload);
+  document.addEventListener('visibilitychange',reload);
+  const interval=setInterval(reload,60000);interval.unref?.();
+  void reload();
 }

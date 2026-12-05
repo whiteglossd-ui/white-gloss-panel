@@ -4,6 +4,7 @@ import {randomBytes,randomUUID} from 'node:crypto';
 import {PanelDatabase} from '../server/storage.mjs';
 import {createApplication} from '../server/application.mjs';
 import {digest} from '../server/auth.mjs';
+import {transcribeAudio} from '../server/ki-assistent.mjs';
 import {preferredChannel,channelProblem,recordingType} from '../public/ki-assistent.js';
 
 const origin='https://panel.example.invalid',owner='owner@example.invalid';
@@ -182,4 +183,18 @@ test('order briefing uses the stored workflow step and isolates the test area',a
   assert.equal(testResult.orderId,id);assert.match(testResult.reply,/Kundenannahme/);
   const liveResult=await (await f.call('/api/ki-assistent/order-status',{orderId:id})).json();
   assert.equal(liveResult.orderId,undefined);assert.equal(f.requests.length,0);
+});
+
+test('chat voice notes and operator dictation have independent grants',async t=>{
+  const f=await fixture(t),audio={bytes:Buffer.from('test'),type:'audio/ogg'};
+  await f.call('/api/ki-assistent/voice-settings',{apiKey:'synthetic-voice',dataApproved:true});
+  await f.call('/api/ki-assistent/voice-check',{});
+  await assert.rejects(transcribeAudio(f.env,audio,false,true),/Sprachnotizen/);
+  assert.equal(f.transcriptions.length,0);
+  await f.call('/api/ki-assistent/voice-settings',{dataApproved:false,chatApproved:true});
+  assert.match((await transcribeAudio(f.env,audio,false,true)).text,/9 Uhr/);
+  await assert.rejects(transcribeAudio(f.env,audio,false,false),/Spracherkennung/);
+  await f.call('/api/ki-assistent/voice-settings',{dataApproved:false,chatApproved:false});
+  await assert.rejects(transcribeAudio(f.env,audio,false,true),/Sprachnotizen/);
+  assert.equal(f.transcriptions.length,1);
 });
