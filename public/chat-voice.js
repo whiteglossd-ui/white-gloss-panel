@@ -27,6 +27,12 @@ export function mountChatVoice(button,textarea,{synthetic=false,report}){
       if(!current()){release();return;}
       const type=recordingType(win.MediaRecorder),chunks=[];
       recorder=new win.MediaRecorder(stream,type?{mimeType:type}:undefined);
+      const capture=recorder;
+      recorder.onerror=()=>{
+        if(recorder!==capture)return;
+        capture.onstop=null;recorder=null;release();working=false;label(false);
+        if(current())report('Aufnahme unterbrochen. Bitte das Diktat erneut starten.',true);
+      };
       recorder.ondataavailable=event=>{if(event.data.size)chunks.push(event.data);};
       recorder.onstop=async()=>{
         release();label(false);recorder=null;
@@ -45,7 +51,7 @@ export function mountChatVoice(button,textarea,{synthetic=false,report}){
       };
       recorder.start();label(true);report('Aufnahme läuft. Zum Beenden erneut auf das Mikrofon tippen.');
       timer=setTimeout(()=>{if(recorder?.state==='recording')recorder.stop();},60000);
-    }catch(error){release();label(false);if(current())report(error.name==='NotAllowedError'?'Mikrofonzugriff wurde nicht erlaubt.':error.message,true);}
+    }catch(error){recorder=null;release();label(false);if(current())report(error.name==='NotAllowedError'?'Mikrofonzugriff wurde nicht erlaubt.':error.message,true);}
     finally{if(!recorder)working=false;}
   }
   button.addEventListener('click',click);

@@ -195,3 +195,16 @@ test('closed window offers the template only after a second confirming tap',asyn
   assert.deepEqual(Object.keys(payload).sort(),['confirmed','conversationKey','requestId','sourceMessageId']);assert.equal(payload.conversationKey,'one');assert.equal(payload.sourceMessageId,sourceMessageId);
   assert.match(f.root.textContent,/Hallo, hier ist White Gloss\./);
 });
+
+test('WhatsApp accepts supported files from phone pickers without MIME metadata',async t=>{
+  const f=await fixture(t),picker=f.$('[data-wa-upload]');
+  for(const [name,type] of [['Foto.JPG',''],['Scan.PDF','application/octet-stream']]){
+    Object.defineProperty(picker,'files',{value:[new f.w.File(['demo'],name,{type})],configurable:true});
+    picker.dispatchEvent(new f.w.Event('change',{bubbles:true}));
+    assert.equal(f.$('[data-wa-file-chip]').hidden,false);
+    assert.ok(f.$('[data-wa-file-chip]').textContent.includes(name));
+    assert.equal(f.$('[data-wa-reply-send]').disabled,false);
+    await f.click('[data-wa-remove-file]');
+  }
+  assert.equal(f.sends().length,0);
+});

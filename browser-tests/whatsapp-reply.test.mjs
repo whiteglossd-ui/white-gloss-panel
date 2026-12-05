@@ -10,7 +10,7 @@ import {portalNotice} from '../server/chat.mjs';
 
 const settings={phoneNumberId:'123456789012345',graphVersion:'v99.1',accessToken:'synthetic-browser-whatsapp-token',appSecret:'synthetic-browser-whatsapp-secret',verifyToken:'synthetic-browser-whatsapp-verify'};
 const sender='491700000000';
-const viewports=[{width:1280,height:850},{width:900,height:900},{width:390,height:844}];
+const viewports=[{width:1280,height:850},{width:900,height:900},{width:390,height:844},{width:320,height:680}];
 
 async function signedWebhook(env,value){
   const raw=Buffer.from(JSON.stringify({object:'whatsapp_business_account',entry:[{id:'synthetic-browser-waba',changes:[{field:'messages',value:{messaging_product:'whatsapp',metadata:{phone_number_id:settings.phoneNumberId},...value}}]}]}));
@@ -170,7 +170,11 @@ for(const viewport of viewports)test(`Panel chat and WhatsApp replies in Nachric
   await assertReplyLayout(page,viewport);await f.screenshot('whatsapp-direct-reply-'+viewport.width);
   assert.equal(f.requests.filter(request=>request.path==='/api/whatsapp/reply'&&request.method==='POST').length,1);
   const bytes=Buffer.from('%PDF-1.6\n% Testdokument');
-  await page.locator('[data-wa-upload]').setInputFiles({name:'Auftrag.pdf',mimeType:'application/pdf',buffer:bytes});
+  const [chooser]=await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.locator('#whatsapp-reply-form label.chat-attach').click()
+  ]);
+  await chooser.setFiles({name:'Auftrag.pdf',mimeType:'application/octet-stream',buffer:bytes});
   await page.locator('[data-wa-file-chip]').waitFor({state:'visible'});
   assert.equal(await sendButton.isEnabled(),true,'an attachment can be sent without text');
   const [uploaded]=await Promise.all([page.waitForResponse(response=>new URL(response.url()).pathname==='/api/whatsapp/reply'),sendButton.click()]);

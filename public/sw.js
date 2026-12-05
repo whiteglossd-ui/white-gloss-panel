@@ -50,8 +50,8 @@ self.addEventListener('notificationclick',event=>{
   event.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(async clients=>{
     const exact=clients.find(client=>client.url===target);
     if(exact){await exact.focus();return;}
-    // Opening a different conversation must preserve drafts and work in other tabs.
-    if(messageLink.test(path))return self.clients.openWindow(target);
+    // Detailed alerts must preserve the open order, chat or mail draft.
+    if(messageLink.test(path)||path==='/#tasks'||path==='/#business'||path.startsWith('/#auftrag='))return self.clients.openWindow(target);
     const panel=clients.find(client=>new URL(client.url).origin===self.location.origin);
     if(panel){await panel.focus();await panel.navigate(target);return;}
     return self.clients.openWindow(target);

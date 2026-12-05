@@ -2,7 +2,7 @@ import {mountChatVoice,voiceButton} from './chat-voice.js';
 // WhatsApp Business: lesen, Vorschlag prüfen, Anfrage bewusst anlegen.
 import {mountEmojiPicker} from './chat-emoji.js';
 import {canPreviewDocument,openReceiptPreview} from './receipt-preview.js';
-import {chatDay,chatIcons,chatTime} from './chat-ui.js';
+import {chatDay,chatFileType,chatIcons,chatTime} from './chat-ui.js';
 import {watchPdfThumbs} from './pdf-thumb.js';
 import {mountComposeAssistant,postComposeAssistant} from './compose-ai.js';
 
@@ -116,7 +116,7 @@ function reopenBox(reply,armed){
 function replyComposer(reply,state,{synthetic,reviewMode,reopenArmed=false,file}){
   if(synthetic||reviewMode)return '<section class="whatsapp-reply wa-composer wa-composer-off"><p class="hint">Direkte Antworten sind in diesem Prüf- oder Testbereich deaktiviert.</p></section>';
   const attempt=state.attempt,allowed=reply?.allowed===true&&Boolean(reply.recipient&&reply.sourceMessageId),blocked=!allowed||Boolean(attempt),limit=file?1024:4096;
-  return `<form id="whatsapp-reply-form" class="whatsapp-reply wa-composer${allowed?'':' wa-composer-closed'}">${replyInfo(reply,allowed)}${allowed||attempt?'<div class="wa-reopen" hidden></div>':reopenBox(reply,reopenArmed)}<div class="wa-ai" data-wa-ai></div><div data-wa-file-chip ${file?'':'hidden'}><span>${esc(file?.name??'')}</span> <button type="button" class="smallbtn" data-wa-remove-file ${attempt?'disabled':''}>Entfernen</button></div><div class="chat-inputrow wa-inputrow"><label class="chat-attach" title="Foto oder PDF anhängen">${icon(chatIcons.attach)}<input class="sr-only" type="file" data-wa-upload accept="image/jpeg,image/png,application/pdf" aria-label="Foto oder PDF anhängen" ${blocked?'disabled':''}></label><span data-wa-emoji></span>${blocked?'':voiceButton}<label class="wa-input"><span class="sr-only">Deine Nachricht</span><textarea name="body" rows="1" maxlength="${limit}" placeholder="Nachricht schreiben" enterkeyhint="enter" ${blocked?'readonly':''} aria-describedby="whatsapp-reply-help">${esc(state.body)}</textarea></label><button type="button" class="chat-send" data-wa-reply-send aria-label="Nachricht jetzt senden" title="Nachricht jetzt senden" ${blocked||!file&&!state.body.trim()||state.body.length>limit?'disabled':''}>${icon(chatIcons.send)}</button></div><div class="wa-composer-foot"><small class="sr-only" id="whatsapp-reply-help">Nachricht mit dem Pfeil senden.</small><small data-wa-reply-count>${state.body.length}/${limit} Zeichen</small></div>${attempt?`<p class="whatsapp-reply-pending" role="status">${attempt.state==='accepted'?'Meta hat den Versand angenommen.':attempt.state==='pending'?'Versand angefragt.':'Das Versandergebnis ist unklar.'} Nicht erneut senden. Über „Aktualisieren“ den gespeicherten Status prüfen. Text und Versand-ID bleiben in diesem Tab erhalten.</p>`:''}</form>`;
+  return `<form id="whatsapp-reply-form" class="whatsapp-reply wa-composer${allowed?'':' wa-composer-closed'}">${replyInfo(reply,allowed)}${allowed||attempt?'<div class="wa-reopen" hidden></div>':reopenBox(reply,reopenArmed)}<div class="wa-ai" data-wa-ai></div><div data-wa-file-chip ${file?'':'hidden'}><span>${esc(file?.name??'')}</span> <button type="button" class="smallbtn" data-wa-remove-file ${attempt?'disabled':''}>Entfernen</button></div><div class="chat-inputrow wa-inputrow"><label class="chat-attach" title="Foto oder PDF anhängen">${icon(chatIcons.attach)}<input class="sr-only" type="file" data-wa-upload accept="image/jpeg,image/png,application/pdf,.jpg,.jpeg,.png,.pdf" aria-label="Foto oder PDF anhängen" ${blocked?'disabled':''}></label><span data-wa-emoji></span>${blocked?'':voiceButton}<label class="wa-input"><span class="sr-only">Deine Nachricht</span><textarea name="body" rows="1" maxlength="${limit}" placeholder="Nachricht schreiben" enterkeyhint="enter" ${blocked?'readonly':''} aria-describedby="whatsapp-reply-help">${esc(state.body)}</textarea></label><button type="button" class="chat-send" data-wa-reply-send aria-label="Nachricht jetzt senden" title="Nachricht jetzt senden" ${blocked||!file&&!state.body.trim()||state.body.length>limit?'disabled':''}>${icon(chatIcons.send)}</button></div><div class="wa-composer-foot"><small class="sr-only" id="whatsapp-reply-help">Nachricht mit dem Pfeil senden.</small><small data-wa-reply-count>${state.body.length}/${limit} Zeichen</small></div>${attempt?`<p class="whatsapp-reply-pending" role="status">${attempt.state==='accepted'?'Meta hat den Versand angenommen.':attempt.state==='pending'?'Versand angefragt.':'Das Versandergebnis ist unklar.'} Nicht erneut senden. Über „Aktualisieren“ den gespeicherten Status prüfen. Text und Versand-ID bleiben in diesem Tab erhalten.</p>`:''}</form>`;
 }
 const attachmentNames={image:'Foto',sticker:'Sticker',video:'Video',audio:'Audio',document:'Dokument'};
 const messageNames={...attachmentNames,location:'Standort',contacts:'Kontakt',button:'Antwort',interactive:'Antwort'};
@@ -398,8 +398,10 @@ export function mountWhatsApp(root,{synthetic=false,toast=()=>{},conversationKey
     if(!event.target.matches('[data-wa-upload]'))return;
     const file=event.target.files?.[0];event.target.value='';
     if(!file||busy||draft().attempt)return;
-    if(!['image/jpeg','image/png','application/pdf'].includes(file.type)||!file.size||file.size>5*1024*1024){status(root,'Bitte ein JPEG, PNG oder PDF bis 5 MB wählen.',true);return;}
-    files.set(key,file);status(root,'');updateReply();
+    const type=chatFileType(file);
+    if(!['image/jpeg','image/png','application/pdf'].includes(type)||!file.size||file.size>5*1024*1024){status(root,'Bitte ein JPEG, PNG oder PDF bis 5 MB wählen.',true);return;}
+    const attachment=type===file.type?file:new window.File([file],file.name,{type,lastModified:file.lastModified});
+    files.set(key,attachment);status(root,'');updateReply();
   });
   root.addEventListener('input',event=>{
     if(!event.target.matches('#whatsapp-reply-form textarea[name=body]')||!key)return;
