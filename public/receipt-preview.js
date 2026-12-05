@@ -58,12 +58,17 @@ export function validateDocumentUrl(value){
  const url=new URL(value,window.location.href),params=url.searchParams;
  const protocol=url.pathname==='/api/protocol/pdf',invoice=url.pathname==='/api/invoice/pdf';
  const calendar=url.pathname==='/api/calendar.ics',books=url.pathname==='/api/books/download';
+ const period=url.pathname==='/api/books/period',advisorInvoice=url.pathname==='/api/advisor/invoice-pdf';
  const keys=new Set(['test']);
- if(protocol||invoice||books)keys.add('id');
+ if(advisorInvoice){keys.add('orderId');keys.add('invoiceId');}
+ if(protocol||invoice||books||period)keys.add('id');
  if(protocol)keys.add('kind');
  const paramsValid=[...params.keys()].every(key=>keys.has(key)&&params.getAll(key).length===1)&&(!params.has('test')||params.get('test')==='true');
  const generated=(protocol||invoice||books)&&uuidPattern.test(params.get('id')??'')&&(!protocol||['acceptance','intake','return'].includes(params.get('kind')));
- if(url.origin!==window.location.origin||url.username||url.password||url.hash||!paramsValid||!(filePath.test(url.pathname)||generated||calendar))throw Error('Diese Dokumentadresse kann nicht im Panel geöffnet werden.');
+ const bookPeriod=period&&/^[1-9][0-9]{0,15}$/.test(params.get('id')??'');
+ const archiveInvoice=advisorInvoice&&['orderId','invoiceId'].every(k=>uuidPattern.test(params.get(k)??''));
+ const allowedPath=filePath.test(url.pathname)||generated||calendar||bookPeriod||archiveInvoice;
+ if(url.origin!==window.location.origin||url.username||url.password||url.hash||!paramsValid||!allowedPath)throw Error('Diese Dokumentadresse kann nicht im Panel geöffnet werden.');
  return url;
 }
 

@@ -107,7 +107,7 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
     const when = Date.parse(file.deletedAt || file.at);
     const actions = trash
       ? `<button type="button" class="smallbtn" data-cloud-act="restore" data-kind="file" data-id="${esc(file.id)}">Wiederherstellen</button><button type="button" class="smallbtn danger" data-cloud-act="delete" data-kind="file" data-id="${esc(file.id)}">Endgültig löschen</button>`
-      : `${file.preview ? `<button type="button" class="smallbtn" data-cloud-preview="f:${esc(file.id)}" data-url="${esc(href)}">Ansehen</button>` : ''}<a class="smallbtn button" href="${esc(down)}" download="${esc(file.name)}">Herunterladen</a>
+      : `${file.preview || (file.mime!=='application/pdf'&&canPreviewDocument(file.mime)) ? `<button type="button" class="smallbtn" data-cloud-preview="f:${esc(file.id)}" data-url="${esc(href)}">Ansehen</button>` : ''}<a class="smallbtn button" href="${esc(down)}" download="${esc(file.name)}">Herunterladen</a>
         <details class="cloud-more"><summary class="smallbtn" aria-label="Weitere Aktionen für ${esc(file.name)}">⋯</summary><div class="cloud-menu">
           <button type="button" data-cloud-act="rename" data-kind="file" data-id="${esc(file.id)}">Umbenennen</button>
           <button type="button" data-cloud-act="move" data-kind="file" data-id="${esc(file.id)}">Verschieben</button>
