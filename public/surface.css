@@ -711,7 +711,8 @@ html[data-area="operator"] .workspace:has(#mailbox-root) .content {max-width:non
 .cc .cc-week button {min-width:0}
 .cc .cc-statusline:empty,.order-communication [role="status"]:empty,.order-communication .order-communication-draft-note:empty {display:none}
 .cc .cc-home,.cc .cc-section {align-content:start; overflow:visible}
-.cc .cc-grid {align-items:start}
+.cc .cc-home-grid {align-items:start}
+.cc .cc-panel .cc-empty {min-height:80px; padding-block:16px}
 .chat .chat-inputrow {max-width:none; align-items:center}
 .chat .chat-composer textarea {min-height:44px; margin:0}
 @media(min-width:1000px){
@@ -725,4 +726,11 @@ html[data-area="operator"] .workspace:has(#mailbox-root) .content {max-width:non
 }
 @media(max-width:999px){
   html[data-area="operator"] .workspace:has(#mailbox-root) .content {padding-bottom:calc(var(--mobile-dock-height,64px) + env(safe-area-inset-bottom,0px))}
+}
+
+.portal-access {padding-block:8px; border-bottom:1px solid var(--line)}
+.portal-access summary,.cloud-capacity summary {cursor:pointer; min-height:44px; align-content:center}
+.cloud-capacity .cloud-storage {max-width:100%}
+@media(min-width:1000px){
+  .workspace:has(#mailbox-root) .topbar {min-height:48px; height:auto; padding:2px clamp(8px,1vw,16px)}
 }
