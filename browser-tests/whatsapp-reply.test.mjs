@@ -177,8 +177,11 @@ for(const viewport of viewports)test(`Panel chat and WhatsApp replies in Nachric
   assert.equal(uploaded.status(),200);
   const link=page.getByRole('link',{name:'Auftrag.pdf'});
   await link.waitFor();
-  const stored=await page.request.get(await link.evaluate(element=>element.href));
-  assert.equal(stored.status(),200);assert.deepEqual(await stored.body(),bytes);
+  const stored=await link.evaluate(async element=>{
+    const response=await fetch(element.href,{credentials:'same-origin'});
+    return {status:response.status,bytes:Array.from(new Uint8Array(await response.arrayBuffer()))};
+  });
+  assert.equal(stored.status,200);assert.deepEqual(Buffer.from(stored.bytes),bytes);
   assert.equal(sends.length,2);assert.deepEqual(sends[1].payload.document,{id:'543210',filename:'Auftrag.pdf'});
   assert.equal(f.requests.some(request=>request.status>=400),false);assert.deepEqual(f.errors,[]);
 });
