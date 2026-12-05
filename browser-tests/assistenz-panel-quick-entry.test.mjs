@@ -26,7 +26,7 @@ for(const width of [1440,390,320])test(`assistenz quick entry and camera shortcu
  const tasks=(await f.env.DB.prepare('SELECT title,task_type,due_date,due_time,remind FROM mail_tasks').all()).results.map(row=>({...row}));
  assert.deepEqual(tasks,[{title:'Kunde wegen Felgen zurückrufen',task_type:'call',due_date:'2035-11-17',due_time:'09:30',remind:1}],'the reviewed correction and date persist through the actual API');
  assert.equal(f.requests.filter(request=>request.path==='/api/mailbox/task'&&request.method==='POST').length,1);
- await p.locator('[data-click="quickEntry"]').click();await dialog.waitFor();
+ await p.locator('.panel-tools summary').click();await p.locator('[data-click="quickEntry"]').click();await dialog.waitFor();
  await dialog.locator('[data-quick-input] [name="command"]').fill('Vielleicht irgendwann den Kunden anrufen');await dialog.locator('[data-quick-input] [type="submit"]').click();
  assert.equal(await dialog.locator('[data-quick-preview] [name="kind"]').inputValue(),'note','unclear text is not silently converted to a dated task');
  await p.keyboard.press('Escape');await dialog.waitFor({state:'detached'});
@@ -34,6 +34,7 @@ for(const width of [1440,390,320])test(`assistenz quick entry and camera shortcu
  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM mail_tasks').first()).n,1);
  assert.equal(f.requests.some(request=>request.path==='/api/assistant/analyze'),false,'local entry has no external AI request');
 
+ await p.locator('.panel-tools summary').click();
  const capture=p.locator('[data-click="receiptCapture"]');await capture.scrollIntoViewIfNeeded();
  const chooserPromise=p.waitForEvent('filechooser');await capture.click();const chooser=await chooserPromise;
  assert.equal(await chooser.element().getAttribute('capture'),'environment','the shortcut requests the native rear-camera chooser');

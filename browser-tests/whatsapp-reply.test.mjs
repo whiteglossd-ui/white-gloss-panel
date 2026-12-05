@@ -161,6 +161,7 @@ for(const viewport of viewports)test(`Panel chat and WhatsApp replies in Nachric
   assert.equal(await textarea.inputValue(),'','accepted ledger entry clears the sent draft');
 
   await signedWebhook(f.env,{statuses:[{id:providerMessageId,recipient_id:sender,status:'delivered',timestamp:String(Math.floor(Date.now()/1000))}]});
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
   await inbox.locator('.whatsapp-message-outgoing [data-wa-delivery="delivered"]').waitFor({timeout:20000});
   assert.equal(await page.locator('.whatsapp-message-outgoing [data-wa-delivery]').textContent(),'Zugestellt');
   assert.equal(await page.locator('.whatsapp-message-outgoing [data-wa-delivery="accepted"]').count(),0);

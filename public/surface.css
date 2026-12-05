@@ -667,7 +667,7 @@ button.cc-photo{padding:0;cursor:pointer}
 html[data-area="operator"] .content:has(.settings-screen,.unified-inbox,.cc-shell){width:100%;max-width:none;min-width:0}
 .settings-list{display:grid;border-top:1px solid var(--line)}
 .settings-list a,.connection-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;padding:8px 4px;border-bottom:1px solid var(--line);color:var(--text);text-decoration:none}
-.settings-list a::after{content:'›';color:var(--muted)}
+.settings-list a::after{content:'';width:8px;height:8px;margin-right:5px;border-right:1px solid var(--muted);border-top:1px solid var(--muted);transform:rotate(45deg)}
 .settings-list a:hover,.settings-list a:focus-visible{background:var(--surface)}
 .settings-back{display:inline-flex;align-items:center;min-height:44px;color:var(--muted)}
 .settings-screen :is(input,textarea,select){max-width:100%}
@@ -680,3 +680,10 @@ html[data-area="operator"] .content:has(.settings-screen,.unified-inbox,.cc-shel
  .settings-screen .heading{margin-bottom:8px}
  .cc-compose-attachments .cc-attach-row{gap:4px}
 }
+
+.panel-tools{position:relative;flex:0 0 auto}
+.panel-tools summary{display:grid;place-items:center;min-height:44px;min-width:44px;cursor:pointer;list-style:none}
+.panel-tools summary::-webkit-details-marker{display:none}
+.panel-tools summary svg{width:20px;height:20px}
+.panel-tools[open]>div{position:absolute;z-index:10;right:0;display:grid;min-width:max-content;gap:4px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.panel-tools button{display:flex;align-items:center;gap:8px;min-height:44px}

@@ -80,9 +80,10 @@ for (const scheme of ['dark', 'light']) for (const viewport of [{width: 1366, he
     assert.equal(await ai.isVisible(), false, 'AI correction stays out of the writing area until requested');
     await compose.locator('[data-compose-assistant] > summary').click();
     assert.ok(await ai.isVisible(), 'opening text tools reveals the correction action'); log('ai-button', {text: (await ai.textContent()).trim(), disabled: await ai.isDisabled()});
-    await ai.click(); const dialog = page.locator('dialog.assistant-confirm'); await dialog.waitFor();
-    await check('ai-dialog', 'dialog.assistant-confirm'); await f.screenshot('visual-mail-ai-' + tag, {fullPage: false});
-    await dialog.locator('[data-assistant-cancel]').first().click();
+    await ai.click();
+    await compose.locator('[data-assistant-message].error').waitFor();
+    assert.equal(await page.locator('dialog.assistant-confirm').count(),0);
+    await check('ai-feedback', '#mailbox-compose');await f.screenshot('visual-mail-ai-'+tag,{fullPage:false});
     assert.deepEqual(problems, [], 'texts below 3:1 contrast');
     assert.deepEqual(f.errors, []);
   });
