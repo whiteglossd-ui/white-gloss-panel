@@ -685,5 +685,5 @@ html[data-area="operator"] .content:has(.settings-screen,.unified-inbox,.cc-shel
 .panel-tools summary{display:grid;place-items:center;min-height:44px;min-width:44px;cursor:pointer;list-style:none}
 .panel-tools summary::-webkit-details-marker{display:none}
 .panel-tools summary svg{width:20px;height:20px}
-.panel-tools[open]>div{position:absolute;z-index:10;right:0;display:grid;min-width:max-content;gap:4px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.panel-tools[open]>div{position:absolute;z-index:10;right:0;display:flex;flex-direction:column;align-items:stretch;min-width:max-content;gap:4px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
 .panel-tools button{display:flex;align-items:center;gap:8px;min-height:44px}
