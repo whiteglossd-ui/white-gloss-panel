@@ -1,3 +1,5 @@
+import {monitorInterruption,isSpokenEcho} from './ki-interruption.js';
+import {displayedMessage} from './task-source.js';
 import {spokenReply,setupVoiceChoice,listenForPause,providerSpeechPlayer} from './ki-voice-dialog.js';
 import {parseQuickEntry,validateQuickEntry} from './quick-entry-model.js';
 import {localKiAction,directSend} from './ki-assistent-actions.js';
@@ -62,8 +64,10 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
   let talking=false,playing=false,starting=false,micGeneration=0,speechGeneration=0;
   const player=providerSpeechPlayer(win,fetchImpl);
   let cloudVoice=null,cloudFailed=false;
-  let history=[],scope=false,transcribing=false,lastOrderId=null,lastSpoken=null;
+  let source={},history=[],scope=false,transcribing=false,lastOrderId=null,lastSpoken=null;
+  let listeningDuringSpeech=null,interruptedTurn=null;
   function cancelSpeech(){
+    listeningDuringSpeech?.cancel();listeningDuringSpeech=null;
     speechGeneration++;playing=false;player.stop();
     try{win.speechSynthesis?.cancel();}catch{/* Browser ohne Sprachausgabe. */}
   }
@@ -74,6 +78,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
   }
   function endConversation(){
     if(talking&&busy){session++;busy=false;const submit=dialog?.querySelector('[data-ki-run]');if(submit)submit.disabled=false;}
+    interruptedTurn?.cancel();interruptedTurn=null;
     conversation(false);cancelSpeech();player.close();micGeneration++;starting=false;
     if(transcribing){busy=false;transcribing=false;}
     stopRecording(true);setMic(false,'Diktieren');
@@ -84,6 +89,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     const version=speechGeneration;
     const finished=()=>{
       if(version!==speechGeneration)return;
+      listeningDuringSpeech?.cancel();listeningDuringSpeech=null;
       playing=false;setMic(false,'Diktieren');
       if(resume&&talking)win.setTimeout(()=>{if(version===speechGeneration&&talking&&dialog&&!busy&&scope===getSynthetic())void toggleRecording();},0);
     };
@@ -96,11 +102,38 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
       }catch{finished();}
     }
     playing=true;if(talking)setMic(false,'Unterbrechen');
+    if(talking&&resume)void listenWhileSpeaking(message,version);
     if(talking&&allowProvider&&cloudVoice!==false&&!cloudFailed&&player.available()){
       void player.play(message,query()).then(finished,()=>{
         if(version===speechGeneration){cloudFailed=true;device();}
       });
     }else device();
+  }
+  async function listenWhileSpeaking(reply,version){
+    let config;
+    try{config=await call('ki-assistent'+query());}catch{/* Browserdiktat verwenden. */}
+    if(!playing||!talking||version!==speechGeneration||scope!==getSynthetic())return;
+    if(typeof config?.ai?.speech==='boolean')cloudVoice=config.ai.speech;
+    const mine=session;
+    const valid=()=>talking&&mine===session&&scope===getSynthetic()&&interruptedTurn===watch;
+    const watch=monitorInterruption(win,{server:config?.voice?.ready===true,reply,
+      start(){
+        if(!playing||version!==speechGeneration)return;
+        listeningDuringSpeech=null;interruptedTurn=watch;cancelSpeech();setMic(true,'Stopp');setStatus('Ich höre zu …');
+      },
+      async submit({text,audio}){
+        if(!valid())return;
+        try{
+          if(audio){busy=true;transcribing=true;setStatus('Sprache wird erkannt …');text=(await call('ki-assistent/transcribe'+query(),audio,{raw:true,type:'audio/wav'})).text;}
+          if(!valid())return;
+          interruptedTurn=null;busy=false;transcribing=false;setMic(false,'Diktieren');
+          if(!text?.trim()||isSpokenEcho(text,reply)){void toggleRecording();return;}
+          dialog.querySelector('[data-ki-input]').value=text;await runCommand();
+        }catch(error){if(valid()){endConversation();setStatus(error.message,true);}}
+      },
+      fail(){if(valid()){interruptedTurn=null;setMic(false,'Diktieren');void toggleRecording();}}
+    });
+    listeningDuringSpeech=watch;
   }
   function remember(command,answer){
     history.push({user:command.slice(0,600),answer:answer.slice(0,500)});
@@ -119,7 +152,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
   }
   function open(){
     if(dialog){dialog.querySelector('[data-ki-input]')?.focus();return;}
-    scope=getSynthetic();
+    scope=getSynthetic();source=displayedMessage(doc);
     dialog=doc.createElement('dialog');dialog.className='ki-dialog';dialog.setAttribute('aria-labelledby','ki-title');
     dialog.innerHTML=`<div class="ki-head"><h2 id="ki-title">KI-Assistent</h2><button type="button" class="ki-close" data-ki-close aria-label="Schließen">×</button></div>
 <form class="ki-body" data-ki-form>
@@ -169,6 +202,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     if(recognition){const active=recognition;if(discard)recognition=null;try{discard?active.abort():active.stop();}catch{/* bereits beendet */}}
   }
   async function toggleRecording(){
+    if(interruptedTurn){interruptedTurn.finish();return;}
     if(recorder||recognition){stopRecording(false);return;}
     if(busy||starting||!dialog)return;
     const mine=++micGeneration;
@@ -248,7 +282,8 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     if(busy||!dialog)return;
     const input=dialog.querySelector('[data-ki-input]'),command=input.value.trim();
     if(!command){setStatus('Bitte zuerst einen Befehl sprechen oder eintippen.',true);input.focus();return;}
-    if(scope!==getSynthetic()){endConversation();scope=getSynthetic();history=[];lastOrderId=null;lastSpoken=null;}
+    if(scope!==getSynthetic()){endConversation();scope=getSynthetic();source={};history=[];lastOrderId=null;lastSpoken=null;}
+    if(playing)cancelSpeech();
     if(/^(?:bitte )?(?:wiederhole (?:das|es)(?: bitte)?|noch ?mal bitte)[.?!]?$/iu.test(command)&&lastSpoken){setStatus(lastSpoken.message);speak(lastSpoken.message,true,lastSpoken.allowProvider);return;}
     if(talking&&/^(?:danke[, ]+)?(?:gespräch beenden|bis später|das war'?s|das war alles)[.!]?$/iu.test(command)){
       endConversation();history=[];lastOrderId=null;lastSpoken=null;setStatus('Bis später.');return;
@@ -259,9 +294,10 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     try{
       if(local?.kind==='task'){
         const parsed=parseQuickEntry(local.command);
-        if(parsed.warnings.length){openTask(local.command,close);return;}
+        const context=parsed.type==='call'?source:{};
+        if(parsed.warnings.length){openTask(local.command,close,context);return;}
         const {kind,...payload}=validateQuickEntry(parsed);
-        await call('mailbox/'+kind+query(),{...payload,createId:commandId(command,synthetic)});
+        await call('mailbox/'+kind+query(),{...payload,...context,createId:commandId(JSON.stringify([command,context]),synthetic)});
         attempt=null;
         if(mine===session){setStatus('Erledigt. Ich habe „'+payload.title+'“ eingetragen.');input.value='';speak(status.textContent,true);}
         return;

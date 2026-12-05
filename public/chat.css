@@ -174,3 +174,5 @@ body.chat-page{background:var(--surface)}
 .wa-inputrow .wa-input,.chat-inputrow textarea{min-width:0}
 [data-wa-file-chip]:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 8px;overflow-wrap:anywhere}
 .wa-transcript{white-space:pre-wrap;overflow-wrap:anywhere}
+
+.whatsapp-message[data-wa-selected] {outline:2px solid currentColor;outline-offset:2px}

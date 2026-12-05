@@ -197,7 +197,7 @@ function applyDays(list,messages){
   }
 }
 
-export function mountWhatsApp(root,{synthetic=false,toast=()=>{},conversationKey='',embedded=false,onDisplayed,files=new Map()}={}){
+export function mountWhatsApp(root,{synthetic=false,toast=()=>{},conversationKey='',focusId=null,embedded=false,onDisplayed,files=new Map()}={}){
   if(!root)return;let data={settings:null,conversations:[],messages:[],suggestions:[],orders:[]},key=conversationKey,selectedSuggestion=null,busy=false;
   const transcripts=new Map();
   const drafts=new Map(),draftKey=value=>(synthetic?'test:':'live:')+value;
@@ -210,7 +210,7 @@ export function mountWhatsApp(root,{synthetic=false,toast=()=>{},conversationKey
   let reader=null;
   function loadData(){
     reader=new AbortController();
-    const path=key?'?conversation='+encodeURIComponent(key)+(embedded?'&detail=true':'')+(synthetic?'&test=true':''):'';
+    const path=key?'?conversation='+encodeURIComponent(key)+(embedded?'&detail=true':'')+(focusId?'&focus='+encodeURIComponent(focusId):'')+(synthetic?'&test=true':''):'';
     return request(path,undefined,synthetic,reader.signal);
   }
   const draw=()=>{
@@ -220,7 +220,9 @@ export function mountWhatsApp(root,{synthetic=false,toast=()=>{},conversationKey
     const tools=current?`<details class="chat-menu wa-menu"><summary aria-label="Weitere Funktionen">Mehr</summary><div class="chat-menu-panel"><div class="whatsapp-analysis"><div><strong>Interne Anfrageerfassung</strong><p>Name, Fahrzeug, Ort, Leistung und Terminwunsch als bearbeitbaren Vorschlag ermitteln.</p></div><button type="button" data-wa-analyze ${data.messages.length?'':'disabled'}>Kundendaten & Termin analysieren</button></div>${receiptSource(data,current,synthetic)}</div></details>`:'';
     root.innerHTML=`${overview}<section class="card whatsapp-thread wa-chat">${current?`<header class="whatsapp-thread-head wa-head"><span class="chat-avatar" aria-hidden="true">${esc(initials(current.profileName||current.senderPhone))}</span><div class="chat-title"><h2>${esc(current.profileName||'Unbekannter Absender')}</h2><p>${esc(current.senderPhone)}${matchText?' · '+matchText:''}</p></div><div class="chat-head-actions"><a class="smallbtn" href="https://wa.me/${esc(current.senderPhone.replace(/\D/g,''))}" target="_blank" rel="noopener noreferrer" aria-label="Chat in WhatsApp öffnen">In WhatsApp</a>${tools}</div></header><div class="whatsapp-messages" aria-label="Nachrichtenverlauf" tabindex="0">${data.messages.map(message=>messageHTML(message,current,data,synthetic)).join('')}</div>${replyComposer(data.reply,draft(),{synthetic,reviewMode:data.settings?.reviewMode,reopenArmed,file:files.get(key)})}`:data.settings?.reviewMode?'<div class="empty-whatsapp thread-empty"><h2>Verbindung und Versand prüfen</h2></div>':'<div class="empty-whatsapp thread-empty"><h2>Unterhaltung auswählen</h2></div>'}</section>${current&&suggestion?suggestionForm(suggestion,current):''}${embedded?'':'</div>'}<p data-whatsapp-message role="status" aria-live="polite"></p>`;
     const list=root.querySelector('.whatsapp-messages');
-    if(list){applyDays(list,data.messages);list.scrollTop=list.scrollHeight;stuck=true;}
+    if(list){applyDays(list,data.messages);list.scrollTop=list.scrollHeight;stuck=true;
+      const target=focusId&&Array.from(list.querySelectorAll('[data-wa-message]')).find(el=>el.dataset.waMessage===focusId);
+      if(target){target.dataset.waSelected='true';target.scrollIntoView({block:'center'});stuck=false;}}
     afterRender();
     if(suggestion)selectedSuggestion=suggestion.id;
     if(current&&root.isConnected&&!document.hidden)onDisplayed?.(data);
@@ -386,6 +388,7 @@ export function mountWhatsApp(root,{synthetic=false,toast=()=>{},conversationKey
   }
   // Like Panelchat: stay at the newest message while photos and PDF previews finish loading.
   let stuck=true;
+  root.addEventListener('click',event=>{const message=event.target.closest('[data-wa-direction="incoming"]');if(message){root.querySelector('[data-wa-selected]')?.removeAttribute('data-wa-selected');message.dataset.waSelected='true';}});
   root.addEventListener('scroll',event=>{const list=event.target;if(list.matches?.('.whatsapp-messages'))stuck=list.scrollHeight-list.scrollTop-list.clientHeight<90;},true);
   const keepBottom=event=>{const list=event.target.closest?.('.whatsapp-messages');if(stuck&&list)list.scrollTop=list.scrollHeight;};
   root.addEventListener('load',keepBottom,true);root.addEventListener('pdf-thumb-ready',keepBottom);

@@ -1,0 +1,64 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {browserFixture,origin,owner,customer} from './harness.mjs';
+import {ingestMessage} from '../server/mailbox.mjs';
+import {seedBankReview} from '../tests/office-workflow-fixture.mjs';
+
+for(const width of [390,1440]){
+  const options={viewport:{width,height:844},mobile:width<600};
+  test(`bank review at ${width}px compares both receipts and assigns the selected one`,async t=>{
+    const {env,page,errors}=await browserFixture(t,options),ids=await seedBankReview(env);
+    await page.goto(origin+'/#finance-review');
+    const card=page.locator('[data-bank-case]');await card.waitFor();
+    assert.match(await card.textContent(),/Pflegemittel A/);assert.match(await card.textContent(),/Pflegemittel B/);
+    const choose=card.locator('[data-bank-choose="'+ids[1]+'"]');await choose.scrollIntoViewIfNeeded();
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    await choose.click();await page.getByText('Zuordnung gespeichert.',{exact:true}).waitFor();
+    assert.equal(await card.count(),0);
+    assert.equal((await env.DB.prepare('SELECT document_id FROM accounting_bank_classifications').first()).document_id,ids[1]);
+    assert.deepEqual(errors,[]);
+  });
+
+  test(`Mira accepts a spoken interruption and links email and WhatsApp callbacks at ${width}px`,async t=>{
+    const {env,page,errors}=await browserFixture(t,options);
+    const mail=await ingestMessage(env,Buffer.from(['From: '+customer,'To: '+owner,'Subject: Abholung','Message-ID: <callback@example.invalid>','','Bitte um Rückruf'].join('\r\n')),{folder:'INBOX',uid:1,uidValidity:'callback'});
+    const ids=[randomUUID(),randomUUID()],phone='491700000111';
+    for(const [i,id] of ids.entries()){
+      const at=new Date(Date.now()-(2-i)*60000).toISOString();
+      await env.DB.prepare(`INSERT INTO whatsapp_messages(id,provider_message_id,synthetic,conversation_key,sender_phone,sender_key,profile_name,message_type,body,sent_at,received_at,phone_number_id)
+        VALUES(?,?,0,?,?,?,'Testkunde','text',?,?,?,'100')`).bind(id,'wamid.'+id,phone,phone,phone,'Bitte zurückrufen '+i,at,at).run();
+    }
+    await page.addInitScript(()=>{
+      window.SpeechSynthesisUtterance=class{constructor(text){this.text=text;}};
+      Object.defineProperty(window,'speechSynthesis',{configurable:true,value:{getVoices:()=>[],speak(turn){window.testUtterance=turn;},cancel(){window.testCancellations=(window.testCancellations||0)+1;}}});
+      Object.defineProperty(window,'AudioContext',{configurable:true,value:undefined});
+      window.SpeechRecognition=class{
+        start(){window.testMic=this;}
+        abort(){this.aborted=true;this.onend?.();}
+        stop(){this.onend?.();}
+      };
+    });
+    for(const [prefix,id,column] of [['mail',mail.id,'message_id'],['whatsapp-message',ids[0],'whatsapp_message_id']]){
+      await page.goto(origin+'/#'+prefix+'='+id);
+      if(prefix==='mail')await page.locator('[data-quick-form="'+id+'"]').waitFor();
+      else await page.locator('[data-wa-message="'+id+'"][data-wa-selected]').waitFor();
+      await page.locator('.ki-fab').click();await page.locator('[data-ki-talk]').click();
+      await page.waitForFunction(()=>window.testMic?.continuous&&window.testUtterance?.text.includes('Mira'));
+      const before=await page.evaluate(()=>window.testCancellations);
+      await page.evaluate(()=>window.testMic.onresult({results:[{0:{transcript:'Hey ich bin Mira'},isFinal:false}]}));
+      assert.equal(await page.evaluate(()=>window.testCancellations),before);
+      await page.evaluate(()=>window.testMic.onresult({results:[{0:{transcript:'Erinnere mich morgen um neun an den Rückruf'},isFinal:true}]}));
+      await page.locator('[data-ki-status]').filter({hasText:'eingetragen'}).waitFor();
+      assert.ok(await page.evaluate(()=>window.testCancellations)>before);
+      const task=await env.DB.prepare('SELECT * FROM mail_tasks WHERE '+column+'=?').bind(id).first();
+      assert.equal(task.task_type,'call');assert.equal(task.due_time,'09:00');assert.equal(task.remind,1);
+      await page.locator('[data-ki-close]').click();
+      await page.goto(origin+'/#tasks');const source=page.locator('a[href="/#'+prefix+'='+id+'"]').filter({hasText:'Nachricht öffnen'});
+      await source.click();
+      if(prefix==='mail')await page.locator('[data-quick-form="'+id+'"]').waitFor();
+      else await page.locator('[data-wa-message="'+id+'"][data-wa-selected]').waitFor();
+    }
+    assert.deepEqual(errors,[]);
+  });
+}

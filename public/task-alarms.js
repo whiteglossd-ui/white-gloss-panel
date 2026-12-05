@@ -1,3 +1,4 @@
+import {taskSourcePath} from './task-source.js';
 const memory=new Set();let disposeActive=()=>{};
 const clock=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 export const taskAlarmKey=task=>[task.id,task.due,task.time].join('|');
@@ -25,7 +26,7 @@ export function mountTaskAlarms(root,{tasks,notify,synthetic=false}){
     for(const task of due)memory.add(taskAlarmKey(task));while(memory.size>500)memory.delete(memory.values().next().value);
     try{localStorage.setItem(storageKey,JSON.stringify([...memory]));}catch{/* The reminder stays visible without storage. */}
     try{stopSound();stopSound=play(due.some(task=>task.important));}catch{/* Sound depends on browser permission and activity. */}
-    notify(due.length===1?'Aufgabe fällig: '+due[0].title+(due[0].wg?' · '+due[0].wg:''):'Aufgaben fällig: '+due.slice(0,2).map(task=>task.title).join(' · ')+(due.length>2?' und '+(due.length-2)+' weitere':''));
+    notify(due.length===1?'Aufgabe fällig: '+due[0].title+(due[0].wg?' · '+due[0].wg:''):'Aufgaben fällig: '+due.slice(0,2).map(task=>task.title).join(' · ')+(due.length>2?' und '+(due.length-2)+' weitere':''),{href:(due.length===1&&taskSourcePath(due[0]))||'/#tasks'});
   }
   const timer=setInterval(check,1000);timer.unref?.();
   function dispose(){if(stopped)return;stopped=true;clearInterval(timer);stopSound();}

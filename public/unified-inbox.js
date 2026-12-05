@@ -30,7 +30,7 @@ export function renderUnifiedInboxList(items,{query='',filter='all',active=''}={
   return `<ul class="unified-inbox-list">${visible.map(item=>`<li><a href="${esc(item.href)}" class="unified-inbox-item" ${active===item.href?'aria-current="true"':''}><span class="unified-inbox-channel">${esc(item.channel)}</span><span class="unified-inbox-main"><span class="unified-inbox-head"><strong>${esc(item.name)}</strong><time datetime="${esc(item.at??'')}">${timestamp(item.at)?esc(dates.format(new Date(item.at))):''}</time></span>${item.description?`<small class="unified-inbox-description">${esc(item.description)}</small>`:''}<span class="unified-inbox-preview">${esc(item.preview)}</span></span>${item.unreadCount?`<span class="unified-inbox-unread" aria-label="${item.unreadCount} ungelesen">${item.unreadCount}</span>`:''}</a></li>`).join('')}</ul>`;
 }
 
-export function mountUnifiedInbox(root,{synthetic=false,threadId=null,conversationKey=null,toast}={}){
+export function mountUnifiedInbox(root,{synthetic=false,threadId=null,conversationKey=null,focusId=null,toast}={}){
   root.innerHTML=`<section class="unified-inbox"><header class="unified-inbox-header"><h1>Nachrichten</h1><details class="inbox-tools"><summary aria-label="Weitere Optionen">•••</summary><div><a class="smallbtn" href="#notifications">Benachrichtigungen</a><button class="smallbtn" type="button" data-unified-refresh>Aktualisieren</button></div></details></header>
     <div class="messages-workspace"><aside class="messages-overview" aria-label="Unterhaltungen">
     <div class="unified-inbox-controls"><label><span class="visually-hidden">Unterhaltungen durchsuchen</span><input type="search" data-unified-search placeholder="Name oder Nachricht suchen"></label><label><span class="visually-hidden">Nachrichten filtern</span><select data-unified-filter><option value="all">Alle Nachrichten</option><option value="unread">Ungelesen</option></select></label></div>
@@ -94,9 +94,9 @@ export function mountUnifiedInbox(root,{synthetic=false,threadId=null,conversati
     if(chat?.offsetHeight){chat.scrollIntoView({block:'start',behavior:'instant'});return;}
     if(tries>0)setTimeout(()=>alignThread(target,tries-1),100);
   }
-  function select(chatId,waKey){
+  function select(chatId,waKey,messageId=null){
     const next=chatId?'#chat='+encodeURIComponent(chatId):waKey?'#whatsapp='+encodeURIComponent(waKey):'';
-    if(active===next)return;
+    if(active===next&&focusId===messageId)return;focusId=messageId;
     const previous=active;
     active=next;disposeDetail?.();disposeDetail=null;detail=null;acknowledgeVisible=()=>{};
     root.querySelector('.messages-workspace').classList.toggle('has-detail',Boolean(active));
@@ -128,7 +128,7 @@ export function mountUnifiedInbox(root,{synthetic=false,threadId=null,conversati
         }catch(error){if(pane.isConnected)toast?.(error.message);}
         finally{reading=false;if(pane.isConnected&&latest!==data)void acknowledgeVisible();}
       };
-      disposeDetail=mountWhatsApp(pane,{synthetic,files:whatsappFiles,toast,conversationKey:waKey,embedded:true,onDisplayed(data){latest=data;void acknowledgeVisible();}});
+      disposeDetail=mountWhatsApp(pane,{synthetic,files:whatsappFiles,toast,conversationKey:waKey,focusId:messageId,embedded:true,onDisplayed(data){latest=data;void acknowledgeVisible();}});
     }
   }
   const onChange=event=>{if(event.detail?.groups?.some(group=>['chat','whatsapp','state'].includes(group)))void reload();};
@@ -139,7 +139,7 @@ export function mountUnifiedInbox(root,{synthetic=false,threadId=null,conversati
   document.addEventListener('visibilitychange',visibility);
   search.addEventListener('input',draw);filter.addEventListener('change',draw);
   refresh.addEventListener('click',()=>window.dispatchEvent(new window.CustomEvent('wg-panel-change',{detail:{groups:['chat','whatsapp']}})));
-  select(threadId,conversationKey);void reload();
+  select(threadId,conversationKey,focusId);void reload();
   return {
     select,listsChat:id=>Boolean(chats?.threads?.some(thread=>thread.id===id)),hasPending:()=>detail?.hasPending()??disposeDetail?.hasPending?.()??false,hasSending:()=>detail?.hasSending()??disposeDetail?.hasSending?.()??false,
     destroy(){disposed=true;clearTimeout(retryTimer);disposeDetail?.();window.removeEventListener('focus',retry);window.removeEventListener('online',retry);window.removeEventListener('wg-panel-change',onChange);document.removeEventListener('visibilitychange',visibility);}

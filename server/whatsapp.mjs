@@ -319,7 +319,7 @@ async function markWhatsAppRead(env,synthetic,input){
   return {unread:await whatsappUnreadCount(env,synthetic)};
 }
 
-async function inbox(env,synthetic,conversationKey='',detailOnly=false){
+async function inbox(env,synthetic,conversationKey='',detailOnly=false,focusId=null){
   const row=await env.DB.prepare('SELECT * FROM whatsapp_settings WHERE id=1').first(),policy=reviewPolicy(env);
   await assertReviewSettings(env,row,policy);
   const settings={...publicSettings(row),...(policy?{configured:true,reviewMode:true,reviewRecipient:policy.recipient}:{reopenTemplate:await reopenTemplate(env)})};
@@ -338,6 +338,10 @@ async function inbox(env,synthetic,conversationKey='',detailOnly=false){
     result.readThroughId=checkpoint?.message_id??null;
     result.messages=(await env.DB.prepare(`SELECT m.*,(SELECT a.order_id FROM whatsapp_media_assignments a WHERE a.message_id=m.id ORDER BY a.created_at LIMIT 1) assigned_order_id
       FROM whatsapp_messages m WHERE m.synthetic=? AND m.conversation_key=? ORDER BY m.sent_at DESC,m.received_at DESC,m.rowid DESC LIMIT 500`).bind(synthetic,conversationKey).all()).results.reverse().map(messageView);
+    if(focusId&&!result.messages.some(m=>m.id===focusId)){
+      const focused=await env.DB.prepare('SELECT * FROM whatsapp_messages WHERE synthetic=? AND conversation_key=? AND id=?').bind(synthetic,conversationKey,focusId).first();
+      if(focused)result.messages.unshift(messageView(focused));
+    }
     const receipts=(await env.DB.prepare('SELECT j.* FROM whatsapp_document_imports j JOIN whatsapp_messages m ON m.id=j.message_id WHERE m.synthetic=? AND m.conversation_key=?').bind(synthetic,conversationKey).all()).results;
     const receiptMap=new Map(receipts.map(item=>[item.message_id,whatsappDocumentView(item)]));
     result.messages=result.messages.map(item=>({...item,receiptImport:receiptMap.get(item.id)??null}));
@@ -519,7 +523,7 @@ export async function handleWhatsApp(env,request,isOwner){
   if(request.method==='GET'&&path===ROOT){
     const key=text(url.searchParams.get('conversation'),40),detailOnly=url.searchParams.get('detail')==='true';
     need(!detailOnly||Boolean(key),'WhatsApp-Unterhaltung fehlt.');
-    return response(await inbox(env,Number(synthetic),key,detailOnly));
+    return response(await inbox(env,Number(synthetic),key,detailOnly,text(url.searchParams.get('focus'),36)));
   }
   if(request.method==='POST'&&path===ROOT+'/transcribe'){
     const {messageId}=await bodyJSON(request);

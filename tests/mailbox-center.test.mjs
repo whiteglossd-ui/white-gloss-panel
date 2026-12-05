@@ -155,3 +155,19 @@ test('parallel reminder runs claim once and a changed task does not inherit an o
   await f.call('/api/mailbox/task',{id:task.id,due:'2027-01-01'});release();await first;
   const row=(await (await f.call('/api/mailbox')).json()).tasks[0];assert.equal(calls,1);assert.equal(row.due,'2027-01-01');assert.equal(row.reminderState,'scheduled');assert.equal(row.remindedAt,null);
 });
+
+test('inline drafts persist on their source message and reject a stale tab without overwriting',async t=>{
+  const f=await fixture(t),message=await mail(f,{synthetic:true}),suffix='?test=true';
+  const base='/api/mailbox/reply-draft',write=(text,before,version)=>f.call(base+suffix,{messageId:message.id,text,before,version});
+  const first=randomUUID(),second=randomUUID();
+  const draft=(await (await write('Hallo',null,first)).json()).draft;
+  assert.equal(draft.text,'Hallo');assert.equal(draft.version,first);
+  assert.equal((await (await write('Hallo',null,first)).json()).draft.id,draft.id);
+  const saved=(await (await write('Freitag passt',first,second)).json()).draft;
+  const conflict=await (await write('Samstag',first,randomUUID())).json();
+  assert.equal(conflict.conflict,true);assert.deepEqual(conflict.draft,saved);
+  assert.deepEqual((await (await f.call('/api/mailbox/message/'+message.id+suffix)).json()).inlineReply,saved);
+  assert.equal((await f.call(base,{messageId:message.id,text:'x',before:null,version:randomUUID()})).status,404);
+  assert.equal((await (await write('',second,randomUUID())).json()).draft,null);
+  assert.equal((await (await f.call('/api/mailbox'+suffix)).json()).drafts.length,0);
+});

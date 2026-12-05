@@ -18,6 +18,13 @@ export function localKiAction(value,{now=new Date()}={}){
   if(/^(?:bitte\s+)?(?:prüf(?:e)?|ordne|sortiere|klassifiziere|unterscheide)\s+(?:die\s+|meine\s+|neue[n]?\s+|alle\s+)*(?:dokumente|belege)(?:\s+(?:zu|ein|und zuordnen))?[.!]?$/iu.test(command))return {kind:'documents'};
   if(/^(?:briefing|tagesüberblick|was (?:steht (?:heute )?an|ist offen)|(?:erkenne|finde|zeige) (?:mir )?(?:die )?fehler)[?.!]?$/iu.test(command))return {kind:'briefing'};
   if(/^(?:wie (?:steht|ist)|was ist|welchen status hat|nächster schritt|status)\b/iu.test(command)&&/(?:\bWG-\d+\b|(?:dies|diesem|aktuellen|geöffneten) (?:auftrag|vorgang))/iu.test(command))return {kind:'order_status'};
+  const callback=/^(?:bitte\s+)?erinner(?:e)?\s+mich\s+(.+)$/iu.exec(command);
+  if(callback&&/rückruf|zurück(?:zu)?rufen|anzurufen/iu.test(callback[1])){
+    const hours=['null','eins','zwei','drei','vier','fünf','sechs','sieben','acht','neun','zehn','elf','zwölf','dreizehn','vierzehn','fünfzehn','sechzehn','siebzehn','achtzehn','neunzehn','zwanzig','einundzwanzig','zweiundzwanzig','dreiundzwanzig'];
+    const when=callback[1].replace(/\bum (\p{L}+)(?=\s|[.!?]|$)/iu,(all,h)=>hours.includes(h.toLowerCase())?'um '+hours.indexOf(h.toLowerCase()):all)
+      .replace(/(?:an (?:den|einen|meinen) )?rückruf|(?:daran[, ]*)?(?:zurückzurufen|anzurufen)/giu,'').replace(/[.!?]$/u,'').trim();
+    return {kind:'task',command:'Erinnerung: Rückruf '+explicitWeekday(when,now)};
+  }
   const task=/^(aufgabe|todo|to-do|erinnerung)\b\s*:?\s*/iu.exec(command);
   if(task)return {kind:'task',command:task[1]+': '+explicitWeekday(command.slice(task[0].length),now)};
   const natural=/^(?:bitte\s+)?(?:trag(?:e)?(?:\s+mir)?|erstell(?:e)?(?:\s+mir)?|leg(?:e)?(?:\s+mir)?)\s+((?:für\s+\p{L}+\s+)?)(?:eine?\s+)?aufgabe(?:\s+ein|\s+an)?(?=\s|:|$)\s*:?\s*(.*)$/iu.exec(command);

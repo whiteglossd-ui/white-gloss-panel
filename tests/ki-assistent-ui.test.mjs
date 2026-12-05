@@ -188,19 +188,20 @@ test('Mira listens after her answer, resolves a follow-up, and releases the micr
   const win=f.dom.window,spoken=[],microphones=[];
   win.SpeechSynthesisUtterance=class{constructor(text){this.text=text;}};
   win.speechSynthesis={cancel(){},getVoices:()=>[{name:'Stefan',lang:'de-DE',default:true},{name:'Microsoft Katja',lang:'de-DE',voiceURI:'katja'}],speak(turn){spoken.push(turn);}};
-  win.SpeechRecognition=class{start(){microphones.push(this);}abort(){this.aborted=true;this.onend();}};
+  win.SpeechRecognition=class{start(){microphones.push(this);}abort(){this.aborted=true;this.onend?.();}};
   const answer=(mic,text)=>{mic.onresult({resultIndex:0,results:[{0:{transcript:text},isFinal:true}]});mic.onend();};
   f.handle.open();f.doc.querySelector('[data-ki-talk]').click();
   assert.equal(spoken[0].voice.name,'Microsoft Katja');
   f.doc.querySelector('[data-ki-mic]').click();await settle();
   spoken[0].onend();await settle();assert.equal(microphones.length,1);
   answer(microphones[0],'Was passiert nach einer Anfrage?');await settle();
-  spoken.at(-1).onend();await settle();assert.equal(microphones.length,2);
-  answer(microphones[1],'Und danach?');await settle();
+  assert.equal(microphones.at(-1).continuous,true);const monitor=microphones.at(-1);
+  spoken.at(-1).onend();await settle();assert.equal(monitor.aborted,true);assert.equal(microphones.length,3);
+  answer(microphones.at(-1),'Und danach?');await settle();
   const plans=f.calls.filter(c=>c.url.endsWith('/plan'));
   assert.deepEqual(plans[1].body.history,[{user:'Was passiert nach einer Anfrage?',answer:'Prüfe zuerst die Anfrage.'}]);
   spoken.at(-1).onend();await settle();
-  f.handle.close();assert.equal(microphones[2].aborted,true);
+  f.handle.close();assert.equal(microphones.at(-1).aborted,true);
   await command(f,'Guten Morgen');assert.equal(f.calls.at(-1).body.history,undefined);
 });
 
