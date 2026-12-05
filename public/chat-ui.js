@@ -51,7 +51,7 @@ async function decodeImage(file){
   const image=document.createElement('img');image.src=String(dataURL);await image.decode();
   return {width:image.naturalWidth,height:image.naturalHeight,source:image};
 }
-async function prepareFile(file){
+export function chatFileType(file){
   // Mobile pickers can omit the MIME type. The server verifies every uploaded file signature.
   let type=(file.type||'').toLowerCase();
   if(!type||type==='application/octet-stream'){
@@ -59,6 +59,10 @@ async function prepareFile(file){
     const byExtension={pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',heic:'image/heic',heif:'image/heif',gif:'image/gif',avif:'image/avif',mp4:'video/mp4',mov:'video/quicktime'};
     if(Object.hasOwn(byExtension,extension))type=byExtension[extension];
   }
+  return type;
+}
+async function prepareFile(file){
+  const type=chatFileType(file);
   if(type.startsWith('image/')){
     try{
       const bitmap=await decodeImage(file),source=bitmap.source??bitmap;

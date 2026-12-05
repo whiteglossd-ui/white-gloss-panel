@@ -153,15 +153,15 @@ test('explicit email goes to the unique named customer without another click',as
   assert.equal(f.calls[1].body.to,'sabine@example.invalid');
 });
 
-test('chat dictation appends speech to the editable message and releases the microphone',async t=>{
+test('chat dictation recovers from a busy microphone, appends speech to the editable message and releases the microphone',async t=>{
   const dom=new JSDOM(voiceButton+'<textarea maxlength="4000">Hallo</textarea>'),w=dom.window;
   t.after(()=>w.close());
-  let released=0;
+  let released=0,starts=0;
   Object.defineProperty(w.navigator,'mediaDevices',{value:{getUserMedia:async()=>({getTracks:()=>[{stop:()=>released++}]})}});
   w.MediaRecorder=class{
     state='inactive';
     static isTypeSupported(type){return type==='audio/webm';}
-    start(){this.state='recording';}
+    start(){if(++starts===1)throw Error('Mikrofon belegt');this.state='recording';}
     stop(){
       this.state='inactive';
       this.ondataavailable({data:new w.Blob(['synthetic'],{type:'audio/webm'})});
@@ -176,8 +176,9 @@ test('chat dictation appends speech to the editable message and releases the mic
   });
   const button=w.document.querySelector('button'),textarea=w.document.querySelector('textarea');
   const dispose=mountChatVoice(button,textarea,{report:()=>{}});t.after(dispose);
+  button.click();await settle();assert.equal(button.getAttribute('aria-pressed'),'false');assert.equal(released,1);
   button.click();await settle();assert.equal(button.getAttribute('aria-pressed'),'true');
   button.click();await settle();
   assert.equal(textarea.value,'Hallo der Wagen ist fertig.');
-  assert.equal(released,1);assert.deepEqual(calls,['/api/ki-assistent','/api/ki-assistent/transcribe']);
+  assert.equal(released,2);assert.deepEqual(calls,['/api/ki-assistent','/api/ki-assistent','/api/ki-assistent/transcribe']);
 });
