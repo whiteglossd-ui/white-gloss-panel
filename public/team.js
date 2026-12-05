@@ -32,6 +32,8 @@ if(work){
   let token=new URLSearchParams(location.hash.slice(1)).get('einrichten'),who,active='',next=null,sequence=0;
   if(token)history.replaceState(null,'',location.pathname);
   function login(){
+    document.querySelector('#team-title').textContent='Mitarbeiterzugang';
+    document.querySelector('#team-login-back').hidden=false;
     work.innerHTML='<form class="card formsection"><label>E-Mail-Adresse<input type="email" name="email" maxlength="180" autocomplete="username" required></label><label>'+ (token?'Neues Passwort (mindestens 15 Zeichen)':'Passwort')+'<input type="password" name="password" autocomplete="'+(token?'new-password':'current-password')+'" minlength="'+(token?15:1)+'" maxlength="128" required></label><button class="primary">'+(token?'Zugang einrichten':'Anmelden')+'</button></form>';
   }
   async function show(module,append=false){
@@ -48,6 +50,8 @@ if(work){
   }
   async function session(){
     who=await api('/api/team-work/session');
+    document.querySelector('#team-title').textContent='Arbeitsbereich';
+    document.querySelector('#team-login-back').hidden=true;
     const allowed=Object.keys(modules).filter(m=>who.permissions.includes(m+'.read'));
     work.innerHTML='<header><strong>'+escape(who.email)+'</strong> <button data-logout>Abmelden</button></header><nav aria-label="Arbeitsbereiche">'+allowed.map(m=>'<button data-module="'+m+'">'+modules[m]+'</button>').join('')+'</nav><div data-list></div><button hidden data-more>Weitere laden</button>';
     if(allowed.length)await show(allowed[0]);else status.textContent='Noch keine Bereiche freigegeben.';

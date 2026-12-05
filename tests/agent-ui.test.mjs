@@ -30,8 +30,8 @@ test('settings adds Hermes alongside existing assistant without nesting settings
   assert.match(source,/import\s*\{mountAgent\}\s*from '\.\/agent\.js'/);
   assert.match(source,/mountAgent\(\$\('#agent-root'\),\{synthetic\}\)/);
   assert.match(source,/mountAssistantSettings\(\$\('#assistant-settings'\),\{synthetic\}\)/);
-  const settingsFunction=source.slice(source.indexOf('function settingsPage()')).split(/\n(?:async )?function /,1)[0];
-  const render=new Function('location','state','heading','notice','input','esc',settingsFunction+';return settingsPage();');
+  const settingsFunction=source.slice(source.indexOf('function settingsPage(')).split(/\n(?:async )?function /,1)[0];
+  const render=new Function('location','state','heading','notice','input','esc',settingsFunction+';return settingsPage(\'\');');
   const page=hash=>{
     const html=render({hash},{settings:{standaloneAuth:true},integrations:{}},()=>'',()=>'',(label,name)=>'<input name="'+name+'">',String);
     const dom=new JSDOM(html);t.after(()=>dom.window.close());return dom.window.document;

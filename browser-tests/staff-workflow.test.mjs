@@ -53,8 +53,12 @@ test('mobile settings opens a single integration and keeps secondary inbox contr
   await directory.getByRole('link',{name:'KI',exact:true}).waitFor();
   assert.ok((await directory.getByRole('link').allTextContents()).every(name=>/^\S+$/.test(name)));
   assert.equal(await page.locator('#settingsform').count(),0);
+  assert.deepEqual(await page.locator('#content h1').allTextContents(),['Einstellungen']);
+  assert.equal(await page.locator('#content .section-back').count(),1);
   await directory.getByRole('link',{name:'KI',exact:true}).click();
   await page.locator('#assistant-settings-form').waitFor();
+  assert.equal(await page.locator('#content .section-back').count(),0);
+  assert.equal(await page.locator('#content .settings-back').count(),1);
   assert.equal(await page.locator('#whatsapp-settings-form').count(),0);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
   await page.getByRole('link',{name:'‹ Zurück'}).click();await directory.waitFor();
