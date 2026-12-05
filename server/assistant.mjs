@@ -124,13 +124,13 @@ async function saveSettings(env,input){
     .bind(apiKey,model,input.dataApproved===true?1:0,changed?null:old.verified_at,at,target.provider,target.stored).run();
   return {ok:true,message:'KI-Verbindung geschützt gespeichert. Bitte Verbindung prüfen, bevor Inhalte analysiert werden.'};
 }
-async function check(env){
+export async function checkAssistant(env,{diagnostic=false}={}){
   const {row,config}=await assistantCredentials(env),at=new Date().toISOString();let error=null;
   try{
     if(env.ASSISTANT_ADAPTERS?.check)await env.ASSISTANT_ADAPTERS.check(config);
     else{const result=await fetch(config.base+'/models'+(config.mode==='responses'?'/'+encodeURIComponent(row.model):''),{headers:{Authorization:'Bearer '+config.apiKey},redirect:'manual',signal:AbortSignal.timeout(15000)});need(![301,302,303,307,308].includes(result.status),'Weiterleitung der KI-Adresse ist nicht erlaubt.',502);need(result.ok,'KI-Verbindung fehlgeschlagen: HTTP '+result.status,502);void result.body?.cancel().catch(()=>{});}
   }catch(cause){error=cause instanceof AppError?cause.message:'KI-Dienst ist nicht erreichbar. Die Verbindung wurde nicht bestätigt.';}
-  await env.DB.prepare('UPDATE assistant_settings SET verified_at=?,last_error=?,updated_at=? WHERE id=1').bind(error?null:at,error,at).run();need(!error,error,502);
+  if(!diagnostic)await env.DB.prepare('UPDATE assistant_settings SET verified_at=?,last_error=?,updated_at=? WHERE id=1').bind(error?null:at,error,at).run();need(!error,error,502);
   return {ok:true,message:'KI-Modell erfolgreich lesend geprüft. Es wurden keine Inhalte zur Analyse übertragen.'};
 }
 function validateResult(kind,value){
@@ -187,7 +187,7 @@ export async function handleAssistant(env,request,isOwner){
   const url=new URL(request.url),path=url.pathname;if(path!==ROOT&&!path.startsWith(ROOT+'/'))return null;need(isOwner,'Nur für den Betreiber vorgesehen.',403);
   if(request.method==='GET'&&path===ROOT){const source=text(url.searchParams.get('source'),100),synthetic=url.searchParams.get('test')==='true'?1:0,settings=await env.DB.prepare('SELECT * FROM assistant_settings WHERE id=1').first();const rows=source?(await env.DB.prepare('SELECT * FROM assistant_suggestions WHERE source_id=? AND synthetic=? ORDER BY created_at DESC LIMIT 20').bind(source,synthetic).all()).results:(await env.DB.prepare('SELECT * FROM assistant_suggestions WHERE synthetic=? ORDER BY created_at DESC LIMIT 50').bind(synthetic).all()).results;return response({settings:publicSettings(settings),suggestions:rows.map(suggestionView)});}
   if(request.method==='POST'&&path===ROOT+'/settings')return response(await saveSettings(env,await bodyJSON(request)));
-  if(request.method==='POST'&&path===ROOT+'/check'){await bodyJSON(request);return response(await check(env));}
+  if(request.method==='POST'&&path===ROOT+'/check'){await bodyJSON(request);return response(await checkAssistant(env));}
   if(request.method==='POST'&&path===ROOT+'/rewrite')return response(await rewriteText(env,await bodyJSON(request),url.searchParams.get('test')==='true'));
   if(request.method==='POST'&&path===ROOT+'/analyze')return response(await analyze(env,await bodyJSON(request),url.searchParams.get('test')==='true'));
   return response({error:'Funktion nicht gefunden.'},404);

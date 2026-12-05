@@ -131,7 +131,7 @@ async function saveSettings(env,input){
     .bind(phoneNumberId,graphVersion,values.accessToken,values.appSecret,values.verifyToken,new Date().toISOString()).run();
   return {ok:true,message:changed?'WhatsApp-Zugang geschützt gespeichert. Bitte Verbindung lesend prüfen und den Webhook in Meta eintragen.':'Webhook-Einstellungen geschützt gespeichert. Bitte den Webhook in Meta eintragen.'};
 }
-async function check(env){
+export async function checkWhatsApp(env,{diagnostic=false}={}){
   const {row,accessToken}=await credentials(env,{outbound:true}),at=new Date().toISOString();let result;
   try{
     const config={phoneNumberId:row.phone_number_id,graphVersion:row.graph_version,accessToken};
@@ -143,9 +143,11 @@ async function check(env){
     need(result?.id===row.phone_number_id,'Die bestätigte Phone Number ID stimmt nicht mit der Einstellung überein.',502);
   }catch(error){
     const message=error instanceof AppError?error.message:'WhatsApp-Verbindung ist nicht erreichbar. Die Verbindung wurde nicht bestätigt.';
+    if(diagnostic)throw new AppError(message,502);
     const updated=await env.DB.prepare('UPDATE whatsapp_settings SET verified_at=NULL,verified_name=NULL,display_phone_number=NULL,last_error=?,updated_at=? WHERE id=1 AND '+CONFIG_MATCH).bind(message,at,...configurationValues(row)).run();
     need(updated.meta.changes===1,'WhatsApp-Zugang wurde inzwischen geändert. Bitte die aktuelle Verbindung erneut prüfen.',409);throw error instanceof AppError?error:new AppError(message,502);
   }
+  if(diagnostic)return {ok:true};
   const updated=await env.DB.prepare('UPDATE whatsapp_settings SET verified_at=?,verified_name=?,display_phone_number=?,last_error=NULL,updated_at=? WHERE id=1 AND '+CONFIG_MATCH).bind(at,text(result.verified_name,180)||null,text(result.display_phone_number,80)||null,at,...configurationValues(row)).run();
   need(updated.meta.changes===1,'WhatsApp-Zugang wurde inzwischen geändert. Bitte die aktuelle Verbindung erneut prüfen.',409);
   return {ok:true,message:'WhatsApp Business erfolgreich lesend geprüft. Es wurde keine Nachricht gesendet.'};
@@ -515,7 +517,7 @@ export async function handleWhatsApp(env,request,isOwner){
   }
   if(request.method==='POST'&&path===ROOT+'/read')return response(await markWhatsAppRead(env,Number(synthetic),await bodyJSON(request,24000)));
   if(request.method==='POST'&&path===ROOT+'/settings')return response(await saveSettings(env,await bodyJSON(request)));
-  if(request.method==='POST'&&path===ROOT+'/check'){await bodyJSON(request);need(!synthetic,'Im Testbereich wird keine echte Verbindung abgerufen.',409);return response(await check(env));}
+  if(request.method==='POST'&&path===ROOT+'/check'){await bodyJSON(request);need(!synthetic,'Im Testbereich wird keine echte Verbindung abgerufen.',409);return response(await checkWhatsApp(env));}
   if(request.method==='POST'&&path===ROOT+'/test-send')return response(await sendTest(env,await bodyJSON(request),synthetic));
   if(request.method==='POST'&&(path===ROOT+'/reply'||path===ROOT+'/reopen')){
     const send=path===ROOT+'/reply'?sendWhatsAppReply:sendWhatsAppReopen;

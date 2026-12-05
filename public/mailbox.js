@@ -45,7 +45,18 @@ const FILTERS=[['all','Alle'],['openRequests','Offene Anfragen'],['unread','Unge
 const STYLES=[['short','Kurz'],['friendly','Freundlich'],['professional','Professionell'],['appointment','Termin erfragen'],['question','Rückfrage'],['detailed','Ausführlich']];
 const RUNNING=['Angenommen','Termin verbindlich','In Arbeit'];
 const CLOSED=['Abgelehnt','Storniert','Abgelaufen'];
-const UPLOAD_TYPES={'application/pdf':'PDF','image/jpeg':'JPG','image/png':'PNG','image/webp':'WEBP'};
+const UPLOAD_TYPES={
+  "application/pdf": "PDF",
+  "image/jpeg": "JPG",
+  "image/png": "PNG",
+  "image/webp": "WEBP",
+  "image/heic": "HEIC",
+  "image/heif": "HEIF",
+  "text/plain": "TXT",
+  "text/csv": "CSV",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "DOCX",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "XLSX"
+};
 const NEXT_STEP={'Angenommen':'Termin festlegen','Termin verbindlich':'Annahmeprotokoll erstellen','In Arbeit':'Arbeit abschließen und Rückgabe dokumentieren'};
 
 // Ansicht bleibt beim erneuten Öffnen des Bereichs erhalten (z. B. nach einem geöffneten Auftrag).
@@ -70,7 +81,7 @@ function remembered(synthetic){
   value={section,accountId:null,folder:'INBOX',query:'',filter:'all',sort:'newest',openId:null,images:new Set(),hiddenImages:new Set(),noteQuery:'',noteFilter:'all',orderQuery:'',calendarDay:null,taskView:'open'};memory.set(synthetic,value);return value;
 }
 
-export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],markSaved=()=>{},openMessageId=null,openSettings=false,layer=()=>{}}={}){
+export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],markSaved=()=>{},openMessageId=null,initialDraft=null,openSettings=false,layer=()=>{}}={}){
   if(!root)return;
   const ui=remembered(synthetic);
   if(openMessageId){ui.accountId=null;ui.category=null;ui.section='mail';ui.folder='all';ui.query='';ui.filter='all';ui.openId=openMessageId;}
@@ -423,9 +434,9 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
         <label class="cc-field cc-order-field"><span>Auftrag</span><select name="orderId"><option value="">Ohne Zuordnung (optional)</option>${allOrders().map(o=>`<option value="${esc(o.id)}" ${o.id===compose.orderId?'selected':''}>${esc(o.wg)} · ${esc(o.source?.name||'Ohne Namen')}</option>`).join('')}</select></label>
         <datalist id="cc-contacts">${contacts.map(([address,name])=>`<option value="${esc(address)}">${esc(name||'')}</option>`).join('')}</datalist>
       </div>
+      <div class="cc-compose-attachments" data-region="compose-attachments"></div>
       <div class="cc-toolbar" role="toolbar" aria-label="Formatierung">${[['bold','bold','Fett'],['italic','italic','Kursiv'],['underline','underline','Unterstrichen'],['insertUnorderedList','list','Aufzählung'],['insertOrderedList','olist','Nummerierung'],['quote','quote','Zitat'],['link','link','Link einfügen'],['removeFormat','clear','Formatierung entfernen']].map(([command,iconName,label])=>`<button type="button" class="cc-icon-btn" data-format="${command}" aria-label="${label}" title="${label}">${icon(iconName)}</button>`).join('')}</div>
       <div class="cc-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Nachricht" data-compose-editor spellcheck="true">${compose.html||'<p><br></p>'}</div>
-      <div class="cc-compose-attachments" data-region="compose-attachments"></div>
       <div class="cc-compose-tools"><button type="button" class="smallbtn" data-compose-local-reply title="Lokale Antwortvorlage">${icon('draft')}<span>Antwortvorlage</span></button>
         <details class="cc-compose-assistant" data-compose-assistant><summary>${icon('chat')}<span>Text verbessern</span><small>KI</small></summary><div data-compose-assistant-content></div></details>
       </div>
@@ -444,7 +455,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
   function drawComposeAttachments(){
     const element=region('compose-attachments');if(!element||!compose)return;const used=compose.attachments.reduce((sum,item)=>sum+Number(item.size??0),0);
     element.innerHTML=`${compose.attachments.length?`<div class="cc-attach-list">${compose.attachments.map(item=>`<span class="cc-attach-chip ${item.pending?'pending':''}"><span class="cc-file-icon ${item.mime==='application/pdf'?'pdf':'img'}">${esc(UPLOAD_TYPES[item.mime]??'DATEI')}</span><span><strong title="${esc(item.filename)}">${esc(item.filename)}</strong><small>${item.pending?'Wird hochgeladen …':esc(size(item.size))}</small></span>${item.pending?'':`<button type="button" class="cc-icon-btn" data-compose-remove="${esc(item.id)}" aria-label="Anhang ${esc(item.filename)} entfernen">${icon('close')}</button>`}</span>`).join('')}</div>`:''}
-      <div class="cc-attach-row"><label class="smallbtn button cc-attach-add">Fotos auswählen<input type="file" multiple accept="image/jpeg,image/png,image/webp" data-compose-photos class="visually-hidden"></label><label class="smallbtn button cc-attach-add">${icon('clip')}Datei anhängen<input type="file" multiple accept="application/pdf,image/jpeg,image/png,image/webp" data-compose-file class="visually-hidden"></label><details class="cc-attach-info"><summary>${compose.attachments.length?plural(compose.attachments.length,'Anhang','Anhänge')+' · '+size(used):'Dateiformate & Größe'}</summary><small>PDF, JPG, PNG, WebP · max. 12 MB je Datei · ${size(used)} von 15 MB</small></details></div>`;
+      <div class="cc-attach-row"><label class="smallbtn button cc-attach-add">Foto anhängen<input type="file" multiple accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" data-compose-photos class="visually-hidden"></label><label class="smallbtn button cc-attach-add">${icon('clip')}Dokument anhängen<input type="file" multiple accept=".pdf,.docx,.xlsx,.csv,.txt" data-compose-file class="visually-hidden"></label><details class="cc-attach-info"><summary>${compose.attachments.length?plural(compose.attachments.length,'Anhang','Anhänge')+' · '+size(used):'Dateiformate & Größe'}</summary><small>Fotos, PDF, Word, Excel, CSV und Text · max. 12 MB je Datei · ${size(used)} von 15 MB</small></details></div>`;
   }
   function drawComposeFoot(canSend=!synthetic&&Boolean(composeAccount()?.smtpVerifiedAt)){
     const element=region('compose-foot');if(!element||!compose)return;
@@ -465,8 +476,8 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     const session=compose;if(!session)return;
     for(const file of files){
       if(compose!==session)return;
-      const type=String(file.type||'').toLowerCase(),used=compose.attachments.reduce((sum,item)=>sum+Number(item.size??0),0);
-      if(!UPLOAD_TYPES[type]){message(`„${file.name}“: nur PDF, JPG, PNG oder WebP möglich.`,true);continue;}
+      const type=(UPLOAD_TYPES[file.type]?file.type:Object.keys(UPLOAD_TYPES).find(mime=>UPLOAD_TYPES[mime].toLowerCase()===file.name.split('.').pop().toLowerCase().replace(/^jpeg$/,'jpg'))),used=compose.attachments.reduce((sum,item)=>sum+Number(item.size??0),0);
+      if(!UPLOAD_TYPES[type]){message(`„${file.name}“: Dateiformat nicht unterstützt.`,true);continue;}
       if(file.size>(data?.limits?.attachmentBytes??12*1024*1024)){message(`„${file.name}“ ist größer als 12 MB.`,true);continue;}
       if(used+file.size>(data?.limits?.totalBytes??15*1024*1024)){message('Anhänge dürfen zusammen höchstens 15 MB groß sein.',true);continue;}
       if(compose.attachments.length>=(data?.limits?.files??10)){message('Höchstens 10 Anhänge pro E-Mail.',true);break;}
@@ -722,7 +733,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
 
   root.innerHTML='<div class="cc-boot card"><span></span><span></span><span></span><p>Communication Center wird geladen …</p></div>';
   const taskAlarms=mountTaskAlarms(root,{tasks:()=>data?.tasks??[],notify:message,synthetic});
-  load().then(()=>{if(openSettings){settingsAccountId=ui.accountId??accounts()[0]?.id??null;settingsOpen=true;}drawAll();taskAlarms.check();if(ui.section==='mail'&&ui.openId)openMessage(ui.openId);}).catch(error=>{root.innerHTML=`<div class="cc-boot card">${empty('Communication Center nicht erreichbar',error.message,'spam','<button type="button" class="smallbtn" data-cc-reload>Erneut versuchen</button>')}</div>`;root.querySelector('[data-cc-reload]')?.addEventListener('click',()=>mountMailbox(root,{synthetic,toast,orders,markSaved,openMessageId,layer}),{once:true});});
+  load().then(()=>{if(openSettings){settingsAccountId=ui.accountId??accounts()[0]?.id??null;settingsOpen=true;}drawAll();if(initialDraft){openCompose(initialDraft);markComposeDirty();}taskAlarms.check();if(ui.section==='mail'&&ui.openId)openMessage(ui.openId);}).catch(error=>{root.innerHTML=`<div class="cc-boot card">${empty('Communication Center nicht erreichbar',error.message,'spam','<button type="button" class="smallbtn" data-cc-reload>Erneut versuchen</button>')}</div>`;root.querySelector('[data-cc-reload]')?.addEventListener('click',()=>mountMailbox(root,{synthetic,toast,orders,markSaved,openMessageId,initialDraft,layer}),{once:true});});
   const dispose=()=>taskAlarms.dispose();
   dispose.refreshData=async canRender=>{
     const ready=()=>root.isConnected&&canRender()&&!busy&&!compose&&!settingsOpen&&!railOpen&&!selectMode&&!confirmDelete&&!loadingMore;

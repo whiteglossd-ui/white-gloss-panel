@@ -157,3 +157,20 @@ test('offer previews isolate owner and test area and never release an offer or s
   assert.deepEqual(await f.env.DB.prepare('SELECT * FROM orders ORDER BY id').all(),before);
   assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM mail_deliveries').first()).n,0);
 });
+
+test('secretary checks access, reports evidence and respects the document policy',async t=>{
+  const f=await fixture(t);
+  for(const name of ['briefing','documents','connections']){
+    assert.equal((await f.call('/api/ki-assistent/'+name,{}, {role:'customer'})).status,403);
+    const res=await f.call('/api/ki-assistent/'+name,{});
+    assert.equal(res.status,200,name);
+    const result=await res.json();assert.ok(result.reply);
+    if(name==='documents')assert.match(result.reply,/ausgeschaltet/);
+    if(name==='connections'){
+      assert.equal(result.rows.find(row=>row.label==='Nachrichten').state,'ok');
+      assert.equal(result.rows.find(row=>row.label==='WhatsApp').state,'missing');
+    }
+    assert.equal((await f.call('/api/ki-assistent/'+name+'?test=true',{})).status,409);
+  }
+  assert.equal(f.requests.length,0);
+});

@@ -31,7 +31,7 @@ export function renderUnifiedInboxList(items,{query='',filter='all',active=''}={
 }
 
 export function mountUnifiedInbox(root,{synthetic=false,threadId=null,conversationKey=null,toast}={}){
-  root.innerHTML=`<section class="unified-inbox"><header class="unified-inbox-header"><h1>Nachrichten</h1><div class="actions"><a class="smallbtn" href="#notifications">Benachrichtigungen</a><button class="smallbtn" type="button" data-unified-refresh>Aktualisieren</button></div></header>
+  root.innerHTML=`<section class="unified-inbox"><header class="unified-inbox-header"><h1>Nachrichten</h1><details class="inbox-tools"><summary aria-label="Weitere Optionen">•••</summary><div><a class="smallbtn" href="#notifications">Benachrichtigungen</a><button class="smallbtn" type="button" data-unified-refresh>Aktualisieren</button></div></details></header>
     <div class="messages-workspace"><aside class="messages-overview" aria-label="Unterhaltungen">
     <div class="unified-inbox-controls"><label><span class="visually-hidden">Unterhaltungen durchsuchen</span><input type="search" data-unified-search placeholder="Name oder Nachricht suchen"></label><label><span class="visually-hidden">Nachrichten filtern</span><select data-unified-filter><option value="all">Alle Nachrichten</option><option value="unread">Ungelesen</option></select></label></div>
     <p class="unified-inbox-status" data-unified-status role="status" aria-live="polite">Unterhaltungen werden geladen …</p><div data-unified-list></div></aside>

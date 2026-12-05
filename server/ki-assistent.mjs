@@ -1,9 +1,6 @@
-// KI-Assistent im Betreiber-Panel: Sprach- oder Texteingabe -> Entwurf.
-// Grundsatz: Der Assistent sendet nie selbst. Er liefert nur einen Vorschlag
-// (Kanal, Kunde, Text). Versendet wird ausschließlich über die bestehenden
-// Versandwege, nachdem der Betreiber auf der Entwurfskarte „Senden“ tippt.
-// An den KI-Anbieter geht nur der Befehl selbst; Kundendaten werden lokal im
-// Panel zugeordnet und nicht übertragen.
+import {panelConnections} from './panel-connections.mjs';
+import {organizePendingDocuments,documentOrganizationStatus} from './document-organization.mjs';
+import {overviewWork} from './overview-work.mjs';
 import {protect,unprotect,getOrder} from '../src/worker.mjs';
 import {AppError,need,text} from '../src/domain.mjs';
 import {searchCustomers,phoneKey,emailKey,vehicleTitle} from '../src/customers.mjs';
@@ -20,7 +17,7 @@ export const AUDIO_LIMIT=10*1024*1024;
 const AUDIO_TYPES={'audio/webm':'webm','audio/ogg':'ogg','audio/mp4':'mp4','audio/mpeg':'mp3','audio/wav':'wav','audio/x-wav':'wav','audio/x-m4a':'m4a','audio/aac':'aac'};
 // Panelbereiche, die der Assistent öffnen darf (identisch mit dem Panelmenü).
 export const VIEWS=['calendar','overview','orders','customers','inbox','mailbox','care','business','protocols','documents','finance','finance-income','finance-expenses','finance-invoices','finance-receipts','finance-cash','finance-private','finance-bank','finance-advisor','prices','website','services','dilution','trash','system','settings'];
-export const ACTIONS=['whatsapp','email','portal_chat','message','open_customer','navigate','unclear'];
+export const ACTIONS=['whatsapp','email','portal_chat','message','open_customer','navigate','briefing','connections','documents','unclear'];
 
 const response=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const planSchema={type:'object',properties:{
@@ -28,7 +25,11 @@ const planSchema={type:'object',properties:{
   view:{type:'string',enum:[...VIEWS,'']},reply:{type:'string'},question:{type:'string'}
 },required:['action','customer','subject','message','view','reply','question'],additionalProperties:false};
 
-const PROMPT=`Du bist der Assistent im privaten Betreiber-Panel von ${COMPANY.name} (Fahrzeugaufbereitung, Inhaber ${COMPANY.owner}). Du bekommst einen gesprochenen oder getippten Befehl des Betreibers. Wähle genau eine Aktion:
+const PROMPT=`Du bist der Assistent im privaten Betreiber-Panel von ${COMPANY.name} (Fahrzeugaufbereitung, Inhaber ${COMPANY.owner}). Du bekommst einen gesprochenen oder getippten Befehl des Betreibers. Du arbeitest als persönliche CRM-Sekretärin. Der Ablauf im Panel ist Anfrage, Preisprüfung, Angebot, Annahme, Termin, Fahrzeugannahme, Arbeit, Rückgabe und Abrechnung. Unterscheide Angebote von Rechnungen, Belege von Verträgen und Vorgänge von Kunden. Antworte dem Betreiber in natürlichem Deutsch mit „du“. Formuliere Kundenantworten freundlich, konkret und ohne Floskeln. Erfinde keine Termine, Zahlungsstände oder Fehler. Lokale Werkzeuge liefern die tatsächlichen Ergebnisse. Bei eindeutigem Auftrag keine Rückfrage.
+Wähle genau eine Aktion:
+- briefing: Überblick über offene CRM-Arbeit, Fehler, Rückstände oder Handlungsbedarf.
+- connections: Verbindungen und Anbieter im Panel prüfen.
+- documents: auf ausdrücklichen Auftrag Dokumente prüfen, klassifizieren und Vorgängen zuordnen.
 - whatsapp: Nachricht per WhatsApp an einen Kunden.
 - email: E-Mail an einen Kunden.
 - portal_chat: Nachricht im Kundenportal-Chat bzw. Messenger des Panels.
@@ -200,7 +201,7 @@ async function voiceKey(env){
   let apiKey;try{apiKey=await unprotect(env,row.api_key);}catch{throw new AppError('Mistral-Schlüssel kann nicht entschlüsselt werden. Bitte neu speichern.',409);}
   return {row,apiKey};
 }
-async function checkVoice(env){
+export async function checkVoice(env,{diagnostic=false}={}){
   const {row,apiKey}=await voiceKey(env),at=new Date().toISOString();let error=null;
   try{
     let ids;
@@ -215,7 +216,7 @@ async function checkVoice(env){
       throw new AppError('Modell „'+row.model+'“ ist bei Mistral nicht verfügbar.'+(voxtral.length?' Verfügbar: '+voxtral.join(', '):''),502);
     }
   }catch(cause){error=cause instanceof AppError?cause.message:'Mistral ist nicht erreichbar. Die Verbindung wurde nicht bestätigt.';}
-  await env.DB.prepare('UPDATE ki_voice_settings SET verified_at=?,last_error=?,updated_at=? WHERE id=1').bind(error?null:at,error,at).run();need(!error,error,502);
+  if(!diagnostic)await env.DB.prepare('UPDATE ki_voice_settings SET verified_at=?,last_error=?,updated_at=? WHERE id=1').bind(error?null:at,error,at).run();need(!error,error,502);
   return {ok:true,voice:voiceView(await voiceRow(env)),message:'Spracherkennung geprüft. Es wurde keine Aufnahme übertragen.'};
 }
 async function readAudio(request){
@@ -256,6 +257,31 @@ export async function handleKiAssistent(env,request,isOwner){
   need(isOwner,'Nur für den Betreiber vorgesehen.',403);
   const synthetic=url.searchParams.get('test')==='true';
   if(request.method==='GET'&&path===ROOT)return response(await kiAssistentStatus(env));
+  if(path===ROOT+'/connections'&&['GET','POST'].includes(request.method)){
+    const live=request.method==='POST';
+    if(live){await bodyJSON(request,2000);need(!synthetic,'Live-Prüfung ist im Testbereich deaktiviert.',409);}
+    return response(await panelConnections(env,{live,voiceCheck:()=>checkVoice(env,{diagnostic:true})}));
+  }
+  if(request.method==='POST'&&path===ROOT+'/briefing'){
+    await bodyJSON(request,2000);
+    need(!synthetic,'Das Briefing ist im Livebereich verfügbar.',409);
+    const [work,docs,connections,prices]=await Promise.all([overviewWork(env),documentOrganizationStatus(env),panelConnections(env),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM orders WHERE synthetic=0 AND status='Preise prüfen' AND json_extract(data,'$.trash.deletedAt') IS NULL").first()]);
+    const items=[['Verbindungsfehler',connections.rows.filter(row=>row.state==='error').length],['Offene Preisprüfungen',prices.n],['Fällige Zahlungserinnerungen',work.dunning.length],
+      ['Offene Widerrufe',work.withdrawals.length],['E-Mails mit Zustellproblemen',work.mailProblems.length],
+      ['Dokumente zur Nachsicht im letzten Lauf',docs.lastRun?.review??0],['Zuordnungsfehler im letzten Lauf',docs.lastRun?.failed??0]];
+    const open=items.filter(([,n])=>n>0);
+    return response({reply:open.length?open.map(([label,n])=>label+': '+n).join('. ')+'.':'Preisprüfung, Fälligkeiten und Postausgang sind aktuell. Der letzte Dokumentlauf meldet keine offenen Punkte.'});
+  }
+  if(request.method==='POST'&&path===ROOT+'/documents'){
+    await bodyJSON(request,2000);need(!synthetic,'Automatische Zuordnung ist im Testbereich deaktiviert.',409);
+    const info=await documentOrganizationStatus(env);
+    if(!info.enabled)return response({reply:'Die automatische Zuordnung ist ausgeschaltet. Du kannst sie in der Cloud unter „Alle Dokumente“ freigeben.'});
+    const result=await organizePendingDocuments(env,{limit:8});
+    const reply=!('assigned' in result)?'Die Dokumentprüfung ist zurzeit pausiert.':
+      'Zugeordnet: '+result.assigned+'. Zur Nachsicht: '+result.review+'. Fehler: '+result.failed+'.'+(info.providerState!=='ready'?' Für die KI-Prüfung fehlt eine geprüfte, freigegebene Verbindung.':'');
+    return response({reply});
+  }
   if(request.method==='POST'&&path===ROOT+'/offer-preview')return response(await offerPreviews(env,await bodyJSON(request,2000),synthetic));
   if(request.method==='POST'&&path===ROOT+'/plan')return response(await planCommand(env,await bodyJSON(request),synthetic));
   if(request.method==='POST'&&path===ROOT+'/transcribe')return response(await transcribe(env,request,synthetic));

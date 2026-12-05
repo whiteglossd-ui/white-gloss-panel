@@ -663,3 +663,20 @@ body{font-family:var(--font-ui);letter-spacing:.005em}
 button.cc-photo{padding:0;cursor:pointer}
 @media(max-width:760px){.panel-quick-actions{padding:8px 16px}.panel-quick-actions button{flex:1;min-width:0;font-size:14px}}
 @media(min-width:761px){.order-table tbody td:nth-child(4){white-space:normal;max-width:40ch;overflow-wrap:anywhere}}
+
+html[data-area="operator"] .content:has(.settings-screen,.unified-inbox,.cc-shell){width:100%;max-width:none;min-width:0}
+.settings-list{display:grid;border-top:1px solid var(--line)}
+.settings-list a,.connection-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;padding:8px 4px;border-bottom:1px solid var(--line);color:var(--text);text-decoration:none}
+.settings-list a::after{content:'›';color:var(--muted)}
+.settings-list a:hover,.settings-list a:focus-visible{background:var(--surface)}
+.settings-back{display:inline-flex;align-items:center;min-height:44px;color:var(--muted)}
+.settings-screen :is(input,textarea,select){max-width:100%}
+.inbox-tools{position:relative;margin-left:auto}
+.inbox-tools summary{display:grid;place-items:center;min-width:44px;min-height:44px;cursor:pointer;list-style:none}
+.inbox-tools[open]>div{position:absolute;z-index:5;right:0;display:grid;min-width:max-content;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.cc-attach-list{max-height:12vh;overflow:auto}
+@media(max-width:760px){
+ html[data-area="operator"] .content .unified-inbox .unified-inbox-header{display:flex;flex-direction:row;align-items:center;justify-content:space-between;margin:0;padding:4px 0}
+ .settings-screen .heading{margin-bottom:8px}
+ .cc-compose-attachments .cc-attach-row{gap:4px}
+}

@@ -226,7 +226,7 @@ function accountsOf(organization) {
     }));
 }
 // Lesende Kontoprüfung. Kontostände werden weder gespeichert noch angezeigt.
-export async function qontoCheck(env) {
+export async function qontoCheck(env,{diagnostic=false}={}) {
   await qontoSchema(env);
   const config = await configuration(env, ["qontoKey"]);
   const data = await qontoJSON(config, "/v2/organization");
@@ -243,6 +243,7 @@ export async function qontoCheck(env) {
   );
   const accounts = accountsOf(organization);
   need(accounts.length > 0, "Kein aktives Qonto-Konto mit IBAN gefunden.", 409);
+  if(diagnostic)return {message:'Qonto-Konto geprüft.'};
   const current = await configuration(env, ["qontoKey"]);
   need(
     current.qontoKey === config.qontoKey && current.qontoLogin === config.qontoLogin,

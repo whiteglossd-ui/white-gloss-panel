@@ -119,12 +119,13 @@ test('closing while the microphone permission is pending releases the microphone
   assert.equal(started,0,'no recording after close');assert.equal(stopped.length,1,'microphone track stopped');
 });
 
-test('task command hands off locally without a provider request or an automatic save',async t=>{
+test('clear task commands save directly without a provider request',async t=>{
   const opened=[];
   const f=fixture(t,{openTask:(command,close)=>{opened.push(command);close();}});
   await command(f,'Aufgabe: morgen Material bestellen');
-  assert.deepEqual(opened,['Aufgabe: morgen Material bestellen']);
-  assert.deepEqual(f.calls,[]);
+  assert.deepEqual(opened,[]);
+  assert.deepEqual(f.calls.map(c=>c.url),['/api/mailbox/task']);
+  assert.match(f.calls[0].body.title,/Material bestellen/);
 });
 test('offer preview does not open or modify anything until a specific request is chosen',async t=>{
   const opened=[];
@@ -142,4 +143,11 @@ test('offer preview does not open or modify anything until a specific request is
   const second=f.doc.querySelectorAll('details')[1];second.open=true;
   second.querySelector('[data-ki-price]').click();assert.deepEqual(opened,['2']);
   assert.equal(f.calls.length,1);
+});
+
+test('explicit email goes to the unique named customer without another click',async t=>{
+  const f=fixture(t,{planResult:{plan:{action:'email',subject:'Abholung',message:'Ihr Wagen ist bereit.',reply:''},candidates:[candidate()]}});
+  await command(f,'Sende E-Mail an Sabine Müller: Ihr Wagen ist bereit.');
+  assert.deepEqual(f.calls.map(c=>c.url),['/api/ki-assistent/plan','/api/mailbox/send']);
+  assert.equal(f.calls[1].body.to,'sabine@example.invalid');
 });
