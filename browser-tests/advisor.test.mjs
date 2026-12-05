@@ -38,7 +38,13 @@ for(const viewport of [{width:1366,height:850},{width:390,height:844}])test(`acc
   assert.equal(await page.getByRole('button',{name:'Zugänge verwalten',exact:true}).count(),0);
   await page.getByRole('link',{name:'Original öffnen'}).click();
   const preview=page.getByRole('dialog',{name:'Dokumentvorschau'});
-  await preview.locator('canvas').waitFor();assert.ok(await preview.getByRole('link',{name:'Original herunterladen'}).isVisible());
+  try{await preview.locator('canvas').waitFor({timeout:15000});}
+  catch(error){
+    const status=await page.locator('[data-receipt-status],[data-file-error]').allTextContents();
+    const requests=f.requests.filter(r=>/advisor\/document|pdf\.(?:worker\.)?mjs/.test(r.path)).map(r=>[r.path,r.status]);
+    throw Error(JSON.stringify({status,requests,errors:f.errors}),{cause:error});
+  }
+  assert.ok(await preview.getByRole('link',{name:'Original herunterladen'}).isVisible());
   await preview.getByRole('button',{name:'Vorschau schließen'}).click();
   assert.equal(await page.locator('[data-form="proposal"],[data-form="comment"]').count(),0);
   assert.equal(await page.getByRole('button',{name:'Als Zuordnungsentwurf übernehmen'}).count(),0);
