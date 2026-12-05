@@ -4,7 +4,7 @@ const providerLabels={
   ready:'Der gewählte KI-Dienst ist für die Dokumentzuordnung freigegeben.',
   unconfigured:'Für die KI-Zuordnung fehlt der Anbieterzugang.',
   changed:'Der gewählte KI-Anbieter benötigt eine Freigabe für die Dokumentzuordnung.',
-  unverified:'Die KI-Verbindung muss in den Einstellungen geprüft werden.'
+  unverified:'Die KI-Verbindung ist noch ungeprüft.'
 };
 
 export function organizationControls(setup){
@@ -16,7 +16,7 @@ export function organizationControls(setup){
   const categories=(setup.categories??[]).map(value=>`<option>${esc(value)}</option>`).join('');
   return `<details class="document-organization-controls"><summary>Automatische Zuordnung · ${setup.enabled?(readyLabel[setup.providerState]??'aktiv'):'pausiert'}</summary>
     <p>Der Hintergrundlauf ordnet bestehende und neue Dateien nach Dokumentart und eindeutiger Auftragsnummer zu. Manuelle Zuordnungen haben Vorrang.</p>
-    ${activity}<p>${esc(providerLabels[setup.providerState]??'')} ${setup.providerState==='ready'?'':'<a href="#settings">KI-Einstellungen öffnen</a>'}</p>
+    ${activity}<p>${esc(providerLabels[setup.providerState]??'')} ${setup.providerState==='ready'?'':'<a href="#settings-ki">KI-Verbindung öffnen</a>'}</p>
     <p>${setup.contents?'Für unklare PDFs und Bilder darf die KI das Original einsehen.':'Der KI-Dienst erhält nur Dateiname, Typ und Quelle.'}</p>
     ${setup.synthetic?'':`<button type="button" class="smallbtn" data-org-contents="${setup.contents?'off':'on'}">${setup.contents?'Dateiinhalte sperren':'PDF- und Bildinhalte freigeben'}</button>
     ${setup.providerState==='changed'?'<button type="button" class="smallbtn" data-org-provider>Gewählten KI-Dienst freigeben</button>':''}

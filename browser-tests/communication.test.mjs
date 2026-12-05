@@ -28,7 +28,7 @@ for(const viewport of viewports)test(`communication center layout and mail workf
   await page.goto(origin);await page.locator('#content h1').first().waitFor();
   await page.evaluate(async owner=>{const response=await fetch('/api/mailbox/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:owner,displayName:'White Gloss',imapHost:'imap.example.invalid',imapPort:993,imapSecure:true,smtpHost:'smtp.example.invalid',smtpPort:465,smtpSecure:true,username:owner,password:'synthetic-browser-secret'})});if(!response.ok)throw Error(await response.text());},owner);
   await page.goto(origin+'/#mailbox');await page.locator('.cc-head h1').waitFor();await page.locator('.cc-kpi').first().waitFor();
-  assert.equal((await page.locator('.cc-head h1').textContent()).trim(),'Übersicht');await noOverflow(page,'start view');
+  assert.equal((await page.locator('.cc-head h1').textContent()).trim(),'E-Mail');await noOverflow(page,'start view');
   assert.equal(await page.locator('.cc-rail [data-cc-group="crm"]').evaluate(element=>element.open),false,'CRM starts collapsed');
   // Kennzahlen stehen linksbündig mit gleichem Einzug; auf dem Handy liegt der Kopf in einer Reihe.
   const kpis=await page.locator('.cc-kpi').evaluateAll(cards=>cards.map(card=>{const box=card.getBoundingClientRect();return [...card.children].map(child=>Math.round(child.getBoundingClientRect().left-box.left));}));

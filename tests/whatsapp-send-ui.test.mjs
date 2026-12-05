@@ -93,7 +93,6 @@ test('review inbox names the restricted mode and directs the reviewer to connect
   const settings={...verified,reviewMode:true,reviewRecipient:'+491700000000'},f=await fixture(t,{settings,mount:mountWhatsApp});
   assert.equal(f.$('.whatsapp-status .badge').textContent,'Meta-Prüfzugang');
   assert.match(f.root.textContent,/Nachrichteneingang ist in diesem Prüfzugang deaktiviert/);
-  assert.match(f.$('.whatsapp-conversations .empty-whatsapp').textContent,/Verbindung lesend prüfen/);
-  assert.equal(f.$('.whatsapp-conversations [data-view=settings]').textContent,'Verbindung und Versandtest');
+  assert.equal(f.$('.whatsapp-conversations a[href="#settings-whatsapp"]').textContent,'Testversand öffnen');
   assert.equal(f.root.textContent.includes('Meta-Webhooks'),false);assert.equal(f.root.textContent.includes(settings.reviewRecipient),false);
 });

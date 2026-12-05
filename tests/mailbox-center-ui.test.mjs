@@ -36,8 +36,8 @@ test('communication center covers start view, mail workflow, CRM context, calend
   const type=async(selector,value)=>{const input=$(selector);assert.ok(input,'Feld fehlt: '+selector);input.value=value;input.dispatchEvent(new w.Event('input',{bubbles:true}));await pause(320);await settle();};
 
   // Startseite des Communication Centers
-  assert.ok([...w.document.querySelectorAll('.sidebar [data-view="mailbox"]')].some(item=>/Communication Center/.test(item.textContent)));
-  await click('.sidebar [data-view="mailbox"]');assert.match(text(),/COMMUNICATION CENTER/);assert.match(text(),/Ungelesene E-Mails/);assert.match(text(),/Fahrzeugpflege am Freitag/);
+  assert.ok([...w.document.querySelectorAll('.sidebar [data-view="mailbox"]')].some(item=>item.textContent.startsWith('E-Mail')));
+  await click('.sidebar [data-view="mailbox"]');assert.equal($('#mailbox-root h1').textContent,'E-Mail');assert.match(text(),/Ungelesene E-Mails/);assert.match(text(),/Fahrzeugpflege am Freitag/);
   assert.match($('.cc-kpi').textContent,/Ungelesen\s*2/);assert.ok($('.cc-rail [data-cc-section="orders"]'),'Laufende Aufträge in der linken Navigation');assert.ok($('.cc-rail [data-cc-section="calendar"]'));assert.ok($('.cc-rail [data-mail-notes]'));
   assert.match($('.cc-rail [data-cc-section="orders"]').textContent,/Laufende Aufträge\s*1/);
 

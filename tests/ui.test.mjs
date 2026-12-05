@@ -390,7 +390,7 @@ test('Vor-Ort app: the mixer is directly available with the existing app navigat
   assert.equal(ui.$('[data-dilution-concentrate]').textContent,'90,91 ml');
   assert.equal(ui.$('.vo-dock [aria-current="page"]').getAttribute('href'),'#mischrechner');
   await ui.click('[data-dilution-preset="20"]');assert.equal(ui.$('[data-dilution-water]').textContent,'952,38 ml');
-  await ui.go('#');assert.match(ui.$('.vo-intro').textContent,/Alles für deinen Auftrag/);
+  await ui.go('#');assert.ok(ui.$('.vo-intro a[href="#buchung"]'));
   assert.ok(ui.$('[href="#buchung"]'));assert.ok(ui.$('[href="#mischrechner"]'));
   assert.deepEqual(ui.errors,[]);
 });

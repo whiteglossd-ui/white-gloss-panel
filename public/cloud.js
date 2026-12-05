@@ -25,7 +25,7 @@ const snippet = text => esc(text || '').replace(/\u0002/g, '<mark>').replace(/\u
 export function mountCloud(root, {api, synthetic, toast = () => {}, upload = defaultUpload}) {
   const suffix = synthetic ? 'test=true' : '';
   const q = path => path + (suffix ? (path.includes('?') ? '&' : '?') + suffix : '');
-  root.innerHTML = `<header class="cloud-header"><div><h1 id="cloud-title">Cloud</h1><p class="hint">Deine Firmenablage. Nur du hast Zugriff.</p></div>
+  root.innerHTML = `<header class="cloud-header"><div><h1 id="cloud-title">Cloud</h1></div>
       <div class="cloud-storage" data-cloud-storage aria-live="polite"></div></header>
     <div class="cloud-tabs" role="tablist"><button type="button" role="tab" data-cloud-tab="folders" aria-selected="true">Ordner</button><button type="button" role="tab" data-cloud-tab="all" aria-selected="false">Alle Dokumente</button></div>
     <section data-cloud-panel="folders">
@@ -87,8 +87,8 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
       aiButton.hidden = !s.aiSearch;
       settingsBox.hidden = false;
       const ready = s.providerConfigured && s.providerVerified && s.dataApproved;
-      find('[data-cloud-settings-body]').innerHTML = `<p class="hint">Die KI macht aus deiner Frage passende Suchwörter, z. B. „Wo ist die Kfz-Police?“. <strong>Nur deine Suchfrage</strong> geht an deinen KI-Anbieter, keine Dokumentinhalte. Kosten nur bei Nutzung.</p>
-        ${ready ? '' : '<p class="hint">Zuerst unter Einstellungen die KI-Verbindung einrichten, prüfen und die Übertragung freigeben.</p>'}
+      find('[data-cloud-settings-body]').innerHTML = `<p class="hint"><strong>Nur deine Suchfrage</strong> geht an deinen KI-Anbieter, keine Dokumentinhalte. Kosten nur bei Nutzung.</p>
+        ${ready ? '' : '<p class="hint"><a href="#settings-ki">KI verbinden und freigeben</a></p>'}
         <label class="cloud-switch"><input type="checkbox" data-cloud-ai-toggle ${s.aiSearch ? 'checked' : ''}> KI-Suche einschalten</label>`;
     } catch { settingsBox.hidden = true; }
   }

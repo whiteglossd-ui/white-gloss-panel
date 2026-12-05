@@ -92,7 +92,7 @@ test('messages and communication center show separate unread counts',async t=>{
   await ui.click('.mobile-dock [data-view="inbox"]');assert.equal(ui.$('#unified-inbox-root h1').textContent,'Nachrichten');assert.equal(ui.$('.mobile-dock [data-view="inbox"]').getAttribute('aria-current'),'page');
   assert.equal(ui.$('.unified-inbox-item[href^="#mail="]'),null);assert.ok(ui.$('[data-unified-count]').hidden);
   ui.w.location.hash='#mail='+mail.id;await ui.settle();assert.match(ui.$('.cc-reader').textContent,/Herbstangebot/);
-  await ui.click('.sidebar .nav-primary [data-view="mailbox"]');assert.match(ui.$('#mailbox-root').textContent,/COMMUNICATION CENTER/);
+  await ui.click('.sidebar .nav-primary [data-view="mailbox"]');assert.equal(ui.$('[data-cc-title]').textContent,'Alle E-Mails');
   await ui.click('.cc-rail [data-mail-folder="INBOX"]');await ui.click('.cc-row[data-mail-open]');for(const badge of ui.w.document.querySelectorAll('[data-mail-count]'))assert.equal(badge.hidden,true,'reading clears the count');
   assert.deepEqual(ui.errors,[]);
 });

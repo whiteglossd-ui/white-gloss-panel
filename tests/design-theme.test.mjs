@@ -72,7 +72,7 @@ test('panel top bar has the day/night toggle and no logout button', () => {
   assert.doesNotMatch(top, /data-click="logout"/);
 });
 test('logout lives at the bottom of the side menu', () => {
-  const footer = app.slice(app.indexOf('<footer><strong>White Gloss Detailing'), app.indexOf('</footer>', app.indexOf('<footer><strong>White Gloss Detailing')));
+  const footer = app.slice(app.indexOf('<footer>'), app.indexOf('</footer>', app.indexOf('<footer>')));
   assert.match(footer, /data-click="logout"/);
 });
 test('field app top bar has the toggle', () => {
