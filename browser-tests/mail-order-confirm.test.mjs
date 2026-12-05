@@ -24,7 +24,7 @@ for(const width of [390,1440])test(`inline email reply stays in the conversation
   await env.DB.prepare('INSERT INTO mailbox_accounts(id,email,display_name,imap_host,imap_port,imap_secure,smtp_host,smtp_port,smtp_secure,username,password,smtp_verified_at,updated_at) VALUES(1,?,?,?,?,?,?,?,?,?,?,?,?)').bind(owner,'Synthetic','imap.example.invalid',993,1,'smtp.example.invalid',465,1,owner,await protect(env,'synthetic-password'),at,at).run();
   const raw=Buffer.from(['From: '+customer,'To: '+owner,'Subject: Terminfrage','Message-ID: <incoming@example.invalid>','Content-Type: text/plain; charset=utf-8','','Wann passt die Abholung?'].join('\r\n'));
   await ingestMessage(env,raw,{folder:'INBOX',uid:1,uidValidity:'browser'});
-  const incoming=await env.DB.prepare("SELECT id FROM mailbox_messages WHERE subject='Terminfrage'").first();
+  const incoming=await env.DB.prepare("SELECT id FROM mail_messages WHERE subject='Terminfrage'").first();
   await page.goto(origin+'/#mail='+incoming.id);
   const reply=page.locator('[data-quick-text]');
   await page.locator('[data-jump-reply]').click();
