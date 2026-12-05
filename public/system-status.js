@@ -29,8 +29,8 @@ function mailRows(data){
 }
 export function systemStatusHTML(data,synthetic=false){
   const rejected=(data.websiteInbox??[]).filter(row=>row.validation==='rejected').length;
-  return `<div class="system-page" id="system-status"><div class="heading"><div><h1>System & Status</h1></div><div class="actions"><button type="button" data-click="systemRefresh">Status aktualisieren</button></div></div>
-  <section class="card system-ledger" aria-labelledby="system-connections"><div class="system-ledger-head"><div><h2 id="system-connections">Verbindungen</h2></div><a class="smallbtn" href="#settings-status">Verbindungen prüfen</a></div><div class="system-grid">
+  return `<div class="system-page" id="system-status"><div class="heading"><div><h1>System & Status</h1></div><div class="actions"><button type="button" data-click="systemRefresh" class="refresh-control" aria-label="Status aktualisieren" title="Status aktualisieren"><span aria-hidden="true">↻</span></button></div></div>
+  <section class="card system-ledger" aria-labelledby="system-connections"><div class="system-ledger-head"><div><h2 id="system-connections">Verbindungen</h2></div><a class="smallbtn" href="${data.settings?.standaloneAuth?'#settings-status':'#settings'}">${data.settings?.standaloneAuth?'Verbindungen prüfen':'Anbindungen öffnen'}</a></div><div class="system-grid">
     <article class="system-item" data-probe="hosting" aria-live="polite"><h3>Panel / Hosting</h3>${state('Wird geprüft')}<p>Live-Endpunkt und Release-Nachweis werden gelesen.</p><small>Noch nicht geprüft</small></article>
     <article class="system-item" data-probe="website" aria-live="polite"><h3>white-gloss.de</h3>${state('Wird geprüft')}<p>Öffentliche Website wird aus der Panel-Laufzeit gelesen.</p><small>Noch nicht geprüft</small></article>
     ${integration('website','Website-Anfragen API',data,true)}

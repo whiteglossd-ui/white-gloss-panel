@@ -42,7 +42,7 @@ test('operator saves status notifications, opens mailbox connections and returns
   env.DB.sql.prepare("UPDATE orders SET status='Erledigt',version=version+1 WHERE id=?").run(order.id);await deliverWorkflowMail(env);
   assert.equal(messages.length,1);assert.deepEqual(messages[0].to,[owner]);assert.match(messages[0].text,/Erledigt/);
   await page.getByRole('link',{name:'Postfachverbindungen verwalten'}).click();await page.getByRole('dialog',{name:'Verbindung & Versandprotokoll'}).waitFor();
-  await page.getByRole('link',{name:'Zurück zu den Einstellungen'}).click();await checkbox.waitFor();
+  await page.getByRole('link',{name:'Zurück zu den Postfach-Einstellungen'}).click();await checkbox.waitFor();
   assert.deepEqual(f.errors,[]);
 });
 
