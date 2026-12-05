@@ -42,9 +42,10 @@ Einträge. Testbereich und Live-Bereich bleiben getrennt. Gelöschte Aufträge e
 
 - Die Kennzahl **„Zahlungen · Monat“** zählt die im Panel erfassten, nicht stornierten
   Zahlungen des aktuellen Monats (Europe/Berlin). Vorher war es die Summe aller Zeiten.
-- Der **Arbeitsvorrat** ist nach Dringlichkeit sortiert, nicht mehr nach der letzten Änderung:
-  zuerst Aufträge mit Überfälligem, dann mit Heutigem, danach nach Status. Warten auf den
-  Kunden zählt nicht als eigene Arbeit.
+- **Aufträge nach Status** folgt dem Ablauf von „Preise prüfen“ bis „Erledigt“.
+  Jede Zahl öffnet die Auftragsliste mit diesem Status. „Alle Aufträge“ öffnet die gesamte Liste.
+- Ein offenes Angebot bündelt Frist, ausstehende Unterschrift und Nachfassen in einem Eintrag.
+  Eine fällige Mahnstufe führt direkt zum Zahlungsbereich des Auftrags.
 - Die Handlungszentrale ersetzt drei Einzelblöcke auf der Übersicht: den Hinweis zu offenen
   Unterschriften, den Hinweis zu Kundenwünschen und die kompakte Agenda. Die vollständige
   7-Tage-Agenda bleibt im Kalender.
@@ -79,7 +80,7 @@ Seit 03.11.2026 lässt sich jede fällige Wiedervorlage abhaken. Vorher blieb si
 ## Technik und Tests
 
 - Logik: `public/action-center.mjs` (reine Funktionen, keine Schreibvorgänge)
-- Oberfläche: `public/app.js` (`overview()`, `actionCenterHTML()`, `loadActionExtras()`),
+- Oberfläche: `public/app.js` (`overview()`, `overviewWorkHTML()`, `loadActionExtras()`),
   Darstellung in `public/enterprise.css`
 - Tests: `tests/action-center.test.mjs` (Regeln, Sortierung, Berliner Tagesgrenze,
   Monatssumme), `tests/ui.test.mjs` (Übersicht, Klickziele, Sortierung),

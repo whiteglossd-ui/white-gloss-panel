@@ -87,6 +87,22 @@ for(const width of [1440,1024,805,390,320])test(`compact operator workspace rema
   await f.screenshot('operator-workspace-'+width,{fullPage:true});assert.deepEqual(f.errors,[]);
 });
 
+test('overview keeps available tasks and retries a failed financial read',async t=>{
+  const {page,seedOrder,requests}=await browserFixture(t);
+  await seedOrder({status:'Preise prüfen'});
+  const route='**/api/overview/work';
+  await page.route(route,intercept=>intercept.fulfill({status:503,contentType:'application/json',body:'{}'}));
+  await page.goto(origin);
+  const work=page.locator('#overview-work');
+  await work.getByText(/Daten fehlen für Finanz- und Zustellhinweise/).waitFor();
+  await work.getByRole('button',{name:/Fahrzeugfotos nachfragen/}).waitFor();
+  assert.equal(await work.getByText('Alles erledigt').count(),0);
+  await page.unroute(route);
+  await work.getByRole('button',{name:'Erneut laden'}).click();
+  await work.getByText(/Daten fehlen/).waitFor({state:'detached'});
+  assert.ok(requests.some(call=>call.path==='/api/overview/work'&&call.method==='GET'&&call.status===200));
+});
+
 for(const width of [1440,390,320])test(`calendar workspace stays precise and usable at ${width}px`,async t=>{
   const f=await browserFixture(t,{viewport:{width,height:900}}),{page}=f,today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   await f.seedOrder({status:'Termin verbindlich',appointment:{start:today+'T10:00:00.000Z',end:today+'T13:00:00.000Z',duration:180,delivery:'Kunde bringt',location:'Teststraße 1, Horb',confirmation:{at:new Date().toISOString(),mode:'Test'}}});

@@ -41,7 +41,7 @@ function orderItems(order, now, today, review, dunning) {
   const out = [], status = order.status, closed = CLOSED.includes(status);
   const invoice = order.invoice;
   if (dunning && invoice) {
-    dunning.detail = [invoice.number, money(invoice.totalCents), dunning.detail].filter(Boolean).join(' · ');
+    dunning.detail = [invoice.number, Number.isSafeInteger(invoice.totalCents) && money(invoice.totalCents), dunning.detail].filter(Boolean).join(' · ');
   } else if (invoice?.provider === 'qonto' && invoice.status === 'unpaid' && status !== 'Bezahlt' && validDay(invoice.dueDate) && invoice.dueDate < today) {
     out.push(item(order, 'invoice-overdue', 'overdue', 'payment', 'Rechnung überfällig', `${invoice.number || 'Rechnung'} · ${money(invoice.totalCents)} · fällig seit ${germanDay(invoice.dueDate)}`, invoice.dueDate));
   }

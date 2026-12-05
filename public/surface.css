@@ -165,7 +165,7 @@ body{font-family:var(--font-ui);letter-spacing:.005em}
 .workflow-stages a{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:8px 16px;color:var(--fg);text-decoration:none}
 .workflow-stages li+li,.customer-rows li+li{border-top:1px solid var(--line)}
 .workflow-stages strong,.customer-count{color:var(--muted);font-variant-numeric:tabular-nums}
-.workflow-stages a:hover,.customer-identity:hover,.context-options :is(a,button):hover{background:var(--elevated)}
+.workflow-stages a:hover,.customer-rows .customer-identity:hover,.context-options :is(a,button):hover{background:var(--elevated)}
 .overview-side .overview-payment{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:16px;color:var(--fg);text-decoration:none}
 .overview-payment:hover{border-color:var(--accent)}
 .overview-shell .overview-payment .top{min-height:0}
@@ -371,7 +371,7 @@ body{font-family:var(--font-ui);letter-spacing:.005em}
   html[data-area="operator"] .overview-shell .action-center .card-title{gap:8px;padding:0 0 12px}
   html[data-area="operator"] .overview-shell .action-center .card-title>div{flex:1 0 100%}
   html[data-area="operator"] .overview-shell .action-center .card-title .primary{flex:1 1 auto;justify-content:center;min-height:50px;font-size:17px}
-  html[data-area="operator"] .overview-shell .action-center .context-actions>summary{min-width:50px;min-height:50px}
+  html[data-area="operator"] .workspace[data-screen="overview"] .action-center .context-actions>summary{min-width:50px;min-height:50px}
   html[data-area="operator"] .overview-shell .action-center .card-title .smallbtn{flex:1 1 0;justify-content:center;min-height:50px;border:1px solid var(--line);border-radius:var(--radius-m);background:color-mix(in srgb,var(--fg) 6%,transparent);color:var(--fg)}
   html[data-area="operator"] .action-center .action-summary{gap:8px;padding:0 0 14px;border-bottom:0;background:transparent}
   html[data-area="operator"] .action-center .action-summary span{padding:6px 12px;font-size:13px}

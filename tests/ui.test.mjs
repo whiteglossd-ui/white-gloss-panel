@@ -636,7 +636,7 @@ test('panel: overview shows each task once, monthly payments and the chronologic
   assert.equal(ui.$('[data-filter="Angebot offen"]').getAttribute('aria-pressed'),'true');
   assert.equal(ui.w.document.querySelectorAll('.order-table tbody tr').length,1);assert.match(ui.$('.order-table').textContent,/Ruhig Kunde/);
   await ui.click('.order-table [data-order]');await ui.click('[data-click="back"]');assert.equal(ui.$('[data-filter="Angebot offen"]').getAttribute('aria-pressed'),'true');
-  await ui.click('[data-click="backOverview"]');
+  await ui.click('[data-click="backSection"]');
   await ui.click('.action-center .action-item[data-action-kind="price-check"]');assert.equal(ui.$('#order-tab-price').getAttribute('aria-selected'),'true');assert.match(ui.$('.detail-header').textContent,/Dringend Kunde/);
   await ui.click('[data-click="back"]');assert.ok(ui.$('#action-center'));
   await ui.click('.overview-payment');assert.equal(ui.w.location.hash,'#finance');
