@@ -40,19 +40,20 @@ for(const width of [1440,390,320])test(`assistenz reminder status and separate c
  await row.locator('[data-task-retry]').click();await row.getByText('Geplant',{exact:true}).waitFor();
  const retried=await f.env.DB.prepare('SELECT task_type,due_date,due_time,reminder_state FROM mail_tasks WHERE id=?').bind(task.id).first();assert.deepEqual({...retried},{task_type:'call',due_date:'2035-11-17',due_time:'09:30',reminder_state:'scheduled'});
 
- const sourceIds=await seedCalendars(f.env);await p.goto(origin+'/#calendar');const sources=p.locator('#calendar-sources-root');await sources.locator('[data-calendar-sources]').waitFor();
+ const sourceIds=await seedCalendars(f.env);await p.goto(origin+'/#calendar');const sources=p.locator('#calendar-sources-root');await sources.locator('[data-calendar-events]').waitFor();
  await sources.locator('.calendar-external-event',{hasText:'Familientag'}).waitFor();
- assert.equal(await sources.locator('.calendar-external-event').count(),2);assert.ok(await sources.locator('[data-calendar-connect]').isVisible(),'missing Google read grant is explicitly visible');
+ assert.equal(await sources.locator('.calendar-external-event').count(),2);assert.equal(await sources.locator('[data-calendar-connect]').count(),0);
  const colors=await sources.locator('.calendar-external-event').evaluateAll(events=>events.map(event=>getComputedStyle(event).borderInlineStartColor));assert.notEqual(colors[0],colors[1],'calendar sources have visibly different border colors');
  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'calendar sources fit '+width+'px');
- await sectionScreenshot(p,'#calendar-sources-title','assistenz-kalenderquellen-'+width);
+ await sectionScreenshot(p,'#calendar-events-title','assistenz-kalenderquellen-'+width);
  if(width===320||width===1440)await p.screenshot({path:'test-results/review-assistenz-calendar-'+width+'.jpg',type:'jpeg',quality:68,fullPage:false});
- const family=sources.locator(`[data-calendar-source="${sourceIds[0]}"]`);await family.locator('[name="color"]').selectOption('orange');await family.locator('[name="name"]').fill('Familie privat');await family.locator('[type="submit"]').click();
- await sources.getByText('Kalenderquelle gespeichert.',{exact:true}).waitFor();await sources.locator('.calendar-external-event.calendar-source-color-orange',{hasText:'Familientag'}).waitFor();
- await family.locator('[name="enabled"]').uncheck();await family.locator('[type="submit"]').click();await sources.locator('.calendar-external-event',{hasText:'Familientag'}).waitFor({state:'detached'});
+ await p.goto(origin+'/#settings-kalender');const settings=p.locator('#calendar-settings-sources');await settings.locator('[data-calendar-connect]').waitFor();
+ const family=settings.locator(`[data-calendar-source="${sourceIds[0]}"]`);await family.locator('[name="color"]').selectOption('orange');await family.locator('[name="name"]').fill('Familie privat');await family.locator('[type="submit"]').click();
+ await settings.getByText('Kalenderquelle gespeichert.',{exact:true}).waitFor();await p.goto(origin+'/#calendar');await sources.locator('.calendar-external-event.calendar-source-color-orange',{hasText:'Familientag'}).waitFor();await p.goto(origin+'/#settings-kalender');
+ await family.locator('[name="enabled"]').uncheck();await family.locator('[type="submit"]').click();await settings.getByText('Kalenderquelle gespeichert.',{exact:true}).waitFor();await p.goto(origin+'/#calendar');await sources.locator('[data-calendar-events]').waitFor();assert.equal(await sources.locator('.calendar-external-event',{hasText:'Familientag'}).count(),0);
  assert.equal(await sources.locator('.calendar-external-event').count(),1,'hiding a private source changes only the additional calendar view');
  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM orders').first()).n,0,'calendar display changes create no customer orders');
- await sources.locator('.calendar-familywall summary').click();assert.equal(await sources.locator('.calendar-familywall a').getAttribute('href'),'https://support.familywall.com/en/support/solutions/articles/47001239518-display-familywall-events-in-google-calendar');
+ await p.goto(origin+'/#settings-kalender');await settings.locator('.calendar-familywall summary').click();assert.equal(await settings.locator('.calendar-familywall a').getAttribute('href'),'https://support.familywall.com/en/support/solutions/articles/47001239518-display-familywall-events-in-google-calendar');
  assert.equal(f.requests.some(request=>request.path==='/api/calendar-sources/sync'),false,'cached-source UI tests do not claim an actual Google sync');
  assert.deepEqual(f.errors,[]);
 });

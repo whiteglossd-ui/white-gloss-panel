@@ -52,6 +52,6 @@ test('cloud: fixed areas, new folder, upload into it, search, trash and restore 
   await ui.click('[data-cloud-act="restore"]');
   assert.match(ui.$('.cloud-empty').textContent,/Papierkorb ist leer/);
   await ui.click('[data-cloud-tab="all"]');
-  assert.ok(ui.$('#document-library-title'),'bisherige Dokumentenliste bleibt als Tab erreichbar');
+  assert.ok(ui.$('[data-cloud-library] [data-document-search]'),'bisherige Dokumentenliste bleibt als Tab erreichbar');
   assert.deepEqual(ui.errors,[]);
 });

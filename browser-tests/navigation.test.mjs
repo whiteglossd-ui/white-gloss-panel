@@ -6,7 +6,7 @@ async function openGroup(sidebar,index){const button=sidebar.locator(`[data-nav-
 
 for(const viewport of [{width:1366,height:600},{width:1024,height:360}])test(`desktop menu scrolls by wheel and every destination remains reachable at ${viewport.width}x${viewport.height}`,async t=>{
   const f=await browserFixture(t,{viewport}),{page}=f;await page.goto(origin);await page.locator('h1').waitFor();
-  const sidebar=page.locator('.sidebar');for(let index=0;index<4;index++)await openGroup(sidebar,index);
+  const sidebar=page.locator('.sidebar');for(const toggle of await sidebar.locator('[data-nav-group]').all()){if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click();}
   assert.equal(await sidebar.evaluate(el=>getComputedStyle(el).overflowY),'auto');
   assert.ok(await sidebar.evaluate(el=>el.scrollHeight>el.clientHeight),'short viewport reproduces overflowing navigation');
   await sidebar.hover();await page.mouse.wheel(0,1800);
@@ -47,13 +47,13 @@ test('desktop menu still scrolls with enlarged text and its final link can recei
 
 test('accordion navigation works by keyboard, persists after reload and reveals the active section',async t=>{
   const f=await browserFixture(t,{viewport:{width:1280,height:800}}),{page}=f;await page.goto(origin);await page.locator('h1').waitFor();
-  const groups=page.locator('.sidebar>.navgroup');assert.equal(await groups.count(),4);
-  assert.deepEqual(await groups.evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-expanded'))),['true','false','false','false']);
-  const finance=page.locator('[data-nav-group="2"]');await finance.focus();await page.keyboard.press('Enter');
-  assert.equal(await finance.getAttribute('aria-expanded'),'true');assert.equal(await page.locator('#nav-group-2').isVisible(),true);assert.equal(await finance.evaluate(button=>button===document.activeElement),true);
-  assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('wg-nav-groups'))),[0,2]);
-  await page.reload();await page.locator('h1').waitFor();assert.equal(await finance.getAttribute('aria-expanded'),'true');assert.equal(await page.locator('#nav-group-2').isVisible(),true);
-  await finance.focus();await page.keyboard.press('Space');assert.equal(await finance.getAttribute('aria-expanded'),'false');assert.equal(await page.locator('#nav-group-2').isVisible(),false);
+  const groups=page.locator('.sidebar>.navgroup');assert.equal(await groups.count(),2);
+  assert.deepEqual(await groups.evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-expanded'))),['true','false']);
+  const operations=page.locator('[data-nav-group="3"]');await operations.focus();await page.keyboard.press('Enter');
+  assert.equal(await operations.getAttribute('aria-expanded'),'true');assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('wg-nav-groups'))),[0,3]);
+  await page.reload();await page.locator('h1').waitFor();assert.equal(await operations.getAttribute('aria-expanded'),'true');
+  await operations.focus();await page.keyboard.press('Space');assert.equal(await operations.getAttribute('aria-expanded'),'false');
+  await page.locator('.sidebar [data-view="finance"]').click();await page.locator('.finance-choices [data-view="finance-review"]').click();await page.getByRole('heading',{name:'Überprüfen',exact:true}).waitFor();
   await page.evaluate(()=>{location.hash='#system';});await page.locator('.system-page').waitFor();
   assert.equal(await page.locator('[data-nav-group="3"]').getAttribute('aria-expanded'),'true');assert.equal(await page.locator('#nav-group-3').isVisible(),true);assert.equal(await page.locator('.sidebar [data-view="system"]').getAttribute('aria-current'),'page');
   await f.screenshot('operator-navigation-accordion',{fullPage:false});assert.deepEqual(f.errors,[]);

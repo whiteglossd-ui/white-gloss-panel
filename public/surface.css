@@ -247,7 +247,7 @@ body{font-family:var(--font-ui);letter-spacing:.005em}
 /* Handy: ruhigerer Mail-Kopf, gleich hohe Start-Knöpfe; der Aufgaben-Knopf sitzt in der Kopfleiste */
 .overview-shell .action-center .card-title .primary,.overview-shell .action-center .card-title .smallbtn{min-height:44px;font-size:15px}
 @media (max-width:760px){
-  .cc[data-section="mail"] .cc-head h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .cc[data-section="mail"] .cc-head h1{overflow-wrap:anywhere;white-space:normal}
   .cc-head .eyebrow{display:none}
   .cc-connection>span:last-child{display:none}
   .content{padding-bottom:calc(var(--dock-height) + 28px + env(safe-area-inset-bottom,0px))}
@@ -692,3 +692,45 @@ html[data-area="operator"] .content:has(.settings-screen,.unified-inbox,.cc-shel
 
 button.refresh-control { display: inline-grid; place-items: center; padding: 0; inline-size: 44px; min-inline-size: 44px; min-block-size: 44px; flex: none; }
 button.refresh-control > span { font-size: 1.25rem; line-height: 1; }
+
+/* Arbeitsbereiche und Postfach nutzen die verfügbare Breite. */
+.nav-workspaces {margin-block:8px; border-block:1px solid var(--line); padding-block:8px}
+.area-choices {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr)); gap:8px; margin-block:8px 16px}
+.area-choices button {min-width:0; min-height:44px; text-align:start; white-space:normal; overflow-wrap:anywhere}
+.panel-help dt {font-weight:600; margin-top:1em}
+.panel-help dd {margin:4px 0 0}
+.workspace .topbar .mail-back {display:inline-flex; align-items:center; justify-content:center; min-height:44px; width:44px}
+html[data-area="operator"] .workspace:has(#mailbox-root) .content {max-width:none; width:100%; padding:8px clamp(8px,1vw,16px) 12px}
+.cc .cc-shell {min-width:0; min-height:0; height:auto; gap:8px}
+.cc .cc-nav {grid-template-columns:minmax(0,1fr)}
+.cc .cc-nav-label {overflow:visible; text-overflow:clip; white-space:normal; overflow-wrap:anywhere}
+.cc .cc-nav-item {min-width:0}
+.cc .cc-rail :is(select,input,details,nav) {min-width:0; max-width:100%}
+.cc .cc-chips,.cc .cc-top-tabs {flex-wrap:wrap; overflow:visible}
+.cc .cc-week {grid-template-columns:repeat(7,minmax(0,1fr)); overflow:visible}
+.cc .cc-week button {min-width:0}
+.cc .cc-statusline:empty,.order-communication [role="status"]:empty,.order-communication .order-communication-draft-note:empty {display:none}
+.cc .cc-home,.cc .cc-section {align-content:start; overflow:visible}
+.cc .cc-home-grid {align-items:start}
+.cc .cc-panel .cc-empty {min-height:80px; padding-block:16px}
+.chat .chat-inputrow {max-width:none; align-items:center}
+.chat .chat-composer textarea {min-height:44px; margin:0}
+@media(min-width:1000px){
+  .cc .cc-shell,.cc .cc-mail {align-items:start}
+  .cc .cc-shell :is(.cc-main,.cc-list,.cc-items,.cc-reader) {min-width:0; min-height:0; max-height:none; height:auto; overflow:visible; overscroll-behavior:auto}
+  .cc .cc-shell .cc-mail {overflow:visible}
+}
+@media(min-width:1400px){
+  .cc .cc-shell {grid-template-columns:clamp(216px,15vw,280px) minmax(0,1fr)}
+  .cc .cc-rail {align-self:start; min-width:0; overflow:visible}
+}
+@media(max-width:999px){
+  html[data-area="operator"] .workspace:has(#mailbox-root) .content {padding-bottom:calc(var(--mobile-dock-height,64px) + env(safe-area-inset-bottom,0px))}
+}
+
+.portal-access {padding-block:8px; border-bottom:1px solid var(--line)}
+.portal-access summary,.cloud-capacity summary {cursor:pointer; min-height:44px; align-content:center}
+.cloud-capacity .cloud-storage {max-width:100%}
+@media(min-width:1000px){
+  .workspace:has(#mailbox-root) .topbar {min-height:48px; height:auto; padding:2px clamp(8px,1vw,16px)}
+}

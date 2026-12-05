@@ -60,7 +60,12 @@ for(const viewport of viewports)test(`communication center layout and mail workf
 await f.screenshot('communication-home-'+tag,{fullPage:false});
 
   await openRail(page,viewport.width);await page.locator('.cc-rail [data-mail-folder="INBOX"]').click();await page.locator('.cc-row[data-mail-open]').nth(1).waitFor();
-  assert.equal(await page.locator('.cc-row.unread').count(),2);await noOverflow(page,'inbox');
+  assert.equal(await page.locator('.cc-row.unread').count(),2);
+  if(viewport.width>=1400){
+    const fits=await page.locator('.cc-rail').evaluate(rail=>rail.scrollWidth<=rail.clientWidth+1&&getComputedStyle(rail).overflowY==='visible');
+    assert.ok(fits,'the desktop folder rail wraps and shares the page scroll');
+  }
+  if(viewport.width>=1000)assert.ok(await page.locator('.cc-items,.cc-reader').evaluateAll(nodes=>nodes.every(node=>getComputedStyle(node).overflowY==='visible')),'one vertical document scroll');await noOverflow(page,'inbox');
 
   await page.locator('.cc-row',{hasText:'Sommeraktion'}).click();const frame=page.frameLocator('[data-mail-frame]');await frame.locator('.hero').waitFor();
   assert.equal(await frame.locator('body').getAttribute('data-executed'),null,'scripts in mail never run');
@@ -98,11 +103,11 @@ await f.screenshot('communication-home-'+tag,{fullPage:false});
     t.diagnostic('note diagnostics '+tag+' '+JSON.stringify({...state,requests:f.requests.filter(item=>item.path.startsWith('/api/mailbox')).slice(-8),errors:f.errors}));
   }
   assert.ok(noteShown,'saved note appears in the notes list');await noOverflow(page,'notes');
-  await page.locator('.cc-top-tabs').getByRole('button',{name:'Nachrichten',exact:true}).click();await page.getByRole('heading',{name:'Nachrichten',exact:true,level:1}).waitFor();
+  await openRail(page,viewport.width);await page.locator('.cc-rail [data-view="inbox"]').click();await page.getByRole('heading',{name:'Nachrichten',exact:true,level:1}).waitFor();
   assert.equal(new URL(page.url()).hash,'#inbox');assert.equal(await page.locator('.unified-inbox-item[href^="#mail="]').count(),0);
   await page.goto(origin+'/#mailbox');
   await page.locator('.cc[data-section="notes"] .cc-note',{hasText:'Rückruf'}).waitFor();
-  await page.locator('.cc-top-tabs').getByRole('button',{name:'Übersicht',exact:true}).click();
+  await openRail(page,viewport.width);await page.locator('.cc-rail [data-cc-section="home"]').click();
   await page.locator('.cc[data-section="home"] .cc-kpi').first().waitFor();
   assert.ok(!f.requests.some(item=>item.path.startsWith('/pixel')),'tracking pixel was never requested');assert.deepEqual(f.errors,[]);
 });

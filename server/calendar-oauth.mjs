@@ -31,7 +31,7 @@ export async function calendarCallback(env,request,email,now=Date.now()){
   const statements=[['calendarToken',await protect(env,data.access_token)],['calendarExpiresAt',now+data.expires_in*1000],['calendarProvider','Google'],['calendarAccount',identity.email],['calendarSubject',identity.sub],['calendarVerified',false],['calendarOAuth',true],['calendarReadApproved',true]];
   if(data.refresh_token)statements.push(['calendarRefreshToken',await protect(env,data.refresh_token)]);
   await env.DB.batch(statements.map(([key,value])=>env.DB.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').bind(key,JSON.stringify(value))));
-  return Response.redirect(env.PANEL_ORIGIN+'/#settings',303);
+  return Response.redirect(env.PANEL_ORIGIN+'/#settings-kalender',303);
 }
 let calendarRefreshing=new WeakMap();
 export async function calendarAccessToken(env,now=Date.now(),{diagnostic=false}={}){

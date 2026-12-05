@@ -55,13 +55,13 @@ function documentRow(doc, index) {
   const preview = url && canPreviewDocument(doc.mime) ? `<button type="button" class="smallbtn" data-document-preview="${index}">Vorschau</button>` : '';
   const download = url ? `<a data-document-download href="${esc(url)}" download="${esc(doc.name)}">Herunterladen</a>` : '';
   return `<li class="document-library-row" data-document-id="${esc(doc.id)}">
-    <div class="document-library-info"><strong>${esc(doc.name)}</strong><p>${esc(details.join(' · '))}</p>${organizationRow(doc)}</div>
+    <div class="document-library-info"><strong>${esc(doc.name)}</strong><p>${esc(details.join(' · '))}</p>${doc.location?`<p>Ablage · <a href="#cloud-folder=${encodeURIComponent(doc.location.id)}">${esc(doc.location.path)}</a></p>`:''}${organizationRow(doc)}</div>
     <div class="document-library-links">${preview}${download}${contextLink(doc)}</div>
   </li>`;
 }
 
-export function mountDocumentLibrary(root, {api, synthetic, toast}) {
-  root.innerHTML = `<header class="document-library-header"><h1 id="document-library-title">Dokumente</h1><div data-organization-controls></div></header>
+export function mountDocumentLibrary(root, {api, synthetic, toast, queue=''}) {
+  root.innerHTML = `<header class="document-library-header"><div data-organization-controls></div></header>
     <div class="document-library-controls">
       <label>Dokumente suchen<input type="search" data-document-search maxlength="160" placeholder="Dateiname oder Auftragsnummer" autocomplete="off"></label>
       <label>Herkunft<select data-document-source><option value="">Alle Quellen</option>${Object.entries(sources).map(([key,label])=>`<option value="${key}">${label}</option>`).join('')}</select></label>
@@ -96,6 +96,7 @@ export function mountDocumentLibrary(root, {api, synthetic, toast}) {
     }
     retry.hidden = true;
     const params = new URLSearchParams({limit:String(pageSize), offset:String(offset)});
+    if (queue) params.set('queue',queue);
     if (synthetic) params.set('test', 'true');
     if (search.value.trim()) params.set('q', search.value.trim());
     if (source.value) params.set('source', source.value);
@@ -117,7 +118,7 @@ export function mountDocumentLibrary(root, {api, synthetic, toast}) {
         if (wasOpen && controls.firstElementChild) controls.firstElementChild.open = true;
         lastSetupHtml = setupHtml;
       }
-      status.textContent = total ? `${offset + 1}–${offset + documents.length} von ${total} ${total === 1 ? 'Dokument' : 'Dokumenten'}` : (search.value || source.value ? 'Keine Dokumente für diese Auswahl gefunden.' : 'Noch keine Dokumente vorhanden.');
+      status.textContent = total ? `${offset + 1}–${offset + documents.length} von ${total} ${total === 1 ? 'Dokument' : 'Dokumenten'}` : (search.value || source.value ? 'Keine Dokumente für diese Auswahl gefunden.' : queue==='review'?'Keine Zuordnungen zu überprüfen.':queue==='ai'?'Noch keine KI-Zuordnungen.':'Noch keine Dokumente vorhanden.');
       return true;
     } catch (error) {
       if (request !== sequence || !root.isConnected) return true;

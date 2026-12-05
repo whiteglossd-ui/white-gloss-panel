@@ -1,32 +1,23 @@
 import {mountConversation} from './chat-ui.js';
 
-const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const phoneLink=value=>{
-  const raw=String(value??'').trim();
-  if(!/^[+\d\s()./-]+$/.test(raw))return '';
-  const phone=raw.replace(/[^+\d]/g,'');
-  return /^\+?\d{6,15}$/.test(phone)?'tel:'+phone:'';
-};
-const context=order=>[order.wg,order.source?.vehicle].filter(Boolean).join(' · ');
 const templates={
   photos:order=>`Hallo, für deine Anfrage ${order.wg} benötigen wir noch Fotos vom Fahrzeug und den betroffenen Stellen. Du kannst sie direkt hier im Kundenbereich ergänzen. Vielen Dank!`,
   question:order=>`Hallo, wir haben eine Rückfrage zu deiner Anfrage ${order.wg}: `,
   pickup:order=>`Hallo, wir möchten den Hol- und Bringservice für deine Anfrage ${order.wg} mit dir abstimmen. Welche Abholadresse und welche Zeitfenster passen dir? Umfang, Termin und Kosten stimmen wir vorher gemeinsam ab.`
 };
 
-export function orderCommunicationHTML(order){
-  const phone=phoneLink(order.source?.phone);
+export function orderCommunicationHTML(){
   return `<section class="order-communication" data-order-communication aria-labelledby="order-communication-title">
-    <div class="order-communication-heading"><div><h3 id="order-communication-title">Direkt mit dem Kunden abstimmen</h3><p data-order-communication-context>${escape(context(order))}</p></div><span class="badge warn" data-order-communication-unread hidden></span></div>
+    <div class="order-communication-heading"><div><h3 id="order-communication-title">Kundenchat</h3></div><span class="badge warn" data-order-communication-unread hidden></span></div>
     <p class="order-communication-summary" data-order-communication-summary role="status">Nachrichtenstatus wird geladen …</p>
-    <div class="order-communication-actions"><button type="button" class="primary" data-order-communication-open aria-expanded="false" aria-controls="order-communication-panel">Kunden schreiben</button><a class="button" data-order-communication-call${phone?` href="${escape(phone)}"`:' hidden'}>Kunden anrufen</a><button type="button" data-order-communication-retry hidden>Status erneut laden</button></div>
+    <div class="order-communication-actions"><button type="button" class="primary" data-order-communication-open aria-expanded="false" aria-controls="order-communication-panel">Kunden schreiben</button><button type="button" data-order-communication-retry hidden>Status erneut laden</button></div>
     <p class="order-communication-notification" data-order-communication-notification role="status"></p>
     <p class="order-communication-error" data-order-communication-error role="alert" hidden></p>
     <div id="order-communication-panel" data-order-communication-panel hidden>
-      <div class="order-communication-toolbar"><div class="order-communication-templates" data-order-communication-templates aria-label="Nachrichtenvorlagen"><span>Entwurf vorbereiten:</span><button type="button" data-order-communication-template="photos">Fotos erfragen</button><button type="button" data-order-communication-template="question">Rückfrage</button><button type="button" data-order-communication-template="pickup">Abholung abstimmen</button></div><button type="button" data-order-communication-close>Unterhaltung schließen</button></div>
-      <p class="order-communication-draft-note" data-order-communication-draft-note role="status">Vorlagen kannst du bearbeiten. Gesendet wird erst mit „Senden“.</p>
+      <div class="order-communication-toolbar"><div class="order-communication-templates" data-order-communication-templates aria-label="Nachrichtenvorlagen"><button type="button" data-order-communication-template="photos">Fotos erfragen</button><button type="button" data-order-communication-template="question">Rückfrage</button><button type="button" data-order-communication-template="pickup">Abholung abstimmen</button></div><button type="button" data-order-communication-close>Unterhaltung schließen</button></div>
+      <p class="order-communication-draft-note" data-order-communication-draft-note role="status"></p>
       <div class="order-communication-conversation" data-order-communication-conversation aria-label="Unterhaltung zu dieser Anfrage"></div>
-      <div class="order-communication-footer"><span>Nachrichten und Fotos bleiben dieser Anfrage zugeordnet.</span><button type="button" data-click="orderChat">Chatverwaltung öffnen</button></div>
+      <div class="order-communication-footer"><button type="button" data-click="orderChat">Chatverwaltung öffnen</button></div>
     </div>
   </section>`;
 }
@@ -47,6 +38,7 @@ export function mountOrderCommunication(root,{order}){
   const setNotification=status=>{
     if(!status||typeof status.message!=='string')return;
     notification.textContent=status.message;
+    notification.hidden=status.state==='ready';
     notification.dataset.state=status.state??'unknown';
     notification.classList.toggle('is-warning',status.ready===false||['failed','uncertain','not_configured','revoked','no_email','restricted'].includes(status.state));
   };
@@ -127,7 +119,7 @@ export function mountOrderCommunication(root,{order}){
     element:root,orderId:order.id,
     hasPending:()=>Boolean(conversation?.hasPending()),
     hasSending:()=>Boolean(conversation?.hasSending()),
-    updateOrder(next){currentOrder=next;find('context').textContent=context(next);const call=find('call'),phone=phoneLink(next.source?.phone);call.hidden=!phone;if(phone)call.href=phone;else call.removeAttribute('href');},
+    updateOrder(next){currentOrder=next;},
     destroy(){disposed=true;clearTimeout(refreshSoon);abort.abort();conversation?.destroy();conversation=null;}
   };
 }

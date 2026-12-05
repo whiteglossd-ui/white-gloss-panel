@@ -350,3 +350,19 @@ test('superseded order documents retain their own context while derived photo pr
   }
   assert.deepEqual(documents.filter(doc => doc.id.startsWith('asset:')).map(doc => doc.id).sort(), [original, historic].map(id => 'asset:' + id).sort());
 });
+
+test('finance queues filter before pagination and show the actual Cloud folder',async t=>{
+  const {db,library,get}=await fixture(t);
+  for(const name of ['KI-Rechnung','Manuell','Offen','Fehler'])receipt(db,name+'.pdf');
+  receipt(db,'Testbereich.pdf',1);
+  const documents=(await library()).documents, assigned=db.prepare('INSERT INTO document_organization(synthetic,document_key,actor,status,category) VALUES(0,?,?,?,?)');
+  for(const [name,actor,status] of [['KI-Rechnung','ai','assigned'],['Manuell','owner','assigned'],['Offen','ai','review'],['Fehler','ai','failed']]){
+    assigned.run(documents.find(doc=>doc.name===name+'.pdf').id,actor,status,status==='assigned'?'Rechnung':'');
+  }
+  const ai=await library('?queue=ai');
+  assert.equal(ai.total,1);assert.equal(ai.documents[0].name,'KI-Rechnung.pdf');assert.deepEqual(ai.documents[0].location,{id:'rechnungen',path:'Rechnungen'});
+  const review=await library('?queue=review&limit=1&offset=1');
+  assert.equal(review.total,2);assert.equal(review.documents.length,1);assert.equal(review.documents[0].location.id,'belege');
+  assert.equal((await library('?queue=ai&test=true')).total,0);
+  assert.equal((await get('/api/documents?queue=ai','customer@example.invalid')).status,403);
+});

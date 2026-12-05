@@ -1,3 +1,4 @@
+import {catalogLocation} from './cloud-catalog-folders.mjs';
 import {createHash} from 'node:crypto';
 import {need} from '../src/domain.mjs';
 import {SAVED_MAIL_UPLOADS} from './mailbox-center.mjs';
@@ -157,6 +158,10 @@ export async function listDocuments(env,params){
   const limit=numberParam(params,'limit',50,1,100),offset=numberParam(params,'offset',0,0,Number.MAX_SAFE_INTEGER);
   const criteria=['d.synthetic=?'],values=[synthetic];
   if(env.WHATSAPP_REVIEW_MODE==='true')criteria.push("d.source!='whatsapp'");
+  const queue=params.get('queue')||'';
+  need(['','ai','review'].includes(queue),'Unbekannte Zuordnungsansicht.');
+  if(queue==='ai')criteria.push("a.actor='ai' AND a.status='assigned'");
+  if(queue==='review')criteria.push("a.status IN ('review','failed')");
   if(source){criteria.push('d.source=?');values.push(source);}
   if(q){criteria.push("instr(lower(d.name||' '||d.kind||' '||COALESCE(d.wg,ao.wg,'')||' '||COALESCE(a.category,'')),lower(?))>0");values.push(q);}
   const from=` FROM (${DOCUMENT_CATALOG_SQL}) d
@@ -170,6 +175,7 @@ export async function listDocuments(env,params){
   ]);
   const {documentOrganizationStatus}=await import('./document-organization.mjs');
   return {documents:rows.map(({category,actor,status,basis,version,assignedWg,assignedId,...doc})=>({...doc,
+    ...(queue?{location:catalogLocation({...doc,category})}:{}),
     organization:{category:category||'',actor:actor||'',status:status||'pending',basis:basis||'',version,wg:doc.wg||assignedWg||'',orderId:doc.orderId||assignedId||''}
   })),total:count.total,limit,offset,organization:await documentOrganizationStatus(env)};
 }

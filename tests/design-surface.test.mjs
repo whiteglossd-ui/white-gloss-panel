@@ -116,7 +116,7 @@ const phoneRules = () => [...surface.matchAll(phone)].map(m => m[1]).join('\n');
 
 test('mail header is compact on phones: one title, no kicker, status as a dot', () => {
   const css = phoneRules();
-  assert.match(css, /\.cc\[data-section="mail"\] \.cc-head h1\s*\{[^}]*position:\s*absolute/);
+  assert.match(css, /\.cc\[data-section="mail"\] \.cc-head h1\s*\{[^}]*overflow-wrap:\s*anywhere/);
   assert.match(css, /\.cc-head \.eyebrow\s*\{[^}]*display:\s*none/);
   assert.match(css, /\.cc-connection>span:last-child\s*\{[^}]*display:\s*none/);
 });

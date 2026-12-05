@@ -64,14 +64,12 @@ test('request summary stays read-only and safely displays unread messages and no
   assert.equal(ui.$('[data-order-communication-unread]').textContent,'2 ungelesene Nachrichten');
   assert.match(ui.$('[data-order-communication-summary]').textContent,/<img src=x/);
   assert.equal(ui.$('[data-order-communication-summary] img'),null);
-  assert.equal(ui.$('[data-order-communication-call]').getAttribute('href'),'tel:01512345678');
+  assert.equal(ui.$('[data-order-communication-call]'),null);
   assert.equal(ui.$('[data-order-communication-notification]').dataset.state,'not_configured');
   assert.equal(ui.$('[data-order-communication-notification]').classList.contains('is-warning'),true);
   assert.equal(ui.$('[data-order-communication-panel]').hidden,true);
   ui.controller.updateOrder({...order,source:{...order.source,vehicle:'VW Golf',phone:'javascript:alert(1)'}});
-  assert.equal(ui.$('[data-order-communication-call]').hidden,true);
-  assert.equal(ui.$('[data-order-communication-call]').hasAttribute('href'),false);
-  assert.match(ui.$('[data-order-communication-context]').textContent,/VW Golf/);
+  assert.equal(ui.$('[data-order-communication-context]'),null);
 });
 
 test('explicit opening is deduplicated; templates stay editable and never overwrite or send a draft',async t=>{
