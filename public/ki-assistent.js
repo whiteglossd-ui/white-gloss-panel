@@ -199,7 +199,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     if(canGoLive()){
       const button=dialog.querySelector('[data-ki-talk]');
       button.disabled=true;
-      liveConfig=call('ki-assistent',undefined,{signal:win.AbortSignal.timeout(6000)}).then(data=>data.ai?.live||null).catch(()=>null);
+      liveConfig=call('ki-assistent',undefined,{signal:win.AbortSignal?.timeout?.(6000)}).then(data=>data.ai?.live||null).catch(()=>null);
       void liveConfig.then(name=>{
         if(!button.isConnected)return;
         button.disabled=false;
@@ -490,7 +490,7 @@ ${state.channel==='email'&&openMailDraft?'<button type="button" class="smallbtn"
 export async function mountVoiceSettings(root,{fetchImpl=globalThis.fetch.bind(globalThis)}={}){
   if(!root||root.dataset.kiReady)return;
   root.dataset.kiReady='true';
-  const call=async(path,body)=>{const response=await fetchImpl('/api/ki-assistent'+path,{method:body===undefined?'GET':'POST',signal,credentials:'same-origin',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json().catch(()=>({error:'Antwort nicht lesbar.'}));if(!response.ok)throw Error(data.error||'Anfrage fehlgeschlagen.');return data;};
+  const call=async(path,body)=>{const response=await fetchImpl('/api/ki-assistent'+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json().catch(()=>({error:'Antwort nicht lesbar.'}));if(!response.ok)throw Error(data.error||'Anfrage fehlgeschlagen.');return data;};
   let voice;try{voice=(await call('')).voice;}catch(error){root.innerHTML=`<section class="card formsection sectiongap"><h2>KI-Assistent · Spracherkennung</h2><p class="error">${esc(error.message)}</p></section>`;return;}
   const render=()=>{
     root.innerHTML=`<section class="card formsection sectiongap ki-voice-settings"><h2>KI-Assistent · Spracherkennung</h2>
