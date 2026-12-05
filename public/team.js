@@ -1,0 +1,67 @@
+const escape=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+async function api(path,body){
+  const r=await fetch(path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,cache:'no-store'});
+  const data=await r.json();if(!r.ok)throw Object.assign(new Error(data.error||'Anfrage fehlgeschlagen.'),{status:r.status});return data;
+}
+function matrix(grants,selected){
+  return '<fieldset><legend>Berechtigungen</legend>'+Object.entries(grants).map(([id,label])=>'<label><input type="checkbox" name="permission" value="'+escape(id)+'" '+(selected.includes(id)?'checked':'')+'>'+escape(label)+'</label>').join('')+'</fieldset>';
+}
+export async function mountAccessSettings(root){
+  if(!root)return;
+  async function load(message='',link=''){
+    const {grants,accounts}=await api('/api/team');
+    root.innerHTML='<details class="card formsection"><summary>Mitarbeiter und Rechte</summary><p role="status"></p><div data-link></div>'+accounts.map(a=>'<details><summary>'+escape(a.email)+(a.enabled?'':' · Gesperrt')+'</summary><form data-id="'+escape(a.id)+'" data-revision="'+a.revision+'"><label><input type="checkbox" name="enabled" '+(a.enabled?'checked':'')+'>Zugang aktiv</label>'+matrix(grants,a.permissions)+'<button type="submit" value="update">Rechte speichern</button> <button type="submit" value="reset">Neuer Einrichtungslink</button></form></details>').join('')+'<details><summary>Mitarbeiter hinzufügen</summary><form><label>E-Mail-Adresse<input type="email" name="email" maxlength="180" required></label>'+matrix(grants,[])+'<button type="submit" value="create">Zugang erstellen</button></form></details></details>';
+    if(message){root.querySelector('details').open=true;root.querySelector('[role=status]').textContent=message;}
+    if(link){const label=document.createElement('label'),input=document.createElement('input');label.textContent='Einmaliger Einrichtungslink · 24 Stunden gültig';input.readOnly=true;input.value=link;label.append(input);root.querySelector('[data-link]').append(label);}
+  }
+  root.onchange=e=>{const el=e.target;if(el.name!=='permission')return;
+    if(el.value==='orders.note'&&el.checked)el.form.querySelector('[value="orders.read"]').checked=true;
+    if(el.value==='orders.read'&&!el.checked)el.form.querySelector('[value="orders.note"]').checked=false;
+  };
+  root.onsubmit=async e=>{
+    e.preventDefault();e.stopPropagation();const form=e.target,data=new FormData(form),action=e.submitter?.value||(form.dataset.id?'update':'create');
+    try{const response=await api('/api/team',{action,email:data.get('email'),permissions:data.getAll('permission'),enabled:data.has('enabled'),id:form.dataset.id,revision:Number(form.dataset.revision)});
+      await load('Zugang gespeichert.',response.activationUrl);
+    }catch(error){root.querySelector('[role=status]').textContent=error.message;}
+  };
+  try{await load();}catch(error){root.textContent=error.message;}
+}
+const work=document.querySelector('#team-work');
+if(work){
+  const status=document.querySelector('#team-status'),modules={orders:'Aufträge',appointments:'Termine',customers:'Kundenkontakte'};
+  let token=new URLSearchParams(location.hash.slice(1)).get('einrichten'),who,active='',next=null,sequence=0;
+  if(token)history.replaceState(null,'',location.pathname);
+  function login(){
+    work.innerHTML='<form class="card formsection"><label>E-Mail-Adresse<input type="email" name="email" maxlength="180" autocomplete="username" required></label><label>'+ (token?'Neues Passwort (mindestens 15 Zeichen)':'Passwort')+'<input type="password" name="password" autocomplete="'+(token?'new-password':'current-password')+'" minlength="'+(token?15:1)+'" maxlength="128" required></label><button class="primary">'+(token?'Zugang einrichten':'Anmelden')+'</button></form>';
+  }
+  async function show(module,append=false){
+    active=module;const seq=++sequence,data=await api('/api/team-work/'+module+'?offset='+(append?next:0));
+    if(seq!==sequence||!work.querySelector('[data-list]'))return;
+    const list=work.querySelector('[data-list]');if(!append)list.replaceChildren();
+    work.querySelectorAll('[data-module]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.module===module)));
+    for(const row of data.items){
+      const detail=module==='appointments'?[row.start,row.end].map(d=>new Date(d).toLocaleString('de-DE',{timeZone:'Europe/Berlin'})).join(' – '):[row.detail,row.email,row.phone].filter(Boolean).join(' · ');
+      list.insertAdjacentHTML('beforeend','<article class="card"><h3>'+escape(row.title)+'</h3><p>'+escape(detail)+'</p>'+(module==='orders'&&who.permissions.includes('orders.note')?'<details><summary>Notiz hinzufügen</summary><form data-order="'+escape(row.id)+'" data-version="'+row.version+'"><label>Auftragsnotiz<textarea name="note" maxlength="2000" required></textarea></label><button>Notiz speichern</button></form></details>':'')+'</article>');
+    }
+    if(!list.children.length)list.textContent='Keine Einträge.';
+    next=data.next;work.querySelector('[data-more]').hidden=next===null;
+  }
+  async function session(){
+    who=await api('/api/team-work/session');
+    const allowed=Object.keys(modules).filter(m=>who.permissions.includes(m+'.read'));
+    work.innerHTML='<header><strong>'+escape(who.email)+'</strong> <button data-logout>Abmelden</button></header><nav aria-label="Arbeitsbereiche">'+allowed.map(m=>'<button data-module="'+m+'">'+modules[m]+'</button>').join('')+'</nav><div data-list></div><button hidden data-more>Weitere laden</button>';
+    if(allowed.length)await show(allowed[0]);else status.textContent='Noch keine Bereiche freigegeben.';
+  }
+  function failed(error){status.textContent=error.message;if(error.status===401){sequence++;who=null;login();}}
+  work.onsubmit=async e=>{e.preventDefault();const form=e.target,data=Object.fromEntries(new FormData(form));
+    try{if(form.dataset.order){await api('/api/team-work/orders/note',{id:form.dataset.order,version:Number(form.dataset.version),note:data.note});await show('orders');status.textContent='Notiz gespeichert.';}
+      else{await api(token?'/api/team-activate':'/api/team-login',{...data,token});token=null;status.textContent='';await session();}
+    }catch(error){failed(error);}
+  };
+  work.onclick=async e=>{const b=e.target.closest('button');if(!b)return;
+    try{if(b.hasAttribute('data-logout')){await api('/api/team-work/logout',{});sequence++;who=null;status.textContent='Abgemeldet.';login();}
+      else if(b.dataset.module)await show(b.dataset.module);else if(b.hasAttribute('data-more'))await show(active,true);
+    }catch(error){failed(error);}
+  };
+  if(token)login();else session().catch(error=>{if(error.status===401)login();else failed(error);});
+}

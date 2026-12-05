@@ -37,7 +37,7 @@ test('email attachments require owner release for advisor lists, downloads, prop
   assert.equal(ownerView.documents.find(d=>d.id===id).advisorShared,false);
   const download='/api/advisor/document/'+id,comments='/api/advisor/comments?kind=document&targetId='+id;
   for(const path of [download,comments])assert.equal((await f.call(path)).status,404,path);
-  assert.equal((await f.call('/api/advisor/proposals','advisor',documentProposal(id))).status,404);
+  assert.equal((await f.call('/api/advisor/proposals','advisor',documentProposal(id))).status,403);
   const exportPath='/api/advisor/export?kind=documents&from=2026-10-01&to=2026-10-31';
   assert.doesNotMatch(await (await f.call(exportPath)).text(),/Privater-Anhang/);
   assert.equal((await f.call('/api/books?month=2026-10')).status,403);
@@ -48,7 +48,7 @@ test('email attachments require owner release for advisor lists, downloads, prop
   assert.equal((await f.call('/api/accounting/advisor-share','owner',{documentId:id,shared:true})).status,200);
   assert.ok((await list()).includes(id));assert.equal((await f.call(download)).status,200);
   assert.equal((await f.call('/api/books?month=2026-10')).status,200);
-  const proposal=await (await f.call('/api/advisor/proposals','advisor',documentProposal(id))).json();assert.ok(proposal.id);
+  const proposal=await (await f.call('/api/advisor/proposals','owner',documentProposal(id))).json();assert.ok(proposal.id);
   assert.equal((await f.call('/api/accounting/advisor-share','owner',{documentId:id,shared:false})).status,200);
   assert.deepEqual(await list(),[manual]);assert.equal((await f.call(download)).status,404);
   assert.equal((await (await f.call('/api/advisor/proposals')).json()).items.length,0);
@@ -97,17 +97,18 @@ test('receipt inbox lets the owner explicitly withdraw and restore advisor acces
 
 test('comments and proposals are immutable; only owner accepts once with optimistic version check',async t=>{
   const f=await fixture(t),id=await f.doc();
-  assert.equal((await f.call('/api/advisor/comments','advisor',{kind:'document',targetId:id,body:'Bitte Beleg prüfen <script>alert(1)</script>'})).status,200);
+  for(const [path,input] of [['comments',{kind:'document',targetId:id,body:'Test'}],['proposals',documentProposal(id)]])assert.equal((await f.call('/api/advisor/'+path,'advisor',input)).status,403);
+  assert.equal((await f.call('/api/advisor/comments','owner',{kind:'document',targetId:id,body:'Bitte Beleg prüfen <script>alert(1)</script>'})).status,200);
   assert.equal((await f.call('/api/advisor/comments?kind=document&targetId='+id)).status,200);
-  assert.equal((await f.call('/api/advisor/comments','advisor',{kind:'document',targetId:id,body:'CSRF'},{origin:'https://evil.invalid'})).status,403);
-  const proposal=await (await f.call('/api/advisor/proposals','advisor',documentProposal(id))).json();assert.ok(proposal.id);
+  assert.equal((await f.call('/api/advisor/comments','owner',{kind:'document',targetId:id,body:'CSRF'},{origin:'https://evil.invalid'})).status,403);
+  const proposal=await (await f.call('/api/advisor/proposals','owner',documentProposal(id))).json();assert.ok(proposal.id);
   assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM accounting_classifications').first()).n,0);
   assert.equal((await f.call('/api/advisor/decision','advisor',{id:proposal.id,decision:'accepted'})).status,403);
   const accepted=await f.call('/api/advisor/decision','owner',{id:proposal.id,decision:'accepted'});assert.equal(accepted.status,200,await accepted.text());
   assert.equal((await f.env.DB.prepare('SELECT version FROM accounting_classifications').first()).version,1);
   assert.equal((await f.call('/api/advisor/decision','owner',{id:proposal.id,decision:'accepted'})).status,409);
-  assert.equal((await f.call('/api/advisor/proposals','advisor',documentProposal(id))).status,409);
-  const p2=await (await f.call('/api/advisor/proposals','advisor',{...documentProposal(id),version:1})).json();
+  assert.equal((await f.call('/api/advisor/proposals','owner',documentProposal(id))).status,409);
+  const p2=await (await f.call('/api/advisor/proposals','owner',{...documentProposal(id),version:1})).json();
   assert.equal((await f.call('/api/accounting/classify','owner',{...documentProposal(id),documentId:id,version:1})).status,200);
   assert.equal((await f.call('/api/advisor/decision','owner',{id:p2.id,decision:'accepted'})).status,409);
   assert.equal((await f.call('/api/advisor/decision','owner',{id:p2.id,decision:'rejected'})).status,200);
@@ -119,24 +120,24 @@ test('comments and proposals are immutable; only owner accepts once with optimis
 test('bank proposals link real receipts, reject stale provider revisions and atomically record acceptance',async t=>{
   const f=await fixture(t),id=await f.doc(),synthetic=await f.doc({synthetic:1}),provider=randomUUID(),revision=await f.bank(provider);
   const proposal={kind:'bank',targetId:String(revision),version:0,category:'SERVICE_B2C',documentId:id,note:'Prüfen'};
-  assert.equal((await f.call('/api/advisor/proposals','advisor',{...proposal,category:'PRIVATE_WITHDRAWAL'})).status,400);
-  assert.equal((await f.call('/api/advisor/proposals','advisor',{...proposal,documentId:synthetic})).status,404);
-  const saved=await (await f.call('/api/advisor/proposals','advisor',proposal)).json();
+  assert.equal((await f.call('/api/advisor/proposals','owner',{...proposal,category:'PRIVATE_WITHDRAWAL'})).status,400);
+  assert.equal((await f.call('/api/advisor/proposals','owner',{...proposal,documentId:synthetic})).status,404);
+  const saved=await (await f.call('/api/advisor/proposals','owner',proposal)).json();
   const ok=await f.call('/api/advisor/decision','owner',{id:saved.id,decision:'accepted'});assert.equal(ok.status,200,await ok.text());
   assert.equal((await f.env.DB.prepare('SELECT document_id FROM accounting_bank_classifications').first()).document_id,id);
-  const stale=await (await f.call('/api/advisor/proposals','advisor',{...proposal,version:1})).json();await f.bank(provider);
+  const stale=await (await f.call('/api/advisor/proposals','owner',{...proposal,version:1})).json();await f.bank(provider);
   assert.equal((await f.call('/api/advisor/decision','owner',{id:stale.id,decision:'accepted'})).status,409);
   assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM accounting_bank_classifications').first()).n,1);
 });
 
 test('bank discussion follows provider transaction identity across revisions, while stale writes stay blocked',async t=>{
   const f=await fixture(t),provider=randomUUID(),old=await f.bank(provider),other=await f.bank();
-  assert.equal((await f.call('/api/advisor/comments','advisor',{kind:'bank',targetId:'00'+old,body:'Vor dem Anbieterupdate'})).status,200);
-  await f.call('/api/advisor/comments','advisor',{kind:'bank',targetId:String(other),body:'Andere Transaktion'});
+  assert.equal((await f.call('/api/advisor/comments','owner',{kind:'bank',targetId:'00'+old,body:'Vor dem Anbieterupdate'})).status,200);
+  await f.call('/api/advisor/comments','owner',{kind:'bank',targetId:String(other),body:'Andere Transaktion'});
   const current=await f.bank(provider);
   for(const id of [old,current]){const r=await f.call('/api/advisor/comments?kind=bank&targetId='+id);assert.equal(r.status,200);const data=await r.json();assert.deepEqual(data.items.map(x=>x.body),['Vor dem Anbieterupdate']);}
-  assert.equal((await f.call('/api/advisor/comments','advisor',{kind:'bank',targetId:String(old),body:'Veralteter Stand'})).status,409);
-  assert.equal((await f.call('/api/advisor/comments','advisor',{kind:'bank',targetId:String(current),body:'Nach dem Update'})).status,200);
+  assert.equal((await f.call('/api/advisor/comments','owner',{kind:'bank',targetId:String(old),body:'Veralteter Stand'})).status,409);
+  assert.equal((await f.call('/api/advisor/comments','owner',{kind:'bank',targetId:String(current),body:'Nach dem Update'})).status,200);
   assert.equal((await (await f.call('/api/advisor/comments?kind=bank&targetId='+current)).json()).items.length,2);
 });
 

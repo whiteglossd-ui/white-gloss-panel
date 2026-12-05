@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {requestReviewHTML,requestBriefingHTML} from '../public/request-review.js';
+import {requestReviewHTML} from '../public/request-review.js';
+import {buildActionCenter} from '../public/action-center.mjs';
 import {receiptExceptionReasons} from '../public/accounting.js';
 import {bankMatchExceptions} from '../server/bank-accounting.mjs';
 
@@ -11,7 +12,8 @@ test('request review renders safe draft, current catalogue price label and deep 
   assert.match(html,/Katalogpreis, kein Angebot/);
   assert.match(html,/&lt;script&gt;Entwurf/);
   assert.equal((html.match(/Foto fehlt/g)??[]).length,1);
-  assert.match(requestBriefingHTML([{orderId:'xyz',wg:'WG-X',next:'Foto fehlt',draftReady:true}]),/data-order="xyz" data-order-tab="price".*Entwurf liegt vor/);
+  const {items}=buildActionCenter([{id:'xyz',wg:'WG-X',status:'Preise prüfen'}],new Date(),{reviews:[{orderId:'xyz',next:'Foto fehlt',draftReady:true}]});
+  assert.deepEqual(items.map(row=>[row.orderId,row.tab,row.detail]),[['xyz','price','Foto fehlt · Entwurf liegt vor']]);
 });
 test('receipt exceptions explain missing values and distinguish both kinds of ambiguous bank match',()=>{
   assert.deepEqual(receiptExceptionReasons({folder:'review',aiReview:{status:'REVIEW',amountMinor:null,documentDate:'',partner:'Firma X'}}),['Bruttobetrag nicht eindeutig erkannt','Belegdatum fehlt oder ist nicht lesbar']);

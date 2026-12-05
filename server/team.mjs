@@ -1,0 +1,115 @@
+import {randomBytes,timingSafeEqual} from 'node:crypto';
+import {need,transition} from '../src/domain.mjs';
+import {assertRecordOperation} from '../src/record-compat.mjs';
+import {authResponse,digest,limited} from './auth.mjs';
+import {derive,inputFor} from './password-auth.mjs';
+
+const grants={
+  'orders.read':'Aufträge ansehen','orders.note':'Auftragsnotizen hinzufügen',
+  'customers.read':'Kundenkontakte ansehen','appointments.read':'Auftragstermine ansehen'
+};
+const token=()=>randomBytes(32).toString('hex');
+const cookie='__Host-wg-team';
+const duration=8*3600000;
+const accountFields='id,email,enabled,permissions,revision';
+export function teamSchema(env){
+  env.DB.sql.exec(`CREATE TABLE IF NOT EXISTS team_accounts(
+    id TEXT PRIMARY KEY,email TEXT NOT NULL UNIQUE,enabled INTEGER NOT NULL,permissions TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 1,salt TEXT,derived TEXT,activation TEXT,activation_until INTEGER);
+    CREATE TABLE IF NOT EXISTS team_sessions(hash TEXT PRIMARY KEY,account_id TEXT NOT NULL REFERENCES team_accounts(id),revision INTEGER NOT NULL,expires INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS team_session_account ON team_sessions(account_id)`);
+}
+function account(row){return {id:row.id,email:row.email,enabled:Boolean(row.enabled),permissions:JSON.parse(row.permissions),revision:row.revision};}
+function permissions(input){
+  need(Array.isArray(input)&&input.every(p=>Object.hasOwn(grants,p)),'Ungültige Berechtigung.');
+  need(!input.includes('orders.note')||input.includes('orders.read'),'Notizen benötigen Leserechte für Aufträge.');
+  return JSON.stringify([...new Set(input)].sort());
+}
+export async function administerTeam(env,request,isOwner){
+  need(isOwner,'Nur für den Betreiber.',403);
+  const db=env.DB.sql;
+  if(request.method==='GET')return authResponse({grants,accounts:db.prepare('SELECT '+accountFields+' FROM team_accounts ORDER BY email').all().map(account)});
+  need(request.method==='POST','Methode nicht erlaubt.',405);
+  const data=await inputFor(env,request),rules=permissions(data.permissions);
+  if(data.action==='create'){
+    const email=String(data.email||'').trim().toLowerCase();
+    need(email.length<=180&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)&&digest(email)!==env.OWNER_EMAIL_SHA256,'Gültige Mitarbeiteradresse eingeben.');
+    const raw=token(),id=crypto.randomUUID();
+    const result=db.prepare('INSERT INTO team_accounts(id,email,enabled,permissions,activation,activation_until) VALUES(?,?,1,?,?,?) ON CONFLICT(email) DO NOTHING').run(id,email,rules,digest(raw),Date.now()+86400000);
+    need(result.changes,'Diese Adresse ist bereits vergeben.',409);
+    return authResponse({id,activationUrl:env.PANEL_ORIGIN+'/mitarbeiter#einrichten='+raw});
+  }
+  need(['update','reset'].includes(data.action)&&typeof data.enabled==='boolean'&&typeof data.id==='string'&&Number.isSafeInteger(data.revision),'Ungültige Änderung.');
+  const raw=data.action==='reset'?token():'';
+  const reset=raw?',salt=NULL,derived=NULL,activation=?,activation_until=?':'';
+  const result=db.prepare('UPDATE team_accounts SET enabled=?,permissions=?,revision=revision+1'+reset+' WHERE id=? AND revision=?')
+    .run(Number(data.enabled),rules,...(raw?[digest(raw),Date.now()+86400000]:[]),data.id,data.revision);
+  need(result.changes,'Zugang wurde geändert. Bitte neu laden.',409);
+  db.prepare('DELETE FROM team_sessions WHERE account_id=?').run(data.id);
+  return authResponse(raw?{activationUrl:env.PANEL_ORIGIN+'/mitarbeiter#einrichten='+raw}:{ok:true});
+}
+function cookieHash(request){
+  const value=(request.headers.get('cookie')||'').split(';').map(s=>s.trim()).find(s=>s.startsWith(cookie+'='))?.slice(cookie.length+1);
+  return value&&/^[a-f0-9]{64}$/.test(value)?digest(value):'';
+}
+function session(env,request){
+  const row=env.DB.sql.prepare('SELECT a.* FROM team_accounts a JOIN team_sessions s ON a.id=s.account_id WHERE s.hash=? AND s.expires>? AND s.revision=a.revision AND a.enabled=1').get(cookieHash(request),Date.now());
+  need(row,'Bitte im Mitarbeiterzugang anmelden.',401);return account(row);
+}
+async function authenticate(env,request,activate){
+  const data=await inputFor(env,request),email=String(data.email||'').trim().toLowerCase(),now=Date.now(),db=env.DB.sql;
+  need(email.length<=180&&typeof data.password==='string'&&data.password.length<=128&&data.password.length>0,'Anmeldedaten prüfen.',400);
+  const blocked=await limited(env,'team-ip:'+(request.headers.get('x-forwarded-for')||'unknown').slice(0,80),now,30);
+  need(!await limited(env,'team-email:'+email,now,12)&&!blocked,'Zu viele Anmeldeversuche.',429);
+  const row=db.prepare('SELECT * FROM team_accounts WHERE email=? AND enabled=1').get(email);
+  if(activate){
+    need(row&&typeof data.token==='string'&&data.token.length===64&&digest(data.token)===row.activation&&row.activation_until>now,'Einrichtungslink ungültig oder abgelaufen.',403);
+    need(Array.from(data.password).length>=15,'Mindestens 15 Zeichen eingeben.');
+    const salt=token(),hash=await derive(data.password,salt);
+    need(db.prepare('UPDATE team_accounts SET salt=?,derived=?,activation=NULL,activation_until=NULL WHERE id=? AND enabled=1 AND revision=? AND activation=? AND activation_until>?').run(salt,hash.toString('hex'),row.id,row.revision,row.activation,Date.now()).changes,'Einrichtungslink ungültig.',409);
+  }else{
+    const key=await derive(data.password,row?.salt||'00'.repeat(32));
+    need(row?.derived&&timingSafeEqual(key,Buffer.from(row.derived,'hex')),'Anmeldedaten prüfen.',401);
+  }
+  const raw=token();
+  db.prepare('DELETE FROM team_sessions WHERE expires<=?').run(now);
+  need(db.prepare('INSERT INTO team_sessions SELECT ?,id,revision,? FROM team_accounts WHERE id=? AND enabled=1 AND revision=?').run(digest(raw),now+duration,row.id,row.revision).changes,'Bitte erneut anmelden.',409);
+  const response=authResponse({ok:true});response.headers.set('Set-Cookie',cookie+'='+raw+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+duration/1000);return response;
+}
+const visibleOrder="synthetic=0 AND json_extract(data,'$.trash.deletedAt') IS NULL";
+const lists={
+  orders:"SELECT id,wg AS title,status AS detail,version FROM orders WHERE "+visibleOrder+" ORDER BY updated_at DESC,id",
+  customers:"SELECT id,COALESCE(NULLIF(json_extract(data,'$.name'),''),json_extract(data,'$.company')) AS title, json_extract(data,'$.email') AS email,json_extract(data,'$.phone') AS phone FROM customers WHERE synthetic=0 ORDER BY title,id",
+  appointments:"SELECT a.order_id AS id,o.wg AS title,a.start,a.end FROM appointments a JOIN orders o ON o.id=a.order_id WHERE o."+visibleOrder+" AND a.end>=? ORDER BY a.start,a.order_id"
+};
+export async function handleTeam(env,request){
+  const url=new URL(request.url),path=url.pathname,db=env.DB.sql;
+  if(path==='/mitarbeiter'){need(request.method==='GET','Methode nicht erlaubt.',405);return env.ASSETS.fetch(new Request(new URL('/team.html',env.PANEL_ORIGIN)));}
+  if(path==='/api/team-login'||path==='/api/team-activate'){
+    need(request.method==='POST','Methode nicht erlaubt.',405);return authenticate(env,request,path.endsWith('activate'));
+  }
+  const who=session(env,request);
+  if(path==='/api/team-work/logout'){
+    need(request.method==='POST','Methode nicht erlaubt.',405);await inputFor(env,request);
+    db.prepare('DELETE FROM team_sessions WHERE hash=?').run(cookieHash(request));
+    const r=authResponse({ok:true});r.headers.set('Set-Cookie',cookie+'=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0');return r;
+  }
+  if(path==='/api/team-work/session'&&request.method==='GET')return authResponse({email:who.email,permissions:who.permissions});
+  if(path==='/api/team-work/orders/note'){
+    need(request.method==='POST','Methode nicht erlaubt.',405);
+    need(who.permissions.includes('orders.note'),'Aktion nicht freigegeben.',403);
+    const input=await inputFor(env,request);need(typeof input.id==='string'&&Number.isSafeInteger(input.version)&&typeof input.note==='string'&&input.note.trim()&&input.note.length<=2000,'Notiz und Auftragsversion prüfen.');
+    const row=db.prepare('SELECT id,wg,status,version,data FROM orders WHERE id=? AND '+visibleOrder).get(input.id);
+    need(row,'Auftrag nicht gefunden.',404);const order={...JSON.parse(row.data),id:row.id,wg:row.wg,status:row.status,version:row.version};
+    assertRecordOperation(order,'note');
+    const now=new Date().toISOString(),next=transition(order,'note',{note:input.note},now,'staff');
+    need(session(env,request).permissions.includes('orders.note'),'Aktion nicht freigegeben.',403);
+    const result=db.prepare('UPDATE orders SET data=?,version=version+1,updated_at=?,actor=?,action=? WHERE id=? AND version=? AND '+visibleOrder).run(JSON.stringify(next),now,'staff:'+who.id,'note',order.id,input.version);
+    need(result.changes,'Auftrag wurde geändert. Bitte neu laden.',409);return authResponse({ok:true});
+  }
+  const module=path.slice('/api/team-work/'.length);need(Object.hasOwn(lists,module),'Bereich nicht gefunden.',404);
+  need(request.method==='GET','Methode nicht erlaubt.',405);need(who.permissions.includes(module+'.read'),'Bereich nicht freigegeben.',403);
+  const offset=Number(url.searchParams.get('offset')||0);need(Number.isSafeInteger(offset)&&offset>=0,'Ungültige Seite.');
+  const items=db.prepare(lists[module]+' LIMIT 51 OFFSET ?').all(...(module==='appointments'?[new Date().toISOString()]:[]),offset);
+  return authResponse({items:items.slice(0,50),next:items.length>50?offset+50:null});
+}

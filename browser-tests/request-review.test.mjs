@@ -2,12 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {browserFixture,origin} from './harness.mjs';
 
-for(const width of [390,1440])test(`request checklist opens from the morning briefing at ${width}px`,async t=>{
+for(const width of [390,1440])test(`the overview links the missing request information to the price step at ${width}px`,async t=>{
   const f=await browserFixture(t,{viewport:{width,height:900}});
   await f.seedOrder({status:'Preise prüfen'});
   await f.page.goto(origin+'/#overview');
-  const briefing=f.page.locator('.planner-briefing');
-  const next=briefing.getByRole('button',{name:/Fahrzeugfotos nachfragen/});
+  const next=f.page.locator('.action-center').getByRole('button',{name:/Fahrzeugfotos nachfragen/});
+  await next.waitFor();
+  assert.equal(await f.page.locator('.overview-shell [data-action-kind="price-check"]').count(),1);
   await next.click();
   const review=f.page.locator('#request-review');
   await review.getByRole('heading',{name:'Anfrage vorprüfen'}).waitFor();

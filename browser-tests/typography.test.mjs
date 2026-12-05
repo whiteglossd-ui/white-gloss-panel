@@ -15,9 +15,13 @@ for(const browserName of ['chromium','firefox','webkit'])for(const width of [320
       const style=selector=>{const c=getComputedStyle(document.querySelector(selector));return {family:c.fontFamily,size:parseFloat(c.fontSize),weight:c.fontWeight};};
       const dock=[...document.querySelectorAll('.mobile-dock>button')].filter(el=>el.getBoundingClientRect().width>0);
       const shortDockLabels=dock.map(el=>el.querySelector('span:not(.dock-count):not(.visually-hidden)')).filter(el=>['Start','E-Mail','Mehr'].includes(el.textContent.trim())).map(el=>{const range=document.createRange();range.selectNodeContents(el);return {text:el.textContent.trim(),rows:new Set([...range.getClientRects()].filter(rect=>rect.width>0&&rect.height>0).map(rect=>Math.round(rect.top))).size};});
-      const header=document.querySelector('.overview-orders .card-title'),headerStyle=getComputedStyle(header),heading=header.querySelector('div');
-      const table=document.querySelector('.overview-orders .tablewrap'),prices=[...table.querySelectorAll('td.money')].map(el=>({right:el.getBoundingClientRect().right,tableRight:table.getBoundingClientRect().right}));
-      return {body:style('body'),title:style('#action-center-title'),number:style('.stat .value'),nav:dock.map(el=>({text:el.textContent.trim(),size:parseFloat(getComputedStyle(el).fontSize),font:getComputedStyle(el).fontFamily,width:el.clientWidth,scroll:el.scrollWidth,inside:el.getBoundingClientRect().right<=innerWidth+.5&&el.getBoundingClientRect().left>=0,uncut:el.scrollWidth<=el.clientWidth+1})),shortDockLabels,cardTitle:{width:heading.getBoundingClientRect().width,available:header.clientWidth-parseFloat(headerStyle.paddingLeft)-parseFloat(headerStyle.paddingRight)},prices,overflow:document.documentElement.scrollWidth>innerWidth};
+      const header=document.querySelector('.overview-orders .card-title');
+      const heading=header.querySelector('h2').getBoundingClientRect(),allOrders=header.querySelector('a').getBoundingClientRect();
+      const stages=[...document.querySelectorAll('.workflow-stages a')].map(link=>{
+        const box=link.getBoundingClientRect();
+        return {height:box.height,inside:box.left>=0&&box.right<=innerWidth+.5&&link.scrollWidth<=link.clientWidth+1};
+      });
+      return {body:style('body'),title:style('#action-center-title'),number:style('.stat .value'),nav:dock.map(el=>({text:el.textContent.trim(),size:parseFloat(getComputedStyle(el).fontSize),font:getComputedStyle(el).fontFamily,width:el.clientWidth,scroll:el.scrollWidth,inside:el.getBoundingClientRect().right<=innerWidth+.5&&el.getBoundingClientRect().left>=0,uncut:el.scrollWidth<=el.clientWidth+1})),shortDockLabels,cardTitleFits:heading.right<=allOrders.left+1&&heading.bottom>=allOrders.top&&heading.top<=allOrders.bottom,stages,overflow:document.documentElement.scrollWidth>innerWidth};
     });
     t.diagnostic('typography geometry '+browserName+' '+width+' '+JSON.stringify(overview));
     assert.match(overview.body.family,textFont);
@@ -27,11 +31,12 @@ for(const browserName of ['chromium','firefox','webkit'])for(const width of [320
     if(width<=760){assert.deepEqual(overview.shortDockLabels.map(label=>label.text),['Start','E-Mail','Mehr']);assert.ok(overview.shortDockLabels.every(label=>label.rows===1),'short dock labels remain whole on one line');}
     if(width<=760)for(const name of ['Nachrichten','Aufträge'])assert.equal(await page.locator('.mobile-dock').getByRole('button',{name,exact:true}).count(),1,'accessible dock name: '+name);
     assert.equal(overview.overflow,false,'no horizontal overflow on the dashboard');
-    if(width<=760)assert.ok(overview.cardTitle.width>=overview.cardTitle.available-1,'the work queue title keeps a full row beside its action');
-    if(width>=1200)assert.ok(overview.prices.length>0&&overview.prices.every(price=>price.right<=price.tableRight+.5),'every fixed price is visible in the desktop work queue');
+    if(width<=760)assert.ok(overview.cardTitleFits,'the workflow heading and the order link fit together without overlap');
+    assert.equal(overview.stages.length,6);assert.ok(overview.stages.every(link=>link.height>=44&&link.inside),'each workflow stage fits its touch target');
     await f.screenshot(`typography-${browserName}-${width}-dashboard`,{fullPage:false});
     await page.goto(origin+'/#orders');await page.locator('.order-table td.money').first().waitFor();await page.evaluate(()=>document.fonts.ready);
-    const table=await page.locator('.order-table td.money').first().evaluate(el=>({text:el.textContent,font:getComputedStyle(el).fontFamily,overflow:document.documentElement.scrollWidth>innerWidth}));
+    const table=await page.locator('.order-table td.money').first().evaluate(el=>({text:el.textContent,font:getComputedStyle(el).fontFamily,inside:el.getBoundingClientRect().right<=el.closest('.tablewrap').getBoundingClientRect().right+.5,overflow:document.documentElement.scrollWidth>innerWidth}));
+    if(width>=1200)assert.ok(table.inside,'the desktop order list shows the fixed price in its viewport');
     assert.match(table.font,textFont);assert.match(table.text,/436,25/);assert.equal(table.overflow,false,'table values remain in the viewport');
     if(width===320){
       await page.goto(origin+'/#mailbox');await page.locator('.cc-head h1').waitFor();await page.evaluate(()=>document.fonts.ready);

@@ -37,10 +37,12 @@ function item(order, kind, level, tab, label, detail, sort, key = '') {
   return {id: kind + ':' + order.id + (key ? ':' + key : ''), kind, level, orderId: order.id, view: null, tab, label, title: title(order), detail, sort: sort ?? ''};
 }
 
-function orderItems(order, now, today) {
+function orderItems(order, now, today, review, dunning) {
   const out = [], status = order.status, closed = CLOSED.includes(status);
   const invoice = order.invoice;
-  if (invoice?.provider === 'qonto' && invoice.status === 'unpaid' && status !== 'Bezahlt' && validDay(invoice.dueDate) && invoice.dueDate < today) {
+  if (dunning && invoice) {
+    dunning.detail = [invoice.number, Number.isSafeInteger(invoice.totalCents) && money(invoice.totalCents), dunning.detail].filter(Boolean).join(' · ');
+  } else if (invoice?.provider === 'qonto' && invoice.status === 'unpaid' && status !== 'Bezahlt' && validDay(invoice.dueDate) && invoice.dueDate < today) {
     out.push(item(order, 'invoice-overdue', 'overdue', 'payment', 'Rechnung überfällig', `${invoice.number || 'Rechnung'} · ${money(invoice.totalCents)} · fällig seit ${germanDay(invoice.dueDate)}`, invoice.dueDate));
   }
   (order.notes ?? []).forEach((note, index) => {
@@ -64,19 +66,28 @@ function orderItems(order, now, today) {
       out.push(item(order, 'appointment-missed', 'overdue', 'intake', 'Termin vorbei · Annahme fehlt', germanDateTime(appointment.start), appointment.start));
     }
   }
-  if (status === 'Preise prüfen') out.push(item(order, 'price-check', 'today', 'price', 'Preise prüfen', [order.source?.vehicle, order.source?.plate].filter(Boolean).join(' · ') || 'Fahrzeug offen', order.createdAt));
+  if (status === 'Preise prüfen') {
+    const detail = [order.source?.vehicle || review?.vehicle, review?.next, review?.draftReady && 'Entwurf liegt vor'];
+    out.push(item(order, 'price-check', 'today', 'price', 'Preise prüfen', detail.filter(Boolean).join(' · '), order.createdAt));
+  }
   const cancelled = CANCELLED_INVOICE.includes(invoice?.status);
   if (status === 'Erledigt' && (!invoice || cancelled)) out.push(item(order, 'invoice-missing', 'today', 'payment', cancelled ? 'Neue Rechnung ausstellen' : 'Abrechnen', order.completedAt && validTime(order.completedAt) !== null ? 'Arbeit erledigt am ' + germanDay(dayOf(order.completedAt)) : 'Arbeit erledigt', order.completedAt ?? order.updatedAt));
   const expires = validTime(order.offer?.expiresAt);
-  if (status === 'Angebot offen' && expires !== null && expires > now.getTime() && expires - now.getTime() <= OFFER_WARNING_MS) {
-    out.push(item(order, 'offer-expiring', 'today', 'price', 'Angebot läuft ab', 'gültig bis ' + germanDateTime(order.offer.expiresAt), order.offer.expiresAt));
+  const futureOffer = status === 'Angebot offen' && expires !== null && expires > now.getTime();
+  const followUp = futureOffer && !order.synthetic && !order.acceptance;
+  const expiring = futureOffer && expires - now.getTime() <= OFFER_WARNING_MS;
+  const deadline = expires !== null ? 'gültig bis ' + germanDateTime(order.offer.expiresAt) : '';
+  if (expiring) {
+    const detail = [deadline, order.pending?.offer && 'Unterschrift offen', followUp && 'Angebot nachfassen'];
+    out.push(item(order, 'offer-expiring', 'today', 'price', 'Angebot läuft ab', detail.filter(Boolean).join(' · '), order.offer.expiresAt));
   } else if (status === 'Angebot offen' && order.offer && !order.pending?.offer) {
-    out.push(item(order, 'offer-waiting', 'waiting', 'price', 'Angebot wartet auf Annahme', expires !== null ? 'gültig bis ' + germanDateTime(order.offer.expiresAt) : 'Wartet auf den Kunden', order.offer.createdAt ?? order.updatedAt));
+    out.push(item(order, 'offer-waiting', 'waiting', 'price', followUp ? 'Angebot nachfassen' : 'Angebot wartet auf Annahme', deadline, followUp ? order.offer.expiresAt : order.offer.createdAt ?? order.updatedAt));
   }
   for (const key of Object.keys(order.pending ?? {})) {
-    if (!SIGNATURES[key]) continue;
+    if (!SIGNATURES[key] || (key === 'offer' && expiring)) continue;
     const [tab, label] = SIGNATURES[key];
-    out.push(item(order, 'signature', 'waiting', tab, 'Unterschrift offen · ' + label, 'Wartet auf den Kunden', order.pending[key]?.createdAt ?? order.updatedAt, key));
+    const detail = key === 'offer' && followUp ? deadline + ' · Angebot nachfassen' : '';
+    out.push(item(order, 'signature', 'waiting', tab, 'Unterschrift offen · ' + label, detail, order.pending[key]?.createdAt ?? order.updatedAt, key));
   }
   return out;
 }
@@ -91,10 +102,10 @@ function requestItems(requests, synthetic) {
 
 function financeItems(finance,synthetic){
   if(synthetic||!finance)return [];
-  const withdrawals=(finance.withdrawals??[]).map(row=>({id:'withdrawal:'+row.id,withdrawalId:row.id,kind:'withdrawal',level:'today',orderId:row.orderId,view:null,tab:'source',label:'Widerruf prüfen',title:row.wg+' · '+row.name,detail:'Eingegangen: '+new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',dateStyle:'short',timeStyle:'short'}).format(new Date(row.receivedAt)),sort:''}));
+  const withdrawals=(finance.withdrawals??[]).map(row=>({id:'withdrawal:'+row.id,withdrawalId:row.id,kind:'withdrawal',level:'today',orderId:row.orderId,view:null,tab:'source',label:'Widerruf prüfen',title:row.wg+' · '+row.name,detail:'Eingegangen: '+new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',dateStyle:'short',timeStyle:'short'}).format(new Date(row.receivedAt)),sort:new Date(row.receivedAt).toISOString()}));
   const dunning=(finance.dunning??[]).map(row=>({id:'dunning:'+row.orderId,kind:'dunning',level:'overdue',orderId:row.orderId,view:null,tab:'payment',label:'Mahnstufe fällig · '+row.label,title:row.wg+' · '+row.name,detail:'Fällig seit '+germanDay(row.on)+' · nur zur Prüfung',sort:row.on}));
   const mailLabels={bounced:'E-Mail nicht zugestellt',suppressed:'E-Mail-Adresse gesperrt',complained:'E-Mail als Spam gemeldet',failed:'E-Mail-Versand fehlgeschlagen'};
-  const mail=(finance.mailProblems??[]).map(row=>({id:'mail:'+row.jobId,mailJobId:row.jobId,kind:'mail-problem',level:'overdue',orderId:row.orderId,view:null,tab:'source',label:(mailLabels[row.status]??'E-Mail-Problem')+' · '+row.label,title:(row.wg??'Ohne Nummer')+' · '+(row.name??''),detail:'Adresse prüfen, dann Kunde anders erreichen',sort:''}));
+  const mail=(finance.mailProblems??[]).map(row=>({id:'mail:'+row.jobId,mailJobId:row.jobId,kind:'mail-problem',level:'overdue',orderId:row.orderId,view:null,tab:'source',label:(mailLabels[row.status]??'E-Mail-Problem')+' · '+row.label,title:(row.wg??'Ohne Nummer')+' · '+(row.name??''),detail:'Adresse prüfen, dann Kunde anders erreichen',sort:row.checkedAt??''}));
   if(finance.mailCheck?.error)mail.push({id:'mail-check',kind:'mail-check',level:'today',orderId:null,view:'system',tab:null,label:'Zustellprüfung angehalten',title:finance.mailCheck.error,detail:'',sort:''});
   return [...withdrawals,...mail,...dunning];
 }
@@ -105,9 +116,12 @@ function financeItems(finance,synthetic){
  */
 export function buildActionCenter(orders, now = new Date(), extras = {}) {
   const today = berlinDay.format(now), synthetic = extras.synthetic === true;
-  const items = orders.flatMap(order => orderItems(order, now, today));
+  const finance = financeItems(extras.finance, synthetic);
+  const dunning = new Map(finance.filter(row => row.kind === 'dunning').map(row => [row.orderId, row]));
+  const reviews = new Map((extras.reviews ?? []).map(review => [review.orderId, review]));
+  const items = orders.flatMap(order => orderItems(order, now, today, reviews.get(order.id), dunning.get(order.id)));
   items.push(...requestItems(extras.portalRequests, synthetic));
-  items.push(...financeItems(extras.finance,synthetic));
+  items.push(...finance);
   const unread = Number.isSafeInteger(extras.unreadChats) ? extras.unreadChats : 0;
   if (unread > 0) items.push({id: 'chat', kind: 'chat', level: 'today', orderId: null, view: 'chat', tab: null, label: 'Nachrichten', title: unread + (unread === 1 ? ' neue Kundennachricht' : ' neue Kundennachrichten'), detail: 'Im Kundenchat antworten', sort: ''});
   items.sort((a, b) => Number(b.kind==='withdrawal')-Number(a.kind==='withdrawal') || LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level) || String(a.sort).localeCompare(String(b.sort)) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
@@ -125,13 +139,6 @@ export function monthPayments(orders, now = new Date()) {
     if (dayOf(payment.at)?.slice(0, 7) === month) cents += payment.amountCents;
   }
   return {month, label: monthName.format(new Date(month + '-15T12:00:00Z')), cents};
-}
-
-/** Open offers before their expiry; the list never queues or sends a reminder. */
-export function openOfferFollowUps(orders,now=new Date()){
-  return orders.filter(order=>order.status==='Angebot offen'&&order.offer&&!order.acceptance&&!order.synthetic&&validTime(order.offer.expiresAt)>now.getTime())
-    .sort((a,b)=>Date.parse(a.offer.expiresAt)-Date.parse(b.offer.expiresAt))
-    .map(order=>item(order,'offer-followup','waiting','price','Angebot nachfassen','gültig bis '+germanDateTime(order.offer.expiresAt),order.offer.expiresAt));
 }
 
 /** Orders with overdue work first, then work for today, then all others by status. Waiting for a customer is no own work. */

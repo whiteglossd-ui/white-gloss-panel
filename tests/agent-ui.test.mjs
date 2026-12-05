@@ -30,9 +30,9 @@ test('settings adds Hermes alongside existing assistant without nesting settings
   assert.match(source,/import\s*\{mountAgent\}\s*from '\.\/agent\.js'/);
   assert.match(source,/mountAgent\(\$\('#agent-root'\),\{synthetic\}\)/);
   assert.match(source,/mountAssistantSettings\(\$\('#assistant-settings'\),\{synthetic\}\)/);
-  const settingsFunction=source.split('\n').find(line=>line.startsWith('function settingsPage()'));
-  const html=new Function('state','heading','notice','input','esc',settingsFunction+';return settingsPage();')(
-    {settings:{standaloneAuth:true},integrations:{}},()=>'',()=>'',(label,name)=>`<input name="${name}">`,value=>String(value??''));
+  const settingsFunction=source.slice(source.indexOf('function settingsPage()')).split(/\n(?:async )?function /,1)[0];
+  const html=new Function('location','state','heading','notice','input','esc',settingsFunction+';return settingsPage();')(
+    {hash:'#settings'},{settings:{standaloneAuth:true},integrations:{}},()=>'',()=>'',(label,name)=>`<input name="${name}">`,value=>String(value??''));
   const dom=new JSDOM(html);t.after(()=>dom.window.close());
   const root=dom.window.document.querySelector('#agent-root');assert.ok(root);
   assert.equal(root.closest('form'),null);

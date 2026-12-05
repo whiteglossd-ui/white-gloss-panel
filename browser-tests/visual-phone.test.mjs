@@ -20,7 +20,7 @@ test('phone layout: equal header buttons, content clear of the tasks button, com
     const card = document.querySelector('.overview-shell .action-center .card-title');
     if (!card) return null;
     const box = card.getBoundingClientRect();
-    return [...card.querySelectorAll('button')].map(b => { const r = b.getBoundingClientRect(); return {t: b.textContent.trim().slice(0, 14), h: Math.round(r.height), inside: r.right <= innerWidth + 0.5 && r.left >= -0.5}; }).concat([{t: 'card', h: Math.round(box.height), inside: true}]);
+    return [...card.querySelectorAll(':scope > button,summary')].map(b => { const r = b.getBoundingClientRect(); return {t: b.textContent.trim().slice(0, 14), h: Math.round(r.height), inside: r.right <= innerWidth + 0.5 && r.left >= -0.5}; }).concat([{t: 'card', h: Math.round(box.height), inside: true}]);
   });
   log('buttons', buttons);
   if (buttons) {

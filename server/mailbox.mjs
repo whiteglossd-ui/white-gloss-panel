@@ -1,3 +1,4 @@
+import {usesMailboxOAuth,oauthCredentials,googleMailboxSettings} from './mailbox-oauth.mjs';
 import {mailOrderSchema,mailOrderTarget,guardMailOrder,mailOrderStatement} from './mail-order-link.mjs';
 // Eigenes IMAP-/SMTP-Postfach. Eingänge werden lesend übernommen; Versand nur
 // nach ausdrücklicher Betreiberaktion. Beleganhänge bleiben unklassifiziert.
@@ -22,7 +23,7 @@ const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const response=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const safeName=(value,fallback)=>text(value||fallback,180).replace(/[\\/\u0000-\u001f\u007f]/g,'_')||fallback;
 const addresses=value=>(value?.value??[]).filter(item=>EMAIL.test(item.address??'')).map(item=>({name:text(item.name,180),address:text(item.address,320).toLowerCase()}));
-const publicAccount=row=>row?{id:row.id,email:row.email,displayName:row.display_name,imapHost:row.imap_host,imapPort:row.imap_port,imapSecure:row.imap_secure===1,smtpHost:row.smtp_host,smtpPort:row.smtp_port,smtpSecure:row.smtp_secure===1,username:row.username,passwordConfigured:Boolean(row.password),syncApproved:row.sync_approved===1,imapVerifiedAt:row.imap_verified_at,smtpVerifiedAt:row.smtp_verified_at,lastSyncAt:row.last_sync_at,lastSyncError:row.last_sync_error}:null;
+const publicAccount=row=>row?{id:row.id,email:row.email,displayName:row.display_name,imapHost:row.imap_host,imapPort:row.imap_port,imapSecure:row.imap_secure===1,smtpHost:row.smtp_host,smtpPort:row.smtp_port,smtpSecure:row.smtp_secure===1,username:row.username,oauth:usesMailboxOAuth(row),passwordConfigured:Boolean(row.password),syncApproved:row.sync_approved===1,imapVerifiedAt:row.imap_verified_at,smtpVerifiedAt:row.smtp_verified_at,lastSyncAt:row.last_sync_at,lastSyncError:row.last_sync_error}:null;
 
 const accountSchema=table=>`CREATE TABLE IF NOT EXISTS ${table}(
       id INTEGER PRIMARY KEY CHECK(id>0),email TEXT NOT NULL,display_name TEXT NOT NULL,
@@ -162,12 +163,13 @@ export async function ingestMessage(env,raw,locator,{synthetic=false,notify=true
 
 async function accountCredentials(env,accountId){
   const row=await findAccount(env,accountIdFor(accountId));need(row,'Postfach ist noch nicht eingerichtet.',409);
+  if(usesMailboxOAuth(row))return {row,password:await oauthCredentials(env,row)};
   let password;try{password=await unprotect(env,row.password);}catch{throw new AppError('Postfachpasswort kann nicht entschlüsselt werden. Bitte erneut geschützt speichern.',503);}
   need(password,'Postfachpasswort fehlt. Bitte erneut geschützt speichern.',409);return {row,password};
 }
 /** @returns {import('imapflow').ImapFlowOptions} */
-function imapConfig(row,password){return {host:row.imap_host,port:row.imap_port,secure:row.imap_secure===1,doSTARTTLS:row.imap_secure!==1,auth:{user:row.username,pass:password},logger:false,connectionTimeout:15000,greetingTimeout:10000,socketTimeout:30000,maxLineLength:1024*1024,maxLiteralSize:MAX_MAIL+1024*1024,maxResponseSize:MAX_MAIL+5*1024*1024,maxResponseTokens:200000};}
-function smtpConfig(row,password){return {host:row.smtp_host,port:row.smtp_port,secure:row.smtp_secure===1,requireTLS:row.smtp_secure!==1,opportunisticTLS:false,auth:{user:row.username,pass:password},connectionTimeout:15000,greetingTimeout:10000,socketTimeout:30000};}
+function imapConfig(row,password){return {host:row.imap_host,port:row.imap_port,secure:row.imap_secure===1,doSTARTTLS:row.imap_secure!==1,auth:typeof password==='string'?{user:row.username,pass:password}:{user:row.username,accessToken:password.accessToken},logger:false,connectionTimeout:15000,greetingTimeout:10000,socketTimeout:30000,maxLineLength:1024*1024,maxLiteralSize:MAX_MAIL+1024*1024,maxResponseSize:MAX_MAIL+5*1024*1024,maxResponseTokens:200000};}
+function smtpConfig(row,password){return {host:row.smtp_host,port:row.smtp_port,secure:row.smtp_secure===1,requireTLS:row.smtp_secure!==1,opportunisticTLS:false,auth:typeof password==='string'?{user:row.username,pass:password}:{type:'OAuth2',user:row.username,accessToken:password.accessToken},connectionTimeout:15000,greetingTimeout:10000,socketTimeout:30000};}
 function connectionError(kind,error){const code=text(error?.code??error?.name??'Verbindungsfehler',80).replace(/[\r\n]/g,' ');return new AppError(kind+'-Verbindung fehlgeschlagen ('+code+'). Zugangsdaten und Server prüfen.',502);}
 
 export async function checkMailbox(env,kind,accountId){
@@ -224,6 +226,7 @@ async function saveAccount(env,input){
   for(const key of ['imapPort','smtpPort'])need(Number.isSafeInteger(values[key])&&values[key]>=1&&values[key]<=65535,'Serverport ist ungültig.');
   const password=text(input.password,500)?await protect(env,text(input.password,500)):old?.password??'';need(password,'Postfachpasswort fehlt.',400);
   const imapSecure=input.imapSecure===true,smtpSecure=input.smtpSecure===true,syncApproved=input.syncApproved===true,at=new Date().toISOString();
+  if(usesMailboxOAuth(old))need(!input.password&&email===old.email&&googleMailboxSettings({email,username,imap_host:values.imapHost,smtp_host:values.smtpHost,imap_port:values.imapPort,smtp_port:values.smtpPort,imap_secure:imapSecure,smtp_secure:smtpSecure}),'Für Google OAuth sind Adresse und Server festgelegt.',409);
   const imapChanged=!old||old.imap_host!==values.imapHost||old.imap_port!==values.imapPort||old.imap_secure!==Number(imapSecure)||old.username!==username||Boolean(text(input.password,500));
   const smtpChanged=!old||old.smtp_host!==values.smtpHost||old.smtp_port!==values.smtpPort||old.smtp_secure!==Number(smtpSecure)||old.username!==username||Boolean(text(input.password,500));
   const duplicate=await env.DB.prepare('SELECT id FROM mailbox_accounts WHERE email=?').bind(email).first();

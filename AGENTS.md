@@ -24,8 +24,8 @@ Der Job `Hostinger panel release` veröffentlicht einen Push auf `main` nach
 erfolgreichen Code- und Browserprüfungen. Ein Merge auf `main` löst damit die
 Veröffentlichung aus. Der Betreiberauftrag vom 03.11.2026 erlaubt, beauftragte
 Aufgaben aus [Roadmap](docs/Roadmap.md) nach erfolgreicher Prüfung so zu veröffentlichen.
-Prüfe danach den Releasejob und den aktiven Commit. Der Betreiber arbeitet
-allein. Die Rollen sind Betreiber, Kunde und Steuerberater. Andere
+Prüfe danach den Releasejob und den aktiven Commit. Die Rollen sind Betreiber, Mitarbeiter, Kunde und Steuerberater. Der Betreiber
+vergibt Mitarbeiterrechte in den zentralen Einstellungen. Andere
 Serveränderungen, echte Kundenaktionen und Anbieteraktionen bleiben an eine
 ausdrückliche Freigabe gebunden.
 

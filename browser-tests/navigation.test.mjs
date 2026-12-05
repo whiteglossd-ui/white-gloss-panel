@@ -60,15 +60,47 @@ test('accordion navigation works by keyboard, persists after reload and reveals 
 });
 
 for(const width of [1440,1024,805,390,320])test(`compact operator workspace remains usable without page overflow at ${width}px`,async t=>{
-  const f=await browserFixture(t,{viewport:{width,height:900}}),{page}=f;await page.goto(origin);await page.locator('.overview-shell').waitFor();
+  const f=await browserFixture(t,{viewport:{width,height:900}}),{page}=f;
+  const order=await f.seedOrder({status:'Preise prüfen'});
+  await page.goto(origin);await page.locator('.overview-shell').waitFor();
   assert.equal(await page.locator('.overview-orders').count(),1);assert.equal(await page.locator('.operations-panel').count(),1);assert.equal(await page.locator('.action-center').count(),1);assert.equal(await page.locator('.premium-hero,.premium-modules,.integration-grid').count(),0);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no horizontal page overflow');
   const skipLink=await page.getByRole('link',{name:'Zum Inhalt springen',exact:true}).boundingBox();assert.ok(skipLink.width<=1&&skipLink.height<=1,'keyboard skip link stays visually hidden until focused');
   const topbar=await page.locator('.topbar').boundingBox();assert.ok(topbar.height<=(width<=760?65:69),'compact application header');
   const search=await page.locator('#search').boundingBox();assert.ok(search.x>=0&&search.x+search.width<=width,'global search stays inside the viewport');
-  await page.evaluate(()=>{location.hash='#system';});await page.locator('.system-page').waitFor();
-  await page.evaluate(()=>{location.hash='#overview';});await page.locator('.overview-shell').waitFor();assert.equal(await page.locator('.sidebar [data-view="overview"]').getAttribute('aria-current'),'page');
+  await page.locator('.action-center').getByRole('button',{name:/Fahrzeugfotos nachfragen/}).waitFor();
+  for(const path of ['/api/state','/api/portal-admin/requests','/api/chats/summary','/api/overview/work','/api/day-planner','/api/request-review/briefing']){
+    assert.ok(f.requests.some(call=>call.method==='GET'&&call.path===path&&call.status===200),path);
+  }
+  assert.equal(await page.locator('.overview-shell .schedule-calendar,.overview-shell table').count(),0);
+  const menu=page.locator('.action-center .context-actions');
+  await menu.locator('summary').focus();await page.keyboard.press('Enter');
+  await menu.getByRole('button',{name:'Aktualisieren',exact:true}).focus();await page.keyboard.press('Escape');
+  assert.equal(await menu.evaluate(el=>!el.open&&el.querySelector('summary')===document.activeElement),true);
+  await menu.locator('summary').click();await menu.getByRole('button',{name:'System & Status'}).click();await page.locator('.system-page').waitFor();
+  await page.locator('.section-back').getByRole('button',{name:'Zurück',exact:true}).click();
+  await page.locator('[data-stage="Preise prüfen"]').click();await page.locator('.order-table').waitFor();
+  await page.reload();await page.locator('[data-filter="Preise prüfen"][aria-pressed=true]').waitFor();
+  await page.locator(`.order-table button[data-order="${order.id}"]`).click();await page.locator('.order-tabs').waitFor();
+  await page.locator('[data-click="back"]').click();await page.locator('[data-filter="Preise prüfen"][aria-pressed=true]').waitFor();
+  await page.locator('.section-back').getByRole('button',{name:'Zurück',exact:true}).click();await page.locator('.overview-shell').waitFor();assert.equal(await page.locator('.sidebar [data-view="overview"]').getAttribute('aria-current'),'page');
   await f.screenshot('operator-workspace-'+width,{fullPage:true});assert.deepEqual(f.errors,[]);
+});
+
+test('overview keeps available tasks and retries a failed financial read',async t=>{
+  const {page,seedOrder,requests}=await browserFixture(t);
+  await seedOrder({status:'Preise prüfen'});
+  const route='**/api/overview/work';
+  await page.route(route,intercept=>intercept.fulfill({status:503,contentType:'application/json',body:'{}'}));
+  await page.goto(origin);
+  const work=page.locator('#overview-work');
+  await work.getByText(/Daten fehlen für Finanz- und Zustellhinweise/).waitFor();
+  await work.getByRole('button',{name:/Fahrzeugfotos nachfragen/}).waitFor();
+  assert.equal(await work.getByText('Alles erledigt').count(),0);
+  await page.unroute(route);
+  await work.getByRole('button',{name:'Erneut laden'}).click();
+  await work.getByText(/Daten fehlen/).waitFor({state:'detached'});
+  assert.ok(requests.some(call=>call.path==='/api/overview/work'&&call.method==='GET'&&call.status===200));
 });
 
 for(const width of [1440,390,320])test(`calendar workspace stays precise and usable at ${width}px`,async t=>{
