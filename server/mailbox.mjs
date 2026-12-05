@@ -5,7 +5,7 @@ import {mailOrderSchema,mailOrderTarget,guardMailOrder,mailOrderStatement} from 
 import {createHash,randomUUID} from 'node:crypto';
 import {protect,unprotect} from '../src/worker.mjs';
 import {AppError,need,text} from '../src/domain.mjs';
-import {SAVED_MAIL_UPLOADS,mailCenterSchema,centerData,changeState,createFolder,deleteFolder,saveNote,deleteNote,saveTask,setTaskDone,deleteTask,saveDraft,deleteDraft,crmLinks,threadMessages,suggestReply,listQuery,listMessages,folderCounts,crmHints,resolveAttachments,storeUpload,deleteUpload,pruneUploads,ATTACHMENT_LIMITS} from './mailbox-center.mjs';
+import {SAVED_MAIL_UPLOADS,mailCenterSchema,centerData,changeState,createFolder,deleteFolder,saveNote,deleteNote,saveTask,setTaskDone,deleteTask,inlineReply,saveInlineReply,saveDraft,deleteDraft,crmLinks,threadMessages,suggestReply,listQuery,listMessages,folderCounts,crmHints,resolveAttachments,storeUpload,deleteUpload,pruneUploads,ATTACHMENT_LIMITS} from './mailbox-center.mjs';
 import {MAIL_CATEGORIES,mailCategoryCounts} from './mail-categories.mjs';
 import {financialMailAttachment} from './mail-finance.mjs';
 import {classifyPendingMail} from './mail-ai.mjs';
@@ -360,7 +360,7 @@ async function messageDetail(env,id,synthetic){
   const {row,render}=await effectiveRow(env,await detailRow(env,id,synthetic));
   const attachments=(await env.DB.prepare('SELECT * FROM mail_attachments WHERE message_id=? ORDER BY filename').bind(id).all()).results.map(item=>({id:item.id,filename:item.filename,mime:item.mime,size:item.size,archived:item.archived===1,documentId:item.document_id,inline:item.inline===1}));
   const rendered=row.html_body?mailDocument(row.html_body,{images:false}):null;
-  return {message:{...messageView({...row,attachment_count:attachments.length,receipt_count:attachments.filter(item=>item.documentId).length}),bcc:parse(row.bcc_json),replyTo:parse(row.reply_to_json),textBody:row.text_body,hasHtml:Boolean(row.html_body),htmlBody:rendered?rendered.html:'',blockedImages:rendered?rendered.blockedImages:0,threadable:Boolean(row.message_id_header),restored:Boolean(render&&!render.error&&render.html_body!==null),restoreError:render?.error??null},attachments,crm:await crmLinks(env,row,synthetic),thread:await threadMessages(env,row,synthetic)};
+  return {inlineReply:await inlineReply(env,id,synthetic),message:{...messageView({...row,attachment_count:attachments.length,receipt_count:attachments.filter(item=>item.documentId).length}),bcc:parse(row.bcc_json),replyTo:parse(row.reply_to_json),textBody:row.text_body,hasHtml:Boolean(row.html_body),htmlBody:rendered?rendered.html:'',blockedImages:rendered?rendered.blockedImages:0,threadable:Boolean(row.message_id_header),restored:Boolean(render&&!render.error&&render.html_body!==null),restoreError:render?.error??null},attachments,crm:await crmLinks(env,row,synthetic),thread:await threadMessages(env,row,synthetic)};
 }
 async function messageDocument(env,id,synthetic,images){
   const stored=await env.DB.prepare('SELECT m.html_body,r.html_body render_html FROM mail_messages m LEFT JOIN mail_message_render r ON r.message_id=m.id AND r.error IS NULL WHERE m.id=? AND m.synthetic=?').bind(id,synthetic).first();
@@ -391,12 +391,13 @@ export async function handleMailbox(env,request,isOwner){
   if(request.method==='POST'&&path===ROOT+'/note')return response(await saveNote(env,await bodyJSON(request),synthetic));
   if(request.method==='POST'&&path===ROOT+'/note/delete')return response(await deleteNote(env,await bodyJSON(request),synthetic));
   if(request.method==='GET'&&path===ROOT+'/task-alarms'){
-    const {results}=await env.DB.prepare("SELECT t.id,t.title,t.due_date AS due,t.due_time AS time,t.important,o.wg FROM mail_tasks t LEFT JOIN orders o ON o.id=t.order_id WHERE t.synthetic=? AND t.done=0 AND t.remind=1 AND t.due_date BETWEEN date('now','-2 days') AND date('now','+2 days') ORDER BY t.due_date,t.due_time").bind(synthetic).all();
+    const {results}=await env.DB.prepare("SELECT t.id,t.title,t.message_id AS messageId,t.whatsapp_message_id AS whatsappMessageId,t.due_date AS due,t.due_time AS time,t.important,o.wg FROM mail_tasks t LEFT JOIN orders o ON o.id=t.order_id WHERE t.synthetic=? AND t.done=0 AND t.remind=1 AND t.due_date BETWEEN date('now','-2 days') AND date('now','+2 days') ORDER BY t.due_date,t.due_time").bind(synthetic).all();
     return response({tasks:results.map(row=>({...row,important:Boolean(row.important),remind:true}))});
   }
   if(request.method==='POST'&&path===ROOT+'/task')return response(await saveTask(env,await bodyJSON(request),synthetic));
   if(request.method==='POST'&&path===ROOT+'/task/done')return response(await setTaskDone(env,await bodyJSON(request),synthetic));
   if(request.method==='POST'&&path===ROOT+'/task/delete')return response(await deleteTask(env,await bodyJSON(request),synthetic));
+  if(request.method==='POST'&&path===ROOT+'/reply-draft')return response(await saveInlineReply(env,await bodyJSON(request,120000),synthetic));
   if(request.method==='POST'&&path===ROOT+'/draft'){const input=await bodyJSON(request,400000);const id=accountIdFor(input.accountId,null);if(id!==null)need(await findAccount(env,id),'Postfach nicht gefunden.',404);return response(await saveDraft(env,{...input,accountId:id},synthetic));}
   if(request.method==='POST'&&path===ROOT+'/draft/delete'){const input=await bodyJSON(request);return response(await deleteDraft(env,text(input.id,36),synthetic));}
   if(request.method==='POST'&&path===ROOT+'/reply-suggestion')return suggestReply(env,await bodyJSON(request),synthetic);
@@ -418,9 +419,9 @@ export async function remindDueTasks(env,now=new Date()){
   // Claim before any provider await: overlapping runs cannot emit the same reminder twice.
   await env.DB.prepare(`UPDATE mail_tasks SET reminder_state='sending',reminder_claim=?,reminder_attempt_at=?,reminder_error=NULL WHERE id IN
     (SELECT id FROM mail_tasks WHERE synthetic=0 AND done=0 AND remind=1 AND reminded_at IS NULL AND reminder_state='scheduled' AND due_date IS NOT NULL AND due_time IS NOT NULL AND (due_date<? OR (due_date=? AND due_time<=?)) ORDER BY due_date,due_time LIMIT 100)`).bind(claim,at,clock.day,clock.day,clock.time).run();
-  const due=(await env.DB.prepare('SELECT t.id,t.title,t.important,o.wg FROM mail_tasks t LEFT JOIN orders o ON o.id=t.order_id WHERE t.reminder_claim=? AND t.done=0 AND t.remind=1').bind(claim).all()).results;if(!due.length)return 0;
+  const due=(await env.DB.prepare('SELECT t.id,t.title,t.important,t.message_id AS messageId,t.whatsapp_message_id AS whatsappMessageId,o.wg FROM mail_tasks t LEFT JOIN orders o ON o.id=t.order_id WHERE t.reminder_claim=? AND t.done=0 AND t.remind=1').bind(claim).all()).results;if(!due.length)return 0;
   for(const task of due){
-    let result;try{result=await notifyOwner(env,'task',{id:task.id,title:task.title,important:task.important===1,wg:task.wg});}catch{result=null;}
+    let result;try{result=await notifyOwner(env,'task',{...task,important:task.important===1});}catch{result=null;}
     const state=result?.sent>0?'accepted':result===null?'unknown':result.failed>0?'failed':'unavailable';
     const detail=state==='accepted'?(result.failed>0?'Mindestens ein Push-Dienst hat die Meldung angenommen; weitere Geräte konnten nicht bestätigt werden.':null):state==='failed'?'Kein Push-Dienst hat die Meldung bestätigt. Geräteverbindung prüfen und erneut vormerken.':state==='unavailable'?'Kein erreichbares Push-Gerät eingerichtet. Meldungen in den Einstellungen aktivieren und erneut vormerken.':'Push-Ergebnis ist unklar. Geräte prüfen, bevor die Erinnerung erneut vorgemerkt wird.';
     await env.DB.prepare('UPDATE mail_tasks SET reminder_state=?,reminder_error=?,reminded_at=?,reminder_claim=NULL WHERE id=? AND reminder_claim=? AND done=0 AND remind=1').bind(state,detail,state==='accepted'?at:null,task.id,claim).run();

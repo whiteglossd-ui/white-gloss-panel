@@ -33,7 +33,8 @@ function specificMessage(env,kind,details){
     const title=String(details.title??'').replace(/[\x00-\x1f\x7f]/g,' ').trim().slice(0,100);
     if(!title)return null;
     const wg=/^(?:WG|TEST)-[A-Z0-9-]{1,30}$/.test(details.wg??'')?' · '+details.wg:'';
-    return {body:'Aufgabe fällig: '+title+wg,url:'/#tasks',tag:'wg-task-'+details.id,kind:'task',urgent:details.important===true};
+    const threadUrl=uuid.test(details.whatsappMessageId)?'/#whatsapp-message='+details.whatsappMessageId:uuid.test(details.messageId)?'/#mail='+details.messageId:null;
+    return {body:'Aufgabe fällig: '+title+wg,url:'/#tasks',...(threadUrl?{threadUrl}:{}),tag:'wg-task-'+details.id,kind:'task',urgent:details.important===true};
   }
   if(kind==='appointment'&&/^[a-f0-9-]{36}$/i.test(details.orderId??'')&&/^WG-[0-9]{6}$/.test(details.wg??'')&&appointmentStages[details.stage]&&Number.isFinite(Date.parse(details.start??''))){
     return {body:appointmentStages[details.stage]+': '+details.wg+' · '+appointmentDate.format(new Date(details.start)),url:'/#auftrag='+details.orderId,tag:'wg-appointment-'+details.orderId+'-'+details.stage,kind:'appointment',urgent:details.stage==='morning'};

@@ -110,3 +110,12 @@ test('distinct website and fleet inquiries deliver high priority notifications w
   assert.equal(new Set(sent.map(entry=>entry.tag)).size,3);
   assert.ok(f.sends.every(entry=>entry.urgency==='high'));
 });
+
+test('a scheduled callback notification carries the source ID for its channel',async t=>{
+  const f=await fixture(t);await register(f);
+  const id='7d36a58b-92e3-4d2a-a5c9-e7973c8a3b7f';
+  for(const [field,route] of [['messageId','mail'],['whatsappMessageId','whatsapp-message']]){
+    await notifyOwner(f.env,'task',{id,title:'Rückruf',[field]:id});
+    assert.equal(JSON.parse(f.sends.at(-1).payload).threadUrl,'/#'+route+'='+id);
+  }
+});

@@ -319,7 +319,7 @@ async function markWhatsAppRead(env,synthetic,input){
   return {unread:await whatsappUnreadCount(env,synthetic)};
 }
 
-async function inbox(env,synthetic,conversationKey='',detailOnly=false){
+async function inbox(env,synthetic,conversationKey='',detailOnly=false,focusId=null){
   const row=await env.DB.prepare('SELECT * FROM whatsapp_settings WHERE id=1').first(),policy=reviewPolicy(env);
   await assertReviewSettings(env,row,policy);
   const settings={...publicSettings(row),...(policy?{configured:true,reviewMode:true,reviewRecipient:policy.recipient}:{reopenTemplate:await reopenTemplate(env)})};
@@ -338,11 +338,20 @@ async function inbox(env,synthetic,conversationKey='',detailOnly=false){
     result.readThroughId=checkpoint?.message_id??null;
     result.messages=(await env.DB.prepare(`SELECT m.*,(SELECT a.order_id FROM whatsapp_media_assignments a WHERE a.message_id=m.id ORDER BY a.created_at LIMIT 1) assigned_order_id
       FROM whatsapp_messages m WHERE m.synthetic=? AND m.conversation_key=? ORDER BY m.sent_at DESC,m.received_at DESC,m.rowid DESC LIMIT 500`).bind(synthetic,conversationKey).all()).results.reverse().map(messageView);
+    if(focusId&&!result.messages.some(m=>m.id===focusId)){
+      const focused=await env.DB.prepare('SELECT * FROM whatsapp_messages WHERE synthetic=? AND conversation_key=? AND id=?').bind(synthetic,conversationKey,focusId).first();
+      if(focused)result.messages.unshift(messageView(focused));
+    }
     const receipts=(await env.DB.prepare('SELECT j.* FROM whatsapp_document_imports j JOIN whatsapp_messages m ON m.id=j.message_id WHERE m.synthetic=? AND m.conversation_key=?').bind(synthetic,conversationKey).all()).results;
     const receiptMap=new Map(receipts.map(item=>[item.message_id,whatsappDocumentView(item)]));
     result.messages=result.messages.map(item=>({...item,receiptImport:receiptMap.get(item.id)??null}));
     const selected=result.conversations.find(item=>item.conversationKey===conversationKey);result.receiptSource=await whatsappDocumentSource(env,synthetic,row?.phone_number_id??'',selected.senderPhone);
-    result.messages=[...result.messages,...await outgoingReplyViews(env,conversationKey,synthetic)].sort((a,b)=>a.sentAt.localeCompare(b.sentAt)||a.receivedAt.localeCompare(b.receivedAt)).slice(-500);
+    const timeline=[...result.messages,...await outgoingReplyViews(env,conversationKey,synthetic)].sort((a,b)=>a.sentAt.localeCompare(b.sentAt)||a.receivedAt.localeCompare(b.receivedAt));
+    result.messages=timeline.slice(-500);
+    if(focusId&&timeline.length>500&&!result.messages.some(message=>message.id===focusId)){
+      const source=timeline.find(message=>message.id===focusId);
+      if(source)result.messages=[source,...result.messages.slice(1)];
+    }
     // Reactions reference Meta's message ID, including when the customer reacts to an outgoing reply.
     const byProvider=new Map(result.messages.map(message=>[message.providerMessageId,message]));
     result.messages=result.messages.filter(message=>{
@@ -519,7 +528,7 @@ export async function handleWhatsApp(env,request,isOwner){
   if(request.method==='GET'&&path===ROOT){
     const key=text(url.searchParams.get('conversation'),40),detailOnly=url.searchParams.get('detail')==='true';
     need(!detailOnly||Boolean(key),'WhatsApp-Unterhaltung fehlt.');
-    return response(await inbox(env,Number(synthetic),key,detailOnly));
+    return response(await inbox(env,Number(synthetic),key,detailOnly,text(url.searchParams.get('focus'),36)));
   }
   if(request.method==='POST'&&path===ROOT+'/transcribe'){
     const {messageId}=await bodyJSON(request);

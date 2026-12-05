@@ -276,3 +276,18 @@ test('AI reply suggestion and text rewrite return drafts only and never send',as
   assert.equal(f.analyses.length,2);
   assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM whatsapp_outgoing').first()).n,0);
 });
+
+test('a callback link retrieves its original message even after more than 500 newer messages',async t=>{
+  const f=await fixture(t),ids=[],phone='491700000111';
+  for(let i=0;i<502;i++){
+    const id=randomUUID(),at=new Date(Date.UTC(2026,1,1,0,i)).toISOString();ids.push(id);
+    f.env.DB.sql.prepare(`INSERT INTO whatsapp_messages(id,provider_message_id,synthetic,conversation_key,sender_phone,sender_key,profile_name,message_type,body,sent_at,received_at,phone_number_id)
+      VALUES(?,?,0,?,?,?,'Test','text','Rückruf',?,?,'100')`).run(id,id,phone,phone,phone,at,at);
+  }
+  const query='/api/whatsapp?detail=true&conversation='+phone;
+  const regular=await (await f.call(query)).json();assert.equal(regular.messages.length,500);
+  assert.ok(!regular.messages.some(x=>x.id===ids[0]));
+  const focused=await (await f.call(query+'&focus='+ids[0])).json();
+  assert.equal(focused.messages[0].id,ids[0]);assert.equal(focused.messages.length,500);
+  assert.equal(focused.messages.at(-1).id,ids.at(-1));
+});

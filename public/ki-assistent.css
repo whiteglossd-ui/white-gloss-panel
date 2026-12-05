@@ -3,7 +3,11 @@
 .ki-fab svg{width:22px;height:22px;flex-shrink:0}
 .ki-fab:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
 html.kb-open .ki-fab{display:none}
+.ki-header-button{display:none}
 @media(max-width:760px){
+  .top-actions .ki-header-button{display:inline-flex;align-items:center;justify-content:center;flex:none;width:44px;height:44px;padding:0;border:1px solid var(--line);border-radius:var(--radius-s);background:var(--surface);color:var(--fg)}
+  .ki-header-button svg{width:21px;height:21px}
+  .ki-header-button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
   .ki-fab{right:14px;bottom:calc(var(--dock-height,70px) + 12px + env(safe-area-inset-bottom,0px));width:56px;height:56px;min-height:56px;padding:0;justify-content:center}
   .ki-fab span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   html:has(main[data-screen="inbox"]) .ki-fab,html:has(main[data-screen="mailbox"]) .ki-fab{display:none}

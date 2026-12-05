@@ -11,7 +11,7 @@ self.addEventListener('fetch',event=>{
   const shell=url.pathname==='/vor-ort'||SHELL.includes(url.pathname);if(!shell)return;
   event.respondWith(fetch(event.request).then(response=>{if(response.ok&&!response.redirected&&response.type==='basic'){const copy=response.clone();caches.open(CACHE).then(cache=>cache.put(url.pathname,copy));}return response;}).catch(async()=>(await caches.match(url.pathname))??new Response('<!doctype html><html lang="de" data-area="field"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline</title><link rel="stylesheet" href="/tokens.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/brand.css"><link rel="stylesheet" href="/surface.css"></head><body><main class="appoff card"><p>Keine Verbindung. Bitte später erneut öffnen.</p></main></body></html>',{headers:{'Content-Type':'text/html; charset=utf-8'}})));
 });
-const messageLink=/^\/#(chat|whatsapp-message)=([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i;
+const messageLink=/^\/#(chat|whatsapp-message|mail)=([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i;
 self.addEventListener('push',event=>{
   let data={};try{data=event.data?.json()??{};}catch{return;}
   const allowed={'/#requests':'Neue Website-Anfrage im Panel.','/#chat':'Neue Kundennachricht im Panel.','/#whatsapp':'Neue WhatsApp-Nachricht im Panel.','/#mailbox':'Neue E-Mail im Panel.','/#tasks':'Eine Aufgabe ist fällig.','/buchhaltung':'Der Monatsabschluss ist zur Prüfung bereit.'};
@@ -31,7 +31,7 @@ self.addEventListener('push',event=>{
   event.waitUntil(self.registration.showNotification(data.title,{
     body:data.body,icon:'/icon-192.png',badge:'/icon-192.png',
     tag:typeof data.tag==='string'&&/^wg-[a-z0-9-]{1,90}$/i.test(data.tag)?data.tag:'wg-activity',
-    requireInteraction:alarm,renotify:incoming||task,vibrate:alarm?[300,120,300,120,500]:incoming?[180,80,180]:undefined,data:{url:chat||whatsapp?data.threadUrl:data.url}
+    requireInteraction:alarm,renotify:incoming||task,vibrate:alarm?[300,120,300,120,500]:incoming?[180,80,180]:undefined,data:{url:chat||whatsapp||(task&&['mail','whatsapp-message'].includes(link?.[1]))?data.threadUrl:data.url}
   }).then(async()=>{
     if(incoming){
       const clients=await self.clients.matchAll({type:'window',includeUncontrolled:true});

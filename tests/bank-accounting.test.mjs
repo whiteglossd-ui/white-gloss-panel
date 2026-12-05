@@ -72,3 +72,19 @@ test('Qonto text-only updates do not invalidate a reviewed financial revision',a
   const changed=await f.call('/api/accounting/bank/sync','owner',{});assert.equal(changed.status,200);assert.equal((await changed.clone().json()).imported,1);
   assert.equal((await f.call('/api/accounting/bank/classify','owner',{revisionId:before.revisionId,version:2,category:'SERVICE_B2C'})).status,409,'a real financial change still requires a fresh review');
 });
+
+test('review compares two plausible receipts, records one choice, and rejects stale or out-of-scope assignments',async t=>{
+  const f=await fixture(t),{seedBankReview}=await import('./office-workflow-fixture.mjs');
+  const ids=await seedBankReview(f.env),path='/api/accounting/bank/review';
+  assert.equal((await f.call(path,'customer')).status,403);
+  const items=(await (await f.call(path,'owner')).json()).items;
+  assert.equal(items.length,1);assert.deepEqual(items[0].documents.map(d=>d.id).sort(),[...ids].sort());
+  assert.equal(items[0].amount,11900);assert.match(items[0].reason,/2 Belegen/);
+  const payload={revisionId:items[0].revisionId,version:0,documentId:ids[1],category:'OPERATING_EXPENSE'};
+  assert.deepEqual((await (await f.call(path+'?test=true','owner')).json()).items,[]);
+  assert.equal((await f.call(path+'?test=true','owner',payload)).status,409);
+  assert.equal((await f.call(path,'owner',payload)).status,200);
+  assert.equal((await f.call(path,'owner',{...payload,documentId:ids[0]})).status,409);
+  assert.deepEqual((await (await f.call(path,'owner')).json()).items,[]);
+  assert.equal((await f.env.DB.prepare('SELECT document_id FROM accounting_bank_classifications').first()).document_id,ids[1]);
+});

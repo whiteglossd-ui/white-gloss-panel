@@ -152,3 +152,18 @@ test('authentication restores an opaque notification link after an expired owner
     assert.equal(target,fragment.startsWith('#whatsapp=')?'/':'/'+fragment);
   }
 });
+
+test('callback notifications open their exact source and reject foreign destinations',async()=>{
+  const id='7d36a58b-92e3-4d2a-a5c9-e7973c8a3b7f',listeners=new Map(),shown=[],opened=[];
+  const self={location:{origin},registration:{showNotification:async(_,options)=>shown.push(options)},clients:{matchAll:async()=>[],openWindow:async url=>opened.push(url)},addEventListener:(type,handler)=>listeners.set(type,handler)};
+  vm.runInNewContext(readFileSync(new URL('../public/sw.js',import.meta.url),'utf8'),{self,URL});
+  for(const threadUrl of ['/#mail='+id,'/#whatsapp-message='+id,'https://example.invalid/']){
+    let waiting;
+    listeners.get('push')({data:{json:()=>({title:'White Gloss',kind:'task',tag:'wg-task-'+id,body:'Aufgabe fällig: Rückruf',url:'/#tasks',threadUrl})},waitUntil:p=>{waiting=p;}});
+    await waiting;
+    const destination=threadUrl.startsWith('/#')?threadUrl:'/#tasks';
+    assert.equal(shown.at(-1).data.url,destination);
+    listeners.get('notificationclick')({notification:{close(){},data:shown.at(-1).data},waitUntil:p=>{waiting=p;}});
+    await waiting;assert.equal(opened.at(-1),origin+destination);
+  }
+});

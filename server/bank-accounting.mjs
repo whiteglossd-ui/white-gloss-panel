@@ -98,16 +98,20 @@ export async function bankAccountingBackground(env,now=Date.now()){
 }
 
 const normalizeWords=value=>String(value??'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replaceAll('ß','ss').replace(/[^a-z0-9]+/g,' ').trim();
-export function bankDocumentMatch(bank,document){
+function bankAmountDateMatch(bank,document){
   if(bank.status!=='completed'||bank.side!=='debit'||bank.currency!=='EUR'||bank.amount_minor!==document.amount_minor||!bank.settled_at||!document.document_date)return false;
   if(!['application/pdf','image/jpeg','image/png'].includes(document.mime))return false;
   if(!['QONTO_TRANSFER','QONTO_CARD','AI_REVIEW'].includes(document.payment_path)||!['CLEANING_SUPPLIES','RENT','OTHER_EXPENSE'].includes(document.category))return false;
   const days=(Date.parse(bank.settled_at.slice(0,10))-Date.parse(document.document_date))/86400000;if(!Number.isFinite(days)||days< -3||days>45)return false;
+  return true;
+}
+export function bankDocumentMatch(bank,document){
+  if(!bankAmountDateMatch(bank,document))return false;
   const details=normalizeWords(bank.label+' '+bank.reference),partner=normalizeWords(document.partner);
   const significant=partner.split(' ').filter(word=>word.length>=5&&!['gmbh','rechnung','the','und','firma'].includes(word)),words=new Set(details.split(' '));
   return significant.length>0&&significant.every(word=>words.has(word));
 }
-async function bankDocumentCandidates(env){
+async function bankDocumentCandidates(env,match=bankDocumentMatch){
   const bank=(await env.DB.prepare(`SELECT r.* FROM accounting_bank_revisions r WHERE r.revision_id IN
     (SELECT MAX(revision_id) FROM accounting_bank_revisions GROUP BY organization_id,account_iban,provider_id)
     AND r.status='completed' AND r.side='debit' AND r.currency='EUR'
@@ -122,7 +126,7 @@ async function bankDocumentCandidates(env){
     WHERE d.synthetic=0 AND ${ACCOUNTING_DOCUMENT_VISIBLE} AND (c.id IS NOT NULL OR ai.status='READY')
     AND NOT EXISTS(SELECT 1 FROM accounting_bank_classifications bc WHERE bc.document_id=d.id)
     ORDER BY d.received_at DESC LIMIT 500`).all()).results;
-  return bank.map(row=>({row,matches:documents.filter(doc=>bankDocumentMatch(row,doc))}));
+  return bank.map(row=>({row,matches:documents.filter(doc=>match(row,doc))}));
 }
 export function bankMatchExceptions(candidates){
   const count=new Map(),blocked=new Set();
@@ -131,6 +135,14 @@ export function bankMatchExceptions(candidates){
     if(matches.length>1)blocked.add(doc.id);
   }
   return new Map([...count].flatMap(([id,n])=>n>1?[[id,'Mehrere passende Qonto-Abbuchungen']]:blocked.has(id)?[[id,'Mehrere Belege passen zur gleichen Qonto-Abbuchung']]:[]));
+}
+async function bankReview(env){
+  const candidates=await bankDocumentCandidates(env,bankAmountDateMatch);
+  const exceptions=bankMatchExceptions(candidates);
+  return candidates.filter(({row,matches})=>matches.length&&(matches.some(doc=>exceptions.has(doc.id))||!bankDocumentMatch(row,matches[0])))
+    .map(({row,matches})=>({revisionId:row.revision_id,label:row.label,reference:row.reference,date:row.settled_at,amount:row.amount_minor,
+      reason:matches.length>1?'Betrag und Zeitraum passen zu '+matches.length+' Belegen.':exceptions.has(matches[0].id)?'Dieser Beleg passt zu mehreren Abbuchungen.':'Betrag und Zeitraum passen. Bitte den Zahlungspartner prüfen.',
+      documents:matches.map(d=>({id:d.id,name:d.filename,partner:d.partner,date:d.document_date,amount:d.amount_minor,mime:d.mime}))}));
 }
 export async function receiptBankExceptions(env){
   return bankMatchExceptions(await bankDocumentCandidates(env));
@@ -177,7 +189,7 @@ export async function listTeamBank(env){
   return {items,documents};
 }
 
-export async function classifyBank(env,request,authorize=()=>'owner'){
+export async function classifyBank(env,request,authorize=()=>'owner',review=false){
   const input=await readJSON(request),revision=Number(input.revisionId);need(Number.isSafeInteger(revision)&&revision>0,'Umsatz nicht gefunden.',404);
   const row=await env.DB.prepare('SELECT * FROM accounting_bank_revisions WHERE revision_id=?').bind(revision).first();need(row,'Umsatz nicht gefunden.',404);
   const latest=await env.DB.prepare('SELECT MAX(revision_id) AS id FROM accounting_bank_revisions WHERE organization_id=? AND account_iban=? AND provider_id=?').bind(row.organization_id,row.account_iban,row.provider_id).first();
@@ -186,11 +198,16 @@ export async function classifyBank(env,request,authorize=()=>'owner'){
   const documentId=input.documentId||null;if(documentId){need(uuid(documentId),'Beleg nicht gefunden.',404);need(await env.DB.prepare(`SELECT d.id FROM accounting_documents d WHERE d.id=? AND d.synthetic=0 AND ${ACCOUNTING_DOCUMENT_VISIBLE}`).bind(documentId).first(),'Beleg nicht gefunden.',404);}
   const note=text(input.note,800),at=new Date().toISOString(),id=randomUUID(),version=Number(input.version??0);
   need(Number.isSafeInteger(version)&&version>=0,'Version ungültig.');
+  if(review){
+    need(version===0&&documentId&&input.category==='OPERATING_EXPENSE','Unzulässige Zuordnung.');
+    const options=await bankReview(env);
+    need(options.some(item=>item.revisionId===revision&&item.documents.some(d=>d.id===documentId)),'Vorschlag wurde geändert. Bitte erneut prüfen.',409);
+  }
   const actor=authorize();
   const result=await env.DB.batch([
     env.DB.prepare(`INSERT INTO accounting_bank_classifications(id,bank_revision_id,version,category,document_id,note,created_at,actor)
       SELECT ?,?,COALESCE(MAX(version),0)+1,?,?,?,?,? FROM accounting_bank_classifications WHERE bank_revision_id=?
-      HAVING COALESCE(MAX(version),0)=? AND ?=(SELECT MAX(revision_id) FROM accounting_bank_revisions WHERE organization_id=? AND account_iban=? AND provider_id=?)`).bind(id,revision,input.category,documentId,note,at,actor,revision,version,revision,row.organization_id,row.account_iban,row.provider_id),
+      HAVING COALESCE(MAX(version),0)=? AND ?=(SELECT MAX(revision_id) FROM accounting_bank_revisions WHERE organization_id=? AND account_iban=? AND provider_id=?) AND (?=0 OR NOT EXISTS(SELECT 1 FROM accounting_bank_classifications WHERE document_id=?))`).bind(id,revision,input.category,documentId,note,at,actor,revision,version,revision,row.organization_id,row.account_iban,row.provider_id,Number(review),documentId),
     env.DB.prepare(`INSERT INTO accounting_bank_events(bank_revision_id,at,actor,action,payload)
       SELECT ?,?,?,?,? WHERE changes()=1`).bind(revision,at,actor,'CLASSIFIED',JSON.stringify({id,category:input.category,documentId,note}))
   ]);
@@ -201,6 +218,11 @@ export async function classifyBank(env,request,authorize=()=>'owner'){
 export async function handleBankAccounting(env,request,isOwner){
   const path=new URL(request.url).pathname;if(path!==ROOT&&!path.startsWith(ROOT+'/'))return null;
   need(isOwner,'Nur für den Betreiber vorgesehen.',403);
+  if(path===ROOT+'/review'){
+    const synthetic=new URL(request.url).searchParams.get('test')==='true';
+    if(request.method==='GET')return json({items:synthetic?[]:await bankReview(env)});
+    if(request.method==='POST'){need(!synthetic,'Testbereich enthält keine Bankumsätze.',409);return classifyBank(env,request,undefined,true);}
+  }
   if(path===ROOT&&request.method==='GET')return json(await list(env));
   if(path===ROOT+'/sync'&&request.method==='POST'){await readJSON(request);return json(await syncBankAccounting(env));}
   if(path===ROOT+'/classify'&&request.method==='POST')return classifyBank(env,request);

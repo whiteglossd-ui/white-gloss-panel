@@ -1,3 +1,5 @@
+import {taskSourcePath} from './task-source.js';
+import {replyAutosave} from './reply-autosave.js';
 // Communication Center: E-Mail, Termine, Notizen und laufende Aufträge in einer Arbeitsfläche.
 // Originalnachweise bleiben serverseitig unveränderlich; Ordner, Markierungen und Notizen sind CRM-Metadaten.
 import {mountTextAssistant} from './assistant.js';
@@ -89,7 +91,13 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
   if(['mail','notes','tasks'].includes(root.dataset.openSection))ui.section=root.dataset.openSection;
   let data=null,list=[],stale=new Set(),total=0,detail=null,detailState='idle',detailError='',listState='loading',listError='',busy=false,compose=null,selection=new Set(),selectMode=false,railOpen=false,settingsOpen=false,searchTimer=null,loadToken=0,observer=null,confirmDelete=null,settingsAccountId=null;
 
-  const quickReplies=new Map();
+  const quickReplies=replyAutosave({api,synthetic,changed(id){
+    const form=root.querySelector('[data-quick-form]');if(form?.dataset.quickForm!==id)return;
+    const entry=quickReplies.state(id);form.dataset.dirty=String(Boolean(entry?.dirty));
+    const status=form.querySelector('[data-draft-status]');status.textContent=entry?.error||(!entry?.dirty&&entry?.draftId?'Entwurf gespeichert':'');
+    form.querySelector('[data-draft-resolve]').hidden=!entry?.conflict;
+    form.querySelector('[data-draft-retry]').hidden=!entry?.error||entry?.conflict;
+  }});
 
   // Unter 1000 px ersetzt die geöffnete E-Mail die Liste. Das Panel führt sie dann als eigene Ebene im Verlauf,
   // damit die Zurück-Geste zur Liste führt und nicht das Communication Center verlässt.
@@ -273,7 +281,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     const blocked=mail.hasHtml&&mail.blockedImages&&!imagesAllowed?`<div class="cc-images-blocked">${icon('eye')}<span>${plural(mail.blockedImages,'Bild ist','Bilder sind')} ausgeblendet.</span><button type="button" class="smallbtn" data-mail-images>Bilder anzeigen</button></div>`:'';
     const frame=mail.hasHtml?`${blocked}<iframe class="cc-frame" data-mail-frame title="Inhalt der E-Mail" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" src="/api/mailbox/message/${mail.id}/view?images=${imagesAllowed?'1':'0'}${synthetic?'&amp;test=true':''}"></iframe>`:`<div class="mail-plaintext cc-plaintext">${mail.textBody?linkify(mail.textBody):'Diese E-Mail enthält keinen lesbaren Text.'}</div>`;
     const archived=mail.folder==='Archive',trashed=mail.folder==='Trash';
-    element.innerHTML=`<article class="cc-reader-inner">
+    element.innerHTML=`<article class="cc-reader-inner" data-mail-source="${esc(mail.id)}">
       <div class="cc-reader-bar"><button type="button" class="cc-icon-btn cc-back" data-mail-close aria-label="Zurück zur Liste">${icon('back')}</button>
         <div class="cc-reader-actions">${replyTo?`<button type="button" class="cc-icon-btn" data-jump-reply aria-label="Antwort schreiben" title="Antwort schreiben">${icon('reply')}</button><button type="button" class="cc-icon-btn" data-mail-reply-all aria-label="Allen antworten" title="Allen antworten">${icon('replyAll')}</button>`:''}<button type="button" class="cc-icon-btn" data-mail-forward aria-label="Weiterleiten" title="Weiterleiten">${icon('forward')}</button></div>
         <div class="cc-reader-tools"><button type="button" class="cc-icon-btn ${mail.flagged?'active':''}" data-mail-state="flagged" aria-pressed="${mail.flagged}" aria-label="${mail.flagged?'Markierung entfernen':'Als wichtig markieren'}" title="Wichtig">${icon('star')}</button>${archived?'':`<button type="button" class="cc-icon-btn" data-mail-move-to="Archive" aria-label="Archivieren" title="Archivieren">${icon('archive')}</button>`}<button type="button" class="cc-icon-btn" data-mail-move-to="${trashed?'':'Trash'}" aria-label="${trashed?'Wiederherstellen':'In den Papierkorb'}" title="${trashed?'Wiederherstellen':'Löschen'}">${icon(trashed?'inbox':'trash')}</button>${moreMenu(mail)}</div></div>
@@ -283,10 +291,10 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
       ${threadHTML(`
       <div class="cc-body">${frame}${mail.restoreError&&mail.hasHtml?`<p class="cc-restore-note">Originaldarstellung derzeit nicht abrufbar (${esc(mail.restoreError)}). Angezeigt wird der beim Empfang gespeicherte Stand.</p>`:''}</div>
       ${photosHTML()}${attachmentsHTML()}`)}
-      ${replyTo?`<form class="cc-quick-reply" data-quick-form="${esc(mail.id)}" data-dirty="${Boolean(quickReplies.get(mail.id))}">
+      ${replyTo?`<form class="cc-quick-reply" data-quick-form="${esc(mail.id)}" data-dirty="${Boolean(quickReplies.state(mail.id)?.dirty)}">
         <label><span>Antwort an ${esc(replyTo)}</span><textarea rows="2" maxlength="16000" data-quick-text placeholder="Antwort schreiben …" aria-label="Antwort schreiben">${esc(quickReplies.get(mail.id)||'')}</textarea></label>
         <div><button type="button" class="cc-icon-btn" data-mail-reply title="Anhänge und Antwortoptionen" aria-label="Anhänge und Antwortoptionen">${icon('clip')}</button>
-        <button type="submit" class="primary" ${quickReplies.get(mail.id)?.trim()?'':'disabled'}>${icon('sent')}<span>Senden</span></button></div></form>`:''}
+        <small data-draft-status role="status">${esc(quickReplies.state(mail.id)?.error||'')}</small><button type="button" data-draft-retry hidden>Erneut sichern</button><span data-draft-resolve ${quickReplies.state(mail.id)?.conflict?'':'hidden'}><button type="button" data-draft-keep>Mein Text</button><button type="button" data-draft-remote>Gespeicherter Text</button></span><button type="submit" class="primary" ${quickReplies.get(mail.id)?.trim()?'':'disabled'}>${icon('sent')}<span>Senden</span></button></div></form>`:''}
       ${crmHTML()}
       ${inbound?'<div class="cc-local-reply"><button type="button" class="smallbtn" data-mail-local-reply>Lokale Antwortvorlage</button></div>':''}
       ${inbound?`<details class="cc-ai"><summary>${icon('chat')}<span>KI-Antwortvorschlag</span></summary><div class="mail-ai-replies"><small>Der Nachrichtentext wird erst nach Ihrem Klick übertragen. Es wird nichts versendet; der Entwurf öffnet sich im Editor.</small><div>${STYLES.map(([id,label])=>`<button type="button" class="smallbtn" data-mail-ai="${id}">${label}</button>`).join('')}</div></div></details>`:''}
@@ -365,7 +373,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     const types={task:'Aufgabe',call:'Rückruf',appointment:'Termin',followup:'Wiedervorlage'},statuses={scheduled:'Geplant',sending:'Push wird geprüft',accepted:'Vom Push-Dienst angenommen',failed:'Push fehlgeschlagen',unavailable:'Kein Push-Gerät',unknown:'Push-Ergebnis unklar',off:'Ohne Erinnerung',done:'Erledigt'};
     const tasks=data?.tasks??[],view=ui.taskView==='important'||ui.taskView==='done'?ui.taskView:'open';
     const open=tasks.filter(task=>!task.done),done=tasks.filter(task=>task.done),shown=view==='done'?done:view==='important'?open.filter(task=>task.important):open,showMore=taskMore||Boolean(taskDraft.id);
-    const row=task=>`<article class="cc-task ${task.done?'done':''} ${task.important?'important':''}"><button type="button" class="cc-task-check ${task.done?'on':''}" data-task-done="${task.id}" aria-pressed="${task.done}" aria-label="${task.done?'Als offen markieren':'Erledigt'}">${icon('check')}</button><div class="cc-task-body"><strong>${esc(task.title)}</strong>${task.body?`<p>${esc(task.body)}</p>`:''}<small>${task.due?`<span class="cc-due">${esc(task.due)}${task.time?' · '+esc(task.time):''}</span>`:''}<span class="cc-mark quiet">${esc(types[task.type]??'Aufgabe')}</span>${task.remind?`<span class="cc-mark">${esc(task.reminderState==='scheduled'&&dueTaskAlarms([task]).length?'Fällig – Push ausstehend':statuses[task.reminderState]??'Geplant')}</span>`:''}${task.wg?`<span class="cc-mark quiet">${esc(task.wg)}</span>`:''}</small>${task.reminderError?`<p class="hint">${esc(task.reminderError)}</p>`:''}${task.remind&&!task.done&&['failed','unavailable','unknown'].includes(task.reminderState)?`<button type="button" class="smallbtn" data-task-retry="${task.id}">Erinnerung erneut vormerken</button>`:''}</div><div class="cc-task-tools"><button type="button" class="cc-icon-btn cc-task-star ${task.important?'on':''}" data-task-important="${task.id}" aria-pressed="${task.important}" aria-label="${task.important?'Nicht mehr wichtig':'Wichtig'}">${icon('star')}</button><button type="button" class="cc-icon-btn" data-task-edit="${task.id}" aria-label="Bearbeiten">${icon('draft')}</button><button type="button" class="cc-icon-btn" data-task-delete="${task.id}" aria-label="${confirmDelete===task.id?'Wirklich löschen':'Löschen'}">${confirmDelete===task.id?'?':icon('trash')}</button></div></article>`;
+    const row=task=>`<article class="cc-task ${task.done?'done':''} ${task.important?'important':''}"><button type="button" class="cc-task-check ${task.done?'on':''}" data-task-done="${task.id}" aria-pressed="${task.done}" aria-label="${task.done?'Als offen markieren':'Erledigt'}">${icon('check')}</button><div class="cc-task-body"><strong>${esc(task.title)}</strong>${task.body?`<p>${esc(task.body)}</p>`:''}<small>${task.due?`<span class="cc-due">${esc(task.due)}${task.time?' · '+esc(task.time):''}</span>`:''}<span class="cc-mark quiet">${esc(types[task.type]??'Aufgabe')}</span>${task.remind?`<span class="cc-mark">${esc(task.reminderState==='scheduled'&&dueTaskAlarms([task]).length?'Fällig – Push ausstehend':statuses[task.reminderState]??'Geplant')}</span>`:''}${task.wg?`<span class="cc-mark quiet">${esc(task.wg)}</span>`:''}</small>${task.reminderError?`<p class="hint">${esc(task.reminderError)}</p>`:''}${task.remind&&!task.done&&['failed','unavailable','unknown'].includes(task.reminderState)?`<button type="button" class="smallbtn" data-task-retry="${task.id}">Erinnerung erneut vormerken</button>`:''}</div><div class="cc-task-tools"><button type="button" class="cc-icon-btn cc-task-star ${task.important?'on':''}" data-task-important="${task.id}" aria-pressed="${task.important}" aria-label="${task.important?'Nicht mehr wichtig':'Wichtig'}">${icon('star')}</button>${taskSourcePath(task)?`<a href="${esc(taskSourcePath(task))}">Nachricht öffnen</a>`:''}<button type="button" class="cc-icon-btn" data-task-edit="${task.id}" aria-label="Bearbeiten">${icon('draft')}</button><button type="button" class="cc-icon-btn" data-task-delete="${task.id}" aria-label="${confirmDelete===task.id?'Wirklich löschen':'Löschen'}">${confirmDelete===task.id?'?':icon('trash')}</button></div></article>`;
     const stat=(id,label,count)=>`<button type="button" class="cc-task-stat ${view===id?'active':''}" data-task-view="${id}" aria-pressed="${view===id}"><span>${label}</span><strong>${count}</strong></button>`;
     return `<div class="cc-section cc-tasks"><header class="cc-task-hero"><p class="cc-task-kicker">Postfach</p><div class="cc-section-head"><div><h2>Aufgaben</h2><small>Tippe zum Abhaken. Interne Aufgaben ohne Kundenbenachrichtigung.</small></div></div><div class="cc-task-stats" aria-label="Ansicht">${stat('open','Offen',open.length)}${stat('important','Wichtig',open.filter(task=>task.important).length)}${stat('done','Erledigt',done.length)}</div></header>
       <form id="mail-task-form" class="cc-note-editor cc-task-compose"><input type="hidden" name="taskId" value="${esc(taskDraft.id??'')}"><div class="cc-task-quick"><label class="visually-hidden" for="cc-task-title">Aufgabe</label><input id="cc-task-title" name="title" maxlength="200" required placeholder="Neue Aufgabe" value="${esc(taskDraft.title)}" enterkeyhint="done"><button class="primary" type="submit">${taskDraft.id?'Sichern':'Hinzufügen'}</button></div><button type="button" class="cc-task-more" data-task-more aria-expanded="${showMore}">${showMore?'Weniger':'Wecker stellen'}</button>${showMore?`<label class="visually-hidden" for="cc-task-body">Notiz zur Aufgabe</label><textarea id="cc-task-body" name="body" rows="2" maxlength="10000" placeholder="Notiz, nur für dich">${esc(taskDraft.body)}</textarea><div class="cc-note-options"><label>Typ<select name="type">${Object.entries(types).map(([id,label])=>`<option value="${id}" ${(taskDraft.type??'task')===id?'selected':''}>${label}</option>`).join('')}</select></label><label>Datum<input type="date" name="due" value="${esc(taskDraft.due)}"></label><label>Uhrzeit<input type="time" name="time" value="${esc(taskDraft.time)}"></label><label class="check"><input type="checkbox" name="remind" ${taskDraft.remind?'checked':''}>Wecker aktivieren</label><label class="check"><input type="checkbox" name="important" ${taskDraft.important?'checked':''}>Wichtig</label>${taskDraft.id?'<button type="button" class="smallbtn" data-task-cancel>Abbrechen</button>':''}</div>`:''}</form>
@@ -420,10 +428,13 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     return {mode,accountId:mail.accountId,to:[...new Set(to)].join(', '),cc:[...new Set(cc)].join(', '),subject:subjectWith('Re',mail.subject),html:(draftText?textToHtml(draftText):'<p><br></p>')+'<p><br></p>'+quoteHTML(mail),replyTo:mail.id};
   }
   function forwardValues(){const mail=detail.message;return {mode:'forward',accountId:mail.accountId,subject:subjectWith('Fwd',mail.subject),html:'<p><br></p>'+quoteHTML(mail,{forward:true}),attachments:detail.attachments.filter(item=>item.archived).map(item=>({id:item.id,source:'mail',filename:item.filename,mime:item.mime,size:item.size}))};}
-  function openThreadReply(review,mode='reply'){
+  async function openThreadReply(review,mode='reply'){
     if(compose||!detail)return;
-    const id=detail.message.id,body=quickReplies.get(id)||'';
-    openCompose({...replyValues(mode,body),threadReturn:id,quickReview:review});
+    const id=detail.message.id;
+    let draftId;try{draftId=await quickReplies.flush(id);}catch(error){message(error.message,true);return;}
+    if(detail?.message.id!==id||compose)return;
+    const body=quickReplies.get(id);
+    openCompose({...replyValues(mode,body),id:draftId,threadReturn:id,quickReview:review});
     if(body)markComposeDirty();
     if(review)$('#mailbox-compose')?.requestSubmit();
   }
@@ -549,7 +560,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     if(window.matchMedia?.('(max-width: 999px)').matches)$('.cc-mail')?.scrollIntoView({block:'start'});
     try{let result=await api('/message/'+id);if(ui.openId!==token)return;
       if(markRead&&!result.message.read){await api('/state',{messageId:id,read:true});if(ui.openId!==token||!root.isConnected)return;if(list.some(mail=>mail.id===id))trackFilter(id,{read:true});result={...result,message:{...result.message,read:true}};const row=list.find(mail=>mail.id===id);if(row)row.read=true;refreshMeta();}
-      detail=result;detailState='ready';}
+      quickReplies.load(result.message.id,result.inlineReply);detail=result;detailState='ready';}
     catch(error){if(ui.openId!==token)return;detailState='error';detailError=error.message;}
     drawReader();drawItems();
   }
@@ -586,6 +597,8 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
   root.addEventListener('click',event=>{
     const target=event.target;if(!(target instanceof window.Element))return;
     const receipt=target.closest('[data-mail-receipt-open]');if(receipt){event.preventDefault();const item=detail?.attachments.find(value=>value.id===receipt.dataset.mailReceiptOpen&&value.archived);if(item)try{openReceiptPreview({url:'/api/mailbox/attachment/'+item.id+(synthetic?'?test=true':''),mime:item.mime,name:item.filename,opener:receipt,sourceRoot:root});}catch(error){message(error.message,true);}return;}
+    if(target.closest('[data-draft-keep],[data-draft-remote]')&&detail){quickReplies.resolve(detail.message.id,Boolean(target.closest('[data-draft-keep]')));drawReader();return;}
+    if(target.closest('[data-draft-retry]')&&detail){void quickReplies.flush(detail.message.id).catch(()=>{});return;}
     if(target.closest('[data-jump-reply]')){root.querySelector('[data-quick-text]')?.focus();return;}
     if(target.closest('[data-mail-local-reply]')&&detail){const source=detail;openReplyTemplate({text:source.message.textBody||source.message.preview||'',onApply:draft=>{if(!root.isConnected||detail!==source)throw Error('Die Nachricht wurde gewechselt. Bitte die Vorlage erneut öffnen.');openCompose(replyValues('reply',draft));markComposeDirty();}});return;}
     if(target.closest('[data-compose-local-reply]')&&compose){const session=compose,editor=$('[data-compose-editor]');openReplyTemplate({text:detail?.message.textBody||'',onApply:draft=>{if(!root.isConnected||compose!==session||!editor?.isConnected)throw Error('Der Entwurf wurde gewechselt. Bitte die Vorlage erneut öffnen.');replaceOwnText(editor,draft);markComposeDirty();}});return;}
@@ -601,7 +614,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     const remove=target.closest('[data-compose-remove]');if(remove&&compose){const id=remove.dataset.composeRemove,item=compose.attachments.find(entry=>entry.id===id);compose.attachments=compose.attachments.filter(entry=>entry.id!==id);markComposeDirty();drawComposeAttachments();if(item?.source==='upload')api('/upload/delete',{id}).catch(()=>{});return;}
     const formatButton=target.closest('[data-format]');if(formatButton){format(formatButton.dataset.format);return;}
     if(target.closest('[data-mail-save-draft]'))return run(saveDraft);
-    if(target.closest('[data-compose-delete-draft]')&&compose?.id)return run(async()=>{await api('/draft/delete',{id:compose.id});compose=null;drawCompose();await load();drawRail();drawMain();message('Entwurf gelöscht.');});
+    if(target.closest('[data-compose-delete-draft]')&&compose?.id)return run(async()=>{await api('/draft/delete',{id:compose.id});if(compose.threadReturn)quickReplies.delete(compose.threadReturn);compose=null;drawCompose();await load();drawRail();drawMain();message('Entwurf gelöscht.');});
     if(target.closest('[data-mail-close]')){closeDetail();return;}
     if(target.closest('[data-mail-retry]')&&ui.openId)return run(()=>openMessage(ui.openId));
     const folder=target.closest('[data-mail-folder]');if(folder){run(()=>openFolder(folder.dataset.mailFolder));return;}
@@ -614,7 +627,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     if(target.closest('[data-mail-oauth]'))return run(async()=>{const r=await fetch('/auth/mailbox/start',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const d=await r.json();if(!r.ok)throw Error(d.error);location.assign(d.authorizationUrl);});
     if(target.closest('[data-mail-settings]')){settingsAccountId=ui.accountId??accounts()[0]?.id??null;settingsOpen=true;drawSettings();return;}
     if(target.closest('[data-mail-settings-close]')||target.matches('.cc-drawer-layer')){settingsOpen=false;drawSettings();return;}
-    if(target.closest('[data-mail-refresh]'))return run(async()=>{await load();if(ui.openId&&ui.section==='mail'){const result=await api('/message/'+ui.openId).catch(()=>null);if(result){detail=result;detailState='ready';}}drawStatus();drawRail();drawMain();});
+    if(target.closest('[data-mail-refresh]'))return run(async()=>{await load();if(ui.openId&&ui.section==='mail'){const result=await api('/message/'+ui.openId).catch(()=>null);if(result){quickReplies.load(result.message.id,result.inlineReply);detail=result;detailState='ready';}}drawStatus();drawRail();drawMain();});
     if(target.closest('[data-mail-sync]'))return run(async()=>{const results=[];
       for(const account of activeAccounts().filter(item=>item.imapVerifiedAt)){
         try{results.push({text:account.email+': '+(await api('/sync',{accountId:account.id})).message});}
@@ -690,7 +703,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
   root.addEventListener('input',event=>{
     if(event.target.matches('[data-quick-text]')){
       const form=event.target.form,id=form.dataset.quickForm,value=event.target.value;
-      if(value)quickReplies.set(id,value);else quickReplies.delete(id);
+      quickReplies.edit(id,value);
       form.dataset.dirty=String(Boolean(value));form.querySelector('[type=submit]').disabled=!value.trim();return;
     }
     if(event.target.matches('[data-mail-search]')){ui.query=event.target.value;listState='loading';const count=$('[data-cc-list-count]');if(count)count.textContent='Suche läuft …';scheduleSearch();return;}
