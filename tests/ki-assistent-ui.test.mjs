@@ -182,3 +182,43 @@ test('chat dictation recovers from a busy microphone, appends speech to the edit
   assert.equal(textarea.value,'Hallo der Wagen ist fertig.');
   assert.equal(released,2);assert.deepEqual(calls,['/api/ki-assistent','/api/ki-assistent','/api/ki-assistent/transcribe']);
 });
+
+test('Mira listens after her answer, resolves a follow-up, and releases the microphone on close',async t=>{
+  const f=fixture(t,{planResult:{plan:{action:'crm_answer',reply:'Prüfe zuerst die Anfrage.'},candidates:[]}});
+  const win=f.dom.window,spoken=[],microphones=[];
+  win.SpeechSynthesisUtterance=class{constructor(text){this.text=text;}};
+  win.speechSynthesis={cancel(){},getVoices:()=>[{name:'Stefan',lang:'de-DE',default:true},{name:'Microsoft Katja',lang:'de-DE',voiceURI:'katja'}],speak(turn){spoken.push(turn);}};
+  win.SpeechRecognition=class{start(){microphones.push(this);}abort(){this.aborted=true;this.onend();}};
+  const answer=(mic,text)=>{mic.onresult({resultIndex:0,results:[{0:{transcript:text},isFinal:true}]});mic.onend();};
+  f.handle.open();f.doc.querySelector('[data-ki-talk]').click();
+  assert.equal(spoken[0].voice.name,'Microsoft Katja');
+  f.doc.querySelector('[data-ki-mic]').click();await settle();
+  spoken[0].onend();await settle();assert.equal(microphones.length,1);
+  answer(microphones[0],'Was passiert nach einer Anfrage?');await settle();
+  spoken.at(-1).onend();await settle();assert.equal(microphones.length,2);
+  answer(microphones[1],'Und danach?');await settle();
+  const plans=f.calls.filter(c=>c.url.endsWith('/plan'));
+  assert.deepEqual(plans[1].body.history,[{user:'Was passiert nach einer Anfrage?',answer:'Prüfe zuerst die Anfrage.'}]);
+  spoken.at(-1).onend();await settle();
+  f.handle.close();assert.equal(microphones[2].aborted,true);
+  await command(f,'Guten Morgen');assert.equal(f.calls.at(-1).body.history,undefined);
+});
+
+test('natural voice plays provider audio and an interrupted download stays silent',async t=>{
+  const {providerSpeechPlayer}=await import('../public/ki-voice-dialog.js');
+  const dom=new JSDOM('',{url:'https://panel.example.invalid'});t.after(()=>dom.window.close());
+  const win=dom.window,nodes=[],requests=[];let resume;
+  win.AudioContext=class{
+    state='running';async resume(){}async close(){this.state='closed';}
+    async decodeAudioData(bytes){return bytes;}
+    createBufferSource(){const node={connect(){},start(){nodes.push(this);},stop(){this.onended?.();}};return node;}
+  };
+  const fetchImpl=async(url,options)=>{
+    requests.push({url,options});if(requests.length===2)await new Promise(r=>{resume=r;});
+    return new Response(new Uint8Array([0,1]));
+  };
+  const player=providerSpeechPlayer(win,fetchImpl);player.prime();assert.ok(player.available());
+  const first=player.play('Hallo.','');await settle();assert.equal(nodes.length,1);nodes[0].onended();await first;
+  const next=player.play('Zweiter Satz.','');await settle();player.stop();resume();await next;
+  assert.ok(requests[1].options.signal.aborted);assert.equal(nodes.length,1);player.close();
+});

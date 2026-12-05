@@ -470,3 +470,16 @@ button.cc-bubble-preview{display:grid;gap:6px;width:100%;text-align:start;backgr
   .cc-reader-inner .cc-reader-bar{position:static;gap:2px;padding:4px 6px}
   .cc-reader-bar .cc-reader-actions,.cc-reader-bar .cc-reader-tools{gap:0}
 }
+.cc-chat-day {justify-self:center;color:var(--wg-subtle);font-size:.78rem}
+.cc .cc-conversation {padding:12px 0;gap:8px}
+.cc .cc-bubble.incoming {background:var(--wg-paper)}
+.cc .cc-bubble.outgoing {background:var(--wg-chrome-soft);margin-inline-start:16px}
+.cc-quick-reply {display:grid;gap:4px;margin:8px clamp(8px,2vw,24px) 16px;padding:8px 12px;border:1px solid var(--wg-rule);border-radius:16px;background:var(--wg-paper);min-width:0}
+.cc-quick-reply label {display:grid;gap:4px;margin:0}
+.cc-quick-reply label span {font-size:.78rem;color:var(--wg-subtle);overflow-wrap:anywhere}
+.cc .cc-quick-reply textarea {display:block;width:100%;resize:vertical;min-height:44px;max-height:35vh;border:0;background:transparent;color:inherit;padding:5px 0;font:inherit}
+.cc-quick-reply>div {display:flex;align-items:center;justify-content:space-between}
+.cc-quick-reply button {min-height:44px}
+.cc .cc-quick-review:has([data-compose-send-confirmed]) .cc-compose-scroll {display:none}
+.cc .cc-quick-review:has([data-compose-send-confirmed]) {height:auto;max-height:90dvh;overflow:auto}
+.cc-quick-preview {white-space:pre-wrap;overflow-wrap:anywhere;max-height:36vh;overflow:auto}

@@ -198,3 +198,30 @@ test('chat voice notes and operator dictation have independent grants',async t=>
   await assert.rejects(transcribeAudio(f.env,audio,false,true),/Sprachnotizen/);
   assert.equal(f.transcriptions.length,1);
 });
+
+test('spoken follow-ups use only four bounded turns and the approved provider',async t=>{
+  const f=await fixture(t);await connectAI(f);
+  const history=Array.from({length:6},(_,i)=>({user:'Frage '+i,answer:i===5?'x'.repeat(500)+'TOO_LONG':'Antwort '+i,internal:'PRIVATE'}));
+  await f.call('/api/ki-assistent/plan',{text:'Und danach?',confirmed:true,history});
+  const sent=JSON.stringify(f.requests[0]);
+  assert.match(sent,/Frage 2/);assert.match(sent,/Frage 5/);assert.match(sent,/Und danach/);assert.doesNotMatch(sent,/Frage 0|Frage 1|TOO_LONG|PRIVATE/);
+});
+
+test('Mira uses the verified provider for German speech and isolates the training area',async t=>{
+  const f=await fixture(t);await connectAI(f);const data={text:'Guten Morgen.',confirmed:true};
+  assert.equal((await f.call('/api/ki-assistent/speech?test=true',data)).status,409);
+  assert.equal((await f.call('/api/ki-assistent/speech',data,{role:'customer'})).status,403);
+  const requests=[];
+  f.env.ASSISTANT_ADAPTERS.speechFetch=async(url,options)=>{
+    requests.push({url,body:JSON.parse(options.body)});
+    return url.includes('googleapis')?Response.json({candidates:[{content:{parts:[{inlineData:{mimeType:'audio/L16;rate=24000',data:'AAABAA=='}}]}}]}):new Response(Uint8Array.from([1,2]),{headers:{'Content-Type':'audio/mpeg'}});
+  };
+  const mp3=await f.call('/api/ki-assistent/speech?test=true',data);
+  assert.equal(mp3.headers.get('content-type'),'audio/mpeg');assert.equal(requests[0].body.voice,'coral');
+  await f.env.DB.prepare("UPDATE assistant_settings SET provider='gemini' WHERE id=1").run();
+  const wav=await f.call('/api/ki-assistent/speech?test=true',data),bytes=Buffer.from(await wav.arrayBuffer());
+  assert.equal(wav.headers.get('content-type'),'audio/wav');assert.equal(bytes.toString('ascii',0,4),'RIFF');assert.equal(bytes.readUInt32LE(24),24000);assert.equal(bytes.length,48);
+  assert.equal(requests[1].body.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName,'Aoede');
+  await f.env.DB.prepare('UPDATE assistant_settings SET data_approved=0 WHERE id=1').run();
+  assert.equal((await f.call('/api/ki-assistent/speech?test=true',data)).status,409);assert.equal(requests.length,2);
+});

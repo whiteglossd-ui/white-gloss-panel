@@ -39,6 +39,7 @@ for (const scheme of ['dark', 'light']) for (const viewport of [{width: 1366, he
     const f = await browserFixture(t, {viewport, colorScheme: scheme}), {page} = f, tag = `${scheme}-${viewport.width}`, log = (step, data) => t.diagnostic('MAILDESIGN ' + tag + ' ' + step + ' ' + JSON.stringify(data));
     await page.addInitScript(() => { try { localStorage.setItem('wg-cc-images', 'off'); } catch { /* optional */ } });
     page.setDefaultTimeout(10000);
+    await f.seedOrder({status:'In Arbeit'});
     await ingestMessage(f.env, plain('Frage zur Politur'), {folder: 'INBOX', uid: 1, uidValidity: 'visual'});
     await ingestMessage(f.env, rich, {folder: 'INBOX', uid: 2, uidValidity: 'visual'});
     await ingestMessage(f.env, bare, {folder: 'INBOX', uid: 3, uidValidity: 'visual'});
@@ -56,6 +57,7 @@ for (const scheme of ['dark', 'light']) for (const viewport of [{width: 1366, he
     for (const subject of ['Sommeraktion', 'Kurzmitteilung']) {
       await page.locator('.cc-row', {hasText: subject}).click();
       const frame = page.frameLocator('[data-mail-frame]'); await frame.locator('p, .hero').first().waitFor();
+      if(subject==='Sommeraktion')assert.equal(await page.locator('.cc-crm').count(),0,'unrelated mail has no empty customer panel');
       const inner = await frame.locator('body').evaluate(body => {
         const parse = c => (c.match(/[\d.]+/g) ?? []).map(Number), lum = ([r, g, b]) => [r, g, b].map(v => v / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
         const fg = parse(getComputedStyle(body).color), bg = parse(getComputedStyle(body.ownerDocument.documentElement).backgroundColor), [hi, lo] = [lum(fg), lum(bg)].sort((x, y) => y - x);

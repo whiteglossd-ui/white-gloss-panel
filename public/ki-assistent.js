@@ -1,3 +1,4 @@
+import {spokenReply,setupVoiceChoice,listenForPause,providerSpeechPlayer} from './ki-voice-dialog.js';
 import {parseQuickEntry,validateQuickEntry} from './quick-entry-model.js';
 import {localKiAction,directSend} from './ki-assistent-actions.js';
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -58,10 +59,52 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     return data;
   }
   function setStatus(message,error=false){if(!status)return;status.textContent=message;status.classList.toggle('error',error);}
-  function speak(message){
-    if(!message||!dialog?.querySelector('[data-ki-speak]')?.checked)return;
-    const synth=win.speechSynthesis;if(!synth||!win.SpeechSynthesisUtterance)return;
-    try{synth.cancel();const utterance=new win.SpeechSynthesisUtterance(message);utterance.lang='de-DE';synth.speak(utterance);}catch{/* Vorlesen ist optional. */}
+  let talking=false,playing=false,starting=false,micGeneration=0,speechGeneration=0;
+  const player=providerSpeechPlayer(win,fetchImpl);
+  let cloudVoice=false,cloudFailed=false;
+  let history=[],scope=false,transcribing=false,lastOrderId=null,lastSpoken="";
+  function cancelSpeech(){
+    speechGeneration++;playing=false;player.stop();
+    try{win.speechSynthesis?.cancel();}catch{/* Browser ohne Sprachausgabe. */}
+  }
+  function conversation(active){
+    talking=active;
+    const button=dialog?.querySelector('[data-ki-talk]');
+    if(button){button.textContent=active?'Gespräch beenden':'Gespräch starten';button.setAttribute('aria-pressed',String(active));}
+  }
+  function endConversation(){
+    if(talking&&busy){session++;busy=false;const submit=dialog?.querySelector('[data-ki-run]');if(submit)submit.disabled=false;}
+    conversation(false);cancelSpeech();player.close();micGeneration++;starting=false;
+    if(transcribing){busy=false;transcribing=false;}
+    stopRecording(true);setMic(false,'Diktieren');
+  }
+  function speak(message,resume=false,generated=false){
+    if(!message||(!talking&&!dialog?.querySelector('[data-ki-speak]')?.checked))return;
+    lastSpoken=message;cancelSpeech();
+    const version=speechGeneration;
+    const finished=()=>{
+      if(version!==speechGeneration)return;
+      playing=false;setMic(false,'Diktieren');
+      if(resume&&talking)win.setTimeout(()=>{if(version===speechGeneration&&talking&&dialog&&!busy&&scope===getSynthetic())void toggleRecording();},0);
+    };
+    function device(){
+      if(!win.speechSynthesis||!win.SpeechSynthesisUtterance){finished();return;}
+      try{
+        const utterance=spokenReply(win,message);
+        utterance.onend=finished;utterance.onerror=finished;
+        win.speechSynthesis.speak(utterance);
+      }catch{finished();}
+    }
+    playing=true;if(talking)setMic(false,'Unterbrechen');
+    if(talking&&generated&&cloudVoice&&!cloudFailed&&player.available()){
+      void player.play(message,query()).then(finished,()=>{
+        if(version===speechGeneration){cloudFailed=true;device();}
+      });
+    }else device();
+  }
+  function remember(command,answer){
+    history.push({user:command.slice(0,600),answer:answer.slice(0,500)});
+    history=history.slice(-4);
   }
   // iOS spricht erst nach einer Berührung: ein leerer Satz direkt im Tipp schaltet frei.
   function unlockSpeech(){
@@ -69,22 +112,23 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     try{synth.speak(new win.SpeechSynthesisUtterance(''));}catch{/* optional */}
   }
   function close(){
-    stopRecording(true);
+    endConversation();history=[];lastOrderId=null;lastSpoken='';
     if(dialog?.open)dialog.close();
     dialog?.remove();dialog=null;status=null;plan=null;state=null;busy=false;session++;
     fab.focus();
   }
   function open(){
     if(dialog){dialog.querySelector('[data-ki-input]')?.focus();return;}
+    scope=getSynthetic();
     dialog=doc.createElement('dialog');dialog.className='ki-dialog';dialog.setAttribute('aria-labelledby','ki-title');
     dialog.innerHTML=`<div class="ki-head"><h2 id="ki-title">KI-Assistent</h2><button type="button" class="ki-close" data-ki-close aria-label="Schließen">×</button></div>
 <form class="ki-body" data-ki-form>
 <label class="visually-hidden" for="ki-input">Befehl</label>
 <textarea id="ki-input" class="ki-input" data-ki-input maxlength="2000" placeholder="z. B. „Schreib Frau Müller per WhatsApp, ich hole das Auto um 9 Uhr ab“" enterkeyhint="send"></textarea>
 <div class="ki-row" aria-label="Beispielbefehle"><button type="button" class="smallbtn" data-ki-example="Aufgabe: morgen ">Aufgabe anlegen</button><button type="button" class="smallbtn" data-ki-example="Angebotsentwurf">Angebot vorbereiten</button></div>
-<div class="ki-row"><button type="button" class="smallbtn ki-mic" data-ki-mic aria-pressed="false">${MIC}<span>Sprechen</span></button><button type="submit" class="primary" data-ki-run>Befehl prüfen</button></div>
+<div class="ki-row"><button type="button" class="primary" data-ki-talk aria-pressed="false">Gespräch starten</button><button type="button" class="smallbtn ki-mic" data-ki-mic aria-pressed="false">${MIC}<span>Diktieren</span></button><button type="submit" class="primary" data-ki-run>Senden</button></div>
 <label class="ki-speak"><input type="checkbox" data-ki-speak ${readSpeak()?'checked':''}> Antwort vorlesen</label>
-<p class="ki-hint">Direktversand: „Sende E-Mail an Vorname Nachname: Nachricht“. Mit „Entwirf“ erhältst du einen bearbeitbaren Entwurf.</p>
+
 <p class="ki-status" data-ki-status role="status" aria-live="polite"></p>
 <div data-ki-result></div>
 </form>`;
@@ -100,71 +144,101 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
       const input=dialog.querySelector('[data-ki-input]');input.value=button.dataset.kiExample;input.focus();
       if(input.value==='Angebotsentwurf')void runCommand();
     }));
-    dialog.querySelector('[data-ki-mic]').addEventListener('click',()=>{unlockSpeech();toggleRecording();});
+    dialog.querySelector('[data-ki-talk]').addEventListener('click',()=>{
+      if(talking){endConversation();history=[];lastOrderId=null;lastSpoken='';setStatus('Gespräch beendet.');return;}
+      if(busy||starting||recognition||recorder)return;
+      player.prime();cloudFailed=false;conversation(true);const greeting='Ich bin Mira. Was steht bei dir an?';setStatus(greeting);speak(greeting,true);
+    });
+    dialog.querySelector('[data-ki-mic]').addEventListener('click',()=>{if(playing)cancelSpeech();else unlockSpeech();void toggleRecording();});
     dialog.showModal();
     dialog.querySelector('[data-ki-input]').focus();
   }
   fab.addEventListener('click',open);
   win.addEventListener('hashchange',()=>{if(dialog&&!busy)close();});
 
+  doc.addEventListener('visibilitychange',()=>{if(doc.hidden&&dialog){endConversation();}});
+
   // ---- Sprache ----
   function micButton(){return dialog?.querySelector('[data-ki-mic]');}
   function setMic(active,label){const button=micButton();if(!button)return;button.setAttribute('aria-pressed',String(active));button.querySelector('span').textContent=label;}
   function stopRecording(discard=false){
     clearTimeout(stopTimer);stopTimer=null;
-    if(recorder){recorder.discard=discard;if(recorder.state!=='inactive')recorder.stop();}
-    if(recognition){try{discard?recognition.abort():recognition.stop();}catch{/* bereits beendet */}}
+    if(recorder){const active=recorder;active.discard=discard;if(discard)recorder=null;if(active.state!=='inactive')active.stop();}
+    if(recognition){const active=recognition;if(discard)recognition=null;try{discard?active.abort():active.stop();}catch{/* bereits beendet */}}
   }
   async function toggleRecording(){
     if(recorder||recognition){stopRecording(false);return;}
-    if(busy)return;
-    const mine=session;
-    let voice=null;
-    try{voice=(await call('ki-assistent'+query())).voice;}catch{voice=null;}
-    if(mine!==session||!dialog||recorder||recognition)return;
-    if(voice?.ready&&win.navigator.mediaDevices?.getUserMedia&&win.MediaRecorder){
-      try{await recordForServer(mine);return;}
-      catch(error){setStatus(error.message+' Ich versuche das Diktat des Browsers.',true);}
-    }
-    browserDictation();
+    if(busy||starting||!dialog)return;
+    const mine=++micGeneration;
+    const valid=()=>mine===micGeneration&&Boolean(dialog)&&scope===getSynthetic();
+    starting=true;
+    try{
+      let voice;
+      try{const config=await call('ki-assistent'+query());if(valid()){voice=config.voice;cloudVoice=config.ai?.speech===true;}}catch{/* Browserdiktat verfügbar. */}
+      if(!valid())return;
+      if(voice?.ready&&win.navigator.mediaDevices?.getUserMedia&&win.MediaRecorder){
+        try{await recordForServer(valid);return;}
+        catch(error){if(!valid())return;setStatus(error.message,true);}
+      }
+      browserDictation(valid);
+    }finally{if(mine===micGeneration)starting=false;}
   }
-  async function recordForServer(mine){
-    let stream;
-    try{stream=await win.navigator.mediaDevices.getUserMedia({audio:true});}
-    catch{throw Error('Kein Zugriff auf das Mikrofon. Bitte in den Browser-Einstellungen erlauben.');}
-    // Fenster inzwischen geschlossen: Mikrofon sofort wieder freigeben.
-    if(mine!==session||!dialog||recorder||recognition){stream.getTracks().forEach(track=>track.stop());return;}
+  async function recordForServer(valid){
+    const stream=await win.navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true}});
+    const release=()=>stream.getTracks().forEach(track=>track.stop());
+    if(!valid()){release();return;}
     const type=recordingType(win.MediaRecorder),chunks=[];
-    const active=new win.MediaRecorder(stream,type?{mimeType:type}:undefined);recorder=active;
-    active.addEventListener('dataavailable',event=>{if(event.data?.size)chunks.push(event.data);});
-    active.addEventListener('stop',async()=>{
-      stream.getTracks().forEach(track=>track.stop());recorder=null;setMic(false,'Sprechen');
-      if(active.discard||!dialog||mine!==session)return;
-      const mime=(active.mimeType||type||'audio/webm').split(';')[0];
-      const blob=new win.Blob(chunks,{type:mime});
-      if(!blob.size){setStatus('Die Aufnahme ist leer. Bitte noch einmal sprechen.',true);return;}
-      busy=true;setStatus('Sprache wird erkannt …');
-      try{
-        const result=await call('ki-assistent/transcribe'+query(),blob,{raw:true,type:mime});
-        if(mine!==session||!dialog)return;
-        dialog.querySelector('[data-ki-input]').value=result.text;busy=false;
-        await runCommand();
-      }catch(error){if(mine!==session)return;busy=false;setStatus(error.message+' Du kannst den Befehl auch eintippen.',true);}
-    });
-    active.start();setMic(true,'Stopp');setStatus('Ich höre zu … Tippe auf „Stopp“, wenn du fertig bist.');
-    stopTimer=setTimeout(()=>stopRecording(false),MAX_RECORDING_MS);
+    let active,stopMeter=()=>{};
+    try{
+      active=new win.MediaRecorder(stream,type?{mimeType:type}:undefined);recorder=active;
+      active.addEventListener('dataavailable',event=>{if(event.data?.size)chunks.push(event.data);});
+      active.addEventListener('stop',async()=>{
+        stopMeter();release();if(recorder===active)recorder=null;
+        if(!valid()||active.discard)return;
+        clearTimeout(stopTimer);setMic(false,'Diktieren');
+        const mime=(active.mimeType||type||'audio/webm').split(';')[0];
+        const blob=new win.Blob(chunks,{type:mime});
+        if(!blob.size){conversation(false);setStatus('Ich habe nichts gehört.');return;}
+        busy=true;transcribing=true;setStatus('Sprache wird erkannt …');
+        try{
+          const result=await call('ki-assistent/transcribe'+query(),blob,{raw:true,type:mime});
+          if(!valid())return;
+          dialog.querySelector('[data-ki-input]').value=result.text;busy=false;transcribing=false;
+          await runCommand();
+        }catch(error){if(valid()){conversation(false);setStatus(error.message,true);}}
+        finally{if(valid()){busy=false;transcribing=false;}}
+      });
+      active.start();
+      if(talking)stopMeter=listenForPause(win,stream,heard=>{
+        if(!valid()||active.state==='inactive')return;
+        if(!heard){endConversation();setStatus('Ich habe nichts gehört. Du kannst das Gespräch neu starten.');}
+        else stopRecording(false);
+      });
+      setMic(true,'Stopp');setStatus(talking?'Ich höre zu …':'Ich höre zu … Tippe zum Abschließen auf Stopp.');
+      stopTimer=setTimeout(()=>{if(valid())stopRecording(false);},MAX_RECORDING_MS);
+    }catch(error){recorder=null;stopMeter();release();throw error;}
   }
-  function browserDictation(){
+  function browserDictation(valid){
     const Recognition=win.SpeechRecognition||win.webkitSpeechRecognition;
-    if(!Recognition){setStatus('Spracheingabe ist hier nicht verfügbar. Nutze das Mikrofon deiner Handy-Tastatur oder richte die Spracherkennung in den Einstellungen ein.',true);dialog?.querySelector('[data-ki-input]')?.focus();return;}
+    if(!Recognition){conversation(false);setStatus('Spracheingabe ist hier nicht verfügbar. Nutze das Tastaturmikrofon oder richte die Spracherkennung ein.',true);return;}
     const active=new Recognition();recognition=active;
-    active.lang='de-DE';active.interimResults=true;active.continuous=false;active.maxAlternatives=1;
-    let finalText='';
-    active.onresult=event=>{let interim='';for(let i=event.resultIndex;i<event.results.length;i++){const part=event.results[i][0]?.transcript??'';if(event.results[i].isFinal)finalText+=part;else interim+=part;}const input=dialog?.querySelector('[data-ki-input]');if(input)input.value=(finalText+interim).trim();};
-    active.onerror=event=>{setStatus(event.error==='not-allowed'?'Kein Zugriff auf das Mikrofon. Bitte im Browser erlauben.':'Browser-Diktat fehlgeschlagen. Bitte eintippen.',true);};
-    active.onend=()=>{recognition=null;setMic(false,'Sprechen');const value=dialog?.querySelector('[data-ki-input]')?.value.trim();if(value&&finalText)runCommand();};
-    try{active.start();setMic(true,'Stopp');setStatus('Browser-Diktat läuft … sprich jetzt.');}
-    catch{recognition=null;setStatus('Browser-Diktat konnte nicht starten. Bitte eintippen.',true);}
+    active.lang='de-DE';active.interimResults=true;active.continuous=false;
+    let finalText='',failed=false;
+    active.onresult=event=>{
+      if(!valid()||recognition!==active)return;
+      let interim='';for(let i=event.resultIndex;i<event.results.length;i++){const part=event.results[i][0]?.transcript??'';if(event.results[i].isFinal)finalText+=part+' ';else interim+=part;}
+      dialog.querySelector('[data-ki-input]').value=(finalText+interim).trim();
+    };
+    active.onerror=event=>{if(valid()&&recognition===active){failed=true;conversation(false);setStatus(event.error==='not-allowed'?'Bitte das Mikrofon im Browser erlauben.':'Ich konnte dich nicht hören. Versuch es noch einmal.',true);}};
+    active.onend=()=>{
+      if(recognition!==active)return;
+      recognition=null;if(!valid())return;
+      setMic(false,'Diktieren');
+      if(!failed&&finalText.trim()){dialog.querySelector('[data-ki-input]').value=finalText.trim();void runCommand();}
+      else if(!failed){conversation(false);setStatus('Gespräch pausiert.');}
+    };
+    try{active.start();setMic(true,'Stopp');setStatus('Ich höre zu …');}
+    catch{recognition=null;conversation(false);setStatus('Das Mikrofon konnte nicht starten.',true);}
   }
 
   // ---- Befehl ausführen ----
@@ -172,6 +246,11 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     if(busy||!dialog)return;
     const input=dialog.querySelector('[data-ki-input]'),command=input.value.trim();
     if(!command){setStatus('Bitte zuerst einen Befehl sprechen oder eintippen.',true);input.focus();return;}
+    if(scope!==getSynthetic()){endConversation();scope=getSynthetic();history=[];lastOrderId=null;lastSpoken='';}
+    if(/^(?:bitte )?(?:wiederhole (?:das|es)(?: bitte)?|noch ?mal bitte)[.?!]?$/iu.test(command)&&lastSpoken){setStatus(lastSpoken);speak(lastSpoken,true);return;}
+    if(talking&&/^(?:danke[, ]+)?(?:gespräch beenden|bis später|das war'?s|das war alles)[.!]?$/iu.test(command)){
+      endConversation();history=[];lastOrderId=null;lastSpoken='';setStatus('Bis später.');return;
+    }
     const local=localKiAction(command);
     const mine=session,synthetic=getSynthetic();
     busy=true;dialog.querySelector('[data-ki-run]').disabled=true;setStatus(local?.kind==='offer'?'Passende Anfragen werden gesucht …':'KI denkt nach …');dialog.querySelector('[data-ki-result]').innerHTML='';
@@ -182,15 +261,17 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
         const {kind,...payload}=validateQuickEntry(parsed);
         await call('mailbox/'+kind+query(),{...payload,createId:commandId(command,synthetic)});
         attempt=null;
-        if(mine===session){setStatus('Erledigt. Ich habe „'+payload.title+'“ eingetragen.');input.value='';}
+        if(mine===session){setStatus('Erledigt. Ich habe „'+payload.title+'“ eingetragen.');input.value='';speak(status.textContent,true);}
         return;
       }
       async function office(action){
         const orderStatus=action==='order_status';
-        const payload=orderStatus?{wg:command.match(/\bWG-\d+\b/i)?.[0]??'',orderId:/\b(?:dies\w*|aktuell\w*|geöffnet\w*)\s+(?:auftrag|vorgang)/iu.test(command)?getCurrentOrder():''}:{};
+        const payload=orderStatus?{wg:command.match(/\bWG-\d+\b/i)?.[0]??'',orderId:/\b(?:dies\w*|aktuell\w*|geöffnet\w*)\s+(?:auftrag|vorgang)/iu.test(command)?getCurrentOrder():(command.match(/\bWG-\d+\b/i)?'':lastOrderId||'')}:{};
         const result=await call('ki-assistent/'+(orderStatus?'order-status':action)+query(),payload);
         if(mine!==session||!dialog||synthetic!==getSynthetic())return;
-        setStatus(result.reply);speak(result.reply);
+        if(orderStatus)lastOrderId=result.orderId||null;
+        remember(command,{connections:'Verbindungsstatus geprüft.',briefing:'Tagesüberblick vorgelesen.',documents:'Dokumentenprüfung aufgerufen.',order_status:'Auftragsstatus nachgeschlagen.'}[action]);
+        setStatus(result.reply);speak(result.reply,true);
         const links={connections:['settings-status','Verbindungen ansehen'],documents:['documents','Dokumente öffnen'],briefing:['overview','Übersicht öffnen']};
         if(orderStatus&&!result.orderId)return;
         const [view,label]=orderStatus?['auftrag='+encodeURIComponent(result.orderId),'Auftrag öffnen']:links[action];
@@ -203,13 +284,13 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
           setStatus('');showOffer(result,synthetic,command);speak('Die Angebotsvorschau verändert keine Anfrage.');}
         return;
       }
-      const result=await call('ki-assistent/plan'+query(),{text:command,confirmed:true});
+      const result=await call('ki-assistent/plan'+query(),{text:command,confirmed:true,...(history.length?{history}: {})});
       if(mine!==session||!dialog||input.value.trim()!==command||synthetic!==getSynthetic())return;
       plan=result.plan;
       if(['connections','documents','briefing','order_status'].includes(plan.action)){await office(plan.action);return;}
-      if(plan.action==='crm_answer'){setStatus(plan.reply);speak(plan.reply);return;}
+      if(plan.action==='crm_answer'){remember(command,plan.reply);setStatus(plan.reply);speak(plan.reply,true,true);return;}
       if(plan.action==='navigate'){setStatus(plan.reply||'Bereich wird geöffnet.');speak(plan.reply);const target='#'+plan.view;close();navigate(target);return;}
-      if(plan.action==='unclear'){setStatus(plan.question,true);speak(plan.question);input.focus();return;}
+      if(plan.action==='unclear'){remember(command,plan.question);setStatus(plan.question);speak(plan.question,true,true);input.focus();return;}
       state={candidates:result.candidates,selected:result.candidates.length===1?0:-1,channel:null,requestId:newRequestId(),notice:result.notice};
       if(plan.action==='open_customer'&&state.selected===0){openCustomer(state.candidates[0]);return;}
       setStatus('');renderDraft();
@@ -217,8 +298,10 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
       if(state.candidates.length===1&&directSend(command,plan.action,candidate)&&!channelProblem(state.channel,candidate.channels)){
         state.requestId=commandId(command,synthetic);busy=false;await send(candidate);return;
       }
-      speak(result.notice||plan.reply);
-    }catch(error){if(mine===session)setStatus(error.message,true);}
+      const response=result.notice||plan.reply||'Der Entwurf ist bereit.';
+      if(talking&&plan.message)remember(command,[plan.action,plan.customer,plan.subject,plan.message].filter(Boolean).join(' · '));
+      speak(response,true);
+    }catch(error){if(mine===session){conversation(false);setStatus(error.message,true);}}
     finally{if(mine===session){busy=false;const run=dialog?.querySelector('[data-ki-run]');if(run)run.disabled=false;}}
   }
   function showOffer({candidates=[],more=false},synthetic,command){
@@ -287,6 +370,7 @@ ${state.channel==='email'&&openMailDraft?'<button type="button" class="smallbtn"
     const root=dialog.querySelector('[data-ki-result]'),message=root.querySelector('[data-ki-message]')?.value.trim()??'',subject=root.querySelector('[data-ki-subject]')?.value.trim()??'';
     if(!message){setStatus('Die Nachricht ist leer.',true);return;}
     if(state.channel==='email'&&!subject){setStatus('Bitte einen Betreff eintragen.',true);return;}
+    if(talking)endConversation();
     const button=root.querySelector('[data-ki-send]'),channel=state.channel,requestId=state.requestId,mine=session;
     // Während des Versands sind Kunde, Kanal und Text gesperrt.
     const controls=[...root.querySelectorAll('input,textarea,button')];
@@ -325,6 +409,7 @@ export async function mountVoiceSettings(root,{fetchImpl=globalThis.fetch.bind(g
     root.innerHTML=`<section class="card formsection sectiongap ki-voice-settings"><h2>KI-Assistent · Spracherkennung</h2>
 <p>Der KI-Knopf unten rechts versteht Sprache über <strong>Mistral Voxtral</strong> (ca. 0,3 Cent pro Minute). Nur die Aufnahme deines Befehls wird übertragen. Ohne Einrichtung nutzt der Knopf das Diktat des Browsers.</p>
 <p class="hint">Status: ${voice.ready?'bereit':voice.configured?(voice.verifiedAt?'Freigabe fehlt':'noch nicht geprüft'):'nicht eingerichtet'}${voice.lastError?' · '+esc(voice.lastError):''}</p>
+<label>Gesprächsstimme<select data-voice-choice></select></label><p class="hint">Mira spricht KI-Antworten über die freigegebene Gemini- oder OpenAI-Verbindung. Für lokale Vorgangsdaten und bei fehlender Sprachfreigabe verwendet sie die Gerätestimme.</p>
 <form data-voice-form>
 <label>Mistral-Schlüssel<input name="apiKey" type="password" autocomplete="off" placeholder="${voice.configured?'gespeichert · nur zum Ändern eintragen':'Schlüssel aus console.mistral.ai'}"></label>
 <label>Modell<input name="model" value="${esc(voice.model)}" maxlength="100" autocomplete="off"></label>
@@ -333,6 +418,7 @@ export async function mountVoiceSettings(root,{fetchImpl=globalThis.fetch.bind(g
 <div class="actions"><button class="primary" type="submit">Speichern</button> <button class="smallbtn" type="button" data-voice-check ${voice.configured?'':'disabled'}>Verbindung prüfen</button></div>
 <p class="hint" data-voice-status role="status" aria-live="polite"></p>
 </form></section>`;
+    setupVoiceChoice(root.querySelector('[data-voice-choice]'));
     const form=root.querySelector('[data-voice-form]'),status=root.querySelector('[data-voice-status]');
     form.addEventListener('submit',async event=>{event.preventDefault();status.textContent='Wird gespeichert …';try{const result=await call('/voice-settings',{apiKey:form.elements.apiKey.value,model:form.elements.model.value,dataApproved:form.elements.dataApproved.checked,chatApproved:form.elements.chatApproved.checked});voice=result.voice;render();root.querySelector('[data-voice-status]').textContent=result.message;}catch(error){status.textContent=error.message;}});
     root.querySelector('[data-voice-check]').addEventListener('click',async()=>{status.textContent='Wird geprüft …';try{const result=await call('/voice-check',{});voice=result.voice;render();root.querySelector('[data-voice-status]').textContent=result.message;}catch(error){status.textContent=error.message;try{voice=(await call('')).voice;}catch{/* Status bleibt */}}});
