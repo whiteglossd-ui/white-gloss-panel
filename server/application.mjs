@@ -81,7 +81,7 @@ export async function createApplication(env){
       if(url.pathname==='/api/website/intake')return await handleWebsiteIntake(env,request);
       const mcp=await handleMcp(env,request,r=>sessionIdentity(env,r));if(mcp)return mcp;
       // Scripts, styles, the web app manifest and icons are public; customer data never is.
-      if(request.method==='GET'&&/^\/[a-zA-Z0-9_-]+\.(css|js|mjs|webmanifest|png|svg|woff2)$/.test(url.pathname))return env.ASSETS.fetch(request);
+      if(request.method==='GET'&&(url.pathname==='/pdf.worker.mjs'||/^\/[a-zA-Z0-9_-]+\.(css|js|mjs|webmanifest|png|svg|woff2)$/.test(url.pathname)))return env.ASSETS.fetch(request);
       if(request.method==='GET'&&['/auth/login','/auth/verify'].includes(url.pathname))return loginPage();
       if(request.method==='GET'&&url.pathname==='/auth/customer'){
         if(url.searchParams.has('returnTo')&&!url.searchParams.has('step')){
