@@ -55,7 +55,7 @@ test('category UI opens local views and returns to the untouched inbox without m
   const settle=async()=>{for(let n=0;n<100;n++){await new Promise(resolve=>setTimeout(resolve,5));if(!pending){await new Promise(resolve=>setTimeout(resolve,5));if(!pending)return;}}throw Error('UI did not settle');};
   const root=w.document.getElementById('root');mountMailbox(root);await settle();const click=async selector=>{const node=root.querySelector(selector);assert.ok(node,selector);node.dispatchEvent(new w.MouseEvent('click',{bubbles:true}));await settle();};
   await click('[data-mail-folder="INBOX"]');const inbox=[...root.querySelectorAll('[data-region="items"] [data-mail-open]')].map(node=>node.dataset.mailOpen),before=snapshot(f);
-  await click('[data-mail-category="invoices"]');assert.match(root.querySelector('[data-region="list"]').textContent,/Rechnungen/);assert.equal(root.querySelector('[data-cc-title]').textContent,'Rechnungen');assert.equal(root.querySelectorAll('[data-region="items"] [data-mail-open]').length,1);assert.ok(requests.some(item=>item.url.includes('category=invoices')));
+  await click('[data-mail-category="invoices"]');assert.equal(root.querySelector('[data-cc-title]').textContent,'Rechnungen');assert.equal(root.querySelectorAll('[data-region="items"] [data-mail-open]').length,1);assert.ok(requests.some(item=>item.url.includes('category=invoices')));
   await click('[data-mail-folder="INBOX"]');assert.deepEqual([...root.querySelectorAll('[data-region="items"] [data-mail-open]')].map(node=>node.dataset.mailOpen),inbox);assert.equal(snapshot(f),before);assert.equal(requests.filter(item=>item.method==='POST').length,0);
 });
 

@@ -28,7 +28,7 @@ export function organizationRow(doc){
   const a=doc.organization??{};
   const status=({processing:'KI prüft',review:'Zuordnung prüfen',pending:'Zur Zuordnung vorgemerkt',failed:'KI-Prüfung fehlgeschlagen'})[a.status??'pending'];
   const origin=({ai:'KI',owner:'Manuell',source:'Quelle'})[a.actor];
-  const basis=({content:'Datei durch KI geprüft',metadata:'Dateiname durch KI geprüft'})[a.basis];
+  const basis=({content:'Dateiinhalt',metadata:'Dateiname'})[a.basis];
   const summary=[a.category,origin,basis,status,!doc.wg&&a.wg?a.wg:''].filter(Boolean).join(' · ');
   const retry=a.status==='failed'?`<button type="button" class="smallbtn" data-org-retry="${esc(doc.id)}" data-org-version="${Number(a.version)||0}">KI-Prüfung wiederholen</button>`:'';
   return `<span class="document-organization-status">${esc(summary)}</span>${retry}

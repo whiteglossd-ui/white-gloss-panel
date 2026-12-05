@@ -22,16 +22,16 @@ const fileIcon = mime => svg(mime === 'application/pdf' ? 'pdf' : mime?.startsWi
 // Search hits arrive with control characters around the match; everything else is escaped.
 const snippet = text => esc(text || '').replace(/\u0002/g, '<mark>').replace(/\u0003/g, '</mark>');
 
-export function mountCloud(root, {api, synthetic, toast = () => {}, upload = defaultUpload}) {
+export function mountCloud(root, {api, synthetic, toast = () => {}, upload = defaultUpload, initialFolder = 'root'}) {
   const suffix = synthetic ? 'test=true' : '';
   const q = path => path + (suffix ? (path.includes('?') ? '&' : '?') + suffix : '');
   root.innerHTML = `<header class="cloud-header"><div><h1 id="cloud-title">Cloud</h1></div>
-      <div class="cloud-storage" data-cloud-storage aria-live="polite"></div></header>
+      <details class="cloud-capacity"><summary>Speicher</summary><div class="cloud-storage" data-cloud-storage aria-live="polite"></div></details></header>
     <div class="cloud-tabs" role="tablist"><button type="button" role="tab" data-cloud-tab="folders" aria-selected="true">Ordner</button><button type="button" role="tab" data-cloud-tab="all" aria-selected="false">Alle Dokumente</button></div>
     <section data-cloud-panel="folders">
       <form class="cloud-search" data-cloud-search role="search"><label class="sr-only" for="cloud-q">In der Cloud suchen</label>
-        <input id="cloud-q" type="search" maxlength="200" placeholder="Suchen: Name, Text im PDF, WG-Nummer" autocomplete="off" enterkeyhint="search">
-        <button type="submit" class="smallbtn">${svg('search')}Suchen</button><button type="button" class="smallbtn" data-cloud-ai hidden>KI-Suche</button></form>
+        <input id="cloud-q" type="search" maxlength="200" placeholder="Dateiname, PDF-Text oder WG-Nummer" autocomplete="off" enterkeyhint="search">
+        <button type="submit" class="smallbtn" aria-label="Cloud durchsuchen" title="Suchen">${svg('search')}</button><button type="button" class="smallbtn" data-cloud-ai hidden>KI-Suche</button></form>
       <nav class="cloud-path" data-cloud-path aria-label="Ordnerpfad"></nav>
       <div class="cloud-toolbar" data-cloud-toolbar>
         <label class="button smallbtn cloud-upload">${svg('upload')}Hochladen<input type="file" multiple data-cloud-file hidden></label>
@@ -94,6 +94,7 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
   }
 
   function crumbs(path) {
+    pathNav.hidden = path.length < 2;
     pathNav.innerHTML = path.map((p, i) => i === path.length - 1 ? `<strong aria-current="page">${esc(p.name)}</strong>`
       : `<button type="button" class="linkbtn" data-cloud-open="${esc(p.id)}">${esc(p.name)}</button><span aria-hidden="true">›</span>`).join('');
   }
@@ -130,7 +131,7 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
       <button type="button" data-cloud-act="rename" data-kind="folder" data-id="${esc(folder.id)}">Umbenennen</button>
       <button type="button" data-cloud-act="move" data-kind="folder" data-id="${esc(folder.id)}">Verschieben</button>
       <button type="button" data-cloud-act="trash" data-kind="folder" data-id="${esc(folder.id)}">Löschen</button></div></details>`;
-    return `<li class="cloud-tile"><button type="button" class="cloud-folder" data-cloud-open="${esc(folder.id)}">${svg('folder')}<span>${esc(folder.name)}</span>${folder.auto ? '<small>automatisch gefüllt</small>' : folder.fixed ? '<small>fester Bereich</small>' : ''}</button>${menu}</li>`;
+    return `<li class="cloud-tile"><button type="button" class="cloud-folder" data-cloud-open="${esc(folder.id)}">${svg('folder')}<span>${esc(folder.name)}</span></button>${menu}</li>`;
   }
 
   function render() {
@@ -280,7 +281,9 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
   root.addEventListener('dragleave', event => { if (!root.contains(event.relatedTarget)) root.classList.remove('cloud-drop'); });
   root.addEventListener('drop', event => { root.classList.remove('cloud-drop'); if (!event.dataTransfer?.files?.length || mode !== 'folder' || view?.folder.trash) return; event.preventDefault(); void uploadFiles(event.dataTransfer.files); });
 
-  void open('root'); void loadStorage(); void loadSettings();
+  void open(initialFolder==='all'?'root':initialFolder);
+  if(initialFolder==='all')find('[data-cloud-tab="all"]').click();
+  void loadStorage(); void loadSettings();
   return canRender => {
     if (!root.isConnected || !canRender() || dialog.open) return Promise.resolve(false);
     if (libraryRefresh && !find('[data-cloud-panel="all"]').hidden) return libraryRefresh(canRender);

@@ -28,7 +28,7 @@ async function setup(t){
 test('operator B2B section publishes net vehicle card without touching the existing order flow',async t=>{
   const ui=await setup(t),id=randomUUID(),at=new Date().toISOString();
   await ui.env.DB.prepare('INSERT INTO customers(id,data,search,synthetic,version,created_at,updated_at) VALUES(?,?,?,0,1,?,?)').bind(id,JSON.stringify({name:'Test Kontakt',company:'Fuhrpark GmbH',email:'fleet@example.invalid'}),'fuhrpark',at,at).run();
-  await ui.click('.sidebar [data-view="business"]');assert.match(ui.$('#business-root').textContent,/Fuhrpark GmbH/);
+  await ui.click('.sidebar [data-view="customers"]');await ui.click('.area-choices [data-view="business"]');assert.match(ui.$('#business-root').textContent,/Fuhrpark GmbH/);
   await ui.click('[data-business-action="access"]');assert.match(ui.$('#business-root').textContent,/Portal aktiv/);
   const form=ui.$('#business-vehicle-form');form.elements.title.value='VW Transporter';form.elements.plate.value='FDS-WG 8';form.elements.completedOn.value='2026-10-17';form.elements.netPrice.value='250,00';form.requestSubmit();await ui.settle();
   assert.match(ui.$('.business-vehicle').textContent,/250,00\s*€ netto/);await ui.click('[data-business-action="publish"]');assert.match(ui.$('.business-vehicle').textContent,/Für Kunden sichtbar/);
@@ -37,7 +37,7 @@ test('operator B2B section publishes net vehicle card without touching the exist
 
 test('operator finance section reviews an uploaded receipt and saves a manual draft',async t=>{
   const ui=await setup(t),pdf=Buffer.from('%PDF-1.7\nsynthetic UI receipt\n%%EOF');const uploaded=await (await ui.call('/api/accounting/document?name=Reiniger.pdf',pdf,'application/pdf')).json();
-  await ui.click('.sidebar [data-view="finance-receipts"]');assert.match(ui.$('#accounting-root').textContent,/Reiniger.pdf/);
+  await ui.click('.sidebar [data-view="finance"]');await ui.click('.area-choices [data-view="finance-receipts"]');assert.match(ui.$('#accounting-root').textContent,/Reiniger.pdf/);
   const form=ui.$('[data-accounting-classify]');assert.ok(form);form.elements.category.value='CLEANING_SUPPLIES';form.elements.paymentPath.value='QONTO_CARD';form.elements.amount.value='119,00';form.elements.partner.value='Testlieferant';form.requestSubmit();await ui.settle();
   assert.equal((await ui.env.DB.prepare('SELECT category FROM accounting_classifications WHERE document_id=?').bind(uploaded.id).first()).category,'CLEANING_SUPPLIES');
   assert.match(ui.$('#accounting-root').textContent,/Zuordnungsentwurf/);assert.deepEqual(ui.errors,[]);
@@ -47,7 +47,7 @@ test('operator finance section distinguishes a customer receipt from an owner pr
   const ui=await setup(t),id=randomUUID(),org=randomUUID();
   await ui.env.DB.prepare(`INSERT INTO accounting_bank_revisions(organization_id,account_iban,provider_id,sha256,status,side,amount_minor,currency,label,reference,settled_at,provider_updated_at,raw_json,received_at)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(org,'DE89370400440532013000',id,'a'.repeat(64),'completed','credit',10000,'EUR','Privatkunde Muster','WG-4711','2026-10-17T11:00:00.000Z','2026-10-17T11:00:00.000Z','{}','2026-10-17T11:00:00.000Z').run();
-  await ui.click('.sidebar [data-view="finance-income"]');const form=ui.$('[data-bank-classify]');assert.ok(form);assert.match(ui.$('.accounting-bank-row').textContent,/100,00\s*€/);assert.equal(ui.$('.accounting-bank-row .badge').textContent,'Gebucht');
+  await ui.click('.sidebar [data-view="finance"]');await ui.click('.area-choices [data-view="finance-income"]');const form=ui.$('[data-bank-classify]');assert.ok(form);assert.match(ui.$('.accounting-bank-row').textContent,/100,00\s*€/);assert.equal(ui.$('.accounting-bank-row .badge').textContent,'Gebucht');
   assert.match(form.elements.category.textContent,/Dienstleistung · Privatkunde/);assert.match(form.elements.category.textContent,/Privateinlage des Inhabers/);
   form.elements.category.value='SERVICE_B2C';form.elements.note.value='Kundenleistung';form.requestSubmit();await ui.settle();
   assert.match(ui.$('.accounting-bank-row summary').textContent,/Dienstleistung · Privatkunde/);

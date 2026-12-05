@@ -1,3 +1,5 @@
+import {SYSTEM_FOLDERS,autoFolderOf} from './cloud-catalog-folders.mjs';
+export {SYSTEM_FOLDERS} from './cloud-catalog-folders.mjs';
 // Firmen-Cloud: private owner storage with fixed areas, own folders and search.
 // Panel documents (PDFs, receipts, photos) are shown as read-only views on the
 // central catalog, so nothing is stored twice. Own uploads live in env.BUCKET,
@@ -22,16 +24,6 @@ export const CLOUD_LIMITS = {
 // Tesseract reads these formats directly. GIF/HEIC stay name-only.
 export const OCR_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const ROOT = 'root', TRASH = 'trash';
-export const SYSTEM_FOLDERS = [
-  {id:'belege', parent:ROOT, name:'Belege'},
-  {id:'rechnungen', parent:ROOT, name:'Rechnungen'},
-  {id:'fotos', parent:ROOT, name:'Fotos'},
-  {id:'versicherung', parent:ROOT, name:'Versicherung'},
-  {id:'auto-pdf', parent:ROOT, name:'Automatische PDFs'},
-  {id:'auftragsbestaetigungen', parent:'auto-pdf', name:'Auftragsbestätigungen'},
-  {id:'annahmeprotokolle', parent:'auto-pdf', name:'Annahmeprotokolle'},
-  {id:'rueckgabeprotokolle', parent:'auto-pdf', name:'Rückgabeprotokolle'}
-];
 const system = new Map(SYSTEM_FOLDERS.map(folder => [folder.id, folder]));
 const invoice = "(d.kind='Rechnung' OR COALESCE(a.category,'')='Rechnung')";
 // Which catalog documents appear automatically in which fixed area.
@@ -42,16 +34,6 @@ const AUTO = {
   auftragsbestaetigungen:"d.source='order' AND d.kind='Auftragsbestätigung'",
   annahmeprotokolle:"d.source='order' AND d.kind='Annahmeprotokoll'",
   rueckgabeprotokolle:"d.source='order' AND d.kind='Rückgabeprotokoll'"
-};
-const autoFolderOf = doc => {
-  const category = doc.category || '';
-  if (doc.source === 'order' && doc.kind === 'Auftragsbestätigung') return 'auftragsbestaetigungen';
-  if (doc.source === 'order' && doc.kind === 'Annahmeprotokoll') return 'annahmeprotokolle';
-  if (doc.source === 'order' && doc.kind === 'Rückgabeprotokoll') return 'rueckgabeprotokolle';
-  if (doc.kind === 'Rechnung' || category === 'Rechnung') return 'rechnungen';
-  if (doc.source === 'accounting' || doc.kind === 'Zahlungsbeleg' || ['Quittung', 'Zahlungsbeleg'].includes(category)) return 'belege';
-  if (doc.kind === 'Foto' && ['order', 'business'].includes(doc.source)) return 'fotos';
-  return '';
 };
 const CATALOG_FROM = `FROM (${DOCUMENT_CATALOG_SQL}) d LEFT JOIN document_organization a ON a.document_key=d.id AND a.synthetic=d.synthetic`;
 const CATALOG_FIELDS = 'd.id,d.name,d.source,d.kind,d.mime,d.size,d.at,d.wg,d.orderId,d.url,d.contextUrl,a.category';
