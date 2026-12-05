@@ -247,7 +247,7 @@ body{font-family:var(--font-ui);letter-spacing:.005em}
 /* Handy: ruhigerer Mail-Kopf, gleich hohe Start-Knöpfe; der Aufgaben-Knopf sitzt in der Kopfleiste */
 .overview-shell .action-center .card-title .primary,.overview-shell .action-center .card-title .smallbtn{min-height:44px;font-size:15px}
 @media (max-width:760px){
-  .cc[data-section="mail"] .cc-head h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .cc[data-section="mail"] .cc-head h1{overflow-wrap:anywhere;white-space:normal}
   .cc-head .eyebrow{display:none}
   .cc-connection>span:last-child{display:none}
   .content{padding-bottom:calc(var(--dock-height) + 28px + env(safe-area-inset-bottom,0px))}

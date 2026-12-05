@@ -129,7 +129,8 @@ test('phone layout: equal header buttons, content clear of the tasks button, com
     return {headings: [...document.querySelectorAll('.cc-head h1')].filter(visible).length, kicker: [...document.querySelectorAll('.cc-head .eyebrow')].filter(visible).length, connectionWidth: conn ? Math.round(conn.getBoundingClientRect().width) : null, toggleIcon: document.querySelector('.cc-rail-toggle svg')?.outerHTML.length ?? 0};
   });
   log('mail-head', head);
-  assert.equal(head.headings, 0, 'the folder title is shown once, in the list card');
+  assert.equal(head.headings, 1, 'the folder title is visible in the header');
+  assert.equal(await page.locator('.cc-list-head h2').count(),0,'the list does not repeat the title');
   assert.equal(head.kicker, 0, 'no kicker line on phones');
   if (head.connectionWidth !== null) assert.ok(head.connectionWidth < 70, 'connection chip is only a dot: ' + head.connectionWidth);
   await f.screenshot('visual-phone-mail', {fullPage: false});
