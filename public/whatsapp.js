@@ -250,7 +250,7 @@ export function mountWhatsApp(root,{synthetic=false,toast=()=>{},conversationKey
       const current=conversation();
       if(!list||!current){draw();return;}
       reconcileMessages(list,previous.messages,next,current,synthetic);
-      watchPdfThumbs(list);
+      watchPdfThumbs(list);showTranscripts();
       updateReply();
       onDisplayed?.(data);
     }catch(error){

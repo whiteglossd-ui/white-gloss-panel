@@ -284,3 +284,15 @@ test('owner uploads a WhatsApp attachment once, reopens its private original and
   assert.equal(original.status,200);assert.deepEqual(Buffer.from(await original.arrayBuffer()),bytes);
   assert.equal((await f.upload({...draft,requestId:randomUUID()},Buffer.from('Wrong format'))).status,415);
 });
+
+test('WhatsApp sends photographs as images and preserves the caption',async t=>{
+  const f=await fixture(t),draft=replyInput(await f.receive(),'Fahrzeug bei der Annahme');
+  const bytes=Buffer.from('89504e470d0a1a0a0000','hex');
+  f.env.WHATSAPP_ADAPTERS.uploadMedia=async(_config,form)=>{
+    assert.equal(form.get('file').type,'image/png');return {id:'543210'};
+  };
+  const response=await f.upload(draft,bytes,'Fahrzeug.png','image/png');
+  assert.equal(response.status,200,await response.text());
+  assert.equal(f.sends[0].payload.type,'image');
+  assert.deepEqual(f.sends[0].payload.image,{id:'543210',caption:draft.body});
+});
