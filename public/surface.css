@@ -753,3 +753,10 @@ html[data-area="operator"] .workspace:has(#mailbox-root) .content {max-width:non
 @media (max-width: 360px) {
   .chat-inputrow [data-wa-emoji], .chat-inputrow [data-chat-emoji] {display: none}
 }
+@media(max-width:360px){
+  .wa-chat .wa-inputrow {display:grid;grid-template-columns:44px 44px 1fr 44px;gap:2px 4px}
+  .wa-chat .wa-inputrow .wa-input {grid-column:1/-1;grid-row:1;margin:0}
+  .wa-chat .wa-inputrow .chat-attach {grid-row:2;grid-column:1}
+  .wa-chat .wa-inputrow .chat-voice {grid-row:2;grid-column:2}
+  .wa-chat .wa-inputrow .chat-send {grid-row:2;grid-column:4}
+}
