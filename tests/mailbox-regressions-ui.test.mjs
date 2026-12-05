@@ -47,7 +47,7 @@ test('a reopened reply draft keeps the quoted original out of the grammar correc
   await ui.click('[data-mail-draft]');editor=ui.$('[data-compose-editor]');assert.ok(editor.querySelector('[data-cc-quote] blockquote'),'quote boundary is restored');
   const assistant=ui.$('.cc-compose [data-compose-assistant]');assert.equal(assistant.open,false,'text improvement stays collapsed while writing');assert.equal(analyses.length,0);
   await ui.click('.cc-compose [data-compose-assistant] > summary');assert.equal(assistant.open,true);assert.equal(analyses.length,0,'opening text tools does not request an analysis');
-  await ui.click('.cc-compose [data-assistant-start]');const dialog=ui.$('dialog.assistant-confirm');assert.ok(dialog,'confirmation dialog');assert.equal(analyses.length,0,'the provider is not called before confirmation');dialog.querySelector('[name="confirmed"]').checked=true;dialog.querySelector('form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await ui.settle();
+  await ui.click('.cc-compose [data-assistant-start]');assert.equal(ui.$('dialog.assistant-confirm'),null);
   assert.equal(analyses.length,1);const sent=analyses[0].input[0].content.map(part=>part.text??'').join('\n');assert.match(sent,/Termn/);assert.doesNotMatch(sent,/Originaltext der Kundin/,'quoted original is not sent for correction');
   assert.match(editor.textContent,/Termn/,'a suggestion does not overwrite the editable draft');
   await ui.click('[data-compose-show="cc"]');ui.$('#mailbox-compose').elements.cc.value='partner@example.invalid';await ui.click('[data-compose-show="bcc"]');

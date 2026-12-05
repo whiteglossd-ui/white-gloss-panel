@@ -142,9 +142,6 @@ for (const viewport of [{width: 320, height: 480}, {width: 390, height: 480}]) {
 
     await tools.locator('summary').click(); assert.equal(analyses.length, 0, 'opening tools does not contact the provider');
     await tools.locator('[data-assistant-start]').click();
-    const dialog = page.locator('dialog.assistant-confirm'); await dialog.waitFor();
-    assert.equal(analyses.length, 0, 'the analysis still requires explicit confirmation');
-    await dialog.locator('[name="confirmed"]').check(); await dialog.locator('button[type="submit"]').click(); await dialog.waitFor({state: 'detached'});
     await tools.locator('[data-assistant-apply]').waitFor();
     assert.equal(analyses.length, 1); assert.match(await editor.textContent(), /Nachicht/, 'the long suggestion leaves the draft unchanged until applied');
     await controlsFit('long correction preview');
