@@ -268,13 +268,14 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     if(!ui.openId){element.innerHTML=empty('Keine Nachricht ausgewählt','Wählen Sie eine E-Mail. Verlauf, Anhänge und passende CRM-Vorgänge erscheinen hier.','unread');return;}
     if(detailState==='loading'||!detail){element.innerHTML=detailState==='error'?`<div class="cc-reader-bar"><button type="button" class="cc-icon-btn cc-back" data-mail-close aria-label="Zurück zur Liste">${icon('back')}</button></div>${empty('E-Mail konnte nicht geöffnet werden',detailError,'spam','<button type="button" class="smallbtn" data-mail-retry>Erneut versuchen</button>')}`:`<div class="cc-reader-loading" aria-hidden="true"><i></i><i></i><i></i><i></i></div><p class="visually-hidden">E-Mail wird geladen …</p>`;return;}
     const mail=detail.message,inbound=mail.direction==='INBOUND',sender=inbound?{name:mail.fromName,address:mail.fromAddress}:{name:mail.fromName||'White Gloss',address:mail.fromAddress},imagesAllowed=imagesShown(mail);
+    const replyTo=(inbound?(mail.replyTo?.length?mail.replyTo:[{address:mail.fromAddress}]):mail.to).map(item=>item.address).filter(Boolean).join(', ');
     const recipients=(label,items)=>items?.length?`<div><dt>${label}</dt><dd>${items.map(item=>esc(item.name?`${item.name} <${item.address}>`:item.address)).join(', ')}</dd></div>`:'';
     const blocked=mail.hasHtml&&mail.blockedImages&&!imagesAllowed?`<div class="cc-images-blocked">${icon('eye')}<span>${plural(mail.blockedImages,'Bild ist','Bilder sind')} ausgeblendet.</span><button type="button" class="smallbtn" data-mail-images>Bilder anzeigen</button></div>`:'';
     const frame=mail.hasHtml?`${blocked}<iframe class="cc-frame" data-mail-frame title="Inhalt der E-Mail" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" src="/api/mailbox/message/${mail.id}/view?images=${imagesAllowed?'1':'0'}${synthetic?'&amp;test=true':''}"></iframe>`:`<div class="mail-plaintext cc-plaintext">${mail.textBody?linkify(mail.textBody):'Diese E-Mail enthält keinen lesbaren Text.'}</div>`;
     const archived=mail.folder==='Archive',trashed=mail.folder==='Trash';
     element.innerHTML=`<article class="cc-reader-inner">
       <div class="cc-reader-bar"><button type="button" class="cc-icon-btn cc-back" data-mail-close aria-label="Zurück zur Liste">${icon('back')}</button>
-        <div class="cc-reader-actions">${inbound?`<button type="button" class="cc-icon-btn" data-jump-reply aria-label="Antwort schreiben" title="Antwort schreiben">${icon('reply')}</button><button type="button" class="cc-icon-btn" data-mail-reply-all aria-label="Allen antworten" title="Allen antworten">${icon('replyAll')}</button>`:''}<button type="button" class="cc-icon-btn" data-mail-forward aria-label="Weiterleiten" title="Weiterleiten">${icon('forward')}</button></div>
+        <div class="cc-reader-actions">${replyTo?`<button type="button" class="cc-icon-btn" data-jump-reply aria-label="Antwort schreiben" title="Antwort schreiben">${icon('reply')}</button><button type="button" class="cc-icon-btn" data-mail-reply-all aria-label="Allen antworten" title="Allen antworten">${icon('replyAll')}</button>`:''}<button type="button" class="cc-icon-btn" data-mail-forward aria-label="Weiterleiten" title="Weiterleiten">${icon('forward')}</button></div>
         <div class="cc-reader-tools"><button type="button" class="cc-icon-btn ${mail.flagged?'active':''}" data-mail-state="flagged" aria-pressed="${mail.flagged}" aria-label="${mail.flagged?'Markierung entfernen':'Als wichtig markieren'}" title="Wichtig">${icon('star')}</button>${archived?'':`<button type="button" class="cc-icon-btn" data-mail-move-to="Archive" aria-label="Archivieren" title="Archivieren">${icon('archive')}</button>`}<button type="button" class="cc-icon-btn" data-mail-move-to="${trashed?'':'Trash'}" aria-label="${trashed?'Wiederherstellen':'In den Papierkorb'}" title="${trashed?'Wiederherstellen':'Löschen'}">${icon(trashed?'inbox':'trash')}</button>${moreMenu(mail)}</div></div>
       <header class="cc-message-head"><h2>${esc(mail.subject)}</h2>
         <details class="cc-envelope"><summary>Absender und Empfänger</summary><div class="cc-sender-block">${avatar(sender.name,sender.address,'large')}<div><strong>${esc(sender.name||sender.address)}</strong>${sender.name?`<span>&lt;${esc(sender.address)}&gt;</span>`:''}<details class="cc-recipients-toggle"><summary>an ${esc(mail.to.map(item=>item.name||item.address).join(', ')||'—')}${mail.cc?.length?' · Cc '+mail.cc.length:''}</summary><dl class="cc-recipients">${recipients('An',mail.to)}${recipients('Cc',mail.cc)}${recipients('Bcc',mail.bcc)}${mail.replyTo?.length&&mail.replyTo[0].address!==mail.fromAddress?recipients('Antwort an',mail.replyTo):''}</dl></details></div><time datetime="${esc(mail.receivedAt)}">${esc(full(mail.receivedAt))}</time></div></details>
@@ -282,8 +283,8 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
       ${threadHTML(`
       <div class="cc-body">${frame}${mail.restoreError&&mail.hasHtml?`<p class="cc-restore-note">Originaldarstellung derzeit nicht abrufbar (${esc(mail.restoreError)}). Angezeigt wird der beim Empfang gespeicherte Stand.</p>`:''}</div>
       ${photosHTML()}${attachmentsHTML()}`)}
-      ${inbound?`<form class="cc-quick-reply" data-quick-form="${esc(mail.id)}" data-dirty="${Boolean(quickReplies.get(mail.id))}">
-        <label><span>Antwort an ${esc(mail.replyTo?.[0]?.address||sender.address)}</span><textarea rows="2" maxlength="16000" data-quick-text placeholder="Antwort schreiben …" aria-label="Antwort schreiben">${esc(quickReplies.get(mail.id)||'')}</textarea></label>
+      ${replyTo?`<form class="cc-quick-reply" data-quick-form="${esc(mail.id)}" data-dirty="${Boolean(quickReplies.get(mail.id))}">
+        <label><span>Antwort an ${esc(replyTo)}</span><textarea rows="2" maxlength="16000" data-quick-text placeholder="Antwort schreiben …" aria-label="Antwort schreiben">${esc(quickReplies.get(mail.id)||'')}</textarea></label>
         <div><button type="button" class="cc-icon-btn" data-mail-reply title="Anhänge und Antwortoptionen" aria-label="Anhänge und Antwortoptionen">${icon('clip')}</button>
         <button type="submit" class="primary" ${quickReplies.get(mail.id)?.trim()?'':'disabled'}>${icon('sent')}<span>Senden</span></button></div></form>`:''}
       ${crmHTML()}
@@ -420,7 +421,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
   }
   function forwardValues(){const mail=detail.message;return {mode:'forward',accountId:mail.accountId,subject:subjectWith('Fwd',mail.subject),html:'<p><br></p>'+quoteHTML(mail,{forward:true}),attachments:detail.attachments.filter(item=>item.archived).map(item=>({id:item.id,source:'mail',filename:item.filename,mime:item.mime,size:item.size}))};}
   function openThreadReply(review,mode='reply'){
-    if(compose||!detail||detail.message.direction!=='INBOUND')return;
+    if(compose||!detail)return;
     const id=detail.message.id,body=quickReplies.get(id)||'';
     openCompose({...replyValues(mode,body),threadReturn:id,quickReview:review});
     if(body)markComposeDirty();
@@ -753,8 +754,8 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     if(key==='j'||key==='ArrowDown'&&target.closest?.('.cc-items')){event.preventDefault();moveFocus(1);return;}
     if(key==='k'||key==='ArrowUp'&&target.closest?.('.cc-items')){event.preventDefault();moveFocus(-1);return;}
     if(!detail)return;
-    if(key==='r'&&detail.message.direction==='INBOUND'){event.preventDefault();$('[data-quick-text]')?.focus();}
-    else if(key==='a'&&detail.message.direction==='INBOUND'){event.preventDefault();openThreadReply(false,'replyAll');}
+    if(key==='r'&&$('[data-quick-text]')){event.preventDefault();$('[data-quick-text]')?.focus();}
+    else if(key==='a'&&$('[data-quick-text]')){event.preventDefault();openThreadReply(false,'replyAll');}
     else if(key==='f'){event.preventDefault();openCompose(forwardValues());}
     else if(key==='e'){event.preventDefault();quickAction('archive',detail.message.id);}
     else if(key==='#'||key==='Delete'){event.preventDefault();quickAction('trash',detail.message.id);}

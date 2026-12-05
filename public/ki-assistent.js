@@ -71,6 +71,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     if(button){button.textContent=active?'Gespräch beenden':'Gespräch starten';button.setAttribute('aria-pressed',String(active));}
   }
   function endConversation(){
+    if(talking&&busy){session++;busy=false;const submit=dialog?.querySelector('[data-ki-run]');if(submit)submit.disabled=false;}
     conversation(false);cancelSpeech();micGeneration++;starting=false;
     if(transcribing){busy=false;transcribing=false;}
     stopRecording(true);setMic(false,'Diktieren');
@@ -238,6 +239,9 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     if(!command){setStatus('Bitte zuerst einen Befehl sprechen oder eintippen.',true);input.focus();return;}
     if(scope!==getSynthetic()){endConversation();scope=getSynthetic();history=[];lastOrderId=null;lastSpoken='';}
     if(/^(?:bitte )?(?:wiederhole (?:das|es)(?: bitte)?|noch ?mal bitte)[.?!]?$/iu.test(command)&&lastSpoken){setStatus(lastSpoken);speak(lastSpoken,true);return;}
+    if(talking&&/^(?:danke[, ]+)?(?:gespräch beenden|bis später|das war'?s|das war alles)[.!]?$/iu.test(command)){
+      endConversation();history=[];lastOrderId=null;lastSpoken='';setStatus('Bis später.');return;
+    }
     const local=localKiAction(command);
     const mine=session,synthetic=getSynthetic();
     busy=true;dialog.querySelector('[data-ki-run]').disabled=true;setStatus(local?.kind==='offer'?'Passende Anfragen werden gesucht …':'KI denkt nach …');dialog.querySelector('[data-ki-result]').innerHTML='';
@@ -285,8 +289,10 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
       if(state.candidates.length===1&&directSend(command,plan.action,candidate)&&!channelProblem(state.channel,candidate.channels)){
         state.requestId=commandId(command,synthetic);busy=false;await send(candidate);return;
       }
-      speak(result.notice||plan.reply);
-    }catch(error){if(mine===session)setStatus(error.message,true);}
+      const response=result.notice||plan.reply||'Der Entwurf ist bereit.';
+      if(talking&&plan.message)remember(command,[plan.action,plan.customer,plan.subject,plan.message].filter(Boolean).join(' · '));
+      speak(response,true);
+    }catch(error){if(mine===session){conversation(false);setStatus(error.message,true);}}
     finally{if(mine===session){busy=false;const run=dialog?.querySelector('[data-ki-run]');if(run)run.disabled=false;}}
   }
   function showOffer({candidates=[],more=false},synthetic,command){
@@ -355,6 +361,7 @@ ${state.channel==='email'&&openMailDraft?'<button type="button" class="smallbtn"
     const root=dialog.querySelector('[data-ki-result]'),message=root.querySelector('[data-ki-message]')?.value.trim()??'',subject=root.querySelector('[data-ki-subject]')?.value.trim()??'';
     if(!message){setStatus('Die Nachricht ist leer.',true);return;}
     if(state.channel==='email'&&!subject){setStatus('Bitte einen Betreff eintragen.',true);return;}
+    if(talking)endConversation();
     const button=root.querySelector('[data-ki-send]'),channel=state.channel,requestId=state.requestId,mine=session;
     // Während des Versands sind Kunde, Kanal und Text gesperrt.
     const controls=[...root.querySelectorAll('input,textarea,button')];
