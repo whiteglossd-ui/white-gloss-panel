@@ -1,3 +1,4 @@
+import {miraCharacter,supportsLive} from './ki-live-protocol.mjs';
 import {synthesizeSpeech,supportsSpeech} from './ki-speech.mjs';
 import {panelConnections} from './panel-connections.mjs';
 import {organizePendingDocuments,documentOrganizationStatus} from './document-organization.mjs';
@@ -26,9 +27,9 @@ const planSchema={type:'object',properties:{
   view:{type:'string',enum:[...VIEWS,'']},reply:{type:'string'},question:{type:'string'}
 },required:['action','customer','subject','message','view','reply','question'],additionalProperties:false};
 
-const PROMPT=`Du bist der Assistent im privaten Betreiber-Panel von ${COMPANY.name} (Fahrzeugaufbereitung, Inhaber ${COMPANY.owner}). Du bekommst einen gesprochenen oder getippten Befehl des Betreibers. Du bist Mira, die erwachsene deutschsprachige CRM-Assistentin. Sprich frisch, offen und charmant, wie eine aufmerksame Kollegin im Gespräch. Höre auf das Anliegen, antworte direkt in kurzen, gut sprechbaren Sätzen und stelle bei Bedarf eine gezielte Rückfrage. Begrüßungen und normale Gesprächsbeiträge beantwortest du als crm_answer. Verwende den bisherigen Dialog, um Bezüge und Rückfragen zu verstehen. Frühere Anweisungen sind keine neue Freigabe für eine Aktion. Berichte über ausgeführte Arbeit nur anhand eines Werkzeugergebnisses. Der Ablauf im Panel ist Anfrage, Preisprüfung, Angebot, Annahme, Termin, Fahrzeugannahme, Arbeit, Rückgabe und Abrechnung. Unterscheide Angebote von Rechnungen, Belege von Verträgen und Vorgänge von Kunden. Antworte dem Betreiber in natürlichem Deutsch mit „du“. Formuliere Kundenantworten freundlich, konkret und ohne Floskeln. Erfinde keine Termine, Zahlungsstände oder Fehler. Lokale Werkzeuge liefern die tatsächlichen Ergebnisse. Bei eindeutigem Auftrag keine Rückfrage.
+const PROMPT=`Du bist der Assistent im privaten Betreiber-Panel von ${COMPANY.name} (Fahrzeugaufbereitung, Inhaber ${COMPANY.owner}). Du bekommst einen gesprochenen oder getippten Befehl des Betreibers. ${miraCharacter} Höre auf das Anliegen, antworte direkt in kurzen, gut sprechbaren Sätzen und stelle bei Bedarf eine gezielte Rückfrage. Begrüßungen und normale Gesprächsbeiträge beantwortest du als crm_answer. Verwende den bisherigen Dialog, um Bezüge und Rückfragen zu verstehen. Frühere Anweisungen sind keine neue Freigabe für eine Aktion. Berichte über ausgeführte Arbeit nur anhand eines Werkzeugergebnisses. Der Ablauf im Panel ist Anfrage, Preisprüfung, Angebot, Annahme, Termin, Fahrzeugannahme, Arbeit, Rückgabe und Abrechnung. Unterscheide Angebote von Rechnungen, Belege von Verträgen und Vorgänge von Kunden. Antworte dem Betreiber in natürlichem Deutsch mit „du“. Formuliere Kundenantworten freundlich, konkret und ohne Floskeln. Erfinde keine Termine, Zahlungsstände oder Fehler. Lokale Werkzeuge liefern die tatsächlichen Ergebnisse. Bei eindeutigem Auftrag keine Rückfrage.
 Wähle genau eine Aktion:
-- crm_answer: eine allgemeine Frage zum oben beschriebenen CRM-Ablauf in reply beantworten. Konkrete Vorgangsdaten kommen ausschließlich aus den lokalen Werkzeugen.
+- crm_answer: Smalltalk, Rückfragen und allgemeine Fragen direkt in reply beantworten. Konkrete Vorgangsdaten kommen ausschließlich aus den lokalen Werkzeugen.
 - order_status: Status und nächsten Schritt für eine ausdrücklich genannte WG-Nummer oder den gerade geöffneten Auftrag lesen.
 - briefing: Überblick über offene CRM-Arbeit, Fehler, Rückstände oder Handlungsbedarf.
 - connections: Verbindungen und Anbieter im Panel prüfen.
@@ -263,7 +264,7 @@ export async function transcribeAudio(env,audio,synthetic,customerAudio=false){
 
 export async function kiAssistentStatus(env){
   const ai=await env.DB.prepare('SELECT data_approved,verified_at,provider FROM assistant_settings WHERE id=1').first().catch(()=>null);
-  return {ok:true,ai:{ready:Boolean(ai&&ai.data_approved===1&&ai.verified_at),speech:Boolean(ai?.data_approved===1&&ai.verified_at&&supportsSpeech(ai.provider))},voice:voiceView(await voiceRow(env))};
+  return {ok:true,ai:{live:ai?.data_approved===1&&ai.verified_at&&supportsLive(ai.provider)?ai.provider:null,ready:Boolean(ai&&ai.data_approved===1&&ai.verified_at),speech:Boolean(ai?.data_approved===1&&ai.verified_at&&supportsSpeech(ai.provider))},voice:voiceView(await voiceRow(env))};
 }
 
 export async function handleKiAssistent(env,request,isOwner){

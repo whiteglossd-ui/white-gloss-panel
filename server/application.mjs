@@ -220,7 +220,7 @@ export async function createApplication(env){
     for(const [key,value] of Object.entries(lockedHeaders))if(!(sandboxed&&key==='Content-Security-Policy')&&!(frameable&&key==='X-Frame-Options')&&!(consentPage&&['Referrer-Policy','Content-Security-Policy'].includes(key)))secured.headers.set(key,value);
     if(operatorPage){
       secured.headers.set('Permissions-Policy','camera=(), microphone=(self), geolocation=()');
-      secured.headers.set('Content-Security-Policy',lockedHeaders['Content-Security-Policy']+"; frame-src 'self' https://drive.google.com");
+      secured.headers.set('Content-Security-Policy',lockedHeaders['Content-Security-Policy'].replace("connect-src 'self'","connect-src 'self' wss://"+new URL(env.PANEL_ORIGIN).host)+"; frame-src 'self' https://drive.google.com");
     }
     return secured;}};
 }

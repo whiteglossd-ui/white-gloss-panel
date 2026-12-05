@@ -1,6 +1,7 @@
+import {supportsLiveVoice,startLiveVoice} from './ki-live-voice.js';
 import {monitorInterruption,isSpokenEcho} from './ki-interruption.js';
 import {displayedMessage} from './task-source.js';
-import {spokenReply,setupVoiceChoice,listenForPause,providerSpeechPlayer} from './ki-voice-dialog.js';
+import {spokenReply,storedVoice,setupVoiceChoice,listenForPause,providerSpeechPlayer} from './ki-voice-dialog.js';
 import {parseQuickEntry,validateQuickEntry} from './quick-entry-model.js';
 import {localKiAction,directSend} from './ki-assistent-actions.js';
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -55,8 +56,8 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     return attempt.id;
   }
   const query=()=>getSynthetic()?'?test=true':'';
-  async function call(path,body,{raw=false,type='application/json'}={}){
-    const response=await fetchImpl('/api/'+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',headers:body===undefined?{}:{'Content-Type':type},body:body===undefined?undefined:raw?body:JSON.stringify(body)});
+  async function call(path,body,{raw=false,type='application/json',signal=undefined}={}){
+    const response=await fetchImpl('/api/'+path,{method:body===undefined?'GET':'POST',signal,credentials:'same-origin',headers:body===undefined?{}:{'Content-Type':type},body:body===undefined?undefined:raw?body:JSON.stringify(body)});
     const data=await response.json().catch(()=>({error:'Antwort nicht lesbar.'}));
     if(!response.ok)throw Object.assign(Error(data.error||'Anfrage fehlgeschlagen.'),{status:response.status,data});
     return data;
@@ -64,7 +65,33 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
   function setStatus(message,error=false){if(!status)return;status.textContent=message;status.classList.toggle('error',error);}
   let talking=false,playing=false,starting=false,micGeneration=0,speechGeneration=0;
   const player=providerSpeechPlayer(win,fetchImpl);
-  let cloudVoice=null,cloudFailed=false;
+  let cloudVoice=null,cloudFailed=false,live=null,liveUnavailable=false,liveConfig=null;
+  const canGoLive=()=>!getSynthetic()&&!storedVoice(win)&&supportsLiveVoice(win);
+  function stopLive(){live?.stop();live=null;}
+  function startDuplex(){
+    if(!canGoLive()||liveUnavailable)return false;
+    const currentDialog=dialog;
+    const valid=()=>dialog===currentDialog&&talking&&scope===getSynthetic();
+    function fallback(){
+      live=null;
+      if(!valid())return;
+      liveUnavailable=true;setStatus('Live-Stimme nicht verfügbar. Diktat startet …');void toggleRecording();
+    }
+    try{
+      setStatus('Mira verbindet …');
+      const provider=liveConfig||call('ki-assistent').then(data=>data.ai?.live).catch(()=>null);
+      live=startLiveVoice(win,{provider,
+        ready(name){if(valid()){setMic(false,'Diktieren');setStatus('Mira hört zu · '+({gemini:'Gemini',openai:'OpenAI',xai:'Grok'}[name]||'Live'));}},
+        listening(){if(valid())setStatus('Ich höre zu …');},
+        speaking(){if(valid())setStatus('Mira spricht …');},
+        caption(text){if(valid()){lastSpoken={message:text,allowProvider:false};dialog.querySelector('[data-ki-result]').textContent=text;}},
+        command(text){live=null;if(valid()){dialog.querySelector('[data-ki-input]').value=text;void runCommand();}},
+        denied(){live=null;if(valid()){endConversation();setStatus('Bitte erlaube den Mikrofonzugriff für das Panel.',true);}},
+        fallback
+      });
+    }catch{fallback();}
+    return true;
+  }
   let source={},history=[],scope=false,transcribing=false,lastOrderId=null,lastSpoken=null;
   let listeningDuringSpeech=null,interruptedTurn=null;
   function cancelSpeech(){
@@ -75,9 +102,10 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
   function conversation(active){
     talking=active;
     const button=dialog?.querySelector('[data-ki-talk]');
-    if(button){button.textContent=active?'Gespräch beenden':'Gespräch starten';button.setAttribute('aria-pressed',String(active));}
+    if(button){button.textContent=active?'Gespräch beenden':(button.dataset.startLabel||'Gespräch starten');button.setAttribute('aria-pressed',String(active));}
   }
   function endConversation(){
+    stopLive();
     if(talking&&busy){session++;busy=false;const submit=dialog?.querySelector('[data-ki-run]');if(submit)submit.disabled=false;}
     interruptedTurn?.cancel();interruptedTurn=null;
     conversation(false);cancelSpeech();player.close();micGeneration++;starting=false;
@@ -92,7 +120,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
       if(version!==speechGeneration)return;
       listeningDuringSpeech?.cancel();listeningDuringSpeech=null;
       playing=false;setMic(false,'Diktieren');
-      if(resume&&talking)win.setTimeout(()=>{if(version===speechGeneration&&talking&&dialog&&!busy&&scope===getSynthetic())void toggleRecording();},0);
+      if(resume&&talking)win.setTimeout(()=>{if(version===speechGeneration&&talking&&dialog&&!busy&&scope===getSynthetic()&&!startDuplex())void toggleRecording();},0);
     };
     function device(){
       if(!win.speechSynthesis||!win.SpeechSynthesisUtterance){finished();return;}
@@ -146,7 +174,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     try{synth.speak(new win.SpeechSynthesisUtterance(''));}catch{/* optional */}
   }
   function close(){
-    endConversation();history=[];lastOrderId=null;lastSpoken=null;
+    endConversation();liveConfig=null;history=[];lastOrderId=null;lastSpoken=null;
     if(dialog?.open)dialog.close();
     dialog?.remove();dialog=null;status=null;plan=null;state=null;busy=false;session++;
     (opener.isConnected?opener:fab).focus();
@@ -168,6 +196,21 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
 </form>`;
     doc.body.append(dialog);
     status=dialog.querySelector('[data-ki-status]');
+    if(canGoLive()){
+      const button=dialog.querySelector('[data-ki-talk]');
+      button.disabled=true;
+      liveConfig=call('ki-assistent',undefined,{signal:win.AbortSignal?.timeout?.(6000)}).then(data=>data.ai?.live||null).catch(()=>null);
+      void liveConfig.then(name=>{
+        if(!button.isConnected)return;
+        button.disabled=false;
+        const label={gemini:'Gemini',openai:'OpenAI',xai:'Grok'}[name];
+        if(label){
+          button.dataset.startLabel='Mit Mira sprechen · '+label;
+          button.title='Dein Mikrofon wird während des Gesprächs live an '+label+' übertragen.';
+          if(!talking)button.textContent=button.dataset.startLabel;
+        }
+      });
+    }
     dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
     dialog.addEventListener('click',event=>{if(event.target===dialog||event.target.closest('[data-ki-close]'))close();});
     dialog.querySelector('[data-ki-speak]').addEventListener('change',event=>{writeSpeak(event.target.checked);if(!event.target.checked)win.speechSynthesis?.cancel();});
@@ -181,11 +224,12 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     dialog.querySelector('[data-ki-talk]').addEventListener('click',()=>{
       if(talking){endConversation();history=[];lastOrderId=null;lastSpoken=null;setStatus('Gespräch beendet.');return;}
       if(busy||starting||recognition||recorder)return;
-      player.prime();cloudVoice=null;cloudFailed=false;conversation(true);
+      player.prime();cloudVoice=null;cloudFailed=false;liveUnavailable=false;conversation(true);
+      if(startDuplex())return;
       const greeting='Hey, ich bin Mira. Was liegt bei dir an?';
       setStatus(greeting);speak(greeting,true,true);
     });
-    dialog.querySelector('[data-ki-mic]').addEventListener('click',()=>{if(playing)cancelSpeech();else unlockSpeech();void toggleRecording();});
+    dialog.querySelector('[data-ki-mic]').addEventListener('click',()=>{if(live)endConversation();if(playing)cancelSpeech();else unlockSpeech();void toggleRecording();});
     dialog.showModal();
     dialog.querySelector('[data-ki-input]').focus();
   }
@@ -193,7 +237,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
   doc.addEventListener('click',event=>{
     const button=event.target.closest?.('[data-ki-mobile]');if(button){opener=button;open();}
   });
-  win.addEventListener('hashchange',()=>{if(dialog&&!busy)close();});
+  win.addEventListener('hashchange',()=>{if(dialog&&(!busy||live))close();});
 
   doc.addEventListener('visibilitychange',()=>{if(doc.hidden&&dialog){endConversation();}});
 
@@ -287,6 +331,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     const input=dialog.querySelector('[data-ki-input]'),command=input.value.trim();
     if(!command){setStatus('Bitte zuerst einen Befehl sprechen oder eintippen.',true);input.focus();return;}
     if(scope!==getSynthetic()){endConversation();scope=getSynthetic();source={};history=[];lastOrderId=null;lastSpoken=null;}
+    stopLive();
     if(playing)cancelSpeech();
     if(/^(?:bitte )?(?:wiederhole (?:das|es)(?: bitte)?|noch ?mal bitte)[.?!]?$/iu.test(command)&&lastSpoken){setStatus(lastSpoken.message);speak(lastSpoken.message,true,lastSpoken.allowProvider);return;}
     if(talking&&/^(?:danke[, ]+)?(?:gespräch beenden|bis später|das war'?s|das war alles)[.!]?$/iu.test(command)){
@@ -449,9 +494,9 @@ export async function mountVoiceSettings(root,{fetchImpl=globalThis.fetch.bind(g
   let voice;try{voice=(await call('')).voice;}catch(error){root.innerHTML=`<section class="card formsection sectiongap"><h2>KI-Assistent · Spracherkennung</h2><p class="error">${esc(error.message)}</p></section>`;return;}
   const render=()=>{
     root.innerHTML=`<section class="card formsection sectiongap ki-voice-settings"><h2>KI-Assistent · Spracherkennung</h2>
-<p>Der KI-Knopf unten rechts versteht Sprache über <strong>Mistral Voxtral</strong> (ca. 0,3 Cent pro Minute). Nur die Aufnahme deines Befehls wird übertragen. Ohne Einrichtung nutzt der Knopf das Diktat des Browsers.</p>
+<p>Diktate werden über das freigegebene Mistral Voxtral oder die Spracherkennung deines Browsers transkribiert.</p>
 <p class="hint">Status: ${voice.ready?'bereit':voice.configured?(voice.verifiedAt?'Freigabe fehlt':'noch nicht geprüft'):'nicht eingerichtet'}${voice.lastError?' · '+esc(voice.lastError):''}</p>
-<label>Gesprächsstimme<select data-voice-choice></select></label><p class="hint">Mira spricht KI-Antworten über die freigegebene Gemini- oder OpenAI-Verbindung. Für lokale Vorgangsdaten und bei fehlender Sprachfreigabe verwendet sie die Gerätestimme.</p>
+<label>Gesprächsstimme<select data-voice-choice></select></label><p class="hint">Beim Live-Gespräch hört der angezeigte Anbieter (Gemini, OpenAI oder Grok) dein Mikrofon. Du kannst Mira jederzeit unterbrechen. Lokale Vorgangsdaten liest die Gerätestimme vor.</p>
 <form data-voice-form>
 <label>Mistral-Schlüssel<input name="apiKey" type="password" autocomplete="off" placeholder="${voice.configured?'gespeichert · nur zum Ändern eintragen':'Schlüssel aus console.mistral.ai'}"></label>
 <label>Modell<input name="model" value="${esc(voice.model)}" maxlength="100" autocomplete="off"></label>
