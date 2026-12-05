@@ -1,7 +1,7 @@
 const VOICE_KEY='wg-ki-german-voice';
 const preferredNames=/\b(katja|seraphina|amelie|amala|petra|anna|helena|hedda|marlene|vicki|katrin|sabine|sandra|lara|lea)(?:multilingual)?(?:neural)?\b/i;
 
-function storedVoice(win){try{return win.localStorage.getItem(VOICE_KEY);}catch{return '';}}
+export function storedVoice(win){try{return win.localStorage.getItem(VOICE_KEY);}catch{return '';}}
 export function germanVoices(synth){
   return (synth?.getVoices?.()||[]).filter(voice=>/^de(?:[-_]|$)/i.test(voice.lang));
 }

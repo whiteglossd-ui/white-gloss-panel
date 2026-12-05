@@ -1,10 +1,10 @@
 import {need} from '../src/domain.mjs';
 import {assistantCredentials} from './assistant.mjs';
 
+import {miraCharacter} from './ki-live-protocol.mjs';
+
 const instructions=[
-  'Du bist Mira. Sprich Deutsch mit einer erwachsenen, femininen Stimme in einer entspannten mittleren Lage.',
-  'Klinge warm und ein wenig sinnlich, wie in einem persönlichen Gespräch. Lass gelegentlich ein Lächeln durchklingen.',
-  'Setze die Betonung auf das wichtige Wort. Variiere das Tempo leicht und lass am Ende eines Gedankens eine kurze Pause.',
+  miraCharacter,
   'Namen, Uhrzeiten und Beträge bleiben klar verständlich. Sprich ausschließlich den vorgegebenen Text.'
 ].join(' ');
 const maxAudioBytes=4*1024*1024;
