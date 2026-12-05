@@ -186,14 +186,17 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
         return;
       }
       async function office(action){
-        const result=await call('ki-assistent/'+action+query(),{});
+        const orderStatus=action==='order_status';
+        const payload=orderStatus?{wg:command.match(/\bWG-\d+\b/i)?.[0]??'',orderId:/\b(?:dies\w*|aktuell\w*|geöffnet\w*)\s+(?:auftrag|vorgang)/iu.test(command)?getCurrentOrder():''}:{};
+        const result=await call('ki-assistent/'+(orderStatus?'order-status':action)+query(),payload);
         if(mine!==session||!dialog||synthetic!==getSynthetic())return;
         setStatus(result.reply);speak(result.reply);
         const links={connections:['settings-status','Verbindungen ansehen'],documents:['documents','Dokumente öffnen'],briefing:['overview','Übersicht öffnen']};
-        const [view,label]=links[action];
+        if(orderStatus&&!result.orderId)return;
+        const [view,label]=orderStatus?['auftrag='+encodeURIComponent(result.orderId),'Auftrag öffnen']:links[action];
         dialog.querySelector('[data-ki-result]').innerHTML='<a href="#'+view+'">'+label+'</a>';
       }
-      if(['connections','documents','briefing'].includes(local?.kind)){await office(local.kind);return;}
+      if(['connections','documents','briefing','order_status'].includes(local?.kind)){await office(local.kind);return;}
       if(local?.kind==='offer'){
         const result=await call('ki-assistent/offer-preview'+query(),{query:local.query,orderId:getCurrentOrder()});
         if(mine===session&&dialog&&synthetic===getSynthetic()){if(input.value.trim()!==command){setStatus('Der Befehl wurde geändert. Bitte erneut prüfen.');return;}
@@ -203,7 +206,8 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
       const result=await call('ki-assistent/plan'+query(),{text:command,confirmed:true});
       if(mine!==session||!dialog||input.value.trim()!==command||synthetic!==getSynthetic())return;
       plan=result.plan;
-      if(['connections','documents','briefing'].includes(plan.action)){await office(plan.action);return;}
+      if(['connections','documents','briefing','order_status'].includes(plan.action)){await office(plan.action);return;}
+      if(plan.action==='crm_answer'){setStatus(plan.reply);speak(plan.reply);return;}
       if(plan.action==='navigate'){setStatus(plan.reply||'Bereich wird geöffnet.');speak(plan.reply);const target='#'+plan.view;close();navigate(target);return;}
       if(plan.action==='unclear'){setStatus(plan.question,true);speak(plan.question);input.focus();return;}
       state={candidates:result.candidates,selected:result.candidates.length===1?0:-1,channel:null,requestId:newRequestId(),notice:result.notice};

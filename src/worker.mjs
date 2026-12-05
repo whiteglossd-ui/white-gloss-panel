@@ -87,8 +87,10 @@ async function establishWebsiteBaseline(env,rows){const current=await settings(e
 async function importWebsite(env,{preflight=false,recentOnly=false}={}){
   const cfg=await configuration(env,['hubKey']);need(cfg.hubKey,'Hub-Schlüssel fehlt.',409);need(cfg.hubVerified,'Lesenden Websitezugriff zuerst prüfen.',409);
   const incremental=recentOnly&&cfg.websiteBaseline!==undefined;
-  const last=incremental?await env.DB.prepare('SELECT MAX(CAST(website_id AS INTEGER)) AS id FROM website_inbox').first():null;
-  const floor=incremental?Math.max(Number(cfg.websiteBaseline?.maxId)||0,Number(last?.id)||0):0;
+  const baselineId=Number(cfg.websiteBaseline?.maxId)||0;
+  const last=incremental?await env.DB.prepare("SELECT MAX(CAST(website_id AS INTEGER)) AS id, MIN(CASE WHEN order_id IS NULL AND validation='ready' AND CAST(website_id AS INTEGER)>? THEN CAST(website_id AS INTEGER) END) AS pending FROM website_inbox").bind(baselineId).first():null;
+  const newest=Math.max(baselineId,Number(last?.id)||0);
+  const floor=incremental?Math.min(newest,last?.pending?Number(last.pending)-1:newest):0;
   const list=[];let afterId=floor,pages=0;
   for(;;){
     need(pages++<100,'Website-Eingang überschreitet die sichere Seitengrenze. Bitte den Import gezielt prüfen; keine Anfragen werden verworfen.',502);

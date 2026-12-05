@@ -196,3 +196,17 @@ test('the mailed password and its account are stored together, so a failed save 
  const login=await customerAuth(env,new Request(origin+'/auth/customer/login',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({email:'request@example.invalid',password})}));
  assert.equal(login.status,200);
 });
+
+test('incremental website poll recovers a preflight row and performs no writes while idle',async t=>{
+  const {env}=await fixture(t),cursors=[];
+  t.mock.method(globalThis,'fetch',async(_url,options)=>{
+    const data=JSON.parse(options.body);cursors.push(data.afterId);
+    return Response.json({inquiries:data.afterId<81?[inquiry(81)]:[]});
+  });
+  await importWebsite(env,{preflight:true});
+  assert.equal((await importWebsite(env,{recentOnly:true})).created,1);
+  const runs=await env.DB.prepare('SELECT count(*) AS n FROM website_import_runs').first();
+  assert.equal((await importWebsite(env,{recentOnly:true})).created,0);
+  assert.deepEqual(await env.DB.prepare('SELECT count(*) AS n FROM website_import_runs').first(),runs);
+  assert.equal(cursors.at(-1),81);
+});

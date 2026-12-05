@@ -17,6 +17,7 @@ export function localKiAction(value,{now=new Date()}={}){
   if(/^(?:bitte\s+)?(?:(?:prüf(?:e)?|check(?:e)?|teste|kontrolliere|zeig(?:e)?)(?:\s+mir)?\s+(?:alle\s+|die\s+|meine\s+)*(?:verbindungen|anbindungen)|(?:ist|ob)\s+(?:das\s+)?pan+el\s+mit\s+allem\s+verbunden)\s*[?.!]?$/iu.test(command))return {kind:'connections'};
   if(/^(?:bitte\s+)?(?:prüf(?:e)?|ordne|sortiere|klassifiziere|unterscheide)\s+(?:die\s+|meine\s+|neue[n]?\s+|alle\s+)*(?:dokumente|belege)(?:\s+(?:zu|ein|und zuordnen))?[.!]?$/iu.test(command))return {kind:'documents'};
   if(/^(?:briefing|tagesüberblick|was (?:steht (?:heute )?an|ist offen)|(?:erkenne|finde|zeige) (?:mir )?(?:die )?fehler)[?.!]?$/iu.test(command))return {kind:'briefing'};
+  if(/^(?:wie (?:steht|ist)|was ist|welchen status hat|nächster schritt|status)\b/iu.test(command)&&/(?:\bWG-\d+\b|(?:dies|diesem|aktuellen|geöffneten) (?:auftrag|vorgang))/iu.test(command))return {kind:'order_status'};
   const task=/^(aufgabe|todo|to-do|erinnerung)\b\s*:?\s*/iu.exec(command);
   if(task)return {kind:'task',command:task[1]+': '+explicitWeekday(command.slice(task[0].length),now)};
   const natural=/^(?:bitte\s+)?(?:trag(?:e)?(?:\s+mir)?|erstell(?:e)?(?:\s+mir)?|leg(?:e)?(?:\s+mir)?)\s+((?:für\s+\p{L}+\s+)?)(?:eine?\s+)?aufgabe(?:\s+ein|\s+an)?(?=\s|:|$)\s*:?\s*(.*)$/iu.exec(command);

@@ -174,3 +174,12 @@ test('secretary checks access, reports evidence and respects the document policy
   }
   assert.equal(f.requests.length,0);
 });
+
+test('order briefing uses the stored workflow step and isolates the test area',async t=>{
+  const f=await fixture(t),id=randomUUID(),at=new Date().toISOString();
+  await f.env.DB.prepare('INSERT INTO orders(id,wg,status,data,updated_at,actor,action,synthetic) VALUES(?,?,?,?,?,?,?,1)').bind(id,'TEST-120','Angebot offen','{}',at,'owner','fixture').run();
+  const testResult=await (await f.call('/api/ki-assistent/order-status?test=true',{orderId:id})).json();
+  assert.equal(testResult.orderId,id);assert.match(testResult.reply,/Kundenannahme/);
+  const liveResult=await (await f.call('/api/ki-assistent/order-status',{orderId:id})).json();
+  assert.equal(liveResult.orderId,undefined);assert.equal(f.requests.length,0);
+});

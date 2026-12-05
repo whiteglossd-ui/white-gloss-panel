@@ -15,11 +15,12 @@ export async function panelConnections(env,{live=false,voiceCheck=null}={}){
 }
 
 async function inspect(env,live,voiceCheck){
-  const [s,accounts,wa,assistant,voice,chat]=await Promise.all([
+  const [s,accounts,wa,assistant,voice,hermes,chat]=await Promise.all([
     settings(env),env.DB.prepare('SELECT id,updated_at,imap_verified_at,smtp_verified_at,last_sync_error FROM mailbox_accounts ORDER BY id').all(),
-    env.DB.prepare('SELECT updated_at,verified_at,last_error,length(access_token)>0 AS configured FROM whatsapp_settings WHERE id=1').first(),
+    env.DB.prepare('SELECT last_received_at,updated_at,verified_at,last_error,length(access_token)>0 AS configured FROM whatsapp_settings WHERE id=1').first(),
     env.DB.prepare('SELECT updated_at,verified_at,last_error,length(api_key)>0 AS configured FROM assistant_settings WHERE id=1').first(),
     env.DB.prepare('SELECT updated_at,verified_at,last_error,length(api_key)>0 AS configured FROM ki_voice_settings WHERE id=1').first(),
+    env.DB.prepare("SELECT MAX(created_at) AS at FROM agent_requests WHERE state='completed'").first().catch(()=>null),
     env.DB.prepare('SELECT 1 FROM chat_messages LIMIT 1').first().then(()=>true,()=>false)
   ]);
   const rows=[],jobs=[];
@@ -44,7 +45,7 @@ async function inspect(env,live,voiceCheck){
   ]){
     const recent=kind==='website'?channelObservations(env).get('website'):null;
     const row=add(label,section,!!s[key],!!s[verified],recent? !recent.ok:!!s[kind+'Error'],async()=>{
-      const token=kind==='calendar'&&s.calendarOAuth?await calendarAccessToken(env):null;
+      const token=kind==='calendar'&&s.calendarOAuth?await calendarAccessToken(env,Date.now(),{diagnostic:true}):null;
       await checkProvider(env,kind,{diagnostic:true,token});
     },recent?.at??s[kind+'CheckedAt']??null,JSON.stringify([s[key],s.sender,s.qontoLogin,s.calendarId]));
     if(recent?.ok&&Date.now()-Date.parse(recent.at)<60000)row.state='ok';
@@ -59,9 +60,10 @@ async function inspect(env,live,voiceCheck){
     }
   }
   add('WhatsApp','whatsapp',wa?.configured,wa?.verified_at,wa?.last_error,()=>checkWhatsApp(env,{diagnostic:true}),wa?.verified_at,wa?.updated_at);
+  if(wa?.configured)add('WhatsApp-Eingang','whatsapp',true,wa.last_received_at,false,null,wa.last_received_at);
   add('KI','ki',assistant?.configured,assistant?.verified_at,assistant?.last_error,()=>checkAssistant(env,{diagnostic:true}),assistant?.verified_at,assistant?.updated_at);
   add('Sprache','sprache',voice?.configured,voice?.verified_at,voice?.last_error,voiceCheck,voice?.verified_at,voice?.updated_at);
-  add('Hermes','hermes',env.PANEL_AGENT_ENABLED==='true'&&!!env.HERMES_AGENT_API_KEY);
+  add('Hermes','hermes',env.PANEL_AGENT_ENABLED==='true'&&!!env.HERMES_AGENT_API_KEY,!!hermes?.at,false,null,hermes?.at?new Date(hermes.at).toISOString():null);
   rows.push({label:'Nachrichten',section:null,state:chat?'ok':'error',at:new Date().toISOString()});
   // Begrenzte gleichzeitige Verbindungen, auch bei mehreren Postfächern.
   async function next(){for(let job;(job=jobs.shift());)await job();}
