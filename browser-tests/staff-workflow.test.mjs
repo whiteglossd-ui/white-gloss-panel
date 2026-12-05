@@ -45,3 +45,20 @@ test('operator saves status notifications, opens mailbox connections and returns
   await page.getByRole('link',{name:'Zurück zu den Einstellungen'}).click();await checkbox.waitFor();
   assert.deepEqual(f.errors,[]);
 });
+
+test('mobile settings opens a single integration and keeps secondary inbox controls out of the way',async t=>{
+  const f=await browserFixture(t,{viewport:{width:360,height:800}}),page=f.page;
+  await page.goto(f.origin+'/#settings');
+  const directory=page.getByRole('navigation',{name:'Einstellungsbereiche'});
+  await directory.getByRole('link',{name:'KI',exact:true}).waitFor();
+  assert.ok((await directory.getByRole('link').allTextContents()).every(name=>/^\S+$/.test(name)));
+  assert.equal(await page.locator('#settingsform').count(),0);
+  await directory.getByRole('link',{name:'KI',exact:true}).click();
+  await page.locator('#assistant-settings-form').waitFor();
+  assert.equal(await page.locator('#whatsapp-settings-form').count(),0);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  await page.getByRole('link',{name:'‹ Zurück'}).click();await directory.waitFor();
+  await page.goto(f.origin+'/#inbox');await page.locator('.inbox-tools summary').waitFor();
+  assert.equal(await page.locator('[data-unified-refresh]').isVisible(),false);
+  await page.locator('.inbox-tools summary').click();assert.ok(await page.locator('[data-unified-refresh]').isVisible());
+});

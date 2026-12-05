@@ -167,7 +167,7 @@ async function boot(t, hash) {
 }
 
 test("panel: connect Qonto in settings, then settle a completed order as invoice with 7-day term", async (t) => {
-  const ui = await boot(t, "#settings");
+  const ui = await boot(t, "#settings-qonto");
   const { env, w, qonto, settle } = ui;
   await setting(env, "numberAudit", true);
   await setting(env, "emailVerified", true);
@@ -196,7 +196,7 @@ test("panel: connect Qonto in settings, then settle a completed order as invoice
     element.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
     await settle();
   };
-  assert.match(w.document.body.textContent, /Qonto · Rechnungen & Zahlungen/);
+  assert.equal($("#content h1").textContent, "Qonto");
   assert.doesNotMatch(w.document.body.textContent, /Lexware/);
   const form = $("#settingsform");
   form.elements.qontoLogin.value = "synthetic-org-1234";
@@ -206,6 +206,7 @@ test("panel: connect Qonto in settings, then settle a completed order as invoice
   assert.equal(s.qontoVerified, true);
   assert.equal(s.qontoIban, iban);
   assert.ok($('select[name="qontoIban"]'));
+  w.location.hash="#settings-freigaben";await settle();
   assert.ok($('input[name="dunningApproved"]'));
   // Open the completed order from the finance overview and settle it.
   await click('[data-view="finance"]');

@@ -172,21 +172,23 @@ function imapConfig(row,password){return {host:row.imap_host,port:row.imap_port,
 function smtpConfig(row,password){return {host:row.smtp_host,port:row.smtp_port,secure:row.smtp_secure===1,requireTLS:row.smtp_secure!==1,opportunisticTLS:false,auth:typeof password==='string'?{user:row.username,pass:password}:{type:'OAuth2',user:row.username,accessToken:password.accessToken},connectionTimeout:15000,greetingTimeout:10000,socketTimeout:30000};}
 function connectionError(kind,error){const code=text(error?.code??error?.name??'Verbindungsfehler',80).replace(/[\r\n]/g,' ');return new AppError(kind+'-Verbindung fehlgeschlagen ('+code+'). Zugangsdaten und Server prüfen.',502);}
 
-export async function checkMailbox(env,kind,accountId){
+export async function checkMailbox(env,kind,accountId,{diagnostic=false}={}){
   need(['imap','smtp'].includes(kind),'Unbekannte Postfachprüfung.');const {row,password}=await accountCredentials(env,accountId),at=new Date().toISOString();
   try{
     if(env.MAILBOX_ADAPTERS?.[kind==='imap'?'verifyImap':'verifySmtp'])await env.MAILBOX_ADAPTERS[kind==='imap'?'verifyImap':'verifySmtp'](kind==='imap'?imapConfig(row,password):smtpConfig(row,password));
     else if(kind==='imap'){const client=new ImapFlow(imapConfig(row,password));try{await client.connect();need(client.authenticated,'IMAP-Anmeldung nicht bestätigt.',502);}finally{await client.logout().catch(()=>{});}}
     else{const transporter=nodemailer.createTransport(smtpConfig(row,password));try{await transporter.verify();}finally{transporter.close();}}
-  }catch(error){await env.DB.prepare(`UPDATE mailbox_accounts SET ${kind}_verified_at=NULL,updated_at=? WHERE id=? AND updated_at=?`).bind(at,row.id,row.updated_at).run();throw error instanceof AppError?error:connectionError(kind.toUpperCase(),error);}
+  }catch(error){if(!diagnostic)await env.DB.prepare(`UPDATE mailbox_accounts SET ${kind}_verified_at=NULL,updated_at=? WHERE id=? AND updated_at=?`).bind(at,row.id,row.updated_at).run();throw error instanceof AppError?error:connectionError(kind.toUpperCase(),error);}
+  if(diagnostic)return {ok:true,message:'Verbindung geprüft.'};
   const saved=await env.DB.prepare(`UPDATE mailbox_accounts SET ${kind}_verified_at=?,updated_at=? WHERE id=? AND updated_at=?`).bind(at,at,row.id,row.updated_at).run();
   need(saved.meta.changes===1,'Postfach wurde zwischenzeitlich geändert. Bitte erneut prüfen.',409);
   return {ok:true,message:(kind==='imap'?'IMAP-Empfang':'SMTP-Versand')+' erfolgreich geprüft. Es wurde keine E-Mail versendet.'};
 }
 
-/** @param {{automatic?: boolean, accountId?: number|string}} [options] */
+const lastMailboxRange=new WeakMap();
+/** @param {{automatic?: boolean, recentOnly?: boolean, accountId?: number|string}} [options] */
 export async function syncMailbox(env,options={}){
-  const {automatic=false,accountId}=options;
+  const {automatic=false,recentOnly=false,accountId}=options;
   const {row,password}=await accountCredentials(env,accountId);need(row.imap_verified_at,'IMAP-Verbindung zuerst prüfen.',409);if(automatic)need(row.sync_approved===1,'Automatischer Postfachabruf ist nicht freigegeben.',409);
   if(env.MAILBOX_ADAPTERS?.sync)return env.MAILBOX_ADAPTERS.sync(imapConfig(row,password),{automatic});
   const client=new ImapFlow(imapConfig(row,password));let checked=0,imported=0,skipped=0;
@@ -195,10 +197,14 @@ export async function syncMailbox(env,options={}){
     try{
       const mailbox=client.mailbox;if(!mailbox)throw new AppError('IMAP-Postfachstatus fehlt.',502);
       const total=mailbox.exists,uidValidity=String(mailbox.uidValidity??'0');
+      let ranges=lastMailboxRange.get(env);
+      if(!ranges){ranges=new Map();lastMailboxRange.set(env,ranges);}
+      const range=uidValidity+':'+mailbox.uidNext+':'+row.updated_at;
+      if(recentOnly&&!row.last_sync_error&&mailbox.uidNext&&ranges.get(row.id)===range)return {checked,imported,skipped,message:'Postfach ist aktuell.'};
       const recent=total?await client.fetchAll(`${Math.max(1,total-49)}:*`,{uid:true,size:true,envelope:true}):[];
       const cursor=await env.DB.prepare('SELECT uid_validity,next_sequence FROM mailbox_backfill WHERE account_id=?').bind(row.id).first();
       const next=cursor?.uid_validity===uidValidity?Math.min(total,Number(cursor.next_sequence)):Math.max(0,total-50);
-      const older=next>0?await client.fetchAll(`${Math.max(1,next-49)}:${next}`,{uid:true,size:true,envelope:true}):[];
+      const older=!recentOnly&&next>0?await client.fetchAll(`${Math.max(1,next-49)}:${next}`,{uid:true,size:true,envelope:true}):[];
       const entries=[...new Map([...recent,...older].filter(item=>item.uid).map(item=>[item.uid,item])).values()];
       for(const entry of entries){
         checked++;if(!entry.uid||entry.size>MAX_MAIL){skipped++;continue;}
@@ -207,9 +213,10 @@ export async function syncMailbox(env,options={}){
         if(!message||!message.source||message.size>MAX_MAIL){skipped++;continue;}
         await ingestMessage(env,message.source,{folder:'INBOX',uid:entry.uid,uidValidity},{notify:false,accountId:row.id});imported++;
       }
-      await env.DB.prepare('INSERT INTO mailbox_backfill(account_id,uid_validity,next_sequence) VALUES(?,?,?) ON CONFLICT(account_id) DO UPDATE SET uid_validity=excluded.uid_validity,next_sequence=excluded.next_sequence').bind(row.id,uidValidity,Math.max(0,next-50)).run();
+      if(!recentOnly)await env.DB.prepare('INSERT INTO mailbox_backfill(account_id,uid_validity,next_sequence) VALUES(?,?,?) ON CONFLICT(account_id) DO UPDATE SET uid_validity=excluded.uid_validity,next_sequence=excluded.next_sequence').bind(row.id,uidValidity,Math.max(0,next-50)).run();
+      if(mailbox.uidNext)ranges.set(row.id,range);
     }finally{lock.release();}
-    const at=new Date().toISOString();await env.DB.prepare('UPDATE mailbox_accounts SET last_sync_at=?,last_sync_error=NULL WHERE id=? AND updated_at=?').bind(at,row.id,row.updated_at).run();
+    const at=new Date().toISOString();if(!recentOnly||imported||row.last_sync_error||!row.last_sync_at)await env.DB.prepare('UPDATE mailbox_accounts SET last_sync_at=?,last_sync_error=NULL WHERE id=? AND updated_at=?').bind(at,row.id,row.updated_at).run();
     if(imported>0)await notifyOwner(env,'mail').catch(()=>({sent:0,failed:0,removed:0}));
     return {checked,imported,skipped,message:`${imported} neue E-Mail${imported===1?'':'s'} übernommen; ${skipped} bereits vorhanden oder übersprungen.`};
   }catch(error){

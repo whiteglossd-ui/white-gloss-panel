@@ -15,35 +15,28 @@ function fixture(t,fetchImpl=async()=>{throw Error('Unrequested provider access'
  }
  t.after(()=>dom.window.close());
  const root=w.document.querySelector('#receipt');attachReceiptAssistant(root,{id:'00000000-0000-4000-8000-000000000001'});
- const button=root.querySelector('[data-assistant-start]'),dialog=()=>w.document.querySelector('dialog.assistant-confirm');
- const open=()=>{button.focus();button.click();assert.ok(dialog());};
- const submit=()=>{const form=dialog().querySelector('form');form.elements.confirmed.checked=true;form.requestSubmit();};
- return {w,root,button,dialog,open,submit};
+ const button=root.querySelector('[data-assistant-start]'),cancel=()=>root.querySelector('[data-assistant-cancel]');
+ return {w,root,button,cancel};
 }
 
-for(const method of ['button','cancel','close'])test(`receipt analysis ${method} cancellation releases the actual UI and can reopen`,async t=>{
- let calls=0;const f=fixture(t,async()=>{calls++;throw Error('Unexpected call');});f.open();assert.equal(f.button.disabled,true);
- if(method==='button')f.dialog().querySelector('[data-assistant-cancel]').click();
- else if(method==='close')f.dialog().close();
- else{const event=new f.w.Event('cancel',{cancelable:true});if(f.dialog().dispatchEvent(event))f.dialog()?.close();}
- await tick();assert.equal(f.dialog(),null);assert.equal(f.button.disabled,false);assert.equal(calls,0);assert.equal(f.w.document.activeElement,f.button);
- f.open();f.dialog().querySelector('[data-assistant-cancel]').click();await tick();assert.equal(f.dialog(),null);
+for(const method of ['click','navigation','removal'])test('an active receipt check cancels on '+method+' and ignores a late result',async t=>{
+ let finish,signal;const pending=new Promise(resolve=>finish=resolve);
+ const f=fixture(t,async(_url,options)=>{signal=options.signal;return pending;});
+ f.button.click();assert.equal(f.button.disabled,true);assert.ok(f.cancel());
+ if(method==='click')f.cancel().click();
+ if(method==='navigation')f.w.dispatchEvent(new f.w.Event('popstate'));
+ if(method==='removal')f.root.remove();
+ await tick();assert.ok(signal.aborted);assert.equal(f.cancel(),null);assert.equal(f.button.disabled,false);
+ finish(Response.json({suggestion}));await tick();
+ assert.equal(f.root.querySelector('[data-assistant-output]').textContent,'');
 });
 
-test('navigation away from a receipt closes its pending analysis dialog',async t=>{
- const f=fixture(t);f.open();f.root.remove();await tick();assert.equal(f.dialog(),null);assert.equal(f.button.disabled,false);
-});
-
-for(const outcome of ['success','failure'])test(`closing an in-flight receipt analysis aborts its request and ignores late ${outcome}`,async t=>{
- let release,signal;const response=new Promise(resolve=>release=resolve),f=fixture(t,async(_url,options)=>{signal=options.signal;return response;});
- f.open();f.submit();await tick();assert.ok(signal);f.dialog().querySelector('[data-assistant-cancel]').click();await tick();
- assert.equal(signal.aborted,true);assert.equal(f.dialog(),null);assert.equal(f.button.disabled,false);
- release(outcome==='success'?Response.json({suggestion}):Response.json({error:'Late failure'},{status:502}));await tick();
- assert.equal(f.root.querySelector('[data-assistant-output]').textContent,'');assert.equal(f.root.querySelector('[data-assistant-message]').textContent,'');assert.equal(f.button.disabled,false);
-});
-
-test('an explicitly retried analysis reuses its request id and only completes once',async t=>{
- const ids=[];const f=fixture(t,async(_url,options)=>{ids.push(JSON.parse(options.body).requestId);return ids.length===1?Response.json({error:'Vorübergehend nicht verfügbar'},{status:503}):Response.json({suggestion});});
- f.open();f.submit();await tick();assert.match(f.dialog().textContent,/Vorübergehend nicht verfügbar/);f.submit();await tick();
- assert.equal(ids.length,2);assert.equal(ids[0],ids[1]);assert.equal(f.dialog(),null);assert.equal(f.button.disabled,false);assert.match(f.root.querySelector('[data-assistant-output]').textContent,/Testlieferant/);
+test('retrying the same selected receipt retains its request id',async t=>{
+ const ids=[];const f=fixture(t,async(_url,options)=>{
+   ids.push(JSON.parse(options.body).requestId);
+   if(ids.length===1)return Response.json({error:'Vorübergehend nicht verfügbar'},{status:503});
+   return Response.json({suggestion});
+ });
+ f.button.click();await tick();assert.match(f.root.textContent,/Vorübergehend nicht verfügbar/);
+ f.button.click();await tick();assert.equal(ids.length,2);assert.equal(ids[1],ids[0]);assert.match(f.root.querySelector('[data-assistant-output]').textContent,/Testlieferant/);
 });

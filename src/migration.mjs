@@ -1,7 +1,7 @@
 function migrationNeed(ok,message){if(!ok)throw Object.assign(new Error(message),{status:409});}
 function migrationBase64(bytes){return btoa(String.fromCharCode(...new Uint8Array(bytes)));}
 export async function sealMigration(values,publicKeyBase64,targetOrigin,now=Date.now(),purpose='providers'){
-  migrationNeed(targetOrigin==='https://panel.white-gloss.de','IONOS-Ziel muss ausdrücklich freigegeben sein.');
+  migrationNeed(targetOrigin==='https://panel.white-gloss.de','Hostinger-Ziel muss ausdrücklich freigegeben sein.');
   migrationNeed(['providers','google-webclient'].includes(purpose),'Unbekannter Übertragungszweck.');
   const spki=Uint8Array.from(atob(publicKeyBase64),character=>character.charCodeAt(0));
   const publicKey=await crypto.subtle.importKey('spki',spki,{name:'RSA-OAEP',hash:'SHA-256'},false,['encrypt']);

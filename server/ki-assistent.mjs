@@ -1,11 +1,8 @@
-// KI-Assistent im Betreiber-Panel: Sprach- oder Texteingabe -> Entwurf.
-// Grundsatz: Der Assistent sendet nie selbst. Er liefert nur einen Vorschlag
-// (Kanal, Kunde, Text). Versendet wird ausschließlich über die bestehenden
-// Versandwege, nachdem der Betreiber auf der Entwurfskarte „Senden“ tippt.
-// An den KI-Anbieter geht nur der Befehl selbst; Kundendaten werden lokal im
-// Panel zugeordnet und nicht übertragen.
+import {panelConnections} from './panel-connections.mjs';
+import {organizePendingDocuments,documentOrganizationStatus} from './document-organization.mjs';
+import {overviewWork} from './overview-work.mjs';
 import {protect,unprotect,getOrder} from '../src/worker.mjs';
-import {AppError,need,text} from '../src/domain.mjs';
+import {AppError,need,text,nextStep} from '../src/domain.mjs';
 import {searchCustomers,phoneKey,emailKey,vehicleTitle} from '../src/customers.mjs';
 import {COMPANY} from '../src/company.mjs';
 import {assessmentSeed} from '../src/assessment.mjs';
@@ -20,7 +17,7 @@ export const AUDIO_LIMIT=10*1024*1024;
 const AUDIO_TYPES={'audio/webm':'webm','audio/ogg':'ogg','audio/mp4':'mp4','audio/mpeg':'mp3','audio/wav':'wav','audio/x-wav':'wav','audio/x-m4a':'m4a','audio/aac':'aac'};
 // Panelbereiche, die der Assistent öffnen darf (identisch mit dem Panelmenü).
 export const VIEWS=['calendar','overview','orders','customers','inbox','mailbox','care','business','protocols','documents','finance','finance-income','finance-expenses','finance-invoices','finance-receipts','finance-cash','finance-private','finance-bank','finance-advisor','prices','website','services','dilution','trash','system','settings'];
-export const ACTIONS=['whatsapp','email','portal_chat','message','open_customer','navigate','unclear'];
+export const ACTIONS=['whatsapp','email','portal_chat','message','open_customer','navigate','briefing','connections','documents','order_status','crm_answer','unclear'];
 
 const response=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const planSchema={type:'object',properties:{
@@ -28,7 +25,13 @@ const planSchema={type:'object',properties:{
   view:{type:'string',enum:[...VIEWS,'']},reply:{type:'string'},question:{type:'string'}
 },required:['action','customer','subject','message','view','reply','question'],additionalProperties:false};
 
-const PROMPT=`Du bist der Assistent im privaten Betreiber-Panel von ${COMPANY.name} (Fahrzeugaufbereitung, Inhaber ${COMPANY.owner}). Du bekommst einen gesprochenen oder getippten Befehl des Betreibers. Wähle genau eine Aktion:
+const PROMPT=`Du bist der Assistent im privaten Betreiber-Panel von ${COMPANY.name} (Fahrzeugaufbereitung, Inhaber ${COMPANY.owner}). Du bekommst einen gesprochenen oder getippten Befehl des Betreibers. Du arbeitest als persönliche CRM-Sekretärin. Der Ablauf im Panel ist Anfrage, Preisprüfung, Angebot, Annahme, Termin, Fahrzeugannahme, Arbeit, Rückgabe und Abrechnung. Unterscheide Angebote von Rechnungen, Belege von Verträgen und Vorgänge von Kunden. Antworte dem Betreiber in natürlichem Deutsch mit „du“. Formuliere Kundenantworten freundlich, konkret und ohne Floskeln. Erfinde keine Termine, Zahlungsstände oder Fehler. Lokale Werkzeuge liefern die tatsächlichen Ergebnisse. Bei eindeutigem Auftrag keine Rückfrage.
+Wähle genau eine Aktion:
+- crm_answer: eine allgemeine Frage zum oben beschriebenen CRM-Ablauf in reply beantworten. Konkrete Vorgangsdaten kommen ausschließlich aus den lokalen Werkzeugen.
+- order_status: Status und nächsten Schritt für eine ausdrücklich genannte WG-Nummer oder den gerade geöffneten Auftrag lesen.
+- briefing: Überblick über offene CRM-Arbeit, Fehler, Rückstände oder Handlungsbedarf.
+- connections: Verbindungen und Anbieter im Panel prüfen.
+- documents: auf ausdrücklichen Auftrag Dokumente prüfen, klassifizieren und Vorgängen zuordnen.
 - whatsapp: Nachricht per WhatsApp an einen Kunden.
 - email: E-Mail an einen Kunden.
 - portal_chat: Nachricht im Kundenportal-Chat bzw. Messenger des Panels.
@@ -36,7 +39,7 @@ const PROMPT=`Du bist der Assistent im privaten Betreiber-Panel von ${COMPANY.na
 - open_customer: einen Kunden oder seinen Auftrag öffnen bzw. anzeigen.
 - navigate: einen Panelbereich öffnen. Trage ihn in view ein (calendar=Kalender, overview=Übersicht/Start, orders=Aufträge, customers=Kunden, inbox=Nachrichten/WhatsApp/Chats, mailbox=E-Mail/Postfach/Aufgaben, care=Kundenbetreuung, business=Firmenkunden, protocols=Fahrzeugprotokolle, documents=Cloud/Dokumente, finance=Finanzen, finance-income=Einnahmen, finance-expenses=Ausgaben, finance-invoices=Rechnungen, finance-receipts=Belege, finance-cash=Barkasse, finance-private=Privat, finance-bank=Bank, finance-advisor=Steuerberater, prices=Preisrechner, website=Website, services=Dienstleistungen, dilution=Mischrechner, trash=Papierkorb, system=System, settings=Einstellungen).
 - unclear: Befehl ist unklar oder wird nicht unterstützt. Stelle dann in question eine kurze Rückfrage.
-Feldregeln:
+Feldregeln: Bei crm_answer enthält reply die eigentliche Antwort.
 - customer: nur Name, Firma, Kennzeichen oder Telefonnummer des Kunden genau wie im Befehl, ohne Anrede (Frau, Herr) und ohne Artikel. Sonst leer.
 - message: die fertige Nachricht an den Kunden in der Sie-Form, aus Sicht des Betreibers (ich). Beginne mit einer Anrede: „Hallo Frau X,“ bzw. „Hallo Herr X,“ nur wenn Anrede und Name im Befehl stehen, sonst „Hallo,“. Uhrzeiten, Daten, Preise, Kennzeichen und Zusagen exakt übernehmen. Relative Angaben wie „morgen“ wörtlich lassen. Nichts erfinden und nichts ergänzen, was der Betreiber nicht gesagt hat. Bei whatsapp, portal_chat und message kurz und natürlich, ohne Gruß am Ende. Bei email vollständige Sätze und am Ende „Viele Grüße“ und in der nächsten Zeile „${COMPANY.owner} · ${COMPANY.name}“. Ohne Kundennachricht ist message leer.
 - subject: nur bei email ein kurzer Betreff, sonst leer.
@@ -200,7 +203,7 @@ async function voiceKey(env){
   let apiKey;try{apiKey=await unprotect(env,row.api_key);}catch{throw new AppError('Mistral-Schlüssel kann nicht entschlüsselt werden. Bitte neu speichern.',409);}
   return {row,apiKey};
 }
-async function checkVoice(env){
+export async function checkVoice(env,{diagnostic=false}={}){
   const {row,apiKey}=await voiceKey(env),at=new Date().toISOString();let error=null;
   try{
     let ids;
@@ -215,7 +218,7 @@ async function checkVoice(env){
       throw new AppError('Modell „'+row.model+'“ ist bei Mistral nicht verfügbar.'+(voxtral.length?' Verfügbar: '+voxtral.join(', '):''),502);
     }
   }catch(cause){error=cause instanceof AppError?cause.message:'Mistral ist nicht erreichbar. Die Verbindung wurde nicht bestätigt.';}
-  await env.DB.prepare('UPDATE ki_voice_settings SET verified_at=?,last_error=?,updated_at=? WHERE id=1').bind(error?null:at,error,at).run();need(!error,error,502);
+  if(!diagnostic)await env.DB.prepare('UPDATE ki_voice_settings SET verified_at=?,last_error=?,updated_at=? WHERE id=1').bind(error?null:at,error,at).run();need(!error,error,502);
   return {ok:true,voice:voiceView(await voiceRow(env)),message:'Spracherkennung geprüft. Es wurde keine Aufnahme übertragen.'};
 }
 async function readAudio(request){
@@ -256,6 +259,40 @@ export async function handleKiAssistent(env,request,isOwner){
   need(isOwner,'Nur für den Betreiber vorgesehen.',403);
   const synthetic=url.searchParams.get('test')==='true';
   if(request.method==='GET'&&path===ROOT)return response(await kiAssistentStatus(env));
+  if(path===ROOT+'/connections'&&['GET','POST'].includes(request.method)){
+    const live=request.method==='POST';
+    if(live){await bodyJSON(request,2000);need(!synthetic,'Live-Prüfung ist im Testbereich deaktiviert.',409);}
+    return response(await panelConnections(env,{live,voiceCheck:()=>checkVoice(env,{diagnostic:true})}));
+  }
+  if(request.method==='POST'&&path===ROOT+'/order-status'){
+    const body=await bodyJSON(request,2500),wg=text(body.wg,32).toUpperCase(),id=text(body.orderId,36);
+    if(!wg&&!id)return response({reply:'Welchen Auftrag meinst du? Nenne mir die WG-Nummer oder öffne den Vorgang.'});
+    const row=await env.DB.prepare("SELECT id,wg,status,data FROM orders WHERE synthetic=? AND json_extract(data,'$.trash.deletedAt') IS NULL AND (wg=? OR (id=? AND ?='')) LIMIT 1").bind(synthetic?1:0,wg,id,wg).first();
+    if(!row)return response({reply:'Ich finde diesen Auftrag im aktuellen Bereich nicht. Bitte prüfe die WG-Nummer.'});
+    const order={...JSON.parse(row.data),status:row.status};
+    return response({reply:row.wg+' steht auf „'+order.status+'“. Nächster Schritt: '+nextStep(order)+'.',orderId:row.id});
+  }
+  if(request.method==='POST'&&path===ROOT+'/briefing'){
+    await bodyJSON(request,2000);
+    need(!synthetic,'Das Briefing ist im Livebereich verfügbar.',409);
+    const [work,documents,connections,prices]=await Promise.all([overviewWork(env),
+      env.DB.prepare("SELECT COUNT(CASE WHEN status='review' THEN 1 END) AS review,COUNT(CASE WHEN status='failed' THEN 1 END) AS failed FROM document_organization WHERE synthetic=0").first(),panelConnections(env),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM orders WHERE synthetic=0 AND status='Preise prüfen' AND json_extract(data,'$.trash.deletedAt') IS NULL").first()]);
+    const items=[['Verbindungsfehler',connections.rows.filter(row=>row.state==='error').length],['Offene Preisprüfungen',prices.n],['Fällige Zahlungserinnerungen',work.dunning.length],
+      ['Offene Widerrufe',work.withdrawals.length],['E-Mails mit Zustellproblemen',work.mailProblems.length],
+      ['Dokumente zur Nachsicht',documents.review],['Zuordnungsfehler',documents.failed]];
+    const open=items.filter(([,n])=>n>0);
+    return response({reply:open.length?open.map(([label,n])=>label+': '+n).join('. ')+'.':'Preisprüfung, Fälligkeiten und Postausgang sind aktuell. Es sind keine Dokumente zur Nachsicht vorgemerkt.'});
+  }
+  if(request.method==='POST'&&path===ROOT+'/documents'){
+    await bodyJSON(request,2000);need(!synthetic,'Automatische Zuordnung ist im Testbereich deaktiviert.',409);
+    const info=await documentOrganizationStatus(env);
+    if(!info.enabled)return response({reply:'Die automatische Zuordnung ist ausgeschaltet. Du kannst sie in der Cloud unter „Alle Dokumente“ freigeben.'});
+    const result=await organizePendingDocuments(env,{limit:8});
+    const reply=!('assigned' in result)?'Die Dokumentprüfung ist zurzeit pausiert.':
+      (result.assigned||result.review||result.failed?'Ich habe '+result.assigned+' Dokumente zugeordnet. '+result.review+' brauchen deine Einschätzung. Fehler bei der Prüfung: '+result.failed+'.':'Es gibt keine neuen Zuordnungen oder Fehler in diesem Durchlauf.')+(info.providerState!=='ready'?' Für die KI-Prüfung fehlt eine geprüfte, freigegebene Verbindung.':'');
+    return response({reply});
+  }
   if(request.method==='POST'&&path===ROOT+'/offer-preview')return response(await offerPreviews(env,await bodyJSON(request,2000),synthetic));
   if(request.method==='POST'&&path===ROOT+'/plan')return response(await planCommand(env,await bodyJSON(request),synthetic));
   if(request.method==='POST'&&path===ROOT+'/transcribe')return response(await transcribe(env,request,synthetic));

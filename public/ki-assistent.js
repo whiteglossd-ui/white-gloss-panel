@@ -1,7 +1,5 @@
-import {localKiAction} from './ki-assistent-actions.js';
-// KI-Assistent: schwebender Knopf im Betreiber-Panel. Befehl per Sprache oder Text,
-// Ergebnis ist immer eine Entwurfskarte. Gesendet wird nur über die bestehenden
-// Versandwege und erst, wenn der Betreiber auf „Senden“ tippt.
+import {parseQuickEntry,validateQuickEntry} from './quick-entry-model.js';
+import {localKiAction,directSend} from './ki-assistent-actions.js';
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const MIC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
 const SPARK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>';
@@ -37,7 +35,7 @@ export function recordingType(Recorder=globalThis.MediaRecorder){
 const readSpeak=()=>{try{return globalThis.localStorage?.getItem(SPEAK_KEY)==='1';}catch{return false;}};
 const writeSpeak=value=>{try{globalThis.localStorage?.setItem(SPEAK_KEY,value?'1':'0');}catch{/* Speicher gesperrt: Einstellung gilt nur bis zum Neuladen. */}};
 
-export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.fetch.bind(globalThis),getSynthetic=()=>false,getCurrentOrder=()=>'',openTask=()=>false,openOffer=()=>{},navigate=hash=>{doc.defaultView.location.hash=hash;},toast=()=>{}}={}){
+export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.fetch.bind(globalThis),getSynthetic=()=>false,getCurrentOrder=()=>'',openTask=()=>false,openMailDraft=null,openOffer=()=>{},navigate=hash=>{doc.defaultView.location.hash=hash;},toast=()=>{}}={}){
   if(!doc?.body||doc.querySelector('.ki-fab'))return null;
   const win=doc.defaultView;
   const fab=doc.createElement('button');
@@ -47,7 +45,11 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
   let dialog=null,status=null,busy=false,recorder=null,recognition=null,stopTimer=null,plan=null,state=null;
   // Jede Fensteröffnung ist eine eigene Sitzung. Antworten und Mikrofonzugriffe einer
   // geschlossenen Sitzung werden verworfen und dürfen das neue Fenster nicht verändern.
-  let session=0;
+  let session=0,attempt=null;
+  function commandId(command,synthetic){
+    if(attempt?.command!==command||attempt.synthetic!==synthetic)attempt={command,synthetic,id:newRequestId()};
+    return attempt.id;
+  }
   const query=()=>getSynthetic()?'?test=true':'';
   async function call(path,body,{raw=false,type='application/json'}={}){
     const response=await fetchImpl('/api/'+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',headers:body===undefined?{}:{'Content-Type':type},body:body===undefined?undefined:raw?body:JSON.stringify(body)});
@@ -82,7 +84,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
 <div class="ki-row" aria-label="Beispielbefehle"><button type="button" class="smallbtn" data-ki-example="Aufgabe: morgen ">Aufgabe anlegen</button><button type="button" class="smallbtn" data-ki-example="Angebotsentwurf">Angebot vorbereiten</button></div>
 <div class="ki-row"><button type="button" class="smallbtn ki-mic" data-ki-mic aria-pressed="false">${MIC}<span>Sprechen</span></button><button type="submit" class="primary" data-ki-run>Befehl prüfen</button></div>
 <label class="ki-speak"><input type="checkbox" data-ki-speak ${readSpeak()?'checked':''}> Antwort vorlesen</label>
-<p class="ki-hint">Aufgaben und Angebotsvorschauen bleiben im Panel. Bei anderen Befehlen geht nur dein Befehl an den KI-Anbieter. Nichts wird ohne dein „Senden“ verschickt.</p>
+<p class="ki-hint">Direktversand: „Sende E-Mail an Vorname Nachname: Nachricht“. Mit „Entwirf“ erhältst du einen bearbeitbaren Entwurf.</p>
 <p class="ki-status" data-ki-status role="status" aria-live="polite"></p>
 <div data-ki-result></div>
 </form>`;
@@ -171,10 +173,30 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     const input=dialog.querySelector('[data-ki-input]'),command=input.value.trim();
     if(!command){setStatus('Bitte zuerst einen Befehl sprechen oder eintippen.',true);input.focus();return;}
     const local=localKiAction(command);
-    if(local?.kind==='task'){openTask(local.command,close);return;}
     const mine=session,synthetic=getSynthetic();
     busy=true;dialog.querySelector('[data-ki-run]').disabled=true;setStatus(local?.kind==='offer'?'Passende Anfragen werden gesucht …':'KI denkt nach …');dialog.querySelector('[data-ki-result]').innerHTML='';
     try{
+      if(local?.kind==='task'){
+        const parsed=parseQuickEntry(local.command);
+        if(parsed.warnings.length){openTask(local.command,close);return;}
+        const {kind,...payload}=validateQuickEntry(parsed);
+        await call('mailbox/'+kind+query(),{...payload,createId:commandId(command,synthetic)});
+        attempt=null;
+        if(mine===session){setStatus('Erledigt. Ich habe „'+payload.title+'“ eingetragen.');input.value='';}
+        return;
+      }
+      async function office(action){
+        const orderStatus=action==='order_status';
+        const payload=orderStatus?{wg:command.match(/\bWG-\d+\b/i)?.[0]??'',orderId:/\b(?:dies\w*|aktuell\w*|geöffnet\w*)\s+(?:auftrag|vorgang)/iu.test(command)?getCurrentOrder():''}:{};
+        const result=await call('ki-assistent/'+(orderStatus?'order-status':action)+query(),payload);
+        if(mine!==session||!dialog||synthetic!==getSynthetic())return;
+        setStatus(result.reply);speak(result.reply);
+        const links={connections:['settings-status','Verbindungen ansehen'],documents:['documents','Dokumente öffnen'],briefing:['overview','Übersicht öffnen']};
+        if(orderStatus&&!result.orderId)return;
+        const [view,label]=orderStatus?['auftrag='+encodeURIComponent(result.orderId),'Auftrag öffnen']:links[action];
+        dialog.querySelector('[data-ki-result]').innerHTML='<a href="#'+view+'">'+label+'</a>';
+      }
+      if(['connections','documents','briefing','order_status'].includes(local?.kind)){await office(local.kind);return;}
       if(local?.kind==='offer'){
         const result=await call('ki-assistent/offer-preview'+query(),{query:local.query,orderId:getCurrentOrder()});
         if(mine===session&&dialog&&synthetic===getSynthetic()){if(input.value.trim()!==command){setStatus('Der Befehl wurde geändert. Bitte erneut prüfen.');return;}
@@ -182,13 +204,20 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
         return;
       }
       const result=await call('ki-assistent/plan'+query(),{text:command,confirmed:true});
-      if(mine!==session||!dialog)return;
+      if(mine!==session||!dialog||input.value.trim()!==command||synthetic!==getSynthetic())return;
       plan=result.plan;
+      if(['connections','documents','briefing','order_status'].includes(plan.action)){await office(plan.action);return;}
+      if(plan.action==='crm_answer'){setStatus(plan.reply);speak(plan.reply);return;}
       if(plan.action==='navigate'){setStatus(plan.reply||'Bereich wird geöffnet.');speak(plan.reply);const target='#'+plan.view;close();navigate(target);return;}
       if(plan.action==='unclear'){setStatus(plan.question,true);speak(plan.question);input.focus();return;}
       state={candidates:result.candidates,selected:result.candidates.length===1?0:-1,channel:null,requestId:newRequestId(),notice:result.notice};
       if(plan.action==='open_customer'&&state.selected===0){openCustomer(state.candidates[0]);return;}
-      setStatus('');renderDraft();speak(result.notice||plan.reply);
+      setStatus('');renderDraft();
+      const candidate=state.candidates[state.selected];
+      if(state.candidates.length===1&&directSend(command,plan.action,candidate)&&!channelProblem(state.channel,candidate.channels)){
+        state.requestId=commandId(command,synthetic);busy=false;await send(candidate);return;
+      }
+      speak(result.notice||plan.reply);
     }catch(error){if(mine===session)setStatus(error.message,true);}
     finally{if(mine===session){busy=false;const run=dialog?.querySelector('[data-ki-run]');if(run)run.disabled=false;}}
   }
@@ -237,6 +266,7 @@ ${state.channel==='email'?`<label class="ki-field">Betreff<input data-ki-subject
 <label class="ki-field">Nachricht (bearbeitbar)<textarea data-ki-message maxlength="4000">${esc(draftValue)}</textarea></label>
 ${problem?`<p class="ki-blocked">${esc(problem)}</p>`:''}
 ${candidate.channels.whatsapp?.conversationKey&&state.channel==='whatsapp'&&problem?`<button type="button" class="smallbtn" data-ki-open-whatsapp>WhatsApp-Verlauf öffnen</button>`:''}
+${state.channel==='email'&&openMailDraft?'<button type="button" class="smallbtn" data-ki-attach>Foto oder Dokument anhängen</button>':''}
 <button type="button" class="primary ki-send" data-ki-send ${problem?'disabled':''}>Per ${CHANNEL_LABELS[state.channel]} an ${target} senden</button>`:''}
 </section>`;
     // Eine neue Versand-ID gibt es nur, wenn sich Empfänger, Kanal oder Text wirklich ändern.
@@ -247,6 +277,9 @@ ${candidate.channels.whatsapp?.conversationKey&&state.channel==='whatsapp'&&prob
     root.querySelector('[data-ki-subject]')?.addEventListener('input',()=>{if(!busy)state.requestId=newRequestId();});
     root.querySelector('[data-ki-open]')?.addEventListener('click',()=>openCustomer(candidate));
     root.querySelector('[data-ki-open-whatsapp]')?.addEventListener('click',()=>{const key=candidate.channels.whatsapp.conversationKey;close();navigate('#whatsapp='+key);});
+    root.querySelector('[data-ki-attach]')?.addEventListener('click',()=>{
+      if(!busy)openMailDraft({to:candidate.channels.email?.address??'',subject:root.querySelector('[data-ki-subject]').value,text:root.querySelector('[data-ki-message]').value,orderId:candidate.orderId??''},close);
+    });
     root.querySelector('[data-ki-send]')?.addEventListener('click',()=>send(candidate));
   }
   async function send(candidate){
@@ -269,7 +302,7 @@ ${candidate.channels.whatsapp?.conversationKey&&state.channel==='whatsapp'&&prob
         await call('chats/t/'+thread.id+'/message',{text:message,clientId:requestId});
       }
       const done=CHANNEL_LABELS[channel]+' an '+candidate.name+' wurde übergeben.';
-      toast(done);speak(done);if(mine===session)close();
+      attempt=null;toast(done);speak(done);if(mine===session)close();
     }catch(error){
       if(mine!==session)return;
       busy=false;

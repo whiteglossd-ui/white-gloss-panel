@@ -1,7 +1,7 @@
 // A single visible operator tab checks a small revision snapshot. Slow requests
 // finish before the next check. The previous snapshot survives network failures.
 export function startPanelRefresh({initial,read,apply}){
-  let previous=initial,timer=null,running=false,again=false,stopped=false,delay=4000;
+  let previous=initial,timer=null,running=false,again=false,stopped=false,delay=15000;
   const pending=new Set(['counts']);
   const visible=()=>!document.hidden&&navigator.onLine!==false&&!stopped;
   const schedule=ms=>{
@@ -27,7 +27,7 @@ export function startPanelRefresh({initial,read,apply}){
         try{for(const key of await apply(batch))pending.add(key);}
         catch(error){for(const key of batch)pending.add(key);throw error;}
       }
-      delay=4000;
+      delay=15000;
     }catch{delay=Math.min(delay*2,60000);}
     finally{running=false;schedule(again?0:delay);again=false;}
   }

@@ -80,9 +80,10 @@ for (const scheme of ['dark', 'light']) for (const viewport of [{width: 1366, he
     assert.equal(await ai.isVisible(), false, 'AI correction stays out of the writing area until requested');
     await compose.locator('[data-compose-assistant] > summary').click();
     assert.ok(await ai.isVisible(), 'opening text tools reveals the correction action'); log('ai-button', {text: (await ai.textContent()).trim(), disabled: await ai.isDisabled()});
-    await ai.click(); const dialog = page.locator('dialog.assistant-confirm'); await dialog.waitFor();
-    await check('ai-dialog', 'dialog.assistant-confirm'); await f.screenshot('visual-mail-ai-' + tag, {fullPage: false});
-    await dialog.locator('[data-assistant-cancel]').first().click();
+    await ai.click();
+    await compose.locator('[data-assistant-message].error').waitFor();
+    assert.equal(await page.locator('dialog.assistant-confirm').count(),0);
+    await check('ai-feedback', '#mailbox-compose');await f.screenshot('visual-mail-ai-'+tag,{fullPage:false});
     assert.deepEqual(problems, [], 'texts below 3:1 contrast');
     assert.deepEqual(f.errors, []);
   });
@@ -124,7 +125,8 @@ for (const viewport of [{width: 320, height: 480}, {width: 390, height: 480}]) {
     await compose.locator('[name="subject"]').fill('Synthetischer Entwurf zur Prüfung');
     await editor.fill('Vielen Dank für ihre Nachicht.');
     const photoPicker = compose.locator('[data-compose-photos]');
-    assert.equal(await photoPicker.getAttribute('accept'), 'image/jpeg,image/png,image/webp');
+    assert.match(await photoPicker.getAttribute('accept'), /image\/heic/);
+    assert.match(await compose.locator('[data-compose-file]').getAttribute('accept'), /\.docx/);
     await photoPicker.setInputFiles({name: 'Testfoto.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aGN8AAAAASUVORK5CYII=', 'base64')});
     const photo = compose.locator('.cc-attach-chip:not(.pending)').filter({hasText: 'Testfoto.png'});
     await photo.locator('[data-compose-remove]').click();
@@ -141,9 +143,6 @@ for (const viewport of [{width: 320, height: 480}, {width: 390, height: 480}]) {
 
     await tools.locator('summary').click(); assert.equal(analyses.length, 0, 'opening tools does not contact the provider');
     await tools.locator('[data-assistant-start]').click();
-    const dialog = page.locator('dialog.assistant-confirm'); await dialog.waitFor();
-    assert.equal(analyses.length, 0, 'the analysis still requires explicit confirmation');
-    await dialog.locator('[name="confirmed"]').check(); await dialog.locator('button[type="submit"]').click(); await dialog.waitFor({state: 'detached'});
     await tools.locator('[data-assistant-apply]').waitFor();
     assert.equal(analyses.length, 1); assert.match(await editor.textContent(), /Nachicht/, 'the long suggestion leaves the draft unchanged until applied');
     await controlsFit('long correction preview');

@@ -191,6 +191,8 @@ test('panel: every page and every order tab renders without errors on desktop an
   const env=environment();await signedOrderWithPendingIntake(env);
   const ui=await boot(t,{page:'index.html',script:'app.js',env});await ui.click('[data-click="test"]');
   for(const view of ['overview','orders','customers','calendar','protocols','finance','care','dilution','settings']){await ui.go('#'+view);await ui.settle();assert.ok(ui.$('#content').textContent.length>50,view);}
+  assert.equal(ui.$('#settingsform'),null);
+  await ui.go('#settings-kundentexte');await ui.settle();
   assert.ok(ui.$('#settingsform [name="withdrawalText"]'));
   await ui.click('[data-view="orders"]');await ui.click(ui.$('tr[data-order]'));
   for(const tab of ['source','price','intake','return','payment','notes']){await ui.click(`[data-tab="${tab}"]`);assert.ok(ui.$('.detail').textContent.length>20,tab);}

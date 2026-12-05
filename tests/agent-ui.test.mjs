@@ -31,14 +31,18 @@ test('settings adds Hermes alongside existing assistant without nesting settings
   assert.match(source,/mountAgent\(\$\('#agent-root'\),\{synthetic\}\)/);
   assert.match(source,/mountAssistantSettings\(\$\('#assistant-settings'\),\{synthetic\}\)/);
   const settingsFunction=source.slice(source.indexOf('function settingsPage()')).split(/\n(?:async )?function /,1)[0];
-  const html=new Function('location','state','heading','notice','input','esc',settingsFunction+';return settingsPage();')(
-    {hash:'#settings'},{settings:{standaloneAuth:true},integrations:{}},()=>'',()=>'',(label,name)=>`<input name="${name}">`,value=>String(value??''));
-  const dom=new JSDOM(html);t.after(()=>dom.window.close());
-  const root=dom.window.document.querySelector('#agent-root');assert.ok(root);
-  assert.equal(root.closest('form'),null);
-  assert.ok(dom.window.document.querySelector('#assistant-settings'));
-  assert.ok(dom.window.document.querySelector('#settingsform [name=numberAudit]'));
-  assert.ok(dom.window.document.querySelector('#settingsform [name=qontoKey]'));
+  const render=new Function('location','state','heading','notice','input','esc',settingsFunction+';return settingsPage();');
+  const page=hash=>{
+    const html=render({hash},{settings:{standaloneAuth:true},integrations:{}},()=>'',()=>'',(label,name)=>'<input name="'+name+'">',String);
+    const dom=new JSDOM(html);t.after(()=>dom.window.close());return dom.window.document;
+  };
+  const directory=page('#settings');assert.equal(directory.querySelector('form'),null);
+  assert.ok([...directory.querySelectorAll('nav a')].every(a=>/^\S+$/.test(a.textContent)));
+  const hermes=page('#settings-hermes');assert.ok(hermes.querySelector('#agent-root'));assert.equal(hermes.querySelector('#assistant-settings'),null);
+  assert.equal(hermes.querySelector('#agent-root').closest('form'),null);
+  assert.ok(page('#settings-ki').querySelector('#assistant-settings'));
+  assert.ok(page('#settings-nummern').querySelector('#settingsform [name=numberAudit]'));
+  assert.ok(page('#settings-qonto').querySelector('#settingsform [name=qontoKey]'));
 });
 
 test('consent is required per prompt, parent submit stays isolated and successful text is escaped',async t=>{

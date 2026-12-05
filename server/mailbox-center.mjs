@@ -11,7 +11,18 @@ export const SYSTEM_FOLDERS=new Set(['INBOX','Sent','Archive','Spam','Trash']);
 const VIEWS=new Set(['all','INBOX','Unread','Flagged','Sent','Archive','Spam','Trash']);
 const STYLES=new Set(['short','friendly','professional','appointment','question','detailed']);
 const RUNNING=['Angenommen','Termin verbindlich','In Arbeit'];
-export const UPLOAD_MIMES={'application/pdf':'pdf','image/jpeg':'jpg','image/png':'png','image/webp':'webp'};
+export const UPLOAD_MIMES={
+  "application/pdf": "pdf",
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/heic": "heic",
+  "image/heif": "heif",
+  "text/plain": "txt",
+  "text/csv": "csv",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx"
+};
 export const ATTACHMENT_LIMITS={fileBytes:12*1024*1024,totalBytes:15*1024*1024,files:10,pendingUploads:60};
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const response=value=>new Response(JSON.stringify(value),{headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
@@ -196,8 +207,10 @@ export async function saveNote(env,input,synthetic){
 export async function deleteNote(env,input,synthetic){need(UUID.test(input.id??''),'Notiz nicht gefunden.',404);await env.DB.prepare('DELETE FROM mail_notes WHERE id=? AND synthetic=?').bind(input.id,synthetic).run();return {ok:true};}
 
 export async function saveTask(env,input,synthetic){
-  const id=input.id?text(input.id,36):randomUUID();need(UUID.test(id),'Aufgaben-ID ist ungültig.');
+  const id=input.id?text(input.id,36):input.createId??randomUUID();need(UUID.test(id),'Aufgaben-ID ist ungültig.');
   const old=await env.DB.prepare('SELECT * FROM mail_tasks WHERE id=? AND synthetic=?').bind(id,synthetic).first();if(input.id)need(old,'Aufgabe nicht gefunden.',404);
+  need(!(input.id&&input.createId),'Widersprüchliche Aufgaben-ID.');
+  if(input.createId&&old)return {ok:true,id};
   const title=text(input.title===undefined?old?.title:input.title,200);need(title,'Aufgabentitel fehlt.');
   const body=text(input.body===undefined?old?.body:input.body,10000),dueDate=input.due===undefined?old?.due_date??null:input.due?text(input.due,10):null,dueTime=input.time===undefined?old?.due_time??null:input.time?text(input.time,5):null;
   need(!dueDate||(/^\d{4}-\d{2}-\d{2}$/.test(dueDate)&&Number.isFinite(Date.parse(dueDate+'T12:00:00Z'))&&new Date(dueDate+'T12:00:00Z').toISOString().slice(0,10)===dueDate),'Fälligkeit ist ungültig.');
@@ -213,7 +226,7 @@ export async function saveTask(env,input,synthetic){
   const changed=dueDate!==(old?.due_date??null)||dueTime!==(old?.due_time??null)||remind!==(old?.remind??0)||input.retryReminder===true;
   const at=new Date().toISOString(),remindedAt=changed?null:old?.reminded_at??null;
   await env.DB.prepare(`INSERT INTO mail_tasks(id,synthetic,title,body,due_date,due_time,remind,reminded_at,done,important,order_id,message_id,created_at,updated_at,task_type,reminder_state,reminder_error,reminder_claim,reminder_attempt_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-    ON CONFLICT(id) DO UPDATE SET title=excluded.title,body=excluded.body,due_date=excluded.due_date,due_time=excluded.due_time,remind=excluded.remind,reminded_at=excluded.reminded_at,done=excluded.done,important=excluded.important,order_id=excluded.order_id,message_id=excluded.message_id,updated_at=excluded.updated_at,task_type=excluded.task_type,reminder_state=excluded.reminder_state,reminder_error=excluded.reminder_error,reminder_claim=excluded.reminder_claim,reminder_attempt_at=excluded.reminder_attempt_at`)
+    ON CONFLICT(id) DO ${input.createId?'NOTHING':'UPDATE SET title=excluded.title,body=excluded.body,due_date=excluded.due_date,due_time=excluded.due_time,remind=excluded.remind,reminded_at=excluded.reminded_at,done=excluded.done,important=excluded.important,order_id=excluded.order_id,message_id=excluded.message_id,updated_at=excluded.updated_at,task_type=excluded.task_type,reminder_state=excluded.reminder_state,reminder_error=excluded.reminder_error,reminder_claim=excluded.reminder_claim,reminder_attempt_at=excluded.reminder_attempt_at'}`)
     .bind(id,synthetic,title,body,dueDate,dueTime,remind,remindedAt,done,important,orderId,messageId,old?.created_at??at,at,type,changed?'scheduled':old?.reminder_state??'scheduled',changed?null:old?.reminder_error??null,changed||done?null:old?.reminder_claim??null,changed?null:old?.reminder_attempt_at??null).run();return {ok:true,id};
 }
 export async function setTaskDone(env,input,synthetic){need(UUID.test(input.id??''),'Aufgabe nicht gefunden.',404);const old=await env.DB.prepare('SELECT id FROM mail_tasks WHERE id=? AND synthetic=?').bind(input.id,synthetic).first();need(old,'Aufgabe nicht gefunden.',404);await env.DB.prepare('UPDATE mail_tasks SET done=?,updated_at=?,reminder_claim=NULL WHERE id=? AND synthetic=?').bind(input.done===true?1:0,new Date().toISOString(),input.id,synthetic).run();return {ok:true};}
@@ -240,8 +253,25 @@ export async function resolveAttachments(env,input,synthetic){
   need(result.reduce((sum,item)=>sum+Number(item.size),0)<=ATTACHMENT_LIMITS.totalBytes,'Anhänge sind zusammen größer als 15 MB.',413);
   return result;
 }
-function validUpload(bytes,mime){
-  if(!UPLOAD_MIMES[mime]||bytes.length<=30||bytes.length>ATTACHMENT_LIMITS.fileBytes)return false;
+async function validUpload(bytes,mime){
+  if(!UPLOAD_MIMES[mime]||!bytes.length||bytes.length>ATTACHMENT_LIMITS.fileBytes)return false;
+  if(mime==='text/plain'||mime==='text/csv'){
+    try{new TextDecoder('utf-8',{fatal:true}).decode(bytes);return !bytes.includes(0);}catch{return false;}
+  }
+  if(mime==='image/heic'||mime==='image/heif'){
+    const box=bytes.length>=16?bytes.readUInt32BE(0):0;
+    if(box<16||box>bytes.length||bytes.toString('ascii',4,8)!=='ftyp')return false;
+    return /^(heic|heix|hevc|hevx|mif1|msf1)$/.test(bytes.toString('ascii',8,12));
+  }
+  if(['docx','xlsx'].includes(UPLOAD_MIMES[mime])){
+    if(bytes.length<4||bytes.readUInt32LE(0)!==0x04034b50)return false;
+    try{
+      const {JSZip}=await import(new URL('../dist/runtime/mailbox.mjs',import.meta.url).href);
+      const archive=await JSZip.loadAsync(bytes);
+      return Boolean(archive.file('[Content_Types].xml')&&archive.file(UPLOAD_MIMES[mime]==='docx'?'word/document.xml':'xl/workbook.xml'));
+    }catch{return false;}
+  }
+  if(bytes.length<=30)return false;
   if(mime==='application/pdf')return bytes.subarray(0,5).toString()==='%PDF-';
   if(mime==='image/jpeg')return bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff;
   if(mime==='image/png')return bytes.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex'));
@@ -249,12 +279,12 @@ function validUpload(bytes,mime){
 }
 export async function storeUpload(env,request,synthetic){
   need(request.headers.get('origin')===new URL(request.url).origin,'Ungültiger Ursprung.',403);need(env.BUCKET,'Geschützter Dateispeicher ist nicht gebunden.',503);
-  const mime=(request.headers.get('content-type')??'').split(';')[0].trim().toLowerCase();need(UPLOAD_MIMES[mime],'Erlaubt sind PDF, JPEG, PNG und WebP.',415);
+  const mime=(request.headers.get('content-type')??'').split(';')[0].trim().toLowerCase();need(UPLOAD_MIMES[mime],'Erlaubt sind Fotos, PDF, Word, Excel, CSV und Text.',415);
   need(Number(request.headers.get('content-length')??0)<=ATTACHMENT_LIMITS.fileBytes,'Ein Anhang darf höchstens 12 MB groß sein.',413);
   const pending=await env.DB.prepare('SELECT COUNT(*) n FROM mail_uploads WHERE synthetic=?').bind(synthetic).first();need(Number(pending?.n??0)<ATTACHMENT_LIMITS.pendingUploads,'Zu viele vorbereitete Anhänge. Bitte Entwürfe senden oder löschen.',409);
   const reader=request.body?.getReader();need(reader,'Anhang fehlt.');let size=0;const chunks=[];
   try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>ATTACHMENT_LIMITS.fileBytes){await reader.cancel();throw new AppError('Ein Anhang darf höchstens 12 MB groß sein.',413);}chunks.push(Buffer.from(value));}}finally{reader.releaseLock();}
-  const bytes=Buffer.concat(chunks);need(validUpload(bytes,mime),'Dateiinhalt passt nicht zum Dateityp oder die Datei ist leer.',415);
+  const bytes=Buffer.concat(chunks);need(await validUpload(bytes,mime),'Dateiinhalt passt nicht zum Dateityp oder die Datei ist leer.',415);
   const extension=UPLOAD_MIMES[mime],base=text(new URL(request.url).searchParams.get('name'),160).replace(/[\\/\u0000-\u001f\u007f"<>|:*?]/g,'_').replace(/^\.+/,'')||'Anhang';
   const filename=base.toLowerCase().endsWith('.'+extension)||(extension==='jpg'&&/\.jpe?g$/i.test(base))?base:base+'.'+extension;
   const id=randomUUID(),at=new Date().toISOString(),sha=hash(bytes);await env.BUCKET.put(id,bytes,{httpMetadata:{contentType:mime}});

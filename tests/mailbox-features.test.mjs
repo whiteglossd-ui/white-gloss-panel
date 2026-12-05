@@ -117,3 +117,17 @@ test('synthetic area isolates uploads and refuses real sending',async t=>{
   assert.equal((await f.call('/api/mailbox/folder/delete?test=true',{id:folder.id})).status,409,'shared folders cannot be removed from the test area');
   assert.deepEqual((await (await f.call('/api/mailbox')).json()).folders.map(item=>item.name),['Gemeinsam']);
 });
+
+test('office files, phone photos and text are validated against the declared format',async t=>{
+  const f=await fixture(t),{default:JSZip}=await import('jszip');
+  const zip=new JSZip();zip.file('[Content_Types].xml','<Types/>');zip.file('word/document.xml','<document/>');
+  const bytes=await zip.generateAsync({type:'nodebuffer'});
+  const word='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  assert.ok((await f.upload('Vertrag.docx',bytes,word)).ok);
+  assert.equal((await f.upload('Falsch.docx',Buffer.from('x'),word)).status,415);
+  assert.equal((await f.upload('Falsch.xlsx',bytes,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')).status,415);
+  assert.ok((await f.upload('Notiz.txt',Buffer.from('Grüße'),'text/plain')).ok);
+  assert.equal((await f.upload('Falsch.txt',Buffer.from([0,2]),'text/plain')).status,415);
+  const photo=Buffer.alloc(64);photo.writeUInt32BE(24);photo.write('ftypheic',4);
+  assert.ok((await f.upload('Foto.heic',photo,'image/heic')).ok);
+});

@@ -146,12 +146,12 @@ test('failed reads and failed or deferred redraws retry without losing changes o
     }
   });
   await tick(0);assert.equal(reads,1);assert.deepEqual(batches,[]);
-  await tick(4000);assert.equal(reads,1);
-  await tick(4000);assert.equal(reads,2);
-  await tick(16000);await tick(4000);
+  await tick(15000);assert.equal(reads,1);
+  await tick(15000);assert.equal(reads,2);
+  await tick(60000);await tick(15000);
   assert.deepEqual(changes,[['state']]);
   assert.deepEqual(batches,[['counts','state'],['counts','state'],['redraw']]);
-  restart=true;await tick(4000);
+  restart=true;await tick(15000);
   assert.deepEqual(changes.at(-1).sort(),['chat','state']);
   assert.deepEqual(batches.at(-1),['chat','state']);
 });

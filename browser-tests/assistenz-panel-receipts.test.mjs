@@ -43,12 +43,13 @@ for(const [browserName,width] of matrix)test(`assistenz receipt preview and anal
  await opener.click();await preview.waitFor();await preview.locator('[data-receipt-close]').first().click();await preview.waitFor({state:'detached'});
  assert.equal(f.context.pages().length,1,'receipt preview does not strand the user in a new tab');
 
- const analyze=card.locator('[data-assistant-start]');await analyze.click();const consent=p.locator('dialog.assistant-confirm');await consent.waitFor();
- await p.keyboard.press('Escape');await consent.waitFor({state:'detached'});await analyze.waitFor({state:'visible'});
- assert.equal(await analyze.isEnabled(),true,'Escape settles analysis and releases its action');
- await analyze.click();await consent.waitFor();await consent.locator('[data-assistant-cancel]').first().click();await consent.waitFor({state:'detached'});
- assert.equal(await analyze.isEnabled(),true,'analysis can be opened and cancelled again');
- assert.equal(f.requests.some(request=>request.path==='/api/assistant/analyze'),false,'closing without confirmation never uploads the receipt to an AI provider');
+ const analyze=card.locator('[data-assistant-start]');
+ assert.equal(f.requests.some(request=>request.path==='/api/assistant/analyze'),false);
+ const analyzed=p.waitForResponse(response=>response.url().includes('/api/assistant/analyze'));
+ await analyze.click();await analyzed;
+ await card.locator('[data-assistant-message]').getByText(/KI|Schlüssel|Anbieter|Zugang/).waitFor();
+ assert.equal(await p.locator('dialog.assistant-confirm').count(),0);
+ assert.ok(await analyze.isEnabled());
  await p.locator('[data-accounting-refresh]').click();await p.getByText('Beleg-Inbox aktualisiert.',{exact:true}).waitFor();
  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM accounting_documents').first()).n,1,'closing and refreshing preserve the single original');
  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM accounting_classifications').first()).n,0,'a preview creates no accounting classification');
