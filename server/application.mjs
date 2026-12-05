@@ -52,6 +52,16 @@ import {kiAssistentSchema,handleKiAssistent} from './ki-assistent.mjs';
 import {syncMailDeliveries,acknowledgeMailProblem} from './mail-delivery-sync.mjs';
 const lockedHeaders={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Strict-Transport-Security':'max-age=31536000','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com"};
 function errorResponse(message,status=500){return new Response(JSON.stringify({error:message}),{status,headers:{'Content-Type':'application/json'}});}
+// A role change on a shared device revokes only the other sessions presented by that browser.
+function endPreviousRole(env,request,response){
+  const issued=response.headers.getSetCookie().map(value=>/^(__Host-wg-(?:session|advisor|team))=[a-f0-9]{64};/.exec(value)?.[1]).find(Boolean);
+  if(!issued)return;
+  const tables={'__Host-wg-session':'auth_sessions','__Host-wg-advisor':'advisor_sessions','__Host-wg-team':'team_sessions'};
+  for(const entry of (request.headers.get('cookie')||'').split(';')){
+    const [name,value]=entry.trim().split('=');
+    if(name!==issued&&Object.hasOwn(tables,name)&&/^[a-f0-9]{64}$/.test(value||''))env.DB.sql.prepare('DELETE FROM '+tables[name]+' WHERE hash=?').run(digest(value));
+  }
+}
 export async function createApplication(env){
   const origin=new URL(env.PANEL_ORIGIN);if(origin.protocol!=='https:'||origin.origin!==env.PANEL_ORIGIN||origin.username||origin.password)throw Error('PANEL_ORIGIN muss ein eindeutiger HTTPS-Ursprung sein.');
   if(!/^[a-f0-9]{64}$/.test(env.OWNER_EMAIL_SHA256??''))throw Error('Betreiberidentität fehlt.');
@@ -195,7 +205,7 @@ export async function createApplication(env){
       return worker.fetch(trusted,env);
     }catch(error){if(error?.message?.includes('BOOK_PAYMENT_LOCKED'))return errorResponse('Diese Zahlung ist mit einem Bankumsatz abgeglichen. Bitte zuerst die Bankzuordnung in der Monatsbuchhaltung lösen.',409);if(error?.message==='Eine Anbieteraktion ist noch nicht bestätigt. Bitte zuerst lesend abgleichen und danach löschen.')return errorResponse(error.message,409);if(error?.message==='Terminüberschneidung')return errorResponse('Dieser Termin überschneidet sich mit einem anderen Auftrag. Bitte den Termin zuerst ändern.',409);return errorResponse(error instanceof AppError?error.message:'Verbindung oder Speicherung fehlgeschlagen. Kein Erfolg wurde bestätigt.',error instanceof AppError?error.status:500);}
   };
-  return {env,async fetch(request){const result=await handle(request);const secured=new Response(result.body,{status:result.status,headers:result.headers});
+  return {env,async fetch(request){const result=await handle(request);endPreviousRole(env,request,result);const secured=new Response(result.body,{status:result.status,headers:result.headers});
     // Only already-authorized receipt PDFs may be embedded in their own panel.
     // Errors, downloads, images and all other API responses retain frame denial.
     const url=new URL(request.url),pdfPreview=request.method==='GET'&&url.searchParams.get('preview')==='1'&&url.searchParams.get('download')!=='1'&&/^\/api\/(?:accounting\/document|mailbox\/attachment|cloud\/file)\/[a-f0-9-]{36}$/i.test(url.pathname)&&result.status===200&&result.headers.get('content-type')?.split(';')[0].trim().toLowerCase()==='application/pdf';

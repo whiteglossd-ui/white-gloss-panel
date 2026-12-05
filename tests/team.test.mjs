@@ -16,7 +16,8 @@ test('owner provisions scoped staff, notes require an explicit grant and access 
   for(const [id,syn] of [['one',0],['test',1]])insert.run(id,'WG-'+id,'In Arbeit',JSON.stringify({source:{email:'private@example.invalid'},notes:[]}),new Date().toISOString(),'owner','create',syn);
   const grant=await (await call('/api/team',admin,{action:'create',permissions,email})).json();
   assert.ok(grant.activationUrl);const token=grant.activationUrl.split('=').pop();
-  const activate=await call('/api/team-activate','',{token,email,password});assert.equal(activate.status,200);
+  const oldOwner=identity(owner);const activate=await call('/api/team-activate',oldOwner,{token,email,password});assert.equal(activate.status,200);
+  assert.equal((await call('/api/team',oldOwner)).status,401);assert.equal((await call('/api/team',admin)).status,200);
   let staff=activate.headers.get('set-cookie').split(';')[0];
   assert.equal((await call('/api/team-activate','',{token,email,password})).status,403);
   const listing=await (await call('/api/team-work/orders',staff)).json();
