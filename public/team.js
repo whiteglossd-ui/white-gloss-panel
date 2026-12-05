@@ -19,7 +19,7 @@ export async function mountAccessSettings(root){
     if(el.value==='orders.read'&&!el.checked)el.form.querySelector('[value="orders.note"]').checked=false;
   };
   root.onsubmit=async e=>{
-    e.preventDefault();const form=e.target,data=new FormData(form),action=e.submitter?.value||(form.dataset.id?'update':'create');
+    e.preventDefault();e.stopPropagation();const form=e.target,data=new FormData(form),action=e.submitter?.value||(form.dataset.id?'update':'create');
     try{const response=await api('/api/team',{action,email:data.get('email'),permissions:data.getAll('permission'),enabled:data.has('enabled'),id:form.dataset.id,revision:Number(form.dataset.revision)});
       await load('Zugang gespeichert.',response.activationUrl);
     }catch(error){root.querySelector('[role=status]').textContent=error.message;}
