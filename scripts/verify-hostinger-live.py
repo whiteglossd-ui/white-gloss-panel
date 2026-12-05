@@ -3,6 +3,8 @@ import http.cookiejar
 import json
 import os
 import re
+import socket
+import ssl
 import sys
 import time
 import urllib.error
@@ -67,6 +69,15 @@ def public_release(commit):
     for _, scope, _ in ROLES.values():
         request(client, scope, expected=(401, 403))
     print("OK Release, vier Anmeldeseiten und anonyme Zugriffssperren", flush=True)
+
+
+def provider_tls(host, port, greeting):
+    # Only the public TLS greeting is read. No mailbox credentials are sent from the runner.
+    with socket.create_connection((host, port), timeout=12) as sock:
+        with ssl.create_default_context().wrap_socket(sock, server_hostname=host) as stream:
+            with stream.makefile("rb") as reader:
+                require(reader.readline(1024).startswith(greeting), "Protokollbegrüßung fehlt.")
+            print(f"OK {host}:{port} Zertifikat und Protokollbegrüßung", flush=True)
 
 
 def check_mail(client, email, commit):
@@ -141,6 +152,15 @@ def main():
     commit = os.environ.get("EXPECTED_PANEL_COMMIT", "")
     public_release(commit)
     failed = False
+    for host, port, greeting in [("imap.hostinger.com", 993, b"* OK"), ("smtp.hostinger.com", 465, b"220")]:
+        try:
+            provider_tls(host, port, greeting)
+        except (OSError, CheckFailed) as error:
+            print(f"FEHLER {host}:{port} {type(error).__name__}", flush=True)
+            failed = True
+    if not os.environ.get("PANEL_TEST_MAILBOX_EMAIL", "").strip():
+        print("FEHLER POSTFACH: Secret fehlt: PANEL_TEST_MAILBOX_EMAIL", flush=True)
+        failed = True
     for role in ROLES:
         try:
             check_role(role, commit)
