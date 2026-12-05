@@ -169,7 +169,8 @@ for(const viewport of viewports)test(`Panel chat and WhatsApp replies in Nachric
   assert.equal(sends.length,1,'refresh and status updates never resend');
   await assertReplyLayout(page,viewport);await f.screenshot('whatsapp-direct-reply-'+viewport.width);
   assert.equal(f.requests.filter(request=>request.path==='/api/whatsapp/reply'&&request.method==='POST').length,1);
-  const bytes=Buffer.from('%PDF-1.6\n% Testdokument');
+  const pdf=await PDFDocument.create();pdf.addPage([180,240]);
+  const bytes=Buffer.from(await pdf.save());
   const [chooser]=await Promise.all([
     page.waitForEvent('filechooser'),
     page.locator('#whatsapp-reply-form label.chat-attach').click()
@@ -179,8 +180,10 @@ for(const viewport of viewports)test(`Panel chat and WhatsApp replies in Nachric
   assert.equal(await sendButton.isEnabled(),true,'an attachment can be sent without text');
   const [uploaded]=await Promise.all([page.waitForResponse(response=>new URL(response.url()).pathname==='/api/whatsapp/reply'),sendButton.click()]);
   assert.equal(uploaded.status(),200);
-  const link=page.getByRole('link',{name:'Auftrag.pdf'});
-  await link.waitFor();
+  await page.getByRole('button',{name:'Auftrag.pdf'}).click();
+  const preview=page.getByRole('dialog',{name:'Dokumentvorschau'});
+  await preview.locator('canvas').waitFor();
+  const link=preview.getByRole('link',{name:'Original herunterladen'});
   const stored=await link.evaluate(async element=>{
     const response=await fetch(element.href,{credentials:'same-origin'});
     return {status:response.status,bytes:Array.from(new Uint8Array(await response.arrayBuffer()))};

@@ -50,3 +50,23 @@ test('Google mailbox consent is tied to the session; encrypted refresh credentia
   db.prepare("UPDATE mailbox_accounts SET smtp_host='other.example.invalid'").run();
   await assert.rejects(checkMailbox(env,'smtp',row.id),/Google-Server/);assert.equal(seen.length,2);
 });
+
+test('two targeted Google grants bind distinct identities and only enable verified inboxes',async t=>{
+  const {call,env,db}=await fixture(t),first='first.example@gmail.com',second='second.example@gmail.com';
+  let profile=second;
+  t.mock.method(globalThis,'fetch',async url=>url.endsWith('/profile')?Response.json({emailAddress:profile}):Response.json({access_token:'access-for-tests',refresh_token:'refresh-for-tests',scope:'https://mail.google.com/'}));
+  env.MAILBOX_ADAPTERS={verifyImap:async()=>{},verifySmtp:async()=>{}};
+  const consent=async email=>{
+    const start=await call('/auth/mailbox/start',{email});assert.equal(start.status,200);
+    const link=new URL((await start.json()).authorizationUrl);assert.equal(link.searchParams.get('login_hint'),email);
+    return call('/auth/mailbox/callback?code=fixture&state='+link.searchParams.get('state'));
+  };
+  assert.equal((await consent(first)).status,409);assert.equal(db.prepare('SELECT COUNT(*) n FROM mailbox_accounts').get().n,0);
+  for(const email of [first,second]){
+    profile=email;assert.equal((await consent(email)).status,303);
+    const row=db.prepare('SELECT * FROM mailbox_accounts WHERE email=?').get(email);
+    assert.ok(row.imap_verified_at&&row.smtp_verified_at);assert.equal(row.sync_approved,1);
+  }
+  assert.equal((await call('/auth/mailbox/start',{email:first})).status,409);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM mailbox_accounts').get().n,2);
+});

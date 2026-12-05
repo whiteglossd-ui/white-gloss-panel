@@ -101,8 +101,8 @@ restricted_customers AS (
     AND NOT EXISTS (SELECT 1 FROM receipt_auto_imports x WHERE x.document_id=d.id)
 
   UNION ALL SELECT 'mail:'||ma.id,ma.filename,'mail',${typeLabel('ma.mime')},ma.mime,ma.size,m.received_at,o.id,m.synthetic,
-    CASE WHEN ma.archived=1 THEN '/api/mailbox/attachment/'||ma.id||${testSuffix('m')} END,
-    '#mail='||m.id,COALESCE(ma.document_id,(SELECT x.document_id FROM receipt_auto_imports x WHERE x.document_key='mail:'||ma.id)),CASE WHEN ma.archived=1 THEN ma.id END,ma.sha256,NULL
+    CASE WHEN ma.archived=1 OR EXISTS(SELECT 1 FROM mail_attachment_restorations WHERE attachment_id=ma.id) THEN '/api/mailbox/attachment/'||ma.id||${testSuffix('m')} END,
+    '#mail='||m.id,COALESCE(ma.document_id,(SELECT x.document_id FROM receipt_auto_imports x WHERE x.document_key='mail:'||ma.id)),CASE WHEN ma.archived=1 OR EXISTS(SELECT 1 FROM mail_attachment_restorations WHERE attachment_id=ma.id) THEN ma.id END,ma.sha256,NULL
   FROM mail_attachments ma JOIN mail_messages m ON m.id=ma.message_id
     LEFT JOIN mail_order_links l ON l.message_id=m.id LEFT JOIN orders o ON o.id=l.order_id AND o.synthetic=m.synthetic
 

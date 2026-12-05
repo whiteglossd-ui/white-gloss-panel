@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {AppError,need,text,transition} from '../src/domain.mjs';
+import {settings} from '../src/worker.mjs';
 import {inputFor} from './password-auth.mjs';
 import {advisorContext,advisorStillActive,advisorJSON} from './advisor-auth.mjs';
 import {bookData,hash,day,monthValid,monthView,lastResolution,lastPeriod,openMonth} from './bookkeeping-data.mjs';
@@ -20,13 +21,13 @@ async function commit(env,data,action,note,build){
   try{await env.DB.batch([statement(env,'INSERT INTO book_commands VALUES(?,?,?,?,?)',id,data.version,at,action,note),...build(id,at)]);}catch(error){if(error.message?.includes('BOOK_STALE'))throw new AppError('Der Finanzstand wurde geändert. Bitte neu laden und erneut prüfen.',409);throw error;}
   return advisorJSON({ok:true});
 }
-function orderUpdate(env,order,at,action){return statement(env,'UPDATE orders SET data=?,status=?,version=version+1,updated_at=?,actor=?,action=? WHERE id=? AND version=?',JSON.stringify(order),order.status,at,'owner',action,order.id,order.version);}
+function orderUpdate(env,order,at,action,actor='owner'){return statement(env,'UPDATE orders SET data=?,status=?,version=version+1,updated_at=?,actor=?,action=? WHERE id=? AND version=?',JSON.stringify(order),order.status,at,actor,action,order.id,order.version);}
 function sourceFor(data,input){const source=data.sources.find(s=>s.key===input.sourceKey);need(source,'Quelle nicht gefunden.',404);need(source.hash===input.sourceHash,'Quelle wurde geändert. Bitte neu laden.',409);return source;}
 function configurationFor(data,month){const c=datevConfig(data.settings??{});need(fiscalContains(c,month+'-01'),'Wirtschaftsjahr für diesen Monat in DATEV-Einstellungen hinterlegen.',409);return c;}
 const profile=c=>({advisor:c.advisor,client:c.client,chart:c.chart,length:c.length,yearStart:c.yearStart});
 function validateEntries(entries,config,month,exported){const reversed=new Set(entries.filter(e=>e.reversal_of).map(e=>e.reversal_of));for(const e of entries){const own=datevConfig({...e.data.profile,locked:config.locked});datevLine(e.data,own,month);if(!e.reversal_of&&!reversed.has(e.id)&&!exported.has(e.id))need(JSON.stringify(e.data.profile)===JSON.stringify(profile(config)),'Aktive Buchung passt nicht zum DATEV-Profil. Erst stornieren und neu freigeben.',409);}}
 function exportEntries(entries,exported){const reversed=new Map(entries.filter(e=>e.reversal_of).map(e=>[e.reversal_of,e.id]));return entries.filter(e=>!exported.has(e.id)&&!(reversed.has(e.id)&&!exported.has(reversed.get(e.id)))&&!(e.reversal_of&&!exported.has(e.reversal_of)));}
-async function reconcile(env,data,input){
+async function reconcile(env,data,input,automatic=false){
   const s=sourceFor(data,input);need(s.kind==='bank'&&s.status==='completed'&&s.currency==='EUR'&&s.date,'Nur gebuchte EUR-Umsätze mit Datum können abgeglichen werden.',409);
   const month=s.date.slice(0,7);openMonth(data,month);
   const links=data.matches.filter(m=>m.bank_key===s.key);need(links.every(m=>m.bank_revision===s.revision),'Alte Zuordnung zuerst lösen: Qonto hat diesen Umsatz geändert.',409);
@@ -41,10 +42,60 @@ async function reconcile(env,data,input){
     else{need(amount<=invoice.open,'Betrag überschreitet die offene Rechnung. Überzahlung getrennt klären.',409);order=transition(order,'payment',{amountCents:amount,at:data.bank.find(r=>r.revision_id===s.revision).settled_at,method:'Überweisung',note:'Bankabgleich: '+note});paymentId=order.payments.at(-1).id;created=1;}
   }
   return commit(env,data,'reconcile',note,(id,at)=>[
-    ...(created?[orderUpdate(env,order,at,'Bestätigter Bankabgleich')]:[]),
+    ...(created?[orderUpdate(env,order,at,automatic?'Automatischer Bankabgleich':'Bestätigter Bankabgleich',automatic?'system':'owner')]:[]),
     statement(env,'INSERT INTO book_matches VALUES(?,?,?,?,?,?,?,?,?,?)',randomUUID(),id,s.key,s.revision,month,amount,order?.id??null,paymentId,created,note)
   ]);
 }
+export async function reconcileInvoiceCredits(env,{limit=10}={}){
+  const config=await settings(env);
+  if(!config.qontoVerified||!config.qontoOrganizationId||!Array.isArray(config.qontoAccounts))return {linked:0};
+  const accounts=new Set(config.qontoAccounts.map(a=>a.iban)),skipped=new Set();
+  let linked=0;
+  while(linked<limit){
+    const data=await bookData(env),candidates=[];
+    // Include reversed matches. A correction must survive subsequent background runs.
+    const history=new Set((await env.DB.prepare('SELECT DISTINCT bank_key FROM book_matches').all()).results.map(m=>m.bank_key));
+    const pending=new Set(data.pending.filter(p=>p.target_kind==='bank').map(p=>p.target_id));
+    const revisions=new Map(data.bank.map(r=>[r.revision_id,r])),numbers=new Map(),counts=new Map();
+    for(const invoice of data.invoices){
+      const number=data.orders.get(invoice.orderId).invoice?.number?.trim().toUpperCase();
+      if(!number||number.length<4||!/[0-9]/.test(number))continue;
+      if(!numbers.has(number))numbers.set(number,[]);
+      numbers.get(number).push(invoice);
+    }
+    for(const source of data.sources){
+      if(source.kind!=='bank'||source.side!=='credit'||source.status!=='completed'||source.currency!=='EUR'||!source.date||
+        pending.has(source.id)||history.has(source.key)||skipped.has(source.key)||!accounts.has(source.account))continue;
+      if(lastResolution(data,source.key)||lastPeriod(data,source.date.slice(0,7))?.kind==='close')continue;
+      if(source.classification&&!['SERVICE_B2C','SERVICE_B2B'].includes(source.classification.category))continue;
+      const bank=revisions.get(source.revision);
+      if(bank.organization_id!==config.qontoOrganizationId||Date.parse(bank.settled_at)>Date.now()+86400000)continue;
+      const refs=new Set(String(bank.reference||'').toUpperCase().split(/[^\p{L}\p{N}/._-]+/u));
+      const invoices=[...refs].flatMap(ref=>numbers.get(ref)??[]);
+      if(invoices.length!==1)continue;
+      const invoice=invoices[0],order=data.orders.get(invoice.orderId),original=order.invoice;
+      if(order.trash?.deletedAt||(original.currency??'EUR')!=='EUR'||!original.issueDate||original.issueDate>source.date||invoice.total!==source.amount)continue;
+      counts.set(invoice.invoiceId,(counts.get(invoice.invoiceId)??0)+1);
+      const transfers=invoice.payments.filter(p=>!p.matched&&p.method==='Überweisung'&&p.amount===source.amount);
+      const recorded=transfers.length===1&&invoice.paid===source.amount&&invoice.open===0;
+      const unpaid=original.status==='unpaid'&&invoice.open===source.amount&&invoice.paid===0;
+      if(recorded||unpaid)candidates.push({source,invoice,paymentId:recorded?transfers[0].id:null});
+    }
+    const match=candidates.find(c=>counts.get(c.invoice.invoiceId)===1);
+    if(!match)break;
+    const {source,invoice,paymentId}=match;
+    try{
+      await reconcile(env,data,{sourceKey:source.key,sourceHash:source.hash,amount:source.amount,orderId:invoice.orderId,invoiceId:invoice.invoiceId,paymentId,
+        note:'Automatischer Bankabgleich · Rechnungsnummer, Währung und Gesamtbetrag eindeutig'},true);
+      linked++;
+    }catch(error){
+      if(!(error instanceof AppError)||![400,409].includes(error.status))throw error;
+      skipped.add(source.key);
+    }
+  }
+  return {linked};
+}
+
 async function unmatch(env,data,input){
   const m=data.matches.find(m=>m.id===input.id);need(m,'Aktive Zuordnung nicht gefunden.',404);openMonth(data,m.month);const note=reason(input.note);
   let order=null;if(m.created_payment){order=data.orders.get(m.order_id);need(order,'Auftrag fehlt.',409);order=transition(order,'paymentEdit',{id:m.payment_id,cancelled:true});}

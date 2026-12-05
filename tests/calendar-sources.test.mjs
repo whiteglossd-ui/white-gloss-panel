@@ -67,3 +67,14 @@ test('automatic sync is read-only, honors disabled sources and cadence, and a co
   assert.equal((await f.call(ROOT+'/source',{id,name:'Ausgeblendet',color:'red',enabled:false,autoSync:false})).status,200);release();assert.equal((await sync).status,409);
   const view=await f.snapshot();assert.deepEqual(view.events,[]);assert.equal(view.sources[0].enabled,false);assert.equal((await calendarSourcesBackground(f.env,new Date(Date.now()+3600000))).checked,0);
 });
+
+test('synced event files expose Google Drive previews and follow changes and cancelled events',async t=>{
+  const f=await fixture(t);await f.connect();
+  const file={fileUrl:'https://drive.google.com/file/d/exampleFile123/view?resourcekey=test-key',title:'Terminmappe'};
+  let entry=event('with-file',{attachments:[file,{title:'Fremd',fileId:'fakeexampleid',fileUrl:'https://example.invalid/a'}]});
+  google(t,()=>Response.json({items:[entry],nextSyncToken:'delta'}));
+  const id=await add(f),sync=async()=>{const res=await f.call(ROOT+'/sync',{id});assert.equal(res.status,200,await res.clone().text());};
+  await sync();assert.deepEqual((await f.snapshot()).events[0].files,[{id:'exampleFile123',name:'Terminmappe',key:'test-key'}]);
+  entry=event('with-file');await sync();assert.deepEqual((await f.snapshot()).events[0].files??[],[]);
+  entry={id:'with-file',status:'cancelled'};await sync();assert.equal((await f.snapshot()).events.length,0);
+});

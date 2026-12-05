@@ -44,3 +44,19 @@ for(const width of [390,1440])test(`inline email reply stays in the conversation
   assert.ok(await page.locator('.cc-reader').getByRole('heading',{name:'Terminfrage',exact:true}).isVisible());
   assert.deepEqual(errors,[]);
 });
+
+for(const width of [390,1440])test(`Word attachment opens in the email reader without downloading at ${width}px`,async t=>{
+  const {env,page,errors}=await browserFixture(t,{viewport:{width,height:900}});
+  const {default:Zip}=await import('jszip'),zip=new Zip();
+  zip.file('[Content_Types].xml','<Types/>');
+  zip.file('word/document.xml','<document><p><t>Abnahme Werkstatt</t></p></document>');
+  const data=await zip.generateAsync({type:'base64'}),format='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  const raw=Buffer.from(['From: '+customer,'To: '+owner,'Subject: Dokument','MIME-Version: 1.0','Content-Type: multipart/mixed; boundary="wg"','','--wg','Content-Type: text/plain','','Anlage','--wg','Content-Type: '+format+'; name="Beispiel.docx"','Content-Disposition: attachment; filename="Beispiel.docx"','Content-Transfer-Encoding: base64','',data,'--wg--',''].join('\r\n'));
+  const mail=await ingestMessage(env,raw,{folder:'INBOX',uid:2,uidValidity:'browser'});
+  let downloads=0;page.on('download',()=>downloads++);
+  await page.goto(origin+'/#mail='+mail.id);await page.locator('[data-mail-receipt-open]').first().click();
+  const dlg=page.getByRole('dialog',{name:'Dokumentvorschau'});
+  await dlg.locator('pre').waitFor();assert.equal(await dlg.locator('pre').textContent(),'Abnahme Werkstatt');
+  assert.ok(await dlg.evaluate(el=>el.getBoundingClientRect().right<=innerWidth));assert.equal(downloads,0);
+  await dlg.getByRole('button',{name:'Vorschau schließen'}).click();assert.deepEqual(errors,[]);
+});

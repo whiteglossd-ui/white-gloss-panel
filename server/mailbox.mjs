@@ -5,7 +5,7 @@ import {mailOrderSchema,mailOrderTarget,guardMailOrder,mailOrderStatement} from 
 import {createHash,randomUUID} from 'node:crypto';
 import {protect,unprotect} from '../src/worker.mjs';
 import {AppError,need,text} from '../src/domain.mjs';
-import {SAVED_MAIL_UPLOADS,mailCenterSchema,centerData,changeState,createFolder,deleteFolder,saveNote,deleteNote,saveTask,setTaskDone,deleteTask,inlineReply,saveInlineReply,saveDraft,deleteDraft,crmLinks,threadMessages,suggestReply,listQuery,listMessages,folderCounts,crmHints,resolveAttachments,storeUpload,deleteUpload,pruneUploads,ATTACHMENT_LIMITS} from './mailbox-center.mjs';
+import {UPLOAD_MIMES,validUpload,SAVED_MAIL_UPLOADS,mailCenterSchema,centerData,changeState,createFolder,deleteFolder,saveNote,deleteNote,saveTask,setTaskDone,deleteTask,inlineReply,saveInlineReply,saveDraft,deleteDraft,crmLinks,threadMessages,suggestReply,listQuery,listMessages,folderCounts,crmHints,resolveAttachments,storeUpload,deleteUpload,pruneUploads,ATTACHMENT_LIMITS} from './mailbox-center.mjs';
 import {MAIL_CATEGORIES,mailCategoryCounts} from './mail-categories.mjs';
 import {financialMailAttachment} from './mail-finance.mjs';
 import {classifyPendingMail} from './mail-ai.mjs';
@@ -53,6 +53,7 @@ export async function mailboxSchema(env){
       id TEXT PRIMARY KEY,message_id TEXT NOT NULL REFERENCES mail_messages(id),filename TEXT NOT NULL,
       mime TEXT NOT NULL,size INTEGER NOT NULL,sha256 TEXT NOT NULL,archived INTEGER NOT NULL CHECK(archived IN (0,1)),
       document_id TEXT REFERENCES accounting_documents(id))`,
+    'CREATE TABLE IF NOT EXISTS mail_attachment_restorations(attachment_id TEXT PRIMARY KEY REFERENCES mail_attachments(id),restored_at TEXT NOT NULL)',
     'CREATE INDEX IF NOT EXISTS mail_attachments_message ON mail_attachments(message_id)',
     'CREATE INDEX IF NOT EXISTS mail_attachments_document ON mail_attachments(document_id)',
     'CREATE TABLE IF NOT EXISTS mailbox_backfill(account_id INTEGER PRIMARY KEY,uid_validity TEXT NOT NULL,next_sequence INTEGER NOT NULL)',
@@ -132,12 +133,12 @@ export async function ingestMessage(env,raw,locator,{synthetic=false,notify=true
   const sender=addresses(parsed.from)[0]??{name:'',address:''},recipients=addresses(parsed.to),copies=addresses(parsed.cc),replyAddresses=addresses(parsed.replyTo);
   const messageIdHeader=/^<[^<>\s]{3,900}>$/.test(text(parsed.messageId,1000))?text(parsed.messageId,1000):null,referencesHeader=(Array.isArray(parsed.references)?parsed.references:parsed.references?[parsed.references]:[]).map(value=>text(value,900)).filter(value=>/^<[^<>\s]{3,900}>$/.test(value)).slice(-20).join(' ')||null;
   const subject=text(parsed.subject||'(Ohne Betreff)',500);
-  const attachments=(parsed.attachments??[]).map((part,index)=>{
-    const content=Buffer.from(part.content??[]),mime=text(part.contentType,120).toLowerCase(),archived=validAttachment(content,mime),attachmentId=randomUUID();
+  const attachments=await Promise.all((parsed.attachments??[]).map(async(part,index)=>{
+    const content=Buffer.from(part.content??[]),mime=text(part.contentType,120).toLowerCase(),archived=await validIncoming(content,mime),attachmentId=randomUUID();
     const filename=safeName(part.filename,'Anhang-'+(index+1)+(MIMES[mime]?'.'+MIMES[mime]:''));
     const inline=Boolean(part.contentId&&/^image\/(png|jpeg|gif|webp)$/.test(mime)&&content.length<=2*1024*1024&&typeof parsed.html==='string'&&parsed.html.includes('cid:'+String(part.contentId).replace(/^<|>$/g,'')));
-    return {id:attachmentId,filename,mime,size:content.length,sha256:hash(content),archived,content,contentId:text(part.contentId,300),inline,documentId:archived&&financialMailAttachment({subject,filename,inline})?attachmentId:null};
-  });
+    return {id:attachmentId,filename,mime,size:content.length,sha256:hash(content),archived,content,contentId:text(part.contentId,300),inline,documentId:archived&&MIMES[mime]&&financialMailAttachment({subject,filename,inline})?attachmentId:null};
+  }));
   const stored=[];try{
     for(const attachment of attachments)if(attachment.archived){await env.BUCKET.put(attachment.id,attachment.content,{httpMetadata:{contentType:attachment.mime}});stored.push(attachment.id);}
     const inline=attachments.filter(item=>item.contentId&&/^image\/(png|jpeg|gif|webp)$/.test(item.mime)&&item.size<=2*1024*1024);
@@ -356,9 +357,43 @@ async function effectiveRow(env,row){
   if(!render||render.error||render.html_body===null)return {row,render};
   return {row:{...row,html_body:render.html_body||row.html_body,cc_json:render.cc_json??row.cc_json,reply_to_json:render.reply_to_json??row.reply_to_json,message_id_header:row.message_id_header||render.message_id_header},render};
 }
+const incomingFormats=new Set([...Object.keys(UPLOAD_MIMES),'application/zip','application/json','application/msword','application/vnd.ms-excel','application/vnd.ms-powerpoint','application/vnd.oasis.opendocument.text','application/vnd.oasis.opendocument.spreadsheet','application/vnd.oasis.opendocument.presentation','image/gif','audio/mpeg','audio/ogg','audio/wav','audio/mp4','video/mp4','video/webm']);
+async function validIncoming(bytes,mime){
+  if(!bytes.length||bytes.length>MAX_ATTACHMENT||!incomingFormats.has(mime))return false;
+  if(MIMES[mime])return validAttachment(bytes,mime);
+  if(UPLOAD_MIMES[mime])return validUpload(bytes,mime);
+  if(mime==='application/json'){try{JSON.parse(bytes.toString('utf8'));return true;}catch{return false;}}
+  if(mime==='application/zip'||mime.startsWith('application/vnd.oasis.'))return bytes.subarray(0,4).equals(Buffer.from('504b0304','hex'));
+  if(['application/msword','application/vnd.ms-excel','application/vnd.ms-powerpoint'].includes(mime))return bytes.subarray(0,8).equals(Buffer.from('d0cf11e0a1b11ae1','hex'));
+  if(mime==='image/gif')return /^GIF8[79]a$/.test(bytes.toString('ascii',0,6));
+  if(mime==='audio/ogg')return bytes.toString('ascii',0,4)==='OggS';
+  if(mime==='audio/wav')return bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WAVE';
+  if(mime==='audio/mpeg')return bytes.toString('ascii',0,3)==='ID3'||bytes[0]===255&&(bytes[1]&224)===224;
+  if(mime==='video/webm')return bytes.subarray(0,4).equals(Buffer.from('1a45dfa3','hex'));
+  return bytes.length>=16&&bytes.toString('ascii',4,8)==='ftyp';
+}
+function recoverable(item,row){
+  return !row.synthetic&&row.direction==='INBOUND'&&Boolean(row.uid&&row.uid_validity)&&item.size>0&&item.size<=MAX_ATTACHMENT&&incomingFormats.has(item.mime)&&!MIMES[item.mime];
+}
+async function recoverOriginalAttachment(env,id,synthetic){
+  if(synthetic)return null;
+  const item=await env.DB.prepare('SELECT * FROM mail_attachments WHERE id=? AND archived=0').bind(id).first();
+  if(!item)return null;
+  const row=await detailRow(env,item.message_id,0);if(!recoverable(item,row))return null;
+  const source=await fetchOriginal(env,row);need(source?.length&&source.length<=MAX_MAIL,'Originalnachricht nicht verfügbar.',404);
+  const parsed=await simpleParser(Buffer.from(source),{skipImageLinks:true,skipHtmlToText:true,skipTextToHtml:true});
+  for(const part of parsed.attachments??[]){
+    if(part.contentType!==item.mime||part.content?.length!==item.size||hash(part.content)!==item.sha256)continue;
+    if(!await validIncoming(part.content,item.mime))return null;
+    await env.BUCKET.put(id,part.content,{httpMetadata:{contentType:item.mime}});
+    await env.DB.prepare('INSERT OR IGNORE INTO mail_attachment_restorations(attachment_id,restored_at) VALUES(?,?)').bind(id,new Date().toISOString()).run();
+    return item;
+  }
+  return null;
+}
 async function messageDetail(env,id,synthetic){
   const {row,render}=await effectiveRow(env,await detailRow(env,id,synthetic));
-  const attachments=(await env.DB.prepare('SELECT * FROM mail_attachments WHERE message_id=? ORDER BY filename').bind(id).all()).results.map(item=>({id:item.id,filename:item.filename,mime:item.mime,size:item.size,archived:item.archived===1,documentId:item.document_id,inline:item.inline===1}));
+  const attachments=(await env.DB.prepare('SELECT a.*,r.attachment_id restored FROM mail_attachments a LEFT JOIN mail_attachment_restorations r ON r.attachment_id=a.id WHERE a.message_id=? ORDER BY a.filename').bind(id).all()).results.map(item=>({id:item.id,filename:item.filename,mime:item.mime,size:item.size,archived:item.archived===1||Boolean(item.restored),recoverable:item.archived!==1&&!item.restored&&recoverable(item,row),documentId:item.document_id,inline:item.inline===1}));
   const rendered=row.html_body?mailDocument(row.html_body,{images:false}):null;
   return {inlineReply:await inlineReply(env,id,synthetic),message:{...messageView({...row,attachment_count:attachments.length,receipt_count:attachments.filter(item=>item.documentId).length}),bcc:parse(row.bcc_json),replyTo:parse(row.reply_to_json),textBody:row.text_body,hasHtml:Boolean(row.html_body),htmlBody:rendered?rendered.html:'',blockedImages:rendered?rendered.blockedImages:0,threadable:Boolean(row.message_id_header),restored:Boolean(render&&!render.error&&render.html_body!==null),restoreError:render?.error??null},attachments,crm:await crmLinks(env,row,synthetic),thread:await threadMessages(env,row,synthetic)};
 }
@@ -378,7 +413,7 @@ export async function handleMailbox(env,request,isOwner){
   if(request.method==='GET'&&view){need(UUID.test(view[1]),'E-Mail nicht gefunden.',404);return messageDocument(env,view[1],synthetic,url.searchParams.get('images')==='1');}
   if(request.method==='GET'&&path.startsWith(ROOT+'/message/')){const id=path.slice((ROOT+'/message/').length);need(UUID.test(id),'E-Mail nicht gefunden.',404);return response(await messageDetail(env,id,synthetic));}
   if(request.method==='GET'&&path.startsWith(ROOT+'/attachment/')){
-    const id=path.slice((ROOT+'/attachment/').length);need(UUID.test(id),'Anhang nicht gefunden.',404);const row=await env.DB.prepare(`SELECT a.filename,a.mime,a.sha256 FROM mail_attachments a JOIN mail_messages m ON m.id=a.message_id WHERE a.id=? AND a.archived=1 AND m.synthetic=? UNION ALL SELECT u.filename,u.mime,u.sha256 FROM (${SAVED_MAIL_UPLOADS}) u WHERE u.id=? AND u.synthetic=? LIMIT 1`).bind(id,synthetic,id,synthetic).first();need(row,'Anhang nicht gefunden oder nicht unterstützt.',404);
+    const id=path.slice((ROOT+'/attachment/').length);need(UUID.test(id),'Anhang nicht gefunden.',404);const row=await env.DB.prepare(`SELECT a.filename,a.mime,a.sha256 FROM mail_attachments a JOIN mail_messages m ON m.id=a.message_id WHERE a.id=? AND (a.archived=1 OR EXISTS(SELECT 1 FROM mail_attachment_restorations WHERE attachment_id=a.id)) AND m.synthetic=? UNION ALL SELECT u.filename,u.mime,u.sha256 FROM (${SAVED_MAIL_UPLOADS}) u WHERE u.id=? AND u.synthetic=? LIMIT 1`).bind(id,synthetic,id,synthetic).first()??await recoverOriginalAttachment(env,id,synthetic);need(row,'Anhang nicht gefunden oder nicht unterstützt.',404);
     const file=await env.BUCKET.get(id);need(file&&hash(file.body)===row.sha256,'Anhang nicht verfügbar oder Integritätsprüfung fehlgeschlagen.',503);
     return new Response(file.body,{headers:{'Content-Type':row.mime,'Content-Disposition':(url.searchParams.get('download')==='1'?'attachment':'inline')+"; filename=\"Anhang\"; filename*=UTF-8''"+encodeURIComponent(row.filename),'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
   }

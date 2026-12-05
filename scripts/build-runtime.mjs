@@ -9,6 +9,7 @@ await build({
   platform:'node',target:'node22',format:'esm',minify:true,legalComments:'linked',
   banner:{js:"import {createRequire as __wgCreateRequire} from 'node:module';const require=__wgCreateRequire(import.meta.url);"}
 });
+await build({entryPoints:['node_modules/jszip/dist/jszip.min.js'],outfile:'dist/client/preview-zip.js',platform:'browser',format:'esm',bundle:true,minify:true,legalComments:'inline'});
 // pdf.js stays unbundled: its fake worker imports pdf.worker.mjs next to it. Used only for PDF text in the cloud search.
 await mkdir('dist/runtime/pdfjs',{recursive:true});
 for(const name of ['pdf.mjs','pdf.worker.mjs'])await copyFile('node_modules/pdfjs-dist/legacy/build/'+name,'dist/runtime/pdfjs/'+name);

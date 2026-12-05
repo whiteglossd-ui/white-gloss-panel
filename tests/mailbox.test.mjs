@@ -120,3 +120,20 @@ test('legacy single-account database keeps the original mailbox after migration'
   const added=await f.call('/api/mailbox/settings',{create:true,email:owner,username:owner,password:'new-password',imapHost:'imap.example.invalid',imapPort:993,imapSecure:true,smtpHost:'smtp.example.invalid',smtpPort:465,smtpSecure:true});
   assert.equal(added.status,200,await added.text());
 });
+
+test('older supported mail files are recovered from the same IMAP original, with hash verification',async t=>{
+  const raw=mime({attachment:Buffer.from('Tagesplan der Werkstatt'),type:'text/plain',name:'Plan.txt'});
+  let current=raw,reads=0;
+  const f=await fixture(t,{verifyImap:async()=>{},fetchSource:async(_config,msg)=>{assert.equal(msg.uid,80);assert.equal(msg.uidValidity,'7');reads++;return current;}});
+  await f.call('/api/mailbox/settings',{email:owner,imapHost:'imap.example.invalid',imapPort:993,imapSecure:true,smtpHost:'smtp.example.invalid',smtpPort:465,smtpSecure:true,username:owner,password:'synthetic-fixture'});
+  await f.call('/api/mailbox/check',{kind:'imap'});
+  const incoming=await ingestMessage(f.env,raw,{folder:'INBOX',uid:80,uidValidity:'7'}),file=await f.env.DB.prepare('SELECT * FROM mail_attachments WHERE message_id=?').bind(incoming.id).first();
+  file.id=randomUUID();await f.env.DB.prepare('INSERT INTO mail_attachments(id,message_id,filename,mime,size,sha256,archived,document_id,inline) VALUES(?,?,?,?,?,?,0,NULL,0)').bind(file.id,incoming.id,file.filename,file.mime,file.size,file.sha256).run();
+  const link='/api/mailbox/attachment/'+file.id;
+  assert.equal((await f.call(link,undefined,'customer')).status,403);assert.equal(reads,0);
+  assert.ok((await (await f.call('/api/mailbox/message/'+incoming.id)).json()).attachments.find(a=>a.id===file.id).recoverable);
+  current=mime({attachment:Buffer.from('Anderer Text aus Mail'),type:'text/plain',name:'Plan.txt'});
+  assert.equal((await f.call(link)).status,404);
+  current=raw;assert.equal(await (await f.call(link)).text(),'Tagesplan der Werkstatt');
+  assert.equal(await (await f.call(link)).text(),'Tagesplan der Werkstatt');assert.equal(reads,2);
+});

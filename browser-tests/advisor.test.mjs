@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {browserFixture,origin,owner,customer} from './harness.mjs';
+import {PDFDocument} from 'pdf-lib';
 import {digest} from '../server/auth.mjs';
 
 for(const viewport of [{width:1280,height:850},{width:390,height:844}])test(`owner manually manages accountant access at ${viewport.width}x${viewport.height}`,async t=>{
@@ -27,14 +28,24 @@ for(const viewport of [{width:1366,height:850},{width:390,height:844}])test(`acc
   await f.env.DB.prepare('INSERT INTO auth_sessions VALUES(?,?,?,?)').bind(digest(raw),owner,Date.now()+3600000,Date.now()).run();
   const response=await f.app.fetch(new Request(origin+'/api/advisor/accounts',{method:'POST',headers:{origin,cookie:'__Host-wg-session='+raw,'Content-Type':'application/json'},body:JSON.stringify({action:'create',company:'Musterkanzlei · Testdaten',email:'kanzlei@example.invalid'})}));
   assert.equal(response.status,200);const access=await response.json();
-  const id=randomUUID(),bytes=Buffer.from('%PDF-1.7\nSynthetischer Testbeleg\n%%EOF');f.files.set(id,{body:bytes});
+  const pdf=await PDFDocument.create();pdf.addPage([180,240]);
+  const id=randomUUID(),bytes=Buffer.from(await pdf.save());f.files.set(id,{body:bytes});
   await f.env.DB.prepare('INSERT INTO accounting_documents VALUES(?,?,?,?,?,?,?,?)').bind(id,0,'Reiniger Oktober · Musterbeleg.pdf','application/pdf',digest(bytes),bytes.length,'2026-10-18T10:00:00.000Z','PANEL').run();
   await page.goto(access.activationUrl);await page.getByLabel('Persönliche E-Mail-Adresse',{exact:true}).fill('kanzlei@example.invalid');
   await page.getByLabel('Neues Passwort (mindestens 15 Zeichen)',{exact:true}).fill('Ein sehr langer synthetischer Testsatz!');
   await page.getByLabel('Passwort wiederholen',{exact:true}).fill('Ein sehr langer synthetischer Testsatz!');
   await page.getByRole('button',{name:'Zugang einrichten',exact:true}).click();await page.getByRole('heading',{name:'Belege',exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Zugänge verwalten',exact:true}).count(),0);
-  await page.getByRole('link',{name:'Original herunterladen'}).waitFor();
+  await page.getByRole('link',{name:'Original öffnen'}).click();
+  const preview=page.getByRole('dialog',{name:'Dokumentvorschau'});
+  try{await preview.locator('canvas').waitFor({timeout:15000});}
+  catch(error){
+    const status=await page.locator('[data-receipt-status],[data-file-error]').allTextContents();
+    const requests=f.requests.filter(r=>/advisor\/document|pdf\.(?:worker\.)?mjs/.test(r.path)).map(r=>[r.path,r.status]);
+    throw Error(JSON.stringify({status,requests,errors:f.errors}),{cause:error});
+  }
+  assert.ok(await preview.getByRole('link',{name:'Original herunterladen'}).isVisible());
+  await preview.getByRole('button',{name:'Vorschau schließen'}).click();
   assert.equal(await page.locator('[data-form="proposal"],[data-form="comment"]').count(),0);
   assert.equal(await page.getByRole('button',{name:'Als Zuordnungsentwurf übernehmen'}).count(),0);
   assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM accounting_classifications').first()).n,0);

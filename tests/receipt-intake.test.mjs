@@ -79,6 +79,12 @@ test('receipt AI reads explicit payment notes; older results remain valid',()=>{
   const base={kind:'receipt',amountMinor:1990,documentDate:'2026-11-24',partner:'Tankstelle Muster',confidence:0.95,warnings:[]};
   assert.equal(parseReceiptAI(response({...base,payment:'cash'})).payment,'cash');
   assert.equal(parseReceiptAI(response(base)).payment,'unknown');
+  assert.equal(parseReceiptAI(response({...base,currency:'EUR',netMinor:1672,taxMinor:318,invoiceNumber:'RE-120'})).invoiceNumber,'RE-120');
+  const item={description:'Reiniger',quantity:'2 Stück',amountMinor:1990,basis:'gross'};
+  assert.deepEqual(parseReceiptAI(response({...base,currency:'EUR',complete:true,lines:[item]})).lines,[item]);
+  assert.equal(parseReceiptAI(response({...base,currency:'EUR',complete:false})).ready,false);
+  for(const currency of [null,'USD'])assert.equal(parseReceiptAI(response({...base,currency})).ready,false);
+  assert.equal(parseReceiptAI(response({...base,currency:'EUR',netMinor:1500,taxMinor:318})).ready,false);
   assert.throws(()=>parseReceiptAI(response({...base,payment:'crypto'})),/ungültige Werte/);
 });
 

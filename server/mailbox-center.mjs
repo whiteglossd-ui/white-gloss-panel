@@ -20,6 +20,8 @@ export const UPLOAD_MIMES={
   "image/heif": "heif",
   "text/plain": "txt",
   "text/csv": "csv",
+  "text/calendar": "ics",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx"
 };
@@ -252,15 +254,15 @@ export async function resolveAttachments(env,input,synthetic){
     need(UUID.test(id),'Anhang nicht gefunden.',404);
     const upload=await env.DB.prepare('SELECT * FROM mail_uploads WHERE id=? AND synthetic=?').bind(id,synthetic).first();
     if(upload){result.push({id,source:'upload',filename:upload.filename,mime:upload.mime,size:upload.size,sha256:upload.sha256});continue;}
-    const archived=await env.DB.prepare('SELECT a.* FROM mail_attachments a JOIN mail_messages m ON m.id=a.message_id WHERE a.id=? AND a.archived=1 AND m.synthetic=?').bind(id,synthetic).first();
+    const archived=await env.DB.prepare('SELECT a.* FROM mail_attachments a JOIN mail_messages m ON m.id=a.message_id WHERE a.id=? AND (a.archived=1 OR EXISTS(SELECT 1 FROM mail_attachment_restorations WHERE attachment_id=a.id)) AND m.synthetic=?').bind(id,synthetic).first();
     need(archived,'Anhang nicht gefunden oder nicht mehr verfügbar.',404);result.push({id,source:'mail',filename:archived.filename,mime:archived.mime,size:archived.size,sha256:archived.sha256});
   }
   need(result.reduce((sum,item)=>sum+Number(item.size),0)<=ATTACHMENT_LIMITS.totalBytes,'Anhänge sind zusammen größer als 15 MB.',413);
   return result;
 }
-async function validUpload(bytes,mime){
+export async function validUpload(bytes,mime){
   if(!UPLOAD_MIMES[mime]||!bytes.length||bytes.length>ATTACHMENT_LIMITS.fileBytes)return false;
-  if(mime==='text/plain'||mime==='text/csv'){
+  if(mime==='text/plain'||mime==='text/csv'||mime==='text/calendar'){
     try{new TextDecoder('utf-8',{fatal:true}).decode(bytes);return !bytes.includes(0);}catch{return false;}
   }
   if(mime==='image/heic'||mime==='image/heif'){
@@ -268,12 +270,12 @@ async function validUpload(bytes,mime){
     if(box<16||box>bytes.length||bytes.toString('ascii',4,8)!=='ftyp')return false;
     return /^(heic|heix|hevc|hevx|mif1|msf1)$/.test(bytes.toString('ascii',8,12));
   }
-  if(['docx','xlsx'].includes(UPLOAD_MIMES[mime])){
+  if(['docx','xlsx','pptx'].includes(UPLOAD_MIMES[mime])){
     if(bytes.length<4||bytes.readUInt32LE(0)!==0x04034b50)return false;
     try{
       const {JSZip}=await import(new URL('../dist/runtime/mailbox.mjs',import.meta.url).href);
       const archive=await JSZip.loadAsync(bytes);
-      return Boolean(archive.file('[Content_Types].xml')&&archive.file(UPLOAD_MIMES[mime]==='docx'?'word/document.xml':'xl/workbook.xml'));
+      return Boolean(archive.file('[Content_Types].xml')&&archive.file(({docx:'word/document.xml',xlsx:'xl/workbook.xml',pptx:'ppt/presentation.xml'})[UPLOAD_MIMES[mime]]));
     }catch{return false;}
   }
   if(bytes.length<=30)return false;
