@@ -50,6 +50,7 @@ import {readMailDelivery} from './mail-delivery-status.mjs';
 import {cloudSchema,handleCloud,cloudBackground} from './cloud.mjs';
 import {kiAssistentSchema,handleKiAssistent} from './ki-assistent.mjs';
 import {syncMailDeliveries,acknowledgeMailProblem} from './mail-delivery-sync.mjs';
+import {androidRelease} from './android-release.mjs';
 const lockedHeaders={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Strict-Transport-Security':'max-age=31536000','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com"};
 function errorResponse(message,status=500){return new Response(JSON.stringify({error:message}),{status,headers:{'Content-Type':'application/json'}});}
 // A role change on a shared device revokes only the other sessions presented by that browser.
@@ -76,6 +77,7 @@ export async function createApplication(env){
     try{
       const url=new URL(request.url);if(url.origin!==env.PANEL_ORIGIN)return errorResponse('Ungültiger Host.',400);
       if(url.pathname==='/healthz')return new Response('ok',{headers:{'Content-Type':'text/plain',...(releaseCommit?{'X-Panel-Commit':releaseCommit}:{}),...(env.agentSchemaError?{'X-Agent-Schema':env.agentSchemaError}:{})}});
+      if(url.pathname.startsWith('/android/')){const release=await androidRelease(request,url,env.ASSETS);if(release)return release;}
       if(url.pathname==='/api/website/intake')return await handleWebsiteIntake(env,request);
       const mcp=await handleMcp(env,request,r=>sessionIdentity(env,r));if(mcp)return mcp;
       // Scripts, styles, the web app manifest and icons are public; customer data never is.
