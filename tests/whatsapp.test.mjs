@@ -291,3 +291,68 @@ test('a callback link retrieves its original message even after more than 500 ne
   assert.equal(focused.messages[0].id,ids[0]);assert.equal(focused.messages.length,500);
   assert.equal(focused.messages.at(-1).id,ids.at(-1));
 });
+
+test('independently analyzed identical chat snapshots can only create one request, customer, and vehicle',async t=>{
+  const f=await fixture(t);await configure(f);await f.webhook(payload());
+  await f.env.DB.prepare("INSERT INTO settings(key,value) VALUES('numberAudit','true')").run();
+  const conversationKey='015123456789';
+  const analyze=async()=>await (await f.call('/api/whatsapp/analyze',{requestId:randomUUID(),conversationKey,confirmed:true})).json();
+  const [a,b]=await Promise.all([analyze(),analyze()]);
+  assert.notEqual(a.suggestion.id,b.suggestion.id);
+  const responses=await Promise.all([a,b].map(({suggestion})=>f.call('/api/whatsapp/apply',{suggestionId:suggestion.id,confirmed:true,source:suggestionResult})));
+  assert.deepEqual(responses.map(r=>r.status),[200,200]);
+  const [one,two]=await Promise.all(responses.map(r=>r.json()));
+  assert.equal(one.order.id,two.order.id);
+  assert.equal([one,two].filter(r=>r.duplicate).length,1);
+  for(const name of ['orders','customers','vehicles','whatsapp_decisions'])assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM '+name).first()).n,1);
+  for(const name of ['appointments','jobs'])assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM '+name).first()).n,0);
+  const detail=await (await f.call('/api/whatsapp?conversation='+conversationKey)).json();
+  assert.ok(detail.suggestions.every(s=>s.decisionOrderId===one.order.id));
+});
+
+test('one confirmed intake accepts only explicitly selected photos from its chat and replays without duplicate downloads',async t=>{
+  const f=await fixture(t);await configure(f);
+  await f.env.DB.prepare("INSERT INTO settings(key,value) VALUES('numberAudit','true')").run();
+  const image=(id,from='4915123456789')=>{
+    const p=payload('wamid.synthetic.'+id,'');
+    const {messages:[m]}=p.entry[0].changes[0].value;
+    m.from=from;m.type='image';m.image={id:'synthetic-'+id,mime_type:'image/jpeg',caption:'Testfoto '+id};delete m.text;
+    return p;
+  };
+  await f.webhook(payload());await f.webhook(image('first'));await f.webhook(image('second'));await f.webhook(image('other','4915123456790'));
+  const conversationKey='015123456789',post=async(path,body)=>await (await f.call(path,body)).json();
+  const detail=await post('/api/whatsapp?conversation='+conversationKey);
+  const other=await post('/api/whatsapp?conversation=015123456790');
+  const analyzed=await post('/api/whatsapp/analyze',{requestId:randomUUID(),conversationKey,confirmed:true});
+  const photoIds=detail.messages.filter(m=>m.messageType==='image').map(m=>m.id);
+  const command={suggestionId:analyzed.suggestion.id,confirmed:true,source:suggestionResult,photoIds};
+  assert.equal(photoIds.length,2);
+  assert.equal((await f.call('/api/whatsapp/apply',{...command,photoIds:[photoIds[0],other.messages[0].id]})).status,409);
+  assert.equal((await f.call('/api/whatsapp/apply',{...command,confirmed:false})).status,400);
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM orders').first()).n,0);
+  assert.equal(f.downloads.length,0);
+  const applied=await post('/api/whatsapp/apply',command);
+  assert.deepEqual(applied.photos,{attached:2,failed:0});
+  assert.equal(f.downloads.length,2);
+  const repeat=await post('/api/whatsapp/apply',command);
+  assert.equal(repeat.order.id,applied.order.id);
+  assert.deepEqual(repeat.photos,{attached:2,failed:0});
+  assert.equal(f.downloads.length,2);
+  assert.equal((await post('/api/bookingphotos?id='+applied.order.id)).photos.length,2);
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM appointments').first()).n,0);
+});
+
+test('ambiguous WhatsApp customer candidates require an explicit operator choice',async t=>{
+  const f=await fixture(t);await configure(f);await f.webhook(payload());
+  await f.env.DB.prepare("INSERT INTO settings(key,value) VALUES('numberAudit','true')").run();
+  const ids=[randomUUID(),randomUUID()],at=new Date().toISOString();
+  for(const [index,id] of ids.entries())await f.env.DB.prepare('INSERT INTO customers(id,data,search,synthetic,version,created_at,updated_at) VALUES(?,?,?,0,1,?,?)').bind(id,JSON.stringify({name:'Testkontakt '+index,phoneKey:'015123456789'}),'testkontakt',at,at).run();
+  const a=await (await f.call('/api/whatsapp/analyze',{requestId:randomUUID(),conversationKey:'015123456789',confirmed:true})).json();
+  const input={suggestionId:a.suggestion.id,confirmed:true,source:suggestionResult};
+  assert.equal((await f.call('/api/whatsapp/apply',input)).status,409);
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM orders').first()).n,0);
+  const agreed=await f.call('/api/whatsapp/apply',{...input,customerId:ids[1]});
+  assert.equal(agreed.status,200,await agreed.clone().text());
+  const result=await agreed.json();const link=await f.env.DB.prepare('SELECT customer_id FROM customer_orders WHERE order_id=?').bind(result.order.id).first();assert.equal(link.customer_id,ids[1]);
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM customers').first()).n,2);
+});
