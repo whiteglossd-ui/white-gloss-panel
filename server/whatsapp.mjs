@@ -92,9 +92,6 @@ export async function whatsappSchema(env){
     `CREATE TABLE IF NOT EXISTS whatsapp_media_assignments(
       message_id TEXT NOT NULL REFERENCES whatsapp_messages(id),order_id TEXT NOT NULL REFERENCES orders(id),asset_id TEXT NOT NULL,
       created_at TEXT NOT NULL,PRIMARY KEY(message_id,order_id),UNIQUE(order_id,asset_id))`,
-    `CREATE TRIGGER IF NOT EXISTS whatsapp_one_assignment_per_message BEFORE INSERT ON whatsapp_media_assignments
-      WHEN EXISTS (SELECT 1 FROM whatsapp_media_assignments WHERE message_id=NEW.message_id)
-      BEGIN SELECT RAISE(ABORT,'WhatsApp-Foto ist bereits zugeordnet'); END`,
     ...['whatsapp_messages','whatsapp_suggestions','whatsapp_decisions','whatsapp_media_assignments'].flatMap(table=>[
       `CREATE TRIGGER IF NOT EXISTS no_${table}_update BEFORE UPDATE ON ${table} BEGIN SELECT RAISE(ABORT,'WhatsApp-Nachweise sind unveränderlich'); END`,
       `CREATE TRIGGER IF NOT EXISTS no_${table}_delete BEFORE DELETE ON ${table} BEGIN SELECT RAISE(ABORT,'WhatsApp-Nachweise werden nicht gelöscht'); END`
@@ -525,7 +522,9 @@ async function assignMedia(env,input,synthetic){
     await env.DB.batch([
       env.DB.prepare('INSERT INTO assets VALUES(?,?,?,?,?,?,?)').bind(id,order.id,'booking',mime,sha256,bytes.byteLength,at),
       env.DB.prepare('INSERT INTO booking_photo_sources VALUES(?,?,?,?)').bind(order.id,hash('whatsapp:'+message.media_id),id,name),
-      env.DB.prepare('INSERT INTO whatsapp_media_assignments VALUES(?,?,?,?)').bind(message.id,order.id,id,at),
+      // Reject competing owner actions atomically while allowing historical multiple links to remain readable.
+      env.DB.prepare(`INSERT INTO whatsapp_media_assignments VALUES(
+        CASE WHEN EXISTS (SELECT 1 FROM whatsapp_media_assignments WHERE message_id=?) THEN NULL ELSE ? END,?,?,?)`).bind(message.id,message.id,order.id,id,at),
       env.DB.prepare("INSERT INTO audit(order_id,version,at,actor,action,status) VALUES(?,NULL,?,'owner','WhatsApp-Foto manuell zugeordnet',?)").bind(order.id,at,order.status)
     ]);
   }catch(error){await env.BUCKET.delete(id);const existing=await env.DB.prepare('SELECT * FROM whatsapp_media_assignments WHERE message_id=?').bind(message.id).first();if(existing){need(existing.order_id===order.id,'Dieses Foto ist bereits einem anderen Auftrag zugeordnet.',409);return {ok:true,duplicate:true,orderId:existing.order_id,assetId:existing.asset_id};}throw error;}
