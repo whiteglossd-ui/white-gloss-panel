@@ -67,13 +67,15 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
   const player=providerSpeechPlayer(win,fetchImpl);
   let cloudVoice=null,cloudFailed=false,live=null,liveUnavailable=false,liveConfig=null;
   const canGoLive=()=>!getSynthetic()&&!storedVoice(win)&&supportsLiveVoice(win);
-  function stopLive(){live?.stop();live=null;}
+  function setCaption(text){const caption=dialog?.querySelector('[data-ki-caption]');if(caption)caption.textContent=text;}
+  function stopLive(){live?.stop();live=null;setCaption('');}
   function startDuplex(){
-    if(!canGoLive()||liveUnavailable)return false;
+    // Eine offene Panel-Rückfrage gehört mit ihrem Verlauf zurück in den Planer.
+    if(clarification||!canGoLive()||liveUnavailable)return false;
     const currentDialog=dialog;
     const valid=()=>dialog===currentDialog&&talking&&scope===getSynthetic();
     function fallback(){
-      live=null;
+      stopLive();
       if(!valid())return;
       liveUnavailable=true;setStatus('Live-Stimme nicht verfügbar. Diktat startet …');void toggleRecording();
     }
@@ -84,7 +86,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
         ready(name){if(valid()){setMic(false,'Diktieren');setStatus('Mira hört zu · '+({gemini:'Gemini',openai:'OpenAI',xai:'Grok'}[name]||'Live'));}},
         listening(){if(valid())setStatus('Ich höre zu …');},
         speaking(){if(valid())setStatus('Mira spricht …');},
-        caption(text){if(valid()){lastSpoken={message:text,allowProvider:false};dialog.querySelector('[data-ki-result]').textContent=text;}},
+        caption(text){if(valid()){lastSpoken={message:text,allowProvider:false};setCaption(text);}},
         command(text){live=null;if(valid()){dialog.querySelector('[data-ki-input]').value=text;void runCommand();}},
         denied(){live=null;if(valid()){endConversation();setStatus('Bitte erlaube den Mikrofonzugriff für das Panel.',true);}},
         fallback
@@ -93,6 +95,8 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     return true;
   }
   let source={},history=[],scope=false,transcribing=false,lastOrderId=null,lastSpoken=null;
+  let clarification='';
+  function resetContext(){history=[];lastOrderId=null;lastSpoken=null;clarification='';}
   let listeningDuringSpeech=null,interruptedTurn=null;
   function cancelSpeech(){
     listeningDuringSpeech?.cancel();listeningDuringSpeech=null;
@@ -174,7 +178,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     try{synth.speak(new win.SpeechSynthesisUtterance(''));}catch{/* optional */}
   }
   function close(){
-    endConversation();liveConfig=null;history=[];lastOrderId=null;lastSpoken=null;
+    endConversation();liveConfig=null;resetContext();
     if(dialog?.open)dialog.close();
     dialog?.remove();dialog=null;status=null;plan=null;state=null;busy=false;session++;
     (opener.isConnected?opener:fab).focus();
@@ -192,7 +196,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
 <label class="ki-speak"><input type="checkbox" data-ki-speak ${readSpeak()?'checked':''}> Antwort vorlesen</label>
 
 <p class="ki-status" data-ki-status role="status" aria-live="polite"></p>
-<div data-ki-result></div>
+<div><p class="ki-caption" data-ki-caption aria-live="polite" aria-atomic="true"></p><div data-ki-result></div></div>
 </form>`;
     doc.body.append(dialog);
     status=dialog.querySelector('[data-ki-status]');
@@ -222,12 +226,12 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
       if(input.value==='Angebotsentwurf')void runCommand();
     }));
     dialog.querySelector('[data-ki-talk]').addEventListener('click',()=>{
-      if(talking){endConversation();history=[];lastOrderId=null;lastSpoken=null;setStatus('Gespräch beendet.');return;}
+      if(talking){endConversation();resetContext();setStatus('Gespräch beendet.');return;}
       if(busy||starting||recognition||recorder)return;
       player.prime();cloudVoice=null;cloudFailed=false;liveUnavailable=false;conversation(true);
       if(startDuplex())return;
-      const greeting='Hey, ich bin Mira. Was liegt bei dir an?';
-      setStatus(greeting);speak(greeting,true,true);
+      const prompt=clarification||'Hey, ich bin Mira. Was liegt bei dir an?';
+      setStatus(prompt);speak(prompt,true,true);
     });
     dialog.querySelector('[data-ki-mic]').addEventListener('click',()=>{if(live)endConversation();if(playing)cancelSpeech();else unlockSpeech();void toggleRecording();});
     dialog.showModal();
@@ -330,14 +334,15 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     if(busy||!dialog)return;
     const input=dialog.querySelector('[data-ki-input]'),command=input.value.trim();
     if(!command){setStatus('Bitte zuerst einen Befehl sprechen oder eintippen.',true);input.focus();return;}
-    if(scope!==getSynthetic()){endConversation();scope=getSynthetic();source={};history=[];lastOrderId=null;lastSpoken=null;}
+    if(scope!==getSynthetic()){endConversation();scope=getSynthetic();source={};resetContext();}
     stopLive();
     if(playing)cancelSpeech();
     if(/^(?:bitte )?(?:wiederhole (?:das|es)(?: bitte)?|noch ?mal bitte)[.?!]?$/iu.test(command)&&lastSpoken){setStatus(lastSpoken.message);speak(lastSpoken.message,true,lastSpoken.allowProvider);return;}
     if(talking&&/^(?:danke[, ]+)?(?:gespräch beenden|bis später|das war'?s|das war alles)[.!]?$/iu.test(command)){
-      endConversation();history=[];lastOrderId=null;lastSpoken=null;setStatus('Bis später.');return;
+      endConversation();resetContext();setStatus('Bis später.');return;
     }
     const local=localKiAction(command);
+    if(local)clarification='';
     const mine=session,synthetic=getSynthetic();
     busy=true;dialog.querySelector('[data-ki-run]').disabled=true;setStatus(local?.kind==='offer'?'Passende Anfragen werden gesucht …':'KI denkt nach …');dialog.querySelector('[data-ki-result]').innerHTML='';
     try{
@@ -374,10 +379,11 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
       const result=await call('ki-assistent/plan'+query(),{text:command,confirmed:true,...(history.length?{history}: {})});
       if(mine!==session||!dialog||input.value.trim()!==command||synthetic!==getSynthetic())return;
       plan=result.plan;
+      clarification=plan.action==='unclear'?plan.question:'';
       if(['connections','documents','briefing','order_status'].includes(plan.action)){await office(plan.action);return;}
       if(plan.action==='crm_answer'){remember(command,plan.reply);setStatus(plan.reply);speak(plan.reply,true,true);return;}
       if(plan.action==='navigate'){setStatus(plan.reply||'Bereich wird geöffnet.');speak(plan.reply);const target='#'+plan.view;close();navigate(target);return;}
-      if(plan.action==='unclear'){remember(command,plan.question);setStatus(plan.question);speak(plan.question,true,true);input.focus();return;}
+      if(plan.action==='unclear'){remember(command,clarification);setStatus(clarification);speak(clarification,true,true);input.focus();return;}
       state={candidates:result.candidates,selected:result.candidates.length===1?0:-1,channel:null,requestId:newRequestId(),notice:result.notice};
       if(plan.action==='open_customer'&&state.selected===0){openCustomer(state.candidates[0]);return;}
       setStatus('');renderDraft();

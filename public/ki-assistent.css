@@ -30,6 +30,8 @@ html.kb-open .ki-fab{display:none}
 .ki-hint{margin:0;font-size:13px;color:var(--muted)}
 .ki-status{margin:0;font-size:14px}
 .ki-status.error{color:var(--danger)}
+.ki-caption{margin:0;color:var(--muted);font-size:14px;overflow-wrap:anywhere}
+.ki-caption:not(:empty)+[data-ki-result]:not(:empty){margin-top:12px}
 .ki-card{display:grid;gap:10px;padding:14px;border:1px solid var(--line);border-radius:var(--radius-m,12px);background:var(--bg)}
 .ki-card h3{margin:0;font-size:15px}
 .ki-reply{margin:0;font-weight:600}
