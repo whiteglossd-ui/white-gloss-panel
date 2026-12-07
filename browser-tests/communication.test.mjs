@@ -84,6 +84,7 @@ await f.screenshot('communication-home-'+tag,{fullPage:false});
   if(viewport.width<1000){await page.locator('.cc-back').click();await page.locator('.cc-list').waitFor({state:'visible'});}
 
   await page.locator('.cc-row',{hasText:'Frage zur Politur'}).click();await page.locator('.cc-crm').waitFor();assert.match(await page.locator('.cc-crm').textContent(),/In Arbeit/);
+  const intake=page.locator('.cc-mail-intake');assert.equal(await page.locator('.cc-crm').count(),1);await intake.locator('summary').click();await intake.locator('[name=vehicle]').waitFor();await intake.locator('summary').click();
   const layout=await geometry(page,'[data-mail-reply-all]');t.diagnostic('reply-all geometry '+tag+' '+JSON.stringify(layout));
   assert.ok(layout.reader.sw<=layout.reader.cw+1,'reader content fits its column without horizontal overflow');
   assert.equal(layout.mail.sl,0,'mail panes are not shifted sideways');

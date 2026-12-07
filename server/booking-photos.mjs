@@ -21,7 +21,7 @@ export async function syncBookingPhotos(env,order,budget=1){
   return {downloaded,pending};
 }
 export async function bookingPhotos(env,id,sync=false){const order=await getOrder(env,id);let warning=null;if(sync)try{const result=await syncBookingPhotos(env,order);if(result.pending)warning=result.pending+' weitere Aufnahmen werden geschützt übernommen. Erneut laden oder den nächsten Hintergrundlauf abwarten.';}catch(error){warning=error.message;}const rows=await env.DB.prepare(`SELECT a.id,a.kind,a.mime,a.created_at,COALESCE(s.name,c.name,'Ergänzte Buchungsaufnahme') name,
-  CASE WHEN a.kind='chat' THEN 'Kundenchat' WHEN s.name LIKE 'WhatsApp · %' THEN 'WhatsApp' WHEN s.asset_id IS NOT NULL THEN 'Website-Anfrage' ELSE 'Direkt im Panel' END source
+  CASE WHEN a.kind='chat' THEN 'Kundenchat' WHEN s.name LIKE 'WhatsApp · %' THEN 'WhatsApp' WHEN s.name LIKE 'E-Mail · %' THEN 'E-Mail' WHEN s.asset_id IS NOT NULL THEN 'Website-Anfrage' ELSE 'Direkt im Panel' END source
   FROM assets a LEFT JOIN booking_photo_sources s ON s.asset_id=a.id
   LEFT JOIN chat_attachments c ON c.asset_id=a.id AND c.message_id IS NOT NULL
   WHERE a.order_id=? AND (a.kind='booking' OR (a.kind='chat' AND c.asset_id IS NOT NULL)) ORDER BY a.created_at DESC LIMIT 40`).bind(id).all();need(rows.results.length||!warning,warning??'Buchungsaufnahmen fehlen.',502);return {warning,photos:rows.results.map(row=>({name:row.name,mime:row.mime,source:row.source,url:'/api/asset/'+row.id}))};}

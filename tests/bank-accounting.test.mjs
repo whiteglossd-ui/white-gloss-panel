@@ -109,3 +109,80 @@ test('a later receipt retains a previous expense classification after 100 newer 
   assert.equal(row.document_id,doc);assert.equal(row.version,2);assert.match(row.note,/Betriebsausgabe geprüft/);
   assert.equal((await bankAccountingBackground(f.env)).skipped,true);
 });
+
+test('owner can inspect only the exact unclear Qonto attachment without retry, download, or status change',async t=>{
+  const f=await fixture(t),providerId=randomUUID(),docId=randomUUID(),jobId=randomUUID(),date='2026-10-17T12:00:00.000Z',filename='Beleg-4711.pdf';
+  await f.env.DB.prepare('INSERT INTO accounting_bank_revisions(organization_id,account_iban,provider_id,sha256,status,side,amount_minor,currency,label,reference,settled_at,provider_updated_at,raw_json,received_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .bind(f.org,iban,providerId,'fixture','completed','debit',2500,'EUR','Reiniger','',date,date,'{}',date).run();
+  const revision=(await f.env.DB.prepare('SELECT revision_id FROM accounting_bank_revisions').first()).revision_id;
+  await f.env.DB.prepare('INSERT INTO accounting_documents VALUES(?,0,?,?,?,?,?,?)').bind(docId,filename,'application/pdf','fixture',30,date,'PANEL').run();
+  await f.env.DB.prepare('INSERT INTO accounting_bank_classifications VALUES(?,?,1,?,?,?,?,?)').bind(randomUUID(),revision,'OPERATING_EXPENSE',docId,'',date,'system').run();
+  await f.env.DB.prepare('INSERT INTO accounting_bank_attachment_jobs VALUES(?,?,?,?,?,?)').bind(jobId,revision,docId,'UNKNOWN',date,'Zeitüberschreitung').run();
+  const attachment={id:randomUUID(),file_name:filename,file_size:'30',file_content_type:'application/pdf',url:'https://synthetic.example.invalid/do-not-download'};
+  let provider=Response.json({attachments:[attachment]}),calls=0;
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    calls++;
+    assert.equal(url,'https://thirdparty.qonto.com/v2/transactions/'+providerId+'/attachments');
+    assert.equal(options.method??'GET','GET');
+    assert.equal(options.redirect,'manual');
+    return provider.clone();
+  });
+  const path='/api/accounting/bank/attachment-inspection';
+  assert.equal((await f.call(path,'customer',{revisionId:revision})).status,403);
+  assert.equal((await f.call(path,'owner',{revisionId:999})).status,409);
+  assert.equal(calls,0);
+  const read=await f.call(path,'owner',{revisionId:revision});
+  assert.equal(read.status,200);
+  assert.equal(read.headers.get('cache-control'),'no-store');
+  const body=await read.json();
+  assert.equal(body.attachedCount,1);
+  assert.equal(body.metadataMatches,1);
+  assert.match(body.message,/Original in Qonto vergleichen/);
+  assert.doesNotMatch(JSON.stringify(body),/https:|beleg-4711|test-secret/i);
+  provider=Response.json({attachments:[{...attachment,file_size:31}]});
+  assert.equal((await (await f.call(path,'owner',{revisionId:revision})).json()).metadataMatches,0);
+  provider=Response.json({attachments:[attachment,{...attachment,id:randomUUID()}]});
+  assert.equal((await (await f.call(path,'owner',{revisionId:revision})).json()).metadataMatches,2);
+  provider=Response.json({attachments:[attachment,attachment]});
+  assert.equal((await f.call(path,'owner',{revisionId:revision})).status,502);
+  provider=Response.json({errors:[{detail:'confidential-example'}]},{status:403});
+  const denied=await f.call(path,'owner',{revisionId:revision});
+  assert.equal(denied.status,409);
+  assert.doesNotMatch(await denied.text(),/confidential-example/);
+  await setting(f.env,'qontoOrganizationId',randomUUID());
+  assert.equal((await f.call(path,'owner',{revisionId:revision})).status,409);
+  assert.equal(calls,5);
+  assert.equal((await f.env.DB.prepare('SELECT status FROM accounting_bank_attachment_jobs').first()).status,'UNKNOWN');
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) AS n FROM accounting_bank_events').first()).n,0);
+});
+
+test('bank cards expose the Qonto inspection control only when upload status is unclear',async()=>{
+  const {bankCard}=await import('../public/accounting.js');
+  const card={revisionId:123,accountIban:iban,side:'debit',status:'completed',amountMinor:2500,currency:'EUR',attachment:{status:'UNKNOWN'}};
+  assert.match(bankCard(card,[]),/data-qonto-attachment-inspection="123"/);
+  assert.doesNotMatch(bankCard({...card,attachment:{status:'ACCEPTED'}},[]),/data-qonto-attachment-inspection/);
+});
+
+test('finance UI calls the inspection once and leaves the unclear label visible',async t=>{
+  const {JSDOM}=await import('jsdom'),{mountAccounting}=await import('../public/accounting.js');
+  const dom=new JSDOM('<main></main>'),root=dom.window.document.querySelector('main');
+  t.after(()=>dom.window.close());
+  const paths=[],card={revisionId:123,accountIban:iban,side:'debit',status:'completed',amountMinor:2500,currency:'EUR',attachment:{status:'UNKNOWN'}};
+  t.mock.method(globalThis,'fetch',async(path,options)=>{
+    paths.push(path);
+    if(path==='/api/accounting')return Response.json({documents:[]});
+    if(path==='/api/accounting/bank')return Response.json({items:[card]});
+    assert.equal(path,'/api/accounting/bank/attachment-inspection');
+    assert.deepEqual(JSON.parse(options.body),{revisionId:123});
+    return Response.json({message:'Bitte Original in Qonto vergleichen.'});
+  });
+  const control=mountAccounting(root,{section:'bank'});
+  await control(()=>true);
+  const button=root.querySelector('[data-qonto-attachment-inspection]');
+  assert.ok(button);
+  button.click();button.click();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(paths.filter(path=>path.endsWith('/attachment-inspection')).length,1);
+  assert.match(root.querySelector('[role=status]').textContent,/Original in Qonto vergleichen/);
+  assert.match(root.textContent,/Uploadstatus unklar/);
+});

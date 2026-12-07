@@ -175,7 +175,8 @@ export async function autoLinkBankDocuments(env,config,candidates){
         SELECT ?,?,?,'OPERATING_EXPENSE',?,?,?,'system'
         WHERE COALESCE((SELECT MAX(version) FROM accounting_bank_classifications WHERE bank_revision_id=?),0)=?
         AND ?=(SELECT MAX(revision_id) FROM accounting_bank_revisions WHERE organization_id=? AND account_iban=? AND provider_id=?)
-        AND NOT EXISTS(SELECT 1 FROM accounting_bank_classifications WHERE document_id=?)`).bind(id,row.revision_id,row.prior_version+1,doc.id,row.prior_note||'Automatisch nach Betrag, Datum und Originalbeleg zugeordnet',at,row.revision_id,row.prior_version,row.revision_id,row.organization_id,row.account_iban,row.provider_id,doc.id),
+        AND NOT EXISTS(SELECT 1 FROM accounting_bank_classifications WHERE document_id=?)
+        AND NOT EXISTS(SELECT 1 FROM qonto_supplier_intake WHERE organization_id=? AND sha256=?)`).bind(id,row.revision_id,row.prior_version+1,doc.id,row.prior_note||'Automatisch nach Betrag, Datum und Originalbeleg zugeordnet',at,row.revision_id,row.prior_version,row.revision_id,row.organization_id,row.account_iban,row.provider_id,doc.id,row.organization_id,doc.sha256),
       env.DB.prepare(`INSERT INTO accounting_bank_events(bank_revision_id,at,actor,action,payload)
         SELECT ?,?,'system','AUTO_MATCHED',? WHERE changes()=1`).bind(row.revision_id,at,JSON.stringify({documentId:doc.id,amountMinor:row.amount_minor})),
       env.DB.prepare(`INSERT INTO accounting_bank_attachment_jobs(id,bank_revision_id,document_id,status,at,detail)
@@ -198,7 +199,7 @@ async function list(env){
   const rows=(await env.DB.prepare(`SELECT r.* FROM accounting_bank_revisions r WHERE r.revision_id IN
     (SELECT MAX(revision_id) FROM accounting_bank_revisions GROUP BY organization_id,account_iban,provider_id)
     ORDER BY COALESCE(r.settled_at,r.provider_updated_at) DESC LIMIT 200`).all()).results;
-  const items=[];for(const r of rows){const c=await env.DB.prepare('SELECT * FROM accounting_bank_classifications WHERE bank_revision_id=? ORDER BY version DESC LIMIT 1').bind(r.revision_id).first(),attachment=await env.DB.prepare('SELECT status,detail FROM accounting_bank_attachment_jobs WHERE bank_revision_id=? ORDER BY at DESC LIMIT 1').bind(r.revision_id).first();items.push({revisionId:r.revision_id,accountIban:r.account_iban,providerId:r.provider_id,status:r.status,side:r.side,amountMinor:r.amount_minor,currency:r.currency,label:r.label,reference:r.reference,settledAt:r.settled_at,updatedAt:r.provider_updated_at,classification:c?{version:c.version,category:c.category,documentId:c.document_id,note:c.note,createdAt:c.created_at,actor:c.actor}:null,attachment:attachment??null});}return {items};
+  const items=[];for(const r of rows){const c=await env.DB.prepare('SELECT * FROM accounting_bank_classifications WHERE bank_revision_id=? ORDER BY version DESC LIMIT 1').bind(r.revision_id).first(),attachment=await env.DB.prepare('SELECT status,detail FROM accounting_bank_attachment_jobs WHERE bank_revision_id=? ORDER BY at DESC,id DESC LIMIT 1').bind(r.revision_id).first();items.push({revisionId:r.revision_id,accountIban:r.account_iban,providerId:r.provider_id,status:r.status,side:r.side,amountMinor:r.amount_minor,currency:r.currency,label:r.label,reference:r.reference,settledAt:r.settled_at,updatedAt:r.provider_updated_at,classification:c?{version:c.version,category:c.category,documentId:c.document_id,note:c.note,createdAt:c.created_at,actor:c.actor}:null,attachment:attachment??null});}return {items};
 }
 
 export async function listTeamBank(env){
@@ -234,6 +235,41 @@ export async function classifyBank(env,request,authorize=()=>'owner',review=fals
   return json({ok:true,id,version:version+1});
 }
 
+// Compare metadata only: a same-name, same-size attachment is not proof of
+// the same original. Never download URLs, change job state or retry a POST here.
+async function inspectUnclearAttachment(env,input){
+  const revision=Number(input.revisionId);
+  need(Number.isSafeInteger(revision)&&revision>0,'Umsatz nicht gefunden.',404);
+  const local=await env.DB.prepare(`SELECT r.provider_id,r.organization_id,r.account_iban,d.filename,d.size,d.mime
+    FROM accounting_bank_revisions r
+    JOIN accounting_bank_attachment_jobs j ON j.bank_revision_id=r.revision_id
+    JOIN accounting_documents d ON d.id=j.document_id
+    WHERE r.revision_id=? AND r.status='completed' AND j.status='UNKNOWN'
+    AND j.id=(SELECT id FROM accounting_bank_attachment_jobs WHERE bank_revision_id=r.revision_id ORDER BY at DESC,id DESC LIMIT 1)
+    AND j.document_id=(SELECT document_id FROM accounting_bank_classifications WHERE bank_revision_id=r.revision_id ORDER BY version DESC LIMIT 1)
+    AND r.revision_id=(SELECT MAX(revision_id) FROM accounting_bank_revisions WHERE organization_id=r.organization_id AND account_iban=r.account_iban AND provider_id=r.provider_id)
+    AND d.synthetic=0 AND ${ACCOUNTING_DOCUMENT_VISIBLE}`).bind(revision).first();
+  need(local&&uuid(local.provider_id),'Keine aktuelle unklare Qonto-Übergabe zu diesem Umsatz.',409);
+  const config=await qontoAccess(env);
+  need(config.qontoOrganizationId===local.organization_id&&config.qontoAccounts?.some(account=>account.iban===local.account_iban),'Qonto-Umsatz gehört nicht zur aktiven Kontoverbindung.',409);
+  let result;
+  try{result=await qontoJSON(config,'/v2/transactions/'+encodeURIComponent(local.provider_id)+'/attachments');}
+  catch(error){
+    if([401,403].includes(error?.providerStatus))throw new AppError('Qonto verweigert den lesenden Zugriff auf Umsatzanhänge.',409);
+    throw new AppError('Qonto-Anhänge sind gerade nicht prüfbar. Der Uploadstatus bleibt unverändert.',502);
+  }
+  need(Array.isArray(result.attachments)&&result.attachments.every(item=>item&&uuid(item.id))
+    &&new Set(result.attachments.map(item=>item.id)).size===result.attachments.length,
+  'Qonto-Anhangliste konnte nicht geprüft werden.',502);
+  const count=result.attachments.filter(item=>item.file_name===local.filename&&
+    (typeof item.file_size==='number'||typeof item.file_size==='string'&&/^\d+$/.test(item.file_size))&&
+    Number(item.file_size)===local.size&&item.file_content_type===local.mime).length;
+  return {attachedCount:result.attachments.length,metadataMatches:count,message:
+    count===1?'Ein Anhang passt nach Name, Größe und Dateityp. Bitte Original in Qonto vergleichen.':
+    count>1?'Mehrere Anhänge passen anhand der Dateidaten. Bitte Original in Qonto vergleichen.':
+    'Kein Anhang mit denselben Dateidaten gefunden. Bitte Qonto prüfen und nicht erneut hochladen.'};
+}
+
 export async function handleBankAccounting(env,request,isOwner){
   const path=new URL(request.url).pathname;if(path!==ROOT&&!path.startsWith(ROOT+'/'))return null;
   need(isOwner,'Nur für den Betreiber vorgesehen.',403);
@@ -252,6 +288,7 @@ export async function handleBankAccounting(env,request,isOwner){
     if(request.method==='POST'){need(!synthetic,'Testbereich enthält keine Bankumsätze.',409);return classifyBank(env,request,undefined,true);}
   }
   if(path===ROOT&&request.method==='GET')return json(await list(env));
+  if(path===ROOT+'/attachment-inspection'&&request.method==='POST')return json(await inspectUnclearAttachment(env,await readJSON(request)));
   if(path===ROOT+'/sync'&&request.method==='POST'){await readJSON(request);return json(await syncBankAccounting(env));}
   if(path===ROOT+'/classify'&&request.method==='POST')return classifyBank(env,request);
   return json({error:'Funktion nicht gefunden.'},404);

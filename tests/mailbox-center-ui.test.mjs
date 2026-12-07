@@ -84,7 +84,14 @@ test('communication center covers start view, mail workflow, CRM context, calend
   await click('.cc-rail [data-mail-folder="Archive"]');assert.match($('.cc-items').textContent,/Politur nachbestellt/);
 
   // KI-Antwort öffnet bearbeitbaren Entwurf, sendet nichts
-  await click('.cc-rail [data-mail-folder="INBOX"]');await click('.cc-row[data-mail-open]');await click('[data-mail-ai="professional"]');
+  await click('.cc-rail [data-mail-folder="INBOX"]');await click('.cc-row[data-mail-open]');
+  await env.DB.prepare("INSERT INTO settings(key,value) VALUES('numberAudit','true')").run();
+  const intake=$('[data-mail-intake]');assert.ok(intake);intake.closest('details').open=true;intake.elements.vehicle.value='Test-Golf';
+  intake.elements.confirmed.checked=true;await submit('[data-mail-intake]');
+  assert.match($('.cc-reader').textContent,/Erstellte Anfrage WG-/);
+  const created=await env.DB.prepare("SELECT data FROM orders WHERE action='E-Mail-Anfrage manuell übernommen'").first();assert.equal(JSON.parse(created.data).source.vehicle,'Test-Golf');
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) n FROM appointments').first()).n,0);
+  await click('[data-mail-ai="professional"]');
   assert.match($('[data-compose-editor]').textContent,/vielen Dank für Ihre Anfrage/);assert.equal($('#mailbox-compose').elements.to.value,'erika@example.invalid');assert.equal(analyses.length,1);
   const view=await (await call('/api/mailbox')).json();assert.equal(view.deliveries.length,0);assert.equal(view.notes.length,1);assert.equal(view.notes[0].pinned,true);assert.deepEqual(errors,[]);
 });

@@ -1,3 +1,4 @@
+import {handleQontoSupplierIntake,qontoSupplierIntakeSchema} from './qonto-supplier-intake.mjs';
 import {deliverWorkflowMail,workflowMailSettings,workflowMailSchema} from './workflow-mail.mjs';
 import {mailboxOAuthSchema,mailboxOAuth} from './mailbox-oauth.mjs';
 import {teamSchema,handleTeam,administerTeam} from './team.mjs';
@@ -22,6 +23,7 @@ import {portalSchema,handlePortal,handlePortalAdmin,PORTAL_PATH,PORTAL_PREFIXES}
 import {businessPortalSchema,handleBusinessPortal,handleBusinessAdmin} from './business-portal.mjs';
 import {accountingSchema,handleAccounting} from './accounting.mjs';
 import {bankAccountingSchema,handleBankAccounting,bankAccountingBackground} from './bank-accounting.mjs';
+import {handleQontoOverview} from './qonto-overview.mjs';
 import {advisorSchema} from './advisor-auth.mjs';
 import {handleAdvisor} from './advisor.mjs';
 import {bookkeepingSchema} from './bookkeeping-schema.mjs';
@@ -66,7 +68,7 @@ function endPreviousRole(env,request,response){
 export async function createApplication(env){
   const origin=new URL(env.PANEL_ORIGIN);if(origin.protocol!=='https:'||origin.origin!==env.PANEL_ORIGIN||origin.username||origin.password)throw Error('PANEL_ORIGIN muss ein eindeutiger HTTPS-Ursprung sein.');
   if(!/^[a-f0-9]{64}$/.test(env.OWNER_EMAIL_SHA256??''))throw Error('Betreiberidentität fehlt.');
-  await init(env);teamSchema(env);workflowMailSchema(env);await orderMediaSchema(env);await authSchema(env);await calendarOAuthSchema(env);await providerSchema(env);await paypalLinkSchema(env);await chatSchema(env);await portalSchema(env);await businessPortalSchema(env);await accountingSchema(env);await receiptIntakeSchema(env);await bankAccountingSchema(env);await advisorSchema(env);await bookkeepingSchema(env);await mailboxSchema(env);mailboxOAuthSchema(env);await assistantSchema(env);await requestReviewSchema(env);await documentOrganizationSchema(env);await cloudSchema(env);await agentSchema(env);await whatsappSchema(env);await pushSchema(env);await appointmentReminderSchema(env);
+  await init(env);teamSchema(env);workflowMailSchema(env);await orderMediaSchema(env);await authSchema(env);await calendarOAuthSchema(env);await providerSchema(env);await paypalLinkSchema(env);await chatSchema(env);await portalSchema(env);await businessPortalSchema(env);await accountingSchema(env);await receiptIntakeSchema(env);await bankAccountingSchema(env);await qontoSupplierIntakeSchema(env);await advisorSchema(env);await bookkeepingSchema(env);await mailboxSchema(env);mailboxOAuthSchema(env);await assistantSchema(env);await requestReviewSchema(env);await documentOrganizationSchema(env);await cloudSchema(env);await agentSchema(env);await whatsappSchema(env);await pushSchema(env);await appointmentReminderSchema(env);
   if(mcpConfig(env))await mcpSchema(env);
   await customerAuthSchema(env);await websiteReceiptSchema(env);await withdrawalSchema(env);await agentDraftSchema(env);await calendarSourcesSchema(env);await kiAssistentSchema(env);await dayPlannerSchema(env);
   env.websiteReceipt=order=>ensureWebsiteReceipt(env,order);
@@ -194,7 +196,9 @@ export async function createApplication(env){
       if(url.pathname==='/api/cloud'||url.pathname.startsWith('/api/cloud/')){const cloud=await handleCloud(env,request,isOwner);if(cloud)return cloud;}
       if(url.pathname.startsWith('/api/document-organization/'))return await handleDocumentOrganization(env,request,isOwner);
       if(url.pathname==='/api/whatsapp'||url.pathname.startsWith('/api/whatsapp/')){const whatsapp=await handleWhatsApp(env,request,isOwner);if(whatsapp)return whatsapp;}
+      if(url.pathname.startsWith('/api/accounting/qonto-overview')){const view=await handleQontoOverview(env,request,isOwner);if(view)return view;}
       if(url.pathname==='/api/accounting/bank'||url.pathname.startsWith('/api/accounting/bank/')){const bank=await handleBankAccounting(env,request,isOwner);if(bank)return bank;}
+      if(url.pathname==='/api/accounting/qonto-supplier-intake')return await handleQontoSupplierIntake(env,request,isOwner);
       if(url.pathname==='/api/accounting'||url.pathname.startsWith('/api/accounting/')){const accounting=await handleAccounting(env,request,isOwner);if(accounting)return accounting;}
       if(url.pathname===PORTAL_PATH&&request.method==='GET')return env.ASSETS.fetch(request);
       if(isOwner&&url.pathname==='/api/invoice/pdf'&&request.method==='GET')return await providerOperations.invoiceDownload(env,await (await import('../src/worker.mjs')).getOrder(env,url.searchParams.get('id')));

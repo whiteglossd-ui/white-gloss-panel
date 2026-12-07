@@ -213,7 +213,8 @@ test('offer preview does not open or modify anything until a specific request is
   const opened=[];
   const f=fixture(t,{openOffer:(id,close)=>{opened.push(id);close();},respond:async url=>{
     if(url.endsWith('/offer-preview'))return {ok:true,status:200,json:async()=>({candidates:[
-      {orderId:'1',wg:'WG-000001',name:'Müller',lines:[{title:'Classic',amountCents:null}]},
+      {orderId:'1',wg:'WG-000001',name:'Müller',lines:[{title:'Classic',amountCents:null}],
+        priceProposal:{lines:[{title:'Smart Repair <img src=x>',amountCents:null,reason:'Partnerpreis einholen'}],totalCents:null,knownSubtotalCents:0}},
       {orderId:'2',wg:'WG-000002',name:'<img src=x>',lines:[]}
     ]})};
   }});
@@ -222,6 +223,8 @@ test('offer preview does not open or modify anything until a specific request is
   assert.deepEqual(opened,[]);
   assert.equal(f.doc.querySelector('img'),null);
   assert.match(f.doc.querySelector('.ki-card').textContent,/Preis prüfen/);
+  assert.match(f.doc.querySelector('.ki-card').textContent,/Partnerpreis einholen/);
+  assert.match(f.doc.querySelector('.ki-card').textContent,/Kein Gesamtpreis/);
   const second=f.doc.querySelectorAll('details')[1];second.open=true;
   second.querySelector('[data-ki-price]').click();assert.deepEqual(opened,['2']);
   assert.equal(f.calls.length,1);

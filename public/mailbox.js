@@ -298,6 +298,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
         <div><button type="button" class="cc-icon-btn" data-mail-reply title="Anhänge und Antwortoptionen" aria-label="Anhänge und Antwortoptionen">${icon('clip')}</button>
         <small data-draft-status role="status">${esc(quickReplies.state(mail.id)?.error||'')}</small><button type="button" data-draft-retry hidden>Erneut sichern</button><span data-draft-resolve ${quickReplies.state(mail.id)?.conflict?'':'hidden'}><button type="button" data-draft-keep>Mein Text</button><button type="button" data-draft-remote>Gespeicherter Text</button></span><button type="submit" class="primary" ${quickReplies.get(mail.id)?.trim()?'':'disabled'}>${icon('sent')}<span>Senden</span></button></div></form>`:''}
       ${crmHTML()}
+      ${mailIntakeHTML()}
       ${inbound?'<div class="cc-local-reply"><button type="button" class="smallbtn" data-mail-local-reply>Lokale Antwortvorlage</button></div>':''}
       ${inbound?`<details class="cc-ai"><summary>${icon('chat')}<span>KI-Antwortvorschlag</span></summary><div class="mail-ai-replies"><small>Der Nachrichtentext wird erst nach Ihrem Klick übertragen. Es wird nichts versendet; der Entwurf öffnet sich im Editor.</small><div>${STYLES.map(([id,label])=>`<button type="button" class="smallbtn" data-mail-ai="${id}">${label}</button>`).join('')}</div></div></details>`:''}
     </article>`;
@@ -319,6 +320,22 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
   function photosHTML(){
     const photos=detail.attachments.filter(item=>item.archived&&!item.inline&&/^image\/(jpeg|png|webp)$/.test(item.mime));if(!photos.length)return '';
     return `<section class="cc-photos" aria-label="Fotos"><div class="cc-photo-grid ${photos.length===1?'single':''}">${photos.map(item=>`<button type="button" data-mail-receipt-open="${item.id}" class="cc-photo" aria-label="${esc(item.filename)} öffnen"><img src="/api/mailbox/attachment/${item.id}${synthetic?'?test=true':''}" alt="${esc(item.filename)}" loading="lazy" decoding="async"></button>`).join('')}</div></section>`;
+  }
+  function mailIntakeHTML(){
+    const intake=detail.intake;if(!intake)return '';
+    if(intake.archived)return '<p class="hint">Aus dieser E-Mail wurde bereits ein archivierter Vorgang erstellt.</p>';
+    if(intake.orderId)return `<button type="button" class="smallbtn" data-order="${esc(intake.orderId)}">Erstellte Anfrage ${esc(intake.wg)} öffnen</button>`;
+    const mail=detail.message,customers=(detail.crm?.customers??[]).filter(c=>String(c.email??'').toLowerCase()===mail.fromAddress.toLowerCase());
+    const photos=detail.attachments.filter(a=>a.archived&&!a.inline&&!a.documentId&&/^image\/(jpeg|png|webp)$/.test(a.mime)).slice(0,20);
+    const field=(label,name,type,max='',value='')=>`<label>${label}<input type="${type}" name="${name}" ${max?'maxlength="'+max+'"':''} value="${esc(value)}"></label>`;
+    return `<details class="cc-mail-intake"><summary>Unverbindliche Anfrage aus E-Mail anlegen</summary>
+      <form data-mail-intake="${esc(mail.id)}"><p class="hint">Absenderadresse: ${esc(mail.fromAddress)}. Es werden nur die geprüften Angaben übernommen. Kein Versand und keine Terminbuchung.</p>
+      ${customers.length>1?`<label>Passende Kundenakte ausdrücklich auswählen<select name="customerId" required><option value="">Bitte auswählen</option>${customers.map(c=>`<option value="${esc(c.id)}">${esc(c.name||c.company||'Kunde')}${c.city?' · '+esc(c.city):''}</option>`).join('')}</select></label>`:''}
+      <div class="grid2">${field('Name','name','text',180,mail.fromName)}${field('Fahrzeug','vehicle','text',180)}${field('Kennzeichen','plate','text',40)}${field('Wunschdatum','desiredDate','date')}${field('Zeitfenster','timeWindow','text',100)}</div>
+      <label>Interne Notiz<textarea name="note" maxlength="2000"></textarea></label>
+      ${photos.length?`<fieldset><legend>Fahrzeugfotos (optional)</legend>${photos.map(a=>`<label class="check"><input type="checkbox" name="photoIds" value="${esc(a.id)}">${esc(a.filename)}</label>`).join('')}</fieldset>`:''}
+      <label class="check"><input type="checkbox" name="confirmed" required>Ich habe Angaben und Anhänge geprüft und möchte eine unverbindliche Anfrage anlegen.</label>
+      <button type="submit" class="primary">Anfrage anlegen</button></form></details>`;
   }
   function crmHTML(){
     const {customers=[],orders:linked=[]}=detail.crm??{};
@@ -740,6 +757,14 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
   root.addEventListener('submit',event=>{
     // getAttribute statt form.id: ein Formularfeld namens „id“ würde form.id im Browser überdecken.
     event.preventDefault();event.stopPropagation();const form=event.target,formId=form.getAttribute('id');
+    if(form.hasAttribute('data-mail-intake'))return run(async()=>{
+      const messageId=form.dataset.mailIntake;if(detail?.message.id!==messageId)return;
+      const values=new FormData(form),photoIds=values.getAll('photoIds');if(photoIds.length>10)throw Error('Bitte höchstens zehn Fahrzeugfotos auswählen.');
+      const input=Object.fromEntries(['name','vehicle','plate','desiredDate','timeWindow','note','customerId'].map(key=>[key,values.get(key)]));
+      const result=await api('/intake',{...input,messageId,photoIds,confirmed:form.elements.confirmed.checked});
+      if(detail?.message.id===messageId){detail.intake={orderId:result.orderId,wg:result.wg,archived:result.archived===true};drawReader();}
+      message(result.duplicate?'Vorhandene Anfrage gefunden; kein Duplikat erstellt.':'Anfrage '+result.wg+' angelegt. Kein Termin gebucht und keine Nachricht gesendet.');
+    });
     if(form.hasAttribute('data-quick-form')){
       if(detail?.message.id===form.dataset.quickForm&&form.querySelector('textarea').value.trim())openThreadReply(true);
       return;
