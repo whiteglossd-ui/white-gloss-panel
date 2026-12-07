@@ -108,3 +108,31 @@ test('confirmed reminder versions deduplicate and rescheduling gets a distinct d
  await background(env);await background(env);assert.equal(keys.length,1);
  o.appointment.start=new Date(now+90000000).toISOString();await env.DB.prepare('UPDATE orders SET data=?,version=version+1 WHERE id=?').bind(JSON.stringify(o),o.id).run();await background(env);assert.equal(keys.length,2);assert.notEqual(keys[0],keys[1]);
 });
+
+test('appointment preview reads only time data in the primary business calendar, never books',async t=>{
+  const order=appointmentOrder(),env=await fixture(t,order);await connectedCalendar(env);
+  env.CALENDAR_OWNER_EMAIL='work@example.invalid';
+  await setting(env,'calendarAccount','work@example.invalid');await setting(env,'calendarReadApproved',true);
+  const slot={appointment:order.appointment};
+  let mode='busy',calls=0;
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    calls++;const uri=new URL(url);
+    assert.equal(uri.pathname,'/calendar/v3/calendars/primary/events');
+    assert.equal(uri.searchParams.get('fields'),'nextPageToken,items(status,transparency,start,end)');
+    assert.deepEqual([...uri.searchParams.keys()].sort(),['fields','maxResults','showDeleted','singleEvents','timeMax','timeMin','timeZone'].sort());
+    assert.equal(options.body,undefined);assert.equal(options.method,undefined);
+    if(mode==='error')return new Response('',{status:403});
+    const event={start:{date:'2099-10-03'},end:{date:'2099-10-04'}};
+    return Response.json({items:[mode==='busy'?event:{...event,transparency:'transparent'}]});
+  });
+  assert.equal(await calendarAvailability(env,slot,{preview:true}),undefined);
+  await setting(env,'calendarId','primary');
+  assert.equal(await calendarAvailability(env,{...slot,synthetic:true},{preview:true}),undefined);
+  assert.equal(calls,0);
+  assert.equal(await calendarAvailability(env,slot,{preview:true}),'busy');
+  mode='transparent';assert.equal(await calendarAvailability(env,slot,{preview:true}),'clear');
+  mode='error';await assert.rejects(calendarAvailability(env,slot,{preview:true}));
+  assert.equal(calls,3);
+  assert.equal((await settings(env)).calendarVerified,true);
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) n FROM jobs').first()).n,0);
+});
