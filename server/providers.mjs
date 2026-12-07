@@ -86,20 +86,25 @@ async function sendDocument(env,order,input){
   }catch(error){await finishJob(env,job,attempted?'unknown':'failed',null,attempted?'Versandergebnis ungeklärt. Kein automatischer Neuversuch.':'Vor dem Versand angehalten; keine Anbieteränderung.');throw error;}
 }
 export function calendarEvent(order){need(!order.synthetic,'Testaufträge werden nicht in den Geschäftskalender geschrieben.',409);need(order.acceptance&&order.appointment&&['Termin verbindlich','In Arbeit','Erledigt','Bezahlt'].includes(order.status),'Nur angenommene Aufträge mit verbindlichem Termin werden abgeglichen.',409);return {id:digest('white-gloss-panel:'+order.id),summary:order.wg+' · '+order.source.name,description:order.source.vehicle+'\n'+order.offer.services,location:order.appointment.location,start:{dateTime:order.appointment.start,timeZone:'Europe/Berlin'},end:{dateTime:order.appointment.end,timeZone:'Europe/Berlin'},visibility:'private',transparency:'opaque',extendedProperties:{private:{whiteGlossOrder:order.id,whiteGlossSnapshot:digest(JSON.stringify(order.appointment))}}};}
-export async function calendarAvailability(env,order){
-  if(order.synthetic)return;const config=await settings(env);if(!config.calendarVerified||!config.calendarOAuth)return;
-  const accessToken=await calendarAccessToken(env),seen=new Set();let token='',pages=0;
+export async function calendarAvailability(env,order,{preview=false}={}){
+  if(order.synthetic)return;const config=await settings(env);if(!config.calendarVerified||!config.calendarOAuth||!config.calendarId)return;
+  if(preview&&(!config.calendarReadApproved||config.calendarAccount?.toLowerCase()!==(env.CALENDAR_OWNER_EMAIL??'anfrage@white-gloss.de').toLowerCase()||!['primary',config.calendarAccount].includes(config.calendarId)))return;
+  const accessToken=await calendarAccessToken(env,Date.now(),{diagnostic:preview}),seen=new Set();let token='',pages=0;
   do{need(++pages<=10&&!seen.has(token),'Google-Kalenderbestand ist unvollständig.',502);seen.add(token);
     const url=new URL('https://www.googleapis.com/calendar/v3/calendars/'+encodeURIComponent(config.calendarId)+'/events');
-    for(const [key,value] of Object.entries({singleEvents:'true',showDeleted:'false',timeMin:order.appointment.start,timeMax:order.appointment.end,timeZone:'Europe/Berlin',maxResults:'2500',...(token?{pageToken:token}:{})}))url.searchParams.set(key,value);
+    for(const [key,value] of Object.entries({singleEvents:'true',showDeleted:'false',timeMin:order.appointment.start,timeMax:order.appointment.end,timeZone:'Europe/Berlin',maxResults:'2500',...(preview?{fields:'nextPageToken,items(status,transparency,start,end)'}:{}),...(token?{pageToken:token}:{})}))url.searchParams.set(key,value);
     const data=await providerJSON(url,{headers:{Authorization:'Bearer '+accessToken}});need(Array.isArray(data.items),'Google-Kalenderantwort ist unvollständig.',502);
-    for(const event of data.items){if(event.status==='cancelled'||event.transparency==='transparent'||event.extendedProperties?.private?.whiteGlossOrder===order.id)continue;
+    for(const event of data.items){if(event.status==='cancelled'||event.transparency==='transparent'||(!preview&&order.id&&event.extendedProperties?.private?.whiteGlossOrder===order.id))continue;
       const start=event.start?.dateTime??(event.start?.date?berlinISO(event.start.date+'T00:00'):null),end=event.end?.dateTime??(event.end?.date?berlinISO(event.end.date+'T00:00'):null);
       need(start&&end&&Number.isFinite(Date.parse(start))&&Number.isFinite(Date.parse(end)),'Ein Google-Termin hat keine sicher prüfbare Zeit.',502);
-      need(!(Date.parse(start)<Date.parse(order.appointment.end)&&Date.parse(end)>Date.parse(order.appointment.start)),'Dieser Zeitraum ist im geschäftlichen Google-Kalender bereits belegt.',409);
+      if(Date.parse(start)<Date.parse(order.appointment.end)&&Date.parse(end)>Date.parse(order.appointment.start)){
+        if(preview)return 'busy';
+        throw new AppError('Dieser Zeitraum ist im geschäftlichen Google-Kalender bereits belegt.',409);
+      }
     }
     token=data.nextPageToken??'';need(typeof token==='string'&&token.length<10000,'Google-Paginierung ungültig.',502);
   }while(token);
+  if(preview)return 'clear';
 }
 async function cancelCalendar(env,order){
   need(!order.synthetic&&order.status==='Storniert'&&order.appointment,'Nur ein stornierter echter Termin kann im Kalender aufgehoben werden.',409);

@@ -9,7 +9,7 @@ import {mountComposeAssistant,postComposeAssistant} from './compose-ai.js';
 
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const date=value=>value?new Intl.DateTimeFormat('de-DE',{dateStyle:'medium',timeStyle:'short'}).format(new Date(value)):'—';
-async function request(path='',payload,synthetic=false,signal){const multipart=payload instanceof window.FormData;const query=synthetic&&(['/transcribe','/analyze','/apply','/media/assign','/test-send','/documents/source','/documents/import'].includes(path))?'?test=true':synthetic&&!path?'?test=true':'';const response=await fetch('/api/whatsapp'+path+query,{method:payload===undefined?'GET':'POST',headers:payload===undefined||multipart?{}:{'Content-Type':'application/json'},body:payload===undefined?undefined:multipart?payload:JSON.stringify(payload),credentials:'same-origin',signal});const result=await response.json().catch(()=>({error:'WhatsApp-Antwort konnte nicht gelesen werden.'}));if(!response.ok){const error=Error(result.error??'WhatsApp-Zugriff fehlgeschlagen.');error.notSent=result.notSent===true||multipart&&[400,413,415].includes(response.status);throw error;}return result;}
+async function request(path='',payload,synthetic=false,signal){const multipart=payload instanceof window.FormData;const query=synthetic&&(['/appointment-check','/transcribe','/analyze','/apply','/media/assign','/test-send','/documents/source','/documents/import'].includes(path))?'?test=true':synthetic&&!path?'?test=true':'';const response=await fetch('/api/whatsapp'+path+query,{method:payload===undefined?'GET':'POST',headers:payload===undefined||multipart?{}:{'Content-Type':'application/json'},body:payload===undefined?undefined:multipart?payload:JSON.stringify(payload),credentials:'same-origin',signal});const result=await response.json().catch(()=>({error:'WhatsApp-Antwort konnte nicht gelesen werden.'}));if(!response.ok){const error=Error(result.error??'WhatsApp-Zugriff fehlgeschlagen.');error.notSent=result.notSent===true||multipart&&[400,413,415].includes(response.status);throw error;}return result;}
 function status(root,value,error=false){const element=root.querySelector('[data-whatsapp-message]');if(element){element.textContent=value;element.classList.toggle('error',error);}}
 function field(label,name,value='',type='text',extra=''){return `<label>${label}<input type="${type}" name="${name}" value="${esc(value)}" ${extra}></label>`;}
 // Template for chats whose 24-hour window is closed. It must be approved in Meta and have no variables.
@@ -64,7 +64,7 @@ function suggestionForm(suggestion,conversation,messages,appointmentHint){
   const photoChoices=messages.filter(m=>m.direction==='incoming'&&m.messageType==='image'&&m.hasMedia&&!m.assignedOrderId
     &&['image/jpeg','image/png','image/webp'].includes(m.mediaMime)&&!['pending','processing','imported'].includes(m.receiptImport?.state)).slice(-20);
   const photos=photoChoices.length?`<fieldset class="whatsapp-photo-selection"><legend>Fahrzeugfotos zu dieser Anfrage (optional)</legend><p class="hint">Nur passende Bilder markieren, maximal zehn. Die Fotos bleiben geschützt im Auftrag.</p>${photoChoices.map(m=>`<label class="check"><input type="checkbox" name="photoIds" value="${esc(m.id)}">${esc(date(m.sentAt))} · ${esc((m.body||m.mediaName||'Foto ohne Beschreibung').slice(0,160))}</label>`).join('')}</fieldset>`:'';
-  const hint=appointmentHint?`<div class="notice"><div><strong>Terminhinweis aus dem Chat: ${esc(appointmentHint.date)} · ${esc(appointmentHint.time)} · ${esc(appointmentHint.location)}</strong><p>${appointmentHint.startConflict?'Diese Startzeit ist im Panel bereits belegt.':'Dauer, Standort und externe Kalender noch prüfen.'} Es wird nichts gebucht.</p><button type="button" class="smallbtn" data-wa-appointment-hint>Als Wunsch übernehmen</button></div></div>`:'';
+  const hint=appointmentHint?`<div class="notice"><div><strong>Terminhinweis aus dem Chat: ${esc(appointmentHint.date)} · ${esc(appointmentHint.time)} · ${esc(appointmentHint.location)}</strong><p>${appointmentHint.startConflict?'Diese Startzeit ist im Panel bereits belegt.':'Dauer, Standort und externe Kalender noch prüfen.'} Es wird nichts gebucht.</p><button type="button" class="smallbtn" data-wa-appointment-hint>Als Wunsch übernehmen</button> <button type="button" class="smallbtn" data-wa-appointment-check>Startzeit im Google-Kalender prüfen</button><p class="hint" role="status" data-wa-appointment-status></p></div></div>`:'';
   return `<section class="card formsection whatsapp-suggestion"><div class="eyebrow">KI-PRÜFVORSCHLAG · ${esc(date(suggestion.createdAt))}</div><h2>Anfragedaten prüfen</h2><p>Alle Felder sind bearbeitbar. Erst deine Bestätigung erzeugt eine Anfrage; der gewünschte Termin bleibt ein unverbindlicher Text.</p>${r.uncertainties.length?`<div class="whatsapp-uncertainties"><strong>Bitte besonders prüfen</strong><ul>${r.uncertainties.map(item=>`<li>${esc(item)}</li>`).join('')}</ul></div>`:''}<form id="whatsapp-apply-form">${hint}<div class="grid2">${field('Name','name',r.name,'text','maxlength="180"')}${field('Telefon','phone',conversation.senderPhone,'tel','maxlength="80"')}${field('Fahrzeug','vehicle',r.vehicle,'text','maxlength="180"')}${field('Ort','city',r.city,'text','maxlength="180"')}${field('Wunschdatum','desiredDate',r.desiredDate,'text','maxlength="80"')}${field('Zeitfenster','timeWindow',r.timeWindow,'text','maxlength="100"')}${field('Kennzeichen','plate','','text','maxlength="80"')}${field('E-Mail (optional)','email','','email','maxlength="180"')}</div>${field('Adresse (optional)','address','','text','maxlength="600"')}<label>Leistungswunsch<textarea name="service" maxlength="1000">${esc(r.service)}</textarea></label><label>Interne Notiz<textarea name="note" maxlength="2000">${esc(r.note)}</textarea></label>${conversation.matches.length?`<label>Bestehenden Kunden zuordnen<select name="customerId"><option value="">Anhand der Telefonnummer zuordnen oder neu anlegen</option>${conversation.matches.map(match=>`<option value="${esc(match.id)}">${esc(match.name||match.company||'Ohne Namen')}${match.city?' · '+esc(match.city):''}</option>`).join('')}</select></label>`:'<input type="hidden" name="customerId" value="">'}${photos}<label class="check"><input type="checkbox" name="confirmed" required>Ich habe die Angaben geprüft und möchte genau eine unverbindliche Anfrage anlegen.</label><button class="primary" type="submit">Als Anfrage anlegen</button><p class="hint">Kein Angebot, kein bestätigter Kalendertermin, keine Zahlung und keine automatische Kundenbotschaft.</p></form></section>`;
 }
 function mediaAssignment(message,current,orders){
@@ -446,6 +446,25 @@ export function mountWhatsApp(root,{synthetic=false,toast=()=>{},conversationKey
     if(event.target.closest('[data-wa-reopen]')){reopenArmed=true;updateReply();root.querySelector('[data-wa-reopen-send]')?.focus({preventScroll:true});}
     if(event.target.closest('[data-wa-reopen-cancel]')){reopenArmed=false;updateReply();}
     if(event.target.closest('[data-wa-reopen-send]'))run(async()=>{try{await sendReopen();}catch(error){reopenArmed=false;try{await reload();}catch{}throw error;}});
+    const calendarButton=event.target.closest('[data-wa-appointment-check]');
+    if(calendarButton&&data.appointmentHint){
+      const label=calendarButton.parentElement.querySelector('[data-wa-appointment-status]');
+      const conversationKey=key,offerMessageId=data.appointmentHint.offerMessageId;
+      calendarButton.disabled=true;label.textContent='Startzeit wird geprüft …';
+      run(async()=>{
+        try{
+          const result=await request('/appointment-check',{conversationKey,offerMessageId},synthetic);
+          label.textContent=({
+            'panel-busy':'Diese Startzeit ist im Panel belegt.',
+            busy:'Diese Startzeit ist im geschäftlichen Google-Kalender belegt.',
+            clear:'Kein Konflikt zur Startzeit im geschäftlichen Google-Kalender. Dauer und Standort noch prüfen.',
+            'not-connected':'Der primäre Geschäftskalender ist im Panel noch nicht verbunden oder geprüft.',
+            'not-checked':'Im Testbereich wird Google nicht abgefragt.'
+          })[result.calendar]??'Google-Kalender gerade nicht prüfbar. Bitte manuell prüfen.';
+        }catch(error){label.textContent='Startzeit nicht geprüft. Chat aktualisieren und erneut versuchen.';throw error;}
+        finally{calendarButton.disabled=false;}
+      });return;
+    }
     const appointmentButton=event.target.closest('[data-wa-appointment-hint]');
     if(appointmentButton&&data.appointmentHint){
       const form=appointmentButton.closest('form'),hint=data.appointmentHint;

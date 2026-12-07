@@ -376,6 +376,11 @@ test('WhatsApp owner detail exposes a backed appointment hint without creating a
   assert.equal(view.appointmentHint.time,'14:00');
   assert.equal(view.appointmentHint.offerMessageId,offer);
   assert.equal(view.appointmentHint.startConflict,false);
+  const check='/api/whatsapp/appointment-check';
+  const fetchCalls=t.mock.method(globalThis,'fetch',async()=>assert.fail('Unverified Google calendar must not be called'));
+  assert.equal((await f.call(check,{conversationKey:key,offerMessageId:'stale'})).status,409);
+  assert.deepEqual(await (await f.call(check,{conversationKey:key,offerMessageId:offer})).json(),{calendar:'not-connected'});
+  assert.equal(fetchCalls.mock.callCount(),0);
   assert.equal(view.messages.some(message=>Object.hasOwn(message,'inboxIncoming')),false);
   for(const name of ['orders','appointments'])assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM '+name).first()).n,0);
   assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM whatsapp_outgoing').first()).n,1);

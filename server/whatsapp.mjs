@@ -1,3 +1,4 @@
+import {calendarAvailability} from './providers.mjs';
 import {whatsappAppointmentHint} from './whatsapp-appointment.mjs';
 // WhatsApp Business Cloud API: signierte Eingänge und manuelle Auftragsübernahme.
 // Keine automatischen Antworten, bestätigten Termine oder KI-Schreibvorgänge.
@@ -588,6 +589,20 @@ export async function handleWhatsApp(env,request,isOwner){
     const key=text(url.searchParams.get('conversation'),40),detailOnly=url.searchParams.get('detail')==='true';
     need(!detailOnly||Boolean(key),'WhatsApp-Unterhaltung fehlt.');
     return response(await inbox(env,Number(synthetic),key,detailOnly,text(url.searchParams.get('focus'),36)));
+  }
+  if(request.method==='POST'&&path===ROOT+'/appointment-check'){
+    const input=await bodyJSON(request),key=text(input?.conversationKey,40);
+    need(/^[0-9+]{6,30}$/.test(key),'WhatsApp-Unterhaltung nicht gefunden.',404);
+    const {appointmentHint:hint}=await inbox(env,Number(synthetic),key,true);
+    need(hint&&input.offerMessageId===hint.offerMessageId,'Terminhinweis nicht mehr aktuell. Bitte den Chat neu öffnen.',409);
+    if(hint.startConflict)return response({calendar:'panel-busy'});
+    if(synthetic)return response({calendar:'not-checked'});
+    // One minute checks the proposed start, not an inferred duration. Never send message details.
+    try{
+      const end=new Date(Date.parse(hint.start)+60000).toISOString();
+      const calendar=await calendarAvailability(env,{appointment:{start:hint.start,end}},{preview:true});
+      return response({calendar:calendar??'not-connected'});
+    }catch{return response({calendar:'unavailable'});}
   }
   if(request.method==='POST'&&path===ROOT+'/transcribe'){
     const {messageId}=await bodyJSON(request);
