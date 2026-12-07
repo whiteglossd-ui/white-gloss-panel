@@ -1,3 +1,4 @@
+import {whatsappAppointmentHint} from './whatsapp-appointment.mjs';
 // WhatsApp Business Cloud API: signierte Eingänge und manuelle Auftragsübernahme.
 // Keine automatischen Antworten, bestätigten Termine oder KI-Schreibvorgänge.
 import {createHash,createHmac,randomUUID,timingSafeEqual} from 'node:crypto';
@@ -280,7 +281,7 @@ export async function handleWhatsAppWebhook(env,request){
   }
   return response({error:'Methode nicht erlaubt.'},405);
 }
-function messageView(row){return {id:row.id,providerMessageId:row.provider_message_id,direction:'incoming',profileName:row.profile_name,messageType:row.message_type,body:row.body,sentAt:row.sent_at,receivedAt:row.received_at,hasMedia:Boolean(row.media_id),...(row.reaction_to?{reactionTo:row.reaction_to}:{}),receiptEligible:eligibleWhatsAppDocument(row),mediaMime:row.media_mime??'',mediaName:row.media_name??'',assignedOrderId:row.assigned_order_id??null};}
+function messageView(row){return {id:row.id,providerMessageId:row.provider_message_id,direction:'incoming',inboxIncoming:row.inbox_incoming===1,profileName:row.profile_name,messageType:row.message_type,body:row.body,sentAt:row.sent_at,receivedAt:row.received_at,hasMedia:Boolean(row.media_id),...(row.reaction_to?{reactionTo:row.reaction_to}:{}),receiptEligible:eligibleWhatsAppDocument(row),mediaMime:row.media_mime??'',mediaName:row.media_name??'',assignedOrderId:row.assigned_order_id??null};}
 function suggestionView(row){return {id:row.id,conversationKey:row.conversation_key,sourceHash:row.source_hash,model:row.model,result:JSON.parse(row.result_json),createdAt:row.created_at,decisionOrderId:row.order_id??null};}
 export async function whatsappUnreadCount(env,synthetic){
   if(reviewPolicy(env))return 0;
@@ -353,6 +354,13 @@ async function inbox(env,synthetic,conversationKey='',detailOnly=false,focusId=n
     result.messages=result.messages.map(item=>({...item,receiptImport:receiptMap.get(item.id)??null}));
     const selected=result.conversations.find(item=>item.conversationKey===conversationKey);result.receiptSource=await whatsappDocumentSource(env,synthetic,row?.phone_number_id??'',selected.senderPhone);
     const timeline=[...result.messages,...await outgoingReplyViews(env,conversationKey,synthetic)].sort((a,b)=>a.sentAt.localeCompare(b.sentAt)||a.receivedAt.localeCompare(b.receivedAt));
+    const hint=whatsappAppointmentHint(timeline);
+    if(hint){
+      // Check just the start against confirmed slots. No duration is inferred, and this is not Google availability.
+      const collision=await env.DB.prepare(`SELECT 1 FROM appointments a JOIN orders o ON o.id=a.order_id
+        WHERE o.synthetic=? AND a.start<=? AND a.end>? LIMIT 1`).bind(synthetic,hint.start,hint.start).first();
+      result.appointmentHint={...hint,startConflict:Boolean(collision)};
+    }
     result.messages=timeline.slice(-500);
     if(focusId&&timeline.length>500&&!result.messages.some(message=>message.id===focusId)){
       const source=timeline.find(message=>message.id===focusId);
@@ -371,6 +379,7 @@ async function inbox(env,synthetic,conversationKey='',detailOnly=false,focusId=n
       ORDER BY pd.created_at,pd.order_id LIMIT 1)) AS order_id FROM whatsapp_suggestions s
       LEFT JOIN whatsapp_decisions d ON d.suggestion_id=s.id WHERE s.synthetic=? AND s.conversation_key=? ORDER BY s.created_at DESC LIMIT 20`).bind(synthetic,conversationKey).all()).results.map(suggestionView);
   }
+  result.messages=result.messages.map(({inboxIncoming:_incoming,...message})=>message);
   result.reply=await replyAvailability(env,row,conversationKey,synthetic,Boolean(policy));
   return result;
 }
