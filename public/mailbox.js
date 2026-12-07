@@ -328,7 +328,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     const mail=detail.message,customers=(detail.crm?.customers??[]).filter(c=>String(c.email??'').toLowerCase()===mail.fromAddress.toLowerCase());
     const photos=detail.attachments.filter(a=>a.archived&&!a.inline&&!a.documentId&&/^image\/(jpeg|png|webp)$/.test(a.mime)).slice(0,20);
     const field=(label,name,type,max='',value='')=>`<label>${label}<input type="${type}" name="${name}" ${max?'maxlength="'+max+'"':''} value="${esc(value)}"></label>`;
-    return `<details class="cc-crm"><summary>Unverbindliche Anfrage aus E-Mail anlegen</summary>
+    return `<details class="cc-mail-intake"><summary>Unverbindliche Anfrage aus E-Mail anlegen</summary>
       <form data-mail-intake="${esc(mail.id)}"><p class="hint">Absenderadresse: ${esc(mail.fromAddress)}. Es werden nur die geprüften Angaben übernommen. Kein Versand und keine Terminbuchung.</p>
       ${customers.length>1?`<label>Passende Kundenakte ausdrücklich auswählen<select name="customerId" required><option value="">Bitte auswählen</option>${customers.map(c=>`<option value="${esc(c.id)}">${esc(c.name||c.company||'Kunde')}${c.city?' · '+esc(c.city):''}</option>`).join('')}</select></label>`:''}
       <div class="grid2">${field('Name','name','text',180,mail.fromName)}${field('Fahrzeug','vehicle','text',180)}${field('Kennzeichen','plate','text',40)}${field('Wunschdatum','desiredDate','date')}${field('Zeitfenster','timeWindow','text',100)}</div>
