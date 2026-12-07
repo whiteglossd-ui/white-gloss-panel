@@ -10,7 +10,7 @@ const entry='accounting/qonto-overview';
 const receiptPath=(revision,id)=>'/api/'+entry+'/transaction/'+encodeURIComponent(revision)+(id?'/attachment/'+encodeURIComponent(id):'');
 
 export function mountQontoOverview(root,{api}){
-  let generation=0,supplierSequence=0;
+  let generation=0,supplierSequence=0,invoicePage=1,bankPage=1,showBank=false;
   const heading='<div class="card-title"><div><h2>Qonto-Finanzübersicht</h2><small>Rechnungen am Auftrag und Belege zu Qonto-Umsätzen · nur lesend</small></div><div class="actions"><button type="button" class="smallbtn" data-qonto-refresh>Ansicht laden</button><a class="smallbtn" href="https://app.qonto.com/" target="_blank" rel="noopener noreferrer">Qonto öffnen</a></div></div>';
   async function refresh(){
     const token=++generation;
@@ -18,21 +18,25 @@ export function mountQontoOverview(root,{api}){
     const slot=root.querySelector('[data-qonto-content]');
     slot.setAttribute('aria-busy','true');
     try{
-      const data=await api(entry);
+      const query=invoicePage===1&&bankPage===1?'':'?'+new URLSearchParams({invoicePage:String(invoicePage),bankPage:String(bankPage)});
+      const data=await api(entry+query);
       if(!root.isConnected||token!==generation)return;
       if(!data?.bank||!Array.isArray(data.invoices))throw Error('invalid view');
       const bank=data.bank;
+      const paging=(kind,page,more)=>page>1||more?`<nav class="actions" aria-label="${kind==='bank'?'Kontobewegungen':'Kundenrechnungen'} blättern">${page>1?`<button type="button" class="smallbtn" data-qonto-page="${kind}" data-number="${page-1}">Vorherige Seite</button>`:''}<span>Seite ${page}</span>${more?`<button type="button" class="smallbtn" data-qonto-page="${kind}" data-number="${page+1}">Nächste Seite</button>`:''}</nav>`:'';
       slot.innerHTML=`<p class="hint">Letzter gespeicherter Bankabgleich: ${when(bank.lastSyncAt)}.${bank.stale?' Daten können veraltet sein.':''}</p>
         <details open><summary>Kundenrechnungen am Auftrag (${data.invoices.length}${data.moreInvoices?'+':''})</summary>
           ${data.invoices.length?'<ul class="timeline">'+data.invoices.map(row=>`<li><strong>${esc(row.number)} · ${row.mismatch?'Abweichung prüfen':row.partial?'Teilzahlung im Panel erfasst':esc(statuses[row.status]??'Status unbekannt')}</strong>
            <small>Rechnung: ${money(row.totalCents)}${row.openSource?' · Restbetrag nach erfassten Panel-Zahlungen: '+money(row.openCents):''}${row.dueDate?' · fällig '+esc(row.dueDate):''}</small>
            <small>${esc(readStates[row.checkState])}${row.checkedAt?' · '+when(row.checkedAt):''}</small>
            <button class="smallbtn" type="button" data-order="${esc(row.orderId)}" data-order-tab="payment">Auftrag öffnen</button></li>`).join('')+'</ul>':'<p class="hint">Keine mit einem aktiven Auftrag verknüpfte Qonto-Rechnung im Panel gespeichert.</p>'}
-        </details><details><summary>Letzte Kontobewegungen und Qonto-Originale (${bank.items.length}${data.moreTransactions?'+':''})</summary>
+          ${paging('invoices',invoicePage,data.moreInvoices)}
+        </details><details ${showBank?'open':''}><summary>Letzte Kontobewegungen und Qonto-Originale (${bank.items.length}${data.moreTransactions?'+':''})</summary>
           ${bank.items.length?'<ul class="timeline">'+bank.items.map(row=>`<li><strong>${esc(row.label||'Umsatz')} · ${row.side==='debit'?'−':''}${money(row.amountCents,row.currency)}</strong>
            <small>${esc(bankStatuses[row.status]??'Status unbekannt')}${row.settledAt?' · '+when(row.settledAt):''}${row.attachmentRequested&&row.cachedAttachmentCount===0?' · beim gespeicherten Stand ohne Beleg':''}</small>
            ${row.uploadState?'<small>'+esc(uploadStates[row.uploadState])+'</small>':''}
            <button class="smallbtn" type="button" data-qonto-receipts="${row.revisionId}">Qonto-Belege abrufen</button><div class="qonto-receipts" aria-live="polite"></div></li>`).join('')+'</ul>':'<p class="hint">Keine Umsätze aus den aktuell verknüpften Qonto-Konten gespeichert.</p>'}
+          ${paging('bank',bankPage,data.moreTransactions)}
         </details><details><summary>Lieferantenrechnungen und Belege zur Prüfung</summary>
           <p class="hint">Direkt in Qonto hochgeladene Dokumente sind hier abrufbar. Die Liste zeigt Qontos Status, keine Zahlungsfreigabe.</p>
           <button type="button" class="smallbtn" data-qonto-suppliers="1">Qonto-Dokumente lesen</button><div data-qonto-supplier-status aria-live="polite"></div><div data-qonto-supplier-list></div>
@@ -42,6 +46,8 @@ export function mountQontoOverview(root,{api}){
   }
   root.addEventListener('click',async event=>{
     if(event.target.closest('[data-qonto-refresh]')){await refresh();return;}
+    const pageButton=event.target.closest('[data-qonto-page]');
+    if(pageButton){const page=Number(pageButton.dataset.number);if(pageButton.dataset.qontoPage==='bank'){bankPage=page;showBank=true;}else invoicePage=page;await refresh();return;}
     const supplier=event.target.closest('[data-qonto-suppliers]');
     if(supplier&&!supplier.disabled){
       const token=++supplierSequence,list=root.querySelector('[data-qonto-supplier-list]'),status=root.querySelector('[data-qonto-supplier-status]');

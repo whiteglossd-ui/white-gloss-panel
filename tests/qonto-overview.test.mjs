@@ -119,3 +119,13 @@ test('supplier and unassigned Qonto documents are paginated, org-scoped and use 
   assert.equal((await f.call(base+'/'+id+'/original')).status,502);
   assert.ok(requests.every(x=>x.method==='GET'));
 });
+
+test('older bank records remain reachable without silently truncating the overview',async t=>{
+  const f=await fixture(t);const root='/api/accounting/qonto-overview';
+  for(let i=0;i<25;i++)f.bank();
+  const first=await (await f.call(root)).json(),second=await (await f.call(root+'?bankPage=2')).json();
+  assert.equal(first.bank.items.length,24);assert.equal(first.moreTransactions,true);
+  assert.equal(second.bankPage,2);assert.equal(second.bank.items.length,1);assert.equal(second.moreTransactions,false);
+  assert.equal(new Set([...first.bank.items,...second.bank.items].map(x=>x.revisionId)).size,25);
+  assert.equal((await f.call(root+'?bankPage=-1')).status,400);
+});

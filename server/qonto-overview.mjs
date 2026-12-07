@@ -26,21 +26,21 @@ async function orgId(env){
   return uuid(id)?id:null;
 }
 
-export async function qontoOverview(env){
+export async function qontoOverview(env,{invoicePage=1,bankPage=1}={}){
   const selectedOrg=await orgId(env);
   const orderWhere="o.synthetic=0 AND json_extract(o.data,'$.trash.deletedAt') IS NULL AND COALESCE(json_extract(o.data,'$.recordsRestriction.status'),'') NOT IN ('blocked','anonymized') AND NOT EXISTS (SELECT 1 FROM customer_orders l LEFT JOIN customers customer ON customer.id=l.customer_id WHERE l.order_id=o.id AND (customer.id IS NULL OR customer.synthetic!=o.synthetic OR COALESCE(json_extract(customer.data,'$.recordsRestriction.status'),'') IN ('blocked','anonymized') OR EXISTS (SELECT 1 FROM customer_orders other_link JOIN orders other ON other.id=other_link.order_id WHERE other_link.customer_id=l.customer_id AND json_extract(other.data,'$.recordsRestriction.status') IN ('blocked','anonymized')))) AND json_extract(o.data,'$.invoice.provider')='qonto'";
   const rows=(await env.DB.prepare(`SELECT o.id,o.wg,o.data,c.checked_at,c.error FROM orders o
     LEFT JOIN invoice_checks c ON c.order_id=o.id WHERE ${orderWhere}
     ORDER BY CASE json_extract(o.data,'$.invoice.status') WHEN 'unpaid' THEN 0 ELSE 1 END,
-    json_extract(o.data,'$.invoice.dueDate'),o.updated_at DESC LIMIT ?`).bind(invoiceLimit+1).all()).results;
+    json_extract(o.data,'$.invoice.dueDate'),o.updated_at DESC,o.id LIMIT ? OFFSET ?`).bind(invoiceLimit+1,(invoicePage-1)*invoiceLimit).all()).results;
   const bank=selectedOrg?(await env.DB.prepare(`SELECT r.revision_id,r.status,r.side,r.amount_minor,r.currency,r.label,r.settled_at,r.received_at,r.raw_json,
     (SELECT status FROM accounting_bank_attachment_jobs WHERE bank_revision_id=r.revision_id ORDER BY at DESC LIMIT 1) upload_state
     FROM accounting_bank_revisions r WHERE r.organization_id=? AND EXISTS (SELECT 1 FROM settings s,json_each(s.value) a WHERE s.key='qontoAccounts' AND json_extract(a.value,'$.iban')=r.account_iban) AND r.revision_id IN
       (SELECT MAX(revision_id) FROM accounting_bank_revisions WHERE organization_id=? GROUP BY account_iban,provider_id)
-    ORDER BY COALESCE(r.settled_at,r.provider_updated_at) DESC LIMIT ?`).bind(selectedOrg,selectedOrg,bankLimit+1).all()).results:[];
-  const stamp=selectedOrg&&bank.length?await env.DB.prepare('SELECT last_sync_at FROM accounting_bank_automation_state WHERE id=1').first():null;
+    ORDER BY COALESCE(r.settled_at,r.provider_updated_at) DESC,r.revision_id DESC LIMIT ? OFFSET ?`).bind(selectedOrg,selectedOrg,bankLimit+1,(bankPage-1)*bankLimit).all()).results:[];
+  const stamp=selectedOrg?await env.DB.prepare('SELECT last_sync_at FROM accounting_bank_automation_state WHERE id=1').first():null;
   const lastSyncAt=readTime(stamp?.last_sync_at);
-  return {invoices:rows.slice(0,invoiceLimit).map(row=>showQontoInvoice({...JSON.parse(row.data),id:row.id,wg:row.wg},row)),
+  return {invoicePage,bankPage,invoices:rows.slice(0,invoiceLimit).map(row=>showQontoInvoice({...JSON.parse(row.data),id:row.id,wg:row.wg},row)),
     moreInvoices:rows.length>invoiceLimit,moreTransactions:bank.length>bankLimit,
     bank:{lastSyncAt,stale:!lastSyncAt||Date.now()-Date.parse(lastSyncAt)>12*3600000,items:bank.slice(0,bankLimit).map(row=>{
       const raw=JSON.parse(row.raw_json);
@@ -86,9 +86,13 @@ function supplierItem(row,organizationId){
     eInvoice:['zugferd','xrechnung'].includes(row.e_invoice_type)?row.e_invoice_type:null};
 }
 
-async function supplierList(env,value){
+function boundedPage(value){
   need(/^\d{1,4}$/.test(value)&&Number(value)>0,'Ungültige Seite.',400);
-  const page=Number(value),config=await qontoAccess(env);
+  return Number(value);
+}
+
+async function supplierList(env,value){
+  const page=boundedPage(value),config=await qontoAccess(env);
   const query=new URLSearchParams({page:String(page),per_page:'25',sort_by:'updated_at:desc'});
   const data=await qontoJSON(config,'/v2/supplier_invoices?'+query);
   const meta=data?.meta;
@@ -121,7 +125,7 @@ export async function handleQontoOverview(env,request,isOwner){
   need(isOwner,'Nur für den Betreiber vorgesehen.',403);
   need(request.method==='GET','Nur lesender Zugriff vorgesehen.',405);
   need(url.searchParams.get('test')!=='true','Qonto-Finanzdaten gibt es nicht im Testbereich.',409);
-  if(url.pathname===root)return json(await qontoOverview(env));
+  if(url.pathname===root)return json(await qontoOverview(env,{invoicePage:boundedPage(url.searchParams.get('invoicePage')??'1'),bankPage:boundedPage(url.searchParams.get('bankPage')??'1')}));
   if(url.pathname===root+'/supplier-invoices')return supplierList(env,url.searchParams.get('page')??'1');
   const supplier=url.pathname.slice(root.length).match(/^\/supplier-invoices\/([a-f0-9-]+)\/original$/i);
   if(supplier)return supplierOriginal(env,supplier[1]);

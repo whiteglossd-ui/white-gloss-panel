@@ -29,7 +29,7 @@
 ## Qonto-Finanzübersicht (nur lesender Ausbau)
 
 Unter **Finanzen → Qonto-Finanzübersicht** sieht der Betreiber die gespeicherten
-Qonto-Kundenrechnungen am Auftrag und die letzten importierten Kontobewegungen
+Qonto-Kundenrechnungen am Auftrag und die seitenweise angezeigten importierten Kontobewegungen
 der aktuell verbundenen Qonto-Konten. Restbeträge aus Panel-Zahlungen sind
 ausdrücklich als solche gekennzeichnet. Bei einer Abweichung, altem Stand oder
 fehlerhaftem Abruf wird kein Zahlungseingang behauptet. Die Anzeige nennt ihre
