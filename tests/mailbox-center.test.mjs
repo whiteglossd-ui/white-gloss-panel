@@ -171,3 +171,42 @@ test('inline drafts persist on their source message and reject a stale tab witho
   assert.equal((await (await write('',second,randomUUID())).json()).draft,null);
   assert.equal((await (await f.call('/api/mailbox'+suffix)).json()).drafts.length,0);
 });
+
+test('owner can adopt an inbound email and explicitly selected archived photo as exactly one unpaid inquiry',async t=>{
+  const f=await fixture(t),idHeader=randomUUID()+'@example.invalid',from='example-customer@example.invalid';
+  const image=Buffer.concat([Buffer.from([0xff,0xd8,0xff,0xe0]),Buffer.alloc(100,10),Buffer.from([0xff,0xd9])]).toString('base64');
+  const raw=Buffer.from([
+    'From: Testperson <'+from+'>','To: '+owner,'Subject: Anfrage zur Fahrzeugpflege','Message-ID: <'+idHeader+'>',
+    'Date: Sat, 17 Oct 2026 10:00:00 +0200','MIME-Version: 1.0','Content-Type: multipart/mixed; boundary="wgtest"','',
+    '--wgtest','Content-Type: text/plain; charset=utf-8','','Testanfrage mit Fahrzeugfoto. Vertraulicher Originaltext.','',
+    '--wgtest','Content-Type: image/jpeg','Content-Disposition: attachment; filename="Fahrzeug.jpg"','Content-Transfer-Encoding: base64','',image,'',
+    '--wgtest--',''
+  ].join('\r\n'));
+  const opts={synthetic:true,notify:false};
+  const source=await ingestMessage(f.env,raw,{folder:'INBOX',uid:42,uidValidity:'fixture-intake'},opts);
+  const copy=await ingestMessage(f.env,raw,{folder:'Archive',uid:43,uidValidity:'fixture-intake'},opts);
+  const url='/api/mailbox/intake?test=true';
+  const detail=await (await f.call('/api/mailbox/message/'+source.id+'?test=true')).json();
+  assert.equal(detail.intake.orderId,null);assert.equal(detail.attachments.length,1);assert.equal(detail.attachments[0].archived,true);
+  const photoId=detail.attachments[0].id;
+  const data={messageId:source.id,name:'Testname',vehicle:'Test-Golf',desiredDate:'2027-01-21',timeWindow:'vormittags',note:'Nur diese Notiz',photoIds:[photoId],confirmed:true};
+  assert.equal((await f.call('/api/mailbox/intake',data)).status,404);
+  assert.equal((await f.call(url,{...data,confirmed:false})).status,400);
+  const other=await mail(f,{synthetic:true});
+  assert.equal((await f.call(url,{...data,messageId:other.id})).status,409);
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM orders').first()).n,0);
+  const admitted=await f.call(url,data);assert.equal(admitted.status,200,await admitted.clone().text());
+  const result=await admitted.json();assert.match(result.wg,/^TEST-/);assert.equal(result.photoCount,1);
+  const same=await (await f.call(url,data)).json();assert.equal(same.orderId,result.orderId);assert.equal(same.duplicate,true);
+  assert.equal((await f.call(url,{...data,note:'not the same'})).status,409);
+  if(copy.id!==source.id){const again=await (await f.call(url,{...data,messageId:copy.id,photoIds:[]})).json();assert.equal(again.orderId,result.orderId);assert.equal(again.duplicate,true);}
+  const row=await f.env.DB.prepare('SELECT data FROM orders WHERE id=?').bind(result.orderId).first(),stored=JSON.parse(row.data);
+  assert.equal(stored.source.note,'Nur diese Notiz');assert.equal(stored.source.desiredDate,'2027-01-21');assert.equal(stored.appointment,undefined);
+  assert.doesNotMatch(row.data,/Vertraulicher Originaltext/);
+  const gallery=await (await f.call('/api/bookingphotos?id='+result.orderId)).json();
+  assert.deepEqual(gallery.photos.map(p=>p.source),['E-Mail']);
+  const message=await (await f.call('/api/mailbox/message/'+source.id+'?test=true')).json();
+  assert.equal(message.intake.orderId,result.orderId);
+  for(const name of ['orders','customers','vehicles','assets','mail_intake_decisions'])assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM '+name).first()).n,1);
+  for(const name of ['appointments','jobs'])assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM '+name).first()).n,0);
+});
