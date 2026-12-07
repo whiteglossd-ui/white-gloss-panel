@@ -22,6 +22,7 @@
 
 ## Konkrete weitere Verbesserungen
 
-- Für unklare Qonto-Uploads einen lesenden Nachabgleich der Anbieter-Anhangliste ergänzen, bevor ein manueller Wiederholungsversuch angeboten wird.
+- Bei unklarem Qonto-Upload kann der Betreiber am Umsatz „Anhang in Qonto prüfen“ wählen. Das Panel liest nur die Anhangliste dieses Umsatzes und vergleicht Name, Größe und Dateityp. Ein Treffer ist kein Dateinachweis: Das Original muss in Qonto verglichen werden. Diese Prüfung speichert keinen neuen Status, lädt keine Qonto-Datei herunter und löst weder Upload noch Buchung aus. Fehlt der lesende Zugriff, bleibt der Status unverändert; die Rolle oder der Schlüssel wird nicht geändert. [Qonto-Transaktionen und Anhänge](https://docs.qonto.com/guides/use-cases/sync-transactions)
+- Unbezahlte Lieferantenrechnungen sind ein anderer Importweg als Anhänge bereits gebuchter Umsätze. Der [Qonto-Sammelimport](https://docs.qonto.com/guides/use-cases/bulk-upload-supplier-invoices) dokumentiert `supplier_invoice.write` und einzelne Fehler trotz HTTP 200. Der vorhandene Bankzugang mit Login/API-Schlüssel ist kein Nachweis dieser Rechte. Diesen Weg separat mit Freigabe und Kontoabnahme erst als Prüf-Import einrichten; kein Zahlungsaufruf und keine doppelte Übergabe per API und E-Mail.
 - Eine gemeinsame Prüfliste für fehlende Belegdaten, gescheiterte KI-Auslese und unvollständige Bankreferenzen ergänzen, damit die wenigen Ausnahmefälle an einer Stelle abgearbeitet werden können.
 - Den Monatsabschluss um eine gesonderte Kassenbestandszählung mit dokumentierter Differenz erweitern. Die vorhandene Bareinnahmenliste ist noch kein vollständiges steuerliches Kassenbuch.
