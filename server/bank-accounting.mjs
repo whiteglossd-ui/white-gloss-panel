@@ -175,7 +175,8 @@ export async function autoLinkBankDocuments(env,config,candidates){
         SELECT ?,?,?,'OPERATING_EXPENSE',?,?,?,'system'
         WHERE COALESCE((SELECT MAX(version) FROM accounting_bank_classifications WHERE bank_revision_id=?),0)=?
         AND ?=(SELECT MAX(revision_id) FROM accounting_bank_revisions WHERE organization_id=? AND account_iban=? AND provider_id=?)
-        AND NOT EXISTS(SELECT 1 FROM accounting_bank_classifications WHERE document_id=?)`).bind(id,row.revision_id,row.prior_version+1,doc.id,row.prior_note||'Automatisch nach Betrag, Datum und Originalbeleg zugeordnet',at,row.revision_id,row.prior_version,row.revision_id,row.organization_id,row.account_iban,row.provider_id,doc.id),
+        AND NOT EXISTS(SELECT 1 FROM accounting_bank_classifications WHERE document_id=?)
+        AND NOT EXISTS(SELECT 1 FROM qonto_supplier_intake WHERE organization_id=? AND sha256=?)`).bind(id,row.revision_id,row.prior_version+1,doc.id,row.prior_note||'Automatisch nach Betrag, Datum und Originalbeleg zugeordnet',at,row.revision_id,row.prior_version,row.revision_id,row.organization_id,row.account_iban,row.provider_id,doc.id,row.organization_id,doc.sha256),
       env.DB.prepare(`INSERT INTO accounting_bank_events(bank_revision_id,at,actor,action,payload)
         SELECT ?,?,'system','AUTO_MATCHED',? WHERE changes()=1`).bind(row.revision_id,at,JSON.stringify({documentId:doc.id,amountMinor:row.amount_minor})),
       env.DB.prepare(`INSERT INTO accounting_bank_attachment_jobs(id,bank_revision_id,document_id,status,at,detail)
