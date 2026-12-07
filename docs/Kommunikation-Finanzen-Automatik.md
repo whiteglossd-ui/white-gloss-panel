@@ -41,7 +41,9 @@ erst bei Auswahl über einen kurzlebigen Qonto-Link geöffnet, ohne neue lokale
 Belegkopie. Der Testbereich und andere Rollen erhalten keinen Zugriff auf die
 neue Betreiberansicht. Die bisherigen Kanzleirechte bleiben unverändert.
 
-Unzugeordnete Originale und Lieferantenrechnungen sind in diesem ersten
-Ausbau noch direkt in Qonto zu öffnen. Einen zusätzlichen Lieferantenabruf
-erst nach gesonderter Prüfung der Qonto-Berechtigungen ergänzen. Keine
+Die gleiche Ansicht kann auf Betreiberklick Qonto-Lieferantenrechnungen und
+Dokumente zur Prüfung seitenweise lesen, auch ohne zugeordnete Bankbewegung.
+Der Status bleibt Qontos Angabe; bei fehlender Berechtigung gibt es keinen
+ersatzweisen Zahlungsstatus. Die Original- statt Vorschau-ID dient zum Öffnen
+von strukturierten Rechnungen; Freigabe und Konto sind vor Produktivbetrieb zu prüfen. Keine
 Zahlungen, neuen Hintergrundläufe oder Qonto-Schreibaktionen für diese Ansicht.

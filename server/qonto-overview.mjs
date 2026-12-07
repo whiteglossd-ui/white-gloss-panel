@@ -73,6 +73,48 @@ function originalLocation(file){
   return location.protocol==='https:'&&allowed&&!location.username&&!location.password&&!location.port?location:null;
 }
 
+const supplierStatuses=new Set(['to_review','to_pay','to_approve','awaiting_payment','pending','scheduled','paid','archived','rejected','discarded']);
+function supplierItem(row,organizationId){
+  need(uuid(row?.id)&&row.organization_id===organizationId,'Lieferantenbeleg ist nicht eindeutig diesem Qonto-Konto zugeordnet.',502);
+  const total=row.total_amount;
+  return {id:row.id,status:supplierStatuses.has(row.status)?row.status:null,
+    label:text(row.supplier_name||row.issuer_name||row.file_name,160)||'Qonto-Dokument',
+    number:text(row.invoice_number,100),dueDate:day(row.due_date),updatedAt:readTime(row.updated_at),
+    total:typeof total?.value==='string'&&/^-?\d{1,12}(?:\.\d{1,4})?$/.test(total.value)&&/^[A-Z]{3}$/.test(total.currency)?{value:total.value,currency:total.currency}:null,
+    original:uuid(row.attachment_id),matched: Array.isArray(row.matched_transactions)?row.matched_transactions.some(x=>uuid(x?.transaction_id)):null,
+    review:row.has_discrepancies===true||row.has_duplicates===true,
+    eInvoice:['zugferd','xrechnung'].includes(row.e_invoice_type)?row.e_invoice_type:null};
+}
+
+async function supplierList(env,value){
+  need(/^\d{1,4}$/.test(value)&&Number(value)>0,'Ungültige Seite.',400);
+  const page=Number(value),config=await qontoAccess(env);
+  const query=new URLSearchParams({page:String(page),per_page:'25',sort_by:'updated_at:desc'});
+  const data=await qontoJSON(config,'/v2/supplier_invoices?'+query);
+  const meta=data?.meta;
+  need(Array.isArray(data?.supplier_invoices)&&data.supplier_invoices.length<=25&&meta?.current_page===page&&
+    (meta.next_page===null||meta.next_page===page+1),'Qonto-Lieferantenliste ist unvollständig.',502);
+  const items=data.supplier_invoices.map(row=>supplierItem(row,config.qontoOrganizationId));
+  need(new Set(items.map(item=>item.id)).size===items.length,'Qonto-Lieferantenliste enthält doppelte Einträge.',502);
+  return json({page,nextPage:meta.next_page,observedAt:new Date().toISOString(),items});
+}
+
+async function supplierOriginal(env,id){
+  need(uuid(id),'Lieferantenbeleg nicht gefunden.',404);
+  const config=await qontoAccess(env);
+  const {supplier_invoice:invoice}=await qontoJSON(config,'/v2/supplier_invoices/'+id);
+  need(invoice?.id===id&&supplierItem(invoice,config.qontoOrganizationId).original,'Original für diesen Qonto-Beleg nicht verfügbar.',404);
+  const {attachment:file}=await qontoJSON(config,'/v2/attachments/'+invoice.attachment_id);
+  need(file?.id===invoice.attachment_id,'Qonto hat das zugehörige Original nicht bestätigt.',502);
+  return originalResponse(file);
+}
+
+function originalResponse(file){
+  const location=originalLocation(file);
+  need(location,'Das Original bitte direkt in Qonto öffnen.',502);
+  return new Response(null,{status:303,headers:{Location:location.href,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
+}
+
 export async function handleQontoOverview(env,request,isOwner){
   const url=new URL(request.url);
   if(url.pathname!==root&&!url.pathname.startsWith(root+'/'))return null;
@@ -80,6 +122,9 @@ export async function handleQontoOverview(env,request,isOwner){
   need(request.method==='GET','Nur lesender Zugriff vorgesehen.',405);
   need(url.searchParams.get('test')!=='true','Qonto-Finanzdaten gibt es nicht im Testbereich.',409);
   if(url.pathname===root)return json(await qontoOverview(env));
+  if(url.pathname===root+'/supplier-invoices')return supplierList(env,url.searchParams.get('page')??'1');
+  const supplier=url.pathname.slice(root.length).match(/^\/supplier-invoices\/([a-f0-9-]+)\/original$/i);
+  if(supplier)return supplierOriginal(env,supplier[1]);
   const match=url.pathname.slice(root.length).match(/^\/transaction\/(\d{1,15})(?:\/attachment\/([a-f0-9-]+))?$/i);
   need(match,'Funktion nicht gefunden.',404);
   const attachments=await transactionAttachments(env,match[1]);
@@ -87,7 +132,5 @@ export async function handleQontoOverview(env,request,isOwner){
   need(uuid(match[2]),'Beleg nicht gefunden.',404);
   const file=attachments.find(entry=>entry.id===match[2]);
   need(file,'Beleg gehört nicht zu diesem Umsatz.',404);
-  const location=originalLocation(file);
-  need(location,'Das Original bitte direkt in Qonto öffnen.',502);
-  return new Response(null,{status:303,headers:{Location:location.href,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
+  return originalResponse(file);
 }

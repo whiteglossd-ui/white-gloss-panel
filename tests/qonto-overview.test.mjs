@@ -88,3 +88,34 @@ test('finance UI marks old records, fetches provider receipts only when requeste
   assert.equal(root.querySelector('.qonto-receipts a').getAttribute('href'),'/api/'+entry+'/transaction/1/attachment/beleg');
   assert.equal(root.querySelector('.qonto-receipts img'),null);
 });
+
+test('supplier and unassigned Qonto documents are paginated, org-scoped and use original attachment ID',async t=>{
+  const f=await fixture(t),id=randomUUID(),original=randomUUID(),representation=randomUUID();
+  const loc='https://qonto-dev.s3.eu-central-1.amazonaws.com/private/'+original+'?signed=fixture';
+  const base='/api/accounting/qonto-overview/supplier-invoices';
+  let mismatch=false;
+  const row=()=>({id,organization_id:mismatch?randomUUID():f.org,status:'to_review',file_name:'Original.xml',attachment_id:original,display_attachment_id:representation,iban:'do-not-return',e_invoice_type:'xrechnung',total_amount:{value:'125.25',currency:'EUR'},matched_transactions:[]});
+  const real=globalThis.fetch,requests=[];
+  globalThis.fetch=async (url,options)=>{
+    requests.push({url,method:options.method??'GET'});const parsed=new URL(url);
+    if(parsed.pathname==='/v2/supplier_invoices'){
+      assert.equal(parsed.searchParams.get('page'),'2');assert.equal(parsed.searchParams.get('per_page'),'25');
+      return Response.json({supplier_invoices:[row()],meta:{current_page:2,next_page:3}});
+    }
+    if(parsed.pathname==='/v2/supplier_invoices/'+id)return Response.json({supplier_invoice:row()});
+    assert.equal(parsed.pathname,'/v2/attachments/'+original);
+    return Response.json({attachment:{id:original,url:loc}});
+  };t.after(()=>{globalThis.fetch=real;});
+  assert.equal((await f.call(base+'?page=2','customer')).status,403);
+  assert.equal(requests.length,0);
+  const response=await f.call(base+'?page=2');assert.equal(response.status,200);
+  const value=await response.json();assert.equal(value.nextPage,3);assert.equal(value.items[0].original,true);
+  assert.equal(value.items[0].matched,false);assert.equal(value.items[0].eInvoice,'xrechnung');
+  assert.doesNotMatch(JSON.stringify(value),/do-not-return|signed=fixture/);
+  const download=await f.call(base+'/'+id+'/original');
+  assert.equal(download.status,303);assert.equal(download.headers.get('location'),loc);
+  mismatch=true;
+  assert.equal((await f.call(base+'?page=2')).status,502);
+  assert.equal((await f.call(base+'/'+id+'/original')).status,502);
+  assert.ok(requests.every(x=>x.method==='GET'));
+});
