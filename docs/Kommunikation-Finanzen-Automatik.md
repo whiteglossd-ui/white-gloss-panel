@@ -25,3 +25,23 @@
 - Für unklare Qonto-Uploads einen lesenden Nachabgleich der Anbieter-Anhangliste ergänzen, bevor ein manueller Wiederholungsversuch angeboten wird.
 - Eine gemeinsame Prüfliste für fehlende Belegdaten, gescheiterte KI-Auslese und unvollständige Bankreferenzen ergänzen, damit die wenigen Ausnahmefälle an einer Stelle abgearbeitet werden können.
 - Den Monatsabschluss um eine gesonderte Kassenbestandszählung mit dokumentierter Differenz erweitern. Die vorhandene Bareinnahmenliste ist noch kein vollständiges steuerliches Kassenbuch.
+
+## Qonto-Finanzübersicht (nur lesender Ausbau)
+
+Unter **Finanzen → Qonto-Finanzübersicht** sieht der Betreiber die gespeicherten
+Qonto-Kundenrechnungen am Auftrag und die letzten importierten Kontobewegungen
+der aktuell verbundenen Qonto-Konten. Restbeträge aus Panel-Zahlungen sind
+ausdrücklich als solche gekennzeichnet. Bei einer Abweichung, altem Stand oder
+fehlerhaftem Abruf wird kein Zahlungseingang behauptet. Die Anzeige nennt ihre
+Grenzen; sie ist kein vollständiger Kontoauszug.
+
+**Qonto-Belege abrufen** fragt Anhänge eines bekannten Umsatzes lesend ab,
+auch wenn die Originale direkt in Qonto hochgeladen wurden. Das Original wird
+erst bei Auswahl über einen kurzlebigen Qonto-Link geöffnet, ohne neue lokale
+Belegkopie. Der Testbereich und andere Rollen erhalten keinen Zugriff auf die
+neue Betreiberansicht. Die bisherigen Kanzleirechte bleiben unverändert.
+
+Unzugeordnete Originale und Lieferantenrechnungen sind in diesem ersten
+Ausbau noch direkt in Qonto zu öffnen. Einen zusätzlichen Lieferantenabruf
+erst nach gesonderter Prüfung der Qonto-Berechtigungen ergänzen. Keine
+Zahlungen, neuen Hintergrundläufe oder Qonto-Schreibaktionen für diese Ansicht.

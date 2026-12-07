@@ -1,0 +1,93 @@
+import {need, paidCents, text} from '../src/domain.mjs';
+import {qontoAccess,qontoJSON,uuid,validDay} from './qonto.mjs';
+
+const root='/api/accounting/qonto-overview', invoiceLimit=50, bankLimit=24;
+const json=value=>Response.json(value,{headers:{'Cache-Control':'no-store'}});
+const readTime=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))?value:null;
+const day=value=>validDay(value)?value:null;
+const invoiceStatuses=new Set(['draft','unpaid','paid','canceled']);
+
+export function showQontoInvoice(order,check,now=Date.now()){
+  const invoice=order.invoice,status=invoiceStatuses.has(invoice.status)?invoice.status:null;
+  const total=Number.isSafeInteger(invoice.totalCents)&&invoice.totalCents>=0?invoice.totalCents:null;
+  const recorded=paidCents(order),paid=Number.isSafeInteger(recorded)&&recorded>=0?recorded:null, checkedAt=readTime(check?.checked_at);
+  const mismatch=status==='unpaid'&&total!==null&&total>0&&paid!==null&&paid>=total;
+  const open=status==='unpaid'&&total!==null&&paid!==null&&!mismatch?total-paid:status==='paid'?0:null;
+  return {orderId:order.id,wg:order.wg,number:text(invoice.number??order.wg,100),status,checkedAt,
+    checkState:check?.error?'failed':!checkedAt?'unknown':now-Date.parse(checkedAt)>24*3600000?'stale':'checked',
+    dueDate:day(invoice.dueDate),totalCents:total,openCents:open,
+    openSource:open!==null&&status==='unpaid'?'panel-recorded-payments':null,
+    partial:status==='unpaid'&&open!==null&&paid>0,mismatch};
+}
+
+async function orgId(env){
+  const row=await env.DB.prepare("SELECT value FROM settings WHERE key='qontoOrganizationId'").first();
+  const id=row?JSON.parse(row.value):null;
+  return uuid(id)?id:null;
+}
+
+export async function qontoOverview(env){
+  const selectedOrg=await orgId(env);
+  const orderWhere="o.synthetic=0 AND json_extract(o.data,'$.trash.deletedAt') IS NULL AND COALESCE(json_extract(o.data,'$.recordsRestriction.status'),'') NOT IN ('blocked','anonymized') AND NOT EXISTS (SELECT 1 FROM customer_orders l LEFT JOIN customers customer ON customer.id=l.customer_id WHERE l.order_id=o.id AND (customer.id IS NULL OR customer.synthetic!=o.synthetic OR COALESCE(json_extract(customer.data,'$.recordsRestriction.status'),'') IN ('blocked','anonymized') OR EXISTS (SELECT 1 FROM customer_orders other_link JOIN orders other ON other.id=other_link.order_id WHERE other_link.customer_id=l.customer_id AND json_extract(other.data,'$.recordsRestriction.status') IN ('blocked','anonymized')))) AND json_extract(o.data,'$.invoice.provider')='qonto'";
+  const rows=(await env.DB.prepare(`SELECT o.id,o.wg,o.data,c.checked_at,c.error FROM orders o
+    LEFT JOIN invoice_checks c ON c.order_id=o.id WHERE ${orderWhere}
+    ORDER BY CASE json_extract(o.data,'$.invoice.status') WHEN 'unpaid' THEN 0 ELSE 1 END,
+    json_extract(o.data,'$.invoice.dueDate'),o.updated_at DESC LIMIT ?`).bind(invoiceLimit+1).all()).results;
+  const bank=selectedOrg?(await env.DB.prepare(`SELECT r.revision_id,r.status,r.side,r.amount_minor,r.currency,r.label,r.settled_at,r.received_at,r.raw_json,
+    (SELECT status FROM accounting_bank_attachment_jobs WHERE bank_revision_id=r.revision_id ORDER BY at DESC LIMIT 1) upload_state
+    FROM accounting_bank_revisions r WHERE r.organization_id=? AND EXISTS (SELECT 1 FROM settings s,json_each(s.value) a WHERE s.key='qontoAccounts' AND json_extract(a.value,'$.iban')=r.account_iban) AND r.revision_id IN
+      (SELECT MAX(revision_id) FROM accounting_bank_revisions WHERE organization_id=? GROUP BY account_iban,provider_id)
+    ORDER BY COALESCE(r.settled_at,r.provider_updated_at) DESC LIMIT ?`).bind(selectedOrg,selectedOrg,bankLimit+1).all()).results:[];
+  const stamp=selectedOrg&&bank.length?await env.DB.prepare('SELECT last_sync_at FROM accounting_bank_automation_state WHERE id=1').first():null;
+  const lastSyncAt=readTime(stamp?.last_sync_at);
+  return {invoices:rows.slice(0,invoiceLimit).map(row=>showQontoInvoice({...JSON.parse(row.data),id:row.id,wg:row.wg},row)),
+    moreInvoices:rows.length>invoiceLimit,moreTransactions:bank.length>bankLimit,
+    bank:{lastSyncAt,stale:!lastSyncAt||Date.now()-Date.parse(lastSyncAt)>12*3600000,items:bank.slice(0,bankLimit).map(row=>{
+      const raw=JSON.parse(row.raw_json);
+      return {revisionId:row.revision_id,status:row.status,side:row.side,amountCents:row.amount_minor,currency:row.currency,
+        label:text(row.label,150),settledAt:readTime(row.settled_at),observedAt:readTime(row.received_at),
+        cachedAttachmentCount:Array.isArray(raw.attachment_ids)?raw.attachment_ids.filter(uuid).length:null,
+        attachmentRequested:raw.attachment_required===true,uploadState:['PENDING','ACCEPTED','FAILED','UNKNOWN'].includes(row.upload_state)?row.upload_state:null};
+    })}};
+}
+
+async function transactionAttachments(env, revision){
+  need(/^\d{1,15}$/.test(revision),'Umsatz nicht gefunden.',404);
+  const config=await qontoAccess(env);
+  const row=await env.DB.prepare(`SELECT r.provider_id,r.account_iban FROM accounting_bank_revisions r
+    WHERE revision_id=? AND organization_id=? AND revision_id=(SELECT MAX(revision_id) FROM accounting_bank_revisions
+    WHERE organization_id=r.organization_id AND account_iban=r.account_iban AND provider_id=r.provider_id)`).bind(Number(revision),config.qontoOrganizationId).first();
+  need(row&&uuid(row.provider_id)&&config.qontoAccounts?.some(account=>account.iban===row.account_iban),'Umsatz nicht gefunden oder überholt.',404);
+  const {transaction}=await qontoJSON(config,'/v2/transactions/'+row.provider_id+'?includes%5B%5D=attachments');
+  need(transaction?.id===row.provider_id&&Array.isArray(transaction.attachments),'Qonto hat die Belege nicht bestätigt.',502);
+  return [...new Map(transaction.attachments.filter(file=>uuid(file?.id)).map(file=>[file.id,file])).values()];
+}
+
+function originalLocation(file){
+  let location;
+  try{location=new URL(String(file.url??''));}catch{return null;}
+  // Download only from Qonto or the Qonto-owned AWS buckets used in its signed-link documentation.
+  // Never send the Qonto authorization header to the attachment host.
+  const allowed=/(^|\.)qonto\.(?:com|co)$/i.test(location.hostname)||
+    /^(?:qonto|qonto-prod(?:uction)?|qonto-dev)\.s3[.-]eu-central-1\.amazonaws\.com$/i.test(location.hostname);
+  return location.protocol==='https:'&&allowed&&!location.username&&!location.password&&!location.port?location:null;
+}
+
+export async function handleQontoOverview(env,request,isOwner){
+  const url=new URL(request.url);
+  if(url.pathname!==root&&!url.pathname.startsWith(root+'/'))return null;
+  need(isOwner,'Nur für den Betreiber vorgesehen.',403);
+  need(request.method==='GET','Nur lesender Zugriff vorgesehen.',405);
+  need(url.searchParams.get('test')!=='true','Qonto-Finanzdaten gibt es nicht im Testbereich.',409);
+  if(url.pathname===root)return json(await qontoOverview(env));
+  const match=url.pathname.slice(root.length).match(/^\/transaction\/(\d{1,15})(?:\/attachment\/([a-f0-9-]+))?$/i);
+  need(match,'Funktion nicht gefunden.',404);
+  const attachments=await transactionAttachments(env,match[1]);
+  if(!match[2])return json({observedAt:new Date().toISOString(),items:attachments.map(file=>({id:file.id,name:text(file.file_name,180)||'Qonto-Beleg'}))});
+  need(uuid(match[2]),'Beleg nicht gefunden.',404);
+  const file=attachments.find(entry=>entry.id===match[2]);
+  need(file,'Beleg gehört nicht zu diesem Umsatz.',404);
+  const location=originalLocation(file);
+  need(location,'Das Original bitte direkt in Qonto öffnen.',502);
+  return new Response(null,{status:303,headers:{Location:location.href,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
+}
