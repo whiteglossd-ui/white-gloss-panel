@@ -37,6 +37,87 @@ async function command(f,value){
   await settle();
 }
 
+function liveFixture(t,{planResult,onPlan}={}){
+  const f=fixture(t,{planResult,respond:async(url,body)=>{
+    if(url==='/api/ki-assistent')return Response.json({ai:{live:'gemini',speech:false},voice:{ready:false}});
+    if(url.endsWith('/speech'))return Response.json({error:'Provider speech disabled'}, {status:503});
+    if(url.endsWith('/plan')&&onPlan)return Response.json(onPlan(body));
+  }});
+  const win=f.dom.window,sockets=[],spoken=[],recordings=[];
+  win.isSecureContext=true;
+  Object.defineProperty(win.navigator,'mediaDevices',{value:{getUserMedia:async()=>({getTracks:()=>[]})}});
+  win.AudioContext=class{
+    state='running';audioWorklet={addModule:async()=>{}};
+    async resume(){} async close(){this.state='closed';}
+    createMediaStreamSource(){return {connect(){},disconnect(){}};}
+  };
+  win.AudioWorkletNode=class{port={};disconnect(){}};
+  win.WebSocket=class{
+    constructor(){sockets.push(this);}
+    emit(type,text){this.onmessage?.({data:JSON.stringify({type,text})});}
+    close(){this.closed=true;}
+  };
+  win.SpeechSynthesisUtterance=class{constructor(text){this.text=text;}};
+  win.speechSynthesis={cancel(){},speak(turn){spoken.push(turn);}};
+  win.SpeechRecognition=class{
+    start(){recordings.push(this);}
+    abort(){this.onend?.();}
+    dictate(text){this.onresult({resultIndex:0,results:[{0:{transcript:text},isFinal:true}]});this.onend();}
+  };
+  return {...f,sockets,spoken,recordings};
+}
+async function startLive(f){
+  f.handle.open();await settle();
+  f.doc.querySelector('[data-ki-talk]').click();await settle();
+  assert.equal(f.sockets.length,1);
+  f.sockets[0].emit('ready');
+}
+
+test('live captions leave an edited draft and its send control intact',async t=>{
+  const f=liveFixture(t,{planResult:{plan:{action:'email',subject:'Abholung',message:'Der Wagen ist fertig.',reply:'Entwurf bereit.'},candidates:[candidate()]}});
+  await startLive(f);
+  f.sockets[0].emit('command','Entwirf eine Mail an Sabine Müller zur Abholung');await settle();
+  const draft=f.doc.querySelector('[data-ki-message]'),subject=f.doc.querySelector('[data-ki-subject]'),send=f.doc.querySelector('[data-ki-send]');
+  draft.value='Der Wagen ist ab 14 Uhr abholbereit.';
+  subject.value='Abholung ab 14 Uhr';
+  for(const field of [draft,subject])field.dispatchEvent(new f.dom.window.Event('input'));
+  f.spoken.at(-1).onend();await settle();
+  assert.equal(f.sockets.length,2);
+  const socket=f.sockets[1];socket.emit('ready');socket.emit('caption','Ich höre zu.');socket.emit('caption','<b>Gern.</b>');
+  assert.equal(f.doc.querySelector('[data-ki-message]'),draft,'captions must not replace the draft');
+  assert.equal(f.doc.querySelector('[data-ki-send]'),send,'the original control and listener remain');
+  assert.equal(f.doc.querySelector('[data-ki-caption]').textContent,'<b>Gern.</b>');
+  assert.equal(f.doc.querySelector('[data-ki-caption] b'),null);
+  assert.equal(f.calls.filter(c=>c.url==='/api/mailbox/send').length,0);
+  send.click();await settle();
+  const sends=f.calls.filter(c=>c.url==='/api/mailbox/send');
+  assert.equal(sends.length,1);
+  assert.deepEqual(sends[0].body,{requestId:sends[0].body.requestId,to:'sabine@example.invalid',subject:'Abholung ab 14 Uhr',text:'Der Wagen ist ab 14 Uhr abholbereit.',confirmed:true});
+});
+
+test('a live panel clarification accepts a spoken name with the original planner history',async t=>{
+  const first='Bereite eine E-Mail zur Abholung vor',question='An welchen Kunden?',followUp='Sabine Müller';
+  const f=liveFixture(t,{onPlan:({text,history})=>text===followUp&&history?.at(-1)?.answer===question
+    ?{plan:{action:'email',subject:'Abholung',message:'Der Wagen ist fertig.',reply:'Entwurf bereit.'},candidates:[candidate()]}
+    :{plan:{action:'unclear',question},candidates:[]}});
+  await startLive(f);
+  f.sockets[0].emit('command',first);await settle();
+  assert.equal(f.spoken.at(-1).text,question);
+  f.spoken.at(-1).onend();await settle();
+  assert.equal(f.sockets.length,1,'no new live session while the planner is waiting for an answer');
+  assert.equal(f.sockets[0].closed,true);
+  const dictation=f.recordings.at(-1);assert.equal(dictation.continuous,false);
+  dictation.dictate(followUp);await settle();
+  assert.deepEqual(f.calls.filter(c=>c.url.endsWith('/plan')).map(c=>c.body),[
+    {text:first,confirmed:true},
+    {text:followUp,confirmed:true,history:[{user:first,answer:question}]}
+  ]);
+  assert.match(f.doc.querySelector('[data-ki-send]').textContent,/Sabine Müller/);
+  assert.equal(f.calls.filter(c=>c.url==='/api/mailbox/send').length,0,'a name alone grants no permission to send');
+  f.spoken.at(-1).onend();await settle();
+  assert.equal(f.sockets.length,2,'ordinary live conversation can resume once the clarification is resolved');
+});
+
 test('one matching customer: WhatsApp draft is shown and only sent after tapping Senden',async t=>{
   const f=fixture(t,{planResult:{ok:true,plan:{action:'whatsapp',customer:'Müller',subject:'',message:'Hallo Frau Müller, ich hole das Auto um 9 Uhr ab.',view:'',reply:'Entwurf bereit.',question:''},candidates:[candidate()],notice:''}});
   await command(f,'Schreib Frau Müller, ich hole das Auto um 9 Uhr ab');
