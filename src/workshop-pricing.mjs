@@ -59,7 +59,13 @@ export function workshopPriceProposal(source={},priceState={}){
     const knownCity=cities.find(c=>c.slug===key(citySlug)||key(c.name)===key(citySlug));
     const exception=exceptionPlaces.find(c=>c.slug===key(citySlug)||key(c.name)===key(citySlug));
     const workshop=source.workshop??source.workshopLocation??raw.workshop_location??raw.workshop;
-    const reviewPickup=pickedUp&&(!knownCity&&!exception||Boolean(workshop)&&!['horb','horb-am-neckar','horb am neckar'].includes(key(workshop)));
+    const note=source.note??raw.note??'';
+    // Historical website intake persists the chosen Loßburg workshop and
+    // unresolved pickup price as note markers, not structured properties.
+    // Treat that evidence only as a blocker, never as an authorization or price.
+    const needsManualPickup=source.pickupOnRequest===true||snapshot.pickupOnRequest===true||
+      /^Standort: Lo(?:ß|ss)burg\b/im.test(note)||/^Abholung auf Anfrage\b/im.test(note);
+    const reviewPickup=pickedUp&&(needsManualPickup||!knownCity&&!exception||Boolean(workshop)&&!['horb','horb-am-neckar','horb am neckar'].includes(key(workshop)));
     const specialPickup=pickedUp&&!reviewPickup&&exception&&pickupExceptions.packages.includes(pack.id)?pickupExceptions.amountCents:null;
     try{
       quote=catalogQuote({packageId:pack.id,classId:vehicleClass.id,extraIds:knownExtras,delivery:pickedUp&&!reviewPickup?'Abholung':'Kunde bringt',...(pickedUp&&!reviewPickup?{citySlug:knownCity?.slug,pickupKm:distance??exception?.distanceKm}:{})},priceState.prices);

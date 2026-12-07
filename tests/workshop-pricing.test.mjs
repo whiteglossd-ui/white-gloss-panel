@@ -31,7 +31,8 @@ test('known pickup is deterministic, site exceptions precede distance tiers, and
   const regularPickup={...regular,delivery:'Abholung',citySlug:'nagold'};
   assert.equal(workshopPriceProposal(regularPickup).lines.at(-1).amountCents,5000);
   assert.equal(workshopPriceProposal({...regularPickup,citySlug:'sulz-am-neckar'}).lines.at(-1).amountCents,3000);
-  for(const plan of [{...regularPickup,citySlug:'unbekannt',pickupKm:3},{...regularPickup,citySlug:'',pickupKm:3},{...regularPickup,workshop:'lossburg'}]){
+  for(const plan of [{...regularPickup,citySlug:'unbekannt',pickupKm:3},{...regularPickup,citySlug:'',pickupKm:3},{...regularPickup,workshop:'lossburg'},
+    {...regularPickup,note:'Standort: Loßburg (Neueröffnung Mitte Januar 2027)\nKundenwunsch'}, {...regularPickup,note:'Kundenwunsch\nAbholung auf Anfrage – Preis nicht im gespeicherten Gesamtbetrag.'}]){
     const proposal=workshopPriceProposal(plan);
     assert.equal(proposal.lines.at(-1).amountCents,null);
     assert.equal(proposal.totalCents,null);
