@@ -1,0 +1,104 @@
+import {createHash,randomUUID} from 'node:crypto';
+import {AppError,need} from '../src/domain.mjs';
+import {ACCOUNTING_DOCUMENT_VISIBLE} from './accounting.mjs';
+import {qontoAccess,qontoJSON,uuid} from './qonto.mjs';
+
+const MAX_PDF=10*1024*1024;
+const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+const enabled=env=>env.QONTO_SUPPLIER_INTAKE_ENABLED==='true';
+const reply=data=>Response.json(data,{headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+
+export async function qontoSupplierIntakeSchema(env){
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS qonto_supplier_intake(
+    id TEXT PRIMARY KEY,organization_id TEXT NOT NULL,sha256 TEXT NOT NULL,
+    document_id TEXT NOT NULL REFERENCES accounting_documents(id),
+    state TEXT NOT NULL CHECK(state IN ('PENDING','ACCEPTED','REJECTED','UNKNOWN')),
+    supplier_invoice_id TEXT,created_at TEXT NOT NULL,checked_at TEXT,
+    UNIQUE(organization_id,sha256))`).run();
+}
+
+const stateLabel={
+  PENDING:'Übergabe läuft oder wurde unterbrochen. Bitte zuerst in Qonto prüfen.',
+  ACCEPTED:'Lieferantenrechnung in Qonto für die Prüfung erfasst. Keine Zahlung ausgelöst.',
+  REJECTED:'Qonto hat die Übergabe abgelehnt. Bitte Original und Qonto-Zugang prüfen.',
+  UNKNOWN:'Nicht eindeutig bestätigt. Bitte zuerst in Qonto prüfen und nicht erneut hochladen.'
+};
+function stateResult(state){return {status:state,message:stateLabel[state]};}
+
+async function list(env){
+  if(!enabled(env))return reply({enabled:false});
+  const config=await qontoAccess(env);
+  const documents=(await env.DB.prepare(`SELECT d.id,d.sha256 FROM accounting_documents d
+    WHERE d.synthetic=0 AND d.mime='application/pdf' AND d.size BETWEEN 1 AND ?
+    AND ${ACCOUNTING_DOCUMENT_VISIBLE} ORDER BY d.received_at DESC LIMIT 200`).bind(MAX_PDF).all()).results;
+  const stored=(await env.DB.prepare(`SELECT j.sha256,j.state FROM qonto_supplier_intake j
+    WHERE j.organization_id=? AND j.sha256 IN
+    (SELECT d.sha256 FROM accounting_documents d WHERE d.synthetic=0 AND d.mime='application/pdf'
+      AND d.size BETWEEN 1 AND ? AND ${ACCOUNTING_DOCUMENT_VISIBLE} ORDER BY d.received_at DESC LIMIT 200)`).bind(config.qontoOrganizationId,MAX_PDF).all()).results;
+  const states=new Map(stored.map(job=>[job.sha256,job.state]));
+  return reply({enabled:true,documents:documents.map(doc=>({id:doc.id,state:states.get(doc.sha256)??null}))});
+}
+
+async function submit(env,request){
+  need(enabled(env),'Qonto-Lieferantenimport ist nicht aktiviert.',409);
+  need(request.headers.get('origin')===env.PANEL_ORIGIN,'Ungültiger Ursprung.',403);
+  need(request.headers.get('content-type')?.startsWith('application/json'),'JSON-Eingabe erforderlich.',415);
+  const raw=await request.text();need(raw.length<=1500,'Anfrage zu groß.',413);
+  let input;
+  try{input=JSON.parse(raw);}catch{throw new AppError('Ungültige Eingabe.',400);}
+  need(input?.confirmedUnpaid===true&&uuid(input?.documentId),'Bitte den Originalbeleg und die unbezahlte Lieferantenrechnung bestätigen.',400);
+  const document=await env.DB.prepare(`SELECT d.* FROM accounting_documents d
+    WHERE d.id=? AND d.synthetic=0 AND d.mime='application/pdf' AND d.size BETWEEN 1 AND ?
+    AND ${ACCOUNTING_DOCUMENT_VISIBLE}`).bind(input.documentId,MAX_PDF).first();
+  need(document&&/^[a-f0-9]{64}$/.test(document.sha256),'Kein geeignetes echtes PDF vorhanden.',404);
+  const config=await qontoAccess(env),organization=config.qontoOrganizationId;
+  const existing=()=>env.DB.prepare('SELECT state FROM qonto_supplier_intake WHERE organization_id=? AND sha256=?').bind(organization,document.sha256).first();
+  const prior=await existing();
+  if(prior)return reply(stateResult(prior.state));
+  const object=await env.BUCKET.get(document.id),bytes=object&&Buffer.from(object.body);
+  need(bytes&&bytes.length===document.size&&bytes.subarray(0,5).toString()==='%PDF-'&&hash(bytes)===document.sha256,'Originaldatei fehlt oder stimmt nicht mit dem PDF überein.',409);
+  const id=randomUUID();
+  const claim=await env.DB.prepare(`INSERT INTO qonto_supplier_intake(id,organization_id,sha256,document_id,state,created_at)
+    SELECT ?,?,?,?,'PENDING',? WHERE EXISTS(SELECT 1 FROM accounting_documents d
+      WHERE d.id=? AND d.synthetic=0 AND ${ACCOUNTING_DOCUMENT_VISIBLE})
+    AND NOT EXISTS(SELECT 1 FROM accounting_bank_attachment_jobs j
+      JOIN accounting_bank_revisions r ON r.revision_id=j.bank_revision_id
+      JOIN accounting_documents d ON d.id=j.document_id
+      WHERE r.organization_id=? AND d.sha256=?)
+    ON CONFLICT(organization_id,sha256) DO NOTHING`)
+    .bind(id,organization,document.sha256,document.id,new Date().toISOString(),document.id,organization,document.sha256).run();
+  if(!claim.meta.changes){
+    const duplicate=await existing();
+    if(duplicate)return reply(stateResult(duplicate.state));
+    throw new AppError('Beleg bereits für einen Qonto-Umsatz vorgesehen oder inzwischen nicht mehr verfügbar.',409);
+  }
+  let state='UNKNOWN',supplierId=null;
+  try{
+    const form=new FormData();
+    form.append('supplier_invoices[][file]',new Blob([bytes],{type:'application/pdf'}),document.filename.replace(/[\\/\u0000-\u001f\u007f]/g,'_'));
+    form.append('supplier_invoices[][idempotency_key]',id);
+    form.append('skip_attachment_matcher','true');
+    const remote=await qontoJSON(config,'/v2/supplier_invoices/bulk',{method:'POST',body:form,beforeSend:async()=>{
+      const latest=await qontoAccess(env);
+      need(enabled(env)&&latest.qontoOrganizationId===organization&&latest.qontoLogin===config.qontoLogin&&latest.qontoKey===config.qontoKey,
+        'Qonto-Verbindung wurde geändert.',409);
+    }});
+    const rows=remote.supplier_invoices,errors=remote.errors;
+    if(Array.isArray(errors)&&Array.isArray(rows)){
+      if(!errors.length&&rows.length===1&&uuid(rows[0]?.id)&&rows[0].organization_id===organization&&rows[0].status==='to_review'){
+        state='ACCEPTED';supplierId=rows[0].id;
+      }else if(errors.length&&rows.length===0)state='REJECTED';
+    }
+  }catch(error){if([400,401,403,413,415,422].includes(error?.providerStatus))state='REJECTED';}
+  await env.DB.prepare("UPDATE qonto_supplier_intake SET state=?,supplier_invoice_id=?,checked_at=? WHERE id=? AND state='PENDING'")
+    .bind(state,supplierId,new Date().toISOString(),id).run();
+  return reply(stateResult(state));
+}
+
+export async function handleQontoSupplierIntake(env,request,isOwner){
+  need(isOwner,'Nur für den Betreiber vorgesehen.',403);
+  need(new URL(request.url).searchParams.get('test')!=='true','Testbereich hat keinen Zugriff auf Qonto.',403);
+  if(request.method==='GET')return list(env);
+  if(request.method==='POST')return submit(env,request);
+  throw new AppError('Methode nicht unterstützt.',405);
+}

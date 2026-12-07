@@ -176,6 +176,26 @@ test('secretary checks access, reports evidence and respects the document policy
   assert.equal(f.requests.length,0);
 });
 
+test('offer preview keeps existing prices separate from a sourced, incomplete workshop calculation',async t=>{
+  const f=await fixture(t);const {createOrder}=await import('../src/worker.mjs');
+  const {version}=await f.env.DB.prepare('SELECT version FROM service_prices WHERE id=1').first();
+  const saved=await f.call('/api/service-prices',{version,prices:{basis:15000}});
+  assert.equal(saved.status,200,await saved.clone().text());
+  const order=await createOrder(f.env,{name:'Synthetische Anfrage',vehicle:'Golf',packageId:'basis',classId:'kompakt',
+    delivery:'Kunde bringt',amountCents:14900,requestedServices:['Smart Repair']},true);
+  const before=await f.env.DB.prepare('SELECT * FROM orders WHERE id=?').bind(order.id).first();
+  const response=await f.call('/api/ki-assistent/offer-preview?test=true',{orderId:order.id});
+  assert.equal(response.status,200);
+  const {candidates:[candidate],workshop}=await response.json();
+  assert.equal(workshop.version,version+1);
+  assert.equal(candidate.lines[0].amountCents,14900);
+  assert.equal(candidate.priceProposal.lines[0].amountCents,15000);
+  assert.equal(candidate.priceProposal.lines[1].amountCents,null);
+  assert.equal(candidate.priceProposal.totalCents,null);
+  assert.deepEqual(await f.env.DB.prepare('SELECT * FROM orders WHERE id=?').bind(order.id).first(),before);
+  assert.equal(f.requests.length,0);
+});
+
 test('order briefing uses the stored workflow step and isolates the test area',async t=>{
   const f=await fixture(t),id=randomUUID(),at=new Date().toISOString();
   await f.env.DB.prepare('INSERT INTO orders(id,wg,status,data,updated_at,actor,action,synthetic) VALUES(?,?,?,?,?,?,?,1)').bind(id,'TEST-120','Angebot offen','{}',at,'owner','fixture').run();

@@ -1,9 +1,10 @@
+import {whatsappAppointmentHint} from './whatsapp-appointment.mjs';
 // WhatsApp Business Cloud API: signierte Eingänge und manuelle Auftragsübernahme.
 // Keine automatischen Antworten, bestätigten Termine oder KI-Schreibvorgänge.
 import {createHash,createHmac,randomUUID,timingSafeEqual} from 'node:crypto';
 import {protect,unprotect,createOrder,getOrder} from '../src/worker.mjs';
 import {AppError,need,text} from '../src/domain.mjs';
-import {phoneKey} from '../src/customers.mjs';
+import {emailKey,phoneKey} from '../src/customers.mjs';
 import {assistantCredentials,completeAssistant} from './assistant.mjs';
 import {suggestConversationReply} from './compose-ai.mjs';
 import {notifyOwner} from './push.mjs';
@@ -83,6 +84,12 @@ export async function whatsappSchema(env){
     `CREATE TABLE IF NOT EXISTS whatsapp_decisions(
       suggestion_id TEXT PRIMARY KEY REFERENCES whatsapp_suggestions(id),order_id TEXT NOT NULL UNIQUE REFERENCES orders(id),
       request_hash TEXT NOT NULL,created_at TEXT NOT NULL,actor TEXT NOT NULL)`,
+    // Serialize the same transcript even if it was analyzed under different request IDs.
+    `CREATE TRIGGER IF NOT EXISTS whatsapp_one_decision_per_snapshot BEFORE INSERT ON whatsapp_decisions
+      WHEN EXISTS (SELECT 1 FROM whatsapp_suggestions incoming JOIN whatsapp_suggestions prior
+        ON prior.synthetic=incoming.synthetic AND prior.conversation_key=incoming.conversation_key AND prior.source_hash=incoming.source_hash
+        JOIN whatsapp_decisions d ON d.suggestion_id=prior.id WHERE incoming.id=NEW.suggestion_id)
+      BEGIN SELECT RAISE(ABORT,'WhatsApp-Verlauf wurde bereits übernommen'); END`,
     `CREATE TABLE IF NOT EXISTS whatsapp_media_assignments(
       message_id TEXT NOT NULL REFERENCES whatsapp_messages(id),order_id TEXT NOT NULL REFERENCES orders(id),asset_id TEXT NOT NULL,
       created_at TEXT NOT NULL,PRIMARY KEY(message_id,order_id),UNIQUE(order_id,asset_id))`,
@@ -274,7 +281,7 @@ export async function handleWhatsAppWebhook(env,request){
   }
   return response({error:'Methode nicht erlaubt.'},405);
 }
-function messageView(row){return {id:row.id,providerMessageId:row.provider_message_id,direction:'incoming',profileName:row.profile_name,messageType:row.message_type,body:row.body,sentAt:row.sent_at,receivedAt:row.received_at,hasMedia:Boolean(row.media_id),...(row.reaction_to?{reactionTo:row.reaction_to}:{}),receiptEligible:eligibleWhatsAppDocument(row),mediaMime:row.media_mime??'',mediaName:row.media_name??'',assignedOrderId:row.assigned_order_id??null};}
+function messageView(row){return {id:row.id,providerMessageId:row.provider_message_id,direction:'incoming',inboxIncoming:row.inbox_incoming===1,profileName:row.profile_name,messageType:row.message_type,body:row.body,sentAt:row.sent_at,receivedAt:row.received_at,hasMedia:Boolean(row.media_id),...(row.reaction_to?{reactionTo:row.reaction_to}:{}),receiptEligible:eligibleWhatsAppDocument(row),mediaMime:row.media_mime??'',mediaName:row.media_name??'',assignedOrderId:row.assigned_order_id??null};}
 function suggestionView(row){return {id:row.id,conversationKey:row.conversation_key,sourceHash:row.source_hash,model:row.model,result:JSON.parse(row.result_json),createdAt:row.created_at,decisionOrderId:row.order_id??null};}
 export async function whatsappUnreadCount(env,synthetic){
   if(reviewPolicy(env))return 0;
@@ -347,6 +354,13 @@ async function inbox(env,synthetic,conversationKey='',detailOnly=false,focusId=n
     result.messages=result.messages.map(item=>({...item,receiptImport:receiptMap.get(item.id)??null}));
     const selected=result.conversations.find(item=>item.conversationKey===conversationKey);result.receiptSource=await whatsappDocumentSource(env,synthetic,row?.phone_number_id??'',selected.senderPhone);
     const timeline=[...result.messages,...await outgoingReplyViews(env,conversationKey,synthetic)].sort((a,b)=>a.sentAt.localeCompare(b.sentAt)||a.receivedAt.localeCompare(b.receivedAt));
+    const hint=whatsappAppointmentHint(timeline);
+    if(hint){
+      // Check just the start against confirmed slots. No duration is inferred, and this is not Google availability.
+      const collision=await env.DB.prepare(`SELECT 1 FROM appointments a JOIN orders o ON o.id=a.order_id
+        WHERE o.synthetic=? AND a.start<=? AND a.end>? LIMIT 1`).bind(synthetic,hint.start,hint.start).first();
+      result.appointmentHint={...hint,startConflict:Boolean(collision)};
+    }
     result.messages=timeline.slice(-500);
     if(focusId&&timeline.length>500&&!result.messages.some(message=>message.id===focusId)){
       const source=timeline.find(message=>message.id===focusId);
@@ -360,8 +374,12 @@ async function inbox(env,synthetic,conversationKey='',detailOnly=false,focusId=n
       target.reaction=message.body;
       return false;
     });
-    result.suggestions=(await env.DB.prepare('SELECT s.*,d.order_id FROM whatsapp_suggestions s LEFT JOIN whatsapp_decisions d ON d.suggestion_id=s.id WHERE s.synthetic=? AND s.conversation_key=? ORDER BY s.created_at DESC LIMIT 20').bind(synthetic,conversationKey).all()).results.map(suggestionView);
+    result.suggestions=(await env.DB.prepare(`SELECT s.*,COALESCE(d.order_id,(SELECT pd.order_id FROM whatsapp_suggestions p JOIN whatsapp_decisions pd ON pd.suggestion_id=p.id
+      WHERE p.synthetic=s.synthetic AND p.conversation_key=s.conversation_key AND p.source_hash=s.source_hash
+      ORDER BY pd.created_at,pd.order_id LIMIT 1)) AS order_id FROM whatsapp_suggestions s
+      LEFT JOIN whatsapp_decisions d ON d.suggestion_id=s.id WHERE s.synthetic=? AND s.conversation_key=? ORDER BY s.created_at DESC LIMIT 20`).bind(synthetic,conversationKey).all()).results.map(suggestionView);
   }
+  result.messages=result.messages.map(({inboxIncoming:_incoming,...message})=>message);
   result.reply=await replyAvailability(env,row,conversationKey,synthetic,Boolean(policy));
   return result;
 }
@@ -424,18 +442,55 @@ async function applySuggestion(env,input,synthetic){
   const suggestion=await env.DB.prepare('SELECT * FROM whatsapp_suggestions WHERE id=? AND synthetic=?').bind(input.suggestionId,synthetic?1:0).first();need(suggestion,'KI-Vorschlag nicht gefunden.',404);
   const last=await env.DB.prepare('SELECT sender_phone FROM whatsapp_messages WHERE synthetic=? AND conversation_key=? ORDER BY received_at DESC LIMIT 1').bind(synthetic?1:0,suggestion.conversation_key).first();need(last,'WhatsApp-Unterhaltung nicht gefunden.',404);
   const customerId=input.customerId?text(input.customerId,36):null;need(!customerId||UUID.test(customerId),'Kundenzuordnung ist ungültig.');
-  const source=sourceInput(input.source,suggestion,last.sender_phone);if(synthetic){source.name='TEST · '+source.name.slice(0,160);source.email='synthetisch@example.invalid';}
-  const requestHash=hash(JSON.stringify({suggestionId:suggestion.id,customerId,source}));
-  const previous=await env.DB.prepare('SELECT * FROM whatsapp_decisions WHERE suggestion_id=?').bind(suggestion.id).first();
-  if(previous){need(previous.request_hash===requestHash,'Dieser Vorschlag wurde bereits übernommen. Vorhandenen Auftrag öffnen, statt eine zweite Anfrage zu erstellen.',409);return {ok:true,duplicate:true,order:await getOrder(env,previous.order_id)};}
-  const at=new Date().toISOString(),orderId=randomUUID(),decision=env.DB.prepare('INSERT INTO whatsapp_decisions(suggestion_id,order_id,request_hash,created_at,actor) VALUES(?,?,?,?,?)');
-  try{
-    const order=await createOrder(env,source,synthetic,{id:orderId,customerId,action:'WhatsApp-Anfrage manuell übernommen',extra:[decision.bind(suggestion.id,orderId,requestHash,at,'owner')],prepare:base=>({...base,whatsappSuggestionId:suggestion.id})});
-    return {ok:true,order};
-  }catch(error){
-    const existing=await env.DB.prepare('SELECT * FROM whatsapp_decisions WHERE suggestion_id=?').bind(suggestion.id).first();
-    if(existing){need(existing.request_hash===requestHash,'Dieser Vorschlag wurde bereits anderweitig übernommen.',409);return {ok:true,duplicate:true,order:await getOrder(env,existing.order_id)};}throw error;
+  const source=sourceInput(input.source,suggestion,last.sender_phone);if(synthetic){source.name='TEST · '+source.name.slice(0,160);source.email='synthetisch+'+hash(suggestion.conversation_key).slice(0,16)+'@example.invalid';}
+  need(input.photoIds===undefined||Array.isArray(input.photoIds)&&input.photoIds.length<=10&&input.photoIds.every(id=>typeof id==='string'&&UUID.test(id)),'Bitte höchstens zehn gültige Fotos auswählen.');
+  const photoIds=[...new Set(input.photoIds??[])].sort();
+  const requestHash=hash(JSON.stringify({suggestionId:suggestion.id,customerId,source,...(photoIds.length?{photoIds}:{})}));
+  const findDecision=()=>env.DB.prepare(`SELECT d.*,s.id AS matched_suggestion FROM whatsapp_suggestions s
+    JOIN whatsapp_decisions d ON s.id=d.suggestion_id
+    WHERE s.synthetic=? AND s.conversation_key=? AND s.source_hash=?
+    ORDER BY (s.id=?) DESC,d.created_at,d.order_id LIMIT 1`).bind(suggestion.synthetic,suggestion.conversation_key,suggestion.source_hash,suggestion.id).first();
+  const duplicateResult=async previous=>{
+    const same=previous.matched_suggestion===suggestion.id;
+    if(same)need(previous.request_hash===requestHash,'Dieser Vorschlag wurde bereits übernommen. Vorhandenen Auftrag öffnen, statt eine zweite Anfrage zu erstellen.',409);
+    const order=await getOrder(env,previous.order_id);
+    return {ok:true,duplicate:true,order,...(same&&photoIds.length?{photos:await attachIntakePhotos(env,photoIds,order.id,synthetic)}:{})};
+  };
+  const previous=await findDecision();if(previous)return duplicateResult(previous);
+  if(!customerId){
+    const phone=phoneKey(source.phone),email=synthetic?'':emailKey(source.email);
+    const matches=(await env.DB.prepare(`SELECT id FROM customers WHERE synthetic=? AND (
+      (?<>'' AND json_extract(data,'$.phoneKey')=?) OR (?<>'' AND json_extract(data,'$.emailKey')=?)) LIMIT 2`)
+      .bind(suggestion.synthetic,phone,phone,email,email).all()).results;
+    need(matches.length<2,'Mehrere Kundenakten passen. Bitte einen vorhandenen Kunden ausdrücklich auswählen oder die Kontaktdaten prüfen.',409);
   }
+
+  // Only private photos explicitly selected from this exact conversation may be adopted.
+  for(const id of photoIds){
+    const row=await env.DB.prepare(`SELECT m.id FROM whatsapp_messages m
+      WHERE m.id=? AND m.synthetic=? AND m.conversation_key=? AND m.inbox_incoming=1 AND m.message_type='image' AND m.media_id IS NOT NULL
+      AND m.media_mime IN ('image/jpeg','image/png','image/webp')
+      AND NOT EXISTS (SELECT 1 FROM whatsapp_media_assignments a WHERE a.message_id=m.id)
+      AND NOT EXISTS (SELECT 1 FROM whatsapp_document_imports d WHERE d.message_id=m.id AND d.state IN ('pending','processing','imported'))`)
+      .bind(id,suggestion.synthetic,suggestion.conversation_key).first();
+    need(row,'Mindestens ein ausgewähltes Foto ist nicht mehr frei oder gehört zu einer anderen Unterhaltung. Bitte neu auswählen.',409);
+  }
+  const at=new Date().toISOString(),orderId=randomUUID(),decision=env.DB.prepare('INSERT INTO whatsapp_decisions(suggestion_id,order_id,request_hash,created_at,actor) VALUES(?,?,?,?,?)');
+  let order;
+  try{
+    order=await createOrder(env,source,synthetic,{id:orderId,customerId,action:'WhatsApp-Anfrage manuell übernommen',extra:[decision.bind(suggestion.id,orderId,requestHash,at,'owner')],prepare:base=>({...base,whatsappSuggestionId:suggestion.id})});
+  }catch(error){
+    const existing=await findDecision();if(existing)return duplicateResult(existing);throw error;
+  }
+  return {ok:true,order,...(photoIds.length?{photos:await attachIntakePhotos(env,photoIds,order.id,synthetic)}:{})};
+}
+async function attachIntakePhotos(env,photoIds,orderId,synthetic){
+  let attached=0,failed=0;
+  for(const messageId of photoIds){
+    try{await assignMedia(env,{messageId,orderId,confirmed:true},synthetic);attached++;}
+    catch{failed++;}
+  }
+  return {attached,failed};
 }
 const MEDIA_MIME=new Set(['image/jpeg','image/png','image/webp']);
 async function downloadMedia(env,message,config){
@@ -463,6 +518,8 @@ async function assignMedia(env,input,synthetic){
   const order=await env.DB.prepare('SELECT id,status FROM orders WHERE id=? AND synthetic=?').bind(input.orderId,synthetic?1:0).first();need(order,'Auftrag nicht gefunden.',404);
   const previous=await env.DB.prepare('SELECT * FROM whatsapp_media_assignments WHERE message_id=?').bind(message.id).first();
   if(previous){need(previous.order_id===order.id,'Dieses Foto ist bereits einem anderen Auftrag zugeordnet.',409);return {ok:true,duplicate:true,orderId:previous.order_id,assetId:previous.asset_id};}
+  const receipt=await env.DB.prepare("SELECT 1 FROM whatsapp_document_imports WHERE message_id=? AND state IN ('pending','processing','imported')").bind(message.id).first();
+  need(!receipt,'Dieser Anhang ist als Beleg vorgemerkt oder übernommen.',409);
   assertRecordOperation(await getOrder(env,order.id),'bookingphotos');
   const {row,accessToken}=await credentials(env),config={phoneNumberId:row.phone_number_id,graphVersion:row.graph_version,accessToken};
   const downloaded=await downloadMedia(env,message,config),mime=text(downloaded?.mime,100),bytes=downloaded?.bytes;
@@ -474,7 +531,9 @@ async function assignMedia(env,input,synthetic){
     await env.DB.batch([
       env.DB.prepare('INSERT INTO assets VALUES(?,?,?,?,?,?,?)').bind(id,order.id,'booking',mime,sha256,bytes.byteLength,at),
       env.DB.prepare('INSERT INTO booking_photo_sources VALUES(?,?,?,?)').bind(order.id,hash('whatsapp:'+message.media_id),id,name),
-      env.DB.prepare('INSERT INTO whatsapp_media_assignments VALUES(?,?,?,?)').bind(message.id,order.id,id,at),
+      // Reject competing owner actions atomically while allowing historical multiple links to remain readable.
+      env.DB.prepare(`INSERT INTO whatsapp_media_assignments VALUES(
+        CASE WHEN EXISTS (SELECT 1 FROM whatsapp_media_assignments WHERE message_id=?) THEN NULL ELSE ? END,?,?,?)`).bind(message.id,message.id,order.id,id,at),
       env.DB.prepare("INSERT INTO audit(order_id,version,at,actor,action,status) VALUES(?,NULL,?,'owner','WhatsApp-Foto manuell zugeordnet',?)").bind(order.id,at,order.status)
     ]);
   }catch(error){await env.BUCKET.delete(id);const existing=await env.DB.prepare('SELECT * FROM whatsapp_media_assignments WHERE message_id=?').bind(message.id).first();if(existing){need(existing.order_id===order.id,'Dieses Foto ist bereits einem anderen Auftrag zugeordnet.',409);return {ok:true,duplicate:true,orderId:existing.order_id,assetId:existing.asset_id};}throw error;}

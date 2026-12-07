@@ -391,16 +391,28 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     }catch(error){if(mine===session){conversation(false);setStatus(error.message,true);}}
     finally{if(mine===session){busy=false;const run=dialog?.querySelector('[data-ki-run]');if(run)run.disabled=false;}}
   }
-  function showOffer({candidates=[],more=false},synthetic,command){
+  function showOffer({candidates=[],more=false,workshop=null},synthetic,command){
     const root=dialog.querySelector('[data-ki-result]'),money=new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'});
+    const price=amount=>esc(money.format(amount/100));
+    const rate=value=>value.origin==='panel'?'Betreiberpreis':'Katalogbasis';
     root.innerHTML=`<section class="ki-card" aria-label="Interne Angebotsvorschau">
-<h3>Interne Angebotsvorschau</h3><p class="ki-hint">Grundlage sind die vorhandenen Anfragepreise. Kein Angebot wurde gespeichert, freigegeben oder versendet.</p>
+<h3>Interne Angebotsvorschau</h3><p class="ki-hint">Vorhandene Anfragepreise und neue interne Richtwerte bleiben getrennt. Kein Angebot wurde gespeichert, freigegeben oder versendet.</p>
 ${!candidates.length?'<p>Keine passende offene Preisprüfung. Gib die WG-Nummer oder den Kundennamen ein, zum Beispiel „Angebotsentwurf für WG-000321“.</p>':''}
 ${more?'<p>Weitere Treffer sind möglich. Suche bei Bedarf nach WG-Nummer.</p>':''}
 ${candidates.map((candidate,index)=>`<details ${candidates.length===1?'open':''}><summary>${esc([candidate.wg,candidate.name,candidate.vehicle].filter(Boolean).join(' · '))}</summary>
 ${candidate.lines?.length?`<ul>${candidate.lines.map(line=>`<li>${esc(line.title)}: ${line.amountCents===null?'Preis prüfen':esc(money.format(line.amountCents/100))}</li>`).join('')}</ul>`:''}
 ${candidate.priceUnclear?'<p>Einzelpreise sind nicht vollständig aufgeschlüsselt. Bitte in der Preisprüfung klären.</p>':''}
+${candidate.priceProposal?`<h4>Preisvorschlag aus dem Werkstattbuch</h4>
+<ul>${candidate.priceProposal.lines.map(line=>`<li><strong>${esc(line.title)}:</strong> ${line.amountCents===null?'offen':price(line.amountCents)} ${Number.isSafeInteger(line.referenceCents)?' (Katalogrichtwert '+price(line.referenceCents)+')':''}<br><small>${esc(line.reason)}</small></li>`).join('')}</ul>
+<p>${candidate.priceProposal.totalCents===null?(candidate.priceProposal.knownSubtotalCents>0?'Kalkulierter Teil: '+price(candidate.priceProposal.knownSubtotalCents)+'. ':'')+'Kein Gesamtpreis, offene Positionen zuerst klären.':'Interner Richtwert: '+price(candidate.priceProposal.totalCents)+'. Kein Kundenangebot.'}</p>`:''}
 <button type="button" class="smallbtn" data-ki-price="${index}">Preisprüfung öffnen</button></details>`).join('')}
+${workshop?`<details data-ki-workshop><summary>Werkstattbuch · Preisgrundlagen</summary>
+<p>Stand der Katalogbasis: ${esc(workshop.catalogCheckedAt)}${workshop.version===null?'':' · Betreiber-Preisliste Version '+esc(workshop.version)}. Preise unter „Dienstleistungen“ pflegen.</p>
+<h4>Pakete · Grundpreise</h4><ul>${workshop.packages.map(line=>`<li>${esc(line.title)}: ${price(line.amountCents)} · ${rate(line)}</li>`).join('')}</ul>
+<h4>Fahrzeugklassen · Faktoren</h4><ul>${workshop.classes.map(line=>`<li>${esc(line.label)}: ${esc(line.factorPercent)} %</li>`).join('')}</ul>
+<h4>Zusatzleistungen · Grundpreise</h4><ul>${workshop.extras.map(line=>`<li>${esc(line.title)}: ${price(line.amountCents)} · ${rate(line)}${line.inspectionRequired?' · vorher prüfen':''}</li>`).join('')}</ul>
+<h4>Hol- und Bringservice</h4><ul>${workshop.pickup.tiers.map(tier=>`<li>Bis ${esc(tier.maxKm)} km: ${price(tier.amountCents)}</li>`).join('')}<li>${esc(workshop.pickup.includedWith)}: bis ${esc(workshop.pickup.includedThroughKm)} km enthalten. Sonderfälle vor der Freigabe prüfen.</li>${workshop.pickup.exceptions?`<li>Classic / Signature ab Horb: ${price(workshop.pickup.exceptions.amountCents)} in ${esc(workshop.pickup.exceptions.places.join(', '))} (geprüft ${esc(workshop.pickup.exceptions.checkedAt)}).</li>`:''}</ul>
+<h4>Partnerleistungen · nach Anfrage</h4><p>${esc(workshop.partnerServices.join(', '))}. Kein Festpreis ohne Rückmeldung.</p></details>`:''}
 </section>`;
     root.querySelectorAll('[data-ki-price]').forEach(button=>button.addEventListener('click',()=>{
       if(dialog.querySelector('[data-ki-input]').value.trim()!==command){setStatus('Der Befehl wurde geändert. Bitte erneut prüfen.',true);return;}

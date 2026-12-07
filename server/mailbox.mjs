@@ -1,3 +1,4 @@
+import {mailIntakeSchema,mailIntakeView,createMailIntake} from './mail-intake.mjs';
 import {usesMailboxOAuth,oauthCredentials,googleMailboxSettings} from './mailbox-oauth.mjs';
 import {mailOrderSchema,mailOrderTarget,guardMailOrder,mailOrderStatement} from './mail-order-link.mjs';
 // Eigenes IMAP-/SMTP-Postfach. Eingänge werden lesend übernommen; Versand nur
@@ -102,7 +103,7 @@ export async function mailboxSchema(env){
       AND NOT EXISTS(SELECT 1 FROM accounting_events e WHERE e.document_id=d.id AND e.action='NON_FINANCIAL')
       AND (lower(a.filename) LIKE '%auftragsbestaetigung%' OR lower(a.filename) LIKE '%auftragsbestätigung%'
         OR lower(m.subject) LIKE '%auftragsbestaetigung%' OR lower(m.subject) LIKE '%auftragsbestätigung%')`).bind(new Date().toISOString()).run();
-  await mailCenterSchema(env);await mailOrderSchema(env);
+  await mailCenterSchema(env);await mailOrderSchema(env);await mailIntakeSchema(env);
 }
 
 async function bodyJSON(request,maximum=100000){
@@ -395,7 +396,7 @@ async function messageDetail(env,id,synthetic){
   const {row,render}=await effectiveRow(env,await detailRow(env,id,synthetic));
   const attachments=(await env.DB.prepare('SELECT a.*,r.attachment_id restored FROM mail_attachments a LEFT JOIN mail_attachment_restorations r ON r.attachment_id=a.id WHERE a.message_id=? ORDER BY a.filename').bind(id).all()).results.map(item=>({id:item.id,filename:item.filename,mime:item.mime,size:item.size,archived:item.archived===1||Boolean(item.restored),recoverable:item.archived!==1&&!item.restored&&recoverable(item,row),documentId:item.document_id,inline:item.inline===1}));
   const rendered=row.html_body?mailDocument(row.html_body,{images:false}):null;
-  return {inlineReply:await inlineReply(env,id,synthetic),message:{...messageView({...row,attachment_count:attachments.length,receipt_count:attachments.filter(item=>item.documentId).length}),bcc:parse(row.bcc_json),replyTo:parse(row.reply_to_json),textBody:row.text_body,hasHtml:Boolean(row.html_body),htmlBody:rendered?rendered.html:'',blockedImages:rendered?rendered.blockedImages:0,threadable:Boolean(row.message_id_header),restored:Boolean(render&&!render.error&&render.html_body!==null),restoreError:render?.error??null},attachments,crm:await crmLinks(env,row,synthetic),thread:await threadMessages(env,row,synthetic)};
+  return {intake:await mailIntakeView(env,row,synthetic),inlineReply:await inlineReply(env,id,synthetic),message:{...messageView({...row,attachment_count:attachments.length,receipt_count:attachments.filter(item=>item.documentId).length}),bcc:parse(row.bcc_json),replyTo:parse(row.reply_to_json),textBody:row.text_body,hasHtml:Boolean(row.html_body),htmlBody:rendered?rendered.html:'',blockedImages:rendered?rendered.blockedImages:0,threadable:Boolean(row.message_id_header),restored:Boolean(render&&!render.error&&render.html_body!==null),restoreError:render?.error??null},attachments,crm:await crmLinks(env,row,synthetic),thread:await threadMessages(env,row,synthetic)};
 }
 async function messageDocument(env,id,synthetic,images){
   const stored=await env.DB.prepare('SELECT m.html_body,r.html_body render_html FROM mail_messages m LEFT JOIN mail_message_render r ON r.message_id=m.id AND r.error IS NULL WHERE m.id=? AND m.synthetic=?').bind(id,synthetic).first();
@@ -435,6 +436,7 @@ export async function handleMailbox(env,request,isOwner){
   if(request.method==='POST'&&path===ROOT+'/reply-draft')return response(await saveInlineReply(env,await bodyJSON(request,120000),synthetic));
   if(request.method==='POST'&&path===ROOT+'/draft'){const input=await bodyJSON(request,400000);const id=accountIdFor(input.accountId,null);if(id!==null)need(await findAccount(env,id),'Postfach nicht gefunden.',404);return response(await saveDraft(env,{...input,accountId:id},synthetic));}
   if(request.method==='POST'&&path===ROOT+'/draft/delete'){const input=await bodyJSON(request);return response(await deleteDraft(env,text(input.id,36),synthetic));}
+  if(request.method==='POST'&&path===ROOT+'/intake')return response(await createMailIntake(env,await bodyJSON(request),synthetic));
   if(request.method==='POST'&&path===ROOT+'/reply-suggestion')return suggestReply(env,await bodyJSON(request),synthetic);
   if(request.method==='POST'&&path===ROOT+'/settings')return response(await saveAccount(env,await bodyJSON(request,16000)));
   if(request.method==='POST'&&path===ROOT+'/check'){const input=await bodyJSON(request);return response(await checkMailbox(env,input.kind,input.accountId));}
