@@ -103,11 +103,14 @@
 
 /* E-Mail: Liste und Lesebereich in einer gemeinsamen Fläche */
 .cc-mail{display:grid;grid-template-columns:minmax(300px,390px) minmax(0,1fr);flex:1;min-height:0;background:var(--wg-paper);border:1px solid var(--wg-rule);border-radius:var(--cc-radius);overflow:hidden}
-.cc-list{display:flex;flex-direction:column;min-width:0;min-height:0;border-right:1px solid var(--wg-rule)}
+.cc-list{container:mail-list / inline-size;display:flex;flex-direction:column;min-width:0;min-height:0;border-right:1px solid var(--wg-rule)}
 .cc-list-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px 10px}
 .cc-list-head h2{margin:0;font-size:17px;font-weight:600;color:var(--wg-ink);letter-spacing:-.01em}.cc-list-head small{font-size:12px;color:var(--wg-subtle)}
 .cc-toggle{min-height:32px;padding:5px 10px!important;font-size:12px!important;font-weight:500!important}.cc-toggle.active{background:var(--wg-chrome-soft)!important;border-color:var(--line)!important}
 .cc-search{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;padding:0 16px 10px}
+@container mail-list (max-width:24rem){
+  .cc-list .cc-search{grid-template-columns:minmax(0,1fr)}
+}
 .cc-search-icon{position:absolute;left:27px;top:11px;width:15px!important;height:15px!important;color:var(--wg-subtle);pointer-events:none}
 .cc-search input{margin:0!important;height:38px;padding:8px 10px 8px 32px!important;font-size:13px!important}
 .cc-search select{margin:0!important;width:auto;height:38px;padding:6px 8px!important;font-size:12px!important}
