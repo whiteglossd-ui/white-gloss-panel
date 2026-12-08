@@ -1,15 +1,16 @@
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const money=new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'});
 const list=(title,items)=>items?.length?`<div><strong>${title}</strong><ul>${items.map(value=>`<li>${esc(value)}</li>`).join('')}</ul></div>`:'';
-export function requestReviewHTML(data){
+export function requestReviewHTML(data,editedDraft=null){
   const {review,checklist,photos,catalog}=data,pack=catalog.find(item=>item.id===(review?.packageId||checklist.requestedPackage));
+  const draft=editedDraft??(review?.draft||checklist.localDraft);
   return `<p>${checklist.photoCount} gespeicherte Fahrzeugfotos${review?` · ${review.photosAnalyzed} im gespeicherten KI-Lauf ausgewertet`:''}</p>
   ${photos.length?`<div class="photos">${photos.map((id,i)=>`<a href="/api/asset/${encodeURIComponent(id)}" target="_blank" rel="noopener noreferrer"><img loading="lazy" src="/api/asset/${encodeURIComponent(id)}" alt="Fahrzeugfoto ${i+1}"></a>`).join('')}</div>`:''}
   ${list('Fehlende Angaben',Array.from(new Set([...checklist.missing,...(review?.missing??[])])))}
   ${list('Auf den Fotos sichtbar',review?.observations)}${list('Selbst genauer prüfen',review?.uncertainties)}
   ${pack?`<p><strong>${review?.packageId?'KI-Paketvorschlag':'Angefragtes Paket'}:</strong> ${esc(pack.name)} · ab ${esc(money.format(pack.priceCents/100))}. Katalogpreis, kein Angebot.</p>`:''}
   ${review?.reason?`<p>${esc(review.reason)}</p>`:''}
-  ${review?.draft?`<label>Antwortentwurf · nicht gesendet<textarea rows="4" data-review-draft>${esc(review.draft)}</textarea></label><button type="button" class="smallbtn" data-review-copy>Entwurf kopieren</button>`:''}
+  ${(draft||editedDraft!==null)?`<label>Antwortentwurf · nicht gesendet<textarea rows="4" data-review-draft>${esc(draft)}</textarea></label>${review?.draft||editedDraft!==null?'':'<p class="hint">Aus fehlenden Angaben im Panel erstellt. Keine Übertragung an einen KI-Anbieter.</p>'}<button type="button" class="smallbtn" data-review-copy>Entwurf kopieren</button>`:''}
   ${review?`<p class="hint">Stand der KI-Prüfung: ${esc(new Date(review.createdAt).toLocaleString('de-DE',{timeZone:'Europe/Berlin'}))}. Neue Nachrichten und Fotos können eine erneute Prüfung nötig machen.</p>`:''}`;
 }
 export async function mountRequestReview(root,{api,order,synthetic}){
@@ -32,7 +33,16 @@ export async function mountRequestReview(root,{api,order,synthetic}){
       button.disabled=true;status.textContent='KI prüft die Anfrage …';
       try{
         const result=await api(path,{confirmed:form.elements.confirmed.checked,provider:data.provider.id,revision:data.provider.revision});
-        if(root.isConnected){output.innerHTML=requestReviewHTML({...data,review:result.review});status.textContent='Interner Vorschlag gespeichert. Nichts wurde versendet.';form.reset();}
+        if(root.isConnected){
+          const prior=output.querySelector('[data-review-draft]'),edited=prior&&(prior.value!==prior.defaultValue||prior.dataset.reviewEdited==='true')?prior.value:null;
+          output.innerHTML=requestReviewHTML({...data,review:result.review},edited);
+          if(edited!==null){
+            const next=output.querySelector('[data-review-draft]');
+            if(next){next.value=edited;next.dataset.reviewEdited='true';}
+          }
+          status.textContent=edited!==null?'Interner Vorschlag gespeichert. Dein bearbeiteter Entwurf ist erhalten. Nichts wurde versendet.':'Interner Vorschlag gespeichert. Nichts wurde versendet.';
+          form.reset();
+        }
       }catch(error){status.textContent=error.message;}finally{button.disabled=false;}
     });
     output.addEventListener('click',async event=>{
