@@ -22,12 +22,22 @@ function selectedExtras(source){
   const extras=[...new Set([...boundedStrings(source.extras).map(value=>nameForId(value)??value),...extraIds.map(nameForId).filter(Boolean)])];
   return {extras,extraIds};
 }
+const questionText={
+  vehicle:'Welches Fahrzeugmodell möchtest du aufbereiten lassen?',
+  service:'Was möchtest du am Fahrzeug machen lassen?',
+  photos:'Kannst du mir ein paar Fotos von den Stellen schicken, um die es geht? Ein Übersichtsbild und ein bis zwei Nahaufnahmen reichen.'
+};
+function replyDraft(fields){
+  if(!fields.length)return '';
+  const questions=fields.map(field=>questionText[field]);
+  return ['Hallo,','danke für deine Anfrage bei White-Gloss. Damit ich den Aufwand einschätzen kann, hätte ich noch '+(questions.length===1?'eine kurze Frage:':'ein paar kurze Fragen:'),'',...questions,'','Viele Grüße','Lars von White-Gloss'].join('\n');
+}
 export function localRequestReview(source,photoCount){
-  const missing=[],{extras,extraIds}=selectedExtras(source);
-  if(!source.vehicle&&!(source.vehicleMake&&source.vehicleModel))missing.push('Fahrzeugmodell ergänzen');
-  if(!source.note&&!source.package&&!source.packageId&&!source.requestedServices?.length&&!extras.length&&!extraIds.length)missing.push('Gewünschte Leistung klären');
-  if(!photoCount)missing.push('Fahrzeugfotos nachfragen');
-  return {missing,photoCount,requestedPackage:findPackage(source.packageId||source.package)?.id??null};
+  const missing=[],fields=[],{extras,extraIds}=selectedExtras(source);
+  if(!source.vehicle&&!(source.vehicleMake&&source.vehicleModel)){missing.push('Fahrzeugmodell ergänzen');fields.push('vehicle');}
+  if(!source.note&&!source.package&&!source.packageId&&!source.requestedServices?.length&&!extras.length&&!extraIds.length){missing.push('Gewünschte Leistung klären');fields.push('service');}
+  if(!photoCount){missing.push('Fahrzeugfotos nachfragen');fields.push('photos');}
+  return {missing,photoCount,requestedPackage:findPackage(source.packageId||source.package)?.id??null,localDraft:replyDraft(fields)};
 }
 async function photosFor(env,id){
   // Gallery originals require an explicit inquiry stage. Keep older booking/photo uploads without stage metadata.
@@ -103,7 +113,7 @@ export async function handleRequestReview(env,request,isOwner){
       const checklist=localRequestReview(o.source,(await photosFor(env,o.id)).length);
       const review=entry.version===entry.review_version?JSON.parse(entry.result):null;
       items.push({orderId:o.id,wg:o.wg,vehicle:o.source.vehicle||[o.source.vehicleMake,o.source.vehicleModel].filter(Boolean).join(' '),
-        next:checklist.missing[0]??review?.missing?.[0]??(review?'KI-Vorschlag prüfen':'Anfrage und Fotos prüfen'),draftReady:Boolean(review?.draft)});
+        next:checklist.missing[0]??review?.missing?.[0]??(review?'KI-Vorschlag prüfen':'Anfrage und Fotos prüfen'),draftReady:Boolean(review?.draft||checklist.localDraft)});
     }
     return reply({items});
   }
