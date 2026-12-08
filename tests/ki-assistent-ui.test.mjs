@@ -9,7 +9,7 @@ async function settle(){for(let i=0;i<8;i++)await tick();}
 const candidate=(overrides={})=>({key:'c:1',customerId:'1',name:'Sabine Müller',vehicle:'VW Golf',phone:'0170 1234567',orderId:'00000000-0000-4000-8000-000000000001',
   channels:{whatsapp:{conversationKey:'491701234567',allowed:true,reason:'',sourceMessageId:'00000000-0000-4000-8000-0000000000aa',reopen:false},email:{address:'sabine@example.invalid'},portal:{orderId:'00000000-0000-4000-8000-000000000001'}},...overrides});
 
-function fixture(t,{planResult,respond,openTask,openOffer}={}){
+function fixture(t,{planResult,respond,openTask,openOffer,openMailDraft}={}){
   const dom=new JSDOM('<!doctype html><body></body>',{url:'https://panel.example.invalid/'});
   t.after(()=>dom.window.close());
   const proto=dom.window.HTMLDialogElement.prototype;
@@ -29,7 +29,7 @@ function fixture(t,{planResult,respond,openTask,openOffer}={}){
     if(url==='/api/ki-assistent')return reply({ok:true,ai:{ready:true},voice:{ready:false}});
     throw Error('unexpected '+url);
   };
-  const handle=mountKiAssistent({doc:dom.window.document,fetchImpl,openTask,openOffer,toast:message=>toasts.push(message),navigate:hash=>hashes.push(hash)});
+  const handle=mountKiAssistent({doc:dom.window.document,fetchImpl,openTask,openOffer,openMailDraft,toast:message=>toasts.push(message),navigate:hash=>hashes.push(hash)});
   return {dom,doc:dom.window.document,handle,calls,toasts,hashes};
 }
 async function command(f,value){
@@ -369,4 +369,15 @@ test('the owner can set the Dot link without running a Mira command',async t=>{
   assert.equal(link.hidden,false);
   assert.equal(link.href,url);
   assert.deepEqual(f.calls,[{url:'/api/ki-assistent/dot-link',body:{url}}]);
+});
+
+test('Dot Panel pilot opens a synthetic editable mail draft without sending',async t=>{
+  const drafts=[],draft={to:'',subject:'White-Gloss · Dot-Paneltest · '+'a'.repeat(32),text:'Keine Kundendaten.'};
+  const f=fixture(t,{openMailDraft:item=>drafts.push(item),respond:async path=>path.endsWith('/dot-handoff-pilot')?Response.json({draft}):null});
+  f.handle.open();await settle();
+  const button=f.doc.querySelector('[data-dot-pilot]');
+  assert.ok(button);
+  button.click();await settle();
+  assert.deepEqual(drafts,[draft]);
+  assert.deepEqual(f.calls,[{url:'/api/ki-assistent/dot-handoff-pilot',body:{}}]);
 });

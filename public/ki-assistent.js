@@ -204,6 +204,8 @@ ${scope?'':`<section class="ki-body" data-dot-shortcut hidden>
 <form data-dot-form><label>Link zu deinem ChatGPT-Dot<input name="dotUrl" type="url" maxlength="180" inputmode="url" autocomplete="off"></label>
 <button type="submit" class="smallbtn">Dot-Link speichern</button></form></details>
 <p class="ki-hint" data-dot-status role="status">Öffnet einen neuen Tab. Mira übergibt keine Texte oder Auftragsdaten.</p>
+<div class="ki-row"><button type="button" class="smallbtn" data-dot-pilot>Mit fiktivem Auftrag testen</button></div>
+<p class="ki-hint">Erstellt nur einen E-Mail-Entwurf mit einer 15 Minuten gültigen Testreferenz. Kein automatischer Versand.</p>
 </section>`}`;
     doc.body.append(dialog);
     status=dialog.querySelector('[data-ki-status]');
@@ -212,6 +214,16 @@ ${scope?'':`<section class="ki-body" data-dot-shortcut hidden>
       const link=shortcut.querySelector('[data-dot-open]'),settings=shortcut.querySelector('[data-dot-settings]');
       const form=shortcut.querySelector('[data-dot-form]'),input=form.elements.dotUrl;
       const notice=shortcut.querySelector('[data-dot-status]'),button=form.querySelector('button');
+      const pilot=shortcut.querySelector('[data-dot-pilot]');
+      pilot.hidden=typeof openMailDraft!=='function';
+      pilot.addEventListener('click',async ()=>{
+        if(pilot.disabled||pilot.hidden)return;
+        pilot.disabled=true;
+        try{
+          const data=await call('ki-assistent/dot-handoff-pilot',{});
+          if(pilot.isConnected)openMailDraft(data.draft,close);
+        }catch(error){notice.textContent=error.message;}finally{pilot.disabled=false;}
+      });
       const display=value=>{
         const url=typeof value==='string'&&value.startsWith('https://chatgpt.com/dots?id=')?value:'';
         if(url)link.href=url;else link.removeAttribute('href');
