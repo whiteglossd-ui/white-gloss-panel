@@ -17,9 +17,11 @@ function fixture(t,{planResult,respond,openTask,openOffer}={}){
   if(!proto.close)proto.close=function(){this.removeAttribute('open');};
   const calls=[],toasts=[],hashes=[];
   const fetchImpl=async(url,options={})=>{
-    const body=options.body?JSON.parse(options.body):undefined;calls.push({url,body});
+    const body=options.body?JSON.parse(options.body):undefined;
+    if(url!=='/api/ki-assistent/dot-link'||body!==undefined)calls.push({url,body});
     const reply=data=>({ok:true,status:200,json:async()=>data});
     if(respond){const custom=await respond(url,body);if(custom)return custom;}
+    if(url==='/api/ki-assistent/dot-link')return reply({url:body?.url??''});
     if(url==='/api/ki-assistent/plan')return reply(planResult);
     if(url==='/api/whatsapp/reply'||url==='/api/mailbox/send')return reply({ok:true});
     if(url==='/api/chats/open')return reply({id:'00000000-0000-4000-8000-0000000000cc'});
@@ -341,4 +343,30 @@ test('device voice prefers a natural German female voice and respects a saved se
   const standard={voiceURI:'anna',name:'Anna'},natural={voiceURI:'seraphina',name:'Microsoft SeraphinaMultilingualNeural (de-DE)'};
   assert.equal(selectVoice([standard,natural],''),natural);
   assert.equal(selectVoice([standard,natural],'anna'),standard);
+});
+
+test('opening a saved Dot link does not submit or attach a Mira command',async t=>{
+  const url='https://chatgpt.com/dots?id='+'a'.repeat(64)+'~'+'b'.repeat(32);
+  const f=fixture(t,{respond:async path=>path==='/api/ki-assistent/dot-link'?Response.json({url}):null});
+  f.handle.open();await settle();
+  const link=f.doc.querySelector('[data-dot-open]');
+  assert.equal(link?.textContent,'Dot öffnen');
+  assert.equal(link.href,url);
+  assert.equal(link.target,'_blank');
+  assert.equal(link.rel,'noopener noreferrer');
+  assert.equal(f.calls.some(item=>item.body!==undefined),false);
+  assert.ok(f.doc.querySelector('[data-ki-input]'));
+});
+
+test('the owner can set the Dot link without running a Mira command',async t=>{
+  const f=fixture(t),url='https://chatgpt.com/dots?id='+'a'.repeat(64)+'~'+'b'.repeat(32);
+  f.handle.open();await settle();
+  const link=f.doc.querySelector('[data-dot-open]'),form=f.doc.querySelector('[data-dot-form]');
+  assert.equal(link.hidden,true);
+  form.elements.dotUrl.value=url;
+  form.dispatchEvent(new f.dom.window.Event('submit',{cancelable:true}));
+  await settle();
+  assert.equal(link.hidden,false);
+  assert.equal(link.href,url);
+  assert.deepEqual(f.calls,[{url:'/api/ki-assistent/dot-link',body:{url}}]);
 });
