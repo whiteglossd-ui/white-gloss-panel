@@ -283,3 +283,28 @@ test('a populated compatible agent table gains the missing time column without l
   assert.equal((await db.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='agent_requests_created'").first()).name,'agent_requests_created');
 });
 
+
+test('n8n pilot route uses owner session, does not transmit stored orders and does not enqueue jobs',async t=>{
+  let sent;
+  const f=await fixture(t,{
+    WG_N8N_PILOT_ORIGIN:'https://n8n-example.srv0000000.hstgr.cloud',
+    WG_N8N_PILOT_KEY:'test-only-not-a-real-key-12345678',
+    WG_N8N_PILOT_FETCH:(_url,options)=>{
+      sent=JSON.parse(options.body);
+      return Response.json({version:1,caseId:'ceramic',summary:'Keramik ohne konkretes Fahrzeug',missing:['Fahrzeug'],replyDraft:'Welches Fahrzeug möchtest du aufbereiten lassen?'});
+    }
+  });
+  await seed(f.env,1);
+  assert.equal((await (await f.call()).json()).n8nPilotConfigured,true);
+  const route='/api/agent/n8n-pilot';
+  assert.equal((await f.call(route,{caseId:'ceramic'},'customer')).status,403);
+  assert.equal((await f.call(route,{caseId:'ceramic'},'anonymous')).status,401);
+  assert.equal(sent,undefined);
+  const response=await f.call(route,{caseId:'ceramic'});
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).testOnly,true);
+  assert.equal(sent.caseId,'ceramic');
+  assert.equal(sent.inquiry.vehicle,null);
+  assert.doesNotMatch(JSON.stringify(sent),/Name 0|PRIVATE-EMAIL|SECRET/);
+  assert.equal((await f.env.DB.prepare('SELECT count(*) n FROM jobs').first()).n,0);
+});

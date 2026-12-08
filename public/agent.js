@@ -1,11 +1,12 @@
+import {mountN8nPilot} from './agent-n8n.js';
 // Owner UI for read-only Hermes chat and explicitly confirmed accounting drafts.
 const draftCategories={UNCLEAR:'Noch ungeklärt',SERVICE_INCOME:'Dienstleistung',PRIVATE_CONTRIBUTION:'Privateinlage',PRIVATE_WITHDRAWAL:'Privatentnahme',CLEANING_SUPPLIES:'Reiniger und Polituren',RENT:'Miete',OTHER_EXPENSE:'Sonstige Betriebsausgabe',PRIVATE_PAID_EXPENSE:'Privat bezahlte Betriebsausgabe'};
 export async function mountAgent(root,{synthetic=false,fetchImpl=globalThis.fetch}={}){
   if(!root||root.dataset.agentReady)return;
   root.dataset.agentReady='true';
-  root.innerHTML=`<section class="card formsection agent-settings"><h2>Hermes · Betreiber-Chat</h2><p>Nur lesend im Betreiber-Chat: Er liest begrenzte Auftragsdaten. Keine Kundennachrichten, Rechnungen oder Zahlungen werden ausgelöst.</p><p>Deine Nachricht und begrenzte aktuelle Auftragszusammenfassungen (Kundenname, Fahrzeug, Paket, Status, Begutachtungsentwurf mit Prüfstatus, angenommener Angebotsbetrag soweit vorhanden und Termin) werden an die verbundene Hermes-Instanz übertragen. Diese Daten können dort durch den konfigurierten Modellanbieter verarbeitet werden. Mit jeder bestätigten Nachricht wird dieser tatsächliche aktuelle CRM-Snapshot übertragen. Bestätige jede Anfrage einzeln. Keine dauerhafte Speicherung im Browser.</p><p data-agent-status role="status">Verbindung wird geprüft …</p><form><label>Deine Nachricht<textarea name="message" rows="4" maxlength="4000" required disabled autocomplete="off"></textarea></label><label class="check"><input type="checkbox" name="confirmed" required disabled>Ich bestätige die Übertragung dieser einzelnen Nachricht an die verbundene Hermes-Instanz.</label><button type="submit" class="primary" disabled>Nachricht an Hermes senden</button></form><div data-agent-history aria-label="Letzte Hermes-Anfragen"></div><div data-agent-output class="assistant-text-preview" aria-live="polite"></div></section><section class="card formsection agent-settings"><h2>Beleg-Zuordnungsentwürfe</h2><p>Agentenvorschläge ändern keine Zuordnung. Erst deine ausdrückliche Entscheidung speichert einen neuen manuellen Entwurf.</p><div data-agent-drafts></div></section>`;
+  root.innerHTML=`<div data-n8n-pilot></div><section class="card formsection agent-settings"><h2>Hermes · Betreiber-Chat</h2><p>Nur lesend im Betreiber-Chat: Er liest begrenzte Auftragsdaten. Keine Kundennachrichten, Rechnungen oder Zahlungen werden ausgelöst.</p><p>Deine Nachricht und begrenzte aktuelle Auftragszusammenfassungen (Kundenname, Fahrzeug, Paket, Status, Begutachtungsentwurf mit Prüfstatus, angenommener Angebotsbetrag soweit vorhanden und Termin) werden an die verbundene Hermes-Instanz übertragen. Diese Daten können dort durch den konfigurierten Modellanbieter verarbeitet werden. Mit jeder bestätigten Nachricht wird dieser tatsächliche aktuelle CRM-Snapshot übertragen. Bestätige jede Anfrage einzeln. Keine dauerhafte Speicherung im Browser.</p><p data-agent-status role="status">Verbindung wird geprüft …</p><form><label>Deine Nachricht<textarea name="message" rows="4" maxlength="4000" required disabled autocomplete="off"></textarea></label><label class="check"><input type="checkbox" name="confirmed" required disabled>Ich bestätige die Übertragung dieser einzelnen Nachricht an die verbundene Hermes-Instanz.</label><button type="submit" class="primary" disabled>Nachricht an Hermes senden</button></form><div data-agent-history aria-label="Letzte Hermes-Anfragen"></div><div data-agent-output class="assistant-text-preview" aria-live="polite"></div></section><section class="card formsection agent-settings"><h2>Beleg-Zuordnungsentwürfe</h2><p>Agentenvorschläge ändern keine Zuordnung. Erst deine ausdrückliche Entscheidung speichert einen neuen manuellen Entwurf.</p><div data-agent-drafts></div></section>`;
   const form=root.querySelector('form'),input=form.elements.message,consent=form.elements.confirmed,button=form.querySelector('button'),status=root.querySelector('[data-agent-status]');
-  let available=false,draftAvailable=false,busy=false,pending=null;
+  let available=false,draftAvailable=false,n8nConfigured=false,busy=false,pending=null;
   input.addEventListener('input',()=>{consent.checked=false;});
   form.addEventListener('submit',async event=>{
     event.preventDefault();event.stopPropagation();
@@ -36,7 +37,7 @@ export async function mountAgent(root,{synthetic=false,fetchImpl=globalThis.fetc
     const response=await fetchImpl('/api/agent',{credentials:'same-origin',cache:'no-store'});
     const result=await response.json();
     if(!response.ok)throw Error(result.error||'Hermes-Verbindung konnte nicht geprüft werden.');
-    available=!synthetic&&result.configured===true&&result.enabled===true&&result.bridgeConfigured===true&&result.mode==='read-only';draftAvailable=!synthetic&&result.draftEnabled===true;
+    available=!synthetic&&result.configured===true&&result.enabled===true&&result.bridgeConfigured===true&&result.mode==='read-only';draftAvailable=!synthetic&&result.draftEnabled===true;n8nConfigured=result.n8nPilotConfigured===true;
     status.textContent=synthetic?'Im Testbereich ist die Übertragung deaktiviert.':!result.configured?'Hermes ist nicht konfiguriert.':!result.enabled?'Hermes ist deaktiviert.':!available?'Die lesende Hermes-Bridge ist nicht verfügbar.':'Hermes ist für lesende Anfragen bereit.';
   }catch(error){status.textContent=error.message;status.classList.add('error');}
   async function loadHistory(){
@@ -65,6 +66,7 @@ export async function mountAgent(root,{synthetic=false,fetchImpl=globalThis.fetc
     }catch{if(!history.childElementCount)history.textContent='Anfrageverlauf nicht verfügbar. Keine automatische Wiederholung.';}
   }
   input.disabled=consent.disabled=button.disabled=!available;
+  mountN8nPilot(root.querySelector('[data-n8n-pilot]'),{configured:n8nConfigured,fetchImpl});
   await loadHistory();
   async function loadDrafts(){
     const box=root.querySelector('[data-agent-drafts]');if(synthetic){box.textContent='Im Testbereich nicht verfügbar.';return;}
