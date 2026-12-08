@@ -4,6 +4,44 @@ import {browserFixture,origin} from './harness.mjs';
 
 async function openGroup(sidebar,index){const button=sidebar.locator(`[data-nav-group="${index}"]`);if(await button.getAttribute('aria-expanded')!=='true')await button.click();}
 
+test('operator layout adapts while searching, rotating and editing a customer',async t=>{
+  const {page,errors}=await browserFixture(t,{viewport:{width:320,height:568}});
+  await page.goto(origin);
+  await page.locator('#action-center-title').waitFor();
+  await page.locator('#search').fill('Muster');
+  const back=page.getByRole('button',{name:'Auftragssuche schließen'});
+  const field=await page.locator('#search').boundingBox();
+  const button=await back.boundingBox();
+  assert.ok(field.width>=80&&button.x>=field.x+field.width-1);
+  assert.ok(Math.abs(button.y-field.y)<=1&&button.height>=44&&button.width>=44);
+  await back.click();
+  await page.locator('.mobile-dock [data-click="menu"]').click();
+  await page.locator('.sidebar.open').waitFor();
+  await page.setViewportSize({width:844,height:390});
+  await page.waitForFunction(()=>!document.querySelector('.sidebar.open')&&history.state?.wgLayer!=='menu');
+  for(const width of [768,1024,1440,1920]){
+    await page.setViewportSize({width,height:800});
+    const side=await page.locator('.sidebar').boundingBox();
+    const work=await page.locator('.workspace').boundingBox();
+    assert.ok(Math.abs(work.x-side.width)<1&&work.x+work.width<=width+1);
+    const columns=await page.locator('.overview-shell').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length);
+    assert.equal(columns,width>=1440?2:1);
+  }
+  await page.goto(origin+'/#customers');
+  await page.locator('[data-click="newCustomer"]').click();
+  const grid=page.locator('#customerform .grid2').first();
+  for(const width of [1440,760,390,320]){
+    await page.setViewportSize({width,height:800});
+    const geometry=await grid.evaluate(el=>{
+      const [a,b]=[...el.children].map(child=>child.getBoundingClientRect());
+      return {stacked:b.top>=a.bottom,available:el.clientWidth,overflow:el.scrollWidth-el.clientWidth};
+    });
+    assert.equal(geometry.stacked,geometry.available<=496);
+    assert.ok(geometry.overflow<=1);
+  }
+  assert.deepEqual(errors,[]);
+});
+
 for(const viewport of [{width:1366,height:600},{width:1024,height:360}])test(`desktop menu scrolls by wheel and every destination remains reachable at ${viewport.width}x${viewport.height}`,async t=>{
   const f=await browserFixture(t,{viewport}),{page}=f;await page.goto(origin);await page.locator('h1').waitFor();
   const sidebar=page.locator('.sidebar');for(const toggle of await sidebar.locator('[data-nav-group]').all()){if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click();}
@@ -118,12 +156,18 @@ test('overview keeps available tasks and retries a failed financial read',async 
   assert.ok(requests.some(call=>call.path==='/api/overview/work'&&call.method==='GET'&&call.status===200));
 });
 
-for(const width of [1440,390,320])test(`calendar workspace stays precise and usable at ${width}px`,async t=>{
+for(const width of [1440,768,390,320])test(`calendar workspace stays precise and usable at ${width}px`,async t=>{
   const f=await browserFixture(t,{viewport:{width,height:900}}),{page}=f,today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   await f.seedOrder({status:'Termin verbindlich',appointment:{start:today+'T10:00:00.000Z',end:today+'T13:00:00.000Z',duration:180,delivery:'Kunde bringt',location:'Teststraße 1, Horb',confirmation:{at:new Date().toISOString(),mode:'Test'}}});
   await page.goto(origin+'/#calendar');await page.locator('.schedule-event[data-order]').waitFor();
   assert.equal(await page.locator('.schedule-grid .schedule-cell').count(),42);assert.equal(await page.locator(`.schedule-date[data-day="${today}"]`).getAttribute('aria-pressed'),'true');assert.equal(await page.locator('.schedule-day .schedule-detail[data-order]').count(),1);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'calendar causes no horizontal page overflow');
+  if(width===768){
+    const event=page.locator('.schedule-event[data-order]').first();
+    const time=await event.locator('time').boundingBox(),title=await event.locator('span').boundingBox();
+    assert.ok(title.y>=time.y+time.height-1,'narrow calendar cells give the title its own line');
+    assert.ok(await page.locator('.schedule-weekday-short').first().isVisible());
+  }
   if(width<=760){
     // Handy: große Tageszahl, Punkt je Termin, das ganze Feld wählt den Tag, lesbare Tagesliste.
     const controls=await page.locator('.schedule-actions button,.schedule-actions .button').evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return {text:el.textContent.trim(),x:r.x,right:r.right,width:r.width,client:el.clientWidth,scroll:el.scrollWidth};}));

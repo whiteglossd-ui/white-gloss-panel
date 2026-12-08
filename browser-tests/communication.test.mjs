@@ -88,6 +88,7 @@ await f.screenshot('communication-home-'+tag,{fullPage:false});
   const layout=await geometry(page,'[data-mail-reply-all]');t.diagnostic('reply-all geometry '+tag+' '+JSON.stringify(layout));
   assert.ok(layout.reader.sw<=layout.reader.cw+1,'reader content fits its column without horizontal overflow');
   assert.equal(layout.mail.sl,0,'mail panes are not shifted sideways');
+  if(viewport.width>=1000)assert.ok(layout.reader.w>=layout.mail.w*.6,'the message occupies most of the mail workspace');
   await page.locator('[data-mail-reply-all]').click({timeout:10000});const compose=page.locator('#mailbox-compose');await compose.waitFor();
   assert.equal(await compose.locator('[name="cc"]').inputValue(),'partner@example.invalid');
   const box=await compose.boundingBox();assert.ok(box.x>=0&&box.y>=0&&box.x+box.width<=viewport.width+1&&box.y+box.height<=viewport.height+1,'editor fits the viewport');
