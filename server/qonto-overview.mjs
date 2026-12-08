@@ -1,4 +1,5 @@
 import {need, paidCents, text} from '../src/domain.mjs';
+import {receiptFolders} from './receipt-intake.mjs';
 import {qontoAccess,qontoJSON,uuid,validDay} from './qonto.mjs';
 
 const root='/api/accounting/qonto-overview', invoiceLimit=50, bankLimit=24;
@@ -74,13 +75,20 @@ function originalLocation(file){
 }
 
 const supplierStatuses=new Set(['to_review','to_pay','to_approve','awaiting_payment','pending','scheduled','paid','archived','rejected','discarded']);
+const isoMoney=amount=>typeof amount?.value==='string'&&/^-?\d{1,12}(?:\.\d{1,4})?$/.test(amount.value)&&/^[A-Z]{3}$/.test(amount.currency)?{value:amount.value,currency:amount.currency}:null;
+const fridayStatuses=['to_review','to_pay','to_approve','awaiting_payment','pending','scheduled'];
+const berlinDay=now=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
+export function fridayTaskDates(now=new Date()){
+  const today=berlinDay(now),midday=new Date(today+'T12:00:00Z'),days=(5-midday.getUTCDay()+7)%7;
+  midday.setUTCDate(midday.getUTCDate()+days);
+  return {today,friday:midday.toISOString().slice(0,10)};
+}
 function supplierItem(row,organizationId){
   need(uuid(row?.id)&&row.organization_id===organizationId,'Lieferantenbeleg ist nicht eindeutig diesem Qonto-Konto zugeordnet.',502);
-  const total=row.total_amount;
   return {id:row.id,status:supplierStatuses.has(row.status)?row.status:null,
     label:text(row.supplier_name||row.issuer_name||row.file_name,160)||'Qonto-Dokument',
     number:text(row.invoice_number,100),dueDate:day(row.due_date),updatedAt:readTime(row.updated_at),
-    total:typeof total?.value==='string'&&/^-?\d{1,12}(?:\.\d{1,4})?$/.test(total.value)&&/^[A-Z]{3}$/.test(total.currency)?{value:total.value,currency:total.currency}:null,
+    total:isoMoney(row.total_amount),
     original:uuid(row.attachment_id),matched: Array.isArray(row.matched_transactions)?row.matched_transactions.some(x=>uuid(x?.transaction_id)):null,
     review:row.has_discrepancies===true||row.has_duplicates===true,
     eInvoice:['zugferd','xrechnung'].includes(row.e_invoice_type)?row.e_invoice_type:null};
@@ -91,16 +99,26 @@ function boundedPage(value){
   return Number(value);
 }
 
-async function supplierList(env,value){
+async function supplierList(env,value,{friday=false}={}){
   const page=boundedPage(value),config=await qontoAccess(env);
   const query=new URLSearchParams({page:String(page),per_page:'25',sort_by:'updated_at:desc'});
+  if(friday)for(const status of fridayStatuses)query.append('filter[status][]',status);
   const data=await qontoJSON(config,'/v2/supplier_invoices?'+query);
   const meta=data?.meta;
   need(Array.isArray(data?.supplier_invoices)&&data.supplier_invoices.length<=25&&meta?.current_page===page&&
     (meta.next_page===null||meta.next_page===page+1),'Qonto-Lieferantenliste ist unvollständig.',502);
-  const items=data.supplier_invoices.map(row=>supplierItem(row,config.qontoOrganizationId));
+  const items=data.supplier_invoices.map(row=>{
+    const item=supplierItem(row,config.qontoOrganizationId);
+    if(!friday)return item;
+    // A total is not an outstanding balance. Show only Qonto's payable value.
+    const payable=isoMoney(row.payable_amount);
+    const payableConfirmed=payable&&Number(payable.value)>0;
+    const action=item.review||item.matched!==false||row.is_credit_note!==false||!payableConfirmed||item.status==='to_review'||!item.status?'review':
+      item.status==='to_pay'?'open':item.status==='to_approve'?'approval':'pending';
+    return {id:item.id,status:item.status,label:item.label,number:item.number,dueDate:item.dueDate,payable,action,original:item.original};
+  });
   need(new Set(items.map(item=>item.id)).size===items.length,'Qonto-Lieferantenliste enthält doppelte Einträge.',502);
-  return json({page,nextPage:meta.next_page,observedAt:new Date().toISOString(),items});
+  return json({page,nextPage:meta.next_page,observedAt:new Date().toISOString(),items:friday?items.filter(item=>item.status===null||fridayStatuses.includes(item.status)):items});
 }
 
 async function supplierOriginal(env,id){
@@ -126,6 +144,11 @@ export async function handleQontoOverview(env,request,isOwner){
   need(request.method==='GET','Nur lesender Zugriff vorgesehen.',405);
   need(url.searchParams.get('test')!=='true','Qonto-Finanzdaten gibt es nicht im Testbereich.',409);
   if(url.pathname===root)return json(await qontoOverview(env,{invoicePage:boundedPage(url.searchParams.get('invoicePage')??'1'),bankPage:boundedPage(url.searchParams.get('bankPage')??'1')}));
+  if(url.pathname===root+'/friday'){
+    const now=new Date();
+    return json({...fridayTaskDates(now),receipts:await receiptFolders(env,+now),observedAt:now.toISOString()});
+  }
+  if(url.pathname===root+'/friday/suppliers')return supplierList(env,url.searchParams.get('page')??'1',{friday:true});
   if(url.pathname===root+'/supplier-invoices')return supplierList(env,url.searchParams.get('page')??'1');
   const supplier=url.pathname.slice(root.length).match(/^\/supplier-invoices\/([a-f0-9-]+)\/original$/i);
   if(supplier)return supplierOriginal(env,supplier[1]);
