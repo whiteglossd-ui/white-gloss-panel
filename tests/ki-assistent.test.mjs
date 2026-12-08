@@ -286,3 +286,11 @@ test('Dot handoff pilot creates an opaque email draft and reads only an invented
   assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM mail_deliveries').first()).n,0);
   assert.deepEqual(f.requests,[]);
 });
+
+test('real Dot handoff starts disabled and settings cannot be changed by customers or the test area',async t=>{
+  const f=await fixture(t),route='/api/ki-assistent/dot-order-handoff';
+  assert.deepEqual(await (await f.call(route)).json(),{enabled:false,senderEmail:'',recipient:'',senders:[]});
+  assert.equal((await f.call(route,{mode:'configure',enabled:true,senderId:1,recipient:'work@example.invalid',confirmed:true},{role:'customer'})).status,403);
+  assert.equal((await f.call(route+'?test=true',{mode:'configure',enabled:false,confirmed:true})).status,409);
+  assert.equal((await f.call(route,{mode:'send',orderId:randomUUID(),version:1,confirmed:true})).status,409);
+});

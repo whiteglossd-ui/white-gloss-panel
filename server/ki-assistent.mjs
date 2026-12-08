@@ -13,6 +13,8 @@ import {recordOperationIssue} from '../src/record-compat.mjs';
 import {assistantCredentials,completeAssistant} from './assistant.mjs';
 import {replyAvailability} from './whatsapp-replies.mjs';
 import {makeDotHandoffPilotDraft} from './dot-handoff-pilot.mjs';
+import {orderHandoffSchema,orderHandoffSettings,enableOrderHandoffs,disableOrderHandoffs,issueOrderHandoff} from './dot-order-handoff.mjs';
+import {sendDotOrderSignal} from './mailbox.mjs';
 
 const ROOT='/api/ki-assistent';
 const MISTRAL='https://api.mistral.ai/v1';
@@ -61,6 +63,7 @@ async function bodyJSON(request,max=20000){
 }
 
 export async function kiAssistentSchema(env){
+  await orderHandoffSchema(env);
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS ki_chat_voice_consent(id INTEGER PRIMARY KEY CHECK(id=1),approved INTEGER NOT NULL DEFAULT 0)").run();
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS ki_voice_settings(
     id INTEGER PRIMARY KEY CHECK(id=1),api_key TEXT NOT NULL,model TEXT NOT NULL,
@@ -274,6 +277,24 @@ export async function handleKiAssistent(env,request,isOwner){
   need(isOwner,'Nur für den Betreiber vorgesehen.',403);
   const synthetic=url.searchParams.get('test')==='true';
   if(request.method==='GET'&&path===ROOT)return response(await kiAssistentStatus(env));
+  if(path===ROOT+'/dot-order-handoff'){
+    need(!synthetic,'Die Übergabe echter Aufträge ist im Testbereich nicht verfügbar.',409);
+    if(request.method==='GET'){
+      const cfg=await orderHandoffSettings(env);
+      const senders=(await env.DB.prepare('SELECT id,email FROM mailbox_accounts WHERE smtp_verified_at IS NOT NULL ORDER BY id').all()).results;
+      return response({enabled:!!cfg,senderEmail:cfg?.senderEmail??'',recipient:cfg?.recipient??'',senders});
+    }
+    need(request.method==='POST','Methode nicht erlaubt.',405);
+    const input=await bodyJSON(request,1200);
+    need(input.confirmed===true,'Bitte die Übergabe ausdrücklich bestätigen.',400);
+    if(input.mode==='configure'){
+      need(typeof input.enabled==='boolean'&&Object.keys(input).every(k=>['mode','enabled','senderId','recipient','confirmed'].includes(k)),'Ungültige Einstellungen.');
+      if(input.enabled)await enableOrderHandoffs(env,input);else await disableOrderHandoffs(env);
+      return response({enabled:input.enabled});
+    }
+    need(input.mode==='send'&&Object.keys(input).every(k=>['mode','orderId','version','confirmed'].includes(k)),'Ungültige Anfrage.');
+    return response(await issueOrderHandoff(env,input,signal=>sendDotOrderSignal(env,signal)));
+  }
   if(path===ROOT+'/dot-handoff-pilot'){
     need(request.method==='POST','Methode nicht erlaubt.',405);
     need(!synthetic,'Der interne Mailentwurf ist nur im Betreiberbereich verfügbar.',409);
