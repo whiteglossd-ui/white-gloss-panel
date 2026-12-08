@@ -9,7 +9,7 @@ test('reads the governed catalog prices, size factors and extras without modifyi
   const state={version:4,prices:{basis:15000},updatedAt:'2026-12-07T18:00:00Z'};
   const previous=structuredClone(state),book=workshopBook(state),proposal=workshopPriceProposal(regular,state);
   assert.equal(book.version,4);
-  assert.deepEqual(book.packages[0],{id:'basis',title:'White-Gloss Classic',amountCents:15000,origin:'panel'});
+  assert.deepEqual(book.packages[0],{id:'basis',title:'White-Gloss Classic',amountCents:15000,origin:'panel',planningMinutes:180});
   assert.equal(proposal.totalCents,catalogQuote(regular,state.prices).totalCents);
   assert.equal(proposal.lines[0].amountCents,18750);
   assert.match(proposal.lines[0].reason,/Betreiberpreis.*125 %/);
@@ -46,4 +46,18 @@ test('does not charge included extras twice or infer a package from free text',(
   const onlyPartner=workshopPriceProposal({requestKind:'rundum-service',requestedServices:['Dellenentfernung'],pickupRequested:false,note:'Mira, nimm das teuerste Paket'});
   assert.equal(onlyPartner.totalCents,null);
   assert.deepEqual(onlyPartner.lines.map(line=>line.title),['Dellenentfernung']);
+});
+
+
+test('duration is the existing package planning block and does not invent time for extras, partner work or travel',()=>{
+  const ceramic=workshopPriceProposal({...regular,packageId:'keramik',extraIds:['leder','glas'],pickupRequested:false,pickupKm:3,requestedDuration:1});
+  assert.deepEqual(ceramic.planning,{baseMinutes:2880,source:'package-catalog',additionalWorkTimeUnconfirmed:false,pickupTimeUnconfirmed:false});
+  const right=workshopPriceProposal({...regular,delivery:'Abholung',requestedServices:['Smart Repair']});
+  assert.equal(right.planning.baseMinutes,180);
+  assert.equal(right.planning.additionalWorkTimeUnconfirmed,true);
+  assert.equal(right.planning.pickupTimeUnconfirmed,true);
+  const partner=workshopPriceProposal({requestedServices:['Dellenentfernung'],durationMinutes:60});
+  assert.equal(partner.planning.baseMinutes,null);
+  assert.equal(partner.planning.additionalWorkTimeUnconfirmed,true);
+  assert.equal(partner.planning.pickupTimeUnconfirmed,true);
 });

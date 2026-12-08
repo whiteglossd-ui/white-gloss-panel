@@ -1,4 +1,4 @@
-import {catalogCheckedAt, catalogPrice, catalogQuote, cities, extraIncluded, extras, findPackage, packages, pickupPricing, vehicleClasses} from './catalog.mjs';
+import {catalogCheckedAt, catalogPrice, catalogQuote, cities, extraIncluded, extras, findPackage, packageMinutes, packages, pickupPricing, vehicleClasses} from './catalog.mjs';
 
 // Published Horb pickup exceptions, verified on 2026-12-07 at
 // https://white-gloss.de/abholservice. Do not apply these to another workshop.
@@ -9,13 +9,14 @@ const exceptionPlaces=[
 ];
 const pickupExceptions={packages:['basis','premium'],amountCents:3000,places:exceptionPlaces.map(x=>x.name),source:'https://white-gloss.de/abholservice',checkedAt:'2026-12-07'};
 const key=value=>typeof value==='string'?value.trim().toLocaleLowerCase('de'):'';
+const planningMinutes=pack=>pack&&Object.hasOwn(packageMinutes,pack.id)&&Number.isSafeInteger(packageMinutes[pack.id])&&packageMinutes[pack.id]>0?packageMinutes[pack.id]:null;
 
 // The price editor remains the only writer. A default is the repository's
 // checked baseline, not a new verification of currently published prices.
 export function workshopBook({prices={},version=null,updatedAt=null}={}){
   const entry=item=>({id:item.id,title:item.name,amountCents:catalogPrice(item,prices),origin:Object.hasOwn(prices,item.id)?'panel':'baseline'});
   return {catalogCheckedAt,version,updatedAt,
-    packages:packages.map(entry),
+    packages:packages.map(item=>({...entry(item),planningMinutes:planningMinutes(item)})),
     classes:vehicleClasses.map(({id,label,factorPercent})=>({id,label,factorPercent})),
     extras:extras.filter(item=>item.requestable&&!item.retired).map(item=>({...entry(item),inspectionRequired:item.inspect})),
     pickup:{tiers:pickupPricing.tiers.map(({maxKm,amountCents})=>({maxKm,amountCents})),includedWith:findPackage(pickupPricing.freeWithPackageId)?.name,includedThroughKm:pickupPricing.freeUpToKm,exceptions:pickupExceptions},
@@ -95,5 +96,11 @@ export function workshopPriceProposal(source={},priceState={}){
   if(!hasDelivery)lines.push(unknown('Übergabe','Selbstanlieferung oder Abholung klären.'));
   const ready=Boolean(quote)&&lines.every(line=>line.amountCents!==null);
   const knownSubtotalCents=lines.reduce((sum,line)=>sum+(line.amountCents??0),0);
-  return {lines,knownSubtotalCents,totalCents:ready?knownSubtotalCents:null};
+  // Catalog duration equals the existing appointment form's planning block.
+  // Never reuse client-submitted duration or infer timing for partner services.
+  const baseMinutes=planningMinutes(pack),planning={baseMinutes,source:baseMinutes===null?null:'package-catalog',
+    additionalWorkTimeUnconfirmed:requested.some(name=>!(name==='Fahrzeugaufbereitung'&&pack))||
+      selectedExtras.some(name=>{const extra=extras.find(item=>item.id===name||item.name===name);return !pack||!extra||!extraIncluded(pack.id,extra.id);}),
+    pickupTimeUnconfirmed:pickedUp||!hasDelivery};
+  return {lines,knownSubtotalCents,totalCents:ready?knownSubtotalCents:null,planning};
 }
