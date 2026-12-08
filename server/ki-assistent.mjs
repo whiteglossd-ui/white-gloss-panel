@@ -273,6 +273,21 @@ export async function handleKiAssistent(env,request,isOwner){
   need(isOwner,'Nur für den Betreiber vorgesehen.',403);
   const synthetic=url.searchParams.get('test')==='true';
   if(request.method==='GET'&&path===ROOT)return response(await kiAssistentStatus(env));
+  if(path===ROOT+'/dot-link'){
+    need(!synthetic,'Der Dot-Link ist nur im Livebereich verfügbar.',409);
+    if(request.method==='GET'){
+      const row=await env.DB.prepare("SELECT value FROM settings WHERE key='personalDotUrl'").first();
+      return response({url:row?JSON.parse(row.value):''});
+    }
+    need(request.method==='POST','Methode nicht erlaubt.',405);
+    const input=await bodyJSON(request,1200);
+    const link=typeof input.url==='string'?input.url.trim():null;
+    need(link!==null&&(link===''||/^https:\/\/chatgpt\.com\/dots\?id=[0-9a-f]{64}(?:~|%7[eE])[0-9a-f]{32}$/u.test(link)),
+      'Bitte einen direkten ChatGPT-Dot-Link ohne weitere Parameter einfügen.',400);
+    const canonical=link.replace(/%7e/iu,'~');
+    await env.DB.prepare("INSERT INTO settings(key,value) VALUES('personalDotUrl',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(canonical)).run();
+    return response({url:canonical});
+  }
   if(path===ROOT+'/connections'&&['GET','POST'].includes(request.method)){
     const live=request.method==='POST';
     if(live){await bodyJSON(request,2000);need(!synthetic,'Live-Prüfung ist im Testbereich deaktiviert.',409);}

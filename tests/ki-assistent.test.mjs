@@ -245,3 +245,19 @@ test('Mira uses the verified provider for German speech and isolates the trainin
   await f.env.DB.prepare('UPDATE assistant_settings SET data_approved=0 WHERE id=1').run();
   assert.equal((await f.call('/api/ki-assistent/speech?test=true',data)).status,409);assert.equal(requests.length,2);
 });
+
+test('Dot shortcut is stored for the owner and accepts only a direct ChatGPT Dot link',async t=>{
+  const f=await fixture(t),route='/api/ki-assistent/dot-link';
+  const id='a'.repeat(64)+'~'+'b'.repeat(32),url='https://chatgpt.com/dots?id='+id;
+  assert.deepEqual(await (await f.call(route)).json(),{url:''});
+  for(const bad of ['https://chatgpt.com.evil.invalid/dots?id='+id,url+'&text=private',url+'#private','https://bad@chatgpt.com/dots?id='+id]){
+    assert.equal((await f.call(route,{url:bad})).status,400);
+  }
+  assert.equal((await f.call(route,{url},{headers:{origin:'https://other.invalid'}})).status,403);
+  assert.equal((await f.call(route,{url},{role:'customer'})).status,403);
+  assert.equal((await f.call(route+'?test=true',{url})).status,409);
+  assert.equal((await f.call(route,{url})).status,200);
+  assert.deepEqual(await (await f.call(route)).json(),{url});
+  assert.equal((await f.call(route,undefined,{role:'customer'})).status,403);
+  assert.equal(f.requests.length,0);
+});

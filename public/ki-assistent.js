@@ -197,9 +197,38 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
 
 <p class="ki-status" data-ki-status role="status" aria-live="polite"></p>
 <div><p class="ki-caption" data-ki-caption aria-live="polite" aria-atomic="true"></p><div data-ki-result></div></div>
-</form>`;
+</form>
+${scope?'':`<section class="ki-body" data-dot-shortcut hidden>
+<div class="ki-row"><a class="smallbtn" data-dot-open target="_blank" rel="noopener noreferrer" hidden>Dot öffnen</a></div>
+<details data-dot-settings><summary>Dot-Link einrichten oder ändern</summary>
+<form data-dot-form><label>Link zu deinem ChatGPT-Dot<input name="dotUrl" type="url" maxlength="180" inputmode="url" autocomplete="off"></label>
+<button type="submit" class="smallbtn">Dot-Link speichern</button></form></details>
+<p class="ki-hint" data-dot-status role="status">Öffnet einen neuen Tab. Mira übergibt keine Texte oder Auftragsdaten.</p>
+</section>`}`;
     doc.body.append(dialog);
     status=dialog.querySelector('[data-ki-status]');
+    const shortcut=dialog.querySelector('[data-dot-shortcut]');
+    if(shortcut){
+      const link=shortcut.querySelector('[data-dot-open]'),settings=shortcut.querySelector('[data-dot-settings]');
+      const form=shortcut.querySelector('[data-dot-form]'),input=form.elements.dotUrl;
+      const notice=shortcut.querySelector('[data-dot-status]'),button=form.querySelector('button');
+      const display=value=>{
+        const url=typeof value==='string'&&value.startsWith('https://chatgpt.com/dots?id=')?value:'';
+        if(url)link.href=url;else link.removeAttribute('href');
+        input.value=url;link.hidden=!url;shortcut.hidden=false;
+      };
+      void call('ki-assistent/dot-link').then(data=>display(data.url)).catch(()=>{});
+      form.addEventListener('submit',async event=>{
+        event.preventDefault();
+        if(button.disabled)return;
+        button.disabled=true;
+        try{
+          const data=await call('ki-assistent/dot-link',{url:input.value});
+          display(data.url);settings.open=false;
+          notice.textContent=data.url?'Gespeichert. Dot öffnet einen neuen Tab ohne Panel-Daten.':'Dot-Link entfernt.';
+        }catch(error){notice.textContent=error.message;}finally{button.disabled=false;}
+      });
+    }
     if(canGoLive()){
       const button=dialog.querySelector('[data-ki-talk]');
       button.disabled=true;
