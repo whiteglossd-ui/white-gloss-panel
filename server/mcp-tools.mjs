@@ -2,7 +2,7 @@ import {readCursor,finishPage} from './mcp-pagination.mjs';
 import {nextStep,offerAccepted,paidCents,berlinISO} from '../src/domain.mjs';
 import {McpError} from './mcp-auth.mjs';
 import {readDotHandoffPilot} from './dot-handoff-pilot.mjs';
-import {readOrderHandoff} from './dot-order-handoff.mjs';
+import {diagnoseOrderHandoff,readOrderHandoff} from './dot-order-handoff.mjs';
 import {visible,customerVisible} from './mcp-visibility.mjs';
 import {readConnections,readEmailDeliveries,checkEmailDelivery} from './mcp-delivery.mjs';
 import {ACCOUNTING_DOCUMENT_VISIBLE} from './accounting.mjs';
@@ -140,6 +140,11 @@ export async function mcpRead(env,name,rawArgs,identity){
  }
  // A real handoff keeps the same OAuth scope and can only resolve a verified
  // finite-lived ticket. Other filters must never widen it or fall back to search.
+ if(name==='panel_orders'&&args.q.startsWith('dot-order-check:')){
+  if(Object.keys(rawArgs).some(key=>key!=='q')||!/^dot-order-check:[a-f0-9]{32}$/u.test(args.q))throw new McpError('Ungültige Übergabediagnose.');
+  const outcome=await diagnoseOrderHandoff(env,args.q.slice('dot-order-check:'.length),identity);
+  return {handoffDiagnostic:true,outcome,items:[],hasMore:false,mode:'read-only'};
+ }
  if(name==='panel_orders'&&args.q.startsWith('dot-order:')){
   if(Object.keys(rawArgs).some(key=>key!=='q')||!/^dot-order:[a-f0-9]{32}$/u.test(args.q))throw new McpError('Ungültige Übergabereferenz.');
   const sample=await readOrderHandoff(env,args.q.slice('dot-order:'.length),identity);
