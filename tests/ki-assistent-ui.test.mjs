@@ -9,7 +9,7 @@ async function settle(){for(let i=0;i<8;i++)await tick();}
 const candidate=(overrides={})=>({key:'c:1',customerId:'1',name:'Sabine Müller',vehicle:'VW Golf',phone:'0170 1234567',orderId:'00000000-0000-4000-8000-000000000001',
   channels:{whatsapp:{conversationKey:'491701234567',allowed:true,reason:'',sourceMessageId:'00000000-0000-4000-8000-0000000000aa',reopen:false},email:{address:'sabine@example.invalid'},portal:{orderId:'00000000-0000-4000-8000-000000000001'}},...overrides});
 
-function fixture(t,{planResult,respond,openTask,openOffer,openMailDraft}={}){
+function fixture(t,{planResult,respond,openTask,openOffer,openMailDraft,getHandoffOrder}={}){
   const dom=new JSDOM('<!doctype html><body></body>',{url:'https://panel.example.invalid/'});
   t.after(()=>dom.window.close());
   const proto=dom.window.HTMLDialogElement.prototype;
@@ -29,7 +29,7 @@ function fixture(t,{planResult,respond,openTask,openOffer,openMailDraft}={}){
     if(url==='/api/ki-assistent')return reply({ok:true,ai:{ready:true},voice:{ready:false}});
     throw Error('unexpected '+url);
   };
-  const handle=mountKiAssistent({doc:dom.window.document,fetchImpl,openTask,openOffer,openMailDraft,toast:message=>toasts.push(message),navigate:hash=>hashes.push(hash)});
+  const handle=mountKiAssistent({doc:dom.window.document,fetchImpl,openTask,openOffer,openMailDraft,getHandoffOrder,toast:message=>toasts.push(message),navigate:hash=>hashes.push(hash)});
   return {dom,doc:dom.window.document,handle,calls,toasts,hashes};
 }
 async function command(f,value){
@@ -380,4 +380,21 @@ test('Dot Panel pilot opens a synthetic editable mail draft without sending',asy
   button.click();await settle();
   assert.deepEqual(drafts,[draft]);
   assert.deepEqual(f.calls,[{url:'/api/ki-assistent/dot-handoff-pilot',body:{}}]);
+});
+
+test('the real Dot handoff only sends on a deliberate click of the opened order',async t=>{
+  const selected={id:'00000000-0000-4000-8000-000000000123',version:4,wg:'WG-000123'};
+  const f=fixture(t,{getHandoffOrder:()=>selected,respond:async(path,body)=>{
+    if(path.endsWith('/dot-order-handoff'))return Response.json(body?{status:'SENT'}:{enabled:true,senderEmail:'s@example.invalid',recipient:'r@example.invalid',senders:[{id:1,email:'s@example.invalid'}]});
+    return null;
+  }});
+  f.handle.open();await settle();
+  const details=f.doc.querySelector('[data-dot-order-handoff]');
+  assert.ok(details);
+  details.open=true;details.dispatchEvent(new f.dom.window.Event('toggle'));await settle();
+  assert.equal(f.calls.filter(call=>call.body!==undefined).length,0);
+  const send=details.querySelector('[data-dot-order-send]');
+  assert.equal(send.disabled,false);send.click();await settle();
+  assert.deepEqual(f.calls.filter(call=>call.body!==undefined),[{url:'/api/ki-assistent/dot-order-handoff',body:{mode:'send',orderId:selected.id,version:4,confirmed:true}}]);
+  assert.match(details.textContent,/Vom Mailserver angenommen/);
 });

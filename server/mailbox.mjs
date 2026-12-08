@@ -256,7 +256,7 @@ function recipientList(value,label){
   const items=String(value??'').split(/[,;\n]+/).map(item=>item.trim()).filter(Boolean).map(item=>{const match=/<([^<>]+)>\s*$/.exec(item);return (match?match[1]:item).trim().toLowerCase();});
   need(items.every(item=>item.length<=320&&EMAIL.test(item)),label+': mindestens eine Adresse ist ungültig.');return [...new Set(items)];
 }
-async function sendMail(env,input){
+async function sendMail(env,input,expectedSender=null){
   need(input.confirmed===true,'Versand muss ausdrücklich bestätigt werden.');need(UUID.test(input.requestId??''),'Versand-ID fehlt oder ist ungültig.');
   const recipients=recipientList(input.to,'Empfänger'),copies=recipientList(input.cc,'Cc'),blind=recipientList(input.bcc,'Bcc');
   need(recipients.length>=1,'Mindestens eine gültige Empfängeradresse erforderlich.');need(recipients.length+copies.length+blind.length<=20,'Höchstens 20 Empfänger insgesamt (An, Cc und Bcc).');
@@ -265,6 +265,7 @@ async function sendMail(env,input){
   const previous=await env.DB.prepare('SELECT * FROM mail_deliveries WHERE request_id=?').bind(input.requestId).first();
   if(previous){need(previous.status==='SENT'||previous.status==='PARTIAL','Dieser Versand ist noch ungeklärt. Kein automatischer Neuversuch; bitte zuerst das Postfach prüfen.',409);return {ok:true,status:previous.status,duplicate:true};}
   const {row,password}=await accountCredentials(env,accountIdFor(input.accountId,original?.account_id??1));need(row.smtp_verified_at,'SMTP-Verbindung zuerst erfolgreich prüfen.',409);
+  if(expectedSender)need(row.email.trim().toLowerCase()===expectedSender,'Das Dot-Absenderpostfach wurde geändert.',409);
   const target=await mailOrderTarget(env,input.orderId,recipients);
   const resolved=await resolveAttachments(env,input.attachments??[],0),files=[];
   for(const item of resolved){const file=await env.BUCKET.get(item.id);need(file&&hash(file.body)===item.sha256,'Anhang „'+item.filename+'“ ist nicht verfügbar oder beschädigt.',503);files.push({...item,content:Buffer.from(file.body),storedId:randomUUID()});}
@@ -296,6 +297,10 @@ async function sendMail(env,input){
     const detail='SMTP-Ergebnis ungeklärt. Kein automatischer Neuversuch; bitte zuerst das Postfach prüfen.';
     await env.DB.prepare("UPDATE mail_deliveries SET status='UNKNOWN',error=?,updated_at=? WHERE request_id=?").bind(detail,new Date().toISOString(),input.requestId).run();throw new AppError(detail,502);
   }finally{transporter?.close();}
+}
+
+export async function sendDotOrderSignal(env,{accountId,expectedSender,to,requestId,subject,text:body}){
+  return sendMail(env,{accountId,to,requestId,subject,text:body,confirmed:true},expectedSender);
 }
 
 function previewText(row){const raw=row.text_preview||htmlToText(row.html_preview??'');return String(raw).replace(/\s+/g,' ').trim().slice(0,220);}

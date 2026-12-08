@@ -4,6 +4,7 @@ import {displayedMessage} from './task-source.js';
 import {spokenReply,storedVoice,setupVoiceChoice,listenForPause,providerSpeechPlayer} from './ki-voice-dialog.js';
 import {parseQuickEntry,validateQuickEntry} from './quick-entry-model.js';
 import {localKiAction,directSend} from './ki-assistent-actions.js';
+import {dotOrderHandoffMarkup,mountDotOrderHandoff} from './dot-order-handoff.js';
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const MIC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
 const SPARK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>';
@@ -40,7 +41,7 @@ export function recordingType(Recorder=globalThis.MediaRecorder){
 const readSpeak=()=>{try{return globalThis.localStorage?.getItem(SPEAK_KEY)==='1';}catch{return false;}};
 const writeSpeak=value=>{try{globalThis.localStorage?.setItem(SPEAK_KEY,value?'1':'0');}catch{/* Speicher gesperrt: Einstellung gilt nur bis zum Neuladen. */}};
 
-export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.fetch.bind(globalThis),getSynthetic=()=>false,getCurrentOrder=()=>'',openTask=()=>false,openMailDraft=null,openOffer=()=>{},navigate=hash=>{doc.defaultView.location.hash=hash;},toast=()=>{}}={}){
+export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.fetch.bind(globalThis),getSynthetic=()=>false,getCurrentOrder=()=>'',getHandoffOrder=()=>null,openTask=()=>false,openMailDraft=null,openOffer=()=>{},navigate=hash=>{doc.defaultView.location.hash=hash;},toast=()=>{}}={}){
   if(!doc?.body||doc.querySelector('.ki-fab'))return null;
   const win=doc.defaultView;
   const fab=doc.createElement('button');
@@ -206,9 +207,11 @@ ${scope?'':`<section class="ki-body" data-dot-shortcut hidden>
 <p class="ki-hint" data-dot-status role="status">Öffnet einen neuen Tab. Mira übergibt keine Texte oder Auftragsdaten.</p>
 <div class="ki-row"><button type="button" class="smallbtn" data-dot-pilot>Mit fiktivem Auftrag testen</button></div>
 <p class="ki-hint">Erstellt nur einen E-Mail-Entwurf mit einer 15 Minuten gültigen Testreferenz. Kein automatischer Versand.</p>
+${dotOrderHandoffMarkup}
 </section>`}`;
     doc.body.append(dialog);
     status=dialog.querySelector('[data-ki-status]');
+    mountDotOrderHandoff(dialog,call,getHandoffOrder);
     const shortcut=dialog.querySelector('[data-dot-shortcut]');
     if(shortcut){
       const link=shortcut.querySelector('[data-dot-open]'),settings=shortcut.querySelector('[data-dot-settings]');

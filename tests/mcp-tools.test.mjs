@@ -13,7 +13,7 @@ async function setup(t){
 }
 test('MCP negotiates version, lists read-only tools and rejects unknown/write requests',async t=>{
  const f=await setup(t),init=await (await f.rpc('initialize',{protocolVersion:'2099-01-01'})).json();assert.equal(init.id,7);assert.equal(init.result.protocolVersion,'2025-06-18');
- const list=await (await f.rpc('tools/list')).json();assert.equal(list.result.tools.length,19);
+ const list=await (await f.rpc('tools/list')).json();assert.equal(list.result.tools.length,20);
  for(const tool of list.result.tools){assert.equal(tool.annotations.readOnlyHint,true);assert.equal(tool.annotations.destructiveHint,false);assert.deepEqual(tool.securitySchemes,[{type:'oauth2',scopes:['panel:read']}]);}
  assert.deepEqual(list.result.tools.filter(tool=>tool.annotations.openWorldHint).map(tool=>tool.name),['panel_email_delivery_check']);
  assert.deepEqual(list.result.tools.find(tool=>tool.name==='panel_email_delivery_check').inputSchema.required,['jobId']);
