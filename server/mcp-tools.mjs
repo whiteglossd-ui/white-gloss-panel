@@ -127,7 +127,15 @@ async function mcpReadData(env,name,args,identity){
 
 // Keep pagination and byte limits at the read boundary, including direct adapter callers.
 export async function mcpRead(env,name,rawArgs,identity){
- const args=mcpArguments(name,rawArgs);readCursor(env,name,args,identity);
+ const args=mcpArguments(name,rawArgs);
+ // Existing ChatGPT connections keep their installed tool registry. Reserve a
+ // test-only lookup on the existing read tool, with no fall-through to orders.
+ if(name==='panel_orders'&&args.q.startsWith('dot-pilot:')){
+  if(Object.keys(rawArgs).some(key=>key!=='q')||!/^dot-pilot:[a-f0-9]{32}$/u.test(args.q))throw new McpError('Ungültige Testreferenz.');
+  const sample=await readDotHandoffPilot(env,args.q.slice('dot-pilot:'.length));
+  return {items:[sample],testOnly:true,hasMore:false,source:'White-Gloss Panel',mode:'read-only'};
+ }
+ readCursor(env,name,args,identity);
  return finishPage(env,name,args,identity,await mcpReadData(env,name,args,identity));
 }
 
