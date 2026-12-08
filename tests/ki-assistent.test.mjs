@@ -261,3 +261,28 @@ test('Dot shortcut is stored for the owner and accepts only a direct ChatGPT Dot
   assert.equal((await f.call(route,undefined,{role:'customer'})).status,403);
   assert.equal(f.requests.length,0);
 });
+
+test('Dot handoff pilot creates an opaque email draft and reads only an invented order',async t=>{
+  const f=await fixture(t),route='/api/ki-assistent/dot-handoff-pilot';
+  assert.equal((await f.call(route,{}, {role:'customer'})).status,403);
+  assert.equal((await f.call(route,{orderId:'existing'})).status,400);
+  const response=await f.call(route,{});
+  assert.equal(response.status,200);
+  const {draft}=await response.json();
+  assert.match(draft.subject,/^White-Gloss · Dot-Paneltest · [a-f0-9]{32}$/);
+  assert.equal(draft.to,'');
+  assert.match(draft.text,/Keine Kundendaten/);
+  const token=draft.subject.split(' · ').at(-1);
+  const {mcpRead}=await import('../server/mcp-tools.mjs');
+  const identity={id:'synthetic-mcp-test',owner:'synthetic'};
+  const demo=await mcpRead(f.env,'panel_dot_handoff_pilot',{token},identity);
+  assert.deepEqual(demo,{synthetic:true,reference:'DOT-DEMO-001',vehicle:'VW Golf (fiktiv)',service:'Classic',status:'Preis prüfen'});
+  await assert.rejects(mcpRead(f.env,'panel_dot_handoff_pilot',{token:'0'.repeat(32)},identity),/nicht verfügbar/);
+  await f.env.DB.prepare("UPDATE settings SET value=json_set(value,'$.expiresAt',0) WHERE key='dotHandoffPilot'").run();
+  await assert.rejects(mcpRead(f.env,'panel_dot_handoff_pilot',{token},identity),/abgelaufen/);
+  assert.equal((await f.call(route,{})).status,200);
+  await assert.rejects(mcpRead(f.env,'panel_dot_handoff_pilot',{token},identity),/nicht verfügbar/);
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM orders').first()).n,0);
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM mail_deliveries').first()).n,0);
+  assert.deepEqual(f.requests,[]);
+});

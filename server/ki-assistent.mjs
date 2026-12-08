@@ -12,6 +12,7 @@ import {workshopBook,workshopPriceProposal} from '../src/workshop-pricing.mjs';
 import {recordOperationIssue} from '../src/record-compat.mjs';
 import {assistantCredentials,completeAssistant} from './assistant.mjs';
 import {replyAvailability} from './whatsapp-replies.mjs';
+import {makeDotHandoffPilotDraft} from './dot-handoff-pilot.mjs';
 
 const ROOT='/api/ki-assistent';
 const MISTRAL='https://api.mistral.ai/v1';
@@ -273,6 +274,13 @@ export async function handleKiAssistent(env,request,isOwner){
   need(isOwner,'Nur für den Betreiber vorgesehen.',403);
   const synthetic=url.searchParams.get('test')==='true';
   if(request.method==='GET'&&path===ROOT)return response(await kiAssistentStatus(env));
+  if(path===ROOT+'/dot-handoff-pilot'){
+    need(request.method==='POST','Methode nicht erlaubt.',405);
+    need(!synthetic,'Der interne Mailentwurf ist nur im Betreiberbereich verfügbar.',409);
+    const input=await bodyJSON(request,256);
+    need(Object.keys(input).length===0,'Der Test nimmt keine Auftrags- oder Kundendaten an.',400);
+    return response({draft:await makeDotHandoffPilotDraft(env)});
+  }
   if(path===ROOT+'/dot-link'){
     need(!synthetic,'Der Dot-Link ist nur im Livebereich verfügbar.',409);
     if(request.method==='GET'){
