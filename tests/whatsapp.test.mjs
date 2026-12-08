@@ -356,3 +356,27 @@ test('ambiguous WhatsApp customer candidates require an explicit operator choice
   const result=await agreed.json();const link=await f.env.DB.prepare('SELECT customer_id FROM customer_orders WHERE order_id=?').bind(result.order.id).first();assert.equal(link.customer_id,ids[1]);
   assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM customers').first()).n,2);
 });
+
+test('WhatsApp owner detail exposes a backed appointment hint without creating any order or appointment',async t=>{
+  const f=await fixture(t);await configure(f);
+  const now=Math.floor(Date.now()/1000),setTime=(p,seconds)=>{
+    p.entry[0].changes[0].value.messages[0].timestamp=String(seconds);return p;
+  };
+  await f.webhook(setTime(payload('wamid.synthetic.appt.ask','Habt ihr noch einen Termin?'),now-180));
+  const list=await (await f.call('/api/whatsapp')).json(),key=list.conversations[0].conversationKey;
+  const source=await f.env.DB.prepare('SELECT id FROM whatsapp_messages WHERE provider_message_id=?').bind('wamid.synthetic.appt.ask').first();
+  const day=new Date((now+3*86400)*1000).toISOString().slice(0,10),offer=randomUUID();
+  await f.env.DB.prepare(`INSERT INTO whatsapp_outgoing(request_id,request_hash,conversation_key,source_message_id,phone_number_id,recipient_phone,body,created_at,send_state)
+    VALUES(?,?,?,?,?,?,?,?,'accepted')`).bind(offer,'hash',key,source.id,settingsInput.phoneNumberId,'+'+key,'Am '+day+' um 14 Uhr in Horb?',(now-120)*1000).run();
+  const path='/api/whatsapp?detail=true&conversation='+key;
+  assert.equal((await (await f.call(path)).json()).appointmentHint,undefined);
+  await f.webhook(setTime(payload('wamid.synthetic.appt.yes','Passt.'),now-60));
+  const view=await (await f.call(path)).json();
+  assert.equal(view.appointmentHint?.date,day);
+  assert.equal(view.appointmentHint.time,'14:00');
+  assert.equal(view.appointmentHint.offerMessageId,offer);
+  assert.equal(view.appointmentHint.startConflict,false);
+  assert.equal(view.messages.some(message=>Object.hasOwn(message,'inboxIncoming')),false);
+  for(const name of ['orders','appointments'])assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM '+name).first()).n,0);
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM whatsapp_outgoing').first()).n,1);
+});
