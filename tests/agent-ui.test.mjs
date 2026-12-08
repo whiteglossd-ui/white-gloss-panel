@@ -145,3 +145,21 @@ test('unconfigured, disabled, missing bridge, unsafe mode and synthetic remain h
   assert.equal(f.root.querySelector('[type=submit]').disabled,true);
   assert.match(f.root.textContent,/Testbereich/);
 });
+
+test('n8n fixture control sends case ID only and displays reply as plain text',async t=>{
+  const dom=new JSDOM('<div id="agent"></div>');t.after(()=>dom.window.close());
+  const {mountN8nPilot}=await import('../public/agent-n8n.js');
+  const root=dom.window.document.querySelector('#agent'),calls=[];
+  mountN8nPilot(root,{configured:true,fetchImpl:async(url,options)=>{
+    calls.push({url,options});
+    return Response.json({testOnly:true,caseId:'interior',summary:'Beispiel',missing:['Fotos'],replyDraft:'<img src=x>'});
+  }});
+  assert.equal(root.querySelector('input,textarea,form'),null);
+  root.querySelector('[data-n8n-case="interior"]').click();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].url,'/api/agent/n8n-pilot');
+  assert.deepEqual(JSON.parse(calls[0].options.body),{caseId:'interior'});
+  assert.equal(root.querySelector('img'),null);
+  assert.match(root.querySelector('[data-n8n-result]').textContent,/<img src=x>/);
+});

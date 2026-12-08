@@ -33,6 +33,7 @@ import {requestReviewSchema,handleRequestReview} from './request-review.mjs';
 import {assistantSchema,handleAssistant} from './assistant.mjs';
 import {agentSchema,agentMaintenance,handleAgent,handleAgentBridge} from './agent.mjs';
 import {agentDraftSchema,handleAgentDraftBridge,handleAgentDraftOwner} from './agent-drafts.mjs';
+import {handleN8nPanelPilot} from './n8n-agent-pilot.mjs';
 import {whatsappSchema,initializeWhatsAppReview,handleWhatsApp,handleWhatsAppWebhook,processWhatsAppDocumentImports,retainRecentWhatsAppAttachments} from './whatsapp.mjs';
 import {pushSchema,handlePush,notifyOwner,revokePushSession,prunePush} from './push.mjs';
 import {appointmentReminderSchema,sendAppointmentReminders} from './appointment-reminders.mjs';
@@ -189,6 +190,7 @@ export async function createApplication(env){
       if(url.pathname==='/api/mailbox'||url.pathname.startsWith('/api/mailbox/')){const mailbox=await handleMailbox(env,request,isOwner);if(mailbox)return mailbox;}
       if(url.pathname==='/api/calendar-sources'||url.pathname.startsWith('/api/calendar-sources/'))return await handleCalendarSources(env,request,isOwner);
       if(url.pathname==='/api/agent/drafts'||url.pathname==='/api/agent/drafts/decision')return isOwner?handleAgentDraftOwner(env,request):errorResponse('Nur für den Betreiber.',403);
+      if(url.pathname==='/api/agent/n8n-pilot')return await handleN8nPanelPilot(env,request,isOwner);
       if(url.pathname==='/api/agent'||url.pathname.startsWith('/api/agent/'))return await handleAgent(env,request,isOwner);
       if(url.pathname==='/api/request-review'||url.pathname==='/api/request-review/briefing')return await handleRequestReview(env,request,isOwner);
       if(url.pathname==='/api/assistant'||url.pathname.startsWith('/api/assistant/')){const assistant=await handleAssistant(env,request,isOwner);if(assistant)return assistant;}

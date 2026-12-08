@@ -1,3 +1,4 @@
+import {n8nPanelPilotConfigured} from './n8n-agent-pilot.mjs';
 import {timingSafeEqual} from 'node:crypto';
 import {digest} from './auth.mjs';
 import {AppError,offerAccepted,appointmentConfirmed} from '../src/domain.mjs';
@@ -119,7 +120,7 @@ export async function handleAgent(env,request,isOwner){
     if(row.state!=='completed'||!row.result)return json({error:row.state==='completed'?'Gespeicherte Antwort ist abgelaufen.':'Anfrage läuft oder Ergebnis ungeklärt. Nicht automatisch wiederholen.',existingRequestId:id},409);
     return json(JSON.parse(row.result));
   }
-  if(new URL(request.url).pathname==='/api/agent'&&request.method==='GET')return json({configured:configured(env),enabled:enabled(env),mode:'read-only',bridgeConfigured:bridgeConfigured(env),draftEnabled:env.PANEL_AGENT_ENABLED==='true'&&env.PANEL_AGENT_DRAFT_ENABLED==='true'&&/^[a-f0-9]{64}$/.test(env.PANEL_AGENT_DRAFT_TOKEN_SHA256??'')});
+  if(new URL(request.url).pathname==='/api/agent'&&request.method==='GET')return json({configured:configured(env),enabled:enabled(env),mode:'read-only',bridgeConfigured:bridgeConfigured(env),draftEnabled:env.PANEL_AGENT_ENABLED==='true'&&env.PANEL_AGENT_DRAFT_ENABLED==='true'&&/^[a-f0-9]{64}$/.test(env.PANEL_AGENT_DRAFT_TOKEN_SHA256??''),...(n8nPanelPilotConfigured(env)?{n8nPilotConfigured:true}:{})});
   if(new URL(request.url).pathname==='/api/agent/chat'&&request.method==='POST')return chat(env,request);
   return json({error:'Methode nicht erlaubt.'},405);
 }
