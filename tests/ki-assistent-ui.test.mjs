@@ -398,3 +398,21 @@ test('the real Dot handoff only sends on a deliberate click of the opened order'
   assert.deepEqual(f.calls.filter(call=>call.body!==undefined),[{url:'/api/ki-assistent/dot-order-handoff',body:{mode:'send',orderId:selected.id,version:4,confirmed:true}}]);
   assert.match(details.textContent,/Vom Mailserver angenommen/);
 });
+
+test('Mira separates quick actions from connection setup and the synthetic test',async t=>{
+  const f=fixture(t);
+  const trigger=f.doc.querySelector('.ki-fab');
+  assert.match(trigger.textContent,/Mira/);
+  trigger.click();await settle();
+  const dialog=f.doc.querySelector('.ki-dialog'),tools=dialog.querySelector('[data-ki-advanced]');
+  assert.equal(dialog.querySelector('#ki-title').textContent,'Mira');
+  assert.ok(dialog.querySelector('[data-ki-input]'));
+  assert.ok(tools);assert.equal(tools.open,false);
+  assert.ok(tools.contains(dialog.querySelector('[data-dot-pilot]')));
+  assert.ok(tools.contains(dialog.querySelector('[data-dot-form]')));
+  assert.equal(tools.contains(dialog.querySelector('[data-ki-input]')),false);
+  assert.equal(tools.contains(dialog.querySelector('[data-dot-open]')),false);
+  assert.equal(f.calls.some(c=>c.body!==undefined),false);
+  dialog.querySelector('[data-ki-close]').click();
+  assert.equal(f.doc.activeElement,trigger);
+});

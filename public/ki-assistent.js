@@ -41,12 +41,12 @@ export function recordingType(Recorder=globalThis.MediaRecorder){
 const readSpeak=()=>{try{return globalThis.localStorage?.getItem(SPEAK_KEY)==='1';}catch{return false;}};
 const writeSpeak=value=>{try{globalThis.localStorage?.setItem(SPEAK_KEY,value?'1':'0');}catch{/* Speicher gesperrt: Einstellung gilt nur bis zum Neuladen. */}};
 
-export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.fetch.bind(globalThis),getSynthetic=()=>false,getCurrentOrder=()=>'',getHandoffOrder=()=>null,openTask=()=>false,openMailDraft=null,openOffer=()=>{},navigate=hash=>{doc.defaultView.location.hash=hash;},toast=()=>{}}={}){
+export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.fetch.bind(globalThis),getSynthetic=()=>false,getCurrentOrder=()=>'',getHandoffOrder=()=>null,registerForms=()=>{},openTask=()=>false,openMailDraft=null,openOffer=()=>{},navigate=hash=>{doc.defaultView.location.hash=hash;},toast=()=>{}}={}){
   if(!doc?.body||doc.querySelector('.ki-fab'))return null;
   const win=doc.defaultView;
   const fab=doc.createElement('button');
   fab.type='button';fab.className='ki-fab';fab.setAttribute('aria-label','KI-Assistent öffnen');fab.setAttribute('aria-haspopup','dialog');
-  fab.innerHTML=SPARK+'<span>KI-Assistent</span>';
+  fab.innerHTML='<i class="ki-fab-icon" aria-hidden="true">'+SPARK+'</i><span>Mira</span>';
   doc.body.append(fab);
   let dialog=null,status=null,busy=false,recorder=null,recognition=null,stopTimer=null,plan=null,state=null;
   // Jede Fensteröffnung ist eine eigene Sitzung. Antworten und Mikrofonzugriffe einer
@@ -188,30 +188,47 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     if(dialog){dialog.querySelector('[data-ki-input]')?.focus();return;}
     scope=getSynthetic();source=displayedMessage(doc);
     dialog=doc.createElement('dialog');dialog.className='ki-dialog';dialog.setAttribute('aria-labelledby','ki-title');
-    dialog.innerHTML=`<div class="ki-head"><h2 id="ki-title">KI-Assistent</h2><button type="button" class="ki-close" data-ki-close aria-label="Schließen">×</button></div>
+    const activeOrder=getHandoffOrder();
+    dialog.innerHTML=`<header class="ki-head">
+  <div class="ki-identity"><span class="ki-emblem" aria-hidden="true">${SPARK}</span><div><p class="ki-eyebrow">KI-Assistent</p><h2 id="ki-title" tabindex="-1">Mira</h2></div></div>
+  <div class="ki-context">${scope?'Testbereich':activeOrder?.wg?'Auftrag '+esc(activeOrder.wg):'White Gloss'}</div>
+  <button type="button" class="ki-close" data-ki-close aria-label="Schließen">×</button>
+</header>
 <form class="ki-body" data-ki-form>
-<label class="visually-hidden" for="ki-input">Befehl</label>
-<textarea id="ki-input" class="ki-input" data-ki-input maxlength="2000" placeholder="z. B. „Schreib Frau Müller per WhatsApp, ich hole das Auto um 9 Uhr ab“" enterkeyhint="send"></textarea>
-<div class="ki-row" aria-label="Beispielbefehle"><button type="button" class="smallbtn" data-ki-example="Aufgabe: morgen ">Aufgabe anlegen</button><button type="button" class="smallbtn" data-ki-example="Angebotsentwurf">Angebot vorbereiten</button></div>
-<div class="ki-row"><button type="button" class="primary" data-ki-talk aria-pressed="false">Gespräch starten</button><button type="button" class="smallbtn ki-mic" data-ki-mic aria-pressed="false">${MIC}<span>Diktieren</span></button><button type="submit" class="primary" data-ki-run>Senden</button></div>
-<label class="ki-speak"><input type="checkbox" data-ki-speak ${readSpeak()?'checked':''}> Antwort vorlesen</label>
-
-<p class="ki-status" data-ki-status role="status" aria-live="polite"></p>
-<div><p class="ki-caption" data-ki-caption aria-live="polite" aria-atomic="true"></p><div data-ki-result></div></div>
+  <label class="ki-input-label" for="ki-input">Was soll Mira für dich tun?</label>
+  <div class="ki-composer">
+    <textarea id="ki-input" class="ki-input" data-ki-input maxlength="2000" placeholder="Zum Beispiel: Entwirf eine Antwort zur Abholung" enterkeyhint="send"></textarea>
+    <div class="ki-row ki-compose-actions">
+      <button type="button" class="smallbtn ki-mic" data-ki-mic aria-pressed="false">${MIC}<span>Diktieren</span></button>
+      <button type="button" class="smallbtn" data-ki-talk aria-pressed="false">Gespräch starten</button>
+      <button type="submit" class="primary ki-submit" data-ki-run>An Mira</button>
+    </div>
+  </div>
+  <div class="ki-row ki-quick" aria-label="Beispielbefehle">
+    <button type="button" class="smallbtn" data-ki-example="Aufgabe: morgen ">Aufgabe anlegen</button>
+    <button type="button" class="smallbtn" data-ki-example="Angebotsentwurf">Angebot vorbereiten</button>
+    <label class="ki-speak"><input type="checkbox" data-ki-speak ${readSpeak()?'checked':''}> Antwort vorlesen</label>
+  </div>
+  <p class="ki-status" data-ki-status role="status" aria-live="polite"></p>
+  <div class="ki-output"><p class="ki-caption" data-ki-caption aria-live="polite" aria-atomic="true"></p><div data-ki-result></div></div>
 </form>
-${scope?'':`<section class="ki-body" data-dot-shortcut hidden>
-<div class="ki-row"><a class="smallbtn" data-dot-open target="_blank" rel="noopener noreferrer" hidden>Dot öffnen</a></div>
-<details data-dot-settings><summary>Dot-Link einrichten oder ändern</summary>
-<form data-dot-form><label>Link zu deinem ChatGPT-Dot<input name="dotUrl" type="url" maxlength="180" inputmode="url" autocomplete="off"></label>
-<button type="submit" class="smallbtn">Dot-Link speichern</button></form></details>
-<p class="ki-hint" data-dot-status role="status">Öffnet einen neuen Tab. Mira übergibt keine Texte oder Auftragsdaten.</p>
-<div class="ki-row"><button type="button" class="smallbtn" data-dot-pilot>Mit fiktivem Auftrag testen</button></div>
-<p class="ki-hint">Erstellt nur einen E-Mail-Entwurf mit einer 15 Minuten gültigen Testreferenz. Kein automatischer Versand.</p>
-${dotOrderHandoffMarkup}
+${scope?'':`<section class="ki-dot" aria-label="Dot-Aufträge und Verbindung" data-dot-shortcut>
+  <div class="ki-dot-head"><div><p class="ki-eyebrow">Privater Chat</p><h3>Mit Dot weiterarbeiten</h3></div><a class="smallbtn" data-dot-open target="_blank" rel="noopener noreferrer" hidden>Dot öffnen</a></div>
+  ${dotOrderHandoffMarkup}
+  <details class="ki-advanced" data-ki-advanced><summary>Verbindung &amp; Test</summary>
+    <details class="ki-advanced-link" data-dot-settings><summary>Dot-Link einrichten oder ändern</summary>
+      <form data-dot-form><label>Link zu deinem ChatGPT-Dot<input name="dotUrl" type="url" maxlength="180" inputmode="url" autocomplete="off"></label>
+      <button type="submit" class="smallbtn">Dot-Link speichern</button></form>
+    </details>
+    <p class="ki-hint" data-dot-status role="status">Die Verknüpfung öffnet den privaten Chat in einem neuen Tab.</p>
+    <div class="ki-row"><button type="button" class="smallbtn" data-dot-pilot>Mit fiktivem Auftrag testen</button></div>
+    <p class="ki-hint">Erstellt nur einen E-Mail-Entwurf mit einer 15 Minuten gültigen Testreferenz. Kein automatischer Versand.</p>
+  </details>
 </section>`}`;
     doc.body.append(dialog);
+    registerForms(dialog);
     status=dialog.querySelector('[data-ki-status]');
-    mountDotOrderHandoff(dialog,call,getHandoffOrder);
+    mountDotOrderHandoff(dialog,call,getHandoffOrder,registerForms);
     const shortcut=dialog.querySelector('[data-dot-shortcut]');
     if(shortcut){
       const link=shortcut.querySelector('[data-dot-open]'),settings=shortcut.querySelector('[data-dot-settings]');
@@ -230,7 +247,7 @@ ${dotOrderHandoffMarkup}
       const display=value=>{
         const url=typeof value==='string'&&value.startsWith('https://chatgpt.com/dots?id=')?value:'';
         if(url)link.href=url;else link.removeAttribute('href');
-        input.value=url;link.hidden=!url;shortcut.hidden=false;
+        input.value=url;link.hidden=!url;registerForms(settings);
       };
       void call('ki-assistent/dot-link').then(data=>display(data.url)).catch(()=>{});
       form.addEventListener('submit',async event=>{
@@ -279,7 +296,8 @@ ${dotOrderHandoffMarkup}
     });
     dialog.querySelector('[data-ki-mic]').addEventListener('click',()=>{if(live)endConversation();if(playing)cancelSpeech();else unlockSpeech();void toggleRecording();});
     dialog.showModal();
-    dialog.querySelector('[data-ki-input]').focus();
+    const startFocus=win.matchMedia?.('(pointer: coarse)').matches?'#ki-title':'[data-ki-input]';
+    dialog.querySelector(startFocus).focus();
   }
   fab.addEventListener('click',()=>{opener=fab;open();});
   doc.addEventListener('click',event=>{

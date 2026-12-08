@@ -756,7 +756,7 @@ async function start(){
   mountFileLinks(document);
   installMobileKeyboard();
   state=await api('state');applyServicePrices(state.servicePrices?.prices);await openLocation();
-  if(state.settings.standaloneAuth)mountKiAssistent({getSynthetic:()=>synthetic,getCurrentOrder:()=>selected?.id??'',getHandoffOrder:()=>selected?{id:selected.id,version:selected.version,wg:selected.wg}:null,openTask:showQuickEntry,
+  if(state.settings.standaloneAuth)mountKiAssistent({getSynthetic:()=>synthetic,getCurrentOrder:()=>selected?.id??'',getHandoffOrder:()=>selected?{id:selected.id,version:selected.version,wg:selected.wg}:null,registerForms:markFormsSaved,openTask:showQuickEntry,
     openMailDraft:(draft,close)=>{if(!confirmDiscard())return;close();pendingMailDraft=draft;go('#mailbox');void openLocation();},
     openOffer:(id,close)=>{if(!confirmDiscard())return;close();void openOrder(id,'price').catch(error=>toast(error.message,{error:true}));},
     toast,navigate:hash=>{if(location.hash===hash)openLocation();else location.hash=hash;}});

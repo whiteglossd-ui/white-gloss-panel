@@ -54,3 +54,56 @@ html.kb-open .ki-fab{display:none}
 .ki-card details{padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius-s,8px);overflow-wrap:anywhere}
 .ki-card summary{min-height:44px;padding:10px 0;cursor:pointer;font-weight:600}
 .ki-card details button{min-height:44px}
+
+/* Professional Mira entry: one composer, one clear action, quieter setup. */
+.ki-fab{gap:9px;min-height:48px;padding:0 16px 0 10px;border-radius:var(--radius-m,12px);letter-spacing:.01em}
+.ki-fab-icon{display:grid;place-items:center;flex:none;width:29px;height:29px;border:1px solid currentColor;border-radius:8px}
+.ki-fab-icon svg{width:17px;height:17px}
+.ki-dialog{width:min(664px,calc(100vw - 32px));max-height:calc(100dvh - 40px);box-shadow:0 24px 70px color-mix(in srgb,var(--shadow-ink) 24%,transparent)}
+.ki-head{gap:12px;padding:17px 22px 15px;border-bottom:1px solid var(--line);margin-bottom:17px}
+.ki-head h2{font-size:clamp(23px,3vw,30px);line-height:1.04;letter-spacing:-.03em}
+.ki-head h2:focus{outline:none}
+.ki-identity,.ki-dot-head{display:flex;align-items:center;gap:12px;min-width:0}
+.ki-emblem{display:grid;place-items:center;width:42px;height:42px;flex:none;border-radius:var(--radius-m,12px);background:var(--accent);color:var(--on-accent)}
+.ki-emblem svg{width:23px;height:23px}
+.ki-eyebrow{margin:0 0 4px;color:var(--muted);font-size:11px;font-weight:650;letter-spacing:.11em;text-transform:uppercase}
+.ki-context{margin-left:auto;color:var(--muted);font-size:12px;text-align:right;overflow-wrap:anywhere}
+.ki-close{flex:none;border-radius:var(--radius-s,8px);line-height:1}
+.ki-body{padding:0 22px 16px;gap:10px}
+.ki-input-label{font-size:14px;font-weight:650}
+.ki-composer{min-width:0;border:1px solid var(--line);border-radius:var(--radius-m,12px);background:var(--bg);overflow:hidden}
+.ki-composer:focus-within{border-color:var(--accent)}
+.ki-composer .ki-input{display:block;width:100%;margin:0;padding:13px 15px;min-height:91px;border:0;border-radius:0;background:transparent;outline-offset:-3px}
+.ki-compose-actions{padding:8px;gap:6px;border-top:1px solid var(--line);background:var(--surface)}
+.ki-compose-actions button{margin:0}
+.ki-compose-actions .ki-submit{margin-left:auto}
+.ki-quick{gap:6px}
+.ki-quick .smallbtn{font-size:13px;margin:0}
+.ki-quick .ki-speak{margin-left:auto;min-height:44px}
+.ki-status:empty,.ki-caption:empty,.ki-output:has(.ki-caption:empty):has([data-ki-result]:empty){display:none}
+.ki-dot{display:grid;gap:10px;padding:15px 22px 20px;border-top:1px solid var(--line)}
+.ki-dot-head{justify-content:space-between}
+.ki-dot-head h3{margin:0;font-size:15px;letter-spacing:-.01em}
+.ki-dot-head a{min-height:44px;display:inline-flex;align-items:center;white-space:nowrap;margin:0}
+.ki-dot details{border:1px solid var(--line);border-radius:var(--radius-s,8px);padding:0 10px 0;margin:0}
+.ki-dot details[open]{padding-bottom:10px}
+.ki-dot summary{min-height:44px;cursor:pointer;padding:12px 0;font-size:13px;font-weight:650}
+.ki-dot summary:focus-visible,.ki-close:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.ki-dot details .ki-hint:not(:empty){margin:0 0 7px}
+.ki-dot details .ki-hint:empty{display:none}
+.ki-dot details button{min-height:44px}
+.ki-dot .ki-advanced-link{margin:2px 0 8px}
+.ki-dot .ki-advanced form,.ki-dot .ki-advanced-link form{display:grid;gap:8px}
+.ki-dot .ki-advanced input{max-width:100%}
+.ki-transfer{margin:0 0 7px}
+@media(max-width:760px){
+  .ki-fab{width:52px;height:52px;min-height:52px;padding:0;justify-content:center}
+  .ki-fab-icon{border:0;width:36px;height:36px}
+  .ki-fab-icon svg{width:24px;height:24px}
+  .ki-dialog{width:100vw;max-width:100vw;max-height:92dvh}
+  .ki-head{padding:12px 13px 10px;gap:8px;margin-bottom:12px}
+  .ki-body,.ki-dot{padding-left:12px;padding-right:12px}
+  .ki-context{font-size:11px}
+  .ki-compose-actions button{font-size:12px;padding-inline:8px}
+  .ki-quick .ki-speak{margin-left:0}
+}

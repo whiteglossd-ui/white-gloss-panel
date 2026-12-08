@@ -1,4 +1,4 @@
-export function mountDotOrderHandoff(dialog,call,getOrder){
+export function mountDotOrderHandoff(dialog,call,getOrder,registerForms=()=>{}){
   const root=dialog.querySelector('[data-dot-order-handoff]');
   if(!root)return;
   const form=root.querySelector('form'),status=root.querySelector('[role="status"]');
@@ -15,6 +15,7 @@ export function mountDotOrderHandoff(dialog,call,getOrder){
       return option;
     }));
     recipient.value=value.recipient;
+    registerForms(form.parentElement);
     enable.disabled=select.options.length===0;
     disable.disabled=!value.enabled;
     send.disabled=!value.enabled||!order?.id||!Number.isSafeInteger(order?.version);
@@ -62,12 +63,12 @@ export function mountDotOrderHandoff(dialog,call,getOrder){
 export const dotOrderHandoffMarkup=`<details data-dot-order-handoff>
   <summary>Echten Auftrag bewusst an Dot übergeben</summary>
   <p class="ki-hint" data-dot-order-scope>Nur mit deinem Klick. Kein Rundumzugriff auf Kundenakten.</p>
-  <button type="button" class="smallbtn" data-dot-order-send disabled>Geöffneten Auftrag an Dot übergeben</button>
-  <form>
+  <button type="button" class="smallbtn ki-transfer" data-dot-order-send disabled>Geöffneten Auftrag an Dot übergeben</button>
+  <details class="ki-advanced-link"><summary>Postfach &amp; Freigabe</summary><form>
     <label>Geprüftes Absenderpostfach<select name="sender" required></select></label>
     <label>Dein Arbeits-Gmail<input type="email" name="recipient" maxlength="180" required></label>
     <p class="ki-hint">Aktivieren erst nach geprüftem Dot-Empfang. Im Postfach erscheint „White-Gloss · Dot-Auftrag · [Test-/Zufallsreferenz]“. Keine Kundendaten in der E-Mail.</p>
     <div class="ki-row"><button type="submit" class="smallbtn" data-dot-order-enable disabled>Für ausgewählte Aufträge einschalten</button><button type="button" class="smallbtn" data-dot-order-disable disabled>Ausschalten</button></div>
-  </form>
+  </form></details>
   <p class="ki-hint" role="status"></p>
 </details>`;
