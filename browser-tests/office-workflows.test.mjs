@@ -45,6 +45,13 @@ for(const width of [390,1440]){
       else await page.locator('[data-wa-message="'+id+'"][data-wa-selected]').waitFor();
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
       await page.getByRole('button',{name:'KI-Assistent öffnen',exact:true}).click();
+      const mira=page.getByRole('dialog',{name:'Mira',exact:true});
+      await mira.waitFor();
+      const bounds=await mira.boundingBox();
+      assert.ok(bounds.x>=0&&bounds.x+bounds.width<=width+1);
+      assert.equal(await mira.locator('[data-ki-advanced]').evaluate(el=>el.open),false);
+      assert.equal(await mira.locator('[data-dot-pilot]').isVisible(),false);
+      assert.equal(await mira.locator('[data-ki-input]').isVisible(),true);
       const previousStart=await page.evaluate(()=>window.testMicStarts||0);
       await page.locator('[data-ki-talk]').click();
       await page.waitForFunction(previous=>window.testMicStarts>previous&&window.testMic?.continuous&&!window.testMic.aborted&&window.testUtterance?.text.includes('Mira'),previousStart);
