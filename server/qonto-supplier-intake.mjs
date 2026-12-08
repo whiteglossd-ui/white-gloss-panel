@@ -39,6 +39,19 @@ async function list(env){
   return reply({enabled:true,documents:documents.map(doc=>({id:doc.id,state:states.get(doc.sha256)??null}))});
 }
 
+// A provider search is an additional stop, not proof that an unindexed document
+// does not exist. The operator must still check Qonto and approve this one original.
+async function assertNoSupplierSearchHit(config,invoiceNumber){
+  const search=new URLSearchParams({query:invoiceNumber,query_fields:'invoice_number,file_name',page:'1',per_page:'1'});
+  let result;
+  try{result=await qontoJSON(config,'/v2/supplier_invoices?'+search);}
+  catch{throw new AppError('Qonto-Dublettenprüfung nicht erreichbar. Kein Upload erfolgt.',502);}
+  const rows=result?.supplier_invoices,meta=result?.meta;
+  need(Array.isArray(rows)&&meta?.current_page===1,'Qonto-Dublettenprüfung nicht eindeutig. Kein Upload erfolgt.',502);
+  need(rows.length===0,'Qonto hat einen möglichen Treffer zur Rechnungsnummer gefunden. Bitte vorhandenen Beleg prüfen. Kein Upload erfolgt.',409);
+  need(meta?.total_count===0&&meta.next_page===null,'Qonto-Dublettenprüfung unvollständig. Kein Upload erfolgt.',502);
+}
+
 async function submit(env,request){
   need(enabled(env),'Qonto-Lieferantenimport ist nicht aktiviert.',409);
   need(request.headers.get('origin')===env.PANEL_ORIGIN,'Ungültiger Ursprung.',403);
@@ -47,6 +60,9 @@ async function submit(env,request){
   let input;
   try{input=JSON.parse(raw);}catch{throw new AppError('Ungültige Eingabe.',400);}
   need(input?.confirmedUnpaid===true&&uuid(input?.documentId),'Bitte den Originalbeleg und die unbezahlte Lieferantenrechnung bestätigen.',400);
+  const invoiceNumber=typeof input.invoiceNumber==='string'?input.invoiceNumber.normalize('NFKC').trim():'';
+  need(invoiceNumber.length>=2&&invoiceNumber.length<=80&&/[\p{L}\p{N}]/u.test(invoiceNumber)&&!/\p{C}/u.test(invoiceNumber),
+    'Bitte die Rechnungsnummer aus dem Original eingeben.',400);
   const document=await env.DB.prepare(`SELECT d.* FROM accounting_documents d
     WHERE d.id=? AND d.synthetic=0 AND d.mime='application/pdf' AND d.size BETWEEN 1 AND ?
     AND ${ACCOUNTING_DOCUMENT_VISIBLE}`).bind(input.documentId,MAX_PDF).first();
@@ -57,6 +73,14 @@ async function submit(env,request){
   if(prior)return reply(stateResult(prior.state));
   const object=await env.BUCKET.get(document.id),bytes=object&&Buffer.from(object.body);
   need(bytes&&bytes.length===document.size&&bytes.subarray(0,5).toString()==='%PDF-'&&hash(bytes)===document.sha256,'Originaldatei fehlt oder stimmt nicht mit dem PDF überein.',409);
+  // Skip network use if a bank path already reserved the same bytes. The
+  // conditional insert below checks again so a racing bank match cannot win.
+  const bank=await env.DB.prepare(`SELECT 1 FROM accounting_bank_attachment_jobs j
+    JOIN accounting_bank_revisions r ON r.revision_id=j.bank_revision_id
+    JOIN accounting_documents d ON d.id=j.document_id
+    WHERE r.organization_id=? AND d.sha256=? LIMIT 1`).bind(organization,document.sha256).first();
+  need(!bank,'Beleg bereits für einen Qonto-Umsatz vorgesehen.',409);
+  await assertNoSupplierSearchHit(config,invoiceNumber);
   const id=randomUUID();
   const claim=await env.DB.prepare(`INSERT INTO qonto_supplier_intake(id,organization_id,sha256,document_id,state,created_at)
     SELECT ?,?,?,?,'PENDING',? WHERE EXISTS(SELECT 1 FROM accounting_documents d
