@@ -65,6 +65,26 @@ export async function issueOrderHandoff(env,{orderId,version},send){
     throw error;
   }
 }
+// For a known ticket belonging to the authenticated owner, diagnose only a
+// bounded status code. Never return an order ID, version, or customer data.
+export async function diagnoseOrderHandoff(env,token,identity){
+  const unavailable='unavailable';
+  if(typeof token!=='string'||!ticketPattern.test(token)||!identity?.owner||identity.owner!==env.OWNER_EMAIL_SHA256)return unavailable;
+  const row=await env.DB.prepare(`SELECT h.state,h.expires,
+     CASE WHEN o.id IS NULL OR NOT (${visible}) THEN 0 ELSE 1 END visible_order,
+     CASE WHEN o.version=h.version THEN 0 ELSE 1 END changed_order
+     FROM dot_order_handoffs h LEFT JOIN orders o ON o.id=h.order_id
+     WHERE h.hash=? AND h.owner=? AND EXISTS(SELECT 1 FROM settings s WHERE s.key=?)`).bind(digest(token),identity.owner,key).first();
+  if(!row)return unavailable;
+  if(!row.visible_order)return 'order_unavailable';
+  if(row.changed_order)return 'order_changed';
+  if(row.state==='FAILED')return 'mail_failed';
+  if(row.state==='UNKNOWN')return 'mail_unconfirmed';
+  if(row.expires<=Date.now())return 'expired';
+  if(row.state==='PENDING')return 'pending';
+  return row.state==='SENT'?'ready':unavailable;
+}
+
 export async function readOrderHandoff(env,token,identity){
   const unavailable=()=>new McpError('Auftragsübergabe nicht verfügbar oder abgelaufen.');
   const config=await orderHandoffSettings(env);
