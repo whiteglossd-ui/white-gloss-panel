@@ -4,6 +4,44 @@ import {browserFixture,origin} from './harness.mjs';
 
 async function openGroup(sidebar,index){const button=sidebar.locator(`[data-nav-group="${index}"]`);if(await button.getAttribute('aria-expanded')!=='true')await button.click();}
 
+test('operator layout adapts while searching, rotating and editing a customer',async t=>{
+  const {page,errors}=await browserFixture(t,{viewport:{width:320,height:568}});
+  await page.goto(origin);
+  await page.locator('#action-center-title').waitFor();
+  await page.locator('#search').fill('Muster');
+  const back=page.getByRole('button',{name:'Auftragssuche schließen'});
+  const field=await page.locator('#search').boundingBox();
+  const button=await back.boundingBox();
+  assert.ok(field.width>=80&&button.x>=field.x+field.width-1);
+  assert.ok(Math.abs(button.y-field.y)<=1&&button.height>=44&&button.width>=44);
+  await back.click();
+  await page.locator('.mobile-dock [data-click="menu"]').click();
+  await page.locator('.sidebar.open').waitFor();
+  await page.setViewportSize({width:844,height:390});
+  await page.waitForFunction(()=>!document.querySelector('.sidebar.open')&&history.state?.wgLayer!=='menu');
+  for(const width of [768,1024,1440,1920]){
+    await page.setViewportSize({width,height:800});
+    const side=await page.locator('.sidebar').boundingBox();
+    const work=await page.locator('.workspace').boundingBox();
+    assert.ok(Math.abs(work.x-side.width)<1&&work.x+work.width<=width+1);
+    const columns=await page.locator('.overview-shell').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length);
+    assert.equal(columns,width>=1440?2:1);
+  }
+  await page.goto(origin+'/#customers');
+  await page.locator('[data-click="newCustomer"]').click();
+  const grid=page.locator('#customerform .grid2').first();
+  for(const width of [1440,760,390,320]){
+    await page.setViewportSize({width,height:800});
+    const geometry=await grid.evaluate(el=>{
+      const [a,b]=[...el.children].map(child=>child.getBoundingClientRect());
+      return {stacked:b.top>=a.bottom,available:el.clientWidth,overflow:el.scrollWidth-el.clientWidth};
+    });
+    assert.equal(geometry.stacked,geometry.available<=496);
+    assert.ok(geometry.overflow<=1);
+  }
+  assert.deepEqual(errors,[]);
+});
+
 for(const viewport of [{width:1366,height:600},{width:1024,height:360}])test(`desktop menu scrolls by wheel and every destination remains reachable at ${viewport.width}x${viewport.height}`,async t=>{
   const f=await browserFixture(t,{viewport}),{page}=f;await page.goto(origin);await page.locator('h1').waitFor();
   const sidebar=page.locator('.sidebar');for(const toggle of await sidebar.locator('[data-nav-group]').all()){if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click();}

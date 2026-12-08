@@ -102,7 +102,7 @@ function go(hash){const from=locationHash||location.hash||'#overview';locationHa
 // forget ersetzt vorher die Adresse des verlassenen Eintrags, damit „Vorwärts“ ihn nicht wieder öffnet (gelöschter Auftrag).
 function backTo(hash,forget=false){locationHash=hash;historyStep(()=>{if(history.state?.wgFrom===hash&&!history.state?.wgLayer){if(forget)history.replaceState(history.state,'',hash);historyBack();}else history.replaceState({wgIndex:entryIndex()??historyIndex},'',hash);});}
 // Das Blatt „Mehr“ folgt dem Verlauf in beide Richtungen, ohne selbst Einträge anzulegen.
-function syncMenuLayer(){const wants=history.state?.wgLayer==='menu',open=Boolean($('.sidebar.open'));if(wants!==open)setMenu(wants,null,false);}
+function syncMenuLayer(){const wants=history.state?.wgLayer==='menu'&&mobileLayout?.matches!==false,open=Boolean($('.sidebar.open'));if(wants!==open)setMenu(wants,null,false);}
 // Geöffnete E-Mail auf schmalen Bildschirmen: eigener Verlaufseintrag, damit Zurück zuerst zur Liste führt.
 // user=true: Der Betreiber ist im Verlauf gegangen, die Ansicht folgt. Sonst folgt der Verlauf der Ansicht.
 // Eine von außen geöffnete E-Mail (#mail=…) ist selbst der Eintrag: Zurück führt direkt zum Bildschirm davor.
@@ -160,7 +160,14 @@ function setUnifiedBadge(){const unread=whatsappUnread+chatUnread;document.title
 function setMailBadge(unread=mailUnread){mailUnread=Number(unread)||0;for(const node of document.querySelectorAll('[data-mail-count]')){node.textContent=mailUnread>99?'99+':String(mailUnread);node.hidden=!mailUnread;}setUnifiedBadge();}
 window.addEventListener('wg-mail-count',event=>setMailBadge(event.detail?.unread));
 // Wechselt die Breite über die Handy-Grenze (Drehen, Fenstergröße), folgen die Terminpunkte im Kalender sofort.
-globalThis.matchMedia?.('(max-width:760px)').addEventListener?.('change',event=>{for(const events of document.querySelectorAll('.schedule-events'))events.inert=event.matches;});
+const mobileLayout=globalThis.matchMedia?.('(max-width:760px)');
+mobileLayout?.addEventListener?.('change',event=>{
+  for(const events of document.querySelectorAll('.schedule-events'))events.inert=event.matches;
+  if(!event.matches&&$('.sidebar.open')){
+    setMenu(false);
+    $('.sidebar [aria-current="page"]')?.focus();
+  }else syncMenuLayer();
+});
 window.addEventListener('wg-whatsapp-count',event=>{whatsappUnread=Number(event.detail?.unread)||0;setUnifiedBadge();});
 window.addEventListener('wg-chat-count',event=>{chatUnread=Number(event.detail?.unread)||0;setUnifiedBadge();});
 function navigationGroups(){

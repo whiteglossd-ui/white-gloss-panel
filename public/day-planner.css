@@ -8,6 +8,16 @@
 #day-planner-root .schedule-month{border-inline-end:0;border-bottom:1px solid var(--wg-rule)}
 #day-planner-root .schedule-day-list{display:grid;grid-template-columns:minmax(0,1fr)}
 .schedule-planner .schedule-legend{flex-wrap:wrap}
+.schedule-calendar .schedule-commandbar,.schedule-calendar .schedule-actions{flex-wrap:wrap}
+@media(min-width:761px){
+  .schedule-month{container:month / inline-size}
+  .schedule-month .schedule-event{font-size:.75rem;grid-template-columns:max-content minmax(0,1fr);gap:4px}
+  @container month (max-width:48rem){
+    .schedule-weekday-full{display:none}
+    .schedule-weekday-short{display:inline}
+    .schedule-month .schedule-event{grid-template-columns:minmax(0,1fr);gap:2px}
+  }
+}
 .planner-work{--planner-color:#e34c58}
 .planner-bad-seven{--planner-color:#131313}
 .planner-private{--planner-color:#3989e7}

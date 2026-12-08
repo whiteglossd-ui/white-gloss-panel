@@ -204,7 +204,7 @@
 .cc-section-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .cc-section-head h2{margin:0;font-size:19px;font-weight:600;color:var(--wg-ink)}.cc-section-head small{font-size:12px;color:var(--wg-subtle)}
 .cc-section-tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.cc-section-tools input{margin:0!important;width:240px;height:34px;font-size:12.5px!important}
-.cc-order-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px}
+.cc-order-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:12px}
 .cc-order-card{display:grid;gap:8px;padding:14px 16px;background:var(--wg-paper);border:1px solid var(--wg-rule);border-radius:var(--cc-radius)}
 .cc-order-card header{display:flex;align-items:center;gap:8px}.cc-order-card header strong{flex:1;font-size:13px;color:var(--wg-ink)}
 .cc-order-card h3{margin:0;font-size:16px;font-weight:600;color:var(--wg-ink)}.cc-order-card>p{margin:0;font-size:12.5px;color:var(--wg-subtle)}
@@ -227,7 +227,7 @@
 .cc-note-options{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}.cc-note-options label{display:flex;align-items:center;gap:6px;margin:0;font-size:12px}.cc-note-options select{margin:0!important;width:auto;max-width:260px;height:34px;padding:4px 8px!important;font-size:12px!important}
 .cc-note-submit{display:flex;gap:6px;margin-left:auto}
 .cc-note-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.cc-note-tools input{margin:0!important;width:260px;max-width:100%;height:34px;font-size:12.5px!important}.cc-note-tools .cc-chips{padding:0}
-.cc-note-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
+.cc-note-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:10px}
 .cc-note{display:flex;flex-direction:column;justify-content:space-between;gap:8px;padding:14px;background:var(--wg-paper);border:1px solid var(--wg-rule);border-radius:var(--cc-radius)}
 .cc-note.pinned{border-color:var(--warn);background:var(--warn-bg)}
 .cc-note p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13.5px;line-height:1.6;color:var(--wg-ink)}
