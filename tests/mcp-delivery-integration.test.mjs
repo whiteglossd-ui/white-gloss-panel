@@ -157,3 +157,19 @@ for(const change of ['grant-revoked','access-expired'])test(`provider result is 
  const before=f.snapshot();release(Response.json({id:receipt.providerId,to:[privateRecipient],last_event:'delivered'}));const response=await pending;
  assert.equal(response.status,401);const result=await response.json();assert.equal(result.error,'invalid_token');assert.ok(!JSON.stringify(result).includes('delivered'));assertRedacted(result);assert.equal(f.snapshot(),before);
 });
+
+test('the installed order tool can resolve a pilot ticket without querying real orders',async t=>{
+ const f=await fixture(t);await f.configure();await f.seed(31);
+ const {makeDotHandoffPilotDraft}=await import('../server/dot-handoff-pilot.mjs');
+ const draft=await makeDotHandoffPilotDraft(f.env);
+ const query='dot-pilot:'+draft.subject.split(' · ').at(-1),before=f.snapshot();
+ const result=await f.call('panel_orders',{q:query});
+ assert.equal(result.testOnly,true);
+ assert.deepEqual(result.items,[{synthetic:true,reference:'DOT-DEMO-001',vehicle:'VW Golf (fiktiv)',service:'Classic',status:'Preis prüfen'}]);
+ assert.equal(result.hasMore,false);
+ for(const args of [{q:'dot-pilot:invalid'},{q:'dot-pilot:'+'0'.repeat(32)},{q:query,wg:'WG-000031'}]){
+   const trial=await (await f.rpc('tools/call',{name:'panel_orders',arguments:args})).json();
+   assert.equal(trial.result?.isError,true);assert.ok(!JSON.stringify(trial).includes(privateRecipient));
+ }
+ assert.equal(f.snapshot(),before);assert.equal(f.calls.length,0);
+});

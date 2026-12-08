@@ -29,6 +29,11 @@ test('only an explicitly selected visible order is handed off; no customer conta
   await assert.rejects(readOrderHandoff(env,token,{owner:'other-owner'}),/nicht verfügbar/);
   const received=await readOrderHandoff(env,token,{owner:'owner-sample'});
   assert.deepEqual(received,{wg:'WG-000010',customerName:'Musterkunde',vehicle:'VW Golf',service:'Classic',status:'Preise prüfen',appointment:null,appointmentProposal:{start:'2026-12-10T10:00:00Z',end:'2026-12-10T13:00:00Z'}});
+  const {mcpRead}=await import('../server/mcp-tools.mjs');
+  const viaExisting=await mcpRead(env,'panel_orders',{q:'dot-order:'+token},{id:'test-grant',owner:'owner-sample'});
+  assert.deepEqual(viaExisting.items,[received]);assert.equal(viaExisting.selectedHandoff,true);
+  await assert.rejects(mcpRead(env,'panel_orders',{q:'dot-order:'+token,wg:'WG-000010'},{id:'test-grant',owner:'owner-sample'}),/Ungültige/);
+  await assert.rejects(mcpRead(env,'panel_orders',{q:'dot-order:garbage'},{id:'test-grant',owner:'owner-sample'}),/Ungültige/);
   await assert.rejects(issueOrderHandoff(env,{orderId,version:2},mail),/bereits/);
   await DB.prepare("UPDATE orders SET data=json_set(data,'$.recordsRestriction.status','blocked') WHERE id=?").bind(orderId).run();
   await assert.rejects(readOrderHandoff(env,token,{owner:'owner-sample'}),/nicht verfügbar/);
