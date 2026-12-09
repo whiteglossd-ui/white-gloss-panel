@@ -23,13 +23,17 @@ test('admin grants order notes; employee enrolls and records a note over HTTPS',
   const link=page.getByLabel(/Einmaliger Einrichtungslink/);await link.waitFor();const url=await link.inputValue();
   await context.clearCookies();await page.goto(url);await page.getByLabel('E-Mail-Adresse').fill(email);
   await page.getByLabel('Neues Passwort').fill(password);await page.getByRole('button',{name:'Zugang einrichten'}).click();
+  await page.getByRole('heading',{name:'Mein Tag',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Aufträge',exact:true}).click();
   await page.getByRole('heading',{name:order.wg,exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'Kundenkontakte'}).count(),0);
   await page.getByText('Notiz hinzufügen',{exact:true}).click();await page.getByLabel('Auftragsnotiz',{exact:true}).fill('Übergabe vorbereitet.');
   await page.getByRole('button',{name:'Notiz speichern'}).click();await page.getByText('Notiz gespeichert.',{exact:true}).waitFor();
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.getByRole('button',{name:'Abmelden'}).click();await page.getByRole('button',{name:'Anmelden'}).waitFor();
   await page.getByLabel('E-Mail-Adresse').fill(email);await page.getByLabel('Passwort',{exact:true}).fill(password);
-  await page.getByRole('button',{name:'Anmelden'}).click();await page.getByRole('heading',{name:order.wg}).waitFor();
+  await page.getByRole('button',{name:'Anmelden'}).click();
+  await page.getByRole('heading',{name:'Mein Tag',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Aufträge',exact:true}).click();await page.getByRole('heading',{name:order.wg,exact:true}).waitFor();
   assert.deepEqual(f.errors,[]);
 });
 test('operator saves status notifications, opens mailbox connections and returns to settings',async t=>{
