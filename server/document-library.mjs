@@ -140,7 +140,7 @@ restricted_customers AS (
 SELECT f.id,f.name,f.source,f.kind,f.mime,f.size,f.at,f.synthetic,f.url,f.contextUrl,f.accountingId,f.storageKey,f.sha256,
   o.id orderId,o.wg,COALESCE(l.ambiguous,0) orderAmbiguous,
   CASE WHEN f.source='export' OR o.id IN (SELECT id FROM restricted_orders) OR f.customerId IN (SELECT id FROM restricted_customers)
-    OR f.source='mail' AND NOT EXISTS(SELECT 1 FROM mail_attachments ma JOIN mail_messages m ON m.id=ma.message_id WHERE f.id='mail:'||ma.id AND ${permitsMailReceipts})
+    OR f.id LIKE 'mail:%' AND NOT EXISTS(SELECT 1 FROM mail_attachments ma JOIN mail_messages m ON m.id=ma.message_id WHERE f.id='mail:'||ma.id AND ${permitsMailReceipts})
     OR l.blocked=1 OR l.minScope!=f.synthetic OR l.maxScope!=f.synthetic THEN 0 ELSE 1 END aiEligible
 FROM files f LEFT JOIN associations l ON l.fileId=f.id
 LEFT JOIN orders o ON o.id=COALESCE(l.orderId,f.orderId) AND o.synthetic=f.synthetic AND COALESCE(l.ambiguous,0)=0`;

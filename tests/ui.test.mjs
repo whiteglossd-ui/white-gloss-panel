@@ -14,7 +14,7 @@ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42
 const signatureURL='data:image/png;base64,'+Buffer.concat([png,Buffer.alloc(300)]).toString('base64');
 let loads=0;
 function environment(){const files=new Map();return {DB:new PanelDatabase(':memory:'),BUCKET:{async put(id,bytes,o){files.set(id,{body:new Uint8Array(bytes instanceof ArrayBuffer?bytes:bytes),httpMetadata:o?.httpMetadata??{}});},async get(id){return files.get(id)??null;},async delete(id){files.delete(id);}},ASSETS:{fetch:async()=>new Response('')},OWNER_EMAIL_SHA256:createHash('sha256').update(owner).digest('hex'),CONFIG_KEY:Buffer.alloc(32,5).toString('base64')};}
-async function boot(t,{page,script,hash='',path=null,env=environment(),storage={},identity=owner}){
+async function boot(t,{page,script,hash='',path=null,env=environment(),storage={},identity=owner,intercept=null}){
   const html=readFileSync(new URL('../dist/client/'+page,import.meta.url),'utf8').replace(/<script[^>]*><\/script>/g,'');
   const dom=new JSDOM(html,{url:origin+(path??(page==='index.html'?'/':'/vor-ort'))+hash,pretendToBeVisual:true});const w=dom.window;
   for(const [key,value] of Object.entries(storage))w.localStorage.setItem(key,value);
@@ -23,7 +23,7 @@ async function boot(t,{page,script,hash='',path=null,env=environment(),storage={
   const ctx=new Proxy({},{get:(_target,key)=>key==='canvas'?null:()=>{},set:()=>true});
   w.HTMLCanvasElement.prototype.getContext=()=>ctx;w.HTMLCanvasElement.prototype.toDataURL=()=>signatureURL;w.HTMLCanvasElement.prototype.toBlob=callback=>callback(new Blob([Buffer.concat([png,Buffer.alloc(300)])],{type:'image/png'}));
   let pending=0;const errors=[];
-  const fetchImpl=async(url,options={})=>{pending++;try{const headers=new Headers(options.headers);headers.set('oai-authenticated-user-email',identity);headers.set('origin',origin);if(options.body instanceof Blob&&!headers.has('content-length'))headers.set('content-length',String(options.body.size));return await worker.fetch(new Request(new URL(url,origin),{...options,headers}),env);}finally{pending--;}};
+  const fetchImpl=async(url,options={})=>{pending++;try{const headers=new Headers(options.headers);headers.set('oai-authenticated-user-email',identity);headers.set('origin',origin);if(options.body instanceof Blob&&!headers.has('content-length'))headers.set('content-length',String(options.body.size));const request=new Request(new URL(url,origin),{...options,headers});return await intercept?.(request)??await worker.fetch(request,env);}finally{pending--;}};
   const globals={window:w,document:w.document,location:w.location,history:w.history,localStorage:w.localStorage,FormData:w.FormData,HTMLElement:w.HTMLElement,Event:w.Event,fetch:fetchImpl};
   for(const [key,value] of Object.entries(globals))Object.defineProperty(globalThis,key,{value,configurable:true,writable:true});
   Object.defineProperty(globalThis,'navigator',{value:{},configurable:true,writable:true});
@@ -388,6 +388,23 @@ test('panel: order list shows the active invoice or draft without changing the a
     assert.match(row.cells[4].textContent,new RegExp(amount));assert.match(row.cells[4].textContent,new RegExp(label));
     if(name==='Rechnung')assert.match(row.cells[3].textContent,/Karte.*01\.12\.2026/);
   }
+  assert.deepEqual(ui.errors,[]);
+});
+
+test('panel: a protocol request interrupted in transit shows an inline error and keeps the checklist',async t=>{
+  let blocked=0;
+  const ui=await boot(t,{page:'index.html',script:'app.js',intercept:async request=>{
+    if(new URL(request.url).pathname==='/api/action'&&(await request.clone().json()).action==='intake'){
+      blocked++;throw new TypeError('Failed to fetch');
+    }
+  }});
+  await ui.click('[data-click="test"]');await ui.click('[data-click="create"]');await ui.submit('#createform');
+  await ui.click('[data-tab="intake"]');
+  const form=ui.$('#protocolform'),check=form.querySelector('.quick-checklist input[type="checkbox"]'),submit=form.querySelector('[data-submit="save"]');
+  await ui.click(check);await ui.submit(form,submit);
+  assert.equal(blocked,1);assert.equal(check.checked,true);assert.equal(submit.disabled,false);
+  assert.match(form.querySelector('.error').textContent,/Ob gespeichert wurde, ist nicht bestätigt/);
+  assert.doesNotMatch(ui.$('#toast').textContent,/Failed to fetch/);
   assert.deepEqual(ui.errors,[]);
 });
 

@@ -9,7 +9,7 @@ import {AppError,need,text} from '../src/domain.mjs';
 import {UPLOAD_MIMES,validUpload,SAVED_MAIL_UPLOADS,mailCenterSchema,centerData,changeState,createFolder,deleteFolder,saveNote,deleteNote,saveTask,setTaskDone,deleteTask,inlineReply,saveInlineReply,saveDraft,deleteDraft,crmLinks,threadMessages,suggestReply,listQuery,listMessages,folderCounts,crmHints,resolveAttachments,storeUpload,deleteUpload,pruneUploads,ATTACHMENT_LIMITS} from './mailbox-center.mjs';
 import {MAIL_CATEGORIES,mailCategoryCounts} from './mail-categories.mjs';
 import {financialMailAttachment} from './mail-finance.mjs';
-import {gmailHistorySchema,gmailMessage,isGmailLocator,syncGmailHistory} from './gmail-history.mjs';
+import {gmailHistorySchema,gmailMessage,gmailProfile,isGmailLocator,syncGmailHistory} from './gmail-history.mjs';
 import {mailboxPolicySchema} from './mailbox-policy.mjs';
 import {classifyPendingMail} from './mail-ai.mjs';
 import {sanitizeInboundHtml,mailDocument,mailDocumentPolicy,sanitizeComposeHtml,htmlToText,outboundHtml} from './mail-html.mjs';
@@ -181,15 +181,17 @@ function connectionError(kind,error){const code=text(error?.code??error?.name??'
 
 export async function checkMailbox(env,kind,accountId,{diagnostic=false}={}){
   need(['imap','smtp'].includes(kind),'Unbekannte Postfachprüfung.');const {row,password}=await accountCredentials(env,accountId),at=new Date().toISOString();
+  const viaGmail=kind==='imap'&&typeof password!=='string'&&env.DB.sql.prepare('SELECT 1 FROM mailbox_gmail_history WHERE account_id=?').get(row.id);
   try{
-    if(env.MAILBOX_ADAPTERS?.[kind==='imap'?'verifyImap':'verifySmtp'])await env.MAILBOX_ADAPTERS[kind==='imap'?'verifyImap':'verifySmtp'](kind==='imap'?imapConfig(row,password):smtpConfig(row,password));
+    if(viaGmail&&typeof password!=='string')await gmailProfile(password.accessToken,row.email);
+    else if(env.MAILBOX_ADAPTERS?.[kind==='imap'?'verifyImap':'verifySmtp'])await env.MAILBOX_ADAPTERS[kind==='imap'?'verifyImap':'verifySmtp'](kind==='imap'?imapConfig(row,password):smtpConfig(row,password));
     else if(kind==='imap'){const client=new ImapFlow(imapConfig(row,password));try{await client.connect();need(client.authenticated,'IMAP-Anmeldung nicht bestätigt.',502);}finally{await client.logout().catch(()=>{});}}
     else{const transporter=nodemailer.createTransport(smtpConfig(row,password));try{await transporter.verify();}finally{transporter.close();}}
   }catch(error){if(!diagnostic)await env.DB.prepare(`UPDATE mailbox_accounts SET ${kind}_verified_at=NULL,updated_at=? WHERE id=? AND updated_at=?`).bind(at,row.id,row.updated_at).run();throw error instanceof AppError?error:connectionError(kind.toUpperCase(),error);}
   if(diagnostic)return {ok:true,message:'Verbindung geprüft.'};
   const saved=await env.DB.prepare(`UPDATE mailbox_accounts SET ${kind}_verified_at=?,updated_at=? WHERE id=? AND updated_at=?`).bind(at,at,row.id,row.updated_at).run();
   need(saved.meta.changes===1,'Postfach wurde zwischenzeitlich geändert. Bitte erneut prüfen.',409);
-  return {ok:true,message:(kind==='imap'?'IMAP-Empfang':'SMTP-Versand')+' erfolgreich geprüft. Es wurde keine E-Mail versendet.'};
+  return {ok:true,message:(viaGmail?'Gmail-Empfang':kind==='imap'?'IMAP-Empfang':'SMTP-Versand')+' erfolgreich geprüft. Es wurde keine E-Mail versendet.'};
 }
 
 const lastMailboxRange=new WeakMap();
@@ -203,7 +205,10 @@ export async function syncMailbox(env,options={}){
       const result=await syncGmailHistory(env,{row,accessToken:password.accessToken,append:async (id,read)=>{
         const locator={folder:'INBOX',uid:1,uidValidity:'gmail:'+id};
         if(await existingMessage(env,inboundKey(row.id,locator.folder,locator.uidValidity,locator.uid)))return false;
+        const stillConnected=()=>env.DB.sql.prepare('SELECT 1 FROM mailbox_accounts WHERE id=? AND updated_at=? AND password=?').get(row.id,row.updated_at,row.password);
+        need(stillConnected(),'Gmail-Postfach wurde inzwischen geändert. Abruf wurde beendet.',409);
         const original=await read();if(!original?.inbox||!original.bytes.length||original.bytes.length>MAX_MAIL)return false;
+        need(stillConnected(),'Gmail-Postfach wurde inzwischen geändert. Abruf wurde beendet.',409);
         return !(await ingestMessage(env,original.bytes,locator,{notify:false,accountId:row.id})).duplicate;
       }});
       await env.DB.prepare('UPDATE mailbox_accounts SET last_sync_at=?,last_sync_error=NULL WHERE id=? AND updated_at=?').bind(new Date().toISOString(),row.id,row.updated_at).run();

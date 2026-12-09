@@ -97,7 +97,7 @@ test('a later receipt retains a previous expense classification after 100 newer 
   assert.equal((await f.call('/api/accounting/bank/classify','owner',{revisionId:old,version:0,category:'OPERATING_EXPENSE',note:'Betriebsausgabe geprüft'})).status,200);
   assert.equal((await (await f.call('/api/accounting/bank/review','owner')).json()).missingCount,102);
   db.prepare('INSERT INTO accounting_bank_automation_state VALUES(1,?)').run(new Date().toISOString());
-  const doc=randomUUID(),ai={kind:'invoice',amountMinor:5000,documentDate:'2026-10-17',partner:'Beispiel GmbH',invoiceNumber:'RE-00742',currency:'USD',payment:'transfer'};
+  const doc=randomUUID(),ai={kind:'invoice',confidence:0.98,amountMinor:5000,documentDate:'2026-10-17',partner:'Beispiel GmbH',invoiceNumber:'RE-00742',currency:'USD',payment:'transfer'};
   db.prepare('INSERT INTO accounting_documents VALUES(?,0,?,?,?,?,?,?)').run(doc,'Später.pdf','application/pdf','hash',52,when,'PANEL');
   db.prepare("INSERT INTO accounting_ai_reviews(document_id,status,result_json,attempted_at) VALUES(?,'READY',?,?)").run(doc,JSON.stringify(ai),when);
   const {bankAccountingBackground}=await import('../server/bank-accounting.mjs');

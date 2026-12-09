@@ -16,7 +16,8 @@ export async function panelConnections(env,{live=false,voiceCheck=null}={}){
 
 async function inspect(env,live,voiceCheck){
   const [s,accounts,wa,assistant,voice,hermes,chat]=await Promise.all([
-    settings(env),env.DB.prepare('SELECT id,updated_at,imap_verified_at,smtp_verified_at,last_sync_error FROM mailbox_accounts ORDER BY id').all(),
+    settings(env),env.DB.prepare(`SELECT a.id,a.updated_at,a.imap_verified_at,a.smtp_verified_at,a.last_sync_error,h.account_id AS gmail_history
+      FROM mailbox_accounts a LEFT JOIN mailbox_gmail_history h ON h.account_id=a.id ORDER BY a.id`).all(),
     env.DB.prepare('SELECT last_received_at,updated_at,verified_at,last_error,length(access_token)>0 AS configured FROM whatsapp_settings WHERE id=1').first(),
     env.DB.prepare('SELECT updated_at,verified_at,last_error,length(api_key)>0 AS configured FROM assistant_settings WHERE id=1').first(),
     env.DB.prepare('SELECT updated_at,verified_at,last_error,length(api_key)>0 AS configured FROM ki_voice_settings WHERE id=1').first(),
@@ -56,7 +57,7 @@ async function inspect(env,live,voiceCheck){
   for(const account of accounts.results){
     for(const kind of ['imap','smtp']){
       const seen=kind==='imap'?channelObservations(env).get('imap-'+account.id):null;
-      const label=kind.toUpperCase()+(accounts.results.length>1?' · Postfach '+account.id:'');
+      const label=(kind==='imap'&&account.gmail_history?'Gmail':kind.toUpperCase())+(accounts.results.length>1?' · Postfach '+account.id:'');
       const row=add(label,'postfach',true,!!account[kind+'_verified_at'],kind==='imap'&&(seen?!seen.ok:!!account.last_sync_error),()=>checkMailbox(env,kind,account.id,{diagnostic:true}),seen?.at??account[kind+'_verified_at'],account.updated_at);
       if(seen?.ok&&Date.now()-Date.parse(seen.at)<60000)row.state='ok';
     }

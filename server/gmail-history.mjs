@@ -24,6 +24,12 @@ async function gmailGet(accessToken,path,params={},missingAllowed=false){
   return data;
 }
 
+export async function gmailProfile(accessToken,email){
+  const profile=await gmailGet(accessToken,'profile',{fields:'emailAddress,historyId'});
+  need(validCursor(profile.historyId)&&String(profile.emailAddress).toLowerCase()===email,'Gmail-Profil oder Verlaufsstand stimmt nicht mit dem Postfach überein.',502);
+  return profile;
+}
+
 export async function gmailMessage(accessToken,id){
   need(validId(id),'Gmail-Nachrichtenkennung ist ungültig.',502);
   const message=await gmailGet(accessToken,'messages/'+id,{format:'raw',fields:'id,raw,sizeEstimate,labelIds'},true);
@@ -71,8 +77,7 @@ export async function syncGmailHistory(env,{row,accessToken,append}){
   }
   if(!state.history_id){
     if(!state.bootstrap_id){
-      const profile=await gmailGet(accessToken,'profile',{fields:'emailAddress,historyId'});
-      need(validCursor(profile.historyId)&&String(profile.emailAddress).toLowerCase()===row.email,'Gmail-Profil oder Verlaufsstand stimmt nicht mit dem Postfach überein.',502);
+      const profile=await gmailProfile(accessToken,row.email);
       checkpoint(null,profile.historyId,null);
     }
     const page=await gmailGet(accessToken,'messages',{labelIds:'INBOX',maxResults:'50',fields:'messages(id),nextPageToken',...(state.page_token?{pageToken:state.page_token}:{})});
