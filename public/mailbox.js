@@ -79,6 +79,14 @@ export function linkify(value){
   }
   return output+esc(source.slice(index));
 }
+function plainMailBody(value){
+  const source=String(value??''),lines=source.split('\n');
+  const start=lines.findIndex((line,index)=>index>0&&(
+    /^\s*>/.test(line)||/^(?:Am .+ schrieb .+:|On .+ wrote:|[- ]{2,}(?:Weitergeleitete Nachricht|Original Message)[- ]*)$/i.test(line.trim())
+  ));
+  if(start<0)return linkify(source);
+  return linkify(lines.slice(0,start).join('\n'))+`<details class="cc-quoted"><summary>Zitierten Verlauf anzeigen</summary><div>${linkify(lines.slice(start).join('\n'))}</div></details>`;
+}
 function remembered(synthetic){
   let value=memory.get(synthetic);if(value)return value;let section='home';
   try{const stored=localStorage.getItem('wg-cc-section');if(SECTIONS.some(([id])=>id===stored))section=stored;}catch{/* Ohne lokalen Speicher startet die Übersicht. */}
@@ -288,7 +296,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     const replyTo=(inbound?(mail.replyTo?.length?mail.replyTo:[{address:mail.fromAddress}]):mail.to).map(item=>item.address).filter(Boolean).join(', ');
     const recipients=(label,items)=>items?.length?`<div><dt>${label}</dt><dd>${items.map(item=>esc(item.name?`${item.name} <${item.address}>`:item.address)).join(', ')}</dd></div>`:'';
     const blocked=mail.hasHtml&&mail.blockedImages&&!imagesAllowed?`<div class="cc-images-blocked">${icon('eye')}<span>${plural(mail.blockedImages,'Bild ist','Bilder sind')} ausgeblendet.</span><button type="button" class="smallbtn" data-mail-images>Bilder anzeigen</button></div>`:'';
-    const frame=mail.hasHtml?`${blocked}<iframe class="cc-frame" data-mail-frame title="Inhalt der E-Mail" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" src="/api/mailbox/message/${mail.id}/view?images=${imagesAllowed?'1':'0'}${synthetic?'&amp;test=true':''}"></iframe>`:`<div class="mail-plaintext cc-plaintext">${mail.textBody?linkify(mail.textBody):'Diese E-Mail enthält keinen lesbaren Text.'}</div>`;
+    const frame=mail.hasHtml?`${blocked}<iframe class="cc-frame" data-mail-frame title="Inhalt der E-Mail" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" src="/api/mailbox/message/${mail.id}/view?images=${imagesAllowed?'1':'0'}${synthetic?'&amp;test=true':''}"></iframe>`:`<div class="mail-plaintext cc-plaintext">${mail.textBody?plainMailBody(mail.textBody):'Diese E-Mail enthält keinen lesbaren Text.'}</div>`;
     const archived=mail.folder==='Archive',trashed=mail.folder==='Trash';
     element.innerHTML=`<article class="cc-reader-inner" data-mail-source="${esc(mail.id)}">
       <div class="cc-reader-bar"><button type="button" class="cc-icon-btn cc-back" data-mail-close aria-label="Zurück zur Liste">${icon('back')}</button>

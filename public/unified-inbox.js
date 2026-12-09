@@ -10,14 +10,14 @@ export function combineInboxData({chats,whatsapp}){
     channel:'Panelchat',kind:'chat',id:thread.id,name:thread.name||'Ohne Namen',
     description:[thread.wg,thread.vehicle,thread.closed?'beendet':''].filter(Boolean).join(' · '),
     preview:(thread.last?.sender==='owner'?'Du: ':'')+(thread.last?.text||(thread.last?.files?'Anhang':'Noch keine Nachrichten')),
-    done:thread.done===true||thread.closed===true,open:thread.last?.sender==='customer',hasOrder:Boolean(thread.orderId||thread.wg),at:thread.lastAt,unreadCount:Number(thread.unread)||0,href:'#chat='+encodeURIComponent(thread.id)
+    done:thread.done===true||thread.closed===true,open:thread.last?.sender==='customer'||!thread.last?.sender&&Boolean(thread.unread),hasOrder:Boolean(thread.orderId||thread.wg),at:thread.lastAt,unreadCount:Number(thread.unread)||0,href:'#chat='+encodeURIComponent(thread.id)
   }));
   for(const conversation of whatsapp?.conversations??[]){
     items.push({
       channel:'WhatsApp',kind:'whatsapp',id:conversation.conversationKey,name:conversation.profileName||conversation.senderPhone||'Unbekannter Absender',
       description:conversation.profileName?conversation.senderPhone:'',
       preview:(conversation.lastDirection==='outgoing'?'Du: ':'')+whatsappPreview(conversation.lastMessageType,conversation.lastBody,conversation.lastMediaName),
-      done:Boolean(conversation.done),open:conversation.lastDirection!=='outgoing'&&conversation.lastMessageType!=='reaction',hasOrder:Boolean(conversation.hasOrder),at:conversation.lastAt||conversation.lastReceivedAt,unreadCount:Number(conversation.unread)||0,href:'#whatsapp='+encodeURIComponent(conversation.conversationKey)
+      done:Boolean(conversation.done),open:conversation.needsReply===undefined?conversation.lastDirection!=='outgoing':Boolean(conversation.needsReply),hasOrder:Boolean(conversation.hasOrder),at:conversation.lastAt||conversation.lastReceivedAt,unreadCount:Number(conversation.unread)||0,href:'#whatsapp='+encodeURIComponent(conversation.conversationKey)
     });
   }
   return items.sort((a,b)=>timestamp(b.at)-timestamp(a.at)||a.href.localeCompare(b.href));

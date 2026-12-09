@@ -314,9 +314,13 @@ async function conversationList(env,synthetic,{key='',limit=-1,preview=false}={}
       CASE WHEN outgoing_at>=received_at THEN 'text' ELSE message_type END AS lastMessageType,media_name AS lastMediaName,
       CASE WHEN outgoing_at>=received_at THEN outgoing_at ELSE received_at END AS lastAt,
       CASE WHEN outgoing_at>=received_at THEN 'outgoing' ELSE 'incoming' END AS lastDirection,
+      COALESCE((SELECT CASE WHEN outgoing_at IS NULL OR w.received_at>outgoing_at THEN 1 ELSE 0 END
+        FROM whatsapp_messages w WHERE w.synthetic=latest.synthetic AND w.conversation_key=latest.conversation_key
+        AND w.inbox_incoming=1 AND w.message_type!='reaction' AND trim(w.body) NOT IN ('✅','👍','👍🏻','👍🏽','👍🏿','👌','❤️')
+        ORDER BY w.rowid DESC LIMIT 1),0) AS needsReply,
       EXISTS(SELECT 1 FROM communication_done d WHERE d.channel='whatsapp' AND d.synthetic=latest.synthetic AND d.conversation=latest.conversation_key
         AND d.last_inbound>=COALESCE((SELECT MAX(w.rowid) FROM whatsapp_messages w WHERE w.synthetic=latest.synthetic AND w.conversation_key=latest.conversation_key
-          AND w.inbox_incoming=1 AND w.message_type!='reaction'),0)) AS done,
+          AND w.inbox_incoming=1 AND w.message_type!='reaction' AND trim(w.body) NOT IN ('✅','👍','👍🏻','👍🏽','👍🏿','👌','❤️')),0)) AS done,
       EXISTS(SELECT 1 FROM customers c JOIN customer_orders l ON l.customer_id=c.id JOIN orders o ON o.id=l.order_id
         WHERE c.synthetic=latest.synthetic AND o.synthetic=latest.synthetic AND json_extract(c.data,'$.phoneKey')=latest.conversation_key
         AND json_extract(o.data,'$.trash.deletedAt') IS NULL) AS hasOrder,

@@ -15,7 +15,7 @@ const has=(field,words)=>'('+words.map(word=>`instr(${field},'${word}')>0`).join
 export const MAIL_CATEGORY_RULE_SQL=`CASE
  WHEN ${has(subject,['rechnung','invoice','mahnung','gutschrift'])} OR ${has(files,['rechnung','invoice','gutschrift'])} OR ${has(body,['rechnungsnummer:','invoice number:'])} THEN 'invoices'
  WHEN ${has(subject,['quittung','kassenbon','zahlungsbestätigung','zahlungseingang','beleg','payment receipt'])} OR ${has(files,['quittung','kassenbon','receipt','beleg'])} THEN 'receipts'
- WHEN ${has(subject,['anfrage','angebotsanfrage','kostenvoranschlag','rundum-service'])} OR ${has(body,['ich interessiere mich','was kostet','bitte um ein angebot','bitte um einen kostenvoranschlag'])} THEN 'inquiries'
+ WHEN ${has(subject,['anfrage','angebotsanfrage','kostenvoranschlag'])} OR ${has(body,['ich interessiere mich','was kostet','bitte um ein angebot','bitte um einen kostenvoranschlag'])} THEN 'inquiries'
  WHEN ${has(subject,['termin','appointment','kalendereinladung','einladung zum'])} OR ${has(body,['termin verschieben','termin absagen','termin bestätigen','wann wäre ein termin'])} THEN 'appointments'
  WHEN ${has(subject,['bestellung','bestellbestätigung','lieferung','versandbestätigung','lieferschein','order confirmation','shipment'])} OR ${has(files,['lieferschein'])} THEN 'suppliers'
  ELSE 'other' END`;

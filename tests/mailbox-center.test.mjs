@@ -239,6 +239,11 @@ test('newsletter, Auto-Submitted and already classified messages do not consume 
   assert.equal((await classifyPendingMail(f.env)).done,3);
   assert.equal((await classifyPendingMail(f.env)).done,0);
   assert.equal(calls.length,1);
+  const repeated=Buffer.from('From: Test <person@example.invalid>\r\nTo: '+owner+'\r\nMessage-ID: <copy@example.invalid>\r\nSubject: Termin verschieben\r\n\r\nBitte bestätigen.');
+  await ingestMessage(f.env,repeated,{folder:'INBOX',uid:4,uidValidity:'prefilter'},{notify:false});
+  await ingestMessage(f.env,repeated,{folder:'Archive',uid:5,uidValidity:'prefilter'},{notify:false});
+  assert.equal((await classifyPendingMail(f.env)).done,2);
+  assert.equal(calls.length,2,'a genuine copy of an already classified Message-ID reuses the result');
   assert.equal(calls[0].input[0].role,'developer');
-  assert.equal((await (await f.call('/api/mailbox/summary')).json()).actionRequired,1);
+  assert.equal((await (await f.call('/api/mailbox/summary')).json()).actionRequired,2);
 });
