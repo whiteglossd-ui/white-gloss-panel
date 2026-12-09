@@ -186,7 +186,7 @@ function primaryNavigation(includePrices=true){const active=view==='mailbox'&&!s
 let mailUnread=0,chatUnread=0,whatsappUnread=0;
 function setUnifiedBadge(){const unread=whatsappUnread+chatUnread;document.title=(unread?'('+unread+') ':'')+document.title.replace(/^\(\d+\+?\) /,'');for(const node of document.querySelectorAll('[data-unified-count]')){node.textContent=unread>99?'99+':String(unread);node.hidden=!unread;}}
 function setMailBadge(unread=mailUnread){mailUnread=Number(unread)||0;for(const node of document.querySelectorAll('[data-mail-count]')){node.textContent=mailUnread>99?'99+':String(mailUnread);node.hidden=!mailUnread;}setUnifiedBadge();}
-window.addEventListener('wg-mail-count',event=>setMailBadge(event.detail?.unread));
+window.addEventListener('wg-mail-count',event=>setMailBadge(event.detail?.actionRequired));
 // Wechselt die Breite über die Handy-Grenze (Drehen, Fenstergröße), folgen die Terminpunkte im Kalender sofort.
 const mobileLayout=globalThis.matchMedia?.('(max-width:760px)');
 mobileLayout?.addEventListener?.('change',event=>{
@@ -770,7 +770,7 @@ async function refreshPanelChanges(groups){
   const area=synthetic,params=area?'?test=true':'',retry=[];
   const counts=groups.includes('counts'),mail=counts||groups.includes('mail'),chat=counts||groups.some(key=>['chat','whatsapp','state'].includes(key));
   const updates=[];
-  if(mail)updates.push(api('mailbox/summary'+params).then(result=>{if(synthetic===area)setMailBadge(result.unread);}).catch(()=>retry.push('counts')));
+  if(mail)updates.push(api('mailbox/summary'+params).then(result=>{if(synthetic===area)setMailBadge(result.actionRequired);}).catch(()=>retry.push('counts')));
   if(chat)updates.push(api('chats/summary'+params).then(result=>{if(synthetic===area){setBadge(result.unread);window.dispatchEvent(new window.CustomEvent('wg-whatsapp-count',{detail:{unread:result.whatsappUnread}}));}}).catch(()=>retry.push('counts')));
   const content=$('#content'),before=state,order=selected;
   const refreshState=groups.includes('state');

@@ -7,7 +7,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {protect,unprotect} from '../src/worker.mjs';
 import {AppError,need,text} from '../src/domain.mjs';
 import {UPLOAD_MIMES,validUpload,SAVED_MAIL_UPLOADS,mailCenterSchema,centerData,changeState,createFolder,deleteFolder,saveNote,deleteNote,saveTask,setTaskDone,deleteTask,inlineReply,saveInlineReply,saveDraft,deleteDraft,crmLinks,threadMessages,suggestReply,listQuery,listMessages,folderCounts,crmHints,resolveAttachments,storeUpload,deleteUpload,pruneUploads,ATTACHMENT_LIMITS} from './mailbox-center.mjs';
-import {MAIL_CATEGORIES,mailCategoryCounts} from './mail-categories.mjs';
+import {MAIL_CATEGORIES,MAIL_SMART_TABS,mailCategoryCounts,smartMailCounts} from './mail-categories.mjs';
 import {financialMailAttachment} from './mail-finance.mjs';
 import {gmailHistorySchema,gmailMessage,gmailProfile,isGmailLocator,syncGmailHistory} from './gmail-history.mjs';
 import {mailboxPolicySchema} from './mailbox-policy.mjs';
@@ -95,6 +95,7 @@ export async function mailboxSchema(env){
   // Postfach gewonnene Neuaufbereitung liegt getrennt; der unveränderliche Nachweis bleibt unberührt.
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS mail_message_render(
     message_id TEXT PRIMARY KEY REFERENCES mail_messages(id),html_body TEXT,cc_json TEXT,reply_to_json TEXT,message_id_header TEXT,references_header TEXT,fetched_at TEXT NOT NULL,error TEXT)`).run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS mail_list_metadata(message_id TEXT PRIMARY KEY REFERENCES mail_messages(id))').run();
   // Frühere Versionen legten jede PDF ungeprüft als Beleg an. Nur eindeutig
   // fachfremde Mailanhänge werden aus den Finanzansichten ausgeblendet;
   // Original und Audit-Trail bleiben unverändert erhalten.
@@ -151,6 +152,7 @@ export async function ingestMessage(env,raw,locator,{synthetic=false,notify=true
     const statements=[env.DB.prepare(`INSERT INTO mail_messages(
       id,dedupe_key,synthetic,direction,folder,uid,uid_validity,message_id_hash,from_name,from_address,to_json,subject,text_body,html_body,received_at,imported_at,cc_json,reply_to_json,message_id_header,references_header,html_version,account_id)
       VALUES(?,?,?,'INBOUND',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,2,?)`).bind(id,key,synthetic?1:0,folder,uid,uidValidity,parsed.messageId?hash(parsed.messageId):null,sender.name,sender.address,JSON.stringify(recipients),text(parsed.subject||'(Ohne Betreff)',500),text(parsed.text,200000),sanitizeInboundHtml(parsed.html,inline),parsedDate,at,JSON.stringify(copies),JSON.stringify(replyAddresses),messageIdHeader,referencesHeader,accountId)];
+    if(parsed.headers.has('list-unsubscribe'))statements.push(env.DB.prepare('INSERT INTO mail_list_metadata VALUES(?)').bind(id));
     for(const reference of [parsed.inReplyTo,...(Array.isArray(parsed.references)?parsed.references:[])])if(reference)statements.push(env.DB.prepare('INSERT OR IGNORE INTO mail_thread_links VALUES(?,?)').bind(id,hash(reference)));
     for(const attachment of attachments){
       if(attachment.documentId){
@@ -344,7 +346,9 @@ async function mailboxView(env,synthetic,params){
   const counts=await folderCounts(env,synthetic,query.accountId);
   const categoryCounts=params.get('categories')==='true'||query.category?await mailCategoryCounts(env,synthetic,query.accountId):{};
   const totalUnread=(query.accountId===null?counts:await folderCounts(env,synthetic)).Unread.total;
-  return {account,accounts,totalUnread,messages:page.messages.map(row=>messageView(row,hints.get(partner(row)))),total:page.total,offset:page.offset,limit:page.limit,query:{folder:query.view,q:query.q,filter:query.filter,sort:query.sort,category:query.category},counts,categories:MAIL_CATEGORIES,categoryCounts,deliveries,limits:{attachmentBytes:ATTACHMENT_LIMITS.fileBytes,totalBytes:ATTACHMENT_LIMITS.totalBytes,files:ATTACHMENT_LIMITS.files},...await centerData(env,synthetic,query.accountId)};
+  const smartCounts=await smartMailCounts(env,synthetic,query.accountId);
+  const actionRequired=(query.accountId===null?smartCounts:await smartMailCounts(env,synthetic)).action;
+  return {account,accounts,totalUnread,actionRequired,smartCounts,smartTabs:MAIL_SMART_TABS,messages:page.messages.map(row=>messageView(row,hints.get(partner(row)))),total:page.total,offset:page.offset,limit:page.limit,query:{folder:query.view,q:query.q,filter:query.filter,sort:query.sort,category:query.category,smart:query.smart},counts,categories:MAIL_CATEGORIES,categoryCounts,deliveries,limits:{attachmentBytes:ATTACHMENT_LIMITS.fileBytes,totalBytes:ATTACHMENT_LIMITS.totalBytes,files:ATTACHMENT_LIMITS.files},...await centerData(env,synthetic,query.accountId)};
 }
 async function detailRow(env,id,synthetic){
   const row=await env.DB.prepare(`SELECT m.*,substr(m.text_body,1,600) text_preview,'' html_preview,s.read_at,s.flagged,s.work_folder,(SELECT COUNT(*) FROM mail_thread_links l WHERE l.message_id=m.id) reference_count FROM mail_messages m LEFT JOIN mail_message_state s ON s.message_id=m.id WHERE m.id=? AND m.synthetic=?`).bind(id,synthetic).first();
@@ -442,7 +446,7 @@ async function messageDocument(env,id,synthetic,images){
   return new Response(mailDocument(html,{images}).html,{headers:{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':mailDocumentPolicy(images),'X-Frame-Options':'SAMEORIGIN','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}});
 }
 // Schlanke Zahl ungelesener Nachrichten für Menü und mobile Leiste.
-async function mailboxSummary(env,synthetic){const counts=await folderCounts(env,synthetic);return {unread:counts.Unread.total,inboxUnread:counts.INBOX.unread};}
+async function mailboxSummary(env,synthetic){const counts=await folderCounts(env,synthetic);return {unread:counts.Unread.total,inboxUnread:counts.INBOX.unread,actionRequired:(await smartMailCounts(env,synthetic)).action};}
 
 export async function handleMailbox(env,request,isOwner){
   const url=new URL(request.url),path=url.pathname;if(path!==ROOT&&!path.startsWith(ROOT+'/'))return null;need(isOwner,'Nur für den Betreiber vorgesehen.',403);const synthetic=url.searchParams.get('test')==='true'?1:0;

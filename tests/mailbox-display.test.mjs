@@ -62,7 +62,7 @@ test('photo attachments are listed for the gallery while embedded signature imag
   const byName=Object.fromEntries(detail.attachments.map(item=>[item.filename,item]));assert.equal(byName['logo.png'].inline,true);assert.equal(byName['Kotfluegel.jpg'].inline,false);assert.equal(byName['Kotfluegel.jpg'].archived,true);
   const photo=await f.call('/api/mailbox/attachment/'+byName['Kotfluegel.jpg'].id);assert.equal(photo.status,200);assert.equal(photo.headers.get('content-type'),'image/jpeg');
   assert.match(detail.message.htmlBody,/data:image\/png;base64,/,'embedded logo is shown inside the message');
-  const summary=await (await f.call('/api/mailbox/summary')).json();assert.deepEqual(summary,{unread:1,inboxUnread:1});
+  const summary=await (await f.call('/api/mailbox/summary')).json();assert.deepEqual(summary,{unread:1,inboxUnread:1,actionRequired:0});
 });
 
 test('only images that are really embedded count as inline; others stay downloadable',async t=>{

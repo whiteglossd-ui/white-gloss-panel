@@ -353,6 +353,10 @@ export async function handleKiAssistent(env,request,isOwner){
   }
   if(request.method==='POST'&&path===ROOT+'/offer-preview')return response(await offerPreviews(env,await bodyJSON(request,2000),synthetic));
   if(request.method==='POST'&&path===ROOT+'/plan')return response(await planCommand(env,await bodyJSON(request),synthetic));
+  if(request.method==='POST'&&path===ROOT+'/invoice-draft-line'){
+    const input=await bodyJSON(request,2500);
+    return response(await runMiraTool(env,'invoice.draft.addLine',input,{role:'owner',synthetic,approval:input?.confirmed}));
+  }
   if(request.method==='POST'&&path===ROOT+'/speech')return synthesizeSpeech(env,await bodyJSON(request,6000),synthetic,request.signal);
   if(request.method==='POST'&&path===ROOT+'/transcribe')return response(await transcribe(env,request,synthetic));
   if(request.method==='POST'&&path===ROOT+'/voice-settings')return response(await saveVoiceSettings(env,await bodyJSON(request)));

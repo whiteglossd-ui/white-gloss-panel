@@ -88,7 +88,7 @@ function remembered(synthetic){
 export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],markSaved=()=>{},openMessageId=null,initialDraft=null,openSettings=false,gmailAddress='',layer=()=>{}}={}){
   if(!root)return;
   const ui=remembered(synthetic);
-  if(openMessageId){ui.accountId=null;ui.category=null;ui.section='mail';ui.folder='all';ui.query='';ui.filter='all';ui.openId=openMessageId;}
+  if(openMessageId){ui.accountId=null;ui.category=null;ui.smart=null;ui.section='mail';ui.folder='all';ui.query='';ui.filter='all';ui.openId=openMessageId;}
   if(root.dataset.openTasks==='1')ui.section='tasks';
   if(['mail','notes','tasks'].includes(root.dataset.openSection))ui.section=root.dataset.openSection;
   let data=null,list=[],stale=new Set(),total=0,detail=null,detailState='idle',detailError='',listState='loading',listError='',busy=false,compose=null,selection=new Set(),selectMode=false,railOpen=false,settingsOpen=false,searchTimer=null,loadToken=0,observer=null,confirmDelete=null,settingsAccountId=null;
@@ -129,6 +129,8 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
   const composeAccount=()=>accountById(compose?.accountId);
   const accountOptions=selected=>accounts().map(account=>`<option value="${account.id}" ${String(account.id)===String(selected)?'selected':''}>${esc(account.email)}</option>`).join('');
   const accountFilter=()=>ui.accountId===null?{}:{accountId:ui.accountId};
+  const showSmart=()=>ui.section==='mail'&&(ui.folder==='INBOX'||Boolean(ui.smart));
+  const accountSelect=()=>accounts().length>1?`<select data-mail-account aria-label="Postfach"><option value="">Alle Postfächer</option>${accountOptions(ui.accountId)}</select>`:'';
   const category=()=>ui.folder==='all'?(data?.categories??[]).find(item=>item.id===ui.category):null;
   const counts=name=>name==='all'&&category()?data?.categoryCounts?.[ui.category]??{total:0,unread:0}:data?.counts?.[name]??{total:0,unread:0};
 
@@ -136,7 +138,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
   function listParams(append=false){
     if(ui.section==='home')return {folder:'Unread',limit:'6'};
     if(ui.section!=='mail'||ui.folder==='Drafts')return {folder:'INBOX',limit:'1'};
-    const params={folder:ui.folder,limit:'50',offset:append?String(Math.max(0,list.length-stale.size)):'0'};if(ui.folder==='all'&&ui.category)params.category=ui.category;if(ui.query)params.q=ui.query;if(ui.filter!=='all')params.filter=ui.filter;if(ui.sort!=='newest')params.sort=ui.sort;return params;
+    const params={folder:ui.folder,limit:'50',offset:append?String(Math.max(0,list.length-stale.size)):'0'};if(ui.folder==='all'&&ui.category)params.category=ui.category;if(ui.smart)params.smart=ui.smart;if(ui.query)params.q=ui.query;if(ui.filter!=='all')params.filter=ui.filter;if(ui.sort!=='newest')params.sort=ui.sort;return params;
   }
   async function load({append=false}={}){
     const token=++loadToken;if(!append){listState='loading';listError='';}
@@ -150,11 +152,11 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     const leavesFlag=patch.flagged===false&&(ui.folder==='Flagged'||ui.filter==='flagged'),backFlag=patch.flagged===true&&(ui.folder==='Flagged'||ui.filter==='flagged');
     if(leavesUnread||leavesFlag)stale.add(id);if(backUnread||backFlag)stale.delete(id);
   }
-  async function refreshMeta(){const result=await api('',undefined,{folder:'INBOX',limit:'1',...accountFilter(),categories:'true'}).catch(()=>null);if(result){const keep={messages:data?.messages,total:data?.total};data={...result,...keep};drawRail();drawStatus();announce();}}
-  function announce(){const unread=data?.totalUnread??data?.counts?.Unread?.total;if(Number.isFinite(unread))window.dispatchEvent(new window.CustomEvent('wg-mail-count',{detail:{unread}}));}
+  async function refreshMeta(){const result=await api('',undefined,{folder:'INBOX',limit:'1',...accountFilter(),categories:'true'}).catch(()=>null);if(result){const keep={messages:data?.messages,total:data?.total};data={...result,...keep};drawRail();drawStatus();const count=$('[data-mail-smart="action"]');if(count){const badge=count.querySelector('span');if(badge){const open=Number(data.smartCounts?.action??0);badge.hidden=!open;badge.textContent=String(open);badge.setAttribute('aria-label',open+' offen');}}announce();}}
+  function announce(){const actionRequired=data?.actionRequired;if(Number.isFinite(actionRequired))window.dispatchEvent(new window.CustomEvent('wg-mail-count',{detail:{actionRequired}}));}
 
   // ---------- Gerüst ----------
-  function sectionTitle(){if(ui.section==='home')return 'E-Mail';if(ui.section!=='mail')return SECTIONS.find(([id])=>id===ui.section)?.[1]??'Übersicht';return category()?.label??FOLDER_LABEL[ui.folder]??ui.folder;}
+  function sectionTitle(){if(ui.section==='home')return 'E-Mail';if(ui.section!=='mail')return SECTIONS.find(([id])=>id===ui.section)?.[1]??'Übersicht';return (data?.smartTabs??[]).find(tab=>tab.id===ui.smart)?.label??category()?.label??FOLDER_LABEL[ui.folder]??ui.folder;}
   function drawAll(){
     root.innerHTML=`<div class="cc ${railOpen?'cc-rail-open':''}" data-cc data-section="${ui.section}">
       <header class="cc-head"><div class="cc-head-title"><button type="button" class="cc-icon-btn cc-rail-toggle" data-cc-rail aria-label="Ordner und Bereiche öffnen" aria-expanded="${railOpen}">${icon('inbox')}</button><div><h1 data-cc-title>${esc(sectionTitle())}</h1></div></div><div class="cc-head-status" data-region="status"></div></header>
@@ -179,7 +181,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     const categories=(data?.categories??[]).map(item=>navButton({label:item.label,iconName:'folder',count:data?.categoryCounts?.[item.id]?.total??0,unread:data?.categoryCounts?.[item.id]?.unread??0,active:ui.section==='mail'&&category()?.id===item.id,attrs:`data-mail-category="${esc(item.id)}"`})).join('');
     element.innerHTML=`<button type="button" class="primary cc-compose-btn" data-mail-compose>${icon('plus')}<span>Neue E-Mail</span></button>
       <nav class="cc-nav" aria-label="Übersicht">${navButton({label:'Übersicht',iconName:'home',active:ui.section==='home',attrs:'data-cc-section="home"'})}${navButton({label:'Nachrichten',iconName:'chat',attrs:'data-view="inbox"'})}</nav>
-      <details class="cc-nav-group" data-cc-group="email" ${ui.section==='mail'||ui.section==='home'?'open':''}><summary>E-Mail</summary><nav class="cc-nav" aria-label="E-Mail-Ordner">${accounts().length>1?`<select data-mail-account aria-label="Postfach"><option value="">Alle Postfächer</option>${accountOptions(ui.accountId)}</select>`:''}${mailNav}
+      <details class="cc-nav-group" data-cc-group="email" ${ui.section==='mail'||ui.section==='home'?'open':''}><summary>E-Mail</summary><nav class="cc-nav" aria-label="E-Mail-Ordner">${showSmart()?'':accountSelect()}${mailNav}
         ${navButton({label:'Aufgaben',iconName:'task',count:(data?.tasks??[]).filter(task=>!task.done).length,active:ui.section==='tasks',attrs:'data-mail-tasks'})}
         ${navButton({label:'Notizen',iconName:'note',count:data?.notes?.length??0,active:ui.section==='notes',attrs:'data-mail-notes'})}
       </nav></details>
@@ -223,6 +225,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     if(ui.folder==='Drafts'){element.innerHTML=`<div class="cc-list-head"><div><small>${plural(data?.drafts?.length??0,'Entwurf','Entwürfe')}</small></div></div><div class="cc-items" data-region="items">${(data?.drafts??[]).length?data.drafts.map(draft=>`<div class="cc-row" role="button" tabindex="0" data-mail-draft="${draft.id}">${avatar('',draft.to||'?')}<div class="cc-row-body"><div class="cc-row-top"><strong class="cc-sender">${esc(draft.to||'Ohne Empfänger')}</strong><time>${esc(when(draft.updatedAt))}</time></div><div class="cc-row-subject">${esc(draft.subject||'(Ohne Betreff)')}</div><div class="cc-row-preview">${esc(draft.text.slice(0,160)||'Noch kein Nachrichtentext')}</div><div class="cc-row-tags"><span class="cc-tag warn">Entwurf</span>${draft.attachments.length?`<span class="cc-tag">${icon('clip')}${draft.attachments.length}</span>`:''}</div></div></div>`).join(''):empty('Keine Entwürfe','Begonnene E-Mails lassen sich im Editor als Entwurf speichern.','draft')}</div>`;return;}
     const c=counts(ui.folder);
     element.innerHTML=`<div class="cc-list-head"><div><small data-cc-list-count>${listCountText(c)}</small></div><button type="button" class="cc-toggle ${selectMode?'active':''}" data-mail-select-mode aria-pressed="${selectMode}">${icon('check')}<span>Auswählen</span></button></div>
+      ${showSmart()&&(data?.smartTabs??[]).length?`<div class="cc-smart"><div class="cc-smart-register" role="group" aria-label="Smart-Tabs">${data.smartTabs.map(tab=>`<button type="button" class="cc-chip ${ui.smart===tab.id?'active':''}" data-mail-smart="${esc(tab.id)}" aria-pressed="${ui.smart===tab.id}">${esc(tab.label)}${tab.id==='action'?` <span ${data.smartCounts?.action?'':'hidden'} aria-label="${Number(data.smartCounts?.action??0)} offen">${Number(data.smartCounts?.action??0)}</span>`:''}</button>`).join('')}</div>${accountSelect()}</div>`:''}
       <div class="cc-search">${icon('search','cc-search-icon')}<input type="search" value="${esc(ui.query)}" placeholder="Absender, Betreff oder Inhalt suchen" aria-label="E-Mails durchsuchen" data-mail-search enterkeyhint="search" autocomplete="off"><select aria-label="Sortierung" data-mail-sort><option value="newest" ${ui.sort==='newest'?'selected':''}>Neueste zuerst</option><option value="oldest" ${ui.sort==='oldest'?'selected':''}>Älteste zuerst</option><option value="sender" ${ui.sort==='sender'?'selected':''}>Nach Absender</option></select></div>
       <div class="cc-chips" role="group" aria-label="Filter">${FILTERS.map(([id,text])=>`<button type="button" class="cc-chip ${ui.filter===id?'active':''}" data-mail-filter="${id}" aria-pressed="${ui.filter===id}">${esc(text)}</button>`).join('')}</div>
       <div class="cc-bulk" data-region="bulk" ${selection.size?'':'hidden'}></div>
@@ -578,10 +581,10 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     for(const selector of ['.cc-task-stats','[data-region="tasks"]']){const from=fresh.content.querySelector(selector),to=$(selector);if(from&&to)to.innerHTML=from.innerHTML;}
   }
   // Ordnerwechsel startet wie in gängigen Mailprogrammen ohne alte Suche und Filter.
-  function openFolder(folder){ui.category=null;ui.folder=folder;ui.query='';ui.filter='all';ui.openId=null;detail=null;selection.clear();selectMode=false;return setSection('mail');}
+  function openFolder(folder){ui.category=null;ui.smart=null;ui.folder=folder;ui.query='';ui.filter='all';ui.openId=null;detail=null;selection.clear();selectMode=false;return setSection('mail');}
   async function openMessage(id,{markRead=true}={}){
     // Aus Übersicht oder Notizen geöffnet: Ansicht „Ungelesen“ bzw. „Alle“ enthält die Nachricht sicher.
-    if(ui.section!=='mail'){const fromHome=ui.section==='home';ui.category=null;ui.section='mail';ui.folder=fromHome?'Unread':'all';ui.query='';ui.filter='all';selectMode=false;selection.clear();try{localStorage.setItem('wg-cc-section','mail');}catch{/* optional */}list=[];listState='loading';drawMain();drawRail();load().then(()=>{drawList();drawRail();}).catch(error=>message(error.message,true));}
+    if(ui.section!=='mail'){const fromHome=ui.section==='home';ui.category=null;ui.smart=null;ui.section='mail';ui.folder=fromHome?'Unread':'all';ui.query='';ui.filter='all';selectMode=false;selection.clear();try{localStorage.setItem('wg-cc-section','mail');}catch{/* optional */}list=[];listState='loading';drawMain();drawRail();load().then(()=>{drawList();drawRail();}).catch(error=>message(error.message,true));}
     ui.openId=id;detail=null;detailState='loading';drawReader();markActive();const token=id;
     if(window.matchMedia?.('(min-width: 1000px)').matches&&$('.cc-reader')?.getBoundingClientRect().top<0)$('.cc-shell')?.scrollIntoView?.({block:'start'});
     if(window.matchMedia?.('(max-width: 999px)').matches)$('.cc-mail')?.scrollIntoView({block:'start'});
@@ -645,7 +648,12 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     if(target.closest('[data-mail-close]')){closeDetail();return;}
     if(target.closest('[data-mail-retry]')&&ui.openId)return run(()=>openMessage(ui.openId));
     const folder=target.closest('[data-mail-folder]');if(folder){run(()=>openFolder(folder.dataset.mailFolder));return;}
-    const categoryButton=target.closest('[data-mail-category]');if(categoryButton){run(async()=>{ui.folder='all';ui.category=categoryButton.dataset.mailCategory;ui.query='';ui.filter='all';ui.openId=null;detail=null;selection.clear();selectMode=false;await setSection('mail');});return;}
+    const smartButton=target.closest('[data-mail-smart]');if(smartButton){run(async()=>{
+      const next=smartButton.dataset.mailSmart;ui.smart=ui.smart===next?null:next;ui.category=null;ui.folder=ui.smart?'all':'INBOX';
+      ui.filter='all';ui.openId=null;detail=null;selection.clear();selectMode=false;
+      await setSection('mail');$('[data-mail-smart="'+next+'"]')?.focus();
+    });return;}
+    const categoryButton=target.closest('[data-mail-category]');if(categoryButton){run(async()=>{ui.folder='all';ui.smart=null;ui.category=categoryButton.dataset.mailCategory;ui.query='';ui.filter='all';ui.openId=null;detail=null;selection.clear();selectMode=false;await setSection('mail');});return;}
     const section=target.closest('[data-cc-section]');if(section){run(()=>setSection(section.dataset.ccSection));return;}
     if(target.closest('[data-mail-notes]')){openNotes();return;}
     if(target.closest('[data-mail-tasks]')){openTasks();return;}
@@ -688,7 +696,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     const draft=target.closest('[data-mail-draft]');if(draft){const value=data?.drafts?.find(item=>item.id===draft.dataset.mailDraft);if(value)openCompose({...value,html:value.html||textToHtml(value.text)});return;}
     const deleteFolder=target.closest('[data-mail-folder-delete]');if(deleteFolder)return run(async()=>{await api('/folder/delete',{id:deleteFolder.dataset.mailFolderDelete});if(!['INBOX','Unread','Flagged','Drafts','Sent','Archive','Spam','Trash'].includes(ui.folder)){ui.folder='INBOX';}await load();drawRail();drawMain();message('Ordner entfernt. Enthaltene E-Mails sind zurück im Ursprungsordner.');});
     const mailTo=target.closest('[data-cc-mail-to]');if(mailTo){openCompose({to:mailTo.dataset.ccMailTo,orderId:mailTo.dataset.ccOrder??'',subject:mailTo.dataset.ccSubject??''});return;}
-    const mailSearch=target.closest('[data-cc-mail-search]');if(mailSearch){ui.category=null;ui.folder='all';ui.query=mailSearch.dataset.ccMailSearch;ui.filter='all';ui.openId=null;run(()=>setSection('mail'));return;}
+    const mailSearch=target.closest('[data-cc-mail-search]');if(mailSearch){ui.category=null;ui.smart=null;ui.folder='all';ui.query=mailSearch.dataset.ccMailSearch;ui.filter='all';ui.openId=null;run(()=>setSection('mail'));return;}
     const day=target.closest('[data-cc-day]');if(day){ui.calendarDay=day.dataset.ccDay||null;drawMain();return;}
     const noteOrder=target.closest('[data-cc-note-order]');if(noteOrder){openNotes({orderId:noteOrder.dataset.ccNoteOrder,messageId:ui.section==='mail'&&detail?detail.message.id:''});return;}
     const noteCustomer=target.closest('[data-cc-note-customer]');if(noteCustomer){openNotes({customerId:noteCustomer.dataset.ccNoteCustomer,messageId:detail?.message.id??''});return;}

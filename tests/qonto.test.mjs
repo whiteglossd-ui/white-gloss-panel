@@ -178,7 +178,7 @@ function providers(t, setup = {}) {
       if (state.rejectSubCent && body.items.some((item) => /\.\d{3,}$/.test(item.unit_price.value)))
         return json({ errors: [{ code: "invalid_format", detail: "unit_price" }] }, 422);
       const cents = body.items.reduce(
-        (sum, item) => sum + Math.round(Number(item.unit_price.value) * (1 + Number(item.vat_rate)) * 100),
+        (sum, item) => sum + Math.round(Number(item.unit_price.value) * Number(item.quantity) * (1 + Number(item.vat_rate)) * 100),
         0,
       );
       const total = cents + state.totalOffset;
@@ -212,7 +212,7 @@ function providers(t, setup = {}) {
       if (method === "PATCH") {
         assert.equal(invoice.status, "draft", "Nur Qonto-Entwürfe sind bearbeitbar.");
         Object.assign(invoice, body);
-        const total = body.items.reduce((sum, item) => sum + Math.round(Number(item.unit_price.value) * (1 + Number(item.vat_rate)) * 100), 0);
+        const total = body.items.reduce((sum, item) => sum + Math.round(Number(item.unit_price.value) * Number(item.quantity) * (1 + Number(item.vat_rate)) * 100), 0);
         invoice.total_amount_cents = total;
         invoice.total_amount = { value: (total / 100).toFixed(2), currency: "EUR" };
       }
@@ -292,6 +292,26 @@ test("issuing uses the reviewed stored draft and its actual total for the invoic
   await assert.rejects(saveInvoiceDraft(env, created.order, { lines: order.offer.lines, reason: "Nach Ausstellung" }), /bereits ausgestellt/);
   assert.equal(qonto.invoices[0].total_amount_cents, 39900);
   assert.equal(qonto.mails.length, 0);
+});
+
+test("manual quantities, adjustments, per-line tax and terms survive the reviewed invoice", async t => {
+  const {env,order}=await fixture(t),provider=providers(t);
+  const lines=[
+    {title:"Ozonbehandlung",description:"Nach Absprache nach Reinigung",quantityMilli:2000,unitGrossCents:6500,adjustmentCents:-1000,vatBasisPoints:1900},
+    {title:"Position mit 7 %",quantityMilli:1000,unitGrossCents:1070,adjustmentCents:0,vatBasisPoints:700},
+  ];
+  const draft=await saveInvoiceDraft(env,order,{lines,reason:"Zusatzleistungen einzeln bestätigt",terms:{paymentTermDays:14,paymentMethod:"Überweisung",note:"Nach Absprache."}});
+  assert.equal(draft.invoiceDraft.totalCents,13070);
+  assert.deepEqual(draft.invoiceDraft.lines.map(line=>line.amountCents),[12000,1070]);
+  assert.equal(provider.calls.length,0);
+  const result=await qontoInvoice(env,draft,newClientInput({sendMail:false,draftReviewHash:invoiceDraftReviewHash(draft)}));
+  assert.equal(invoicePortalView(result.order).invoice.openCents,13070);
+  assert.equal(result.order.invoice.lines[0].quantityMilli,2000);
+  assert.equal(provider.invoices[0].items[0].quantity,"2");
+  assert.equal(provider.invoices[0].items[1].vat_rate,"0.07");
+  assert.equal(provider.invoices[0].due_date,addDays(provider.invoices[0].issue_date,14));
+  assert.match(provider.invoices[0].footer,/Nach Absprache\./);
+  assert.equal(provider.mails.length,0);
 });
 
 test("extra work on a previously paid order records only the additional paid amount and settles by invoice total", async (t) => {

@@ -444,6 +444,25 @@ ${scope?'':`<section class="ki-dot" aria-label="Dot-Aufträge und Verbindung" da
       if(mine!==session||!dialog||input.value.trim()!==command||synthetic!==getSynthetic())return;
       plan=result.plan;
       clarification=plan.action==='unclear'?plan.question:'';
+      if(plan.action==='invoice_draft_line'&&result.invoiceDraft){
+        setStatus(plan.reply);speak(plan.reply,true);
+        const area=dialog.querySelector('[data-ki-result]'),button=doc.createElement('button');
+        button.type='button';button.className='primary';button.textContent='Zusatzposition im Entwurf speichern';
+        const requestId=newRequestId();
+        button.addEventListener('click',async()=>{
+          if(button.disabled||busy||mine!==session||synthetic!==getSynthetic())return;
+          button.disabled=true;busy=true;
+          try{
+            const saved=await call('ki-assistent/invoice-draft-line'+query(),{...result.invoiceDraft,requestId,confirmed:true});
+            if(mine!==session||!button.isConnected)return;
+            const link=doc.createElement('a');link.textContent='Auftrag öffnen';link.href='#auftrag='+encodeURIComponent(saved.orderId);
+            area.replaceChildren(link);setStatus('Zusatzposition im Entwurf gespeichert. Keine Rechnung ausgestellt oder versendet.');
+          }catch(error){if(mine===session){setStatus(error.message,true);button.disabled=false;}}
+          finally{if(mine===session)busy=false;}
+        });
+        area.replaceChildren(button);
+        return;
+      }
       if(['connections','documents','briefing','order_status'].includes(plan.action)){await office(plan.action,result.local===true?result:null);return;}
       if(plan.action==='crm_answer'){remember(command,plan.reply);setStatus(plan.reply);speak(plan.reply,true,true);return;}
       if(plan.action==='navigate'){setStatus(plan.reply||'Bereich wird geöffnet.');speak(plan.reply);const target='#'+plan.view;close();navigate(target);return;}

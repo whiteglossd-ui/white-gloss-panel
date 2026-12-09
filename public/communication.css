@@ -491,3 +491,8 @@ button.cc-bubble-preview{display:grid;gap:6px;width:100%;text-align:start;backgr
 .cc-mail-intake{min-width:0;margin:0 clamp(16px,3vw,24px) 14px;padding:8px 12px;border:1px solid var(--line);border-radius:var(--cc-radius);background:var(--bg)}
 .cc-mail-intake>summary{cursor:pointer;color:var(--wg-copy);font-size:.875rem;overflow-wrap:anywhere}
 .cc-mail-intake form{margin-top:10px;display:grid;gap:8px;min-width:0}
+
+.cc-smart{display:grid;gap:8px;padding:0 16px 10px}
+.cc-smart-register{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.cc-smart .cc-chip{min-height:44px;min-width:0;white-space:normal;overflow-wrap:anywhere}
+.cc-smart select{width:100%;margin:0;min-height:44px}

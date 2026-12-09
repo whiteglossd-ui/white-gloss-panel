@@ -14,14 +14,33 @@ async function fixture(t){
   t.after(()=>env.DB.close());const app=await createApplication(env),raw=randomBytes(32).toString('hex');await env.DB.prepare('INSERT INTO auth_sessions VALUES(?,?,?,?)').bind(digest(raw),owner,Date.now()+3600000,Date.now()).run();
   const headers={origin,cookie:'__Host-wg-session='+raw};const call=(path,body)=>app.fetch(new Request(origin+path,{method:body===undefined?'GET':'POST',headers:{...headers,...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)}));
   let uid=0;
-  const mail=async(subject,{body='Nachricht',filename=null,synthetic=false,accountId=1,folder='INBOX',replyTo=''}={})=>{
+  const mail=async(subject,{body='Nachricht',filename=null,synthetic=false,accountId=1,folder='INBOX',replyTo='',newsletter=false}={})=>{
     const content=filename?'Content-Type: multipart/mixed; boundary="test"\r\n\r\n--test\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n'+body+'\r\n--test\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename="'+filename+'"\r\n\r\n%PDF-1.7 synthetic invoice attachment for test\r\n%%EOF\r\n--test--':'Content-Type: text/plain; charset=utf-8\r\n\r\n'+body;
-    return ingestMessage(env,Buffer.from('From: Sender <sender@example.invalid>\r\nTo: '+owner+(replyTo?'\r\nReply-To: '+replyTo:'')+'\r\nSubject: '+subject+'\r\nMessage-ID: <'+randomUUID()+'@example.invalid>\r\nMIME-Version: 1.0\r\n'+content),{folder,uid:++uid,uidValidity:'categories'},{synthetic,accountId,notify:false});
+    return ingestMessage(env,Buffer.from('From: Sender <sender@example.invalid>\r\nTo: '+owner+(replyTo?'\r\nReply-To: '+replyTo:'')+(newsletter?'\r\nList-Unsubscribe: <mailto:unsubscribe@example.invalid>':'')+'\r\nSubject: '+subject+'\r\nMessage-ID: <'+randomUUID()+'@example.invalid>\r\nMIME-Version: 1.0\r\n'+content),{folder,uid:++uid,uidValidity:'categories'},{synthetic,accountId,notify:false});
   };
   const view=async query=>{const response=await call('/api/mailbox?'+query);assert.equal(response.status,200,await response.clone().text());return response.json();};
   return {env,app,headers,call,mail,view};
 }
 const snapshot=f=>JSON.stringify(['mail_messages','mail_message_state','mail_attachments'].map(table=>f.env.DB.sql.prepare('SELECT * FROM '+table+' ORDER BY rowid').all()));
+
+test('smart tabs partition incoming action, customer, finance and advertising across accounts',async t=>{
+  const f=await fixture(t);
+  const action=await f.mail('Anfrage zur Politur'),gmail=await f.mail('Termin verschieben',{accountId:2}),
+    archived=await f.mail('Anfrage schon bearbeitet'),promo=await f.mail('Termin zur Produktvorstellung',{newsletter:true}),
+    finance=await f.mail('Rechnung November'),ordinary=await f.mail('Nur eine Info');
+  await f.call('/api/mailbox/state',{messageId:archived.id,folder:'Archive'});
+  await f.call('/api/mailbox/state',{messageId:action.id,read:true});
+  const get=async(query)=>new Set((await f.view('folder=all&'+query)).messages.map(m=>m.id));
+  assert.deepEqual(await get('smart=action'),new Set([action.id,gmail.id]));
+  assert.deepEqual(await get('smart=action&accountId=2'),new Set([gmail.id]));
+  assert.deepEqual(await get('smart=customers'),new Set([archived.id]));
+  assert.deepEqual(await get('smart=finance'),new Set([finance.id]));
+  assert.deepEqual(await get('smart=other'),new Set([promo.id,ordinary.id]));
+  const counts=await (await f.call('/api/mailbox/summary')).json();
+  assert.equal(counts.actionRequired,2);
+  assert.equal((await f.view('folder=all&smart=action&accountId=2')).actionRequired,2,'main badge is not filtered by the current account');
+  assert.equal((await f.call('/api/mailbox?smart=bogus')).status,400);
+});
 
 test('local category views classify separately without changing inbox, originals, read state or working folders',async t=>{
   const f=await fixture(t),cases=[['Rechnung November','invoices'],['Zahlungsbestätigung','receipts'],['Anfrage Fahrzeugaufbereitung','inquiries'],['Termin am Donnerstag','appointments'],['Bestellbestätigung Politur','suppliers'],['Vielen Dank','other']],ids=new Map();

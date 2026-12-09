@@ -4,7 +4,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {need,text,AppError,berlinISO} from '../src/domain.mjs';
 import {assistantCredentials,completeAssistant} from './assistant.mjs';
 import {sanitizeComposeHtml} from './mail-html.mjs';
-import {MAIL_CATEGORIES,MAIL_CATEGORY_SQL,MAIL_CATEGORY_ELIGIBLE} from './mail-categories.mjs';
+import {MAIL_CATEGORIES,MAIL_CATEGORY_SQL,MAIL_CATEGORY_ELIGIBLE,MAIL_UNANSWERED_SQL,MAIL_SMART_SQL,MAIL_SMART_TABS} from './mail-categories.mjs';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const SYSTEM_FOLDERS=new Set(['INBOX','Sent','Archive','Spam','Trash']);
@@ -97,35 +97,19 @@ async function crmAddresses(env,synthetic){
 export function listQuery(params){
   const view=params.get('folder')||'all',q=text(params.get('q'),200).toLowerCase(),filter=params.get('filter')||'all',sort=params.get('sort')||'newest';
   const category=params.get('category')||null;need(category===null||MAIL_CATEGORIES.some(item=>item.id===category),'E-Mail-Kategorie ist ungültig.');
+  const smart=params.get('smart')||null;need(!smart||MAIL_SMART_TABS.some(tab=>tab.id===smart),'Smart-Tab ist ungültig.');
   const offset=Math.max(0,Math.min(100000,Number.parseInt(params.get('offset')??'0',10)||0)),limit=Math.max(1,Math.min(100,Number.parseInt(params.get('limit')??'50',10)||50));
   need(VIEWS.has(view)||view.length<=60,'Ordner ist ungültig.');need(['all','unread','flagged','attachments','crm','openRequests'].includes(filter),'Filter ist ungültig.');need(['newest','oldest','sender'].includes(sort),'Sortierung ist ungültig.');
-  return {view,q,filter,sort,offset,limit,category};
+  return {view,q,filter,sort,offset,limit,category,smart};
 }
-export async function listMessages(env,synthetic,{view,q,filter,sort,offset,limit,accountId=null,category=null}){
+export async function listMessages(env,synthetic,{view,q,filter,sort,offset,limit,accountId=null,category=null,smart=null}){
   if(!VIEWS.has(view))need(await env.DB.prepare('SELECT id FROM mail_folders WHERE name=?').bind(view).first(),'Ordner nicht gefunden.',404);
   const [folderSql,folderValues]=viewClause(view),where=['m.synthetic=?',folderSql],values=[synthetic,...folderValues];
+  if(smart){where.push(MAIL_CATEGORY_ELIGIBLE,`(${MAIL_SMART_SQL})=?`);values.push(smart);}
   if(category){where.push(MAIL_CATEGORY_ELIGIBLE,`(${MAIL_CATEGORY_SQL})=?`);values.push(category);}
   if(accountId!==null){where.push('m.account_id=?');values.push(accountId);}
   for(const term of q.split(/\s+/).filter(Boolean).slice(0,6)){where.push(`instr(${fold("m.subject||' '||m.from_name||' '||m.from_address||' '||m.to_json||' '||COALESCE(m.cc_json,'')||' '||m.text_body")},?)>0`);values.push(term);}
-  // The outgoing row and thread link are created before SMTP. Only a fully
-  // accepted send to the inquiry's reply address can close the inquiry.
-  if(filter==='openRequests')where.push(MAIL_CATEGORY_ELIGIBLE,`(${MAIL_CATEGORY_SQL}) IN ('inquiries','appointments')`,
-    `NOT EXISTS(SELECT 1 FROM mail_thread_links link JOIN mail_messages reply ON reply.id=link.message_id
-      JOIN mail_deliveries delivery ON delivery.message_id=reply.id AND delivery.status='SENT'
-      LEFT JOIN mail_message_render render ON render.message_id=m.id AND render.error IS NULL AND render.html_body IS NOT NULL
-      WHERE link.reference_hash=m.message_id_hash AND reply.direction='OUTBOUND' AND reply.synthetic=m.synthetic
-      AND reply.account_id=m.account_id AND reply.received_at>=m.received_at
-      AND delivery.rejected_count=0 AND delivery.accepted_count>0
-      AND EXISTS(SELECT 1 FROM json_each(reply.to_json) recipient
-        WHERE lower(json_extract(recipient.value,'$.address')) IN (
-          SELECT lower(json_extract(value,'$.address')) FROM json_each(COALESCE(render.reply_to_json,m.reply_to_json))
-          UNION ALL SELECT lower(m.from_address) WHERE json_array_length(COALESCE(render.reply_to_json,m.reply_to_json))=0
-        ))
-      AND delivery.accepted_count >= (SELECT COUNT(*) FROM (
-        SELECT lower(json_extract(value,'$.address')) AS address FROM json_each(reply.to_json)
-        UNION SELECT lower(json_extract(value,'$.address')) FROM json_each(reply.cc_json)
-        UNION SELECT lower(json_extract(value,'$.address')) FROM json_each(reply.bcc_json)
-      )))`);
+  if(filter==='openRequests')where.push(MAIL_CATEGORY_ELIGIBLE,`(${MAIL_CATEGORY_SQL}) IN ('inquiries','appointments')`,MAIL_UNANSWERED_SQL);
   if(filter==='unread')where.push("m.direction='INBOUND' AND s.read_at IS NULL");
   if(filter==='flagged')where.push('COALESCE(s.flagged,0)=1');
   if(filter==='attachments')where.push('EXISTS(SELECT 1 FROM mail_attachments a WHERE a.message_id=m.id)');

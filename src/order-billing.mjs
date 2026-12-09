@@ -18,3 +18,50 @@ export function billedTotalCents(order) {
 export function paidCents(order) {
   return (order.payments ?? []).filter(payment => !payment.cancelledAt).reduce((sum, payment) => sum + payment.amountCents, 0);
 }
+
+const invoiceMaxCents=100000000;
+const invoiceTaxRates=[0,700,1900];
+export function invoiceLineGross({quantityMilli,unitGrossCents,adjustmentCents=0}){
+  if(!Number.isSafeInteger(quantityMilli)||quantityMilli<1||quantityMilli>1000000)
+    throw Error('Bitte eine Menge größer als 0 und höchstens 1.000 angeben.');
+  if(!validBillingAmount(unitGrossCents)||unitGrossCents>invoiceMaxCents||!Number.isSafeInteger(adjustmentCents)||Math.abs(adjustmentCents)>invoiceMaxCents)
+    throw Error('Einzelpreis und Positionsanpassung müssen gültige Centbeträge sein.');
+  const amount=Math.floor((quantityMilli*unitGrossCents+500)/1000)+adjustmentCents;
+  if(!validBillingAmount(amount)||amount>invoiceMaxCents)throw Error('Der Positionsbetrag muss zwischen 0 und 1.000.000 € liegen.');
+  return amount;
+}
+
+// Allocate an invoice-wide discount by taxable gross share, keeping every cent.
+export function invoiceTaxBreakdown(serviceLines,discountCents,defaultRate){
+  const groups=new Map();
+  for(const line of serviceLines){
+    const rate=line.vatBasisPoints??defaultRate;
+    if(!invoiceTaxRates.includes(rate)||!validBillingAmount(line.amountCents))throw Error('Ungültiger Positionsbetrag oder Umsatzsteuersatz.');
+    groups.set(rate,(groups.get(rate)??0)+line.amountCents);
+  }
+  const subtotalCents=[...groups.values()].reduce((sum,n)=>sum+n,0);
+  if(!validBillingAmount(discountCents)||discountCents>subtotalCents)throw Error('Der Rabatt darf die Leistungssumme nicht überschreiten.');
+  const totalCents=subtotalCents-discountCents;
+  if(totalCents<=0||totalCents>invoiceMaxCents)throw Error('Der Rechnungsbetrag muss positiv sein und darf 1.000.000 € nicht überschreiten.');
+  if(groups.has(0)&&groups.size>1)throw Error('§ 19 UStG kann nicht mit umsatzsteuerpflichtigen Positionen gemischt werden.');
+  let running=0,allocated=0;
+  const taxes=[...groups].sort(([a],[b])=>a-b).map(([vatBasisPoints,subtotal])=>{
+    running+=subtotal;
+    const cumulative=Number(BigInt(running)*BigInt(discountCents)/BigInt(subtotalCents));
+    const discount=cumulative-allocated;allocated=cumulative;
+    const grossCents=subtotal-discount,denominator=BigInt(10000+vatBasisPoints);
+    const taxCents=Number((BigInt(grossCents)*BigInt(vatBasisPoints)+denominator/2n)/denominator);
+    return {vatBasisPoints,discountCents:discount,grossCents,netCents:grossCents-taxCents,taxCents};
+  });
+  const taxCents=taxes.reduce((sum,row)=>sum+row.taxCents,0);
+  return {subtotalCents,totalCents,netCents:totalCents-taxCents,taxCents,taxes};
+}
+
+export function invoiceDiscountLines(serviceLines,discountCents,fallbackRate){
+  if(!discountCents)return [];
+  if(!serviceLines.some(line=>line.vatBasisPoints!=null))
+    return [{title:'Rabatt',description:'Nach Vereinbarung',amountCents:-discountCents,kind:'discount'}];
+  return invoiceTaxBreakdown(serviceLines,discountCents,fallbackRate).taxes.filter(item=>item.discountCents).map(item=>({
+    title:'Rabatt',description:'Nach Vereinbarung',amountCents:-item.discountCents,kind:'discount',vatBasisPoints:item.vatBasisPoints
+  }));
+}
