@@ -459,7 +459,7 @@ ${miraAttachmentsMarkup(activeOrder)}
         setStatus(plan.reply);
         const area=dialog.querySelector('[data-ki-result]'),approve=doc.createElement('button'),say=doc.createElement('button'),summary=doc.createElement('p');
         summary.textContent=plan.reply;
-        approve.type='button';approve.className='primary';approve.textContent=({'calendar.appointment.save':'Termin freigeben','invoice.regular.issue':'Rechnung ausstellen','supplier.document.submit':'An Qonto übergeben','invoice.reminder.send':'Mahnung senden','advisor.question.answer':'Antwort hinterlegen','invoice.followup.prepare':'Entwurf speichern'})[result.approval.tool]??'Nachtragsrechnung ausstellen';
+        approve.type='button';approve.className='primary';approve.textContent=({'calendar.appointment.save':'Termin freigeben','invoice.regular.issue':'Rechnung ausstellen','supplier.document.submit':'An Qonto übergeben','invoice.reminder.send':'Mahnung senden','advisor.question.answer':'Antwort hinterlegen','invoice.followup.prepare':'Entwurf speichern','customer.notice.send':'Versand freigeben'})[result.approval.tool]??'Nachtragsrechnung ausstellen';
         async function apply(heard){
           if(busy||approve.disabled||mine!==session||scope!==getSynthetic()||input.value.trim()!==command||
             contextOrder!==getCurrentOrder()||Date.now()>=result.approval.expiresAt){

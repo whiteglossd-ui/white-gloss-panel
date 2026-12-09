@@ -101,6 +101,8 @@ export async function previewMiraApproval(env,command,orderId,synthetic){
     need(!synthetic,'Testbereich kann keine echten Kanzlei-Rückfragen beantworten.',409);
     return (await import('../advisor-finance.mjs')).previewMiraAdvisorAnswer(env,answer[1].toLowerCase(),answer[2]);
   }
+  const notice=await (await import('./customer-notices.mjs')).previewMiraCustomerNotice(env,command,orderId,synthetic);
+  if(notice)return notice;
   const followup=await (await import('./invoice-followups.mjs')).previewMiraFollowup(env,command,orderId,synthetic);
   if(followup)return followup;
   const qonto=await (await import('./qonto-drafts.mjs')).previewMiraQontoDraft(env,command,orderId,synthetic);

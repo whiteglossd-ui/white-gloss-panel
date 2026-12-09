@@ -645,3 +645,41 @@ test('Mira saves and undoes separate correction and supplement drafts without al
   assert.deepEqual((await getOrder(f.env,order.id)).invoice,invoice);
   assert.equal(f.requests.length,0);
 });
+
+test('Mira confirms a reviewed offer or an existing binding appointment without double sending',async t=>{
+  const f=await fixture(t),{createOrder,setting,saveOrder}=await import('../src/worker.mjs');
+  await setting(f.env,'numberAudit',true);
+  const target='kunde@example.invalid',customerOrder=await createOrder(f.env,{name:'Mira Versandtest',email:target},false);
+  let order=await saveOrder(f.env,{...customerOrder,status:'Angebot offen',offerToken:'opaque-fixture',
+    offer:{totalCents:12500,expiresAt:'2090-10-17T09:00:00Z'}},customerOrder.version,'Fixture','test');
+  const offers=[],messages=[];
+  f.env.operations.action=async(_env,current,operation)=>{offers.push([current.id,current.version,operation]);};
+  f.env.MAILBOX_ADAPTERS={async verifySmtp(){},async sendMail(_config,message){messages.push(message);return {accepted:[message.to]};}};
+  const mailbox=await f.call('/api/mailbox/settings',{email:owner,username:owner,password:'synthetic-fixture',
+    imapHost:'imap.example.invalid',imapPort:993,imapSecure:true,smtpHost:'smtp.example.invalid',smtpPort:465,smtpSecure:true});
+  assert.equal(mailbox.status,200,await mailbox.clone().text());
+  assert.equal((await f.call('/api/mailbox/check',{kind:'smtp'})).status,200);
+  const root='/api/ki-assistent';
+  const ask=(text,scope='')=>f.call(root+'/plan'+scope,{text,orderId:order.id,confirmed:true});
+  const confirm=id=>f.call(root+'/confirm',{id,confirmed:true});
+  assert.equal((await ask('Terminzusage senden')).status,409);
+  assert.equal((await ask('Angebot senden','?test=true')).status,409);
+  const proposal=await ask('Angebot senden');assert.equal(proposal.status,200,await proposal.clone().text());
+  const offerId=(await proposal.json()).approval.id;
+  assert.equal(offers.length,0);
+  assert.equal((await confirm(offerId)).status,200);
+  assert.equal((await confirm(offerId)).status,200);
+  assert.deepEqual(offers,[[order.id,order.version,'sendOffer']]);
+  order=await saveOrder(f.env,{...order,status:'Termin verbindlich',acceptance:{mode:'offline',at:new Date().toISOString()},
+    appointment:{start:'2090-10-17T09:00:00Z',end:'2090-10-17T10:00:00Z',confirmation:{mode:'online'},delivery:'Kunde bringt',location:'Teststraße 1'}},
+    order.version,'Fixture','test');
+  const appointment=await ask('Terminzusage senden');assert.equal(appointment.status,200,await appointment.clone().text());
+  const appointmentId=(await appointment.json()).approval.id;
+  assert.equal(messages.length,0);
+  const sent=await confirm(appointmentId);assert.equal(sent.status,200,await sent.clone().text());
+  assert.equal(messages.length,1);assert.equal(messages[0].to,target);
+  assert.match(messages[0].text,/17\.10\.2090/);
+  const repeat=(await (await ask('Terminzusage senden')).json()).approval.id;
+  assert.equal((await confirm(repeat)).status,200);
+  assert.equal(messages.length,1);
+});

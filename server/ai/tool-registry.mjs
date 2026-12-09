@@ -171,6 +171,12 @@ tools.set('invoice.followup.prepare',defineTool({risk:TOOL_RISK.confirmation,syn
   validate:value=>validateSchema(followup,value),
   async run(env,input,synthetic){return (await import('./invoice-followups.mjs')).saveMiraFollowup(env,input,synthetic);}
 }));
+const customerNotice={properties:{requestId:{type:'string',pattern:uuid.source},orderId:{type:'string',pattern:uuid.source},
+  version:{type:'integer',minimum:1},kind:{type:'string',enum:['offer','appointment']}},required:['requestId','orderId','version','kind']};
+tools.set('customer.notice.send',defineTool({risk:TOOL_RISK.confirmation,synthetic:false,
+  validate:value=>validateSchema(customerNotice,value),
+  async run(env,input){return (await import('./customer-notices.mjs')).executeMiraCustomerNotice(env,input);}
+}));
 tools.set('invoice.supplement.issue',defineTool({
   risk:TOOL_RISK.confirmation,synthetic:false,
   validate(input){

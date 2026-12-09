@@ -10,7 +10,8 @@ Entwurfs-PR #67 bleibt vor dem Produktionsgate. Grüne Tests ersetzen die noch f
 - [x] Terminbuchung und -verschiebung im Panel über sitzungsgebundene Freigabe. Der Slot wird vor Vorschau und Ausführung geprüft, der Google-Kalender nur bei bestehender verifizierter Verbindung. Eine verbindliche Freigabe ohne Kundenunterschrift braucht einen ausdrücklich genannten Grund und einen angenommenen Auftrag. Es wird keine Nachricht versendet.
 - [x] Reguläre Rechnungsausstellung für einen eindeutig passenden, vollständigen Qonto-Rechnungskunden mit geprüftem Betrag, Steuer, Zahlungskonto und ausdrücklicher Versandwahl. Die Freigabe ist an Sitzungs- und Auftragsstand gebunden.
 - [x] Vorbereitete Lieferantenbelege und fällige Mahnentwürfe nutzen die sitzungsgebundene Freigabe. Der Lieferantenbeleg geht ausschließlich zur Prüfung an Qonto, keine Zahlung. Mira kann eine Antwort im bestehenden Vorgang zur Kanzlei-Rückfrage hinterlegen.
-- [ ] Die übrigen Schreibwege sind nicht lückenlos über denselben Tool-Bus und dieselbe Sprachfreigabe abgedeckt. Dazu gehören insbesondere ausdrückliche Kunden-Terminzusagen per Nachricht, vollständige Kunden- und Auftragsbearbeitung, Angebotsausstellung und Website-Entwürfe.
+- [x] Bereits geprüfte offene Angebote und verbindlich bestätigte Termine können nach eigener Freigabe per E-Mail übergeben werden. Ein Termin wird dadurch nicht angenommen oder verschoben.
+- [ ] Die übrigen Schreibwege sind nicht lückenlos über denselben Tool-Bus und dieselbe Sprachfreigabe abgedeckt. Dazu gehören insbesondere vollständige Kunden- und Auftragsbearbeitung, Angebotserstellung und Website-Entwürfe.
 
 - [x] Nachtrags- und Korrekturentwürfe werden getrennt von der Originalrechnung vorbereitet. Sie füllen die bestehenden Rechnungsdialoge vor. Eine echte Stornierung bleibt außerhalb der Mira-Freigabe geschützt.
 
