@@ -197,3 +197,13 @@ test('an authority receipt without its own object is copied only from a linked W
  assert.deepEqual(f.files.get(asset).body,bytes);
  assert.equal((await (await f.call('/api/finance/triage',{documentId:id,authorityConfirmed:true})).json()).authority,0);
 });
+
+test('a vendor rule skips AI only for a complete self-consistent invoice with exact buyer and organization',async t=>{
+ const f=await fixture(t),{learnedInvoiceFromText}=await import('../server/vendor-rules.mjs');
+ await f.env.DB.prepare('INSERT INTO settings(key,value) VALUES(?,?)').bind('qontoOrganizationId',JSON.stringify('test-org')).run();
+ await f.env.DB.prepare('INSERT INTO vendor_rules VALUES(?,?,?,?,?,?,?,?)').bind('test-org','vendor-alias:openai|vendor:openai','OPERATING_EXPENSE',1900,'invoice',0,1,iso).run();
+ const text=['Aussteller: OpenAI Ireland Limited','Rechnungsempfänger: Testfirma','Rechnungsnummer: INV-4711','Rechnungsdatum: 24.11.2026','Netto: 100,00 EUR','MwSt.: 19,00 EUR','Brutto: 119,00 EUR'].join('\n');
+ assert.equal((await learnedInvoiceFromText(f.env,text,'Testfirma','invoice-hash')).amountMinor,11900);
+ assert.equal(await learnedInvoiceFromText(f.env,text,'Andere Firma','invoice-hash'),null);
+ assert.equal(await learnedInvoiceFromText(f.env,text.replace('19,00','18,99'),'Testfirma','invoice-hash'),null);
+});

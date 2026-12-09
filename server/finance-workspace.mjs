@@ -3,6 +3,8 @@ import {inputFor} from './password-auth.mjs';
 import {qontoAccess,qontoJSON} from './qonto.mjs';
 import {listBankTransactions,bankReview} from './bank-accounting.mjs';
 import {reviewPendingReceipts} from './receipt-ai.mjs';
+import {ACCOUNTING_DOCUMENT_VISIBLE} from './accounting.mjs';
+import {permitsReceiptAutomation} from './mailbox-policy.mjs';
 import {triageReceipts} from './finance-triage.mjs';
 
 const reply=value=>Response.json(value,{headers:{'Cache-Control':'no-store'}});
@@ -131,12 +133,13 @@ export async function handleFinanceWorkspace(env,request,isOwner){
     }
     if(path==='receipt-check'&&!scope){
       need(/^[a-f0-9-]{36}$/i.test(input.documentId??''),'Beleg nicht gefunden.');
-      const result=await reviewPendingReceipts(env,{documentId:input.documentId,limit:1});
+      await reviewPendingReceipts(env,{documentId:input.documentId,limit:1});
       const row=await env.DB.prepare(`SELECT a.status,a.result_json,a.attempted_at FROM accounting_ai_reviews a JOIN accounting_documents d ON d.id=a.document_id
-        WHERE d.id=? AND d.synthetic=0`).bind(input.documentId).first();
+        WHERE d.id=? AND d.synthetic=0 AND ${ACCOUNTING_DOCUMENT_VISIBLE} AND ${permitsReceiptAutomation}`).bind(input.documentId).first();
       need(row,'Beleg ist nicht zur KI-Prüfung freigegeben.',409);
       const review={status:row.status,...JSON.parse(row.result_json)};
-      need(!result.failed,review.warnings?.[0]??'Prüfung fehlgeschlagen.',422);
+      need(row.status!=='PENDING','Der Beleg wird bereits geprüft.',409);
+      need(row.status!=='FAILED',review.warnings?.[0]??'Prüfung fehlgeschlagen.',422);
       const matches=(await bankReview(env)).filter(item=>item.documents.length===1&&item.documents[0].id===input.documentId);
       return reply({review,matches,checkedAt:row.attempted_at});
     }

@@ -47,7 +47,7 @@ export function receiptCard(doc,{folder,matches,supplier,selected,synthetic}){
 }
 
 export function receiptView({docs,reviewCount,folder,matches,supplier,selected,more,receiptStatus,synthetic}){
-  const last=receiptStatus?.lastRun?new Date(receiptStatus.lastRun).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}):'Noch kein Prüflauf';
+  const last=receiptStatus?.lastRun?new Date(receiptStatus.lastRun).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Berlin'}):'Noch kein Prüflauf';
   return `${receiptStatus?`<p class="fz-receipt-status">${receiptStatus.active?'Aktiv: Gemini Flash':'Gemini Flash nicht aktiv'} · E-Mail (${Number(receiptStatus.mailboxes)||0} Postfächer) · WhatsApp · Scan · <span data-receipt-run>${esc(last)}</span></p>`:''}<div class="fz-toolbar"><div class="fz-pills" role="group" aria-label="Belege filtern">${pill(`Zu klären (${reviewCount})`,'receipt-filter','review',folder)}${pill('Erledigt &amp; Archiv','receipt-filter','done',folder)}<button type="button" class="fz-icon fz-inline-refresh" data-finance-receipt-refresh aria-label="Belege aktualisieren">↻</button></div>
   ${folder==='review'?'<button type="button" class="fz-pill fz-cleanup" data-finance-triage>Altbestand aufräumen</button>':''}</div>
   <div class="fz-list accounting-inbox" aria-label="Belege">${docs.length?docs.map(doc=>receiptCard(doc,{folder,matches,supplier,selected,synthetic})).join(''):empty(folder==='review'?'Keine Belege zu klären.':'Noch keine erledigten Belege.')}</div>${more?'<button type="button" data-finance-more>Mehr anzeigen</button>':''}`;

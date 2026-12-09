@@ -9,6 +9,7 @@ export function isReceiptDecoration({filename,mime,size}){
   return mime?.startsWith('image/')&&size<15*1024&&/(?:^|[^a-z0-9])(?:logo\d*|avatar\d*|icon\d*|header\d*|banner\d*|image00\d|signatur)(?![a-z0-9])/i.test(filename);
 }
 
+const ruleVersion=2;
 const eligible=`d.synthetic=? AND ${ACCOUNTING_DOCUMENT_VISIBLE} AND ${permitsReceiptAutomation}
   AND NOT EXISTS(SELECT 1 FROM accounting_classifications c WHERE c.document_id=d.id AND c.category!='UNCLEAR')
   AND NOT EXISTS(SELECT 1 FROM accounting_bank_classifications b WHERE b.document_id=d.id)
@@ -52,7 +53,7 @@ export async function triageReceipts(env,{scope=0,limit=12,documentId=null,ignor
     LEFT JOIN accounting_ai_reviews r ON r.document_id=d.id WHERE ${eligible}
     AND ( (? IS NOT NULL AND d.id=?) OR (? IS NULL AND (r.status IN ('REVIEW','FAILED')
       OR r.status IS NULL OR EXISTS(SELECT 1 FROM accounting_classifications c WHERE c.document_id=d.id AND c.category='UNCLEAR'))
-      AND NOT EXISTS(SELECT 1 FROM finance_triage_runs t WHERE t.document_id=d.id AND t.rule_version=1)))
+      AND NOT EXISTS(SELECT 1 FROM finance_triage_runs t WHERE t.document_id=d.id AND t.rule_version=${ruleVersion})))
     ORDER BY d.received_at,d.id LIMIT ?`).bind(scope,documentId,documentId,documentId,Math.max(1,Math.min(50,limit))).all()).results;
   const totals={checked:0,authority:0,decoration:0,invoice:0,review:0,ignored:0};
   for(let offset=0;offset<rows.length;offset+=4)await Promise.all(rows.slice(offset,offset+4).map(async doc=>{
@@ -67,9 +68,13 @@ export async function triageReceipts(env,{scope=0,limit=12,documentId=null,ignor
       else if((doc.mime==='application/pdf'||doc.mime.startsWith('image/'))&&doc.size<=12*1024*1024){
         bytes=await verifiedOriginal(env,doc);
         if(!bytes)return;
-        const text=doc.mime==='application/pdf'?(await inspectReceiptPdf(bytes))?.text:
-          authorityConfirmed?(await import('./cloud.mjs')).extractImageText(bytes):null;
-        authority=classifyAuthorityText(await text);
+        const pdf=doc.mime==='application/pdf'?await inspectReceiptPdf(bytes):null;
+        authority=classifyAuthorityText(pdf?.text);
+        if(!authority&&(authorityConfirmed||review.authority||/bescheid/i.test(doc.filename))){
+          const {extractImageText,extractScanText}=await import('./cloud.mjs');
+          const text=doc.mime==='application/pdf'?(pdf?await extractScanText(bytes,3500):null):await extractImageText(bytes,3500);
+          authority=classifyAuthorityText(text);
+        }
         if(!authority&&authorityConfirmed&&documentId===doc.id)authority={due:null};
         if(authority){
           decision='authority';
@@ -82,7 +87,7 @@ export async function triageReceipts(env,{scope=0,limit=12,documentId=null,ignor
       }
     }
     const writes=[env.DB.prepare(`INSERT INTO finance_triage_runs(document_id,rule_version,decision,at)
-      SELECT d.id,1,?,? FROM accounting_documents d WHERE d.id=? AND ${eligible}
+      SELECT d.id,${ruleVersion},?,? FROM accounting_documents d WHERE d.id=? AND ${eligible}
       ON CONFLICT(document_id,rule_version) DO UPDATE SET decision=excluded.decision,at=excluded.at
       WHERE decision='review' AND excluded.decision!='review'`).bind(decision,at,doc.id,scope)];
     // Each write depends on the preceding write in the same SQLite transaction,

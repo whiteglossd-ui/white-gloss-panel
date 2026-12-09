@@ -193,7 +193,7 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,o
         badge.hidden=!count;badge.textContent=count?String(count):'';
         list.querySelector('[data-receipt-filter="review"]').textContent='Zu klären ('+count+')';
         const stamp=list.querySelector('[data-receipt-run]');
-        if(stamp&&checkedAt){loaded.receiptStatus.lastRun=checkedAt;stamp.textContent=new Date(checkedAt).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}); }
+        if(stamp&&checkedAt){loaded.receiptStatus.lastRun=checkedAt;stamp.textContent=new Date(checkedAt).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Berlin'}); }
         if(matches?.length===1)loaded.matches.set(doc.id,matches[0]);else loaded.matches.delete(doc.id);
         const template=document.createElement('template');
         template.innerHTML=receiptCard(doc,{folder:receiptFolder,matches:loaded.matches,supplier:loaded.supplier,selected:selected?.[1],synthetic});
