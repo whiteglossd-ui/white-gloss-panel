@@ -115,6 +115,7 @@ else if(tool==='ssh'){
   }
   const git=(...args)=>execFileSync('git',args,{cwd:repo,env,encoding:'utf8'}).trim();
   git('init','--quiet');
+  git('remote','add','origin',new URL('file://'+repo).href);
   git('-c','user.name=CI-Test','-c','user.email=ci@example.invalid','commit','-qm','previous release','--allow-empty');
   env.TEST_PREVIOUS=git('rev-parse','HEAD');
   await writeFile(serverState,env.TEST_PREVIOUS);

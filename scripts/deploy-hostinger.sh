@@ -60,9 +60,20 @@ archive_hash=${archive_hash%% *}
 if [[ $previous != "$commit" ]]; then
     # Prepare the exact active revision before activation. The server installer
     # takes a private backup and restores its previous link on install failure.
-    if ! git cat-file -e "$previous^{commit}"; then git fetch --quiet --depth=1 origin "$previous"; fi
-    git clone --quiet --shared --no-checkout . "$temporary/rollback-tree"
-    git -C "$temporary/rollback-tree" checkout --quiet --detach "$previous"
+    # The runner checkout is shallow. Fetch rollback objects into an independent
+    # repository so that they do not depend on the CI checkout's object alternates.
+    rollback_origin=$(git remote get-url origin)
+    git init --quiet "$temporary/rollback-tree"
+    rollback_fetched=false
+    for attempt in 1 2 3; do
+        if git -C "$temporary/rollback-tree" fetch --quiet --depth=1 --no-tags "$rollback_origin" "$previous"; then
+            rollback_fetched=true
+            break
+        fi
+    done
+    [[ $rollback_fetched == true ]] || { echo 'Der frühere Release konnte nicht geladen werden. Keine Umschaltung.' >&2; exit 1; }
+    git -C "$temporary/rollback-tree" checkout --quiet --detach FETCH_HEAD
+    [[ $(git -C "$temporary/rollback-tree" rev-parse HEAD) == "$previous" ]] || { echo 'Rollback-Arbeitsstand stimmt nicht überein.' >&2; exit 1; }
     rollback_archive="$temporary/white-gloss-panel-$previous.tar.gz"
     (cd "$temporary/rollback-tree" && npm ci --prefer-offline && node scripts/package-ionos.mjs "$rollback_archive")
     rollback_hash=$(sha256sum "$rollback_archive")
