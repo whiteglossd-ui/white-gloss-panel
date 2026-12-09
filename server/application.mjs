@@ -1,4 +1,4 @@
-import {prepareSupplierDrafts} from './supplier-drafts.mjs';
+import {runMiraJob} from './ai/jobs.mjs';
 import {handleQontoSupplierIntake,qontoSupplierIntakeSchema} from './qonto-supplier-intake.mjs';
 import {deliverWorkflowMail,workflowMailSettings,workflowMailSchema} from './workflow-mail.mjs';
 import {mailboxOAuthSchema,mailboxOAuth} from './mailbox-oauth.mjs';
@@ -25,22 +25,21 @@ import {chatSchema,handleChat,chatBackground,CUSTOMER_CHAT_PREFIXES} from './cha
 import {portalSchema,handlePortal,handlePortalAdmin,PORTAL_PATH,PORTAL_PREFIXES} from './portal.mjs';
 import {businessPortalSchema,handleBusinessPortal,handleBusinessAdmin} from './business-portal.mjs';
 import {accountingSchema,handleAccounting} from './accounting.mjs';
-import {bankAccountingSchema,handleBankAccounting,bankAccountingBackground,huntBankReceipts} from './bank-accounting.mjs';
+import {bankAccountingSchema,handleBankAccounting,bankAccountingBackground} from './bank-accounting.mjs';
 import {handleQontoOverview} from './qonto-overview.mjs';
 import {advisorSchema} from './advisor-auth.mjs';
 import {handleAdvisor} from './advisor.mjs';
 import {bookkeepingSchema} from './bookkeeping-schema.mjs';
 import {handleBookkeeping,reconcileInvoiceCredits} from './bookkeeping.mjs';
-import {mailboxSchema,handleMailbox,mailboxBackground} from './mailbox.mjs';
+import {mailboxSchema,handleMailbox} from './mailbox.mjs';
 import {requestReviewSchema,handleRequestReview} from './request-review.mjs';
 import {assistantSchema,handleAssistant} from './assistant.mjs';
 import {agentSchema,agentMaintenance,handleAgent,handleAgentBridge} from './agent.mjs';
 import {agentDraftSchema,handleAgentDraftBridge,handleAgentDraftOwner} from './agent-drafts.mjs';
-import {whatsappSchema,initializeWhatsAppReview,handleWhatsApp,handleWhatsAppWebhook,processWhatsAppDocumentImports,retainRecentWhatsAppAttachments} from './whatsapp.mjs';
+import {whatsappSchema,initializeWhatsAppReview,handleWhatsApp,handleWhatsAppWebhook,retainRecentWhatsAppAttachments} from './whatsapp.mjs';
 import {pushSchema,handlePush,notifyOwner,revokePushSession,prunePush} from './push.mjs';
 import {appointmentReminderSchema,sendAppointmentReminders} from './appointment-reminders.mjs';
-import {reviewPendingReceipts} from './receipt-ai.mjs';
-import {documentOrganizationSchema,handleDocumentOrganization,organizePendingDocuments} from './document-organization.mjs';
+import {documentOrganizationSchema,handleDocumentOrganization} from './document-organization.mjs';
 import {sendMonthEndReminder} from './month-reminders.mjs';
 import {receiptIntakeSchema} from './receipt-intake.mjs';
 import {sendFridayReceiptReminder} from './friday-receipts.mjs';
@@ -253,22 +252,22 @@ export async function maintenance(env,now=Date.now()){
     try{errors.push(...(await providerOperations.background(env)).errors);}catch(error){errors.push('Anbieterabgleich: '+error.message);}
     // Read-only provider check; its findings appear as admin hints, not as job errors.
     try{await syncMailDeliveries(env,now);}catch(error){errors.push('E-Mail-Zustellprüfung: '+error.message);}
-    try{await mailboxBackground(env);}catch(error){errors.push('Postfachabruf: '+error.message);}
-    try{await huntBankReceipts(env);}catch{errors.push('Belegsuche über E-Mail, WhatsApp und Cloud konnte nicht abgeschlossen werden.');}
-    try{await reviewPendingReceipts(env);}catch(error){errors.push('KI-Belegprüfung: '+error.message);}
+    try{await runMiraJob(env,'mailbox');}catch(error){errors.push('Postfachabruf: '+error.message);}
+    try{await runMiraJob(env,'receipts');}catch{errors.push('Belegsuche über E-Mail, WhatsApp und Cloud konnte nicht abgeschlossen werden.');}
+    try{await runMiraJob(env,'review');}catch(error){errors.push('KI-Belegprüfung: '+error.message);}
     try{await bankAccountingBackground(env,now);}catch(error){errors.push('Bankabgleich: '+error.message);}
-    try{await prepareSupplierDrafts(env);}catch{errors.push('Lieferantenentwürfe konnten nicht vorbereitet werden.');}
+    try{await runMiraJob(env,'supplierDrafts');}catch{errors.push('Lieferantenentwürfe konnten nicht vorbereitet werden.');}
     try{await reconcileInvoiceCredits(env);}catch(error){errors.push('Rechnungsabgleich: '+error.message);}
     try{await autoBookConfiguredMatches(env);}catch(error){errors.push('Automatische Buchung: '+error.message);}
     try{await sendAppointmentReminders(env,new Date(now));}catch(error){errors.push('Termin-Push: '+error.message);}
     try{await sendMonthEndReminder(env,new Date(now));}catch(error){errors.push('Monatsprüfung: '+error.message);}
     try{await sendFridayReceiptReminder(env,new Date(now));}catch(error){errors.push('Freitagsmappe: '+error.message);}
-    try{const imports=await processWhatsAppDocumentImports(env);if(imports.failed)errors.push('WhatsApp-Belege: '+imports.failed+' Importe fehlgeschlagen. Bitte im WhatsApp-Eingang prüfen.');}catch{errors.push('WhatsApp-Belegimporte konnten nicht geprüft werden.');}
+    try{const imports=await runMiraJob(env,'whatsapp');if(imports.failed)errors.push('WhatsApp-Belege: '+imports.failed+' Importe fehlgeschlagen. Bitte im WhatsApp-Eingang prüfen.');}catch{errors.push('WhatsApp-Belegimporte konnten nicht geprüft werden.');}
     try{errors.push(...(await calendarSourcesBackground(env,new Date(now))).errors);}catch{errors.push('Zusätzliche Kalender konnten nicht abgeglichen werden.');}
     try{errors.push(...await chatBackground(env,now));}catch(error){errors.push('Kundenchat: '+error.message);}
     try{await retainRecentWhatsAppAttachments(env);}catch{errors.push('WhatsApp-Anhänge konnten nicht gesichert werden.');}
     let result;try{result=await background(env);if(result.deliveryError)errors.push(result.deliveryError);}catch(error){errors.push('Fälligkeitsprüfung: '+error.message);result={ok:false};}
-    try{await organizePendingDocuments(env);}catch{errors.push('Automatische Dokumentzuordnung konnte nicht abgeschlossen werden.');}
+    try{await runMiraJob(env,'documents');}catch{errors.push('Automatische Dokumentzuordnung konnte nicht abgeschlossen werden.');}
     try{await cloudBackground(env,now);}catch{errors.push('Cloud-Suchindex konnte nicht aktualisiert werden.');}
     const deliveryError=errors.length?errors.join(' · '):null;await setting(env,'lastScheduledError',deliveryError);
     if(!deliveryError)await setting(env,'lastScheduledAt',new Date().toISOString());

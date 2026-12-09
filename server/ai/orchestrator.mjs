@@ -33,6 +33,13 @@ async function previewInvoiceLine(env,match,orderId,synthetic){
 }
 
 export async function localMiraPlan(env,command,orderId,synthetic){
+  const query=/^(Postfach|Cloud) durchsuchen:\s*(.{2,160})$/iu.exec(command);
+  const accounting=/^Monatsabschluss (20[0-9]{2}-(?:0[1-9]|1[0-2]))[.!?]?$/iu.exec(command);
+  if(query||accounting){
+    const type=accounting?'finance.month.status':query[1].toLowerCase()==='cloud'?'cloud.search':'mail.search';
+    const result=await runMiraTool(env,type,accounting?{month:accounting[1]}:{query:query[2]}, {role:'owner',synthetic});
+    return {ok:true,local:true,plan:{action:'tool_summary',reply:result.reply,question:''},items:result.items??[],candidates:[],notice:''};
+  }
   const line=appendInvoice.exec(command);
   if(line){
     const {invoiceDraft,...result}=await previewInvoiceLine(env,line,orderId,synthetic);

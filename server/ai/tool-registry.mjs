@@ -44,7 +44,7 @@ const tools=new Map([
       const fingerprint=hash([input.version,input.title,input.amountCents]);
       if(prior){
         need(prior.fingerprint===fingerprint,'Dieses Aktionskennzeichen wurde bereits verwendet.',409);
-        return {ok:true,alreadyApplied:true,orderId:order.id,totalCents:billedTotalCents(order)};
+        return {ok:true,alreadyApplied:true,actionId:prior.id,orderId:order.id,totalCents:billedTotalCents(order)};
       }
       need(order.version===input.version,'Der Auftrag wurde seit der Mira-Vorschau geändert.',409);
       need(order.offer&&(!order.invoice||order.invoice.provider==='qonto'&&order.invoice.status==='canceled'),
@@ -56,10 +56,51 @@ const tools=new Map([
         lines:[...lines,{title:input.title,description:'Nach Absprache ergänzt',amountCents:input.amountCents}],discountCents,
         reason:'Mira-Zusatzposition nach Bestätigung: '+input.title
       },{miraOperation:{id:input.requestId,fingerprint}});
-      return {ok:true,orderId:changed.id,totalCents:billedTotalCents(changed)};
+      return {ok:true,actionId:input.requestId,orderId:changed.id,totalCents:billedTotalCents(changed)};
     }
   })]
 ]);
+
+// A deliberately small JSON Schema subset shared by discovery and execution.
+const schemas=Object.freeze({
+  'mail.search':{properties:{query:{type:'string',minLength:2,maxLength:160},accountId:{type:'integer',minimum:1},smart:{type:'string',enum:['action','customers','finance','other']}},required:['query']},
+  'cloud.search':{properties:{query:{type:'string',minLength:2,maxLength:160}},required:['query']},
+  'finance.month.status':{properties:{month:{type:'string',pattern:'^20[0-9]{2}-(0[1-9]|1[0-2])$'}},required:['month']}
+});
+function validateSchema(schema,value){
+  need(value&&typeof value==='object'&&!Array.isArray(value),'JSON-Objekt erwartet.');
+  need(Object.keys(value).every(key=>Object.hasOwn(schema.properties,key)),'Unbekanntes Werkzeugargument.');
+  for(const key of schema.required)need(Object.hasOwn(value,key),'Pflichtargument fehlt.');
+  for(const [key,input] of Object.entries(value)){
+    const field=schema.properties[key];
+    if(field.type==='string')need(typeof input==='string'&&input.trim().length>=(field.minLength??0)&&input.length<=(field.maxLength??180)
+      &&(!field.enum||field.enum.includes(input))&&(!field.pattern||new RegExp(field.pattern).test(input)),'Ungültiges Werkzeugargument.');
+    else need(Number.isSafeInteger(input)&&input>=(field.minimum??0),'Ungültiges Werkzeugargument.');
+  }
+  return value;
+}
+const addRead=(name,synthetic,run)=>tools.set(name,defineTool({risk:TOOL_RISK.automatic,synthetic,
+  validate:value=>validateSchema(schemas[name],value),run}));
+addRead('mail.search',true,async(env,input,synthetic)=>{
+  const {listMessages,listQuery}=await import('../mailbox-center.mjs');
+  const params=new URLSearchParams({q:input.query,folder:'INBOX',limit:'8'});
+  if(input.smart)params.set('smart',input.smart);
+  const {messages,total}=await listMessages(env,Number(synthetic),{...listQuery(params),accountId:input.accountId??null});
+  return {reply:total+' passende E-Mails im Posteingang.',items:messages.map(row=>({title:row.subject,link:'#mail='+row.id}))};
+});
+addRead('cloud.search',true,async(env,input,synthetic)=>{
+  const {searchCloud}=await import('../cloud.mjs');
+  const hits=await searchCloud(env,Number(synthetic),input.query);
+  return {reply:hits.length+' passende Cloud-Dokumente.',items:hits.slice(0,8).map(hit=>({title:hit.name,detail:hit.location}))};
+});
+addRead('finance.month.status',false,async(env,input)=>{
+  const {monthView,bookData}=await import('../bookkeeping-data.mjs');
+  const view=monthView(await bookData(env),input.month);
+  return {reply:input.month+' · '+(view.period?.kind==='close'&&!view.period.changed?'Abgeschlossen.':view.problems.length+' offene Prüfpunkte.')};
+});
+export function miraReadSchemas(){
+  return Object.entries(schemas).map(([name,schema])=>({name,inputSchema:{type:'object',additionalProperties:false,...schema}}));
+}
 
 export async function runMiraTool(env,name,input,context){
   const tool=tools.get(name);

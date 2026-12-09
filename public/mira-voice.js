@@ -3,7 +3,7 @@ export function supportsLiveVoice(win){
 }
 
 // Instantiate and resume in the originating tap so iOS can play the first reply.
-export function startLiveVoice(win,{provider,ready,listening,speaking,caption,command,fallback,denied}){
+export function startLiveVoice(win,{provider,ready,listening,speaking,caption,command,fallback,denied,panelContext=null}){
   const Context=win.AudioContext||win.webkitAudioContext;
   const context=new Context();
   let active=true,stream,mic,input,socket,next=0,inReply=false,accepted=false,timeout;
@@ -59,6 +59,7 @@ export function startLiveVoice(win,{provider,ready,listening,speaking,caption,co
           const message=JSON.parse(event.data);
           if(message.type==='ready'&&!accepted){
             accepted=true;win.clearTimeout(timeout);
+            if(panelContext)socket.send(JSON.stringify({type:'context',orderId:panelContext.orderId,synthetic:panelContext.synthetic}));
             mic=new win.AudioWorkletNode(context,'mira-microphone',{numberOfOutputs:0});
             mic.port.onmessage=chunk=>{
               if(!active||socket.readyState!==1)return;

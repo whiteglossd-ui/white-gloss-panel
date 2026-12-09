@@ -49,8 +49,8 @@ for(const width of [390,1440]){
       await mira.waitFor();
       const bounds=await mira.boundingBox();
       assert.ok(bounds.x>=0&&bounds.x+bounds.width<=width+1);
-      assert.equal(await mira.locator('[data-ki-advanced]').evaluate(el=>el.open),false);
-      assert.equal(await mira.locator('[data-dot-pilot]').isVisible(),false);
+      assert.equal(await mira.locator('[data-mira-log]').evaluate(el=>el.open),false);
+      assert.equal(await mira.locator('[data-dot-pilot]').count(),0);
       assert.equal(await mira.locator('[data-ki-input]').isVisible(),true);
       const previousStart=await page.evaluate(()=>window.testMicStarts||0);
       await page.locator('[data-ki-talk]').click();

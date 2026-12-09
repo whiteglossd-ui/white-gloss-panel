@@ -91,6 +91,46 @@ test('Mira proposes an exact invoice line locally, then saves once after owner a
   assert.deepEqual(order.offer,original.offer);assert.equal(order.invoice,undefined);assert.equal(order.invoiceDraft.lines.length,2);assert.equal(f.requests.length,0);
 });
 
+test('invoice Undo is atomic, scoped, idempotent and never overwrites newer work',async t=>{
+  const f=await fixture(t),{createOrder,getOrder,saveOrder}=await import('../src/worker.mjs');
+  const created=await createOrder(f.env,{name:'Synthetische Mira-Prüfung'},true);
+  const original=await saveOrder(f.env,{...created,offer:{totalCents:10000,lines:[{title:'Reinigung',amountCents:10000}]}},created.version,'Fixture','test');
+  const path='/api/ki-assistent',testMode='?test=true',id=randomUUID(),input={orderId:original.id,version:original.version,title:'Ozon',amountCents:6500,requestId:id,confirmed:true};
+  const first=await f.call(path+'/invoice-draft-line'+testMode,input);assert.equal(first.status,200,await first.clone().text());
+  const log=(await (await f.call(path+'/actions'+testMode)).json()).actions;
+  assert.equal(log.length,1);assert.equal(log[0].id,id);assert.equal(log[0].reversible,true);
+  assert.equal((await (await f.call(path+'/actions')).json()).actions.length,0);
+  assert.equal((await f.call(path+'/actions/undo'+testMode,{id})).status,400);
+  assert.equal((await f.call(path+'/actions/undo',{id,confirmed:true})).status,404);
+  assert.equal((await f.call(path+'/actions/undo'+testMode,{id,confirmed:true},{role:'customer'})).status,403);
+  const undo=await f.call(path+'/actions/undo'+testMode,{id,confirmed:true});assert.equal(undo.status,200,await undo.clone().text());
+  const restored=await getOrder(f.env,original.id);assert.equal(restored.invoiceDraft,undefined);assert.deepEqual(restored.offer,original.offer);
+  assert.equal(restored.invoiceDraftHistory.at(-1).totalCents,16500);
+  assert.equal((await (await f.call(path+'/actions/undo'+testMode,{id,confirmed:true})).json()).alreadyUndone,true);
+  assert.equal((await (await f.call(path+'/invoice-draft-line'+testMode,input)).json()).alreadyApplied,true);
+  assert.equal((await getOrder(f.env,original.id)).invoiceDraft,undefined);
+  const secondId=randomUUID();
+  assert.equal((await f.call(path+'/invoice-draft-line'+testMode,{...input,requestId:secondId,version:restored.version})).status,200);
+  const newer=await getOrder(f.env,original.id);
+  await saveOrder(f.env,{...newer,notes:[{note:'Nicht überschreiben'}]},newer.version,'Fixture','test');
+  assert.equal((await f.call(path+'/actions/undo'+testMode,{id:secondId,confirmed:true})).status,409);
+  assert.equal((await getOrder(f.env,original.id)).notes[0].note,'Nicht überschreiben');
+});
+
+test('Mira uses bounded local search tools without sending subjects or documents to a model',async t=>{
+  const f=await fixture(t),{ingestMessage}=await import('../server/mailbox.mjs'),{runMiraTool,miraReadSchemas}=await import('../server/ai/tool-registry.mjs');
+  await ingestMessage(f.env,Buffer.from('From: Test <mail@example.invalid>\r\nSubject: Rechnung Mira-Prüfbeleg\r\n\r\nTestinhalt'),{folder:'INBOX',uid:1,uidValidity:'mira'}, {synthetic:true,notify:false});
+  const result=await f.call('/api/ki-assistent/plan?test=true',{text:'Postfach durchsuchen: Mira-Prüfbeleg',confirmed:true});
+  assert.equal(result.status,200,await result.clone().text());
+  const data=await result.json();assert.equal(data.plan.action,'tool_summary');assert.equal(data.items.length,1);assert.match(data.items[0].title,/Rechnung/);
+  const context={role:'owner',synthetic:true};
+  await assert.rejects(runMiraTool(f.env,'mail.search',{query:'Mira',action:'send'},context),/Unbekannt/);
+  await assert.rejects(runMiraTool(f.env,'mail.search',{query:'Mira'},{...context,role:'staff'}),/Betreiber/);
+  await assert.rejects(runMiraTool(f.env,'finance.month.status',{month:'2026-12'},context),/Testbereich/);
+  assert.ok(miraReadSchemas().every(tool=>tool.inputSchema.additionalProperties===false));
+  assert.deepEqual(f.requests,[]);
+});
+
 test('an existing WhatsApp conversation is linked by phone number and keeps the 24-hour rule',async t=>{
   const f=await fixture(t);await connectAI(f);
   await customer(f,{name:'Sabine Müller',phone:'0170 1234567'});

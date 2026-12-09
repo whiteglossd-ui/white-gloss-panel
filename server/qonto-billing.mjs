@@ -1,3 +1,4 @@
+import {invoiceDraftAudit} from './ai/audit-log.mjs';
 import {payablePayPalLink} from '../src/paypal-link.mjs';
 import {invoiceLineGross,invoiceTaxBreakdown,invoiceBalance,paymentsForInvoice,orderBalance,mainInvoicePaid} from '../src/order-billing.mjs';
 import { randomUUID, randomBytes } from "node:crypto";
@@ -168,7 +169,8 @@ export async function saveInvoiceDraft(env, order, input, {miraOperation=null}={
   // Mehrarbeit kann einen zuvor bezahlten Auftrag wieder teilweise offen machen.
   if (updated.status === "Bezahlt" && !updated.paidManually && mainInvoicePaid(updated) < totalCents) updated.status = "Erledigt";
   updated.updatedAt = now;
-  return saveOrder(env, updated, current.version, "Rechnungsentwurf vor Ausstellung bearbeitet: " + reason.slice(0, 150), "owner");
+  return saveOrder(env, updated, current.version, "Rechnungsentwurf vor Ausstellung bearbeitet: " + reason.slice(0, 150), "owner",
+    miraOperation?[invoiceDraftAudit(env,current,updated,miraOperation,now)]:[]);
 }
 
 // Nach einer Stornierung in Qonto: bisherigen Vorgang archivieren, damit eine neue Rechnung ausgestellt werden kann.

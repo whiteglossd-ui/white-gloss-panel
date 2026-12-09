@@ -57,6 +57,7 @@ function liveFixture(t,{planResult,onPlan}={}){
   win.WebSocket=class{
     constructor(){sockets.push(this);}
     emit(type,text){this.onmessage?.({data:JSON.stringify({type,text})});}
+    send(data){this.lastSent=data;}
     close(){this.closed=true;}
   };
   win.SpeechSynthesisUtterance=class{constructor(text){this.text=text;}};
@@ -347,73 +348,15 @@ test('device voice prefers a natural German female voice and respects a saved se
   assert.equal(selectVoice([standard,natural],'anna'),standard);
 });
 
-test('opening a saved Dot link does not submit or attach a Mira command',async t=>{
-  const url='https://chatgpt.com/dots?id='+'a'.repeat(64)+'~'+'b'.repeat(32);
-  const f=fixture(t,{respond:async path=>path==='/api/ki-assistent/dot-link'?Response.json({url}):null});
-  f.handle.open();await settle();
-  const link=f.doc.querySelector('[data-dot-open]');
-  assert.equal(link?.textContent,'Dot öffnen');
-  assert.equal(link.href,url);
-  assert.equal(link.target,'_blank');
-  assert.equal(link.rel,'noopener noreferrer');
-  assert.equal(f.calls.some(item=>item.body!==undefined),false);
-  assert.ok(f.doc.querySelector('[data-ki-input]'));
-});
-
-test('the owner can set the Dot link without running a Mira command',async t=>{
-  const f=fixture(t),url='https://chatgpt.com/dots?id='+'a'.repeat(64)+'~'+'b'.repeat(32);
-  f.handle.open();await settle();
-  const link=f.doc.querySelector('[data-dot-open]'),form=f.doc.querySelector('[data-dot-form]');
-  assert.equal(link.hidden,true);
-  form.elements.dotUrl.value=url;
-  form.dispatchEvent(new f.dom.window.Event('submit',{cancelable:true}));
-  await settle();
-  assert.equal(link.hidden,false);
-  assert.equal(link.href,url);
-  assert.deepEqual(f.calls,[{url:'/api/ki-assistent/dot-link',body:{url}}]);
-});
-
-test('Dot Panel pilot opens a synthetic editable mail draft without sending',async t=>{
-  const drafts=[],draft={to:'',subject:'White-Gloss · Dot-Paneltest · '+'a'.repeat(32),text:'Keine Kundendaten.'};
-  const f=fixture(t,{openMailDraft:item=>drafts.push(item),respond:async path=>path.endsWith('/dot-handoff-pilot')?Response.json({draft}):null});
-  f.handle.open();await settle();
-  const button=f.doc.querySelector('[data-dot-pilot]');
-  assert.ok(button);
-  button.click();await settle();
-  assert.deepEqual(drafts,[draft]);
-  assert.deepEqual(f.calls,[{url:'/api/ki-assistent/dot-handoff-pilot',body:{}}]);
-});
-
-test('the real Dot handoff only sends on a deliberate click of the opened order',async t=>{
-  const selected={id:'00000000-0000-4000-8000-000000000123',version:4,wg:'WG-000123'};
-  const f=fixture(t,{getHandoffOrder:()=>selected,respond:async(path,body)=>{
-    if(path.endsWith('/dot-order-handoff'))return Response.json(body?{status:'SENT'}:{enabled:true,senderEmail:'s@example.invalid',recipient:'r@example.invalid',senders:[{id:1,email:'s@example.invalid'}]});
-    return null;
-  }});
-  f.handle.open();await settle();
-  const details=f.doc.querySelector('[data-dot-order-handoff]');
-  assert.ok(details);
-  details.open=true;details.dispatchEvent(new f.dom.window.Event('toggle'));await settle();
-  assert.equal(f.calls.filter(call=>call.body!==undefined).length,0);
-  const send=details.querySelector('[data-dot-order-send]');
-  assert.equal(send.disabled,false);send.click();await settle();
-  assert.deepEqual(f.calls.filter(call=>call.body!==undefined),[{url:'/api/ki-assistent/dot-order-handoff',body:{mode:'send',orderId:selected.id,version:4,confirmed:true}}]);
-  assert.match(details.textContent,/Vom Mailserver angenommen/);
-});
-
-test('Mira separates quick actions from connection setup and the synthetic test',async t=>{
+test('Mira drawer has one action log and no Dot or Hermes entry points',async t=>{
   const f=fixture(t);
-  const trigger=f.doc.querySelector('[data-ki-mobile]');
-  assert.match(trigger.textContent,/Mira/);
-  trigger.click();await settle();
-  const dialog=f.doc.querySelector('.ki-dialog'),tools=dialog.querySelector('[data-ki-advanced]');
+  const trigger=f.doc.querySelector('[data-ki-mobile]');trigger.click();await settle();
+  const dialog=f.doc.querySelector('.ki-dialog'),log=dialog.querySelector('[data-mira-log]');
   assert.equal(dialog.querySelector('#ki-title').textContent,'Mira');
   assert.ok(dialog.querySelector('[data-ki-input]'));
-  assert.ok(tools);assert.equal(tools.open,false);
-  assert.ok(tools.contains(dialog.querySelector('[data-dot-pilot]')));
-  assert.ok(tools.contains(dialog.querySelector('[data-dot-form]')));
-  assert.equal(tools.contains(dialog.querySelector('[data-ki-input]')),false);
-  assert.equal(tools.contains(dialog.querySelector('[data-dot-open]')),false);
+  assert.ok(log);assert.equal(log.open,false);
+  assert.equal(dialog.querySelector('[data-dot-pilot],[data-dot-form],[data-dot-open]'),null);
+  assert.doesNotMatch(dialog.textContent,/Hermes|Dot-Link/);
   assert.equal(f.calls.some(c=>c.body!==undefined),false);
   dialog.querySelector('[data-ki-close]').click();
   assert.equal(f.doc.activeElement,trigger);

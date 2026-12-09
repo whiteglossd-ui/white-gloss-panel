@@ -1,0 +1,60 @@
+import {need} from '../../src/domain.mjs';
+import {getOrder} from '../../src/worker.mjs';
+import {hash} from '../qonto.mjs';
+import {recordOperationIssue} from '../../src/record-compat.mjs';
+
+export async function miraAuditSchema(env){
+  await env.DB.batch([
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS mira_action_log (
+      id TEXT PRIMARY KEY, tool TEXT NOT NULL, order_id TEXT NOT NULL,
+      synthetic INTEGER NOT NULL CHECK(synthetic IN (0,1)), resulting_version INTEGER NOT NULL,
+      before_state TEXT NOT NULL, after_hash TEXT NOT NULL, created_at TEXT NOT NULL, undone_at TEXT)`),
+    env.DB.prepare('CREATE INDEX IF NOT EXISTS mira_action_log_scope ON mira_action_log(synthetic,created_at DESC)')
+  ]);
+}
+
+// Commit the undo information in the same transaction as the successful order update.
+export function invoiceDraftAudit(env,current,updated,operation,at){
+  const before=JSON.stringify({draft:current.invoiceDraft??null,status:current.status});
+  return env.DB.prepare(`INSERT INTO mira_action_log
+    SELECT ?,'invoice.draft.addLine',?,?,?,?,?,?,NULL WHERE changes()=1`)
+    .bind(operation.id,current.id,Number(current.synthetic),current.version+1,before,hash(updated.invoiceDraft),at);
+}
+
+export async function miraAuditList(env,synthetic){
+  const {results}=await env.DB.prepare(`SELECT a.id,a.tool,a.order_id AS orderId,o.wg AS number,a.created_at AS createdAt,a.undone_at AS undoneAt,
+    CASE WHEN a.undone_at IS NULL AND o.version=a.resulting_version THEN 1 ELSE 0 END AS reversible
+    FROM mira_action_log a JOIN orders o ON o.id=a.order_id AND o.synthetic=a.synthetic
+    WHERE a.synthetic=? AND json_extract(o.data,'$.trash.deletedAt') IS NULL
+      AND COALESCE(json_extract(o.data,'$.recordsRestriction.status'),'') NOT IN ('blocked','anonymized')
+    ORDER BY a.created_at DESC,a.id DESC LIMIT 50`).bind(Number(synthetic)).all();
+  return {actions:results.map(row=>({...row,reversible:row.reversible===1}))};
+}
+
+export async function undoMiraInvoiceLine(env,id,synthetic){
+  need(typeof id==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id),'Ungültige Mira-Aktion.');
+  const entry=await env.DB.prepare('SELECT * FROM mira_action_log WHERE id=? AND synthetic=?').bind(id,Number(synthetic)).first();
+  need(entry?.tool==='invoice.draft.addLine','Mira-Aktion nicht gefunden.',404);
+  const order=await getOrder(env,entry.order_id);
+  need(order.synthetic===synthetic&&!recordOperationIssue(order,'invoice'),'Auftrag ist in diesem Bereich nicht verfügbar.',404);
+  if(entry.undone_at)return {ok:true,alreadyUndone:true,orderId:order.id};
+  need(order.version===entry.resulting_version&&order.invoiceDraft&&hash(order.invoiceDraft)===entry.after_hash,
+    'Der Auftrag wurde seit der Mira-Aktion geändert. Bitte den Entwurf manuell prüfen.',409);
+  need(!order.invoice||order.invoice.provider==='qonto'&&order.invoice.status==='canceled','Die Rechnung ist bereits festgeschrieben.',409);
+  const before=JSON.parse(entry.before_state),at=new Date().toISOString();
+  const updated={...order,status:before.status,updatedAt:at,
+    invoiceDraftHistory:[...(order.invoiceDraftHistory??[]),{...order.invoiceDraft,replacedAt:at}]};
+  if(before.draft)updated.invoiceDraft=before.draft;
+  else delete updated.invoiceDraft;
+  const [changed]=await env.DB.batch([
+    env.DB.prepare(`UPDATE orders SET data=?,status=?,version=version+1,updated_at=?,actor='owner',action='Mira-Zusatzposition rückgängig'
+      WHERE id=? AND version=? AND synthetic=?
+      AND NOT EXISTS(SELECT 1 FROM jobs WHERE order_id=? AND kind='invoice' AND state='pending')
+      AND NOT EXISTS(SELECT 1 FROM invoice_claims WHERE order_id=? AND stage NOT IN ('finalized','canceled'))
+      AND NOT EXISTS(SELECT 1 FROM order_invoice_operations WHERE order_id=? AND status='open')`)
+      .bind(JSON.stringify(updated),updated.status,at,order.id,order.version,Number(synthetic),order.id,order.id,order.id),
+    env.DB.prepare('UPDATE mira_action_log SET undone_at=? WHERE id=? AND undone_at IS NULL AND changes()=1').bind(at,id)
+  ]);
+  need(changed.meta.changes>0,'Der Auftrag oder die Rechnung wurde inzwischen geändert. Rückgängig nicht möglich.',409);
+  return {ok:true,orderId:order.id};
+}

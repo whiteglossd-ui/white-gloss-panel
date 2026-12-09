@@ -49,3 +49,24 @@ for(const width of [390,1440])test('Mira hears, speaks and yields the floor at '
   assert.equal(await talk.getAttribute('aria-pressed'),'false');
   assert.deepEqual(errors,[]);
 });
+
+test('Mira invoice draft logs an action, supports Undo and shows no legacy panel',async t=>{
+  const {page,env,seedOrder,errors,origin}=await browserFixture(t,{viewport:{width:390,height:850}});
+  const order=await seedOrder({status:'Erledigt'});
+  await page.goto(origin+'/#auftrag='+order.id);
+  await page.getByRole('button',{name:'Mira-Chat öffnen',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'Mira'});
+  await dialog.getByLabel('Was soll Mira für dich tun?').fill('Füg bei der Rechnung spontan noch Ozonbehandlung für 65 Euro hinzu');
+  await dialog.getByRole('button',{name:'An Mira',exact:true}).click();
+  await dialog.getByRole('button',{name:'Zusatzposition im Entwurf speichern'}).click();
+  await dialog.getByText('Zusatzposition im Entwurf gespeichert.',{exact:false}).waitFor();
+  await dialog.getByText('Mira-Aktionslog',{exact:true}).click();
+  const log=dialog.locator('[data-mira-actions]');
+  await log.getByRole('button',{name:'Rückgängig',exact:true}).click();
+  await log.getByText(/rückgängig gemacht/).waitFor();
+  const row=await env.DB.prepare("SELECT json_extract(data,'$.invoiceDraft') draft,json_extract(data,'$.invoice') invoice FROM orders WHERE id=?").bind(order.id).first();
+  assert.equal(row.draft,null);assert.equal(row.invoice,null);
+  assert.equal(await dialog.locator('[data-dot-shortcut]').count(),0);
+  assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  assert.deepEqual(errors,[]);
+});

@@ -80,3 +80,26 @@ for(const rate of [44100,48000])test('microphone preserves duration and PCM ampl
   for(let offset=0;offset<rate*3;offset+=128)worklet.process([[new Float32Array(Math.min(128,rate*3-offset)).fill(0.5)]]);
   assert.equal(frames.length,100);assert.ok(frames.every(frame=>frame.length===720&&frame.every(sample=>sample===16384)));
 });
+
+for(const provider of ['gemini','openai'])test('native status result stays in the same live session · '+provider,async()=>{
+  const control=[],out=[],calls=[];
+  const relay=liveTurns(provider,{control:event=>control.push(event),audio(){},sendProvider:event=>out.push(event),fail:assert.fail,
+    async lookup(input){calls.push(input);return {reply:'WG-000123 steht auf Erledigt.'};}});
+  const read=(id,args)=>provider==='gemini'?
+    {toolCall:{functionCalls:[{id,name:'panel_status',args}]}}:
+    {type:'response.function_call_arguments.done',name:'panel_status',call_id:id,arguments:JSON.stringify(args)};
+  relay.event(read('first',{number:'WG-000123'}));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(calls,[{number:'WG-000123'}]);
+  assert.match(JSON.stringify(out),/WG-000123 steht auf Erledigt/);
+  assert.ok(!control.some(event=>event.type==='command'));
+  relay.event(read('forbidden',{number:'WG-000123',action:'invoice.send'}));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls.length,1);
+  assert.match(JSON.stringify(out),/nicht sicher gelesen/);
+  relay.event(read('stale',{number:'WG-000123'}));
+  relay.event(provider==='gemini'?{serverContent:{interrupted:true}}:{type:'input_audio_buffer.speech_started'});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.doesNotMatch(JSON.stringify(out),/stale/);
+  relay.close();
+});

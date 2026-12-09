@@ -54,29 +54,27 @@ test('mobile settings opens a single integration and keeps secondary inbox contr
   const f=await browserFixture(t,{viewport:{width:360,height:800}}),page=f.page;
   await page.goto(f.origin+'/#settings');
   const directory=page.getByRole('navigation',{name:'Einstellungsbereiche'});
-  await directory.getByRole('link',{name:'KI',exact:true}).waitFor();
-  assert.ok((await directory.getByRole('link').allTextContents()).every(name=>/^\S+$/.test(name)));
+  await directory.getByRole('link',{name:'KI & Mira',exact:true}).waitFor();
+  assert.ok((await directory.getByRole('link').allTextContents()).every(name=>name===name.trim()));
   assert.equal(await page.locator('#settingsform').count(),0);
   assert.deepEqual(await page.locator('#content h1').allTextContents(),['Einstellungen']);
   assert.equal(await page.locator('#content .section-back').count(),1);
-  assert.deepEqual(await directory.getByRole('link').allTextContents(),['Verbindungen','KI','Team','Rechtliches','Abläufe','Konto','Hilfe']);
+  assert.deepEqual(await directory.getByRole('link').allTextContents(),['Verbindungen','KI & Mira','Team','Rechtliches','Abläufe','Konto','Hilfe']);
   for(const [name,labels] of [['Verbindungen',['Status','Postfach','WhatsApp','Kalender','Website','Resend','Qonto']],['Team',['Mitarbeiter','Steuerberater']],['Rechtliches',['Vertragstexte','AGB','Widerruf','Datenschutz','Impressum']]]){
     await directory.getByRole('link',{name,exact:true}).click();
     const submenu=page.getByRole('navigation',{name,exact:true});await submenu.waitFor();assert.deepEqual(await submenu.getByRole('link').allTextContents(),labels);
     await page.locator('.settings-back').click();await directory.waitFor();
   }
-  await directory.getByRole('link',{name:'KI',exact:true}).click();
-  const assistant=page.getByRole('navigation',{name:'KI',exact:true});
-  await assistant.waitFor();assert.deepEqual(await assistant.getByRole('link').allTextContents(),['Anbieter','Sprache','Hermes','Dokumentzuordnung']);
-  await assistant.getByRole('link',{name:'Dokumentzuordnung'}).click();
+  await directory.getByRole('link',{name:'KI & Mira',exact:true}).click();
   await page.locator('#organization-settings [data-org-toggle]').waitFor();
-  await page.locator('.settings-back').click();await assistant.getByRole('link',{name:'Anbieter',exact:true}).click();
+  await page.locator('#ki-voice-settings').waitFor();
+  assert.equal(await page.locator('#agent-root').count(),0);
   await page.locator('#assistant-settings-form').waitFor();
   assert.equal(await page.locator('#content .section-back').count(),0);
   assert.equal(await page.locator('#content .settings-back').count(),1);
   assert.equal(await page.locator('#whatsapp-settings-form').count(),0);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-  await page.getByRole('link',{name:'‹ Zurück'}).click();await assistant.waitFor();await page.locator('.settings-back').click();await directory.waitFor();
+  await page.getByRole('link',{name:'‹ Zurück'}).click();await directory.waitFor();
   await page.goto(f.origin+'/#inbox');await page.locator('.inbox-tools summary').waitFor();
   assert.equal(await page.locator('[data-unified-refresh]').isVisible(),false);
   await page.locator('.inbox-tools summary').click();assert.ok(await page.locator('[data-unified-refresh]').isVisible());

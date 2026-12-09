@@ -1,3 +1,4 @@
+import {miraAuditSchema,miraAuditList,undoMiraInvoiceLine} from './ai/audit-log.mjs';
 import {miraCharacter,supportsLive} from './ki-live-protocol.mjs';
 import {synthesizeSpeech,supportsSpeech} from './ki-speech.mjs';
 import {panelConnections} from './panel-connections.mjs';
@@ -66,6 +67,7 @@ async function bodyJSON(request,max=20000){
 
 export async function kiAssistentSchema(env){
   await orderHandoffSchema(env);
+  await miraAuditSchema(env);
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS ki_chat_voice_consent(id INTEGER PRIMARY KEY CHECK(id=1),approved INTEGER NOT NULL DEFAULT 0)").run();
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS ki_voice_settings(
     id INTEGER PRIMARY KEY CHECK(id=1),api_key TEXT NOT NULL,model TEXT NOT NULL,
@@ -353,6 +355,12 @@ export async function handleKiAssistent(env,request,isOwner){
   }
   if(request.method==='POST'&&path===ROOT+'/offer-preview')return response(await offerPreviews(env,await bodyJSON(request,2000),synthetic));
   if(request.method==='POST'&&path===ROOT+'/plan')return response(await planCommand(env,await bodyJSON(request),synthetic));
+  if(request.method==='GET'&&path===ROOT+'/actions')return response(await miraAuditList(env,synthetic));
+  if(request.method==='POST'&&path===ROOT+'/actions/undo'){
+    const input=await bodyJSON(request,250);
+    need(Object.keys(input).every(key=>key==='id'||key==='confirmed')&&input.confirmed===true,'Bitte Rückgängig ausdrücklich bestätigen.');
+    return response(await undoMiraInvoiceLine(env,input.id,synthetic));
+  }
   if(request.method==='POST'&&path===ROOT+'/invoice-draft-line'){
     const input=await bodyJSON(request,2500);
     return response(await runMiraTool(env,'invoice.draft.addLine',input,{role:'owner',synthetic,approval:input?.confirmed}));
