@@ -38,6 +38,7 @@
 
 .cockpit-shell .cockpit-head p{white-space:nowrap}
 html[data-area="operator"] .cockpit-shell #action-center>.card-title{display:flex;flex-flow:row nowrap;justify-content:space-between;align-items:center}
+html[data-area="operator"] .cockpit-shell #action-center>.card-title>h2{flex:1 1 0;min-inline-size:0;margin:0}
 html[data-area="operator"] .cockpit-shell #action-center>.card-title .context-actions{flex:0 0 auto;margin-left:auto}
 .cockpit-shell .cockpit-pipeline{scrollbar-width:none}
 .cockpit-shell .cockpit-pipeline::-webkit-scrollbar{display:none}
