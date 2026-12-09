@@ -91,7 +91,9 @@ async function geometry(page,root){
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no horizontal overflow');
   const sendButton=page.locator(root+' .chat-send');
   await sendButton.evaluate(button=>button.scrollIntoView({block:'center',behavior:'instant'}));
-  const box=await sendButton.boundingBox();assert.ok(box&&box.width>=44&&box.height>=44,'send remains a 44px touch target ('+root+' '+JSON.stringify(box)+')');
+  // Firefox reports transformed viewport coordinates as floats, even for an exact CSS pixel size.
+  const box=await sendButton.boundingBox(),layout=await sendButton.evaluate(button=>[button.offsetWidth,button.offsetHeight]);
+  assert.ok(layout.every(size=>size>=44)&&box&&box.width>=44-0.001&&box.height>=44-0.001,'send remains a 44px touch target ('+root+' '+JSON.stringify(box)+')');
   assert.ok(await sendButton.evaluate(button=>{const r=button.getBoundingClientRect();return button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}),'send is not hidden by fixed navigation');
   assert.ok(await page.locator(root+' textarea').evaluate(node=>parseFloat(getComputedStyle(node).fontSize)>=16),'mobile input does not trigger small-font zoom');
 }
