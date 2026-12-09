@@ -45,12 +45,16 @@ export function audioInput(provider,pcm){
 export function liveTurns(provider,{control,audio,fail,sendProvider=(_event)=>{},lookup=null,native=null}){
   let outputItem='',contentIndex=0,bytesSent=0,canTruncate=false;
   let user='',answer='',item='',finished=false,pending=false,handedOff=false,timer,discardedResponse='',responseId='';
-  let epoch=0,lookups=0,lookupBusy=false,nativeCall='',decisionSeen=false;
+  let epoch=0,lookups=0,lookupBusy=false,nativeCall='',decisionSeen=false,responseActive=false,queuedResponse=null;
+  function requestResponse(options=null){
+    if(responseActive){queuedResponse=options??{};return;}
+    sendProvider({type:'response.create',...(options?{response:options}:{})});
+  }
   function panelSpeech(reply){
     if(handedOff||typeof reply!=='string'||!reply.trim())return;
     const prompt='Panel-Rückmeldung. Lies nur diesen Text vor: '+reply.slice(0,1600);
     if(provider==='gemini')sendProvider({realtimeInput:{text:prompt}});
-    else sendProvider({type:'response.create',response:{instructions:prompt}});
+    else requestResponse({instructions:prompt});
   }
   async function answerNative(text,id,decision){
     const generation=epoch;
@@ -66,7 +70,7 @@ export function liveTurns(provider,{control,audio,fail,sendProvider=(_event)=>{}
     if(id&&provider==='gemini')sendProvider({toolResponse:{functionResponses:[{name:toolName,id,response:output}]}});
     else if(id){
       sendProvider({type:'conversation.item.create',item:{type:'function_call_output',call_id:id,output:JSON.stringify(output)}});
-      sendProvider({type:'response.create'});
+      requestResponse();
     }else if(result)panelSpeech(output.reply);
   }
   async function sendStatus(id,args){
@@ -84,7 +88,7 @@ export function liveTurns(provider,{control,audio,fail,sendProvider=(_event)=>{}
     if(provider==='gemini')sendProvider({toolResponse:{functionResponses:[{name:statusName,id,response:output}]}});
     else{
       sendProvider({type:'conversation.item.create',item:{type:'function_call_output',call_id:id,output:JSON.stringify(output)}});
-      sendProvider({type:'response.create'});
+      requestResponse();
     }
   }
   function reset(){
@@ -158,14 +162,20 @@ export function liveTurns(provider,{control,audio,fail,sendProvider=(_event)=>{}
     const type=event.type;
     if(type==='session.updated'){control({type:'ready'});return;}
     if(type==='input_audio_buffer.speech_started'){
-      canTruncate=Boolean(outputItem);discardedResponse=responseId;reset();timer=null;item=event.item_id||'';control({type:'interrupted'});return;
+      canTruncate=Boolean(outputItem);discardedResponse=responseId;queuedResponse=null;reset();timer=null;item=event.item_id||'';control({type:'interrupted'});return;
     }
     if(type==='input_audio_buffer.committed'){item=event.item_id||item;return;}
     if(type==='conversation.item.input_audio_transcription.completed'){
       if(item&&event.item_id!==item)return;
       user=String(event.transcript||'').slice(0,2001);finished=true;deliver();return;
     }
-    if(type==='response.created'){responseId=event.response?.id||'';return;}
+    if(type==='response.created'){responseId=event.response?.id||'';responseActive=true;return;}
+    if(type==='response.done'){
+      responseActive=false;
+      if(queuedResponse&&event.response?.status!=='failed'){
+        const request=queuedResponse;queuedResponse=null;requestResponse(Object.keys(request).length?request:null);
+      }
+    }
     if(discardedResponse&&event.response_id===discardedResponse)return;
     if(type==='response.function_call_arguments.done'&&event.name===statusName){void sendStatus(event.call_id,event.arguments);return;}
     if(type==='response.function_call_arguments.done'&&event.name===toolName){if(decisionSeen)return;nativeCall=native?event.call_id??'':'';request();return;}
