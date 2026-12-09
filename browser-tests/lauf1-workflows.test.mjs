@@ -102,7 +102,8 @@ test('settings connect a second Gmail inbox and reuse opted-in classification wi
   await ingestMessage(f.env,Buffer.from('From: Kunde <sample@example.invalid>\r\nTo: '+owner+'\r\nSubject: Bisheriges Postfach\r\n\r\nSynthetische Anfrage.'),{uid:1,uidValidity:'imap'},{accountId:existing.accountId,notify:false});
   await f.env.DB.prepare("INSERT INTO settings(key,value) VALUES('calendarId',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify('synthetic-calendar')).run();
   const cookie=(await f.context.cookies(origin)).find(entry=>entry.name==='__Host-wg-session');
-  await p.getByRole('button',{name:'Gmail-Konto verbinden',exact:true}).click();
+  await Promise.all([p.waitForURL(url=>url.origin==='https://accounts.google.com',{waitUntil:'load'}),
+    p.getByRole('button',{name:'Gmail-Konto verbinden',exact:true}).click()]);
   const target=await oauthStarted;assert.equal(target.searchParams.get('code_challenge_method'),'S256');
   const callback=new URL(target.searchParams.get('redirect_uri'));callback.searchParams.set('state',target.searchParams.get('state'));callback.searchParams.set('code','synthetic-code');
   const result=await f.app.fetch(new Request(callback,{headers:{cookie:cookie.name+'='+cookie.value}}));
