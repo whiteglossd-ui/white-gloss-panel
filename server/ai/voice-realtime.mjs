@@ -97,8 +97,8 @@ export async function attachLiveVoice(server,env){
       if(access.status!==200){reject(access.status);return;}
       if(stopping||sockets.clients.size>=4){reject(503);return;}
       if(socket.destroyed)return;
-      const {provider,apiKey}=access.config;
-      const {url,headers,setup}=liveProvider(provider,apiKey);
+      const {provider,apiKey,voice}=access.config;
+      const {url,headers,setup}=liveProvider(provider,apiKey,voice);
       sockets.handleUpgrade(req,socket,head,client=>{
         const upstream=new WebSocket(url,{headers,handshakeTimeout:8000,perMessageDeflate:false,maxPayload:1024*1024});
         const stop=relayVoice(client,upstream,provider,setup,access.valid,async(input,context)=>{

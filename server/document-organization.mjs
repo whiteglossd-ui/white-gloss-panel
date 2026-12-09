@@ -248,7 +248,7 @@ export async function organizePendingDocuments(env,{limit=4}={}){
       WHERE d.synthetic=0 AND d.aiEligible=1 AND a.status IN ('pending','processing','failed') AND a.next_attempt<=? AND a.attempts<3
       ORDER BY a.attempts,d.at,d.id LIMIT ?`).bind(Date.now(),Math.max(1,Math.min(limit,8))).all()).results;
     if(rows.length){
-      const {config,row}=await assistantCredentials(env);
+      const {config,row}=await assistantCredentials(env,'vision');
       if(row.verified_at!==grant.verified_at||row.updated_at!==grant.updated_at)return {...stats,processed};
       const endsAt=Date.now()+45000;
       for(const doc of rows){

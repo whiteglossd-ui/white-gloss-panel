@@ -23,3 +23,14 @@ test('the isolated PDF reader extracts embedded Factur-X without sending the ori
   assert.equal(result.attachments.length,1);
   assert.equal(parseStructuredInvoice(result.attachments[0]).amountMinor,11900);
 });
+
+test('Mira attachment preview reads XML before PDF text without a provider',async()=>{
+  const {inspectMiraAttachment}=await import('../server/ai/multimodal.mjs');
+  const req=(type,body)=>new Request('https://panel.example.invalid/api/ki-assistent/attachment-preview',{method:'POST',headers:{'Content-Type':type},body});
+  const xml=await inspectMiraAttachment(req('text/xml',cii('119.00')));
+  assert.equal(xml.result.invoice.amountMinor,11900);
+  const pdf=await PDFDocument.create();pdf.addPage();await pdf.attach(new TextEncoder().encode(cii('119.00')),'factur-x.xml',{mimeType:'application/xml'});
+  assert.equal((await inspectMiraAttachment(req('application/pdf',await pdf.save()))).result.invoice.amountMinor,11900);
+  assert.equal((await inspectMiraAttachment(req('application/pdf','not a PDF'))).status,415);
+  assert.equal((await inspectMiraAttachment(req('application/xml','x'.repeat(513*1024)))).status,413);
+});

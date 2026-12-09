@@ -1,3 +1,4 @@
+import {miraAttachmentsMarkup,mountMiraAttachments} from './mira-attachments.js';
 import {supportsLiveVoice,startLiveVoice} from './mira-voice.js';
 import {monitorInterruption,isSpokenEcho} from './ki-interruption.js';
 import {displayedMessage} from './task-source.js';
@@ -210,10 +211,14 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
   <p class="ki-status" data-ki-status role="status" aria-live="polite"></p>
   <div class="ki-output"><p class="ki-caption" data-ki-caption aria-live="polite" aria-atomic="true"></p><div data-ki-result></div></div>
 </form>
+${miraAttachmentsMarkup(activeOrder)}
 <details class="ki-action-log" data-mira-log><summary>Mira-Aktionslog</summary><div data-mira-actions></div></details>`;
     doc.body.append(dialog);
     registerForms(dialog);
     status=dialog.querySelector('[data-ki-status]');
+    const opened=dialog;
+    mountMiraAttachments(dialog.querySelector('[data-mira-attachments]'),{win,fetchImpl,orderId:activeOrder?.id,synthetic:scope,
+      valid:()=>dialog===opened&&scope===getSynthetic()&&(!activeOrder||getCurrentOrder()===activeOrder.id)});
     const log=dialog.querySelector('[data-mira-log]');
     log.addEventListener('toggle',()=>{if(log.open)void loadActionLog(log);});
     if(canGoLive()){

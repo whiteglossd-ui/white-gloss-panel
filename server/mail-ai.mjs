@@ -14,7 +14,7 @@ export function parseMailCategory(response){
 export async function classifyPendingMail(env,{limit=5}={}){
   const settings=await env.DB.prepare('SELECT data_approved,verified_at,api_key FROM assistant_settings WHERE id=1').first();
   if(!settings?.api_key||settings.data_approved!==1||!settings.verified_at)return {skipped:true};
-  const {config}=await assistantCredentials(env),rows=(await env.DB.prepare(`SELECT m.id,m.subject,m.text_body,m.from_address,
+  const {config}=await assistantCredentials(env,'fast'),rows=(await env.DB.prepare(`SELECT m.id,m.subject,m.text_body,m.from_address,
       (SELECT group_concat(filename,'; ') FROM mail_attachments WHERE message_id=m.id AND inline=0) filenames
     FROM mail_messages m LEFT JOIN mail_ai_classifications ai ON ai.message_id=m.id
     WHERE m.synthetic=0 AND m.direction='INBOUND' AND ${permitsMailSort} AND (ai.message_id IS NULL OR ai.status!='DONE' AND ai.attempted_at<?)

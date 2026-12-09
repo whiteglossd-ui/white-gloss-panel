@@ -1,3 +1,4 @@
+import {selectedVoice} from './ai/voice-options.mjs';
 export const miraCharacter='Du bist Mira, die erwachsene, deutschsprachige Assistentin bei White Gloss. Deine Stimme ist feminin, warm und nah, mit einem hörbaren Lächeln und einem Hauch Sinnlichkeit. Du bist aufmerksam, schlagfertig und gelassen. Antworte auf das, was dein Gegenüber gerade meint. Bei einem lockeren Spruch darfst du spielerisch kontern, bei Stress wirst du ruhig, bei Zahlen und Aufträgen präzise. Keine Kosenamen oder ungefragten Flirts. Sprich in kurzen Gedanken mit natürlichen Pausen und unterschiedlichen Satzmelodien. Lass auch eine kurze Antwort stehen. Stelle nur eine Rückfrage, wenn sie das Gespräch weiterbringt.';
 
 const instructions=miraCharacter+' Sprich mit dem Betreiber per du. Er darf dich jederzeit unterbrechen oder korrigieren. Knüpfe an das Gesagte an. Bei allgemeinen Fragen, Ideen und Smalltalk antworte direkt. Wenn der Betreiber aktuelle Paneldaten braucht oder im Panel etwas erledigt werden soll, rufe panel_auftrag auf. Für den Status eines einzelnen Auftrags benutze panel_status. Wenn kein Auftrag angegeben wird, verwende den geöffneten Auftrag. Nur das Panel kann Termine, Kunden, Aufgaben, Nachrichten und Buchungen lesen oder ändern. Erfinde keine Daten oder erledigten Aktionen.';
@@ -11,12 +12,13 @@ const endpoints=new Map([
   ['xai','wss://api.x.ai/v1/realtime?model=grok-voice-3.0']
 ]);
 export const supportsLive=provider=>endpoints.has(provider);
-export function liveProvider(provider,key){
+export function liveProvider(provider,key,voice=null){
+  const name=selectedVoice(provider,voice);
   const url=endpoints.get(provider);
   if(!url)throw Error('Keine Live-Stimme verfügbar.');
   if(provider==='gemini')return {url:url+'?key='+encodeURIComponent(key),headers:{},setup:{setup:{
     model:'models/gemini-4-live',systemInstruction:{parts:[{text:instructions}]},
-    generationConfig:{responseModalities:['AUDIO'],speechConfig:{languageCode:'de-DE',voiceConfig:{prebuiltVoiceConfig:{voiceName:'Achernar'}}}},
+    generationConfig:{responseModalities:['AUDIO'],speechConfig:{languageCode:'de-DE',voiceConfig:{prebuiltVoiceConfig:{voiceName:name}}}},
     inputAudioTranscription:{},outputAudioTranscription:{},
     tools:[{functionDeclarations:[{name:toolName,description},{name:statusName,description:statusDescription,parameters:statusParameters}]}]
   }}};
@@ -26,9 +28,9 @@ export function liveProvider(provider,key){
   const session=provider==='openai'?{
     type:'realtime',output_modalities:['audio'],instructions,tools,audio:{
       input:{format,transcription:{model:'gpt-4o-mini-transcribe',language:'de'},turn_detection:{type:'semantic_vad',eagerness:'auto',interrupt_response:true,create_response:true}},
-      output:{format,voice:'marin'}
+      output:{format,voice:name}
     }
-  }:{instructions,tools,voice:'eve',turn_detection:{type:'server_vad'},audio:{
+  }:{instructions,tools,voice:name,turn_detection:{type:'server_vad'},audio:{
     input:{format,transcription:{model:'grok-transcribe',language_hint:'de'}},output:{format}
   }};
   return {url,headers:{Authorization:'Bearer '+key},setup:{type:'session.update',session}};

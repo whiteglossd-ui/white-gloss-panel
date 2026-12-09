@@ -95,3 +95,9 @@
   .ki-compose-actions button{font-size:12px;padding-inline:8px}
   .ki-quick .ki-speak{margin-left:0}
 }
+
+.ki-action-log{margin:.5rem 1rem 1rem;padding:.65rem .85rem;border:1px solid var(--line);border-radius:.7rem;overflow-wrap:anywhere}
+.ki-action-log summary{cursor:pointer;font-weight:650}
+.ki-action-log label{display:grid;gap:.3rem;margin:.5rem 0}
+.ki-action-log input[type="file"]{max-width:100%;min-width:0}
+.ki-action-log ul{padding-inline-start:1.15rem}

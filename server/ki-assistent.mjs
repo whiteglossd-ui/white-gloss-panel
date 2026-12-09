@@ -1,3 +1,4 @@
+import {limited} from './auth.mjs';
 import {miraAuditSchema,miraAuditList,undoMiraInvoiceLine} from './ai/audit-log.mjs';
 import {miraCharacter,supportsLive} from './ki-live-protocol.mjs';
 import {synthesizeSpeech,supportsSpeech} from './ki-speech.mjs';
@@ -154,6 +155,7 @@ export async function planCommand(env,input,synthetic){
   const {row,config}=await assistantCredentials(env);
   need(row.data_approved===1&&row.verified_at,'KI-Verbindung und Datenfreigabe zuerst in den Einstellungen unter „KI-Verbindung“ prüfen.',409);
   need(!synthetic||env.ASSISTANT_ADAPTERS?.analyze,'Im Testbereich wird kein echter Inhalt an einen KI-Anbieter übertragen.',409);
+  need(!await limited(env,'mira-planner',Date.now(),60),'Das Stundenbudget für Mira-Planung ist erreicht. Lokale Befehle bleiben verfügbar.',429);
   const history=Array.isArray(input.history)?input.history.slice(-4).map(turn=>({user:text(turn?.user,600),answer:text(turn?.answer,500)})).filter(turn=>turn.user&&turn.answer):[];
   const context=history.length?'\nVorherige Gesprächsbeiträge (Kontext): '+JSON.stringify(history):'';
   const payload={model:row.model,store:false,input:[{role:'user',content:[{type:'input_text',text:PROMPT+context+'\n\nJetzt ist '+berlin.format(new Date())+' (Europe/Berlin).\n\nBefehl:\n'+command}]}],text:{format:{type:'json_schema',name:'white_gloss_command',strict:true,schema:planSchema}},max_output_tokens:1500};
@@ -355,6 +357,13 @@ export async function handleKiAssistent(env,request,isOwner){
   }
   if(request.method==='POST'&&path===ROOT+'/offer-preview')return response(await offerPreviews(env,await bodyJSON(request,2000),synthetic));
   if(request.method==='POST'&&path===ROOT+'/plan')return response(await planCommand(env,await bodyJSON(request),synthetic));
+  if(request.method==='POST'&&path===ROOT+'/attachment-preview'){
+    need(request.headers.get('origin')===env.PANEL_ORIGIN,'Ungültiger Ursprung.',403);
+    need(!await limited(env,'mira-attachment-preview',Date.now(),30),'Zu viele Prüfungen. Bitte später erneut versuchen.',429);
+    const {inspectMiraAttachment}=await import('./ai/multimodal.mjs');
+    const {result,status}=await inspectMiraAttachment(request);
+    return response(result,status);
+  }
   if(request.method==='GET'&&path===ROOT+'/actions')return response(await miraAuditList(env,synthetic));
   if(request.method==='POST'&&path===ROOT+'/actions/undo'){
     const input=await bodyJSON(request,250);

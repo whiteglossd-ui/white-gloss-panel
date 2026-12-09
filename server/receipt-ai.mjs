@@ -40,7 +40,7 @@ export function parseReceiptAI(response){
 export async function reviewPendingReceipts(env,{limit=2}={}){
  const settings=await env.DB.prepare('SELECT data_approved,verified_at,api_key FROM assistant_settings WHERE id=1').first();
  if(!settings?.api_key||settings.data_approved!==1||!settings.verified_at)return {skipped:true};
- const {config,row}=await assistantCredentials(env),expired=new Date(Date.now()-24*3600000).toISOString();
+ const {config,row}=await assistantCredentials(env,'vision'),expired=new Date(Date.now()-24*3600000).toISOString();
  const retry=`(ai.status IN ('FAILED','PENDING') AND ai.attempted_at<? OR ai.status='READY' AND json_type(ai.result_json,'$.currency') IS NULL)`;
  const rows=(await env.DB.prepare(`SELECT d.* FROM accounting_documents d LEFT JOIN accounting_ai_reviews ai ON ai.document_id=d.id
    WHERE d.synthetic=0 AND ${ACCOUNTING_DOCUMENT_VISIBLE} AND ${permitsReceiptAutomation} AND (ai.document_id IS NULL OR ${retry})

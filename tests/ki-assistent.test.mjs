@@ -390,3 +390,32 @@ test('real Dot handoff starts disabled and settings cannot be changed by custome
   assert.equal((await f.call(route+'?test=true',{mode:'configure',enabled:false,confirmed:true})).status,409);
   assert.equal((await f.call(route,{mode:'send',orderId:randomUUID(),version:1,confirmed:true})).status,409);
 });
+
+test('model routing and provider voice are centrally stored and checked independently',async t=>{
+  const f=await fixture(t),{assistantCredentials}=await import('../server/assistant.mjs');
+  const checked=[];
+  f.env.ASSISTANT_ADAPTERS.check=async config=>{checked.push(config.model);};
+  const payload={provider:'openai',apiKey:'synthetic-key',model:'synthetic-pro',fastModel:'synthetic-fast',visionModel:'synthetic-vision',liveVoice:'cedar',dataApproved:true};
+  assert.equal((await f.call('/api/assistant/settings',payload)).status,200);
+  assert.equal((await f.call('/api/assistant/check',{})).status,200);
+  assert.deepEqual(checked,['synthetic-pro','synthetic-fast','synthetic-vision']);
+  assert.equal((await assistantCredentials(f.env,'vision')).config.model,'synthetic-vision');
+  assert.equal((await assistantCredentials(f.env,'fast')).config.model,'synthetic-fast');
+  assert.equal((await assistantCredentials(f.env)).config.voice,'cedar');
+  assert.equal((await f.call('/api/assistant/settings',{...payload,liveVoice:'Achernar'})).status,400);
+  const updated=await f.call('/api/assistant/settings',{...payload,visionModel:'synthetic-vision-2'});
+  assert.equal(updated.status,200);
+  assert.equal((await assistantCredentials(f.env)).row.verified_at,null);
+});
+
+test('attachment preview is owner-only, same-origin and does not book the document',async t=>{
+  const f=await fixture(t),path='/api/ki-assistent/attachment-preview';
+  const xml='<not-an-invoice/>';
+  assert.equal((await f.call(path,xml,{type:'application/xml',role:'customer'})).status,403);
+  assert.equal((await f.call(path,xml,{type:'application/xml',headers:{origin:'https://outside.invalid'}})).status,403);
+  assert.equal((await f.call(path,xml,{type:'text/html'})).status,415);
+  const result=await f.call(path,xml,{type:'application/xml'});
+  assert.equal(result.status,200);assert.equal((await result.json()).kind,'manual');
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM accounting_documents').first()).n,0);
+  assert.deepEqual(f.requests,[]);
+});

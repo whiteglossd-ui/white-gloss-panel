@@ -64,3 +64,38 @@ export function inspectReceiptPdf(bytes,timeout=5000){
     worker.once('error',()=>done(null));worker.once('exit',()=>done(null));
   });
 }
+
+// Inspect an explicitly submitted preview without creating a document, running
+// a provider call, or returning the full embedded text to the browser.
+export async function inspectMiraAttachment(request){
+  const source=request.headers.get('content-type')?.split(';')[0]?.trim();
+  const max=source==='application/pdf'?8*1024*1024:maxXml;
+  if(!['application/pdf','application/xml','text/xml'].includes(source))
+    return {status:415,result:{error:'Für die lokale Prüfung bitte PDF oder Rechnungs-XML auswählen.'}};
+  if(Number(request.headers.get('content-length'))>max)
+    return {status:413,result:{error:'Datei ist für die Vorschau zu groß.'}};
+  const reader=request.body?.getReader();
+  if(!reader)return {status:400,result:{error:'Datei fehlt.'}};
+  const blocks=[];let size=0;
+  try{
+    while(true){
+      const {done,value}=await reader.read();if(done)break;
+      size+=value.byteLength;
+      if(size>max){
+        await reader.cancel();
+        return {status:413,result:{error:'Datei ist für die Vorschau zu groß.'}};
+      }
+      blocks.push(value);
+    }
+  }finally{reader.releaseLock();}
+  const bytes=Buffer.concat(blocks,size);
+  if(!size||source==='application/pdf'&&bytes.subarray(0,5).toString()!=='%PDF-')
+    return {status:415,result:{error:'Dateiinhalt ist kein gültiges PDF oder XML.'}};
+  const snapshot=source==='application/pdf'?await inspectReceiptPdf(bytes):null;
+  const invoice=source==='application/pdf'?
+    (snapshot?.attachments??[]).map(item=>parseStructuredInvoice(item)).filter(Boolean):
+    [parseStructuredInvoice(bytes)].filter(Boolean);
+  if(invoice.length===1)return {status:200,result:{kind:'invoice',invoice:invoice[0]}};
+  return {status:200,result:{kind:'manual',note:invoice.length>1?'Mehrere strukturierte Rechnungen gefunden. Bitte manuell prüfen.':
+    snapshot?.text?.trim()?'PDF-Text gefunden, aber kein eindeutiges Rechnungs-XML.':'Kein eindeutiges Rechnungs-XML. Bitte manuell prüfen.'}};
+}
