@@ -85,10 +85,11 @@ function remembered(synthetic){
   value={section,accountId:null,folder:'INBOX',query:'',filter:'all',sort:'newest',openId:null,images:new Set(),hiddenImages:new Set(),noteQuery:'',noteFilter:'all',orderQuery:'',calendarDay:null,taskView:'open'};memory.set(synthetic,value);return value;
 }
 
-export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],markSaved=()=>{},openMessageId=null,initialDraft=null,openSettings=false,gmailAddress='',layer=()=>{}}={}){
+export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],markSaved=()=>{},openMessageId=null,initialDraft=null,openAction=false,openSettings=false,gmailAddress='',layer=()=>{}}={}){
   if(!root)return;
   const ui=remembered(synthetic);
   if(openMessageId){ui.accountId=null;ui.category=null;ui.smart=null;ui.section='mail';ui.folder='all';ui.query='';ui.filter='all';ui.openId=openMessageId;}
+  if(openAction){ui.accountId=null;ui.category=null;ui.smart='action';ui.section='mail';ui.folder='all';ui.query='';ui.filter='all';ui.openId=null;}
   if(root.dataset.openTasks==='1')ui.section='tasks';
   if(['mail','notes','tasks'].includes(root.dataset.openSection))ui.section=root.dataset.openSection;
   let data=null,list=[],stale=new Set(),total=0,detail=null,detailState='idle',detailError='',listState='loading',listError='',busy=false,compose=null,selection=new Set(),selectMode=false,railOpen=false,settingsOpen=false,searchTimer=null,loadToken=0,observer=null,confirmDelete=null,settingsAccountId=null;

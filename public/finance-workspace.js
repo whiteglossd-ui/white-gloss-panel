@@ -14,9 +14,9 @@ const tabs=[['finance','Übersicht'],['finance-bank','Umsätze'],['finance-recei
 export function financeMarkup(view){
   const active=financeSection(view);
   return `<div class="finance-workspace" id="finance-workspace">
-    <div class="fz-header"><nav class="finance-top-nav fz-tabs" aria-label="Finanzregister">${tabs.map(([id,label])=>
+    <header class="fz-header"><h1>Finanzen</h1><div class="fz-header-actions"><button type="button" class="fz-subtle" data-finance-scan>+ Beleg scannen</button><button type="button" class="fz-subtle" data-view="finance-advisor" ${active==='closing'?'aria-current="page"':''}>Monatsabschluss</button></div></header>
+    <nav class="finance-top-nav fz-tabs" aria-label="Finanzregister">${tabs.map(([id,label])=>
       `<button type="button" data-view="${id}" ${routes[id]===active?'aria-current="page"':''}>${label}${id==='finance-receipts'?'<span data-finance-badge class="fz-count" hidden></span>':''}</button>`).join('')}</nav>
-      <div class="fz-header-actions"><button type="button" class="fz-subtle" data-finance-scan>+ Beleg scannen</button><button type="button" class="fz-subtle" data-view="finance-advisor" ${active==='closing'?'aria-current="page"':''}>Monatsabschluss</button></div></div>
     <p data-finance-status class="fz-message" role="status" aria-live="polite"></p>
     <div class="fz-split"><section data-finance-list aria-label="${active==='ledger'?'Umsatzliste':active==='receipts'?'Belegliste':'Finanzbereich'}"></section>
     <aside data-finance-side class="fz-side" aria-label="Details" hidden></aside></div>
@@ -31,7 +31,7 @@ const moneyInput=value=>{
   const [whole,fraction='']=v.split(/[.,]/);return Number(whole)*100+Number(fraction.padEnd(2,'0'));
 };
 const savedText='Gespeichert.';
-let jumpFilter=null;
+let jumpFilter=null,jumpAmount=null;
 export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,orders,toast,navigate}){
   const section=financeSection(view),list=root.querySelector('[data-finance-list]'),side=root.querySelector('[data-finance-side]');
   const sheet=root.querySelector('[data-finance-sheet]'),capture=root.querySelector('[data-finance-capture]');
@@ -40,7 +40,7 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,o
   let thumbs=null;
   let selected=null,opener=null,busy=false,serial=0,previewAbort=null,loaded=null,limit=10;
   let filter=jumpFilter??({'finance-income':'credit','finance-expenses':'debit'})[view]??'all',receiptFolder='review',hideInternal=true;
-  jumpFilter=null;
+  let searchAmount=jumpAmount;jumpFilter=null;jumpAmount=null;
   const report=(message,error=false)=>{status.textContent=message;status.classList.toggle('error',error);if(error&&(sheet.open||capture.open))toast(message,{error:true});};
   const scoped=path=>query(path,synthetic?{test:'true'}:null);
   const closeDetails=()=>{
@@ -100,7 +100,7 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,o
     if(section==='overview')list.innerHTML=overviewView({data:overview,reviewCount:review.length,
       missing,
       late:invoices.filter(i=>i.state==='late').length,known:loadedReview&&loadedDocs&&Number.isSafeInteger(overview?.balance)});
-    if(section==='ledger')list.innerHTML=ledgerView({items:bank,proposals,filter,hideInternal,selected:key});
+    if(section==='ledger')list.innerHTML=ledgerView({items:bank,proposals,filter,hideInternal,selected:key,searchAmount});
     if(section==='receipts'){
       list.innerHTML=receiptView({docs:shown.slice(0,limit),reviewCount:review.length,folder:receiptFolder,matches,supplier,selected:key,more:shown.length>limit});
       for(const node of list.querySelectorAll('[data-finance-thumb]')){
@@ -158,6 +158,13 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,o
         <div class="fz-detail-fields"><p>Wähle den Auftrag, den du abrechnen möchtest.</p>${orders.filter(o=>o.offer&&!['paid','unpaid'].includes(o.invoice?.status)).map(o=>
           `<button type="button" class="fz-row" data-finance-order-action="invoiceDraft" data-finance-order-id="${encodeURIComponent(o.id)}"><strong>${esc(o.source.name||o.wg)}</strong><small>${esc(o.wg)}</small></button>`).join('')||'<a class="button" href="#orders">Zu den Aufträgen</a>'}</div>`;
       capture.showModal();return;
+    }
+    if(d.financeTrend){list.querySelector('.fz-trend-value').textContent=d.financeTrend;return;}
+    if('clearAmount' in d){searchAmount=null;draw();return;}
+    if(d.financeFindQonto){
+      const doc=loaded?.docs.find(row=>row.id===d.financeFindQonto);
+      jumpAmount=doc?.classification?.amountMinor??doc?.aiReview?.amountMinor??null;jumpFilter='debit';
+      navigate('finance-bank');return;
     }
     if(d.financeJump){jumpFilter=d.financeJump==='finance-bank'?'missing':d.financeJump==='finance-invoices'?'late':null;navigate(d.financeJump);return;}
     if(d.ledgerFilter||d.invoiceFilter||d.receiptFilter){closeDetails();filter=d.ledgerFilter||d.invoiceFilter||filter;receiptFolder=d.receiptFilter||receiptFolder;limit=10;draw();return;}

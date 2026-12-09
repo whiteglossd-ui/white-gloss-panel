@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {browserFixture,origin} from './harness.mjs';
 
-for(const width of [320,1440])test(`finance dashboard has one compact register, four balanced actions and a scan sheet at ${width}px`,async t=>{
+for(const width of [320,1440])test(`finance dashboard has one compact register, unique header actions and a scan sheet at ${width}px`,async t=>{
   const {page,errors}=await browserFixture(t,{viewport:{width,height:900}});
   await page.route('**/api/finance/overview',route=>route.fulfill({json:{month:'2026-10',balance:545025,income:202000,
-    expenses:45000,result:157000,autoLinked:3,trend:[{date:'2026-10-12',income:202000,expenses:45000}]}}));
+    expenses:45000,result:157000,autoLinked:3,trend:[{month:'2026-10',income:202000,expenses:45000}]}}));
   await page.goto(origin+'/#finance');
   const root=page.locator('#finance-workspace'),nav=root.getByRole('navigation',{name:'Finanzregister'});
   await root.getByText('5.450,25',{exact:false}).first().waitFor();
@@ -14,16 +14,39 @@ for(const width of [320,1440])test(`finance dashboard has one compact register, 
   assert.equal(await root.locator('.finance-choices').count(),0);
   assert.equal(await root.getByText('Alles erledigt – bereit für den Monatsabschluss').isVisible(),true);
   const actions=root.getByRole('region',{name:'Finanz-Schnellaktionen'}).getByRole('button');
-  assert.equal(await actions.count(),4);
+  assert.equal(await actions.count(),2);
   const bounds=await actions.evaluateAll(buttons=>buttons.map(button=>{const box=button.getBoundingClientRect();return [Math.round(box.y),Math.round(box.width)];}));
-  assert.equal(new Set(bounds.map(([y])=>y)).size,width<500?2:1);
+  assert.equal(new Set(bounds.map(([y])=>y)).size,1);
   assert.ok(Math.max(...bounds.map(([,w])=>w))-Math.min(...bounds.map(([,w])=>w))<=1);
   assert.ok(await root.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   assert.equal(await root.locator('input[type=file]').count(),0);
+  assert.equal(await root.getByRole('heading',{name:'Finanzen',exact:true}).count(),1);
+  assert.equal(await root.getByText('Ergebnis',{exact:true}).count(),1);
+  assert.equal(await root.getByText('Liquiditätsergebnis',{exact:true}).count(),0);
+  await root.getByRole('button',{name:/Okt · Einnahmen/}).click();
+  assert.match(await root.locator('.fz-trend-value').textContent(),/Einnahmen/);
   await root.getByRole('button',{name:'+ Beleg scannen',exact:true}).click();
   const sheet=root.getByRole('dialog',{name:'Beleg scannen',exact:true});
   await sheet.waitFor();assert.equal(await sheet.locator('input[type=file]').count(),2);
   if(width<500){const box=await sheet.boundingBox();assert.ok(box.y>0);assert.ok(Math.abs(box.y+box.height-900)<2);}
   await sheet.getByRole('button',{name:'Scan schließen',exact:true}).click();await sheet.waitFor({state:'hidden'});
+  assert.deepEqual(errors,[]);
+});
+
+for(const width of [390,1440])test(`finance receipt has one full-width primary action and an inline refresh at ${width}px`,async t=>{
+  const {page,errors}=await browserFixture(t,{viewport:{width,height:900}});
+  await page.route('**/api/accounting?*',route=>route.fulfill({json:{documents:[
+    {id:'e3daae61-1f54-4f13-981d-1cd9bfa385cb',folder:'review',filename:'Unterlagen.pdf',mime:'application/pdf',receivedAt:'2026-10-10',
+      aiReview:{status:'READY',kind:'invoice',partner:'Beispiel GmbH',amountMinor:10299,currency:'EUR'}}
+  ]}}));
+  await page.goto(origin+'/#finance-receipts');
+  const card=page.locator('.fz-receipt'),primary=card.getByRole('button',{name:'Beleg in Qonto suchen',exact:true});
+  await primary.waitFor();
+  assert.equal(await card.locator('.primary').count(),1);
+  assert.ok(await primary.evaluate(button=>button.clientWidth>=button.parentElement.clientWidth-30));
+  const filters=page.getByRole('group',{name:'Belege filtern'});
+  assert.equal(await filters.getByRole('button',{name:'Belege aktualisieren',exact:true}).count(),1);
+  await primary.click();
+  await page.getByRole('button',{name:/102,99.*Betragsfilter aufheben/}).waitFor();
   assert.deepEqual(errors,[]);
 });

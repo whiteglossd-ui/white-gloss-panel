@@ -8,37 +8,41 @@ const invoicePhases={all:'Alle',draft:'Entwürfe',open:'Offen',late:'Überfälli
 
 export function overviewView({data,reviewCount,missing,late,known}){
   const total=data?.trend?.reduce((max,d)=>Math.max(max,d.income,d.expenses),1)??1;
-  const trend=data?.trend?.length?`<div class="fz-trend" role="img" aria-label="Tägliche Einnahmen und Ausgaben im laufenden Monat">${data.trend.map(d=>`<div title="${day(d.date)} · Einnahmen ${formatMoney(d.income)} · Ausgaben ${formatMoney(d.expenses)}"><meter value="${d.income}" max="${total}" aria-label="Einnahmen"></meter><meter value="${d.expenses}" max="${total}" aria-label="Ausgaben"></meter></div>`).join('')}</div>`:'';
+  const monthLabel=period=>new Intl.DateTimeFormat('de-DE',{month:'short',timeZone:'UTC'}).format(new Date(period+'-15T12:00:00Z')).slice(0,3);
+  const trend=data?.trend?.some(d=>/^\d{4}-\d{2}$/.test(d.month??''))?`<div class="fz-trend" role="group" aria-label="Liquiditätsverlauf nach Monat">${data.trend.filter(d=>/^\d{4}-\d{2}$/.test(d.month??'')).map(d=>{
+    const label=monthLabel(d.month),value=`${label} · Einnahmen ${formatMoney(d.income)} · Ausgaben ${formatMoney(d.expenses)}`;
+    return `<button type="button" class="fz-trend-month" data-finance-trend="${esc(value)}" title="${esc(value)}" aria-label="${esc(value)}"><meter value="${d.income}" max="${total}" aria-label="Einnahmen"></meter><meter value="${d.expenses}" max="${total}" aria-label="Ausgaben"></meter><span>${esc(label)}</span></button>`;
+  }).join('')}</div><output class="fz-trend-value" aria-live="polite"></output>`:'';
   const actions=[[reviewCount,'Belege zu klären','finance-receipts'],[missing,'Umsätze ohne Beleg','finance-bank'],[late,'überfällige Rechnungen','finance-invoices']];
   return `<section class="fz-card fz-liquidity"><div class="fz-eyebrow">Liquidität · ${esc(data?.month??'Aktueller Monat')}</div><h2>Qonto-Kontostand</h2><p class="fz-balance fz-amount">${formatMoney(data?.balance)}</p>
-    <dl class="fz-kpis"><div><dt>Einnahmen</dt><dd>${amount(data?.income)}</dd></div><div><dt>Ausgaben</dt><dd>${amount(data?.expenses)}</dd></div><div><dt>Liquiditätsergebnis</dt><dd>${amount(data?.result)}</dd></div></dl>${trend}</section>
+    <dl class="fz-kpis"><div><dt>Einnahmen</dt><dd data-tone="good">${amount(data?.income)}</dd></div><div><dt>Ausgaben</dt><dd>${amount(data?.expenses)}</dd></div><div><dt>Ergebnis</dt><dd data-tone="${data?.result>0?'good':data?.result<0?'danger':'neutral'}">${amount(data?.result)}</dd></div></dl>${trend}</section>
   <section class="fz-card"><h2>Beleg-Autopilot</h2><p>${Number(data?.autoLinked??0)} Belege diesen Monat automatisch verknüpft und an Qonto übergeben.</p>
     ${actions.some(([n])=>n)?`<div class="fz-followups">${actions.filter(([n])=>n).map(([n,label,target])=>`<button type="button" data-finance-jump="${target}"><strong>${n}</strong> ${label}<span aria-hidden="true"> →</span></button>`).join('')}</div>`:known?`<p class="fz-success">Alles erledigt – bereit für den Monatsabschluss</p>`:''}</section>
-  <section class="fz-quick" aria-label="Finanz-Schnellaktionen"><button type="button" data-finance-scan>Beleg erfassen</button><button type="button" data-finance-create>Rechnung erstellen</button><button type="button" data-finance-hunt>Beleg-Jäger</button><button type="button" data-view="finance-advisor">Monatsabschluss</button></section>`;
+  <section class="fz-quick" aria-label="Finanz-Schnellaktionen"><button type="button" data-finance-create>Rechnung erstellen</button><button type="button" data-finance-hunt>Beleg-Jäger</button></section>`;
 }
-export function ledgerView({items,proposals,filter,hideInternal,selected}){
-  const filtered=items.filter(item=>!(hideInternal&&(isInternal(item)||isHold(item)))&&(filter==='all'||(filter==='missing'?ledgerStatus(item,proposals.has(item.revisionId))[0]==='danger':item.side===filter)));
+export function ledgerView({items,proposals,filter,hideInternal,selected,searchAmount=null}){
+  const filtered=items.filter(item=>(searchAmount===null||item.amountMinor===searchAmount)&&!(hideInternal&&(isInternal(item)||isHold(item)))&&(filter==='all'||(filter==='missing'?ledgerStatus(item,proposals.has(item.revisionId))[0]==='danger':item.side===filter)));
   let date='';
   return `<div class="fz-toolbar"><div class="fz-pills" role="group" aria-label="Umsätze filtern">${Object.entries(phases).map(([key,label])=>pill(label,'ledger-filter',key,filter)).join('')}</div>
     <label class="fz-toggle"><input type="checkbox" data-finance-internal ${hideInternal?'checked':''}> Interne ausblenden</label>
     <button class="fz-icon" type="button" data-ledger-refresh aria-label="Umsätze aktualisieren" title="Umsätze aktualisieren">↻</button></div>
-    <div class="fz-list" aria-label="Umsätze">${filtered.length?filtered.map(item=>{
+    ${searchAmount===null?'':`<p><button class="fz-pill" data-clear-amount type="button">${formatMoney(searchAmount)} · Betragsfilter aufheben</button></p>`}<div class="fz-list" aria-label="Umsätze">${filtered.length?filtered.map(item=>{
       const parsed=day(item.settledAt??item.updatedAt);const title=parsed===date?'':`<h3 class="fz-date">${parsed}</h3>`;date=parsed;
       return title+`<button class="fz-row" type="button" data-finance-ledger="${item.revisionId}" aria-expanded="${Number(selected)===item.revisionId}"><span class="fz-row-main"><strong>${esc(partner(item))}</strong><small>${status(['neutral',categoryLabels[item.classification?.category]??'Nicht kategorisiert'])}</small></span><span class="fz-row-end"><strong class="fz-amount">${signed(item)}</strong>${status(ledgerStatus(item,proposals.has(item.revisionId)))}</span></button>`;
     }).join(''):empty('Keine Umsätze für diese Auswahl.')}</div>`;
 }
 export function receiptView({docs,reviewCount,folder,matches,supplier,selected,more}){
-  return `<div class="fz-toolbar"><div class="fz-pills" role="group" aria-label="Belege filtern">${pill(`Zu klären (${reviewCount})`,'receipt-filter','review',folder)}${pill('Erledigt &amp; Archiv','receipt-filter','done',folder)}</div>
-  ${folder==='review'?'<button type="button" class="fz-subtle" data-finance-triage>Altbestand aufräumen</button>':''}<button type="button" class="fz-icon" data-finance-receipt-refresh aria-label="Belege aktualisieren">↻</button></div>
+  return `<div class="fz-toolbar"><div class="fz-pills" role="group" aria-label="Belege filtern">${pill(`Zu klären (${reviewCount})`,'receipt-filter','review',folder)}${pill('Erledigt &amp; Archiv','receipt-filter','done',folder)}<button type="button" class="fz-icon fz-inline-refresh" data-finance-receipt-refresh aria-label="Belege aktualisieren">↻</button></div>
+  ${folder==='review'?'<button type="button" class="fz-pill fz-cleanup" data-finance-triage>Altbestand aufräumen</button>':''}</div>
   <div class="fz-list accounting-inbox" aria-label="Belege">${docs.length?docs.map(doc=>{
     const d=receiptValue(doc),match=matches.get(doc.id),draft=supplier.get(doc.id)?.draft;
     return `<article class="fz-receipt" data-receipt-id="${esc(doc.id)}"><button type="button" class="fz-row" aria-expanded="${selected===doc.id}" data-finance-receipt="${esc(doc.id)}">
       <span class="fz-thumb" aria-hidden="true" data-finance-thumb="${esc(doc.id)}">${doc.mime==='application/pdf'?'<small>PDF</small>':''}</span>
       <span class="fz-row-main"><strong>${esc(d.partner)}</strong><small>${day(d.date)} · ${esc(d.source)}${doc.folder==='pending'?' · Wird geprüft':''}</small></span>
       <span class="fz-row-end">${amount(d.amount,d.currency)}${d.tax!=null?`<small>MwSt. ${formatMoney(d.tax,d.currency)}</small>`:''}</span>
-    </button>${folder==='review'?'<div class="fz-row-actions">'+(match?`<button type="button" class="primary" data-finance-match="${esc(doc.id)}">Mit Umsatz ${formatMoney(-match.amount)} verknüpfen</button>`:
-      draft?`<button type="button" class="primary" data-finance-receipt="${esc(doc.id)}" data-finance-supplier>Als offene Lieferantenrechnung speichern</button>`:
-      /^.*bescheid/i.test(doc.filename)?`<button type="button" class="primary" data-finance-triage-doc="${esc(doc.id)}">In Cloud › Behörden verschieben</button>`:'')+
+    </button>${folder==='review'?'<div class="fz-row-actions">'+(match?`<button type="button" class="primary" data-finance-match="${esc(doc.id)}">Mit Qonto-Umsatz ${formatMoney(-match.amount)} verknüpfen</button>`:
+      draft?`<button type="button" class="primary" data-finance-receipt="${esc(doc.id)}" data-finance-supplier>Als Lieferantenbeleg übernehmen</button>`:
+      /^.*bescheid/i.test(doc.filename)?`<button type="button" class="primary" data-finance-triage-doc="${esc(doc.id)}">In Cloud › Behörden verschieben</button>`:`<button type="button" class="primary" data-finance-find-qonto="${esc(doc.id)}">Beleg in Qonto suchen</button>`)+
       `<button type="button" class="fz-subtle" data-finance-receipt="${esc(doc.id)}" data-finance-edit>Bearbeiten</button><button type="button" class="fz-subtle" data-finance-ignore="${esc(doc.id)}">Ignorieren / Kein Beleg</button></div>`:''}</article>`;
   }).join(''):empty(folder==='review'?'Keine Belege zu klären.':'Noch keine erledigten Belege.')}</div>${more?'<button type="button" data-finance-more>Mehr anzeigen</button>':''}`;
 }

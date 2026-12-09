@@ -9,7 +9,7 @@ for(const width of [390,1440])test(`overview opens the day planner and summarize
   const menu=page.locator('.action-center .context-actions');
   await menu.locator('summary').click();
   await menu.getByRole('button',{name:'Planung öffnen'}).click();
-  const planner=page.locator('#day-planner-root'),timeline=planner.locator('.schedule-day'),briefing=page.locator('#overview-briefing');
+  const planner=page.locator('#day-planner-root'),timeline=planner.locator('.schedule-day'),briefing=page.locator('#overview-work');
   await timeline.waitFor();
   assert.ok(await planner.evaluate(el=>el.querySelector('.schedule-day').getBoundingClientRect().top>=el.querySelector('.schedule-month').getBoundingClientRect().bottom-1));
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
@@ -49,7 +49,7 @@ for(const width of [390,1440])test(`overview opens the day planner and summarize
   await page.locator('.section-back').getByRole('button',{name:'Zurück',exact:true}).click();
   await briefing.getByText('Fahrzeug vorbereiten').waitFor();
   assert.equal(await page.locator('.schedule-calendar').count(),0);
-  assert.match(await briefing.innerText(),/1 offene Aufgabe/);
+  assert.match(await briefing.innerText(),/12:15[\s\S]*Fahrzeug vorbereiten/);
 
   await mkdir('test-results',{recursive:true});
   await briefing.scrollIntoViewIfNeeded();

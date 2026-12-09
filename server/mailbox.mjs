@@ -152,7 +152,7 @@ export async function ingestMessage(env,raw,locator,{synthetic=false,notify=true
     const statements=[env.DB.prepare(`INSERT INTO mail_messages(
       id,dedupe_key,synthetic,direction,folder,uid,uid_validity,message_id_hash,from_name,from_address,to_json,subject,text_body,html_body,received_at,imported_at,cc_json,reply_to_json,message_id_header,references_header,html_version,account_id)
       VALUES(?,?,?,'INBOUND',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,2,?)`).bind(id,key,synthetic?1:0,folder,uid,uidValidity,parsed.messageId?hash(parsed.messageId):null,sender.name,sender.address,JSON.stringify(recipients),text(parsed.subject||'(Ohne Betreff)',500),text(parsed.text,200000),sanitizeInboundHtml(parsed.html,inline),parsedDate,at,JSON.stringify(copies),JSON.stringify(replyAddresses),messageIdHeader,referencesHeader,accountId)];
-    if(parsed.headers.has('list-unsubscribe'))statements.push(env.DB.prepare('INSERT INTO mail_list_metadata VALUES(?)').bind(id));
+    if(parsed.headers.has('list-unsubscribe')||parsed.headers.has('list-id')||/^(?:bulk|list|junk)$/i.test(String(parsed.headers.get('precedence')??'')))statements.push(env.DB.prepare('INSERT INTO mail_list_metadata VALUES(?)').bind(id));
     for(const reference of [parsed.inReplyTo,...(Array.isArray(parsed.references)?parsed.references:[])])if(reference)statements.push(env.DB.prepare('INSERT OR IGNORE INTO mail_thread_links VALUES(?,?)').bind(id,hash(reference)));
     for(const attachment of attachments){
       if(attachment.documentId){

@@ -276,8 +276,12 @@ ${miraAttachmentsMarkup(activeOrder)}
     if(startVoice)startConversation();
   }
   doc.addEventListener('click',event=>{
-    const button=event.target.closest?.('[data-ki-mobile],[data-ki-live-button]');
-    if(button){opener=button;open(button.hasAttribute('data-ki-live-button'));}
+    const button=event.target.closest?.('[data-ki-mobile],[data-ki-live-button],[data-mira-log-open]');
+    if(button){opener=button;open(button.hasAttribute('data-ki-live-button'));
+      if(button.hasAttribute('data-mira-log-open')){
+        const log=dialog?.querySelector('[data-mira-log]');if(log){log.open=true;log.querySelector('summary')?.focus();}
+      }
+    }
   });
   let keepNativeNavigation=false;
   win.addEventListener('hashchange',()=>{if(keepNativeNavigation&&live){keepNativeNavigation=false;resetContext();return;}keepNativeNavigation=false;if(dialog&&(!busy||live))close();});

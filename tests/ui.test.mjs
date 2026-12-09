@@ -43,7 +43,7 @@ async function boot(t,{page,script,hash='',path=null,env=environment(),storage={
 
 test('panel: create, edit every step, sign on site, protocol with paint thickness, replacement and payments',async t=>{
   const ui=await boot(t,{page:'index.html',script:'app.js'});
-  assert.match(ui.$('.overview-shell > .heading h1').textContent,/^Übersicht$/);
+  assert.match(ui.$('.cockpit-head h1').textContent,/^Übersicht$/);
   await ui.click('[data-click="test"]');await ui.click('[data-click="create"]');
   const create=ui.$('#createform');assert.ok(create);ui.fill(create,{name:'Erika Test',phone:'0151 2345678',vehicle:'VW Golf',plate:'HOR-WG 1'});await ui.submit(create);
   assert.match(ui.text(),/Kunde & Anfrage/);let o=(await ui.env.DB.prepare('SELECT * FROM orders').first());assert.ok(o);
@@ -617,7 +617,7 @@ test('panel: operational agenda links existing appointments, follow-ups and unpa
   current.invoice={provider:'qonto',status:'unpaid',number:'RE-TEST',dueDate:yesterday,totalCents:34900};
   await saveOrder(ui.env,current,current.version,'Synthetischer Agenda-Test');await ui.click('[data-click="back"]');await ui.click('.sidebar [data-view="overview"]');await ui.click('[data-click="refresh"]');
   const center=ui.$('.overview-shell .action-center');assert.ok(center,'Handlungszentrale auf der Übersicht');
-  assert.match(center.textContent,/Heute zu erledigen/);assert.match(center.textContent,/Lackzustand telefonisch besprechen/);assert.match(center.textContent,/Rechnung überfällig/);assert.match(center.textContent,/RE-TEST · 349,00\s*€/);assert.match(center.textContent,/Termin heute/);
+  assert.match(center.textContent,/Heute/);assert.match(center.textContent,/Lackzustand telefonisch besprechen/);assert.match(center.textContent,/Rechnung überfällig/);assert.match(center.textContent,/RE-TEST · 349,00\s*€/);assert.match(center.textContent,/Termin heute/);
   await ui.go('#finance-invoices');const invoiceRow=ui.$('[data-finance-invoice]');assert.ok(invoiceRow);assert.match(invoiceRow.textContent,/Überfällig/);assert.doesNotMatch(invoiceRow.textContent,/unpaid/);await ui.go('#overview');
   assert.equal(ui.$('.action-center .action-summary [data-level="overdue"] strong').textContent,'1');assert.equal(ui.$('.action-center .action-summary [data-level="today"] strong').textContent,'2');
   assert.equal(ui.w.document.querySelectorAll('.overview-shell .operations-panel:not(.action-center)').length,0,'die 7-Tage-Agenda bleibt im Kalender');
@@ -665,17 +665,17 @@ test('panel: overview shows each task once, monthly payments and the chronologic
   calm.pending={offer:{content:{}}};await saveOrder(ui.env,calm,calm.version,'Synthetischer Übersichtstest');
   await ui.click('.sidebar [data-view="overview"]');await ui.click('[data-click="refresh"]');
   const month=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',month:'long'}).format(new Date());
-  const payments=ui.$('.overview-payment');assert.ok(payments.textContent.includes('Zahlungen · '+month));assert.match(payments.textContent,/120,00\s*€/);
+  const payments=ui.$('.overview-payment');assert.ok(payments.textContent.includes('Monatsumsatz')&&payments.title.includes(month));assert.match(payments.textContent,/120,00\s*€/);
   assert.equal(ui.w.document.querySelectorAll('.overview-shell .notice').length,0,'Unterschriften stehen in der Handlungszentrale, nicht als eigener Hinweis');
   assert.match(ui.$('.action-center .action-item[data-action-kind="signature"]').textContent,/Unterschrift offen · Angebot/);
   assert.deepEqual([...ui.w.document.querySelectorAll('[data-stage]')].map(link=>link.dataset.stage),['Preise prüfen','Angebot offen','Angenommen','Termin verbindlich','In Arbeit','Erledigt']);
   assert.equal(ui.$('[data-stage="Preise prüfen"] strong').textContent,'1');
-  assert.doesNotMatch(ui.$('.overview-orders').textContent,/Dringend Kunde/);
+  assert.doesNotMatch(ui.$('.cockpit-pipeline').textContent,/Dringend Kunde/);
   await ui.click('[data-stage="Angebot offen"]');assert.equal(ui.w.location.hash,'#orders?status=Angebot%20offen');
   assert.equal(ui.$('[data-filter="Angebot offen"]').getAttribute('aria-pressed'),'true');
   assert.equal(ui.w.document.querySelectorAll('.order-table tbody tr').length,1);assert.match(ui.$('.order-table').textContent,/Ruhig Kunde/);
   await ui.click('.order-table [data-order]');await ui.click('[data-click="back"]');assert.equal(ui.$('[data-filter="Angebot offen"]').getAttribute('aria-pressed'),'true');
-  await ui.click('[data-click="backSection"]');
+  assert.equal(ui.$('[data-click="backSection"]'),null);await ui.click('.sidebar [data-view="overview"]');
   await ui.click('.action-center .action-item[data-action-kind="price-check"]');assert.equal(ui.$('#order-tab-price').getAttribute('aria-selected'),'true');assert.match(ui.$('.detail-header').textContent,/Dringend Kunde/);
   await ui.click('[data-click="back"]');assert.ok(ui.$('#action-center'));
   await ui.click('.overview-payment');assert.equal(ui.w.location.hash,'#finance');
@@ -701,12 +701,12 @@ test('panel: overview has one clear work queue and hash navigation updates the v
   assert.equal(ui.w.document.querySelectorAll('.premium-hero,.premium-modules,.integration-grid').length,0);
   assert.equal(ui.w.document.querySelectorAll('script[src="/premium.js"],link[href="/premium.css"],link[href="/agency.css"]').length,0);
   await ui.go('#system');assert.ok(ui.$('.system-page'));assert.equal(ui.$('.sidebar [data-view="system"]').getAttribute('aria-current'),'page');
-  await ui.go('#overview');assert.equal(ui.$('.overview-shell > .heading h1').textContent,'Übersicht');assert.equal(ui.$('.sidebar [data-view="overview"]').getAttribute('aria-current'),'page');
+  await ui.go('#overview');assert.equal(ui.$('.cockpit-head h1').textContent,'Übersicht');assert.equal(ui.$('.sidebar [data-view="overview"]').getAttribute('aria-current'),'page');
   await ui.click('[data-click="test"]');await ui.click('[data-click="create"]');ui.fill(ui.$('#createform'),{name:'Navigation Test',vehicle:'BMW M4'});await ui.submit('#createform');
   const id=(await ui.env.DB.prepare('SELECT id FROM orders').first()).id;
   await ui.go('#overview');assert.ok(ui.$('.overview-orders'));assert.equal(ui.w.document.querySelectorAll('.overview-shell [data-click="create"]').length,1);
   await ui.go('#auftrag='+id);assert.match(ui.$('.detail-header').textContent,/Navigation Test/);
-  await ui.go('#finance');assert.equal(ui.$('.detail-header'),null);assert.match(ui.$('.content > .heading h1').textContent,/Finanz/);assert.deepEqual(ui.errors,[]);
+  await ui.go('#finance');assert.equal(ui.$('.detail-header'),null);assert.match(ui.$('.content h1').textContent,/Finanz/);assert.deepEqual(ui.errors,[]);
 });
 
 test('panel: accordion navigation preserves manual choices and opens the active section on view changes',async t=>{
@@ -731,9 +731,9 @@ test('panel: navigation groups daily work, customers, finance subpages and admin
   assert.equal(ids.at(-1),'settings');assert.equal(ui.$('.sidebar [data-view="inbox"] strong').textContent,'Nachrichten');assert.ok(ui.$('.sidebar .nav-primary [data-view="mailbox"]'));
   const mobileIds=[...ui.w.document.querySelectorAll('.mobile-dock [data-view]')].map(button=>button.dataset.view);assert.deepEqual(mobileIds,['overview','inbox','mailbox','orders']);assert.match(ui.$('.mobile-dock [data-view="inbox"]').textContent,/Nachrichten/);assert.equal(ui.w.document.querySelectorAll('.mobile-dock > button').length,5);
   const agenda=ui.$('.overview-shell .action-center'),stats=ui.$('.overview-payment');
-  assert.ok(agenda.compareDocumentPosition(stats)&ui.w.Node.DOCUMENT_POSITION_FOLLOWING,'Tagesplanung steht vor den Kennzahlen');
+  assert.ok(stats.compareDocumentPosition(agenda)&ui.w.Node.DOCUMENT_POSITION_FOLLOWING,'Kennzahlen stehen vor der gemeinsamen Heute-Zentrale');
   for(const [view,title] of [['finance','Finanzen'],['finance-income','Finanzen'],['finance-expenses','Finanzen'],['finance-invoices','Finanzen'],['finance-receipts','Finanzen'],['finance-cash','Barkasse'],['finance-private','Private Vorgänge'],['finance-bank','Finanzen'],['finance-ai','Finanzen'],['finance-review','Finanzen'],['finance-advisor','Finanzen']]){
-    await ui.go('#'+view);assert.equal(ui.$('.content > .heading h1').textContent,title,view);assert.equal(ui.$('.sidebar [data-view="finance"]').getAttribute('aria-current'),'page',view);
+    await ui.go('#'+view);assert.equal(ui.$('.content h1').textContent,title,view);assert.equal(ui.$('.sidebar [data-view="finance"]').getAttribute('aria-current'),'page',view);
     assert.equal(ui.w.document.querySelectorAll('.finance-top-nav button').length,4);
     assert.equal(ui.w.document.querySelectorAll('.fz-header [aria-current="page"]').length,1);
   }

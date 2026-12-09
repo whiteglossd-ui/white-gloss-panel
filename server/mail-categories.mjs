@@ -47,10 +47,16 @@ export const MAIL_SMART_TABS=Object.freeze([
   {id:'action',label:'Aktion nötig'}, {id:'customers',label:'Kunden'},
   {id:'finance',label:'Rechnungen & Qonto'}, {id:'other',label:'Sonstiges / Werbung'}
 ]);
-const marketing=`(NOT EXISTS(SELECT 1 FROM mail_category_overrides c WHERE c.message_id=m.id AND c.synthetic=m.synthetic) AND (EXISTS(SELECT 1 FROM mail_list_metadata list WHERE list.message_id=m.id)
-  OR ${has(subject,['newsletter','sonderangebot','black friday','werbung:','produktvorstellung'])}
-  OR ${has(body,['vom newsletter abmelden','unsubscribe from this list'])}))`;
-const actionState=`COALESCE(s.work_folder,m.folder)='INBOX' AND ${MAIL_UNANSWERED_SQL}`;
+const overrideIntention="EXISTS(SELECT 1 FROM mail_category_overrides c WHERE c.message_id=m.id AND c.synthetic=m.synthetic AND c.category IN ('inquiries','appointments'))";
+const marketing=`(EXISTS(SELECT 1 FROM mail_list_metadata list WHERE list.message_id=m.id)
+  OR ${has(subject,['newsletter','sonderangebot','black friday','werbung:','produktvorstellung','wochenrückblick'])}
+  OR ${has(body,['vom newsletter abmelden','unsubscribe from this list','newsletter abbestellen','mailingliste abmelden','abmelden | impressum'])})`;
+const informational=`(${has(subject,['terminbestätigung','termin bestätigt','termin-erinnerung','terminerinnerung','appointment confirmation','appointment reminder','automatische antwort','eingangsbestätigung','ihre anfrage ist eingegangen','ihre anfrage erhalten','zustellbericht','kalender: akzeptiert','accepted:', 'declined:'])}
+  OR lower(m.from_address) LIKE 'no-reply@%' OR lower(m.from_address) LIKE 'noreply@%' OR lower(m.from_address) LIKE 'donotreply@%')`;
+const request=`(${has(subject,['anfrage','termin?','termin verschieben','termin absagen','termin bestätigen','request an appointment','appointment request'])}
+  OR ${has(body,['ich interessiere mich','was kostet','bitte um ein angebot','bitte um einen kostenvoranschlag','können sie','kann ich','hätten sie','wann wäre ein termin','termin verschieben','termin absagen','could you','can i book','please confirm','bitte bestätigen'])})`;
+const actionState=`COALESCE(s.work_folder,m.folder)='INBOX' AND ${MAIL_UNANSWERED_SQL}
+  AND NOT ${marketing} AND (${overrideIntention} OR (NOT ${informational} AND ${request}))`;
 export const MAIL_SMART_SQL=`CASE
   WHEN ${marketing} THEN 'other'
   WHEN ${MAIL_CATEGORY_SQL} IN ('inquiries','appointments') THEN
@@ -61,7 +67,7 @@ export const MAIL_SMART_SQL=`CASE
 export async function smartMailActionCount(env,synthetic){
   const row=await env.DB.prepare(`SELECT COUNT(*) n FROM mail_messages m LEFT JOIN mail_message_state s ON s.message_id=m.id
     WHERE m.synthetic=? AND ${MAIL_CATEGORY_ELIGIBLE} AND ${actionState}
-    AND (${MAIL_CATEGORY_SQL}) IN ('inquiries','appointments') AND NOT ${marketing}`).bind(synthetic).first();
+    AND (${MAIL_CATEGORY_SQL}) IN ('inquiries','appointments')`).bind(synthetic).first();
   return Number(row?.n??0);
 }
 
