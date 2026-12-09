@@ -49,6 +49,20 @@ test('a spoken command becomes a draft; only the command reaches the AI provider
   assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM whatsapp_outgoing').first()).n,0);
 });
 
+test('Mira resolves an exact order-status command locally and never crosses into another area',async t=>{
+  const f=await fixture(t),{createOrder}=await import('../src/worker.mjs');
+  const order=await createOrder(f.env,{name:'Synthetische Anfrage'},true);
+  const command={text:'Status bitte',orderId:order.id,confirmed:true};
+  const testResult=await f.call('/api/ki-assistent/plan?test=true',command);
+  assert.equal(testResult.status,200);const payload=await testResult.json();
+  assert.equal(payload.plan.action,'order_status');assert.match(payload.plan.reply,/Preise prüfen/);assert.equal(payload.orderId,order.id);
+  const liveResult=await f.call('/api/ki-assistent/plan',command);
+  assert.equal(liveResult.status,200);const live=await liveResult.json();
+  assert.equal(live.orderId,undefined);assert.doesNotMatch(live.plan.reply,/Preise prüfen/);
+  assert.equal(f.requests.length,0);
+  assert.equal((await f.call('/api/ki-assistent/plan?test=true',command,{role:'customer'})).status,403);
+});
+
 test('several matching customers are returned for an explicit choice',async t=>{
   const f=await fixture(t,{answer:plan({action:'email',subject:'Abholung',message:'Hallo, ich hole das Auto um 9 Uhr ab.\n\nViele Grüße'})});await connectAI(f);
   await customer(f,{name:'Sabine Müller',email:'sabine@example.invalid'});await customer(f,{name:'Peter Müller',email:'peter@example.invalid'});

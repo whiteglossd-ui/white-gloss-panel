@@ -33,12 +33,3 @@ export function localKiAction(value,{now=new Date()}={}){
   if(offer)return {kind:'offer',query:(offer[2]??offer[3]??'').trim().replace(/\.$/,'')};
   return null;
 }
-
-// Nur ein ausdrücklicher Einzelversand mit Kanal, identischem Namen und abgetrenntem Nachrichtentext.
-export function directSend(command,action,candidate){
-  const match=/^(?:bitte\s+)?(?:sende|schick(?:e)?|versende)\s+(?:jetzt\s+)?(?:eine?\s+)?(e-?mail|whatsapp|portalnachricht)\s+an\s+([^:\n]+):\s*(\S[\s\S]*)$/iu.exec(command.trim());
-  if(!match||!candidate||/\b(?:anhang|anhänge|anhängen|foto|dokument)\b/iu.test(command))return false;
-  const channel=/mail/i.test(match[1])?'email':/whatsapp/i.test(match[1])?'whatsapp':'portal_chat';
-  const norm=s=>String(s??'').trim().normalize('NFC').replace(/\s+/g,' ').toLocaleLowerCase('de');
-  return action===channel&&[candidate.name,channel==='email'?candidate.channels.email?.address:null].some(value=>value&&norm(value)===norm(match[2]));
-}

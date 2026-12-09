@@ -34,7 +34,8 @@ for(const viewport of [{width:1366,height:850},{width:390,height:844}])test(`acc
   await page.goto(access.activationUrl);await page.getByLabel('Persönliche E-Mail-Adresse',{exact:true}).fill('kanzlei@example.invalid');
   await page.getByLabel('Neues Passwort (mindestens 15 Zeichen)',{exact:true}).fill('Ein sehr langer synthetischer Testsatz!');
   await page.getByLabel('Passwort wiederholen',{exact:true}).fill('Ein sehr langer synthetischer Testsatz!');
-  await page.getByRole('button',{name:'Zugang einrichten',exact:true}).click();await page.getByRole('heading',{name:'Belege',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Zugang einrichten',exact:true}).click();await page.getByRole('heading',{name:'Monatsabschluss-Cockpit',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Eingangsbelege',exact:true}).click();await page.getByRole('heading',{name:'Eingangsbelege',exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Zugänge verwalten',exact:true}).count(),0);
   await page.getByRole('link',{name:'Original öffnen'}).click();
   const preview=page.getByRole('dialog',{name:'Dokumentvorschau'});
@@ -46,10 +47,15 @@ for(const viewport of [{width:1366,height:850},{width:390,height:844}])test(`acc
   }
   assert.ok(await preview.getByRole('link',{name:'Original herunterladen'}).isVisible());
   await preview.getByRole('button',{name:'Vorschau schließen'}).click();
-  assert.equal(await page.locator('[data-form="proposal"],[data-form="comment"]').count(),0);
+  assert.equal(await page.locator('[data-form="proposal"]').count(),0);
+  await page.locator('[data-comments] summary').click();
+  await page.getByLabel('Neuer Kommentar').fill('TEST · Leistungsdatum bitte prüfen.');
+  await page.getByRole('button',{name:'Kommentar speichern',exact:true}).click();
+  await page.getByRole('button',{name:'Rückfragen',exact:true}).click();
+  await page.getByText('TEST · Leistungsdatum bitte prüfen.',{exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Als Zuordnungsentwurf übernehmen'}).count(),0);
   assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM accounting_classifications').first()).n,0);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no horizontal overflow');
-  await page.getByRole('button',{name:'Belege',exact:true}).click();await page.getByRole('heading',{name:'Belege',exact:true}).waitFor();await f.screenshot('steuerberater-belege-'+viewport.width);
+  await page.getByRole('button',{name:'Eingangsbelege',exact:true}).click();await page.getByRole('heading',{name:'Eingangsbelege',exact:true}).waitFor();await f.screenshot('steuerberater-belege-'+viewport.width);
   await page.getByRole('button',{name:'Abmelden',exact:true}).click();await page.getByRole('button',{name:'Anmelden',exact:true}).waitFor();assert.deepEqual(f.errors,[]);
 });

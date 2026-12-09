@@ -49,6 +49,28 @@ test('incomplete Qonto pagination leaves the local bank inbox untouched',async t
   assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM accounting_bank_revisions').first()).n,0);
 });
 
+test('only provider-confirmed transfers to another own account become neutral',async t=>{
+  const f=await fixture(t),other='DE44500105175407324931',when='2026-10-17T11:00:00.000Z';
+  await setting(f.env,'qontoAccounts',[{iban,name:'Hauptkonto'},{iban:other,name:'Rücklagen'}]);
+  const debit={id:randomUUID(),side:'debit',status:'completed',amount_cents:5000,currency:'EUR',label:'Interne Überweisung',reference:'',settled_at:when,updated_at:when,operation_type:'transfer',is_external_transaction:false,transfer:{counterparty_account_number:other,counterparty_account_number_format:'IBAN'}};
+  const credit={...debit,id:randomUUID(),side:'credit',operation_type:'income',transfer:undefined,income:{counterparty_account_number:iban,counterparty_account_number_format:'IBAN'}};
+  const unsigned={...debit,id:randomUUID(),is_external_transaction:true};
+  const hold={...debit,id:randomUUID(),status:'pending',amount_cents:0,label:'TEMPORARY HOLD',operation_type:'card'};
+  t.mock.method(globalThis,'fetch',async input=>{
+    const url=new URL(input);assert.equal(url.pathname,'/v2/transactions');
+    const transactions=url.searchParams.get('iban')===iban?[debit,unsigned,hold]:[credit];
+    return Response.json({transactions,meta:{current_page:1,total_pages:1,total_count:transactions.length}});
+  });
+  for(let i=0;i<2;i++)assert.equal((await f.call('/api/accounting/bank/sync','owner',{})).status,200);
+  const list=(await (await f.call('/api/accounting/bank','owner')).json()).items;
+  assert.equal(list.find(x=>x.providerId===debit.id).classification.category,'TRANSFER_OUT');
+  assert.equal(list.find(x=>x.providerId===credit.id).classification.category,'TRANSFER_IN');
+  assert.equal(list.find(x=>x.providerId===unsigned.id).classification,null);
+  assert.ok(!list.some(x=>x.providerId===hold.id));
+  assert.equal(f.env.DB.sql.prepare("SELECT COUNT(*) n FROM accounting_bank_events WHERE action='AUTO_INTERNAL_TRANSFER'").get().n,2);
+  assert.equal(f.env.DB.sql.prepare('SELECT COUNT(*) n FROM accounting_bank_attachment_jobs').get().n,0);
+});
+
 test('one failed account prevents a partial multi-account bank import',async t=>{
   const f=await fixture(t),secondIban='DE44500105175407324931',realFetch=globalThis.fetch;
   await setting(f.env,'qontoAccounts',[{iban,name:'Hauptkonto'},{iban:secondIban,name:'Rücklagenkonto'}]);

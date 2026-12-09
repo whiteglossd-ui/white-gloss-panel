@@ -1130,6 +1130,7 @@ export function invoicePortalView(order, ownerPreview = false) {
       paymentMethod: inv.paymentMethod ?? null,
       totalCents: inv.totalCents,
       openCents: status === "paid" || status === "canceled" ? 0 : open,
+      currency: inv.currency ?? 'EUR',
       paidAt: inv.paidAt ?? null,
     },
     lines: (Array.isArray(inv.lines) && inv.lines.length ? inv.lines : invoiceLines(order)).map((line) => ({

@@ -1,0 +1,25 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {PDFDocument} from 'pdf-lib';
+
+const cii=amount=>`<?xml version="1.0"?><rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100" xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100" xmlns:udt="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100">
+<rsm:ExchangedDocument><ram:ID>SUP-174</ram:ID><ram:TypeCode>380</ram:TypeCode><ram:IssueDateTime><udt:DateTimeString format="102">20261119</udt:DateTimeString></ram:IssueDateTime></rsm:ExchangedDocument>
+<rsm:SupplyChainTradeTransaction><ram:ApplicableHeaderTradeAgreement><ram:SellerTradeParty><ram:Name>Lieferant GmbH</ram:Name></ram:SellerTradeParty></ram:ApplicableHeaderTradeAgreement><ram:ApplicableHeaderTradeSettlement><ram:InvoiceCurrencyCode>EUR</ram:InvoiceCurrencyCode><ram:SpecifiedTradeSettlementHeaderMonetarySummation><ram:TaxBasisTotalAmount>100.00</ram:TaxBasisTotalAmount><ram:TaxTotalAmount currencyID="EUR">19.00</ram:TaxTotalAmount><ram:GrandTotalAmount>${amount}</ram:GrandTotalAmount></ram:SpecifiedTradeSettlementHeaderMonetarySummation></ram:ApplicableHeaderTradeSettlement></rsm:SupplyChainTradeTransaction></rsm:CrossIndustryInvoice>`;
+
+test('structured invoice intake reads exact cents and rejects inconsistent totals or DTDs',async()=>{
+  const {parseStructuredInvoice}=await import('../server/ai/multimodal.mjs');
+  const result=parseStructuredInvoice(cii('119.00'));
+  assert.equal(result.invoiceNumber,'SUP-174');assert.equal(result.partner,'Lieferant GmbH');
+  assert.equal(result.amountMinor,11900);assert.equal(result.netMinor,10000);assert.equal(result.taxMinor,1900);
+  assert.equal(result.documentDate,'2026-11-19');assert.equal(result.payment,'unknown');
+  assert.equal(parseStructuredInvoice(cii('120.00')),null);
+  assert.equal(parseStructuredInvoice(cii('119.00').replace('?><','?><!DOCTYPE Invoice><')),null);
+});
+
+test('the isolated PDF reader extracts embedded Factur-X without sending the original externally',async()=>{
+  const {parseStructuredInvoice,inspectReceiptPdf}=await import('../server/ai/multimodal.mjs');
+  const pdf=await PDFDocument.create();pdf.addPage();await pdf.attach(new TextEncoder().encode(cii('119.00')),'factur-x.xml',{mimeType:'application/xml'});
+  const result=await inspectReceiptPdf(await pdf.save());
+  assert.equal(result.attachments.length,1);
+  assert.equal(parseStructuredInvoice(result.attachments[0]).amountMinor,11900);
+});

@@ -103,6 +103,7 @@ for(const width of [320,390,1440])test(`START001 combined receipt opens exact ow
   assert.match(await page.locator('.portal-hero').textContent(),/Testmarke Wunschmodell/);assert.match(await page.locator('[data-inquiry-summary]').textContent(),/Smart Repair/);
   assert.ok(!(await page.locator('body').textContent()).includes('FOREIGN PRIVATE'));
   assert.equal(await page.locator('.portal-hero.is-inquiry').count(),1);assert.equal(await page.locator('.portal-chatcard [data-act="amend"]').count(),1);
+  await page.locator('[data-portal-tab="profil"]').click();
   for(const selector of ['[data-act="amend"]','[data-act="chat"]','[data-act="photo"]']){const box=await page.locator(selector).boundingBox();assert.ok(box&&box.height>=44,'start actions keep usable touch targets');}
   await capture(f,width,'request');
 

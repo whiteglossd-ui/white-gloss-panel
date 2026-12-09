@@ -105,6 +105,27 @@ test('a Qonto match based on a 94 percent AI result stays in manual review',asyn
  assert.equal(review.items[0].documents[0].id,docId);
 });
 
+test('a Qonto rate-limited attachment retries with the original idempotency key and not before it is due',async t=>{
+ const f=await fixture(t),docId=randomUUID(),providerId=randomUUID(),org=randomUUID(),iban='DE89370400440532013000',bytes=Buffer.from('%PDF-1.7\nfixture\n%%EOF');
+ const hash=createHash('sha256').update(bytes).digest('hex');f.files.set(docId,{body:bytes});
+ await f.env.DB.prepare('INSERT INTO accounting_documents VALUES(?,0,?,?,?,?,?,?)').bind(docId,'Beleg.pdf','application/pdf',hash,bytes.length,iso,'PANEL').run();
+ await f.env.DB.prepare('INSERT INTO accounting_classifications VALUES(?,?,1,?,?,?,?,?,?,?,?)').bind(randomUUID(),docId,'RENT','QONTO_TRANSFER',11900,'2026-11-24','Reinigungsfirma','geprüft',iso,'owner').run();
+ await f.env.DB.prepare('INSERT INTO accounting_bank_revisions(organization_id,account_iban,provider_id,sha256,status,side,amount_minor,currency,label,reference,settled_at,provider_updated_at,raw_json,received_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(org,iban,providerId,'bankhash','completed','debit',11900,'EUR','Reinigungsfirma','Miete',iso,iso,'{}',iso).run();
+ const config={qontoLogin:'fixture',qontoKey:'fixture',qontoOrganizationId:org,qontoAccounts:[{iban}]},keys=[];
+ t.mock.method(globalThis,'fetch',async(_url,options)=>{
+   keys.push(options.headers['X-Qonto-Idempotency-Key']);
+   return keys.length===1?new Response('',{status:429,headers:{'Retry-After':'60'}}):new Response('',{status:200});
+ });
+ assert.equal(await autoLinkBankDocuments(f.env,config),1);
+ assert.equal(f.env.DB.sql.prepare('SELECT status FROM accounting_bank_attachment_jobs').get().status,'RETRYABLE');
+ const {retryQontoAttachments}=await import('../server/bank-accounting.mjs');
+ assert.equal(await retryQontoAttachments(f.env,config,Date.now()),0);
+ assert.equal(await retryQontoAttachments(f.env,config,Date.now()+65000),1);
+ assert.equal(keys.length,2);assert.equal(keys[0],keys[1]);
+ assert.equal(f.env.DB.sql.prepare('SELECT status FROM accounting_bank_attachment_jobs').get().status,'ACCEPTED');
+ assert.equal(await retryQontoAttachments(f.env,config,Date.now()+125000),0);
+});
+
 test('month-end reminder is created once for the previous Berlin month and awaits operator close',async t=>{
  const f=await fixture(t),now=new Date('2026-12-01T08:00:00Z');
  assert.equal((await sendMonthEndReminder(f.env,new Date('2026-12-01T06:00:00Z'))).skipped,true);

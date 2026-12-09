@@ -4,7 +4,7 @@ import {panelConnections} from './panel-connections.mjs';
 import {organizePendingDocuments,documentOrganizationStatus} from './document-organization.mjs';
 import {overviewWork} from './overview-work.mjs';
 import {protect,unprotect,getOrder,readServicePrices} from '../src/worker.mjs';
-import {AppError,need,text,nextStep} from '../src/domain.mjs';
+import {AppError,need,text} from '../src/domain.mjs';
 import {searchCustomers,phoneKey,emailKey,vehicleTitle} from '../src/customers.mjs';
 import {COMPANY} from '../src/company.mjs';
 import {assessmentSeed} from '../src/assessment.mjs';
@@ -15,6 +15,8 @@ import {replyAvailability} from './whatsapp-replies.mjs';
 import {makeDotHandoffPilotDraft} from './dot-handoff-pilot.mjs';
 import {orderHandoffSchema,orderHandoffSettings,enableOrderHandoffs,disableOrderHandoffs,issueOrderHandoff} from './dot-order-handoff.mjs';
 import {sendDotOrderSignal} from './mailbox.mjs';
+import {localMiraPlan} from './ai/orchestrator.mjs';
+import {runMiraTool} from './ai/tool-registry.mjs';
 
 const ROOT='/api/ki-assistent';
 const MISTRAL='https://api.mistral.ai/v1';
@@ -145,6 +147,8 @@ const berlin=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',weekday:'
 export async function planCommand(env,input,synthetic){
   need(input?.confirmed===true,'Bitte die Übertragung des Befehls an den KI-Anbieter bestätigen.');
   const command=text(input.text,2000);need(command,'Bitte zuerst einen Befehl sprechen oder eintippen.');
+  const local=await localMiraPlan(env,command,text(input.orderId,36),synthetic);
+  if(local)return local;
   const {row,config}=await assistantCredentials(env);
   need(row.data_approved===1&&row.verified_at,'KI-Verbindung und Datenfreigabe zuerst in den Einstellungen unter „KI-Verbindung“ prüfen.',409);
   need(!synthetic||env.ASSISTANT_ADAPTERS?.analyze,'Im Testbereich wird kein echter Inhalt an einen KI-Anbieter übertragen.',409);
@@ -324,11 +328,7 @@ export async function handleKiAssistent(env,request,isOwner){
   }
   if(request.method==='POST'&&path===ROOT+'/order-status'){
     const body=await bodyJSON(request,2500),wg=text(body.wg,32).toUpperCase(),id=text(body.orderId,36);
-    if(!wg&&!id)return response({reply:'Welchen Auftrag meinst du? Nenne mir die WG-Nummer oder öffne den Vorgang.'});
-    const row=await env.DB.prepare("SELECT id,wg,status,data FROM orders WHERE synthetic=? AND json_extract(data,'$.trash.deletedAt') IS NULL AND (wg=? OR (id=? AND ?='')) LIMIT 1").bind(synthetic?1:0,wg,id,wg).first();
-    if(!row)return response({reply:'Ich finde diesen Auftrag im aktuellen Bereich nicht. Bitte prüfe die WG-Nummer.'});
-    const order={...JSON.parse(row.data),status:row.status};
-    return response({reply:row.wg+' steht auf „'+order.status+'“. Nächster Schritt: '+nextStep(order)+'.',orderId:row.id});
+    return response(await runMiraTool(env,'order.status',{number:wg,id},{role:'owner',synthetic}));
   }
   if(request.method==='POST'&&path===ROOT+'/briefing'){
     await bodyJSON(request,2000);
@@ -337,7 +337,7 @@ export async function handleKiAssistent(env,request,isOwner){
       env.DB.prepare("SELECT COUNT(CASE WHEN status='review' THEN 1 END) AS review,COUNT(CASE WHEN status='failed' THEN 1 END) AS failed FROM document_organization WHERE synthetic=0").first(),panelConnections(env),
       env.DB.prepare("SELECT COUNT(*) AS n FROM orders WHERE synthetic=0 AND status='Preise prüfen' AND json_extract(data,'$.trash.deletedAt') IS NULL").first()]);
     const items=[['Verbindungsfehler',connections.rows.filter(row=>row.state==='error').length],['Offene Preisprüfungen',prices.n],['Fällige Zahlungserinnerungen',work.dunning.length],
-      ['Offene Widerrufe',work.withdrawals.length],['E-Mails mit Zustellproblemen',work.mailProblems.length],
+      ['Offene Widerrufe',work.withdrawals.length],['E-Mails mit Zustellproblemen',work.mailProblems.length],['Kanzlei-Rückfragen',work.advisorQuestions.length],
       ['Dokumente zur Nachsicht',documents.review],['Zuordnungsfehler',documents.failed]];
     const open=items.filter(([,n])=>n>0);
     return response({reply:open.length?open.map(([label,n])=>label+': '+n).join('. ')+'.':'Preisprüfung, Fälligkeiten und Postausgang sind aktuell. Es sind keine Dokumente zur Nachsicht vorgemerkt.'});

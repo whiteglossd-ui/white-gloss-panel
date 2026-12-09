@@ -1,10 +1,12 @@
+import {dilutionCalculatorHTML,mountDilutionCalculator} from './dilution.js';
 const escape=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const profiles={werkstatt:['orders.read','orders.note','appointments.read'],buero:['orders.read','customers.read','appointments.read'],partner:['appointments.read']};
 async function api(path,body){
   const r=await fetch(path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,cache:'no-store'});
   const data=await r.json();if(!r.ok)throw Object.assign(new Error(data.error||'Anfrage fehlgeschlagen.'),{status:r.status});return data;
 }
 function matrix(grants,selected){
-  return '<fieldset><legend>Berechtigungen</legend>'+Object.entries(grants).map(([id,label])=>'<label><input type="checkbox" name="permission" value="'+escape(id)+'" '+(selected.includes(id)?'checked':'')+'>'+escape(label)+'</label>').join('')+'</fieldset>';
+  return '<fieldset><legend>Berechtigungen</legend><label>Rollenprofil als Vorlage<select name="profile"><option value="">Individuell</option><option value="werkstatt">Werkstatt</option><option value="buero">Büro</option><option value="partner">Partner</option></select></label>'+Object.entries(grants).map(([id,label])=>'<label><input type="checkbox" name="permission" value="'+escape(id)+'" '+(selected.includes(id)?'checked':'')+'>'+escape(label)+'</label>').join('')+'</fieldset>';
 }
 export async function mountAccessSettings(root,endpoint='/api/team'){
   if(!root)return;
@@ -14,7 +16,9 @@ export async function mountAccessSettings(root,endpoint='/api/team'){
     if(message){root.querySelector('details').open=true;root.querySelector('[role=status]').textContent=message;}
     if(link){const label=document.createElement('label'),input=document.createElement('input');label.textContent='Einmaliger Einrichtungslink · 24 Stunden gültig';input.readOnly=true;input.value=link;label.append(input);root.querySelector('[data-link]').append(label);}
   }
-  root.onchange=e=>{const el=e.target;if(el.name!=='permission')return;
+  root.onchange=e=>{const el=e.target;
+    if(el.name==='profile'&&Object.hasOwn(profiles,el.value)){for(const box of el.form.querySelectorAll('[name="permission"]'))box.checked=profiles[el.value].includes(box.value);return;}
+    if(el.name!=='permission')return;el.form.elements.profile.value='';
     if(el.value==='orders.note'&&el.checked)el.form.querySelector('[value="orders.read"]').checked=true;
     if(el.value==='orders.read'&&!el.checked)el.form.querySelector('[value="orders.note"]').checked=false;
   };
@@ -42,6 +46,16 @@ if(work){
     const container=work.querySelector('[data-list]');
     if(!container)return;
     if(!append){container.replaceChildren();work.querySelector('[data-more]').hidden=true;}
+    if(module==='today'||module==='dilution'){
+      work.querySelectorAll('[data-module]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.module===module)));
+      if(module==='dilution'){container.innerHTML=dilutionCalculatorHTML();mountDilutionCalculator(container);return;}
+      const {day,orders,appointments}=await api('/api/team-work/today');if(seq!==sequence)return;
+      const time=value=>new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',hour:'2-digit',minute:'2-digit'}).format(new Date(value));
+      container.innerHTML=`<section class="card"><h2>Mein Tag</h2><p>${escape(day.split('-').reverse().join('.'))}</p>
+        ${who.permissions.includes('appointments.read')?`<h3>Termine</h3>${appointments.length?'<ul>'+appointments.map(a=>'<li>'+escape(time(a.start)+' · '+a.title)+'</li>').join('')+'</ul>':'<p>Keine Termine heute.</p>'}`:''}
+        ${who.permissions.includes('orders.read')?`<h3>Werkstatt</h3>${orders.length?'<ul>'+orders.map(o=>'<li>'+escape(o.title+' · '+o.detail)+'</li>').join('')+'</ul>':'<p>Keine laufenden Werkstattaufträge.</p>'}`:''}</section>`;
+      return;
+    }
     if(module==='team'){
       const panel=document.createElement('section');container.append(panel);
       work.querySelectorAll('[data-module]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.module===module)));
@@ -67,8 +81,10 @@ if(work){
     who=await api('/api/team-work/session');
     document.querySelector('#team-title').textContent='Arbeitsbereich';
     document.querySelector('#team-login-back').hidden=true;
-    const allowed=[...Object.keys(modules).filter(m=>who.permissions.includes(m+'.read')),...Object.keys(special).filter(m=>who.permissions.includes(special[m][0]))];
-    work.innerHTML='<header><strong>'+escape(who.email)+'</strong> <button data-logout>Abmelden</button></header><nav aria-label="Arbeitsbereiche">'+allowed.map(m=>'<button data-module="'+m+'">'+(modules[m]??special[m][1])+'</button>').join('')+'</nav><div data-list></div><button hidden data-more>Weitere laden</button>';
+    const daily=who.permissions.includes('orders.read')||who.permissions.includes('appointments.read');
+    const allowed=[...(daily?['today']:[]),...Object.keys(modules).filter(m=>who.permissions.includes(m+'.read')),...(who.permissions.includes('orders.read')?['dilution']:[]),...Object.keys(special).filter(m=>who.permissions.includes(special[m][0]))];
+    const names={...modules,today:'Mein Tag',dilution:'Mischrechner'};
+    work.innerHTML='<header><strong>'+escape(who.email)+'</strong> <button data-logout>Abmelden</button></header><nav aria-label="Arbeitsbereiche">'+allowed.map(m=>'<button data-module="'+m+'">'+(names[m]??special[m][1])+'</button>').join('')+'</nav><div data-list></div><button hidden data-more>Weitere laden</button>';
     if(allowed.length)await show(allowed[0]);else status.textContent='Noch keine Bereiche freigegeben.';
   }
   function failed(error){status.textContent=error.message;if(error.status===401){sequence++;who=null;login();}}

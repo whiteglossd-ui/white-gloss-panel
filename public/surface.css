@@ -793,3 +793,14 @@ html[data-area="operator"] .workspace:has(#mailbox-root) .content {max-width:non
   .chat-inputrow .chat-voice{grid-column:3;grid-row:2;width:44px}
   .chat-inputrow .chat-send{grid-column:4;grid-row:2}
 }
+
+/* Vier Gruppen im Betreiberbereich, mit eigenem Register für die Finanzarbeit. */
+.sidebar .operator-nav-title{padding:10px 12px 4px;color:var(--muted);font-size:11px;letter-spacing:.08em}
+.sidebar #nav-group-0 .nav-primary{margin-block:0;padding:0}
+.finance-top-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-block:0 12px}
+.finance-top-nav button{min-width:0;min-height:44px;white-space:normal;overflow-wrap:anywhere}
+.finance-top-nav [aria-current=page]{border-color:var(--gold);background:var(--elevated)}
+@media(max-width:760px){
+  .finance-top-nav{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .sidebar [data-navigation-section] :is([data-view="overview"],[data-view="orders"],.nav-primary){display:none}
+}

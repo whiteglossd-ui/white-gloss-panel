@@ -4,6 +4,7 @@ import {deliveryStates,reminderPlan} from './qonto-billing.mjs';
 import {recordOperationIssue} from '../src/record-compat.mjs';
 import {need} from '../src/domain.mjs';
 import {mailDeliveryProblems} from './mail-delivery-sync.mjs';
+import {advisorQuestions} from './advisor-finance.mjs';
 
 export async function overviewWork(env,now=new Date()){
   const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
@@ -17,7 +18,7 @@ export async function overviewWork(env,now=new Date()){
   }
   const withdrawals=(await env.DB.prepare("SELECT w.id,w.order_id orderId,w.wg,w.customer_name name,w.received_at receivedAt FROM portal_withdrawals w JOIN orders o ON o.id=w.order_id LEFT JOIN portal_withdrawal_reviews r ON r.withdrawal_id=w.id WHERE r.withdrawal_id IS NULL AND o.synthetic=0 AND json_extract(o.data,'$.trash.deletedAt') IS NULL ORDER BY w.received_at DESC LIMIT 100").all()).results;
   const mail=await mailDeliveryProblems(env);
-  return {dunning,withdrawals,dunningTruncated:rows.length>100,mailProblems:mail.problems,mailCheck:mail.check};
+  return {dunning,withdrawals,dunningTruncated:rows.length>100,mailProblems:mail.problems,mailCheck:mail.check,advisorQuestions:(await advisorQuestions(env)).filter(row=>!row.reviewed_at)};
 }
 
 export async function reviewWithdrawal(env,request){

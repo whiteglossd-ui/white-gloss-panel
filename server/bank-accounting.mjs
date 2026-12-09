@@ -34,6 +34,7 @@ export async function bankAccountingSchema(env){
       id TEXT PRIMARY KEY,bank_revision_id INTEGER NOT NULL REFERENCES accounting_bank_revisions(revision_id),
       document_id TEXT NOT NULL REFERENCES accounting_documents(id),status TEXT NOT NULL,
       at TEXT NOT NULL,detail TEXT NOT NULL,UNIQUE(bank_revision_id,document_id))`,
+    `CREATE TABLE IF NOT EXISTS accounting_bank_attachment_retries(job_id TEXT PRIMARY KEY REFERENCES accounting_bank_attachment_jobs(id), attempts INTEGER NOT NULL, next_at INTEGER NOT NULL)`,
     'CREATE TABLE IF NOT EXISTS accounting_bank_automation_state(id INTEGER PRIMARY KEY CHECK(id=1),last_sync_at TEXT NOT NULL)',
     ...['accounting_bank_revisions','accounting_bank_classifications','accounting_bank_events'].flatMap(table=>[
       `CREATE TRIGGER IF NOT EXISTS no_${table}_update BEFORE UPDATE ON ${table} BEGIN SELECT RAISE(ABORT,'Banknachweise sind unveränderlich'); END`,
@@ -44,7 +45,37 @@ export async function bankAccountingSchema(env){
 
 async function readJSON(request){need(request.headers.get('origin')===new URL(request.url).origin,'Ungültiger Ursprung.',403);need(request.headers.get('content-type')?.startsWith('application/json'),'JSON-Eingabe erforderlich.',415);const raw=await request.text();need(raw.length<=5000,'Anfrage zu groß.',413);try{const parsed=JSON.parse(raw);need(parsed&&typeof parsed==='object'&&!Array.isArray(parsed),'Ungültige Eingabe.');return parsed;}catch(error){if(error instanceof AppError)throw error;throw new AppError('Ungültige Eingabe.',400);}}
 
-function financialDigest(row){return digest({id:row.id,status:row.status,side:row.side,amount:row.amount_cents,currency:row.currency,settledAt:row.settled_at??null});}
+function financialDigest(row){return digest({id:row.id,status:row.status,side:row.side,amount:row.amount_cents,currency:row.currency,settledAt:row.settled_at??null,external:row.is_external_transaction,type:row.operation_type,transfer:row.transfer,income:row.income,attachments:row.attachment_ids,attachmentRequired:row.attachment_required});}
+function zeroHold(row){return row.status==='pending'&&row.amount===0&&['card','direct_debit_hold'].includes(JSON.parse(row.raw).operation_type)&&row.label.trim().toUpperCase()==='TEMPORARY HOLD';}
+function internalTransferCategory(row,ownAccounts){
+  if(row.status!=='completed'||row.amount_minor<=0)return null;
+  const raw=JSON.parse(row.raw_json),out=row.side==='debit'&&raw.operation_type==='transfer',incoming=row.side==='credit'&&raw.operation_type==='income';
+  if(raw.is_external_transaction!==false||(!out&&!incoming))return null;
+  const counterparty=out?raw.transfer:raw.income,iban=counterparty?.counterparty_account_number;
+  if(counterparty?.counterparty_account_number_format!=='IBAN'||iban===row.account_iban||!ownAccounts.has(iban))return null;
+  return out?'TRANSFER_OUT':'TRANSFER_IN';
+}
+async function classifyInternalTransfers(env,config){
+  const own=new Set(config.qontoAccounts.map(account=>account.iban));
+  const rows=(await env.DB.prepare(`SELECT r.* FROM accounting_bank_revisions r WHERE r.organization_id=? AND r.status='completed'
+    AND r.account_iban IN (SELECT value FROM json_each(?))
+    AND r.revision_id=(SELECT MAX(revision_id) FROM accounting_bank_revisions WHERE organization_id=r.organization_id AND account_iban=r.account_iban AND provider_id=r.provider_id)
+    AND NOT EXISTS(SELECT 1 FROM accounting_bank_classifications c WHERE c.bank_revision_id=r.revision_id)`).bind(config.qontoOrganizationId,JSON.stringify([...own])).all()).results;
+  let classified=0;
+  for(const row of rows){
+    const category=internalTransferCategory(row,own);if(!category)continue;
+    const id=randomUUID(),at=new Date().toISOString();
+    const result=await env.DB.batch([
+      env.DB.prepare(`INSERT OR IGNORE INTO accounting_bank_classifications(id,bank_revision_id,version,category,document_id,note,created_at,actor)
+        SELECT ?,?,1,?,NULL,'Qonto bestätigt beide Konten als eigene Konten.',?,'system'
+        WHERE ?=(SELECT MAX(revision_id) FROM accounting_bank_revisions WHERE organization_id=? AND account_iban=? AND provider_id=?)`).bind(id,row.revision_id,category,at,row.revision_id,row.organization_id,row.account_iban,row.provider_id),
+      env.DB.prepare(`INSERT INTO accounting_bank_events(bank_revision_id,at,actor,action,payload)
+        SELECT ?,?,'system','AUTO_INTERNAL_TRANSFER',? WHERE changes()=1`).bind(row.revision_id,at,JSON.stringify({id,category}))
+    ]);
+    classified+=result[0].meta.changes;
+  }
+  return classified;
+}
 function normalize(row){
   need(row&&uuid(row.id),'Qonto-Umsatz ohne gültige Kennung.',502);
   need(['credit','debit'].includes(row.side)&&['pending','declined','completed','reversed'].includes(row.status),'Qonto-Umsatzstatus ungültig.',502);
@@ -76,7 +107,7 @@ export async function syncBankAccounting(env){
   const latest=await env.DB.prepare('SELECT * FROM accounting_bank_revisions WHERE revision_id IN (SELECT MAX(revision_id) FROM accounting_bank_revisions GROUP BY organization_id,account_iban,provider_id)').all();
   const known=new Map(latest.results.map(row=>[row.organization_id+'|'+row.account_iban+'|'+row.provider_id,financialDigest(JSON.parse(row.raw_json))]));
   const additions=[],at=new Date().toISOString();let checked=0;
-  for(const account of accounts){need(typeof account.iban==='string'&&/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(account.iban),'Qonto-Konto ist nicht eindeutig.',409);const rows=await fetchAccount(config,account.iban);checked+=rows.length;for(const row of rows){const key=config.qontoOrganizationId+'|'+account.iban+'|'+row.id;if(known.get(key)!==row.financialSha256)additions.push({account:account.iban,row});}}
+  for(const account of accounts){need(typeof account.iban==='string'&&/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(account.iban),'Qonto-Konto ist nicht eindeutig.',409);const rows=await fetchAccount(config,account.iban);checked+=rows.length;for(const row of rows){const key=config.qontoOrganizationId+'|'+account.iban+'|'+row.id;if(!zeroHold(row)&&known.get(key)!==row.financialSha256)additions.push({account:account.iban,row});}}
   // All Qonto pages were validated before a single local mutation. A repeated sync
   // only stores changed provider snapshots (unique provider identity + content hash).
   const statements=[];
@@ -87,12 +118,17 @@ export async function syncBankAccounting(env){
   );}
   const result=statements.length?await env.DB.batch(statements):[];
   const imported=result.reduce((count,statement,index)=>count+(index%2===0?statement.meta.changes:0),0);
-  const matched=await autoLinkBankDocuments(env,config);
+  const neutral=await classifyInternalTransfers(env,config),matched=await autoLinkBankDocuments(env,config);
   await env.DB.prepare('INSERT INTO accounting_bank_automation_state(id,last_sync_at) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET last_sync_at=excluded.last_sync_at').bind(new Date().toISOString()).run();
-  return {ok:true,checked,imported,matched,accounts:accounts.length,message:`${checked} Qonto-Umsätze geprüft, ${imported} neue oder geänderte Stände gespeichert, ${matched} eindeutige Belege zugeordnet. Keine Zahlung ausgelöst.`};
+  return {ok:true,checked,imported,matched,neutral,accounts:accounts.length,message:`${checked} Qonto-Umsätze geprüft, ${imported} Stände gespeichert, ${neutral} interne Umbuchungen erkannt, ${matched} Belege zugeordnet. Keine Zahlung ausgelöst.`};
 }
 export async function bankAccountingBackground(env,now=Date.now()){
   await env.DB.prepare("UPDATE accounting_bank_attachment_jobs SET status='UNKNOWN',detail='Vorgang unterbrochen; Qonto-Anhang vor erneutem Versuch prüfen' WHERE status='PENDING' AND at<?").bind(new Date(now-30*60000).toISOString()).run();
+  const due=await env.DB.prepare(`SELECT 1 FROM accounting_bank_attachment_retries r JOIN accounting_bank_attachment_jobs j ON j.id=r.job_id WHERE j.status='RETRYABLE' AND r.next_at<=? LIMIT 1`).bind(now).first();
+  if(due){
+    try{await retryQontoAttachments(env,await qontoAccess(env),now);}
+    catch(error){if(!(error instanceof AppError&&error.status===409))throw error;}
+  }
   const state=await env.DB.prepare('SELECT last_sync_at FROM accounting_bank_automation_state WHERE id=1').first();
   if(state&&Date.parse(state.last_sync_at)>now-6*3600000){
     // Receipts often arrive after the bank import. Reconcile local originals on the next background run.
@@ -168,12 +204,58 @@ async function bankReview(env,candidates){
 export async function receiptBankExceptions(env){
   return bankMatchExceptions(await bankDocumentCandidates(env));
 }
+function retryDelay(value,now){
+  const wait=value&&/^\d+$/.test(value)?Number(value)*1000:value?Date.parse(value)-now:NaN;
+  return Math.min(6*3600000,Math.max(30000,Number.isFinite(wait)?wait:15*60000));
+}
+async function sendBankAttachment(env,config,row,doc,jobId,attempt=1,now=Date.now()){
+  const finish=(status,detail)=>env.DB.prepare('UPDATE accounting_bank_attachment_jobs SET status=?,detail=? WHERE id=? AND status=\'PENDING\'').bind(status,detail,jobId).run();
+  try{
+    const file=await env.BUCKET.get(doc.id);if(!file)throw Error('Belegdatei fehlt.');
+    const bytes=Buffer.from(file.body);if(createHash('sha256').update(bytes).digest('hex')!==doc.sha256)throw Error('Belegprüfung fehlgeschlagen.');
+    const eligible=await env.DB.prepare(`SELECT 1 FROM accounting_documents d JOIN accounting_bank_attachment_jobs j ON j.document_id=d.id
+      JOIN accounting_bank_revisions r ON r.revision_id=j.bank_revision_id
+      WHERE j.id=? AND j.status='PENDING' AND d.synthetic=0 AND ${ACCOUNTING_DOCUMENT_VISIBLE} AND ${permitsReceiptAutomation}
+      AND r.revision_id=(SELECT MAX(revision_id) FROM accounting_bank_revisions WHERE organization_id=r.organization_id AND account_iban=r.account_iban AND provider_id=r.provider_id)
+      AND j.document_id=(SELECT document_id FROM accounting_bank_classifications WHERE bank_revision_id=r.revision_id ORDER BY version DESC LIMIT 1)`).bind(jobId).first();
+    if(!eligible){await finish('FAILED','Zuordnung oder Freigabe wurde geändert. Kein Upload.');return;}
+    const form=new FormData();form.append('file',new Blob([bytes],{type:doc.mime}),doc.filename);
+    const response=await qontoRequest(config,'/v2/transactions/'+encodeURIComponent(row.provider_id)+'/attachments',{method:'POST',body:form,headers:{'X-Qonto-Idempotency-Key':jobId}});
+    void response.body?.cancel().catch(()=>{});
+    if(response.status===429&&attempt<3){
+      const nextAt=now+retryDelay(response.headers.get('retry-after'),now);
+      await env.DB.batch([
+        env.DB.prepare(`INSERT INTO accounting_bank_attachment_retries VALUES(?,?,?) ON CONFLICT(job_id) DO UPDATE SET attempts=excluded.attempts,next_at=excluded.next_at`).bind(jobId,attempt,nextAt),
+        env.DB.prepare("UPDATE accounting_bank_attachment_jobs SET status='RETRYABLE',detail=? WHERE id=? AND status='PENDING'").bind('Qonto-Limit. Wiederholung frühestens '+new Date(nextAt).toISOString(),jobId)
+      ]);
+    }else await finish(response.ok?'ACCEPTED':response.status>=500?'UNKNOWN':'FAILED','Qonto HTTP '+response.status);
+  }catch(error){await finish('UNKNOWN',String(error?.message??'Upload unklar').slice(0,300));}
+}
+
+export async function retryQontoAttachments(env,config,now=Date.now()){
+  if(!config.qontoOrganizationId||!Array.isArray(config.qontoAccounts))return 0;
+  const rows=(await env.DB.prepare(`SELECT j.id AS job_id,t.attempts,r.provider_id,d.id,d.filename,d.mime,d.sha256
+    FROM accounting_bank_attachment_retries t JOIN accounting_bank_attachment_jobs j ON j.id=t.job_id
+    JOIN accounting_bank_revisions r ON r.revision_id=j.bank_revision_id JOIN accounting_documents d ON d.id=j.document_id
+    WHERE j.status='RETRYABLE' AND t.next_at<=? AND t.attempts<3 AND r.organization_id=? AND r.account_iban IN (SELECT value FROM json_each(?))
+    ORDER BY t.next_at,j.id LIMIT 8`).bind(now,config.qontoOrganizationId,JSON.stringify(config.qontoAccounts.map(a=>a.iban))).all()).results;
+  let attempted=0;
+  for(const row of rows){
+    const claim=await env.DB.prepare(`UPDATE accounting_bank_attachment_jobs SET status='PENDING',at=? WHERE id=? AND status='RETRYABLE'
+      AND EXISTS(SELECT 1 FROM accounting_bank_attachment_retries t WHERE t.job_id=? AND t.attempts=? AND t.next_at<=?)`).bind(new Date(now).toISOString(),row.job_id,row.job_id,row.attempts,now).run();
+    if(!claim.meta.changes)continue;
+    await sendBankAttachment(env,config,row,row,row.job_id,row.attempts+1,now);attempted++;
+  }
+  return attempted;
+}
 export async function autoLinkBankDocuments(env,config,candidates){
   candidates??=await bankDocumentCandidates(env);
   if(config.qontoOrganizationId)candidates=candidates.filter(({row})=>row.organization_id===config.qontoOrganizationId&&config.qontoAccounts?.some(a=>a.iban===row.account_iban));
   const exceptions=bankMatchExceptions(candidates);
   let linked=0;
   for(const {row,matches} of candidates){if(matches.length!==1||exceptions.has(matches[0].id)||!verifiedBankDocumentMatch(row,matches[0]))continue;
+    const provider=JSON.parse(row.raw_json);
+    if(provider.attachment_ids?.length||provider.attachments?.length)continue;
     const doc=matches[0],at=new Date().toISOString(),id=randomUUID(),jobId=randomUUID();
     const result=await env.DB.batch([
       env.DB.prepare(`INSERT INTO accounting_bank_classifications(id,bank_revision_id,version,category,document_id,note,created_at,actor)
@@ -190,12 +272,7 @@ export async function autoLinkBankDocuments(env,config,candidates){
     if(!result[0].meta.changes)continue;linked++;
     // Der Upload ist extern und damit nicht atomar mit SQLite. Unklare Ergebnisse
     // werden niemals still erneut gesendet.
-    try{const file=await env.BUCKET.get(doc.id);if(!file)throw Error('Belegdatei fehlt.');const bytes=Buffer.from(file.body);if(createHash('sha256').update(bytes).digest('hex')!==doc.sha256)throw Error('Belegprüfung fehlgeschlagen.');
-      const form=new FormData();form.append('file',new Blob([bytes],{type:doc.mime}),doc.filename);
-      const response=await qontoRequest(config,'/v2/transactions/'+encodeURIComponent(row.provider_id)+'/attachments',{method:'POST',body:form,headers:{'X-Qonto-Idempotency-Key':jobId}});
-      void response.body?.cancel().catch(()=>{});
-      await env.DB.prepare('UPDATE accounting_bank_attachment_jobs SET status=?,detail=? WHERE id=?').bind(response.ok?'ACCEPTED':'FAILED','Qonto HTTP '+response.status,jobId).run();
-    }catch(error){await env.DB.prepare('UPDATE accounting_bank_attachment_jobs SET status=?,detail=? WHERE id=?').bind('UNKNOWN',String(error?.message??'Upload unklar').slice(0,300),jobId).run();}
+    await sendBankAttachment(env,config,row,doc,jobId);
   }
   return linked;
 }

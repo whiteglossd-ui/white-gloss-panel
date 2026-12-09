@@ -3,7 +3,7 @@ import {monitorInterruption,isSpokenEcho} from './ki-interruption.js';
 import {displayedMessage} from './task-source.js';
 import {spokenReply,storedVoice,setupVoiceChoice,listenForPause,providerSpeechPlayer} from './ki-voice-dialog.js';
 import {parseQuickEntry,validateQuickEntry} from './quick-entry-model.js';
-import {localKiAction,directSend} from './ki-assistent-actions.js';
+import {localKiAction} from './ki-assistent-actions.js';
 import {dotOrderHandoffMarkup,mountDotOrderHandoff} from './dot-order-handoff.js';
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const MIC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
@@ -419,10 +419,10 @@ ${scope?'':`<section class="ki-dot" aria-label="Dot-Aufträge und Verbindung" da
         if(mine===session){setStatus('Erledigt. Ich habe „'+payload.title+'“ eingetragen.');input.value='';speak(status.textContent,true);}
         return;
       }
-      async function office(action){
+      async function office(action,precomputed=null){
         const orderStatus=action==='order_status';
         const payload=orderStatus?{wg:command.match(/\bWG-\d+\b/i)?.[0]??'',orderId:/\b(?:dies\w*|aktuell\w*|geöffnet\w*)\s+(?:auftrag|vorgang)/iu.test(command)?getCurrentOrder():(command.match(/\bWG-\d+\b/i)?'':lastOrderId||'')}:{};
-        const result=await call('ki-assistent/'+(orderStatus?'order-status':action)+query(),payload);
+        const result=precomputed??await call('ki-assistent/'+(orderStatus?'order-status':action)+query(),payload);
         if(mine!==session||!dialog||synthetic!==getSynthetic())return;
         if(orderStatus)lastOrderId=result.orderId||null;
         remember(command,{connections:'Verbindungsstatus geprüft.',briefing:'Tagesüberblick vorgelesen.',documents:'Dokumentenprüfung aufgerufen.',order_status:'Auftragsstatus nachgeschlagen.'}[action]);
@@ -439,21 +439,18 @@ ${scope?'':`<section class="ki-dot" aria-label="Dot-Aufträge und Verbindung" da
           setStatus('');showOffer(result,synthetic,command);speak('Die Angebotsvorschau verändert keine Anfrage.');}
         return;
       }
-      const result=await call('ki-assistent/plan'+query(),{text:command,confirmed:true,...(history.length?{history}: {})});
+      const contextOrder=getCurrentOrder()||lastOrderId;
+      const result=await call('ki-assistent/plan'+query(),{text:command,confirmed:true,...(contextOrder?{orderId:contextOrder}:{}),...(history.length?{history}: {})});
       if(mine!==session||!dialog||input.value.trim()!==command||synthetic!==getSynthetic())return;
       plan=result.plan;
       clarification=plan.action==='unclear'?plan.question:'';
-      if(['connections','documents','briefing','order_status'].includes(plan.action)){await office(plan.action);return;}
+      if(['connections','documents','briefing','order_status'].includes(plan.action)){await office(plan.action,result.local===true?result:null);return;}
       if(plan.action==='crm_answer'){remember(command,plan.reply);setStatus(plan.reply);speak(plan.reply,true,true);return;}
       if(plan.action==='navigate'){setStatus(plan.reply||'Bereich wird geöffnet.');speak(plan.reply);const target='#'+plan.view;close();navigate(target);return;}
       if(plan.action==='unclear'){remember(command,clarification);setStatus(clarification);speak(clarification,true,true);input.focus();return;}
       state={candidates:result.candidates,selected:result.candidates.length===1?0:-1,channel:null,requestId:newRequestId(),notice:result.notice};
       if(plan.action==='open_customer'&&state.selected===0){openCustomer(state.candidates[0]);return;}
       setStatus('');renderDraft();
-      const candidate=state.candidates[state.selected];
-      if(state.candidates.length===1&&directSend(command,plan.action,candidate)&&!channelProblem(state.channel,candidate.channels)){
-        state.requestId=commandId(command,synthetic);busy=false;await send(candidate);return;
-      }
       const response=result.notice||plan.reply||'Der Entwurf ist bereit.';
       if(talking&&plan.message)remember(command,[plan.action,plan.customer,plan.subject,plan.message].filter(Boolean).join(' · '));
       speak(response,true);

@@ -127,6 +127,20 @@ export async function handleTeam(env,request){
     const r=authResponse({ok:true});r.headers.set('Set-Cookie',cookie+'=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0');return r;
   }
   if(path==='/api/team-work/session'&&request.method==='GET')return authResponse({email:who.email,permissions:who.permissions});
+  if(path==='/api/team-work/today'){
+    need(request.method==='GET','Methode nicht erlaubt.',405);
+    const ordersAllowed=who.permissions.includes('orders.read'),appointmentsAllowed=who.permissions.includes('appointments.read');
+    need(ordersAllowed||appointmentsAllowed,'Tagesansicht nicht freigegeben.',403);
+    const format=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'}),now=Date.now(),day=format.format(now);
+    const orders=ordersAllowed?db.prepare(`SELECT id,wg AS title,status AS detail,version FROM orders WHERE ${visibleOrder}
+      AND status IN ('Termin verbindlich','In Arbeit') AND COALESCE(json_extract(data,'$.recordsRestriction.status'),'') NOT IN ('blocked','anonymized')
+      ORDER BY updated_at DESC,id LIMIT 50`).all():[];
+    const appointments=appointmentsAllowed?db.prepare(`SELECT a.order_id AS id,o.wg AS title,a.start,a.end FROM appointments a JOIN orders o ON o.id=a.order_id
+      WHERE o.synthetic=0 AND json_extract(o.data,'$.trash.deletedAt') IS NULL AND COALESCE(json_extract(o.data,'$.recordsRestriction.status'),'') NOT IN ('blocked','anonymized')
+      AND a.start<? AND a.end>? ORDER BY a.start,a.order_id`).all(new Date(now+86400000).toISOString(),new Date(now-86400000).toISOString())
+      .filter(row=>[row.start,row.end].every(value=>Number.isFinite(Date.parse(value)))&&format.format(new Date(row.start))<=day&&format.format(new Date(row.end))>=day).slice(0,50):[];
+    return authResponse({day,orders,appointments});
+  }
   if(path==='/api/team-work/orders/note'){
     need(request.method==='POST','Methode nicht erlaubt.',405);
     need(who.permissions.includes('orders.note'),'Aktion nicht freigegeben.',403);

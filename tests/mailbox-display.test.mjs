@@ -86,7 +86,7 @@ async function boot(t,f){
 
 test('messages and communication center show separate unread counts',async t=>{
   const f=await fixture(t),mail=await ingestMessage(f.env,original,{folder:'INBOX',uid:1,uidValidity:'menu'});const ui=await boot(t,f);
-  const first=ui.$('.sidebar [data-view]');assert.equal(first.dataset.view,'inbox');assert.ok(first.closest('.nav-primary'));assert.equal(ui.$('.sidebar .navgroup').compareDocumentPosition(first)&ui.w.Node.DOCUMENT_POSITION_PRECEDING,ui.w.Node.DOCUMENT_POSITION_PRECEDING,'above every group');
+  const first=ui.$('.sidebar [data-view]');assert.equal(first.dataset.view,'overview');assert.ok(ui.$('.sidebar [data-view="inbox"]').closest('[data-navigation-section="ZENTRALE"]'));
   assert.ok(ui.$('.sidebar .nav-primary [data-view="mailbox"]'));assert.ok(ui.$('.mobile-dock [data-view="inbox"]'));assert.ok(ui.requests.some(url=>url.includes('/api/mailbox/summary')));
   for(const badge of ui.w.document.querySelectorAll('[data-mail-count]')){assert.equal(badge.hidden,false);assert.equal(badge.textContent,'1');}
   await ui.click('.mobile-dock [data-view="inbox"]');assert.equal(ui.$('#unified-inbox-root h1').textContent,'Nachrichten');assert.equal(ui.$('.mobile-dock [data-view="inbox"]').getAttribute('aria-current'),'page');

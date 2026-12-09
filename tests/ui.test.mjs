@@ -725,7 +725,8 @@ test('panel: accordion navigation preserves manual choices and opens the active 
 test('panel: navigation groups daily work, customers, finance subpages and administration without dead routes',async t=>{
   const env=environment();env.STANDALONE_AUTH='true';const ui=await boot(t,{page:'index.html',script:'app.js',env});
   const ids=[...ui.w.document.querySelectorAll('.sidebar [data-view]')].map(button=>button.dataset.view);
-  assert.deepEqual(ids.slice(0,9),['inbox','mailbox','prices','calendar','overview','orders','customers','documents','finance']);
+  assert.deepEqual(ids.slice(0,10),['overview','inbox','mailbox','calendar','orders','customers','prices','dilution','finance','documents']);
+  assert.deepEqual([...ui.w.document.querySelectorAll('.sidebar [data-navigation-section]')].map(element=>element.dataset.navigationSection),['ZENTRALE','WERKSTATT','FINANZEN','BETRIEB']);
   assert.ok(!ids.includes('care')&&!ids.includes('protocols')&&!ids.some(id=>id.startsWith('finance-')));
   assert.equal(ids.at(-1),'settings');assert.equal(ui.$('.sidebar [data-view="inbox"] strong').textContent,'Nachrichten');assert.ok(ui.$('.sidebar .nav-primary [data-view="mailbox"]'));
   const mobileIds=[...ui.w.document.querySelectorAll('.mobile-dock [data-view]')].map(button=>button.dataset.view);assert.deepEqual(mobileIds,['overview','inbox','mailbox','orders']);assert.match(ui.$('.mobile-dock [data-view="inbox"]').textContent,/Nachrichten/);assert.equal(ui.w.document.querySelectorAll('.mobile-dock > button').length,5);
@@ -733,6 +734,8 @@ test('panel: navigation groups daily work, customers, finance subpages and admin
   assert.ok(agenda.compareDocumentPosition(stats)&ui.w.Node.DOCUMENT_POSITION_FOLLOWING,'Tagesplanung steht vor den Kennzahlen');
   for(const [view,title] of [['finance','Finanzen'],['finance-income','Einnahmen'],['finance-expenses','Ausgaben'],['finance-invoices','Rechnungen'],['finance-receipts','Belege'],['finance-cash','Barkasse'],['finance-private','Privat'],['finance-bank','Konto'],['finance-ai','KI-Zuordnung'],['finance-review','Überprüfen'],['finance-advisor','Steuerberater']]){
     await ui.go('#'+view);assert.equal(ui.$('.content > .heading h1').textContent,title,view);assert.equal(ui.$('.sidebar [data-view="finance"]').getAttribute('aria-current'),'page',view);
+    assert.equal(ui.w.document.querySelectorAll('.finance-top-nav button').length,4);
+    assert.equal(ui.w.document.querySelectorAll('.finance-top-nav [aria-current="page"]').length,1);
   }
   await ui.go('#trash');assert.match(ui.$('h1').textContent,/Papierkorb/);await ui.go('#system');assert.ok(ui.$('.system-page'));
   assert.deepEqual(ui.errors,[]);

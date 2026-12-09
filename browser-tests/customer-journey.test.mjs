@@ -8,11 +8,12 @@ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42
 function panelPosition({id,report=false}){
  const panel=document.querySelector('[data-portal-panel="'+id+'"]'),heading=panel?.querySelector('h2,h3'),header=document.querySelector('.portal-top').getBoundingClientRect();
  if(!panel||panel.hidden||!heading)return report?{arrived:false,hidden:panel?.hidden??null}:false;
+ const rail=document.querySelector('.portal-progress')?.getBoundingClientRect().height??0;
  const title=heading.getBoundingClientRect();
- if(title.top<header.bottom+8||title.bottom>innerHeight)heading.scrollIntoView({block:'center',behavior:'instant'});
+ if(title.top<header.bottom+rail+8||title.bottom>innerHeight)heading.scrollIntoView({block:'center',behavior:'instant'});
  const box=heading.getBoundingClientRect(),hit=document.elementFromPoint((box.left+box.right)/2,(box.top+box.bottom)/2),unobscured=Boolean(hit&&heading.contains(hit));
  const others=[...document.querySelectorAll('[data-portal-panel]')].filter(other=>other!==panel&&!other.hidden).length;
- const arrived=unobscured&&others===0&&box.top>=header.bottom&&box.bottom<=innerHeight;
+ const arrived=unobscured&&others===0&&box.top>=header.bottom+rail&&box.bottom<=innerHeight;
  return report?{arrived,top:box.top,bottom:box.bottom,headerBottom:header.bottom,others,unobscured,viewport:innerHeight}:arrived;
 }
 for(const colorScheme of ['dark','light'])for(const width of [390,768,1440])for(const role of ['customer','owner'])test(`FLOW003 ${role} ${colorScheme} ${width}`,async t=>{
@@ -31,9 +32,9 @@ for(const colorScheme of ['dark','light'])for(const width of [390,768,1440])for(
   assert.ok(roles.tabs.length===4&&roles.tabs.every(tab=>textFont.test(tab.font)&&tab.case==='none'&&tab.height>=44&&tab.scroll<=tab.width+1&&tab.left>=0&&tab.right<=width+.5),'all four portal areas keep the text font and touch targets inside the viewport');
   assert.ok(roles.amounts.length>0&&roles.amounts.every(amount=>textFont.test(amount.font)&&amount.weight==='400'&&amount.size===14),'line amounts keep their compact text styling');
   assert.ok(roles.totals.length>0&&roles.totals.every(total=>textFont.test(total.font)&&total.weight==='700'&&total.size===15),'offer and invoice totals keep the bold table role');
-  await page.waitForFunction(()=>{const portal=document.querySelector('.portal'),top=document.querySelector('.portal-top').getBoundingClientRect().height;return parseFloat(getComputedStyle(portal).getPropertyValue('--portal-scroll-offset'))===Math.ceil(top+16);});
+  await page.waitForFunction(()=>{const portal=document.querySelector('.portal'),top=document.querySelector('.portal-top').getBoundingClientRect().height;return parseFloat(getComputedStyle(portal).getPropertyValue('--portal-scroll-offset'))===Math.ceil(top+(document.querySelector('.portal-progress')?.getBoundingClientRect().height??0)+16);});
   const areas=await page.locator('.portal-tabs [role="tab"]').evaluateAll(tabs=>tabs.map(tab=>tab.dataset.portalTab)),writes=f.requests.filter(request=>request.method==='POST').length;
-  assert.deepEqual(areas,['termin','dokumente','fahrzeug','profil']);
+  assert.deepEqual(areas,['termin','fahrzeug','dokumente','profil']);
   for(const id of areas){
     await page.locator('[data-portal-tab="'+id+'"]').click();
     assert.equal(await page.locator('[data-portal-tab="'+id+'"]').getAttribute('aria-selected'),'true');

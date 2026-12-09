@@ -148,9 +148,9 @@ for(const scenario of scenarios)test(`COMM001 request conversation before offer 
   assert.equal(await customerPage.locator('[data-act="chat"]').count(),1,'one unambiguous customer chat action');
   assert.equal(await threadFor(f,order.id),null,'customer summary creates no chat either');
   assert.ok(!(await customerPage.locator('body').textContent()).includes('FREMDER PRIVATER'),'other customers remain absent');
-  assert.ok(await customerPage.evaluate(()=>Boolean(document.querySelector('.portal-chatcard').compareDocumentPosition(document.querySelector('.portal-tabs'))&Node.DOCUMENT_POSITION_FOLLOWING)),'customer communication precedes detailed sections');
+  assert.ok(await customerPage.evaluate(()=>Boolean(document.querySelector('[data-portal-panel="profil"]').contains(document.querySelector('.portal-chatcard')))),'communication is in the dedicated message tab');
 
-  await customerPage.locator('[data-act="chat"]').click();await customerPage.locator(customerRoot+' textarea').waitFor();
+  await customerPage.locator('[data-portal-tab="profil"]').click();await customerPage.locator('[data-act="chat"]').click();await customerPage.locator(customerRoot+' textarea').waitFor();
   await send(customerPage,customerRoot,'TEST · Können wir den Kratzer zusammen mit der Aufbereitung besprechen?');
   const beforeOwner=await threadFor(f,order.id);assert.equal(beforeOwner.owner_read_id,0);
   await ownerPage.bringToFront();
@@ -178,9 +178,9 @@ for(const scenario of scenarios)test(`COMM001 request conversation before offer 
   assert.equal(await countMessages(f),2,'double click creates one owner answer');
   await customerPage.bringToFront();
   const unreadSummary=customerPage.waitForResponse(r=>new URL(r.url()).pathname===`/api/portal/o/${order.id}/chat-summary`&&r.status()===200);
-  await customerPage.reload();await unreadSummary;await customerPage.locator('[data-chat-unread]:not([hidden])').waitFor();
+  await customerPage.reload();await unreadSummary;await customerPage.locator('[data-portal-tab="profil"]').click();await customerPage.locator('[data-chat-unread]:not([hidden])').waitFor();
   assert.equal((await threadFor(f,order.id)).customer_read_id,customerRead,'customer summary must not acknowledge the owner answer');
-  await customerPage.locator('[data-act="chat"]').click();await customerPage.locator(customerRoot+' .chat-msg.theirs .chat-text').filter({hasText:'Umfang und Preis'}).waitFor();
+  await customerPage.locator('[data-portal-tab="profil"]').click();await customerPage.locator('[data-act="chat"]').click();await customerPage.locator(customerRoot+' .chat-msg.theirs .chat-text').filter({hasText:'Umfang und Preis'}).waitFor();
 
   await customerPage.locator(customerRoot+' textarea').fill('TEST · Ungesendeter Entwurf bleibt bei dieser Anfrage.');
   await dismissNavigation(customerPage,()=>customerPage.locator('[data-order="'+second.id+'"]').click());
@@ -218,7 +218,7 @@ for(const scenario of scenarios)test(`COMM001 request conversation before offer 
 
   await geometry(ownerPage,ownerRoot);await capture(f,ownerPage,{...scenario,role:'owner'});
   await customerPage.bringToFront();await geometry(customerPage,customerRoot);await capture(f,customerPage,{...scenario,role:'customer'});
-  await customerPage.locator('[data-order="'+second.id+'"]').click();await customerPage.locator('[data-act="chat"]').click();
+  await customerPage.locator('[data-order="'+second.id+'"]').click();await customerPage.locator('[data-portal-tab="profil"]').click();await customerPage.locator('[data-act="chat"]').click();
   await customerPage.locator(customerRoot+' textarea').waitFor();assert.ok(!(await customerPage.locator(customerRoot).textContent()).includes('Foto gehört genau'),'new request never displays the previous conversation');
   assert.deepEqual(f.errors,[]);
 });

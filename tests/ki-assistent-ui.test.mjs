@@ -234,9 +234,11 @@ test('offer preview does not open or modify anything until a specific request is
   assert.equal(f.calls.length,1);
 });
 
-test('explicit email goes to the unique named customer without another click',async t=>{
+test('even an explicit send command requires confirmation of the resulting email',async t=>{
   const f=fixture(t,{planResult:{plan:{action:'email',subject:'Abholung',message:'Ihr Wagen ist bereit.',reply:''},candidates:[candidate()]}});
   await command(f,'Sende E-Mail an Sabine Müller: Ihr Wagen ist bereit.');
+  assert.deepEqual(f.calls.map(c=>c.url),['/api/ki-assistent/plan']);
+  f.doc.querySelector('[data-ki-send]').click();await settle();
   assert.deepEqual(f.calls.map(c=>c.url),['/api/ki-assistent/plan','/api/mailbox/send']);
   assert.equal(f.calls[1].body.to,'sabine@example.invalid');
 });
