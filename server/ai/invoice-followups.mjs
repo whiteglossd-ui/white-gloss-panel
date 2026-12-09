@@ -40,7 +40,7 @@ export async function saveMiraFollowup(env,input,synthetic){
       .bind(JSON.stringify(next),at,order.id,order.version,Number(synthetic),order.id),
     audit
   ]);
-  need(changed.meta.changes===1,'Entwurf oder Rechnungsvorgang wurde geändert. Bitte neu prüfen.',409);
+  need(changed.meta.changes>0,'Entwurf oder Rechnungsvorgang wurde geändert. Bitte neu prüfen.',409);
   return {ok:true,actionId:input.requestId,orderId:order.id,reply:'Entwurf am Auftrag gespeichert. Keine Rechnung ausgestellt, storniert oder versendet.'};
 }
 export async function undoMiraFollowup(env,entry,synthetic){
@@ -57,6 +57,6 @@ export async function undoMiraFollowup(env,entry,synthetic){
       .bind(JSON.stringify(next),at,order.id,order.version,Number(synthetic),order.id),
     env.DB.prepare('UPDATE mira_action_log SET undone_at=? WHERE id=? AND undone_at IS NULL AND changes()=1').bind(at,entry.id)
   ]);
-  need(changed.meta.changes===1,'Entwurf oder Rechnungsvorgang wurde geändert. Rückgängig nicht möglich.',409);
+  need(changed.meta.changes>0,'Entwurf oder Rechnungsvorgang wurde geändert. Rückgängig nicht möglich.',409);
   return {ok:true,orderId:order.id};
 }
