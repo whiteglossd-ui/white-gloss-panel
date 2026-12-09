@@ -8,6 +8,7 @@ import {gmailHistorySchema} from './gmail-history.mjs';
 import {mailboxPolicySchema} from './mailbox-policy.mjs';
 
 const scope='https://mail.google.com/',callback='/auth/mailbox/callback';
+const mailboxRedirectUri=env=>env.PANEL_ORIGIN+callback;
 const prefix='google-oauth:';
 export const usesMailboxOAuth=row=>Boolean(row?.password?.startsWith(prefix));
 export const disconnectedGoogleMailbox=row=>row?.password===prefix+'disconnected';
@@ -44,7 +45,12 @@ export async function oauthCredentials(env,row){
 }
 export async function mailboxOAuth(env,request,isOwner){
   need(isOwner,'Nur für den Betreiber.',403);
-  const url=new URL(request.url),db=env.DB.sql,session=sessionHash(request);
+  const url=new URL(request.url),redirectUri=mailboxRedirectUri(env);
+  if(url.pathname==='/api/mailbox/oauth-redirect-uri'){
+    need(request.method==='GET','Methode nicht erlaubt.',405);
+    return authResponse({redirectUri});
+  }
+  const db=env.DB.sql,session=sessionHash(request);
   if(url.pathname==='/auth/mailbox/start'){
     need(request.method==='POST','Methode nicht erlaubt.',405);const input=await inputFor(env,request);
     const email=String(input.email??'').trim().toLowerCase();
@@ -60,7 +66,7 @@ export async function mailboxOAuth(env,request,isOwner){
     db.prepare('DELETE FROM mailbox_oauth_states WHERE expires<=?').run(Date.now());
     db.prepare('INSERT INTO mailbox_oauth_states VALUES(?,?,?,?)').run(digest(state),session,await protect(env,JSON.stringify({verifier,email,reconnect,gmailHistory:!email&&!reconnect&&input.gmailHistory===true})),Date.now()+600000);
     const destination=new URL('https://accounts.google.com/o/oauth2/v2/auth');
-    destination.search=new URLSearchParams({client_id:client.id,...(email||reconnect?{login_hint:email||reconnect}:{}),response_type:'code',redirect_uri:env.PANEL_ORIGIN+callback,scope,access_type:'offline',prompt:'consent select_account',state,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256'}).toString();
+    destination.search=new URLSearchParams({client_id:client.id,...(reconnect?{login_hint:reconnect}:{}),response_type:'code',redirect_uri:redirectUri,scope,access_type:'offline',prompt:'select_account consent',state,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256'}).toString();
     return authResponse({authorizationUrl:destination.href});
   }
   need(request.method==='GET','Methode nicht erlaubt.',405);
@@ -70,7 +76,7 @@ export async function mailboxOAuth(env,request,isOwner){
   const code=url.searchParams.get('code');need(code&&!url.searchParams.has('error'),'Postfachfreigabe abgebrochen.',409);
   const stored=await unprotect(env,pending.verifier);
   const grant=stored.startsWith('{')?JSON.parse(stored):{verifier:stored,email:''};
-  const data=await exchange(env,{grant_type:'authorization_code',code,code_verifier:grant.verifier,redirect_uri:env.PANEL_ORIGIN+callback});
+  const data=await exchange(env,{grant_type:'authorization_code',code,code_verifier:grant.verifier,redirect_uri:redirectUri});
   need(data.refresh_token&&String(data.scope).split(' ').includes(scope),'Dauerhafte IMAP-/SMTP-Freigabe fehlt.',409);
   const profile=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/profile',{redirect:'error',signal:AbortSignal.timeout(15000),headers:{Authorization:'Bearer '+data.access_token}});
   const email=String((await profile.json().catch(()=>null))?.emailAddress||'').trim().toLowerCase();

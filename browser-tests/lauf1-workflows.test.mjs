@@ -93,7 +93,12 @@ test('settings connect a second Gmail inbox and reuse opted-in classification wi
     await route.fulfill({contentType:'text/html',body:'<!doctype html><title>Synthetic Google consent</title>'});
     resolveOAuth(target);
   });
+  await p.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{async writeText(value){window.copiedGmailUri=value;}}}));
   await p.goto(origin+'/#settings-postfach');
+  await p.getByRole('button',{name:'Weiterleitungs-URI kopieren',exact:true}).click();
+  const redirectUri=await p.getByLabel('Gmail-Weiterleitungs-URI',{exact:true}).inputValue();
+  assert.equal(redirectUri,origin+'/auth/mailbox/callback');
+  assert.equal(await p.evaluate(()=>window.copiedGmailUri),redirectUri);
   async function call(path,body){return p.evaluate(async({path,body})=>{
     const response=await fetch(path,{method:body===undefined?'GET':'POST',headers:body===undefined?{}:{'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
     if(!response.ok)throw Error(await response.text());return response.json();
@@ -105,6 +110,10 @@ test('settings connect a second Gmail inbox and reuse opted-in classification wi
   await Promise.all([p.waitForURL(url=>url.origin==='https://accounts.google.com',{waitUntil:'load'}),
     p.getByRole('button',{name:'Gmail-Konto verbinden',exact:true}).click()]);
   const target=await oauthStarted;assert.equal(target.searchParams.get('code_challenge_method'),'S256');
+  assert.equal(target.searchParams.get('prompt'),'select_account consent');
+  assert.equal(target.searchParams.get('access_type'),'offline');
+  assert.equal(target.searchParams.has('login_hint'),false);
+  assert.equal(target.searchParams.get('redirect_uri'),redirectUri);
   const callback=new URL(target.searchParams.get('redirect_uri'));callback.searchParams.set('state',target.searchParams.get('state'));callback.searchParams.set('code','synthetic-code');
   const result=await f.app.fetch(new Request(callback,{headers:{cookie:cookie.name+'='+cookie.value}}));
   assert.equal(result.status,303,await result.clone().text());
