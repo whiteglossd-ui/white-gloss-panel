@@ -91,3 +91,32 @@ test('invoice register keeps the recorded payment method and supplemental invoic
     payments:[{invoiceId:'main',method:'Überweisung',at}]}]);
   assert.equal(main.payment.method,'Überweisung');assert.equal(supplement.payment,undefined);
 });
+
+test('repeat vendor documents only auto-link a unique exact-amount debit and never upload the same original twice',async t=>{
+  const {autoLinkBankDocuments}=await import('../server/bank-accounting.mjs');
+  const f=await fixture(t),first=await f.bank();
+  const seed=async name=>{
+    const id=await f.store(name+'.pdf','application/pdf',await pdf(['Rechnung '+name]));
+    const data={kind:'invoice',confidence:.88,partner:'Service GmbH',amountMinor:11900,netMinor:10000,taxMinor:1900,currency:'EUR',documentDate:day,invoiceNumber:name};
+    f.db.prepare("INSERT INTO accounting_ai_reviews(document_id,status,result_json,attempted_at) VALUES(?,'READY',?,?)").run(id,JSON.stringify(data),at);
+    return id;
+  };
+  const id=await seed('A123456');
+  assert.equal((await f.call('/api/accounting/bank/classify',{revisionId:first.revision_id,category:'OPERATING_EXPENSE',documentId:id,version:0})).status,200);
+  const target=await f.bank();
+  const second=await seed('B123456');
+  const config={qontoLogin:'fixture',qontoKey:'fixture',qontoOrganizationId:f.org,qontoAccounts:[{iban}]},uploads=[];
+  t.mock.method(globalThis,'fetch',async(url,params)=>{
+    uploads.push(new URL(url).pathname);assert.equal(params.method,'POST');
+    return Response.json({attachments:[]},{status:201});
+  });
+  assert.equal(await autoLinkBankDocuments(f.env,config),1);
+  assert.equal(f.db.prepare('SELECT document_id FROM accounting_bank_classifications WHERE bank_revision_id=?').get(target.revision_id).document_id,second);
+  assert.equal(await autoLinkBankDocuments(f.env,config),0);
+  assert.equal(uploads.length,1);
+  const ambiguous=await f.bank();
+  await seed('C123456');await seed('D123456');
+  assert.equal(await autoLinkBankDocuments(f.env,config),0);
+  assert.equal(f.db.prepare('SELECT 1 FROM accounting_bank_classifications WHERE bank_revision_id=?').get(ambiguous.revision_id),undefined);
+  assert.equal(uploads.length,1);
+});

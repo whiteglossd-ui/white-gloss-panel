@@ -20,7 +20,7 @@ for(const width of [390,1440]){
     await page.getByRole('button',{name:/Werkstattbedarf/}).click();
     const card=page.locator(width<600?'dialog[data-finance-sheet][open]':'[data-finance-side]:visible');await card.waitFor();
     assert.match(await card.textContent(),/Pflegemittel A/);assert.match(await card.textContent(),/Pflegemittel B/);
-    const choose=card.locator('[data-finance-ledger-match="'+ids[1]+'"]');await choose.scrollIntoViewIfNeeded();
+    const choose=card.locator('[data-finance-ledger-match="'+ids[1]+'"]:not([data-finance-attach])');await choose.scrollIntoViewIfNeeded();
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     const box=await card.boundingBox();if(width<600){assert.ok(box.y>0);assert.ok((await choose.boundingBox()).height>=48);}else assert.ok(box.x>width/3);
     await choose.click();await page.locator('[data-finance-status]').filter({hasText:'Beleg verknüpft.'}).waitFor();

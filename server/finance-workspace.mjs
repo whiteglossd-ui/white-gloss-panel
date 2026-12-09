@@ -24,7 +24,7 @@ async function balance(env,config){
 const currentRevisions=`r.revision_id=(SELECT MAX(x.revision_id) FROM accounting_bank_revisions x
   WHERE x.organization_id=r.organization_id AND x.account_iban=r.account_iban AND x.provider_id=r.provider_id)`;
 const bankExtras=`json_extract(r.raw_json,'$.attachment_required') attachment_required,
-  COALESCE(json_array_length(r.raw_json,'$.attachment_ids'),json_array_length(r.raw_json,'$.attachments'),0) attachment_count,
+  MAX(COALESCE(json_array_length(r.raw_json,'$.attachment_ids'),0),COALESCE(json_array_length(r.raw_json,'$.attachments'),0)) attachment_count,
   (SELECT e.action FROM accounting_bank_events e WHERE e.bank_revision_id=r.revision_id AND e.action IN ('RECEIPT_NOT_REQUIRED','RECEIPT_REQUIRED') ORDER BY e.id DESC LIMIT 1) receipt_decision,
   json_extract(ai.result_json,'$.netMinor') net_minor,json_extract(ai.result_json,'$.taxMinor') vat_minor`;
 

@@ -182,8 +182,8 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,orders,toast,navi
     if(d.financeMatch||d.financeLedgerMatch)action(async()=>{
       const id=d.financeMatch||d.financeLedgerMatch,row=d.financeMatch?loaded.matches.get(id):loaded.proposals.get(bank?.revisionId);
       if(!row)return 'Dieser Vorschlag ist nicht mehr verfügbar.';
-      await api('accounting/bank/review',{revisionId:row.revisionId,version:row.version,category:'OPERATING_EXPENSE',documentId:id});
-      return 'Beleg verknüpft.';
+      const result=await api('accounting/bank/review',{revisionId:row.revisionId,version:row.version,category:'OPERATING_EXPENSE',documentId:id,...('financeAttach' in d?{attach:true}:{})});
+      return result.attachment?(result.attachment.status==='ACCEPTED'?'Beleg an Qonto übergeben.':'Beleg verknüpft. Übergabe an Qonto bitte prüfen.'):'Beleg verknüpft.';
     },button);
     if(d.financeProposed&&bank){
       const doc=loaded.docs.find(d=>d.id===button.dataset.financeProposed),panel=narrow.matches?sheet:side;

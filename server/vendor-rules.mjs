@@ -36,6 +36,7 @@ export async function learnVendorRule(env,bank,doc,{category,neutral=false,bankC
       bank.revision_id,new Date().toISOString(),bankClassificationId)));
 }
 export async function confirmedVendorRule(env,bank,doc){
+  if(doc.payment_path==='AI_REVIEW'&&(!Number.isFinite(doc.confidence)||doc.confidence<.80))return null;
   const keys=vendorKeys(bank,doc);
   if(!keys.length)return null;
   const rows=(await env.DB.prepare(`SELECT category,vat_basis_points,standard_type,neutral FROM vendor_rules
