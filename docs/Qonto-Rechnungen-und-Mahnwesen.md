@@ -72,6 +72,10 @@ bleibt für bestehende Rechnungen und Entwürfe ohne abweichende Vereinbarung be
 - Automatisch nur mit Freigabe „Zahlungserinnerungen und Mahnungen … automatisch senden“
   (Einstellungen → Automatische Abläufe freigeben) sowie geprüftem und freigegebenem E-Mail-Versand.
 - Ohne Freigabe zeigt der Auftrag die fällige Stufe; Versand per Klick „… jetzt senden“.
+- Ohne automatische Versandfreigabe bereitet der Hintergrundlauf nach mehr als sieben Tagen
+  Überfälligkeit einen Mahnentwurf für die fällige Stufe vor, sobald der offene Stand bei Qonto
+  bestätigt ist. Er legt keine Mail in die Versandwarteschlange. Der Betreiber prüft den
+  Entwurf im Auftrag und bestätigt den Versand. Zwischenzeitliche Änderungen erzwingen eine neue Prüfung.
 - Vor jeder Mahnung wird der Zahlstatus in Qonto gelesen. Bereits bezahlt → keine Mahnung.
 - Nach der 2. Mahnung endet der automatische Ablauf. Weitere Schritte entscheidet der Betreiber.
 - Keine Mahngebühren und keine Verzugszinsen werden automatisch berechnet.

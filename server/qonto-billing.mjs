@@ -1029,13 +1029,17 @@ export function reminderPlan(order, deliveries, today = berlinDay()) {
   return { ...none, finished: true };
 }
 // Betreiberaktion: nächste Mahnstufe sofort senden (nur bei überfälliger, offener Rechnung).
-export async function sendReminderNow(env, order) {
+export async function sendReminderNow(env, order, reviewHash=null) {
   assertRecordOperation(order, "send");
   need(validEmail(order.source.email), "Für den Versand fehlt eine gültige Kunden-E-Mail.", 409);
   await qontoSchema(env);
   mailReady(await settings(env));
   const fresh = await syncQontoInvoice(env, order);
   const plan = reminderPlan(fresh, await deliveryStates(env, fresh.id));
+  if(plan.due){
+    const draft=await reminderDraft(env,fresh,plan.due.kind);
+    if(draft)need(reviewHash===draft.reviewHash,"Der Mahnentwurf muss nach der aktuellen Prüfung noch einmal geöffnet und bestätigt werden.",409);
+  }
   if (plan.pending) {
     if (["unknown", "paused"].includes(plan.pending.state))
       await env.DB.prepare(
@@ -1053,6 +1057,36 @@ export async function sendReminderNow(env, order) {
   );
   await env.DB.batch(invoiceDeliveryStatements(env, fresh, plan.due.kind));
   return deliverInvoiceMail(env, fresh.id, plan.due.kind);
+}
+async function reminderDraft(env,order,kind){
+  if(!kind||!validEmail(order.source.email)||recordOperationIssue(order,"send"))return null;
+  const marker=await env.DB.prepare("SELECT prepared_at FROM invoice_reminder_drafts WHERE invoice_id=? AND kind=? AND order_id=?")
+    .bind(order.invoice.id,kind,order.id).first();
+  if(!marker)return null;
+  // Links are issued by the regular delivery only. The draft must not
+  // prolong a link or reveal a revoked token to another role.
+  const previewOrder={...order,invoice:{...order.invoice,portalToken:null}};
+  const message=invoiceMail(env,previewOrder,kind),recipient=email(order.source.email);
+  return {recipient,...message,reviewHash:hash([order.invoice.id,kind,recipient,message]),preparedAt:marker.prepared_at};
+}
+
+async function prepareReminderDrafts(env,now){
+  const today=berlinDay(new Date(now).toISOString()),cutoff=addDays(today,-7);
+  const due=await env.DB.prepare(`SELECT o.id FROM orders o JOIN invoice_checks c ON c.order_id=o.id
+    WHERE o.synthetic=0 AND json_extract(o.data,'$.trash.deletedAt') IS NULL
+    AND json_extract(o.data,'$.invoice.provider')='qonto' AND json_extract(o.data,'$.invoice.mode')='invoice'
+    AND json_extract(o.data,'$.invoice.status')='unpaid' AND json_extract(o.data,'$.invoice.dueDate')<?
+    AND c.error IS NULL AND c.checked_at>=?
+    ORDER BY c.checked_at DESC LIMIT 50`).bind(cutoff,new Date(now-3600000).toISOString()).all();
+  for(const row of due.results){
+    const order=await getOrder(env,row.id);
+    if(recordOperationIssue(order,"send")||!validEmail(order.source.email))continue;
+    const plan=reminderPlan(order,await deliveryStates(env,order.id),today);
+    if(!plan.due)continue;
+    await env.DB.prepare(`INSERT OR IGNORE INTO invoice_reminder_drafts
+      SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM orders WHERE id=? AND version=?)`)
+      .bind(order.invoice.id,plan.due.kind,order.id,new Date(now).toISOString(),order.id,order.version).run();
+  }
 }
 // Hintergrundlauf: wartende Mails, Zahlstatus und fällige Mahnungen.
 export async function pendingInvoiceWork(env, now = Date.now()) {
@@ -1099,6 +1133,7 @@ export async function pendingInvoiceWork(env, now = Date.now()) {
       if (recordOperationIssue(order, "send") || !validEmail(order.source.email)) continue;
       const plan = reminderPlan(order, await deliveryStates(env, order.id));
       if (!plan.due) continue;
+      if(await reminderDraft(env,order,plan.due.kind))continue;
       remaining--;
       await env.DB.batch(invoiceDeliveryStatements(env, order, plan.due.kind));
       const result = await deliverInvoiceMail(env, order.id, plan.due.kind).catch((error) => ({
@@ -1108,6 +1143,9 @@ export async function pendingInvoiceWork(env, now = Date.now()) {
       if (["failed", "unknown"].includes(result.state)) errors.push(plan.due.label + ": " + result.message);
     }
   }
+  // Leave the operator's separately approved legacy background-send policy
+  // intact. Draft generation itself never adds a delivery to the send queue.
+  if(config.dunningApproved!==true)await prepareReminderDrafts(env,now);
   return errors;
 }
 
@@ -1131,6 +1169,7 @@ export async function invoiceInfo(env, order) {
       detail: row.detail ?? "",
     })),
     next: plan.next ? { level: plan.next.level, label: plan.next.label, on: plan.next.on, due: Boolean(plan.due) } : null,
+    reminderDraft: await reminderDraft(env,order,plan.due?.kind),
     pending: plan.pending ? { label: plan.pending.label, state: plan.pending.state } : null,
     finished: plan.finished,
     overdue: inv.status === "unpaid" && validDay(inv.dueDate) && berlinDay() > inv.dueDate,
@@ -1140,7 +1179,7 @@ export async function invoiceInfo(env, order) {
     paypalUrl: payablePayPalLink(order),
     dunningApproved: config.dunningApproved === true,
     mailReady: config.emailVerified === true && config.sendApproved === true,
-    paymentTermDays: PAYMENT_TERM_DAYS,
+    paymentTermDays: inv.terms?.paymentTermDays??PAYMENT_TERM_DAYS,
   };
 }
 export function invoicePortalView(order, ownerPreview = false) {

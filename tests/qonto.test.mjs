@@ -683,6 +683,30 @@ test("background sends a due reminder only with approval and re-checks Qonto fir
   assert.equal((await getOrder(env, order.id)).status, "Bezahlt");
 });
 
+test("after seven days a reminder draft awaits review and does not enqueue a delivery", async t=>{
+  const {env,order}=await fixture(t,completedOrder(),{dunningApproved:false});
+  const qonto=providers(t);
+  const created=await qontoInvoice(env,order,newClientInput({sendMail:false}));
+  const overdue=structuredClone(created.order);
+  overdue.invoice.dueDate=addDays(berlinDay(),-8);
+  await env.DB.prepare("UPDATE orders SET data=?,version=version+1 WHERE id=?").bind(JSON.stringify(overdue),order.id).run();
+  qonto.invoices[0].due_date=overdue.invoice.dueDate;
+  assert.deepEqual(await pendingInvoiceWork(env),[]);
+  assert.deepEqual(await pendingInvoiceWork(env),[]);
+  assert.equal(qonto.mails.length,0);
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) n FROM invoice_reminder_drafts").first()).n,1);
+  const current=await getOrder(env,order.id),draft=(await invoiceInfo(env,current)).reminderDraft;
+  assert.match(draft.subject,/Zahlungserinnerung/);
+  assert.match(draft.text,/349,00/);
+  await assert.rejects(sendReminderNow(env,current),/geöffnet und bestätigt/);
+  await setting(env,"dunningApproved",true);
+  assert.deepEqual(await pendingInvoiceWork(env),[]);
+  assert.equal(qonto.mails.length,0,"enabling the legacy schedule does not send an existing draft");
+  assert.equal((await sendReminderNow(env,await getOrder(env,order.id),draft.reviewHash)).state,"sent");
+  assert.equal(qonto.mails.length,1);
+  assert.equal((await invoiceInfo(env,await getOrder(env,order.id))).reminderDraft,null);
+});
+
 test("invoice mail can be sent later and resent without duplicate idempotency keys", async (t) => {
   const { env, order } = await fixture(t);
   const qonto = providers(t);

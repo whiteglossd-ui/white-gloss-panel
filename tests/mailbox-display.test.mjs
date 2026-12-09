@@ -84,8 +84,10 @@ async function boot(t,f){
   return {w,$,click,settle,errors,requests};
 }
 
-test('messages and communication center show separate unread counts',async t=>{
-  const f=await fixture(t),mail=await ingestMessage(f.env,original,{folder:'INBOX',uid:1,uidValidity:'menu'});const ui=await boot(t,f);
+test('message channels and mail retain separate badges; reading an inquiry does not close it',async t=>{
+  const f=await fixture(t),mail=await ingestMessage(f.env,original,{folder:'INBOX',uid:1,uidValidity:'menu'});
+  const request=await ingestMessage(f.env,Buffer.from('From: Kunde <sample@example.invalid>\r\nTo: '+owner+'\r\nSubject: Anfrage zur Politur\r\n\r\nIch bitte um einen Termin.'),{folder:'INBOX',uid:2,uidValidity:'menu'});
+  const ui=await boot(t,f);
   const first=ui.$('.sidebar [data-view]');assert.equal(first.dataset.view,'overview');assert.ok(ui.$('.sidebar [data-view="inbox"]').closest('[data-navigation-section="ZENTRALE"]'));
   assert.ok(ui.$('.sidebar .nav-primary [data-view="mailbox"]'));assert.ok(ui.$('.mobile-dock [data-view="inbox"]'));assert.ok(ui.requests.some(url=>url.includes('/api/mailbox/summary')));
   for(const badge of ui.w.document.querySelectorAll('[data-mail-count]')){assert.equal(badge.hidden,false);assert.equal(badge.textContent,'1');}
@@ -93,7 +95,8 @@ test('messages and communication center show separate unread counts',async t=>{
   assert.equal(ui.$('.unified-inbox-item[href^="#mail="]'),null);assert.ok(ui.$('[data-unified-count]').hidden);
   ui.w.location.hash='#mail='+mail.id;await ui.settle();assert.match(ui.$('.cc-reader').textContent,/Herbstangebot/);
   await ui.click('.sidebar .nav-primary [data-view="mailbox"]');assert.equal(ui.$('[data-cc-title]').textContent,'Alle E-Mails');
-  await ui.click('.cc-rail [data-mail-folder="INBOX"]');await ui.click('.cc-row[data-mail-open]');for(const badge of ui.w.document.querySelectorAll('[data-mail-count]'))assert.equal(badge.hidden,true,'reading clears the count');
+  await ui.click('.cc-rail [data-mail-folder="INBOX"]');await ui.click('.cc-row[data-mail-open="'+request.id+'"]');
+  for(const badge of ui.w.document.querySelectorAll('[data-mail-count]'))assert.equal(badge.textContent,'1','reading does not close a real action case');
   assert.deepEqual(ui.errors,[]);
 });
 

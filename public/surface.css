@@ -806,3 +806,4 @@ html[data-area="operator"] .workspace:has(#mailbox-root) .content {max-width:non
   .finance-top-nav{grid-template-columns:repeat(2,minmax(0,1fr))}
   .sidebar [data-navigation-section] :is([data-view="overview"],[data-view="orders"],.nav-primary){display:none}
 }
+.invoice-mail-preview{white-space:pre-wrap;overflow-wrap:anywhere;max-height:45vh;overflow:auto}

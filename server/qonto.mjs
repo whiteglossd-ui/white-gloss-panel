@@ -210,6 +210,7 @@ export async function qontoSchema(env) {
       "CREATE TABLE IF NOT EXISTS invoice_deliveries(job_id TEXT PRIMARY KEY,order_id TEXT NOT NULL,kind TEXT NOT NULL,recipient TEXT NOT NULL,copy_to TEXT NOT NULL,processing_until INTEGER NOT NULL DEFAULT 0,lease_owner TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL,UNIQUE(order_id,kind))",
       "CREATE TABLE IF NOT EXISTS invoice_tokens(hash TEXT PRIMARY KEY,order_id TEXT NOT NULL,expires_at TEXT NOT NULL,revoked INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL)",
       "CREATE TABLE IF NOT EXISTS invoice_checks(order_id TEXT PRIMARY KEY,checked_at TEXT NOT NULL,error TEXT)",
+      "CREATE TABLE IF NOT EXISTS invoice_reminder_drafts(invoice_id TEXT NOT NULL,kind TEXT NOT NULL,order_id TEXT NOT NULL,prepared_at TEXT NOT NULL,PRIMARY KEY(invoice_id,kind))",
       "CREATE TABLE IF NOT EXISTS qonto_write_observations(capability TEXT PRIMARY KEY,credential_fingerprint TEXT NOT NULL,result TEXT NOT NULL,observed_at TEXT NOT NULL)",
     ].map((sql) => env.DB.prepare(sql)),
   );
