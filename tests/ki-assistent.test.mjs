@@ -448,3 +448,28 @@ test('Mira mail and Cloud tools enforce scope, deduplicate and Undo their exact 
   assert.equal((await f.call(base+'/actions/undo'+scope,{id:c.requestId,confirmed:true})).status,409);
   assert.equal((await f.env.DB.prepare('SELECT name FROM cloud_files WHERE id=?').bind(fileId).first()).name,'Manuell.pdf');
 });
+
+test('Mira Undo restores operational status, workshop draft and task without signing or sending',async t=>{
+  const f=await fixture(t),{createOrder,getOrder,saveOrder}=await import('../src/worker.mjs');
+  const {saveTask}=await import('../server/mailbox-center.mjs');
+  const initial=await createOrder(f.env,{name:'Synthetischer Werkstattauftrag'},true);
+  const completed=await saveOrder(f.env,{...initial,status:'Erledigt',acceptance:{mode:'existing'},appointment:{confirmation:{mode:'existing'}}},initial.version,'Fixture','test');
+  const inWork=await saveOrder(f.env,{...completed,status:'In Arbeit'},completed.version,'Fixture','test');
+  const base='/api/ki-assistent',scope='?test=true',undo=id=>f.call(base+'/actions/undo'+scope,{id,confirmed:true});
+  const tool=(name,input)=>f.call(base+'/tools'+scope,{tool:name,input});
+  const first=randomUUID(),second=randomUUID(),third=randomUUID();
+  const status=await tool('order.setStatus',{orderId:inWork.id,version:inWork.version,requestId:first,status:'Erledigt',reason:'Arbeiten abgeschlossen'});
+  assert.equal(status.status,200,await status.clone().text());
+  assert.equal((await getOrder(f.env,inWork.id)).status,'Erledigt');
+  const reverted=await undo(first);assert.equal(reverted.status,200,await reverted.clone().text());
+  const restored=await getOrder(f.env,inWork.id);assert.equal(restored.status,'In Arbeit');assert.equal(restored.completedAt,undefined);
+  const protocol=await tool('workshop.protocol.update',{orderId:inWork.id,version:restored.version,requestId:second,kind:'intake',note:'Beispielnotiz',check:'damageKnown',checked:true});
+  assert.equal(protocol.status,200,await protocol.clone().text());
+  const recorded=await getOrder(f.env,inWork.id);assert.equal(recorded.workshop.intake.checklist.damageKnown,true);assert.equal(recorded.intake,undefined);
+  assert.equal((await undo(second)).status,200);
+  assert.equal((await getOrder(f.env,inWork.id)).workshop.intake,undefined);
+  const task=await saveTask(f.env,{title:'Beispielaufgabe'},1);
+  assert.equal((await tool('task.setDone',{taskId:task.id,done:true,requestId:third})).status,200);
+  assert.equal((await undo(third)).status,200);
+  assert.equal((await f.env.DB.prepare('SELECT done FROM mail_tasks WHERE id=?').bind(task.id).first()).done,0);
+});

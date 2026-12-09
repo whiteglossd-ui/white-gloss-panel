@@ -79,6 +79,7 @@ function validateSchema(schema,value){
     const field=schema.properties[key];
     if(field.type==='string')need(typeof input==='string'&&input.trim().length>=(field.minLength??0)&&input.length<=(field.maxLength??180)
       &&(!field.enum||field.enum.includes(input))&&(!field.pattern||new RegExp(field.pattern).test(input)),'Ungültiges Werkzeugargument.');
+    else if(field.type==='boolean')need(typeof input==='boolean','Ungültiges Werkzeugargument.');
     else need(Number.isSafeInteger(input)&&input>=(field.minimum??0),'Ungültiges Werkzeugargument.');
   }
   return value;
@@ -172,6 +173,11 @@ for(const name of ['invoice.cancel','bank.transfer','account.changePermissions',
   tools.set(name,defineTool({risk:TOOL_RISK.protected,synthetic:false,validate:value=>value,async run(){throw Error('Geschützt.');}}));
 }
 const objectSchemas=Object.freeze({
+  'workshop.protocol.update':{properties:{requestId:{type:'string',pattern:uuid.source},orderId:{type:'string',pattern:uuid.source},version:{type:'integer',minimum:1},
+    kind:{type:'string',enum:['intake','return']},note:{type:'string',minLength:1,maxLength:900},check:{type:'string',minLength:1,maxLength:40},checked:{type:'boolean'}},
+    required:['requestId','orderId','version','kind']},
+  'task.setDone':{properties:{requestId:{type:'string',pattern:uuid.source},taskId:{type:'string',pattern:uuid.source},
+    done:{type:'boolean'}},required:['requestId','taskId','done']},
   'order.setStatus':{properties:{requestId:{type:'string',pattern:uuid.source},orderId:{type:'string',pattern:uuid.source},version:{type:'integer',minimum:1},
     status:{type:'string',enum:['In Arbeit','Erledigt']},reason:{type:'string',minLength:3,maxLength:200}},required:['requestId','orderId','version','status','reason']},
   'authority.file.register':{properties:{requestId:{type:'string',pattern:uuid.source},fileId:{type:'string',pattern:uuid.source}},required:['requestId','fileId']},
@@ -186,6 +192,8 @@ for(const [name,schema] of Object.entries(objectSchemas)){
     if(name==='cloud.file.organize')need(value.name!==undefined||value.folderId!==undefined,'Bitte Dateiname oder Zielordner angeben.');
     return value;
   },async run(env,input,synthetic){
+    if(name==='workshop.protocol.update')return (await import('./workshop-update.mjs')).miraWorkshopUpdate(env,input,synthetic);
+    if(name==='task.setDone')return (await import('../mailbox-center.mjs')).miraTaskState(env,input,synthetic);
     if(name==='order.setStatus')return (await import('./order-status.mjs')).miraSetOrderStatus(env,input,synthetic);
     if(name==='authority.file.register')return (await import('./authority-intake.mjs')).registerAuthorityDocument(env,input,synthetic);
     return name==='cloud.file.organize'?(await import('../cloud.mjs')).miraCloudFile(env,input,synthetic):

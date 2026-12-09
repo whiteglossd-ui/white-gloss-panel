@@ -32,7 +32,7 @@ export function createNativeApprovals(env,{session,valid,notify,now=Date.now,pre
   }
   return {
     async propose(transcript,context){
-      if(closed||busy||!await valid())return null;
+      if(closed||busy||!await valid()||closed||busy)return null;
       const version=generation;
       if(pending)return {reply:'Es wartet bereits eine Aktion auf deine Freigabe.'};
       busy=true;

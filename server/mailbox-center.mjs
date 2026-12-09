@@ -414,3 +414,31 @@ export async function undoMiraMailFolder(env,entry){
   need(changed.meta.changes>0,'Der Postfachstand wurde inzwischen geändert.',409);
   return {ok:true};
 }
+
+export async function miraTaskState(env,input,synthetic){
+  const {priorMiraObject,miraObjectLog}=await import('./ai/object-audit.mjs');
+  const scope=Number(synthetic),tool='task.setDone',id=input.taskId;
+  if(await priorMiraObject(env,input.requestId,tool,id,synthetic,input))return {ok:true,actionId:input.requestId,alreadyApplied:true};
+  const row=await env.DB.prepare('SELECT done,updated_at,reminder_claim FROM mail_tasks WHERE id=? AND synthetic=?').bind(id,scope).first();
+  need(row,'Aufgabe nicht gefunden.',404);need(!row.reminder_claim,'Die Aufgabe wird gerade verarbeitet.',409);
+  const at=new Date(Math.max(Date.now(),(Date.parse(row.updated_at)||0)+1)).toISOString(),next={done:Number(input.done),updated_at:at};
+  const [changed]=await env.DB.batch([
+    env.DB.prepare('UPDATE mail_tasks SET done=?,updated_at=? WHERE id=? AND synthetic=? AND updated_at=? AND reminder_claim IS NULL')
+      .bind(next.done,at,id,scope,row.updated_at),
+    miraObjectLog(env,tool,id,synthetic,input,row,next,at)
+  ]);
+  need(changed.meta.changes>0,'Aufgabe wurde inzwischen verändert.',409);
+  return {ok:true,actionId:input.requestId};
+}
+
+export async function undoMiraTaskState(env,entry){
+  const {miraObjectUndone}=await import('./ai/object-audit.mjs');
+  const before=JSON.parse(entry.before_state),after=JSON.parse(entry.after_state),at=new Date().toISOString();
+  const [changed]=await env.DB.batch([
+    env.DB.prepare(`UPDATE mail_tasks SET done=?,updated_at=? WHERE id=? AND synthetic=? AND updated_at=? AND done=? AND reminder_claim IS NULL`)
+      .bind(before.done,at,entry.target,entry.synthetic,after.updated_at,after.done),
+    miraObjectUndone(env,entry.id,at)
+  ]);
+  need(changed.meta.changes>0,'Aufgabe wurde seit der Mira-Aktion verändert.',409);
+  return {ok:true};
+}
