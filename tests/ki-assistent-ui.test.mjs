@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
 import {mountChatVoice,voiceButton} from '../public/chat-voice.js';
-import {mountKiAssistent} from '../public/ki-assistent.js';
+import {mountKiAssistent,miraHeaderButtons} from '../public/ki-assistent.js';
 
 const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
 async function settle(){for(let i=0;i<8;i++)await tick();}
@@ -10,7 +10,7 @@ const candidate=(overrides={})=>({key:'c:1',customerId:'1',name:'Sabine Müller'
   channels:{whatsapp:{conversationKey:'491701234567',allowed:true,reason:'',sourceMessageId:'00000000-0000-4000-8000-0000000000aa',reopen:false},email:{address:'sabine@example.invalid'},portal:{orderId:'00000000-0000-4000-8000-000000000001'}},...overrides});
 
 function fixture(t,{planResult,respond,openTask,openOffer,openMailDraft,getHandoffOrder}={}){
-  const dom=new JSDOM('<!doctype html><body></body>',{url:'https://panel.example.invalid/'});
+  const dom=new JSDOM('<!doctype html><body><header>'+miraHeaderButtons+'</header></body>',{url:'https://panel.example.invalid/'});
   t.after(()=>dom.window.close());
   const proto=dom.window.HTMLDialogElement.prototype;
   if(!proto.showModal)proto.showModal=function(){this.setAttribute('open','');};
@@ -33,7 +33,7 @@ function fixture(t,{planResult,respond,openTask,openOffer,openMailDraft,getHando
   return {dom,doc:dom.window.document,handle,calls,toasts,hashes};
 }
 async function command(f,value){
-  f.doc.querySelector('.ki-fab').click();
+  f.doc.querySelector('[data-ki-mobile]').click();
   f.doc.querySelector('[data-ki-input]').value=value;
   f.doc.querySelector('[data-ki-form]').dispatchEvent(new f.dom.window.Event('submit',{cancelable:true}));
   await settle();
@@ -170,7 +170,7 @@ test('a command answer for a closed window does not touch the reopened window',a
   const f=fixture(t,{planResult:result,respond:async url=>{if(url==='/api/ki-assistent/plan'){await pending;return {ok:true,status:200,json:async()=>result};}return null;}});
   await command(f,'Öffne den Kalender');
   f.doc.querySelector('[data-ki-close]').click();
-  f.doc.querySelector('.ki-fab').click();
+  f.doc.querySelector('[data-ki-mobile]').click();
   release();await settle();
   assert.deepEqual(f.hashes,[],'abandoned command must not navigate');
   assert.ok(f.doc.querySelector('.ki-dialog'),'reopened window stays open');
@@ -196,7 +196,7 @@ test('closing while the microphone permission is pending releases the microphone
   const win=f.dom.window;let started=0;
   Object.defineProperty(win.navigator,'mediaDevices',{value:{getUserMedia:()=>new Promise(resolve=>{grant=()=>resolve({getTracks:()=>[{stop:()=>stopped.push(true)}]});})},configurable:true});
   win.MediaRecorder=class{static isTypeSupported(){return true;}constructor(){this.state='inactive';}addEventListener(){}start(){started++;}stop(){}};
-  f.doc.querySelector('.ki-fab').click();
+  f.doc.querySelector('[data-ki-mobile]').click();
   f.doc.querySelector('[data-ki-mic]').click();await settle();
   f.doc.querySelector('[data-ki-close]').click();
   grant();await settle();
@@ -401,7 +401,7 @@ test('the real Dot handoff only sends on a deliberate click of the opened order'
 
 test('Mira separates quick actions from connection setup and the synthetic test',async t=>{
   const f=fixture(t);
-  const trigger=f.doc.querySelector('.ki-fab');
+  const trigger=f.doc.querySelector('[data-ki-mobile]');
   assert.match(trigger.textContent,/Mira/);
   trigger.click();await settle();
   const dialog=f.doc.querySelector('.ki-dialog'),tools=dialog.querySelector('[data-ki-advanced]');

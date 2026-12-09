@@ -33,7 +33,7 @@ for(const width of [390,1440])test('Mira hears, speaks and yields the floor at '
     setTimeout(()=>socket.send(JSON.stringify({type:'ready'})),100);
   });
   await page.goto(origin+'/');
-  await page.locator('.ki-fab:visible,[data-ki-mobile]:visible').first().click();
+  await page.locator('[data-ki-mobile]:visible').first().click();
   const talk=page.locator('[data-ki-talk]'),status=page.locator('[data-ki-status]');
   await page.getByText('Mit Mira sprechen · Gemini',{exact:true}).click();
   try{await status.filter({hasText:'Mira hört zu'}).waitFor();}

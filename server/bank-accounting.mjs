@@ -4,6 +4,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {AppError,need,text} from '../src/domain.mjs';
 import {qontoAccess,qontoJSON,qontoRequest,uuid} from './qonto.mjs';
 import {ACCOUNTING_DOCUMENT_VISIBLE} from './accounting.mjs';
+import {permitsReceiptAutomation} from './mailbox-policy.mjs';
 
 const ROOT='/api/accounting/bank';
 export const CREDIT=['UNCLEAR','SERVICE_B2C','SERVICE_B2B','PRIVATE_CONTRIBUTION','TAX_REFUND','TRANSFER_IN','OTHER_INCOME'];
@@ -120,6 +121,9 @@ export function bankDocumentMatch(bank,document){
   const significant=partner.split(' ').filter(word=>word.length>=5&&!['gmbh','rechnung','the','und','firma'].includes(word)),words=new Set(details.split(' '));
   return significant.length>0&&significant.every(word=>words.has(word));
 }
+function verifiedBankDocumentMatch(bank,document){
+  return bankDocumentMatch(bank,document)&&(document.payment_path!=='AI_REVIEW'||Number.isFinite(document.confidence)&&document.confidence>=0.95);
+}
 async function bankDocumentCandidates(env,match=bankDocumentMatch){
   const bank=(await env.DB.prepare(`SELECT r.*,COALESCE(last.version,0) prior_version,last.note prior_note FROM accounting_bank_revisions r
     LEFT JOIN accounting_bank_classifications last ON last.id=(SELECT id FROM accounting_bank_classifications WHERE bank_revision_id=r.revision_id ORDER BY version DESC LIMIT 1) WHERE r.revision_id IN
@@ -131,10 +135,11 @@ async function bankDocumentCandidates(env,match=bankDocumentMatch){
       COALESCE(c.document_date,json_extract(ai.result_json,'$.documentDate')) document_date,
       COALESCE(NULLIF(c.partner,''),json_extract(ai.result_json,'$.partner')) partner,
       json_extract(ai.result_json,'$.currency') currency,json_extract(ai.result_json,'$.payment') payment,
-      json_extract(ai.result_json,'$.invoiceNumber') invoice_number,COALESCE(c.category,'OTHER_EXPENSE') category,COALESCE(c.payment_path,'AI_REVIEW') payment_path
+      json_extract(ai.result_json,'$.invoiceNumber') invoice_number,json_extract(ai.result_json,'$.confidence') confidence,
+      COALESCE(c.category,'OTHER_EXPENSE') category,COALESCE(c.payment_path,'AI_REVIEW') payment_path
     FROM accounting_documents d LEFT JOIN accounting_classifications c ON c.id=(SELECT id FROM accounting_classifications WHERE document_id=d.id ORDER BY version DESC LIMIT 1)
     LEFT JOIN accounting_ai_reviews ai ON ai.document_id=d.id
-    WHERE d.synthetic=0 AND ${ACCOUNTING_DOCUMENT_VISIBLE} AND (c.id IS NOT NULL OR ai.status='READY')
+    WHERE d.synthetic=0 AND ${ACCOUNTING_DOCUMENT_VISIBLE} AND ${permitsReceiptAutomation} AND (c.id IS NOT NULL OR ai.status='READY')
     AND NOT EXISTS(SELECT 1 FROM accounting_bank_classifications bc WHERE bc.document_id=d.id)
     ORDER BY d.received_at DESC`).all()).results;
   const byAmount=new Map();
@@ -155,9 +160,9 @@ export function bankMatchExceptions(candidates){
 async function bankReview(env,candidates){
   candidates??=await bankDocumentCandidates(env,bankAmountDateMatch);
   const exceptions=bankMatchExceptions(candidates);
-  return candidates.filter(({row,matches})=>matches.length&&(matches.some(doc=>exceptions.has(doc.id))||!bankDocumentMatch(row,matches[0])))
+  return candidates.filter(({row,matches})=>matches.length&&(matches.some(doc=>exceptions.has(doc.id))||!verifiedBankDocumentMatch(row,matches[0])))
     .map(({row,matches})=>({revisionId:row.revision_id,version:row.prior_version,label:row.label,reference:row.reference,date:row.settled_at,amount:row.amount_minor,
-      reason:matches.length>1?'Betrag und Zeitraum passen zu '+matches.length+' Belegen.':exceptions.has(matches[0].id)?'Dieser Beleg passt zu mehreren Abbuchungen.':'Betrag und Zeitraum passen. Bitte den Zahlungspartner prüfen.',
+      reason:matches.length>1?'Betrag und Zeitraum passen zu '+matches.length+' Belegen.':exceptions.has(matches[0].id)?'Dieser Beleg passt zu mehreren Abbuchungen.':bankDocumentMatch(row,matches[0])?'Die KI-Belegprüfung liegt unter 95 %. Bitte das Original prüfen.':'Betrag und Zeitraum passen. Bitte den Zahlungspartner prüfen.',
       documents:matches.map(d=>({id:d.id,name:d.filename,partner:d.partner,date:d.document_date,amount:d.amount_minor,mime:d.mime}))}));
 }
 export async function receiptBankExceptions(env){
@@ -168,7 +173,7 @@ export async function autoLinkBankDocuments(env,config,candidates){
   if(config.qontoOrganizationId)candidates=candidates.filter(({row})=>row.organization_id===config.qontoOrganizationId&&config.qontoAccounts?.some(a=>a.iban===row.account_iban));
   const exceptions=bankMatchExceptions(candidates);
   let linked=0;
-  for(const {row,matches} of candidates){if(matches.length!==1||exceptions.has(matches[0].id))continue;
+  for(const {row,matches} of candidates){if(matches.length!==1||exceptions.has(matches[0].id)||!verifiedBankDocumentMatch(row,matches[0]))continue;
     const doc=matches[0],at=new Date().toISOString(),id=randomUUID(),jobId=randomUUID();
     const result=await env.DB.batch([
       env.DB.prepare(`INSERT INTO accounting_bank_classifications(id,bank_revision_id,version,category,document_id,note,created_at,actor)

@@ -5,6 +5,7 @@
 // stay with the operator.
 import {createHash,randomUUID} from 'node:crypto';
 import {ACCOUNTING_DOCUMENT_VISIBLE} from './accounting.mjs';
+import {permitsMailReceipts} from './mailbox-policy.mjs';
 
 export const RECEIPT_CATEGORIES=['Rechnung','Quittung','Zahlungsbeleg'];
 const MIMES=new Set(['application/pdf','image/jpeg','image/png','image/webp']);
@@ -28,7 +29,7 @@ export async function receiptIntakeSchema(env){
 // mail, test data and byte-identical receipts already in the inbox are skipped.
 async function incoming(env,doc){
   if(doc.source==='whatsapp'&&doc.id.startsWith('whatsapp:'))return Boolean(await env.DB.prepare("SELECT 1 FROM whatsapp_messages w WHERE w.id=? AND w.synthetic=0 AND w.inbox_incoming=1 AND NOT EXISTS(SELECT 1 FROM whatsapp_document_imports j WHERE j.message_id=w.id AND j.document_id IS NOT NULL)").bind(doc.id.slice('whatsapp:'.length)).first());
-  if(doc.source==='mail'&&doc.id.startsWith('mail:'))return Boolean(await env.DB.prepare("SELECT 1 FROM mail_attachments a JOIN mail_messages m ON m.id=a.message_id WHERE a.id=? AND m.synthetic=0 AND m.direction='INBOUND' AND a.document_id IS NULL").bind(doc.id.slice('mail:'.length)).first());
+  if(doc.source==='mail'&&doc.id.startsWith('mail:'))return Boolean(await env.DB.prepare(`SELECT 1 FROM mail_attachments a JOIN mail_messages m ON m.id=a.message_id WHERE a.id=? AND m.synthetic=0 AND m.direction='INBOUND' AND a.document_id IS NULL AND ${permitsMailReceipts}`).bind(doc.id.slice('mail:'.length)).first());
   return false;
 }
 

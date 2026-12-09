@@ -371,6 +371,26 @@ test('panel: one order list filters requests, active work and completed orders',
   assert.deepEqual(ui.errors,[]);
 });
 
+test('panel: order list shows the active invoice or draft without changing the agreed offer',async t=>{
+  const env=environment();
+  for(const [name,invoice,draft] of [['Rechnung',{status:'paid',totalCents:13500,paidAt:'2026-12-01',paymentMethod:'Karte'},14500],['Entwurf',{status:'canceled',totalCents:13500},14500],['Angebot',null,null]]){
+    const response=await worker.fetch(new Request(origin+'/api/create',{method:'POST',headers:{origin,'oai-authenticated-user-email':owner,'Content-Type':'application/json'},body:JSON.stringify({synthetic:true,source:{name,vehicle:'Testfahrzeug'}})}),env);
+    assert.equal(response.status,200);const order=await response.json();
+    order.status=name==='Rechnung'?'Bezahlt':'Erledigt';order.offer={totalCents:10000};
+    if(invoice)order.invoice=invoice;
+    if(draft!==null)order.invoiceDraft={totalCents:draft};
+    await saveOrder(env,order,order.version,'Synthetischer Betragsabgleich');
+  }
+  const ui=await boot(t,{page:'index.html',script:'app.js',env});await ui.click('[data-click="test"]');await ui.click('.mobile-dock [data-view="orders"]');
+  const rows=Array.from(ui.w.document.querySelectorAll('tr[data-order]'));
+  for(const [name,amount,label] of [['Rechnung','135,00','Rechnungsbetrag'],['Entwurf','145,00','Rechnungsentwurf'],['Angebot','100,00','Angebotsfestpreis']]){
+    const row=rows.find(item=>item.cells[0].textContent.includes(name));assert.ok(row);
+    assert.match(row.cells[4].textContent,new RegExp(amount));assert.match(row.cells[4].textContent,new RegExp(label));
+    if(name==='Rechnung')assert.match(row.cells[3].textContent,/Karte.*01\.12\.2026/);
+  }
+  assert.deepEqual(ui.errors,[]);
+});
+
 test('panel: grouped navigation and care queue use real order follow-ups',async t=>{
   const ui=await boot(t,{page:'index.html',script:'app.js'});
   assert.equal(ui.w.document.querySelectorAll('.sidebar .navgroup').length,2);

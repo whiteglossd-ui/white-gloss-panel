@@ -14,6 +14,12 @@ test('operator layout adapts while searching, rotating and editing a customer',a
   const button=await back.boundingBox();
   assert.ok(field.width>=80&&button.x>=field.x+field.width-1);
   assert.ok(Math.abs(button.y-field.y)<=1&&button.height>=44&&button.width>=44);
+  for(const name of ['Mira-Chat öffnen','Mira-Live-Gespräch starten']){
+    const control=page.getByRole('button',{name,exact:true});
+    const box=await control.boundingBox();
+    assert.ok(box.width>=44&&box.height>=44&&box.x>=0&&box.x+box.width<=320);
+    assert.ok(box.y+box.height<=field.y+1,'Mira darf die Suche nicht überdecken');
+  }
   await back.click();
   await page.locator('.mobile-dock [data-click="menu"]').click();
   await page.locator('.sidebar.open').waitFor();

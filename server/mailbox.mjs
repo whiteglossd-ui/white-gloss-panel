@@ -1,5 +1,5 @@
 import {mailIntakeSchema,mailIntakeView,createMailIntake} from './mail-intake.mjs';
-import {usesMailboxOAuth,oauthCredentials,googleMailboxSettings} from './mailbox-oauth.mjs';
+import {disconnectGoogleMailbox,disconnectedGoogleMailbox,usesMailboxOAuth,oauthCredentials,googleMailboxSettings} from './mailbox-oauth.mjs';
 import {mailOrderSchema,mailOrderTarget,guardMailOrder,mailOrderStatement} from './mail-order-link.mjs';
 // Eigenes IMAP-/SMTP-Postfach. Eingänge werden lesend übernommen; Versand nur
 // nach ausdrücklicher Betreiberaktion. Beleganhänge bleiben unklassifiziert.
@@ -9,6 +9,8 @@ import {AppError,need,text} from '../src/domain.mjs';
 import {UPLOAD_MIMES,validUpload,SAVED_MAIL_UPLOADS,mailCenterSchema,centerData,changeState,createFolder,deleteFolder,saveNote,deleteNote,saveTask,setTaskDone,deleteTask,inlineReply,saveInlineReply,saveDraft,deleteDraft,crmLinks,threadMessages,suggestReply,listQuery,listMessages,folderCounts,crmHints,resolveAttachments,storeUpload,deleteUpload,pruneUploads,ATTACHMENT_LIMITS} from './mailbox-center.mjs';
 import {MAIL_CATEGORIES,mailCategoryCounts} from './mail-categories.mjs';
 import {financialMailAttachment} from './mail-finance.mjs';
+import {gmailHistorySchema,gmailMessage,isGmailLocator,syncGmailHistory} from './gmail-history.mjs';
+import {mailboxPolicySchema} from './mailbox-policy.mjs';
 import {classifyPendingMail} from './mail-ai.mjs';
 import {sanitizeInboundHtml,mailDocument,mailDocumentPolicy,sanitizeComposeHtml,htmlToText,outboundHtml} from './mail-html.mjs';
 import {notifyOwner} from './push.mjs';
@@ -24,7 +26,7 @@ const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const response=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const safeName=(value,fallback)=>text(value||fallback,180).replace(/[\\/\u0000-\u001f\u007f]/g,'_')||fallback;
 const addresses=value=>(value?.value??[]).filter(item=>EMAIL.test(item.address??'')).map(item=>({name:text(item.name,180),address:text(item.address,320).toLowerCase()}));
-const publicAccount=row=>row?{id:row.id,email:row.email,displayName:row.display_name,imapHost:row.imap_host,imapPort:row.imap_port,imapSecure:row.imap_secure===1,smtpHost:row.smtp_host,smtpPort:row.smtp_port,smtpSecure:row.smtp_secure===1,username:row.username,oauth:usesMailboxOAuth(row),passwordConfigured:Boolean(row.password),syncApproved:row.sync_approved===1,imapVerifiedAt:row.imap_verified_at,smtpVerifiedAt:row.smtp_verified_at,lastSyncAt:row.last_sync_at,lastSyncError:row.last_sync_error}:null;
+const publicAccount=row=>row?{id:row.id,email:row.email,displayName:row.display_name,imapHost:row.imap_host,imapPort:row.imap_port,imapSecure:row.imap_secure===1,smtpHost:row.smtp_host,smtpPort:row.smtp_port,smtpSecure:row.smtp_secure===1,username:row.username,oauth:usesMailboxOAuth(row),disconnected:disconnectedGoogleMailbox(row),passwordConfigured:Boolean(row.password)&&!disconnectedGoogleMailbox(row),syncApproved:row.sync_approved===1,imapVerifiedAt:row.imap_verified_at,smtpVerifiedAt:row.smtp_verified_at,lastSyncAt:row.last_sync_at,lastSyncError:row.last_sync_error}:null;
 
 const accountSchema=table=>`CREATE TABLE IF NOT EXISTS ${table}(
       id INTEGER PRIMARY KEY CHECK(id>0),email TEXT NOT NULL,display_name TEXT NOT NULL,
@@ -42,6 +44,7 @@ const accountIdFor=(value,fallback=1)=>{
 const findAccount=(env,id)=>env.DB.prepare('SELECT * FROM mailbox_accounts WHERE id=?').bind(id).first();
 
 export async function mailboxSchema(env){
+  gmailHistorySchema(env);mailboxPolicySchema(env);
   await env.DB.batch([
     accountSchema('mailbox_accounts'),
     `CREATE TABLE IF NOT EXISTS mail_messages(
@@ -134,11 +137,13 @@ export async function ingestMessage(env,raw,locator,{synthetic=false,notify=true
   const sender=addresses(parsed.from)[0]??{name:'',address:''},recipients=addresses(parsed.to),copies=addresses(parsed.cc),replyAddresses=addresses(parsed.replyTo);
   const messageIdHeader=/^<[^<>\s]{3,900}>$/.test(text(parsed.messageId,1000))?text(parsed.messageId,1000):null,referencesHeader=(Array.isArray(parsed.references)?parsed.references:parsed.references?[parsed.references]:[]).map(value=>text(value,900)).filter(value=>/^<[^<>\s]{3,900}>$/.test(value)).slice(-20).join(' ')||null;
   const subject=text(parsed.subject||'(Ohne Betreff)',500);
+  const policy=env.DB.sql.prepare('SELECT receipt_scan,private_mode FROM mailbox_automation_policy WHERE account_id=?').get(accountId);
+  const allowReceipt=!policy||policy.receipt_scan===1&&policy.private_mode===0;
   const attachments=await Promise.all((parsed.attachments??[]).map(async(part,index)=>{
     const content=Buffer.from(part.content??[]),mime=text(part.contentType,120).toLowerCase(),archived=await validIncoming(content,mime),attachmentId=randomUUID();
     const filename=safeName(part.filename,'Anhang-'+(index+1)+(MIMES[mime]?'.'+MIMES[mime]:''));
     const inline=Boolean(part.contentId&&/^image\/(png|jpeg|gif|webp)$/.test(mime)&&content.length<=2*1024*1024&&typeof parsed.html==='string'&&parsed.html.includes('cid:'+String(part.contentId).replace(/^<|>$/g,'')));
-    return {id:attachmentId,filename,mime,size:content.length,sha256:hash(content),archived,content,contentId:text(part.contentId,300),inline,documentId:archived&&MIMES[mime]&&financialMailAttachment({subject,filename,inline})?attachmentId:null};
+    return {id:attachmentId,filename,mime,size:content.length,sha256:hash(content),archived,content,contentId:text(part.contentId,300),inline,documentId:allowReceipt&&archived&&MIMES[mime]&&financialMailAttachment({subject,filename,inline,mime,size:content.length})?attachmentId:null};
   }));
   const stored=[];try{
     for(const attachment of attachments)if(attachment.archived){await env.BUCKET.put(attachment.id,attachment.content,{httpMetadata:{contentType:attachment.mime}});stored.push(attachment.id);}
@@ -193,6 +198,22 @@ export async function syncMailbox(env,options={}){
   const {automatic=false,recentOnly=false,accountId}=options;
   const {row,password}=await accountCredentials(env,accountId);need(row.imap_verified_at,'IMAP-Verbindung zuerst prüfen.',409);if(automatic)need(row.sync_approved===1,'Automatischer Postfachabruf ist nicht freigegeben.',409);
   if(env.MAILBOX_ADAPTERS?.sync)return env.MAILBOX_ADAPTERS.sync(imapConfig(row,password),{automatic});
+  if(typeof password!=='string'&&env.DB.sql.prepare('SELECT 1 FROM mailbox_gmail_history WHERE account_id=?').get(row.id)){
+    try{
+      const result=await syncGmailHistory(env,{row,accessToken:password.accessToken,append:async (id,read)=>{
+        const locator={folder:'INBOX',uid:1,uidValidity:'gmail:'+id};
+        if(await existingMessage(env,inboundKey(row.id,locator.folder,locator.uidValidity,locator.uid)))return false;
+        const original=await read();if(!original?.inbox||!original.bytes.length||original.bytes.length>MAX_MAIL)return false;
+        return !(await ingestMessage(env,original.bytes,locator,{notify:false,accountId:row.id})).duplicate;
+      }});
+      await env.DB.prepare('UPDATE mailbox_accounts SET last_sync_at=?,last_sync_error=NULL WHERE id=? AND updated_at=?').bind(new Date().toISOString(),row.id,row.updated_at).run();
+      if(result.imported>0)await notifyOwner(env,'mail').catch(()=>({sent:0,failed:0,removed:0}));
+      return {...result,message:result.imported+' neue Gmail-Nachrichten übernommen.'+(result.more?' Weitere Seiten folgen beim nächsten Abruf.':'')};
+    }catch(error){
+      await env.DB.prepare('UPDATE mailbox_accounts SET last_sync_error=? WHERE id=? AND updated_at=?').bind(error instanceof AppError?error.message:'Gmail-Abruf fehlgeschlagen.',row.id,row.updated_at).run();
+      throw error instanceof AppError?error:connectionError('Gmail-Abruf',error);
+    }
+  }
   const client=new ImapFlow(imapConfig(row,password));let checked=0,imported=0,skipped=0;
   try{
     await client.connect();const lock=await client.getMailboxLock('INBOX',{readOnly:true,acquireTimeout:10000});
@@ -309,7 +330,9 @@ function messageView(row,hint){
 }
 const partner=row=>row.direction==='INBOUND'?row.from_address:String(parse(row.to_json)[0]?.address??'').toLowerCase();
 async function mailboxView(env,synthetic,params){
-  const accounts=(await env.DB.prepare('SELECT * FROM mailbox_accounts ORDER BY id').all()).results.map(publicAccount);
+  const accounts=(await env.DB.prepare(`SELECT a.*,p.ai_sort,p.receipt_scan,p.private_mode,h.account_id AS gmail_history FROM mailbox_accounts a
+    LEFT JOIN mailbox_automation_policy p ON p.account_id=a.id LEFT JOIN mailbox_gmail_history h ON h.account_id=a.id ORDER BY a.id`).all()).results.map(row=>({
+      ...publicAccount(row),gmailHistory:Boolean(row.gmail_history),aiSort:row.ai_sort!==0,receiptScan:row.receipt_scan!==0,privateMode:row.private_mode===1}));
   const account=accounts.find(item=>item.id===1)??null,query={...listQuery(params),accountId:accountIdFor(params.get('accountId'),null)};
   const page=await listMessages(env,synthetic,query),hints=await crmHints(env,synthetic,page.messages.map(partner));
   const deliveries=(await env.DB.prepare('SELECT d.* FROM mail_deliveries d JOIN mail_messages m ON m.id=d.message_id WHERE m.synthetic=? ORDER BY d.created_at DESC LIMIT 50').bind(synthetic).all()).results.map(deliveryView);
@@ -330,7 +353,12 @@ function needsRefresh(row,render){
   if(!render)return true;return Boolean(render.error)&&Date.now()-Date.parse(render.fetched_at)>REFRESH_RETRY_MS;
 }
 async function fetchOriginal(env,row){
-  const {row:account,password}=await accountCredentials(env,row.account_id);need(account.imap_verified_at,'IMAP-Verbindung zuerst prüfen.',409);const config=imapConfig(account,password);
+  const {row:account,password}=await accountCredentials(env,row.account_id);need(account.imap_verified_at,'IMAP-Verbindung zuerst prüfen.',409);
+  if(typeof password!=='string'&&isGmailLocator(row.uid_validity)){
+    const original=await gmailMessage(password.accessToken,row.uid_validity.slice(6));
+    need(original,'Die Gmail-Originalnachricht ist nicht mehr verfügbar.',404);return original.bytes;
+  }
+  const config=imapConfig(account,password);
   if(env.MAILBOX_ADAPTERS?.fetchSource)return env.MAILBOX_ADAPTERS.fetchSource(config,{folder:row.folder,uid:row.uid,uidValidity:row.uid_validity});
   const client=new ImapFlow(config);
   try{
@@ -444,6 +472,22 @@ export async function handleMailbox(env,request,isOwner){
   if(request.method==='POST'&&path===ROOT+'/intake')return response(await createMailIntake(env,await bodyJSON(request),synthetic));
   if(request.method==='POST'&&path===ROOT+'/reply-suggestion')return suggestReply(env,await bodyJSON(request),synthetic);
   if(request.method==='POST'&&path===ROOT+'/settings')return response(await saveAccount(env,await bodyJSON(request,16000)));
+  if(request.method==='POST'&&path===ROOT+'/google-disconnect'){
+    need(!synthetic,'Postfachzugang bitte im Livebereich verwalten.',409);
+    const data=await bodyJSON(request,1000),id=accountIdFor(data.accountId,null);
+    need(id&&data.confirmed===true,'Trennen bitte ausdrücklich bestätigen.',400);
+    return response(disconnectGoogleMailbox(env,id));
+  }
+  if(request.method==='POST'&&path===ROOT+'/automation'){
+    need(!synthetic,'Postfachfreigaben bitte im Livebereich ändern.',409);
+    const data=await bodyJSON(request,1000),id=accountIdFor(data.accountId,null);
+    need(id&&await findAccount(env,id),'Postfach nicht gefunden.',404);
+    need(['aiSort','receiptScan','privateMode'].every(key=>typeof data[key]==='boolean'),'Postfachfreigaben sind unvollständig.',400);
+    await env.DB.prepare(`INSERT INTO mailbox_automation_policy VALUES(?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET
+      ai_sort=excluded.ai_sort,receipt_scan=excluded.receipt_scan,private_mode=excluded.private_mode`)
+      .bind(id,Number(data.aiSort&&!data.privateMode),Number(data.receiptScan&&!data.privateMode),Number(data.privateMode)).run();
+    return response({ok:true,message:'Postfachfreigaben gespeichert.'});
+  }
   if(request.method==='POST'&&path===ROOT+'/check'){const input=await bodyJSON(request);return response(await checkMailbox(env,input.kind,input.accountId));}
   if(request.method==='POST'&&path===ROOT+'/sync'){const input=await bodyJSON(request);need(!synthetic,'Im Testbereich wird kein echtes Postfach abgerufen.',409);return response(await syncMailbox(env,{accountId:input.accountId}));}
   if(request.method==='POST'&&path===ROOT+'/send'){const input=await bodyJSON(request,400000);need(!synthetic,'Im Testbereich wird keine E-Mail versendet.',409);return response(await sendMail(env,input));}

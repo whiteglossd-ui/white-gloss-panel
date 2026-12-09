@@ -8,7 +8,9 @@ import {dotOrderHandoffMarkup,mountDotOrderHandoff} from './dot-order-handoff.js
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const MIC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
 const SPARK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>';
-export const mobileAssistantButton='<button type="button" class="ki-header-button" data-ki-mobile aria-label="KI-Assistent öffnen" aria-haspopup="dialog">'+SPARK+'</button>';
+const mountedPanels=new WeakSet();
+export const miraHeaderButtons='<button type="button" class="ki-header-button" data-ki-mobile aria-label="Mira-Chat öffnen" aria-haspopup="dialog">'+SPARK+'<span>Mira</span></button>'+
+  '<button type="button" class="ki-header-button" data-ki-live-button aria-label="Mira-Live-Gespräch starten" aria-haspopup="dialog">'+MIC+'</button>';
 const CHANNEL_LABELS={whatsapp:'WhatsApp',email:'E-Mail',portal:'Portal-Chat'};
 const MAX_RECORDING_MS=60000;
 const SPEAK_KEY='wg-ki-speak';
@@ -42,16 +44,13 @@ const readSpeak=()=>{try{return globalThis.localStorage?.getItem(SPEAK_KEY)==='1
 const writeSpeak=value=>{try{globalThis.localStorage?.setItem(SPEAK_KEY,value?'1':'0');}catch{/* Speicher gesperrt: Einstellung gilt nur bis zum Neuladen. */}};
 
 export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.fetch.bind(globalThis),getSynthetic=()=>false,getCurrentOrder=()=>'',getHandoffOrder=()=>null,registerForms=()=>{},openTask=()=>false,openMailDraft=null,openOffer=()=>{},navigate=hash=>{doc.defaultView.location.hash=hash;},toast=()=>{}}={}){
-  if(!doc?.body||doc.querySelector('.ki-fab'))return null;
+  if(!doc?.body||mountedPanels.has(doc))return null;
+  mountedPanels.add(doc);
   const win=doc.defaultView;
-  const fab=doc.createElement('button');
-  fab.type='button';fab.className='ki-fab';fab.setAttribute('aria-label','KI-Assistent öffnen');fab.setAttribute('aria-haspopup','dialog');
-  fab.innerHTML='<i class="ki-fab-icon" aria-hidden="true">'+SPARK+'</i><span>Mira</span>';
-  doc.body.append(fab);
   let dialog=null,status=null,busy=false,recorder=null,recognition=null,stopTimer=null,plan=null,state=null;
   // Jede Fensteröffnung ist eine eigene Sitzung. Antworten und Mikrofonzugriffe einer
   // geschlossenen Sitzung werden verworfen und dürfen das neue Fenster nicht verändern.
-  let session=0,attempt=null,opener=fab;
+  let session=0,attempt=null,opener=null;
   function commandId(command,synthetic){
     if(attempt?.command!==command||attempt.synthetic!==synthetic)attempt={command,synthetic,id:newRequestId()};
     return attempt.id;
@@ -182,9 +181,9 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     endConversation();liveConfig=null;resetContext();
     if(dialog?.open)dialog.close();
     dialog?.remove();dialog=null;status=null;plan=null;state=null;busy=false;session++;
-    (opener.isConnected?opener:fab).focus();
+    (opener?.isConnected?opener:doc.querySelector(opener?.matches('[data-ki-live-button]')?'[data-ki-live-button]':'[data-ki-mobile]'))?.focus();
   }
-  function open(){
+  function open(startVoice=false){
     if(dialog){dialog.querySelector('[data-ki-input]')?.focus();return;}
     scope=getSynthetic();source=displayedMessage(doc);
     dialog=doc.createElement('dialog');dialog.className='ki-dialog';dialog.setAttribute('aria-labelledby','ki-title');
@@ -286,22 +285,24 @@ ${scope?'':`<section class="ki-dot" aria-label="Dot-Aufträge und Verbindung" da
       const input=dialog.querySelector('[data-ki-input]');input.value=button.dataset.kiExample;input.focus();
       if(input.value==='Angebotsentwurf')void runCommand();
     }));
-    dialog.querySelector('[data-ki-talk]').addEventListener('click',()=>{
+    function startConversation(){
       if(talking){endConversation();resetContext();setStatus('Gespräch beendet.');return;}
       if(busy||starting||recognition||recorder)return;
       player.prime();cloudVoice=null;cloudFailed=false;liveUnavailable=false;conversation(true);
       if(startDuplex())return;
       const prompt=clarification||'Hey, ich bin Mira. Was liegt bei dir an?';
       setStatus(prompt);speak(prompt,true,true);
-    });
+    }
+    dialog.querySelector('[data-ki-talk]').addEventListener('click',startConversation);
     dialog.querySelector('[data-ki-mic]').addEventListener('click',()=>{if(live)endConversation();if(playing)cancelSpeech();else unlockSpeech();void toggleRecording();});
     dialog.showModal();
     const startFocus=win.matchMedia?.('(pointer: coarse)').matches?'#ki-title':'[data-ki-input]';
     dialog.querySelector(startFocus).focus();
+    if(startVoice)startConversation();
   }
-  fab.addEventListener('click',()=>{opener=fab;open();});
   doc.addEventListener('click',event=>{
-    const button=event.target.closest?.('[data-ki-mobile]');if(button){opener=button;open();}
+    const button=event.target.closest?.('[data-ki-mobile],[data-ki-live-button]');
+    if(button){opener=button;open(button.hasAttribute('data-ki-live-button'));}
   });
   win.addEventListener('hashchange',()=>{if(dialog&&(!busy||live))close();});
 
@@ -569,7 +570,7 @@ ${state.channel==='email'&&openMailDraft?'<button type="button" class="smallbtn"
     }
     busy=false;
   }
-  return {open,close,element:fab};
+  return {open,close};
 }
 
 // Einstellungen: Mistral-Schlüssel für die Spracherkennung.

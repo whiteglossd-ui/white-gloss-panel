@@ -176,6 +176,27 @@ test('secretary checks access, reports evidence and respects the document policy
   assert.equal(f.requests.length,0);
 });
 
+test('connection overview recognizes a refresh-only calendar and uses the newer provider check',async t=>{
+  const f=await fixture(t),{protect,setting}=await import('../src/worker.mjs');
+  f.env.GOOGLE_CLIENT_ID='mock';f.env.GOOGLE_CLIENT_SECRET='mock';
+  for(const [key,value] of Object.entries({calendarOAuth:true,calendarRefreshToken:await protect(f.env,'mock'),calendarId:'primary',calendarProvider:'Google'}))await setting(f.env,key,value);
+  const checks=[];
+  t.mock.method(globalThis,'fetch',async input=>{
+    checks.push(String(input));
+    if(String(input).endsWith('/token'))return Response.json({access_token:'mock',expires_in:3600});
+    return Response.json({error:'mock transient error'},{status:503});
+  });
+  const rows=async body=>(await (await f.call('/api/ki-assistent/connections',body)).json()).rows;
+  const calendar=list=>list.find(row=>row.label==='Kalender').state;
+  assert.equal(calendar(await rows()),'unchecked');
+  assert.equal(calendar(await rows({})),'error');
+  assert.deepEqual(checks,['https://oauth2.googleapis.com/token','https://www.googleapis.com/calendar/v3/calendars/primary']);
+  assert.equal(calendar(await rows()),'error');
+  await setting(f.env,'calendarVerified',true);
+  await setting(f.env,'calendarCheckedAt',new Date().toISOString());
+  assert.equal(calendar(await rows()),'previous');
+});
+
 test('offer preview keeps existing prices separate from a sourced, incomplete workshop calculation',async t=>{
   const f=await fixture(t);const {createOrder}=await import('../src/worker.mjs');
   const {version}=await f.env.DB.prepare('SELECT version FROM service_prices WHERE id=1').first();

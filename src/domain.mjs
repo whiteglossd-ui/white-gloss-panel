@@ -1,6 +1,8 @@
 import {normalizeAssessment} from './assessment.mjs';
 import {immediateStartNotice,priceNote} from './catalog.mjs';
 import {REMOTE_HANDOVER_VERSION,remoteHandoverText} from './handover.mjs';
+import {billedTotalCents,paidCents} from './order-billing.mjs';
+export {billedTotalCents,paidCents};
 export const STATES = ['Preise prüfen','Angebot offen','Angenommen','Termin verbindlich','In Arbeit','Erledigt','Bezahlt','Abgelehnt','Storniert','Abgelaufen'];
 const BEFORE_ACCEPT=['Preise prüfen','Angebot offen','Abgelaufen'],BEFORE_WORK=[...BEFORE_ACCEPT,'Angenommen','Termin verbindlich'];
 export const CLOSED_STATES=['Abgelehnt','Storniert','Abgelaufen'];
@@ -68,8 +70,6 @@ export function protocolValid(p,kind,assetIds) {
   return out;
 }
 export function paintSummary(values){if(!values?.length)return null;const min=Math.min(...values),max=Math.max(...values);return {min,max,average:Math.round(values.reduce((a,b)=>a+b,0)/values.length)};}
-export function paidCents(o){return (o.payments??[]).filter(p=>!p.cancelledAt).reduce((sum,p)=>sum+p.amountCents,0);}
-export function billedTotalCents(o){const invoice=o.invoice;if(invoice&&!['canceled','cancelled','void','voided'].includes(invoice.status)&&Number.isSafeInteger(invoice.totalCents)&&invoice.totalCents>=0)return invoice.totalCents;if(Number.isSafeInteger(o.invoiceDraft?.totalCents)&&o.invoiceDraft.totalCents>=0)return o.invoiceDraft.totalCents;return o.offer?.totalCents;}
 function settle(o){const total=billedTotalCents(o),paid=paidCents(o),open=(o.payments??[]).some(p=>!p.cancelledAt);if(o.status==='Erledigt'&&open&&Number.isSafeInteger(total)&&paid>=total)o.status='Bezahlt';else if(o.status==='Bezahlt'&&!o.paidManually&&!(open&&Number.isSafeInteger(total)&&paid>=total))o.status='Erledigt';}
 const history=(o,key,entry)=>{o[key]=[...(o[key]??[]),entry];};
 // Consent texts the customer actually saw are stored with the acceptance as evidence.

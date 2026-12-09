@@ -255,7 +255,7 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
     if (target.dataset.cloudPreview) {
       const key = target.dataset.cloudPreview, item = key.startsWith('a:') ? autoItems[Number(key.slice(2))] : items.get(key);
       if (!item) return;
-      try { openReceiptPreview({url:target.dataset.url, mime:item.mime, name:item.name, opener:target, sourceRoot:root}); }
+      try { openReceiptPreview({url:target.dataset.url, mime:item.mime, name:item.name, opener:target, sourceRoot:root, fullscreen:item.mime==='application/pdf'}); }
       catch (error) { status.textContent = error.message; }
       return;
     }

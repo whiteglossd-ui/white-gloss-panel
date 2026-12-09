@@ -4,7 +4,7 @@ import {PanelDatabase} from '../server/storage.mjs';
 import {digest} from '../server/auth.mjs';
 import {createApplication} from '../server/application.mjs';
 import {protect,setting} from '../src/worker.mjs';
-import {checkMailbox} from '../server/mailbox.mjs';
+import {checkMailbox,syncMailbox} from '../server/mailbox.mjs';
 import {deliverWorkflowMail} from '../server/workflow-mail.mjs';
 
 async function fixture(t){
@@ -69,4 +69,59 @@ test('two targeted Google grants bind distinct identities and only enable verifi
   }
   assert.equal((await call('/auth/mailbox/start',{email:first})).status,409);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM mailbox_accounts').get().n,2);
+});
+
+test('new Gmail account uses paginated History checkpoints, retries a failed page and stays private by default',async t=>{
+  const {call,env,db}=await fixture(t),email='qa@example.invalid',seen=[];
+  let latest='100',failDelta=true,expired=false,bootstrapPage=0;
+  const raw=id=>Buffer.from(`From: sender@example.invalid\r\nTo: ${email}\r\nSubject: Rechnung ${id}\r\nMessage-ID: <${id}@example.invalid>\r\n\r\nSynthetische E-Mail`).toString('base64url');
+  t.mock.method(globalThis,'fetch',async value=>{
+    const url=new URL(value);seen.push(url);
+    if(url.pathname==='/token')return Response.json({access_token:'access-for-tests',refresh_token:'refresh-for-tests',scope:'https://mail.google.com/'});
+    if(url.pathname.endsWith('/profile'))return Response.json({emailAddress:email,historyId:latest});
+    if(url.pathname.endsWith('/messages')){
+      assert.equal(url.searchParams.get('labelIds'),'INBOX');
+      if(expired)return Response.json({messages:[{id:'a'},{id:'b'},{id:'c'}]});
+      if(!bootstrapPage++)return Response.json({messages:[{id:'a'}],nextPageToken:'next'});
+      assert.equal(url.searchParams.get('pageToken'),'next');return Response.json({messages:[{id:'b'}]});
+    }
+    if(url.pathname.endsWith('/history')){
+      assert.equal(url.searchParams.get('startHistoryId'),'100');
+      return expired?Response.json({error:'expired'},{status:404}):Response.json({historyId:'150',history:[{messagesAdded:[{message:{id:'b'}},{message:{id:'c'}}]}]});
+    }
+    const id=url.pathname.split('/').at(-1);
+    if(id==='c'&&failDelta){failDelta=false;return new Response('',{status:503});}
+    assert.equal(url.searchParams.get('format'),'raw');return Response.json({id,raw:raw(id),labelIds:['INBOX']});
+  });
+  const start=await call('/auth/mailbox/start',{gmailHistory:true});assert.equal(start.status,200);
+  const link=new URL((await start.json()).authorizationUrl);
+  assert.equal((await call('/auth/mailbox/callback?code=fixture&state='+link.searchParams.get('state'))).status,303);
+  const account=db.prepare('SELECT * FROM mailbox_accounts').get();
+  env.MAILBOX_ADAPTERS={verifyImap:async()=>{}};
+  await checkMailbox(env,'imap',account.id);
+  const sync=()=>syncMailbox(env,{accountId:account.id});
+  const state=()=>db.prepare('SELECT history_id,bootstrap_id,page_token FROM mailbox_gmail_history').get();
+  assert.equal((await sync()).more,true);
+  assert.deepEqual({...state()},{history_id:null,bootstrap_id:'100',page_token:'next'});
+  assert.equal((await sync()).imported,1);assert.equal(state().history_id,'100');
+  await assert.rejects(sync,/HTTP 503/);assert.equal(state().history_id,'100');
+  assert.equal((await sync()).imported,1);assert.equal(state().history_id,'150');
+  assert.equal(seen.filter(url=>url.pathname.endsWith('/messages/b')).length,1);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM mail_messages').get().n,3);
+  const mailbox=await (await call('/api/mailbox?folder=all')).json();
+  assert.equal(mailbox.accounts[0].privateMode,true);assert.equal(mailbox.accounts[0].gmailHistory,true);
+  assert.equal((await call('/api/mailbox/automation?test=true',{accountId:account.id,aiSort:true,receiptScan:true,privateMode:false})).status,409);
+  assert.equal((await call('/api/mailbox/automation',{accountId:account.id,aiSort:true,receiptScan:true,privateMode:false})).status,200);
+  const enabled=await (await call('/api/mailbox')).json();assert.equal(enabled.accounts[0].receiptScan,true);
+  expired=true;latest='500';
+  db.prepare("UPDATE mailbox_gmail_history SET history_id='100'").run();
+  assert.equal((await sync()).imported,0);assert.equal(state().history_id,'500');
+  assert.equal((await call('/api/mailbox/google-disconnect',{accountId:account.id,confirmed:false})).status,400);
+  assert.equal((await call('/api/mailbox/google-disconnect',{accountId:account.id,confirmed:true})).status,200);
+  await assert.rejects(sync,/getrennt/);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM mail_messages').get().n,3);
+  const reconnect=new URL((await (await call('/auth/mailbox/start',{reconnectAccountId:account.id})).json()).authorizationUrl);
+  assert.equal(reconnect.searchParams.get('login_hint'),email);
+  assert.equal((await call('/auth/mailbox/callback?code=fixture&state='+reconnect.searchParams.get('state'))).status,303);
+  assert.equal(state().history_id,'500');
 });

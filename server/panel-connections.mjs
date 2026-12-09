@@ -27,10 +27,10 @@ async function inspect(env,live,voiceCheck){
   if(!lastProbe.has(env))lastProbe.set(env,new Map());
   const history=lastProbe.get(env);
   function add(label,section,configured,verified,error,probe,at=null,version=null){
-    const row={label,section,state:error?'error':!configured?'missing':verified?'previous':'unchecked',at};
+    const row={label,section,state:!configured?'missing':error?'error':verified?'previous':'unchecked',at};
     rows.push(row);
     const previous=history.get(label);
-    if(!live&&previous&&configured&&previous.version===version&&Date.now()-previous.at<20*60000){
+    if(!live&&previous&&configured&&previous.version===version&&previous.at>= (Date.parse(at??'')||0)&&Date.now()-previous.at<20*60000){
       row.state=previous.state;row.at=new Date(previous.at).toISOString();
     }
     if(live&&configured&&probe)jobs.push(async()=>{
@@ -44,10 +44,12 @@ async function inspect(env,live,voiceCheck){
     ['calendar','Kalender','kalender','calendarToken','calendarVerified'],['qonto','Qonto','qonto','qontoKey','qontoVerified']
   ]){
     const recent=kind==='website'?channelObservations(env).get('website'):null;
-    const row=add(label,section,!!s[key],!!s[verified],recent? !recent.ok:!!s[kind+'Error'],async()=>{
+    const configured=kind==='calendar'&&s.calendarOAuth?Boolean(s.calendarRefreshToken):Boolean(s[key]);
+    const revision=kind==='calendar'&&s.calendarOAuth?[s.calendarAccount,s.calendarId,s.calendarCheckedAt,s.calendarProvider]:[s[key],s.sender,s.qontoLogin];
+    const row=add(label,section,configured,!!s[verified],recent? !recent.ok:!!s[kind+'Error'],async()=>{
       const token=kind==='calendar'&&s.calendarOAuth?await calendarAccessToken(env,Date.now(),{diagnostic:true}):null;
       await checkProvider(env,kind,{diagnostic:true,token});
-    },recent?.at??s[kind+'CheckedAt']??null,JSON.stringify([s[key],s.sender,s.qontoLogin,s.calendarId]));
+    },recent?.at??s[kind+'CheckedAt']??null,JSON.stringify(revision));
     if(recent?.ok&&Date.now()-Date.parse(recent.at)<60000)row.state='ok';
   }
   if(!accounts.results.length)add('Postfach','postfach',false);
@@ -64,7 +66,7 @@ async function inspect(env,live,voiceCheck){
   add('KI','ki',assistant?.configured,assistant?.verified_at,assistant?.last_error,()=>checkAssistant(env,{diagnostic:true}),assistant?.verified_at,assistant?.updated_at);
   add('Sprache','sprache',voice?.configured,voice?.verified_at,voice?.last_error,voiceCheck,voice?.verified_at,voice?.updated_at);
   add('Hermes','hermes',env.PANEL_AGENT_ENABLED==='true'&&!!env.HERMES_AGENT_API_KEY,!!hermes?.at,false,null,hermes?.at?new Date(hermes.at).toISOString():null);
-  rows.push({label:'Nachrichten',section:null,state:chat?'ok':'error',at:new Date().toISOString()});
+  rows.push({label:'Nachrichten',section:null,state:chat?'ok':'unchecked',at:new Date().toISOString()});
   // Begrenzte gleichzeitige Verbindungen, auch bei mehreren Postfächern.
   async function next(){for(let job;(job=jobs.shift());)await job();}
   await Promise.all([next(),next(),next()]);
