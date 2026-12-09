@@ -88,7 +88,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     try{
       setStatus('Mira verbindet …');
       const provider=liveConfig||call('ki-assistent').then(data=>data.ai?.live).catch(()=>null);
-      live=startLiveVoice(win,{provider,currentContext:()=>({orderId:getCurrentOrder()||'',synthetic:getSynthetic()}),
+      live=startLiveVoice(win,{provider,currentContext:()=>({orderId:getCurrentOrder()||'',synthetic:getSynthetic(),panelSpeech:dialog?.querySelector('[data-mira-speak-panel]')?.checked===true}),
         ready(name){if(valid()){setMic(false,'Diktieren');setStatus('Mira hört zu · '+({gemini:'Gemini',openai:'OpenAI',xai:'Grok'}[name]||'Live'));}},
         listening(){if(valid())setStatus('Ich höre zu …');},
         speaking(){if(valid())setStatus('Mira spricht …');},
@@ -99,7 +99,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
           summary.textContent=message.summary;confirm.type='button';confirm.className='primary';confirm.textContent='Jetzt freigeben';
           root.dataset.nativeApproval=message.id;
           confirm.addEventListener('click',()=>{if(valid()&&Date.now()<message.expiresAt){confirm.disabled=true;live?.confirm(message.id);}});
-          root.replaceChildren(summary);appendApprovalDetails(root,message.details);root.append(confirm);setStatus('Wartet auf OK.');
+          root.replaceChildren(summary);appendApprovalDetails(root,message.details);root.append(confirm,' ',undoButton(message.id,root,()=>{delete root.dataset.nativeApproval;endConversation();setStatus('Freigabe zurückgenommen.');}));setStatus('Wartet auf OK.');
         },
         approvalDone(id){
           if(!valid())return;
@@ -305,7 +305,7 @@ ${miraAttachmentsMarkup(activeOrder)}
       const list=doc.createElement('ul');
       for(const entry of data.actions??[]){
         const row=doc.createElement('li');
-        row.textContent=[entry.number,({'invoice.draft.addLine':'Zusatzposition im Rechnungsentwurf','invoice.supplement.issue':'Nachtragsrechnung ausgestellt','task.setDone':'Aufgabenstatus geändert','workshop.protocol.update':'Werkstattentwurf ergänzt','order.setStatus':'Arbeitsschritt geändert','mail.message.organize':'E-Mail einsortiert','cloud.file.organize':'Cloud-Datei organisiert'})[entry.tool]??entry.tool].filter(Boolean).join(' · ')+' · '+new Date(entry.createdAt).toLocaleString('de-DE',{timeZone:'Europe/Berlin'})+(entry.undoneAt?' · rückgängig gemacht':entry.irreversible?' · nicht rückgängig machbar':'')+' ';
+        row.textContent=[entry.number,entry.state==='pending'?'Vorbereitete Freigabe':null,({'invoice.draft.addLine':'Zusatzposition im Rechnungsentwurf','invoice.supplement.issue':'Nachtragsrechnung','invoice.regular.issue':'Rechnung','calendar.appointment.save':'Kalendertermin','task.setDone':'Aufgabenstatus geändert','workshop.protocol.update':'Werkstattentwurf ergänzt','order.setStatus':'Arbeitsschritt geändert','mail.message.organize':'E-Mail einsortiert','cloud.file.organize':'Cloud-Datei organisiert'})[entry.tool]??entry.tool].filter(Boolean).join(' · ')+' · '+new Date(entry.createdAt).toLocaleString('de-DE',{timeZone:'Europe/Berlin'})+(entry.undoneAt?' · rückgängig gemacht':entry.irreversible?' · nicht rückgängig machbar':'')+' ';
         if(entry.reversible)row.append(undoButton(entry.id,row,()=>loadActionLog(log)));
         list.append(row);
       }
@@ -482,7 +482,7 @@ ${miraAttachmentsMarkup(activeOrder)}
           setStatus('Wartet auf OK. Sage nur „Ja“ für: '+plan.reply);
           void toggleRecording();
         });
-        area.replaceChildren(summary);appendApprovalDetails(area,result.approval.details);area.append(approve,' ',say);return;
+        area.replaceChildren(summary);appendApprovalDetails(area,result.approval.details);area.append(approve,' ',say,' ',undoButton(result.approval.id,area));return;
       }
       if(plan.action==='tool_summary'){
         setStatus(plan.reply);

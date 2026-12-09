@@ -374,7 +374,7 @@ export async function handleKiAssistent(env,request,isOwner){
       if(preview){
         need(!await limited(env,'mira-approval-preview',Date.now(),30),'Zu viele Freigaben vorbereitet.',429);
         const approval=await stageMiraApproval(env,sessionHash(request),synthetic,preview.tool,preview.input);
-        return response({ok:true,local:true,plan:{action:'approval',reply:preview.summary,question:''},approval:{...approval,tool:preview.tool,details:preview.details??[]},candidates:[],notice:''});
+        return response({ok:true,local:true,plan:{action:'approval',reply:preview.summary,question:''},approval:{...approval,tool:preview.tool,details:'details' in preview?preview.details:[]},candidates:[],notice:''});
       }
     }
     return response(await planCommand(env,input,synthetic));
@@ -412,11 +412,11 @@ export async function handleKiAssistent(env,request,isOwner){
     need(typeof input.tool==='string'&&Object.keys(input).every(key=>key==='tool'||key==='input'),'Ungültige Mira-Toolanfrage.');
     return response(await runMiraObjectTool(env,input.tool,input.input,{role:'owner',synthetic}));
   }
-  if(request.method==='GET'&&path===ROOT+'/actions')return response(await miraAuditList(env,synthetic));
+  if(request.method==='GET'&&path===ROOT+'/actions')return response(await miraAuditList(env,synthetic,sessionHash(request)));
   if(request.method==='POST'&&path===ROOT+'/actions/undo'){
     const input=await bodyJSON(request,250);
     need(Object.keys(input).every(key=>key==='id'||key==='confirmed')&&input.confirmed===true,'Bitte Rückgängig ausdrücklich bestätigen.');
-    return response(await undoMiraAction(env,input.id,synthetic));
+    return response(await undoMiraAction(env,input.id,synthetic,sessionHash(request)));
   }
   if(request.method==='POST'&&path===ROOT+'/invoice-draft-line'){
     const input=await bodyJSON(request,2500);

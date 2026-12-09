@@ -549,3 +549,38 @@ test('Mira calendar previews are inert, use session-bound click and voice, and r
   assert.equal(commands.filter(event=>event.type==='approval').length,1);
   assert.equal(f.requests.length,0);
 });
+
+test('native read-only summaries do not leave the active session or disclose raw records',async t=>{
+  const f=await fixture(t),{createNativeApprovals}=await import('../server/ai/native-approval.mjs');
+  const notify=()=>assert.fail('read-only summaries do not create an approval');
+  const voice=createNativeApprovals(f.env,{session:'1'.repeat(64),valid:()=>true,notify});
+  t.after(()=>voice.close());
+  const context={orderId:'',synthetic:true};
+  const text='Kalender prüfen: 2090-10-17';
+  assert.match((await voice.propose(text,context)).reply,/freigeben/);
+  const approved={...context,panelSpeech:true};
+  assert.match((await voice.propose(text,approved)).reply,/0 Termine im Panel/);
+  assert.equal(voice.hasPending(),false);
+  assert.deepEqual(f.requests,[]);
+});
+
+test('undo revokes the exact staged draft approval without affecting another session or a completed write',async t=>{
+  const f=await fixture(t),{createOrder,getOrder}=await import('../src/worker.mjs');
+  const order=await createOrder(f.env,{name:'Mira Undo Termin'},true);
+  const scope='?test=true',root='/api/ki-assistent';
+  const stage=()=>f.call(root+'/plan'+scope,{text:'Termin buchen: 2090-10-17 11:00, 60 Minuten',orderId:order.id,confirmed:true});
+  const first=(await (await stage()).json()).approval.id;
+  const second=(await (await stage()).json()).approval.id;
+  assert.ok((await (await f.call(root+'/actions'+scope)).json()).actions.some(entry=>entry.id===first&&entry.reversible));
+  assert.equal((await f.call(root+'/actions/undo'+scope,{id:first,confirmed:true},{role:'customer'})).status,403);
+  const {undoStagedMiraApproval}=await import('../server/ai/approvals.mjs');
+  assert.equal(await undoStagedMiraApproval(f.env,'1'.repeat(64),true,first),null);
+  const undo=id=>f.call(root+'/actions/undo'+scope,{id,confirmed:true});
+  const confirm=id=>f.call(root+'/confirm'+scope,{id,confirmed:true});
+  assert.equal((await undo(first)).status,200);
+  assert.equal((await (await undo(first)).json()).alreadyUndone,true);
+  assert.equal((await confirm(first)).status,409);
+  assert.equal((await getOrder(f.env,order.id)).appointment,undefined);
+  assert.equal((await confirm(second)).status,200);
+  assert.equal((await undo(second)).status,409);
+});

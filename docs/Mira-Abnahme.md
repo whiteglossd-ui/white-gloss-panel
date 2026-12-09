@@ -15,7 +15,7 @@ Entwurfs-PR #67 bleibt vor dem Produktionsgate. Grüne Tests ersetzen die noch f
 
 - [x] Versionsgeprüftes Undo für Mira-Rechnungspositionen, ausgewählte Arbeitsschritte, interne Protokollnotizen und einzelne Checklistenpunkte sowie Aufgabenstatus.
 - [x] Undo für Archivierung und Rückführung von E-Mails sowie für Umbenennen und Verschieben eigener Cloud-Dateien. Die Änderungen werden an den konkreten Datensatz gebunden. Ein neuer Bearbeitungsstand darf nicht überschrieben werden.
-- [x] Über die Mira-Freigabewarteschlange übergebene Nachrichten und ausgestellte Nachträge sind im Aktionslog nicht rückgängig machbar.
+- [x] Vorbereitete Freigaben lassen sich bis zur Ausführung in der eigenen Sitzung verwerfen. Ein konkurrierendes Bestätigen und Verwerfen kann nicht gleichzeitig gewinnen. Bereits übergebene Nachrichten und ausgestellte Rechnungen oder Nachträge sind im Aktionslog nicht rückgängig machbar.
 - [ ] Undo ist noch nicht für die Erstellung und Pflege sämtlicher Aufgaben, Smart-Tab-Korrekturen und alle Entwurfsarten vorhanden.
 
 ## Multimodal
@@ -25,7 +25,7 @@ Entwurfs-PR #67 bleibt vor dem Produktionsgate. Grüne Tests ersetzen die noch f
 - [x] Bestehende Cloud-PDFs mit eindeutiger expliziter Behördenfrist können per Mira in Behördenpost abgelegt werden. Eine deduplizierte Tagesaufgabe übernimmt das erkannte Datum. Mehrdeutige oder relative Fristen werden nicht übernommen.
 - [x] Neue WhatsApp-Sprachnotizen können nach gesonderter Freigabe im Hintergrund transkribiert werden. Der Auszug erscheint bei der Nachricht. Ein Auftrag wird nur bei eindeutiger Verknüpfung über den vorhandenen Kundendatensatz zugeordnet.
 - [x] Fahrzeugschein Teil I als Foto oder PDF mit Vorschau und ausdrücklicher Übernahme in die verknüpfte Fahrzeugakte. Ein fehlendes Fahrzeug kann am geöffneten Auftrag angelegt werden. Eine geänderte Zuordnung oder FIN blockiert die Übernahme.
-- [x] Keine Browser-Gerätestimme im Mira-Panel. Wo keine native Sitzung aktiv ist, nutzt Mira die eingestellte Stimme desselben KI-Anbieters, sofern dieser TTS unterstützt. Panel-Antworten gehen dabei nur nach Freigabe des Antworttexts an den Anbieter. Ohne Freigabe oder bei einem Fehler bleibt die Antwort sichtbar.
+- [x] Keine Browser-Gerätestimme im Mira-Panel. Freigegebene Trefferzahlen, Kalender- und Monatszusammenfassungen können in der laufenden nativen Verbindung vorgelesen werden. Wo keine native Sitzung aktiv ist, nutzt Mira die eingestellte Stimme desselben KI-Anbieters, sofern dieser TTS unterstützt. Panel-Antworten gehen dabei nur nach Freigabe des Antworttexts an den Anbieter. Ohne Freigabe oder bei einem Fehler bleibt die Antwort sichtbar.
 - [ ] Automatische Klassifikation aller Formen von Behördenpost sowie durchgehend dieselbe native Verbindung in allen Gesprächsfällen und autorisierter Live-Test beim Anbieter sind offen.
 
 Solange ein vereinbarter Punkt offen ist, weder PR #67 mergen noch Hostinger-Backup, Release oder Rollback auslösen.

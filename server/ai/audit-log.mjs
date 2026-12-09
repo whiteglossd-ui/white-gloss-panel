@@ -1,3 +1,4 @@
+import {undoStagedMiraApproval} from './approvals.mjs';
 import {miraObjectSchema} from './object-audit.mjs';
 import {need} from '../../src/domain.mjs';
 import {getOrder} from '../../src/worker.mjs';
@@ -23,7 +24,7 @@ export function invoiceDraftAudit(env,current,updated,operation,at){
     .bind(operation.id,current.id,Number(current.synthetic),current.version+1,before,hash(updated.invoiceDraft),at);
 }
 
-export async function miraAuditList(env,synthetic){
+export async function miraAuditList(env,synthetic,session=null){
   const {results}=await env.DB.prepare(`SELECT a.id,a.tool,a.order_id AS orderId,o.wg AS number,a.created_at AS createdAt,a.undone_at AS undoneAt,
     CASE WHEN a.undone_at IS NULL AND o.version=a.resulting_version THEN 1 ELSE 0 END AS reversible
     FROM mira_action_log a JOIN orders o ON o.id=a.order_id AND o.synthetic=a.synthetic
@@ -39,14 +40,21 @@ export async function miraAuditList(env,synthetic){
        WHEN a.tool='task.setDone' THEN EXISTS(SELECT 1 FROM mail_tasks t WHERE t.id=a.target AND t.synthetic=a.synthetic AND t.updated_at=json_extract(a.after_state,'$.updated_at'))
        ELSE 0 END) THEN 1 ELSE 0 END AS reversible
     FROM mira_object_actions a WHERE a.synthetic=? ORDER BY a.created_at DESC LIMIT 50`).bind(Number(synthetic)).all()).results;
-  const approvals=(await env.DB.prepare(`SELECT id,tool,datetime(expires_at/1000-300,'unixepoch') as createdAt,0 AS reversible,1 AS irreversible
-    FROM mira_approvals WHERE synthetic=? AND state='done' ORDER BY expires_at DESC LIMIT 50`).bind(Number(synthetic)).all()).results;
+  const approvals=(await env.DB.prepare(`SELECT id,tool,datetime(expires_at/1000-300,'unixepoch') as createdAt,
+    CASE WHEN state='pending' AND canceled_at IS NULL AND expires_at>? THEN 1 ELSE 0 END AS reversible,
+    CASE WHEN state='done' THEN 1 ELSE 0 END AS irreversible, canceled_at AS undoneAt, state
+    FROM mira_approvals WHERE synthetic=? AND (state='done' OR (session_hash=? AND state='pending' AND (canceled_at IS NOT NULL OR expires_at>?)))
+    ORDER BY expires_at DESC LIMIT 50`).bind(Date.now(),Number(synthetic),session,Date.now()).all()).results;
   return {actions:[...results,...objects,...approvals].sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt)).slice(0,50)
     .map(row=>({...row,reversible:row.reversible===1}))};
 }
 
-export async function undoMiraAction(env,id,synthetic){
+export async function undoMiraAction(env,id,synthetic,session=null){
   need(typeof id==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id),'Ungültige Mira-Aktion.');
+  if(session){
+    const approval=await undoStagedMiraApproval(env,session,synthetic,id);
+    if(approval)return approval;
+  }
   const entry=await env.DB.prepare('SELECT * FROM mira_object_actions WHERE id=? AND synthetic=?').bind(id,Number(synthetic)).first();
   if(!entry){
     const orderEntry=await env.DB.prepare("SELECT * FROM mira_action_log WHERE id=? AND synthetic=? AND tool IN ('order.setStatus','workshop.protocol.update')").bind(id,Number(synthetic)).first();

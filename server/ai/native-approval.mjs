@@ -1,5 +1,5 @@
 import {stageMiraApproval,confirmMiraApproval,cancelMiraApproval} from './approvals.mjs';
-import {previewMiraNativeAction} from './orchestrator.mjs';
+import {nativePanelSummary,previewMiraNativeAction} from './orchestrator.mjs';
 
 const affirmative=/^ja(?:\s*,?\s*mach das)?[.!]?$/iu;
 const negative=/^(?:nein|stopp|abbrechen)[.!]?$/iu;
@@ -38,7 +38,11 @@ export function createNativeApprovals(env,{session,valid,notify,now=Date.now,pre
       busy=true;
       try{
         const result=await preview(env,transcript,context.orderId,context.synthetic);
-        if(!result||closed||version!==generation)return null;
+        if(closed||version!==generation)return null;
+        if(!result){
+          const summary=await nativePanelSummary(env,transcript,context);
+          return closed||version!==generation?null:summary;
+        }
         const tool=result.tool??'invoice.supplement.issue';
         const staged=await stageMiraApproval(env,session,context.synthetic,tool,result.input);
         if(closed||version!==generation){await cancelMiraApproval(env,session,context.synthetic,staged.id);return null;}

@@ -99,3 +99,11 @@ export async function previewMiraApproval(env,command,orderId,synthetic){
   const invoice=await (await import('./invoice-issue.mjs')).previewMiraInvoice(env,command,orderId,synthetic);
   return invoice??await (await import('./calendar.mjs')).previewMiraCalendar(env,command,orderId,synthetic);
 }
+
+// Read-only summaries. Do not send search results, original records or attachment contents.
+export async function nativePanelSummary(env,command,context){
+  if(!/^(?:(?:Postfach|Cloud|WhatsApp) durchsuchen:\s*.{2,160}|Kalender prüfen: 20\d{2}-\d{2}-\d{2}|Monatsabschluss 20\d{2}-\d{2}[.!]?)$/iu.test(command))return null;
+  if(!context.panelSpeech)return {reply:'Für diese Panel-Auskunft kannst du im Mira-Fenster die Sprachausgabe von Panel-Antworten freigeben.'};
+  const result=await localMiraPlan(env,command,context.orderId,context.synthetic);
+  return result?.plan.action==='tool_summary'?{reply:result.plan.reply}:null;
+}

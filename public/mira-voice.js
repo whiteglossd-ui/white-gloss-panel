@@ -12,7 +12,7 @@ export function startLiveVoice(win,{provider,ready,listening,speaking,caption,co
   function updateContext(){
     const current=currentContext?.()??panelContext;
     if(!current)return;
-    const value=JSON.stringify({type:'context',orderId:current.orderId,synthetic:current.synthetic});
+    const value=JSON.stringify({type:'context',orderId:current.orderId,synthetic:current.synthetic,panelSpeech:current.panelSpeech===true});
     if(value!==sentContext){socket.send(value);sentContext=value;}
   }
   const playing=new Set();

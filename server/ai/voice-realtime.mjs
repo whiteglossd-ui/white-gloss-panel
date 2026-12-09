@@ -26,7 +26,7 @@ export async function voiceAccess(env,incoming){
 }
 
 export function relayVoice(client,upstream,provider,setup,valid,lookup=null,approvalAccess=null){
-  let context={orderId:'',synthetic:false};
+  let context={orderId:'',synthetic:false,panelSpeech:false};
   let closed=false,ready=false,checking=false,deadline,expiry,authorization;
   const close=()=>{
     if(closed)return;
@@ -77,10 +77,11 @@ export function relayVoice(client,upstream,provider,setup,valid,lookup=null,appr
       try{
         const message=JSON.parse(pcm.toString());
         if(message?.type==='context'&&lookup){
-          if(!Object.keys(message).every(key=>['type','orderId','synthetic'].includes(key))||typeof message.synthetic!=='boolean'||typeof message.orderId!=='string'||
+          if(!Object.keys(message).every(key=>['type','orderId','synthetic','panelSpeech'].includes(key))||typeof message.synthetic!=='boolean'||typeof message.orderId!=='string'||
+            (message.panelSpeech!==undefined&&typeof message.panelSpeech!=='boolean')||
             message.orderId&&!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(message.orderId)){close();return;}
-          if(context.orderId!==message.orderId||context.synthetic!==message.synthetic)native?.contextChanged();
-          context={orderId:message.orderId,synthetic:message.synthetic};
+          if(context.orderId!==message.orderId||context.synthetic!==message.synthetic||context.panelSpeech!==(message.panelSpeech===true))native?.contextChanged();
+          context={orderId:message.orderId,synthetic:message.synthetic,panelSpeech:message.panelSpeech===true};
         }else if(message?.type==='approval-click'&&native){
           if(Object.keys(message).length!==2||typeof message.id!=='string'){close();return;}
           void native.click(message.id,{...context}).then(result=>{

@@ -6,7 +6,9 @@ export async function miraApprovalSchema(env){
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS mira_approvals(
     id TEXT PRIMARY KEY, session_hash TEXT NOT NULL, synthetic INTEGER NOT NULL CHECK(synthetic IN (0,1)),
     tool TEXT NOT NULL, input TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','running','done','review')),
-    expires_at INTEGER NOT NULL, result TEXT)`).run();
+    expires_at INTEGER NOT NULL, result TEXT, canceled_at TEXT)`).run();
+  const columns=(await env.DB.prepare('PRAGMA table_info(mira_approvals)').all()).results;
+  if(!columns.some(column=>column.name==='canceled_at'))await env.DB.prepare('ALTER TABLE mira_approvals ADD COLUMN canceled_at TEXT').run();
   await env.DB.prepare('CREATE INDEX IF NOT EXISTS mira_approval_expiry ON mira_approvals(expires_at)').run();
 }
 
@@ -17,7 +19,7 @@ export async function stageMiraApproval(env,session,synthetic,tool,input){
   const id=randomUUID(),expiresAt=Date.now()+5*60000;
   await env.DB.prepare("DELETE FROM mira_approvals WHERE expires_at<? AND state IN ('pending','done')")
     .bind(Date.now()-86400000).run();
-  await env.DB.prepare("INSERT INTO mira_approvals VALUES(?,?,?,?,?,'pending',?,NULL)")
+  await env.DB.prepare("INSERT INTO mira_approvals(id,session_hash,synthetic,tool,input,state,expires_at) VALUES(?,?,?,?,?,'pending',?)")
     .bind(id,session,Number(synthetic),tool,JSON.stringify({...input,requestId:id}),expiresAt).run();
   return {id,expiresAt};
 }
@@ -27,8 +29,8 @@ export async function confirmMiraApproval(env,session,synthetic,id){
   const row=await env.DB.prepare('SELECT * FROM mira_approvals WHERE id=? AND session_hash=? AND synthetic=?').bind(id,session,Number(synthetic)).first();
   need(row,'Mira-Freigabe nicht gefunden.',404);
   if(row.state==='done')return JSON.parse(row.result);
-  need(row.state==='pending'&&row.expires_at>Date.now(),'Mira-Freigabe ist abgelaufen, läuft bereits oder muss manuell abgeglichen werden.',409);
-  const claimed=await env.DB.prepare("UPDATE mira_approvals SET state='running' WHERE id=? AND state='pending' AND expires_at>?")
+  need(row.state==='pending'&&!row.canceled_at&&row.expires_at>Date.now(),'Mira-Freigabe ist abgelaufen, läuft bereits oder muss manuell abgeglichen werden.',409);
+  const claimed=await env.DB.prepare("UPDATE mira_approvals SET state='running' WHERE id=? AND state='pending' AND canceled_at IS NULL AND expires_at>?")
     .bind(id,Date.now()).run();
   need(claimed.meta.changes>0,'Mira-Freigabe wurde bereits verarbeitet.',409);
   try{
@@ -43,6 +45,18 @@ export async function confirmMiraApproval(env,session,synthetic,id){
 }
 
 export async function cancelMiraApproval(env,session,synthetic,id){
-  await env.DB.prepare("DELETE FROM mira_approvals WHERE id=? AND session_hash=? AND synthetic=? AND state='pending'")
+  await env.DB.prepare("DELETE FROM mira_approvals WHERE id=? AND session_hash=? AND synthetic=? AND state='pending' AND canceled_at IS NULL")
     .bind(id,session,Number(synthetic)).run();
+}
+
+export async function undoStagedMiraApproval(env,session,synthetic,id){
+  const row=await env.DB.prepare('SELECT state,expires_at,canceled_at FROM mira_approvals WHERE id=? AND session_hash=? AND synthetic=?')
+    .bind(id,session,Number(synthetic)).first();
+  if(!row)return null;
+  if(row.canceled_at)return {ok:true,alreadyUndone:true};
+  const changed=await env.DB.prepare(`UPDATE mira_approvals SET canceled_at=?,input='{}'
+    WHERE id=? AND session_hash=? AND synthetic=? AND state='pending' AND canceled_at IS NULL AND expires_at>?`)
+    .bind(new Date().toISOString(),id,session,Number(synthetic),Date.now()).run();
+  need(changed.meta.changes===1,'Diese Freigabe wurde bereits ausgeführt oder ist abgelaufen.',409);
+  return {ok:true};
 }
