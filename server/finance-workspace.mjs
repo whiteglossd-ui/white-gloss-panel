@@ -147,7 +147,7 @@ export async function handleFinanceWorkspace(env,request,isOwner){
       need(input.documentId===undefined||/^[a-f0-9-]{36}$/i.test(input.documentId),'Beleg nicht gefunden.');
       need(input.ignore!==true||Boolean(input.documentId),'Bitte den Beleg zum Ignorieren auswählen.');
       const triage=await triageReceipts(env,{scope,documentId:input.documentId,ignore:input.ignore===true,authorityConfirmed:input.authorityConfirmed===true,limit:30});
-      if(!scope&&!input.documentId)await reviewPendingReceipts(env,{limit:4});
+      if(!scope&&!input.documentId)await reviewPendingReceipts(env,{limit:4,retryLegacy:true});
       return reply(triage);
     }
     if(path==='receipt-decision'&&!scope)return reply(await receiptDecision(env,input));

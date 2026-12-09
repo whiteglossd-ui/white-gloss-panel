@@ -177,6 +177,10 @@ test('Gemini receipt triage spans regular and Gmail accounts with individual pol
  assert.equal((await reviewPendingReceipts(f.env)).reviewed,1);
  assert.equal(calls.length,2);
  assert.ok(calls.every(([provider,payload])=>provider==='gemini'&&payload.input[0].content.some(part=>part.type==='input_file')));
+ await f.env.DB.prepare("UPDATE accounting_ai_reviews SET status='REVIEW', model='legacy' WHERE document_id=?").bind(docs[0].id).run();
+ assert.equal((await reviewPendingReceipts(f.env,{limit:4,retryLegacy:true})).reviewed,1);
+ assert.equal((await reviewPendingReceipts(f.env,{limit:4,retryLegacy:true})).reviewed,0);
+ assert.equal(calls.length,2,'already analysed bytes reuse the SHA-256 cache');
  assert.equal((await (await f.call('/api/finance/receipt-status')).json()).mailboxes,2);
 });
 

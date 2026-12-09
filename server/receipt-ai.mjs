@@ -54,14 +54,16 @@ function recipientChecked(result){
   const incomingInvoice=Boolean(recipient&&((' '+recipient+' ').includes(' '+own+' ')||(recipient.length>=8&&(' '+own+' ').includes(' '+recipient+' '))));
   return incomingInvoice?{...result,incomingInvoice}:{...result,incomingInvoice,ready:false,warnings:[...result.warnings,'Rechnungsempfänger prüfen.']};
 }
-export async function reviewPendingReceipts(env,{limit=2,documentId=null}={}){
+export async function reviewPendingReceipts(env,{limit=2,documentId=null,retryLegacy=false}={}){
  const expired=new Date(Date.now()-24*3600000).toISOString();
- const retry=`(ai.status IN ('FAILED','PENDING') AND ai.attempted_at<? OR ai.status='READY' AND json_type(ai.result_json,'$.currency') IS NULL OR ai.status IN ('FAILED','REVIEW') AND ? IS NOT NULL)`;
+ const retry=`(ai.status IN ('FAILED','PENDING') AND ai.attempted_at<? OR ai.status='READY' AND json_type(ai.result_json,'$.currency') IS NULL OR ai.status IN ('FAILED','REVIEW') AND ? IS NOT NULL
+   OR ai.status='REVIEW' AND ?=1 AND COALESCE(ai.model,'') NOT IN (?,'structured-invoice','authority-local','prefilter','vendor-rule'))`;
+ const policy=[expired,documentId,Number(retryLegacy),GEMINI_FLASH];
  const rows=(await env.DB.prepare(`SELECT d.*,ai.status previous_status,ai.result_json previous_result,ai.model previous_model
    FROM accounting_documents d LEFT JOIN accounting_ai_reviews ai ON ai.document_id=d.id
    WHERE d.synthetic=0 AND ${ACCOUNTING_DOCUMENT_VISIBLE} AND ${permitsReceiptAutomation}
     AND (? IS NULL OR d.id=?) AND (ai.document_id IS NULL OR ${retry})
-   ORDER BY d.received_at DESC LIMIT ?`).bind(documentId,documentId,expired,documentId,Math.min(5,Math.max(1,limit))).all()).results;
+   ORDER BY d.received_at DESC LIMIT ?`).bind(documentId,documentId,...policy,Math.min(5,Math.max(1,limit))).all()).results;
  let reviewed=0,failed=0,skipped=0;
  const jobs=new Map();
  let configPromise;
@@ -97,7 +99,7 @@ export async function reviewPendingReceipts(env,{limit=2,documentId=null}={}){
    const at=new Date().toISOString();
    const claim=await env.DB.prepare(`INSERT INTO accounting_ai_reviews(document_id,status,attempted_at) VALUES(?,'PENDING',?)
      ON CONFLICT(document_id) DO UPDATE SET status='PENDING',attempted_at=excluded.attempted_at
-     WHERE ${retry.replaceAll('ai.','accounting_ai_reviews.')}`).bind(doc.id,at,expired,documentId).run();
+     WHERE ${retry.replaceAll('ai.','accounting_ai_reviews.')}`).bind(doc.id,at,...policy).run();
    if(!claim.meta.changes){skipped++;return;}
    try{
      if(!jobs.has(doc.sha256))jobs.set(doc.sha256,analyze(doc));
