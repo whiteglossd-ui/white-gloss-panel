@@ -268,7 +268,7 @@ export async function autoLinkBankDocuments(env,config,candidates){
   let linked=0;
   for(const {row,matches} of candidates){if(matches.length!==1||exceptions.has(matches[0].id)||!verifiedBankDocumentMatch(row,matches[0]))continue;
     const provider=JSON.parse(row.raw_json);
-    if(provider.attachment_ids?.length||provider.attachments?.length)continue;
+    if(provider.attachment_required===false||provider.attachment_ids?.length||provider.attachments?.length)continue;
     const doc=matches[0];if(!qontoAttachmentMime(doc.mime))continue;
     const at=new Date().toISOString(),id=randomUUID(),jobId=randomUUID();
     const result=await env.DB.batch([

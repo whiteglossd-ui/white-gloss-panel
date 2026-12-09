@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {randomBytes,randomUUID} from 'node:crypto';
+import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {PDFDocument} from 'pdf-lib';
 import {browserFixture,origin,owner} from './harness.mjs';
 import {digest} from '../server/auth.mjs';
 import {ingestMessage} from '../server/mailbox.mjs';
 import {classifyPendingMail} from '../server/mail-ai.mjs';
+import {prepareSupplierDrafts} from '../server/supplier-drafts.mjs';
+import {protect,setting} from '../src/worker.mjs';
 
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jz1sAAAAASUVORK5CYII=','base64');
 
@@ -135,5 +137,40 @@ test('finalized invoice opens a separate supplement and a protected correction',
   await correction.getByLabel('Ursprüngliche Rechnungsnummer bestätigen').waitFor();
   assert.match(await correction.textContent(),/Original bleibt erhalten/);
   assert.equal(f.requests.filter(r=>r.path.startsWith('/api/order-invoices/')&&r.method==='POST').length,0);
+  assert.deepEqual(f.errors,[]);
+});
+
+test('operator can find a missing bank receipt and inspect a supplier draft before approval',async t=>{
+  const f=await browserFixture(t),p=f.page;p.setDefaultTimeout(10000);
+  const iban='DE89370400440532013000',org=randomUUID(),id=randomUUID(),amount=14900;
+  const at=new Date().toISOString(),day=at.slice(0,10),due=new Date(Date.now()+7*86400000).toISOString().slice(0,10);
+  f.env.QONTO_SUPPLIER_INTAKE_ENABLED='true';
+  for(const [key,value] of Object.entries({qontoLogin:'synthetic-login',qontoKey:await protect(f.env,'synthetic-key'),
+    qontoVerified:true,qontoOrganizationId:org,qontoAccounts:[{iban,name:'Hauptkonto',main:true}]}))await setting(f.env,key,value);
+  await f.env.DB.prepare(`INSERT INTO accounting_bank_revisions(organization_id,account_iban,provider_id,sha256,status,side,
+    amount_minor,currency,label,reference,settled_at,provider_updated_at,raw_json,received_at)
+    VALUES(?,?,?,'bank-fixture','completed','debit',?,'EUR','Reinigungsfirma','B-149',?,?,'{}',?)`)
+    .bind(org,iban,randomUUID(),amount,at,at,at).run();
+  const pdf=await PDFDocument.create();pdf.addPage().drawText('Beleg der Reinigungsfirma');
+  const bytes=await pdf.save(),sha=createHash('sha256').update(bytes).digest('hex');
+  await f.env.BUCKET.put(id,bytes,{httpMetadata:{contentType:'application/pdf'}});
+  await f.env.DB.prepare(`INSERT INTO cloud_files(id,synthetic,folder_id,name,mime,size,sha256,created_at,updated_at)
+    VALUES(?,0,'belege','Reinigungsfirma 149,00 Rechnung.pdf','application/pdf',?,?,?,?)`).bind(id,bytes.length,sha,at,at).run();
+  await p.goto(origin+'/#finance-review');
+  await p.getByRole('button',{name:'Belege suchen',exact:true}).click();
+  await p.getByText('1 Dateien geprüft, 1 Kandidaten zur Belegprüfung hinzugefügt.',{exact:true}).waitFor();
+  const doc=(await f.env.DB.prepare('SELECT document_id FROM receipt_hunter_imports WHERE source_id=?').bind(id).first()).document_id;
+  // This separately reviewed invoice has no confirmed debit and needs operator approval.
+  const data={kind:'invoice',ready:true,currency:'EUR',confidence:.99,invoiceNumber:'INV-4711',partner:'Reinigungsfirma',
+    amountMinor:23900,iban,dueDate:due,documentDate:day,reference:'Referenz 4711'};
+  await f.env.DB.prepare("INSERT INTO accounting_ai_reviews(document_id,status,attempted_at,result_json) VALUES(?,'READY',?,?)").bind(doc,at,JSON.stringify(data)).run();
+  assert.equal((await prepareSupplierDrafts(f.env)).prepared,1);
+  await p.goto(origin+'/#finance-receipts');
+  await p.getByText('Unbezahlte Lieferantenrechnung an Qonto',{exact:true}).click();
+  const form=p.locator('[data-qonto-supplier-intake]');
+  assert.equal(await form.getByLabel('Rechnungsnummer aus dem Original').inputValue(),'INV-4711');
+  assert.match(await form.textContent(),/Vorbereiteter Entwurf.*Referenz 4711/);
+  assert.equal(await form.getByRole('checkbox').isChecked(),false);
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM qonto_supplier_intake').first()).n,0);
   assert.deepEqual(f.errors,[]);
 });

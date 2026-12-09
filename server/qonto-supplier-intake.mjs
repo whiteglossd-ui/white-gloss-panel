@@ -89,7 +89,7 @@ async function submit(env,request){
   const id=randomUUID();
   const claim=await env.DB.prepare(`INSERT INTO qonto_supplier_intake(id,organization_id,sha256,document_id,state,created_at)
     SELECT ?,?,?,?,'PENDING',? WHERE EXISTS(SELECT 1 FROM accounting_documents d
-      WHERE d.id=? AND d.synthetic=0 AND ${ACCOUNTING_DOCUMENT_VISIBLE})
+      WHERE d.id=? AND d.synthetic=0 AND ${ACCOUNTING_DOCUMENT_VISIBLE} AND ${permitsReceiptAutomation})
     AND NOT EXISTS(SELECT 1 FROM accounting_bank_attachment_jobs j
       JOIN accounting_bank_revisions r ON r.revision_id=j.bank_revision_id
       JOIN accounting_documents d ON d.id=j.document_id
@@ -111,6 +111,8 @@ async function submit(env,request){
       const latest=await qontoAccess(env);
       need(enabled(env)&&latest.qontoOrganizationId===organization&&latest.qontoLogin===config.qontoLogin&&latest.qontoKey===config.qontoKey,
         'Qonto-Verbindung wurde geändert.',409);
+      need(await env.DB.prepare(`SELECT 1 FROM accounting_documents d WHERE d.id=? AND d.synthetic=0 AND ${ACCOUNTING_DOCUMENT_VISIBLE} AND ${permitsReceiptAutomation}`).bind(document.id).first(),
+        'Datei oder Freigabe wurde geändert. Kein Upload erfolgt.',409);
     }});
     const rows=remote.supplier_invoices,errors=remote.errors;
     if(Array.isArray(errors)&&Array.isArray(rows)){

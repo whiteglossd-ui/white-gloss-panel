@@ -27,6 +27,11 @@ export async function prepareSupplierDrafts(env,{limit=20}={}){
     AND json_extract(r.result_json,'$.kind')='invoice' AND json_extract(r.result_json,'$.iban') IS NOT NULL
     AND NOT EXISTS(SELECT 1 FROM qonto_supplier_drafts p WHERE p.document_id=d.id)
     AND NOT EXISTS(SELECT 1 FROM accounting_bank_attachment_jobs j JOIN accounting_documents x ON x.id=j.document_id WHERE x.synthetic=0 AND x.sha256=d.sha256)
+    AND NOT EXISTS(SELECT 1 FROM accounting_bank_classifications c JOIN accounting_documents x ON x.id=c.document_id
+      JOIN accounting_bank_revisions b ON b.revision_id=c.bank_revision_id
+      WHERE x.synthetic=0 AND x.sha256=d.sha256 AND b.side='debit' AND b.status='completed'
+      AND b.revision_id=(SELECT MAX(revision_id) FROM accounting_bank_revisions WHERE organization_id=b.organization_id AND account_iban=b.account_iban AND provider_id=b.provider_id)
+      AND c.version=(SELECT MAX(version) FROM accounting_bank_classifications WHERE bank_revision_id=b.revision_id))
     ORDER BY d.received_at,d.id LIMIT ?`).bind(Math.min(100,Math.max(1,limit))).all()).results;
   let prepared=0;
   for(const row of rows){
