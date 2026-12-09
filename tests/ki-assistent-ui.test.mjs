@@ -396,3 +396,26 @@ test('spoken confirmation only consumes the displayed approval after explicitly 
   assert.deepEqual(f.calls.filter(call=>call.url.endsWith('/confirm')).map(call=>call.body),[{id,confirmed:true}]);
   assert.match(f.doc.querySelector('[data-ki-result]').textContent,/WG-000123-N1/);
 });
+
+test('after interrupting provider audio, a silent confirmation remains visible while Mira listens again',async t=>{
+  const f=fixture(t,{respond:async url=>{
+    if(url.endsWith('/speech'))return new Response(new Uint8Array([0,1]));
+    if(url.startsWith('/api/mailbox/'))return Response.json({ok:true});
+  }});
+  const win=f.dom.window,played=withProviderPlayback(win),microphones=[];
+  win.SpeechRecognition=class{
+    start(){microphones.push(this);}
+    stop(){this.onend?.();}
+    abort(){this.onend?.();}
+  };
+  f.handle.open();f.doc.querySelector('[data-ki-talk]').click();await settle();
+  assert.equal(played.length,1);
+  const monitor=microphones.at(-1);assert.equal(monitor.continuous,true);
+  monitor.onresult({results:[{0:{transcript:'Hey ich bin Mira'},isFinal:false}]});
+  monitor.onresult({results:[{0:{transcript:'Erinnere mich morgen um neun an den Rückruf'},isFinal:true}]});
+  await settle();
+  assert.equal(f.calls.filter(call=>call.url.startsWith('/api/mailbox/')).length,1);
+  assert.match(f.doc.querySelector('[data-ki-caption]').textContent,/eingetragen/);
+  assert.equal(played.length,1,'local answer was not sent to the speech provider without consent');
+  f.handle.close();
+});

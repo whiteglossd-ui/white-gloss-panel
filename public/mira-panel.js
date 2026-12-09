@@ -149,8 +149,8 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     const permitted=allowProvider||dialog?.querySelector('[data-mira-speak-panel]')?.checked;
     const showOnly=()=>{
       if(version!==speechGeneration)return;
-      setCaption(permitted?'KI-Sprachausgabe nicht verfügbar. Die Antwort steht als Text im Panel.':
-        'Antwort steht als Text im Panel. Für die KI-Sprachausgabe von Panel-Daten ist eine Freigabe nötig.');
+      setCaption(message+' '+(permitted?'KI-Sprachausgabe nicht verfügbar.':
+        'Für die KI-Sprachausgabe von Panel-Daten ist eine Freigabe nötig.'));
       finished();
     };
     if(!permitted||cloudFailed||!player.available()){showOnly();return;}
@@ -189,7 +189,6 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     history.push({user:command.slice(0,600),answer:answer.slice(0,500)});
     history=history.slice(-4);
   }
-  // iOS spricht erst nach einer Berührung: ein leerer Satz direkt im Tipp schaltet frei.
   function close(){
     endConversation();liveConfig=null;resetContext();
     if(dialog?.open)dialog.close();
