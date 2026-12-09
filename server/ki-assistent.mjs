@@ -1,4 +1,5 @@
-import {limited} from './auth.mjs';
+import {limited,sessionHash} from './auth.mjs';
+import {miraApprovalSchema,stageMiraApproval,confirmMiraApproval} from './ai/approvals.mjs';
 import {miraAuditSchema,miraAuditList,undoMiraInvoiceLine} from './ai/audit-log.mjs';
 import {miraCharacter,supportsLive} from './ki-live-protocol.mjs';
 import {synthesizeSpeech,supportsSpeech} from './ki-speech.mjs';
@@ -17,7 +18,7 @@ import {replyAvailability} from './whatsapp-replies.mjs';
 import {makeDotHandoffPilotDraft} from './dot-handoff-pilot.mjs';
 import {orderHandoffSchema,orderHandoffSettings,enableOrderHandoffs,disableOrderHandoffs,issueOrderHandoff} from './dot-order-handoff.mjs';
 import {sendDotOrderSignal} from './mailbox.mjs';
-import {localMiraPlan} from './ai/orchestrator.mjs';
+import {localMiraPlan,previewMiraSupplement} from './ai/orchestrator.mjs';
 import {runMiraTool} from './ai/tool-registry.mjs';
 
 const ROOT='/api/ki-assistent';
@@ -69,6 +70,7 @@ async function bodyJSON(request,max=20000){
 export async function kiAssistentSchema(env){
   await orderHandoffSchema(env);
   await miraAuditSchema(env);
+  await miraApprovalSchema(env);
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS ki_chat_voice_consent(id INTEGER PRIMARY KEY CHECK(id=1),approved INTEGER NOT NULL DEFAULT 0)").run();
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS ki_voice_settings(
     id INTEGER PRIMARY KEY CHECK(id=1),api_key TEXT NOT NULL,model TEXT NOT NULL,
@@ -356,7 +358,24 @@ export async function handleKiAssistent(env,request,isOwner){
     return response({reply});
   }
   if(request.method==='POST'&&path===ROOT+'/offer-preview')return response(await offerPreviews(env,await bodyJSON(request,2000),synthetic));
-  if(request.method==='POST'&&path===ROOT+'/plan')return response(await planCommand(env,await bodyJSON(request),synthetic));
+  if(request.method==='POST'&&path===ROOT+'/plan'){
+    const input=await bodyJSON(request);
+    if(input.confirmed===true){
+      const preview=await previewMiraSupplement(env,text(input.text,2000),text(input.orderId,36),synthetic);
+      if(preview){
+        need(!await limited(env,'mira-approval-preview',Date.now(),30),'Zu viele Freigaben vorbereitet.',429);
+        const approval=await stageMiraApproval(env,sessionHash(request),synthetic,'invoice.supplement.issue',preview.input);
+        return response({ok:true,local:true,plan:{action:'approval',reply:preview.summary,question:''},approval,candidates:[],notice:''});
+      }
+    }
+    return response(await planCommand(env,input,synthetic));
+  }
+  if(request.method==='POST'&&path===ROOT+'/confirm'){
+    const input=await bodyJSON(request,250);
+    need(input.confirmed===true&&Object.keys(input).every(key=>key==='id'||key==='confirmed'),'Bitte die vorgelegte Aktion ausdrücklich bestätigen.');
+    return response(await confirmMiraApproval(env,sessionHash(request),synthetic,input.id));
+  }
+
   if(request.method==='POST'&&path===ROOT+'/attachment-preview'){
     need(request.headers.get('origin')===env.PANEL_ORIGIN,'Ungültiger Ursprung.',403);
     need(!await limited(env,'mira-attachment-preview',Date.now(),30),'Zu viele Prüfungen. Bitte später erneut versuchen.',429);

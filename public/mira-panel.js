@@ -87,7 +87,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
         listening(){if(valid())setStatus('Ich höre zu …');},
         speaking(){if(valid())setStatus('Mira spricht …');},
         caption(text){if(valid()){lastSpoken={message:text,allowProvider:false};setCaption(text);}},
-        command(text){live=null;if(valid()){dialog.querySelector('[data-ki-input]').value=text;void runCommand();}},
+        command(text){live=null;if(valid()){dialog.querySelector('[data-ki-input]').value=text;void runCommand(true);}},
         denied(){live=null;if(valid()){endConversation();setStatus('Bitte erlaube den Mikrofonzugriff für das Panel.',true);}},
         fallback
       });
@@ -95,8 +95,8 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     return true;
   }
   let source={},history=[],scope=false,transcribing=false,lastOrderId=null,lastSpoken=null;
-  let clarification='';
-  function resetContext(){history=[];lastOrderId=null;lastSpoken=null;clarification='';}
+  let clarification='',spokenApproval=null;
+  function resetContext(){history=[];lastOrderId=null;lastSpoken=null;clarification='';spokenApproval=null;}
   let listeningDuringSpeech=null,interruptedTurn=null;
   function cancelSpeech(){
     listeningDuringSpeech?.cancel();listeningDuringSpeech=null;
@@ -109,7 +109,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     if(button){button.textContent=active?'Gespräch beenden':(button.dataset.startLabel||'Gespräch starten');button.setAttribute('aria-pressed',String(active));}
   }
   function endConversation(){
-    stopLive();
+    stopLive();spokenApproval=null;
     if(talking&&busy){session++;busy=false;const submit=dialog?.querySelector('[data-ki-run]');if(submit)submit.disabled=false;}
     interruptedTurn?.cancel();interruptedTurn=null;
     conversation(false);cancelSpeech();player.close();micGeneration++;starting=false;
@@ -161,7 +161,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
           if(!valid())return;
           interruptedTurn=null;busy=false;transcribing=false;setMic(false,'Diktieren');
           if(!text?.trim()||isSpokenEcho(text,reply)){void toggleRecording();return;}
-          dialog.querySelector('[data-ki-input]').value=text;await runCommand();
+          dialog.querySelector('[data-ki-input]').value=text;await runCommand(true);
         }catch(error){if(valid()){endConversation();setStatus(error.message,true);}}
       },
       fail(){if(valid()){interruptedTurn=null;setMic(false,'Diktieren');void toggleRecording();}}
@@ -345,7 +345,7 @@ ${miraAttachmentsMarkup(activeOrder)}
           const result=await call('ki-assistent/transcribe'+query(),blob,{raw:true,type:mime});
           if(!valid())return;
           dialog.querySelector('[data-ki-input]').value=result.text;busy=false;transcribing=false;
-          await runCommand();
+          await runCommand(true);
         }catch(error){if(valid()){conversation(false);setStatus(error.message,true);}}
         finally{if(valid()){busy=false;transcribing=false;}}
       });
@@ -375,7 +375,7 @@ ${miraAttachmentsMarkup(activeOrder)}
       if(recognition!==active)return;
       recognition=null;if(!valid())return;
       setMic(false,'Diktieren');
-      if(!failed&&finalText.trim()){dialog.querySelector('[data-ki-input]').value=finalText.trim();void runCommand();}
+      if(!failed&&finalText.trim()){dialog.querySelector('[data-ki-input]').value=finalText.trim();void runCommand(true);}
       else if(!failed){conversation(false);setStatus('Gespräch pausiert.');}
     };
     try{active.start();setMic(true,'Stopp');setStatus('Ich höre zu …');}
@@ -383,11 +383,18 @@ ${miraAttachmentsMarkup(activeOrder)}
   }
 
   // ---- Befehl ausführen ----
-  async function runCommand(){
+  async function runCommand(fromSpeech=false){
     if(busy||!dialog)return;
     const input=dialog.querySelector('[data-ki-input]'),command=input.value.trim();
     if(!command){setStatus('Bitte zuerst einen Befehl sprechen oder eintippen.',true);input.focus();return;}
     if(scope!==getSynthetic()){endConversation();scope=getSynthetic();source={};resetContext();}
+    if(spokenApproval){
+      const approval=spokenApproval;spokenApproval=null;input.value=approval.command;
+      if(fromSpeech&&/^ja[.!]?$/iu.test(command))await approval.apply(true);
+      else setStatus('Nicht freigegeben. Für die Sprachfreigabe bitte nur „Ja“ sagen.');
+      return;
+    }
+
     stopLive();
     if(playing)cancelSpeech();
     if(/^(?:bitte )?(?:wiederhole (?:das|es)(?: bitte)?|noch ?mal bitte)[.?!]?$/iu.test(command)&&lastSpoken){setStatus(lastSpoken.message);speak(lastSpoken.message,true,lastSpoken.allowProvider);return;}
@@ -434,12 +441,41 @@ ${miraAttachmentsMarkup(activeOrder)}
       if(mine!==session||!dialog||input.value.trim()!==command||synthetic!==getSynthetic())return;
       plan=result.plan;
       clarification=plan.action==='unclear'?plan.question:'';
+      if(plan.action==='approval'&&result.approval?.id){
+        setStatus(plan.reply);
+        const area=dialog.querySelector('[data-ki-result]'),approve=doc.createElement('button'),say=doc.createElement('button'),summary=doc.createElement('p');
+        summary.textContent=plan.reply;
+        approve.type='button';approve.className='primary';approve.textContent='Nachtragsrechnung ausstellen';
+        async function apply(heard){
+          if(busy||approve.disabled||mine!==session||scope!==getSynthetic()||input.value.trim()!==command||
+            contextOrder!==getCurrentOrder()||Date.now()>=result.approval.expiresAt){
+            setStatus('Die Freigabe passt nicht mehr zum geöffneten Auftrag. Bitte neu prüfen.',true);return;
+          }
+          if(!heard&&spokenApproval)endConversation();
+          spokenApproval=null;approve.disabled=true;say.disabled=true;busy=true;
+          try{
+            const issued=await call('ki-assistent/confirm'+query(),{id:result.approval.id,confirmed:true});
+            if(approve.isConnected){area.textContent='Nachtragsrechnung '+issued.number+' ausgestellt. Keine E-Mail versendet.';setStatus('');}
+          }catch(error){if(approve.isConnected)setStatus(error.message,true);}
+          finally{busy=false;}
+        }
+        approve.addEventListener('click',()=>void apply(false));
+        say.type='button';say.className='smallbtn';say.textContent='Mit gesprochenem Ja bestätigen';
+        say.addEventListener('click',()=>{
+          if(busy||say.disabled||!say.isConnected)return;
+          endConversation();
+          spokenApproval={command,apply};
+          setStatus('Wartet auf OK. Sage nur „Ja“ für: '+plan.reply);
+          void toggleRecording();
+        });
+        area.replaceChildren(summary,approve,' ',say);return;
+      }
       if(plan.action==='tool_summary'){
         setStatus(plan.reply);
         const area=dialog.querySelector('[data-ki-result]'),list=doc.createElement('ul');
         for(const item of result.items??[]){
           const row=doc.createElement('li');
-          if(/^#mail=[a-f0-9-]{36}$/i.test(item.link??'')){
+          if(/^#(?:mail|whatsapp-message)=[a-f0-9-]{36}$/i.test(item.link??'')){
             const link=doc.createElement('a');link.textContent=item.title;link.href=item.link;link.addEventListener('click',close);row.append(link);
           }else row.textContent=[item.title,item.detail].filter(Boolean).join(' · ');
           list.append(row);

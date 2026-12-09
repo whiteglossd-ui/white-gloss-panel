@@ -1,3 +1,5 @@
+import {getOrder} from '../../src/worker.mjs';
+import {need} from '../../src/domain.mjs';
 import {runMiraTool} from './tool-registry.mjs';
 import {recordOperationIssue} from '../../src/record-compat.mjs';
 import {billedTotalCents} from '../../src/order-billing.mjs';
@@ -32,13 +34,36 @@ async function previewInvoiceLine(env,match,orderId,synthetic){
     reply:order.wg+' · '+title.trim()+' für '+money(amountCents)+'. Neuer Entwurfsbetrag: '+money(total+amountCents)+'. Es wird nichts ausgestellt oder versendet.'};
 }
 
+const supplementLine=/^Nachtrag:\s*([^\n:]{2,160}?) für (\d{1,7})(?:[,.](\d{1,2}))? (?:Euro|€)[.!?]?$/iu;
+export async function previewMiraSupplement(env,command,orderId,synthetic){
+  const match=supplementLine.exec(command);
+  if(!match)return null;
+  need(!synthetic,'Ausgestellte Nachträge sind im Testbereich nicht verfügbar.',409);
+  need(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(orderId??''),'Bitte zuerst den gewünschten Auftrag öffnen.');
+  const order=await getOrder(env,orderId);
+  need(!order.synthetic&&!recordOperationIssue(order,'invoice')&&order.invoice?.provider==='qonto'&&['paid','unpaid'].includes(order.invoice.status),
+    'Für diesen Auftrag ist keine Ausgangsrechnung für einen Nachtrag verfügbar.',409);
+  const title=match[1].trim(),amountCents=Number(match[2])*100+Number((match[3]??'').padEnd(2,'0'));
+  need(amountCents>0&&amountCents<=100000000,'Betrag des Nachtrags ist ungültig.');
+  const price=new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'}).format(amountCents/100);
+  return {input:{orderId:order.id,version:order.version,title,amountCents},
+    summary:order.invoice.number+' · '+title+' · '+price+' brutto. Erst nach Freigabe wird ein separater Nachtrag ausgestellt. Das Original bleibt unverändert. Es wird keine E-Mail versendet.'};
+}
+
 export async function localMiraPlan(env,command,orderId,synthetic){
-  const query=/^(Postfach|Cloud) durchsuchen:\s*(.{2,160})$/iu.exec(command);
+  const query=/^(Postfach|Cloud|WhatsApp) durchsuchen:\s*(.{2,160})$/iu.exec(command);
   const accounting=/^Monatsabschluss (20[0-9]{2}-(?:0[1-9]|1[0-2]))[.!?]?$/iu.exec(command);
   if(query||accounting){
-    const type=accounting?'finance.month.status':query[1].toLowerCase()==='cloud'?'cloud.search':'mail.search';
+    const type=accounting?'finance.month.status':({cloud:'cloud.search',whatsapp:'whatsapp.search',postfach:'mail.search'})[query[1].toLowerCase()];
     const result=await runMiraTool(env,type,accounting?{month:accounting[1]}:{query:query[2]}, {role:'owner',synthetic});
     return {ok:true,local:true,plan:{action:'tool_summary',reply:result.reply,question:''},items:result.items??[],candidates:[],notice:''};
+  }
+  const calendar=/^Kalender prüfen: (20[0-9]{2}-[0-9]{2}-[0-9]{2})$/iu.exec(command);
+  const work=/^(Beleg-Jäger starten|Lieferantenentwürfe vorbereiten)[.!]?$/iu.exec(command);
+  if(calendar||work){
+    const type=calendar?'calendar.day.inspect':work[1].toLowerCase().startsWith('beleg')?'receipt.hunt':'supplier.prepare';
+    const result=await runMiraTool(env,type,calendar?{day:calendar[1]}:{}, {role:'owner',synthetic});
+    return {ok:true,local:true,plan:{action:'tool_summary',reply:result.reply,question:''},candidates:[],notice:''};
   }
   const line=appendInvoice.exec(command);
   if(line){

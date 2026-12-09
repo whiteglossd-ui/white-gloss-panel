@@ -315,6 +315,16 @@ async function conversationList(env,synthetic,{key='',limit=-1,preview=false}={}
   return rows;
 }
 
+export async function searchWhatsAppLocal(env,query,synthetic){
+  need(!reviewPolicy(env),'WhatsApp-Suche ist im Prüfmodus gesperrt.',403);
+  const {results}=await env.DB.prepare(`SELECT id,profile_name,substr(body,1,160) preview,media_name
+    FROM whatsapp_messages WHERE synthetic=? AND inbox_incoming=1 AND message_type!='reaction'
+    AND instr(lower(COALESCE(body,'')||' '||COALESCE(media_name,'')||' '||COALESCE(profile_name,'')),lower(?))>0
+    ORDER BY sent_at DESC,received_at DESC,id LIMIT 9`).bind(Number(synthetic),query).all();
+  return {more:results.length>8,items:results.slice(0,8).map(row=>({title:row.profile_name||'WhatsApp',
+    detail:row.preview||row.media_name,link:'#whatsapp-message='+row.id}))};
+}
+
 async function markWhatsAppRead(env,synthetic,input){
   const {conversationKey,throughId}=input;
   need(typeof conversationKey==='string'&&/^[0-9+]{6,30}$/.test(conversationKey)&&typeof throughId==='string'&&UUID.test(throughId),'Ungültiger WhatsApp-Lesestand.');

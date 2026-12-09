@@ -9,7 +9,7 @@ async function settle(){for(let i=0;i<8;i++)await tick();}
 const candidate=(overrides={})=>({key:'c:1',customerId:'1',name:'Sabine Müller',vehicle:'VW Golf',phone:'0170 1234567',orderId:'00000000-0000-4000-8000-000000000001',
   channels:{whatsapp:{conversationKey:'491701234567',allowed:true,reason:'',sourceMessageId:'00000000-0000-4000-8000-0000000000aa',reopen:false},email:{address:'sabine@example.invalid'},portal:{orderId:'00000000-0000-4000-8000-000000000001'}},...overrides});
 
-function fixture(t,{planResult,respond,openTask,openOffer,openMailDraft,getHandoffOrder}={}){
+function fixture(t,{planResult,respond,openTask,openOffer,openMailDraft,getHandoffOrder,getCurrentOrder}={}){
   const dom=new JSDOM('<!doctype html><body><header>'+miraHeaderButtons+'</header></body>',{url:'https://panel.example.invalid/'});
   t.after(()=>dom.window.close());
   const proto=dom.window.HTMLDialogElement.prototype;
@@ -29,7 +29,7 @@ function fixture(t,{planResult,respond,openTask,openOffer,openMailDraft,getHando
     if(url==='/api/ki-assistent')return reply({ok:true,ai:{ready:true},voice:{ready:false}});
     throw Error('unexpected '+url);
   };
-  const handle=mountKiAssistent({doc:dom.window.document,fetchImpl,openTask,openOffer,openMailDraft,getHandoffOrder,toast:message=>toasts.push(message),navigate:hash=>hashes.push(hash)});
+  const handle=mountKiAssistent({doc:dom.window.document,fetchImpl,openTask,openOffer,openMailDraft,getHandoffOrder,getCurrentOrder,toast:message=>toasts.push(message),navigate:hash=>hashes.push(hash)});
   return {dom,doc:dom.window.document,handle,calls,toasts,hashes};
 }
 async function command(f,value){
@@ -360,4 +360,27 @@ test('Mira drawer has one action log and no Dot or Hermes entry points',async t=
   assert.equal(f.calls.some(c=>c.body!==undefined),false);
   dialog.querySelector('[data-ki-close]').click();
   assert.equal(f.doc.activeElement,trigger);
+});
+
+test('spoken confirmation only consumes the displayed approval after explicitly opening the microphone',async t=>{
+  const id='00000000-0000-4000-8000-000000000022',ask='Nachtrag: Ozonbehandlung für 65 Euro';
+  const f=fixture(t,{getCurrentOrder:()=>id,planResult:{plan:{action:'approval',reply:'WG-000123 · Ozonbehandlung · 65,00 € brutto.'},approval:{id,expiresAt:Date.now()+60000}},
+    respond:async path=>path.endsWith('/confirm')?Response.json({ok:true,number:'WG-000123-N1'}):null});
+  let microphone;
+  f.dom.window.SpeechRecognition=class{
+    start(){microphone=this;}
+    dictate(text){this.onresult({resultIndex:0,results:[{0:{transcript:text},isFinal:true}]});this.onend();}
+  };
+  await command(f,ask);
+  const buttons=[...f.doc.querySelectorAll('[data-ki-result] button')];
+  const speak=buttons.find(button=>button.textContent.includes('gesprochenem Ja'));
+  assert.ok(speak);assert.equal(microphone,undefined);
+  speak.click();await settle();
+  microphone.dictate('Nein');await settle();
+  assert.equal(f.calls.filter(call=>call.url.endsWith('/confirm')).length,0);
+  assert.match(f.doc.querySelector('[data-ki-result]').textContent,/65,00/);
+  speak.click();await settle();
+  microphone.dictate('Ja.');await settle();
+  assert.deepEqual(f.calls.filter(call=>call.url.endsWith('/confirm')).map(call=>call.body),[{id,confirmed:true}]);
+  assert.match(f.doc.querySelector('[data-ki-result]').textContent,/WG-000123-N1/);
 });

@@ -332,6 +332,30 @@ test("supplement has a distinct claim and reference; its payment does not close 
   assert.equal(qonto.mails.length,0);assert.equal(qonto.invoices.length,2);
 });
 
+test("Mira supplement requires an unexpired session-bound approval and issues once", async t=>{
+  const {env,order}=await fixture(t);await orderInvoicesSchema(env);
+  const {miraApprovalSchema,stageMiraApproval,confirmMiraApproval}=await import('../server/ai/approvals.mjs');
+  const {previewMiraSupplement}=await import('../server/ai/orchestrator.mjs');
+  const {runMiraTool}=await import('../server/ai/tool-registry.mjs');
+  await miraApprovalSchema(env);
+  const qonto=providers(t);
+  const original=(await qontoInvoice(env,order,newClientInput({sendMail:false}))).order;
+  const session='a'.repeat(64),preview=await previewMiraSupplement(env,'Nachtrag: Ozonbehandlung für 65 Euro',original.id,false);
+  assert.match(preview.summary,/65,00/);
+  const approval=await stageMiraApproval(env,session,false,'invoice.supplement.issue',preview.input);
+  assert.equal(qonto.invoices.length,1);
+  await assert.rejects(confirmMiraApproval(env,'b'.repeat(64),false,approval.id),/nicht gefunden/);
+  await assert.rejects(confirmMiraApproval(env,session,true,approval.id),/nicht gefunden/);
+  await assert.rejects(runMiraTool(env,'bank.transfer',{}, {role:'owner',synthetic:false,approval:true}),/nicht ausführen/);
+  const confirmed=await confirmMiraApproval(env,session,false,approval.id);
+  assert.equal(confirmed.number,original.wg+'-N1');
+  assert.deepEqual(await confirmMiraApproval(env,session,false,approval.id),confirmed);
+  assert.equal(qonto.invoices.length,2);assert.equal(qonto.mails.length,0);
+  const expired=await stageMiraApproval(env,session,false,'invoice.supplement.issue',preview.input);
+  await env.DB.prepare('UPDATE mira_approvals SET expires_at=1 WHERE id=?').bind(expired.id).run();
+  await assert.rejects(confirmMiraApproval(env,session,false,expired.id),/abgelaufen/);
+});
+
 test("Qonto credit note preserves the original and opens a prefilled numbered replacement",async t=>{
   const {env,order}=await fixture(t);await orderInvoicesSchema(env);
   const qonto=providers(t);

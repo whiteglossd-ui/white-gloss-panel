@@ -1,4 +1,4 @@
-import {need,nextStep} from '../../src/domain.mjs';
+import {need,nextStep,berlinISO} from '../../src/domain.mjs';
 import {billedTotalCents} from '../../src/order-billing.mjs';
 import {getOrder} from '../../src/worker.mjs';
 import {hash} from '../qonto.mjs';
@@ -64,6 +64,10 @@ const tools=new Map([
 // A deliberately small JSON Schema subset shared by discovery and execution.
 const schemas=Object.freeze({
   'mail.search':{properties:{query:{type:'string',minLength:2,maxLength:160},accountId:{type:'integer',minimum:1},smart:{type:'string',enum:['action','customers','finance','other']}},required:['query']},
+  'whatsapp.search':{properties:{query:{type:'string',minLength:2,maxLength:160}},required:['query']},
+  'calendar.day.inspect':{properties:{day:{type:'string',pattern:'^20[0-9]{2}-[0-9]{2}-[0-9]{2}$'}},required:['day']},
+  'receipt.hunt':{properties:{},required:[]},
+  'supplier.prepare':{properties:{},required:[]},
   'cloud.search':{properties:{query:{type:'string',minLength:2,maxLength:160}},required:['query']},
   'finance.month.status':{properties:{month:{type:'string',pattern:'^20[0-9]{2}-(0[1-9]|1[0-2])$'}},required:['month']}
 });
@@ -88,6 +92,31 @@ addRead('mail.search',true,async(env,input,synthetic)=>{
   const {messages,total}=await listMessages(env,Number(synthetic),{...listQuery(params),accountId:input.accountId??null});
   return {reply:total+' passende E-Mails im Posteingang.',items:messages.map(row=>({title:row.subject,link:'#mail='+row.id}))};
 });
+addRead('whatsapp.search',true,async(env,input,synthetic)=>{
+  const {searchWhatsAppLocal}=await import('../whatsapp.mjs');
+  const {more,items}=await searchWhatsAppLocal(env,input.query,synthetic);
+  return {reply:(more?'Mindestens ':'')+items.length+' passende WhatsApp-Nachrichten.',items};
+});
+addRead('calendar.day.inspect',true,async(env,input,synthetic)=>{
+  const probe=new Date(input.day+'T00:00:00Z');
+  need(Number.isFinite(+probe)&&probe.toISOString().slice(0,10)===input.day,'Kalendertag ungültig.');
+  const from=berlinISO(input.day+'T00:00'),to=berlinISO(new Date(+probe+86400000).toISOString().slice(0,10)+'T00:00');
+  const row=await env.DB.prepare(`SELECT COUNT(*) n FROM appointments a JOIN orders o ON o.id=a.order_id
+    WHERE o.synthetic=? AND json_extract(o.data,'$.trash.deletedAt') IS NULL
+      AND COALESCE(json_extract(o.data,'$.recordsRestriction.status'),'') NOT IN ('blocked','anonymized')
+      AND a.start<? AND a.end>?`).bind(Number(synthetic),to,from).first();
+  return {reply:input.day+' · '+row.n+' Termine im Panel. Externe Kalender wurden nicht geprüft.'};
+});
+addRead('receipt.hunt',false,async env=>{
+  const {huntBankReceipts}=await import('../bank-accounting.mjs');
+  const result=await huntBankReceipts(env);
+  return {reply:result.skipped?'Qonto-Verbindung zuerst prüfen.':result.imported+' neue Belegkandidaten zur Prüfung. Es wurde keine Zahlung ausgelöst.'};
+});
+addRead('supplier.prepare',false,async env=>{
+  const {prepareSupplierDrafts}=await import('../supplier-drafts.mjs');
+  const result=await prepareSupplierDrafts(env);
+  return {reply:result.prepared+' Lieferantenentwürfe vorbereitet. Es wurde nichts an Qonto übermittelt.'};
+});
 addRead('cloud.search',true,async(env,input,synthetic)=>{
   const {searchCloud}=await import('../cloud.mjs');
   const hits=await searchCloud(env,Number(synthetic),input.query);
@@ -98,8 +127,27 @@ addRead('finance.month.status',false,async(env,input)=>{
   const view=monthView(await bookData(env),input.month);
   return {reply:input.month+' · '+(view.period?.kind==='close'&&!view.period.changed?'Abgeschlossen.':view.problems.length+' offene Prüfpunkte.')};
 });
+tools.set('invoice.supplement.issue',defineTool({
+  risk:TOOL_RISK.confirmation,synthetic:false,
+  validate(input){
+    need(input&&typeof input==='object'&&Object.keys(input).every(key=>['orderId','version','title','amountCents','requestId'].includes(key)),'Ungültiger Nachtrag.');
+    const {orderId,version,title,amountCents,requestId}=input;
+    need(uuid.test(orderId??'')&&uuid.test(requestId??'')&&Number.isSafeInteger(version)&&version>=1&&typeof title==='string'&&title.trim()&&title.length<=160
+      &&Number.isSafeInteger(amountCents)&&amountCents>0&&amountCents<=100000000,'Unvollständiger Nachtrag.');
+    return {orderId,version,title:title.trim(),amountCents,requestId};
+  },
+  async run(env,input){
+    const order=await getOrder(env,input.orderId),{issueSupplement}=await import('../order-invoices.mjs');
+    const saved=await issueSupplement(env,order,{version:input.version,requestId:input.requestId,
+      reason:'Nachtrag gemäß bestätigter Vereinbarung im Mira-Panel',lines:[{title:input.title,amountCents:input.amountCents}],vatBasisPoints:order.invoice?.vatBasisPoints});
+    return {ok:true,orderId:order.id,number:saved.invoice.number};
+  }
+}));
+for(const name of ['invoice.cancel','bank.transfer','account.changePermissions','settings.changeKeys','record.delete']){
+  tools.set(name,defineTool({risk:TOOL_RISK.protected,synthetic:false,validate:value=>value,async run(){throw Error('Geschützt.');}}));
+}
 export function miraReadSchemas(){
-  return Object.entries(schemas).map(([name,schema])=>({name,inputSchema:{type:'object',additionalProperties:false,...schema}}));
+  return Object.entries(schemas).filter(([name])=>name!=='receipt.hunt'&&name!=='supplier.prepare').map(([name,schema])=>({name,inputSchema:{type:'object',additionalProperties:false,...schema}}));
 }
 
 export async function runMiraTool(env,name,input,context){
