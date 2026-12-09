@@ -9,6 +9,12 @@ for(const width of [320,1440])test(`cockpit has one Today hub, compact stage nav
   await page.route('**/api/day-planner?*',route=>route.fulfill({json:{entries:[
     {id:'event',day:today,kind:'event',title:'Besprechung',start:'10:00'}
   ],tasks:[{id:'task',day:today,title:'Unterlagen prüfen',start:'11:00'}],undated:0}}));
+  let alerts=[{id:7,label:'Hostinger',at:today,amount:1900,currency:'EUR'},{id:8,label:'Google',at:today,amount:900,currency:'EUR'}];
+  await page.route('**/api/finance/radar',route=>route.fulfill({json:{alerts,review:0,missing:0}}));
+  await page.route('**/api/finance/alerts/review',route=>{
+    const {ids}=route.request().postDataJSON();alerts=alerts.filter(item=>!ids.includes(item.id));
+    return route.fulfill({json:{ok:true}});
+  });
   await page.goto(origin+'/#overview');
   const top=page.locator('.topbar .panel-tools'),work=page.locator('#overview-work');
   assert.equal(await top.count(),1);
@@ -19,6 +25,15 @@ for(const width of [320,1440])test(`cockpit has one Today hub, compact stage nav
   await work.getByRole('button',{name:/Besprechung/}).waitFor();await work.getByRole('button',{name:/Unterlagen prüfen/}).waitFor();
   assert.ok(await page.locator('#cockpit-open-count').isVisible());
   assert.equal(await page.getByRole('heading',{name:'Heute',exact:true}).count(),1);
+  const bank=work.locator('.cockpit-bank-alerts');
+  await bank.getByText('2 abgelehnte Zahlungen',{exact:true}).click();
+  await bank.getByText('Hostinger',{exact:true}).waitFor();
+  await bank.getByRole('button',{name:'Erledigt',exact:true}).first().click();
+  await bank.getByText('1 abgelehnte Zahlung',{exact:true}).waitFor();
+  await bank.getByRole('button',{name:'Alle erledigt',exact:true}).click();
+  await bank.waitFor({state:'detached'});
+  const header=page.locator('#action-center > .card-title');
+  assert.ok(await header.evaluate(el=>{const title=el.querySelector('h2'),menu=el.querySelector('.context-actions');if(!title||!menu)return false;const a=title.getBoundingClientRect(),b=menu.getBoundingClientRect();return b.x>a.x&&Math.abs((a.y+a.height/2)-(b.y+b.height/2))<8;}));
   const pipeline=page.getByRole('navigation',{name:'Status-Pipeline'});
   assert.equal(new Set(await pipeline.locator('a').evaluateAll(nodes=>nodes.map(el=>Math.round(el.getBoundingClientRect().top)))).size,1);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));

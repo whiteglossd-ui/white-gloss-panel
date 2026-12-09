@@ -38,6 +38,7 @@ export function parseStructuredInvoice(value){
   const tx='SupplyChainTradeTransaction/',settlement=tx+'ApplicableHeaderTradeSettlement/',totals=settlement+'SpecifiedTradeSettlementHeaderMonetarySummation/';
   const id=get(cii?'ExchangedDocument/ID':'ID'),kind=get(cii?'ExchangedDocument/TypeCode':'InvoiceTypeCode');
   const partner=get(cii?tx+'ApplicableHeaderTradeAgreement/SellerTradeParty/Name':'AccountingSupplierParty/Party/PartyLegalEntity/RegistrationName');
+  const recipient=get(cii?tx+'ApplicableHeaderTradeAgreement/BuyerTradeParty/Name':'AccountingCustomerParty/Party/PartyLegalEntity/RegistrationName');
   const documentDate=toDay(get(cii?'ExchangedDocument/IssueDateTime/DateTimeString':'IssueDate'));
   const currency=get(cii?settlement+'InvoiceCurrencyCode':'DocumentCurrencyCode');
   const amountMinor=cents(get(cii?totals+'GrandTotalAmount':'LegalMonetaryTotal/TaxInclusiveAmount'));
@@ -47,7 +48,7 @@ export function parseStructuredInvoice(value){
   if(kind!=='380'||!id||id.length>100||!partner||partner.length>180||!documentDate||currency!=='EUR'||!amountMinor||netMinor===null||taxMinor===null||amountMinor!==netMinor+taxMinor||payable&&cents(payable)!==amountMinor)return null;
   const iban=normalizeInvoiceIban(get(cii?settlement+'SpecifiedTradeSettlementPaymentMeans/PayeePartyCreditorFinancialAccount/IBANID':'PaymentMeans/PayeeFinancialAccount/ID'));
   const reference=get(cii?settlement+'PaymentReference':'PaymentMeans/PaymentID');
-  return {...(iban?{iban}:{}),...(reference?{reference:reference.slice(0,140)}:{}),kind:'invoice',invoiceNumber:id,partner,documentDate,dueDate:toDay(get(cii?settlement+'SpecifiedTradePaymentTerms/DueDateDateTime/DateTimeString':'DueDate')),amountMinor,netMinor,taxMinor,currency,payment:'unknown',recipient:null,lines:[],confidence:1,warnings:[],ready:true};
+  return {...(iban?{iban}:{}),...(reference?{reference:reference.slice(0,140)}:{}),kind:'invoice',invoiceNumber:id,partner,documentDate,dueDate:toDay(get(cii?settlement+'SpecifiedTradePaymentTerms/DueDateDateTime/DateTimeString':'DueDate')),amountMinor,netMinor,taxMinor,currency,payment:'unknown',recipient:recipient?.slice(0,200)??null,lines:[],confidence:1,warnings:[],ready:true};
 }
 
 export function inspectReceiptPdf(bytes,timeout=5000){

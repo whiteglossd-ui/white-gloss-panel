@@ -49,17 +49,17 @@ test('text correction requires explicit data release and does not alter an order
   assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM audit').first()).n,auditBefore);assert.deepEqual(JSON.parse((await f.env.DB.prepare('SELECT data FROM orders').first()).data),data);
 });
 
-test('chat-compatible providers receive the required correction fields and empty corrections fail closed',async t=>{
+test('Gemini structured output receive the required correction fields and empty corrections fail closed',async t=>{
   const f=await fixture(t,{async check(){}}),calls=[];
   await f.call('/api/assistant/settings',{provider:'gemini',apiKey:'synthetic-assistant-secret',model:'gemini-3.1-flash-lite',dataApproved:true});
   await f.call('/api/assistant/check',{});
-  t.mock.method(globalThis,'fetch',async(_url,options)=>{calls.push(JSON.parse(options.body));return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({correctedText:'Das Auto ist sauber.',changes:['Satzanfang korrigiert'],note:''})}}]});});
+  t.mock.method(globalThis,'fetch',async(_url,options)=>{calls.push(JSON.parse(options.body));return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify({correctedText:'Das Auto ist sauber.',changes:['Satzanfang korrigiert'],note:''})}]}}]});});
   const request={requestId:randomUUID(),kind:'text',text:'das Auto ist sauber.',confirmed:true};
   const response=await f.call('/api/assistant/analyze',request);assert.equal(response.status,200);
   assert.equal((await response.json()).suggestion.result.correctedText,'Das Auto ist sauber.');
-  const instruction=calls[0].messages[0].content.map(p=>p.text??'').join('\n');
+  const instruction=JSON.stringify(calls[0].generationConfig.responseJsonSchema);
   for(const field of ['correctedText','changes','note','required'])assert.ok(instruction.includes('"'+field+'"'),field+' is missing from provider contract');
-  t.mock.method(globalThis,'fetch',async()=>Response.json({choices:[{finish_reason:'stop',message:{content:'{"korrigierter_text":"Das Auto ist sauber."}'}}]}));
+  t.mock.method(globalThis,'fetch',async()=>Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:'{"korrigierter_text":"Das Auto ist sauber."}'}]}}]}));
   assert.equal((await f.call('/api/assistant/analyze',{...request,requestId:randomUUID()})).status,502);
   assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM assistant_suggestions').first()).n,1);
 });
@@ -90,27 +90,28 @@ test('assistant can use another provider and rejects an unsafe address',async t=
 });
 
 test('gemini reads one pdf receipt and other chat providers still refuse it',async()=>{
-  const {completeAssistant}=await import('../server/assistant.mjs');
+  const {completeAssistant,GEMINI_FLASH}=await import('../server/assistant.mjs');
   const file='data:application/pdf;base64,'+Buffer.from('%PDF-1.7 synthetic').toString('base64');
   const schema={type:'object',properties:{category:{type:'string',enum:['UNCLEAR','RENT']},amountMinor:{type:['integer','null']}},required:['category','amountMinor']};
   const payload={model:'gemini-3.8-flash',input:[{role:'user',content:[{type:'input_file',filename:'beleg.pdf',file_data:file},{type:'input_text',text:'Lies den Beleg'}]}],text:{format:{type:'json_schema',schema}}};
   const calls=[];
   const original=globalThis.fetch;
-  globalThis.fetch=async(url,options)=>{calls.push({url,options});return new Response(JSON.stringify({id:'ix_1',steps:[{content:[{text:'{"ok":true}'}]}]}),{status:200});};
+  globalThis.fetch=async(url,options)=>{calls.push({url,options});return new Response(JSON.stringify({responseId:'native_1',candidates:[{finishReason:'STOP',content:{parts:[{text:'{"ok":true}'}]}}]}),{status:200});};
   try{
-    const data=await completeAssistant({},{provider:'gemini',mode:'chat',base:'https://generativelanguage.googleapis.com/v1beta/openai',apiKey:'gemini-test-key'},payload);
+    const data=await completeAssistant({},{provider:'gemini',model:GEMINI_FLASH,apiKey:'gemini-test-key'},payload);
     assert.equal(data.status,'completed');
     assert.equal(data.output[0].content[0].text,'{"ok":true}');
     assert.equal(calls.length,1);
-    assert.equal(calls[0].url,'https://generativelanguage.googleapis.com/v1beta/interactions');
+    assert.equal(calls[0].url,'https://generativelanguage.googleapis.com/v1beta/models/'+GEMINI_FLASH+':generateContent');
     assert.equal(calls[0].url.includes('key='),false);
     assert.equal(calls[0].options.headers['x-goog-api-key'],'gemini-test-key');
     assert.equal(calls[0].options.headers.Authorization,undefined);
     const body=JSON.parse(calls[0].options.body);
-    assert.equal(body.input[0].mime_type,'application/pdf');
-    assert.equal(body.input[0].data.startsWith('data:'),false);
-    assert.ok(body.input[1].text.includes(JSON.stringify(schema)),'PDF request must preserve the result fields and category enum');
-    await assert.rejects(()=>completeAssistant({},{provider:'xai',mode:'chat',base:'https://api.x.ai/v1',apiKey:'x'},payload),/OpenAI oder Google Gemini/);
+    assert.equal(body.contents[0].parts[0].inlineData.mimeType,'application/pdf');
+    assert.equal(body.contents[0].parts[0].inlineData.data.startsWith('data:'),false);
+    assert.deepEqual(body.generationConfig.responseJsonSchema,schema);
+    assert.equal(body.generationConfig.thinkingConfig.thinkingLevel,'minimal');
+    await assert.rejects(()=>completeAssistant({},{provider:'xai',mode:'chat',base:'https://api.x.ai/v1',apiKey:'x'},payload),/Nur Gemini/);
   }finally{globalThis.fetch=original;}
 });
 
@@ -308,4 +309,36 @@ test('original detail reads JPEG and WebP dimensions and falls back on unreadabl
     assert.equal(requestPhotoDetail(config,bytes,mime),'original');
     assert.equal(requestPhotoDetail(config,bytes.subarray(0,8),mime),'high');
   }
+});
+
+test('managed Gemini key migration preserves a previous encrypted key and is idempotent',async t=>{
+  const {migrateGeminiKey,assistantCredentials,GEMINI_FLASH}=await import('../server/assistant.mjs');
+  const f=await fixture(t,{async check(){}});
+  await settings(f);
+  const old=await f.env.DB.prepare('SELECT * FROM assistant_settings').first();
+  delete f.env.ASSISTANT_ADAPTERS;
+  await assert.rejects(assistantCredentials(f.env),/Gemini-Schlüssel/);
+  f.env.GEMINI_API_KEY='mock-managed-gemini';
+  await migrateGeminiKey(f.env);
+  const first=await f.env.DB.prepare('SELECT * FROM assistant_settings').first();
+  assert.equal(first.data_approved,old.data_approved);
+  assert.equal(first.verified_at,null);
+  assert.ok(!first.api_key.includes(f.env.GEMINI_API_KEY));
+  assert.equal((await f.env.DB.prepare("SELECT encrypted_key FROM assistant_legacy_credentials WHERE provider='openai'").first()).encrypted_key,old.api_key);
+  await migrateGeminiKey(f.env);
+  assert.deepEqual(await f.env.DB.prepare('SELECT * FROM assistant_settings').first(),first);
+  const {apiKey,config}=await assistantCredentials(f.env,'vision');
+  assert.equal(apiKey,'mock-managed-gemini');
+  assert.equal(config.provider,'gemini');
+  assert.equal(config.model,GEMINI_FLASH);
+});
+
+test('Gemini image compression converts a large PNG to bounded JPEG and keeps original bytes',async()=>{
+  const {PNG,jpeg}=await import('../dist/runtime/ai-images.mjs');
+  const {compressGeminiPhoto}=await import('../server/ai/image-compression.mjs');
+  const photo=PNG.sync.write({width:2000,height:1000,data:Buffer.alloc(2000*1000*4,160)});
+  const before=sha256(photo),compressed=await compressGeminiPhoto(photo,'image/png');
+  const {width,height}=jpeg.decode(compressed);
+  assert.deepEqual([width,height],[1600,800]);
+  assert.equal(sha256(photo),before);
 });

@@ -133,3 +133,81 @@ test('month-end reminder is created once for the previous Berlin month and await
  assert.equal((await sendMonthEndReminder(f.env,now)).skipped,true);
  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM book_month_reminders').first()).n,1);
 });
+
+test('OpenAI alias links only exact matches within seven days and suggests day fourteen, fees and FX',async()=>{
+ const {bankAmountDateMatch}=await import('../server/bank-accounting.mjs');
+ const bank={side:'debit',status:'completed',currency:'EUR',amount_minor:10299,label:'CHATGPT',reference:'',settled_at:'2026-12-16T10:00:00Z'};
+ const doc={mime:'application/pdf',payment_path:'AI_REVIEW',currency:'EUR',category:'OTHER_EXPENSE',document_date:'2026-12-09',amount_minor:10299,partner:'OpenAI Ireland Limited'};
+ assert.equal(bankDocumentMatch(bank,doc),true);
+ assert.equal(bankDocumentMatch({...bank,settled_at:'2026-12-17'},doc),false);
+ assert.equal(bankAmountDateMatch({...bank,settled_at:'2026-12-23'},doc),true);
+ assert.equal(bankAmountDateMatch({...bank,settled_at:'2026-12-24'},doc),false);
+ assert.equal(bankAmountDateMatch({...bank,amount_minor:10375},doc),true);
+ assert.equal(bankDocumentMatch({...bank,amount_minor:10375},doc),false);
+ assert.equal(bankAmountDateMatch(bank,{...doc,currency:'USD'}),true);
+ assert.equal(bankDocumentMatch(bank,{...doc,currency:'USD'}),false);
+ assert.equal(bankAmountDateMatch({...bank,label:'Unbekannt',amount_minor:10375},doc),false);
+});
+
+test('Gemini receipt triage spans regular and Gmail accounts with individual policy and prefilters',async t=>{
+ const f=await fixture(t),{COMPANY}=await import('../src/company.mjs'),{GEMINI_FLASH}=await import('../server/assistant.mjs');
+ for(const [id,host] of [[1,'imap.example.invalid'],[2,'imap.gmail.com'],[3,'imap.example.invalid']]){
+   const address='owner'+id+'@example.invalid';
+   await f.env.DB.prepare(`INSERT INTO mailbox_accounts(id,email,display_name,imap_host,imap_port,imap_secure,smtp_host,smtp_port,smtp_secure,username,password,sync_approved,imap_verified_at,updated_at)
+      VALUES(?,?,?, ?,993,1,'smtp.example.invalid',465,1,?,'mock',1,?,?)`).bind(id,address,'Postfach '+id,host,address,iso,iso).run();
+ }
+ await f.env.DB.prepare('INSERT INTO mailbox_automation_policy VALUES(3,0,0,1)').run();
+ const key=await protect(f.env,'fake-gemini');
+ await f.env.DB.prepare("INSERT INTO assistant_settings(id,api_key,model,data_approved,verified_at,updated_at,provider) VALUES(1,?,?,1,?,?,'gemini')").bind(key,GEMINI_FLASH,iso,iso).run();
+ const calls=[];
+ f.env.ASSISTANT_ADAPTERS={analyze:async(config,payload)=>{
+   calls.push([config.provider,payload]);
+   return response({kind:'invoice',amountMinor:10299,documentDate:'2026-11-24',invoiceNumber:'INV-4711',recipient:COMPANY.name,partner:'OpenAI Ireland Limited',currency:'EUR',confidence:.99,warnings:[]});
+ }};
+ const input=(num,filename)=>Buffer.from(`From: Rechnungsservice <supplier@example.invalid>\r\nTo: owner${num}@example.invalid\r\nSubject: Rechnung\r\nMIME-Version: 1.0\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename="${filename}"\r\nContent-Transfer-Encoding: base64\r\n\r\n${Buffer.from('%PDF-1.7\nSynthetic '+num+filename+'\n%%EOF').toString('base64')}\r\n`);
+ for(const [accountId,uid,name] of [[1,1,'Rechnung-1.pdf'],[2,1,'Rechnung-2.pdf'],[2,2,'Rechnung-WG-000321.pdf'],[3,1,'Rechnung-privat.pdf']]){
+   await ingestMessage(f.env,input(accountId,name),{folder:'INBOX',uid,uidValidity:'mail-fixture'},{accountId,notify:false});
+ }
+ const docs=(await f.env.DB.prepare('SELECT id FROM accounting_documents ORDER BY filename').all()).results;
+ assert.equal(docs.length,2);
+ const first=await f.call('/api/finance/receipt-check',{documentId:docs[0].id});
+ assert.equal(first.status,200,await first.clone().text());
+ assert.equal((await first.json()).review.incomingInvoice,true);
+ assert.equal(calls.length,1);
+ assert.equal((await reviewPendingReceipts(f.env)).reviewed,1);
+ assert.equal(calls.length,2);
+ assert.ok(calls.every(([provider,payload])=>provider==='gemini'&&payload.input[0].content.some(part=>part.type==='input_file')));
+ await f.env.DB.prepare("UPDATE accounting_ai_reviews SET status='REVIEW', model='legacy' WHERE document_id=?").bind(docs[0].id).run();
+ assert.equal((await reviewPendingReceipts(f.env,{limit:4,retryLegacy:true})).reviewed,1);
+ assert.equal((await reviewPendingReceipts(f.env,{limit:4,retryLegacy:true})).reviewed,0);
+ assert.equal(calls.length,2,'already analysed bytes reuse the SHA-256 cache');
+ assert.equal((await (await f.call('/api/finance/receipt-status')).json()).mailboxes,2);
+});
+
+test('an authority receipt without its own object is copied only from a linked WhatsApp attachment with the same hash',async t=>{
+ const f=await fixture(t),id=randomUUID(),msg=randomUUID(),asset=randomUUID(),bytes=Buffer.from('%PDF-1.7\nSynthese\n%%EOF');
+ const hash=createHash('sha256').update(bytes).digest('hex');
+ f.files.set(asset,{body:bytes});
+ await f.env.DB.prepare('INSERT INTO accounting_documents VALUES(?,0,?,?,?,?,?,?)').bind(id,'BESCHEID.pdf','application/pdf',hash,bytes.length,iso,'PANEL').run();
+ await f.env.DB.prepare(`INSERT INTO whatsapp_messages(id,provider_message_id,synthetic,conversation_key,sender_phone,sender_key,profile_name,message_type,body,sent_at,received_at,phone_number_id)
+   VALUES(?,?,0,'test','+490000000','test','Behörde','document','',?,?,'test')`).bind(msg,msg,iso,iso).run();
+ await f.env.DB.prepare('INSERT INTO whatsapp_attachment_files VALUES(?,?,?,?,?)').bind(msg,asset,'application/pdf',bytes.length,hash).run();
+ await f.env.DB.prepare("INSERT INTO whatsapp_document_imports(message_id,document_id,mode,state,created_at,updated_at) VALUES(?,?,'manual','imported',?,?)").bind(msg,id,iso,iso).run();
+ assert.equal((await (await f.call('/api/finance/triage',{documentId:id,authorityConfirmed:true})).json()).authority,1);
+ const event=await f.env.DB.prepare("SELECT payload FROM accounting_events WHERE document_id=? AND action='NON_FINANCIAL'").bind(id).first();
+ const {cloudId}=JSON.parse(event.payload);
+ assert.equal((await f.env.DB.prepare('SELECT folder_id FROM cloud_files WHERE id=?').bind(cloudId).first()).folder_id,'behoerdenpost');
+ assert.deepEqual(Buffer.from(f.files.get(cloudId).body),bytes);
+ assert.deepEqual(f.files.get(asset).body,bytes);
+ assert.equal((await (await f.call('/api/finance/triage',{documentId:id,authorityConfirmed:true})).json()).authority,0);
+});
+
+test('a vendor rule skips AI only for a complete self-consistent invoice with exact buyer and organization',async t=>{
+ const f=await fixture(t),{learnedInvoiceFromText}=await import('../server/vendor-rules.mjs');
+ await f.env.DB.prepare('INSERT INTO settings(key,value) VALUES(?,?)').bind('qontoOrganizationId',JSON.stringify('test-org')).run();
+ await f.env.DB.prepare('INSERT INTO vendor_rules VALUES(?,?,?,?,?,?,?,?)').bind('test-org','vendor-alias:openai|vendor:openai','OPERATING_EXPENSE',1900,'invoice',0,1,iso).run();
+ const text=['Aussteller: OpenAI Ireland Limited','Rechnungsempfänger: Testfirma','Rechnungsnummer: INV-4711','Rechnungsdatum: 24.11.2026','Netto: 100,00 EUR','MwSt.: 19,00 EUR','Brutto: 119,00 EUR'].join('\n');
+ assert.equal((await learnedInvoiceFromText(f.env,text,'Testfirma','invoice-hash')).amountMinor,11900);
+ assert.equal(await learnedInvoiceFromText(f.env,text,'Andere Firma','invoice-hash'),null);
+ assert.equal(await learnedInvoiceFromText(f.env,text.replace('19,00','18,99'),'Testfirma','invoice-hash'),null);
+});

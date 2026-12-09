@@ -4,7 +4,7 @@ import {mkdir,copyFile} from 'node:fs/promises';
 await mkdir('dist/runtime',{recursive:true});
 await build({
   absWorkingDir:process.cwd(),
-  entryPoints:{live:'./scripts/runtime-live.mjs',mailbox:'./scripts/runtime-mailbox.mjs',push:'./scripts/runtime-push.mjs',exceljs:'./scripts/runtime-exceljs.mjs',xml:'./scripts/runtime-xml.mjs'},
+  entryPoints:{live:'./scripts/runtime-live.mjs',mailbox:'./scripts/runtime-mailbox.mjs',push:'./scripts/runtime-push.mjs',exceljs:'./scripts/runtime-exceljs.mjs',xml:'./scripts/runtime-xml.mjs','ai-images':'./scripts/runtime-ai-images.mjs'},
   outdir:'dist/runtime',outExtension:{'.js':'.mjs'},tsconfigRaw:{},bundle:true,
   platform:'node',target:'node22',format:'esm',minify:true,legalComments:'linked',
   banner:{js:"import {createRequire as __wgCreateRequire} from 'node:module';const require=__wgCreateRequire(import.meta.url);"}
@@ -20,4 +20,5 @@ await mkdir('dist/runtime/ocr',{recursive:true});
 await copyFile('node_modules/tesseract.js-core/tesseract-core-simd-lstm.js','dist/runtime/ocr/tesseract-core.cjs');
 await copyFile('node_modules/tesseract.js-core/tesseract-core-simd-lstm.wasm','dist/runtime/ocr/tesseract-core.wasm');
 await copyFile('node_modules/@tesseract.js-data/deu/4.0.0_best_int/deu.traineddata.gz','dist/runtime/ocr/deu.traineddata.gz');
+await copyFile('node_modules/@jsquash/webp/codec/dec/webp_dec.wasm','dist/runtime/ai-webp.wasm');
 console.log('Laufzeitbibliotheken paketiert. Kein Server gestartet.');

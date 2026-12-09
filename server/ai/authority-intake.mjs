@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {need} from '../../src/domain.mjs';
 
-const issuer=/\b(?:finanzamt|hauptzollamt|zollamt|landratsamt|bundesamt|bürgeramt|ordnungsamt|gemeindeverwaltung|stadtverwaltung|stadtkasse|bundesagentur für arbeit|jobcenter|deutsche rentenversicherung|berufsgenossenschaft|bundeszentralamt für steuern|amtsgericht|verwaltungsgericht|behördenpost)\b/iu;
+const issuer=/\b(?:finanzamt|hauptzollamt|zollamt|landratsamt|bundesamt|bürgeramt|ordnungsamt|gemeindeverwaltung|stadtverwaltung|stadtkasse|bundesagentur für arbeit|agentur für arbeit|jobcenter|deutsche rentenversicherung|berufsgenossenschaft|bundeszentralamt für steuern|amtsgericht|verwaltungsgericht|behördenpost)\b/iu;
 const notice=/\b(?:bescheid|[\p{L}]+bescheid|anhörung|verfügung|verwaltungsakt|widerspruch|rechtsbehelfsbelehrung|festsetzung|aufforderung|aktenzeichen|gebühren)\b/iu;
 const invoice=/^\s*(?:(?:umsatzsteuer|steuer|ust)[-. ]*id(?:nr)?\.?|rechnungs(?:nummer|datum|betrag)|(?:netto|brutto)summe|lieferschein)\s*[:#]/imu;
 const receipt=/^\s*(?:rechnung|invoice|quittung|kassenbon|gutschrift)\s*(?:$|(?:nr\.?|nummer|#))/imu;

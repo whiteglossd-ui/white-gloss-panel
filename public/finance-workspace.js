@@ -1,7 +1,7 @@
 import {attachReceiptAssistant} from './assistant.js';
 import {uploadReceiptFile} from './receipt-capture.js';
 import {esc,invoiceRows,ledgerStatus,receiptReview,receiptDone} from './finance-data.js';
-import {overviewView,ledgerView,receiptView,invoiceView} from './finance-views.js';
+import {overviewView,ledgerView,receiptView,receiptCard,invoiceView} from './finance-views.js';
 import {bankDetail,receiptDetail,invoiceDetail,receiptURL} from './finance-details.js';
 import {mountFinancePreview} from './finance-preview.js';
 import {mountFinanceClose} from './finance-close.js';
@@ -41,7 +41,10 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,o
   let selected=null,opener=null,busy=false,serial=0,previewAbort=null,loaded=null,limit=10;
   let filter=jumpFilter??({'finance-income':'credit','finance-expenses':'debit'})[view]??'all',receiptFolder='review',hideInternal=true;
   let searchAmount=jumpAmount;jumpFilter=null;jumpAmount=null;
-  const report=(message,error=false)=>{status.textContent=message;status.classList.toggle('error',error);if(error&&(sheet.open||capture.open))toast(message,{error:true});};
+  const report=(message,error=false)=>{
+    const target=error&&(capture.open||sheet.open)?(capture.open?capture.querySelector('[data-capture-status]'):sheet.querySelector('[data-detail-status]'))??status:status;
+    target.textContent=message;target.classList.toggle('error',error);
+  };
   const scoped=path=>query(path,synthetic?{test:'true'}:null);
   const closeDetails=()=>{
     selected=null;previewAbort?.abort();side.hidden=true;side.replaceChildren();
@@ -66,7 +69,7 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,o
     if(panel===sheet){side.hidden=true;side.replaceChildren();if(!sheet.open)sheet.showModal();}
     else if(sheet.open){sheet.close();sheet.replaceChildren();}
     panel.hidden=false;panel.classList.toggle('accounting-document',kind==='receipt');panel.innerHTML=`<header class="fz-detail-head"><h2>${esc(source.title)}</h2><button class="fz-icon" type="button" data-finance-close aria-label="Details schließen">×</button></header>
-      <div class="fz-detail-grid"><div class="fz-detail-fields">${source.html}</div>${source.preview||source.remote?'<div class="fz-original" data-finance-original aria-label="Originalvorschau"></div>':''}</div>`;
+      <p data-detail-status role="status"></p><div class="fz-detail-grid"><div class="fz-detail-fields">${source.html}</div>${source.preview||source.remote?'<div class="fz-original" data-finance-original aria-label="Originalvorschau"></div>':''}</div>`;
     if(source.preview){const d=source.preview;mountFinancePreview(panel.querySelector('[data-finance-original]'),{url:d.url??receiptURL(d.id,synthetic),mime:d.mime,name:d.filename,signal:previewAbort.signal});}
     else if(source.remote){
       const target=panel.querySelector('[data-finance-original]'),signal=previewAbort.signal;
@@ -102,10 +105,10 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,o
       late:invoices.filter(i=>i.state==='late').length,known:loadedReview&&loadedDocs&&Number.isSafeInteger(overview?.balance)});
     if(section==='ledger')list.innerHTML=ledgerView({items:bank,proposals,filter,hideInternal,selected:key,searchAmount});
     if(section==='receipts'){
-      list.innerHTML=receiptView({docs:shown.slice(0,limit),reviewCount:review.length,folder:receiptFolder,matches,supplier,selected:key,more:shown.length>limit});
+      list.innerHTML=receiptView({docs:shown.slice(0,limit),reviewCount:review.length,folder:receiptFolder,matches,supplier,selected:key,more:shown.length>limit,receiptStatus:loaded.receiptStatus,synthetic});
       for(const node of list.querySelectorAll('[data-finance-thumb]')){
         const doc=shown.find(d=>d.id===node.dataset.financeThumb);
-        mountFinancePreview(node,{url:receiptURL(doc.id,synthetic),mime:doc.mime,name:doc.filename,signal:thumbs.signal,thumbnail:true});
+        mountFinancePreview(node,{url:doc.url??receiptURL(doc.id,synthetic),mime:doc.mime,name:doc.filename,signal:thumbs.signal,thumbnail:true});
       }
     }
     if(section==='invoices')list.innerHTML=invoiceView({invoices,filter,selected:key});
@@ -118,15 +121,16 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,o
       standalone?api(query('accounting',{exceptions:'true',...(section==='receipts'?{archive:'true'}:{}),...(synthetic?{test:'true'}:{})})):none,
       standalone&&!synthetic?api('finance/ledger'):none,standalone&&!synthetic?api('accounting/bank/review'):none,
       standalone&&!synthetic&&section==='receipts'?api('accounting/qonto-supplier-intake'):none,
-      section==='overview'&&standalone?api(scoped('finance/overview')):none
+      section==='overview'&&standalone?api(scoped('finance/overview')):none,
+      standalone&&!synthetic&&section==='receipts'?api('finance/receipt-status'):none
     ]);
     if(token!==serial||!root.isConnected||!canRender())return false;
-    const [documents,ledger,review,imports,overview]=settled.map(r=>r.status==='fulfilled'?r.value:null);
-    const docs=[...(documents?.documents??[]),...(documents?.archive??[]).map(doc=>({...doc,folder:'done',archived:true}))],bank=ledger?.items??[],proposals=new Map((review?.items??[]).map(row=>[row.revisionId,row]));
+    const [documents,ledger,review,imports,overview,receiptStatus]=settled.map(r=>r.status==='fulfilled'?r.value:null);
+    const docs=[...(documents?.documents??[]),...(documents?.archive??[]).map(doc=>({...doc,folder:'done',archived:true,...(doc.cloudFileId?{url:'/api/cloud/file/'+encodeURIComponent(doc.cloudFileId)+(synthetic?'?test=true':'')}: {})}))],bank=ledger?.items??[],proposals=new Map((review?.items??[]).map(row=>[row.revisionId,row]));
     const hits=new Map();for(const proposal of proposals.values())for(const doc of proposal.documents){if(!hits.has(doc.id))hits.set(doc.id,[]);hits.get(doc.id).push(proposal);}
     const matches=new Map([...hits].filter(([,rows])=>rows.length===1&&rows[0].documents.length===1).map(([id,[row]])=>[id,row]));
     const supplier=new Map((imports?.documents??[]).map(doc=>[doc.id,doc]));
-    loaded={docs,bank,proposals,matches,supplier,overview,linked:new Set(bank.map(item=>item.classification?.documentId).filter(Boolean)),
+    loaded={docs,bank,proposals,matches,supplier,overview,receiptStatus,linked:new Set(bank.map(item=>item.classification?.documentId).filter(Boolean)),
       missing:review?.missingCount??bank.filter(item=>ledgerStatus(item,proposals.has(item.revisionId))[0]==='danger').length,loadedDocs:Boolean(documents),loadedReview:synthetic||Boolean(ledger&&review)};
     draw();
     if(settled.slice(0,3).some(r=>r.status==='rejected'))report('Ein Teil der Finanzdaten ist gerade nicht verfügbar.',true);
@@ -141,7 +145,7 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,o
   }
   function action(task,button,after=true){
     if(busy)return;busy=true;if(button)button.disabled=true;
-    void (async()=>{try{const message=await task();if(after)await load();report(message??savedText);toast(message??savedText);}
+    void (async()=>{try{const message=await task();if(after)await load();report(message??savedText);}
       catch(error){report(error.message,true);}
       finally{busy=false;if(button?.isConnected)button.disabled=false;}})();
   }
@@ -175,12 +179,44 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,o
       drawDetail('financeEdit' in d,true);return;
     }
     if(busy||!loaded)return;
+    if(d.financeCheck&&!synthetic){
+      const doc=loaded.docs.find(row=>row.id===d.financeCheck),card=button.closest('[data-receipt-id]');
+      if(!doc||!card)return;
+      const feedback=card.querySelector('[data-receipt-feedback]');
+      button.disabled=true;button.setAttribute('aria-busy','true');button.textContent='KI prüft …';feedback.hidden=true;
+      void (async()=>{try{
+        const {review,matches,checkedAt}=await api('finance/receipt-check',{documentId:doc.id});
+        if(!card.isConnected)return;
+        doc.aiReview=review;
+        doc.folder=review.status==='READY'?(review.payment==='cash'?'cash':'invoices'):'review';
+        const count=loaded.docs.filter(row=>receiptReview(row,loaded.linked.has(row.id))).length;
+        badge.hidden=!count;badge.textContent=count?String(count):'';
+        list.querySelector('[data-receipt-filter="review"]').textContent='Zu klären ('+count+')';
+        const stamp=list.querySelector('[data-receipt-run]');
+        if(stamp&&checkedAt){loaded.receiptStatus.lastRun=checkedAt;stamp.textContent=new Date(checkedAt).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Berlin'}); }
+        if(matches?.length===1)loaded.matches.set(doc.id,matches[0]);else loaded.matches.delete(doc.id);
+        const template=document.createElement('template');
+        template.innerHTML=receiptCard(doc,{folder:receiptFolder,matches:loaded.matches,supplier:loaded.supplier,selected:selected?.[1],synthetic});
+        const replacement=template.content.firstElementChild;
+        card.replaceWith(replacement);
+        mountFinancePreview(replacement.querySelector('[data-finance-thumb]'),{url:receiptURL(doc.id,false),mime:doc.mime,name:doc.filename,signal:thumbs.signal,thumbnail:true});
+        const info=replacement.querySelector('[data-receipt-feedback]');info.textContent='KI-Prüfung abgeschlossen.';info.hidden=false;
+        replacement.querySelector('[data-finance-check]')?.focus();
+      }catch(error){feedback.textContent=error.message;feedback.hidden=false;}
+      finally{button.disabled=false;button.removeAttribute('aria-busy');button.textContent='KI prüfen';}})();
+      return;
+    }
+    if(d.financeAdopt&&!synthetic)action(async()=>{
+      const doc=loaded.docs.find(row=>row.id===d.financeAdopt),r=doc.aiReview;
+      await api('accounting/classify',{documentId:doc.id,version:doc.classification?.version??0,category:'OTHER_EXPENSE',paymentPath:r.alreadyPaid?'UNKNOWN':'UNPAID',amountMinor:r.amountMinor,documentDate:r.documentDate,partner:r.partner,note:''});
+      return 'Eingangsrechnung übernommen.';
+    },button);
     if('financeReceiptRefresh' in d)action(async()=> 'Belege aktualisiert.',button);
     if('ledgerRefresh' in d&&!synthetic)action(async()=>{await api('accounting/bank/sync',{});return 'Umsätze aktualisiert.';},button);
     if('financeHunt' in d&&!synthetic)action(async()=>{const r=await api('accounting/bank/hunt',d.financeHunt?{revisionId:Number(d.financeHunt)}:{});return r.skipped?'Bitte zuerst die Qonto-Verbindung prüfen.':r.imported+' neue Belege gefunden.';},button);
     if('financeTriage' in d||d.financeTriageDoc||d.financeIgnore)action(async()=>{
-      const doc=d.financeTriageDoc||d.financeIgnore,summary=await api(scoped('finance/triage'),{...(doc?{documentId:doc}:{}),...(d.financeIgnore?{ignore:true}:{})});
-      if(doc)return summary.authority?'In Cloud › Behörden abgelegt.':summary.ignored?'Beleg ignoriert. Original bleibt erhalten.':'Original konnte nicht eindeutig zugeordnet werden.';
+      const doc=d.financeTriageDoc||d.financeIgnore,summary=await api(scoped('finance/triage'),{...(doc?{documentId:doc}:{}),...(d.financeIgnore?{ignore:true}:d.financeTriageDoc?{authorityConfirmed:true}:{})});
+      if(doc){if(!summary.authority&&!summary.ignored)throw Error('Das Original konnte nicht verifiziert werden.');return summary.authority?'In Cloud › Behörden abgelegt.':'Beleg ignoriert. Original bleibt erhalten.';}
       return summary.checked+' Originale geprüft, '+(summary.authority+summary.decoration+summary.invoice)+' aussortiert.';
     },button);
     const bank=selectedBank();
@@ -210,7 +246,7 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,o
       for(const file of files){const {id}=await uploadReceiptFile(file,{synthetic});
         if(bank)await api('accounting/bank/classify',bankPayload(bank,{category:bank.classification?.category==='UNCLEAR'||!bank.classification?'OPERATING_EXPENSE':bank.classification.category,documentId:id,note:bank.classification?.note??''}));}
       capture.close();return bank?'Beleg hochgeladen und im Panel verknüpft.':'Beleg gespeichert.';
-    }catch(error){capture.querySelector('[data-capture-status]').textContent=error.message;input.value='';throw error;}},input);
+    }catch(error){input.value='';throw error;}},input);
   });
   root.addEventListener('submit',event=>{
     const form=event.target;if(!form.matches('[data-finance-bank-form],[data-finance-receipt-form],[data-finance-supplier-form]'))return;

@@ -57,7 +57,6 @@ import {calendarWorkspaceHTML,calendarToday,calendarOffsetFor} from './calendar-
 import {mountRequestReview} from './request-review.js';
 import {mountDayPlanner} from './day-planner.js';
 import {cockpitTerms,cockpitDay,cockpitItems,runningWork,radarMarkup} from './chef-cockpit.mjs';
-import {cockpitBrand} from './cockpit-brand.mjs';
 const packageName=value=>value==='rundum-service'?'Rundum-Service':findPackage(value)?.name??value;
 const extrasNames=values=>Array.isArray(values)?values.map(value=>extras.find(item=>item.id===value)?.name??value).join(', '):values;
 const className=value=>vehicleClasses.find(item=>item.id===value)?.label??value;
@@ -261,10 +260,11 @@ async function loadActionExtras(){
     failed:names.filter((_,index)=>results[index].status==='rejected')};
   const work=$('#overview-work'),radarRoot=$('#cockpit-radar-rows');
   if(!work||!radarRoot)return;
-  const expanded=work.querySelector('.action-more')?.open;
+  const expanded=work.querySelector('.action-more')?.open,alertsOpen=work.querySelector('.cockpit-bank-alerts')?.open;
   const focus=work.contains(document.activeElement)?document.activeElement:null;
   const attributes=focus?[...focus.attributes].filter(attr=>attr.name.startsWith('data-')):[];
   work.innerHTML=overviewWorkHTML(areaOrders(),actionExtras);
+  if(alertsOpen&&work.querySelector('.cockpit-bank-alerts'))work.querySelector('.cockpit-bank-alerts').open=true;
   if(expanded&&work.querySelector('.action-more'))work.querySelector('.action-more').open=true;
   if(attributes.length)[...work.querySelectorAll('button')].find(button=>attributes.every(attr=>button.getAttribute(attr.name)===attr.value))?.focus();
   if(focus?.matches('summary'))work.querySelector('.action-more summary')?.focus();
@@ -273,7 +273,14 @@ async function loadActionExtras(){
   $('#cockpit-open-count').textContent=String(counts.today+counts.overdue);
 }
 const ACTION_LEVELS={overdue:'Überfällig',today:'Heute',waiting:'Wartet auf Kunden'};
-function actionItemHTML(item){const target=item.control==='mira-log'?'data-mira-log-open':item.control?`data-click="${esc(item.control)}"`:item.orderId?`data-order="${esc(item.orderId)}" data-order-tab="${esc(item.tab)}"`:`data-view="${esc(item.view)}"`;const button=`<button type="button" class="agenda-item action-item level-${item.level}" data-action-kind="${esc(item.kind)}" data-action-id="${esc(item.id)}" ${target} aria-label="${esc(ACTION_LEVELS[item.level]+': '+item.label+', '+item.title+(item.detail?', '+item.detail:'')+'. Öffnen')}"><span class="agenda-kind">${ACTION_LEVELS[item.level]}</span><span class="agenda-main"><strong>${esc(item.label)}</strong><span>${esc(item.title)}${item.detail?' · '+esc(item.detail):''}</span></span><span class="agenda-when" aria-hidden="true">${icon('arrow')}</span></button>`;if(item.kind==='mail-problem'&&item.mailJobId)return `<div class="action-row">${button}<button type="button" class="smallbtn action-done" data-mail-ack="${esc(item.mailJobId)}" aria-label="${esc('E-Mail-Problem als erledigt markieren: '+item.title)}">${icon('check')} Erledigt</button></div>`;if(item.kind==='withdrawal'&&item.withdrawalId)return `<div class="action-row">${button}<button type="button" class="smallbtn action-done" data-withdrawal-reviewed="${esc(item.withdrawalId)}" aria-label="${esc('Widerruf als geprüft markieren: '+item.title)}">${icon('check')} Als geprüft markieren</button></div>`;if(item.kind!=='followup'||!item.orderId)return button;return `<div class="action-row">${button}<button type="button" class="smallbtn action-done" data-followup-done="${esc(item.orderId)}" data-note-index="${item.noteIndex}" data-note-at="${esc(item.noteAt??'')}" aria-label="${esc('Wiedervorlage erledigt: '+item.detail)}">${icon('check')} Erledigt</button></div>`;}
+function actionItemHTML(item){
+  if(item.alerts){
+    const moneyFor=entry=>new Intl.NumberFormat('de-DE',{style:'currency',currency:/^[A-Z]{3}$/.test(entry.currency??'')?entry.currency:'EUR'}).format((entry.amount??0)/100);
+    return `<details class="cockpit-bank-alerts"><summary>${item.alerts.length} abgelehnte ${item.alerts.length===1?'Zahlung':'Zahlungen'}</summary><ul>${item.alerts.map(entry=>
+      `<li><span><strong>${esc(entry.label||'Qonto-Zahlung')}</strong><small>${esc(moneyFor(entry))} · ${esc(date(entry.at))}</small></span><button type="button" class="smallbtn" data-click="cockpitAlertDone" data-ids="${esc(entry.id)}">Erledigt</button></li>`).join('')}</ul>
+      <button type="button" class="smallbtn" data-click="cockpitAlertDone" data-ids="${esc(item.alerts.map(entry=>entry.id).join(','))}">Alle erledigt</button></details>`;
+  }
+const target=item.control==='mira-log'?'data-mira-log-open':item.control?`data-click="${esc(item.control)}"`:item.orderId?`data-order="${esc(item.orderId)}" data-order-tab="${esc(item.tab)}"`:`data-view="${esc(item.view)}"`;const button=`<button type="button" class="agenda-item action-item level-${item.level}" data-action-kind="${esc(item.kind)}" data-action-id="${esc(item.id)}" ${target} aria-label="${esc(ACTION_LEVELS[item.level]+': '+item.label+', '+item.title+(item.detail?', '+item.detail:'')+'. Öffnen')}"><span class="agenda-kind">${ACTION_LEVELS[item.level]}</span><span class="agenda-main"><strong>${esc(item.label)}</strong><span>${esc(item.title)}${item.detail?' · '+esc(item.detail):''}</span></span><span class="agenda-when" aria-hidden="true">${icon('arrow')}</span></button>`;if(item.kind==='mail-problem'&&item.mailJobId)return `<div class="action-row">${button}<button type="button" class="smallbtn action-done" data-mail-ack="${esc(item.mailJobId)}" aria-label="${esc('E-Mail-Problem als erledigt markieren: '+item.title)}">${icon('check')} Erledigt</button></div>`;if(item.kind==='withdrawal'&&item.withdrawalId)return `<div class="action-row">${button}<button type="button" class="smallbtn action-done" data-withdrawal-reviewed="${esc(item.withdrawalId)}" aria-label="${esc('Widerruf als geprüft markieren: '+item.title)}">${icon('check')} Als geprüft markieren</button></div>`;if(item.kind!=='followup'||!item.orderId)return button;return `<div class="action-row">${button}<button type="button" class="smallbtn action-done" data-followup-done="${esc(item.orderId)}" data-note-index="${item.noteIndex}" data-note-at="${esc(item.noteAt??'')}" aria-label="${esc('Wiedervorlage erledigt: '+item.detail)}">${icon('check')} Erledigt</button></div>`;}
 function actionsMenu(label,actions){
   return `<details class="context-actions"><summary aria-label="${esc(label)}" title="${esc(label)}"><span aria-hidden="true">…</span></summary>
     <div class="context-options">${actions}</div></details>`;
@@ -313,7 +320,7 @@ function overview(){
   for(const order of orders)stages.set(order.status,(stages.get(order.status)??0)+1);
   const pipeline=OPEN_STATES.map(status=>`<li><a href="${orderStatusHash(status)}" data-view="orders" data-stage="${esc(status)}" data-populated="${stages.has(status)}"><span>${esc(status)}</span><strong>${stages.get(status)??0}</strong></a></li>`);
   return `<div class="overview-shell cockpit-shell">
-    <header class="cockpit-head"><div><p>${esc(cockpitDay())} · ${esc(cockpitBrand.name)}</p><h1>${terms.overview}</h1></div>
+    <header class="cockpit-head"><div><p>${esc(cockpitDay())}</p><h1>${terms.overview}</h1></div>
       <button type="button" class="primary" data-click="create">${icon('plus')} ${synthetic?terms.sandboxRequest:terms.request}</button></header>
     <div class="cockpit-kpis" aria-label="Kennzahlen">
       <a class="card cockpit-kpi" href="#action-center" data-click="cockpitToday"><span>${terms.open}</span><strong id="cockpit-open-count">${counts.today+counts.overdue}</strong></a>
@@ -680,6 +687,10 @@ document.addEventListener('click',async e=>{if(isOffer||isDocument||isInvoicePag
   if(k==='deleteOrder')modal('Auftrag löschen',`<p>${esc(selected.wg)} · ${esc(selected.source.name)}</p><p>Der Auftrag wird in den Papierkorb verschoben und kann wiederhergestellt werden. Dokumente, Unterschriften, Rechnungen und Fotos bleiben erhalten. Kundenlinks und automatische Abläufe werden gestoppt.</p><form id="deleteorderform"><label>Grund (optional)<input name="reason" maxlength="2000"></label><div class="error"></div><button class="danger" type="submit">In den Papierkorb verschieben</button></form>`);if(k==='restoreOrder'){await action('restoreOrder');toast('Auftrag wiederhergestellt. Bisherige Kundenlinks bei Bedarf neu erstellen.');}if(k==='audit'){const audit=await api('audit');modal('Dauerhaftes Änderungsprotokoll','<ul class="timeline">'+audit.filter(a=>a.order_id===selected.id).map(a=>`<li><small>${date(a.at)} · ${esc(a.actor)} · Version ${a.version}</small>${esc(a.action)} → ${esc(a.status)}</li>`).join('')+'</ul>');}
   if(k==='calendarDay'){calendarDay=click.dataset.day;calendarOffset=Number(click.dataset.offset);render();$(`.schedule-date[data-day="${calendarDay}"]`)?.focus({preventScroll:true});}
   if(k==='prevMonth'){calendarOffset--;calendarDay='';render();}if(k==='nextMonth'){calendarOffset++;calendarDay='';render();}if(k==='today'){calendarOffset=0;calendarDay=calendarToday();if(view==='overview'){view='calendar';go('#calendar');}render();}
+  if(k==='cockpitAlertDone'){click.disabled=true;try{
+    await api('finance/alerts/review',{ids:click.dataset.ids.split(',').map(Number)});
+    await loadActionExtras();
+  }finally{if(click.isConnected)click.disabled=false;}return;}
   if(k==='cockpitToday'){e.preventDefault();$('#action-center')?.focus();return;}
   if(k==='cockpitMail'){
     if(!confirmDiscard())return;selected=null;mobileTasks=false;mailboxSection=null;view='mailbox';go('#postfach-aktion');render();return;

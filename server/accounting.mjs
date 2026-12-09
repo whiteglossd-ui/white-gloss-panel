@@ -101,7 +101,7 @@ export async function handleAccounting(env,request,isOwner){
     const docs=(await env.DB.prepare(`SELECT d.*,${ADVISOR_DOCUMENT_VISIBLE} AS advisor_shared,ma.message_id AS mail_message_id, (SELECT COUNT(*) FROM accounting_documents duplicate WHERE duplicate.sha256=d.sha256 AND duplicate.synthetic=d.synthetic) AS duplicate_count,(SELECT x.source FROM receipt_auto_imports x WHERE x.document_id=d.id) AS auto_source
       FROM accounting_documents d LEFT JOIN mail_attachments ma ON ma.document_id=d.id WHERE d.synthetic=? AND ${ACCOUNTING_DOCUMENT_VISIBLE} ORDER BY d.received_at DESC LIMIT 200`).bind(synthetic).all()).results;
     const archive=url.searchParams.get('archive')==='true'?(await env.DB.prepare(`SELECT d.id,d.filename,d.mime,d.received_at receivedAt,d.source,json_extract(e.payload,'$.reason') reason,
-      json_extract(e.payload,'$.orderId') orderId FROM accounting_documents d JOIN accounting_events e ON e.id=(
+      json_extract(e.payload,'$.orderId') orderId,json_extract(e.payload,'$.cloudId') cloudFileId FROM accounting_documents d JOIN accounting_events e ON e.id=(
       SELECT e.id FROM accounting_events e WHERE e.document_id=d.id AND e.action='NON_FINANCIAL' ORDER BY e.id DESC LIMIT 1)
       WHERE d.synthetic=? AND json_extract(e.payload,'$.reason') IN ('invoice','authority','ignored') ORDER BY d.received_at DESC LIMIT 200`).bind(synthetic).all()).results:[];
     const bankExceptions=url.searchParams.get('exceptions')==='true'&&!synthetic?await receiptBankExceptions(env):new Map();

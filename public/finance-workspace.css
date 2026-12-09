@@ -99,3 +99,9 @@
 .finance-workspace .fz-trend-month meter{min-inline-size:0;max-inline-size:100%}
 .finance-workspace .fz-tabs{inline-size:100%;max-inline-size:max-content;justify-self:start}
 @media(max-width:760px){.finance-workspace .fz-tabs{max-inline-size:100%}}
+
+.fz-receipt-status{font-size:.8rem;color:var(--muted);margin:0 0 .45rem;white-space:nowrap;overflow-x:auto;scrollbar-width:none}
+.fz-receipt [data-receipt-feedback]{margin:.1rem 14px .65rem;font-size:.82rem}
+.fz-receipt [aria-busy="true"]::before{content:"";display:inline-block;width:.8em;height:.8em;border:1px solid currentColor;border-right-color:transparent;border-radius:50%;margin-inline-end:.4em;animation:fz-check-spin .75s linear infinite}
+@keyframes fz-check-spin{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){.fz-receipt [aria-busy="true"]::before{animation:none}}
