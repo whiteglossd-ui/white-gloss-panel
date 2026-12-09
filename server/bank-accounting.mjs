@@ -7,6 +7,7 @@ import {ACCOUNTING_DOCUMENT_VISIBLE} from './accounting.mjs';
 import {permitsReceiptAutomation} from './mailbox-policy.mjs';
 import {collectReceiptHunterCandidates} from './receipt-hunter.mjs';
 import {receiptAttachmentPrefilter} from './mail-finance.mjs';
+import {confirmedVendorRule,learnVendorRule} from './vendor-rules.mjs';
 
 const ROOT='/api/accounting/bank';
 export const CREDIT=['UNCLEAR','SERVICE_B2C','SERVICE_B2B','PRIVATE_CONTRIBUTION','TAX_REFUND','TRANSFER_IN','OTHER_INCOME'];
@@ -135,18 +136,18 @@ export async function bankAccountingBackground(env,now=Date.now()){
   const state=await env.DB.prepare('SELECT last_sync_at FROM accounting_bank_automation_state WHERE id=1').first();
   if(state&&Date.parse(state.last_sync_at)>now-6*3600000){
     // Receipts often arrive after the bank import. Reconcile local originals on the next background run.
-    const candidates=await bankDocumentCandidates(env);
+    const candidates=await bankDocumentCandidates(env,bankAmountDateMatch);
     if(!candidates.some(item=>item.matches.length))return {skipped:true};
     const config=await qontoAccess(env);
-    return {matched:await autoLinkBankDocuments(env,config,candidates)};
+    return {matched:await autoLinkBankDocuments(env,config)};
   }
   try{return await syncBankAccounting(env);}catch(error){if(error instanceof AppError&&error.status===409&&/Qonto zuerst/.test(error.message))return {skipped:true};throw error;}
 }
-export async function huntBankReceipts(env){
+export async function huntBankReceipts(env,revisionId){
   let config;
   try{config=await qontoAccess(env);}
   catch(error){if(error instanceof AppError&&error.status===409)return {searched:0,imported:0,skipped:true};throw error;}
-  return collectReceiptHunterCandidates(env,config);
+  return collectReceiptHunterCandidates(env,config,{revisionId});
 }
 
 const normalizeWords=value=>String(value??'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replaceAll('ß','ss').replace(/[^a-z0-9]+/g,' ').trim();
@@ -175,10 +176,13 @@ async function bankDocumentCandidates(env,match=bankDocumentMatch){
     (SELECT MAX(revision_id) FROM accounting_bank_revisions GROUP BY organization_id,account_iban,provider_id)
     AND r.status='completed' AND r.side='debit' AND r.currency='EUR'
     AND (last.id IS NULL OR (last.category='OPERATING_EXPENSE' AND last.document_id IS NULL))
+    AND COALESCE((SELECT e.action FROM accounting_bank_events e WHERE e.bank_revision_id=r.revision_id AND e.action IN ('RECEIPT_NOT_REQUIRED','RECEIPT_REQUIRED') ORDER BY e.id DESC LIMIT 1),'')!='RECEIPT_NOT_REQUIRED'
     ORDER BY r.revision_id DESC`).all()).results;
   const documents=(await env.DB.prepare(`SELECT d.*,COALESCE(c.amount_minor,json_extract(ai.result_json,'$.amountMinor')) amount_minor,
       COALESCE(c.document_date,json_extract(ai.result_json,'$.documentDate')) document_date,
       COALESCE(NULLIF(c.partner,''),json_extract(ai.result_json,'$.partner')) partner,
+      json_extract(ai.result_json,'$.kind') standard_type,
+      json_extract(ai.result_json,'$.netMinor') net_minor,json_extract(ai.result_json,'$.taxMinor') tax_minor,
       json_extract(ai.result_json,'$.currency') currency,json_extract(ai.result_json,'$.payment') payment,
       json_extract(ai.result_json,'$.invoiceNumber') invoice_number,json_extract(ai.result_json,'$.confidence') confidence,
       COALESCE(c.category,'OTHER_EXPENSE') category,COALESCE(c.payment_path,'AI_REVIEW') payment_path
@@ -262,11 +266,19 @@ export async function retryQontoAttachments(env,config,now=Date.now()){
   return attempted;
 }
 export async function autoLinkBankDocuments(env,config,candidates){
-  candidates??=await bankDocumentCandidates(env);
+  if(!candidates){
+    const possible=await bankDocumentCandidates(env,bankAmountDateMatch);
+    candidates=[];
+    for(const entry of possible){
+      const learnt=new Set();
+      for(const doc of entry.matches)if(await confirmedVendorRule(env,entry.row,doc))learnt.add(doc.id);
+      candidates.push({...entry,learnt,matches:entry.matches.filter(doc=>bankDocumentMatch(entry.row,doc)||learnt.has(doc.id))});
+    }
+  }
   if(config.qontoOrganizationId)candidates=candidates.filter(({row})=>row.organization_id===config.qontoOrganizationId&&config.qontoAccounts?.some(a=>a.iban===row.account_iban));
   const exceptions=bankMatchExceptions(candidates);
   let linked=0;
-  for(const {row,matches} of candidates){if(matches.length!==1||exceptions.has(matches[0].id)||!verifiedBankDocumentMatch(row,matches[0]))continue;
+  for(const {row,matches,learnt} of candidates){if(matches.length!==1||exceptions.has(matches[0].id)||(!verifiedBankDocumentMatch(row,matches[0])&&!learnt?.has(matches[0].id)))continue;
     const provider=JSON.parse(row.raw_json);
     if(provider.attachment_required===false||provider.attachment_ids?.length||provider.attachments?.length)continue;
     const doc=matches[0];if(!qontoAttachmentMime(doc.mime))continue;
@@ -292,15 +304,16 @@ export async function autoLinkBankDocuments(env,config,candidates){
   return linked;
 }
 
-async function list(env){
+export async function listBankTransactions(env,ledger=null){
   const rows=(await env.DB.prepare(`SELECT r.* FROM accounting_bank_revisions r WHERE r.revision_id IN
     (SELECT MAX(revision_id) FROM accounting_bank_revisions GROUP BY organization_id,account_iban,provider_id)
-    ORDER BY COALESCE(r.settled_at,r.provider_updated_at) DESC LIMIT 200`).all()).results;
+    ${ledger?'AND r.organization_id=? AND r.account_iban IN (SELECT value FROM json_each(?))':''}
+    ORDER BY COALESCE(r.settled_at,r.provider_updated_at) DESC LIMIT 200`).bind(...(ledger?[ledger.id,ledger.ibans]:[])).all()).results;
   const items=[];for(const r of rows){const c=await env.DB.prepare('SELECT * FROM accounting_bank_classifications WHERE bank_revision_id=? ORDER BY version DESC LIMIT 1').bind(r.revision_id).first(),attachment=await env.DB.prepare('SELECT status,detail FROM accounting_bank_attachment_jobs WHERE bank_revision_id=? ORDER BY at DESC,id DESC LIMIT 1').bind(r.revision_id).first();items.push({revisionId:r.revision_id,accountIban:r.account_iban,providerId:r.provider_id,status:r.status,side:r.side,amountMinor:r.amount_minor,currency:r.currency,label:r.label,reference:r.reference,settledAt:r.settled_at,updatedAt:r.provider_updated_at,classification:c?{version:c.version,category:c.category,documentId:c.document_id,note:c.note,createdAt:c.created_at,actor:c.actor}:null,attachment:attachment??null});}return {items};
 }
 
 export async function listTeamBank(env){
-  const {items}=await list(env);
+  const {items}=await listBankTransactions(env);
   const documents=(await env.DB.prepare(`SELECT d.id,d.filename FROM accounting_documents d WHERE d.synthetic=0 AND ${ACCOUNTING_DOCUMENT_VISIBLE} ORDER BY d.received_at DESC LIMIT 200`).all()).results;
   return {items,documents};
 }
@@ -347,6 +360,13 @@ export async function classifyBank(env,request,authorize=()=>'owner',review=fals
       SELECT ?,?,?,'PENDING',?,'Vom Betreiber freigegeben' WHERE changes()=1`).bind(jobId,revision,documentId,at)]:[])
   ]);
   need(result[0].meta.changes===1,'Umsatz wurde zwischenzeitlich zugeordnet. Bitte neu laden.',409);
+  if(actor==='owner'&&documentId){
+    const evidence=await env.DB.prepare(`SELECT c.partner,ai.result_json FROM accounting_documents d
+      LEFT JOIN accounting_ai_reviews ai ON ai.document_id=d.id
+      LEFT JOIN accounting_classifications c ON c.document_id=d.id AND c.version=(SELECT MAX(x.version) FROM accounting_classifications x WHERE x.document_id=d.id)
+      WHERE d.id=? AND ${permitsReceiptAutomation}`).bind(documentId).first();
+    if(evidence)await learnVendorRule(env,row,evidence,{category:input.category,neutral:['TRANSFER_IN','TRANSFER_OUT'].includes(input.category),bankClassificationId:id});
+  }
   if(!jobId)return json({ok:true,id,version:version+1});
   await sendBankAttachment(env,config,row,doc,jobId);
   const job=await env.DB.prepare('SELECT status,detail FROM accounting_bank_attachment_jobs WHERE id=?').bind(jobId).first();
@@ -401,14 +421,15 @@ export async function handleBankAccounting(env,request,isOwner){
         const provider=JSON.parse(row.raw_json);
         return provider.attachment_required!==false&&!provider.attachment_ids?.length&&!provider.attachments?.length;
       });
-      return json({items:await bankReview(env,candidates),missingCount:missing.length,missing:missing.slice(0,100).map(({row})=>({label:row.label,reference:row.reference,date:row.settled_at,amount:row.amount_minor}))});
+      return json({items:await bankReview(env,candidates),missingCount:missing.length,missing:missing.slice(0,100).map(({row})=>({label:row.label,reference:row.reference,date:row.settled_at,amount:row.amount_minor,revisionId:row.revision_id}))});
     }
     if(request.method==='POST'){need(!synthetic,'Testbereich enthält keine Bankumsätze.',409);return classifyBank(env,request,undefined,true);}
   }
-  if(path===ROOT&&request.method==='GET')return json(await list(env));
+  if(path===ROOT&&request.method==='GET')return json(await listBankTransactions(env));
   if(path===ROOT+'/hunt'&&request.method==='POST'){
-    await readJSON(request);need(new URL(request.url).searchParams.get('test')!=='true','Im Testbereich stehen keine Bankumsätze zur Verfügung.',409);
-    return json(await huntBankReceipts(env));
+    const input=await readJSON(request);need(new URL(request.url).searchParams.get('test')!=='true','Im Testbereich stehen keine Bankumsätze zur Verfügung.',409);
+    need(input.revisionId===undefined||Number.isSafeInteger(input.revisionId)&&input.revisionId>0,'Umsatzkennung ungültig.');
+    return json(await huntBankReceipts(env,input.revisionId));
   }
   if(path===ROOT+'/attachment-inspection'&&request.method==='POST')return json(await inspectUnclearAttachment(env,await readJSON(request)));
   if(path===ROOT+'/sync'&&request.method==='POST'){await readJSON(request);return json(await syncBankAccounting(env));}

@@ -45,13 +45,14 @@ function matches(context,row){
     return known&&(amount.has(bank.amount)||named);
   });
 }
-export async function collectReceiptHunterCandidates(env,config,{limit=12}={}){
+export async function collectReceiptHunterCandidates(env,config,{limit=12,revisionId=null}={}){
   const bank=(await env.DB.prepare(`SELECT r.label,r.reference,r.amount_minor,r.settled_at,r.raw_json FROM accounting_bank_revisions r
-    WHERE r.organization_id=? AND r.account_iban IN (SELECT value FROM json_each(?))
+    WHERE r.organization_id=? AND r.account_iban IN (SELECT value FROM json_each(?)) AND (? IS NULL OR r.revision_id=?)
+      AND COALESCE((SELECT action FROM accounting_bank_events e WHERE e.bank_revision_id=r.revision_id AND action IN ('RECEIPT_NOT_REQUIRED','RECEIPT_REQUIRED') ORDER BY id DESC LIMIT 1),'')!='RECEIPT_NOT_REQUIRED'
       AND r.status='completed' AND r.side='debit' AND r.currency='EUR' AND r.amount_minor>0
       AND r.revision_id=(SELECT MAX(x.revision_id) FROM accounting_bank_revisions x WHERE x.organization_id=r.organization_id AND x.account_iban=r.account_iban AND x.provider_id=r.provider_id)
       AND NOT EXISTS(SELECT 1 FROM accounting_bank_classifications c WHERE c.bank_revision_id=r.revision_id AND c.version=(SELECT MAX(version) FROM accounting_bank_classifications WHERE bank_revision_id=r.revision_id) AND (c.document_id IS NOT NULL OR c.category NOT IN ('OPERATING_EXPENSE','UNCLEAR')))
-    ORDER BY r.settled_at DESC`).bind(config.qontoOrganizationId,JSON.stringify(config.qontoAccounts.map(account=>account.iban))).all()).results;
+    ORDER BY r.settled_at DESC`).bind(config.qontoOrganizationId,JSON.stringify(config.qontoAccounts.map(account=>account.iban)),revisionId,revisionId).all()).results;
   const context=bank.filter(row=>{
     const provider=JSON.parse(row.raw_json);
     return provider.attachment_required!==false&&!provider.attachment_ids?.length&&!provider.attachments?.length;

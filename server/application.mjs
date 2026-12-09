@@ -26,6 +26,9 @@ import {portalSchema,handlePortal,handlePortalAdmin,PORTAL_PATH,PORTAL_PREFIXES}
 import {businessPortalSchema,handleBusinessPortal,handleBusinessAdmin} from './business-portal.mjs';
 import {accountingSchema,handleAccounting} from './accounting.mjs';
 import {bankAccountingSchema,handleBankAccounting,bankAccountingBackground} from './bank-accounting.mjs';
+import {financeTriageSchema,triageReceipts} from './finance-triage.mjs';
+import {vendorRulesSchema} from './vendor-rules.mjs';
+import {handleFinanceWorkspace} from './finance-workspace.mjs';
 import {handleQontoOverview} from './qonto-overview.mjs';
 import {advisorSchema} from './advisor-auth.mjs';
 import {handleAdvisor} from './advisor.mjs';
@@ -70,7 +73,7 @@ function endPreviousRole(env,request,response){
 export async function createApplication(env){
   const origin=new URL(env.PANEL_ORIGIN);if(origin.protocol!=='https:'||origin.origin!==env.PANEL_ORIGIN||origin.username||origin.password)throw Error('PANEL_ORIGIN muss ein eindeutiger HTTPS-Ursprung sein.');
   if(!/^[a-f0-9]{64}$/.test(env.OWNER_EMAIL_SHA256??''))throw Error('Betreiberidentität fehlt.');
-  await init(env);teamSchema(env);workflowMailSchema(env);await orderMediaSchema(env);await authSchema(env);await calendarOAuthSchema(env);await providerSchema(env);await orderInvoicesSchema(env);await paypalLinkSchema(env);await chatSchema(env);await portalSchema(env);await businessPortalSchema(env);await accountingSchema(env);await receiptIntakeSchema(env);await bankAccountingSchema(env);await qontoSupplierIntakeSchema(env);await advisorSchema(env);await bookkeepingSchema(env);await mailboxSchema(env);mailboxOAuthSchema(env);await assistantSchema(env);await requestReviewSchema(env);await documentOrganizationSchema(env);await cloudSchema(env);await agentSchema(env);await whatsappSchema(env);await pushSchema(env);await appointmentReminderSchema(env);
+  await init(env);teamSchema(env);workflowMailSchema(env);await orderMediaSchema(env);await authSchema(env);await calendarOAuthSchema(env);await providerSchema(env);await orderInvoicesSchema(env);await paypalLinkSchema(env);await chatSchema(env);await portalSchema(env);await businessPortalSchema(env);await accountingSchema(env);await receiptIntakeSchema(env);await bankAccountingSchema(env);await vendorRulesSchema(env);await financeTriageSchema(env);await qontoSupplierIntakeSchema(env);await advisorSchema(env);await bookkeepingSchema(env);await mailboxSchema(env);mailboxOAuthSchema(env);await assistantSchema(env);await requestReviewSchema(env);await documentOrganizationSchema(env);await cloudSchema(env);await agentSchema(env);await whatsappSchema(env);await pushSchema(env);await appointmentReminderSchema(env);
   if(mcpConfig(env))await mcpSchema(env);
   await customerAuthSchema(env);await websiteReceiptSchema(env);await withdrawalSchema(env);await agentDraftSchema(env);await calendarSourcesSchema(env);await kiAssistentSchema(env);await dayPlannerSchema(env);
   env.websiteReceipt=order=>ensureWebsiteReceipt(env,order);
@@ -205,6 +208,7 @@ export async function createApplication(env){
       if(url.pathname.startsWith('/api/accounting/qonto-overview')){const view=await handleQontoOverview(env,request,isOwner);if(view)return view;}
       if(url.pathname==='/api/accounting/bank'||url.pathname.startsWith('/api/accounting/bank/')){const bank=await handleBankAccounting(env,request,isOwner);if(bank)return bank;}
       if(url.pathname==='/api/accounting/qonto-supplier-intake')return await handleQontoSupplierIntake(env,request,isOwner);
+      if(url.pathname.startsWith('/api/finance/'))return await handleFinanceWorkspace(env,request,isOwner);
       if(url.pathname==='/api/accounting'||url.pathname.startsWith('/api/accounting/')){const accounting=await handleAccounting(env,request,isOwner);if(accounting)return accounting;}
       if(url.pathname===PORTAL_PATH&&request.method==='GET')return env.ASSETS.fetch(request);
       if(isOwner&&url.pathname==='/api/invoice/pdf'&&request.method==='GET')return await providerOperations.invoiceDownload(env,await (await import('../src/worker.mjs')).getOrder(env,url.searchParams.get('id')));
@@ -254,6 +258,7 @@ export async function maintenance(env,now=Date.now()){
     try{await syncMailDeliveries(env,now);}catch(error){errors.push('E-Mail-Zustellprüfung: '+error.message);}
     try{await runMiraJob(env,'mailbox');}catch(error){errors.push('Postfachabruf: '+error.message);}
     try{await runMiraJob(env,'receipts');}catch{errors.push('Belegsuche über E-Mail, WhatsApp und Cloud konnte nicht abgeschlossen werden.');}
+    try{await triageReceipts(env);}catch(error){errors.push('Beleg-Triage: '+error.message);}
     try{await runMiraJob(env,'review');}catch(error){errors.push('KI-Belegprüfung: '+error.message);}
     try{await bankAccountingBackground(env,now);}catch(error){errors.push('Bankabgleich: '+error.message);}
     try{await runMiraJob(env,'supplierDrafts');}catch{errors.push('Lieferantenentwürfe konnten nicht vorbereitet werden.');}

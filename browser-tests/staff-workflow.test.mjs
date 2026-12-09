@@ -59,8 +59,8 @@ test('mobile settings opens a single integration and keeps secondary inbox contr
   assert.equal(await page.locator('#settingsform').count(),0);
   assert.deepEqual(await page.locator('#content h1').allTextContents(),['Einstellungen']);
   assert.equal(await page.locator('#content .section-back').count(),1);
-  assert.deepEqual(await directory.getByRole('link').allTextContents(),['Verbindungen','KI & Mira','Team','Rechtliches','Abläufe','Konto','Hilfe']);
-  for(const [name,labels] of [['Verbindungen',['Status','Postfach','WhatsApp','Kalender','Website','Resend','Qonto']],['Team',['Mitarbeiter','Steuerberater']],['Rechtliches',['Vertragstexte','AGB','Widerruf','Datenschutz','Impressum']]]){
+  assert.deepEqual(await directory.getByRole('link').allTextContents(),['Verbindungen','KI & Mira','Finanzen & Steuer','Team','Rechtliches','Abläufe','Konto','Hilfe']);
+  for(const [name,labels] of [['Verbindungen',['Status','Postfach','WhatsApp','Kalender','Website','Resend','Qonto']],['Finanzen & Steuer',['Steuerprofil']],['Team',['Mitarbeiter','Steuerberater']],['Rechtliches',['Vertragstexte','AGB','Widerruf','Datenschutz','Impressum']]]){
     await directory.getByRole('link',{name,exact:true}).click();
     const submenu=page.getByRole('navigation',{name,exact:true});await submenu.waitFor();assert.deepEqual(await submenu.getByRole('link').allTextContents(),labels);
     await page.locator('.settings-back').click();await directory.waitFor();

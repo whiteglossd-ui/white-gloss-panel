@@ -40,7 +40,7 @@ for(const width of [1440,390,320])test(`assistenz quick entry and camera shortcu
  assert.equal(await chooser.element().getAttribute('capture'),'environment','the shortcut requests the native rear-camera chooser');
  assert.equal(await chooser.element().getAttribute('accept'),'image/jpeg,image/png,image/webp');
  await chooser.setFiles({name:'Kamera-Testbeleg.png',mimeType:'image/png',buffer:png});
- await p.locator('.accounting-document',{hasText:'Kamera-Testbeleg.png'}).waitFor();
+ await p.locator('[data-receipt-id]',{hasText:'Kamera-Testbeleg.png'}).waitFor();
  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM accounting_documents').first()).n,1);
  assert.equal(f.requests.filter(request=>request.path==='/api/accounting/document'&&request.method==='POST').length,1,'one chosen file creates one upload');
  assert.equal(f.context.pages().length,1,'capture returns to the receipt list in the panel');

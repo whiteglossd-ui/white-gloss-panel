@@ -7,7 +7,7 @@ const uuid='[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}';
 const uuidPattern=new RegExp('^'+uuid+'$','i');
 const filePath=new RegExp('^/api/(?:accounting/document|advisor/document|mailbox/attachment|cloud/file|asset|whatsapp/(?:media|outgoing-file)|portal/business/photo|chats/t/'+uuid+'/file|kundenchat/[a-f0-9]{64}/file)/'+uuid+'$','i');
 const maxPdfBytes=15*1024*1024;
-async function renderPdfInPanel({url,content,status,signal,isClosed,fullscreen=false}){
+export async function renderPdfInPanel({url,content,status,signal,isClosed,fullscreen=false}){
  status.textContent='PDF-Ansicht wird vorbereitet …';
  const pdfjs=await import('/pdf.mjs');pdfjs.GlobalWorkerOptions.workerSrc='/pdf.worker.mjs';
  if(isClosed())return;
@@ -62,7 +62,9 @@ export function validateDocumentUrl(value){
  const protocol=url.pathname==='/api/protocol/pdf',invoice=url.pathname==='/api/invoice/pdf';
  const calendar=url.pathname==='/api/calendar.ics',books=url.pathname==='/api/books/download';
  const period=url.pathname==='/api/books/period',advisorInvoice=url.pathname==='/api/advisor/invoice-pdf';
+ const bankAttachment=new RegExp('^/api/accounting/qonto-overview/transaction/[1-9][0-9]{0,14}/attachment/'+uuid+'$','i').test(url.pathname);
  const keys=new Set(['test']);
+ if(bankAttachment)keys.add('preview');
  if(advisorInvoice){keys.add('orderId');keys.add('invoiceId');}
  if(protocol||invoice||books||period)keys.add('id');
  if(protocol)keys.add('kind');
@@ -70,7 +72,8 @@ export function validateDocumentUrl(value){
  const generated=(protocol||invoice||books)&&uuidPattern.test(params.get('id')??'')&&(!protocol||['acceptance','intake','return'].includes(params.get('kind')));
  const bookPeriod=period&&/^[1-9][0-9]{0,15}$/.test(params.get('id')??'');
  const archiveInvoice=advisorInvoice&&['orderId','invoiceId'].every(k=>uuidPattern.test(params.get(k)??''));
- const allowedPath=filePath.test(url.pathname)||generated||calendar||bookPeriod||archiveInvoice;
+ const secondaryInvoice=new RegExp('^/api/order-invoices/'+uuid+'/'+uuid+'/pdf$','i').test(url.pathname);
+ const allowedPath=filePath.test(url.pathname)||generated||calendar||bookPeriod||archiveInvoice||secondaryInvoice||(bankAttachment&&params.get('preview')==='true');
  if(url.origin!==window.location.origin||url.username||url.password||url.hash||!paramsValid||!allowedPath)throw Error('Diese Dokumentadresse kann nicht im Panel geöffnet werden.');
  return url;
 }

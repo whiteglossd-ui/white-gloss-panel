@@ -618,7 +618,7 @@ test('panel: operational agenda links existing appointments, follow-ups and unpa
   await saveOrder(ui.env,current,current.version,'Synthetischer Agenda-Test');await ui.click('[data-click="back"]');await ui.click('.sidebar [data-view="overview"]');await ui.click('[data-click="refresh"]');
   const center=ui.$('.overview-shell .action-center');assert.ok(center,'Handlungszentrale auf der Übersicht');
   assert.match(center.textContent,/Heute zu erledigen/);assert.match(center.textContent,/Lackzustand telefonisch besprechen/);assert.match(center.textContent,/Rechnung überfällig/);assert.match(center.textContent,/RE-TEST · 349,00\s*€/);assert.match(center.textContent,/Termin heute/);
-  await ui.go('#finance-invoices');const invoiceRow=ui.$('table tbody tr');assert.ok(invoiceRow);assert.match(invoiceRow.textContent,/Offen/);assert.doesNotMatch(invoiceRow.textContent,/unpaid/);await ui.go('#overview');
+  await ui.go('#finance-invoices');const invoiceRow=ui.$('[data-finance-invoice]');assert.ok(invoiceRow);assert.match(invoiceRow.textContent,/Überfällig/);assert.doesNotMatch(invoiceRow.textContent,/unpaid/);await ui.go('#overview');
   assert.equal(ui.$('.action-center .action-summary [data-level="overdue"] strong').textContent,'1');assert.equal(ui.$('.action-center .action-summary [data-level="today"] strong').textContent,'2');
   assert.equal(ui.w.document.querySelectorAll('.overview-shell .operations-panel:not(.action-center)').length,0,'die 7-Tage-Agenda bleibt im Kalender');
   assert.match(ui.$('.action-center .action-item[data-action-kind="followup"]').getAttribute('aria-label'),/Lackzustand telefonisch besprechen/,'Bildschirmleser hören auch die Notiz');
@@ -732,10 +732,10 @@ test('panel: navigation groups daily work, customers, finance subpages and admin
   const mobileIds=[...ui.w.document.querySelectorAll('.mobile-dock [data-view]')].map(button=>button.dataset.view);assert.deepEqual(mobileIds,['overview','inbox','mailbox','orders']);assert.match(ui.$('.mobile-dock [data-view="inbox"]').textContent,/Nachrichten/);assert.equal(ui.w.document.querySelectorAll('.mobile-dock > button').length,5);
   const agenda=ui.$('.overview-shell .action-center'),stats=ui.$('.overview-payment');
   assert.ok(agenda.compareDocumentPosition(stats)&ui.w.Node.DOCUMENT_POSITION_FOLLOWING,'Tagesplanung steht vor den Kennzahlen');
-  for(const [view,title] of [['finance','Finanzen'],['finance-income','Einnahmen'],['finance-expenses','Ausgaben'],['finance-invoices','Rechnungen'],['finance-receipts','Belege'],['finance-cash','Barkasse'],['finance-private','Privat'],['finance-bank','Konto'],['finance-ai','KI-Zuordnung'],['finance-review','Überprüfen'],['finance-advisor','Steuerberater']]){
+  for(const [view,title] of [['finance','Finanzen'],['finance-income','Finanzen'],['finance-expenses','Finanzen'],['finance-invoices','Finanzen'],['finance-receipts','Finanzen'],['finance-cash','Barkasse'],['finance-private','Private Vorgänge'],['finance-bank','Finanzen'],['finance-ai','Finanzen'],['finance-review','Finanzen'],['finance-advisor','Finanzen']]){
     await ui.go('#'+view);assert.equal(ui.$('.content > .heading h1').textContent,title,view);assert.equal(ui.$('.sidebar [data-view="finance"]').getAttribute('aria-current'),'page',view);
     assert.equal(ui.w.document.querySelectorAll('.finance-top-nav button').length,4);
-    assert.equal(ui.w.document.querySelectorAll('.finance-top-nav [aria-current="page"]').length,1);
+    assert.equal(ui.w.document.querySelectorAll('.fz-header [aria-current="page"]').length,1);
   }
   await ui.go('#trash');assert.match(ui.$('h1').textContent,/Papierkorb/);await ui.go('#system');assert.ok(ui.$('.system-page'));
   assert.deepEqual(ui.errors,[]);

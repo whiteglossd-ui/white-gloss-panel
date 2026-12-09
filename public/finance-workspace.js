@@ -1,0 +1,224 @@
+import {attachReceiptAssistant} from './assistant.js';
+import {uploadReceiptFile} from './receipt-capture.js';
+import {esc,invoiceRows,ledgerStatus,receiptReview,receiptDone} from './finance-data.js';
+import {overviewView,ledgerView,receiptView,invoiceView} from './finance-views.js';
+import {bankDetail,receiptDetail,invoiceDetail,receiptURL} from './finance-details.js';
+import {mountFinancePreview} from './finance-preview.js';
+import {mountFinanceClose} from './finance-close.js';
+
+const routes={finance:'overview','finance-bank':'ledger','finance-income':'ledger','finance-expenses':'ledger',
+  'finance-receipts':'receipts','finance-ai':'receipts','finance-review':'receipts','finance-friday':'receipts',
+  'finance-invoices':'invoices','finance-advisor':'closing'};
+export const financeSection=view=>routes[view]??null;
+const tabs=[['finance','Übersicht'],['finance-bank','Umsätze'],['finance-receipts','Belege'],['finance-invoices','Rechnungen']];
+export function financeMarkup(view){
+  const active=financeSection(view);
+  return `<div class="finance-workspace" id="finance-workspace">
+    <div class="fz-header"><nav class="finance-top-nav fz-tabs" aria-label="Finanzregister">${tabs.map(([id,label])=>
+      `<button type="button" data-view="${id}" ${routes[id]===active?'aria-current="page"':''}>${label}${id==='finance-receipts'?'<span data-finance-badge class="fz-count" hidden></span>':''}</button>`).join('')}</nav>
+      <div class="fz-header-actions"><button type="button" class="fz-subtle" data-finance-scan>+ Beleg scannen</button><button type="button" class="fz-subtle" data-view="finance-advisor" ${active==='closing'?'aria-current="page"':''}>Monatsabschluss</button></div></div>
+    <p data-finance-status class="fz-message" role="status" aria-live="polite"></p>
+    <div class="fz-split"><section data-finance-list aria-label="${active==='ledger'?'Umsatzliste':active==='receipts'?'Belegliste':'Finanzbereich'}"></section>
+    <aside data-finance-side class="fz-side" aria-label="Details" hidden></aside></div>
+    <dialog data-finance-sheet class="fz-sheet" aria-label="Details"></dialog>
+    <dialog data-finance-capture class="fz-sheet" aria-label="Beleg scannen"></dialog></div>`;
+}
+const query=(path,values)=>path+(values?'?'+new URLSearchParams(values):'');
+const moneyInput=value=>{
+  const v=String(value??'').trim();
+  if(!v)return null;
+  if(!/^\d{1,8}(?:[.,]\d{1,2})?$/.test(v))throw Error('Bitte einen Betrag wie 49,90 eingeben.');
+  const [whole,fraction='']=v.split(/[.,]/);return Number(whole)*100+Number(fraction.padEnd(2,'0'));
+};
+const savedText='Gespeichert.';
+let jumpFilter=null;
+export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,orders,toast,navigate}){
+  const section=financeSection(view),list=root.querySelector('[data-finance-list]'),side=root.querySelector('[data-finance-side]');
+  const sheet=root.querySelector('[data-finance-sheet]'),capture=root.querySelector('[data-finance-capture]');
+  const badge=root.querySelector('[data-finance-badge]'),status=root.querySelector('[data-finance-status]');
+  const narrow=window.matchMedia?.('(max-width: 760px)')??{matches:false},invoices=invoiceRows(orders);
+  let thumbs=null;
+  let selected=null,opener=null,busy=false,serial=0,previewAbort=null,loaded=null,limit=10;
+  let filter=jumpFilter??({'finance-income':'credit','finance-expenses':'debit'})[view]??'all',receiptFolder='review',hideInternal=true;
+  jumpFilter=null;
+  const report=(message,error=false)=>{status.textContent=message;status.classList.toggle('error',error);if(error&&(sheet.open||capture.open))toast(message,{error:true});};
+  const scoped=path=>query(path,synthetic?{test:'true'}:null);
+  const closeDetails=()=>{
+    selected=null;previewAbort?.abort();side.hidden=true;side.replaceChildren();
+    if(sheet.open)sheet.close();
+    sheet.replaceChildren();if(opener?.isConnected)opener.focus();
+    for(const button of list.querySelectorAll('[aria-expanded="true"]'))button.setAttribute('aria-expanded','false');
+  };
+  sheet.addEventListener('close',()=>{if(selected&&narrow.matches&&!sheet.open)closeDetails();});
+  const media=()=>{if(selected)drawDetail();};narrow.addEventListener?.('change',media);
+  const unmount=new window.MutationObserver(()=>{if(!root.isConnected){unmount.disconnect();previewAbort?.abort();thumbs?.abort();narrow.removeEventListener?.('change',media);}});
+  unmount.observe(document.getElementById('app'),{childList:true});
+  if(section==='closing'){mountFinanceClose(list,{api,toast,synthetic});return;}
+  function drawDetail(edit=false,focus=false){
+    if(!selected)return;
+    previewAbort?.abort();previewAbort=new window.AbortController();
+    const [kind,key]=selected;
+    const entity=kind==='bank'?loaded?.bank.find(item=>item.revisionId===key):kind==='receipt'?loaded?.docs.find(doc=>doc.id===key):invoices.find(item=>item.key===key);
+    if(!entity){closeDetails();return;}
+    const source=kind==='bank'?bankDetail(entity,{proposal:loaded.proposals.get(key),docs:loaded.docs.filter(doc=>!doc.archived)}):
+      kind==='receipt'?receiptDetail(entity,{supplier:loaded.supplier.get(key),edit}):invoiceDetail(entity,synthetic);
+    const panel=narrow.matches?sheet:side;
+    if(panel===sheet){side.hidden=true;side.replaceChildren();if(!sheet.open)sheet.showModal();}
+    else if(sheet.open){sheet.close();sheet.replaceChildren();}
+    panel.hidden=false;panel.classList.toggle('accounting-document',kind==='receipt');panel.innerHTML=`<header class="fz-detail-head"><h2>${esc(source.title)}</h2><button class="fz-icon" type="button" data-finance-close aria-label="Details schließen">×</button></header>
+      <div class="fz-detail-grid"><div class="fz-detail-fields">${source.html}</div>${source.preview||source.remote?'<div class="fz-original" data-finance-original aria-label="Originalvorschau"></div>':''}</div>`;
+    if(source.preview){const d=source.preview;mountFinancePreview(panel.querySelector('[data-finance-original]'),{url:d.url??receiptURL(d.id,synthetic),mime:d.mime,name:d.filename,signal:previewAbort.signal});}
+    else if(source.remote){
+      const target=panel.querySelector('[data-finance-original]'),signal=previewAbort.signal;
+      target.textContent='Originale werden geladen …';
+      api('accounting/qonto-overview/transaction/'+key).then(data=>{
+        if(signal.aborted)return;
+        target.innerHTML=data.items.map(d=>`<p><button class="fz-subtle" type="button" data-remote-attachment="${esc(d.id)}">${esc(d.name)}</button></p>`).join('')||'Kein Original verfügbar.';
+        const preview=document.createElement('div');target.append(preview);
+        const show=doc=>{
+          const mime=/\.png$/i.test(doc.name)?'image/png':/\.jpe?g$/i.test(doc.name)?'image/jpeg':'application/pdf';
+          const url='/api/accounting/qonto-overview/transaction/'+key+'/attachment/'+encodeURIComponent(doc.id);
+          const link=document.createElement('a');link.textContent='Original öffnen';link.href=url;link.target='_blank';link.rel='noreferrer';
+          const content=document.createElement('div');preview.replaceChildren(content,link);
+          mountFinancePreview(content,{url:url+'?preview=true',mime,name:doc.name,signal});
+        };
+        target.addEventListener('click',event=>{const doc=data.items.find(d=>d.id===event.target.closest('button')?.dataset.remoteAttachment);if(doc)show(doc);},{signal});
+        if(data.items[0])show(data.items[0]);
+      }).catch(()=>{if(!signal.aborted)target.textContent='Original derzeit in Qonto öffnen.';});
+    }
+    if(kind==='receipt'&&!entity.archived)attachReceiptAssistant(panel.querySelector('[data-fz-assistant]'),entity,{synthetic});
+    if(focus)panel.querySelector('[data-finance-close]').focus();
+  }
+  function draw(){
+    if(!loaded)return;
+    thumbs?.abort();thumbs=new window.AbortController();
+    const {docs,bank,proposals,matches,supplier,overview,linked,loadedReview,loadedDocs,missing}=loaded;
+    const review=docs.filter(d=>receiptReview(d,linked.has(d.id))),done=docs.filter(d=>receiptDone(d,linked.has(d.id)));
+    const shown=receiptFolder==='review'?[...review,...docs.filter(d=>d.folder==='pending'&&!linked.has(d.id))]:done;
+    badge.hidden=!review.length;badge.textContent=review.length?String(review.length):'';
+    const key=selected?.[1];
+    if(section==='overview')list.innerHTML=overviewView({data:overview,reviewCount:review.length,
+      missing,
+      late:invoices.filter(i=>i.state==='late').length,known:loadedReview&&loadedDocs&&Number.isSafeInteger(overview?.balance)});
+    if(section==='ledger')list.innerHTML=ledgerView({items:bank,proposals,filter,hideInternal,selected:key});
+    if(section==='receipts'){
+      list.innerHTML=receiptView({docs:shown.slice(0,limit),reviewCount:review.length,folder:receiptFolder,matches,supplier,selected:key,more:shown.length>limit});
+      for(const node of list.querySelectorAll('[data-finance-thumb]')){
+        const doc=shown.find(d=>d.id===node.dataset.financeThumb);
+        mountFinancePreview(node,{url:receiptURL(doc.id,synthetic),mime:doc.mime,name:doc.filename,signal:thumbs.signal,thumbnail:true});
+      }
+    }
+    if(section==='invoices')list.innerHTML=invoiceView({invoices,filter,selected:key});
+    if(selected)drawDetail();
+  }
+  async function load(canRender=()=>true){
+    const token=++serial;
+    const none=Promise.resolve(null);
+    const settled=await Promise.allSettled([
+      standalone?api(query('accounting',{exceptions:'true',...(section==='receipts'?{archive:'true'}:{}),...(synthetic?{test:'true'}:{})})):none,
+      standalone&&!synthetic?api('finance/ledger'):none,standalone&&!synthetic?api('accounting/bank/review'):none,
+      standalone&&!synthetic&&section==='receipts'?api('accounting/qonto-supplier-intake'):none,
+      section==='overview'&&standalone?api(scoped('finance/overview')):none
+    ]);
+    if(token!==serial||!root.isConnected||!canRender())return false;
+    const [documents,ledger,review,imports,overview]=settled.map(r=>r.status==='fulfilled'?r.value:null);
+    const docs=[...(documents?.documents??[]),...(documents?.archive??[]).map(doc=>({...doc,folder:'done',archived:true}))],bank=ledger?.items??[],proposals=new Map((review?.items??[]).map(row=>[row.revisionId,row]));
+    const hits=new Map();for(const proposal of proposals.values())for(const doc of proposal.documents){if(!hits.has(doc.id))hits.set(doc.id,[]);hits.get(doc.id).push(proposal);}
+    const matches=new Map([...hits].filter(([,rows])=>rows.length===1&&rows[0].documents.length===1).map(([id,[row]])=>[id,row]));
+    const supplier=new Map((imports?.documents??[]).map(doc=>[doc.id,doc]));
+    loaded={docs,bank,proposals,matches,supplier,overview,linked:new Set(bank.map(item=>item.classification?.documentId).filter(Boolean)),
+      missing:review?.missingCount??bank.filter(item=>ledgerStatus(item,proposals.has(item.revisionId))[0]==='danger').length,loadedDocs:Boolean(documents),loadedReview:synthetic||Boolean(ledger&&review)};
+    draw();
+    if(settled.slice(0,3).some(r=>r.status==='rejected'))report('Ein Teil der Finanzdaten ist gerade nicht verfügbar.',true);
+    return true;
+  }
+  function showScan(revisionId=0){
+    capture.innerHTML=`<header class="fz-detail-head"><h2>Beleg scannen</h2><button type="button" class="fz-icon" data-finance-capture-close aria-label="Scan schließen">×</button></header>
+      <div class="fz-detail-fields"><p>PDF oder Foto auswählen. Pro Datei sind bis zu 12 MiB möglich.</p><div class="fz-detail-actions">
+      <label class="fz-file">Datei auswählen<input type="file" data-finance-file="${revisionId}" accept="application/pdf,image/jpeg,image/png,image/webp" ${revisionId?'':'multiple'}></label>
+      <label class="fz-file">Beleg fotografieren<input type="file" data-finance-file="${revisionId}" accept="image/jpeg,image/png,image/webp" capture="environment"></label></div><p data-capture-status role="status"></p></div>`;
+    capture.showModal();capture.querySelector('[data-finance-capture-close]').focus();
+  }
+  function action(task,button,after=true){
+    if(busy)return;busy=true;if(button)button.disabled=true;
+    void (async()=>{try{const message=await task();if(after)await load();report(message??savedText);toast(message??savedText);}
+      catch(error){report(error.message,true);}
+      finally{busy=false;if(button?.isConnected)button.disabled=false;}})();
+  }
+  function selectedBank(){return selected?.[0]==='bank'?loaded?.bank.find(item=>item.revisionId===selected[1]):null;}
+  function bankPayload(item,fields){return {revisionId:item.revisionId,version:item.classification?.version??0,...fields};}
+  root.addEventListener('click',event=>{
+    const button=event.target.closest('button');if(!button)return;
+    const d=button.dataset;
+    if('financeClose' in d){closeDetails();return;}
+    if('financeCaptureClose' in d){if(!busy)capture.close();return;}
+    if('financeScan' in d&&standalone){showScan(Number(d.financeScan)||0);return;}
+    if('financeCreate' in d){
+      capture.innerHTML=`<header class="fz-detail-head"><h2>Rechnung erstellen</h2><button type="button" class="fz-icon" data-finance-capture-close aria-label="Schließen">×</button></header>
+        <div class="fz-detail-fields"><p>Wähle den Auftrag, den du abrechnen möchtest.</p>${orders.filter(o=>o.offer&&!['paid','unpaid'].includes(o.invoice?.status)).map(o=>
+          `<button type="button" class="fz-row" data-finance-order-action="invoiceDraft" data-finance-order-id="${encodeURIComponent(o.id)}"><strong>${esc(o.source.name||o.wg)}</strong><small>${esc(o.wg)}</small></button>`).join('')||'<a class="button" href="#orders">Zu den Aufträgen</a>'}</div>`;
+      capture.showModal();return;
+    }
+    if(d.financeJump){jumpFilter=d.financeJump==='finance-bank'?'missing':d.financeJump==='finance-invoices'?'late':null;navigate(d.financeJump);return;}
+    if(d.ledgerFilter||d.invoiceFilter||d.receiptFilter){closeDetails();filter=d.ledgerFilter||d.invoiceFilter||filter;receiptFolder=d.receiptFilter||receiptFolder;limit=10;draw();return;}
+    if('financeMore' in d){limit+=10;draw();return;}
+    if(d.financeLedger||d.financeReceipt||d.financeInvoice){
+      opener=button;selected=d.financeLedger?['bank',Number(d.financeLedger)]:d.financeReceipt?['receipt',d.financeReceipt]:['invoice',d.financeInvoice];
+      for(const el of list.querySelectorAll('[aria-expanded="true"]'))el.setAttribute('aria-expanded','false');if(button.hasAttribute('aria-expanded'))button.setAttribute('aria-expanded','true');
+      drawDetail('financeEdit' in d,true);return;
+    }
+    if(busy||!loaded)return;
+    if('financeReceiptRefresh' in d)action(async()=> 'Belege aktualisiert.',button);
+    if('ledgerRefresh' in d&&!synthetic)action(async()=>{await api('accounting/bank/sync',{});return 'Umsätze aktualisiert.';},button);
+    if('financeHunt' in d&&!synthetic)action(async()=>{const r=await api('accounting/bank/hunt',d.financeHunt?{revisionId:Number(d.financeHunt)}:{});return r.skipped?'Bitte zuerst die Qonto-Verbindung prüfen.':r.imported+' neue Belege gefunden.';},button);
+    if('financeTriage' in d||d.financeTriageDoc||d.financeIgnore)action(async()=>{
+      const doc=d.financeTriageDoc||d.financeIgnore,summary=await api(scoped('finance/triage'),{...(doc?{documentId:doc}:{}),...(d.financeIgnore?{ignore:true}:{})});
+      if(doc)return summary.authority?'In Cloud › Behörden abgelegt.':summary.ignored?'Beleg ignoriert. Original bleibt erhalten.':'Original konnte nicht eindeutig zugeordnet werden.';
+      return summary.checked+' Originale geprüft, '+(summary.authority+summary.decoration+summary.invoice)+' aussortiert.';
+    },button);
+    const bank=selectedBank();
+    if('financeInspectAttachment' in d&&bank)action(async()=>{const r=await api('accounting/bank/attachment-inspection',{revisionId:bank.revisionId});return r.message;},button,false);
+    if('financeNoReceipt' in d&&bank)action(async()=>{await api('finance/receipt-decision',{revisionId:bank.revisionId,required:bank.receipt_decision==='RECEIPT_NOT_REQUIRED'});},button);
+    if(d.financeMatch||d.financeLedgerMatch)action(async()=>{
+      const id=d.financeMatch||d.financeLedgerMatch,row=d.financeMatch?loaded.matches.get(id):loaded.proposals.get(bank?.revisionId);
+      if(!row)return 'Dieser Vorschlag ist nicht mehr verfügbar.';
+      const result=await api('accounting/bank/review',{revisionId:row.revisionId,version:row.version,category:'OPERATING_EXPENSE',documentId:id,...('financeAttach' in d?{attach:true}:{})});
+      return result.attachment?(result.attachment.status==='ACCEPTED'?'Beleg an Qonto übergeben.':'Beleg verknüpft. Übergabe an Qonto bitte prüfen.'):'Beleg verknüpft.';
+    },button);
+    if(d.financeProposed&&bank){
+      const doc=loaded.docs.find(d=>d.id===button.dataset.financeProposed),panel=narrow.matches?sheet:side;
+      if(doc){let original=panel.querySelector('[data-finance-original]');if(!original){original=document.createElement('div');original.className='fz-original';original.dataset.financeOriginal='';panel.querySelector('.fz-detail-grid').append(original);}
+        previewAbort.abort();previewAbort=new window.AbortController();original.replaceChildren();mountFinancePreview(original,{url:receiptURL(doc.id,false),mime:doc.mime,name:doc.filename,signal:previewAbort.signal});}
+    }
+    if('financeShare' in d&&selected?.[0]==='receipt')action(async()=>{
+      const doc=loaded.docs.find(doc=>doc.id===selected[1]);await api('accounting/advisor-share',{documentId:doc.id,shared:!doc.advisorShared});
+    },button);
+  });
+  root.addEventListener('change',event=>{
+    const input=event.target;
+    if(input.matches('[data-finance-internal]')){hideInternal=input.checked;closeDetails();draw();return;}
+    if(!input.matches('[data-finance-file]')||!input.files.length)return;
+    const files=[...input.files],bank=loaded?.bank.find(item=>item.revisionId===Number(input.dataset.financeFile));
+    action(async()=>{try{
+      for(const file of files){const {id}=await uploadReceiptFile(file,{synthetic});
+        if(bank)await api('accounting/bank/classify',bankPayload(bank,{category:bank.classification?.category==='UNCLEAR'||!bank.classification?'OPERATING_EXPENSE':bank.classification.category,documentId:id,note:bank.classification?.note??''}));}
+      capture.close();return bank?'Beleg hochgeladen und im Panel verknüpft.':'Beleg gespeichert.';
+    }catch(error){capture.querySelector('[data-capture-status]').textContent=error.message;input.value='';throw error;}},input);
+  });
+  root.addEventListener('submit',event=>{
+    const form=event.target;if(!form.matches('[data-finance-bank-form],[data-finance-receipt-form],[data-finance-supplier-form]'))return;
+    event.preventDefault();event.stopPropagation();
+    const fields=Object.fromEntries(new FormData(form)),bank=selectedBank(),doc=loaded?.docs.find(d=>selected?.[0]==='receipt'&&d.id===selected[1]);
+    action(async()=>{
+      if(bank)await api('accounting/bank/classify',bankPayload(bank,fields));
+      else if(doc&&form.matches('[data-finance-supplier-form]')){
+        await api('accounting/qonto-supplier-intake',{documentId:doc.id,invoiceNumber:fields.invoiceNumber,confirmedUnpaid:fields.unpaid==='on'});
+        return 'Original zur Prüfung an Qonto übergeben.';
+      }else if(doc){const {amount,...values}=fields;
+        await api('accounting/classify',{...values,amountMinor:moneyInput(amount),documentId:doc.id,version:doc.classification?.version??0});}
+    },event.submitter);
+  });
+  list.textContent='Finanzdaten werden geladen …';
+  void load();
+  return canRender=>root.isConnected&&!busy&&!selected&&!capture.open?load(canRender):false;
+}
