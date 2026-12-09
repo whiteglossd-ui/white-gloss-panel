@@ -1,0 +1,34 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {browserFixture,origin} from './harness.mjs';
+
+for(const width of [320,1440])test(`cockpit has one Today hub, compact stage navigation and global quick actions at ${width}px`,async t=>{
+  const {page,seedOrder,errors}=await browserFixture(t,{viewport:{width,height:900}});
+  await seedOrder({status:'In Arbeit'});
+  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  await page.route('**/api/day-planner?*',route=>route.fulfill({json:{entries:[
+    {id:'event',day:today,kind:'event',title:'Besprechung',start:'10:00'}
+  ],tasks:[{id:'task',day:today,title:'Unterlagen prüfen',start:'11:00'}],undated:0}}));
+  await page.goto(origin+'/#overview');
+  const top=page.locator('.topbar .panel-tools'),work=page.locator('#overview-work');
+  assert.equal(await top.count(),1);
+  await top.locator('summary').click();
+  assert.deepEqual(await top.getByRole('button').allTextContents(),['Neue Anfrage / Auftrag','Notiz / Aufgabe','Beleg scannen']);
+  await top.locator('summary').click();
+  assert.equal(await page.locator('.panel-quick-actions,#overview-briefing').count(),0);
+  await work.getByRole('button',{name:/Besprechung/}).waitFor();await work.getByRole('button',{name:/Unterlagen prüfen/}).waitFor();
+  assert.ok(await page.locator('#cockpit-open-count').isVisible());
+  assert.equal(await page.getByRole('heading',{name:'Heute',exact:true}).count(),1);
+  const pipeline=page.getByRole('navigation',{name:'Status-Pipeline'});
+  assert.equal(new Set(await pipeline.locator('a').evaluateAll(nodes=>nodes.map(el=>Math.round(el.getBoundingClientRect().top)))).size,1);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  await page.locator('[data-mira-log-open]').last().click();
+  await page.locator('dialog[open] [data-mira-log][open]').waitFor();
+  await page.locator('[data-ki-close]').click();
+  for(const hash of ['finance','orders','inbox','mailbox']){
+    await page.goto(origin+'/#'+hash);
+    await page.locator('.topbar .panel-tools').waitFor();
+    assert.equal(await page.locator('#content .section-back,.topbar .mail-back').count(),0);
+  }
+  assert.deepEqual(errors,[]);
+});

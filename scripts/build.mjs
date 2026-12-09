@@ -1,3 +1,4 @@
+import {COMPANY} from '../src/company.mjs';
 import {mkdirSync,readFileSync,writeFileSync,copyFileSync,rmSync,readdirSync} from 'node:fs';
 rmSync('dist',{recursive:true,force:true});mkdirSync('dist/server',{recursive:true});mkdirSync('dist/client',{recursive:true});mkdirSync('dist/.openai',{recursive:true});
 await import('./build-pdf.mjs');
@@ -13,6 +14,7 @@ const orderBilling=readFileSync('src/order-billing.mjs','utf8').replace(/export 
 writeFileSync('dist/server/index.js',company+'\n'+catalog+'\n'+websiteBaseline+'\n'+assessment+'\n'+handover+'\n'+orderBilling+'\n'+domain.replace(/^\{billedTotalCents,paidCents\};\r?\n/m,'')+'\n'+catalogReference+'\n'+websiteCatalog+'\n'+websiteIntake+'\n'+customers+'\n'+calendar+'\n'+schema+'\n'+migration+'\n'+orderTrash+'\n'+recordCompat+'\n'+worker);
 // Every file in public/ belongs to the client (pages, scripts, styles, manifest and icons).
 for(const f of readdirSync('public'))copyFileSync('public/'+f,'dist/client/'+f);
+writeFileSync('dist/client/cockpit-brand.mjs','export const cockpitBrand=Object.freeze('+JSON.stringify({name:COMPANY.name})+');');
 copyFileSync('node_modules/pdfjs-dist/build/pdf.mjs','dist/client/pdf.mjs');
 copyFileSync('node_modules/pdfjs-dist/build/pdf.worker.mjs','dist/client/pdf.worker.mjs');
 copyFileSync('src/catalog.mjs','dist/client/catalog.mjs');copyFileSync('src/assessment.mjs','dist/client/assessment.mjs');copyFileSync('src/handover.mjs','dist/client/handover.mjs');

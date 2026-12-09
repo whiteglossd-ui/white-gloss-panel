@@ -105,3 +105,17 @@ test('open requests close only for a newer fully accepted customer reply in the 
   await addReply({target:appointment,to:'kunde@example.invalid'});
   assert.deepEqual(await open(),new Set());
 });
+
+test('legacy newsletter and read appointment notices cannot fill the action badge on later syncs',async t=>{
+  const f=await fixture(t);
+  const old=await f.mail('Termin bestätigt: Juni',{body:'Der Termin steht.'});
+  await f.call('/api/mailbox/state',{messageId:old.id,read:true});
+  for(let i=0;i<105;i++)await f.mail('Termin für die Sommerveranstaltung '+i,{body:'Programm der Woche. Newsletter abbestellen'});
+  const request=await f.mail('Termin verschieben',{accountId:2,body:'Können Sie den Termin verschieben?'});
+  await f.call('/api/mailbox/state',{messageId:request.id,read:true});
+  const first=await (await f.call('/api/mailbox/summary')).json();
+  assert.ok(first.unread>99);
+  assert.equal(first.actionRequired,1);
+  assert.deepEqual((await f.view('folder=all&smart=action')).messages.map(message=>message.id),[request.id]);
+  assert.equal((await (await f.call('/api/mailbox/summary')).json()).actionRequired,1);
+});

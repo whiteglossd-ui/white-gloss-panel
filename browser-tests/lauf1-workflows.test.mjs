@@ -188,7 +188,7 @@ test('operator can find a missing bank receipt and inspect a supplier draft befo
   await f.env.DB.prepare("INSERT INTO accounting_ai_reviews(document_id,status,attempted_at,result_json) VALUES(?,'READY',?,?)").bind(doc,at,JSON.stringify(data)).run();
   assert.equal((await prepareSupplierDrafts(f.env)).prepared,1);
   await p.goto(origin+'/#finance-receipts');
-  await p.getByRole('button',{name:'Als offene Lieferantenrechnung speichern',exact:true}).click();
+  await p.getByRole('button',{name:'Als Lieferantenbeleg übernehmen',exact:true}).click();
   const form=p.locator('[data-finance-supplier-form]:visible');
   assert.equal(await form.getByLabel('Rechnungsnummer').inputValue(),'INV-4711');
   assert.match(await form.textContent(),/Offene Lieferantenrechnung.*Referenz 4711/s);

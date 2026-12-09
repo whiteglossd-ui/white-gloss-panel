@@ -7,7 +7,11 @@ import {triageReceipts} from './finance-triage.mjs';
 const reply=value=>Response.json(value,{headers:{'Cache-Control':'no-store'}});
 const period=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit'}).format(new Date()).slice(0,7);
 const cache=new WeakMap();
-const signedDate=value=>typeof value==='string'?value.slice(0,10):'';
+const berlinDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'});
+const monthsThrough=month=>{
+  const [year,index]=month.split('-').map(Number);
+  return Array.from({length:8},(_,offset)=>new Date(Date.UTC(year,index-8+offset,1)).toISOString().slice(0,7));
+};
 
 async function balance(env,config){
   const hit=cache.get(env);
@@ -34,27 +38,27 @@ async function configuredLedger(env){
   return {id:config.qontoOrganizationId??null,ibans:JSON.stringify((config.qontoAccounts??[]).map(a=>a.iban))};
 }
 async function overview(env){
-  const month=period(),ledger=await configuredLedger(env);
+  const month=period(),months=monthsThrough(month),ledger=await configuredLedger(env);
   const rows=(await env.DB.prepare(`SELECT r.side,r.amount_minor,r.settled_at,r.currency,c.category
     FROM accounting_bank_revisions r LEFT JOIN accounting_bank_classifications c ON c.id=(SELECT id FROM accounting_bank_classifications WHERE bank_revision_id=r.revision_id ORDER BY version DESC LIMIT 1)
     WHERE r.organization_id=? AND r.account_iban IN (SELECT value FROM json_each(?)) AND r.status='completed' AND r.currency='EUR'
-      AND substr(r.settled_at,1,7)=? AND ${currentRevisions}`).bind(ledger.id,ledger.ibans,month).all()).results;
-  const days={};let income=0,expenses=0;
+      AND r.settled_at>=? AND ${currentRevisions}`).bind(ledger.id,ledger.ibans,months[0]+'-01').all()).results;
+  const timeline=new Map(months.map(month=>[month,{month,income:0,expenses:0}]));
   for(const row of rows){
     if(['TRANSFER_IN','TRANSFER_OUT','PRIVATE_CONTRIBUTION','PRIVATE_WITHDRAWAL'].includes(row.category))continue;
-    const day=signedDate(row.settled_at);
-    days[day]??={date:day,income:0,expenses:0};
-    const field=row.side==='credit'?'income':'expenses';
-    days[day][field]+=row.amount_minor;
-    if(field==='income')income+=row.amount_minor;else expenses+=row.amount_minor;
+    const when=new Date(row.settled_at);
+    if(!Number.isFinite(+when))continue;
+    const bucket=timeline.get(berlinDay.format(when).slice(0,7));
+    if(bucket)bucket[row.side==='credit'?'income':'expenses']+=row.amount_minor;
   }
+  const {income,expenses}=timeline.get(month);
   const done=await env.DB.prepare(`SELECT COUNT(DISTINCT r.revision_id) AS count FROM accounting_bank_events e
     JOIN accounting_bank_revisions r ON r.revision_id=e.bank_revision_id
     JOIN accounting_bank_attachment_jobs j ON j.bank_revision_id=r.revision_id AND j.status='ACCEPTED'
     WHERE r.organization_id=? AND e.action='AUTO_MATCHED' AND substr(e.at,1,7)=?`).bind(ledger.id,month).first();
   let current=null;
   try{current=await balance(env,await qontoAccess(env));}catch{/* No balance is more accurate than a reconstructed or stale balance. */}
-  return {month,balance:current,income,expenses,result:income-expenses,trend:Object.values(days).sort((a,b)=>a.date.localeCompare(b.date)),autoLinked:done.count};
+  return {month,balance:current,income,expenses,result:income-expenses,trend:ledger.id?[...timeline.values()]:[],autoLinked:done.count};
 }
 async function listLedger(env){
   const ledger=await configuredLedger(env),{items}=await listBankTransactions(env,ledger);
@@ -65,6 +69,26 @@ async function listLedger(env){
     WHERE r.revision_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(items.map(item=>item.revisionId))).all()).results;
   const extras=new Map(data.map(row=>[row.revision_id,row]));
   return {items:items.map(item=>({...item,...extras.get(item.revisionId)}))};
+}
+async function radar(env){
+  const ledger=await configuredLedger(env);
+  const review=await env.DB.prepare(`SELECT COUNT(*) n FROM accounting_documents d LEFT JOIN accounting_ai_reviews a ON a.document_id=d.id
+    WHERE d.synthetic=0 AND NOT EXISTS(SELECT 1 FROM accounting_events e WHERE e.document_id=d.id AND e.action='NON_FINANCIAL')
+    AND COALESCE((SELECT category FROM accounting_classifications WHERE document_id=d.id ORDER BY version DESC LIMIT 1),'UNCLEAR')='UNCLEAR'
+    AND NOT EXISTS(SELECT 1 FROM accounting_bank_classifications c WHERE c.document_id=d.id)
+    AND (a.status IN ('READY','REVIEW','FAILED') OR julianday(d.received_at)<julianday('now','-1 day'))`).first();
+  const linked=`LEFT JOIN accounting_bank_classifications c ON c.id=(SELECT id FROM accounting_bank_classifications WHERE bank_revision_id=r.revision_id ORDER BY version DESC LIMIT 1)`;
+  const scoped=`r.organization_id=? AND r.account_iban IN (SELECT value FROM json_each(?)) AND ${currentRevisions}`;
+  const missing=await env.DB.prepare(`SELECT COUNT(*) n FROM accounting_bank_revisions r ${linked}
+    WHERE ${scoped} AND r.status='completed' AND r.side='debit' AND r.amount_minor>0 AND c.document_id IS NULL
+    AND COALESCE(c.category,'UNCLEAR') NOT IN ('TRANSFER_OUT','PRIVATE_WITHDRAWAL')
+    AND COALESCE(json_extract(r.raw_json,'$.attachment_required'),1)!=0
+    AND MAX(COALESCE(json_array_length(r.raw_json,'$.attachment_ids'),0),COALESCE(json_array_length(r.raw_json,'$.attachments'),0))=0
+    AND COALESCE((SELECT action FROM accounting_bank_events WHERE bank_revision_id=r.revision_id AND action IN ('RECEIPT_NOT_REQUIRED','RECEIPT_REQUIRED') ORDER BY id DESC LIMIT 1),'')!='RECEIPT_NOT_REQUIRED'`).bind(ledger.id,ledger.ibans).first();
+  const alerts=(await env.DB.prepare(`SELECT r.revision_id id,r.label,r.provider_updated_at at FROM accounting_bank_revisions r
+    WHERE ${scoped} AND r.status='declined' AND julianday(r.provider_updated_at)>=julianday('now','-1 day')
+    ORDER BY r.provider_updated_at DESC LIMIT 8`).bind(ledger.id,ledger.ibans).all()).results;
+  return {review:review?.n??0,missing:missing?.n??0,alerts};
 }
 async function receiptDecision(env,input){
   const revision=Number(input.revisionId),ledger=await configuredLedger(env);
@@ -80,6 +104,7 @@ export async function handleFinanceWorkspace(env,request,isOwner){
   need(isOwner,'Nur für den Betreiber vorgesehen.',403);
   const url=new URL(request.url),path=url.pathname.slice('/api/finance/'.length);
   if(request.method==='GET'){
+    if(path==='radar')return reply(url.searchParams.get('test')==='true'?{review:0,missing:0,alerts:[]}:await radar(env));
     if(path==='ledger')return reply(url.searchParams.get('test')==='true'?{items:[]}:await listLedger(env));
     if(path==='overview')return reply(url.searchParams.get('test')==='true'?{month:period(),trend:[],autoLinked:0}:await overview(env));
   }

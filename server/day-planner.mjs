@@ -32,10 +32,12 @@ export async function handleDayPlanner(env,request,isOwner){
     const entries=(await env.DB.prepare(`SELECT p.id,p.day,COALESCE(p.end_day,p.day) endDay,p.category,p.kind,p.title,p.start,p.end,p.note,o.id orderId,o.wg
       FROM day_planner_entries p LEFT JOIN orders o ON o.id=p.order_id AND o.synthetic=p.synthetic AND json_extract(o.data,'$.trash.deletedAt') IS NULL
       WHERE p.synthetic=? AND p.day<=? AND COALESCE(p.end_day,p.day)>=? ORDER BY p.day,p.start,p.id`).bind(synthetic,to,from).all()).results;
+    const due=url.searchParams.get('due')==='true'&&from===to;
     const tasks=(await env.DB.prepare(`SELECT t.id,t.title,t.body note,t.due_date day,t.due_time start,
       t.done,t.important,t.remind,t.task_type type,o.id orderId,o.wg
       FROM mail_tasks t LEFT JOIN orders o ON o.id=t.order_id AND o.synthetic=t.synthetic AND json_extract(o.data,'$.trash.deletedAt') IS NULL
-      WHERE t.synthetic=? AND t.due_date BETWEEN ? AND ? ORDER BY t.due_date,t.due_time,t.id`).bind(synthetic,from,to).all()).results;
+      WHERE t.synthetic=? AND ((t.due_date BETWEEN ? AND ?) OR (?=1 AND t.done=0 AND t.due_date<?))
+      ORDER BY t.due_date,t.due_time,t.id ${due?'LIMIT 150':''}`).bind(synthetic,from,to,Number(due),from).all()).results;
     const undated=(await env.DB.prepare('SELECT count(*) n FROM mail_tasks WHERE synthetic=? AND done=0 AND due_date IS NULL').bind(synthetic).first()).n;
     return response({entries,tasks,undated});
   }
