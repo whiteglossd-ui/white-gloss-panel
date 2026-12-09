@@ -1,6 +1,8 @@
+import {miraAudioSchema} from './ai/audio-intake.mjs';
+import {miraVisionSchema} from './ai/vision.mjs';
 import {limited,sessionHash} from './auth.mjs';
 import {miraApprovalSchema,stageMiraApproval,confirmMiraApproval} from './ai/approvals.mjs';
-import {miraAuditSchema,miraAuditList,undoMiraInvoiceLine} from './ai/audit-log.mjs';
+import {miraAuditSchema,miraAuditList,undoMiraAction} from './ai/audit-log.mjs';
 import {miraCharacter,supportsLive} from './ki-live-protocol.mjs';
 import {synthesizeSpeech,supportsSpeech} from './ki-speech.mjs';
 import {panelConnections} from './panel-connections.mjs';
@@ -19,7 +21,7 @@ import {makeDotHandoffPilotDraft} from './dot-handoff-pilot.mjs';
 import {orderHandoffSchema,orderHandoffSettings,enableOrderHandoffs,disableOrderHandoffs,issueOrderHandoff} from './dot-order-handoff.mjs';
 import {sendDotOrderSignal} from './mailbox.mjs';
 import {localMiraPlan,previewMiraSupplement} from './ai/orchestrator.mjs';
-import {runMiraTool} from './ai/tool-registry.mjs';
+import {runMiraTool,runMiraObjectTool,miraObjectToolSchemas,previewMiraMessage} from './ai/tool-registry.mjs';
 
 const ROOT='/api/ki-assistent';
 const MISTRAL='https://api.mistral.ai/v1';
@@ -71,6 +73,8 @@ export async function kiAssistentSchema(env){
   await orderHandoffSchema(env);
   await miraAuditSchema(env);
   await miraApprovalSchema(env);
+  await miraVisionSchema(env);
+  await miraAudioSchema(env);
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS ki_chat_voice_consent(id INTEGER PRIMARY KEY CHECK(id=1),approved INTEGER NOT NULL DEFAULT 0)").run();
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS ki_voice_settings(
     id INTEGER PRIMARY KEY CHECK(id=1),api_key TEXT NOT NULL,model TEXT NOT NULL,
@@ -206,8 +210,8 @@ async function offerPreviews(env,input,synthetic){
 }
 
 // ---- Spracherkennung (Mistral Voxtral) ----
-async function voiceRow(env){return env.DB.prepare('SELECT v.*,COALESCE((SELECT approved FROM ki_chat_voice_consent WHERE id=1),0) AS chat_approved FROM ki_voice_settings v WHERE v.id=1').first();}
-function voiceView(row){return {configured:Boolean(row?.api_key),model:row?.model||DEFAULT_VOICE_MODEL,chatApproved:row?.chat_approved===1,dataApproved:row?.data_approved===1,verifiedAt:row?.verified_at??null,lastError:row?.last_error??null,ready:Boolean(row?.api_key&&row.data_approved===1&&row.verified_at)};}
+async function voiceRow(env){return env.DB.prepare('SELECT v.*,COALESCE((SELECT approved FROM ki_chat_voice_consent WHERE id=1),0) AS chat_approved,(SELECT from_at FROM mira_audio_consent WHERE id=1) AS automatic_from FROM ki_voice_settings v WHERE v.id=1').first();}
+function voiceView(row){return {configured:Boolean(row?.api_key),model:row?.model||DEFAULT_VOICE_MODEL,chatApproved:row?.chat_approved===1,autoChatApproved:Boolean(row?.automatic_from),dataApproved:row?.data_approved===1,verifiedAt:row?.verified_at??null,lastError:row?.last_error??null,ready:Boolean(row?.api_key&&row.data_approved===1&&row.verified_at)};}
 async function saveVoiceSettings(env,input){
   const old=await voiceRow(env),model=text(input.model||old?.model||DEFAULT_VOICE_MODEL,100),rawKey=text(input.apiKey,500);
   need(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(model),'Modellname ist ungültig.');
@@ -216,7 +220,10 @@ async function saveVoiceSettings(env,input){
   const update=env.DB.prepare(`INSERT INTO ki_voice_settings(id,api_key,model,data_approved,verified_at,last_error,updated_at) VALUES(1,?,?,?,?,NULL,?)
     ON CONFLICT(id) DO UPDATE SET api_key=excluded.api_key,model=excluded.model,data_approved=excluded.data_approved,verified_at=excluded.verified_at,last_error=NULL,updated_at=excluded.updated_at`)
     .bind(apiKey,model,input.dataApproved===true?1:0,changed?null:old.verified_at,at);
-  await env.DB.batch([update,...(Object.hasOwn(input,'chatApproved')?[env.DB.prepare('INSERT INTO ki_chat_voice_consent(id,approved) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET approved=excluded.approved').bind(Number(input.chatApproved===true))]:[])]);
+  await env.DB.batch([update,...(Object.hasOwn(input,'chatApproved')?[env.DB.prepare('INSERT INTO ki_chat_voice_consent(id,approved) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET approved=excluded.approved').bind(Number(input.chatApproved===true))]:[]),
+    ...(Object.hasOwn(input,'autoChatApproved')||input.chatApproved===false?[env.DB.prepare(
+      'INSERT INTO mira_audio_consent VALUES(1,?) ON CONFLICT(id) DO UPDATE SET from_at=excluded.from_at')
+      .bind(input.autoChatApproved===true&&input.chatApproved===true?old?.automatic_from??at:null)]:[])]);
   return {ok:true,voice:voiceView(await voiceRow(env)),message:'Spracherkennung geschützt gespeichert. Bitte jetzt „Verbindung prüfen“.'};
 }
 async function voiceKey(env){
@@ -370,12 +377,25 @@ export async function handleKiAssistent(env,request,isOwner){
     }
     return response(await planCommand(env,input,synthetic));
   }
+  if(request.method==='POST'&&path===ROOT+'/message-preview'){
+    const input=await bodyJSON(request,12000);
+    need(!synthetic,'Im Testbereich werden keine Nachrichten gesendet.',409);
+    const preview=previewMiraMessage(input.tool,input.input);
+    need(!await limited(env,'mira-approval-preview',Date.now(),30),'Zu viele Freigaben vorbereitet.',429);
+    return response({...await stageMiraApproval(env,sessionHash(request),synthetic,preview.tool,preview.input),summary:preview.summary});
+  }
   if(request.method==='POST'&&path===ROOT+'/confirm'){
     const input=await bodyJSON(request,250);
     need(input.confirmed===true&&Object.keys(input).every(key=>key==='id'||key==='confirmed'),'Bitte die vorgelegte Aktion ausdrücklich bestätigen.');
     return response(await confirmMiraApproval(env,sessionHash(request),synthetic,input.id));
   }
 
+  if(request.method==='POST'&&path===ROOT+'/image-analysis'){
+    need(request.headers.get('origin')===env.PANEL_ORIGIN,'Ungültiger Ursprung.',403);
+    need(!await limited(env,'mira-vision',Date.now(),40),'Stundenbudget für Bildprüfungen erreicht.',429);
+    const {miraAnalyzeImage}=await import('./ai/vision.mjs');
+    return response(await miraAnalyzeImage(env,request,synthetic,url.searchParams.get('kind')));
+  }
   if(request.method==='POST'&&path===ROOT+'/attachment-preview'){
     need(request.headers.get('origin')===env.PANEL_ORIGIN,'Ungültiger Ursprung.',403);
     need(!await limited(env,'mira-attachment-preview',Date.now(),30),'Zu viele Prüfungen. Bitte später erneut versuchen.',429);
@@ -383,11 +403,17 @@ export async function handleKiAssistent(env,request,isOwner){
     const {result,status}=await inspectMiraAttachment(request);
     return response(result,status);
   }
+  if(request.method==='GET'&&path===ROOT+'/tools')return response({tools:miraObjectToolSchemas()});
+  if(request.method==='POST'&&path===ROOT+'/tools'){
+    const input=await bodyJSON(request,2500);
+    need(typeof input.tool==='string'&&Object.keys(input).every(key=>key==='tool'||key==='input'),'Ungültige Mira-Toolanfrage.');
+    return response(await runMiraObjectTool(env,input.tool,input.input,{role:'owner',synthetic}));
+  }
   if(request.method==='GET'&&path===ROOT+'/actions')return response(await miraAuditList(env,synthetic));
   if(request.method==='POST'&&path===ROOT+'/actions/undo'){
     const input=await bodyJSON(request,250);
     need(Object.keys(input).every(key=>key==='id'||key==='confirmed')&&input.confirmed===true,'Bitte Rückgängig ausdrücklich bestätigen.');
-    return response(await undoMiraInvoiceLine(env,input.id,synthetic));
+    return response(await undoMiraAction(env,input.id,synthetic));
   }
   if(request.method==='POST'&&path===ROOT+'/invoice-draft-line'){
     const input=await bodyJSON(request,2500);

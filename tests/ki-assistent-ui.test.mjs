@@ -23,7 +23,8 @@ function fixture(t,{planResult,respond,openTask,openOffer,openMailDraft,getHando
     if(respond){const custom=await respond(url,body);if(custom)return custom;}
     if(url==='/api/ki-assistent/dot-link')return reply({url:body?.url??''});
     if(url==='/api/ki-assistent/plan')return reply(planResult);
-    if(url==='/api/whatsapp/reply'||url==='/api/mailbox/send')return reply({ok:true});
+    if(url==='/api/ki-assistent/message-preview')return reply({id:'staged'});
+    if(url==='/api/ki-assistent/confirm')return reply({ok:true});
     if(url==='/api/chats/open')return reply({id:'00000000-0000-4000-8000-0000000000cc'});
     if(url.startsWith('/api/chats/t/'))return reply({ok:true});
     if(url==='/api/ki-assistent')return reply({ok:true,ai:{ready:true},voice:{ready:false}});
@@ -91,11 +92,11 @@ test('live captions leave an edited draft and its send control intact',async t=>
   assert.equal(f.doc.querySelector('[data-ki-send]'),send,'the original control and listener remain');
   assert.equal(f.doc.querySelector('[data-ki-caption]').textContent,'<b>Gern.</b>');
   assert.equal(f.doc.querySelector('[data-ki-caption] b'),null);
-  assert.equal(f.calls.filter(c=>c.url==='/api/mailbox/send').length,0);
+  assert.equal(f.calls.filter(c=>c.url==='/api/ki-assistent/message-preview').length,0);
   send.click();await settle();
-  const sends=f.calls.filter(c=>c.url==='/api/mailbox/send');
+  const sends=f.calls.filter(c=>c.url==='/api/ki-assistent/message-preview');
   assert.equal(sends.length,1);
-  assert.deepEqual(sends[0].body,{requestId:sends[0].body.requestId,to:'sabine@example.invalid',subject:'Abholung ab 14 Uhr',text:'Der Wagen ist ab 14 Uhr abholbereit.',confirmed:true});
+  assert.deepEqual(sends[0].body,{tool:'mail.send',input:{to:'sabine@example.invalid',subject:'Abholung ab 14 Uhr',text:'Der Wagen ist ab 14 Uhr abholbereit.'}});
 });
 
 test('a live panel clarification accepts a spoken name with the original planner history',async t=>{
@@ -116,7 +117,7 @@ test('a live panel clarification accepts a spoken name with the original planner
     {text:followUp,confirmed:true,history:[{user:first,answer:question}]}
   ]);
   assert.match(f.doc.querySelector('[data-ki-send]').textContent,/Sabine Müller/);
-  assert.equal(f.calls.filter(c=>c.url==='/api/mailbox/send').length,0,'a name alone grants no permission to send');
+  assert.equal(f.calls.filter(c=>c.url==='/api/ki-assistent/message-preview').length,0,'a name alone grants no permission to send');
   f.spoken.at(-1).onend();await settle();
   assert.equal(f.sockets.length,2,'ordinary live conversation can resume once the clarification is resolved');
 });
@@ -124,14 +125,14 @@ test('a live panel clarification accepts a spoken name with the original planner
 test('one matching customer: WhatsApp draft is shown and only sent after tapping Senden',async t=>{
   const f=fixture(t,{planResult:{ok:true,plan:{action:'whatsapp',customer:'Müller',subject:'',message:'Hallo Frau Müller, ich hole das Auto um 9 Uhr ab.',view:'',reply:'Entwurf bereit.',question:''},candidates:[candidate()],notice:''}});
   await command(f,'Schreib Frau Müller, ich hole das Auto um 9 Uhr ab');
-  assert.equal(f.calls.filter(c=>c.url==='/api/whatsapp/reply').length,0,'nothing is sent automatically');
+  assert.equal(f.calls.filter(c=>c.url==='/api/ki-assistent/message-preview').length,0,'nothing is sent automatically');
   const draft=f.doc.querySelector('[data-ki-message]');assert.equal(draft.value,'Hallo Frau Müller, ich hole das Auto um 9 Uhr ab.');
   draft.value='Hallo Frau Müller, ich hole das Auto um 9:15 Uhr ab.';draft.dispatchEvent(new f.dom.window.Event('input'));
   const send=f.doc.querySelector('[data-ki-send]');assert.match(send.textContent,/WhatsApp an Sabine Müller/);
   send.click();await settle();
-  const sent=f.calls.find(c=>c.url==='/api/whatsapp/reply');
-  assert.deepEqual(Object.keys(sent.body).sort(),['body','confirmed','conversationKey','requestId','sourceMessageId']);
-  assert.equal(sent.body.body,'Hallo Frau Müller, ich hole das Auto um 9:15 Uhr ab.');assert.equal(sent.body.confirmed,true);
+  const sent=f.calls.find(c=>c.url==='/api/ki-assistent/message-preview');
+  assert.deepEqual(Object.keys(sent.body.input).sort(),['body','conversationKey','sourceMessageId']);
+  assert.equal(sent.body.input.body,'Hallo Frau Müller, ich hole das Auto um 9:15 Uhr ab.');assert.equal(f.calls.find(c=>c.url.endsWith('/confirm')).body.confirmed,true);
   assert.equal(f.doc.querySelector('.ki-dialog'),null);assert.match(f.toasts[0],/übergeben/);
 });
 
@@ -147,8 +148,8 @@ test('ambiguous customer must be chosen and a blocked channel cannot be sent',as
   assert.equal(f.doc.querySelector('[data-ki-send]').disabled,true);assert.match(f.doc.querySelector('.ki-blocked').textContent,/24 Std/);
   f.doc.querySelector('[data-ki-channel="email"]').click();
   f.doc.querySelector('[data-ki-send]').click();await settle();
-  const mail=f.calls.find(c=>c.url==='/api/mailbox/send');
-  assert.equal(mail.body.to,'peter@example.invalid');assert.equal(mail.body.subject,'Abholung');assert.equal(mail.body.confirmed,true);
+  const mail=f.calls.find(c=>c.url==='/api/ki-assistent/message-preview');
+  assert.equal(mail.body.input.to,'peter@example.invalid');assert.equal(mail.body.input.subject,'Abholung');assert.equal(f.calls.find(c=>c.url.endsWith('/confirm')).body.confirmed,true);
 });
 
 test('navigation closes the assistant and opens the panel area',async t=>{
@@ -180,14 +181,15 @@ test('a command answer for a closed window does not touch the reopened window',a
 test('retry after an unclear send keeps the send id, also when the active channel is tapped again',async t=>{
   let attempts=0;
   const f=fixture(t,{planResult:{ok:true,plan:{action:'email',customer:'Müller',subject:'Abholung',message:'Hallo, ich komme um 9 Uhr.',view:'',reply:'',question:''},candidates:[candidate()],notice:''},
-    respond:async url=>{if(url==='/api/mailbox/send'&&++attempts===1)return {ok:false,status:502,json:async()=>({error:'Versand unklar.'})};return null;}});
+    respond:async url=>{if(url==='/api/ki-assistent/confirm'&&++attempts===1)return {ok:false,status:502,json:async()=>({error:'Versand unklar.'})};return null;}});
   await command(f,'Mail an Müller');
   f.doc.querySelector('[data-ki-send]').click();await settle();
   assert.match(f.doc.querySelector('[data-ki-status]').textContent,/unklar/);
   f.doc.querySelector('[data-ki-channel="email"]').click();
   f.doc.querySelector('[data-ki-send]').click();await settle();
-  const sends=f.calls.filter(c=>c.url==='/api/mailbox/send');
-  assert.equal(sends.length,2);assert.equal(sends[0].body.requestId,sends[1].body.requestId);
+  const sends=f.calls.filter(c=>c.url==='/api/ki-assistent/confirm');
+  assert.equal(f.calls.filter(c=>c.url.endsWith('/message-preview')).length,1);
+  assert.equal(sends.length,2);assert.equal(sends[0].body.id,sends[1].body.id);
 });
 
 test('closing while the microphone permission is pending releases the microphone',async t=>{
@@ -240,8 +242,8 @@ test('even an explicit send command requires confirmation of the resulting email
   await command(f,'Sende E-Mail an Sabine Müller: Ihr Wagen ist bereit.');
   assert.deepEqual(f.calls.map(c=>c.url),['/api/ki-assistent/plan']);
   f.doc.querySelector('[data-ki-send]').click();await settle();
-  assert.deepEqual(f.calls.map(c=>c.url),['/api/ki-assistent/plan','/api/mailbox/send']);
-  assert.equal(f.calls[1].body.to,'sabine@example.invalid');
+  assert.deepEqual(f.calls.map(c=>c.url),['/api/ki-assistent/plan','/api/ki-assistent/message-preview','/api/ki-assistent/confirm']);
+  assert.equal(f.calls[1].body.input.to,'sabine@example.invalid');
 });
 
 test('chat dictation recovers from a busy microphone, appends speech to the editable message and releases the microphone',async t=>{

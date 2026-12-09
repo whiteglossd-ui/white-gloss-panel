@@ -378,3 +378,39 @@ export async function suggestReply(env,input,synthetic){
   const data=await completeAssistant(env,config,payload);
   const result=outputJSON(data),draft=text(result.correctedText,50000);need(draft,'KI hat keinen verwertbaren Entwurf erstellt.',502);return response({ok:true,draft,requestHash:hash(message.text_body+input.style)});
 }
+
+export async function miraMailFolder(env,input,synthetic){
+  const {priorMiraObject,miraObjectLog}=await import('./ai/object-audit.mjs');
+  const id=input.messageId,scope=Number(synthetic),tool='mail.message.organize';
+  if(await priorMiraObject(env,input.requestId,tool,id,synthetic,input))return {ok:true,actionId:input.requestId,alreadyApplied:true};
+  const message=await ownMessage(env,id,scope);
+  need(message?.direction==='INBOUND'&&!['Spam','Trash'].includes(message.folder),'E-Mail nicht verfügbar.',404);
+  const row=await env.DB.prepare('SELECT work_folder,updated_at FROM mail_message_state WHERE message_id=?').bind(id).first();
+  need(!['Spam','Trash'].includes(row?.work_folder),'E-Mail liegt im Spam oder Papierkorb.',409);
+  const target=input.folder===message.folder?null:input.folder;
+  const at=new Date(Math.max(Date.now(),(Date.parse(row?.updated_at)||0)+1)).toISOString();
+  const next={work_folder:target,updated_at:at};
+  const [changed]=await env.DB.batch([
+    env.DB.prepare(`INSERT INTO mail_message_state(message_id,read_at,flagged,work_folder,updated_at)
+      SELECT ?,NULL,0,?,? WHERE ? IS NULL OR EXISTS(SELECT 1 FROM mail_message_state WHERE message_id=?)
+      ON CONFLICT(message_id) DO UPDATE SET work_folder=excluded.work_folder,updated_at=excluded.updated_at
+      WHERE mail_message_state.updated_at IS ?`).bind(id,target,at,row?.updated_at??null,id,row?.updated_at??null),
+    miraObjectLog(env,tool,id,synthetic,input,row,next,at)
+  ]);
+  need(changed.meta.changes>0,'Ein anderer Vorgang hat diese E-Mail geändert.',409);
+  return {ok:true,actionId:input.requestId};
+}
+
+export async function undoMiraMailFolder(env,entry){
+  const {miraObjectUndone}=await import('./ai/object-audit.mjs');
+  const before=JSON.parse(entry.before_state),after=JSON.parse(entry.after_state),at=new Date().toISOString();
+  if(before?.work_folder)need(await validFolder(env,before.work_folder),'Der bisherige Ordner existiert nicht mehr.',409);
+  const [changed]=await env.DB.batch([
+    env.DB.prepare(`UPDATE mail_message_state SET work_folder=?,updated_at=? WHERE message_id=? AND work_folder IS ? AND updated_at=?
+      AND EXISTS(SELECT 1 FROM mail_messages WHERE id=? AND synthetic=?)`)
+      .bind(before?.work_folder??null,at,entry.target,after.work_folder,after.updated_at,entry.target,entry.synthetic),
+    miraObjectUndone(env,entry.id,at)
+  ]);
+  need(changed.meta.changes>0,'Der Postfachstand wurde inzwischen geändert.',409);
+  return {ok:true};
+}

@@ -41,3 +41,8 @@ export async function confirmMiraApproval(env,session,synthetic,id){
     throw error;
   }
 }
+
+export async function cancelMiraApproval(env,session,synthetic,id){
+  await env.DB.prepare("DELETE FROM mira_approvals WHERE id=? AND session_hash=? AND synthetic=? AND state='pending'")
+    .bind(id,session,Number(synthetic)).run();
+}

@@ -266,6 +266,7 @@ export async function maintenance(env,now=Date.now()){
     try{errors.push(...(await calendarSourcesBackground(env,new Date(now))).errors);}catch{errors.push('Zusätzliche Kalender konnten nicht abgeglichen werden.');}
     try{errors.push(...await chatBackground(env,now));}catch(error){errors.push('Kundenchat: '+error.message);}
     try{await retainRecentWhatsAppAttachments(env);}catch{errors.push('WhatsApp-Anhänge konnten nicht gesichert werden.');}
+    try{await runMiraJob(env,'whatsappAudio');}catch{errors.push('WhatsApp-Sprachnotizen konnten nicht verarbeitet werden.');}
     let result;try{result=await background(env);if(result.deliveryError)errors.push(result.deliveryError);}catch(error){errors.push('Fälligkeitsprüfung: '+error.message);result={ok:false};}
     try{await runMiraJob(env,'documents');}catch{errors.push('Automatische Dokumentzuordnung konnte nicht abgeschlossen werden.');}
     try{await cloudBackground(env,now);}catch{errors.push('Cloud-Suchindex konnte nicht aktualisiert werden.');}

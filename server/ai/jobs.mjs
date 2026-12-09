@@ -1,3 +1,4 @@
+import {transcribePendingWhatsApp} from './audio-intake.mjs';
 import {mailboxBackground} from '../mailbox.mjs';
 import {huntBankReceipts} from '../bank-accounting.mjs';
 import {reviewPendingReceipts} from '../receipt-ai.mjs';
@@ -11,7 +12,8 @@ const jobs=Object.freeze({
   review:reviewPendingReceipts,
   supplierDrafts:prepareSupplierDrafts,
   documents:organizePendingDocuments,
-  whatsapp:processWhatsAppDocumentImports
+  whatsapp:processWhatsAppDocumentImports,
+  whatsappAudio:transcribePendingWhatsApp
 });
 
 export async function runMiraJob(env,job){

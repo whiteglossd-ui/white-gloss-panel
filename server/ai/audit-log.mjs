@@ -1,9 +1,11 @@
+import {miraObjectSchema} from './object-audit.mjs';
 import {need} from '../../src/domain.mjs';
 import {getOrder} from '../../src/worker.mjs';
 import {hash} from '../qonto.mjs';
 import {recordOperationIssue} from '../../src/record-compat.mjs';
 
 export async function miraAuditSchema(env){
+  await miraObjectSchema(env);
   await env.DB.batch([
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS mira_action_log (
       id TEXT PRIMARY KEY, tool TEXT NOT NULL, order_id TEXT NOT NULL,
@@ -28,7 +30,32 @@ export async function miraAuditList(env,synthetic){
     WHERE a.synthetic=? AND json_extract(o.data,'$.trash.deletedAt') IS NULL
       AND COALESCE(json_extract(o.data,'$.recordsRestriction.status'),'') NOT IN ('blocked','anonymized')
     ORDER BY a.created_at DESC,a.id DESC LIMIT 50`).bind(Number(synthetic)).all();
-  return {actions:results.map(row=>({...row,reversible:row.reversible===1}))};
+  const objects=(await env.DB.prepare(`SELECT a.id,a.tool,a.created_at AS createdAt,a.undone_at AS undoneAt,
+    CASE WHEN a.undone_at IS NULL AND
+      (CASE WHEN a.tool='cloud.file.organize' THEN EXISTS(
+        SELECT 1 FROM cloud_files f WHERE f.id=a.target AND f.synthetic=a.synthetic AND f.deleted_at IS NULL AND f.updated_at=json_extract(a.after_state,'$.updated_at'))
+       WHEN a.tool='mail.message.organize' THEN EXISTS(
+        SELECT 1 FROM mail_message_state s WHERE s.message_id=a.target AND s.updated_at=json_extract(a.after_state,'$.updated_at'))
+       ELSE 0 END) THEN 1 ELSE 0 END AS reversible
+    FROM mira_object_actions a WHERE a.synthetic=? ORDER BY a.created_at DESC LIMIT 50`).bind(Number(synthetic)).all()).results;
+  const approvals=(await env.DB.prepare(`SELECT id,tool,datetime(expires_at/1000-300,'unixepoch') as createdAt,0 AS reversible,1 AS irreversible
+    FROM mira_approvals WHERE synthetic=? AND state='done' ORDER BY expires_at DESC LIMIT 50`).bind(Number(synthetic)).all()).results;
+  return {actions:[...results,...objects,...approvals].sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt)).slice(0,50)
+    .map(row=>({...row,reversible:row.reversible===1}))};
+}
+
+export async function undoMiraAction(env,id,synthetic){
+  need(typeof id==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id),'Ungültige Mira-Aktion.');
+  const entry=await env.DB.prepare('SELECT * FROM mira_object_actions WHERE id=? AND synthetic=?').bind(id,Number(synthetic)).first();
+  if(!entry){
+    const orderEntry=await env.DB.prepare("SELECT * FROM mira_action_log WHERE id=? AND synthetic=? AND tool='order.setStatus'").bind(id,Number(synthetic)).first();
+    if(orderEntry)return (await import('./order-status.mjs')).undoMiraOrderStatus(env,orderEntry,synthetic);
+    return undoMiraInvoiceLine(env,id,synthetic);
+  }
+  if(entry.undone_at)return {ok:true,alreadyUndone:true};
+  if(entry.tool==='cloud.file.organize')return (await import('../cloud.mjs')).undoMiraCloudFile(env,entry);
+  if(entry.tool==='mail.message.organize')return (await import('../mailbox-center.mjs')).undoMiraMailFolder(env,entry);
+  need(false,'Diese Aktion kann nicht rückgängig gemacht werden.',409);
 }
 
 export async function undoMiraInvoiceLine(env,id,synthetic){

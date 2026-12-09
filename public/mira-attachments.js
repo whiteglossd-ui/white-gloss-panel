@@ -10,10 +10,30 @@ async function thumbnail(win,file){
     return await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.8));
   }finally{bitmap.close();}
 }
+export async function prepareMiraVisionImage(win,file){
+  if(!file?.size||file.size>30*1024*1024||!photos.has(file.type))throw Error('JPEG, PNG oder WebP bis 30 MiB erforderlich.');
+  const bitmap=await win.createImageBitmap(file);
+  try{
+    const canvas=win.document.createElement('canvas');
+    for(const edge of [1600,1300,1000,800]){
+      const scale=Math.min(1,edge/Math.max(bitmap.width,bitmap.height));
+      canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+      const ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+      const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.79));
+      if(blob?.type==='image/jpeg'&&blob.size>0&&blob.size<=450000)return blob;
+    }
+    throw Error('Bild konnte nicht ausreichend komprimiert werden.');
+  }finally{bitmap.close();}
+}
+
 export const miraAttachmentsMarkup=order=>`<details class="ki-action-log" data-mira-attachments><summary>Datei und Kamera</summary>
   <label>Rechnung lokal prüfen <input type="file" data-mira-document accept="application/pdf,application/xml,text/xml,.xml"></label>
   <button type="button" class="smallbtn" data-mira-inspect>PDF oder XML prüfen</button>
   ${order?'<label>Fotos für diesen Auftrag <input type="file" data-mira-photos accept="image/jpeg,image/png,image/webp" multiple></label><label>Foto aufnehmen <input type="file" data-mira-camera accept="image/jpeg,image/png,image/webp" capture="environment"></label><button type="button" class="smallbtn" data-mira-attach>Privat am Auftrag speichern</button>':''}
+  <label>Bilder für KI-Prüfung <input type="file" data-mira-vision-photos accept="image/jpeg,image/png,image/webp" multiple></label>
+  <label>Prüfen als <select data-mira-vision-kind><option value="vehicle">Fahrzeugzustand</option><option value="registration">Fahrzeugschein</option><option value="receipt">Belegfoto</option></select></label>
+  <button type="button" class="smallbtn" data-mira-vision>Komprimierte Bilder an KI senden</button>
+  <ul data-mira-vision-results></ul>
   <p role="status" data-mira-file-status></p></details>`;
 
 export function mountMiraAttachments(root,{win,fetchImpl,valid,orderId,synthetic}){
@@ -39,6 +59,26 @@ export function mountMiraAttachments(root,{win,fetchImpl,valid,orderId,synthetic
     if(result.kind!=='invoice')return result.note;
     const invoice=result.invoice,money=new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'}).format(invoice.amountMinor/100);
     return invoice.partner+' · '+invoice.invoiceNumber+' · '+money+' · '+invoice.documentDate+'. Kein Upload an einen KI-Anbieter und keine Buchung.';
+  }));
+  root.querySelector('[data-mira-vision]').addEventListener('click',event=>void run(event.currentTarget,async()=>{
+    const selected=[...root.querySelector('[data-mira-vision-photos]').files],kind=root.querySelector('[data-mira-vision-kind]').value;
+    if(!selected.length||selected.length>20)throw Error('Bitte 1 bis 20 Bilder auswählen.');
+    const list=root.querySelector('[data-mira-vision-results]');list.replaceChildren();
+    let done=0;
+    for(const file of selected){
+      if(!valid())break;
+      const derivative=await prepareMiraVisionImage(win,file);
+      if(!valid())break;
+      const reply=await fetchImpl('/api/ki-assistent/image-analysis?kind='+encodeURIComponent(kind)+(synthetic?'&test=true':''),{
+        method:'POST',credentials:'same-origin',headers:{'Content-Type':'image/jpeg','X-Mira-Confirmed':'true'},body:derivative});
+      const data=await reply.json();
+      if(!reply.ok)throw Error(done+' Bilder geprüft. '+(data.error||'KI-Prüfung fehlgeschlagen.'));
+      if(!valid())break;
+      const item=win.document.createElement('li');
+      item.textContent=[file.name,...Object.values(data.fields??{}).filter(Boolean)].join(' · ');
+      list.append(item);done++;
+    }
+    return done+' Bilder geprüft. Vorschläge wurden nicht in eine Akte übernommen.';
   }));
   root.querySelector('[data-mira-attach]')?.addEventListener('click',event=>void run(event.currentTarget,async()=>{
     const selected=[...root.querySelector('[data-mira-photos]').files,...root.querySelector('[data-mira-camera]').files];

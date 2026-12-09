@@ -34,3 +34,11 @@ test('Mira attachment preview reads XML before PDF text without a provider',asyn
   assert.equal((await inspectMiraAttachment(req('application/pdf','not a PDF'))).status,415);
   assert.equal((await inspectMiraAttachment(req('application/xml','x'.repeat(513*1024)))).status,413);
 });
+
+test('authority deadline extraction rejects ambiguous, invalid, relative and non-authority dates',async()=>{
+  const {authorityDeadline}=await import('../server/ai/authority-intake.mjs');
+  assert.equal(authorityDeadline('Finanzamt Böblingen\nBitte antworten bis spätestens 7.1.2027.'),'2027-01-07');
+  assert.equal(authorityDeadline('Finanzamt Böblingen\nBitte antworten bis spätestens 7.1.2027. Frist: 7.1.2027.'),'2027-01-07');
+  for(const body of ['Finanzamt\nBis spätestens 31.2.2027','Finanzamt\nBis spätestens 7.1.2027, zahlbar bis 8.1.2027',
+    'Rechnung\nBis spätestens 7.1.2027','Finanzamt\nInnerhalb von zwei Wochen'])assert.equal(authorityDeadline(body),null);
+});

@@ -284,7 +284,7 @@ function recipientList(value,label){
   const items=String(value??'').split(/[,;\n]+/).map(item=>item.trim()).filter(Boolean).map(item=>{const match=/<([^<>]+)>\s*$/.exec(item);return (match?match[1]:item).trim().toLowerCase();});
   need(items.every(item=>item.length<=320&&EMAIL.test(item)),label+': mindestens eine Adresse ist ungültig.');return [...new Set(items)];
 }
-async function sendMail(env,input,expectedSender=null){
+export async function sendMail(env,input,expectedSender=null){
   need(input.confirmed===true,'Versand muss ausdrücklich bestätigt werden.');need(UUID.test(input.requestId??''),'Versand-ID fehlt oder ist ungültig.');
   const recipients=recipientList(input.to,'Empfänger'),copies=recipientList(input.cc,'Cc'),blind=recipientList(input.bcc,'Bcc');
   need(recipients.length>=1,'Mindestens eine gültige Empfängeradresse erforderlich.');need(recipients.length+copies.length+blind.length<=20,'Höchstens 20 Empfänger insgesamt (An, Cc und Bcc).');

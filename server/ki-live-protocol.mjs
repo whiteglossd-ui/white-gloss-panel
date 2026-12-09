@@ -42,10 +42,33 @@ export function audioInput(provider,pcm){
 
 // Provider-specific events stay here. Only the user's transcript may reach the
 // existing command handler. Function arguments and spoken model output cannot.
-export function liveTurns(provider,{control,audio,fail,sendProvider=(_event)=>{},lookup=null}){
+export function liveTurns(provider,{control,audio,fail,sendProvider=(_event)=>{},lookup=null,native=null}){
   let outputItem='',contentIndex=0,bytesSent=0,canTruncate=false;
   let user='',answer='',item='',finished=false,pending=false,handedOff=false,timer,discardedResponse='',responseId='';
-  let epoch=0,lookups=0,lookupBusy=false;
+  let epoch=0,lookups=0,lookupBusy=false,nativeCall='',decisionSeen=false;
+  async function answerNative(text,id,decision){
+    const generation=epoch;
+    lookupBusy=true;
+    let result;
+    try{result=await (decision?native.transcript(text):native.propose(text));}
+    catch{result={reply:'Der Panelvorgang konnte nicht verarbeitet werden.'};}
+    finally{lookupBusy=false;}
+    if(handedOff||generation!==epoch)return;
+    if(!result&&id){handedOff=true;control({type:'command',text});return;}
+    pending=false;
+    const output={reply:result?.reply??'Keine Aktion ausgeführt.'};
+    if(id&&provider==='gemini')sendProvider({toolResponse:{functionResponses:[{name:toolName,id,response:output}]}});
+    else if(id){
+      sendProvider({type:'conversation.item.create',item:{type:'function_call_output',call_id:id,output:JSON.stringify(output)}});
+      sendProvider({type:'response.create'});
+    }else if(result){
+      if(provider==='gemini')sendProvider({realtimeInput:{text:'Panel-Rückmeldung. Lies nur diesen Text vor: '+output.reply}});
+      else{
+        sendProvider({type:'response.cancel'});
+        sendProvider({type:'response.create',response:{instructions:'Panel-Rückmeldung. Lies nur diesen Text vor: '+output.reply}});
+      }
+    }
+  }
   async function sendStatus(id,args){
     if(!lookup||lookupBusy||typeof id!=='string'||!id||id.length>200||lookups>=20)return;
     const generation=epoch;lookupBusy=true;lookups++;
@@ -66,11 +89,17 @@ export function liveTurns(provider,{control,audio,fail,sendProvider=(_event)=>{}
   }
   function reset(){
     epoch++;
-    clearTimeout(timer);timer=null;user='';answer='';item='';finished=false;pending=false;
+    clearTimeout(timer);timer=null;user='';answer='';item='';finished=false;pending=false;nativeCall='';decisionSeen=false;
   }
   function deliver(){
-    if(!pending||!finished||!user.trim()||handedOff)return;
+    if(!finished||!user.trim()||handedOff||decisionSeen)return;
+    if(native?.hasPending()&&user.length<=2000){
+      decisionSeen=true;clearTimeout(timer);
+      void answerNative(user.trim(),nativeCall,true);return;
+    }
+    if(!pending)return;
     if(user.trim().length>2000){fail();return;}
+    if(native&&nativeCall){decisionSeen=true;clearTimeout(timer);void answerNative(user.trim(),nativeCall,false);return;}
     handedOff=true;clearTimeout(timer);
     control({type:'command',text:user.trim()});
   }
@@ -117,12 +146,12 @@ export function liveTurns(provider,{control,audio,fail,sendProvider=(_event)=>{}
       if(status)void sendStatus(status.id,status.args??{});
       const handoff=calls.find(call=>call.name===toolName);
       if(handoff&&!pending){
-        request();
-        if(!handedOff)sendProvider({toolResponse:{functionResponses:[{name:toolName,...(handoff.id?{id:handoff.id}:{}),response:{status:'Übergabe angefordert'}}]}});
+        nativeCall=native?handoff.id??'':'';request();
+        if(!native&&!handedOff)sendProvider({toolResponse:{functionResponses:[{name:toolName,...(handoff.id?{id:handoff.id}:{}),response:{status:'Übergabe angefordert'}}]}});
       }
       if(turn?.outputTranscription?.text)answer=(answer+turn.outputTranscription.text).slice(-2000);
       for(const part of turn?.modelTurn?.parts||[])if(/^audio\/pcm\b/i.test(part.inlineData?.mimeType||''))playback(part.inlineData.data);
-      if(turn?.turnComplete){finished=true;deliver();if(!pending&&!lookupBusy){caption();reset();timer=null;}}
+      if(turn?.turnComplete){finished=true;deliver();if(!pending&&!lookupBusy){if(answer.trim())native?.presented();caption();reset();timer=null;}}
       else deliver();
       return;
     }
@@ -139,9 +168,10 @@ export function liveTurns(provider,{control,audio,fail,sendProvider=(_event)=>{}
     if(type==='response.created'){responseId=event.response?.id||'';return;}
     if(discardedResponse&&event.response_id===discardedResponse)return;
     if(type==='response.function_call_arguments.done'&&event.name===statusName){void sendStatus(event.call_id,event.arguments);return;}
-    if(type==='response.function_call_arguments.done'&&event.name===toolName){request();return;}
+    if(type==='response.function_call_arguments.done'&&event.name===toolName){if(decisionSeen)return;nativeCall=native?event.call_id??'':'';request();return;}
     if(type==='response.output_audio.delta'||type==='response.audio.delta'){playback(event.delta,event);return;}
     if(type==='response.output_audio_transcript.done'||type==='response.audio_transcript.done'){answer=String(event.transcript||'');caption();}
+    if(type==='response.done'&&event.response?.status==='completed'&&!pending&&!lookupBusy&&answer.trim())native?.presented();
     if(type==='response.done'&&event.response?.status==='failed')fail();
   }};
 }

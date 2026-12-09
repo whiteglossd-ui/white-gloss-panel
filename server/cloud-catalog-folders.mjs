@@ -2,6 +2,7 @@ export const SYSTEM_FOLDERS = [
   {id:'belege', parent:'root', name:'Belege'},
   {id:'rechnungen', parent:'root', name:'Rechnungen'},
   {id:'fotos', parent:'root', name:'Fotos'},
+  {id:'behoerdenpost', parent:'root', name:'Behördenpost'},
   {id:'versicherung', parent:'root', name:'Versicherung'},
   {id:'auto-pdf', parent:'root', name:'Automatische PDFs'},
   {id:'auftragsbestaetigungen', parent:'auto-pdf', name:'Auftragsbestätigungen'},

@@ -87,6 +87,20 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
         listening(){if(valid())setStatus('Ich höre zu …');},
         speaking(){if(valid())setStatus('Mira spricht …');},
         caption(text){if(valid()){lastSpoken={message:text,allowProvider:false};setCaption(text);}},
+        approval(message){
+          if(!valid()||typeof message.summary!=='string')return;
+          const root=dialog.querySelector('[data-ki-result]'),summary=doc.createElement('p'),confirm=doc.createElement('button');
+          summary.textContent=message.summary;confirm.type='button';confirm.className='primary';confirm.textContent='Jetzt freigeben';
+          root.dataset.nativeApproval=message.id;
+          confirm.addEventListener('click',()=>{if(valid()&&Date.now()<message.expiresAt){confirm.disabled=true;live?.confirm(message.id);}});
+          root.replaceChildren(summary,confirm);setStatus('Wartet auf OK.');
+        },
+        approvalDone(id){
+          if(!valid())return;
+          const root=dialog.querySelector('[data-ki-result]');
+          if(root.dataset.nativeApproval===id){delete root.dataset.nativeApproval;root.replaceChildren();}
+        },
+        approvalResult(text){if(valid())setStatus(text);},
         command(text){live=null;if(valid()){dialog.querySelector('[data-ki-input]').value=text;void runCommand(true);}},
         denied(){live=null;if(valid()){endConversation();setStatus('Bitte erlaube den Mikrofonzugriff für das Panel.',true);}},
         fallback
@@ -277,7 +291,7 @@ ${miraAttachmentsMarkup(activeOrder)}
       button.disabled=true;busy=true;
       try{
         await call('ki-assistent/actions/undo'+query(),{id,confirmed:true});
-        if(button.isConnected){target.textContent='Zusatzposition rückgängig gemacht.';await after?.();}
+        if(button.isConnected){target.textContent='Aktion rückgängig gemacht.';await after?.();}
       }catch(error){if(button.isConnected){setStatus(error.message,true);button.disabled=false;}}
       finally{busy=false;}
     });
@@ -291,7 +305,7 @@ ${miraAttachmentsMarkup(activeOrder)}
       const list=doc.createElement('ul');
       for(const entry of data.actions??[]){
         const row=doc.createElement('li');
-        row.textContent=entry.number+' · Zusatzposition im Rechnungsentwurf · '+new Date(entry.createdAt).toLocaleString('de-DE',{timeZone:'Europe/Berlin'})+(entry.undoneAt?' · rückgängig gemacht':'')+' ';
+        row.textContent=[entry.number,({'invoice.draft.addLine':'Zusatzposition im Rechnungsentwurf','invoice.supplement.issue':'Nachtragsrechnung ausgestellt','order.setStatus':'Arbeitsschritt geändert','mail.message.organize':'E-Mail einsortiert','cloud.file.organize':'Cloud-Datei organisiert'})[entry.tool]??entry.tool].filter(Boolean).join(' · ')+' · '+new Date(entry.createdAt).toLocaleString('de-DE',{timeZone:'Europe/Berlin'})+(entry.undoneAt?' · rückgängig gemacht':entry.irreversible?' · nicht rückgängig machbar':'')+' ';
         if(entry.reversible)row.append(undoButton(entry.id,row,()=>loadActionLog(log)));
         list.append(row);
       }
@@ -478,6 +492,39 @@ ${miraAttachmentsMarkup(activeOrder)}
           if(/^#(?:mail|whatsapp-message)=[a-f0-9-]{36}$/i.test(item.link??'')){
             const link=doc.createElement('a');link.textContent=item.title;link.href=item.link;link.addEventListener('click',close);row.append(link);
           }else row.textContent=[item.title,item.detail].filter(Boolean).join(' · ');
+          if(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(item.writeTarget??'')){
+            const mail=item.link?.startsWith('#mail='),button=doc.createElement('button');
+            button.type='button';button.className='smallbtn';button.textContent=mail?'Archivieren':'Umbenennen';
+            const requestId=newRequestId();
+            const name=mail?null:doc.createElement('input');
+            if(name){name.type='text';name.maxLength=180;name.setAttribute('aria-label','Neuer Dateiname');name.value=item.title;name.addEventListener('keydown',e=>{if(e.key==='Enter')e.preventDefault();});row.append(' ',name);}
+            button.addEventListener('click',async()=>{
+              if(busy||button.disabled||mine!==session||scope!==getSynthetic())return;
+              busy=true;button.disabled=true;
+              try{
+                const res=await call('ki-assistent/tools'+query(),{tool:mail?'mail.message.organize':'cloud.file.organize',
+                  input:mail?{messageId:item.writeTarget,folder:'Archive',requestId}:{fileId:item.writeTarget,name:name.value,requestId}});
+                if(button.isConnected){if(name)name.remove();button.replaceWith(undoButton(res.actionId,row));setStatus(mail?'E-Mail archiviert.':'Datei umbenannt.');}
+              }catch(error){if(button.isConnected){setStatus(error.message,true);button.disabled=false;}}
+              finally{busy=false;}
+            });
+            row.append(' ',button);
+            if(!mail){
+              const register=doc.createElement('button');register.type='button';register.className='smallbtn';register.textContent='Behördenfrist prüfen und ablegen';
+              const authorityId=newRequestId();
+              register.addEventListener('click',async()=>{
+                if(busy||register.disabled||mine!==session||scope!==getSynthetic())return;
+                busy=true;register.disabled=true;
+                try{
+                  const res=await call('ki-assistent/tools'+query(),{tool:'authority.file.register',input:{fileId:item.writeTarget,requestId:authorityId}});
+                  if(register.isConnected){setStatus('Behördenpost abgelegt. Tagesaufgabe fällig am '+res.due+'.');register.remove();}
+                }catch(error){if(register.isConnected){setStatus(error.message,true);register.disabled=false;}}
+                finally{busy=false;}
+              });
+              row.append(' ',register);
+            }
+
+          }
           list.append(row);
         }
         area.replaceChildren(list);return;
@@ -607,11 +654,17 @@ ${state.channel==='email'&&openMailDraft?'<button type="button" class="smallbtn"
     const controls=[...root.querySelectorAll('input,textarea,button')];
     busy=true;controls.forEach(control=>{control.disabled=true;});setStatus('Wird gesendet …');
     try{
-      if(channel==='whatsapp'){
+      if(channel==='whatsapp'||channel==='email'){
         const wa=candidate.channels.whatsapp;
-        await call('whatsapp/reply'+query(),{requestId,conversationKey:wa.conversationKey,sourceMessageId:wa.sourceMessageId,body:message,confirmed:true});
-      }else if(channel==='email'){
-        await call('mailbox/send'+query(),{requestId,to:candidate.channels.email.address,subject,text:message,confirmed:true});
+        const tool=channel==='whatsapp'?'whatsapp.send':'mail.send';
+        const input=channel==='whatsapp'?{conversationKey:wa.conversationKey,sourceMessageId:wa.sourceMessageId,body:message}:
+          {to:candidate.channels.email.address,subject,text:message};
+        if(state.approvalRequestId!==requestId){
+          const staged=await call('ki-assistent/message-preview'+query(),{tool,input});
+          if(!dialog||mine!==session)return;
+          state.approvalRequestId=requestId;state.messageApproval=staged.id;
+        }
+        await call('ki-assistent/confirm'+query(),{id:state.messageApproval,confirmed:true});
       }else{
         const thread=await call('chats/open',{orderId:candidate.channels.portal.orderId});
         await call('chats/t/'+thread.id+'/message',{text:message,clientId:requestId});
@@ -646,12 +699,13 @@ export async function mountVoiceSettings(root,{fetchImpl=globalThis.fetch.bind(g
 <label>Modell<input name="model" value="${esc(voice.model)}" maxlength="100" autocomplete="off"></label>
 <label class="check"><input type="checkbox" name="dataApproved" ${voice.dataApproved?'checked':''}> Eigene Befehle und Chat-Diktate mit Mistral transkribieren.</label>
 <label class="check"><input type="checkbox" name="chatApproved" ${voice.chatApproved?'checked':''}> Ausgewählte WhatsApp-Sprachnotizen von Kunden mit Mistral transkribieren.</label>
+<label class="check"><input type="checkbox" name="autoChatApproved" ${voice.autoChatApproved?'checked':''}> Neue WhatsApp-Sprachnotizen zusätzlich im Hintergrund transkribieren.</label>
 <div class="actions"><button class="primary" type="submit">Speichern</button> <button class="smallbtn" type="button" data-voice-check ${voice.configured?'':'disabled'}>Verbindung prüfen</button></div>
 <p class="hint" data-voice-status role="status" aria-live="polite"></p>
 </form></section>`;
     setupVoiceChoice(root.querySelector('[data-voice-choice]'));
     const form=root.querySelector('[data-voice-form]'),status=root.querySelector('[data-voice-status]');
-    form.addEventListener('submit',async event=>{event.preventDefault();status.textContent='Wird gespeichert …';try{const result=await call('/voice-settings',{apiKey:form.elements.apiKey.value,model:form.elements.model.value,dataApproved:form.elements.dataApproved.checked,chatApproved:form.elements.chatApproved.checked});voice=result.voice;render();root.querySelector('[data-voice-status]').textContent=result.message;}catch(error){status.textContent=error.message;}});
+    form.addEventListener('submit',async event=>{event.preventDefault();status.textContent='Wird gespeichert …';try{const result=await call('/voice-settings',{apiKey:form.elements.apiKey.value,model:form.elements.model.value,dataApproved:form.elements.dataApproved.checked,chatApproved:form.elements.chatApproved.checked,autoChatApproved:form.elements.autoChatApproved.checked});voice=result.voice;render();root.querySelector('[data-voice-status]').textContent=result.message;}catch(error){status.textContent=error.message;}});
     root.querySelector('[data-voice-check]').addEventListener('click',async()=>{status.textContent='Wird geprüft …';try{const result=await call('/voice-check',{});voice=result.voice;render();root.querySelector('[data-voice-status]').textContent=result.message;}catch(error){status.textContent=error.message;try{voice=(await call('')).voice;}catch{/* Status bleibt */}}});
   };
   render();

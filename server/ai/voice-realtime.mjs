@@ -1,5 +1,6 @@
+import {createNativeApprovals} from './native-approval.mjs';
 import {runMiraTool} from './tool-registry.mjs';
-import {sessionIdentity,digest} from '../auth.mjs';
+import {sessionIdentity,digest,sessionHash} from '../auth.mjs';
 import {assistantCredentials} from '../assistant.mjs';
 import {liveProvider,liveTurns,audioInput,supportsLive} from '../ki-live-protocol.mjs';
 
@@ -17,19 +18,19 @@ export async function voiceAccess(env,incoming){
   if(!enabled(row))return {status:409};
   const {config,row:credentials}=await assistantCredentials(env);
   if(!enabled(credentials)||credentials.updated_at!==row.updated_at||credentials.provider!==row.provider)return {status:409};
-  return {status:200,config,async valid(){
+  return {status:200,config,session:sessionHash(request),async valid(){
     if(await sessionIdentity(env,request,Date.now(),false)!==user)return false;
     const current=await allowed();
     return enabled(current)&&current.provider===row.provider&&current.updated_at===row.updated_at;
   }};
 }
 
-export function relayVoice(client,upstream,provider,setup,valid,lookup=null){
+export function relayVoice(client,upstream,provider,setup,valid,lookup=null,approvalAccess=null){
   let context={orderId:'',synthetic:false};
   let closed=false,ready=false,checking=false,deadline,expiry,authorization;
   const close=()=>{
     if(closed)return;
-    closed=true;clearTimeout(deadline);clearTimeout(expiry);clearInterval(authorization);turns.close();
+    closed=true;clearTimeout(deadline);clearTimeout(expiry);clearInterval(authorization);turns.close();native?.close();
     if(upstream.readyState<2)upstream.terminate();
     if(client.readyState<2)client.close(1000);
   };
@@ -38,6 +39,7 @@ export function relayVoice(client,upstream,provider,setup,valid,lookup=null){
     if(socket.bufferedAmount>1024*1024){close();return;}
     socket.send(data);
   };
+  const native=approvalAccess?createNativeApprovals(approvalAccess.env,{session:approvalAccess.session,valid,notify:event=>send(client,JSON.stringify(event))}):null;
   const turns=liveTurns(provider,{
     control(event){
       if(event.type==='ready'){if(ready)return;ready=true;clearTimeout(deadline);}
@@ -46,6 +48,10 @@ export function relayVoice(client,upstream,provider,setup,valid,lookup=null){
     },
     audio:pcm=>send(client,pcm),fail:close,
     lookup:lookup?async input=>{if(!await valid())throw Error('Sitzung abgelaufen.');return lookup(input,{...context});}:null,
+    native:native?{
+      propose:text=>native.propose(text,{...context}),transcript:text=>native.transcript(text,{...context}),
+      presented:()=>native.presented(),hasPending:()=>native.hasPending()
+    }:null,
     sendProvider:event=>send(upstream,JSON.stringify(event))
   });
   deadline=setTimeout(close,10000);
@@ -73,7 +79,13 @@ export function relayVoice(client,upstream,provider,setup,valid,lookup=null){
         if(message?.type==='context'&&lookup){
           if(!Object.keys(message).every(key=>['type','orderId','synthetic'].includes(key))||typeof message.synthetic!=='boolean'||typeof message.orderId!=='string'||
             message.orderId&&!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(message.orderId)){close();return;}
+          if(context.orderId!==message.orderId||context.synthetic!==message.synthetic)native?.contextChanged();
           context={orderId:message.orderId,synthetic:message.synthetic};
+        }else if(message?.type==='approval-click'&&native){
+          if(Object.keys(message).length!==2||typeof message.id!=='string'){close();return;}
+          void native.click(message.id,{...context}).then(result=>{
+            if(result)send(client,JSON.stringify({type:'approval-result',text:result.reply}));
+          }).catch(close);
         }else turns.played(message);
       }catch{close();}
       return;
@@ -105,7 +117,7 @@ export async function attachLiveVoice(server,env){
           const result=await runMiraTool(env,'order.status',input.number?{number:input.number}:{id:context.orderId},
             {role:'owner',synthetic:context.synthetic});
           return {reply:result.reply};
-        });
+        },{env,session:access.session});
         relays.add(stop);client.once('close',()=>relays.delete(stop));
       });
     }catch{if(!socket.destroyed)reject(503);}

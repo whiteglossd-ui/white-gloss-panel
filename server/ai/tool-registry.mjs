@@ -90,7 +90,7 @@ addRead('mail.search',true,async(env,input,synthetic)=>{
   const params=new URLSearchParams({q:input.query,folder:'INBOX',limit:'8'});
   if(input.smart)params.set('smart',input.smart);
   const {messages,total}=await listMessages(env,Number(synthetic),{...listQuery(params),accountId:input.accountId??null});
-  return {reply:total+' passende E-Mails im Posteingang.',items:messages.map(row=>({title:row.subject,link:'#mail='+row.id}))};
+  return {reply:total+' passende E-Mails im Posteingang.',items:messages.map(row=>({title:row.subject,link:'#mail='+row.id,writeTarget:row.id}))};
 });
 addRead('whatsapp.search',true,async(env,input,synthetic)=>{
   const {searchWhatsAppLocal}=await import('../whatsapp.mjs');
@@ -120,7 +120,7 @@ addRead('supplier.prepare',false,async env=>{
 addRead('cloud.search',true,async(env,input,synthetic)=>{
   const {searchCloud}=await import('../cloud.mjs');
   const hits=await searchCloud(env,Number(synthetic),input.query);
-  return {reply:hits.length+' passende Cloud-Dokumente.',items:hits.slice(0,8).map(hit=>({title:hit.name,detail:hit.location}))};
+  return {reply:hits.length+' passende Cloud-Dokumente.',items:hits.slice(0,8).map(hit=>({title:hit.name,detail:hit.location,...(hit.type==='file'?{writeTarget:hit.id}:{} )}))};
 });
 addRead('finance.month.status',false,async(env,input)=>{
   const {monthView,bookData}=await import('../bookkeeping-data.mjs');
@@ -143,9 +143,63 @@ tools.set('invoice.supplement.issue',defineTool({
     return {ok:true,orderId:order.id,number:saved.invoice.number};
   }
 }));
+const messageSchemas={
+  'mail.send':{properties:{requestId:{type:'string',pattern:uuid.source},to:{type:'string',maxLength:320,pattern:'^[^\\s<>,;@]+@[^\\s<>,;@]+\\.[^\\s<>,;@]+$'},
+    subject:{type:'string',minLength:1,maxLength:200},text:{type:'string',minLength:1,maxLength:4000},orderId:{type:'string',pattern:uuid.source},accountId:{type:'integer',minimum:1}},
+    required:['requestId','to','subject','text']},
+  'whatsapp.send':{properties:{requestId:{type:'string',pattern:uuid.source},conversationKey:{type:'string',pattern:'^[0-9+]{6,30}$'},
+    sourceMessageId:{type:'string',pattern:uuid.source},body:{type:'string',minLength:1,maxLength:4000}},
+    required:['requestId','conversationKey','sourceMessageId','body']}
+};
+for(const [name,schema] of Object.entries(messageSchemas)){
+  tools.set(name,defineTool({risk:TOOL_RISK.confirmation,synthetic:false,validate(input){return validateSchema(schema,input);},
+    async run(env,input,synthetic){
+      const result=name==='mail.send'?await (await import('../mailbox.mjs')).sendMail(env,{...input,confirmed:true}):
+        await (await import('../whatsapp.mjs')).sendMiraWhatsApp(env,{...input,confirmed:true},synthetic);
+      need(result.ok===true,'Die Nachrichtenübergabe wurde nicht bestätigt. Bitte den Versandstatus prüfen.',409);
+      return result;
+    }}));
+}
+export function previewMiraMessage(tool,input){
+  need(Object.hasOwn(messageSchemas,tool),'Versandwerkzeug nicht verfügbar.',404);
+  need(!Object.hasOwn(input??{},'requestId'),'Versand-ID wird vom Panel vergeben.');
+  const fields={...validateSchema(messageSchemas[tool],{...input,requestId:'00000000-0000-4000-8000-000000000000'})};
+  delete fields.requestId;
+  return {tool,input:fields,summary:tool==='mail.send'?'E-Mail an '+fields.to+' · '+fields.subject+' · '+fields.text:
+    'WhatsApp an '+fields.conversationKey+' · '+fields.body};
+}
 for(const name of ['invoice.cancel','bank.transfer','account.changePermissions','settings.changeKeys','record.delete']){
   tools.set(name,defineTool({risk:TOOL_RISK.protected,synthetic:false,validate:value=>value,async run(){throw Error('Geschützt.');}}));
 }
+const objectSchemas=Object.freeze({
+  'order.setStatus':{properties:{requestId:{type:'string',pattern:uuid.source},orderId:{type:'string',pattern:uuid.source},version:{type:'integer',minimum:1},
+    status:{type:'string',enum:['In Arbeit','Erledigt']},reason:{type:'string',minLength:3,maxLength:200}},required:['requestId','orderId','version','status','reason']},
+  'authority.file.register':{properties:{requestId:{type:'string',pattern:uuid.source},fileId:{type:'string',pattern:uuid.source}},required:['requestId','fileId']},
+  'mail.message.organize':{properties:{requestId:{type:'string',pattern:uuid.source},messageId:{type:'string',pattern:uuid.source},
+    folder:{type:'string',enum:['Archive','INBOX']}},required:['requestId','messageId','folder']},
+  'cloud.file.organize':{properties:{requestId:{type:'string',pattern:uuid.source},fileId:{type:'string',pattern:uuid.source},
+    name:{type:'string',minLength:1,maxLength:180},folderId:{type:'string',pattern:'^[a-zA-Z0-9-]{1,60}$'}},required:['requestId','fileId']}
+});
+for(const [name,schema] of Object.entries(objectSchemas)){
+  tools.set(name,defineTool({risk:TOOL_RISK.automatic,synthetic:true,validate(input){
+    const value=validateSchema(schema,input);
+    if(name==='cloud.file.organize')need(value.name!==undefined||value.folderId!==undefined,'Bitte Dateiname oder Zielordner angeben.');
+    return value;
+  },async run(env,input,synthetic){
+    if(name==='order.setStatus')return (await import('./order-status.mjs')).miraSetOrderStatus(env,input,synthetic);
+    if(name==='authority.file.register')return (await import('./authority-intake.mjs')).registerAuthorityDocument(env,input,synthetic);
+    return name==='cloud.file.organize'?(await import('../cloud.mjs')).miraCloudFile(env,input,synthetic):
+      (await import('../mailbox-center.mjs')).miraMailFolder(env,input,synthetic);
+  }}));
+}
+export function miraObjectToolSchemas(){
+  return Object.entries(objectSchemas).map(([name,schema])=>({name,inputSchema:{type:'object',additionalProperties:false,...schema}}));
+}
+export function runMiraObjectTool(env,name,input,context){
+  need(Object.hasOwn(objectSchemas,name),'Mira-Schreibwerkzeug nicht verfügbar.',404);
+  return runMiraTool(env,name,input,context);
+}
+
 export function miraReadSchemas(){
   return Object.entries(schemas).filter(([name])=>name!=='receipt.hunt'&&name!=='supplier.prepare').map(([name,schema])=>({name,inputSchema:{type:'object',additionalProperties:false,...schema}}));
 }

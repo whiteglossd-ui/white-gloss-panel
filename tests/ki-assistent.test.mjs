@@ -419,3 +419,32 @@ test('attachment preview is owner-only, same-origin and does not book the docume
   assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM accounting_documents').first()).n,0);
   assert.deepEqual(f.requests,[]);
 });
+
+test('Mira mail and Cloud tools enforce scope, deduplicate and Undo their exact edits',async t=>{
+  const f=await fixture(t),{ingestMessage}=await import('../server/mailbox.mjs');
+  const mail=await ingestMessage(f.env,Buffer.from('From: Test <mail@example.invalid>\r\nSubject: Mira Undo\r\n\r\nTest'),{folder:'INBOX',uid:1,uidValidity:'mira-undo'}, {synthetic:true,notify:false});
+  const base='/api/ki-assistent',scope='?test=true',fileId=randomUUID(),at=new Date().toISOString();
+  await f.env.DB.prepare("INSERT INTO cloud_files(id,synthetic,folder_id,name,mime,size,sha256,created_at,updated_at) VALUES(?,1,'root','Alt.pdf','application/pdf',8,?,?,?)").bind(fileId,'a'.repeat(64),at,at).run();
+  const tool=(name,input,options)=>f.call(base+'/tools'+scope,{tool:name,input},options);
+  const a={requestId:randomUUID(),messageId:mail.id,folder:'Archive'};
+  const b={requestId:randomUUID(),fileId,name:'Neu.pdf',folderId:'belege'};
+  assert.equal((await tool('mail.message.organize',a,{role:'customer'})).status,403);
+  assert.equal((await f.call(base+'/tools',{tool:'mail.message.organize',input:a})).status,404);
+  assert.equal((await tool('mail.message.organize',{...a,folder:'Trash'})).status,400);
+  const archived=await tool('mail.message.organize',a);assert.equal(archived.status,200,await archived.clone().text());
+  const moved=await tool('cloud.file.organize',b);assert.equal(moved.status,200,await moved.clone().text());
+  assert.equal((await (await tool('cloud.file.organize',b)).json()).alreadyApplied,true);
+  assert.equal((await tool('cloud.file.organize',{...b,name:'Andere.pdf'})).status,409);
+  const log=await (await f.call(base+'/actions'+scope)).json();
+  assert.equal(log.actions.filter(row=>row.reversible).length,2);
+  assert.equal((await f.call(base+'/actions/undo'+scope,{id:a.requestId,confirmed:true})).status,200);
+  assert.equal((await f.call(base+'/actions/undo'+scope,{id:b.requestId,confirmed:true})).status,200);
+  assert.equal((await f.env.DB.prepare('SELECT work_folder FROM mail_message_state WHERE message_id=?').bind(mail.id).first()).work_folder,null);
+  const file=await f.env.DB.prepare('SELECT "name",folder_id FROM cloud_files WHERE id=?').bind(fileId).first();
+  assert.equal(file.name,'Alt.pdf');assert.equal(file.folder_id,'root');
+  const c={...b,requestId:randomUUID()};
+  assert.equal((await tool('cloud.file.organize',c)).status,200);
+  await f.env.DB.prepare("UPDATE cloud_files SET name='Manuell.pdf' WHERE id=?").bind(fileId).run();
+  assert.equal((await f.call(base+'/actions/undo'+scope,{id:c.requestId,confirmed:true})).status,409);
+  assert.equal((await f.env.DB.prepare('SELECT name FROM cloud_files WHERE id=?').bind(fileId).first()).name,'Manuell.pdf');
+});

@@ -70,3 +70,32 @@ test('Mira invoice draft logs an action, supports Undo and shows no legacy panel
   assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   assert.deepEqual(errors,[]);
 });
+
+test('Mira scales a large synthetic batch picture before the Vision request',async t=>{
+  const {page,origin,errors}=await browserFixture(t,{viewport:{width:390,height:850}});
+  const sizes=[];
+  await page.route('**/api/ki-assistent/image-analysis?*',async route=>{
+    const data=route.request().postDataBuffer();
+    sizes.push(data.length);
+    assert.equal(route.request().headers()['content-type'],'image/jpeg');
+    assert.equal(route.request().headers()['x-mira-confirmed'],'true');
+    assert.equal(data[0],255);assert.equal(data[1],216);
+    assert.ok(data.length<=450000);
+    await route.fulfill({json:{kind:'vehicle',fields:{summary:'Synthetische Sichtprüfung'}}});
+  });
+  await page.goto(origin+'/');
+  await page.getByRole('button',{name:'Mira-Chat öffnen',exact:true}).click();
+  await page.getByText('Datei und Kamera',{exact:true}).click();
+  const encoded=await page.evaluate(()=>{
+    const canvas=document.createElement('canvas');canvas.width=2800;canvas.height=1900;
+    const context=canvas.getContext('2d');const image=context.createImageData(canvas.width,canvas.height);
+    for(let i=0;i<image.data.length;i+=4){image.data[i]=(i*17+(i>>6))&255;image.data[i+1]=(i*7+(i>>13))&255;image.data[i+2]=i>>11;image.data[i+3]=255;}
+    context.putImageData(image,0,0);return canvas.toDataURL('image/png').split(',')[1];
+  });
+  const image=Buffer.from(encoded,'base64');
+  await page.locator('[data-mira-vision-photos]').setInputFiles(Array.from({length:5},(_,i)=>({name:'Test-'+i+'.png',mimeType:'image/png',buffer:image})));
+  await page.getByRole('button',{name:'Komprimierte Bilder an KI senden',exact:true}).click();
+  await page.getByText(/5 Bilder geprüft/).waitFor();
+  assert.equal(sizes.length,5);
+  assert.deepEqual(errors,[]);
+});

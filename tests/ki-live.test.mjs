@@ -103,3 +103,28 @@ for(const provider of ['gemini','openai'])test('native status result stays in th
   assert.doesNotMatch(JSON.stringify(out),/stale/);
   relay.close();
 });
+
+test('Gemini sends a native approval question and transcript decision on the same connection',async()=>{
+  const output=[],client=[],input=[],calls=[];
+  let pending=false,presented=false;
+  const session=liveTurns('gemini',{control:m=>client.push(m),sendProvider:m=>output.push(m),audio:m=>input.push(m),fail:assert.fail,
+    native:{
+      hasPending:()=>pending,
+      presented(){presented=true;},
+      async propose(text){calls.push(text);pending=true;return {reply:'Vorschau der Nachtragsrechnung.'};},
+      async transcript(text){calls.push(text);assert.ok(presented);pending=false;return {reply:'Ausgestellt.'};}
+    }
+  });
+  const flush=()=>new Promise(resolve=>setImmediate(resolve));
+  session.event({setupComplete:{}});
+  session.event({serverContent:{inputTranscription:{text:'Nachtrag: Ozon für 65 Euro',finished:true}}});
+  session.event({toolCall:{functionCalls:[{id:'one',name:'panel_auftrag',args:{text:'irreführendes Modellargument'}}]}});
+  await flush();assert.match(JSON.stringify(output),/Vorschau/);
+  session.event({serverContent:{outputTranscription:{text:'Vorschau der Nachtragsrechnung.'},turnComplete:true}});
+  session.event({serverContent:{inputTranscription:{text:'Ja, mach das',finished:true}}});
+  await flush();
+  assert.deepEqual(calls,['Nachtrag: Ozon für 65 Euro','Ja, mach das']);
+  assert.match(JSON.stringify(output),/Ausgestellt/);
+  assert.ok(!client.some(event=>event.type==='command'));
+  session.close();
+});

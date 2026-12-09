@@ -75,3 +75,19 @@ export async function localMiraPlan(env,command,orderId,synthetic){
   const result=await runMiraTool(env,'order.status',explicit?{number:explicit[1].toUpperCase()}:{id:orderId}, {role:'owner',synthetic});
   return {ok:true,local:true,plan:{action:'order_status',customer:'',subject:'',message:'',view:'',reply:result.reply,question:''},candidates:[],notice:'',...result};
 }
+
+export async function previewMiraNativeAction(env,transcript,orderId,synthetic){
+  const supplement=await previewMiraSupplement(env,transcript,orderId,synthetic);
+  if(supplement)return {...supplement,tool:'invoice.supplement.issue'};
+  const mail=/^(?:sende )?e-mail an ([^\s,;]+@[^\s,;]+?)[,; ]+betreff\s*:\s*([^\n;]{1,200})[;\n]+\s*text\s*:\s*(.{1,1800})$/iu.exec(transcript);
+  const wa=/^(?:sende )?whatsapp an (\+?[0-9]{6,30})\s*:\s*(.{1,1800})$/iu.exec(transcript);
+  if(!mail&&!wa)return null;
+  need(!synthetic,'Im Testbereich werden keine Nachrichten gesendet.',409);
+  const {previewMiraMessage}=await import('./tool-registry.mjs');
+  if(mail)return previewMiraMessage('mail.send',{to:mail[1],subject:mail[2].trim(),text:mail[3].trim()});
+  const phone=wa[1].replace(/^\+/,'');
+  const message=await env.DB.prepare(`SELECT id,conversation_key FROM whatsapp_messages WHERE synthetic=0 AND inbox_incoming=1
+    AND conversation_key IN (?,?) AND message_type!='reaction' ORDER BY sent_at DESC,received_at DESC,id LIMIT 1`).bind(phone,'+'+phone).first();
+  need(message,'Keine WhatsApp-Unterhaltung für diese Nummer gefunden.',404);
+  return previewMiraMessage('whatsapp.send',{conversationKey:message.conversation_key,sourceMessageId:message.id,body:wa[2].trim()});
+}
