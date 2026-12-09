@@ -528,3 +528,16 @@ button.cc-bubble-preview{display:grid;gap:6px;width:100%;text-align:start;backgr
   .cc-smart .cc-chip,.communication-segments button{min-height:48px}
   .cc-smart>.cc-icon-btn{min-height:48px}
 }
+.wa-chat .wa-compose-toolbar{position:relative;display:flex;align-items:flex-start;gap:4px;max-width:860px;margin:0 auto 4px;min-width:0}
+.wa-chat .wa-compose-toolbar .ai-tools{margin:0;gap:3px;flex:1}
+.wa-chat .wa-templates{flex:none}
+.wa-chat .wa-templates:not([open]) .wa-template-strip{display:none}
+.wa-chat .wa-template-strip{position:absolute;inset:auto 0 100% auto;z-index:31;display:grid;min-width:min(220px,100%);border:1px solid var(--line);border-radius:var(--radius-m);padding:4px;background:var(--surface);box-shadow:var(--shadow-2)}
+@media(max-width:850px){
+  html[data-area="operator"] .cc .cc-smart .cc-chip{min-block-size:48px;padding-inline:8px!important;font-size:13px!important}
+  html[data-area="operator"] .wa-chat .wa-compose-toolbar .ai-menu-toggle,html[data-area="operator"] .wa-chat .wa-compose-toolbar .ai-quick-suggest{min-block-size:48px;min-inline-size:44px;padding:4px 7px;font-size:12px}
+  .wa-chat .wa-compose-toolbar .ai-menu-toggle span{display:none}
+  .wa-chat .wa-compose-toolbar [data-ai-menu="rewrite"] .ai-menu-toggle::before{content:"Aa";font-weight:600}
+  .wa-chat .wa-compose-toolbar .ai-menu-toggle{justify-content:center}
+  .wa-chat .wa-compose-toolbar .ai-quick-suggest{white-space:nowrap}
+}

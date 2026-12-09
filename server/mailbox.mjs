@@ -90,6 +90,7 @@ export async function mailboxSchema(env){
   const columns=(await env.DB.prepare('PRAGMA table_info(mail_messages)').all()).results.map(column=>column.name);
   // Zusätzliche Kopfdaten werden nur für neue Nachrichten befüllt; alte Nachweise bleiben unverändert.
   for(const [name,definition] of [['account_id','INTEGER NOT NULL DEFAULT 1'],['html_body',"TEXT NOT NULL DEFAULT ''"],['cc_json',"TEXT NOT NULL DEFAULT '[]'"],['bcc_json',"TEXT NOT NULL DEFAULT '[]'"],['reply_to_json',"TEXT NOT NULL DEFAULT '[]'"],['message_id_header','TEXT'],['references_header','TEXT'],['html_version','INTEGER NOT NULL DEFAULT 1']])if(!columns.includes(name))await env.DB.prepare(`ALTER TABLE mail_messages ADD COLUMN ${name} ${definition}`).run();
+  await env.DB.prepare('CREATE INDEX IF NOT EXISTS mail_message_id_lookup ON mail_messages(synthetic,account_id,message_id_hash) WHERE message_id_hash IS NOT NULL').run();
   const attachmentColumns=(await env.DB.prepare('PRAGMA table_info(mail_attachments)').all()).results.map(column=>column.name);
   if(!attachmentColumns.includes('inline'))await env.DB.prepare('ALTER TABLE mail_attachments ADD COLUMN inline INTEGER NOT NULL DEFAULT 0').run();
   // Ältere Nachrichten wurden beim Empfang strenger bereinigt (ohne Links und Bilder). Eine lesend aus dem
@@ -265,7 +266,7 @@ async function saveAccount(env,input){
   const id=input.create===true?null:accountIdFor(input.accountId),old=id===null?null:await findAccount(env,id),email=text(input.email,320).toLowerCase(),username=text(input.username,320);
   if(id!==null&&id!==1)need(old,'Postfach nicht gefunden.',404);
   need(EMAIL.test(email),'Gültige Absenderadresse erforderlich.');need(username.length>0&&username.length<=320,'Postfach-Benutzername fehlt oder ist zu lang.');
-  const values={displayName:text(input.displayName||'White Gloss',180),imapHost:text(input.imapHost,253).toLowerCase(),smtpHost:text(input.smtpHost,253).toLowerCase(),imapPort:Number(input.imapPort),smtpPort:Number(input.smtpPort)};
+  const values={displayName:text(input.displayName||old?.display_name||(await communicationPreferences(env)).name,180),imapHost:text(input.imapHost,253).toLowerCase(),smtpHost:text(input.smtpHost,253).toLowerCase(),imapPort:Number(input.imapPort),smtpPort:Number(input.smtpPort)};
   need(HOST.test(values.imapHost)&&HOST.test(values.smtpHost),'IMAP- und SMTP-Server müssen als Hostname angegeben werden.');
   for(const key of ['imapPort','smtpPort'])need(Number.isSafeInteger(values[key])&&values[key]>=1&&values[key]<=65535,'Serverport ist ungültig.');
   const password=text(input.password,500)?await protect(env,text(input.password,500)):old?.password??'';need(password,'Postfachpasswort fehlt.',400);

@@ -212,6 +212,7 @@ test('PDF is assigned as a private order attachment without producing a finance 
     .bind(id,data.wg,data.status,JSON.stringify(data),at,'test','fixture').run();
   const response=await f.call('/api/whatsapp/media/assign',{messageId:message.id,orderId:id,confirmed:true});
   assert.equal(response.status,200,await response.clone().text());
+  assert.equal((await f.importFile(message)).status,409);
   const assigned=await response.json(),asset=await f.env.DB.prepare('SELECT kind,mime,order_id FROM assets WHERE id=?').bind(assigned.assetId).first();
   assert.deepEqual({...asset},{kind:'communication-document',mime:'application/pdf',order_id:id});
   assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM accounting_documents').first()).n,0);

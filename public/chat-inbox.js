@@ -25,7 +25,15 @@ function ownerHeader(){
 function menuHTML(data){
   const link=data.link??{},until=link.expiresAt?new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',dateStyle:'medium'}).format(new Date(link.expiresAt)):'';
   const wa=whatsappNumber(data.phone),canMail=Boolean(data.email)&&!data.synthetic;
-  const rows=[];
+  const rows=[],context=data.orderContext;
+  if(context){
+    const number=new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'}),date=new Intl.DateTimeFormat('de-DE',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Berlin'});
+    const appointment=context.appointment&&Number.isFinite(Date.parse(context.appointment))?date.format(new Date(context.appointment)):'';
+    rows.push(`<p class="chat-menu-note"><strong>${esc(context.wg)} · ${esc(context.status)}</strong>${appointment?'<br>Termin '+esc(appointment):''}${context.open>0?'<br>Rechnung offen '+esc(number.format(context.open/100)):''}</p>`);
+    if(data.mailMessageId)rows.push(`<a class="button" href="#mail=${encodeURIComponent(data.mailMessageId)}">E-Mail öffnen</a>`);
+    if(data.whatsapp)rows.push(`<a class="button" href="#whatsapp=${encodeURIComponent(data.whatsapp)}">WhatsApp-Verlauf öffnen</a>`);
+  }
+
   if(link.active){
     rows.push(`<p class="chat-menu-note">Persönlicher Kundenlink aktiv bis ${esc(until)}. Der Kunde meldet sich mit der E-Mail-Adresse des Auftrags und seinem Passwort an.</p>`);
     rows.push(`<button type="button" data-chat-do="copy">Kundenlink kopieren</button>`);

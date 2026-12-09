@@ -449,7 +449,7 @@ async function analyze(env,input,synthetic){
   const previous=await env.DB.prepare('SELECT * FROM whatsapp_suggestions WHERE request_id=?').bind(input.requestId).first();
   if(previous){need(previous.request_id===input.requestId&&previous.source_hash===source.sourceHash&&previous.conversation_key===key,'Diese Analyse-ID wurde bereits für andere Inhalte verwendet.',409);return {ok:true,duplicate:true,suggestion:suggestionView(previous)};}
   need(!synthetic||env.ASSISTANT_ADAPTERS?.analyze,'Im Testbereich werden keine echten Inhalte an einen KI-Anbieter übertragen.',409);
-  const payload={model:row.model,store:false,input:[{role:'user',content:[{type:'input_text',text:prompt+'\n\nNachrichtenverlauf (JSON):\n'+JSON.stringify(source.messages)}]}],text:{format:{type:'json_schema',name:'white_gloss_whatsapp_review',strict:true,schema}},max_output_tokens:1800};
+  const payload={model:row.model,store:false,input:[{role:'user',content:[{type:'input_text',text:prompt+'\n\nNachrichtenverlauf (JSON):\n'+JSON.stringify(source.messages)}]}],text:{format:{type:'json_schema',name:'whatsapp_request_review',strict:true,schema}},max_output_tokens:1800};
   let data=await completeAssistant(env,config,payload);
   const result=validateSuggestion(outputJSON(data)),id=randomUUID(),at=new Date().toISOString();
   await env.DB.prepare('INSERT INTO whatsapp_suggestions(id,request_id,synthetic,conversation_key,source_hash,provider_response_id,model,result_json,created_at,actor) VALUES(?,?,?,?,?,?,?,?,?,?)')
@@ -579,7 +579,7 @@ async function assignMedia(env,input,synthetic){
       ...(pdf?[]:[env.DB.prepare('INSERT INTO booking_photo_sources VALUES(?,?,?,?)').bind(order.id,hash('whatsapp:'+message.media_id),id,name)]),
       // Reject competing owner actions atomically while allowing historical multiple links to remain readable.
       env.DB.prepare(`INSERT INTO whatsapp_media_assignments VALUES(
-        CASE WHEN EXISTS (SELECT 1 FROM whatsapp_media_assignments WHERE message_id=?) THEN NULL ELSE ? END,?,?,?)`).bind(message.id,message.id,order.id,id,at),
+        CASE WHEN EXISTS (SELECT 1 FROM whatsapp_media_assignments WHERE message_id=?) OR EXISTS(SELECT 1 FROM whatsapp_document_imports WHERE message_id=? AND state IN ('pending','processing','imported')) THEN NULL ELSE ? END,?,?,?)`).bind(message.id,message.id,message.id,order.id,id,at),
       env.DB.prepare("INSERT INTO audit(order_id,version,at,actor,action,status) VALUES(?,NULL,?,'owner','WhatsApp-Foto manuell zugeordnet',?)").bind(order.id,at,order.status)
     ]);
   }catch(error){await env.BUCKET.delete(id);const existing=await env.DB.prepare('SELECT * FROM whatsapp_media_assignments WHERE message_id=?').bind(message.id).first();if(existing){need(existing.order_id===order.id,'Dieses Foto ist bereits einem anderen Auftrag zugeordnet.',409);return {ok:true,duplicate:true,orderId:existing.order_id,assetId:existing.asset_id};}throw error;}
