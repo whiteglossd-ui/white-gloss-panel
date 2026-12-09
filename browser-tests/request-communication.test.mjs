@@ -90,8 +90,8 @@ async function dismissNavigation(page,action){
 async function geometry(page,root){
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no horizontal overflow');
   const sendButton=page.locator(root+' .chat-send');
-  await sendButton.evaluate(button=>button.scrollIntoView({block:'center'}));
-  const box=await sendButton.boundingBox();assert.ok(box&&box.width>=44&&box.height>=44,'send remains a 44px touch target');
+  await sendButton.evaluate(button=>button.scrollIntoView({block:'center',behavior:'instant'}));
+  const box=await sendButton.boundingBox();assert.ok(box&&box.width>=44&&box.height>=44,'send remains a 44px touch target ('+root+' '+JSON.stringify(box)+')');
   assert.ok(await sendButton.evaluate(button=>{const r=button.getBoundingClientRect();return button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}),'send is not hidden by fixed navigation');
   assert.ok(await page.locator(root+' textarea').evaluate(node=>parseFloat(getComputedStyle(node).fontSize)>=16),'mobile input does not trigger small-font zoom');
 }
@@ -180,7 +180,7 @@ for(const scenario of scenarios)test(`COMM001 request conversation before offer 
   const unreadSummary=customerPage.waitForResponse(r=>new URL(r.url()).pathname===`/api/portal/o/${order.id}/chat-summary`&&r.status()===200);
   await customerPage.reload();await unreadSummary;await customerPage.locator('[data-portal-tab="profil"]').click();await customerPage.locator('[data-chat-unread]:not([hidden])').waitFor();
   assert.equal((await threadFor(f,order.id)).customer_read_id,customerRead,'customer summary must not acknowledge the owner answer');
-  await customerPage.locator('[data-portal-tab="profil"]').click();await customerPage.locator('[data-act="chat"]').click();await customerPage.locator(customerRoot+' .chat-msg.theirs .chat-text').filter({hasText:'Umfang und Preis'}).waitFor();
+  await customerPage.locator('[data-act="chat"]').click();await customerPage.locator(customerRoot+' .chat-msg.theirs .chat-text').filter({hasText:'Umfang und Preis'}).waitFor();
 
   await customerPage.locator(customerRoot+' textarea').fill('TEST · Ungesendeter Entwurf bleibt bei dieser Anfrage.');
   await dismissNavigation(customerPage,()=>customerPage.locator('[data-order="'+second.id+'"]').click());
