@@ -65,11 +65,15 @@ test('mobile settings opens a single integration and keeps secondary inbox contr
     const submenu=page.getByRole('navigation',{name,exact:true});await submenu.waitFor();assert.deepEqual(await submenu.getByRole('link').allTextContents(),labels);
     await page.locator('.settings-back').click();await directory.waitFor();
   }
+  await page.route('**/api/assistant',route=>route.fulfill({json:{settings:{configured:true,verifiedAt:'2026-12-09',provider:'gemini',liveVoices:[]}}}));
   await directory.getByRole('link',{name:'KI & Mira',exact:true}).click();
   await page.locator('#organization-settings [data-org-toggle]').waitFor();
   await page.locator('#ki-voice-settings').waitFor();
   assert.equal(await page.locator('#agent-root').count(),0);
   await page.locator('#assistant-settings-form').waitFor();
+  const geminiKey=page.getByLabel('Gemini-API-Schlüssel',{exact:true});
+  await page.waitForFunction(()=>document.querySelector('#assistant-settings-form [name=apiKey]')?.placeholder==='Schlüssel aktiv · leer lassen');
+  assert.equal(await geminiKey.getAttribute('placeholder'),'Schlüssel aktiv · leer lassen');
   assert.equal(await page.getByLabel('Gemini-API-Schlüssel',{exact:true}).count(),1);
   assert.equal(await page.locator('#assistant-settings-form select[name=provider],#assistant-settings-form [name=fastModel],#assistant-settings-form [name=visionModel]').count(),0);
   assert.equal(await page.getByText('Mistral-Schlüssel',{exact:true}).count(),0);

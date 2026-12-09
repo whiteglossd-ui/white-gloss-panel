@@ -1,13 +1,14 @@
 .overview-shell.cockpit-shell{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start}
 .cockpit-head,.cockpit-kpis,.cockpit-pipeline{grid-column:1/-1;min-inline-size:0}
 .cockpit-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.cockpit-head>div{min-inline-size:0}
 .cockpit-head p{margin:0;color:var(--muted);font-size:.9rem}
 .cockpit-head h1{margin:4px 0 0}
 .cockpit-head button{min-block-size:44px;flex-shrink:0;white-space:nowrap;margin:0}
 .cockpit-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-.cockpit-kpis .cockpit-kpi{display:grid;gap:4px;justify-content:stretch;min-inline-size:0;padding:12px;text-decoration:none}
+.cockpit-kpis .cockpit-kpi{display:grid;gap:4px;justify-items:start;align-content:center;min-inline-size:0;padding:12px;text-decoration:none}
 .cockpit-kpi span{font-size:.86rem;color:var(--muted);white-space:nowrap}
-.cockpit-kpi strong{font:600 clamp(1.05rem,3vw,1.65rem)/1.2 var(--font-ui);text-align:end;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cockpit-kpi strong{font:600 clamp(1.05rem,3vw,1.65rem)/1.2 var(--font-ui);text-align:start;font-variant-numeric:tabular-nums;white-space:nowrap;max-inline-size:100%;overflow:hidden;text-overflow:ellipsis}
 .cockpit-kpi:focus-visible,.cockpit-pipeline a:focus-visible{outline-offset:-3px}
 .cockpit-pipeline{overflow:auto;scrollbar-width:thin;padding-block-end:3px}
 .cockpit-shell .cockpit-pipeline .workflow-stages{display:flex;flex-flow:row nowrap;align-items:start;gap:6px;margin:0;padding:0;list-style:none}
@@ -26,7 +27,7 @@
   .overview-shell.cockpit-shell{grid-template-columns:minmax(0,1fr);gap:10px}
   .cockpit-head h1{font-size:clamp(1.3rem,5vw,1.8rem)}
   .cockpit-head p{font-size:.77rem}
-  .cockpit-head button{padding-inline:8px;font-size:.9rem}
+  .cockpit-head button{min-block-size:42px;padding:4px 8px;font-size:.9rem}
   .cockpit-kpis .cockpit-kpi{padding:8px}
   .cockpit-kpi span{font-size:.75rem}
   .cockpit-shell #action-center .agenda-item{min-block-size:48px}
@@ -36,7 +37,7 @@
 
 @container dashboard (min-width:54rem){.overview-shell.cockpit-shell{grid-template-columns:minmax(0,1.9fr) minmax(0,1fr)}}
 
-.cockpit-shell .cockpit-head p{white-space:nowrap}
+.cockpit-shell .cockpit-head p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 html[data-area="operator"] .cockpit-shell #action-center>.card-title{display:flex;flex-flow:row nowrap;justify-content:space-between;align-items:center}
 html[data-area="operator"] .cockpit-shell #action-center>.card-title>h2{flex:1 1 0;min-inline-size:0;margin:0}
 html[data-area="operator"] .cockpit-shell #action-center>.card-title .context-actions{flex:0 0 auto;margin-left:auto}
@@ -47,3 +48,6 @@ html[data-area="operator"] .cockpit-shell #action-center>.card-title .context-ac
 .cockpit-bank-alerts ul{list-style:none;padding-inline-start:0;margin-block:4px}
 .cockpit-bank-alerts li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding-block:6px;border-top:1px solid var(--line)}
 .cockpit-bank-alerts small{display:block;color:var(--muted);font-variant-numeric:tabular-nums}
+
+.cockpit-shell .cockpit-pipeline .workflow-stages a[data-populated="false"]{color:var(--muted);background:transparent;border-color:color-mix(in srgb,var(--line) 55%,transparent)}
+.cockpit-shell .cockpit-pipeline .workflow-stages a[data-populated="false"] strong{opacity:.6}

@@ -14,7 +14,7 @@ async function post(path,body){
 }
 // Buttons instead of <details>: the menu also sits inside the mail editor's own <details> tool area.
 let menuCount=0;
-const menu=(kind,label,items,note)=>{const id='ai-menu-'+(++menuCount);return `<div class="ai-menu" data-ai-menu="${kind}"><button type="button" class="ai-menu-toggle" aria-expanded="false" aria-controls="${id}">${kind==='suggest'?sparkle:''}<span>${esc(label)}</span></button><div class="ai-menu-panel" id="${id}" role="group" aria-label="${esc(label)}" hidden>${items.map(([value,name])=>`<button type="button" data-ai-${kind}="${esc(value)}">${esc(name)}</button>`).join('')}<small>${esc(note)}</small></div></div>`;};
+const menu=(kind,label,items,note)=>{const id='ai-menu-'+(++menuCount);return `<div class="ai-menu" data-ai-menu="${kind}"><button type="button" class="ai-menu-toggle" aria-label="${esc(label)}" aria-expanded="false" aria-controls="${id}">${kind==='suggest'?sparkle:''}<span>${esc(label)}</span></button><div class="ai-menu-panel" id="${id}" role="group" aria-label="${esc(label)}" hidden>${items.map(([value,name])=>`<button type="button" data-ai-${kind}="${esc(value)}">${esc(name)}</button>`).join('')}<small>${esc(note)}</small></div></div>`;};
 
 /**
  * @param {HTMLElement} host
@@ -23,9 +23,9 @@ const menu=(kind,label,items,note)=>{const id='ai-menu-'+(++menuCount);return `<
  */
 export function mountComposeAssistant(host,options){
   if(!host||host.dataset.aiReady)return;host.dataset.aiReady='true';
-  const {channel,synthetic=false,read,write,context=()=>'',suggest=null,canWrite=()=>true}=options;
+  const {channel,synthetic=false,read,write,context=()=>'',suggest=null,quickSuggest=false,canWrite=()=>true}=options;
   host.classList.add('ai-tools');
-  host.innerHTML=(suggest?menu('suggest','KI-Vorschlag',REPLY_STYLES,'Der Verlauf wird erst nach deinem Klick an die KI übertragen. Eigener Text gilt als Stichpunkte. Es wird nichts gesendet.'):'')
+  host.innerHTML=(quickSuggest&&suggest?'<button type="button" class="smallbtn ai-quick-suggest" data-ai-suggest="short" aria-label="KI-Antwort vorschlagen">KI-Antwort</button>':'')+(suggest?menu('suggest','KI-Vorschlag',REPLY_STYLES,'Der Verlauf wird erst nach deinem Klick an die KI übertragen. Eigener Text gilt als Stichpunkte. Es wird nichts gesendet.'):'')
     +menu('rewrite','Text verbessern',REWRITE_MODES,'Dein Text wird erst nach deinem Klick an die KI übertragen. Es wird nichts gesendet.')
     +'<button type="button" class="ai-undo" data-ai-undo hidden>Rückgängig</button><small class="ai-status" data-ai-status role="status" aria-live="polite"></small>';
   const status=host.querySelector('[data-ai-status]'),undo=host.querySelector('[data-ai-undo]');

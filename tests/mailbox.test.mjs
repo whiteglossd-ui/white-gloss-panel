@@ -99,7 +99,7 @@ test('second mailbox keeps independent credentials, deliveries, drafts and IMAP 
   assert.equal(filtered.accounts[0].email,owner);
   const response=await f.call('/api/mailbox/send',{requestId:randomUUID(),replyTo:other.id,to:owner,subject:'Antwort',text:'Test',confirmed:true});
   assert.equal(response.status,200,await response.text());
-  assert.deepEqual(sent,[{user:secondary,from:'"White Gloss" <'+secondary+'>'}]);
+  assert.deepEqual(sent,[{user:secondary,from:'"'+(await f.call('/api/mailbox/communication-preferences').then(r=>r.json())).name+'" <'+secondary+'>'}]);
   const sentView=await (await f.call('/api/mailbox?folder=Sent&accountId='+accountId)).json();
   assert.deepEqual(sentView.messages.map(item=>item.accountId),[accountId]);
 });

@@ -38,7 +38,7 @@ export async function queueAutomaticWhatsAppDocuments(env,config){
   const at=new Date().toISOString();
   const result=await env.DB.prepare(`INSERT OR IGNORE INTO whatsapp_document_imports(message_id,mode,state,created_at,updated_at)
     SELECT m.id,'auto','pending',?,? FROM whatsapp_messages m JOIN whatsapp_document_sources s ON s.synthetic=m.synthetic AND s.phone_number_id=m.phone_number_id AND s.sender_phone=m.sender_phone
-    WHERE s.enabled=1 AND m.synthetic=0 AND m.phone_number_id=? AND m.rowid>s.after_rowid AND NOT EXISTS(SELECT 1 FROM whatsapp_document_imports j WHERE j.message_id=m.id) AND m.reply_window_at IS NOT NULL AND m.media_id IS NOT NULL AND m.message_type IN ('image','document') AND m.media_mime IN ('application/pdf','image/jpeg','image/png','image/webp') ORDER BY m.rowid LIMIT 100`).bind(at,at,config.phoneNumberId).run();
+    WHERE s.enabled=1 AND m.synthetic=0 AND m.phone_number_id=? AND m.rowid>s.after_rowid AND NOT EXISTS(SELECT 1 FROM whatsapp_document_imports j WHERE j.message_id=m.id) AND NOT EXISTS(SELECT 1 FROM whatsapp_media_assignments a WHERE a.message_id=m.id) AND m.reply_window_at IS NOT NULL AND m.media_id IS NOT NULL AND m.message_type IN ('image','document') AND m.media_mime IN ('application/pdf','image/jpeg','image/png','image/webp') ORDER BY m.rowid LIMIT 100`).bind(at,at,config.phoneNumberId).run();
   return result.meta.changes;
 }
 function fingerprint(config){return hash(JSON.stringify([config.phoneNumberId,config.graphVersion,config.accessToken]));}
@@ -103,7 +103,8 @@ export async function importWhatsAppDocument(env,input,synthetic,loadConfig){
   need(input.confirmed===true&&UUID.test(input.messageId??''),'Bitte die Belegübernahme ausdrücklich bestätigen.');
   const message=await env.DB.prepare('SELECT * FROM whatsapp_messages WHERE id=? AND synthetic=?').bind(input.messageId,synthetic?1:0).first();need(message,'Nachricht nicht gefunden.',404);need(eligibleWhatsAppDocument(message),'Nur PDF, JPEG, PNG oder WebP können als Beleg übernommen werden.',415);
   const config=await loadConfig();need(message.phone_number_id===config.phoneNumberId,'Die Nachricht gehört nicht zur aktuellen WhatsApp-Verbindung.',409);
-  const at=new Date().toISOString();await env.DB.prepare("INSERT INTO whatsapp_document_imports(message_id,mode,state,created_at,updated_at) VALUES(?,'manual','pending',?,?) ON CONFLICT(message_id) DO UPDATE SET mode='manual',state='pending',updated_at=excluded.updated_at WHERE whatsapp_document_imports.state='failed'").bind(message.id,at,at).run();
+  const at=new Date().toISOString();await env.DB.prepare("INSERT INTO whatsapp_document_imports(message_id,mode,state,created_at,updated_at) SELECT ?,'manual','pending',?,? WHERE NOT EXISTS(SELECT 1 FROM whatsapp_media_assignments WHERE message_id=?) ON CONFLICT(message_id) DO UPDATE SET mode='manual',state='pending',updated_at=excluded.updated_at WHERE whatsapp_document_imports.state='failed'").bind(message.id,at,at,message.id).run();
+  need(!await env.DB.prepare('SELECT 1 FROM whatsapp_media_assignments WHERE message_id=?').bind(message.id).first(),'Anhang ist bereits einem Auftrag zugeordnet.',409);
   const result=await processWhatsAppDocument(env,message.id,loadConfig);return {ok:result?.state==='imported',import:result,message:result?.state==='imported'?'Beleg intern gespeichert. Bitte Inhalt und Zuordnung prüfen.':result?.error||'Import läuft bereits. Über Aktualisieren den gespeicherten Status prüfen.'};
 }
 export async function processWhatsAppDocumentQueue(env,loadConfig){

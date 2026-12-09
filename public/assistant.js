@@ -47,7 +47,7 @@ export function mountTextAssistant(textarea,{synthetic=false,read=()=>textarea.v
 export function mountAssistantSettings(root,{synthetic=false}={}){
   if(!root)return;let settings=null,busy=false;
   const draw=()=>{root.innerHTML=`<section class="card formsection assistant-settings"><div class="card-title"><h2>Gemini Flash</h2><span class="badge ${settings?.verifiedAt?'good':'warn'}">${settings?.verifiedAt?'Verbindung geprüft':'Nicht geprüft'}</span></div>
-    <form id="assistant-settings-form"><label>Gemini-API-Schlüssel<input type="password" name="apiKey" autocomplete="new-password" maxlength="500" ${settings?.configured?'':'required'} placeholder="${settings?.configured?'Vorhandener Schlüssel aktiv · leer lassen zum Behalten':'Noch nicht hinterlegt'}"></label>
+    <form id="assistant-settings-form"><label>Gemini-API-Schlüssel<input type="password" name="apiKey" autocomplete="new-password" maxlength="500" ${settings?.configured?'':'required'} placeholder="${settings?.configured?'Schlüssel aktiv · leer lassen':'Noch nicht hinterlegt'}"></label>
     <label>Gemini-Live-Stimme<select name="liveVoice"><option value="">Anbieterstandard</option>${(settings?.liveVoices??[]).map(voice=>`<option value="${esc(voice)}" ${voice===settings?.liveVoice?'selected':''}>${esc(voice)}</option>`).join('')}</select></label>
     <label class="check"><input type="checkbox" name="dataApproved" ${settings?.dataApproved?'checked':''}>Übertragung von Inhalten für KI-Analysen an Google Gemini erlauben</label>
     <div class="actions"><button class="primary" type="submit">KI-Zugang geschützt speichern</button><button type="button" data-assistant-check ${settings?.configured?'':'disabled'}>Verbindung testen</button></div></form>

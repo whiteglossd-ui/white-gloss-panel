@@ -1,3 +1,4 @@
+import {mountComposeAssistant,postComposeAssistant} from './compose-ai.js';
 // Auftragsgebundene Unterhaltung und Kundenkonto-Aktionen im Nachrichtenbereich.
 import {mountConversation,esc} from './chat-ui.js';
 const initials=name=>String(name||'?').split(/\s+/).filter(Boolean).slice(0,2).map(part=>part[0]).join('').toUpperCase()||'?';
@@ -18,17 +19,25 @@ export function setBadge(unread){
 
 function ownerHeader(){
   const head=document.createElement('header');head.className='chat-head';
-  head.innerHTML=`<span class="chat-avatar" data-head-avatar></span><div class="chat-title"><strong data-head-name></strong><small data-head-sub></small></div><div class="chat-head-actions"><button type="button" class="smallbtn" data-head-order>Auftrag</button><details class="chat-menu"><summary class="smallbtn">Kundenzugang</summary><div class="chat-menu-panel" data-head-menu></div></details></div>`;
+  head.innerHTML=`<span class="chat-avatar" data-head-avatar></span><div class="chat-title"><strong data-head-name></strong><small data-head-sub></small></div><div class="chat-head-actions"><button type="button" class="smallbtn" data-head-order>Auftrag</button><button type="button" class="smallbtn" data-chat-do="done" data-head-done>Erledigt</button><details class="chat-menu"><summary class="smallbtn">Kundenzugang</summary><div class="chat-menu-panel" data-head-menu></div></details></div>`;
   return head;
 }
 function menuHTML(data){
   const link=data.link??{},until=link.expiresAt?new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',dateStyle:'medium'}).format(new Date(link.expiresAt)):'';
   const wa=whatsappNumber(data.phone),canMail=Boolean(data.email)&&!data.synthetic;
-  const rows=[];
+  const rows=[],context=data.orderContext;
+  if(context){
+    const number=new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'}),date=new Intl.DateTimeFormat('de-DE',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Berlin'});
+    const appointment=context.appointment&&Number.isFinite(Date.parse(context.appointment))?date.format(new Date(context.appointment)):'';
+    rows.push(`<p class="chat-menu-note"><strong>${esc(context.wg)} · ${esc(context.status)}</strong>${appointment?'<br>Termin '+esc(appointment):''}${context.open>0?'<br>Rechnung offen '+esc(number.format(context.open/100)):''}</p>`);
+    if(data.mailMessageId)rows.push(`<a class="button" href="#mail=${encodeURIComponent(data.mailMessageId)}">E-Mail öffnen</a>`);
+    if(data.whatsapp)rows.push(`<a class="button" href="#whatsapp=${encodeURIComponent(data.whatsapp)}">WhatsApp-Verlauf öffnen</a>`);
+  }
+
   if(link.active){
     rows.push(`<p class="chat-menu-note">Persönlicher Kundenlink aktiv bis ${esc(until)}. Der Kunde meldet sich mit der E-Mail-Adresse des Auftrags und seinem Passwort an.</p>`);
     rows.push(`<button type="button" data-chat-do="copy">Kundenlink kopieren</button>`);
-    if(wa)rows.push(`<a class="button" target="_blank" rel="noopener noreferrer" href="https://wa.me/${wa}?text=${encodeURIComponent('Hallo '+(data.name||'')+', hier können Sie uns direkt schreiben und Fotos schicken: '+link.url+' – Ihr White-Gloss-Team')}">Link per WhatsApp senden</a>`);
+    if(wa)rows.push(`<a class="button" target="_blank" rel="noopener noreferrer" href="https://wa.me/${wa}?text=${encodeURIComponent('Hallo '+(data.name||'')+', hier können Sie uns direkt schreiben und Fotos schicken: '+link.url+' – '+(data.businessName||'Ihr Team'))}">Link per WhatsApp senden</a>`);
     if(canMail)rows.push(`<button type="button" data-chat-do="invite">Einladung zum Kundenkonto per E-Mail</button>`);
     rows.push(`<button type="button" data-chat-do="renew">Neuen Link erzeugen</button>`,`<button type="button" class="danger" data-chat-do="revoke">Kundenlink sperren</button>`);
   }else{
@@ -48,12 +57,20 @@ export function mountPanelThread(pane,id,{synthetic=false,toast,onDisplayed}){
     meta={...meta,...data};
     head.querySelector('[data-head-avatar]').textContent=initials(meta.name);
     head.querySelector('[data-head-name]').textContent=meta.name||'Ohne Namen';
+    head.querySelector('[data-head-done]').textContent=meta.done?'Wieder öffnen':'Erledigt';
     head.querySelector('[data-head-sub]').textContent=[meta.wg,meta.vehicle,meta.closed?'beendet':''].filter(Boolean).join(' · ');
     head.querySelector('[data-head-order]').dataset.order=meta.orderId;
     head.querySelector('[data-head-menu]').innerHTML=menuHTML(meta);
     if(data.read&&head.isConnected)onDisplayed?.(data);
   };
   const conversation=mountConversation(pane,{base:'/api/chats/t/'+id,role:'owner',synthetic,header:head,emptyText:'Noch keine Nachrichten. Schreib dem Kunden oder sende ihm zuerst den Kundenlink über „Kundenzugang“.',onData:describe});
+  const field=pane.querySelector('.chat-composer textarea');
+  if(field&&!synthetic){
+    const tools=document.createElement('div');field.closest('.chat-inputrow').before(tools);
+    mountComposeAssistant(tools,{channel:'whatsapp',quickSuggest:true,context:()=>id,read:()=>field.value,canWrite:()=>!field.disabled&&!field.readOnly,
+      write:value=>{field.value=value.slice(0,4000);field.dispatchEvent(new window.Event('input',{bubbles:true}));field.focus();return true;},
+      suggest:async(style,draft)=>(await postComposeAssistant('/api/chats/t/'+id+'/reply-suggestion',{style,draft,confirmed:true})).text});
+  }
   head.addEventListener('click',async event=>{
     const target=/** @type {HTMLElement} */(event.target),action=target.closest('[data-chat-do]');
     if(!action)return;
@@ -63,6 +80,12 @@ export function mountPanelThread(pane,id,{synthetic=false,toast,onDisplayed}){
       if(kind==='create'||kind==='renew'){if(kind==='renew'&&!window.confirm('Der bisherige Kundenlink wird damit ungültig. Fortfahren?'))return;const r=await api('chats/t/'+id+'/link',{action:kind});describe({link:r.link});toast?.(kind==='renew'?'Neuer Kundenlink erstellt. Der alte Link gilt nicht mehr.':'Kundenlink erstellt.');}
       if(kind==='revoke'){if(!window.confirm('Kundenlink sperren? Der Kunde kann den Chat dann nicht mehr öffnen.'))return;const r=await api('chats/t/'+id+'/link',{action:'revoke'});describe({link:r.link});toast?.('Kundenlink gesperrt.');}
       if(kind==='invite'){const r=await api('chats/t/'+id+'/invite',{});toast?.(r.message);if(r.link)describe({link:r.link});}
+      if(kind==='done'){
+        const button=head.querySelector('[data-head-done]');
+        const r=await api('chats/t/'+id+'/done',{done:button.textContent!=='Wieder öffnen'});
+        describe({done:r.done});
+        window.dispatchEvent(new window.CustomEvent('wg-panel-change',{detail:{groups:['chat']}}));
+      }
       if(kind==='close'||kind==='reopen'){const r=await api('chats/t/'+id+'/close',{closed:kind==='close'});describe({closed:r.closed});toast?.(r.closed?'Chat beendet.':'Chat wieder geöffnet.');}
     }catch(error){toast?.(error.message);}
     finally{action.removeAttribute('disabled');}

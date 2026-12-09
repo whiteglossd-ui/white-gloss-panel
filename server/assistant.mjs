@@ -58,7 +58,7 @@ function asResponses(data){
 }
 export const GEMINI_FLASH='gemini-3.5-flash-lite';
 async function geminiParts(payload){
-  return Promise.all((payload.input??[]).flatMap(message=>(message.content??[]).map(async part=>{
+  return Promise.all((payload.input??[]).flatMap(message=>(typeof message.content==='string'?[{type:'input_text',text:message.content}]:(message.content??[])).map(async part=>{
     if(part.type==='input_text')return {text:part.text};
     const value=part.type==='input_file'?part.file_data:part.type==='input_image'?part.image_url:part.type==='input_audio'?part.audio_data:null;
     const match=/^data:(application\/pdf|image\/(?:jpeg|png|webp)|audio\/(?:webm|ogg|m4a|mpeg|wav|aac));base64,([A-Za-z0-9+/=]+)$/.exec(value??'');
@@ -73,9 +73,14 @@ async function geminiParts(payload){
 }
 async function geminiGenerate(config,payload,timeoutMs){
   const contract=payload.text?.format?.schema;
+  const system=(payload.input??[]).filter(message=>['developer','system'].includes(message.role));
+  const messages=(payload.input??[]).filter(message=>!['developer','system'].includes(message.role));
+  const contents=await Promise.all(messages.map(async message=>({role:message.role==='assistant'?'model':'user',parts:await geminiParts({input:[message]})})));
+  const instruction=system.length?{systemInstruction:{parts:await geminiParts({input:system})}}:{};
+
   const result=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(config.model)+':generateContent',{
     method:'POST',redirect:'error',signal:AbortSignal.timeout(timeoutMs),headers:{'Content-Type':'application/json','x-goog-api-key':config.apiKey},
-    body:JSON.stringify({contents:[{role:'user',parts:await geminiParts(payload)}],generationConfig:{
+    body:JSON.stringify({contents,...instruction,generationConfig:{
       thinkingConfig:{thinkingLevel:'minimal'},maxOutputTokens:payload.max_output_tokens??2000,
       ...(contract?{responseMimeType:'application/json',responseJsonSchema:contract}:{})
     }})

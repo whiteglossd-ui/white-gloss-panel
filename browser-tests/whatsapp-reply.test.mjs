@@ -23,7 +23,8 @@ test('a WhatsApp photo, reaction and PDF can be opened on a phone from Nachricht
   pdf.addPage([180,240]);
   const originals=new Map([
     ['80001',{mime:'image/png',bytes:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQNcoCAAERALJFWM/BAAAAAElFTkSuQmCC','base64')}],
-    ['80002',{mime:'application/pdf',bytes:Buffer.from(await pdf.save())}]
+    ['80002',{mime:'application/pdf',bytes:Buffer.from(await pdf.save())}],
+    ['80003',{mime:'audio/ogg',bytes:Buffer.from('OggS synthetic audio fixture')}]
   ]);
   env.WHATSAPP_ADAPTERS={
     check:async()=>({id:settings.phoneNumberId,verified_name:'Testbetrieb',display_phone_number:'+1 555 0000000'}),
@@ -44,11 +45,20 @@ test('a WhatsApp photo, reaction and PDF can be opened on a phone from Nachricht
   const incoming=await signedWebhook(env,{messages:[
     attachment('80001','image',{caption:'Fahrzeugfoto 🚗'}),
     attachment('80002','document',{filename:'Abholung.pdf'}),
+    attachment('80003','audio',{}),
     {from:sender,id:'wamid.reaction',timestamp,type:'reaction',reaction:{message_id:'wamid.80001',emoji:'👍'}}
   ]});
-  assert.equal(incoming.received,3);
+  assert.equal(incoming.received,4);
+  const audio=await env.DB.prepare("SELECT id FROM whatsapp_messages WHERE provider_message_id='wamid.80003'").first();
+  await env.DB.prepare("INSERT INTO mira_audio_transcripts(message_id,state,updated_at,transcript,summary) VALUES(?,'done',?,?,'Kurzfassung')")
+    .bind(audio.id,new Date().toISOString(),'Die Unterlagen sind fertig.').run();
+
   await page.goto(origin+'/#inbox');
   await page.locator('#unified-inbox-root .unified-inbox-item[href^="#whatsapp="]').click();
+  await page.getByText('Die Unterlagen sind fertig.',{exact:true}).waitFor();
+  assert.equal(await page.locator('[data-wa-transcribe]:visible').count(),0);
+  assert.ok(await page.getByRole('button',{name:'An Finanzen (Beleg) übergeben',exact:true}).count()>0);
+  assert.ok(await page.getByRole('button',{name:'An Auftrag anhängen',exact:true}).count()>0);
   const photo=page.locator('.wa-attachment img');
   await photo.scrollIntoViewIfNeeded();
   await photo.evaluate(image=>image.decode());
@@ -136,7 +146,7 @@ for(const viewport of viewports)test(`Panel chat and WhatsApp replies in Nachric
   assert.equal(sends.length,0);
   if(!(await waThread.isVisible())){await inbox.getByRole('link',{name:'Zurück zu Nachrichten'}).click();await waThread.waitFor();}
   await waThread.click();
-  await inbox.locator('.unified-inbox-item').nth(1).waitFor({state:'attached'});
+  await inbox.locator('.unified-inbox-item[href^="#whatsapp="]').waitFor({state:'attached'});
   const textarea=page.locator('#whatsapp-reply-form textarea'),sendButton=page.locator('[data-wa-reply-send]');
   await textarea.waitFor({state:'visible'});
   assert.equal(await textarea.getAttribute('maxlength'),'4096');assert.equal(await textarea.evaluate(element=>element.readOnly),false);

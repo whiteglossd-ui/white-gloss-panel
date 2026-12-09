@@ -90,7 +90,7 @@ test('AI reply requires confirmation, returns an editable draft and never sends 
   const message=await mail(f,{synthetic:true}),path='/api/mailbox/reply-suggestion?test=true';
   assert.equal((await f.call(path,{messageId:message.id,style:'professional'})).status,400);assert.equal(analyses.length,0);
   await f.call('/api/assistant/settings',{apiKey:'synthetic-key',model:'synthetic-model',dataApproved:true});assert.equal((await f.call('/api/assistant/check',{})).status,200);
-  const response=await f.call(path,{messageId:message.id,style:'professional',confirmed:true}),result=await response.json();assert.equal(response.status,200);assert.match(result.draft,/bestätige ich den Erhalt/);assert.equal(analyses.length,1);assert.match(analyses[0].input[0].content[0].text,/Keine Preise, Zusagen oder Termine erfinden/);
+  const response=await f.call(path,{messageId:message.id,style:'professional',confirmed:true}),result=await response.json();assert.equal(response.status,200);assert.match(result.draft,/bestätige ich den Erhalt/);assert.equal(analyses.length,1);assert.match(analyses[0].input[0].content,/Keine neuen Preise, Termine oder Zusagen/);
   const view=await (await f.call('/api/mailbox?test=true')).json();assert.equal(view.deliveries.length,0);assert.equal(view.drafts.length,0);assert.equal(view.messages.length,1);
 });
 
@@ -209,4 +209,41 @@ test('owner can adopt an inbound email and explicitly selected archived photo as
   assert.equal(message.intake.orderId,result.orderId);
   for(const name of ['orders','customers','vehicles','assets','mail_intake_decisions'])assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM '+name).first()).n,1);
   for(const name of ['appointments','jobs'])assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM '+name).first()).n,0);
+});
+
+test('action completion is persistent, reversible, scoped and leaves the original in INBOX',async t=>{
+  const f=await fixture(t),entry=await mail(f,{subject:'Termin neu abstimmen'});
+  const badge=async()=> (await (await f.call('/api/mailbox/summary')).json()).actionRequired;
+  assert.equal(await badge(),1);
+  assert.equal((await f.call('/api/mailbox/action-done?test=true',{messageId:entry.id,done:true})).status,404);
+  assert.equal((await (await f.call('/api/mailbox/action-done',{messageId:entry.id,done:true})).json()).actionRequired,0);
+  assert.equal(await badge(),0);
+  assert.equal((await (await f.call('/api/mailbox/message/'+entry.id)).json()).message.folder,'INBOX');
+  assert.equal((await (await f.call('/api/mailbox/message/'+entry.id)).json()).message.actionDone,true);
+  await f.call('/api/mailbox/action-done',{messageId:entry.id,done:false});
+  assert.equal(await badge(),1);
+});
+
+test('newsletter, Auto-Submitted and already classified messages do not consume model calls',async t=>{
+  const {classifyPendingMail}=await import('../server/mail-ai.mjs');
+  const calls=[];
+  const f=await fixture(t,{assistant:{async check(){},async analyze(_config,payload){
+    calls.push(payload);
+    return {status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({category:'inquiries',confidence:.99,reason:'Termin verschieben'})}]}]};
+  }}});
+  await f.call('/api/assistant/settings',{apiKey:'mock-gemini',provider:'gemini',model:'gemini-3.5-flash-lite',dataApproved:true});
+  await f.call('/api/assistant/check',{});
+  for(const [uid,headers] of [[1,'List-Unsubscribe: <mailto:leave@example.invalid>'],[2,'Auto-Submitted: auto-replied'],[3,'X-Original-Source: test']]){
+    await ingestMessage(f.env,Buffer.from('From: Test <person@example.invalid>\r\nTo: '+owner+'\r\nSubject: Termin verschieben\r\n'+headers+'\r\n\r\nBitte bestätigen.'),{folder:'INBOX',uid,uidValidity:'prefilter'},{notify:false});
+  }
+  assert.equal((await classifyPendingMail(f.env)).done,3);
+  assert.equal((await classifyPendingMail(f.env)).done,0);
+  assert.equal(calls.length,1);
+  const repeated=Buffer.from('From: Test <person@example.invalid>\r\nTo: '+owner+'\r\nMessage-ID: <copy@example.invalid>\r\nSubject: Termin verschieben\r\n\r\nBitte bestätigen.');
+  await ingestMessage(f.env,repeated,{folder:'INBOX',uid:4,uidValidity:'prefilter'},{notify:false});
+  await ingestMessage(f.env,repeated,{folder:'Archive',uid:5,uidValidity:'prefilter'},{notify:false});
+  assert.equal((await classifyPendingMail(f.env)).done,2);
+  assert.equal(calls.length,2,'a genuine copy of an already classified Message-ID reuses the result');
+  assert.equal(calls[0].input[0].role,'developer');
+  assert.equal((await (await f.call('/api/mailbox/summary')).json()).actionRequired,2);
 });

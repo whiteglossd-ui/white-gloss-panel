@@ -1,3 +1,6 @@
+import {phoneKey,emailKey} from '../src/customers.mjs';
+import {suggestConversationReply} from './compose-ai.mjs';
+import {communicationOrder,communicationPreferences,conversationStateSchema,setConversationDone} from './communication-preferences.mjs';
 // Kundenchat: direkte Nachrichten zwischen Kunde und Betreiber mit Bildern, Videos und PDFs.
 // Ein Chat gehört genau zu einem Auftrag. Kunden erreichen ihn über einen persönlichen Link
 // und ihr dauerhaftes Passwortkonto; der Betreiber im Panel.
@@ -30,6 +33,7 @@ const iso=ms=>new Date(ms).toISOString();
 const emailPattern=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function chatSchema(env){
+  await conversationStateSchema(env);
   await init(env);
   await env.DB.batch([
     `CREATE TABLE IF NOT EXISTS chat_threads(id TEXT PRIMARY KEY,order_id TEXT UNIQUE NOT NULL,token_hash TEXT UNIQUE,token_sealed TEXT,token_expires_at TEXT,closed INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL,last_at TEXT NOT NULL,owner_read_id INTEGER NOT NULL DEFAULT 0,customer_read_id INTEGER NOT NULL DEFAULT 0,owner_seen_at INTEGER NOT NULL DEFAULT 0,customer_seen_at INTEGER NOT NULL DEFAULT 0,owner_notified_id INTEGER NOT NULL DEFAULT 0,customer_notified_id INTEGER NOT NULL DEFAULT 0,owner_notified_at INTEGER NOT NULL DEFAULT 0,customer_notified_at INTEGER NOT NULL DEFAULT 0)`,
@@ -466,9 +470,11 @@ export async function chatBackground(env,now=Date.now()){
 async function threadList(env,synthetic){
   const rows=(await env.DB.prepare(`SELECT t.id,t.order_id,t.closed,t.last_at,t.token_hash IS NOT NULL AND t.token_expires_at>? AS linked,o.wg,o.data,
       (SELECT COUNT(*) FROM chat_messages m WHERE m.thread_id=t.id AND m.sender='customer' AND m.id>t.owner_read_id) AS unread,
+      EXISTS(SELECT 1 FROM communication_done d WHERE d.channel='chat' AND d.synthetic=o.synthetic AND d.conversation=t.id
+        AND d.last_inbound>=COALESCE((SELECT MAX(id) FROM chat_messages WHERE thread_id=t.id AND sender='customer'),0)) done,
       (SELECT json_object('id',m.id,'sender',m.sender,'text',substr(m.body,1,160),'at',m.created_at,'files',(SELECT COUNT(*) FROM chat_attachments c WHERE c.message_id=m.id AND c.thread_id=t.id)) FROM chat_messages m WHERE m.thread_id=t.id ORDER BY m.id DESC LIMIT 1) AS last
     FROM chat_threads t JOIN orders o ON o.id=t.order_id WHERE o.synthetic=? AND json_extract(o.data,'$.trash.deletedAt') IS NULL ORDER BY t.last_at DESC LIMIT 500`).bind(iso(Date.now()),synthetic?1:0).all()).results;
-  return rows.map(row=>{const data=JSON.parse(row.data);return {id:row.id,...orderSummary({...data,id:row.order_id,wg:row.wg}),closed:Boolean(row.closed),linked:Boolean(row.linked),lastAt:row.last_at,unread:Number(row.unread),last:row.last?JSON.parse(row.last):null};});
+  return rows.map(row=>{const data=JSON.parse(row.data);return {id:row.id,...orderSummary({...data,id:row.order_id,wg:row.wg}),closed:Boolean(row.closed),done:Boolean(row.done),linked:Boolean(row.linked),lastAt:row.last_at,unread:Number(row.unread),last:row.last?JSON.parse(row.last):null};});
 }
 async function unreadCount(env,synthetic){
   const row=await env.DB.prepare("SELECT COUNT(*) AS n FROM chat_messages m JOIN chat_threads t ON t.id=m.thread_id JOIN orders o ON o.id=t.order_id WHERE m.sender='customer' AND m.id>t.owner_read_id AND o.synthetic=? AND json_extract(o.data,'$.trash.deletedAt') IS NULL").bind(synthetic?1:0).first();
@@ -521,7 +527,12 @@ export async function handleChat(env,request,identity,isOwner){
   }
   if(request.method==='GET'&&rest.length===0){
     const order=await getOrder(env,thread.order_id),view=await conversation(env,thread.id,'owner',{...viewParams(url),preview:isTrashedOrder(order),fileUrl,now});
-    return json({id:thread.id,...orderSummary(order),email:order.source?.email??'',phone:order.source?.phone??'',closed:Boolean(view.thread.closed),link:await linkInfo(env,view.thread),notificationStatus:await customerNotificationStatus(env,order,view.thread),messages:view.messages,read:view.read,limits:{text:CHAT_LIMITS.text,files:CHAT_LIMITS.filesPerMessage,bytes:CHAT_LIMITS.fileBytes}});
+    const done=await env.DB.prepare(`SELECT 1 FROM communication_done d WHERE channel='chat' AND synthetic=? AND conversation=?
+      AND last_inbound>=COALESCE((SELECT MAX(id) FROM chat_messages WHERE thread_id=? AND sender='customer'),0)`).bind(Number(order.synthetic===true),thread.id,thread.id).first();
+    const scope=Number(order.synthetic===true),email=emailKey(order.source?.email),phone=phoneKey(order.source?.phone);
+    const mail=email?await env.DB.prepare("SELECT id FROM mail_messages WHERE synthetic=? AND direction='INBOUND' AND lower(from_address)=? ORDER BY received_at DESC LIMIT 1").bind(scope,email).first():null;
+    const wa=phone?await env.DB.prepare('SELECT conversation_key FROM whatsapp_messages WHERE synthetic=? AND conversation_key=? LIMIT 1').bind(scope,phone).first():null;
+    return json({id:thread.id,...orderSummary(order),done:Boolean(done),businessName:(await communicationPreferences(env)).name,orderContext:communicationOrder(order),mailMessageId:mail?.id??null,whatsapp:wa?.conversation_key??null,email:order.source?.email??'',phone:order.source?.phone??'',closed:Boolean(view.thread.closed),link:await linkInfo(env,view.thread),notificationStatus:await customerNotificationStatus(env,order,view.thread),messages:view.messages,read:view.read,limits:{text:CHAT_LIMITS.text,files:CHAT_LIMITS.filesPerMessage,bytes:CHAT_LIMITS.fileBytes}});
   }
   if(request.method==='GET'&&rest[0]==='file'&&rest.length===2)return serveFile(env,thread,rest[1],request,false);
   need(request.method==='POST','Methode nicht erlaubt.',405);
@@ -535,6 +546,18 @@ export async function handleChat(env,request,identity,isOwner){
     return json({link:await createLink(env,thread,input.action==='renew',now)});
   }
   if(rest[0]==='invite'&&rest.length===1){await readJSON(env,request);return json(await invite(env,thread,now));}
+  if(rest[0]==='reply-suggestion'&&rest.length===1){
+    const input=await readJSON(env,request),order=await getOrder(env,thread.order_id);
+    need(input.confirmed===true,'Bitte die Übertragung ausdrücklich bestätigen.');
+    const {results}=await env.DB.prepare('SELECT sender,body,created_at FROM chat_messages WHERE thread_id=? ORDER BY id DESC LIMIT 12').bind(thread.id).all();
+    const messages=results.reverse().map(row=>({from:row.sender,at:row.created_at,text:row.body}));
+    return json(await suggestConversationReply(env,{channel:'whatsapp',style:input.style,messages,draft:input.draft,context:[communicationOrder(order)]},order.synthetic===true));
+  }
+  if(rest[0]==='done'&&rest.length===1){
+    const {done}=await readJSON(env,request),order=await getOrder(env,thread.order_id);
+    const last=await env.DB.prepare("SELECT COALESCE(MAX(id),0) id FROM chat_messages WHERE thread_id=? AND sender='customer'").bind(thread.id).first();
+    return json(await setConversationDone(env,{channel:'chat',synthetic:order.synthetic===true,key:thread.id,done,lastInbound:last.id}));
+  }
   if(rest[0]==='close'&&rest.length===1){
     const input=await readJSON(env,request);need(typeof input.closed==='boolean','Ungültige Eingabe.');
     await env.DB.prepare('UPDATE chat_threads SET closed=? WHERE id=?').bind(input.closed?1:0,thread.id).run();wake(thread.id);

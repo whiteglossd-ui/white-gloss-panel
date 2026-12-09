@@ -15,7 +15,7 @@ const has=(field,words)=>'('+words.map(word=>`instr(${field},'${word}')>0`).join
 export const MAIL_CATEGORY_RULE_SQL=`CASE
  WHEN ${has(subject,['rechnung','invoice','mahnung','gutschrift'])} OR ${has(files,['rechnung','invoice','gutschrift'])} OR ${has(body,['rechnungsnummer:','invoice number:'])} THEN 'invoices'
  WHEN ${has(subject,['quittung','kassenbon','zahlungsbestätigung','zahlungseingang','beleg','payment receipt'])} OR ${has(files,['quittung','kassenbon','receipt','beleg'])} THEN 'receipts'
- WHEN ${has(subject,['anfrage','angebotsanfrage','kostenvoranschlag','rundum-service'])} OR ${has(body,['ich interessiere mich','was kostet','bitte um ein angebot','bitte um einen kostenvoranschlag'])} THEN 'inquiries'
+ WHEN ${has(subject,['anfrage','angebotsanfrage','kostenvoranschlag'])} OR ${has(body,['ich interessiere mich','was kostet','bitte um ein angebot','bitte um einen kostenvoranschlag'])} THEN 'inquiries'
  WHEN ${has(subject,['termin','appointment','kalendereinladung','einladung zum'])} OR ${has(body,['termin verschieben','termin absagen','termin bestätigen','wann wäre ein termin'])} THEN 'appointments'
  WHEN ${has(subject,['bestellung','bestellbestätigung','lieferung','versandbestätigung','lieferschein','order confirmation','shipment'])} OR ${has(files,['lieferschein'])} THEN 'suppliers'
  ELSE 'other' END`;
@@ -45,20 +45,20 @@ export const MAIL_UNANSWERED_SQL=`NOT EXISTS(SELECT 1 FROM mail_thread_links lin
       )))`;
 export const MAIL_SMART_TABS=Object.freeze([
   {id:'action',label:'Aktion nötig'}, {id:'customers',label:'Kunden'},
-  {id:'finance',label:'Rechnungen & Qonto'}, {id:'other',label:'Sonstiges / Werbung'}
+  {id:'finance',label:'Rechnungen & Bank'}, {id:'other',label:'Sonstiges'}
 ]);
 const overrideIntention="EXISTS(SELECT 1 FROM mail_category_overrides c WHERE c.message_id=m.id AND c.synthetic=m.synthetic AND c.category IN ('inquiries','appointments'))";
-const marketing=`(EXISTS(SELECT 1 FROM mail_list_metadata list WHERE list.message_id=m.id)
+export const MAIL_MARKETING_SQL=`(EXISTS(SELECT 1 FROM mail_list_metadata list WHERE list.message_id=m.id)
   OR ${has(subject,['newsletter','sonderangebot','black friday','werbung:','produktvorstellung','wochenrückblick'])}
   OR ${has(body,['vom newsletter abmelden','unsubscribe from this list','newsletter abbestellen','mailingliste abmelden','abmelden | impressum'])})`;
-const informational=`(${has(subject,['terminbestätigung','termin bestätigt','termin-erinnerung','terminerinnerung','appointment confirmation','appointment reminder','automatische antwort','eingangsbestätigung','ihre anfrage ist eingegangen','ihre anfrage erhalten','zustellbericht','kalender: akzeptiert','accepted:', 'declined:'])}
+export const MAIL_INFORMATIONAL_SQL=`(EXISTS(SELECT 1 FROM mail_auto_metadata a WHERE a.message_id=m.id) OR ${has(subject,['terminbestätigung','termin bestätigt','termin-erinnerung','terminerinnerung','appointment confirmation','appointment reminder','automatische antwort','eingangsbestätigung','ihre anfrage ist eingegangen','ihre anfrage erhalten','zustellbericht','kalender: akzeptiert','accepted:', 'declined:'])}
   OR lower(m.from_address) LIKE 'no-reply@%' OR lower(m.from_address) LIKE 'noreply@%' OR lower(m.from_address) LIKE 'donotreply@%')`;
 const request=`(${has(subject,['anfrage','termin?','termin verschieben','termin absagen','termin bestätigen','termin neu abstimmen','termin vereinbaren','request an appointment','appointment request'])}
   OR ${has(body,['ich interessiere mich','was kostet','bitte um ein angebot','bitte um einen kostenvoranschlag','können sie','kann ich','hätten sie','wann wäre ein termin','termin verschieben','termin absagen','could you','can i book','please confirm','bitte bestätigen'])})`;
-const actionState=`COALESCE(s.work_folder,m.folder)='INBOX' AND ${MAIL_UNANSWERED_SQL}
-  AND NOT ${marketing} AND (${overrideIntention} OR (NOT ${informational} AND ${request}))`;
+const actionState=`NOT EXISTS(SELECT 1 FROM mail_action_done a WHERE a.message_id=m.id) AND COALESCE(s.work_folder,m.folder)='INBOX' AND ${MAIL_UNANSWERED_SQL}
+  AND NOT ${MAIL_MARKETING_SQL} AND (${overrideIntention} OR (NOT ${MAIL_INFORMATIONAL_SQL} AND ${request}))`;
 export const MAIL_SMART_SQL=`CASE
-  WHEN ${marketing} THEN 'other'
+  WHEN ${MAIL_MARKETING_SQL} THEN 'other'
   WHEN ${MAIL_CATEGORY_SQL} IN ('inquiries','appointments') THEN
     CASE WHEN ${actionState} THEN 'action' ELSE 'customers' END
   WHEN ${MAIL_CATEGORY_SQL} IN ('invoices','receipts') THEN 'finance'

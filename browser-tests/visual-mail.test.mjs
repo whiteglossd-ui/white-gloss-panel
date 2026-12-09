@@ -45,7 +45,9 @@ for (const scheme of ['dark', 'light']) for (const viewport of [{width: 1366, he
     await ingestMessage(f.env, bare, {folder: 'INBOX', uid: 3, uidValidity: 'visual'});
     await page.goto(origin); await page.locator('#content h1').first().waitFor();
     await page.evaluate(async owner => { const response = await fetch('/api/mailbox/settings', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({email: owner, displayName: 'White Gloss', imapHost: 'imap.example.invalid', imapPort: 993, imapSecure: true, smtpHost: 'smtp.example.invalid', smtpPort: 465, smtpSecure: true, username: owner, password: 'synthetic-browser-secret'})}); if (!response.ok) throw Error(await response.text()); }, owner);
-    await page.goto(origin + '/#mailbox'); await page.locator('.cc-head h1').waitFor(); await page.locator('.cc-kpi').first().waitFor();
+    await page.goto(origin + '/#mailbox'); await page.locator('.cc-head h1').waitFor(); await page.locator('.cc-head h1').waitFor();
+    if(!await page.locator('.cc-rail [data-cc-section="home"]').isVisible())await page.locator('[data-cc-rail]').click();
+    await page.locator('.cc-rail [data-cc-section="home"]').click();await page.locator('.cc-kpi').first().waitFor();
     const problems = [];
     const check = async (step, root) => { const report = await contrastReport(page, root); log(step, report); for (const item of report.bad) if (item.r < 3) problems.push(`${step}: ${item.el} "${item.t}" ${item.r}`); };
 
@@ -72,7 +74,8 @@ for (const scheme of ['dark', 'light']) for (const viewport of [{width: 1366, he
     await page.locator('.cc-row', {hasText: 'Frage zur Politur'}).click(); await page.locator('.cc-crm').waitFor();
     const bodyBox=await page.locator('.cc-bubble.expanded .cc-body').boundingBox();
     const crmBox=await page.locator('.cc-crm').boundingBox();
-    assert.ok(bodyBox && crmBox && bodyBox.y < crmBox.y, 'message precedes customer information');
+    assert.ok(bodyBox && crmBox && crmBox.y <= bodyBox.y, 'the context strip is above the selected message');
+    assert.equal(await page.locator('.cc-crm').getAttribute('open'),null,'context stays collapsed in the two-pane layout');
     if(viewport.width < 1000)assert.ok(bodyBox.y >= 0 && bodyBox.y < viewport.height-64, 'opened message starts inside the mobile viewport');
     await check('reader plain', '.cc'); await f.screenshot('visual-mail-plain-' + tag, {fullPage: false});
     await page.locator('[data-mail-reply-all]').click(); const compose = page.locator('#mailbox-compose'); await compose.waitFor();
@@ -110,7 +113,9 @@ for (const viewport of [{width: 320, height: 480}, {width: 390, height: 480}]) {
       await post('/api/assistant/settings', {apiKey: 'synthetic-browser-key', model: 'synthetic-model', dataApproved: true});
       await post('/api/assistant/check', {});
     }, owner);
-    await page.goto(origin + '/#mailbox'); await page.locator('.cc-kpi').first().waitFor();
+    await page.goto(origin + '/#mailbox'); await page.locator('.cc-head h1').waitFor();
+    if(!await page.locator('.cc-rail [data-cc-section="home"]').isVisible())await page.locator('[data-cc-rail]').click();
+    await page.locator('.cc-rail [data-cc-section="home"]').click();await page.locator('.cc-kpi').first().waitFor();
     if (!await page.locator('[data-mail-compose]').isVisible()) await page.locator('[data-cc-rail]').click();
     await page.locator('[data-mail-compose]').click();
     const compose = page.locator('#mailbox-compose'), editor = compose.locator('[data-compose-editor]'), tools = compose.locator('[data-compose-assistant]');

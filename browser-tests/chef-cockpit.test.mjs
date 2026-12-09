@@ -17,6 +17,7 @@ for(const width of [320,1440])test(`cockpit has one Today hub, compact stage nav
   });
   await page.goto(origin+'/#overview');
   const top=page.locator('.topbar .panel-tools'),work=page.locator('#overview-work');
+  await top.waitFor();
   assert.equal(await top.count(),1);
   await top.locator('summary').click();
   assert.deepEqual(await top.getByRole('button').allTextContents(),['Neue Anfrage / Auftrag','Notiz / Aufgabe','Beleg scannen']);
@@ -24,6 +25,9 @@ for(const width of [320,1440])test(`cockpit has one Today hub, compact stage nav
   assert.equal(await page.locator('.panel-quick-actions,#overview-briefing').count(),0);
   await work.getByRole('button',{name:/Besprechung/}).waitFor();await work.getByRole('button',{name:/Unterlagen prüfen/}).waitFor();
   assert.ok(await page.locator('#cockpit-open-count').isVisible());
+  const inset=await page.locator('.cockpit-kpi').evaluateAll(cards=>cards.map(card=>Math.abs(card.firstElementChild.getBoundingClientRect().left-card.lastElementChild.getBoundingClientRect().left)));
+  assert.ok(inset.every(value=>value<1));
+
   assert.equal(await page.getByRole('heading',{name:'Heute',exact:true}).count(),1);
   const bank=work.locator('.cockpit-bank-alerts');
   await bank.getByText('2 abgelehnte Zahlungen',{exact:true}).click();
@@ -36,7 +40,9 @@ for(const width of [320,1440])test(`cockpit has one Today hub, compact stage nav
   assert.ok(await header.evaluate(el=>{const title=el.querySelector('h2'),menu=el.querySelector('.context-actions');if(!title||!menu)return false;const a=title.getBoundingClientRect(),b=menu.getBoundingClientRect();return b.x>a.x&&Math.abs((a.y+a.height/2)-(b.y+b.height/2))<8;}));
   const pipeline=page.getByRole('navigation',{name:'Status-Pipeline'});
   assert.equal(new Set(await pipeline.locator('a').evaluateAll(nodes=>nodes.map(el=>Math.round(el.getBoundingClientRect().top)))).size,1);
-  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  const fit=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,
+    culprits:[...document.querySelectorAll('.cockpit-shell *')].filter(el=>el.getBoundingClientRect().right>innerWidth+1&&!el.closest('.cockpit-kpis,.cockpit-pipeline')).slice(0,8).map(el=>el.className)}));
+  assert.ok(fit.scroll<=fit.width+1,JSON.stringify(fit));
   await page.locator('[data-mira-log-open]').last().click();
   await page.locator('dialog[open] [data-mira-log][open]').waitFor();
   await page.locator('[data-ki-close]').click();

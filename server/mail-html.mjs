@@ -94,7 +94,7 @@ export function sanitizeInboundHtml(value,inlineImages=[]){
   return html.replace(/\u0000STYLE(\d+)\u0000/g,(match,index)=>cleanStyleBlocks(styles[Number(index)]??'',{images:true,stats:null}));
 }
 
-const BASE_STYLE='html{background:#fff}body{margin:0;padding:20px 22px;font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;color:#1d2731;overflow-wrap:anywhere;word-break:normal}img{max-width:100%;height:auto}table{max-width:100%}a{color:#24557d}blockquote{margin:12px 0;padding-left:12px;border-left:3px solid #d5dde3;color:#4b5966}pre{white-space:pre-wrap}img[data-wg-blocked]{display:inline-block;min-width:24px;min-height:16px;background:#eef2f5;outline:1px dashed #c3ccd3}';
+const BASE_STYLE='html{background:#fff}body{margin:0;padding:20px 22px;font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;color:#1d2731;overflow-wrap:anywhere;word-break:normal}img{max-width:100%!important;height:auto}table{max-width:100%!important;min-width:0!important}td,th{overflow-wrap:anywhere;white-space:normal!important}body{overflow-x:hidden}body :where(div,p,pre){max-width:100%;min-width:0}a{color:#24557d}blockquote{margin:12px 0;padding-left:12px;border-left:3px solid #d5dde3;color:#4b5966}pre{white-space:pre-wrap}img[data-wg-blocked]{display:inline-block;min-width:24px;min-height:16px;background:#eef2f5;outline:1px dashed #c3ccd3}';
 
 // Darstellung in eigener Sandbox-Seite. Externe Bilder bleiben ohne Freigabe blockiert.
 export function mailDocument(stored,{images=false}={}){

@@ -195,7 +195,7 @@ test('lightweight conversations include older threads and outgoing previews whil
   const prepares=t.mock.method(f.env.DB,'prepare');
   const list=await (await f.call('/api/whatsapp?list=true')).json();
   const queries=prepares.mock.calls.map(call=>call.arguments[0]);
-  assert.equal(queries.some(query=>/FROM (customers|orders|whatsapp_settings)\b/.test(query)),false);
+  assert.equal(queries.filter(query=>/FROM (customers|orders|whatsapp_settings)\b/.test(query)).length,1,'linked-order flags are computed in the list query, not loading CRM records separately');
   assert.equal(list.conversations.length,keys.length);
   assert.equal(list.unread,keys.length);
   const first=list.conversations[0];

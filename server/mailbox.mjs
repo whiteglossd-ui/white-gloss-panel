@@ -1,3 +1,4 @@
+import {communicationPreferences,saveCommunicationPreferences} from './communication-preferences.mjs';
 import {mailIntakeSchema,mailIntakeView,createMailIntake} from './mail-intake.mjs';
 import {disconnectGoogleMailbox,disconnectedGoogleMailbox,usesMailboxOAuth,oauthCredentials,googleMailboxSettings} from './mailbox-oauth.mjs';
 import {mailOrderSchema,mailOrderTarget,guardMailOrder,mailOrderStatement} from './mail-order-link.mjs';
@@ -89,6 +90,7 @@ export async function mailboxSchema(env){
   const columns=(await env.DB.prepare('PRAGMA table_info(mail_messages)').all()).results.map(column=>column.name);
   // Zusätzliche Kopfdaten werden nur für neue Nachrichten befüllt; alte Nachweise bleiben unverändert.
   for(const [name,definition] of [['account_id','INTEGER NOT NULL DEFAULT 1'],['html_body',"TEXT NOT NULL DEFAULT ''"],['cc_json',"TEXT NOT NULL DEFAULT '[]'"],['bcc_json',"TEXT NOT NULL DEFAULT '[]'"],['reply_to_json',"TEXT NOT NULL DEFAULT '[]'"],['message_id_header','TEXT'],['references_header','TEXT'],['html_version','INTEGER NOT NULL DEFAULT 1']])if(!columns.includes(name))await env.DB.prepare(`ALTER TABLE mail_messages ADD COLUMN ${name} ${definition}`).run();
+  await env.DB.prepare('CREATE INDEX IF NOT EXISTS mail_message_id_lookup ON mail_messages(synthetic,account_id,message_id_hash) WHERE message_id_hash IS NOT NULL').run();
   const attachmentColumns=(await env.DB.prepare('PRAGMA table_info(mail_attachments)').all()).results.map(column=>column.name);
   if(!attachmentColumns.includes('inline'))await env.DB.prepare('ALTER TABLE mail_attachments ADD COLUMN inline INTEGER NOT NULL DEFAULT 0').run();
   // Ältere Nachrichten wurden beim Empfang strenger bereinigt (ohne Links und Bilder). Eine lesend aus dem
@@ -96,6 +98,10 @@ export async function mailboxSchema(env){
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS mail_message_render(
     message_id TEXT PRIMARY KEY REFERENCES mail_messages(id),html_body TEXT,cc_json TEXT,reply_to_json TEXT,message_id_header TEXT,references_header TEXT,fetched_at TEXT NOT NULL,error TEXT)`).run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS mail_list_metadata(message_id TEXT PRIMARY KEY REFERENCES mail_messages(id))').run();
+  await env.DB.batch([
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS mail_auto_metadata(message_id TEXT PRIMARY KEY REFERENCES mail_messages(id))'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS mail_action_done(message_id TEXT PRIMARY KEY REFERENCES mail_messages(id),done_at TEXT NOT NULL)')
+  ]);
   // Frühere Versionen legten jede PDF ungeprüft als Beleg an. Nur eindeutig
   // fachfremde Mailanhänge werden aus den Finanzansichten ausgeblendet;
   // Original und Audit-Trail bleiben unverändert erhalten.
@@ -152,7 +158,9 @@ export async function ingestMessage(env,raw,locator,{synthetic=false,notify=true
     const statements=[env.DB.prepare(`INSERT INTO mail_messages(
       id,dedupe_key,synthetic,direction,folder,uid,uid_validity,message_id_hash,from_name,from_address,to_json,subject,text_body,html_body,received_at,imported_at,cc_json,reply_to_json,message_id_header,references_header,html_version,account_id)
       VALUES(?,?,?,'INBOUND',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,2,?)`).bind(id,key,synthetic?1:0,folder,uid,uidValidity,parsed.messageId?hash(parsed.messageId):null,sender.name,sender.address,JSON.stringify(recipients),text(parsed.subject||'(Ohne Betreff)',500),text(parsed.text,200000),sanitizeInboundHtml(parsed.html,inline),parsedDate,at,JSON.stringify(copies),JSON.stringify(replyAddresses),messageIdHeader,referencesHeader,accountId)];
-    if(parsed.headers.has('list-unsubscribe')||parsed.headers.has('list-id')||/^(?:bulk|list|junk)$/i.test(String(parsed.headers.get('precedence')??'')))statements.push(env.DB.prepare('INSERT INTO mail_list_metadata VALUES(?)').bind(id));
+    if(parsed.headers.has('list-unsubscribe')||parsed.headers.has('list-id')||Boolean(parsed.headers.get('list')?.unsubscribe||parsed.headers.get('list')?.id)||/^(?:bulk|list|junk)$/i.test(String(parsed.headers.get('precedence')??'')))statements.push(env.DB.prepare('INSERT INTO mail_list_metadata VALUES(?)').bind(id));
+    if(/^(?:auto-replied|auto-generated)(?:[;\s]|$)/i.test(String(parsed.headers.get('auto-submitted')??'').trim()))
+      statements.push(env.DB.prepare('INSERT INTO mail_auto_metadata VALUES(?)').bind(id));
     for(const reference of [parsed.inReplyTo,...(Array.isArray(parsed.references)?parsed.references:[])])if(reference)statements.push(env.DB.prepare('INSERT OR IGNORE INTO mail_thread_links VALUES(?,?)').bind(id,hash(reference)));
     for(const attachment of attachments){
       if(attachment.documentId){
@@ -258,7 +266,7 @@ async function saveAccount(env,input){
   const id=input.create===true?null:accountIdFor(input.accountId),old=id===null?null:await findAccount(env,id),email=text(input.email,320).toLowerCase(),username=text(input.username,320);
   if(id!==null&&id!==1)need(old,'Postfach nicht gefunden.',404);
   need(EMAIL.test(email),'Gültige Absenderadresse erforderlich.');need(username.length>0&&username.length<=320,'Postfach-Benutzername fehlt oder ist zu lang.');
-  const values={displayName:text(input.displayName||'White Gloss',180),imapHost:text(input.imapHost,253).toLowerCase(),smtpHost:text(input.smtpHost,253).toLowerCase(),imapPort:Number(input.imapPort),smtpPort:Number(input.smtpPort)};
+  const values={displayName:text(input.displayName||old?.display_name||(await communicationPreferences(env)).name,180),imapHost:text(input.imapHost,253).toLowerCase(),smtpHost:text(input.smtpHost,253).toLowerCase(),imapPort:Number(input.imapPort),smtpPort:Number(input.smtpPort)};
   need(HOST.test(values.imapHost)&&HOST.test(values.smtpHost),'IMAP- und SMTP-Server müssen als Hostname angegeben werden.');
   for(const key of ['imapPort','smtpPort'])need(Number.isSafeInteger(values[key])&&values[key]>=1&&values[key]<=65535,'Serverport ist ungültig.');
   const password=text(input.password,500)?await protect(env,text(input.password,500)):old?.password??'';need(password,'Postfachpasswort fehlt.',400);
@@ -338,7 +346,7 @@ export async function sendDotOrderSignal(env,{accountId,expectedSender,to,reques
 
 function previewText(row){const raw=row.text_preview||htmlToText(row.html_preview??'');return String(raw).replace(/\s+/g,' ').trim().slice(0,220);}
 function messageView(row,hint){
-  return {id:row.id,accountId:row.account_id,direction:row.direction,folder:row.work_folder||row.folder,originalFolder:row.folder,fromName:row.from_name,fromAddress:row.from_address,to:parse(row.to_json),cc:parse(row.cc_json),subject:row.subject,preview:previewText(row),receivedAt:row.received_at,importedAt:row.imported_at,read:row.direction==='OUTBOUND'||Boolean(row.read_at),flagged:row.flagged===1,attachmentCount:row.attachment_count,receiptCount:row.receipt_count,isReply:Number(row.reference_count??0)>0,crm:hint??null};
+  return {id:row.id,accountId:row.account_id,direction:row.direction,folder:row.work_folder||row.folder,originalFolder:row.folder,fromName:row.from_name,fromAddress:row.from_address,to:parse(row.to_json),cc:parse(row.cc_json),subject:row.subject,preview:previewText(row),triageSummary:row.triage_summary??'',receivedAt:row.received_at,importedAt:row.imported_at,read:row.direction==='OUTBOUND'||Boolean(row.read_at),flagged:row.flagged===1,attachmentCount:row.attachment_count,receiptCount:row.receipt_count,isReply:Number(row.reference_count??0)>0,crm:hint??null};
 }
 const partner=row=>row.direction==='INBOUND'?row.from_address:String(parse(row.to_json)[0]?.address??'').toLowerCase();
 async function mailboxView(env,synthetic,params){
@@ -443,7 +451,7 @@ async function messageDetail(env,id,synthetic){
   const {row,render}=await effectiveRow(env,await detailRow(env,id,synthetic));
   const attachments=(await env.DB.prepare('SELECT a.*,r.attachment_id restored FROM mail_attachments a LEFT JOIN mail_attachment_restorations r ON r.attachment_id=a.id WHERE a.message_id=? ORDER BY a.filename').bind(id).all()).results.map(item=>({id:item.id,filename:item.filename,mime:item.mime,size:item.size,archived:item.archived===1||Boolean(item.restored),recoverable:item.archived!==1&&!item.restored&&recoverable(item,row),documentId:item.document_id,inline:item.inline===1}));
   const rendered=row.html_body?mailDocument(row.html_body,{images:false}):null;
-  return {intake:await mailIntakeView(env,row,synthetic),inlineReply:await inlineReply(env,id,synthetic),message:{...messageView({...row,attachment_count:attachments.length,receipt_count:attachments.filter(item=>item.documentId).length}),bcc:parse(row.bcc_json),replyTo:parse(row.reply_to_json),textBody:row.text_body,hasHtml:Boolean(row.html_body),htmlBody:rendered?rendered.html:'',blockedImages:rendered?rendered.blockedImages:0,threadable:Boolean(row.message_id_header),restored:Boolean(render&&!render.error&&render.html_body!==null),restoreError:render?.error??null},attachments,crm:await crmLinks(env,row,synthetic),thread:await threadMessages(env,row,synthetic)};
+  return {intake:await mailIntakeView(env,row,synthetic),inlineReply:await inlineReply(env,id,synthetic),message:{actionDone:Boolean(await env.DB.prepare('SELECT 1 FROM mail_action_done WHERE message_id=?').bind(id).first()),...messageView({...row,attachment_count:attachments.length,receipt_count:attachments.filter(item=>item.documentId).length}),bcc:parse(row.bcc_json),replyTo:parse(row.reply_to_json),textBody:row.text_body,hasHtml:Boolean(row.html_body),htmlBody:rendered?rendered.html:'',blockedImages:rendered?rendered.blockedImages:0,threadable:Boolean(row.message_id_header),restored:Boolean(render&&!render.error&&render.html_body!==null),restoreError:render?.error??null},attachments,crm:await crmLinks(env,row,synthetic),thread:await threadMessages(env,row,synthetic)};
 }
 async function messageDocument(env,id,synthetic,images){
   const stored=await env.DB.prepare('SELECT m.html_body,r.html_body render_html FROM mail_messages m LEFT JOIN mail_message_render r ON r.message_id=m.id AND r.error IS NULL WHERE m.id=? AND m.synthetic=?').bind(id,synthetic).first();
@@ -484,6 +492,31 @@ export async function handleMailbox(env,request,isOwner){
   if(request.method==='POST'&&path===ROOT+'/draft'){const input=await bodyJSON(request,400000);const id=accountIdFor(input.accountId,null);if(id!==null)need(await findAccount(env,id),'Postfach nicht gefunden.',404);return response(await saveDraft(env,{...input,accountId:id},synthetic));}
   if(request.method==='POST'&&path===ROOT+'/draft/delete'){const input=await bodyJSON(request);return response(await deleteDraft(env,text(input.id,36),synthetic));}
   if(request.method==='POST'&&path===ROOT+'/intake')return response(await createMailIntake(env,await bodyJSON(request),synthetic));
+  if(path===ROOT+'/communication-preferences'){
+    if(request.method==='GET')return response(await communicationPreferences(env));
+    if(request.method==='POST'){need(!synthetic,'Vorlagen im Livebereich verwalten.',409);return response(await saveCommunicationPreferences(env,await bodyJSON(request)));}
+  }
+  if(request.method==='POST'&&path===ROOT+'/link-order'){
+    const {messageId,orderId}=await bodyJSON(request);
+    const row=await detailRow(env,messageId,synthetic);
+    need(row.direction==='INBOUND'&&orderId,'E-Mail oder Auftrag nicht gefunden.',404);
+    const target=await mailOrderTarget(env,orderId,[row.from_address.toLowerCase()],synthetic);
+    guardMailOrder(env,target);
+    await env.DB.prepare(`INSERT INTO mail_order_links VALUES(?,?,?,?) ON CONFLICT(message_id) DO NOTHING`).bind(row.id,target.id,target.email,new Date().toISOString()).run();
+    const link=await env.DB.prepare('SELECT order_id FROM mail_order_links WHERE message_id=?').bind(row.id).first();
+    need(link.order_id===target.id,'E-Mail ist bereits mit einem anderen Auftrag verknüpft.',409);
+    return response({ok:true});
+  }
+  if(request.method==='POST'&&path===ROOT+'/action-done'){
+    const {messageId,done}=await bodyJSON(request);
+    need(typeof done==='boolean','Bitte einen Handlungsstatus wählen.');
+    const row=await detailRow(env,messageId,synthetic);
+    need(row?.direction==='INBOUND','E-Mail nicht gefunden.',404);
+    if(done)await env.DB.prepare('INSERT OR IGNORE INTO mail_action_done VALUES(?,?)').bind(messageId,new Date().toISOString()).run();
+    else await env.DB.prepare('DELETE FROM mail_action_done WHERE message_id=?').bind(messageId).run();
+    const [actionRequired,smartCounts]=await Promise.all([smartMailActionCount(env,synthetic),smartMailCounts(env,synthetic,row.account_id)]);
+    return response({done,actionRequired,accountAction:smartCounts.action,accountId:row.account_id});
+  }
   if(request.method==='POST'&&path===ROOT+'/reply-suggestion')return suggestReply(env,await bodyJSON(request),synthetic);
   if(request.method==='POST'&&path===ROOT+'/settings')return response(await saveAccount(env,await bodyJSON(request,16000)));
   if(request.method==='POST'&&path===ROOT+'/google-disconnect'){
