@@ -1,0 +1,41 @@
+name: Android Push Build
+on:
+  pull_request:
+    paths:
+      - 'android/**'
+      - '.github/workflows/android-push-check.yml'
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Provide synthetic debug-only Firebase resources
+        working-directory: android
+        run: |
+          mkdir -p app/src/debug
+          cat > app/src/debug/google-services.json <<'JSON'
+          {"project_info":{"project_number":"123456789012","project_id":"white-gloss-ci-test"},"client":[{"client_info":{"mobilesdk_app_id":"1:123456789012:android:0000000000000000000000","android_client_info":{"package_name":"de.whitegloss.werkstatt.panelnext"}},"api_key":[{"current_key":"dummy-ci-value"}]}],"configuration_version":"1"}
+          JSON
+      - name: Build debug APK with Firebase Messaging
+        working-directory: android
+        run: gradle --no-daemon :app:assembleDebug
+      - name: Check Android routes and change detection
+        working-directory: android
+        run: |
+          root=app/src/main/java/de/whitegloss/werkstatt/panelnext
+          mkdir -p build/logic
+          javac -d build/logic "$root/PanelRoute.java" "$root/PanelChanges.java" "$root/PanelUpdateRelease.java" tests/*.java
+          for test in PanelRouteTest PanelChangesTest PanelUpdateReleaseTest; do
+            java -cp build/logic "de.whitegloss.werkstatt.panelnext.$test"
+          done
