@@ -7,7 +7,7 @@ import {ACCOUNTING_DOCUMENT_VISIBLE} from './accounting.mjs';
 import {permitsReceiptAutomation} from './mailbox-policy.mjs';
 import {collectReceiptHunterCandidates} from './receipt-hunter.mjs';
 import {receiptAttachmentPrefilter} from './mail-finance.mjs';
-import {confirmedVendorRule,learnVendorRule} from './vendor-rules.mjs';
+import {confirmedVendorRule,learnVendorRule,vendorAlias} from './vendor-rules.mjs';
 
 const ROOT='/api/accounting/bank';
 export const CREDIT=['UNCLEAR','SERVICE_B2C','SERVICE_B2B','PRIVATE_CONTRIBUTION','TAX_REFUND','TRANSFER_IN','OTHER_INCOME'];
@@ -151,16 +151,20 @@ export async function huntBankReceipts(env,revisionId){
 }
 
 const normalizeWords=value=>String(value??'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replaceAll('ß','ss').replace(/[^a-z0-9]+/g,' ').trim();
-function bankAmountDateMatch(bank,document){
-  if(bank.status!=='completed'||bank.side!=='debit'||bank.currency!=='EUR'||bank.amount_minor!==document.amount_minor||!bank.settled_at||!document.document_date)return false;
+export function bankAmountDateMatch(bank,document,{strict=false}={}){
+  if(bank.status!=='completed'||bank.side!=='debit'||bank.currency!=='EUR'||!bank.settled_at||!document.document_date)return false;
   if(!['application/pdf','image/jpeg','image/png','image/webp'].includes(document.mime))return false;
-  if(document.payment_path==='AI_REVIEW'&&(document.payment==='cash'||document.currency!=='EUR'))return false;
+  if(document.payment_path==='AI_REVIEW'&&(document.payment==='cash'||(strict&&document.currency!=='EUR')))return false;
   if(!['QONTO_TRANSFER','QONTO_CARD','AI_REVIEW'].includes(document.payment_path)||!['CLEANING_SUPPLIES','RENT','OTHER_EXPENSE'].includes(document.category))return false;
-  const days=(Date.parse(bank.settled_at.slice(0,10))-Date.parse(document.document_date))/86400000;if(!Number.isFinite(days)||days< -3||days>45)return false;
-  return true;
+  const days=(Date.parse(bank.settled_at.slice(0,10))-Date.parse(document.document_date))/86400000;if(!Number.isFinite(days)||Math.abs(days)>(strict?7:14))return false;
+  if(!Number.isSafeInteger(document.amount_minor)||document.amount_minor<=0)return false;
+  if((strict||document.currency==null||document.currency==='EUR')&&bank.amount_minor===document.amount_minor)return true;
+  const alias=vendorAlias(document.partner);
+  return !strict&&alias&&alias===vendorAlias(bank.label)&&((document.currency&&document.currency!=='EUR')||Math.abs(bank.amount_minor-document.amount_minor)<=Math.min(500,document.amount_minor*.02));
 }
 export function bankDocumentMatch(bank,document){
-  if(!bankAmountDateMatch(bank,document))return false;
+  if(!bankAmountDateMatch(bank,document,{strict:true}))return false;
+  const alias=vendorAlias(document.partner);if(alias&&alias===vendorAlias(bank.label))return true;
   const details=normalizeWords(bank.label+' '+bank.reference),partner=normalizeWords(document.partner);
   const reference=normalizeWords(document.invoice_number);
   if(reference.length>=5&&/\d/.test(reference)&&(' '+normalizeWords(bank.reference)+' ').includes(' '+reference+' '))return true;
@@ -188,16 +192,20 @@ async function bankDocumentCandidates(env,match=bankDocumentMatch){
       COALESCE(c.category,'OTHER_EXPENSE') category,COALESCE(c.payment_path,'AI_REVIEW') payment_path
     FROM accounting_documents d LEFT JOIN accounting_classifications c ON c.id=(SELECT id FROM accounting_classifications WHERE document_id=d.id ORDER BY version DESC LIMIT 1)
     LEFT JOIN accounting_ai_reviews ai ON ai.document_id=d.id
-    WHERE d.synthetic=0 AND ${ACCOUNTING_DOCUMENT_VISIBLE} AND ${permitsReceiptAutomation} AND (c.id IS NOT NULL OR ai.status='READY')
+    WHERE d.synthetic=0 AND ${ACCOUNTING_DOCUMENT_VISIBLE} AND ${permitsReceiptAutomation} AND (c.id IS NOT NULL OR ai.status='READY' OR (ai.status='REVIEW' AND json_extract(ai.result_json,'$.currency')!='EUR'
+      AND json_extract(ai.result_json,'$.confidence')>=0.9 AND json_extract(ai.result_json,'$.incomingInvoice') IS NOT 0
+      AND json_extract(ai.result_json,'$.kind') IN ('invoice','receipt')))
     AND NOT EXISTS(SELECT 1 FROM accounting_bank_classifications bc WHERE bc.document_id=d.id)
     ORDER BY d.received_at DESC`).all()).results;
-  const byAmount=new Map();
+  const byAmount=new Map(),byAlias=new Map();
   for(const doc of documents){
     if(!receiptAttachmentPrefilter({filename:doc.filename,mime:doc.mime,size:doc.size})||/\bWG-000\d{3}\b/i.test(doc.invoice_number??''))continue;
     if(!byAmount.has(doc.amount_minor))byAmount.set(doc.amount_minor,[]);
     byAmount.get(doc.amount_minor).push(doc);
+    const alias=vendorAlias(doc.partner);
+    if(alias){if(!byAlias.has(alias))byAlias.set(alias,[]);byAlias.get(alias).push(doc); }
   }
-  return bank.map(row=>({row,matches:(byAmount.get(row.amount_minor)??[]).filter(doc=>match(row,doc))}));
+  return bank.map(row=>({row,matches:[...new Set([...(byAmount.get(row.amount_minor)??[]),...(byAlias.get(vendorAlias(row.label))??[])])].filter(doc=>match(row,doc))}));
 }
 export function bankMatchExceptions(candidates){
   const count=new Map(),blocked=new Set();
@@ -207,12 +215,13 @@ export function bankMatchExceptions(candidates){
   }
   return new Map([...count].flatMap(([id,n])=>n>1?[[id,'Mehrere passende Qonto-Abbuchungen']]:blocked.has(id)?[[id,'Mehrere Belege passen zur gleichen Qonto-Abbuchung']]:[]));
 }
-async function bankReview(env,candidates){
+export async function bankReview(env,candidates){
   candidates??=await bankDocumentCandidates(env,bankAmountDateMatch);
   const exceptions=bankMatchExceptions(candidates);
   return candidates.filter(({row,matches})=>matches.length&&(matches.some(doc=>exceptions.has(doc.id)||!qontoAttachmentMime(doc.mime))||!verifiedBankDocumentMatch(row,matches[0])))
     .map(({row,matches})=>({revisionId:row.revision_id,version:row.prior_version,label:row.label,reference:row.reference,date:row.settled_at,amount:row.amount_minor,
-      reason:matches.length>1?'Betrag und Zeitraum passen zu '+matches.length+' Belegen.':exceptions.has(matches[0].id)?'Dieser Beleg passt zu mehreren Abbuchungen.':bankDocumentMatch(row,matches[0])?'Die KI-Belegprüfung liegt unter 95 %. Bitte das Original prüfen.':'Betrag und Zeitraum passen. Bitte den Zahlungspartner prüfen.',
+      reason:matches.length>1?'Betrag und Zeitraum passen zu '+matches.length+' Belegen.':exceptions.has(matches[0].id)?'Dieser Beleg passt zu mehreren Abbuchungen.':bankDocumentMatch(row,matches[0])?'Die KI-Belegprüfung liegt unter 95 %. Bitte das Original prüfen.':
+        matches[0].amount_minor!==row.amount_minor||matches[0].currency&&matches[0].currency!==row.currency?'Abweichender Betrag oder Fremdwährung. Bitte Wechselkurs und Gebühren abgleichen.':'Zeitraum oder Zahlungspartner bitte abgleichen.',
       documents:matches.map(d=>({id:d.id,name:d.filename,partner:d.partner,date:d.document_date,amount:d.amount_minor,mime:d.mime}))}));
 }
 export async function receiptBankExceptions(env){
@@ -271,7 +280,7 @@ export async function autoLinkBankDocuments(env,config,candidates){
     candidates=[];
     for(const entry of possible){
       const learnt=new Set();
-      for(const doc of entry.matches)if(await confirmedVendorRule(env,entry.row,doc))learnt.add(doc.id);
+      for(const doc of entry.matches)if(bankAmountDateMatch(entry.row,doc,{strict:true})&&await confirmedVendorRule(env,entry.row,doc))learnt.add(doc.id);
       candidates.push({...entry,learnt,matches:entry.matches.filter(doc=>bankDocumentMatch(entry.row,doc)||learnt.has(doc.id))});
     }
   }

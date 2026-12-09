@@ -56,33 +56,41 @@ function asResponses(data){
   const message=data.choices?.[0]?.message?.content,textValue=typeof message==='string'?message:JSON.stringify(message??'');
   return {id:data.id,status:data.choices?.[0]?.finish_reason==='stop'?'completed':'incomplete',model:data.model,output:[{type:'message',content:[{type:'output_text',text:textValue}]}]};
 }
-function geminiOutputText(data){
-  if(typeof data?.output_text==='string'&&data.output_text.trim())return data.output_text;
-  const steps=Array.isArray(data?.steps)?data.steps:[];
-  const content=steps.at(-1)?.content??[];
-  return (Array.isArray(content)?content:[]).map(item=>typeof item?.text==='string'?item.text:'').filter(Boolean).join('');
+export const GEMINI_FLASH='gemini-3.5-flash-lite';
+async function geminiParts(payload){
+  return Promise.all((payload.input??[]).flatMap(message=>(message.content??[]).map(async part=>{
+    if(part.type==='input_text')return {text:part.text};
+    const value=part.type==='input_file'?part.file_data:part.type==='input_image'?part.image_url:part.type==='input_audio'?part.audio_data:null;
+    const match=/^data:(application\/pdf|image\/(?:jpeg|png|webp)|audio\/(?:webm|ogg|m4a|mpeg|wav|aac));base64,([A-Za-z0-9+/=]+)$/.exec(value??'');
+    need(match&&Buffer.byteLength(match[2],'base64')<=12*1024*1024,'Dokumentformat oder Größe wird nicht unterstützt.',413);
+    if(match[1].startsWith('image/')){
+      const {compressGeminiPhoto}=await import('./ai/image-compression.mjs');
+      const photo=await compressGeminiPhoto(Buffer.from(match[2],'base64'),match[1]);
+      return {inlineData:{mimeType:'image/jpeg',data:photo.toString('base64')}};
+    }
+    return {inlineData:{mimeType:match[1],data:match[2]}};
+  })));
 }
-async function geminiDocument(config,payload,timeoutMs){
-  const parts=payload.input?.flatMap(item=>item?.content??[])??[];
-  const files=parts.filter(part=>part.type==='input_file');
-  need(files.length===1,'Es kann nur ein PDF-Beleg geprüft werden.',409);
-  const match=/^data:application\/pdf;base64,([A-Za-z0-9+/=\s]+)$/.exec(files[0].file_data??'');
-  need(match,'PDF-Beleg hat kein lesbares Format.',409);
-  const bytes=Buffer.from(match[1],'base64');
-  need(bytes.length>0&&bytes.length<=12000000,'PDF-Beleg ist leer oder zu groß für die direkte Gemini-Prüfung.',413);
-  const prompt=parts.filter(part=>part.type==='input_text').map(part=>part.text).join('\n')+'\nAntworte ausschließlich mit dem JSON-Objekt, ohne Markdown.\n'+schemaInstruction(payload);
-  const result=await fetch('https://generativelanguage.googleapis.com/v1beta/interactions',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(timeoutMs),headers:{'Content-Type':'application/json','x-goog-api-key':config.apiKey,'Api-Revision':'2026-05-20'},body:JSON.stringify({model:payload.model,...(payload.store===false?{store:false}:{}),input:[{type:'document',data:match[1].replace(/\s/g,''),mime_type:'application/pdf'},{type:'text',text:prompt}]})});
-  need(![301,302,303,307,308].includes(result.status),'Weiterleitung der KI-Adresse ist nicht erlaubt.',502);
-  need(result.ok,'KI-Analyse fehlgeschlagen: HTTP '+result.status,502);
+async function geminiGenerate(config,payload,timeoutMs){
+  const contract=payload.text?.format?.schema;
+  const result=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(config.model)+':generateContent',{
+    method:'POST',redirect:'error',signal:AbortSignal.timeout(timeoutMs),headers:{'Content-Type':'application/json','x-goog-api-key':config.apiKey},
+    body:JSON.stringify({contents:[{role:'user',parts:await geminiParts(payload)}],generationConfig:{
+      thinkingConfig:{thinkingLevel:'minimal'},maxOutputTokens:payload.max_output_tokens??2000,
+      ...(contract?{responseMimeType:'application/json',responseJsonSchema:contract}:{})
+    }})
+  });
+  need(result.ok,'Gemini-Analyse fehlgeschlagen: HTTP '+result.status,502);
   const raw=await result.text();need(raw.length<=2000000,'KI-Antwort ist zu groß.',502);
-  let data;try{data=JSON.parse(raw);}catch{throw new AppError('KI-Antwort konnte nicht gelesen werden.',502);}
-  const textValue=geminiOutputText(data).replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'').trim();
-  need(textValue,'KI-Antwort enthält kein lesbares Ergebnis.',502);
-  return {id:typeof data.id==='string'?data.id:'gemini-document',status:'completed',model:data.model||payload.model,output:[{type:'message',content:[{type:'output_text',text:textValue}]}]};
+  const data=JSON.parse(raw),candidate=data.candidates?.[0];
+  const value=candidate?.content?.parts?.filter(part=>!part.thought&&typeof part.text==='string').map(part=>part.text).join('')??'';
+  need(value,'Gemini-Antwort enthält kein lesbares Ergebnis.',502);
+  return {id:data.responseId,status:candidate.finishReason==='STOP'?'completed':'incomplete',model:config.model,output:[{type:'message',content:[{type:'output_text',text:value}]}]};
 }
 export async function completeAssistant(env,config,payload,{timeoutMs=90000}={}){
   if(env.ASSISTANT_ADAPTERS?.analyze)return env.ASSISTANT_ADAPTERS.analyze(config,payload);
-  if(config.provider==='gemini'&&payload.input?.some(item=>item?.content?.some(part=>part.type==='input_file')))return geminiDocument(config,payload,timeoutMs);
+  if(config.provider==='gemini')return geminiGenerate(config,payload,timeoutMs);
+  need(env.ASSISTANT_ADAPTERS,'Nur Gemini ist für Analysen freigegeben.',409);
   const responses=config.mode==='responses',result=await fetch(config.base+(responses?'/responses':'/chat/completions'),{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+config.apiKey},body:JSON.stringify(responses?payload:chatBody(payload)),redirect:'manual',signal:AbortSignal.timeout(timeoutMs)});
   need(![301,302,303,307,308].includes(result.status),'Weiterleitung der KI-Adresse ist nicht erlaubt.',502);need(result.ok,'KI-Analyse fehlgeschlagen: HTTP '+result.status,502);
   const raw=await result.text();need(raw.length<=2000000,'KI-Antwort ist zu groß.',502);let data;try{data=JSON.parse(raw);}catch{throw new AppError('KI-Antwort konnte nicht gelesen werden.',502);}return responses?data:asResponses(data);
@@ -105,6 +113,32 @@ export async function assistantSchema(env){
   if(!columns.has('provider'))await env.DB.prepare("ALTER TABLE assistant_settings ADD COLUMN provider TEXT NOT NULL DEFAULT 'openai'").run();
   if(!columns.has('base_url'))await env.DB.prepare('ALTER TABLE assistant_settings ADD COLUMN base_url TEXT').run();
   for(const name of ['fast_model','vision_model','live_voice'])if(!columns.has(name))await env.DB.prepare('ALTER TABLE assistant_settings ADD COLUMN '+name+' TEXT').run();
+  await migrateGeminiKey(env);
+}
+export async function migrateGeminiKey(env){
+  const previous=await env.DB.prepare('SELECT * FROM assistant_settings WHERE id=1').first();
+  if(previous?.provider==='gemini'&&previous.api_key){
+    if(previous.model!==GEMINI_FLASH||previous.fast_model||previous.vision_model)
+      await env.DB.prepare("UPDATE assistant_settings SET model=?,fast_model=NULL,vision_model=NULL,updated_at=? WHERE id=1 AND provider='gemini' AND updated_at=?")
+        .bind(GEMINI_FLASH,new Date().toISOString(),previous.updated_at).run();
+    return;
+  }
+  const key=String(env.GEMINI_API_KEY??'').trim();
+  if(!key)return;
+  // Do not repurpose the old provider's encrypted credential. Keep it for a rollback.
+  if(previous?.api_key)await env.DB.prepare(`CREATE TABLE IF NOT EXISTS assistant_legacy_credentials(
+    provider TEXT PRIMARY KEY, encrypted_key TEXT NOT NULL)`).run();
+  if(previous?.api_key)await env.DB.prepare('INSERT OR IGNORE INTO assistant_legacy_credentials VALUES(?,?)').bind(previous.provider,previous.api_key).run();
+  const apiKey=await protect(env,key),now=new Date().toISOString();
+  await env.DB.prepare(`INSERT INTO assistant_settings(id,api_key,model,data_approved,updated_at,provider)
+    VALUES(1,?,?,0,?,'gemini') ON CONFLICT(id) DO UPDATE SET api_key=excluded.api_key,model=excluded.model,
+    provider='gemini',verified_at=NULL,last_error=NULL,base_url=NULL,fast_model=NULL,vision_model=NULL,live_voice=NULL,updated_at=excluded.updated_at
+    WHERE assistant_settings.provider!='gemini' OR assistant_settings.api_key=''`).bind(apiKey,GEMINI_FLASH,now).run();
+}
+export async function verifyManagedGemini(env){
+  if(!env.GEMINI_API_KEY)return;
+  const row=await env.DB.prepare("SELECT 1 FROM assistant_settings WHERE id=1 AND provider='gemini' AND data_approved=1 AND verified_at IS NULL AND last_error IS NULL").first();
+  if(row)await checkAssistant(env).catch(()=>{});
 }
 async function bodyJSON(request){
   need(request.headers.get('origin')===new URL(request.url).origin,'Ungültiger Ursprung.',403);
@@ -113,13 +147,23 @@ async function bodyJSON(request){
   try{const value=JSON.parse(raw);need(value&&typeof value==='object'&&!Array.isArray(value),'Ungültige Eingabe.');return value;}
   catch(error){if(error instanceof AppError)throw error;throw new AppError('Ungültige Eingabe.',400);}
 }
-function publicSettings(row){return {providers:assistantProviderChoices(),provider:row?.provider||'openai',baseUrl:row?.provider==='compatible'?row.base_url:'',configured:Boolean(row?.api_key),model:row?.model||'gpt-6-astra',fastModel:row?.fast_model??'',visionModel:row?.vision_model??'',liveVoice:row?.live_voice??'',liveVoices:voiceOptions(row?.provider||'openai'),dataApproved:row?.data_approved===1,verifiedAt:row?.verified_at??null,lastError:row?.last_error??null,updatedAt:row?.updated_at??null};}
-export async function assistantCredentials(env,lane='default'){const row=await env.DB.prepare('SELECT * FROM assistant_settings WHERE id=1').first();need(row?.api_key,'KI-Verbindung ist noch nicht eingerichtet.',409);let apiKey;try{apiKey=await unprotect(env,row.api_key);}catch{throw new AppError('KI-Schlüssel kann nicht entschlüsselt werden. Bitte erneut geschützt speichern.',503);}need(apiKey,'KI-Schlüssel fehlt.',409);const target=providerTarget({provider:row.provider||'openai',baseUrl:row.provider==='compatible'?row.base_url:''},row);return {row,apiKey,config:{apiKey,model:(lane==='fast'?row.fast_model:lane==='vision'?row.vision_model:null)||row.model,provider:target.provider,base:target.base,mode:target.mode,voice:row.live_voice??null}};}
+function publicSettings(row,env){
+  const fixture=Boolean(env.ASSISTANT_ADAPTERS),provider=fixture&&row?.provider?row.provider:'gemini';
+  const configured=Boolean(row?.api_key&&(fixture||row.provider==='gemini'));
+  return {providers:fixture?assistantProviderChoices():[{id:'gemini',label:'Google Gemini',models:[GEMINI_FLASH]}],
+    provider,baseUrl:fixture&&provider==='compatible'?row.base_url:'',configured,model:fixture?row?.model??GEMINI_FLASH:GEMINI_FLASH,
+    fastModel:fixture?row?.fast_model??'':'',visionModel:fixture?row?.vision_model??'':'',
+    liveVoice:provider===row?.provider?row.live_voice??'':'',liveVoices:voiceOptions(provider),dataApproved:row?.data_approved===1,
+    verifiedAt:configured?row.verified_at:null,lastError:configured?row.last_error:null,updatedAt:row?.updated_at??null};
+}
+export async function assistantCredentials(env,lane='default'){const row=await env.DB.prepare('SELECT * FROM assistant_settings WHERE id=1').first();need(row?.api_key,'KI-Verbindung ist noch nicht eingerichtet.',409);need(row.provider==='gemini'||env.ASSISTANT_ADAPTERS,'Gemini-Schlüssel in KI & Mira hinterlegen.',409);let apiKey;try{apiKey=await unprotect(env,row.api_key);}catch{throw new AppError('KI-Schlüssel kann nicht entschlüsselt werden. Bitte erneut geschützt speichern.',503);}need(apiKey,'KI-Schlüssel fehlt.',409);const target=providerTarget({provider:row.provider||'openai',baseUrl:row.provider==='compatible'?row.base_url:''},row);return {row,apiKey,config:{apiKey,model:target.provider==='gemini'?GEMINI_FLASH:(lane==='fast'?row.fast_model:lane==='vision'?row.vision_model:null)||row.model,provider:target.provider,base:target.base,mode:target.mode,voice:row.live_voice??null}};}
 function suggestionView(row){return {id:row.id,kind:row.kind,sourceId:row.source_id,sourceHash:row.source_hash,synthetic:row.synthetic===1,providerResponseId:row.provider_response_id,model:row.model,result:JSON.parse(row.result_json),createdAt:row.created_at,actor:row.actor};}
 async function saveSettings(env,input){
-  const old=await env.DB.prepare('SELECT * FROM assistant_settings WHERE id=1').first(),model=text(input.model||old?.model||'gpt-6-astra',100),rawKey=text(input.apiKey,500),target=providerTarget(input,old);
+  const old=await env.DB.prepare('SELECT * FROM assistant_settings WHERE id=1').first();
+  if(!env.ASSISTANT_ADAPTERS)input={apiKey:input.apiKey,dataApproved:input.dataApproved,liveVoice:input.liveVoice,provider:'gemini',model:GEMINI_FLASH,fastModel:'',visionModel:''};
+  const model=text(input.model||old?.model||'gpt-6-astra',100),rawKey=text(input.apiKey,500),target=providerTarget(input,old);
   need(/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/.test(model),'Modellname ist ungültig.');
-  const apiKey=rawKey?await protect(env,rawKey):old?.api_key??'';need(apiKey,'KI-Schlüssel fehlt.',400);
+  const apiKey=rawKey?await protect(env,rawKey):(old?.provider===target.provider||env.ASSISTANT_ADAPTERS?old?.api_key??'':'');need(apiKey,'KI-Schlüssel fehlt.',400);
   const sameProvider=old?.provider===target.provider&&(old.base_url??'')===(target.stored??'');
   function routed(field,previous){
     if(input[field]===undefined)return sameProvider?previous??null:null;
@@ -144,7 +188,12 @@ export async function checkAssistant(env,{diagnostic=false}={}){
   try{
     const models=[...new Set([row.model,row.fast_model,row.vision_model].filter(Boolean))];
     if(env.ASSISTANT_ADAPTERS?.check)for(const model of models)await env.ASSISTANT_ADAPTERS.check({...config,model});
-    else{
+    else if(config.provider==='gemini'){
+      const result=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+GEMINI_FLASH,{
+        headers:{'x-goog-api-key':config.apiKey},redirect:'error',signal:AbortSignal.timeout(10000)});
+      need(result.ok,'Gemini-Verbindung fehlgeschlagen: HTTP '+result.status,502);
+      await result.body?.cancel();
+    }else{
       const paths=config.mode==='responses'?models.map(model=>'/models/'+encodeURIComponent(model)):['/models'];
       for(const path of paths){
         const result=await fetch(config.base+path,{headers:{Authorization:'Bearer '+config.apiKey},redirect:'manual',signal:AbortSignal.timeout(10000)});
@@ -217,7 +266,7 @@ async function analyze(env,input,synthetic){
 }
 export async function handleAssistant(env,request,isOwner){
   const url=new URL(request.url),path=url.pathname;if(path!==ROOT&&!path.startsWith(ROOT+'/'))return null;need(isOwner,'Nur für den Betreiber vorgesehen.',403);
-  if(request.method==='GET'&&path===ROOT){const source=text(url.searchParams.get('source'),100),synthetic=url.searchParams.get('test')==='true'?1:0,settings=await env.DB.prepare('SELECT * FROM assistant_settings WHERE id=1').first();const rows=source?(await env.DB.prepare('SELECT * FROM assistant_suggestions WHERE source_id=? AND synthetic=? ORDER BY created_at DESC LIMIT 20').bind(source,synthetic).all()).results:(await env.DB.prepare('SELECT * FROM assistant_suggestions WHERE synthetic=? ORDER BY created_at DESC LIMIT 50').bind(synthetic).all()).results;return response({settings:publicSettings(settings),suggestions:rows.map(suggestionView)});}
+  if(request.method==='GET'&&path===ROOT){const source=text(url.searchParams.get('source'),100),synthetic=url.searchParams.get('test')==='true'?1:0,settings=await env.DB.prepare('SELECT * FROM assistant_settings WHERE id=1').first();const rows=source?(await env.DB.prepare('SELECT * FROM assistant_suggestions WHERE source_id=? AND synthetic=? ORDER BY created_at DESC LIMIT 20').bind(source,synthetic).all()).results:(await env.DB.prepare('SELECT * FROM assistant_suggestions WHERE synthetic=? ORDER BY created_at DESC LIMIT 50').bind(synthetic).all()).results;return response({settings:publicSettings(settings,env),suggestions:rows.map(suggestionView)});}
   if(request.method==='POST'&&path===ROOT+'/settings')return response(await saveSettings(env,await bodyJSON(request)));
   if(request.method==='POST'&&path===ROOT+'/check'){await bodyJSON(request);return response(await checkAssistant(env));}
   if(request.method==='POST'&&path===ROOT+'/rewrite')return response(await rewriteText(env,await bodyJSON(request),url.searchParams.get('test')==='true'));

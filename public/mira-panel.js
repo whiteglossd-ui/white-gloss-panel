@@ -696,7 +696,7 @@ ${state.channel==='email'&&openMailDraft?'<button type="button" class="smallbtn"
   return {open,close};
 }
 
-// Einstellungen: Mistral-Schlüssel für die Spracherkennung.
+// Einstellungen für die getrennte Freigabe von Kundensprachnotizen.
 export async function mountVoiceSettings(root,{fetchImpl=globalThis.fetch.bind(globalThis)}={}){
   if(!root||root.dataset.kiReady)return;
   root.dataset.kiReady='true';
@@ -704,21 +704,18 @@ export async function mountVoiceSettings(root,{fetchImpl=globalThis.fetch.bind(g
   let voice;try{voice=(await call('')).voice;}catch(error){root.innerHTML=`<section class="card formsection sectiongap"><h2>KI-Assistent · Spracherkennung</h2><p class="error">${esc(error.message)}</p></section>`;return;}
   const render=()=>{
     root.innerHTML=`<section class="card formsection sectiongap ki-voice-settings"><h2>KI-Assistent · Spracherkennung</h2>
-<p>Diktate werden über das freigegebene Mistral Voxtral oder die Spracherkennung deines Browsers transkribiert.</p>
+<p>Spracherkennung verwendet den oben hinterlegten Gemini-Schlüssel.</p>
 <p class="hint">Status: ${voice.ready?'bereit':voice.configured?(voice.verifiedAt?'Freigabe fehlt':'noch nicht geprüft'):'nicht eingerichtet'}${voice.lastError?' · '+esc(voice.lastError):''}</p>
 <p class="hint">Mira nutzt die eingestellte KI-Stimme. Beim Live-Gespräch erhält der angezeigte Anbieter dein Mikrofon. Du kannst Mira jederzeit unterbrechen. Panel-Antworten werden nur nach gesonderter Freigabe im laufenden Gespräch zur Sprachausgabe übertragen.</p>
 <form data-voice-form>
-<label>Mistral-Schlüssel<input name="apiKey" type="password" autocomplete="off" placeholder="${voice.configured?'gespeichert · nur zum Ändern eintragen':'Schlüssel aus console.mistral.ai'}"></label>
-<label>Modell<input name="model" value="${esc(voice.model)}" maxlength="100" autocomplete="off"></label>
-<label class="check"><input type="checkbox" name="dataApproved" ${voice.dataApproved?'checked':''}> Eigene Befehle und Chat-Diktate mit Mistral transkribieren.</label>
-<label class="check"><input type="checkbox" name="chatApproved" ${voice.chatApproved?'checked':''}> Ausgewählte WhatsApp-Sprachnotizen von Kunden mit Mistral transkribieren.</label>
+<label class="check"><input type="checkbox" name="chatApproved" ${voice.chatApproved?'checked':''}> Ausgewählte WhatsApp-Sprachnotizen von Kunden mit Gemini transkribieren.</label>
 <label class="check"><input type="checkbox" name="autoChatApproved" ${voice.autoChatApproved?'checked':''}> Neue WhatsApp-Sprachnotizen zusätzlich im Hintergrund transkribieren.</label>
-<div class="actions"><button class="primary" type="submit">Speichern</button> <button class="smallbtn" type="button" data-voice-check ${voice.configured?'':'disabled'}>Verbindung prüfen</button></div>
+<div class="actions"><button class="primary" type="submit">Speichern</button></div>
 <p class="hint" data-voice-status role="status" aria-live="polite"></p>
 </form></section>`;
     const form=root.querySelector('[data-voice-form]'),status=root.querySelector('[data-voice-status]');
-    form.addEventListener('submit',async event=>{event.preventDefault();status.textContent='Wird gespeichert …';try{const result=await call('/voice-settings',{apiKey:form.elements.apiKey.value,model:form.elements.model.value,dataApproved:form.elements.dataApproved.checked,chatApproved:form.elements.chatApproved.checked,autoChatApproved:form.elements.autoChatApproved.checked});voice=result.voice;render();root.querySelector('[data-voice-status]').textContent=result.message;}catch(error){status.textContent=error.message;}});
-    root.querySelector('[data-voice-check]').addEventListener('click',async()=>{status.textContent='Wird geprüft …';try{const result=await call('/voice-check',{});voice=result.voice;render();root.querySelector('[data-voice-status]').textContent=result.message;}catch(error){status.textContent=error.message;try{voice=(await call('')).voice;}catch{/* Status bleibt */}}});
+    form.addEventListener('submit',async event=>{event.preventDefault();status.textContent='Wird gespeichert …';try{const result=await call('/voice-settings',{chatApproved:form.elements.chatApproved.checked,autoChatApproved:form.elements.autoChatApproved.checked});voice=result.voice;render();root.querySelector('[data-voice-status]').textContent=result.message;}catch(error){status.textContent=error.message;}});
+
   };
   render();
 }

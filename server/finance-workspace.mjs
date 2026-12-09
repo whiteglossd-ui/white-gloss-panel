@@ -1,7 +1,8 @@
 import {need} from '../src/domain.mjs';
 import {inputFor} from './password-auth.mjs';
 import {qontoAccess,qontoJSON} from './qonto.mjs';
-import {listBankTransactions} from './bank-accounting.mjs';
+import {listBankTransactions,bankReview} from './bank-accounting.mjs';
+import {reviewPendingReceipts} from './receipt-ai.mjs';
 import {triageReceipts} from './finance-triage.mjs';
 
 const reply=value=>Response.json(value,{headers:{'Cache-Control':'no-store'}});
@@ -85,9 +86,9 @@ async function radar(env){
     AND COALESCE(json_extract(r.raw_json,'$.attachment_required'),1)!=0
     AND MAX(COALESCE(json_array_length(r.raw_json,'$.attachment_ids'),0),COALESCE(json_array_length(r.raw_json,'$.attachments'),0))=0
     AND COALESCE((SELECT action FROM accounting_bank_events WHERE bank_revision_id=r.revision_id AND action IN ('RECEIPT_NOT_REQUIRED','RECEIPT_REQUIRED') ORDER BY id DESC LIMIT 1),'')!='RECEIPT_NOT_REQUIRED'`).bind(ledger.id,ledger.ibans).first();
-  const alerts=(await env.DB.prepare(`SELECT r.revision_id id,r.label,r.provider_updated_at at FROM accounting_bank_revisions r
-    WHERE ${scoped} AND r.status='declined' AND julianday(r.provider_updated_at)>=julianday('now','-1 day')
-    ORDER BY r.provider_updated_at DESC LIMIT 8`).bind(ledger.id,ledger.ibans).all()).results;
+  const alerts=(await env.DB.prepare(`SELECT r.revision_id id,r.label,r.provider_updated_at at,r.amount_minor amount,r.currency FROM accounting_bank_revisions r
+    WHERE ${scoped} AND NOT EXISTS(SELECT 1 FROM accounting_bank_events e WHERE e.bank_revision_id=r.revision_id AND e.action='DECLINE_REVIEWED') AND r.status='declined' AND julianday(r.provider_updated_at)>=julianday('now','-1 day')
+    ORDER BY r.provider_updated_at DESC LIMIT 100`).bind(ledger.id,ledger.ibans).all()).results;
   return {review:review?.n??0,missing:missing?.n??0,alerts};
 }
 async function receiptDecision(env,input){
@@ -104,16 +105,47 @@ export async function handleFinanceWorkspace(env,request,isOwner){
   need(isOwner,'Nur für den Betreiber vorgesehen.',403);
   const url=new URL(request.url),path=url.pathname.slice('/api/finance/'.length);
   if(request.method==='GET'){
+    if(path==='receipt-status'){
+      const assistant=await env.DB.prepare("SELECT provider,verified_at,data_approved FROM assistant_settings WHERE id=1").first();
+      const last=await env.DB.prepare("SELECT MAX(attempted_at) at FROM accounting_ai_reviews WHERE status IN ('READY','REVIEW')").first();
+      const mail=await env.DB.prepare(`SELECT COUNT(*) n FROM mailbox_accounts a LEFT JOIN mailbox_automation_policy p ON p.account_id=a.id
+        WHERE a.sync_approved=1 AND a.imap_verified_at IS NOT NULL AND COALESCE(p.receipt_scan,1)=1 AND COALESCE(p.private_mode,0)=0`).first();
+      return reply({active:assistant?.provider==='gemini'&&assistant?.data_approved===1&&Boolean(assistant.verified_at),mailboxes:mail.n,lastRun:last.at});
+    }
     if(path==='radar')return reply(url.searchParams.get('test')==='true'?{review:0,missing:0,alerts:[]}:await radar(env));
     if(path==='ledger')return reply(url.searchParams.get('test')==='true'?{items:[]}:await listLedger(env));
     if(path==='overview')return reply(url.searchParams.get('test')==='true'?{month:period(),trend:[],autoLinked:0}:await overview(env));
   }
   if(request.method==='POST'){
     const input=await inputFor(env,request),scope=Number(url.searchParams.get('test')==='true');
+    if(path==='alerts/review'&&!scope){
+      need(Array.isArray(input.ids)&&input.ids.length>0&&input.ids.length<=100&&input.ids.every(id=>Number.isSafeInteger(id)&&id>0),'Warnungen ungültig.');
+      const ledger=await configuredLedger(env);
+      await env.DB.prepare(`INSERT INTO accounting_bank_events(bank_revision_id,at,actor,action,payload)
+        SELECT r.revision_id,?,'owner','DECLINE_REVIEWED','{}' FROM accounting_bank_revisions r
+        WHERE r.organization_id=? AND r.account_iban IN (SELECT value FROM json_each(?))
+        AND r.status='declined' AND r.revision_id IN (SELECT value FROM json_each(?))
+        AND NOT EXISTS(SELECT 1 FROM accounting_bank_events e WHERE e.bank_revision_id=r.revision_id AND e.action='DECLINE_REVIEWED')`)
+        .bind(new Date().toISOString(),ledger.id,ledger.ibans,JSON.stringify(input.ids)).run();
+      return reply({ok:true});
+    }
+    if(path==='receipt-check'&&!scope){
+      need(/^[a-f0-9-]{36}$/i.test(input.documentId??''),'Beleg nicht gefunden.');
+      const result=await reviewPendingReceipts(env,{documentId:input.documentId,limit:1});
+      const row=await env.DB.prepare(`SELECT a.status,a.result_json,a.attempted_at FROM accounting_ai_reviews a JOIN accounting_documents d ON d.id=a.document_id
+        WHERE d.id=? AND d.synthetic=0`).bind(input.documentId).first();
+      need(row,'Beleg ist nicht zur KI-Prüfung freigegeben.',409);
+      const review={status:row.status,...JSON.parse(row.result_json)};
+      need(!result.failed,review.warnings?.[0]??'Prüfung fehlgeschlagen.',422);
+      const matches=(await bankReview(env)).filter(item=>item.documents.length===1&&item.documents[0].id===input.documentId);
+      return reply({review,matches,checkedAt:row.attempted_at});
+    }
     if(path==='triage'){
       need(input.documentId===undefined||/^[a-f0-9-]{36}$/i.test(input.documentId),'Beleg nicht gefunden.');
       need(input.ignore!==true||Boolean(input.documentId),'Bitte den Beleg zum Ignorieren auswählen.');
-      return reply(await triageReceipts(env,{scope,documentId:input.documentId,ignore:input.ignore===true,limit:30}));
+      const triage=await triageReceipts(env,{scope,documentId:input.documentId,ignore:input.ignore===true,authorityConfirmed:input.authorityConfirmed===true,limit:30});
+      if(!scope&&!input.documentId)await reviewPendingReceipts(env,{limit:4});
+      return reply(triage);
     }
     if(path==='receipt-decision'&&!scope)return reply(await receiptDecision(env,input));
   }
