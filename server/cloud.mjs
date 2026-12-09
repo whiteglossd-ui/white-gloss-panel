@@ -28,8 +28,9 @@ const system = new Map(SYSTEM_FOLDERS.map(folder => [folder.id, folder]));
 const invoice = "(d.kind='Rechnung' OR COALESCE(a.category,'')='Rechnung')";
 // Which catalog documents appear automatically in which fixed area.
 const AUTO = {
+  behoerdenpost:"a.category='Behördenpost' AND a.status='assigned'",
   rechnungen:invoice,
-  belege:`(d.source='accounting' OR d.kind='Zahlungsbeleg' OR COALESCE(a.category,'') IN ('Quittung','Zahlungsbeleg')) AND NOT ${invoice}`,
+  belege:`(d.source='accounting' OR d.kind='Zahlungsbeleg' OR COALESCE(a.category,'') IN ('Quittung','Zahlungsbeleg')) AND COALESCE(a.category,'')!='Behördenpost' AND NOT ${invoice}`,
   fotos:"d.kind='Foto' AND d.source IN ('order','business')",
   auftragsbestaetigungen:"d.source='order' AND d.kind='Auftragsbestätigung'",
   annahmeprotokolle:"d.source='order' AND d.kind='Annahmeprotokoll'",
@@ -592,7 +593,8 @@ export async function cloudBackground(env, at = Date.now()) {
   for (const doc of eligible) {
     if (indexed >= 10) break;
     // Photos: only receipts and invoices (Belege/Rechnungen). Car photos have no text worth reading.
-    const image = OCR_TYPES.has(doc.mime) && ['belege', 'rechnungen'].includes(autoFolderOf(doc));
+    const image = OCR_TYPES.has(doc.mime) && (['belege', 'rechnungen'].includes(autoFolderOf(doc)) ||
+      ['mail','whatsapp','accounting'].includes(doc.source));
     if ((doc.mime !== 'application/pdf' && !image) || !doc.storageKey || !doc.sha256) continue;
     // Unreadable files get three tries per version, then stay name-only and stop blocking the queue.
     if (doc.indexed_sha === doc.sha256 && (doc.indexed_status !== 'failed' || doc.indexed_attempts >= 3)) continue;
@@ -676,4 +678,44 @@ export async function handleCloud(env, request, isOwner) {
     return servePrivateFile(env.BUCKET, request, row, inline ? 'inline' : 'attachment');
   }
   throw new AppError('Unbekannte Cloud-Anfrage.', 404);
+}
+
+export async function miraCloudFile(env,input,synthetic){
+  const {priorMiraObject,miraObjectLog}=await import('./ai/object-audit.mjs');
+  const tool='cloud.file.organize',id=input.fileId;
+  if(await priorMiraObject(env,input.requestId,tool,id,synthetic,input))return {ok:true,actionId:input.requestId,alreadyApplied:true};
+  const row=await env.DB.prepare('SELECT name,folder_id,updated_at FROM cloud_files WHERE id=? AND synthetic=? AND deleted_at IS NULL').bind(id,Number(synthetic)).first();
+  need(row,'Datei nicht gefunden.',404);
+  const place=input.folderId??row.folder_id;
+  await requirePlace(env,place,Number(synthetic));
+  const name=await freeFileName(env,Number(synthetic),place,input.name===undefined?row.name:cleanName(input.name),id);
+  const at=new Date(Math.max(Date.now(),Date.parse(row.updated_at)+1)).toISOString();
+  const next={name,folder_id:place,updated_at:at};
+  const [changed]=await env.DB.batch([
+    env.DB.prepare(`UPDATE cloud_files SET name=?,folder_id=?,updated_at=? WHERE id=? AND synthetic=? AND deleted_at IS NULL AND updated_at=?
+      AND NOT EXISTS(SELECT 1 FROM cloud_files WHERE synthetic=? AND folder_id=? AND name=? AND id<>? AND deleted_at IS NULL)`)
+      .bind(name,place,at,id,Number(synthetic),row.updated_at,Number(synthetic),place,name,id),
+    miraObjectLog(env,tool,id,synthetic,input,row,next,at),
+    env.DB.prepare("UPDATE cloud_search SET name=? WHERE doc_key=? AND EXISTS(SELECT 1 FROM mira_object_actions WHERE id=?)").bind(name,'cloud:'+id,input.requestId)
+  ]);
+  need(changed.meta.changes>0,'Die Datei oder der Zielname wurde inzwischen geändert.',409);
+  return {ok:true,actionId:input.requestId,name};
+}
+
+export async function undoMiraCloudFile(env,entry){
+  const {miraObjectUndone}=await import('./ai/object-audit.mjs');
+  const before=JSON.parse(entry.before_state),after=JSON.parse(entry.after_state),at=now();
+  await requirePlace(env,before.folder_id,entry.synthetic);
+  const [changed]=await env.DB.batch([
+    env.DB.prepare(`UPDATE cloud_files SET name=?,folder_id=?,updated_at=? WHERE id=? AND synthetic=? AND deleted_at IS NULL
+      AND updated_at=? AND name=? AND folder_id=?
+      AND NOT EXISTS(SELECT 1 FROM cloud_files WHERE synthetic=? AND folder_id=? AND name=? AND id<>? AND deleted_at IS NULL)`)
+      .bind(before.name,before.folder_id,at,entry.target,entry.synthetic,after.updated_at,after.name,after.folder_id,
+        entry.synthetic,before.folder_id,before.name,entry.target),
+    miraObjectUndone(env,entry.id,at),
+    env.DB.prepare("UPDATE cloud_search SET name=? WHERE doc_key=? AND EXISTS(SELECT 1 FROM mira_object_actions WHERE id=? AND undone_at=?)")
+      .bind(before.name,'cloud:'+entry.target,entry.id,at)
+  ]);
+  need(changed.meta.changes>0,'Datei oder ursprünglicher Ordner wurden zwischenzeitlich geändert.',409);
+  return {ok:true};
 }

@@ -1,4 +1,5 @@
-// Abrechnung mit Qonto: Rechnung (Zahlungsziel 7 Tage) oder Quittung für bereits bezahlte Aufträge.
+// Abrechnung mit Qonto: Rechnung oder Quittung für bereits bezahlte Aufträge.
+import {invoiceLineGross,invoiceTaxBreakdown,invoiceDiscountLines,mainInvoicePaid} from "./order-billing.mjs";
 import { packages, vehicleClasses, extras, extraIncluded } from "./catalog.mjs";
 const invoiceEsc = (value) =>
   String(value ?? "").replace(
@@ -48,12 +49,12 @@ const deliveryStates = {
 export const invoiceStatusLabel = (status) =>
   Object.hasOwn(statusLabels, status) ? statusLabels[status] : "Unbekannter Status";
 
-export function invoiceLines(order) {
+export function invoiceLines(order, fallbackRate = order.invoiceDraft?.lines?.find(line=>line.vatBasisPoints!=null)?.vatBasisPoints??1900) {
   const discountCents = order.invoiceDraft?.discountCents ?? order.offer?.discountCents ?? 0,
     serviceLines = order.invoiceDraft ? order.invoiceDraft.lines : order.offer?.lines?.length
       ? order.offer.lines
       : [{ title: "Fahrzeugaufbereitung", description: order.offer?.services ?? "", amountCents: (order.offer?.totalCents ?? 0) + discountCents }],
-    lines = [...serviceLines, ...(discountCents ? [{ title: "Rabatt", description: "Nach Vereinbarung", amountCents: -discountCents, kind: "discount" }] : [])];
+    lines = [...serviceLines, ...invoiceDiscountLines(serviceLines,discountCents,fallbackRate)];
   if (
     !serviceLines.length ||
     serviceLines.some((line) => !Number.isSafeInteger(line.amountCents) || line.amountCents < 0) ||
@@ -64,15 +65,10 @@ export function invoiceLines(order) {
   return lines;
 }
 export function invoiceTotals(order, vatBasisPoints) {
-  invoiceLines(order);
-  if (![0, 700, 1900].includes(vatBasisPoints)) throw Error("Bitte den Umsatzsteuersatz auswählen.");
-  const grossCents = order.invoiceDraft?.totalCents ?? order.offer.totalCents,
-    denominator = BigInt(10000 + vatBasisPoints);
-  const taxCents = Number((BigInt(grossCents) * BigInt(vatBasisPoints) + denominator / 2n) / denominator);
-  return { grossCents, netCents: grossCents - taxCents, taxCents };
+  const lines=invoiceLines(order,vatBasisPoints).filter(line=>line.kind!=="discount");
+  const totals=invoiceTaxBreakdown(lines,order.invoiceDraft?.discountCents??order.offer?.discountCents??0,vatBasisPoints);
+  return {grossCents:totals.totalCents,netCents:totals.netCents,taxCents:totals.taxCents};
 }
-const paidCents = (order) =>
-  (order.payments ?? []).filter((payment) => !payment.cancelledAt).reduce((sum, payment) => sum + payment.amountCents, 0);
 const addressLines = (address = {}) =>
   [address.street_address, [address.zip_code, address.city].filter(Boolean).join(" "), address.country_code].filter(
     Boolean,
@@ -84,15 +80,24 @@ export function invoiceDraftSummaryHTML(order) {
   const draft = order.invoiceDraft;
   return `<div class="sectiontitle">Rechnungsentwurf vor Versand</div>${draft ? `<p>Leistungen: ${invoiceMoney(draft.subtotalCents ?? draft.totalCents + (draft.discountCents ?? 0))} · Rabatt: ${invoiceMoney(draft.discountCents ?? 0)} · Rechnungsbetrag: <strong>${invoiceMoney(draft.totalCents)}</strong> · Angebot: ${invoiceMoney(order.offer?.totalCents ?? 0)}</p><p class="hint">Änderungsgrund: ${invoiceEsc(draft.reason)}</p>` : '<p class="hint">Bei unerwarteter Mehrarbeit kannst du Positionen, Rabatt und Beträge vor dem Ausstellen bearbeiten. Das unterschriebene Angebot bleibt erhalten.</p>'}<button data-click="invoiceDraft">${draft ? "Rechnungsentwurf bearbeiten" : "Rechnungspositionen bearbeiten"}</button>`;
 }
+const draftEuros=cents=>Number.isSafeInteger(cents)?(cents/100).toFixed(2).replace(".",","):"";
 function draftLineHTML(line = {}) {
-  return `<fieldset class="catalog-options" data-invoice-draft-line><legend>Rechnungsposition</legend><label>Leistung<input data-draft-title value="${invoiceEsc(line.title ?? "")}" maxlength="180" required></label><label>Beschreibung<textarea data-draft-description maxlength="2000">${invoiceEsc(line.description ?? "")}</textarea></label><label>Bruttobetrag in €<input data-draft-amount inputmode="decimal" value="${Number.isSafeInteger(line.amountCents) ? (line.amountCents / 100).toFixed(2).replace(".", ",") : ""}" required></label><button type="button" data-invoice-remove>Position entfernen</button></fieldset>`;
+  const quantity=(line.quantityMilli??1000)/1000;
+  return `<fieldset class="catalog-options" data-invoice-draft-line><legend>Rechnungsposition</legend><label>Leistung<input data-draft-title value="${invoiceEsc(line.title??"")}" maxlength="180" required></label><label>Beschreibung<textarea data-draft-description maxlength="2000">${invoiceEsc(line.description??"")}</textarea></label>
+    <div class="grid2"><label>Menge<input data-draft-quantity inputmode="decimal" value="${String(quantity).replace(".",",")}" required></label>
+    <label>Einzelpreis brutto in €<input data-draft-amount inputmode="decimal" value="${draftEuros(line.unitGrossCents??line.amountCents)}" required></label>
+    <label>Positionsrabatt (−) oder Aufschlag (+) in €<input data-draft-adjustment inputmode="decimal" value="${draftEuros(line.adjustmentCents??0)}"></label>
+    <label>MwSt-Satz<select data-draft-vat><option value="">Allgemeiner Rechnungssatz</option>${Object.entries(VAT).reverse().map(([rate,label])=>`<option value="${rate}" ${String(line.vatBasisPoints)===rate?"selected":""}>${invoiceEsc(label)}</option>`).join("")}</select></label></div>
+    <div class="actions"><button type="button" data-invoice-move="up">Nach oben</button><button type="button" data-invoice-move="down">Nach unten</button><button type="button" data-invoice-remove>Position entfernen</button></div></fieldset>`;
 }
-export function invoiceDraftForm(order) {
-  if (order.invoice && order.invoice.status !== "canceled") throw Error("Die Rechnung ist bereits ausgestellt und bleibt unverändert.");
-  const discountCents = order.invoiceDraft?.discountCents ?? order.offer?.discountCents ?? 0,
+const draftPaymentOptions=(current="Überweisung")=>["Überweisung","Bar","Karte","PayPal"].map(method=>`<option ${current===method?"selected":""}>${method}</option>`).join("");
+export function invoiceDraftForm(order,{supplement=false}={}) {
+  if (!supplement&&order.invoice && order.invoice.status !== "canceled") throw Error("Die Rechnung ist bereits ausgestellt und bleibt unverändert.");
+  const terms=order.invoiceDraft?.terms??{},
+    discountCents = order.invoiceDraft?.discountCents ?? order.offer?.discountCents ?? 0,
     classId = order.source?.classId ?? order.source?.catalogQuote?.classId ?? "kompakt",
     packageId = order.offer?.lines?.find(line => line.kind === "package")?.catalogId ?? order.source?.packageId ?? order.source?.catalogQuote?.packageId ?? "";
-  return `<p>${invoiceEsc(order.wg)} · ${invoiceEsc(order.source?.name)} · Angebot ${invoiceMoney(order.offer?.totalCents ?? 0)} brutto</p><p class="hint">Hier bearbeitest du ausschließlich den Rechnungsentwurf. Beschreibe Mehrarbeit, Rabatt und die dazu vereinbarte Preisänderung. Das gespeicherte Angebot und seine Unterschrift bleiben unverändert. Erst nach der anschließenden Rechnungsprüfung wird die Rechnung ausgestellt.</p><form id="invoiceDraftform" data-class-id="${invoiceEsc(classId)}" data-package-id="${invoiceEsc(packageId)}"><div data-invoice-draft-lines>${invoiceLines(order).filter(line=>line.kind!=="discount").map(draftLineHTML).join("")}</div><div class="sectiontitle">Leistung ergänzen</div><div class="grid2"><label>Katalogleistung<select data-invoice-catalog><option value="">Leistung auswählen …</option><optgroup label="Pakete">${packages.map(item=>`<option value="package:${item.id}">${invoiceEsc(item.name)}</option>`).join("")}</optgroup><optgroup label="Zusatzleistungen">${extras.filter(item=>item.requestable).map(item=>`<option value="extra:${item.id}">${invoiceEsc(item.name)}</option>`).join("")}</optgroup></select></label><div class="actions"><button type="button" data-invoice-add-catalog>Auswahl hinzufügen</button></div></div><div class="actions"><button type="button" data-invoice-add>Eigene Position mit Preis hinzufügen</button><button type="button" data-invoice-add-pickup>Abholung & Rückgabe ergänzen</button></div><label>Rabatt in €<input name="discount" inputmode="decimal" value="${(discountCents/100).toFixed(2).replace(".",",")}" required></label><label>Grund der Änderung / Vereinbarung mit dem Kunden<textarea name="reason" maxlength="2000" required>${invoiceEsc(order.invoiceDraft?.reason ?? "")}</textarea></label><p data-invoice-draft-total aria-live="polite"></p><button type="submit" class="primary">Entwurf speichern</button><div id="modal-error" class="error"></div></form>`;
+  return `<p>${invoiceEsc(order.wg)} · ${invoiceEsc(order.source?.name)} · Angebot ${invoiceMoney(order.offer?.totalCents ?? 0)} brutto</p><p class="hint">${supplement?"Nur neue, vereinbarte Zusatzleistungen aufnehmen. Die Ausgangsrechnung bleibt unverändert.":"Hier bearbeitest du ausschließlich den Rechnungsentwurf."} Beschreibe Mehrarbeit, Rabatt und die dazu vereinbarte Preisänderung. Das gespeicherte Angebot und seine Unterschrift bleiben unverändert. Erst nach der anschließenden Rechnungsprüfung wird die Rechnung ausgestellt.</p><form id="invoiceDraftform" data-saved-terms="${Boolean(order.invoiceDraft?.terms)}" data-class-id="${invoiceEsc(classId)}" data-package-id="${invoiceEsc(packageId)}"><div data-invoice-draft-lines>${(supplement?order.invoiceDraft?.lines??[]:invoiceLines(order).filter(line=>line.kind!=="discount")).map(draftLineHTML).join("")}</div><div class="sectiontitle">Leistung ergänzen</div><div class="grid2"><label>Katalogleistung<select data-invoice-catalog><option value="">Leistung auswählen …</option><optgroup label="Pakete">${packages.map(item=>`<option value="package:${item.id}">${invoiceEsc(item.name)}</option>`).join("")}</optgroup><optgroup label="Zusatzleistungen">${extras.filter(item=>item.requestable).map(item=>`<option value="extra:${item.id}">${invoiceEsc(item.name)}</option>`).join("")}</optgroup></select></label><div class="actions"><button type="button" data-invoice-add-catalog>Auswahl hinzufügen</button></div></div><div class="actions"><button type="button" data-invoice-add>Eigene Position mit Preis hinzufügen</button><button type="button" data-invoice-add-pickup>Abholung & Rückgabe ergänzen</button></div><label>Rabatt in €<input name="discount" inputmode="decimal" value="${(discountCents/100).toFixed(2).replace(".",",")}" required></label><div class="grid2"><label>Zahlungsziel in Tagen<input name="paymentTermDays" type="number" min="0" max="90" value="${terms.paymentTermDays??PAYMENT_TERM_DAYS}" required></label><label>Vereinbarte Zahlungsart<select name="draftPaymentMethod">${draftPaymentOptions(terms.paymentMethod)}</select></label></div><label>Rechnungshinweis<textarea name="invoiceNote" maxlength="240">${invoiceEsc(terms.note??"")}</textarea></label><label>Grund der Änderung / Vereinbarung mit dem Kunden<textarea name="reason" maxlength="2000" required>${invoiceEsc(order.invoiceDraft?.reason ?? "")}</textarea></label><p data-invoice-draft-total aria-live="polite"></p><button type="submit" class="primary">${supplement?"Nachtrag prüfen":"Entwurf speichern"}</button><div id="modal-error" class="error"></div></form>`;
 }
 function parseDraftAmount(value) {
   const raw = String(value ?? "").trim();
@@ -102,39 +107,60 @@ function parseDraftAmount(value) {
   if (!Number.isSafeInteger(amount) || amount > 100000000) throw Error("Der Betrag darf 1.000.000 € nicht überschreiten.");
   return amount;
 }
+function draftAmountAndTax(row){
+  const unitGrossCents=parseDraftAmount(row.querySelector("[data-draft-amount]").value);
+  const rawQty=row.querySelector("[data-draft-quantity]").value.trim().replace(",",".");
+  if(!/^\d{1,4}(?:\.\d{1,3})?$/.test(rawQty))throw Error("Bitte die Menge mit höchstens drei Nachkommastellen angeben.");
+  const [whole,fraction=""]=rawQty.split("."),quantityMilli=Number(whole)*1000+Number(fraction.padEnd(3,"0"));
+  const adjustment=row.querySelector("[data-draft-adjustment]").value.trim();
+  const adjustmentCents=(adjustment.startsWith("-")?-1:1)*parseDraftAmount(adjustment.replace(/^[+-]/,"")||"0");
+  const rawRate=row.querySelector("[data-draft-vat]").value,vatBasisPoints=rawRate===""?undefined:Number(rawRate);
+  const amountCents=invoiceLineGross({quantityMilli,unitGrossCents,adjustmentCents});
+  return {amountCents,...(quantityMilli!==1000||adjustmentCents?{quantityMilli,unitGrossCents,adjustmentCents}:{}),
+    ...(vatBasisPoints!==undefined?{vatBasisPoints}:{})};
+}
+const draftRate=lines=>lines.find(line=>line.vatBasisPoints!=null)?.vatBasisPoints??1900;
 export function invoiceDraftInput(form) {
   const rows = [...form.querySelectorAll("[data-invoice-draft-line]")];
   if (!rows.length || rows.length > 100) throw Error("Bitte 1 bis 100 Rechnungspositionen angeben.");
   const lines = rows.map((row) => {
     const title = row.querySelector("[data-draft-title]").value.trim(),
-      description = row.querySelector("[data-draft-description]").value.trim(),
-      amountCents = parseDraftAmount(row.querySelector("[data-draft-amount]").value);
+      description = row.querySelector("[data-draft-description]").value.trim();
     if (!title || title.length > 180) throw Error("Bitte für jede Position einen Titel angeben (höchstens 180 Zeichen).");
     if (description.length > 2000) throw Error("Die Positionsbeschreibung darf höchstens 2000 Zeichen haben.");
-    return { title, description, amountCents };
+    return {title,description,...draftAmountAndTax(row)};
   });
-  const reason = form.elements.reason.value.trim();
-  if (!reason || reason.length > 2000) throw Error("Bitte den Grund und die Vereinbarung zur Rechnungsänderung angeben.");
-  const subtotalCents = lines.reduce((sum, line) => sum + line.amountCents, 0),
-    discountCents = parseDraftAmount(form.elements.discount.value),
-    totalCents = subtotalCents - discountCents;
-  if (discountCents > subtotalCents) throw Error("Der Rabatt darf die Leistungssumme nicht überschreiten.");
-  if (!totalCents || totalCents > 100000000) throw Error("Der Rechnungsbetrag muss positiv sein und darf 1.000.000 € nicht überschreiten.");
-  return { lines, discountCents, totalCents, reason };
+  const reason=form.elements.reason.value.trim();
+  if(!reason||reason.length>2000)throw Error("Bitte den Grund und die Vereinbarung zur Rechnungsänderung angeben.");
+  const discountCents=parseDraftAmount(form.elements.discount.value);
+  const {totalCents}=invoiceTaxBreakdown(lines,discountCents,draftRate(lines));
+  const rawDays=form.elements.paymentTermDays.value;
+  if(!/^\d{1,2}$/.test(rawDays)||Number(rawDays)>90)throw Error("Zahlungsziel muss zwischen 0 und 90 Tagen liegen.");
+  const paymentTermDays=Number(rawDays),paymentMethod=form.elements.draftPaymentMethod.value,note=form.elements.invoiceNote.value.trim();
+  if(!["Überweisung","PayPal","Bar","Karte"].includes(paymentMethod)||note.length>240)throw Error("Zahlungsangabe oder Rechnungshinweis ungültig.");
+  const terms={paymentTermDays,paymentMethod,note};
+  return {lines,discountCents,totalCents,reason,...(form.dataset.savedTerms==="true"||paymentTermDays!==PAYMENT_TERM_DAYS||paymentMethod!=="Überweisung"||note?{terms}:{})};
 }
 export function mountInvoiceDraftForm(form) {
   if (!form) return;
   const update = () => {
     const total = form.querySelector("[data-invoice-draft-total]");
     try {
-      const subtotal = [...form.querySelectorAll("[data-draft-amount]")].reduce((amount, field) => amount + parseDraftAmount(field.value), 0),
-        discount = parseDraftAmount(form.elements.discount.value);
-      if (discount > subtotal) throw Error("Der Rabatt darf die Leistungssumme nicht überschreiten.");
-      total.textContent = "Leistungen: " + invoiceMoney(subtotal) + " · Rabatt: −" + invoiceMoney(discount) + " · Rechnungsbetrag: " + invoiceMoney(subtotal-discount) + " brutto";
+      const lines=[...form.querySelectorAll("[data-invoice-draft-line]")].map(draftAmountAndTax),
+        discount=parseDraftAmount(form.elements.discount.value);
+      const totals=invoiceTaxBreakdown(lines,discount,draftRate(lines));
+      total.textContent="Leistungen: "+invoiceMoney(totals.subtotalCents)+" · Rabatt: −"+invoiceMoney(discount)+
+        " · Netto: "+invoiceMoney(totals.netCents)+" · MwSt: "+invoiceMoney(totals.taxCents)+" · Rechnungsbetrag: "+invoiceMoney(totals.totalCents)+" brutto";
     } catch (error) { total.textContent = error.message; }
   };
   form.addEventListener("click", (event) => {
     const target = event.target.closest("button");
+    if(target?.dataset.invoiceMove){
+      const row=target.closest("[data-invoice-draft-line]"),before=target.dataset.invoiceMove==="up";
+      const sibling=before?row.previousElementSibling:row.nextElementSibling;
+      if(sibling){if(before)sibling.before(row);else sibling.after(row);target.focus();update();}
+      return;
+    }
     if (target?.hasAttribute("data-invoice-add-catalog")) {
       const [kind, id] = form.querySelector("[data-invoice-catalog]").value.split(":");
       if (!["package", "extra"].includes(kind) || !id) { form.querySelector("#modal-error").textContent = "Bitte zuerst eine Katalogleistung auswählen."; return; }
@@ -168,6 +194,7 @@ export function mountInvoiceDraftForm(form) {
     }
   });
   form.addEventListener("input", update);
+  form.addEventListener("change", update);
   update();
 }
 
@@ -235,28 +262,30 @@ export function invoiceReview(order, input, inventory) {
   const client = reviewedClient(input, inventory),
     totals = invoiceTotals(order, input.vatBasisPoints),
     issue = inventory.issueDate ?? invoiceToday(),
-    due = inventory.dueDate ?? invoicePlusDays(issue, PAYMENT_TERM_DAYS),
+    days=order.invoiceDraft?.terms?.paymentTermDays??PAYMENT_TERM_DAYS,
+    due = inventory.dueDate ?? invoicePlusDays(issue, days),
     paid = input.mode === "paid",
     number = inventory.number ?? order.wg;
   const pair = (label, value) => `<div class="fieldpair"><span>${label}</span><span>${value}</span></div>`;
-  return `<div class="sectiontitle">${paid ? "Vorschau · Rechnung mit Quittungsvermerk" : "Vorschau · Rechnung"}</div>${pair("Rechnungsnummer", "<strong>" + invoiceEsc(number) + "</strong>")}${pair("Rechnungsdatum", invoiceGermanDay(issue))}${paid ? pair("Bezahlt", invoiceEsc(input.paymentMethod) + " am " + invoiceGermanDay(input.paidAt)) : pair("Zahlbar bis", "<strong>" + invoiceGermanDay(due) + "</strong> · " + PAYMENT_TERM_DAYS + " Tage")}${pair("Rechnungskunde", invoiceEsc(client.name) + (client.email ? "<br>" + invoiceEsc(client.email) : "") + "<br>" + client.address.map(invoiceEsc).join("<br>"))}<div class="tablewrap"><table><thead><tr><th>Leistung</th><th>Brutto</th></tr></thead><tbody>${invoiceLines(
-    order,
+  return `<div class="sectiontitle">${paid ? "Vorschau · Rechnung mit Quittungsvermerk" : "Vorschau · Rechnung"}</div>${pair("Rechnungsnummer", "<strong>" + invoiceEsc(number) + "</strong>")}${pair("Rechnungsdatum", invoiceGermanDay(issue))}${paid ? pair("Bezahlt", invoiceEsc(input.paymentMethod) + " am " + invoiceGermanDay(input.paidAt)) : pair("Zahlbar bis", "<strong>" + invoiceGermanDay(due) + "</strong> · " + days + " Tage")}${pair("Rechnungskunde", invoiceEsc(client.name) + (client.email ? "<br>" + invoiceEsc(client.email) : "") + "<br>" + client.address.map(invoiceEsc).join("<br>"))}<div class="tablewrap"><table><thead><tr><th>Leistung</th><th>Brutto</th></tr></thead><tbody>${invoiceLines(
+    order,input.vatBasisPoints,
   )
     .map(
       (line) =>
-        `<tr><td>${invoiceEsc(line.title)}${line.description ? '<span class="sub">' + invoiceEsc(line.description) + "</span>" : ""}</td><td class="money">${invoiceMoney(line.amountCents)}</td></tr>`,
+        `<tr><td>${invoiceEsc(line.title)}${line.quantityMilli!=null?' <span class="sub">Menge: '+new Intl.NumberFormat("de-DE").format(line.quantityMilli/1000)+"</span>":""}${line.description ? '<span class="sub">' + invoiceEsc(line.description) + "</span>" : ""}</td><td class="money">${invoiceMoney(line.amountCents)}</td></tr>`,
     )
     .join(
       "",
-    )}</tbody></table></div>${order.invoiceDraft ? pair("Vereinbarter Angebotspreis", invoiceMoney(order.offer.totalCents)) + pair("Grund der Änderung", invoiceEsc(order.invoiceDraft.reason)) : ""}${(order.invoiceDraft?.discountCents??order.offer?.discountCents)?pair("Enthaltener Rabatt", "− "+invoiceMoney(order.invoiceDraft?.discountCents??order.offer.discountCents)):""}${pair("Netto", '<span class="money">' + invoiceMoney(totals.netCents) + "</span>")}${pair(invoiceEsc(VAT[input.vatBasisPoints]), '<span class="money">' + invoiceMoney(totals.taxCents) + "</span>")}<div class="fieldpair"><strong>Gesamtbetrag</strong><strong class="money">${invoiceMoney(totals.grossCents)}</strong></div><p class="hint">${client.existing ? "Der vorhandene Qonto-Kunde wird verwendet." : "Der Rechnungskunde wird mit diesen Angaben in Qonto angelegt."} Qonto stellt die Rechnung mit der Nummer ${invoiceEsc(number)} aus – eine doppelte Rechnung ist ausgeschlossen.${order.invoice?.status === "canceled" ? " Sie ersetzt die in Qonto stornierte Rechnung " + invoiceEsc(order.invoice.number) + "." : ""}${paid ? " Die Rechnung wird in Qonto sofort als bezahlt markiert und die Zahlung im Auftrag erfasst." : " Ohne Zahlungseingang folgen Zahlungserinnerung und Mahnungen nach deiner Freigabe."}${input.sendMail ? " Die PDF-Rechnung geht per E-Mail an den Kunden, Kopie an dich." : " Es wird keine E-Mail versendet."}</p>`;
+    )}</tbody></table></div>${order.invoiceDraft ? pair("Vereinbarter Angebotspreis", invoiceMoney(order.offer.totalCents)) + pair("Grund der Änderung", invoiceEsc(order.invoiceDraft.reason)) : ""}${(order.invoiceDraft?.discountCents??order.offer?.discountCents)?pair("Enthaltener Rabatt", "− "+invoiceMoney(order.invoiceDraft?.discountCents??order.offer.discountCents)):""}${!paid&&order.invoiceDraft?.terms?.paymentMethod?pair("Vereinbarte Zahlungsart",invoiceEsc(order.invoiceDraft.terms.paymentMethod)):""}${order.invoiceDraft?.terms?.note?pair("Rechnungshinweis",invoiceEsc(order.invoiceDraft.terms.note)):""}${pair("Netto", '<span class="money">' + invoiceMoney(totals.netCents) + "</span>")}${pair(invoiceLines(order,input.vatBasisPoints).some(line=>line.vatBasisPoints!=null)?"Umsatzsteuer laut Positionen":invoiceEsc(VAT[input.vatBasisPoints]), '<span class="money">' + invoiceMoney(totals.taxCents) + "</span>")}<div class="fieldpair"><strong>Gesamtbetrag</strong><strong class="money">${invoiceMoney(totals.grossCents)}</strong></div><p class="hint">${client.existing ? "Der vorhandene Qonto-Kunde wird verwendet." : "Der Rechnungskunde wird mit diesen Angaben in Qonto angelegt."} Qonto stellt die Rechnung mit der Nummer ${invoiceEsc(number)} aus – eine doppelte Rechnung ist ausgeschlossen.${order.invoice?.status === "canceled" ? " Sie ersetzt die in Qonto stornierte Rechnung " + invoiceEsc(order.invoice.number) + "." : ""}${paid ? " Die Rechnung wird in Qonto sofort als bezahlt markiert und die Zahlung im Auftrag erfasst." : " Ohne Zahlungseingang folgen Zahlungserinnerung und Mahnungen nach deiner Freigabe."}${input.sendMail ? " Die PDF-Rechnung geht per E-Mail an den Kunden, Kopie an dich." : " Es wird keine E-Mail versendet."}</p>`;
 }
 
 export function invoiceForm(order, inventory) {
   invoiceLines(order);
   const clients = inventory.clients ?? [],
     today = inventory.issueDate ?? invoiceToday(),
-    due = inventory.dueDate ?? invoicePlusDays(today, PAYMENT_TERM_DAYS),
-    alreadyPaid = paidCents(order) > 0,
+    days=order.invoiceDraft?.terms?.paymentTermDays??PAYMENT_TERM_DAYS,
+    due = inventory.dueDate ?? invoicePlusDays(today, days),
+    alreadyPaid = mainInvoicePaid(order) > 0,
     canMail = Boolean(inventory.customerEmail) && inventory.mailReady === true,
     field = (label, name, value = "", extra = "") =>
       `<label>${label}<input name="${name}" value="${invoiceEsc(value)}" ${extra}></label>`;
@@ -265,7 +294,7 @@ export function invoiceForm(order, inventory) {
     : '<input type="hidden" name="clientId" value="">';
   const billingAddress=savedBillingAddress(order);
   const newClient = `<fieldset class="catalog-options" data-new-client ${clients.length && inventory.customerEmail ? "hidden" : ""}><legend>Rechnungsadresse</legend><label>Kundenart<select name="billingKind"><option value="individual">Privatkunde</option><option value="company"${order.source.company ? " selected" : ""}>Firmenkunde</option></select></label><div class="grid2">${field("Vorname", "billingFirstName", String(order.source.name ?? "").split(" ").slice(0, -1).join(" "), 'autocomplete="given-name" maxlength="60"')}${field("Nachname", "billingLastName", String(order.source.name ?? "").split(" ").slice(-1).join(""), 'autocomplete="family-name" maxlength="60"')}${field("Firma", "billingName", order.source.company ?? "", 'autocomplete="organization" maxlength="180"')}${field("Straße und Hausnummer", "billingStreet", billingAddress.street, 'autocomplete="street-address" maxlength="180"')}${field("Postleitzahl", "billingZip", billingAddress.zip, 'autocomplete="postal-code" inputmode="numeric" maxlength="20"')}${field("Ort", "billingCity", billingAddress.city, 'autocomplete="address-level2" maxlength="50"')}<input type="hidden" name="billingCountry" value="DE"></div><p class="hint">Die Adresse wird erst mit deiner Freigabe als Qonto-Kunde gespeichert.</p></fieldset>`;
-  return `<p>${invoiceEsc(order.wg)} · ${invoiceEsc(order.source.name)} · Angebot ${invoiceMoney(order.offer.totalCents)} brutto${order.invoiceDraft ? " · Rechnungsentwurf " + invoiceMoney(order.invoiceDraft.totalCents) + " brutto" : ""}</p><form id="invoiceform"><fieldset class="catalog-options"><legend>Wie rechnest du ab?</legend><label class="check"><input type="radio" name="mode" value="invoice" ${alreadyPaid ? "disabled" : "checked"}>Rechnung senden · zahlbar in ${PAYMENT_TERM_DAYS} Tagen bis ${invoiceGermanDay(due)}</label><label class="check"><input type="radio" name="mode" value="paid" ${alreadyPaid ? "checked" : ""}>Bereits bezahlt · Rechnung gilt als Quittung</label>${alreadyPaid ? '<p class="hint">Im Auftrag sind bereits ' + invoiceMoney(paidCents(order)) + " als Zahlung erfasst. Abrechnung deshalb nur als Quittung" + (paidCents(order) < (order.invoiceDraft?.totalCents ?? order.offer.totalCents) ? "; der Restbetrag wird mit der gewählten Zahlungsart als bezahlt erfasst." : ".") + "</p>" : ""}</fieldset><div class="grid2" data-paid-fields hidden><label>Zahlungsart<select name="paymentMethod"><option>Bar</option><option>Karte</option><option>Überweisung</option><option>PayPal</option></select></label>${field("Bezahlt am", "paidAt", today, 'type="date" max="' + today + '"')}</div>${clientChoice}${newClient}<label>Umsatzsteuer<select name="vatBasisPoints"><option value="1900" selected>${VAT[1900]}</option><option value="700">${VAT[700]}</option><option value="0">${VAT[0]}</option></select></label><label class="check"><input type="checkbox" name="sendMail" ${canMail ? "checked" : "disabled"}>PDF-Rechnung per E-Mail an ${invoiceEsc(inventory.customerEmail || "den Kunden")} senden (Kopie an dich)</label>${canMail ? "" : '<p class="hint">' + (inventory.customerEmail ? "E-Mail-Versand ist in den Einstellungen noch nicht geprüft und freigegeben." : "Keine Kunden-E-Mail hinterlegt. Das PDF kannst du nach dem Ausstellen herunterladen.") + "</p>"}<section class="sectiongap" data-invoice-review aria-live="polite"><p class="hint">Angaben vervollständigen, dann erscheint die Vorschau.</p></section><label class="check"><input type="checkbox" name="reviewed" required disabled>Ich habe Kunde, Adresse, Leistungen, Steuer und Betrag geprüft. Die Rechnung ${invoiceEsc(inventory.number ?? order.wg)} soll jetzt in Qonto ausgestellt werden.</label><button class="primary" type="submit" disabled>Rechnung ausstellen</button><div id="modal-error" class="error"></div></form>`;
+  return `<p>${invoiceEsc(order.wg)} · ${invoiceEsc(order.source.name)} · Angebot ${invoiceMoney(order.offer.totalCents)} brutto${order.invoiceDraft ? " · Rechnungsentwurf " + invoiceMoney(order.invoiceDraft.totalCents) + " brutto" : ""}</p><form id="invoiceform"><fieldset class="catalog-options"><legend>Wie rechnest du ab?</legend><label class="check"><input type="radio" name="mode" value="invoice" ${alreadyPaid ? "disabled" : "checked"}>Rechnung senden · zahlbar in ${days} Tagen bis ${invoiceGermanDay(due)}</label><label class="check"><input type="radio" name="mode" value="paid" ${alreadyPaid ? "checked" : ""}>Bereits bezahlt · Rechnung gilt als Quittung</label>${alreadyPaid ? '<p class="hint">Im Auftrag sind bereits ' + invoiceMoney(mainInvoicePaid(order)) + " als Zahlung erfasst. Abrechnung deshalb nur als Quittung" + (mainInvoicePaid(order) < (order.invoiceDraft?.totalCents ?? order.offer.totalCents) ? "; der Restbetrag wird mit der gewählten Zahlungsart als bezahlt erfasst." : ".") + "</p>" : ""}</fieldset><div class="grid2" data-paid-fields hidden><label>Zahlungsart<select name="paymentMethod">${order.invoiceDraft?.terms?draftPaymentOptions(order.invoiceDraft.terms.paymentMethod):"<option>Bar</option><option>Karte</option><option>Überweisung</option><option>PayPal</option>"}</select></label>${field("Bezahlt am", "paidAt", today, 'type="date" max="' + today + '"')}</div>${clientChoice}${newClient}<label>Umsatzsteuer für Positionen ohne eigenen Satz<select name="vatBasisPoints">${[1900,700,0].map(rate=>`<option value="${rate}" ${rate===draftRate(order.invoiceDraft?.lines??[])?"selected":""}>${VAT[rate]}</option>`).join("")}</select></label><label class="check"><input type="checkbox" name="sendMail" ${canMail ? "checked" : "disabled"}>PDF-Rechnung per E-Mail an ${invoiceEsc(inventory.customerEmail || "den Kunden")} senden (Kopie an dich)</label>${canMail ? "" : '<p class="hint">' + (inventory.customerEmail ? "E-Mail-Versand ist in den Einstellungen noch nicht geprüft und freigegeben." : "Keine Kunden-E-Mail hinterlegt. Das PDF kannst du nach dem Ausstellen herunterladen.") + "</p>"}<section class="sectiongap" data-invoice-review aria-live="polite"><p class="hint">Angaben vervollständigen, dann erscheint die Vorschau.</p></section><label class="check"><input type="checkbox" name="reviewed" required disabled>Ich habe Kunde, Adresse, Leistungen, Steuer und Betrag geprüft. Die Rechnung ${invoiceEsc(inventory.number ?? order.wg)} soll jetzt in Qonto ausgestellt werden.</label><button class="primary" type="submit" disabled>Rechnung ausstellen</button><div id="modal-error" class="error"></div></form>`;
 }
 
 export function mountInvoiceForm(form, order, inventory) {
@@ -331,7 +360,7 @@ export function invoiceInput(form, currentOrder) {
 export function invoiceView(order) {
   const inv = order.invoice,
     info = order.invoiceInfo ?? null,
-    open = info?.openCents ?? Math.max(0, (inv.totalCents ?? order.offer?.totalCents ?? 0) - paidCents(order)),
+    open = info?.openCents ?? Math.max(0, (inv.totalCents ?? order.offer?.totalCents ?? 0) - mainInvoicePaid(order)),
     overdue = inv.status === "unpaid" && validDay(inv.dueDate) && invoiceToday() > inv.dueDate,
     status = inv.status === "unpaid" && open === 0 ? "paid" : overdue ? "overdue" : inv.status;
   return { inv, info, open, overdue, status };

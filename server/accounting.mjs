@@ -44,6 +44,7 @@ export async function accountingSchema(env){
     `CREATE TABLE IF NOT EXISTS accounting_ai_reviews(
       document_id TEXT PRIMARY KEY REFERENCES accounting_documents(id),status TEXT NOT NULL,
       result_json TEXT NOT NULL DEFAULT '{}',model TEXT NOT NULL DEFAULT '',attempted_at TEXT NOT NULL)`,
+    `CREATE TABLE IF NOT EXISTS accounting_ai_content_cache(cache_key TEXT PRIMARY KEY, result_json TEXT NOT NULL, created_at TEXT NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS accounting_cash_entries(
       id TEXT PRIMARY KEY,synthetic INTEGER NOT NULL,kind TEXT NOT NULL CHECK(kind='INCOME'),
       amount_minor INTEGER NOT NULL CHECK(amount_minor>0),entry_date TEXT NOT NULL,

@@ -2,15 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
 import {mountChatVoice,voiceButton} from '../public/chat-voice.js';
-import {mountKiAssistent} from '../public/ki-assistent.js';
+import {mountKiAssistent,miraHeaderButtons} from '../public/ki-assistent.js';
 
 const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
 async function settle(){for(let i=0;i<8;i++)await tick();}
 const candidate=(overrides={})=>({key:'c:1',customerId:'1',name:'Sabine Müller',vehicle:'VW Golf',phone:'0170 1234567',orderId:'00000000-0000-4000-8000-000000000001',
   channels:{whatsapp:{conversationKey:'491701234567',allowed:true,reason:'',sourceMessageId:'00000000-0000-4000-8000-0000000000aa',reopen:false},email:{address:'sabine@example.invalid'},portal:{orderId:'00000000-0000-4000-8000-000000000001'}},...overrides});
 
-function fixture(t,{planResult,respond,openTask,openOffer,openMailDraft,getHandoffOrder}={}){
-  const dom=new JSDOM('<!doctype html><body></body>',{url:'https://panel.example.invalid/'});
+function fixture(t,{planResult,respond,openTask,openOffer,openMailDraft,getHandoffOrder,getCurrentOrder}={}){
+  const dom=new JSDOM('<!doctype html><body><header>'+miraHeaderButtons+'</header></body>',{url:'https://panel.example.invalid/'});
   t.after(()=>dom.window.close());
   const proto=dom.window.HTMLDialogElement.prototype;
   if(!proto.showModal)proto.showModal=function(){this.setAttribute('open','');};
@@ -23,44 +23,50 @@ function fixture(t,{planResult,respond,openTask,openOffer,openMailDraft,getHando
     if(respond){const custom=await respond(url,body);if(custom)return custom;}
     if(url==='/api/ki-assistent/dot-link')return reply({url:body?.url??''});
     if(url==='/api/ki-assistent/plan')return reply(planResult);
-    if(url==='/api/whatsapp/reply'||url==='/api/mailbox/send')return reply({ok:true});
+    if(url==='/api/ki-assistent/message-preview')return reply({id:'staged'});
+    if(url==='/api/ki-assistent/confirm')return reply({ok:true});
     if(url==='/api/chats/open')return reply({id:'00000000-0000-4000-8000-0000000000cc'});
     if(url.startsWith('/api/chats/t/'))return reply({ok:true});
     if(url==='/api/ki-assistent')return reply({ok:true,ai:{ready:true},voice:{ready:false}});
     throw Error('unexpected '+url);
   };
-  const handle=mountKiAssistent({doc:dom.window.document,fetchImpl,openTask,openOffer,openMailDraft,getHandoffOrder,toast:message=>toasts.push(message),navigate:hash=>hashes.push(hash)});
+  const handle=mountKiAssistent({doc:dom.window.document,fetchImpl,openTask,openOffer,openMailDraft,getHandoffOrder,getCurrentOrder,toast:message=>toasts.push(message),navigate:hash=>hashes.push(hash)});
   return {dom,doc:dom.window.document,handle,calls,toasts,hashes};
 }
 async function command(f,value){
-  f.doc.querySelector('.ki-fab').click();
+  f.doc.querySelector('[data-ki-mobile]').click();
   f.doc.querySelector('[data-ki-input]').value=value;
   f.doc.querySelector('[data-ki-form]').dispatchEvent(new f.dom.window.Event('submit',{cancelable:true}));
   await settle();
 }
 
-function liveFixture(t,{planResult,onPlan}={}){
-  const f=fixture(t,{planResult,respond:async(url,body)=>{
-    if(url==='/api/ki-assistent')return Response.json({ai:{live:'gemini',speech:false},voice:{ready:false}});
-    if(url.endsWith('/speech'))return Response.json({error:'Provider speech disabled'}, {status:503});
-    if(url.endsWith('/plan')&&onPlan)return Response.json(onPlan(body));
-  }});
-  const win=f.dom.window,sockets=[],spoken=[],recordings=[];
-  win.isSecureContext=true;
-  Object.defineProperty(win.navigator,'mediaDevices',{value:{getUserMedia:async()=>({getTracks:()=>[]})}});
+function withProviderPlayback(win){
+  const utterances=[];
   win.AudioContext=class{
     state='running';audioWorklet={addModule:async()=>{}};
     async resume(){} async close(){this.state='closed';}
+    async decodeAudioData(bytes){return bytes;}
     createMediaStreamSource(){return {connect(){},disconnect(){}};}
+    createBufferSource(){return {connect(){},start(){utterances.push(this);},stop(){this.onended?.();}};}
   };
+  return utterances;
+}
+function liveFixture(t,{planResult,onPlan}={}){
+  const f=fixture(t,{planResult,respond:async(url,body)=>{
+    if(url==='/api/ki-assistent')return Response.json({ai:{live:'gemini',speech:true},voice:{ready:false}});
+    if(url.endsWith('/speech'))return new Response(new Uint8Array([0,1]));
+    if(url.endsWith('/plan')&&onPlan)return Response.json(onPlan(body));
+  }});
+  const win=f.dom.window,sockets=[],recordings=[],spoken=withProviderPlayback(win);
+  win.isSecureContext=true;
+  Object.defineProperty(win.navigator,'mediaDevices',{value:{getUserMedia:async()=>({getTracks:()=>[]})}});
   win.AudioWorkletNode=class{port={};disconnect(){}};
   win.WebSocket=class{
     constructor(){sockets.push(this);}
     emit(type,text){this.onmessage?.({data:JSON.stringify({type,text})});}
+    send(data){this.lastSent=data;}
     close(){this.closed=true;}
   };
-  win.SpeechSynthesisUtterance=class{constructor(text){this.text=text;}};
-  win.speechSynthesis={cancel(){},speak(turn){spoken.push(turn);}};
   win.SpeechRecognition=class{
     start(){recordings.push(this);}
     abort(){this.onend?.();}
@@ -70,7 +76,8 @@ function liveFixture(t,{planResult,onPlan}={}){
 }
 async function startLive(f){
   f.handle.open();await settle();
-  f.doc.querySelector('[data-ki-talk]').click();await settle();
+  f.doc.querySelector('[data-ki-talk]').click();
+  f.doc.querySelector('[data-mira-speak-panel]').checked=true;await settle();
   assert.equal(f.sockets.length,1);
   f.sockets[0].emit('ready');
 }
@@ -83,18 +90,18 @@ test('live captions leave an edited draft and its send control intact',async t=>
   draft.value='Der Wagen ist ab 14 Uhr abholbereit.';
   subject.value='Abholung ab 14 Uhr';
   for(const field of [draft,subject])field.dispatchEvent(new f.dom.window.Event('input'));
-  f.spoken.at(-1).onend();await settle();
+  f.spoken.at(-1).onended();await settle();
   assert.equal(f.sockets.length,2);
   const socket=f.sockets[1];socket.emit('ready');socket.emit('caption','Ich höre zu.');socket.emit('caption','<b>Gern.</b>');
   assert.equal(f.doc.querySelector('[data-ki-message]'),draft,'captions must not replace the draft');
   assert.equal(f.doc.querySelector('[data-ki-send]'),send,'the original control and listener remain');
   assert.equal(f.doc.querySelector('[data-ki-caption]').textContent,'<b>Gern.</b>');
   assert.equal(f.doc.querySelector('[data-ki-caption] b'),null);
-  assert.equal(f.calls.filter(c=>c.url==='/api/mailbox/send').length,0);
+  assert.equal(f.calls.filter(c=>c.url==='/api/ki-assistent/message-preview').length,0);
   send.click();await settle();
-  const sends=f.calls.filter(c=>c.url==='/api/mailbox/send');
+  const sends=f.calls.filter(c=>c.url==='/api/ki-assistent/message-preview');
   assert.equal(sends.length,1);
-  assert.deepEqual(sends[0].body,{requestId:sends[0].body.requestId,to:'sabine@example.invalid',subject:'Abholung ab 14 Uhr',text:'Der Wagen ist ab 14 Uhr abholbereit.',confirmed:true});
+  assert.deepEqual(sends[0].body,{tool:'mail.send',input:{to:'sabine@example.invalid',subject:'Abholung ab 14 Uhr',text:'Der Wagen ist ab 14 Uhr abholbereit.'}});
 });
 
 test('a live panel clarification accepts a spoken name with the original planner history',async t=>{
@@ -104,8 +111,8 @@ test('a live panel clarification accepts a spoken name with the original planner
     :{plan:{action:'unclear',question},candidates:[]}});
   await startLive(f);
   f.sockets[0].emit('command',first);await settle();
-  assert.equal(f.spoken.at(-1).text,question);
-  f.spoken.at(-1).onend();await settle();
+  assert.equal(f.calls.filter(call=>call.url.endsWith('/speech')).at(-1).body.text,question);
+  f.spoken.at(-1).onended();await settle();
   assert.equal(f.sockets.length,1,'no new live session while the planner is waiting for an answer');
   assert.equal(f.sockets[0].closed,true);
   const dictation=f.recordings.at(-1);assert.equal(dictation.continuous,false);
@@ -115,22 +122,22 @@ test('a live panel clarification accepts a spoken name with the original planner
     {text:followUp,confirmed:true,history:[{user:first,answer:question}]}
   ]);
   assert.match(f.doc.querySelector('[data-ki-send]').textContent,/Sabine Müller/);
-  assert.equal(f.calls.filter(c=>c.url==='/api/mailbox/send').length,0,'a name alone grants no permission to send');
-  f.spoken.at(-1).onend();await settle();
+  assert.equal(f.calls.filter(c=>c.url==='/api/ki-assistent/message-preview').length,0,'a name alone grants no permission to send');
+  f.spoken.at(-1).onended();await settle();
   assert.equal(f.sockets.length,2,'ordinary live conversation can resume once the clarification is resolved');
 });
 
 test('one matching customer: WhatsApp draft is shown and only sent after tapping Senden',async t=>{
   const f=fixture(t,{planResult:{ok:true,plan:{action:'whatsapp',customer:'Müller',subject:'',message:'Hallo Frau Müller, ich hole das Auto um 9 Uhr ab.',view:'',reply:'Entwurf bereit.',question:''},candidates:[candidate()],notice:''}});
   await command(f,'Schreib Frau Müller, ich hole das Auto um 9 Uhr ab');
-  assert.equal(f.calls.filter(c=>c.url==='/api/whatsapp/reply').length,0,'nothing is sent automatically');
+  assert.equal(f.calls.filter(c=>c.url==='/api/ki-assistent/message-preview').length,0,'nothing is sent automatically');
   const draft=f.doc.querySelector('[data-ki-message]');assert.equal(draft.value,'Hallo Frau Müller, ich hole das Auto um 9 Uhr ab.');
   draft.value='Hallo Frau Müller, ich hole das Auto um 9:15 Uhr ab.';draft.dispatchEvent(new f.dom.window.Event('input'));
   const send=f.doc.querySelector('[data-ki-send]');assert.match(send.textContent,/WhatsApp an Sabine Müller/);
   send.click();await settle();
-  const sent=f.calls.find(c=>c.url==='/api/whatsapp/reply');
-  assert.deepEqual(Object.keys(sent.body).sort(),['body','confirmed','conversationKey','requestId','sourceMessageId']);
-  assert.equal(sent.body.body,'Hallo Frau Müller, ich hole das Auto um 9:15 Uhr ab.');assert.equal(sent.body.confirmed,true);
+  const sent=f.calls.find(c=>c.url==='/api/ki-assistent/message-preview');
+  assert.deepEqual(Object.keys(sent.body.input).sort(),['body','conversationKey','sourceMessageId']);
+  assert.equal(sent.body.input.body,'Hallo Frau Müller, ich hole das Auto um 9:15 Uhr ab.');assert.equal(f.calls.find(c=>c.url.endsWith('/confirm')).body.confirmed,true);
   assert.equal(f.doc.querySelector('.ki-dialog'),null);assert.match(f.toasts[0],/übergeben/);
 });
 
@@ -146,8 +153,8 @@ test('ambiguous customer must be chosen and a blocked channel cannot be sent',as
   assert.equal(f.doc.querySelector('[data-ki-send]').disabled,true);assert.match(f.doc.querySelector('.ki-blocked').textContent,/24 Std/);
   f.doc.querySelector('[data-ki-channel="email"]').click();
   f.doc.querySelector('[data-ki-send]').click();await settle();
-  const mail=f.calls.find(c=>c.url==='/api/mailbox/send');
-  assert.equal(mail.body.to,'peter@example.invalid');assert.equal(mail.body.subject,'Abholung');assert.equal(mail.body.confirmed,true);
+  const mail=f.calls.find(c=>c.url==='/api/ki-assistent/message-preview');
+  assert.equal(mail.body.input.to,'peter@example.invalid');assert.equal(mail.body.input.subject,'Abholung');assert.equal(f.calls.find(c=>c.url.endsWith('/confirm')).body.confirmed,true);
 });
 
 test('navigation closes the assistant and opens the panel area',async t=>{
@@ -170,7 +177,7 @@ test('a command answer for a closed window does not touch the reopened window',a
   const f=fixture(t,{planResult:result,respond:async url=>{if(url==='/api/ki-assistent/plan'){await pending;return {ok:true,status:200,json:async()=>result};}return null;}});
   await command(f,'Öffne den Kalender');
   f.doc.querySelector('[data-ki-close]').click();
-  f.doc.querySelector('.ki-fab').click();
+  f.doc.querySelector('[data-ki-mobile]').click();
   release();await settle();
   assert.deepEqual(f.hashes,[],'abandoned command must not navigate');
   assert.ok(f.doc.querySelector('.ki-dialog'),'reopened window stays open');
@@ -179,14 +186,15 @@ test('a command answer for a closed window does not touch the reopened window',a
 test('retry after an unclear send keeps the send id, also when the active channel is tapped again',async t=>{
   let attempts=0;
   const f=fixture(t,{planResult:{ok:true,plan:{action:'email',customer:'Müller',subject:'Abholung',message:'Hallo, ich komme um 9 Uhr.',view:'',reply:'',question:''},candidates:[candidate()],notice:''},
-    respond:async url=>{if(url==='/api/mailbox/send'&&++attempts===1)return {ok:false,status:502,json:async()=>({error:'Versand unklar.'})};return null;}});
+    respond:async url=>{if(url==='/api/ki-assistent/confirm'&&++attempts===1)return {ok:false,status:502,json:async()=>({error:'Versand unklar.'})};return null;}});
   await command(f,'Mail an Müller');
   f.doc.querySelector('[data-ki-send]').click();await settle();
   assert.match(f.doc.querySelector('[data-ki-status]').textContent,/unklar/);
   f.doc.querySelector('[data-ki-channel="email"]').click();
   f.doc.querySelector('[data-ki-send]').click();await settle();
-  const sends=f.calls.filter(c=>c.url==='/api/mailbox/send');
-  assert.equal(sends.length,2);assert.equal(sends[0].body.requestId,sends[1].body.requestId);
+  const sends=f.calls.filter(c=>c.url==='/api/ki-assistent/confirm');
+  assert.equal(f.calls.filter(c=>c.url.endsWith('/message-preview')).length,1);
+  assert.equal(sends.length,2);assert.equal(sends[0].body.id,sends[1].body.id);
 });
 
 test('closing while the microphone permission is pending releases the microphone',async t=>{
@@ -196,7 +204,7 @@ test('closing while the microphone permission is pending releases the microphone
   const win=f.dom.window;let started=0;
   Object.defineProperty(win.navigator,'mediaDevices',{value:{getUserMedia:()=>new Promise(resolve=>{grant=()=>resolve({getTracks:()=>[{stop:()=>stopped.push(true)}]});})},configurable:true});
   win.MediaRecorder=class{static isTypeSupported(){return true;}constructor(){this.state='inactive';}addEventListener(){}start(){started++;}stop(){}};
-  f.doc.querySelector('.ki-fab').click();
+  f.doc.querySelector('[data-ki-mobile]').click();
   f.doc.querySelector('[data-ki-mic]').click();await settle();
   f.doc.querySelector('[data-ki-close]').click();
   grant();await settle();
@@ -234,11 +242,13 @@ test('offer preview does not open or modify anything until a specific request is
   assert.equal(f.calls.length,1);
 });
 
-test('explicit email goes to the unique named customer without another click',async t=>{
+test('even an explicit send command requires confirmation of the resulting email',async t=>{
   const f=fixture(t,{planResult:{plan:{action:'email',subject:'Abholung',message:'Ihr Wagen ist bereit.',reply:''},candidates:[candidate()]}});
   await command(f,'Sende E-Mail an Sabine Müller: Ihr Wagen ist bereit.');
-  assert.deepEqual(f.calls.map(c=>c.url),['/api/ki-assistent/plan','/api/mailbox/send']);
-  assert.equal(f.calls[1].body.to,'sabine@example.invalid');
+  assert.deepEqual(f.calls.map(c=>c.url),['/api/ki-assistent/plan']);
+  f.doc.querySelector('[data-ki-send]').click();await settle();
+  assert.deepEqual(f.calls.map(c=>c.url),['/api/ki-assistent/plan','/api/ki-assistent/message-preview','/api/ki-assistent/confirm']);
+  assert.equal(f.calls[1].body.input.to,'sabine@example.invalid');
 });
 
 test('chat dictation recovers from a busy microphone, appends speech to the editable message and releases the microphone',async t=>{
@@ -272,23 +282,23 @@ test('chat dictation recovers from a busy microphone, appends speech to the edit
 });
 
 test('Mira listens after her answer, resolves a follow-up, and releases the microphone on close',async t=>{
-  const f=fixture(t,{planResult:{plan:{action:'crm_answer',reply:'Prüfe zuerst die Anfrage.'},candidates:[]}});
-  const win=f.dom.window,spoken=[],microphones=[];
-  win.SpeechSynthesisUtterance=class{constructor(text){this.text=text;}};
-  win.speechSynthesis={cancel(){},getVoices:()=>[{name:'Stefan',lang:'de-DE',default:true},{name:'Microsoft Katja',lang:'de-DE',voiceURI:'katja'}],speak(turn){spoken.push(turn);}};
+  const f=fixture(t,{planResult:{plan:{action:'crm_answer',reply:'Prüfe zuerst die Anfrage.'},candidates:[]},respond:async url=>{
+    if(url.endsWith('/speech'))return new Response(new Uint8Array([0,1]));
+  }});
+  const win=f.dom.window,spoken=withProviderPlayback(win),microphones=[];
   win.SpeechRecognition=class{start(){microphones.push(this);}abort(){this.aborted=true;this.onend?.();}};
   const answer=(mic,text)=>{mic.onresult({resultIndex:0,results:[{0:{transcript:text},isFinal:true}]});mic.onend();};
-  f.handle.open();f.doc.querySelector('[data-ki-talk]').click();
-  assert.equal(spoken[0].voice.name,'Microsoft Katja');
+  f.handle.open();f.doc.querySelector('[data-ki-talk]').click();await settle();
+  assert.ok(spoken[0]);
   f.doc.querySelector('[data-ki-mic]').click();await settle();
-  spoken[0].onend();await settle();assert.equal(microphones.length,1);
-  answer(microphones[0],'Was passiert nach einer Anfrage?');await settle();
+  spoken[0].onended();await settle();assert.ok(microphones.length>=1);
+  answer(microphones.at(-1),'Was passiert nach einer Anfrage?');await settle();
   assert.equal(microphones.at(-1).continuous,true);const monitor=microphones.at(-1);
-  spoken.at(-1).onend();await settle();assert.equal(monitor.aborted,true);assert.equal(microphones.length,3);
+  spoken.at(-1).onended();await settle();assert.equal(monitor.aborted,true);assert.notEqual(microphones.at(-1),monitor);
   answer(microphones.at(-1),'Und danach?');await settle();
   const plans=f.calls.filter(c=>c.url.endsWith('/plan'));
   assert.deepEqual(plans[1].body.history,[{user:'Was passiert nach einer Anfrage?',answer:'Prüfe zuerst die Anfrage.'}]);
-  spoken.at(-1).onend();await settle();
+  spoken.at(-1).onended();await settle();
   f.handle.close();assert.equal(microphones.at(-1).aborted,true);
   await command(f,'Guten Morgen');assert.equal(f.calls.at(-1).body.history,undefined);
 });
@@ -312,7 +322,7 @@ test('natural voice plays provider audio and an interrupted download stays silen
   assert.ok(requests[1].options.signal.aborted);assert.equal(nodes.length,1);player.close();
 });
 
-test('Mira greets in her conversation voice and repeats local CRM details on the device',async t=>{
+test('Mira asks permission before reading out panel data and never uses the device voice',async t=>{
   const localReply='Dein Testauftrag ist heute zur Abholung bereit.',spoken=[];
   const f=fixture(t,{respond:async url=>{
     if(url.endsWith('/speech'))return new Response(new Uint8Array([0,1]));
@@ -326,6 +336,7 @@ test('Mira greets in her conversation voice and repeats local CRM details on the
     async decodeAudioData(bytes){await tick();return bytes;}
     createBufferSource(){return {connect(){},start(){},stop(){this.onended?.();}};}
   };
+  win.SpeechRecognition=class{start(){}abort(){this.onend?.();}};
   win.SpeechSynthesisUtterance=class{constructor(text){this.text=text;}};
   win.speechSynthesis={cancel(){},getVoices:()=>[],speak(turn){spoken.push(turn.text);}};
   const providerText=()=>f.calls.filter(call=>call.url.endsWith('/speech')).map(call=>call.body.text);
@@ -333,8 +344,12 @@ test('Mira greets in her conversation voice and repeats local CRM details on the
   const greeting=f.doc.querySelector('[data-ki-status]').textContent;
   assert.match(greeting,/Mira/);assert.deepEqual(providerText(),[greeting]);assert.deepEqual(spoken,[]);
   await command(f,'Noch mal bitte');assert.deepEqual(providerText(),[greeting,greeting]);
-  await command(f,'Tagesüberblick');await command(f,'Noch mal bitte');
-  assert.deepEqual(spoken,[localReply,localReply]);assert.deepEqual(providerText(),[greeting,greeting]);
+  await command(f,'Tagesüberblick');
+  assert.match(f.doc.querySelector('[data-ki-caption]').textContent,/Freigabe/);
+  assert.deepEqual(providerText(),[greeting,greeting]);
+  f.doc.querySelector('[data-mira-speak-panel]').checked=true;
+  await command(f,'Tagesüberblick');
+  assert.deepEqual(spoken,[]);assert.deepEqual(providerText(),[greeting,greeting,localReply]);
   f.handle.close();
 });
 
@@ -345,74 +360,74 @@ test('device voice prefers a natural German female voice and respects a saved se
   assert.equal(selectVoice([standard,natural],'anna'),standard);
 });
 
-test('opening a saved Dot link does not submit or attach a Mira command',async t=>{
-  const url='https://chatgpt.com/dots?id='+'a'.repeat(64)+'~'+'b'.repeat(32);
-  const f=fixture(t,{respond:async path=>path==='/api/ki-assistent/dot-link'?Response.json({url}):null});
-  f.handle.open();await settle();
-  const link=f.doc.querySelector('[data-dot-open]');
-  assert.equal(link?.textContent,'Dot öffnen');
-  assert.equal(link.href,url);
-  assert.equal(link.target,'_blank');
-  assert.equal(link.rel,'noopener noreferrer');
-  assert.equal(f.calls.some(item=>item.body!==undefined),false);
-  assert.ok(f.doc.querySelector('[data-ki-input]'));
-});
-
-test('the owner can set the Dot link without running a Mira command',async t=>{
-  const f=fixture(t),url='https://chatgpt.com/dots?id='+'a'.repeat(64)+'~'+'b'.repeat(32);
-  f.handle.open();await settle();
-  const link=f.doc.querySelector('[data-dot-open]'),form=f.doc.querySelector('[data-dot-form]');
-  assert.equal(link.hidden,true);
-  form.elements.dotUrl.value=url;
-  form.dispatchEvent(new f.dom.window.Event('submit',{cancelable:true}));
-  await settle();
-  assert.equal(link.hidden,false);
-  assert.equal(link.href,url);
-  assert.deepEqual(f.calls,[{url:'/api/ki-assistent/dot-link',body:{url}}]);
-});
-
-test('Dot Panel pilot opens a synthetic editable mail draft without sending',async t=>{
-  const drafts=[],draft={to:'',subject:'White-Gloss · Dot-Paneltest · '+'a'.repeat(32),text:'Keine Kundendaten.'};
-  const f=fixture(t,{openMailDraft:item=>drafts.push(item),respond:async path=>path.endsWith('/dot-handoff-pilot')?Response.json({draft}):null});
-  f.handle.open();await settle();
-  const button=f.doc.querySelector('[data-dot-pilot]');
-  assert.ok(button);
-  button.click();await settle();
-  assert.deepEqual(drafts,[draft]);
-  assert.deepEqual(f.calls,[{url:'/api/ki-assistent/dot-handoff-pilot',body:{}}]);
-});
-
-test('the real Dot handoff only sends on a deliberate click of the opened order',async t=>{
-  const selected={id:'00000000-0000-4000-8000-000000000123',version:4,wg:'WG-000123'};
-  const f=fixture(t,{getHandoffOrder:()=>selected,respond:async(path,body)=>{
-    if(path.endsWith('/dot-order-handoff'))return Response.json(body?{status:'SENT'}:{enabled:true,senderEmail:'s@example.invalid',recipient:'r@example.invalid',senders:[{id:1,email:'s@example.invalid'}]});
-    return null;
-  }});
-  f.handle.open();await settle();
-  const details=f.doc.querySelector('[data-dot-order-handoff]');
-  assert.ok(details);
-  details.open=true;details.dispatchEvent(new f.dom.window.Event('toggle'));await settle();
-  assert.equal(f.calls.filter(call=>call.body!==undefined).length,0);
-  const send=details.querySelector('[data-dot-order-send]');
-  assert.equal(send.disabled,false);send.click();await settle();
-  assert.deepEqual(f.calls.filter(call=>call.body!==undefined),[{url:'/api/ki-assistent/dot-order-handoff',body:{mode:'send',orderId:selected.id,version:4,confirmed:true}}]);
-  assert.match(details.textContent,/Vom Mailserver angenommen/);
-});
-
-test('Mira separates quick actions from connection setup and the synthetic test',async t=>{
+test('Mira drawer has one action log and no Dot or Hermes entry points',async t=>{
   const f=fixture(t);
-  const trigger=f.doc.querySelector('.ki-fab');
-  assert.match(trigger.textContent,/Mira/);
-  trigger.click();await settle();
-  const dialog=f.doc.querySelector('.ki-dialog'),tools=dialog.querySelector('[data-ki-advanced]');
+  const trigger=f.doc.querySelector('[data-ki-mobile]');trigger.click();await settle();
+  const dialog=f.doc.querySelector('.ki-dialog'),log=dialog.querySelector('[data-mira-log]');
   assert.equal(dialog.querySelector('#ki-title').textContent,'Mira');
   assert.ok(dialog.querySelector('[data-ki-input]'));
-  assert.ok(tools);assert.equal(tools.open,false);
-  assert.ok(tools.contains(dialog.querySelector('[data-dot-pilot]')));
-  assert.ok(tools.contains(dialog.querySelector('[data-dot-form]')));
-  assert.equal(tools.contains(dialog.querySelector('[data-ki-input]')),false);
-  assert.equal(tools.contains(dialog.querySelector('[data-dot-open]')),false);
+  assert.ok(log);assert.equal(log.open,false);
+  assert.equal(dialog.querySelector('[data-dot-pilot],[data-dot-form],[data-dot-open]'),null);
+  assert.doesNotMatch(dialog.textContent,/Hermes|Dot-Link/);
   assert.equal(f.calls.some(c=>c.body!==undefined),false);
   dialog.querySelector('[data-ki-close]').click();
   assert.equal(f.doc.activeElement,trigger);
+});
+
+test('spoken confirmation only consumes the displayed approval after explicitly opening the microphone',async t=>{
+  const id='00000000-0000-4000-8000-000000000022',ask='Nachtrag: Ozonbehandlung für 65 Euro';
+  const f=fixture(t,{getCurrentOrder:()=>id,planResult:{plan:{action:'approval',reply:'WG-000123 · Ozonbehandlung · 65,00 € brutto.'},approval:{id,expiresAt:Date.now()+60000}},
+    respond:async path=>path.endsWith('/confirm')?Response.json({ok:true,number:'WG-000123-N1'}):null});
+  let microphone;
+  f.dom.window.SpeechRecognition=class{
+    start(){microphone=this;}
+    dictate(text){this.onresult({resultIndex:0,results:[{0:{transcript:text},isFinal:true}]});this.onend();}
+  };
+  await command(f,ask);
+  const buttons=[...f.doc.querySelectorAll('[data-ki-result] button')];
+  const speak=buttons.find(button=>button.textContent.includes('gesprochenem Ja'));
+  assert.ok(speak);assert.equal(microphone,undefined);
+  speak.click();await settle();
+  microphone.dictate('Nein');await settle();
+  assert.equal(f.calls.filter(call=>call.url.endsWith('/confirm')).length,0);
+  assert.match(f.doc.querySelector('[data-ki-result]').textContent,/65,00/);
+  speak.click();await settle();
+  microphone.dictate('Ja.');await settle();
+  assert.deepEqual(f.calls.filter(call=>call.url.endsWith('/confirm')).map(call=>call.body),[{id,confirmed:true}]);
+  assert.match(f.doc.querySelector('[data-ki-result]').textContent,/WG-000123-N1/);
+});
+
+test('after interrupting provider audio, a silent confirmation remains visible while Mira listens again',async t=>{
+  const f=fixture(t,{respond:async url=>{
+    if(url.endsWith('/speech'))return new Response(new Uint8Array([0,1]));
+    if(url.startsWith('/api/mailbox/'))return Response.json({ok:true});
+  }});
+  const win=f.dom.window,played=withProviderPlayback(win),microphones=[];
+  win.SpeechRecognition=class{
+    start(){microphones.push(this);}
+    stop(){this.onend?.();}
+    abort(){this.onend?.();}
+  };
+  f.handle.open();f.doc.querySelector('[data-ki-talk]').click();await settle();
+  assert.equal(played.length,1);
+  const monitor=microphones.at(-1);assert.equal(monitor.continuous,true);
+  monitor.onresult({results:[{0:{transcript:'Hey ich bin Mira'},isFinal:false}]});
+  monitor.onresult({results:[{0:{transcript:'Erinnere mich morgen um neun an den Rückruf'},isFinal:true}]});
+  await settle();
+  assert.equal(f.calls.filter(call=>call.url.startsWith('/api/mailbox/')).length,1);
+  assert.match(f.doc.querySelector('[data-ki-caption]').textContent,/eingetragen/);
+  assert.equal(played.length,1,'local answer was not sent to the speech provider without consent');
+  f.handle.close();
+});
+
+test('a task approval without an open order can be confirmed from Mira',async t=>{
+  const id='00000000-0000-4000-8000-000000000022';
+  const f=fixture(t,{getCurrentOrder:()=>'',
+    planResult:{plan:{action:'approval',reply:'Aufgabenentwurf speichern.'},approval:{id,tool:'task.draft.save',expiresAt:Date.now()+60000}},
+    respond:async path=>path.endsWith('/confirm')?Response.json({ok:true,actionId:id,reply:'Aufgabe gespeichert.'}):null});
+  await command(f,'Aufgabenentwurf: Frist prüfen');
+  f.doc.querySelector('[data-ki-result] .primary').click();
+  await settle();
+  assert.deepEqual(f.calls.filter(call=>call.url.endsWith('/confirm')).map(call=>call.body),[{id,confirmed:true}]);
+  assert.match(f.doc.querySelector('[data-ki-result]').textContent,/Aufgabe gespeichert/);
 });

@@ -56,7 +56,7 @@ test('cloud shows fixed areas, accepts own folders and files and keeps them owne
   const f = await fixture(t);
   const root = await f.call('/api/cloud/folder');
   assert.equal(root.status, 200);
-  assert.deepEqual(root.body.folders.map(folder => folder.name), ['Belege', 'Rechnungen', 'Fotos', 'Versicherung', 'Automatische PDFs']);
+  assert.deepEqual(root.body.folders.map(folder => folder.name), ['Belege', 'Rechnungen', 'Fotos', 'Behördenpost', 'Versicherung', 'Automatische PDFs']);
   const auto = await f.call('/api/cloud/folder?id=auto-pdf');
   assert.deepEqual(auto.body.folders.map(folder => folder.name), ['Auftragsbestätigungen', 'Annahmeprotokolle', 'Rückgabeprotokolle']);
 

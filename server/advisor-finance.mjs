@@ -116,13 +116,44 @@ async function decide(env,request,context){
   need(results[0].meta.changes===1,'Vorschlag bereits entschieden oder Zuordnung inzwischen geändert. Bitte neu prüfen.',409);
   return advisorJSON({ok:true});
 }
+async function miraAdvisorTarget(env,questionId){
+  const question=await env.DB.prepare("SELECT c.* FROM advisor_comments c JOIN advisor_accounts a ON c.actor='advisor:'||a.id WHERE c.id=? AND a.enabled=1")
+    .bind(questionId).first();
+  need(question,'Aktive Kanzlei-Rückfrage nicht gefunden.',404);
+  const object=await target(env,question.target_kind,question.target_id);
+  return {question,object};
+}
+
+export async function previewMiraAdvisorAnswer(env,questionId,body){
+  const {question}=await miraAdvisorTarget(env,questionId);
+  body=boundedText(body,1800,'Antwort');need(body,'Antwort fehlt.');
+  return {tool:'advisor.question.answer',input:{questionId,body},
+    summary:'Antwort zur Kanzlei-Rückfrage im zugehörigen Buchungsvorgang hinterlegen. Es wird keine E-Mail versendet.',
+    details:[question.body,body]};
+}
+
+export async function saveMiraAdvisorAnswer(env,{questionId,body,requestId}){
+  const {question,object}=await miraAdvisorTarget(env,questionId),kind=question.target_kind,at=new Date().toISOString();
+  const guard=kind==='bank'?{sql:'?=(SELECT MAX(revision_id) FROM accounting_bank_revisions WHERE organization_id=? AND account_iban=? AND provider_id=?)',
+    params:[object.revision_id,object.organization_id,object.account_iban,object.provider_id]}:
+    {sql:`EXISTS(SELECT 1 FROM accounting_documents d WHERE d.id=? AND d.synthetic=0 AND ${ADVISOR_DOCUMENT_VISIBLE})`,params:[question.target_id]};
+  const results=await env.DB.batch([
+    env.DB.prepare(`INSERT INTO advisor_comments SELECT ?,?,?,?,'owner',? WHERE ${guard.sql}
+      AND EXISTS(SELECT 1 FROM advisor_accounts a WHERE 'advisor:'||a.id=? AND a.enabled=1)`)
+      .bind(requestId,kind,question.target_id,body,at,...guard.params,question.actor),
+    env.DB.prepare("INSERT INTO advisor_audit(at,actor,action,target) SELECT ?,'owner','COMMENTED',? WHERE changes()=1").bind(at,requestId)
+  ]);
+  need(results[0].meta.changes===1,'Zugang oder Buchung wurde geändert. Bitte Rückfrage erneut prüfen.',409);
+  return {ok:true,reply:'Antwort im Kanzleivorgang hinterlegt. Keine E-Mail versendet.'};
+}
+
 async function comments(env,request,context,url){
   if(request.method==='POST'){
     const input=await inputFor(env,request),row=await target(env,input.kind,String(input.targetId??''));
     const id=input.kind==='bank'?String(row.revision_id):row.id;
     const body=boundedText(input.body,2000,'Kommentar');need(body,'Kommentar fehlt.');
     const guard=advisorGuard(context),key=randomUUID(),at=new Date().toISOString();
-    const current=input.kind==='bank'?{sql:'?=(SELECT MAX(revision_id) FROM accounting_bank_revisions WHERE organization_id=? AND account_iban=? AND provider_id=?)',params:[row.revision_id,row.organization_id,row.account_iban,row.provider_id]}:{sql:'1=1',params:[]};
+    const current=input.kind==='bank'?{sql:'?=(SELECT MAX(revision_id) FROM accounting_bank_revisions WHERE organization_id=? AND account_iban=? AND provider_id=?)',params:[row.revision_id,row.organization_id,row.account_iban,row.provider_id]}:{sql:`EXISTS(SELECT 1 FROM accounting_documents d WHERE d.id=? AND d.synthetic=0 AND ${ADVISOR_DOCUMENT_VISIBLE})`,params:[id]};
     const results=await env.DB.batch([
       env.DB.prepare(`INSERT INTO advisor_comments SELECT ?,?,?,?,?,? WHERE ${guard.sql} AND ${current.sql}`).bind(key,input.kind,id,body,context.actor,at,...guard.params,...current.params),
       env.DB.prepare('INSERT INTO advisor_audit(at,actor,action,target) SELECT ?,?,?,? WHERE changes()=1').bind(at,context.actor,'COMMENTED',key)
@@ -135,6 +166,31 @@ async function comments(env,request,context,url){
     LEFT JOIN advisor_accounts a ON c.actor='advisor:'||a.id WHERE c.target_kind=? AND ${scope.sql} AND c.rowid<? ORDER BY c.rowid DESC LIMIT 51`)
     .bind(kind,...scope.params,numeric(url.searchParams.get('cursor'),Number.MAX_SAFE_INTEGER)).all()).results;
   const items=rows.slice(0,50);return advisorJSON({items,nextCursor:rows.length>50?String(items.at(-1).cursor):null});
+}
+
+export async function advisorQuestions(env,actor=null){
+  const {results}=await env.DB.prepare(`SELECT c.id,c.body,c.created_at,c.target_id,c.target_kind,
+    COALESCE(a.company,'Kanzlei') AS company,review.reviewed_at,
+    CASE c.target_kind WHEN 'document' THEN (SELECT d.filename FROM accounting_documents d WHERE d.id=c.target_id)
+      ELSE (SELECT r.label FROM accounting_bank_revisions r WHERE r.revision_id=CAST(c.target_id AS INTEGER)) END AS title
+    FROM advisor_comments c LEFT JOIN advisor_accounts a ON c.actor='advisor:'||a.id
+     LEFT JOIN advisor_question_reviews review ON review.comment_id=c.id
+    WHERE c.actor LIKE 'advisor:%' AND (? IS NULL OR c.actor=?)
+    AND (c.target_kind!='document' OR EXISTS(SELECT 1 FROM accounting_documents d WHERE d.id=c.target_id AND d.synthetic=0 AND ${ADVISOR_DOCUMENT_VISIBLE}))
+    ORDER BY review.reviewed_at IS NOT NULL,c.created_at DESC,c.id DESC LIMIT 50`).bind(actor,actor).all();
+  return results;
+}
+
+async function advisorMonth(env,value){
+  const month=value??new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit'}).format(new Date());
+  need(/^\d{4}-(0[1-9]|1[0-2])$/.test(month),'Monat ungültig.');
+  const [documents,bank,invoices]=await Promise.all([
+    env.DB.prepare(`SELECT COUNT(*) AS total,COALESCE(SUM(category IS NOT NULL AND category!='UNCLEAR' AND amount_minor IS NOT NULL AND document_date IS NOT NULL),0) AS complete FROM (${queries.documents}) WHERE substr(COALESCE(document_date,received_at),1,7)=?`).bind(month).first(),
+    env.DB.prepare(`SELECT COUNT(*) AS total,COALESCE(SUM(category IS NOT NULL AND category!='UNCLEAR'),0) AS complete FROM (${queries.bank}) WHERE status='completed' AND substr(settled_at,1,7)=?`).bind(month).first(),
+    env.DB.prepare(`SELECT COUNT(*) AS total,COALESCE(SUM(pdf_available=1),0) AS complete FROM (${queries.invoices}) WHERE substr(issue_date,1,7)=?`).bind(month).first()
+  ]);
+  const groups={documents,bank,invoices},total=Object.values(groups).reduce((sum,row)=>sum+row.total,0),complete=Object.values(groups).reduce((sum,row)=>sum+row.complete,0);
+  return {month,groups,total,complete,percent:total?Math.round(complete*100/total):null};
 }
 
 function spreadsheetCell(value){
@@ -198,6 +254,18 @@ export async function handleAdvisorFinance(env,request,context){
     return new Response(file.body,{headers:{'Content-Type':'application/pdf','Content-Disposition':'attachment; filename="Rechnung.pdf"','Cache-Control':'no-store'}});
   }
   if(route==='/comments')return comments(env,request,context,url);
+  if(route==='/questions'&&request.method==='GET')return advisorJSON({items:await advisorQuestions(env,context.isOwner?null:context.actor)});
+  if(route==='/month'&&request.method==='GET')return advisorJSON(await advisorMonth(env,url.searchParams.get('month')));
+  if(route==='/questions/review'&&request.method==='POST'){
+    need(context.isOwner,'Nur für den Betreiber.',403);
+    const input=await inputFor(env,request);
+    need(UUID.test(input.id??''),'Rückfrage fehlt.',400);
+    const result=await env.DB.batch([
+      env.DB.prepare(`INSERT OR IGNORE INTO advisor_question_reviews(comment_id,reviewed_at) SELECT id,? FROM advisor_comments WHERE id=? AND actor LIKE 'advisor:%'`).bind(new Date().toISOString(),input.id),
+      env.DB.prepare(`INSERT INTO advisor_audit(at,actor,action,target) SELECT ?,'owner','QUESTION_REVIEWED',? WHERE changes()=1`).bind(new Date().toISOString(),input.id)
+    ]);
+    return advisorJSON({ok:true,reviewed:result[0].meta.changes===1});
+  }
   if(route==='/proposals'&&request.method==='POST')return submitProposal(env,request,context);
   if(route==='/decision'&&request.method==='POST')return decide(env,request,context);
   if(route==='/proposals'&&request.method==='GET'){

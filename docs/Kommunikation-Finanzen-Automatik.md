@@ -13,6 +13,21 @@
 - Für bestätigte Auftragstermine werden 3, 2 und 1 Tag vorher sowie am Terminmorgen konkrete Pushtexte mit Auftragsnummer und Uhrzeit erzeugt. Wichtige Aufgaben und Terminmorgen erhalten eine verstärkte Vibration und, bei offenem Panel, einen Ton. Das Betriebssystem bestimmt den Ton einer gesperrten Push-Benachrichtigung.
 - PDF-Belege werden im Panel selbst gerendert. Der Originaldownload bleibt verfügbar.
 
+## Zusätzliches Gmail-Postfach
+
+Unter **Einstellungen → Verbindungen → Postfach → Gmail-Konto verbinden** wählt der Betreiber das Google-Konto. Die Adresse kommt aus dem Google-Profil. Der bestehende Google-Webclient benötigt die Mailbox-Callback-Adresse aus den Postfach-Einstellungen und Zugriff auf die Gmail API. Die Kalender-Verbindung bleibt getrennt.
+
+Den lesenden Abruf und SMTP separat prüfen. Beim neuen Postfach holt die Gmail API den Eingang seitenweise nach und speichert anschließend die History-ID. Wiederholte Seiten importieren dieselbe Nachricht nicht erneut. Bei einem abgelaufenen Verlauf liest das Panel den Eingang erneut in Seiten ein und behält die Nachweise. Versand bleibt bei Google-SMTP und den bisherigen Bestätigungen. Archivierung und Ordner im Panel ändern keine Gmail-Labels beim Anbieter. Bereits über IMAP angebundene Konten bleiben auf ihrem bisherigen Abrufweg.
+
+Neue Gmail-API-Postfächer beginnen im Privatmodus. Die beiden Freigaben für KI-Sortierung und automatische Beleg-/Qonto-Suche sind pro Postfach einstellbar. Der Privatmodus hat Vorrang. Beim Trennen entfernt das Panel nur seine gespeicherte Google-Zugangsinformation für dieses Postfach und deaktiviert den Hintergrundabruf. Alte E-Mails bleiben lesbar. Ein neuer Login für dieselbe Adresse setzt am vorhandenen Abrufstand fort.
+
+## Qonto- und Mira-Ausbau
+
+- Ein abgeschlossener Transfer zählt als intern, wenn Qonto `is_external_transaction: false` meldet, der Vorgangstyp zur Umsatzrichtung passt und das nachgewiesene Gegenkonto ein anderes Konto derselben aktiven Organisation ist. Der Name allein genügt nicht. Die Automatik vergibt nur die lokale neutrale Kategorie, keine Journalbuchung und keine Überweisung. Eindeutige ausstehende Null-Euro-Kartenvormerkungen gelangen nicht neu in den Bankeingang.
+- Beleg-Uploads mit HTTP 429 werden zum angegebenen Zeitpunkt höchstens zweimal mit demselben Qonto-Idempotenzschlüssel wiederholt. Ein unklarer Netz- oder Serverfehler bleibt ein Prüffall. Vor einem Wiederholungsversuch gelten erneut der aktuelle Qonto-Umsatz, die Belegprüfsumme und die Postfachfreigabe.
+- Die Belegprüfung liest unterstützte eingebettete Factur-X-/ZUGFeRD-XML ohne KI. Ein durchsuchbares PDF geht bei ausreichender Textqualität als Text zur Prüfung. Erfolgreiche Ergebnisse können je Datei-Prüfsumme und Modellkonfiguration wiederverwendet werden. Zahlungen und Kontierung werden nicht aus XML ausgelöst.
+- Mira kann präzise Auftragsstatusfragen lokal lesen. Separate Testaufträge bleiben isoliert. Kundenkommunikation bleibt ein Entwurf, bis der Betreiber den konkreten Versand bestätigt. Kanzlei-Rückfragen erscheinen in der Betreiberübersicht und im Mira-Briefing, ohne der Kanzlei Buchungs- oder Freigaberechte zu geben.
+
 ## Prüf- und Einrichtungsbedarf
 
 1. Im Panel die KI-Verbindung mit Inhaltsfreigabe prüfen. Ohne Verbindung startet weder KI-Zuordnung noch automatische Belegauslese.

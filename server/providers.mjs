@@ -161,7 +161,7 @@ export const providerOperations={
     if(action==='invoiceMarkPaid')return withDetail(await qontoMarkPaid(env,order),'Rechnung in Qonto als bezahlt markiert.');
     if(action==='invoiceMail'){const result=await resendInvoiceMail(env,order);return withDetail(order,result.message);}
     if(action==='reviewMail'){const result=await sendReviewMail(env,order,input);return {...await orderDetail(env,order.id),...result};}
-    if(action==='invoiceReminder'){const result=await sendReminderNow(env,order);return withDetail(order,result.message);}
+    if(action==='invoiceReminder'){const result=await sendReminderNow(env,order,input?.reviewHash);return withDetail(order,result.message);}
     throw new AppError('Unbekannte Anbieteraktion.');},
   async background(env){
     const config=await settings(env),errors=[];const safe=async(label,fn)=>{try{return await fn();}catch(error){errors.push(label+': '+error.message);return null;}};

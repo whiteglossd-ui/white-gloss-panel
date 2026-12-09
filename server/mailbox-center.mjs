@@ -4,7 +4,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {need,text,AppError,berlinISO} from '../src/domain.mjs';
 import {assistantCredentials,completeAssistant} from './assistant.mjs';
 import {sanitizeComposeHtml} from './mail-html.mjs';
-import {MAIL_CATEGORIES,MAIL_CATEGORY_SQL,MAIL_CATEGORY_ELIGIBLE} from './mail-categories.mjs';
+import {MAIL_CATEGORIES,MAIL_CATEGORY_SQL,MAIL_CATEGORY_ELIGIBLE,MAIL_UNANSWERED_SQL,MAIL_SMART_SQL,MAIL_SMART_TABS} from './mail-categories.mjs';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const SYSTEM_FOLDERS=new Set(['INBOX','Sent','Archive','Spam','Trash']);
@@ -38,10 +38,13 @@ async function addColumns(env,table,columns){
   for(const [name,definition] of columns)if(!existing.has(name))await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`).run();
 }
 export async function mailCenterSchema(env){
+  await (await import('./ai/object-audit.mjs')).miraObjectSchema(env);
   await env.DB.batch([
     `CREATE TABLE IF NOT EXISTS mail_message_state(
       message_id TEXT PRIMARY KEY REFERENCES mail_messages(id),read_at TEXT,flagged INTEGER NOT NULL DEFAULT 0,
       work_folder TEXT,updated_at TEXT NOT NULL)`,
+    'CREATE TABLE IF NOT EXISTS mail_category_overrides(message_id TEXT PRIMARY KEY REFERENCES mail_messages(id),synthetic INTEGER NOT NULL,category TEXT NOT NULL,updated_at TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS mail_draft_send_claims(draft_id TEXT NOT NULL PRIMARY KEY,request_id TEXT NOT NULL)',
     `CREATE TABLE IF NOT EXISTS mail_folders(id TEXT PRIMARY KEY,name TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS mail_drafts(
       id TEXT PRIMARY KEY,synthetic INTEGER NOT NULL,recipient TEXT NOT NULL,subject TEXT NOT NULL,body TEXT NOT NULL,
@@ -97,35 +100,19 @@ async function crmAddresses(env,synthetic){
 export function listQuery(params){
   const view=params.get('folder')||'all',q=text(params.get('q'),200).toLowerCase(),filter=params.get('filter')||'all',sort=params.get('sort')||'newest';
   const category=params.get('category')||null;need(category===null||MAIL_CATEGORIES.some(item=>item.id===category),'E-Mail-Kategorie ist ungültig.');
+  const smart=params.get('smart')||null;need(!smart||MAIL_SMART_TABS.some(tab=>tab.id===smart),'Smart-Tab ist ungültig.');
   const offset=Math.max(0,Math.min(100000,Number.parseInt(params.get('offset')??'0',10)||0)),limit=Math.max(1,Math.min(100,Number.parseInt(params.get('limit')??'50',10)||50));
   need(VIEWS.has(view)||view.length<=60,'Ordner ist ungültig.');need(['all','unread','flagged','attachments','crm','openRequests'].includes(filter),'Filter ist ungültig.');need(['newest','oldest','sender'].includes(sort),'Sortierung ist ungültig.');
-  return {view,q,filter,sort,offset,limit,category};
+  return {view,q,filter,sort,offset,limit,category,smart};
 }
-export async function listMessages(env,synthetic,{view,q,filter,sort,offset,limit,accountId=null,category=null}){
+export async function listMessages(env,synthetic,{view,q,filter,sort,offset,limit,accountId=null,category=null,smart=null}){
   if(!VIEWS.has(view))need(await env.DB.prepare('SELECT id FROM mail_folders WHERE name=?').bind(view).first(),'Ordner nicht gefunden.',404);
   const [folderSql,folderValues]=viewClause(view),where=['m.synthetic=?',folderSql],values=[synthetic,...folderValues];
+  if(smart){where.push(MAIL_CATEGORY_ELIGIBLE,`(${MAIL_SMART_SQL})=?`);values.push(smart);}
   if(category){where.push(MAIL_CATEGORY_ELIGIBLE,`(${MAIL_CATEGORY_SQL})=?`);values.push(category);}
   if(accountId!==null){where.push('m.account_id=?');values.push(accountId);}
   for(const term of q.split(/\s+/).filter(Boolean).slice(0,6)){where.push(`instr(${fold("m.subject||' '||m.from_name||' '||m.from_address||' '||m.to_json||' '||COALESCE(m.cc_json,'')||' '||m.text_body")},?)>0`);values.push(term);}
-  // The outgoing row and thread link are created before SMTP. Only a fully
-  // accepted send to the inquiry's reply address can close the inquiry.
-  if(filter==='openRequests')where.push(MAIL_CATEGORY_ELIGIBLE,`(${MAIL_CATEGORY_SQL}) IN ('inquiries','appointments')`,
-    `NOT EXISTS(SELECT 1 FROM mail_thread_links link JOIN mail_messages reply ON reply.id=link.message_id
-      JOIN mail_deliveries delivery ON delivery.message_id=reply.id AND delivery.status='SENT'
-      LEFT JOIN mail_message_render render ON render.message_id=m.id AND render.error IS NULL AND render.html_body IS NOT NULL
-      WHERE link.reference_hash=m.message_id_hash AND reply.direction='OUTBOUND' AND reply.synthetic=m.synthetic
-      AND reply.account_id=m.account_id AND reply.received_at>=m.received_at
-      AND delivery.rejected_count=0 AND delivery.accepted_count>0
-      AND EXISTS(SELECT 1 FROM json_each(reply.to_json) recipient
-        WHERE lower(json_extract(recipient.value,'$.address')) IN (
-          SELECT lower(json_extract(value,'$.address')) FROM json_each(COALESCE(render.reply_to_json,m.reply_to_json))
-          UNION ALL SELECT lower(m.from_address) WHERE json_array_length(COALESCE(render.reply_to_json,m.reply_to_json))=0
-        ))
-      AND delivery.accepted_count >= (SELECT COUNT(*) FROM (
-        SELECT lower(json_extract(value,'$.address')) AS address FROM json_each(reply.to_json)
-        UNION SELECT lower(json_extract(value,'$.address')) FROM json_each(reply.cc_json)
-        UNION SELECT lower(json_extract(value,'$.address')) FROM json_each(reply.bcc_json)
-      )))`);
+  if(filter==='openRequests')where.push(MAIL_CATEGORY_ELIGIBLE,`(${MAIL_CATEGORY_SQL}) IN ('inquiries','appointments')`,MAIL_UNANSWERED_SQL);
   if(filter==='unread')where.push("m.direction='INBOUND' AND s.read_at IS NULL");
   if(filter==='flagged')where.push('COALESCE(s.flagged,0)=1');
   if(filter==='attachments')where.push('EXISTS(SELECT 1 FROM mail_attachments a WHERE a.message_id=m.id)');
@@ -210,11 +197,17 @@ export async function saveNote(env,input,synthetic){
 }
 export async function deleteNote(env,input,synthetic){need(UUID.test(input.id??''),'Notiz nicht gefunden.',404);await env.DB.prepare('DELETE FROM mail_notes WHERE id=? AND synthetic=?').bind(input.id,synthetic).run();return {ok:true};}
 
-export async function saveTask(env,input,synthetic){
+export async function saveTask(env,input,synthetic,audit=null){
   const id=input.id?text(input.id,36):input.createId??randomUUID();need(UUID.test(id),'Aufgaben-ID ist ungültig.');
   const old=await env.DB.prepare('SELECT * FROM mail_tasks WHERE id=? AND synthetic=?').bind(id,synthetic).first();if(input.id)need(old,'Aufgabe nicht gefunden.',404);
   need(!(input.id&&input.createId),'Widersprüchliche Aufgaben-ID.');
   if(input.createId&&old)return {ok:true,id};
+  if(input.createId&&!audit){
+    const {priorMiraObject}=await import('./ai/object-audit.mjs');
+    const logged={...input,requestId:id};
+    if(await priorMiraObject(env,id,'task.draft.save',id,synthetic,logged))return {ok:true,id};
+    audit={input:logged,id,tool:'task.draft.save',before:null,at:new Date().toISOString()};
+  }
   const title=text(input.title===undefined?old?.title:input.title,200);need(title,'Aufgabentitel fehlt.');
   const body=text(input.body===undefined?old?.body:input.body,10000),dueDate=input.due===undefined?old?.due_date??null:input.due?text(input.due,10):null,dueTime=input.time===undefined?old?.due_time??null:input.time?text(input.time,5):null;
   need(!dueDate||(/^\d{4}-\d{2}-\d{2}$/.test(dueDate)&&Number.isFinite(Date.parse(dueDate+'T12:00:00Z'))&&new Date(dueDate+'T12:00:00Z').toISOString().slice(0,10)===dueDate),'Fälligkeit ist ungültig.');
@@ -231,10 +224,19 @@ export async function saveTask(env,input,synthetic){
   if(remind){need(dueDate&&dueTime,'Für die Erinnerung fehlen Datum und Uhrzeit.');berlinISO(dueDate+'T'+dueTime);}
   if(input.retryReminder===true)need(old&&remind&&!done&&['failed','unavailable','unknown'].includes(old.reminder_state),'Diese Erinnerung kann nicht erneut vorgemerkt werden.',409);
   const changed=dueDate!==(old?.due_date??null)||dueTime!==(old?.due_time??null)||remind!==(old?.remind??0)||input.retryReminder===true;
-  const at=new Date().toISOString(),remindedAt=changed?null:old?.reminded_at??null;
-  await env.DB.prepare(`INSERT INTO mail_tasks(id,synthetic,title,body,due_date,due_time,remind,reminded_at,done,important,order_id,message_id,created_at,updated_at,task_type,reminder_state,reminder_error,reminder_claim,reminder_attempt_at,whatsapp_message_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-    ON CONFLICT(id) DO ${input.createId?'NOTHING':'UPDATE SET title=excluded.title,body=excluded.body,due_date=excluded.due_date,due_time=excluded.due_time,remind=excluded.remind,reminded_at=excluded.reminded_at,done=excluded.done,important=excluded.important,order_id=excluded.order_id,message_id=excluded.message_id,whatsapp_message_id=excluded.whatsapp_message_id,updated_at=excluded.updated_at,task_type=excluded.task_type,reminder_state=excluded.reminder_state,reminder_error=excluded.reminder_error,reminder_claim=excluded.reminder_claim,reminder_attempt_at=excluded.reminder_attempt_at'}`)
-    .bind(id,synthetic,title,body,dueDate,dueTime,remind,remindedAt,done,important,orderId,messageId,old?.created_at??at,at,type,changed?'scheduled':old?.reminder_state??'scheduled',changed?null:old?.reminder_error??null,changed||done?null:old?.reminder_claim??null,changed?null:old?.reminder_attempt_at??null,wa).run();return {ok:true,id};
+  const at=audit?.at??new Date().toISOString(),remindedAt=changed?null:old?.reminded_at??null;
+  if(audit){
+    need(audit.before?.updated_at===old?.updated_at&&(!old||!old.reminder_claim&&!old.reminded_at&&old.reminder_state==='scheduled'),'Aufgabenstand wurde geändert oder eine Erinnerung läuft.',409);
+  }
+  const write=env.DB.prepare(`INSERT INTO mail_tasks(id,synthetic,title,body,due_date,due_time,remind,reminded_at,done,important,order_id,message_id,created_at,updated_at,task_type,reminder_state,reminder_error,reminder_claim,reminder_attempt_at,whatsapp_message_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(id) DO ${input.createId?'NOTHING':'UPDATE SET title=excluded.title,body=excluded.body,due_date=excluded.due_date,due_time=excluded.due_time,remind=excluded.remind,reminded_at=excluded.reminded_at,done=excluded.done,important=excluded.important,order_id=excluded.order_id,message_id=excluded.message_id,whatsapp_message_id=excluded.whatsapp_message_id,updated_at=excluded.updated_at,task_type=excluded.task_type,reminder_state=excluded.reminder_state,reminder_error=excluded.reminder_error,reminder_claim=excluded.reminder_claim,reminder_attempt_at=excluded.reminder_attempt_at'}${audit&&input.id?" WHERE updated_at=? AND reminder_claim IS NULL AND reminded_at IS NULL AND reminder_state='scheduled'":''}`)
+    .bind(id,synthetic,title,body,dueDate,dueTime,remind,remindedAt,done,important,orderId,messageId,old?.created_at??at,at,type,changed?'scheduled':old?.reminder_state??'scheduled',changed?null:old?.reminder_error??null,changed||done?null:old?.reminder_claim??null,changed?null:old?.reminder_attempt_at??null,wa,...(audit&&input.id?[audit.before.updated_at]:[]));
+  if(audit){
+    const {miraObjectLog}=await import('./ai/object-audit.mjs');
+    const [changed]=await env.DB.batch([write,miraObjectLog(env,audit.tool,id,synthetic,audit.input,audit.before,{updated_at:at},at)]);
+    need(changed.meta.changes>0,'Aufgabenstand wurde geändert.',409);
+  }else await write.run();
+  return {ok:true,id};
 }
 export async function setTaskDone(env,input,synthetic){need(UUID.test(input.id??''),'Aufgabe nicht gefunden.',404);const old=await env.DB.prepare('SELECT id FROM mail_tasks WHERE id=? AND synthetic=?').bind(input.id,synthetic).first();need(old,'Aufgabe nicht gefunden.',404);await env.DB.prepare('UPDATE mail_tasks SET done=?,updated_at=?,reminder_claim=NULL WHERE id=? AND synthetic=?').bind(input.done===true?1:0,new Date().toISOString(),input.id,synthetic).run();return {ok:true};}
 export async function deleteTask(env,input,synthetic){need(UUID.test(input.id??''),'Aufgabe nicht gefunden.',404);await env.DB.prepare('DELETE FROM mail_tasks WHERE id=? AND synthetic=?').bind(input.id,synthetic).run();return {ok:true};}
@@ -393,4 +395,68 @@ export async function suggestReply(env,input,synthetic){
   const payload={model:row.model,store:false,input:[{role:'user',content:[{type:'input_text',text:prompt+'\n\nBetreff: '+message.subject+'\n\n'+message.text_body.slice(0,30000)}]}],text:{format:{type:'json_schema',name:'white_gloss_mail_reply',strict:true,schema:{type:'object',properties:{correctedText:{type:'string'},changes:{type:'array',items:{type:'string'}},note:{type:'string'}},required:['correctedText','changes','note'],additionalProperties:false}}},max_output_tokens:1800};
   const data=await completeAssistant(env,config,payload);
   const result=outputJSON(data),draft=text(result.correctedText,50000);need(draft,'KI hat keinen verwertbaren Entwurf erstellt.',502);return response({ok:true,draft,requestHash:hash(message.text_body+input.style)});
+}
+
+export async function miraMailFolder(env,input,synthetic){
+  const {priorMiraObject,miraObjectLog}=await import('./ai/object-audit.mjs');
+  const id=input.messageId,scope=Number(synthetic),tool='mail.message.organize';
+  if(await priorMiraObject(env,input.requestId,tool,id,synthetic,input))return {ok:true,actionId:input.requestId,alreadyApplied:true};
+  const message=await ownMessage(env,id,scope);
+  need(message?.direction==='INBOUND'&&!['Spam','Trash'].includes(message.folder),'E-Mail nicht verfügbar.',404);
+  const row=await env.DB.prepare('SELECT work_folder,updated_at FROM mail_message_state WHERE message_id=?').bind(id).first();
+  need(!['Spam','Trash'].includes(row?.work_folder),'E-Mail liegt im Spam oder Papierkorb.',409);
+  const target=input.folder===message.folder?null:input.folder;
+  const at=new Date(Math.max(Date.now(),(Date.parse(row?.updated_at)||0)+1)).toISOString();
+  const next={work_folder:target,updated_at:at};
+  const [changed]=await env.DB.batch([
+    env.DB.prepare(`INSERT INTO mail_message_state(message_id,read_at,flagged,work_folder,updated_at)
+      SELECT ?,NULL,0,?,? WHERE ? IS NULL OR EXISTS(SELECT 1 FROM mail_message_state WHERE message_id=?)
+      ON CONFLICT(message_id) DO UPDATE SET work_folder=excluded.work_folder,updated_at=excluded.updated_at
+      WHERE mail_message_state.updated_at IS ?`).bind(id,target,at,row?.updated_at??null,id,row?.updated_at??null),
+    miraObjectLog(env,tool,id,synthetic,input,row,next,at)
+  ]);
+  need(changed.meta.changes>0,'Ein anderer Vorgang hat diese E-Mail geändert.',409);
+  return {ok:true,actionId:input.requestId};
+}
+
+export async function undoMiraMailFolder(env,entry){
+  const {miraObjectUndone}=await import('./ai/object-audit.mjs');
+  const before=JSON.parse(entry.before_state),after=JSON.parse(entry.after_state),at=new Date().toISOString();
+  if(before?.work_folder)need(await validFolder(env,before.work_folder),'Der bisherige Ordner existiert nicht mehr.',409);
+  const [changed]=await env.DB.batch([
+    env.DB.prepare(`UPDATE mail_message_state SET work_folder=?,updated_at=? WHERE message_id=? AND work_folder IS ? AND updated_at=?
+      AND EXISTS(SELECT 1 FROM mail_messages WHERE id=? AND synthetic=?)`)
+      .bind(before?.work_folder??null,at,entry.target,after.work_folder,after.updated_at,entry.target,entry.synthetic),
+    miraObjectUndone(env,entry.id,at)
+  ]);
+  need(changed.meta.changes>0,'Der Postfachstand wurde inzwischen geändert.',409);
+  return {ok:true};
+}
+
+export async function miraTaskState(env,input,synthetic){
+  const {priorMiraObject,miraObjectLog}=await import('./ai/object-audit.mjs');
+  const scope=Number(synthetic),tool='task.setDone',id=input.taskId;
+  if(await priorMiraObject(env,input.requestId,tool,id,synthetic,input))return {ok:true,actionId:input.requestId,alreadyApplied:true};
+  const row=await env.DB.prepare('SELECT done,updated_at,reminder_claim FROM mail_tasks WHERE id=? AND synthetic=?').bind(id,scope).first();
+  need(row,'Aufgabe nicht gefunden.',404);need(!row.reminder_claim,'Die Aufgabe wird gerade verarbeitet.',409);
+  const at=new Date(Math.max(Date.now(),(Date.parse(row.updated_at)||0)+1)).toISOString(),next={done:Number(input.done),updated_at:at};
+  const [changed]=await env.DB.batch([
+    env.DB.prepare('UPDATE mail_tasks SET done=?,updated_at=? WHERE id=? AND synthetic=? AND updated_at=? AND reminder_claim IS NULL')
+      .bind(next.done,at,id,scope,row.updated_at),
+    miraObjectLog(env,tool,id,synthetic,input,row,next,at)
+  ]);
+  need(changed.meta.changes>0,'Aufgabe wurde inzwischen verändert.',409);
+  return {ok:true,actionId:input.requestId};
+}
+
+export async function undoMiraTaskState(env,entry){
+  const {miraObjectUndone}=await import('./ai/object-audit.mjs');
+  const before=JSON.parse(entry.before_state),after=JSON.parse(entry.after_state),at=new Date().toISOString();
+  const [changed]=await env.DB.batch([
+    env.DB.prepare(`UPDATE mail_tasks SET done=?,updated_at=? WHERE id=? AND synthetic=? AND updated_at=? AND done=? AND reminder_claim IS NULL`)
+      .bind(before.done,at,entry.target,entry.synthetic,after.updated_at,after.done),
+    miraObjectUndone(env,entry.id,at)
+  ]);
+  need(changed.meta.changes>0,'Aufgabe wurde seit der Mira-Aktion verändert.',409);
+  return {ok:true};
 }

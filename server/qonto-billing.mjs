@@ -1,7 +1,10 @@
+import {miraObjectLog,miraObjectSchema} from './ai/object-audit.mjs';
+import {invoiceDraftAudit} from './ai/audit-log.mjs';
 import {payablePayPalLink} from '../src/paypal-link.mjs';
+import {invoiceLineGross,invoiceTaxBreakdown,invoiceBalance,paymentsForInvoice,orderBalance,mainInvoicePaid} from '../src/order-billing.mjs';
 import { randomUUID, randomBytes } from "node:crypto";
 import { configuration, settings, getOrder, saveOrder, claimJob } from "../src/worker.mjs";
-import { AppError, need, transition, paidCents, optionalTime } from "../src/domain.mjs";
+import { AppError, need, transition, optionalTime } from "../src/domain.mjs";
 import { COMPANY } from "../src/company.mjs";
 import {
   recordOperationIssue,
@@ -21,6 +24,8 @@ import {
   qontoInvoicePayload,
   eligibleForInvoice,
   invoiceLines,
+  invoiceTermDays,
+  invoicePaymentPreference,
   invoiceDraftReviewHash,
   readQontoInvoice,
   findQontoInvoiceByNumber,
@@ -100,7 +105,7 @@ async function currentVersion(env, order) {
 }
 
 // Separater, bearbeitbarer Rechnungsentwurf. Unterschriebene Angebote bleiben unverändert.
-export async function saveInvoiceDraft(env, order, input) {
+export async function saveInvoiceDraft(env, order, input, {miraOperation=null}={}) {
   assertRecordOperation(order, "invoice");
   need(order.offer, "Für den Rechnungsentwurf fehlt ein geprüftes Angebot.", 409);
   need(!order.invoice || reissuable(order),
@@ -114,10 +119,27 @@ export async function saveInvoiceDraft(env, order, input) {
       "Jede Rechnungsposition benötigt einen Titel (höchstens 180 Zeichen).");
     need(line.description === undefined || (typeof line.description === "string" && line.description.trim().length <= 2000),
       "Die Positionsbeschreibung darf höchstens 2000 Zeichen haben.");
-    need(Number.isSafeInteger(line.amountCents) && line.amountCents >= 0 && line.amountCents <= 100000000,
+    const explicit=line.quantityMilli!==undefined||line.unitGrossCents!==undefined||line.adjustmentCents!==undefined;
+    let amountCents=line.amountCents;
+    if(explicit){
+      try{amountCents=invoiceLineGross(line);}catch(error){throw new AppError(error.message);}
+    }
+    need(Number.isSafeInteger(amountCents) && amountCents >= 0 && amountCents <= 100000000,
       "Positionsbetrag muss ein nicht negativer Centbetrag sein.");
-    return { title: line.title.trim(), description: String(line.description ?? "").trim(), amountCents: line.amountCents };
+    need(line.vatBasisPoints==null||Number.isInteger(line.vatBasisPoints)&&Object.hasOwn(VAT_OPTIONS,line.vatBasisPoints),"Ungültiger Positionssteuersatz.");
+    return {title:line.title.trim(),description:String(line.description??"").trim(),amountCents,
+      ...(explicit?{quantityMilli:line.quantityMilli,unitGrossCents:line.unitGrossCents,adjustmentCents:line.adjustmentCents??0}:{}),
+      ...(line.vatBasisPoints!=null?{vatBasisPoints:line.vatBasisPoints}:{})};
   });
+  const rawTerms=input.terms??order.invoiceDraft?.terms;
+  let terms;
+  if(rawTerms!==undefined){
+    const {paymentTermDays=PAYMENT_TERM_DAYS,paymentMethod="Überweisung",note=""}=rawTerms??{};
+    need(Number.isInteger(paymentTermDays)&&paymentTermDays>=0&&paymentTermDays<=90,"Zahlungsziel muss zwischen 0 und 90 Tagen liegen.");
+    need(["Bar","Karte","Überweisung","PayPal"].includes(paymentMethod),"Zahlungsart ist ungültig.");
+    need(typeof note==="string"&&note.trim().length<=240,"Der Rechnungshinweis darf höchstens 240 Zeichen enthalten.");
+    terms={paymentTermDays,paymentMethod,note:note.trim()};
+  }
   const subtotalCents = lines.reduce((sum, line) => sum + line.amountCents, 0),
     discountCents = input.discountCents ?? order.invoiceDraft?.discountCents ?? 0,
     totalCents = subtotalCents - discountCents;
@@ -125,7 +147,9 @@ export async function saveInvoiceDraft(env, order, input) {
     "Der Rabatt muss ein nicht negativer Centbetrag sein und darf die Leistungssumme nicht überschreiten.");
   need(Number.isSafeInteger(totalCents) && totalCents > 0 && totalCents <= 100000000,
     "Der Rechnungsbetrag muss positiv sein und darf 1.000.000 € nicht überschreiten.");
-  need(totalCents >= paidCents(order), "Der Rechnungsbetrag darf nicht niedriger als die bereits erfassten Zahlungen sein.", 409);
+  need(totalCents >= mainInvoicePaid(order), "Der Rechnungsbetrag darf nicht niedriger als die bereits erfassten Zahlungen sein.", 409);
+  const fallbackRate=lines.find(line=>line.vatBasisPoints!=null)?.vatBasisPoints??1900;
+  try{invoiceTaxBreakdown(lines,discountCents,fallbackRate);}catch(error){throw new AppError(error.message);}
   // Ein laufender oder unklarer Ausstellungsvorgang darf keine konkurrierende Änderung erhalten.
   const job = await env.DB.prepare("SELECT state FROM jobs WHERE order_id=? AND kind='invoice'").bind(order.id).first();
   need(!job || job.state !== "pending", "Die Rechnung wird gerade ausgestellt. Bitte nach Abschluss erneut öffnen.", 409);
@@ -141,11 +165,13 @@ export async function saveInvoiceDraft(env, order, input) {
     "Der Auftrag wurde inzwischen verändert. Bitte erneut öffnen.", 409);
   const updated = structuredClone(current), now = new Date().toISOString();
   if (updated.invoiceDraft) updated.invoiceDraftHistory = [...(updated.invoiceDraftHistory ?? []), { ...updated.invoiceDraft, replacedAt: now }];
-  updated.invoiceDraft = { lines, discountCents, subtotalCents, totalCents, reason, offerHash: hash(current.offer), createdAt: current.invoiceDraft?.createdAt ?? now, updatedAt: now };
+  updated.invoiceDraft = { lines, discountCents, subtotalCents, totalCents, reason, ...(terms?{terms}:{}), offerHash: hash(current.offer), createdAt: current.invoiceDraft?.createdAt ?? now, updatedAt: now };
+  if(miraOperation)updated.invoiceDraftOperations=[...(current.invoiceDraftOperations??[]),miraOperation];
   // Mehrarbeit kann einen zuvor bezahlten Auftrag wieder teilweise offen machen.
-  if (updated.status === "Bezahlt" && !updated.paidManually && paidCents(updated) < totalCents) updated.status = "Erledigt";
+  if (updated.status === "Bezahlt" && !updated.paidManually && mainInvoicePaid(updated) < totalCents) updated.status = "Erledigt";
   updated.updatedAt = now;
-  return saveOrder(env, updated, current.version, "Rechnungsentwurf vor Ausstellung bearbeitet: " + reason.slice(0, 150), "owner");
+  return saveOrder(env, updated, current.version, "Rechnungsentwurf vor Ausstellung bearbeitet: " + reason.slice(0, 150), "owner",
+    miraOperation?[invoiceDraftAudit(env,current,updated,miraOperation,now)]:[]);
 }
 
 // Nach einer Stornierung in Qonto: bisherigen Vorgang archivieren, damit eine neue Rechnung ausgestellt werden kann.
@@ -169,7 +195,7 @@ async function archiveCanceledInvoice(env, order, number) {
 }
 
 // ---------- Rechnung oder Quittung erstellen ----------
-export async function qontoInvoice(env, order, input) {
+export async function qontoInvoice(env, order, input, {expectedIban=null}={}) {
   assertRecordOperation(order, "invoice");
   eligibleForInvoice(order, input);
   need(!order.invoiceDraft || input.draftReviewHash === invoiceDraftReviewHash(order),
@@ -178,6 +204,7 @@ export async function qontoInvoice(env, order, input) {
     number = invoiceNumberFor(order);
   need(!order.invoice || reissue, "Für diesen Auftrag ist bereits eine Rechnung zugeordnet.", 409);
   const config = await qontoAccess(env);
+  need(!expectedIban||config.qontoIban===expectedIban,'Das geprüfte Zahlungskonto wurde geändert.',409);
   need(config.numberAudit === true, "WG-Nummernabgleich fehlt. Bitte zuerst in den Einstellungen bestätigen.", 409);
   const accounts = Array.isArray(config.qontoAccounts) ? config.qontoAccounts : [];
   need(
@@ -301,8 +328,9 @@ export async function qontoInvoice(env, order, input) {
     };
     // Eine vorhandene Rechnung wird nur übernommen, wenn sie den gerade geprüften Angaben entspricht.
     const termsProblem = (candidate) => {
-      const exact = invoiceTermsProblem(candidate, reviewedPayload(), input.mode);
-      return exact && invoiceTermsProblem(candidate, reviewedPayload(2), input.mode);
+      const strictTerms=Boolean(order.invoiceDraft?.terms);
+      const exact = invoiceTermsProblem(candidate, reviewedPayload(), input.mode,strictTerms);
+      return exact && invoiceTermsProblem(candidate, reviewedPayload(2), input.mode,strictTerms);
     };
     let remote = await findQontoInvoiceByNumber(config, number, claim.created_at),
       createdNow = false;
@@ -350,6 +378,11 @@ export async function qontoInvoice(env, order, input) {
       }
       throw new AppError(problem + " Bitte die Rechnung " + number + " in Qonto prüfen.", 409);
     }
+    const manualTerms=Boolean(order.invoiceDraft?.terms||order.invoiceDraft?.lines?.some(line=>line.quantityMilli!=null||line.vatBasisPoints!=null));
+    if(manualTerms){
+      const difference=termsProblem(remote);
+      need(!difference,"Qonto hat die manuelle Rechnung nicht wie geprüft zurückgegeben: "+difference,409);
+    }
     await setStage(env, order.id, remote.status, { clientId: client.id, providerId: remote.id });
     need(remote.status !== "canceled", "Die Rechnung " + number + " ist in Qonto storniert. Bitte dort klären.", 409);
     // 3. Endgültig ausstellen
@@ -364,6 +397,10 @@ export async function qontoInvoice(env, order, input) {
       const finalProblem = remoteInvoiceProblem(remote, order, client.id, number);
       need(!finalProblem, finalProblem, 409);
       need(remote.status === "unpaid" || remote.status === "paid", "Qonto hat die Rechnung nicht ausgestellt.", 502);
+      if(manualTerms){
+        const difference=termsProblem(remote);
+        need(!difference,"Die ausgestellte Qonto-Rechnung weicht von der Vorschau ab. Kein Versand: "+difference,409);
+      }
       await setStage(env, order.id, "finalized");
     }
     // 4. Quittung: in Qonto als bezahlt markieren
@@ -389,7 +426,7 @@ export async function qontoInvoice(env, order, input) {
     need(sameBilling(current, order), "Rechnungspositionen wurden während der Abrechnung geändert. Bitte prüfen.", 409);
     let updated = structuredClone(current);
     const summary = invoiceSummary(remote),
-      open = summary.totalCents - paidCents(updated);
+      open = summary.totalCents - mainInvoicePaid(updated);
     if (reissue && updated.invoice?.id === order.invoice.id)
       updated.invoiceHistory = [...(Array.isArray(updated.invoiceHistory) ? updated.invoiceHistory : []), updated.invoice];
     // Die tatsächliche Rechnungssumme ist bereits vor dem Erfassen der Zahlung maßgeblich.
@@ -400,6 +437,7 @@ export async function qontoInvoice(env, order, input) {
         at: paidMoment(input.paidAt),
         method: input.paymentMethod,
         cashConfirmed: input.paymentMethod === "Bar",
+        ...(updated.supplementaryInvoices?.length||current.invoice?.creditNote?{invoiceId:remote.id}:{}),
         note: "Quittung zu Rechnung " + remote.number,
       });
     else if (remote.status === "paid" && open > 0) {
@@ -408,6 +446,7 @@ export async function qontoInvoice(env, order, input) {
         amountCents: open,
         at: paidMoment(summary.paidAt),
         method: "Überweisung",
+        ...(updated.supplementaryInvoices?.length||current.invoice?.creditNote?{invoiceId:remote.id}:{}),
         note: "Zahlungseingang laut Qonto · Rechnung " + summary.number,
       });
       updated.payments[updated.payments.length - 1].source = "qonto";
@@ -418,11 +457,14 @@ export async function qontoInvoice(env, order, input) {
     updated.invoice = {
       ...summary,
       // Unveränderliche Kopie der ausgestellten Positionen für Kundenbereich und Mahnungen.
-      lines: invoiceLines(order).map((line) => ({
+      lines: invoiceLines(order,input.vatBasisPoints).map((line) => ({
         title: String(line.title),
         description: String(line.description ?? ""),
         amountCents: line.amountCents,
+        ...(line.quantityMilli!=null?{quantityMilli:line.quantityMilli,unitGrossCents:line.unitGrossCents,adjustmentCents:line.adjustmentCents}:{}),
+        ...(line.vatBasisPoints!=null?{vatBasisPoints:line.vatBasisPoints}:{}),
       })),
+      ...(order.invoiceDraft?.terms?{terms:order.invoiceDraft.terms}:{}),
       ...(order.invoiceDraft ? { changeReason: order.invoiceDraft.reason, draftReviewHash: invoiceDraftReviewHash(order), agreedTotalCents: order.offer.totalCents } : {}),
       mode: input.mode,
       paymentMethod: input.mode === "paid" ? input.paymentMethod : null,
@@ -449,7 +491,7 @@ export async function qontoInvoice(env, order, input) {
       current.version,
       input.mode === "paid"
         ? "Qonto-Rechnung " + remote.number + " als Quittung (bezahlt) erstellt"
-        : "Qonto-Rechnung " + remote.number + " erstellt (zahlbar in " + PAYMENT_TERM_DAYS + " Tagen)",
+        : "Qonto-Rechnung " + remote.number + " erstellt (zahlbar in " + invoiceTermDays(order) + " Tagen)",
       "provider",
       extra,
     );
@@ -521,13 +563,14 @@ export async function syncQontoInvoice(env, order) {
     updated.invoice.url = summary.url;
     changed = true;
   }
-  const open = updated.invoice.totalCents - paidCents(updated);
+  const open = invoiceBalance(updated,updated.invoice).open;
   let action = "Qonto-Rechnungsstatus übernommen: " + summary.status;
   if (summary.status === "paid" && open > 0 && !recordOperationIssue(updated, "payment")) {
     updated = transition(updated, "payment", {
       amountCents: open,
       at: paidMoment(summary.paidAt),
       method: "Überweisung",
+      ...(updated.supplementaryInvoices?.length?{invoiceId:updated.invoice.id}:{}),
       note: "Zahlungseingang laut Qonto · Rechnung " + summary.number,
     });
     updated.payments[updated.payments.length - 1].source = "qonto";
@@ -541,18 +584,54 @@ export async function syncQontoInvoice(env, order) {
   await noteCheck(env, order.id);
   return saved;
 }
+export async function syncSupplementaryQontoInvoices(env,now=Date.now()){
+  const checks=await env.DB.prepare(`SELECT o.id order_id,json_extract(s.value,'$.id') invoice_id
+    FROM orders o,json_each(o.data,'$.supplementaryInvoices') s
+    LEFT JOIN supplement_invoice_checks c ON c.invoice_id=json_extract(s.value,'$.id')
+    WHERE o.synthetic=0 AND json_extract(o.data,'$.trash.deletedAt') IS NULL
+    AND json_extract(s.value,'$.status') IN ('unpaid','paid') AND (c.checked_at IS NULL OR c.checked_at<?)
+    ORDER BY COALESCE(c.checked_at,''),o.id LIMIT 5`).bind(new Date(now-3600000).toISOString()).all();
+  if(!checks.results.length)return [];
+  const config=await qontoAccess(env),errors=[];
+  for(const entry of checks.results){
+    try{
+      const order=await getOrder(env,entry.order_id);
+      if(recordOperationIssue(order,'invoice'))continue;
+      const invoice=order.supplementaryInvoices?.find(inv=>inv.id===entry.invoice_id);
+      if(!invoice||!['unpaid','paid'].includes(invoice.status))continue;
+      const remote=await readQontoInvoice(config,invoice.id);
+      need(!remoteInvoiceProblem(remote,order,invoice.clientId,invoice.number,invoice.totalCents),'Qonto-Nachtrag konnte nicht eindeutig abgeglichen werden.',409);
+      const summary=invoiceSummary(remote),next={...invoice,status:summary.status,dueDate:summary.dueDate??invoice.dueDate,paidAt:summary.paidAt??invoice.paidAt};
+      need(['paid','unpaid','canceled'].includes(next.status),'Nachtrag ist bei Qonto nicht mehr ausgestellt.',409);
+      if(next.status==='canceled'&&invoice.status!=='canceled')next.canceledAt=new Date(now).toISOString();
+      let updated={...order,supplementaryInvoices:order.supplementaryInvoices.map(inv=>inv.id===invoice.id?next:inv)};
+      const due=invoiceBalance(updated,next).open;
+      if(next.status==='paid'&&due>0){
+        updated=transition(updated,'payment',{invoiceId:invoice.id,amountCents:due,at:paidMoment(next.paidAt),method:'Überweisung',note:'Zahlungseingang laut Qonto · Rechnung '+next.number});
+        updated.payments.at(-1).source='qonto';
+      }
+      if(next.status==='canceled'&&order.status==='Bezahlt'&&!orderBalance(updated).settled){updated.status='Erledigt';updated.paidManually=false;}
+      if(updated.payments!==order.payments||JSON.stringify(invoice)!==JSON.stringify(next))
+        await saveOrder(env,updated,order.version,'Qonto-Zahlstatus für '+next.number+' abgeglichen','provider');
+    }catch(error){errors.push('Qonto-Nachtrag: '+error.message);}
+    finally{await env.DB.prepare('INSERT INTO supplement_invoice_checks VALUES(?,?) ON CONFLICT(invoice_id) DO UPDATE SET checked_at=excluded.checked_at')
+      .bind(entry.invoice_id,new Date(now).toISOString()).run();}
+  }
+  return errors;
+}
+
 // Im Panel vollständig bezahlte Rechnung auch in Qonto als bezahlt markieren.
 export async function qontoMarkPaid(env, order) {
   assertRecordOperation(order, "payment");
   need(order.invoice?.provider === "qonto" && uuid(order.invoice.id), "Keine Qonto-Rechnung zugeordnet.", 409);
   need(order.invoice.status === "unpaid", "Die Rechnung ist in Qonto nicht mehr offen.", 409);
   need(
-    paidCents(order) >= order.invoice.totalCents,
+    invoiceBalance(order,order.invoice).open===0,
     "Im Panel ist noch nicht der volle Betrag als bezahlt erfasst. Bitte zuerst die Zahlung erfassen.",
     409,
   );
   const config = await qontoAccess(env),
-    last = (order.payments ?? []).filter((payment) => !payment.cancelledAt).map((payment) => payment.at).sort().at(-1),
+    last = paymentsForInvoice(order,order.invoice).map((payment) => payment.at).sort().at(-1),
     paidAt = last ? [berlinDay(last), berlinDay()].sort()[0] : berlinDay(),
     providerPaidAt = validDay(order.invoice.issueDate) && paidAt < order.invoice.issueDate ? order.invoice.issueDate : paidAt;
   const remote = (
@@ -574,9 +653,10 @@ export async function qontoMarkPaid(env, order) {
 export function invoiceFilename(order) {
   return (order.invoice?.number ?? order.wg).replace(/[^a-zA-Z0-9_.-]/g, "_") + "-Rechnung.pdf";
 }
-export async function invoicePDF(env, order) {
+export async function invoicePDF(env, order, separateId=null) {
   need(order.invoice?.provider === "qonto" && uuid(order.invoice.id), "Keine Qonto-Rechnung vorhanden.", 409);
-  const stored = await env.DB.prepare("SELECT * FROM invoice_documents WHERE order_id=?").bind(order.id).first();
+  const stored = separateId?await env.DB.prepare("SELECT * FROM invoice_document_history WHERE order_id=? AND invoice_id=?").bind(order.id,separateId).first():
+    await env.DB.prepare("SELECT * FROM invoice_documents WHERE order_id=?").bind(order.id).first();
   need(!stored || stored.invoice_id === order.invoice.id, "Gespeichertes PDF gehört zu einer anderen Rechnung.", 409);
   if (stored) {
     const asset = await env.DB.prepare("SELECT * FROM assets WHERE id=? AND order_id=? AND kind='invoice'")
@@ -610,17 +690,18 @@ export async function invoicePDF(env, order) {
     now = new Date().toISOString();
   await env.BUCKET.put(assetId, bytes, { httpMetadata: { contentType: "application/pdf" } });
   try {
+    const table=separateId?'invoice_document_history':'invoice_documents';
     const results = await env.DB.batch([
       env.DB.prepare(
-        "INSERT INTO invoice_documents(order_id,invoice_id,asset_id,created_at) VALUES(?,?,?,?) ON CONFLICT(order_id) DO NOTHING",
+        "INSERT OR IGNORE INTO "+table+"(order_id,invoice_id,asset_id,created_at) VALUES(?,?,?,?)",
       ).bind(order.id, order.invoice.id, assetId, now),
       env.DB.prepare(
-        "INSERT INTO assets(id,order_id,kind,mime,hash,size,created_at) SELECT ?,?,'invoice','application/pdf',?,?,? WHERE EXISTS(SELECT 1 FROM invoice_documents WHERE order_id=? AND asset_id=?)",
+        "INSERT INTO assets(id,order_id,kind,mime,hash,size,created_at) SELECT ?,?,'invoice','application/pdf',?,?,? WHERE EXISTS(SELECT 1 FROM "+table+" WHERE order_id=? AND asset_id=?)",
       ).bind(assetId, order.id, digest(bytes), bytes.length, now, order.id, assetId),
     ]);
     if (!results[0].meta.changes) {
       await env.BUCKET.delete(assetId);
-      return invoicePDF(env, order);
+      return invoicePDF(env, order,separateId);
     }
   } catch (error) {
     await env.BUCKET.delete(assetId);
@@ -639,8 +720,8 @@ export function pdfResponse(pdf) {
     },
   });
 }
-export async function invoiceDownload(env, order) {
-  const pdf = await invoicePDF(env, order);
+export async function invoiceDownload(env, order,separateId=null) {
+  const pdf = await invoicePDF(env, order,separateId);
   need(pdf, "Qonto erstellt das Rechnungs-PDF noch. Bitte in einer Minute erneut versuchen.", 409);
   return pdfResponse(pdf);
 }
@@ -705,7 +786,7 @@ function paymentBlock(order) {
 }
 export function invoiceMail(env, order, kind, today = berlinDay()) {
   const inv = order.invoice,
-    open = Math.max(0, inv.totalCents - paidCents(order)),
+    open = invoiceBalance(order,inv).open,
     name = order.source.name || "",
     access = env.PANEL_ORIGIN && inv.portalToken ? customerAccountAccess(env, "/rechnung/" + inv.portalToken) : null,
     portal = access?.url ?? "",
@@ -751,10 +832,12 @@ export function invoiceMail(env, order, kind, today = berlinDay()) {
         " über " +
         total +
         ".\n\nBitte überweisen Sie den Betrag innerhalb von " +
-        PAYMENT_TERM_DAYS +
+        (inv.terms?.paymentTermDays??PAYMENT_TERM_DAYS) +
         " Tagen bis zum " +
         germanDay(inv.dueDate) +
-        " ohne Abzug:\n" +
+        " ohne Abzug." +
+        invoicePaymentPreference(inv.terms?.paymentMethod) +
+        "\n\nBankverbindung:\n" +
         paymentBlock(order) +
         links +
         signature,
@@ -849,7 +932,7 @@ export async function deliverInvoiceMail(env, orderId, kind) {
       if (
         order.invoice.status !== "unpaid" ||
         order.status === "Bezahlt" ||
-        paidCents(order) >= order.invoice.totalCents
+        invoiceBalance(order,order.invoice).open===0
       ) {
         await finishJob(env, record.job_id, "cancelled", null, "Zahlung eingegangen oder Rechnung erledigt – keine Mahnung.");
         return { state: "cancelled", message: label + " entfällt: Zahlung eingegangen oder Rechnung erledigt." };
@@ -972,7 +1055,7 @@ export function reminderPlan(order, deliveries, today = berlinDay()) {
     !validDay(inv.dueDate) ||
     order.synthetic ||
     order.status === "Bezahlt" ||
-    paidCents(order) >= (Number.isSafeInteger(inv.totalCents) ? inv.totalCents : (order.offer?.totalCents ?? 0))
+    invoiceBalance(order,inv,inv.totalCents??order.offer?.totalCents??0).open===0
   )
     return none;
   let previous = null;
@@ -991,13 +1074,22 @@ export function reminderPlan(order, deliveries, today = berlinDay()) {
   return { ...none, finished: true };
 }
 // Betreiberaktion: nächste Mahnstufe sofort senden (nur bei überfälliger, offener Rechnung).
-export async function sendReminderNow(env, order) {
+export async function sendReminderNow(env, order, reviewHash=null, {requireDraft=false}={}) {
   assertRecordOperation(order, "send");
   need(validEmail(order.source.email), "Für den Versand fehlt eine gültige Kunden-E-Mail.", 409);
   await qontoSchema(env);
   mailReady(await settings(env));
   const fresh = await syncQontoInvoice(env, order);
   const plan = reminderPlan(fresh, await deliveryStates(env, fresh.id));
+  await miraObjectSchema(env);
+  if(plan.due)need(!await env.DB.prepare("SELECT 1 FROM mira_dismissed_drafts WHERE kind='invoice.reminder.draft' AND target=?").bind(fresh.invoice.id+':'+plan.due.kind).first(),
+    "Der Mahnentwurf wurde verworfen.",409);
+  if(requireDraft)need(plan.due&&!plan.pending,"Kein unveränderter fälliger Mahnentwurf verfügbar.",409);
+  if(plan.due){
+    const draft=await reminderDraft(env,fresh,plan.due.kind);
+    if(requireDraft)need(draft,"Der geprüfte Mahnentwurf ist nicht mehr verfügbar.",409);
+    if(draft)need(reviewHash===draft.reviewHash,"Der Mahnentwurf muss nach der aktuellen Prüfung noch einmal geöffnet und bestätigt werden.",409);
+  }
   if (plan.pending) {
     if (["unknown", "paused"].includes(plan.pending.state))
       await env.DB.prepare(
@@ -1013,8 +1105,47 @@ export async function sendReminderNow(env, order) {
     plan.next.label + " ist erst ab " + germanDay(plan.next.on) + " fällig (Zahlungsziel " + germanDay(fresh.invoice.dueDate) + ").",
     409,
   );
-  await env.DB.batch(invoiceDeliveryStatements(env, fresh, plan.due.kind));
+  await env.DB.batch(invoiceDeliveryStatements(env,fresh,plan.due.kind,{
+    sql:"NOT EXISTS(SELECT 1 FROM mira_dismissed_drafts WHERE kind='invoice.reminder.draft' AND target=?)",
+    params:[fresh.invoice.id+':'+plan.due.kind]
+  }));
   return deliverInvoiceMail(env, fresh.id, plan.due.kind);
+}
+async function reminderDraft(env,order,kind){
+  if(!kind||!validEmail(order.source.email)||recordOperationIssue(order,"send"))return null;
+  const marker=await env.DB.prepare("SELECT prepared_at FROM invoice_reminder_drafts WHERE invoice_id=? AND kind=? AND order_id=?")
+    .bind(order.invoice.id,kind,order.id).first();
+  if(!marker)return null;
+  // Links are issued by the regular delivery only. The draft must not
+  // prolong a link or reveal a revoked token to another role.
+  const previewOrder={...order,invoice:{...order.invoice,portalToken:null}};
+  const message=invoiceMail(env,previewOrder,kind),recipient=email(order.source.email);
+  return {recipient,...message,reviewHash:hash([order.invoice.id,kind,recipient,message]),preparedAt:marker.prepared_at};
+}
+
+async function prepareReminderDrafts(env,now){
+  await miraObjectSchema(env);
+  const today=berlinDay(new Date(now).toISOString()),cutoff=addDays(today,-7);
+  const due=await env.DB.prepare(`SELECT o.id FROM orders o JOIN invoice_checks c ON c.order_id=o.id
+    WHERE o.synthetic=0 AND json_extract(o.data,'$.trash.deletedAt') IS NULL
+    AND json_extract(o.data,'$.invoice.provider')='qonto' AND json_extract(o.data,'$.invoice.mode')='invoice'
+    AND json_extract(o.data,'$.invoice.status')='unpaid' AND json_extract(o.data,'$.invoice.dueDate')<?
+    AND c.error IS NULL AND c.checked_at>=?
+    ORDER BY c.checked_at DESC LIMIT 50`).bind(cutoff,new Date(now-3600000).toISOString()).all();
+  for(const row of due.results){
+    const order=await getOrder(env,row.id);
+    if(recordOperationIssue(order,"send")||!validEmail(order.source.email))continue;
+    const plan=reminderPlan(order,await deliveryStates(env,order.id),today);
+    if(!plan.due)continue;
+    const at=new Date(now).toISOString(),target=order.invoice.id+':'+plan.due.kind,tool='invoice.reminder.draft';
+    await env.DB.batch([
+      env.DB.prepare(`INSERT OR IGNORE INTO invoice_reminder_drafts
+        SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM orders WHERE id=? AND version=?)
+        AND NOT EXISTS(SELECT 1 FROM mira_dismissed_drafts WHERE kind=? AND target=?)`)
+        .bind(order.invoice.id,plan.due.kind,order.id,at,order.id,order.version,tool,target),
+      miraObjectLog(env,tool,target,0,{requestId:randomUUID()},null,{updated_at:at,orderId:order.id,invoiceId:order.invoice.id,kind:plan.due.kind},at)
+    ]);
+  }
 }
 // Hintergrundlauf: wartende Mails, Zahlstatus und fällige Mahnungen.
 export async function pendingInvoiceWork(env, now = Date.now()) {
@@ -1061,6 +1192,8 @@ export async function pendingInvoiceWork(env, now = Date.now()) {
       if (recordOperationIssue(order, "send") || !validEmail(order.source.email)) continue;
       const plan = reminderPlan(order, await deliveryStates(env, order.id));
       if (!plan.due) continue;
+      if(await reminderDraft(env,order,plan.due.kind)||await env.DB.prepare("SELECT 1 FROM mira_dismissed_drafts WHERE kind='invoice.reminder.draft' AND target=?")
+        .bind(order.invoice.id+':'+plan.due.kind).first())continue;
       remaining--;
       await env.DB.batch(invoiceDeliveryStatements(env, order, plan.due.kind));
       const result = await deliverInvoiceMail(env, order.id, plan.due.kind).catch((error) => ({
@@ -1070,6 +1203,10 @@ export async function pendingInvoiceWork(env, now = Date.now()) {
       if (["failed", "unknown"].includes(result.state)) errors.push(plan.due.label + ": " + result.message);
     }
   }
+  errors.push(...await syncSupplementaryQontoInvoices(env,now));
+  // Leave the operator's separately approved legacy background-send policy
+  // intact. Draft generation itself never adds a delivery to the send queue.
+  if(config.dunningApproved!==true)await prepareReminderDrafts(env,now);
   return errors;
 }
 
@@ -1093,22 +1230,22 @@ export async function invoiceInfo(env, order) {
       detail: row.detail ?? "",
     })),
     next: plan.next ? { level: plan.next.level, label: plan.next.label, on: plan.next.on, due: Boolean(plan.due) } : null,
+    reminderDraft: await reminderDraft(env,order,plan.due?.kind),
     pending: plan.pending ? { label: plan.pending.label, state: plan.pending.state } : null,
     finished: plan.finished,
     overdue: inv.status === "unpaid" && validDay(inv.dueDate) && berlinDay() > inv.dueDate,
-    openCents: Math.max(0, inv.totalCents - paidCents(order)),
+    openCents: invoiceBalance(order,inv).open,
     pdfStored: Boolean(stored),
     portalUrl: env.PANEL_ORIGIN && await activeInvoiceToken(env, order) ? env.PANEL_ORIGIN + "/rechnung/" + inv.portalToken : null,
     paypalUrl: payablePayPalLink(order),
     dunningApproved: config.dunningApproved === true,
     mailReady: config.emailVerified === true && config.sendApproved === true,
-    paymentTermDays: PAYMENT_TERM_DAYS,
+    paymentTermDays: inv.terms?.paymentTermDays??PAYMENT_TERM_DAYS,
   };
 }
-export function invoicePortalView(order, ownerPreview = false) {
-  const inv = order.invoice;
+export function invoicePortalView(order, ownerPreview = false,inv=order.invoice) {
   need(inv?.provider === "qonto", "Für diesen Auftrag liegt keine Rechnung vor.", 404);
-  const open = Math.max(0, inv.totalCents - paidCents(order)),
+  const open = invoiceBalance(order,inv).open,
     status =
       inv.status === "canceled"
         ? "canceled"
@@ -1127,19 +1264,22 @@ export function invoicePortalView(order, ownerPreview = false) {
       dueDate: inv.dueDate,
       status,
       mode: inv.mode,
-      paymentMethod: inv.paymentMethod ?? null,
+      paymentMethod: inv.paymentMethod ?? inv.terms?.paymentMethod ?? null,
       totalCents: inv.totalCents,
       openCents: status === "paid" || status === "canceled" ? 0 : open,
+      currency: inv.currency ?? 'EUR',
       paidAt: inv.paidAt ?? null,
     },
     lines: (Array.isArray(inv.lines) && inv.lines.length ? inv.lines : invoiceLines(order)).map((line) => ({
       title: String(line.title),
       description: String(line.description ?? ""),
       amountCents: line.amountCents,
+      ...(line.quantityMilli!=null?{quantityMilli:line.quantityMilli}:{}),
+      ...(line.vatBasisPoints!=null?{vatBasisPoints:line.vatBasisPoints}:{}),
     })),
-    vat: VAT_OPTIONS[inv.vatBasisPoints]?.label ?? "",
+    vat: [...new Set((inv.lines?.length?inv.lines:[{}]).map(line=>VAT_OPTIONS[line.vatBasisPoints??inv.vatBasisPoints]?.label).filter(Boolean))].join(" · "),
     payment: { ...(inv.payment ?? {}), reference: inv.number },
-    paypalUrl: payablePayPalLink(order),
+    paypalUrl: inv===order.invoice?payablePayPalLink(order):null,
     payUrl: status === "open" || status === "overdue" ? (inv.url ?? null) : null,
     company: { name: COMPANY.name, owner: COMPANY.owner, street: COMPANY.street, city: COMPANY.city, phone: COMPANY.phone, email: COMPANY.email },
     ownerPreview,

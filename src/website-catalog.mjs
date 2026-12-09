@@ -383,7 +383,7 @@ function messageFor(push,local){return local+' '+(push?.detail??'Die Website ist
 async function blockedPreparationResult(env,preparation,local,extra={}){
   return {message:local+' Nur lokal vorbereitet und nicht übertragen. Weitere ungültige Einträge blockieren die Übertragung. Bitte die aufgeführten Einträge korrigieren oder archivieren und erneut übernehmen.',catalog:await readWebsiteCatalog(env),preparation,...extra};
 }
-export async function mutateWebsiteCatalog(env,input,deliver){
+export async function mutateWebsiteCatalog(env,input,deliver,{auditDraft=null}={}){
   await ensureWebsiteCatalog(env);
   const action=input?.action,now=new Date().toISOString();
   if(action==='preview')return {snapshot:await publicWebsiteSnapshot(env,{preview:{kind:input.kind??'catalog',id:input.id??null}}),message:'Vorschau der unveröffentlichten Fassung. Die Website ist unverändert.'};
@@ -495,6 +495,7 @@ export async function mutateWebsiteCatalog(env,input,deliver){
     content.slug=slug;
     await uniqueSlug(env,'website_pages',slug,row.id);
     const statements=[env.DB.prepare('UPDATE website_pages SET draft=?,published=?,slug=?,service_id=?,status=?,version=version+1,updated_at=?,published_at=? WHERE id=? AND version=?').bind(JSON.stringify(content),publishing?JSON.stringify(content):row.published,publishing?slug:row.slug,publishing?(input.serviceId||null):row.service_id,publishing?'active':row.status,now,publishing?now:row.published_at,row.id,row.version),{abort:true},env.DB.prepare('INSERT INTO website_page_revisions(page_id,version,kind,content,actor,created_at) VALUES(?,?,?,?,?,?)').bind(row.id,row.version+1,publishing?'published':'draft',JSON.stringify(content),ACTOR,now)];
+    if(auditDraft&&!publishing&&action==='save-page')statements.push(auditDraft(row,{version:row.version+1,at:now}));
     if(publishing)statements.push(...await rememberRedirect(env,parseRow(row,'published')?.slug??row.slug,slug,now));
     const {requestId:publicationId,preparation}=await commit(env,statements,{publication:publishing,allowBlockedPreparation:true,skipPageId:row.id});
     if(!publishing)return {message:'Seitenentwurf gespeichert. Die Website ist unverändert.',catalog:await readWebsiteCatalog(env)};
@@ -533,3 +534,16 @@ export async function mutateWebsiteCatalog(env,input,deliver){
   throw new AppError('Diese Website-Aktion ist unbekannt.');
 }
 export function baselineAllowsInternalPrice(snapshot){return !JSON.stringify(snapshot).includes('internalPriceCents');}
+
+export async function restoreMiraPageDraft(env,entry){
+  const before=JSON.parse(entry.before_state),after=JSON.parse(entry.after_state),at=new Date().toISOString();
+  const written=await env.DB.batch([
+    env.DB.prepare("UPDATE website_pages SET draft=?,version=version+1,updated_at=? WHERE id=? AND version=? AND status IN ('draft','active')")
+      .bind(before.draft,at,entry.target,after.version),
+    env.DB.prepare("INSERT INTO website_page_revisions(page_id,version,kind,content,actor,created_at) SELECT ?,?,'restore',?,?,? WHERE changes()>0")
+      .bind(entry.target,after.version+1,before.draft,ACTOR,at),
+    env.DB.prepare('UPDATE mira_object_actions SET undone_at=? WHERE id=? AND undone_at IS NULL AND changes()>0').bind(at,entry.id)
+  ]);
+  need(written[0].meta.changes>0,'Website-Entwurf wurde geändert oder veröffentlicht.',409);
+  return {ok:true};
+}

@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
-import {need,paidCents} from '../src/domain.mjs';
+import {need} from '../src/domain.mjs';
+import {activeInvoices,invoiceBalance,paymentsForInvoice} from '../src/order-billing.mjs';
 import {validDay} from './accounting.mjs';
 import {ACCOUNTING_DOCUMENT_VISIBLE} from './accounting.mjs';
 import {BOOK_TOKEN} from './bookkeeping-schema.mjs';
@@ -32,10 +33,10 @@ export async function bookData(env){
     for(const r of bank){const date=day(r.settled_at);add({key:bankKey(r),kind:'bank',id:String(r.revision_id),label:r.label+' · '+r.reference,date,amount:r.amount_minor,currency:r.currency,side:r.side,status:r.status,revision:r.revision_id,account:r.account_iban,classification:r.classification_version?{version:r.classification_version,category:r.category,documentId:r.document_id,note:r.classification_note}:null,missing:r.status==='completed'&&!date});}
     for(const row of orders){
       const o={...JSON.parse(row.data),id:row.id,wg:row.wg,version:row.version,status:row.status};orderMap.set(o.id,o);
-      const all=[...(o.invoiceHistory??[]),...(o.invoice?[o.invoice]:[])],seen=new Set();
-      for(const i of all){if(!i.id||seen.has(i.id))continue;seen.add(i.id);const canceled=['canceled','cancelled','void','voided'].includes(i.status),current=i.id===o.invoice?.id;
+      const all=[...(o.invoiceHistory??[]),...(o.invoice?[o.invoice]:[]),...(o.supplementaryInvoices??[])],active=new Set(activeInvoices(o).map(invoice=>invoice.id)),seen=new Set();
+      for(const i of all){if(!i.id||seen.has(i.id))continue;seen.add(i.id);const canceled=['canceled','cancelled','void','voided'].includes(i.status),current=active.has(i.id);
         add({key:'invoice:'+o.id+':'+i.id,kind:'invoice',id:i.id,orderId:o.id,label:i.number??o.wg,date:validDay(i.issueDate)?i.issueDate:null,amount:i.totalCents??null,currency:i.currency??'EUR',canceled,missing:!validDay(i.issueDate)||!Number.isSafeInteger(i.totalCents)});
-        if(current&&!canceled)invoices.push({orderId:o.id,invoiceId:i.id,number:i.number??o.wg,customer:o.source?.name??'',total:i.totalCents,paid:paidCents(o),open:Math.max(0,(i.totalCents??0)-paidCents(o)),version:o.version,payments:(o.payments??[]).filter(p=>!p.cancelledAt).map(p=>({id:p.id,amount:p.amountCents,at:p.at,method:p.method,matched:matches.some(m=>m.order_id===o.id&&m.payment_id===p.id)}))});
+        if(current&&!canceled)invoices.push({orderId:o.id,invoiceId:i.id,number:i.number??o.wg,customer:o.source?.name??'',total:i.totalCents,...invoiceBalance(o,i),version:o.version,payments:paymentsForInvoice(o,i).map(p=>({id:p.id,amount:p.amountCents,at:p.at,method:p.method,matched:matches.some(m=>m.order_id===o.id&&m.payment_id===p.id)}))});
       }
       for(const p of o.payments??[])add({key:'payment:'+o.id+':'+p.id,kind:'payment',id:p.id,orderId:o.id,label:o.wg+' · '+p.method,date:day(p.at),amount:p.amountCents,currency:'EUR',canceled:!!p.cancelledAt,method:p.method,missing:!day(p.at)});
     }
@@ -50,18 +51,22 @@ export function openPositions(data,month){
   const end=new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5)),0)).toISOString().slice(0,10),items=[];
   for(const o of data.orders.values()){
     const invoices=[...new Map([...(o.invoiceHistory??[]),...(o.invoice?[o.invoice]:[])].map(i=>[i.id,i])).values()].filter(i=>validDay(i.issueDate)&&i.issueDate<=end).sort((a,b)=>a.issueDate.localeCompare(b.issueDate));
-    const i=invoices.at(-1);if(!i)continue;
+    const current=invoices.at(-1);
+    const supplemental=(o.supplementaryInvoices??[]).filter(inv=>validDay(inv.issueDate)&&inv.issueDate<=end);
+    for(const i of [current,...supplemental].filter(Boolean)){
     const canceled=['canceled','cancelled','void','voided'].includes(i.status),canceledDay=day(i.canceledAt??i.cancelledAt);
     if(canceled&&canceledDay&&canceledDay<=end)continue;
     let paid=0,corrected=false;for(const payment of o.payments??[]){
       // paymentEdit records the previous snapshot at each change. Reconstruct
       // the value before later corrections, then apply the payment's value date.
       const previous=(payment.history??[]).filter(h=>day(h.changedAt)>end).sort((a,b)=>a.changedAt.localeCompare(b.changedAt))[0],p=previous??payment;
+      if((p.invoiceId&&p.invoiceId!==i.id)||(!p.invoiceId&&i!==current))continue;
       if(previous&&JSON.stringify([previous.amountCents,previous.at,previous.cancelledAt??null])!==JSON.stringify([payment.amountCents,payment.at,payment.cancelledAt??null])&&(day(previous.at)<=end||day(payment.at)<=end))corrected=true;
       if(day(p.at)&&day(p.at)<=end&&(!p.cancelledAt||day(p.cancelledAt)>end))paid+=p.amountCents;
     }
     const uncertain=canceled&&!canceledDay||corrected;
     items.push({orderId:o.id,invoiceId:i.id,number:i.number??o.wg,issueDate:i.issueDate,total:i.totalCents,paid:uncertain?null:paid,open:uncertain?null:Math.max(0,i.totalCents-paid),credit:uncertain?null:Math.max(0,paid-i.totalCents),uncertain,reason:uncertain?(corrected?'Zahlung nach dem Stichtag korrigiert. Offenen Betrag zum Stichtag manuell nachweisen.':'Historischer Storno ohne belegten Zeitpunkt. Offenen Betrag zum Stichtag manuell nachweisen.'):null});
+    }
   }
   return {cutoff:end,items};
 }

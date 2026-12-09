@@ -1,14 +1,19 @@
-import { createHash } from "node:crypto";
+import { createHash,createHmac } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { configuration, init } from "../src/worker.mjs";
-import { AppError, need, cents, paidCents } from "../src/domain.mjs";
+import { AppError, need, cents } from "../src/domain.mjs";
 import { assertRecordOperation } from "../src/record-compat.mjs";
+import {invoiceDiscountLines,invoiceTaxBreakdown,mainInvoicePaid} from "../src/order-billing.mjs";
 
 // Qonto Business API · https://docs.qonto.com
 // Authentifizierung mit Organisations-Login und Secret Key: "Authorization: {login}:{secret}".
 export const QONTO_BASE = "https://thirdparty.qonto.com";
-// Betreiberentscheidung 13.10.2026: Zahlungsziel immer 7 Tage ab Rechnungsdatum.
+// Standard für Bestandsrechnungen und Entwürfe ohne individuelle Vereinbarung.
 export const PAYMENT_TERM_DAYS = 7;
+export const invoiceTermDays = order => order.invoiceDraft?.terms?.paymentTermDays ?? PAYMENT_TERM_DAYS;
+export function invoicePaymentPreference(method){
+  return method&&method!=="Überweisung" ? " Vereinbarte Zahlungsart: "+method+(method==="PayPal"?" (sofern ein geprüfter Zahlungslink bereitsteht).":".")+" Alternativ ist eine Überweisung möglich." : "";
+}
 // Steuersätze, die das Panel für deutsche Standardrechnungen anbietet.
 export const VAT_OPTIONS = Object.freeze({
   1900: { rate: "0.19", label: "19 % Umsatzsteuer" },
@@ -204,7 +209,10 @@ export async function qontoSchema(env) {
       "CREATE TRIGGER IF NOT EXISTS no_invoice_document_history_delete BEFORE DELETE ON invoice_document_history BEGIN SELECT RAISE(ABORT,'Rechnungsarchiv wird nicht gelöscht'); END",
       "CREATE TABLE IF NOT EXISTS invoice_deliveries(job_id TEXT PRIMARY KEY,order_id TEXT NOT NULL,kind TEXT NOT NULL,recipient TEXT NOT NULL,copy_to TEXT NOT NULL,processing_until INTEGER NOT NULL DEFAULT 0,lease_owner TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL,UNIQUE(order_id,kind))",
       "CREATE TABLE IF NOT EXISTS invoice_tokens(hash TEXT PRIMARY KEY,order_id TEXT NOT NULL,expires_at TEXT NOT NULL,revoked INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL)",
+      "CREATE TABLE IF NOT EXISTS supplement_invoice_checks(invoice_id TEXT PRIMARY KEY,checked_at TEXT NOT NULL)",
       "CREATE TABLE IF NOT EXISTS invoice_checks(order_id TEXT PRIMARY KEY,checked_at TEXT NOT NULL,error TEXT)",
+      "CREATE TABLE IF NOT EXISTS invoice_reminder_drafts(invoice_id TEXT NOT NULL,kind TEXT NOT NULL,order_id TEXT NOT NULL,prepared_at TEXT NOT NULL,PRIMARY KEY(invoice_id,kind))",
+      "CREATE TABLE IF NOT EXISTS qonto_write_observations(capability TEXT PRIMARY KEY,credential_fingerprint TEXT NOT NULL,result TEXT NOT NULL,observed_at TEXT NOT NULL)",
     ].map((sql) => env.DB.prepare(sql)),
   );
 }
@@ -287,6 +295,42 @@ export async function qontoAccess(env) {
     409,
   );
   return config;
+}
+
+const qontoWriteScopeNames={
+  'attachment.write':'Qonto · Umsatzanhänge',
+  'supplier_invoice.write':'Qonto · Lieferantenbelege'
+};
+const qontoWriteFingerprint=config=>config.qontoKey&&config.qontoLogin&&config.qontoOrganizationId?
+  createHmac('sha256',config.qontoKey).update(JSON.stringify([config.qontoLogin,config.qontoOrganizationId])).digest('hex'):null;
+
+// Organization keys have no documented scope introspection. Never upload
+// a test document to discover permission, and never infer it from a GET.
+export async function observeQontoWrite(env,config,capability,status){
+  if(!Object.hasOwn(qontoWriteScopeNames,capability))return;
+  const result=status===200?'allowed':status===403?'forbidden':status===401?'unauthorized':null;
+  const fingerprint=qontoWriteFingerprint(config);
+  if(result&&fingerprint){
+    const current=await configuration(env,['qontoKey']);
+    if(qontoWriteFingerprint(current)!==fingerprint)return;
+    await env.DB.prepare(`INSERT INTO qonto_write_observations VALUES(?,?,?,?)
+      ON CONFLICT(capability) DO UPDATE SET credential_fingerprint=excluded.credential_fingerprint,result=excluded.result,observed_at=excluded.observed_at`)
+      .bind(capability,fingerprint,result,new Date().toISOString()).run();
+  }
+}
+
+export async function qontoWriteStatus(env){
+  const config=await configuration(env,['qontoKey']),fingerprint=qontoWriteFingerprint(config);
+  if(!fingerprint||!config.qontoVerified)return [];
+  const {results}=await env.DB.prepare('SELECT capability,result,observed_at FROM qonto_write_observations WHERE credential_fingerprint=?').bind(fingerprint).all();
+  return Object.entries(qontoWriteScopeNames).map(([scope,label])=>{
+    const observation=results.find(row=>row.capability===scope);
+    return {label,section:'qonto',scope,state:!observation?'unchecked':observation.result==='allowed'?'previous':'error',
+      at:observation?.observed_at??null,hint:!observation?'Lesender Zugriff ist kein Schreibnachweis. Ein regulärer Upload liefert den Schreibnachweis.':
+        observation.result==='allowed'?'Letzte Übergabe mit diesem Zugang von Qonto angenommen.':
+        observation.result==='unauthorized'?'Qonto hat den Schlüssel nicht akzeptiert. Hinterlege einen gültigen Schlüssel und prüfe die Verbindung erneut.':
+          'Qonto verweigert den Schreibzugriff. Prüfe den API-Zugang in Qonto erneut. Bei einem OAuth-Zugang muss '+scope+' freigegeben sein.'};
+  });
 }
 
 // Liest einen vollständigen paginierten Qonto-Bestand.
@@ -437,10 +481,10 @@ export async function qontoInventory(env, order) {
     iban: config.qontoIban ?? null,
     companyName: config.qontoCompanyName ?? "",
     issueDate,
-    dueDate: addDays(issueDate, PAYMENT_TERM_DAYS),
-    paymentTermDays: PAYMENT_TERM_DAYS,
+    dueDate: addDays(issueDate, invoiceTermDays(order)),
+    paymentTermDays: invoiceTermDays(order),
     customerEmail: validEmail(order.source.email) ? email(order.source.email) : "",
-    paidCents: paidCents(order),
+    paidCents: mainInvoicePaid(order),
     draftReviewHash: invoiceDraftReviewHash(order),
     mailReady: config.emailVerified === true && config.sendApproved === true && Boolean(config.sender),
   };
@@ -472,7 +516,7 @@ function centNet(grossCents, vatBasisPoints) {
     }
   return Math.floor(best / 100) + "." + String(best % 100).padStart(2, "0");
 }
-export function invoiceLines(order) {
+export function invoiceLines(order, fallbackRate = 1900) {
   const draft = order.invoiceDraft;
   if (draft) need(draft.offerHash === hash(order.offer ?? null), "Das Angebot wurde seit dem Rechnungsentwurf geändert. Bitte den Entwurf erneut prüfen und speichern.", 409);
   const total = draft?.totalCents ?? order.offer?.totalCents;
@@ -480,19 +524,22 @@ export function invoiceLines(order) {
   const serviceLines = draft ? draft.lines : order.offer?.lines?.length
     ? order.offer.lines
     : [{ title: "Fahrzeugaufbereitung", description: order.offer?.services ?? "", amountCents: (order.offer?.totalCents ?? 0) + discountCents }];
-  const lines = [...serviceLines, ...(discountCents ? [{ title: "Rabatt", description: "Nach Vereinbarung", amountCents: -discountCents, kind: "discount" }] : [])];
   need(Array.isArray(serviceLines) && serviceLines.length > 0 && serviceLines.length <= 100, "Bestätigte Leistungen fehlen.", 409);
   for (const line of serviceLines)
     need(Number.isSafeInteger(line?.amountCents) && line.amountCents >= 0 && String(line.title ?? "").trim(), "Eine Leistungsposition ist unvollständig.", 409);
   need(Number.isSafeInteger(discountCents) && discountCents >= 0 && Number.isSafeInteger(total) && total > 0 && total <= 100000000 &&
-      lines.reduce((sum, line) => sum + line.amountCents, 0) === total,
+      serviceLines.reduce((sum, line) => sum + line.amountCents, 0)-discountCents === total,
     "Leistungspositionen und Rabatt stimmen nicht mit dem geprüften Rechnungsbetrag überein.", 409);
-  return lines;
+  try{
+    invoiceTaxBreakdown(serviceLines,discountCents,fallbackRate);
+    return [...serviceLines,...invoiceDiscountLines(serviceLines,discountCents,fallbackRate)];
+  }catch(error){throw new AppError(error.message,409);}
 }
 export function invoiceDraftReviewHash(order) {
   return order.invoiceDraft ? hash(order.invoiceDraft) : null;
 }
-export const invoiceAmountCents = (order) => invoiceLines(order).reduce((sum, line) => sum + line.amountCents, 0);
+const invoiceServiceRate = order => order.invoiceDraft?.lines?.find(line=>line.vatBasisPoints!=null)?.vatBasisPoints??1900;
+export const invoiceAmountCents = (order) => invoiceLines(order,invoiceServiceRate(order)).reduce((sum, line) => sum + line.amountCents, 0);
 export function eligibleForInvoice(order, input) {
   need(!order.synthetic, "Testaufträge erzeugen keine echten Rechnungen.", 409);
   need(!["Abgelehnt", "Storniert", "Abgelaufen"].includes(order.status), "Geschlossene Aufträge werden nicht neu abgerechnet.", 409);
@@ -505,7 +552,7 @@ export function eligibleForInvoice(order, input) {
   );
   if (input.mode === "invoice")
     need(
-      paidCents(order) === 0,
+      mainInvoicePaid(order) === 0,
       "Für diesen Auftrag sind bereits Zahlungen erfasst. Eine Rechnung über einen Restbetrag ist nicht vorgesehen: Zahlung vollständig erfassen und als Quittung abrechnen oder die Teilzahlung im Auftrag stornieren.",
       409,
     );
@@ -513,7 +560,7 @@ export function eligibleForInvoice(order, input) {
     need(["Bar", "Karte", "Überweisung", "PayPal"].includes(input.paymentMethod), "Bitte die Zahlungsart auswählen.");
     need(validDay(input.paidAt) && input.paidAt <= berlinDay(), "Zahlungsdatum muss ein gültiger Tag bis heute sein.");
   }
-  invoiceLines(order);
+  invoiceLines(order,input.vatBasisPoints);
 }
 // Rechnungsnummer = WG-Nummer. Nach einer Stornierung in Qonto erhält die neue Rechnung eine fortlaufende Endung.
 export function invoiceNumberFor(order) {
@@ -529,7 +576,7 @@ export function invoiceTexts(order, input, issueDate, dueDate, number = invoiceN
     order.wg +
     (vehicle ? " (Fahrzeug: " + vehicle + ")" : "") +
     ".";
-  const tax = input.vatBasisPoints === 0 ? " Gemäß § 19 UStG wird keine Umsatzsteuer berechnet." : "";
+  const tax = invoiceLines(order,input.vatBasisPoints).every(line=>(line.vatBasisPoints??input.vatBasisPoints)===0) ? " Gemäß § 19 UStG wird keine Umsatzsteuer berechnet." : "";
   const footer =
     input.mode === "paid"
       ? "Der Rechnungsbetrag von " +
@@ -543,14 +590,23 @@ export function invoiceTexts(order, input, issueDate, dueDate, number = invoiceN
       : "Bitte überweisen Sie " +
         total +
         " innerhalb von " +
-        PAYMENT_TERM_DAYS +
+        invoiceTermDays(order) +
         " Tagen bis zum " +
         germanDay(dueDate) +
         " ohne Abzug auf das angegebene Konto. Verwendungszweck: " +
         number +
         "." +
         tax;
-  return { header: header.slice(0, 600), footer: footer.slice(0, 600), issueDate };
+  const note=order.invoiceDraft?.terms?.note;
+  const preference=input.mode==="invoice"?invoicePaymentPreference(order.invoiceDraft?.terms?.paymentMethod):"";
+  return { header: header.slice(0, 600), footer: (footer+preference+(note?"\n\nRechnungshinweis: "+note:"")).slice(0, 600), issueDate };
+}
+
+function qontoQuantityNetValue(grossCents,vatBasisPoints,quantityMilli,decimals){
+  if(quantityMilli===1000)return qontoNetValue(grossCents,vatBasisPoints,decimals);
+  const scale=10n**BigInt(decimals),denominator=BigInt(quantityMilli)*BigInt(10000+vatBasisPoints);
+  const scaled=(BigInt(grossCents)*scale*100000n+denominator/2n)/denominator;
+  return String(scaled/scale)+"."+String(scaled%scale).padStart(decimals,"0").replace(/(\d{2})0+$/,"$1");
 }
 export function qontoInvoicePayload(
   order,
@@ -565,8 +621,7 @@ export function qontoInvoicePayload(
   need(uuid(clientId), "Qonto-Rechnungskunde fehlt.");
   need(typeof iban === "string" && /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(iban), "Qonto-Zahlungskonto fehlt.", 409);
   const issueDate = berlinDay(now),
-    dueDate = input.mode === "invoice" ? addDays(issueDate, PAYMENT_TERM_DAYS) : issueDate,
-    vat = VAT_OPTIONS[input.vatBasisPoints],
+    dueDate = input.mode === "invoice" ? addDays(issueDate, invoiceTermDays(order)) : issueDate,
     texts = invoiceTexts(order, input, issueDate, dueDate, number);
   // Ohne dokumentierten Arbeitsabschluss ist der Rechnungstag das Leistungsende.
   const completedAt = Number.isFinite(Date.parse(order.completedAt)) ? order.completedAt : now,
@@ -574,16 +629,17 @@ export function qontoInvoicePayload(
     startCandidate = berlinDay(order.intake?.at ?? order.intake?.savedAt ?? completedAt),
     start = startCandidate <= end ? startCandidate : end;
   need(end <= issueDate, "Das Leistungsende liegt nach dem Rechnungsdatum.", 409);
-  const items = invoiceLines(order).map((line) => {
+  const items = invoiceLines(order,input.vatBasisPoints).map((line) => {
+    const rate=line.vatBasisPoints??input.vatBasisPoints,vat=VAT_OPTIONS[rate],quantity=line.quantityMilli??1000;
     const title = String(line.title).trim().replace(/\s+/g, " "),
       short = title.length <= 40 ? title : title.slice(0, 39).trimEnd() + "…",
-      details = [title.length > 40 ? title : "", String(line.description ?? "").trim()].filter(Boolean).join("\n"),
+      details = [title.length > 40 ? title : "", line.adjustmentCents ? "Positionsanpassung (brutto): "+euro(line.adjustmentCents) : "", String(line.description ?? "").trim()].filter(Boolean).join("\n"),
       description = details.length <= 300 ? details : details.slice(0, 299).trimEnd() + "…";
     return {
       title: short,
       ...(description ? { description } : {}),
-      quantity: "1",
-      unit_price: { value: qontoNetValue(line.amountCents, input.vatBasisPoints, decimals), currency: "EUR" },
+      quantity: String(quantity/1000),
+      unit_price: { value: qontoQuantityNetValue(line.amountCents,rate,quantity,decimals), currency: "EUR" },
       vat_rate: vat.rate,
       ...(vat.exemption ? { vat_exemption_reason: vat.exemption } : {}),
     };
@@ -699,7 +755,7 @@ export async function qontoNumberCheck(config) {
 
 // Vergleicht eine vorhandene Qonto-Rechnung mit den gerade geprüften Angaben.
 // Entwürfe: alle rechnungsbestimmenden Felder. Ausgestellte Rechnungen: Positionen, Steuer und Art (Rechnung/Quittung).
-export function invoiceTermsProblem(remote, payload, mode) {
+export function invoiceTermsProblem(remote, payload, mode, checkFinalTerms=false) {
   const num = (value) => (value === undefined || value === null || value === "" ? NaN : Number(value));
   const remoteItems = Array.isArray(remote.items) ? remote.items : null;
   if (!remoteItems || remoteItems.length !== payload.items.length) return "Positionen weichen ab.";
@@ -715,11 +771,13 @@ export function invoiceTermsProblem(remote, payload, mode) {
     if (!(Math.abs(price - num(want.unit_price.value)) <= 0.005)) return "Positionspreise weichen ab.";
   }
   const footer = String(remote.footer ?? "");
-  if (/Quittung/.test(footer) !== (mode === "paid")) return "Rechnungsart (Rechnung oder Quittung) weicht ab.";
-  if (remote.status === "draft") {
-    if (remote.due_date !== payload.due_date || remote.issue_date !== payload.issue_date) return "Rechnungs- oder Fälligkeitsdatum weicht ab.";
+  if (/Diese Rechnung gilt zugleich als Quittung\./.test(footer.split("\n\nRechnungshinweis:")[0]) !== (mode === "paid")) return "Rechnungsart (Rechnung oder Quittung) weicht ab.";
+  if (remote.status === "draft" || checkFinalTerms) {
+    const expectedDue=remote.status==="draft"?payload.due_date:addDays(remote.issue_date,Math.round((Date.parse(payload.due_date)-Date.parse(payload.issue_date))/86400000));
+    if (remote.due_date !== expectedDue || (remote.status==="draft"&&remote.issue_date!==payload.issue_date)) return "Rechnungs- oder Fälligkeitsdatum weicht ab.";
     if ((remote.payment_methods?.iban ?? "") !== payload.payment_methods.iban) return "Zahlungskonto weicht ab.";
-    if (footer.trim() !== payload.footer.trim()) return "Rechnungstext weicht ab.";
+    const expectedFooter=remote.status==="draft"?payload.footer:payload.footer.replace("bis zum "+germanDay(payload.due_date),"bis zum "+germanDay(expectedDue));
+    if (footer.trim() !== expectedFooter.trim()) return "Rechnungstext weicht ab.";
   }
   return null;
 }

@@ -3,11 +3,18 @@ export function supportsLiveVoice(win){
 }
 
 // Instantiate and resume in the originating tap so iOS can play the first reply.
-export function startLiveVoice(win,{provider,ready,listening,speaking,caption,command,fallback,denied}){
+export function startLiveVoice(win,{provider,ready,listening,speaking,caption,command,fallback,denied,panelContext=null,currentContext=null,approval=()=>{},approvalDone=()=>{},approvalResult=()=>{},panelCommand=()=>{}}){
   const Context=win.AudioContext||win.webkitAudioContext;
   const context=new Context();
   let active=true,stream,mic,input,socket,next=0,inReply=false,accepted=false,timeout;
   let item='',firstSample=null;
+  let sentContext='';
+  function updateContext(){
+    const current=currentContext?.()??panelContext;
+    if(!current)return;
+    const value=JSON.stringify({type:'context',orderId:current.orderId,synthetic:current.synthetic,panelSpeech:current.panelSpeech===true});
+    if(value!==sentContext){socket.send(value);sentContext=value;}
+  }
   const playing=new Set();
   function silence(){
     for(const source of playing){source.onended=null;try{source.stop();}catch{}source.disconnect();}
@@ -59,11 +66,12 @@ export function startLiveVoice(win,{provider,ready,listening,speaking,caption,co
           const message=JSON.parse(event.data);
           if(message.type==='ready'&&!accepted){
             accepted=true;win.clearTimeout(timeout);
+            updateContext();
             mic=new win.AudioWorkletNode(context,'mira-microphone',{numberOfOutputs:0});
             mic.port.onmessage=chunk=>{
               if(!active||socket.readyState!==1)return;
               if(socket.bufferedAmount>192000){failed();return;}
-              socket.send(chunk.data);
+              updateContext();socket.send(chunk.data);
             };
             input=context.createMediaStreamSource(stream);input.connect(mic);ready(configured);
           }else if(message.type==='item'){item=message.id;firstSample=null;}
@@ -72,6 +80,10 @@ export function startLiveVoice(win,{provider,ready,listening,speaking,caption,co
             item='';firstSample=null;silence();listening();
           }
           else if(message.type==='caption'&&message.text)caption(message.text);
+          else if(message.type==='approval'&&accepted)approval(message);
+          else if(message.type==='approval-done'&&accepted)approvalDone(message.id);
+          else if(message.type==='approval-result'&&accepted)approvalResult(message.text);
+          else if(message.type==='panel-command'&&accepted&&typeof message.text==='string')panelCommand(message.text,message.result);
           else if(message.type==='command'&&typeof message.text==='string'){stop();command(message.text);}
         }catch{failed();}
       };
@@ -81,5 +93,5 @@ export function startLiveVoice(win,{provider,ready,listening,speaking,caption,co
     }
   }
   void begin();
-  return {stop};
+  return {stop,armApproval(id){if(active&&accepted&&socket.readyState===1){updateContext();socket.send(JSON.stringify({type:'arm-approval',id}));}},readConfirmation(id){if(active&&accepted&&socket.readyState===1){updateContext();socket.send(JSON.stringify({type:'read-confirmation',id}));}},confirm(id){if(active&&accepted&&socket.readyState===1){updateContext();socket.send(JSON.stringify({type:'approval-click',id}));}}};
 }

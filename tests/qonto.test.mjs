@@ -8,6 +8,8 @@ import { PanelDatabase, PrivateBucket } from "../server/storage.mjs";
 import { init, protect, setting, settings, getOrder, saveOrder } from "../src/worker.mjs";
 import { transitionOrderTrash, orderTrashStatements } from "../src/order-trash.mjs";
 import { digest } from "../server/auth.mjs";
+import {orderInvoicesSchema,issueSupplement,correctInvoice} from "../server/order-invoices.mjs";
+import {orderBalance} from "../src/order-billing.mjs";
 import {
   qontoSchema,
   qontoCheck,
@@ -120,6 +122,7 @@ function providers(t, setup = {}) {
   const state = {
     clients: setup.clients ?? [],
     invoices: setup.invoices ?? [],
+    creditNotes: [],
     calls: [],
     mails: [],
     attachmentReady: setup.attachmentReady ?? true,
@@ -161,6 +164,16 @@ function providers(t, setup = {}) {
       const rows = state.clients.filter((client) => !filter || client.email === filter);
       return json({ clients: rows, meta: meta(rows.length) });
     }
+    if(path==="/v2/credit_notes"){
+      if(method==="GET")return json({credit_notes:state.creditNotes,meta:meta(state.creditNotes.length)});
+      const source=state.invoices.find(invoice=>invoice.id===body.invoice_id);
+      assert.ok(source);assert.ok(body.items.every(item=>Number(item.quantity)<0));
+      const total=body.items.reduce((sum,item)=>sum+Math.round(Number(item.unit_price.value)*Number(item.quantity)*(1+Number(item.vat_rate))*100),0);
+      const credit_note={id:randomUUID(),number:body.number,invoice_id:source.id,currency:"EUR",issue_date:body.issue_date,total_amount_cents:total};
+      state.creditNotes.push(credit_note);
+      if(total===-source.total_amount_cents)source.status="canceled";
+      return json({credit_note});
+    }
     if (path === "/v2/clients" && method === "POST") {
       const client = { id: randomUUID(), ...body };
       state.clients.push(client);
@@ -178,7 +191,7 @@ function providers(t, setup = {}) {
       if (state.rejectSubCent && body.items.some((item) => /\.\d{3,}$/.test(item.unit_price.value)))
         return json({ errors: [{ code: "invalid_format", detail: "unit_price" }] }, 422);
       const cents = body.items.reduce(
-        (sum, item) => sum + Math.round(Number(item.unit_price.value) * (1 + Number(item.vat_rate)) * 100),
+        (sum, item) => sum + Math.round(Number(item.unit_price.value) * Number(item.quantity) * (1 + Number(item.vat_rate)) * 100),
         0,
       );
       const total = cents + state.totalOffset;
@@ -196,6 +209,7 @@ function providers(t, setup = {}) {
         invoice_url: "https://pay.qonto.com/invoices/synthetic",
         attachmentId: randomUUID(),
         footer: body.footer,
+        header: body.header,
         items: body.items,
       };
       state.invoices.push(invoice);
@@ -212,7 +226,7 @@ function providers(t, setup = {}) {
       if (method === "PATCH") {
         assert.equal(invoice.status, "draft", "Nur Qonto-Entwürfe sind bearbeitbar.");
         Object.assign(invoice, body);
-        const total = body.items.reduce((sum, item) => sum + Math.round(Number(item.unit_price.value) * (1 + Number(item.vat_rate)) * 100), 0);
+        const total = body.items.reduce((sum, item) => sum + Math.round(Number(item.unit_price.value) * Number(item.quantity) * (1 + Number(item.vat_rate)) * 100), 0);
         invoice.total_amount_cents = total;
         invoice.total_amount = { value: (total / 100).toFixed(2), currency: "EUR" };
       }
@@ -292,6 +306,92 @@ test("issuing uses the reviewed stored draft and its actual total for the invoic
   await assert.rejects(saveInvoiceDraft(env, created.order, { lines: order.offer.lines, reason: "Nach Ausstellung" }), /bereits ausgestellt/);
   assert.equal(qonto.invoices[0].total_amount_cents, 39900);
   assert.equal(qonto.mails.length, 0);
+});
+
+test("supplement has a distinct claim and reference; its payment does not close an unpaid original", async t=>{
+  const {env,order}=await fixture(t);await orderInvoicesSchema(env);
+  const qonto=providers(t);
+  const original=(await qontoInvoice(env,order,newClientInput({sendMail:false}))).order;
+  const prior=structuredClone(original.invoice);
+  const requestId=randomUUID(),input={requestId,version:original.version,reason:"Ozonbehandlung vor Ort vereinbart",lines:[{title:"Ozonbehandlung",amountCents:6500}]};
+  const created=await issueSupplement(env,original,input);
+  assert.equal(created.invoice.number,original.wg+"-N1");assert.equal(created.invoice.relatedInvoiceId,prior.id);
+  let latest=await getOrder(env,order.id);
+  assert.deepEqual(latest.invoice,prior);
+  assert.deepEqual(orderBalance(latest),{total:41400,paid:0,open:41400,settled:false});
+  assert.equal((await issueSupplement(env,latest,input)).invoice.id,created.invoice.id);
+  qonto.invoices[1].status="paid";qonto.invoices[1].paid_at=berlinDay();
+  await pendingInvoiceWork(env);
+  latest=await getOrder(env,order.id);assert.equal(latest.status,"Erledigt");
+  assert.equal(latest.payments[0].invoiceId,created.invoice.id);
+  assert.equal(orderBalance(latest).open,34900);
+  qonto.invoices[0].status="paid";qonto.invoices[0].paid_at=berlinDay();
+  await syncQontoInvoice(env,latest);
+  latest=await getOrder(env,order.id);assert.equal(latest.status,"Bezahlt");
+  assert.deepEqual(orderBalance(latest),{total:41400,paid:41400,open:0,settled:true});
+  assert.equal(qonto.mails.length,0);assert.equal(qonto.invoices.length,2);
+});
+
+test("Mira supplement requires an unexpired session-bound approval and issues once", async t=>{
+  const {env,order}=await fixture(t);await orderInvoicesSchema(env);
+  const {miraApprovalSchema,stageMiraApproval,confirmMiraApproval}=await import('../server/ai/approvals.mjs');
+  const {previewMiraSupplement}=await import('../server/ai/orchestrator.mjs');
+  const {runMiraTool}=await import('../server/ai/tool-registry.mjs');
+  await miraApprovalSchema(env);
+  const qonto=providers(t);
+  const original=(await qontoInvoice(env,order,newClientInput({sendMail:false}))).order;
+  const session='a'.repeat(64),preview=await previewMiraSupplement(env,'Nachtrag: Ozonbehandlung für 65 Euro',original.id,false);
+  assert.match(preview.summary,/65,00/);
+  const approval=await stageMiraApproval(env,session,false,'invoice.supplement.issue',preview.input);
+  assert.equal(qonto.invoices.length,1);
+  await assert.rejects(confirmMiraApproval(env,'b'.repeat(64),false,approval.id),/nicht gefunden/);
+  await assert.rejects(confirmMiraApproval(env,session,true,approval.id),/nicht gefunden/);
+  await assert.rejects(runMiraTool(env,'bank.transfer',{}, {role:'owner',synthetic:false,approval:true}),/nicht ausführen/);
+  const confirmed=await confirmMiraApproval(env,session,false,approval.id);
+  assert.equal(confirmed.number,original.wg+'-N1');
+  assert.deepEqual(await confirmMiraApproval(env,session,false,approval.id),confirmed);
+  assert.equal(qonto.invoices.length,2);assert.equal(qonto.mails.length,0);
+  const expired=await stageMiraApproval(env,session,false,'invoice.supplement.issue',preview.input);
+  await env.DB.prepare('UPDATE mira_approvals SET expires_at=1 WHERE id=?').bind(expired.id).run();
+  await assert.rejects(confirmMiraApproval(env,session,false,expired.id),/abgelaufen/);
+});
+
+test("Qonto credit note preserves the original and opens a prefilled numbered replacement",async t=>{
+  const {env,order}=await fixture(t);await orderInvoicesSchema(env);
+  const qonto=providers(t);
+  const original=(await qontoInvoice(env,order,newClientInput({sendMail:false}))).order;
+  const input={requestId:randomUUID(),version:original.version,invoiceNumber:original.invoice.number,reason:"Kundendaten berichtigen"};
+  const result=await correctInvoice(env,original,input),current=await getOrder(env,order.id);
+  assert.equal(current.invoice.creditNote.id,result.creditNote.id);
+  assert.equal(result.creditNote.invoiceId,original.invoice.id);assert.equal(result.creditNote.totalCents,-original.invoice.totalCents);
+  assert.deepEqual(current.invoice.lines,original.invoice.lines);
+  assert.equal(current.invoiceDraft.totalCents,original.invoice.totalCents);
+  assert.equal(qonto.creditNotes.length,1);assert.equal(qonto.invoices.length,1);
+  assert.equal((await correctInvoice(env,current,input)).creditNote.id,result.creditNote.id);
+  const next=await qontoInvoice(env,current,newClientInput({clientId:original.invoice.clientId,
+    clientReviewHash:(await qontoInventory(env,current)).clients[0].reviewHash,sendMail:false,draftReviewHash:invoiceDraftReviewHash(current)}));
+  assert.equal(next.order.invoice.number,original.invoice.number+"-2");assert.equal(next.order.invoiceHistory[0].creditNote.id,result.creditNote.id);
+  assert.deepEqual(next.order.offer,original.offer);assert.equal(qonto.mails.length,0);
+});
+
+test("manual quantities, adjustments, per-line tax and terms survive the reviewed invoice", async t => {
+  const {env,order}=await fixture(t),provider=providers(t);
+  const lines=[
+    {title:"Ozonbehandlung",description:"Nach Absprache nach Reinigung",quantityMilli:2000,unitGrossCents:6500,adjustmentCents:-1000,vatBasisPoints:1900},
+    {title:"Position mit 7 %",quantityMilli:1000,unitGrossCents:1070,adjustmentCents:0,vatBasisPoints:700},
+  ];
+  const draft=await saveInvoiceDraft(env,order,{lines,reason:"Zusatzleistungen einzeln bestätigt",terms:{paymentTermDays:14,paymentMethod:"Überweisung",note:"Nach Absprache."}});
+  assert.equal(draft.invoiceDraft.totalCents,13070);
+  assert.deepEqual(draft.invoiceDraft.lines.map(line=>line.amountCents),[12000,1070]);
+  assert.equal(provider.calls.length,0);
+  const result=await qontoInvoice(env,draft,newClientInput({sendMail:false,draftReviewHash:invoiceDraftReviewHash(draft)}));
+  assert.equal(invoicePortalView(result.order).invoice.openCents,13070);
+  assert.equal(result.order.invoice.lines[0].quantityMilli,2000);
+  assert.equal(provider.invoices[0].items[0].quantity,"2");
+  assert.equal(provider.invoices[0].items[1].vat_rate,"0.07");
+  assert.equal(provider.invoices[0].due_date,addDays(provider.invoices[0].issue_date,14));
+  assert.match(provider.invoices[0].footer,/Nach Absprache\./);
+  assert.equal(provider.mails.length,0);
 });
 
 test("extra work on a previously paid order records only the additional paid amount and settles by invoice total", async (t) => {
@@ -663,6 +763,30 @@ test("background sends a due reminder only with approval and re-checks Qonto fir
   assert.equal((await getOrder(env, order.id)).status, "Bezahlt");
 });
 
+test("after seven days a reminder draft awaits review and does not enqueue a delivery", async t=>{
+  const {env,order}=await fixture(t,completedOrder(),{dunningApproved:false});
+  const qonto=providers(t);
+  const created=await qontoInvoice(env,order,newClientInput({sendMail:false}));
+  const overdue=structuredClone(created.order);
+  overdue.invoice.dueDate=addDays(berlinDay(),-8);
+  await env.DB.prepare("UPDATE orders SET data=?,version=version+1 WHERE id=?").bind(JSON.stringify(overdue),order.id).run();
+  qonto.invoices[0].due_date=overdue.invoice.dueDate;
+  assert.deepEqual(await pendingInvoiceWork(env),[]);
+  assert.deepEqual(await pendingInvoiceWork(env),[]);
+  assert.equal(qonto.mails.length,0);
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) n FROM invoice_reminder_drafts").first()).n,1);
+  const current=await getOrder(env,order.id),draft=(await invoiceInfo(env,current)).reminderDraft;
+  assert.match(draft.subject,/Zahlungserinnerung/);
+  assert.match(draft.text,/349,00/);
+  await assert.rejects(sendReminderNow(env,current),/geöffnet und bestätigt/);
+  await setting(env,"dunningApproved",true);
+  assert.deepEqual(await pendingInvoiceWork(env),[]);
+  assert.equal(qonto.mails.length,0,"enabling the legacy schedule does not send an existing draft");
+  assert.equal((await sendReminderNow(env,await getOrder(env,order.id),draft.reviewHash)).state,"sent");
+  assert.equal(qonto.mails.length,1);
+  assert.equal((await invoiceInfo(env,await getOrder(env,order.id))).reminderDraft,null);
+});
+
 test("invoice mail can be sent later and resent without duplicate idempotency keys", async (t) => {
   const { env, order } = await fixture(t);
   const qonto = providers(t);
@@ -847,4 +971,23 @@ test("marking a backdated panel payment as paid in Qonto uses at least the invoi
   const saved = await qontoMarkPaid(env, await getOrder(env, order.id));
   assert.deepEqual(qonto.calls.filter((call) => call.url.endsWith("/mark_as_paid")).at(-1).body, { paid_at: created.order.invoice.issueDate });
   assert.equal(saved.invoice.paidAt, berlinDay(paid.payments[0].at));
+});
+
+test('undo of a queued reminder draft prevents background recreation and mail',async t=>{
+  const {env,order}=await fixture(t,completedOrder(),{dunningApproved:false});
+  const qonto=providers(t);
+  const created=await qontoInvoice(env,order,newClientInput({sendMail:false}));
+  const overdue=structuredClone(created.order);
+  overdue.invoice.dueDate=addDays(berlinDay(),-8);
+  await env.DB.prepare("UPDATE orders SET data=?,version=version+1 WHERE id=?").bind(JSON.stringify(overdue),order.id).run();
+  qonto.invoices[0].due_date=overdue.invoice.dueDate;
+  await pendingInvoiceWork(env);
+  const log=await env.DB.prepare("SELECT id FROM mira_object_actions WHERE tool='invoice.reminder.draft'").first();
+  assert.ok(log);
+  const {undoMiraAction}=await import('../server/ai/audit-log.mjs');
+  assert.equal((await undoMiraAction(env,log.id,false)).ok,true);
+  await setting(env,"dunningApproved",true);
+  assert.deepEqual(await pendingInvoiceWork(env),[]);
+  assert.equal(qonto.mails.length,0);
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) n FROM invoice_reminder_drafts").first()).n,0);
 });

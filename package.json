@@ -30,6 +30,8 @@
     "nodemailer": "10.2.1",
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "5.4.394",
+    "qrcode": "1.5.4",
+    "saxes": "6.0.0",
     "tesseract.js-core": "6.1.2",
     "web-push": "3.6.7",
     "ws": "8.22.0"

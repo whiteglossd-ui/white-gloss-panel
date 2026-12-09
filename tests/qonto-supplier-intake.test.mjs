@@ -107,6 +107,22 @@ test('HTTP 200 errors and ambiguous responses do not confirm or retry; pending b
   assert.equal(calls,2);
 });
 
+test('connection state reflects a denied supplier write, never infers it from a successful read and resets on key change',async t=>{
+  const f=await fixture(t);f.env.QONTO_SUPPLIER_INTAKE_ENABLED='true';
+  const doc=await f.seed('observer'),requested=[];
+  t.mock.method(globalThis,'fetch',(url,options)=>{
+    requested.push(options.method??'GET');
+    return new URL(url).pathname==='/v2/supplier_invoices'?clearSearch():Response.json({errors:[{code:'forbidden'}]},{status:403});
+  });
+  const status=async()=>((await (await f.call('/api/ki-assistent/connections')).json()).rows.find(item=>item.scope==='supplier_invoice.write'));
+  assert.equal((await status()).state,'unchecked');assert.deepEqual(requested,[]);
+  assert.equal((await (await f.call(path,{documentId:doc.id,invoiceNumber,confirmedUnpaid:true})).json()).status,'REJECTED');
+  const denied=await status();assert.equal(denied.state,'error');assert.match(denied.hint,/supplier_invoice\.write/);
+  assert.doesNotMatch(JSON.stringify(denied),/supplier-fixture-key/);
+  await setting(f.env,'qontoKey',await protect(f.env,'synthetic-replacement-key'));
+  assert.equal((await status()).state,'unchecked');assert.deepEqual(requested,['GET','POST']);
+});
+
 test('supplier PDF transfer is an explicit action inside the existing receipt UI',async t=>{
   const documentId=randomUUID(),dom=new JSDOM('<main></main>'),root=dom.window.document.querySelector('main');
   t.after(()=>dom.window.close());
@@ -162,4 +178,32 @@ test('supplier import stops on a remote match or inconclusive Qonto search befor
   assert.doesNotMatch(await unavailable.text(),/private provider text/);
   assert.equal(steps,3);
   assert.equal((await f.env.DB.prepare('SELECT COUNT(*) AS n FROM qonto_supplier_intake').first()).n,0);
+});
+
+test('Mira supplier intake stages only a prepared PDF and requires the unchanged document review',async t=>{
+  const f=await fixture(t);f.env.QONTO_SUPPLIER_INTAKE_ENABLED='true';
+  const doc=await f.seed('mira-approved'),root='/api/ki-assistent';
+  const draft={supplier:'Reiniger GmbH',invoiceNumber,iban,amountMinor:2500,dueDate:'2026-12-03',reference:invoiceNumber,currency:'EUR'};
+  const stage=(query='')=>f.call(root+'/plan'+query,{text:'Lieferantenentwurf übergeben: '+doc.id,confirmed:true});
+  assert.equal((await stage()).status,404);
+  await f.env.DB.prepare('INSERT INTO qonto_supplier_drafts VALUES(?,?,?,?)').bind(doc.id,'test-identity',JSON.stringify(draft),date).run();
+  let writes=0,reads=0;
+  t.mock.method(globalThis,'fetch',(url)=>{
+    if(new URL(url).pathname==='/v2/supplier_invoices'){reads++;return clearSearch();}
+    writes++;
+    return Response.json({supplier_invoices:[{id:randomUUID(),organization_id:f.org,status:'to_review'}],errors:[]});
+  });
+  assert.equal((await stage('?test=true')).status,409);
+  const staged=await stage();assert.equal(staged.status,200,await staged.clone().text());
+  const preview=await staged.json();assert.equal(preview.approval.tool,'supplier.document.submit');
+  assert.match(preview.plan.reply,/Keine Zahlung/i);
+  assert.deepEqual([reads,writes],[0,0]);
+  const confirm=id=>f.call(root+'/confirm',{id,confirmed:true});
+  await f.env.DB.prepare('UPDATE qonto_supplier_drafts SET draft=? WHERE document_id=?').bind(JSON.stringify({...draft,amountMinor:3000}),doc.id).run();
+  assert.equal((await confirm(preview.approval.id)).status,409);
+  assert.deepEqual([reads,writes],[0,0]);
+  const next=(await (await stage()).json()).approval.id;
+  assert.equal((await confirm(next)).status,200);
+  assert.equal((await confirm(next)).status,200);
+  assert.deepEqual([reads,writes],[1,1]);
 });

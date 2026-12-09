@@ -90,8 +90,10 @@ async function dismissNavigation(page,action){
 async function geometry(page,root){
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no horizontal overflow');
   const sendButton=page.locator(root+' .chat-send');
-  await sendButton.evaluate(button=>button.scrollIntoView({block:'center'}));
-  const box=await sendButton.boundingBox();assert.ok(box&&box.width>=44&&box.height>=44,'send remains a 44px touch target');
+  await sendButton.evaluate(button=>button.scrollIntoView({block:'center',behavior:'instant'}));
+  // Firefox reports transformed viewport coordinates as floats, even for an exact CSS pixel size.
+  const box=await sendButton.boundingBox(),layout=await sendButton.evaluate(button=>[button.offsetWidth,button.offsetHeight]);
+  assert.ok(layout.every(size=>size>=44)&&box&&box.width>=44-0.001&&box.height>=44-0.001,'send remains a 44px touch target ('+root+' '+JSON.stringify(box)+')');
   assert.ok(await sendButton.evaluate(button=>{const r=button.getBoundingClientRect();return button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}),'send is not hidden by fixed navigation');
   assert.ok(await page.locator(root+' textarea').evaluate(node=>parseFloat(getComputedStyle(node).fontSize)>=16),'mobile input does not trigger small-font zoom');
 }
@@ -148,9 +150,9 @@ for(const scenario of scenarios)test(`COMM001 request conversation before offer 
   assert.equal(await customerPage.locator('[data-act="chat"]').count(),1,'one unambiguous customer chat action');
   assert.equal(await threadFor(f,order.id),null,'customer summary creates no chat either');
   assert.ok(!(await customerPage.locator('body').textContent()).includes('FREMDER PRIVATER'),'other customers remain absent');
-  assert.ok(await customerPage.evaluate(()=>Boolean(document.querySelector('.portal-chatcard').compareDocumentPosition(document.querySelector('.portal-tabs'))&Node.DOCUMENT_POSITION_FOLLOWING)),'customer communication precedes detailed sections');
+  assert.ok(await customerPage.evaluate(()=>Boolean(document.querySelector('[data-portal-panel="profil"]').contains(document.querySelector('.portal-chatcard')))),'communication is in the dedicated message tab');
 
-  await customerPage.locator('[data-act="chat"]').click();await customerPage.locator(customerRoot+' textarea').waitFor();
+  await customerPage.locator('[data-portal-tab="profil"]').click();await customerPage.locator('[data-act="chat"]').click();await customerPage.locator(customerRoot+' textarea').waitFor();
   await send(customerPage,customerRoot,'TEST · Können wir den Kratzer zusammen mit der Aufbereitung besprechen?');
   const beforeOwner=await threadFor(f,order.id);assert.equal(beforeOwner.owner_read_id,0);
   await ownerPage.bringToFront();
@@ -178,7 +180,7 @@ for(const scenario of scenarios)test(`COMM001 request conversation before offer 
   assert.equal(await countMessages(f),2,'double click creates one owner answer');
   await customerPage.bringToFront();
   const unreadSummary=customerPage.waitForResponse(r=>new URL(r.url()).pathname===`/api/portal/o/${order.id}/chat-summary`&&r.status()===200);
-  await customerPage.reload();await unreadSummary;await customerPage.locator('[data-chat-unread]:not([hidden])').waitFor();
+  await customerPage.reload();await unreadSummary;await customerPage.locator('[data-portal-tab="profil"]').click();await customerPage.locator('[data-chat-unread]:not([hidden])').waitFor();
   assert.equal((await threadFor(f,order.id)).customer_read_id,customerRead,'customer summary must not acknowledge the owner answer');
   await customerPage.locator('[data-act="chat"]').click();await customerPage.locator(customerRoot+' .chat-msg.theirs .chat-text').filter({hasText:'Umfang und Preis'}).waitFor();
 
@@ -218,7 +220,7 @@ for(const scenario of scenarios)test(`COMM001 request conversation before offer 
 
   await geometry(ownerPage,ownerRoot);await capture(f,ownerPage,{...scenario,role:'owner'});
   await customerPage.bringToFront();await geometry(customerPage,customerRoot);await capture(f,customerPage,{...scenario,role:'customer'});
-  await customerPage.locator('[data-order="'+second.id+'"]').click();await customerPage.locator('[data-act="chat"]').click();
+  await customerPage.locator('[data-order="'+second.id+'"]').click();await customerPage.locator('[data-portal-tab="profil"]').click();await customerPage.locator('[data-act="chat"]').click();
   await customerPage.locator(customerRoot+' textarea').waitFor();assert.ok(!(await customerPage.locator(customerRoot).textContent()).includes('Foto gehört genau'),'new request never displays the previous conversation');
   assert.deepEqual(f.errors,[]);
 });

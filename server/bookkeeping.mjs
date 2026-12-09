@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {AppError,need,text,transition} from '../src/domain.mjs';
+import {activeInvoices} from '../src/order-billing.mjs';
 import {settings} from '../src/worker.mjs';
 import {inputFor} from './password-auth.mjs';
 import {advisorContext,advisorStillActive,advisorJSON} from './advisor-auth.mjs';
@@ -39,7 +40,7 @@ async function reconcile(env,data,input,automatic=false){
     const invoice=data.invoices.find(i=>i.orderId===input.orderId&&i.invoiceId===input.invoiceId);need(invoice,'Aktuelle Rechnung nicht gefunden.',409);
     order=data.orders.get(invoice.orderId);need(!order.trash?.deletedAt,'Auftrag zuerst wiederherstellen.',409);
     if(input.paymentId){const p=invoice.payments.find(p=>p.id===input.paymentId);need(p&&!p.matched&&p.method==='Überweisung'&&p.amount===amount,'Vorhandene Überweisung ist bereits verknüpft oder hat einen anderen Betrag.',409);paymentId=p.id;}
-    else{need(amount<=invoice.open,'Betrag überschreitet die offene Rechnung. Überzahlung getrennt klären.',409);order=transition(order,'payment',{amountCents:amount,at:data.bank.find(r=>r.revision_id===s.revision).settled_at,method:'Überweisung',note:'Bankabgleich: '+note});paymentId=order.payments.at(-1).id;created=1;}
+    else{need(amount<=invoice.open,'Betrag überschreitet die offene Rechnung. Überzahlung getrennt klären.',409);order=transition(order,'payment',{amountCents:amount,at:data.bank.find(r=>r.revision_id===s.revision).settled_at,method:'Überweisung',invoiceId:invoice.invoiceId,note:'Bankabgleich: '+note});paymentId=order.payments.at(-1).id;created=1;}
   }
   return commit(env,data,'reconcile',note,(id,at)=>[
     ...(created?[orderUpdate(env,order,at,automatic?'Automatischer Bankabgleich':'Bestätigter Bankabgleich',automatic?'system':'owner')]:[]),
@@ -58,7 +59,7 @@ export async function reconcileInvoiceCredits(env,{limit=10}={}){
     const pending=new Set(data.pending.filter(p=>p.target_kind==='bank').map(p=>p.target_id));
     const revisions=new Map(data.bank.map(r=>[r.revision_id,r])),numbers=new Map(),counts=new Map();
     for(const invoice of data.invoices){
-      const number=data.orders.get(invoice.orderId).invoice?.number?.trim().toUpperCase();
+      const number=invoice.number?.trim().toUpperCase();
       if(!number||number.length<4||!/[0-9]/.test(number))continue;
       if(!numbers.has(number))numbers.set(number,[]);
       numbers.get(number).push(invoice);
@@ -73,8 +74,8 @@ export async function reconcileInvoiceCredits(env,{limit=10}={}){
       const refs=new Set(String(bank.reference||'').toUpperCase().split(/[^\p{L}\p{N}/._-]+/u));
       const invoices=[...refs].flatMap(ref=>numbers.get(ref)??[]);
       if(invoices.length!==1)continue;
-      const invoice=invoices[0],order=data.orders.get(invoice.orderId),original=order.invoice;
-      if(order.trash?.deletedAt||(original.currency??'EUR')!=='EUR'||!original.issueDate||original.issueDate>source.date||invoice.total!==source.amount)continue;
+      const invoice=invoices[0],order=data.orders.get(invoice.orderId),original=activeInvoices(order).find(item=>item.id===invoice.invoiceId);
+      if(!original||order.trash?.deletedAt||(original.currency??'EUR')!=='EUR'||!original.issueDate||original.issueDate>source.date||invoice.total!==source.amount)continue;
       counts.set(invoice.invoiceId,(counts.get(invoice.invoiceId)??0)+1);
       const transfers=invoice.payments.filter(p=>!p.matched&&p.method==='Überweisung'&&p.amount===source.amount);
       const recorded=transfers.length===1&&invoice.paid===source.amount&&invoice.open===0;

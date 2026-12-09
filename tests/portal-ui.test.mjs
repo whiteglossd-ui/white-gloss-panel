@@ -86,7 +86,7 @@ test('customer sees the original inquiry and sends a traceable correction reques
 test('customer overview offers one contact path and valid direct navigation',async t=>{
   const f=await setup(t),ui=await boot(t,{app:f.app,path:'/kunde',cookie:f.customerCookie});
   assert.match(ui.$('.portal-next-clear h2').textContent,/Termin ist verbindlich bestätigt/);
-  const tabs=[...ui.w.document.querySelectorAll('.portal-tabs [role="tab"]')];assert.deepEqual(tabs.map(tab=>tab.dataset.portalTab),['termin','dokumente','fahrzeug','profil']);
+  const tabs=[...ui.w.document.querySelectorAll('.portal-tabs [role="tab"]')];assert.deepEqual(tabs.map(tab=>tab.dataset.portalTab),['termin','fahrzeug','dokumente','profil']);
   for(const tab of tabs)assert.ok(ui.w.document.getElementById(tab.getAttribute('aria-controls')),'tab panel exists: '+tab.dataset.portalTab);
   assert.deepEqual([...ui.w.document.querySelectorAll('[data-portal-panel]')].filter(panel=>!panel.hidden).map(panel=>panel.dataset.portalPanel),['termin'],'only the first area is open');
   assert.ok(ui.$('[data-portal-panel="fahrzeug"] #vehicle-gallery'),'vehicle photos live in the vehicle area');
@@ -258,7 +258,8 @@ test('Rundum inquiry exposes an unread reply beside its status without reading o
  await call('/api/chats/t/'+opened.id+'/message',{text:'Können Sie ein Foto der Felge ergänzen?',clientId:'test-rundum-reply'});
  const before=await f.env.DB.prepare('SELECT customer_read_id FROM chat_threads WHERE id=?').bind(opened.id).first();
  const ui=await boot(t,{app:f.app,path:'/kunde',cookie:f.customerCookie});
- assert.equal(ui.$('.portal-hero').nextElementSibling,ui.$('.portal-chatcard'),'conversation action immediately follows inquiry status');
+ assert.ok(ui.$('[data-portal-panel="profil"] .portal-chatcard'),'conversation is in the message register');
+ assert.match(ui.$('[data-portal-message-hint]').textContent,/1 neue Antwort/,'the unread answer is also visible without opening the chat');
  assert.equal(ui.$('[data-act="chat"]').textContent,'Nachricht schreiben');assert.equal(ui.$('[data-chat-unread]').hidden,false);assert.match(ui.$('[data-chat-unread]').textContent,/1 neue Antwort/);
  assert.equal((await f.env.DB.prepare('SELECT customer_read_id FROM chat_threads WHERE id=?').bind(opened.id).first()).customer_read_id,before.customer_read_id,'summary is not a read receipt');
  assert.equal(ui.$('#portal-chat').hidden,true);

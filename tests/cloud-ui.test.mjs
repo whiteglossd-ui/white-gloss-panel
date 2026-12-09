@@ -30,7 +30,7 @@ test('cloud: fixed areas, new folder, upload into it, search, trash and restore 
   await ui.click('.sidebar [data-view="documents"]');
   assert.equal(ui.$('#cloud-title').textContent,'Cloud');
   const names=()=>[...ui.w.document.querySelectorAll('.cloud-folder span')].map(e=>e.textContent);
-  assert.deepEqual(names(),['Belege','Rechnungen','Fotos','Versicherung','Automatische PDFs']);
+  assert.deepEqual(names(),['Belege','Rechnungen','Fotos','Behördenpost','Versicherung','Automatische PDFs']);
   await ui.click('[data-cloud-open="versicherung"]');
   assert.match(ui.$('[data-cloud-path]').textContent,/Cloud›Versicherung/);
   await ui.click('[data-cloud-new]');

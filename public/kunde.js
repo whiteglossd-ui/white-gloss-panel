@@ -8,6 +8,7 @@ import {hoursLabel} from './appointment-hours.js';
 // eine schreibgeschützte Vorschau.
 import {mountConversation,esc} from './chat-ui.js';
 import {signatureBox,mountSignatures} from './signature.js';
+import {giroCodePayload} from './girocode-data.js';
 const app=document.querySelector('#app');
 const params=new URLSearchParams(location.search),previewId=params.get('vorschau');
 const loginUrl='/auth/customer';
@@ -76,13 +77,14 @@ function render(preserveChat=false){
 
 // Die Sprungziele berücksichtigen die echte Höhe von Kopf und mehrzeiliger Navigation, auch nach Font-/Breitenwechsel.
 function mountPortalNavigation(root){
-  const portal=root.querySelector('.portal'),top=root.querySelector('.portal-top');
+  const portal=root.querySelector('.portal'),top=root.querySelector('.portal-top'),progress=root.querySelector('.portal-progress');
   // Vorhandene Same-Origin-CSS-Regel verwenden: kein Inline-Style und keine Lockerung der CSP.
   const rule=[...(root.ownerDocument.querySelector('link[href="/kunde.css"]')?.sheet?.cssRules??[])].find(rule=>rule.selectorText==='.portal');
   if(!portal||!rule)return ()=>{};
-  const measure=()=>{if(!portal.isConnected)return;const header=top?.getBoundingClientRect().height??0;rule.style.setProperty('--portal-top-height',header+'px');rule.style.setProperty('--portal-scroll-offset',Math.ceil(header+16)+'px');};
+  const measure=()=>{if(!portal.isConnected)return;const header=top?.getBoundingClientRect().height??0,rail=progress?.getBoundingClientRect().height??0;rule.style.setProperty('--portal-top-height',header+'px');rule.style.setProperty('--portal-scroll-offset',Math.ceil(header+rail+16)+'px');};
   const observer=typeof window.ResizeObserver==='function'?new window.ResizeObserver(measure):null;
   if(top)observer?.observe(top);
+  if(progress)observer?.observe(progress);
   window.addEventListener('resize',measure);document.fonts?.ready.then(measure);measure();
   return ()=>{observer?.disconnect();window.removeEventListener('resize',measure);rule.style.removeProperty('--portal-top-height');rule.style.removeProperty('--portal-scroll-offset');};
 }
@@ -90,7 +92,7 @@ const tel=phone=>String(phone??'').replace(/[^\d+]/g,'').replace(/^0/,'+49');
 
 // Auftrag wie im Admin-Panel: Status und Kontakt oben, darunter vier klar getrennte Bereiche als Tabs.
 // Alle Bereiche bleiben im DOM (nur ausgeblendet), damit Chat, Unterschriften und Formulare beim Wechsel erhalten bleiben.
-const PORTAL_TABS=[{id:'termin',label:'Termin & Status'},{id:'dokumente',label:'Angebot & Rechnung'},{id:'fahrzeug',label:'Fahrzeug & Übergabe'},{id:'profil',label:'Angaben & Standort'}];
+const PORTAL_TABS=[{id:'termin',label:'Status & Termin'},{id:'fahrzeug',label:'Protokolle & Fotos'},{id:'dokumente',label:'Rechnung & Zahlung'},{id:'profil',label:'Direkt-Nachricht'}];
 function tabHint(o,id){
   const a=o.appointment,inv=o.invoice;
   if(id==='termin')return a?(a.confirmed?'Bestätigt · '+day(a.start):a.canConfirm?'Bitte bestätigen':'Vorgeschlagen'):o.closed?'Abgeschlossen':'Wird abgestimmt';
@@ -111,11 +113,11 @@ function orderView(o){
     termin:`${appointment(o)}${extrasView(o)}`||emptyPanel('Termin',o.closed?'Für diesen Auftrag ist kein Termin mehr offen.':'Den genauen Termin stimmen wir mit Ihnen ab und tragen ihn hier ein.'),
     dokumente:`${services(o)}${invoice(o)}${documents(o)}${review(o)}`,
     fahrzeug:`${handover(o)}${orderGalleryHTML()}`,
-    profil:`${inquiry(o)}${locationCard(o)}`
+    profil:`${messages(o)}${inquiry(o)}${locationCard(o)}`
   };
   if(!PORTAL_TABS.some(t=>t.id===portalTab))portalTab='termin';
-  return `${hero(o)}${o.todo.length?todo(o)+messages(o):messages(o)+todo(o)}
-  <div class="portal-tabs" role="tablist" aria-label="Bereiche Ihres Auftrags">${PORTAL_TABS.map(t=>`<button type="button" role="tab" id="portal-tab-${t.id}" aria-controls="portal-panel-${t.id}" aria-selected="${portalTab===t.id}" tabindex="${portalTab===t.id?'0':'-1'}" data-portal-tab="${t.id}"><strong>${t.label}</strong><small>${esc(tabHint(o,t.id))}</small></button>`).join('')}</div>
+  return `${progressStepper(o)}${hero(o)}${todo(o)}
+  <div class="portal-tabs" role="tablist" aria-label="Bereiche Ihres Auftrags">${PORTAL_TABS.map(t=>`<button type="button" role="tab" id="portal-tab-${t.id}" aria-controls="portal-panel-${t.id}" aria-selected="${portalTab===t.id}" tabindex="${portalTab===t.id?'0':'-1'}" data-portal-tab="${t.id}"><strong>${t.label}</strong><small${t.id==='profil'?' data-portal-message-hint':''}>${esc(tabHint(o,t.id))}</small></button>`).join('')}</div>
   ${PORTAL_TABS.map(t=>`<div class="portal-panel" role="tabpanel" id="portal-panel-${t.id}" aria-labelledby="portal-tab-${t.id}" data-portal-panel="${t.id}" tabindex="0"${portalTab===t.id?'':' hidden'}>${panels[t.id]}</div>`).join('')}`;
 }
 // Wechselt den Tab ohne Neuzeichnen: Chat, Unterschriftsfelder und angefangene Eingaben bleiben erhalten.
@@ -125,7 +127,7 @@ function selectPortalTab(id,{focus=false,scroll=false}={}){
   for(const tab of tabs){const active=tab.dataset.portalTab===id;tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;}
   for(const panel of app.querySelectorAll('[data-portal-panel]'))panel.hidden=panel.dataset.portalPanel!==id;
   const current=app.querySelector('#portal-tab-'+id);if(focus)current?.focus({preventScroll:true});
-  if(scroll){const bar=app.querySelector('.portal-tabs'),header=app.querySelector('.portal-top')?.getBoundingClientRect().bottom??0;if(bar&&bar.getBoundingClientRect().top<header)bar.scrollIntoView({behavior:motion(),block:'start'});}
+  if(scroll){const bar=app.querySelector('.portal-tabs'),header=app.querySelector('.portal-top')?.getBoundingClientRect().bottom??0,rail=app.querySelector('.portal-progress')?.getBoundingClientRect().height??0;if(bar&&bar.getBoundingClientRect().top<header+rail)bar.scrollIntoView({behavior:motion(),block:'start'});}
   return true;
 }
 // Ein Sprungziel in einem ausgeblendeten Bereich öffnet zuerst dessen Tab.
@@ -151,17 +153,20 @@ function inquiry(o){
 }
 const businessStatus={OPEN:'Eingegangen',IN_PROGRESS:'In Bearbeitung',DONE:'Erledigt',DECLINED:'Abgelehnt'};
 function businessView(){return `<div class="business-portal">${businessData.accounts.map(account=>`<section aria-labelledby="business-${esc(account.id)}"><div class="business-portal-head"><div><h2 id="business-${esc(account.id)}">${esc(account.company)}</h2></div><span class="badge good">Geschäftskunde</span></div><div class="business-portal-grid"><div class="portal-col"><section class="portal-card"><h2>Fahrzeuge zur Reinigung melden</h2><p>Teilen Sie uns die Anzahl mit. Wir stimmen anschließend Leistungen und Termin mit Ihnen ab. Das ist noch keine Buchung.</p><form data-form="business-request" data-account="${esc(account.id)}" class="business-request-form"><label>Anzahl Fahrzeuge<input type="number" name="count" min="1" max="100" step="1" inputmode="numeric" required placeholder="z. B. 5"></label><label>Wunschtermin (optional)<input type="date" name="desiredDate"></label><label>Hinweis (optional)<textarea name="note" rows="3" maxlength="500" placeholder="z. B. Fahrzeugtypen oder gewünschter Zeitraum"></textarea></label><button class="primary" type="submit"${data.preview?' disabled':''}>Anfrage senden</button><p class="error" role="alert"></p></form></section><section class="portal-card"><h2>Ihre Anfragen</h2>${account.requests.length?`<ul class="portal-requests">${account.requests.map(request=>`<li><span><strong>${request.count} ${request.count===1?'Fahrzeug':'Fahrzeuge'}</strong>${request.desiredDate?` · Wunschtermin ${esc(day(request.desiredDate))}`:''}${request.note?`<small>${esc(request.note)}</small>`:''}</span><span class="portal-state">${esc(businessStatus[request.status]??request.status)}</span></li>`).join('')}</ul>`:'<p>Noch keine Fahrzeuganfrage.</p>'}</section></div><div class="portal-col"><section class="portal-card"><h2>Erledigte Fahrzeuge</h2>${account.vehicles.length?account.vehicles.map(vehicle=>`<article class="business-fleet-card"><h3>${esc(vehicle.title)}${vehicle.plate?' · '+esc(vehicle.plate):''}</h3><p>Erledigt am ${esc(day(vehicle.completedOn))}</p><p class="business-fleet-price">${money(vehicle.netPriceMinor)} netto</p>${vehicle.note?`<p>${esc(vehicle.note)}</p>`:''}${vehicle.photos.length?`<div class="business-fleet-gallery">${vehicle.photos.map(photo=>`<a href="${esc(photo.url)}" target="_blank" rel="noopener noreferrer"><img src="${esc(photo.url)}" alt="${esc(vehicle.title)} nach der Reinigung" loading="lazy"></a>`).join('')}</div>`:''}</article>`).join(''):'<p>Hier erscheinen abgeschlossene Fahrzeuge, sobald White Gloss sie für Sie freigegeben hat.</p>'}<p class="hint">Die Übersicht dient Ihrer Information. Rechnungen finden Sie wie bisher beim jeweiligen Auftrag.</p></section></div></div></section>`).join('')}</div>`;}
+function progressStepper(o){
+  if(o.step===null||!Array.isArray(o.steps)||!o.steps.length)return '';
+  return `<div class="portal-progress"><ol class="portal-rail" aria-label="Fortschritt">${o.steps.map((label,i)=>`<li class="${i<o.step?'is-done':i===o.step?'is-now':''}"${i===o.step?' aria-current="step"':''}><span class="portal-dot" aria-hidden="true">${i<o.step?'✓':''}</span><span class="portal-steplabel">${esc(label)}</span></li>`).join('')}</ol></div>`;
+}
 function hero(o){
   const early=!o.restricted&&o.status==='Preise prüfen'&&!o.offer,request=o.inquiry??{},rundum=request.requestKind==='rundum-service';
   const facts=early?[['Gewünschte Leistungen',rundum?(request.requestedServices??[]).join(' · '):request.package],...(rundum?[['Hol- und Bringservice',request.pickupRequested?'Gewünscht · Kosten vorher abstimmen':'Nicht gewünscht']]:[]),['Wunschtermin',request.desiredDate?day(request.desiredDate)+' · noch nicht bestätigt':'Noch offen']].filter(([,value])=>value):[];
   const description=early&&request.note?(request.note.length>180?`<details class="portal-more portal-inquiry-description"><summary>Ihre Beschreibung ansehen</summary><p>${esc(request.note)}</p></details>`:`<p class="portal-inquiry-description"><strong>Ihr Anliegen:</strong> ${esc(request.note)}</p>`):'';
-  const rail=o.step===null?'':`<ol class="portal-rail" aria-label="Fortschritt">${o.steps.map((label,i)=>`<li class="${i<o.step?'is-done':i===o.step?'is-now':''}"${i===o.step?' aria-current="step"':''}><span class="portal-dot" aria-hidden="true">${i<o.step?'✓':''}</span><span class="portal-steplabel">${esc(label)}</span></li>`).join('')}</ol>`;
   return `<section class="portal-hero${o.closed?' is-closed':''}${early?' is-inquiry':''}" aria-labelledby="hero-${o.id}">
     <p class="portal-vehicle">${esc(o.vehicle||'Ihr Fahrzeug')}${o.plate?` <span class="portal-plate">${esc(o.plate)}</span>`:''}</p>
     <h2 id="hero-${o.id}">${early?'Ihre Anfrage ist eingegangen':esc(o.statusText)}</h2>
     ${early?`<p class="portal-inquiry-intro">${rundum?'Nach Begutachtung und Abstimmung mit unseren Partnerbetrieben erhalten Sie ein individuelles Angebot.':'Wir prüfen Ihre Angaben und erstellen Ihr persönliches Festpreis-Angebot.'}</p>`:''}
     <p class="portal-meta">Auftrag ${esc(o.wg)}${o.package&&(!early||rundum||request.package!==o.package)?', '+esc(o.package):''}${o.createdAt?', angefragt am '+esc(day(o.createdAt)):''}</p>
-    ${facts.length?`<dl class="portal-facts portal-inquiry-summary" data-inquiry-summary>${facts.map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${description}<a class="portal-inquiry-link" href="#angaben-${esc(o.id)}">Alle Angaben ansehen</a>`:''}${rail}</section>`;
+    ${facts.length?`<dl class="portal-facts portal-inquiry-summary" data-inquiry-summary>${facts.map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${description}<a class="portal-inquiry-link" href="#angaben-${esc(o.id)}">Alle Angaben ansehen</a>`:''}</section>`;
 }
 function todo(o){
   const waiting=o.requests.some(r=>r.status==='offen');
@@ -214,14 +219,31 @@ function documents(o){
   return `<section class="portal-card" id="dokumente-${esc(o.id)}"><div class="portal-card-heading"><h2>Dokumente</h2><span>${o.documents.length} ${o.documents.length===1?'Datei':'Dateien'}</span></div><ul class="portal-docs">${o.documents.map(d=>`<li><a href="${esc(d.url)}" download>${icon(ICONS.doc)}<span><strong>${esc(d.label)}</strong><small>${d.at?esc(day(d.at)):''}${d.signed===false?(d.at?', ':'')+'ohne Ihre Unterschrift':''}</small></span>${icon(ICONS.down)}</a></li>`).join('')}</ul></section>`;
 }
 function invoice(o){
-  const inv=o.invoice;if(!inv)return '';
-  const open=inv.status==='open'||inv.status==='overdue',p=inv.payment??{},lines=inv.lines??[];
+  const items=[o.invoice,...(o.supplementaryInvoices??[])].filter(Boolean);
+  return (o.billing?`<section class="portal-card"><h2>Rechnungen zum Auftrag</h2><p>Gesamt ${money(o.billing.total)} · offen ${money(o.billing.open)}</p></section>`:'')+items.map(invoiceCard).join('');
+}
+function invoiceCard(inv){
+  const open=inv.status==='open'||inv.status==='overdue',p=inv.payment??{},lines=inv.lines??[],giro=!data.preview&&giroCodePayload(inv);
   return `<section class="portal-card portal-invoice"><h2>Rechnung ${esc(inv.number)}</h2>
     <div class="portal-amount"><span><small>${open?'Noch zu zahlen':'Rechnungsbetrag'}</small><strong>${money(open?inv.openCents:inv.totalCents)}</strong></span><span class="portal-state ${inv.status}">${esc(INVOICE_STATUS[inv.status]??inv.status)}</span></div>
     ${lines.length?`<details class="portal-more portal-invoice-lines"><summary>Rechnungspositionen ansehen</summary><table class="portal-lines"><tbody>${lines.map(line=>`<tr><td>${esc(line.title)}${line.description?`<small>${esc(line.description)}</small>`:''}</td><td>${money(line.amountCents)}</td></tr>`).join('')}</tbody><tfoot><tr><th scope="row">Rechnungsbetrag</th><td>${money(inv.totalCents)}</td></tr></tfoot></table></details>`:''}
     <dl class="portal-facts">${open&&inv.openCents<inv.totalCents?`<div><dt>Rechnungsbetrag</dt><dd>${money(inv.totalCents)}</dd></div><div><dt>Bereits gezahlt</dt><dd>${money(inv.totalCents-inv.openCents)}</dd></div>`:''}${inv.issueDate?`<div><dt>Rechnungsdatum</dt><dd>${esc(day(inv.issueDate))}</dd></div>`:''}${open&&inv.dueDate?`<div><dt>Zahlbar bis</dt><dd>${esc(day(inv.dueDate))}</dd></div>`:''}${open&&p.beneficiary?`<div><dt>Empfänger</dt><dd>${esc(p.beneficiary)}</dd></div>`:''}${open&&p.iban?`<div><dt>IBAN</dt><dd class="portal-iban">${esc(p.iban)}</dd></div>`:''}${open?`<div><dt>Verwendungszweck</dt><dd>${esc(p.reference??inv.number)}</dd></div>`:''}</dl>
-    <div class="portal-row"><a class="button" href="${esc(inv.pdfUrl)}" download>${icon(ICONS.down)}Rechnung als PDF</a>${inv.payUrl?`<a class="button primary" href="${esc(inv.payUrl)}" target="_blank" rel="noopener noreferrer">Online bezahlen</a>`:''}</div></section>`;
+    <div class="portal-row"><a class="button" href="${esc(inv.pdfUrl)}" download>${icon(ICONS.down)}Rechnung als PDF</a>${!data.preview&&inv.payUrl?`<a class="button primary" href="${esc(inv.payUrl)}" target="_blank" rel="noopener noreferrer">Online bezahlen</a>`:''}${!data.preview&&open&&inv.paypalUrl?`<a class="button" href="${esc(inv.paypalUrl)}" target="_blank" rel="noopener noreferrer">Mit PayPal bezahlen</a>`:''}</div>
+    ${giro?`<details class="portal-more" data-girocode="${esc(encodeURIComponent(giro))}"><summary>GiroCode für die Banking-App</summary><p role="status">Bitte Betrag, Empfänger und Verwendungszweck vor dem Absenden in Ihrer Banking-App prüfen.</p></details>`:''}</section>`;
 }
+
+app.addEventListener('toggle',async event=>{
+  const box=event.target;
+  if(!box.matches?.('[data-girocode][open]')||box.querySelector('img')||box.dataset.loading)return;
+  box.dataset.loading='true';
+  try{
+    const {renderGiroCode}=await import('./girocode-renderer.js');
+    const image=document.createElement('img');image.alt='GiroCode zur Überweisung';image.width=image.height=200;
+    image.src=await renderGiroCode(decodeURIComponent(box.dataset.girocode));
+    if(box.isConnected)box.append(image);
+  }catch{if(box.isConnected)box.querySelector('[role="status"]').textContent='Der GiroCode konnte nicht angezeigt werden. Die Überweisungsdaten stehen in der Rechnung.';}
+  finally{delete box.dataset.loading;}
+},true);
 function review(o){
   if(!o.review)return '';
   return `<section class="portal-card portal-review"><h2>Wie zufrieden sind Sie?</h2><p>Eine kurze Bewertung auf Google hilft uns als kleinem Betrieb sehr. Vielen Dank!</p><a class="button primary" href="${esc(o.review)}" target="_blank" rel="noopener noreferrer">${icon(ICONS.star)}Auf Google bewerten</a></section>`;
@@ -230,6 +252,7 @@ function review(o){
 async function openChat(attach=false,scroll=true){
   const o=data.orders.find(x=>x.id===selectedId),box=document.querySelector('#portal-chat'),generation=chatGeneration;
   if(!o||!box)return;
+  revealPortalTarget(box);
   const current=()=>generation===chatGeneration&&selectedId===o.id&&box.isConnected&&document.querySelector('#portal-chat')===box;
   // Ist der Chat schon offen, öffnet „Fotos senden“ die Auswahl direkt (noch innerhalb des Tippens).
   if(chat&&attach){box.querySelector('input[type=file]')?.click();return;}
@@ -254,7 +277,7 @@ async function openChat(attach=false,scroll=true){
 
 // Nur die Zusammenfassung abfragen: Eine geschlossene Unterhaltung wird dabei weder angelegt noch als gelesen markiert.
 function mountChatSummary(order){
-  const status=app.querySelector('[data-chat-summary]'),badge=app.querySelector('[data-chat-unread]');
+  const status=app.querySelector('[data-chat-summary]'),badge=app.querySelector('[data-chat-unread]'),hint=app.querySelector('[data-portal-message-hint]'),defaultHint=hint?.textContent;
   if(!status||!badge)return ()=>{};
   let alive=true,timer=null,busy=false;
   async function refresh(){
@@ -265,6 +288,7 @@ function mountChatSummary(order){
       // folgt mit der nächsten Chat-Abfrage; die Zusammenfassung selbst verändert sie weiterhin nicht.
       const unread=chat?.data?.read?0:Math.max(0,Number(summary.unread)||0);
       badge.hidden=!unread;badge.textContent=unread===1?'1 neue Antwort':unread+' neue Antworten';
+      if(hint)hint.textContent=unread?badge.textContent:defaultHint;
       if(summary.closed)status.textContent='Diese Unterhaltung ist beendet. Vorhandene Nachrichten können Sie weiterhin lesen.';
       else if(summary.accessRevoked)status.textContent='Der Chat-Zugang ist derzeit gesperrt. Bitte melden Sie sich telefonisch oder per E-Mail bei uns.';
       else if(unread)status.textContent='White Gloss hat geantwortet. Öffnen Sie die Unterhaltung, um die Antwort zu lesen.';

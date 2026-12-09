@@ -247,7 +247,7 @@ details>summary{cursor:pointer;min-height:44px;line-height:1.55;padding:10px 0;c
   .order-table tbody td:nth-child(4){padding:8px 0 14px;border-bottom:1px solid var(--line);color:var(--accent);font-size:12px}
   .order-table tbody td:nth-child(4)::before{content:"Nächster Schritt";display:block;font-size:10px;color:var(--muted);margin-bottom:4px}
   .order-table tbody td:nth-child(5){align-self:center;font-size:16px;font-weight:650;color:var(--ink)}
-  .order-table tbody td:nth-child(5)::before{content:"Festpreis";display:block;font-size:10px;font-weight:500;color:var(--muted);margin-bottom:2px}
+  .order-table tbody td:nth-child(5)::before{content:"Betrag";display:block;font-size:10px;font-weight:500;color:var(--muted);margin-bottom:2px}
   .order-table tbody td:nth-child(6){align-self:center;justify-self:end}
   .order-table .smallbtn{padding:10px 16px;min-height:44px;font-size:12px;color:var(--blue);background:var(--bg);border-color:var(--line)}
   .detail-header{padding:22px 18px}
@@ -518,7 +518,7 @@ details>summary{cursor:pointer;min-height:44px;line-height:1.55;padding:10px 0;c
 .website-editor .website-preview pre{padding:12px;border-radius:8px;background:var(--bg);font-size:12px;overflow-wrap:anywhere}
 @media(max-width:620px){.website-publication{padding:16px}.website-publication-heading{align-items:flex-start;flex-direction:column;gap:10px}.website-publication-grid{grid-template-columns:1fr;gap:10px}.website-publication-actions>button{flex:1 1 100%;white-space:normal}.website-preparation-issues li{grid-template-columns:1fr}.website-preparation-issues button{width:100%;white-space:normal}.website-editor .actions>button{flex:1 1 auto;white-space:normal}}
 /* Angebot & Termin: eine gemeinsame Speicherleiste statt einzelner Speichern-/Senden-Knöpfe. */
-.booking-savebar{position:sticky;z-index:6;bottom:calc(var(--savebar-offset,12px) + env(safe-area-inset-bottom,0px));margin-top:22px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:0 8px 24px color-mix(in srgb,var(--shadow-ink) 9%,transparent)}
+.booking-savebar{margin-top:22px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:0 8px 24px color-mix(in srgb,var(--shadow-ink) 9%,transparent)}
 .booking-savebar-actions{display:flex;gap:10px}
 .booking-savebar-actions>button{flex:1 1 0;min-height:48px;margin:0;white-space:normal}
 .booking-savebar-actions>button.primary{flex-grow:1.6}
@@ -539,10 +539,8 @@ details>summary{cursor:pointer;min-height:44px;line-height:1.55;padding:10px 0;c
 .quick-checklist label.check-tile input{width:22px;height:22px;flex:0 0 22px;margin:0}
 .quick-checklist label.check-tile:has(input:checked){border-color:var(--blue);background:var(--pale)}
 @media(max-width:760px){
-  :root{--savebar-offset:calc(var(--dock-height) + 10px)}
   .booking-savebar{padding:10px}
   .booking-savebar-actions{flex-direction:column-reverse}
   .booking-savebar-actions>button{flex:none;width:100%}
   .workflow-quick-actions>button{flex:1 1 auto}
 }
-body:has(.vo-dock:not([hidden])) .booking-savebar{bottom:calc(88px + env(safe-area-inset-bottom,0px))}

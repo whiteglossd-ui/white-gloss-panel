@@ -49,11 +49,86 @@ test('a spoken command becomes a draft; only the command reaches the AI provider
   assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM whatsapp_outgoing').first()).n,0);
 });
 
+test('Mira resolves an exact order-status command locally and never crosses into another area',async t=>{
+  const f=await fixture(t),{createOrder}=await import('../src/worker.mjs');
+  const order=await createOrder(f.env,{name:'Synthetische Anfrage'},true);
+  const command={text:'Status bitte',orderId:order.id,confirmed:true};
+  const testResult=await f.call('/api/ki-assistent/plan?test=true',command);
+  assert.equal(testResult.status,200);const payload=await testResult.json();
+  assert.equal(payload.plan.action,'order_status');assert.match(payload.plan.reply,/Preise prüfen/);assert.equal(payload.orderId,order.id);
+  const liveResult=await f.call('/api/ki-assistent/plan',command);
+  assert.equal(liveResult.status,200);const live=await liveResult.json();
+  assert.equal(live.orderId,undefined);assert.doesNotMatch(live.plan.reply,/Preise prüfen/);
+  assert.equal(f.requests.length,0);
+  assert.equal((await f.call('/api/ki-assistent/plan?test=true',command,{role:'customer'})).status,403);
+});
+
 test('several matching customers are returned for an explicit choice',async t=>{
   const f=await fixture(t,{answer:plan({action:'email',subject:'Abholung',message:'Hallo, ich hole das Auto um 9 Uhr ab.\n\nViele Grüße'})});await connectAI(f);
   await customer(f,{name:'Sabine Müller',email:'sabine@example.invalid'});await customer(f,{name:'Peter Müller',email:'peter@example.invalid'});
   const result=await (await f.call('/api/ki-assistent/plan',{text:'Mail an Müller',confirmed:true})).json();
   assert.equal(result.candidates.length,2);assert.match(result.notice,/Mehrere Kunden/);
+});
+
+test('Mira proposes an exact invoice line locally, then saves once after owner approval',async t=>{
+  const f=await fixture(t),{createOrder,getOrder,saveOrder}=await import('../src/worker.mjs');
+  const created=await createOrder(f.env,{name:'Lena Müller'},true);
+  const original=await saveOrder(f.env,{...created,offer:{totalCents:10000,lines:[{title:'Reinigung',amountCents:10000}]}},created.version,'Fixture','test');
+  const suffix='?test=true',command={text:'Füg bei der Rechnung von Lena Müller spontan noch Ozonbehandlung für 65 Euro hinzu',confirmed:true};
+  const planned=await f.call('/api/ki-assistent/plan'+suffix,command);
+  assert.equal(planned.status,200);const plan=await planned.json();
+  assert.equal(plan.plan.action,'invoice_draft_line');assert.equal(plan.invoiceDraft.amountCents,6500);assert.equal(plan.invoiceDraft.orderId,original.id);
+  assert.equal(plan.invoiceDraft.title,'Ozonbehandlung');
+  assert.equal((await getOrder(f.env,original.id)).invoiceDraft,undefined);
+  const route='/api/ki-assistent/invoice-draft-line',action={...plan.invoiceDraft,requestId:randomUUID()};
+  assert.equal((await f.call(route+suffix,action)).status,409);
+  assert.equal((await f.call(route+suffix,{...action,confirmed:true},{role:'customer'})).status,403);
+  assert.equal((await f.call(route,{...action,confirmed:true})).status,404);
+  const first=await f.call(route+suffix,{...action,confirmed:true});assert.equal(first.status,200,await first.clone().text());
+  assert.equal((await first.json()).totalCents,16500);
+  const repeat=await f.call(route+suffix,{...action,confirmed:true});assert.equal(repeat.status,200);assert.equal((await repeat.json()).alreadyApplied,true);
+  const order=await getOrder(f.env,original.id);
+  assert.deepEqual(order.offer,original.offer);assert.equal(order.invoice,undefined);assert.equal(order.invoiceDraft.lines.length,2);assert.equal(f.requests.length,0);
+});
+
+test('invoice Undo is atomic, scoped, idempotent and never overwrites newer work',async t=>{
+  const f=await fixture(t),{createOrder,getOrder,saveOrder}=await import('../src/worker.mjs');
+  const created=await createOrder(f.env,{name:'Synthetische Mira-Prüfung'},true);
+  const original=await saveOrder(f.env,{...created,offer:{totalCents:10000,lines:[{title:'Reinigung',amountCents:10000}]}},created.version,'Fixture','test');
+  const path='/api/ki-assistent',testMode='?test=true',id=randomUUID(),input={orderId:original.id,version:original.version,title:'Ozon',amountCents:6500,requestId:id,confirmed:true};
+  const first=await f.call(path+'/invoice-draft-line'+testMode,input);assert.equal(first.status,200,await first.clone().text());
+  const log=(await (await f.call(path+'/actions'+testMode)).json()).actions;
+  assert.equal(log.length,1);assert.equal(log[0].id,id);assert.equal(log[0].reversible,true);
+  assert.equal((await (await f.call(path+'/actions')).json()).actions.length,0);
+  assert.equal((await f.call(path+'/actions/undo'+testMode,{id})).status,400);
+  assert.equal((await f.call(path+'/actions/undo',{id,confirmed:true})).status,404);
+  assert.equal((await f.call(path+'/actions/undo'+testMode,{id,confirmed:true},{role:'customer'})).status,403);
+  const undo=await f.call(path+'/actions/undo'+testMode,{id,confirmed:true});assert.equal(undo.status,200,await undo.clone().text());
+  const restored=await getOrder(f.env,original.id);assert.equal(restored.invoiceDraft,undefined);assert.deepEqual(restored.offer,original.offer);
+  assert.equal(restored.invoiceDraftHistory.at(-1).totalCents,16500);
+  assert.equal((await (await f.call(path+'/actions/undo'+testMode,{id,confirmed:true})).json()).alreadyUndone,true);
+  assert.equal((await (await f.call(path+'/invoice-draft-line'+testMode,input)).json()).alreadyApplied,true);
+  assert.equal((await getOrder(f.env,original.id)).invoiceDraft,undefined);
+  const secondId=randomUUID();
+  assert.equal((await f.call(path+'/invoice-draft-line'+testMode,{...input,requestId:secondId,version:restored.version})).status,200);
+  const newer=await getOrder(f.env,original.id);
+  await saveOrder(f.env,{...newer,notes:[{note:'Nicht überschreiben'}]},newer.version,'Fixture','test');
+  assert.equal((await f.call(path+'/actions/undo'+testMode,{id:secondId,confirmed:true})).status,409);
+  assert.equal((await getOrder(f.env,original.id)).notes[0].note,'Nicht überschreiben');
+});
+
+test('Mira uses bounded local search tools without sending subjects or documents to a model',async t=>{
+  const f=await fixture(t),{ingestMessage}=await import('../server/mailbox.mjs'),{runMiraTool,miraReadSchemas}=await import('../server/ai/tool-registry.mjs');
+  await ingestMessage(f.env,Buffer.from('From: Test <mail@example.invalid>\r\nSubject: Rechnung Mira-Prüfbeleg\r\n\r\nTestinhalt'),{folder:'INBOX',uid:1,uidValidity:'mira'}, {synthetic:true,notify:false});
+  const result=await f.call('/api/ki-assistent/plan?test=true',{text:'Postfach durchsuchen: Mira-Prüfbeleg',confirmed:true});
+  assert.equal(result.status,200,await result.clone().text());
+  const data=await result.json();assert.equal(data.plan.action,'tool_summary');assert.equal(data.items.length,1);assert.match(data.items[0].title,/Rechnung/);
+  const context={role:'owner',synthetic:true};
+  await assert.rejects(runMiraTool(f.env,'mail.search',{query:'Mira',action:'send'},context),/Unbekannt/);
+  await assert.rejects(runMiraTool(f.env,'mail.search',{query:'Mira'},{...context,role:'staff'}),/Betreiber/);
+  await assert.rejects(runMiraTool(f.env,'finance.month.status',{month:'2026-12'},context),/Testbereich/);
+  assert.ok(miraReadSchemas().every(tool=>tool.inputSchema.additionalProperties===false));
+  assert.deepEqual(f.requests,[]);
 });
 
 test('an existing WhatsApp conversation is linked by phone number and keeps the 24-hour rule',async t=>{
@@ -176,6 +251,27 @@ test('secretary checks access, reports evidence and respects the document policy
   assert.equal(f.requests.length,0);
 });
 
+test('connection overview recognizes a refresh-only calendar and uses the newer provider check',async t=>{
+  const f=await fixture(t),{protect,setting}=await import('../src/worker.mjs');
+  f.env.GOOGLE_CLIENT_ID='mock';f.env.GOOGLE_CLIENT_SECRET='mock';
+  for(const [key,value] of Object.entries({calendarOAuth:true,calendarRefreshToken:await protect(f.env,'mock'),calendarId:'primary',calendarProvider:'Google'}))await setting(f.env,key,value);
+  const checks=[];
+  t.mock.method(globalThis,'fetch',async input=>{
+    checks.push(String(input));
+    if(String(input).endsWith('/token'))return Response.json({access_token:'mock',expires_in:3600});
+    return Response.json({error:'mock transient error'},{status:503});
+  });
+  const rows=async body=>(await (await f.call('/api/ki-assistent/connections',body)).json()).rows;
+  const calendar=list=>list.find(row=>row.label==='Kalender').state;
+  assert.equal(calendar(await rows()),'unchecked');
+  assert.equal(calendar(await rows({})),'error');
+  assert.deepEqual(checks,['https://oauth2.googleapis.com/token','https://www.googleapis.com/calendar/v3/calendars/primary']);
+  assert.equal(calendar(await rows()),'error');
+  await setting(f.env,'calendarVerified',true);
+  await setting(f.env,'calendarCheckedAt',new Date().toISOString());
+  assert.equal(calendar(await rows()),'previous');
+});
+
 test('offer preview keeps existing prices separate from a sourced, incomplete workshop calculation',async t=>{
   const f=await fixture(t);const {createOrder}=await import('../src/worker.mjs');
   const {version}=await f.env.DB.prepare('SELECT version FROM service_prices WHERE id=1').first();
@@ -293,4 +389,434 @@ test('real Dot handoff starts disabled and settings cannot be changed by custome
   assert.equal((await f.call(route,{mode:'configure',enabled:true,senderId:1,recipient:'work@example.invalid',confirmed:true},{role:'customer'})).status,403);
   assert.equal((await f.call(route+'?test=true',{mode:'configure',enabled:false,confirmed:true})).status,409);
   assert.equal((await f.call(route,{mode:'send',orderId:randomUUID(),version:1,confirmed:true})).status,409);
+});
+
+test('model routing and provider voice are centrally stored and checked independently',async t=>{
+  const f=await fixture(t),{assistantCredentials}=await import('../server/assistant.mjs');
+  const checked=[];
+  f.env.ASSISTANT_ADAPTERS.check=async config=>{checked.push(config.model);};
+  const payload={provider:'openai',apiKey:'synthetic-key',model:'synthetic-pro',fastModel:'synthetic-fast',visionModel:'synthetic-vision',liveVoice:'cedar',dataApproved:true};
+  assert.equal((await f.call('/api/assistant/settings',payload)).status,200);
+  assert.equal((await f.call('/api/assistant/check',{})).status,200);
+  assert.deepEqual(checked,['synthetic-pro','synthetic-fast','synthetic-vision']);
+  assert.equal((await assistantCredentials(f.env,'vision')).config.model,'synthetic-vision');
+  assert.equal((await assistantCredentials(f.env,'fast')).config.model,'synthetic-fast');
+  assert.equal((await assistantCredentials(f.env)).config.voice,'cedar');
+  assert.equal((await f.call('/api/assistant/settings',{...payload,liveVoice:'Achernar'})).status,400);
+  const updated=await f.call('/api/assistant/settings',{...payload,visionModel:'synthetic-vision-2'});
+  assert.equal(updated.status,200);
+  assert.equal((await assistantCredentials(f.env)).row.verified_at,null);
+});
+
+test('attachment preview is owner-only, same-origin and does not book the document',async t=>{
+  const f=await fixture(t),path='/api/ki-assistent/attachment-preview';
+  const xml='<not-an-invoice/>';
+  assert.equal((await f.call(path,xml,{type:'application/xml',role:'customer'})).status,403);
+  assert.equal((await f.call(path,xml,{type:'application/xml',headers:{origin:'https://outside.invalid'}})).status,403);
+  assert.equal((await f.call(path,xml,{type:'text/html'})).status,415);
+  const result=await f.call(path,xml,{type:'application/xml'});
+  assert.equal(result.status,200);assert.equal((await result.json()).kind,'manual');
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM accounting_documents').first()).n,0);
+  assert.deepEqual(f.requests,[]);
+});
+
+test('Mira mail and Cloud tools enforce scope, deduplicate and Undo their exact edits',async t=>{
+  const f=await fixture(t),{ingestMessage}=await import('../server/mailbox.mjs');
+  const mail=await ingestMessage(f.env,Buffer.from('From: Test <mail@example.invalid>\r\nSubject: Mira Undo\r\n\r\nTest'),{folder:'INBOX',uid:1,uidValidity:'mira-undo'}, {synthetic:true,notify:false});
+  const base='/api/ki-assistent',scope='?test=true',fileId=randomUUID(),at=new Date().toISOString();
+  await f.env.DB.prepare("INSERT INTO cloud_files(id,synthetic,folder_id,name,mime,size,sha256,created_at,updated_at) VALUES(?,1,'root','Alt.pdf','application/pdf',8,?,?,?)").bind(fileId,'a'.repeat(64),at,at).run();
+  const tool=(name,input,options)=>f.call(base+'/tools'+scope,{tool:name,input},options);
+  const a={requestId:randomUUID(),messageId:mail.id,folder:'Archive'};
+  const b={requestId:randomUUID(),fileId,name:'Neu.pdf',folderId:'belege'};
+  assert.equal((await tool('mail.message.organize',a,{role:'customer'})).status,403);
+  assert.equal((await f.call(base+'/tools',{tool:'mail.message.organize',input:a})).status,404);
+  assert.equal((await tool('mail.message.organize',{...a,folder:'Trash'})).status,400);
+  const archived=await tool('mail.message.organize',a);assert.equal(archived.status,200,await archived.clone().text());
+  const moved=await tool('cloud.file.organize',b);assert.equal(moved.status,200,await moved.clone().text());
+  assert.equal((await (await tool('cloud.file.organize',b)).json()).alreadyApplied,true);
+  assert.equal((await tool('cloud.file.organize',{...b,name:'Andere.pdf'})).status,409);
+  const log=await (await f.call(base+'/actions'+scope)).json();
+  assert.equal(log.actions.filter(row=>row.reversible).length,2);
+  assert.equal((await f.call(base+'/actions/undo'+scope,{id:a.requestId,confirmed:true})).status,200);
+  assert.equal((await f.call(base+'/actions/undo'+scope,{id:b.requestId,confirmed:true})).status,200);
+  assert.equal((await f.env.DB.prepare('SELECT work_folder FROM mail_message_state WHERE message_id=?').bind(mail.id).first()).work_folder,null);
+  const file=await f.env.DB.prepare('SELECT "name",folder_id FROM cloud_files WHERE id=?').bind(fileId).first();
+  assert.equal(file.name,'Alt.pdf');assert.equal(file.folder_id,'root');
+  const c={...b,requestId:randomUUID()};
+  assert.equal((await tool('cloud.file.organize',c)).status,200);
+  await f.env.DB.prepare("UPDATE cloud_files SET name='Manuell.pdf' WHERE id=?").bind(fileId).run();
+  assert.equal((await f.call(base+'/actions/undo'+scope,{id:c.requestId,confirmed:true})).status,409);
+  assert.equal((await f.env.DB.prepare('SELECT name FROM cloud_files WHERE id=?').bind(fileId).first()).name,'Manuell.pdf');
+});
+
+test('Mira Undo restores operational status, workshop draft and task without signing or sending',async t=>{
+  const f=await fixture(t),{createOrder,getOrder,saveOrder}=await import('../src/worker.mjs');
+  const {saveTask}=await import('../server/mailbox-center.mjs');
+  const initial=await createOrder(f.env,{name:'Synthetischer Werkstattauftrag'},true);
+  const completed=await saveOrder(f.env,{...initial,status:'Erledigt',acceptance:{mode:'existing'},appointment:{confirmation:{mode:'existing'}}},initial.version,'Fixture','test');
+  const inWork=await saveOrder(f.env,{...completed,status:'In Arbeit'},completed.version,'Fixture','test');
+  const base='/api/ki-assistent',scope='?test=true',undo=id=>f.call(base+'/actions/undo'+scope,{id,confirmed:true});
+  const tool=(name,input)=>f.call(base+'/tools'+scope,{tool:name,input});
+  const first=randomUUID(),second=randomUUID(),third=randomUUID();
+  const status=await tool('order.setStatus',{orderId:inWork.id,version:inWork.version,requestId:first,status:'Erledigt',reason:'Arbeiten abgeschlossen'});
+  assert.equal(status.status,200,await status.clone().text());
+  assert.equal((await getOrder(f.env,inWork.id)).status,'Erledigt');
+  const reverted=await undo(first);assert.equal(reverted.status,200,await reverted.clone().text());
+  const restored=await getOrder(f.env,inWork.id);assert.equal(restored.status,'In Arbeit');assert.equal(restored.completedAt,undefined);
+  const protocol=await tool('workshop.protocol.update',{orderId:inWork.id,version:restored.version,requestId:second,kind:'intake',note:'Beispielnotiz',check:'damageKnown',checked:true});
+  assert.equal(protocol.status,200,await protocol.clone().text());
+  const recorded=await getOrder(f.env,inWork.id);assert.equal(recorded.workshop.intake.checklist.damageKnown,true);assert.equal(recorded.intake,undefined);
+  assert.equal((await undo(second)).status,200);
+  assert.equal((await getOrder(f.env,inWork.id)).workshop.intake,undefined);
+  const task=await saveTask(f.env,{title:'Beispielaufgabe'},1);
+  assert.equal((await tool('task.setDone',{taskId:task.id,done:true,requestId:third})).status,200);
+  assert.equal((await undo(third)).status,200);
+  assert.equal((await f.env.DB.prepare('SELECT done FROM mail_tasks WHERE id=?').bind(task.id).first()).done,0);
+});
+
+test('Mira reviews a registration PDF and imports it only into the selected, unchanged order',async t=>{
+  const fields={summary:'Teil I',holderName:'Anna Muster',vin:'WVWZZZ1KZ6W000001',plate:'BB WG 67',
+    manufacturer:'VW',model:'Golf',firstRegistered:'2024-02-29',supplier:'',invoiceNumber:'',grossAmount:'',documentDate:''};
+  const f=await fixture(t,{answer:fields});await connectAI(f);
+  const {createOrder,saveOrder}=await import('../src/worker.mjs'),{getVehicle,getCustomer}=await import('../src/customers.mjs');
+  const order=await createOrder(f.env,{name:'Betreuter Kunde'},true);
+  const route='/api/ki-assistent',scope='?test=true';
+  const analyze=route+'/image-analysis?test=true&kind=registration';
+  const pdf={type:'application/pdf',headers:{'X-Mira-Confirmed':'true'}};
+  assert.equal((await f.call(analyze,'%PDF-1.6',{type:'application/pdf'})).status,403);
+  assert.equal((await f.call(analyze,'not-a-pdf',pdf)).status,415);
+  const response=await f.call(analyze,'%PDF-1.6',pdf);
+  assert.equal(response.status,200,await response.clone().text());
+  const report=await response.json();assert.equal(report.fields.holderName,fields.holderName);
+  assert.equal(report.fields.manufacturer,fields.manufacturer);
+  assert.equal(f.requests[0].input[0].content[1].type,'input_file');
+  assert.match(f.requests[0].input[0].content[1].file_data,/^data:application\/pdf;base64,/);
+  assert.equal((await f.call(analyze,'%PDF-1.6',pdf)).status,200);
+  assert.equal(f.requests.length,1);
+  const targetRoute=route+'/registration-target?test=true&orderId='+order.id;
+  const target=(await (await f.call(targetRoute)).json());
+  assert.equal(target.customerName,'Betreuter Kunde');
+  const {customerName,vehicleLabel,vehicleId,vehicleVersion,...binding}=target;
+  const post=input=>f.call(route+'/tools'+scope,{tool:'vehicle.registration.import',input});
+  const data={...binding,requestId:randomUUID(),holderName:fields.holderName,make:'VW',model:'Golf',plate:fields.plate,vin:fields.vin,
+    firstRegistered:fields.firstRegistered,confirmed:true};
+  assert.equal((await post({...data,confirmed:false})).status,400);
+  assert.equal((await post({...data,firstRegistered:'2023-02-29'})).status,400);
+  assert.equal((await f.call(route+'/tools',{tool:'vehicle.registration.import',input:data})).status,404);
+  assert.equal((await f.call(route+'/tools'+scope,{tool:'vehicle.registration.import',input:data},{role:'customer'})).status,403);
+  const imported=await post(data);assert.equal(imported.status,200,await imported.clone().text());
+  const result=await imported.json(),vehicle=await getVehicle(f.env,result.vehicleId);
+  assert.equal(vehicle.holderName,fields.holderName);
+  assert.equal(vehicle.firstRegistered,fields.firstRegistered);
+  assert.equal(vehicle.customerId,binding.customerId);
+  assert.equal((await getCustomer(f.env,binding.customerId)).name,'Betreuter Kunde');
+  assert.equal((await (await post(data)).json()).alreadyApplied,true);
+  const updated=await (await f.call(targetRoute)).json();
+  assert.equal(updated.vehicleId,result.vehicleId);
+  const next={...data,requestId:randomUUID(),vehicleId:updated.vehicleId,vehicleVersion:updated.vehicleVersion};
+  assert.equal((await post({...next,vin:'WVWZZZ1KZ6W000002'})).status,409);
+  await saveOrder(f.env,{...order,notes:[{note:'Späterer Bearbeitungsstand'}]},order.version,'Fixture','test');
+  assert.equal((await post(next)).status,409);
+});
+
+test('Mira calendar previews are inert, use session-bound click and voice, and recheck occupied slots',async t=>{
+  const f=await fixture(t),{createOrder,getOrder}=await import('../src/worker.mjs');
+  const {createNativeApprovals}=await import('../server/ai/native-approval.mjs');
+  const order=await createOrder(f.env,{name:'Mira Kalender Test'},true);
+  const other=await createOrder(f.env,{name:'Mira Kollision Test'},true);
+  const root='/api/ki-assistent',scope='?test=true',commands=[];
+  const book='Termin buchen: 2090-10-17 11:00, 60 Minuten';
+  const stage=(text,orderId)=>f.call(root+'/plan'+scope,{text,orderId,confirmed:true});
+  const result=await stage(book,order.id);assert.equal(result.status,200,await result.clone().text());
+  const preview=await result.json();assert.equal(preview.approval.tool,'calendar.appointment.save');
+  assert.match(preview.plan.reply,/Nur Panel-Kalender geprüft/);
+  assert.equal((await getOrder(f.env,order.id)).appointment,undefined);
+  assert.equal((await f.call(root+'/confirm',{id:preview.approval.id,confirmed:true})).status,404);
+  assert.equal((await f.call(root+'/confirm'+scope,{id:preview.approval.id,confirmed:true})).status,200);
+  assert.equal((await stage(book,other.id)).status,409);
+  const voice=createNativeApprovals(f.env,{session:'1'.repeat(64),valid:()=>true,notify:event=>commands.push(event)});
+  t.after(()=>voice.close());
+  const context={orderId:order.id,synthetic:true};
+  const move='Termin verschieben: 2090-10-17 13:15, 75 Minuten';
+  const voicePreview=await voice.propose(move,context);assert.equal(voicePreview.approval,true);
+  assert.match(await voice.transcript('Ja',context).then(result=>result.reply),/warte/);
+  voice.presented();
+  assert.match(await voice.transcript('Ja, mach das',context).then(result=>result.reply),/gespeichert/);
+  const appointment=(await getOrder(f.env,order.id)).appointment;
+  assert.equal(appointment.duration,75);
+  assert.equal(appointment.start,'2090-10-17T11:15:00.000Z');
+  assert.equal(appointment.confirmation,undefined);
+  assert.equal(commands.filter(event=>event.type==='approval').length,1);
+  assert.equal(f.requests.length,0);
+});
+
+test('native read-only summaries do not leave the active session or disclose raw records',async t=>{
+  const f=await fixture(t),{createNativeApprovals}=await import('../server/ai/native-approval.mjs');
+  const notify=()=>assert.fail('read-only summaries do not create an approval');
+  const voice=createNativeApprovals(f.env,{session:'1'.repeat(64),valid:()=>true,notify});
+  t.after(()=>voice.close());
+  const context={orderId:'',synthetic:true};
+  const text='Kalender prüfen: 2090-10-17';
+  assert.match((await voice.propose(text,context)).reply,/freigeben/);
+  const approved={...context,panelSpeech:true};
+  assert.match((await voice.propose(text,approved)).reply,/0 Termine im Panel/);
+  assert.equal(voice.hasPending(),false);
+  assert.deepEqual(f.requests,[]);
+});
+
+test('undo revokes the exact staged draft approval without affecting another session or a completed write',async t=>{
+  const f=await fixture(t),{createOrder,getOrder}=await import('../src/worker.mjs');
+  const order=await createOrder(f.env,{name:'Mira Undo Termin'},true);
+  const scope='?test=true',root='/api/ki-assistent';
+  const stage=()=>f.call(root+'/plan'+scope,{text:'Termin buchen: 2090-10-17 11:00, 60 Minuten',orderId:order.id,confirmed:true});
+  const first=(await (await stage()).json()).approval.id;
+  const second=(await (await stage()).json()).approval.id;
+  assert.ok((await (await f.call(root+'/actions'+scope)).json()).actions.some(entry=>entry.id===first&&entry.reversible));
+  assert.equal((await f.call(root+'/actions/undo'+scope,{id:first,confirmed:true},{role:'customer'})).status,403);
+  const {undoStagedMiraApproval}=await import('../server/ai/approvals.mjs');
+  assert.equal(await undoStagedMiraApproval(f.env,'1'.repeat(64),true,first),null);
+  const undo=id=>f.call(root+'/actions/undo'+scope,{id,confirmed:true});
+  const confirm=id=>f.call(root+'/confirm'+scope,{id,confirmed:true});
+  assert.equal((await undo(first)).status,200);
+  assert.equal((await (await undo(first)).json()).alreadyUndone,true);
+  assert.equal((await confirm(first)).status,409);
+  assert.equal((await getOrder(f.env,order.id)).appointment,undefined);
+  assert.equal((await confirm(second)).status,200);
+  assert.equal((await undo(second)).status,409);
+});
+
+test('Mira replies in the right Kanzlei thread only after explicit session approval',async t=>{
+  const f=await fixture(t),advisorId=randomUUID(),questionId=randomUUID(),now=new Date().toISOString();
+  await f.env.DB.prepare('INSERT INTO advisor_accounts(id,company,email,enabled,revision,created_at,updated_at) VALUES(?,?,?,1,?,?,?)')
+    .bind(advisorId,'Kanzlei Test','kanzlei@example.invalid',randomUUID(),now,now).run();
+  const providerId=randomUUID(),org=randomUUID();
+  await f.env.DB.prepare('INSERT INTO accounting_bank_revisions(organization_id,account_iban,provider_id,sha256,status,side,amount_minor,currency,label,reference,settled_at,provider_updated_at,raw_json,received_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .bind(org,'DE89370400440532013000',providerId,'fixture','completed','debit',2500,'EUR','Reiniger','',now,now,'{}',now).run();
+  const bank=await f.env.DB.prepare('SELECT revision_id FROM accounting_bank_revisions WHERE provider_id=?').bind(providerId).first();
+  const target=String(bank.revision_id);
+  await f.env.DB.prepare("INSERT INTO advisor_comments VALUES(?,'bank',?,?,?,?)").bind(questionId,target,'Beleg vorhanden?','advisor:'+advisorId,now).run();
+  const api='/api/ki-assistent',command='Kanzlei beantworten: '+questionId+', Der Beleg liegt vor.';
+  const stage=(query='')=>f.call(api+'/plan'+query,{text:command,confirmed:true});
+  assert.equal((await stage('?test=true')).status,409);
+  const staged=await stage();assert.equal(staged.status,200,await staged.clone().text());
+  const approval=(await staged.json()).approval;
+  assert.equal(approval.tool,'advisor.question.answer');
+  assert.deepEqual(approval.details,['Beleg vorhanden?','Der Beleg liegt vor.']);
+  assert.equal((await f.env.DB.prepare("SELECT COUNT(*) n FROM advisor_comments WHERE actor='owner'").first()).n,0);
+  assert.equal((await f.call(api+'/confirm',{id:approval.id,confirmed:true},{role:'customer'})).status,403);
+  const confirm=()=>f.call(api+'/confirm',{id:approval.id,confirmed:true});
+  assert.equal((await confirm()).status,200);
+  assert.equal((await confirm()).status,200);
+  const rows=(await f.env.DB.prepare("SELECT target_id,body FROM advisor_comments WHERE actor='owner'").all()).results;
+  assert.deepEqual(rows.map(row=>({...row})),[{target_id:target,body:'Der Beleg liegt vor.'}]);
+});
+
+test('Mira saves and undoes separate correction and supplement drafts without altering a finalized invoice',async t=>{
+  const f=await fixture(t),{createOrder,getOrder,saveOrder}=await import('../src/worker.mjs');
+  const base=await createOrder(f.env,{name:'Mira Rechnungstest'},true);
+  const invoice={id:randomUUID(),number:'WG-000931',provider:'qonto',status:'unpaid',totalCents:10000,vatBasisPoints:1900,
+    lines:[{title:'Reinigung',amountCents:10000}]};
+  const order=await saveOrder(f.env,{...base,invoice},base.version,'Fixture','test');
+  const api='/api/ki-assistent',scope='?test=true';
+  async function prepare(text){
+    const staged=await f.call(api+'/plan'+scope,{text,orderId:order.id,confirmed:true});
+    assert.equal(staged.status,200,await staged.clone().text());
+    const approval=(await staged.json()).approval;
+    assert.equal(approval.tool,'invoice.followup.prepare');
+    const confirmed=await f.call(api+'/confirm'+scope,{id:approval.id,confirmed:true});
+    assert.equal(confirmed.status,200,await confirmed.clone().text());
+    return (await confirmed.json()).actionId;
+  }
+  const undo=id=>f.call(api+'/actions/undo'+scope,{id,confirmed:true});
+  const first=await prepare('Korrekturentwurf: Rechnungsanschrift nach Absprache');
+  assert.equal((await getOrder(f.env,order.id)).miraInvoiceFollowups.correction.reason,'Rechnungsanschrift nach Absprache');
+  assert.equal((await undo(first)).status,200);
+  const second=await prepare('Nachtragsentwurf: Ozon für 65 Euro');
+  const updated=await getOrder(f.env,order.id);
+  assert.deepEqual(updated.invoice,invoice);
+  assert.equal(updated.miraInvoiceFollowups.supplement.lines[0].amountCents,6500);
+  assert.equal((await undo(second)).status,200);
+  assert.equal((await (await undo(second)).json()).alreadyUndone,true);
+  assert.equal((await getOrder(f.env,order.id)).miraInvoiceFollowups,undefined);
+  const third=await prepare('Korrekturentwurf: Position nach Absprache korrigieren');
+  const latest=await getOrder(f.env,order.id);
+  await saveOrder(f.env,{...latest,notes:[{note:'Nicht überschreiben'}]},latest.version,'Fixture','test');
+  assert.equal((await undo(third)).status,409);
+  assert.deepEqual((await getOrder(f.env,order.id)).invoice,invoice);
+  assert.equal(f.requests.length,0);
+});
+
+test('Mira confirms a reviewed offer or an existing binding appointment without double sending',async t=>{
+  const f=await fixture(t),{createOrder,setting,saveOrder}=await import('../src/worker.mjs');
+  await setting(f.env,'numberAudit',true);
+  const target='kunde@example.invalid',customerOrder=await createOrder(f.env,{name:'Mira Versandtest',email:target},false);
+  let order=await saveOrder(f.env,{...customerOrder,status:'Angebot offen',offerToken:'opaque-fixture',
+    offer:{totalCents:12500,expiresAt:'2090-10-17T09:00:00Z'}},customerOrder.version,'Fixture','test');
+  const offers=[],messages=[];
+  f.env.operations.action=async(_env,current,operation)=>{offers.push([current.id,current.version,operation]);};
+  f.env.MAILBOX_ADAPTERS={async verifySmtp(){},async sendMail(_config,message){messages.push(message);return {accepted:[message.to]};}};
+  const mailbox=await f.call('/api/mailbox/settings',{email:owner,username:owner,password:'synthetic-fixture',
+    imapHost:'imap.example.invalid',imapPort:993,imapSecure:true,smtpHost:'smtp.example.invalid',smtpPort:465,smtpSecure:true});
+  assert.equal(mailbox.status,200,await mailbox.clone().text());
+  assert.equal((await f.call('/api/mailbox/check',{kind:'smtp'})).status,200);
+  const root='/api/ki-assistent';
+  const ask=(text,scope='')=>f.call(root+'/plan'+scope,{text,orderId:order.id,confirmed:true});
+  const confirm=id=>f.call(root+'/confirm',{id,confirmed:true});
+  assert.equal((await ask('Terminzusage senden')).status,409);
+  assert.equal((await ask('Angebot senden','?test=true')).status,409);
+  const proposal=await ask('Angebot senden');assert.equal(proposal.status,200,await proposal.clone().text());
+  const offerId=(await proposal.json()).approval.id;
+  assert.equal(offers.length,0);
+  assert.equal((await confirm(offerId)).status,200);
+  assert.equal((await confirm(offerId)).status,200);
+  assert.deepEqual(offers,[[order.id,order.version,'sendOffer']]);
+  order=await saveOrder(f.env,{...order,status:'Termin verbindlich',acceptance:{mode:'offline',at:new Date().toISOString()},
+    appointment:{start:'2090-10-17T09:00:00Z',end:'2090-10-17T10:00:00Z',confirmation:{mode:'online'},delivery:'Kunde bringt',location:'Teststraße 1'}},
+    order.version,'Fixture','test');
+  const appointment=await ask('Terminzusage senden');assert.equal(appointment.status,200,await appointment.clone().text());
+  const appointmentId=(await appointment.json()).approval.id;
+  assert.equal(messages.length,0);
+  const sent=await confirm(appointmentId);assert.equal(sent.status,200,await sent.clone().text());
+  assert.equal(messages.length,1);assert.equal(messages[0].to,target);
+  assert.match(messages[0].text,/17\.10\.2090/);
+  const repeat=(await (await ask('Terminzusage senden')).json()).approval.id;
+  assert.equal((await confirm(repeat)).status,200);
+  assert.equal(messages.length,1);
+});
+
+test('Mira draft log can undo task creation and edits, but never a later manual edit',async t=>{
+  const f=await fixture(t),api='/api/ki-assistent',scope='?test=true';
+  async function approve(text){
+    const preview=await f.call(api+'/plan'+scope,{text,confirmed:true});
+    assert.equal(preview.status,200,await preview.clone().text());
+    const id=(await preview.json()).approval.id;
+    const saved=await f.call(api+'/confirm'+scope,{id,confirmed:true});assert.equal(saved.status,200,await saved.clone().text());
+    const {actionId}=await saved.json();assert.equal(actionId,id);return id;
+  }
+  const created=await approve('Aufgabenentwurf: Frist prüfen');
+  assert.equal((await f.call(api+'/actions/undo'+scope,{id:created,confirmed:true})).status,200);
+  assert.equal(await f.env.DB.prepare('SELECT id FROM mail_tasks WHERE id=?').bind(created).first(),null);
+  const id=await approve('Aufgabenentwurf: Original');
+  const edit=await approve('Aufgabenentwurf '+id+': Geändert');
+  assert.equal((await f.call(api+'/actions/undo'+scope,{id:edit,confirmed:true})).status,200);
+  assert.equal((await f.env.DB.prepare('SELECT title FROM mail_tasks WHERE id=?').bind(id).first()).title,'Original');
+  const next=await approve('Aufgabenentwurf '+id+': Neuer Text');
+  await f.env.DB.prepare("UPDATE mail_tasks SET updated_at='2100-01-01',title='Neuere Arbeit' WHERE id=?").bind(id).run();
+  assert.equal((await f.call(api+'/actions/undo'+scope,{id:next,confirmed:true})).status,409);
+});
+
+test('mail draft, WhatsApp draft and Smart-Tab correction can each be undone without sending',async t=>{
+  const f=await fixture(t),api='/api/ki-assistent',scope='?test=true';
+  const {ingestMessage}=await import('../server/mailbox.mjs');
+  const {id:mail}=await ingestMessage(f.env,Buffer.from('From: Test <me@example.invalid>\r\nSubject: Termin\r\n\r\nBitte melden.'),{folder:'INBOX',uid:1,uidValidity:'done'},{synthetic:true,notify:false});
+  const wa=randomUUID(),now=new Date().toISOString();
+  await f.env.DB.prepare(`INSERT INTO whatsapp_messages(id,provider_message_id,synthetic,conversation_key,sender_phone,sender_key,profile_name,message_type,body,sent_at,received_at,phone_number_id)
+    VALUES(?,?,1,'491234567','491234567','491234567','Kunde','text','Hallo',?,?,'111')`).bind(wa,'wamid.'+wa,now,now).run();
+  for(const [text,table,key] of [
+    ['E-Mail-Antwortentwurf '+mail+': Gern.', 'mail_drafts','id'],
+    ['WhatsApp-Antwortentwurf '+wa+': Gern.', 'whatsapp_reply_drafts','id'],
+    ['Smart-Tab korrigieren '+mail+': other','mail_category_overrides','message_id']
+  ]){
+    const preview=await f.call(api+'/plan'+scope,{text,confirmed:true});assert.equal(preview.status,200,await preview.clone().text());
+    const stage=(await preview.json()).approval.id;
+    const saved=await f.call(api+'/confirm'+scope,{id:stage,confirmed:true});assert.equal(saved.status,200,await saved.clone().text());
+    const target=key==='id'?stage:mail;
+    assert.ok(await f.env.DB.prepare('SELECT 1 FROM '+table+' WHERE '+key+'=?').bind(target).first());
+    const undo=await f.call(api+'/actions/undo'+scope,{id:stage,confirmed:true});assert.equal(undo.status,200,await undo.clone().text());
+    assert.equal(await f.env.DB.prepare('SELECT 1 FROM '+table+' WHERE '+key+'=?').bind(target).first(),null);
+  }
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM mail_deliveries').first()).n,0);
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM whatsapp_outgoing').first()).n,0);
+});
+
+test('Mira customer, order and offer tools require approval and preserve issued records',async t=>{
+  const f=await fixture(t),api='/api/ki-assistent',scope='?test=true';
+  const {createOrder,getOrder}=await import('../src/worker.mjs');
+  const order=await createOrder(f.env,{name:'Mira Schreibtest'},true);
+  async function approve(text){
+    const preview=await f.call(api+'/plan'+scope,{text,orderId:order.id,confirmed:true});
+    assert.equal(preview.status,200,await preview.clone().text());
+    const {id}=((await preview.json()).approval);
+    assert.equal((await f.call(api+'/confirm'+scope,{id,confirmed:true},{role:'customer'})).status,403);
+    const saved=await f.call(api+'/confirm'+scope,{id,confirmed:true});assert.equal(saved.status,200,await saved.clone().text());
+    return id;
+  }
+  await approve('Kundenakte ändern: Telefon: 07451 123456');
+  assert.equal((await getOrder(f.env,order.id)).source.phone,undefined);
+  await approve('Auftrag ändern: Fahrzeug: VW Golf');
+  assert.equal((await getOrder(f.env,order.id)).source.vehicle,'VW Golf');
+  const id=await approve('Angebotsentwurf speichern: Ozonbehandlung für 65 Euro');
+  const stored=await getOrder(f.env,order.id);
+  assert.equal(stored.assessment.totalCents,6500);assert.equal(stored.offer,undefined);
+  assert.equal((await f.call(api+'/actions/undo'+scope,{id,confirmed:true})).status,200);
+  assert.equal((await getOrder(f.env,order.id)).assessment,undefined);
+});
+
+test('Mira website draft uses the existing draft editor and undo does not change published content',async t=>{
+  const f=await fixture(t),api='/api/ki-assistent';
+  const {ensureWebsiteCatalog}=await import('../src/website-catalog.mjs');
+  await ensureWebsiteCatalog(f.env);
+  const page=await f.env.DB.prepare("SELECT * FROM website_pages WHERE status IN ('draft','active') ORDER BY slug LIMIT 1").first();
+  assert.ok(page);
+  const response=await f.call(api+'/plan',{text:'Website-Entwurf: '+page.slug+', Titel: Überarbeiteter Entwurf',confirmed:true});
+  assert.equal(response.status,200,await response.clone().text());
+  const {id}=(await response.json()).approval;
+  assert.equal((await f.call(api+'/confirm',{id,confirmed:true})).status,200);
+  const get=()=>f.env.DB.prepare('SELECT * FROM website_pages WHERE id=?').bind(page.id).first();
+  assert.equal(JSON.parse((await get()).draft).title,'Überarbeiteter Entwurf');
+  const undo=await f.call(api+'/actions/undo',{id,confirmed:true});assert.equal(undo.status,200,await undo.clone().text());
+  const restored=await get();
+  assert.equal(restored.draft,page.draft);assert.equal(restored.published,page.published);
+  assert.equal(f.requests.length,0);
+});
+
+for(const provider of ['gemini','openai','xai'])test('native '+provider+' contract renders a draft and follow-up on the same connection',async t=>{
+  let turns=0;
+  const f=await fixture(t,{answer:()=>++turns===1?plan({action:'unclear',customer:'',message:'',question:'Welche Kundin?',reply:''}):plan({action:'email',customer:'Müller',reply:'Entwurf bereit.'})});
+  await connectAI(f);await customer(f,{name:'Sabine Müller',email:'sabine@example.invalid'});
+  const {createNativeApprovals}=await import('../server/ai/native-approval.mjs');
+  const {liveTurns}=await import('../server/ki-live-protocol.mjs');
+  const browser=[],upstream=[],context={orderId:'',synthetic:false,panelSpeech:false};
+  const native=createNativeApprovals(f.env,{session:'1'.repeat(64),valid:()=>true,notify:event=>browser.push(event)});
+  const connection=liveTurns(provider,{control:event=>browser.push(event),audio(){},sendProvider:event=>upstream.push(event),fail:assert.fail,
+    native:{propose:text=>native.propose(text,context),transcript:text=>native.transcript(text,context),hasPending:()=>native.hasPending(),presented:()=>native.presented()}});
+  t.after(()=>{connection.close();native.close();});
+  async function send(text,id){
+    if(provider==='gemini'){
+      connection.event({serverContent:{inputTranscription:{text,finished:true}}});
+      connection.event({toolCall:{functionCalls:[{id,name:'panel_auftrag',args:{text:'not trusted'}}]}});
+    }else{
+      connection.event({type:'input_audio_buffer.speech_started',item_id:id});
+      connection.event({type:'conversation.item.input_audio_transcription.completed',item_id:id,transcript:text});
+      connection.event({type:'response.function_call_arguments.done',name:'panel_auftrag',call_id:id,arguments:'{}'});
+    }
+    for(let i=0;i<30&&!browser.some(e=>e.type==='panel-command'&&e.text===text);i++)await new Promise(r=>setTimeout(r,5));
+    assert.ok(browser.some(e=>e.type==='panel-command'&&e.text===text));
+    if(provider==='gemini')connection.event({serverContent:{turnComplete:true}});
+  }
+  await send('Schreibe eine Antwort','draft-first');
+  await send('Sabine Müller','draft-next');
+  assert.ok(!browser.some(e=>e.type==='command'));
+  assert.match(JSON.stringify(upstream),/Welche Kundin/);
+  assert.equal(browser.filter(e=>e.type==='panel-command').at(-1).result.candidates[0].name,'Sabine Müller');
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM mail_deliveries').first()).n,0);
+});
+
+test('arming a browser-prepared approval keeps native confirmation bound to its original owner session',async t=>{
+  const f=await fixture(t);
+  const {createNativeApprovals}=await import('../server/ai/native-approval.mjs');
+  const {stageMiraApproval}=await import('../server/ai/approvals.mjs');
+  const ownerSession='1'.repeat(64),otherSession='2'.repeat(64);
+  const {id}=await stageMiraApproval(f.env,ownerSession,true,'task.draft.save',{title:'Nativ bestätigt'});
+  const voice=(session)=>createNativeApprovals(f.env,{session,valid:()=>true,notify(){}});
+  const ownerVoice=voice(ownerSession),foreign=voice(otherSession);
+  t.after(()=>{ownerVoice.close();foreign.close();});
+  const context={orderId:'',synthetic:true};
+  assert.match((await foreign.arm(id,context)).reply,/nicht mehr verfügbar/);
+  assert.equal(foreign.hasPending(),false);
+  assert.match((await ownerVoice.arm(id,context)).reply,/sichtbare Zusammenfassung/);
+  assert.match((await ownerVoice.transcript('Ja',context)).reply,/warte/);
+  ownerVoice.presented();
+  assert.match((await ownerVoice.transcript('Ja',context)).reply,/Aufgabe gespeichert/);
+  assert.equal((await f.env.DB.prepare('SELECT title FROM mail_tasks WHERE id=?').bind(id).first()).title,'Nativ bestätigt');
 });

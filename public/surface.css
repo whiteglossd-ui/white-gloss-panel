@@ -689,6 +689,8 @@ button.cc-photo{padding:0;cursor:pointer}
 html[data-area="operator"] .content:has(.settings-screen,.unified-inbox,.cc-shell){width:100%;max-width:none;min-width:0}
 .settings-list{display:grid;border-top:1px solid var(--line)}
 .settings-list a,.connection-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;padding:8px 4px;border-bottom:1px solid var(--line);color:var(--text);text-decoration:none}
+.connection-row:has(.connection-detail){flex-wrap:wrap}
+.connection-row .connection-detail{flex-basis:100%;margin:0;overflow-wrap:anywhere}
 .settings-list a::after{content:'';width:8px;height:8px;margin-right:5px;border-right:1px solid var(--muted);border-top:1px solid var(--muted);transform:rotate(45deg)}
 .settings-list a:hover,.settings-list a:focus-visible{background:var(--surface)}
 .settings-back{display:inline-flex;align-items:center;min-height:44px;color:var(--muted)}
@@ -711,6 +713,12 @@ html[data-area="operator"] .content:has(.settings-screen,.unified-inbox,.cc-shel
 .panel-tools button{display:flex;align-items:center;gap:8px;min-height:44px}
 
 .workspace .topbar .top-actions{margin-inline-start:auto}
+@media(max-width:500px){
+  html[data-area="operator"] .topbar .top-actions{gap:6px}
+  html[data-area="operator"] .workspace .topbar:has(.search-return){height:auto;min-height:calc(60px + env(safe-area-inset-top,0px))}
+  html[data-area="operator"] .topbar:has(.search-return) .top-actions{flex-wrap:wrap}
+  html[data-area="operator"] .topbar .search:has(.search-return){order:1;flex:1 0 100%}
+}
 
 button.refresh-control { display: inline-grid; place-items: center; padding: 0; inline-size: 44px; min-inline-size: 44px; min-block-size: 44px; flex: none; }
 button.refresh-control > span { font-size: 1.25rem; line-height: 1; }
@@ -787,3 +795,22 @@ html[data-area="operator"] .workspace:has(#mailbox-root) .content {max-width:non
   .chat-inputrow .chat-voice{grid-column:3;grid-row:2;width:44px}
   .chat-inputrow .chat-send{grid-column:4;grid-row:2}
 }
+
+/* Vier Gruppen im Betreiberbereich, mit eigenem Register für die Finanzarbeit. */
+.sidebar .operator-nav-title{padding:10px 12px 4px;color:var(--muted);font-size:11px;letter-spacing:.08em}
+.sidebar #nav-group-0 .nav-primary{margin-block:0;padding:0}
+.finance-top-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-block:0 12px}
+.finance-top-nav button{min-width:0;min-height:44px;white-space:normal;overflow-wrap:anywhere}
+.finance-top-nav [aria-current=page]{border-color:var(--gold);background:var(--elevated)}
+@media(max-width:760px){
+  .finance-top-nav{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .sidebar [data-navigation-section] :is([data-view="overview"],[data-view="orders"],.nav-primary){display:none}
+}
+.invoice-mail-preview{white-space:pre-wrap;overflow-wrap:anywhere;max-height:45vh;overflow:auto}
+
+.workshop-order{display:grid;min-width:0;gap:12px;margin-block:12px}
+.workshop-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:8px}
+.workshop-actions button{min-width:0;min-height:44px;white-space:normal;overflow-wrap:anywhere}
+.workshop-actions button[aria-pressed=true]{border-color:var(--accent);background:var(--elevated)}
+.workshop-photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(130px,100%),1fr));gap:8px}
+.workshop-photos img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}

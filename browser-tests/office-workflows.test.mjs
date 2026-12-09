@@ -29,10 +29,23 @@ for(const width of [390,1440]){
       await env.DB.prepare(`INSERT INTO whatsapp_messages(id,provider_message_id,synthetic,conversation_key,sender_phone,sender_key,profile_name,message_type,body,sent_at,received_at,phone_number_id)
         VALUES(?,?,0,?,?,?,'Testkunde','text',?,?,?,'100')`).bind(id,'wamid.'+id,phone,phone,phone,'Bitte zurückrufen '+i,at,at).run();
     }
+    const speakerTexts=[];
+    await page.route('**/api/ki-assistent/speech',async route=>{
+      const {text,confirmed}=route.request().postDataJSON();assert.equal(confirmed,true);speakerTexts.push(text);
+      await route.fulfill({contentType:'audio/mpeg',body:Buffer.from([0,1])});
+    });
     await page.addInitScript(()=>{
-      window.SpeechSynthesisUtterance=class{constructor(text){this.text=text;}};
-      Object.defineProperty(window,'speechSynthesis',{configurable:true,value:{getVoices:()=>[],speak(turn){window.testUtterance=turn;},cancel(){window.testCancellations=(window.testCancellations||0)+1;}}});
-      Object.defineProperty(window,'AudioContext',{configurable:true,value:undefined});
+      Object.defineProperty(window,'speechSynthesis',{configurable:true,value:{speak(){window.testDeviceVoiceUsed=true;}}});
+      Object.defineProperty(window,'AudioWorkletNode',{configurable:true,value:undefined});
+      Object.defineProperty(window,'AudioContext',{configurable:true,value:class{
+        state='running';
+        async resume(){}
+        async close(){this.state='closed';}
+        async decodeAudioData(bytes){return bytes;}
+        createBufferSource(){return {connect(){},start(){window.testProviderPlays=(window.testProviderPlays||0)+1;},stop(){
+          window.testCancellations=(window.testCancellations||0)+1;this.onended?.();
+        }};}
+      }});
       window.SpeechRecognition=class{
         start(){window.testMic=this;window.testMicStarts=(window.testMicStarts||0)+1;}
         abort(){this.aborted=true;if(window.testMic===this)window.testMic=null;this.onend?.();}
@@ -44,24 +57,26 @@ for(const width of [390,1440]){
       if(prefix==='mail')await page.locator('[data-quick-form="'+id+'"]').waitFor();
       else await page.locator('[data-wa-message="'+id+'"][data-wa-selected]').waitFor();
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-      await page.getByRole('button',{name:'KI-Assistent öffnen',exact:true}).click();
+      await page.getByRole('button',{name:'Mira-Chat öffnen',exact:true}).click();
       const mira=page.getByRole('dialog',{name:'Mira',exact:true});
       await mira.waitFor();
       const bounds=await mira.boundingBox();
       assert.ok(bounds.x>=0&&bounds.x+bounds.width<=width+1);
-      assert.equal(await mira.locator('[data-ki-advanced]').evaluate(el=>el.open),false);
-      assert.equal(await mira.locator('[data-dot-pilot]').isVisible(),false);
+      assert.equal(await mira.locator('[data-mira-log]').evaluate(el=>el.open),false);
+      assert.equal(await mira.locator('[data-dot-pilot]').count(),0);
       assert.equal(await mira.locator('[data-ki-input]').isVisible(),true);
       const previousStart=await page.evaluate(()=>window.testMicStarts||0);
       await page.locator('[data-ki-talk]').click();
-      await page.waitForFunction(previous=>window.testMicStarts>previous&&window.testMic?.continuous&&!window.testMic.aborted&&window.testUtterance?.text.includes('Mira'),previousStart);
-      const before=await page.evaluate(()=>window.testCancellations);
+      await page.waitForFunction(previous=>window.testMicStarts>previous&&window.testMic?.continuous&&!window.testMic.aborted&&window.testProviderPlays>0,previousStart);
+      assert.match(speakerTexts.at(-1),/Mira/);
+      const before=await page.evaluate(()=>window.testCancellations||0);
       await page.evaluate(()=>window.testMic.onresult({results:[{0:{transcript:'Hey ich bin Mira'},isFinal:false}]}));
-      assert.equal(await page.evaluate(()=>window.testCancellations),before);
+      assert.equal(await page.evaluate(()=>window.testCancellations||0),before);
       await page.evaluate(()=>window.testMic.onresult({results:[{0:{transcript:'Erinnere mich morgen um neun an den Rückruf'},isFinal:true}]}));
-      try{await page.locator('[data-ki-status]').filter({hasText:'eingetragen'}).waitFor({timeout:15000});}
+      try{await page.locator('[data-ki-caption]').filter({hasText:'eingetragen'}).waitFor({timeout:15000});}
       catch(cause){throw Error(prefix+' · '+(await page.locator('[data-ki-status]').allTextContents()).join(' '),{cause});}
       assert.ok(await page.evaluate(()=>window.testCancellations)>before);
+      assert.equal(await page.evaluate(()=>Boolean(window.testDeviceVoiceUsed)),false);
       const task=await env.DB.prepare('SELECT * FROM mail_tasks WHERE '+column+'=?').bind(id).first();
       assert.equal(task.task_type,'call');assert.equal(task.due_time,'09:00');assert.equal(task.remind,1);
       await page.locator('[data-ki-close]').click();

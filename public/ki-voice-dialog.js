@@ -66,11 +66,10 @@ export function providerSpeechPlayer(win,fetchImpl){
   }
   return {
     prime(){
-      if(storedVoice(win))return;
       const Audio=win.AudioContext||win.webkitAudioContext;
-      try{if(Audio){context??=new Audio();void context.resume().catch(()=>{});}}catch{/* Gerätestimme verfügbar. */}
+      try{if(Audio){context??=new Audio();void context.resume().catch(()=>{});}}catch{/* Audio ist auf diesem Gerät nicht verfügbar. */}
     },
-    available(){return !storedVoice(win)&&(context?.state==='running'||context?.state==='suspended');},
+    available(){return context?.state==='running'||context?.state==='suspended';},
     async play(message,query){
       const ctx=context;
       const request=new win.AbortController();controller=request;

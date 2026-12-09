@@ -97,7 +97,7 @@ test('receipt inbox lets the owner explicitly withdraw and restore advisor acces
 
 test('comments and proposals are immutable; only owner accepts once with optimistic version check',async t=>{
   const f=await fixture(t),id=await f.doc();
-  for(const [path,input] of [['comments',{kind:'document',targetId:id,body:'Test'}],['proposals',documentProposal(id)]])assert.equal((await f.call('/api/advisor/'+path,'advisor',input)).status,403);
+  assert.equal((await f.call('/api/advisor/proposals','advisor',documentProposal(id))).status,403);
   assert.equal((await f.call('/api/advisor/comments','owner',{kind:'document',targetId:id,body:'Bitte Beleg prüfen <script>alert(1)</script>'})).status,200);
   assert.equal((await f.call('/api/advisor/comments?kind=document&targetId='+id)).status,200);
   assert.equal((await f.call('/api/advisor/comments','owner',{kind:'document',targetId:id,body:'CSRF'},{origin:'https://evil.invalid'})).status,403);
@@ -115,6 +115,17 @@ test('comments and proposals are immutable; only owner accepts once with optimis
   assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM accounting_classifications').first()).n,2);
   for(const table of ['advisor_comments','advisor_proposals','advisor_decisions','advisor_audit'])await assert.rejects(()=>f.env.DB.prepare('DELETE FROM '+table).run(),/nicht gelöscht/);
   assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM jobs').first()).n,0);
+});
+
+test('a scoped advisor question reaches the operator without granting accounting writes',async t=>{
+  const f=await fixture(t),id=await f.doc();
+  assert.equal((await f.call('/api/advisor/comments','advisor',{kind:'document',targetId:id,body:'Bitte Leistungsdatum prüfen'})).status,200);
+  const work=await (await f.call('/api/overview/work','owner')).json();
+  assert.equal(work.advisorQuestions[0].body,'Bitte Leistungsdatum prüfen');
+  assert.match((await (await f.call('/api/ki-assistent/briefing','owner',{})).json()).reply,/Kanzlei-Rückfragen: 1/);
+  assert.equal((await f.call('/api/advisor/comments','advisor',{kind:'document',targetId:id,body:'CSRF'},{origin:'https://evil.invalid'})).status,403);
+  assert.equal((await f.call('/api/advisor/proposals','advisor',documentProposal(id))).status,403);
+  assert.equal(f.env.DB.sql.prepare('SELECT COUNT(*) n FROM accounting_classifications').get().n,0);
 });
 
 test('bank proposals link real receipts, reject stale provider revisions and atomically record acceptance',async t=>{

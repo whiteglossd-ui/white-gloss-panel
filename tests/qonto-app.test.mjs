@@ -254,3 +254,66 @@ test("panel: connect Qonto in settings, then settle a completed order as invoice
   assert.match(w.document.body.textContent, /PDF herunterladen/);
   assert.ok(!$('[data-click="invoiceDraft"]'), "Ausgestellte Rechnung darf keine Entwurfsbearbeitung anbieten");
 });
+
+test("Mira stages an exact Qonto invoice and requires a separate voice turn before issuance", async (t) => {
+  const {env,qonto}=await boot(t,"");
+  const {miraApprovalSchema}=await import("../server/ai/approvals.mjs");
+  const {createNativeApprovals}=await import("../server/ai/native-approval.mjs");
+  await miraApprovalSchema(env);
+  for(const [key,value] of Object.entries({numberAudit:true,qontoVerified:true,qontoIban:iban,qontoOrganizationId:organizationId,
+    qontoLogin:"synthetic-org",qontoKey:await protect(env,"synthetic-key"),qontoAccounts:[{iban}]}))await setting(env,key,value);
+  const address={street_address:"Teststraße 1",city:"Nagold",zip_code:"72202",country_code:"DE"};
+  qonto.clients.push({id:randomUUID(),kind:"individual",first_name:"Erika",last_name:"Muster",email:"erika@example.invalid",currency:"EUR",billing_address:address});
+  const order={id:randomUUID(),wg:"WG-000901",status:"Erledigt",synthetic:false,source:{name:"Erika Muster",email:"erika@example.invalid"},
+    offer:{totalCents:10000,discountCents:1000,lines:[{title:"Aufbereitung",amountCents:11000}]},payments:[]};
+  await env.DB.prepare("INSERT INTO orders(id,wg,status,data,updated_at,actor,action) VALUES(?,?,?,?,?,?,?)")
+    .bind(order.id,order.wg,order.status,JSON.stringify(order),new Date().toISOString(),"test","fixture").run();
+  const original=qonto.handle;
+  qonto.handle=async (url,options)=>{
+    if(url.pathname==="/v2/clients/"+qonto.clients[0].id)return Response.json({client:qonto.clients[0]});
+    return original(url,options);
+  };
+  const notices=[];
+  const native=createNativeApprovals(env,{session:"1".repeat(64),valid:()=>true,notify:notice=>notices.push(notice)});
+  t.after(()=>native.close());
+  const context={orderId:order.id,synthetic:false};
+  const preview=await native.propose("Rechnung ausstellen: 19 Prozent, ohne E-Mail",context);
+  assert.equal(preview.approval,true,JSON.stringify(preview));
+  assert.match(preview.reply,/100,00/);
+  assert.ok(notices.at(-1).details.includes("Teststraße 1"));
+  assert.equal(qonto.invoices.length,0);
+  assert.match((await native.transcript("Ja",context)).reply,/warte/);
+  assert.equal(qonto.invoices.length,0);
+  native.presented();
+  assert.match((await native.transcript("Ja, mach das",context)).reply,/WG-000901 ausgestellt/);
+  assert.equal((await getOrder(env,order.id)).invoice.totalCents,10000);
+  assert.equal(qonto.invoices.length,1);
+  assert.equal(qonto.mails.length,0);
+});
+
+test("Mira stages a prepared reminder and rejects it if the order changes before approval",async t=>{
+  const {env,qonto}=await boot(t,"");
+  const {miraApprovalSchema}=await import("../server/ai/approvals.mjs");
+  const {createNativeApprovals}=await import("../server/ai/native-approval.mjs");
+  const {saveOrder}=await import("../src/worker.mjs");
+  await miraApprovalSchema(env);
+  const id=randomUUID(),invoiceId=randomUUID(),number="WG-000902";
+  const issueDate=new Date(Date.now()-40*86400000).toISOString().slice(0,10),dueDate=new Date(Date.now()-30*86400000).toISOString().slice(0,10);
+  const order={id,wg:number,synthetic:false,status:"Erledigt",source:{name:"Mira Test",email:"sample@example.invalid"},
+    offer:{totalCents:10000},invoice:{id:invoiceId,number,provider:"qonto",mode:"invoice",status:"unpaid",issueDate,dueDate,totalCents:10000},payments:[]};
+  await env.DB.prepare("INSERT INTO orders(id,wg,status,data,updated_at,actor,action) VALUES(?,?,?,?,?,?,?)")
+    .bind(id,number,order.status,JSON.stringify(order),new Date().toISOString(),"test","fixture").run();
+  await env.DB.prepare("INSERT INTO invoice_reminder_drafts VALUES(?,?,?,?)").bind(invoiceId,"reminder-1",id,new Date().toISOString()).run();
+  const events=[];
+  const native=createNativeApprovals(env,{session:"1".repeat(64),valid:()=>true,notify:event=>events.push(event)});
+  t.after(()=>native.close());
+  const context={orderId:id,synthetic:false};
+  const proposed=await native.propose("Mahnentwurf senden",context);
+  assert.equal(proposed.approval,true,JSON.stringify(proposed));
+  assert.match(proposed.reply,/Zahlungserinnerung/);
+  assert.ok(events.at(-1).details.includes("sample@example.invalid"));
+  await saveOrder(env,{...order,source:{name:"Mira Test",email:"changed@example.invalid"}},(await getOrder(env,id)).version,"Fixture");
+  native.presented();
+  assert.match((await native.transcript("Ja",context)).reply,/nicht bestätigen/);
+  assert.equal(qonto.mails.length,0);
+});

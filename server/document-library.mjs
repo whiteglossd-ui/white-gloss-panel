@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {need} from '../src/domain.mjs';
 import {SAVED_MAIL_UPLOADS} from './mailbox-center.mjs';
 import {readWhatsAppOriginal} from './whatsapp.mjs';
+import {permitsMailReceipts,publicMailDocument} from './mailbox-policy.mjs';
 
 const typeLabel = mime => `CASE WHEN ${mime} LIKE 'image/%' THEN 'Foto' WHEN ${mime} LIKE 'audio/%' THEN 'Audio' WHEN ${mime} LIKE 'video/%' THEN 'Video' ELSE 'Dokument' END`;
 const restricted = alias => `COALESCE(json_extract(${alias}.data,'$.recordsRestriction.status'),'') IN ('blocked','anonymized')`;
@@ -105,6 +106,7 @@ restricted_customers AS (
     '#mail='||m.id,COALESCE(ma.document_id,(SELECT x.document_id FROM receipt_auto_imports x WHERE x.document_key='mail:'||ma.id)),CASE WHEN ma.archived=1 OR EXISTS(SELECT 1 FROM mail_attachment_restorations WHERE attachment_id=ma.id) THEN ma.id END,ma.sha256,NULL
   FROM mail_attachments ma JOIN mail_messages m ON m.id=ma.message_id
     LEFT JOIN mail_order_links l ON l.message_id=m.id LEFT JOIN orders o ON o.id=l.order_id AND o.synthetic=m.synthetic
+  WHERE ${publicMailDocument}
 
   UNION ALL SELECT 'mail-draft:'||u.id,u.filename,'mail','Entwurfsanhang',u.mime,u.size,u.created_at,u.orderId,u.synthetic,
     '/api/mailbox/attachment/'||u.id||${testSuffix('u')},NULL,NULL,u.id,u.sha256,NULL
@@ -138,6 +140,7 @@ restricted_customers AS (
 SELECT f.id,f.name,f.source,f.kind,f.mime,f.size,f.at,f.synthetic,f.url,f.contextUrl,f.accountingId,f.storageKey,f.sha256,
   o.id orderId,o.wg,COALESCE(l.ambiguous,0) orderAmbiguous,
   CASE WHEN f.source='export' OR o.id IN (SELECT id FROM restricted_orders) OR f.customerId IN (SELECT id FROM restricted_customers)
+    OR f.id LIKE 'mail:%' AND NOT EXISTS(SELECT 1 FROM mail_attachments ma JOIN mail_messages m ON m.id=ma.message_id WHERE f.id='mail:'||ma.id AND ${permitsMailReceipts})
     OR l.blocked=1 OR l.minScope!=f.synthetic OR l.maxScope!=f.synthetic THEN 0 ELSE 1 END aiEligible
 FROM files f LEFT JOIN associations l ON l.fileId=f.id
 LEFT JOIN orders o ON o.id=COALESCE(l.orderId,f.orderId) AND o.synthetic=f.synthetic AND COALESCE(l.ambiguous,0)=0`;

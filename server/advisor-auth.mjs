@@ -21,6 +21,7 @@ export async function advisorSchema(env){
     `CREATE TABLE IF NOT EXISTS advisor_comments(id TEXT PRIMARY KEY,target_kind TEXT NOT NULL CHECK(target_kind IN ('document','bank')),
       target_id TEXT NOT NULL,body TEXT NOT NULL,actor TEXT NOT NULL,created_at TEXT NOT NULL)`,
     `CREATE INDEX IF NOT EXISTS advisor_comment_target ON advisor_comments(target_kind,target_id,created_at,id)`,
+    `CREATE TABLE IF NOT EXISTS advisor_question_reviews(comment_id TEXT PRIMARY KEY REFERENCES advisor_comments(id),reviewed_at TEXT NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS advisor_proposals(id TEXT PRIMARY KEY,target_kind TEXT NOT NULL CHECK(target_kind IN ('document','bank')),
       target_id TEXT NOT NULL,base_version INTEGER NOT NULL,payload TEXT NOT NULL,actor TEXT NOT NULL,created_at TEXT NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS advisor_decisions(proposal_id TEXT PRIMARY KEY REFERENCES advisor_proposals(id),

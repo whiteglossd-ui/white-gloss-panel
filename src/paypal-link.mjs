@@ -1,4 +1,4 @@
-import {paidCents} from './domain.mjs';
+import {invoiceBalance} from './order-billing.mjs';
 
 // Only PayPal-hosted payment links; exclude redirects, PayPal.Me and arbitrary PayPal pages.
 export function paypalCheckoutLink(raw){
@@ -12,6 +12,6 @@ export function paypalCheckoutLink(raw){
 export function payablePayPalLink(order){
   const inv=order.invoice,link=order.paypalPayment;
   if(order.synthetic||order.trash?.deletedAt||['Abgelehnt','Storniert','Abgelaufen'].includes(order.status)||['blocked','anonymized'].includes(order.recordsRestriction?.status)||order.documentCancellations?.length||
-    inv?.provider!=='qonto'||inv.status!=='unpaid'||!inv.id||!link||link.invoiceId!==inv.id||link.amountCents!==inv.totalCents-paidCents(order)||link.amountCents<=0)return null;
+    inv?.provider!=='qonto'||inv.status!=='unpaid'||!inv.id||!link||link.invoiceId!==inv.id||link.amountCents!==invoiceBalance(order,inv).open||link.amountCents<=0)return null;
   return paypalCheckoutLink(link.url);
 }

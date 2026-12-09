@@ -29,6 +29,11 @@ test('financial mail import excludes order confirmations while AI response valid
  assert.equal(financialMailAttachment({subject:'WG-000071-Auftragsbestaetigung',filename:'WG-000071-Auftragsbestaetigung.pdf'}),false);
  assert.equal(financialMailAttachment({subject:'Rechnung November',filename:'Rechnung-4711.pdf'}),true);
  assert.equal(financialMailAttachment({subject:'Rechnung November',filename:'logo.png',inline:true}),false);
+ assert.equal(financialMailAttachment({subject:'Rechnung November',filename:'image001.png',mime:'image/png',size:20000}),false);
+ assert.equal(financialMailAttachment({subject:'Rechnung November',filename:'scan.jpg',mime:'image/jpeg',size:10000}),false);
+ assert.equal(financialMailAttachment({subject:'Rechnung November',filename:'scan.jpg',mime:'image/jpeg',size:20000}),true);
+ assert.equal(financialMailAttachment({subject:'Rechnung November',filename:'Rechnung-WG-000321.pdf',mime:'application/pdf',size:10000}),false);
+ assert.equal(financialMailAttachment({subject:'Rechnung November',filename:'Rechnung-4711.pdf',mime:'application/pdf',size:10000}),true);
  assert.equal(parseMailCategory(response({category:'suppliers',confidence:0.97,reason:'Bestellung'})).category,'suppliers');
  assert.throws(()=>parseMailCategory(response({category:'invoice',confidence:1,reason:'x'})),/gültige Kategorie/);
  assert.equal(parseReceiptAI(response({kind:'invoice',amountMinor:11900,documentDate:'2026-11-24',partner:'Reinigungsfirma',confidence:0.95,warnings:[]})).ready,true);
@@ -83,6 +88,42 @@ test('only one exact bank/document match uploads to Qonto and configured future 
  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM book_entries').first()).n,1);
  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM book_matches').first()).n,1);
  assert.equal(monthView(await bookData(f.env),'2026-11').problems.length,0);
+});
+
+test('a Qonto match based on a 94 percent AI result stays in manual review',async t=>{
+ const f=await fixture(t),docId=randomUUID();
+ await f.env.DB.prepare('INSERT INTO accounting_documents VALUES(?,0,?,?,?,?,?,?)').bind(docId,'Rechnung.pdf','application/pdf','hash',42,iso,'PANEL').run();
+ await f.env.DB.prepare("INSERT INTO accounting_ai_reviews(document_id,status,result_json,attempted_at) VALUES(?,'READY',?,?)")
+   .bind(docId,JSON.stringify({confidence:0.94,amountMinor:11900,documentDate:'2026-11-24',partner:'Reinigungsfirma',currency:'EUR'}),iso).run();
+ await f.env.DB.prepare('INSERT INTO accounting_bank_revisions(organization_id,account_iban,provider_id,sha256,status,side,amount_minor,currency,label,reference,settled_at,provider_updated_at,raw_json,received_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+   .bind(randomUUID(),'DE89370400440532013000',randomUUID(),'bankhash','completed','debit',11900,'EUR','Reinigungsfirma','Miete',iso,iso,'{}',iso).run();
+ const provider=t.mock.method(globalThis,'fetch',async()=>{throw Error('Kein Anbieteraufruf bei niedriger Konfidenz');});
+ assert.equal(await autoLinkBankDocuments(f.env,{qontoLogin:'fixture',qontoKey:'fixture'}),0);
+ assert.equal(provider.mock.callCount(),0);
+ const review=await (await f.call('/api/accounting/bank/review')).json();
+ assert.match(review.items[0].reason,/unter 95 %/);
+ assert.equal(review.items[0].documents[0].id,docId);
+});
+
+test('a Qonto rate-limited attachment retries with the original idempotency key and not before it is due',async t=>{
+ const f=await fixture(t),docId=randomUUID(),providerId=randomUUID(),org=randomUUID(),iban='DE89370400440532013000',bytes=Buffer.from('%PDF-1.7\nfixture\n%%EOF');
+ const hash=createHash('sha256').update(bytes).digest('hex');f.files.set(docId,{body:bytes});
+ await f.env.DB.prepare('INSERT INTO accounting_documents VALUES(?,0,?,?,?,?,?,?)').bind(docId,'Beleg.pdf','application/pdf',hash,bytes.length,iso,'PANEL').run();
+ await f.env.DB.prepare('INSERT INTO accounting_classifications VALUES(?,?,1,?,?,?,?,?,?,?,?)').bind(randomUUID(),docId,'RENT','QONTO_TRANSFER',11900,'2026-11-24','Reinigungsfirma','geprüft',iso,'owner').run();
+ await f.env.DB.prepare('INSERT INTO accounting_bank_revisions(organization_id,account_iban,provider_id,sha256,status,side,amount_minor,currency,label,reference,settled_at,provider_updated_at,raw_json,received_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(org,iban,providerId,'bankhash','completed','debit',11900,'EUR','Reinigungsfirma','Miete',iso,iso,'{}',iso).run();
+ const config={qontoLogin:'fixture',qontoKey:'fixture',qontoOrganizationId:org,qontoAccounts:[{iban}]},keys=[];
+ t.mock.method(globalThis,'fetch',async(_url,options)=>{
+   keys.push(options.headers['X-Qonto-Idempotency-Key']);
+   return keys.length===1?new Response('',{status:429,headers:{'Retry-After':'60'}}):new Response('',{status:200});
+ });
+ assert.equal(await autoLinkBankDocuments(f.env,config),1);
+ assert.equal(f.env.DB.sql.prepare('SELECT status FROM accounting_bank_attachment_jobs').get().status,'RETRYABLE');
+ const {retryQontoAttachments}=await import('../server/bank-accounting.mjs');
+ assert.equal(await retryQontoAttachments(f.env,config,Date.now()),0);
+ assert.equal(await retryQontoAttachments(f.env,config,Date.now()+65000),1);
+ assert.equal(keys.length,2);assert.equal(keys[0],keys[1]);
+ assert.equal(f.env.DB.sql.prepare('SELECT status FROM accounting_bank_attachment_jobs').get().status,'ACCEPTED');
+ assert.equal(await retryQontoAttachments(f.env,config,Date.now()+125000),0);
 });
 
 test('month-end reminder is created once for the previous Berlin month and awaits operator close',async t=>{

@@ -107,7 +107,8 @@ function financeItems(finance,synthetic){
   const mailLabels={bounced:'E-Mail nicht zugestellt',suppressed:'E-Mail-Adresse gesperrt',complained:'E-Mail als Spam gemeldet',failed:'E-Mail-Versand fehlgeschlagen'};
   const mail=(finance.mailProblems??[]).map(row=>({id:'mail:'+row.jobId,mailJobId:row.jobId,kind:'mail-problem',level:'overdue',orderId:row.orderId,view:null,tab:'source',label:(mailLabels[row.status]??'E-Mail-Problem')+' · '+row.label,title:(row.wg??'Ohne Nummer')+' · '+(row.name??''),detail:'Adresse prüfen, dann Kunde anders erreichen',sort:row.checkedAt??''}));
   if(finance.mailCheck?.error)mail.push({id:'mail-check',kind:'mail-check',level:'today',orderId:null,view:'system',tab:null,label:'Zustellprüfung angehalten',title:finance.mailCheck.error,detail:'',sort:''});
-  return [...withdrawals,...mail,...dunning];
+  const questions=(finance.advisorQuestions??[]).map(row=>({id:'advisor:'+row.id,kind:'advisor-question',level:'today',orderId:null,view:'finance-advisor',tab:null,label:'Kanzlei-Rückfrage',title:row.title||row.company,detail:row.body,sort:row.created_at}));
+  return [...withdrawals,...mail,...dunning,...questions];
 }
 
 /**

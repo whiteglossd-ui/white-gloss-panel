@@ -19,9 +19,56 @@ export const MAIL_CATEGORY_RULE_SQL=`CASE
  WHEN ${has(subject,['termin','appointment','kalendereinladung','einladung zum'])} OR ${has(body,['termin verschieben','termin absagen','termin bestätigen','wann wäre ein termin'])} THEN 'appointments'
  WHEN ${has(subject,['bestellung','bestellbestätigung','lieferung','versandbestätigung','lieferschein','order confirmation','shipment'])} OR ${has(files,['lieferschein'])} THEN 'suppliers'
  ELSE 'other' END`;
-export const MAIL_CATEGORY_SQL=`COALESCE((SELECT ai.category FROM mail_ai_classifications ai WHERE ai.message_id=m.id AND ai.status='DONE'),${MAIL_CATEGORY_RULE_SQL})`;
+export const MAIL_CATEGORY_SQL=`COALESCE((SELECT category FROM mail_category_overrides override WHERE override.message_id=m.id AND override.synthetic=m.synthetic),(SELECT ai.category FROM mail_ai_classifications ai WHERE ai.message_id=m.id AND ai.status='DONE'),${MAIL_CATEGORY_RULE_SQL})`;
 export const MAIL_CATEGORY_ELIGIBLE="m.direction='INBOUND' AND COALESCE(s.work_folder,m.folder) NOT IN ('Trash','Spam') AND m.folder NOT IN ('Trash','Spam')";
 export async function mailCategoryCounts(env,synthetic,accountId=null){
   const rows=(await env.DB.prepare(`SELECT ${MAIL_CATEGORY_SQL} category,COUNT(*) total,SUM(CASE WHEN s.read_at IS NULL THEN 1 ELSE 0 END) unread FROM mail_messages m LEFT JOIN mail_message_state s ON s.message_id=m.id WHERE m.synthetic=? AND (? IS NULL OR m.account_id=?) AND ${MAIL_CATEGORY_ELIGIBLE} GROUP BY category`).bind(synthetic,accountId,accountId).all()).results;
   return Object.fromEntries(MAIL_CATEGORIES.map(({id})=>{const row=rows.find(item=>item.category===id);return [id,{total:Number(row?.total??0),unread:Number(row?.unread??0)}];}));
+}
+
+// Only a fully accepted outbound reply to this account and its original reply address closes an inquiry.
+export const MAIL_UNANSWERED_SQL=`NOT EXISTS(SELECT 1 FROM mail_thread_links link JOIN mail_messages reply ON reply.id=link.message_id
+      JOIN mail_deliveries delivery ON delivery.message_id=reply.id AND delivery.status='SENT'
+      LEFT JOIN mail_message_render render ON render.message_id=m.id AND render.error IS NULL AND render.html_body IS NOT NULL
+      WHERE link.reference_hash=m.message_id_hash AND reply.direction='OUTBOUND' AND reply.synthetic=m.synthetic
+      AND reply.account_id=m.account_id AND reply.received_at>=m.received_at
+      AND delivery.rejected_count=0 AND delivery.accepted_count>0
+      AND EXISTS(SELECT 1 FROM json_each(reply.to_json) recipient
+        WHERE lower(json_extract(recipient.value,'$.address')) IN (
+          SELECT lower(json_extract(value,'$.address')) FROM json_each(COALESCE(render.reply_to_json,m.reply_to_json))
+          UNION ALL SELECT lower(m.from_address) WHERE json_array_length(COALESCE(render.reply_to_json,m.reply_to_json))=0
+        ))
+      AND delivery.accepted_count >= (SELECT COUNT(*) FROM (
+        SELECT lower(json_extract(value,'$.address')) AS address FROM json_each(reply.to_json)
+        UNION SELECT lower(json_extract(value,'$.address')) FROM json_each(reply.cc_json)
+        UNION SELECT lower(json_extract(value,'$.address')) FROM json_each(reply.bcc_json)
+      )))`;
+export const MAIL_SMART_TABS=Object.freeze([
+  {id:'action',label:'Aktion nötig'}, {id:'customers',label:'Kunden'},
+  {id:'finance',label:'Rechnungen & Qonto'}, {id:'other',label:'Sonstiges / Werbung'}
+]);
+const marketing=`(NOT EXISTS(SELECT 1 FROM mail_category_overrides c WHERE c.message_id=m.id AND c.synthetic=m.synthetic) AND (EXISTS(SELECT 1 FROM mail_list_metadata list WHERE list.message_id=m.id)
+  OR ${has(subject,['newsletter','sonderangebot','black friday','werbung:','produktvorstellung'])}
+  OR ${has(body,['vom newsletter abmelden','unsubscribe from this list'])}))`;
+const actionState=`COALESCE(s.work_folder,m.folder)='INBOX' AND ${MAIL_UNANSWERED_SQL}`;
+export const MAIL_SMART_SQL=`CASE
+  WHEN ${marketing} THEN 'other'
+  WHEN ${MAIL_CATEGORY_SQL} IN ('inquiries','appointments') THEN
+    CASE WHEN ${actionState} THEN 'action' ELSE 'customers' END
+  WHEN ${MAIL_CATEGORY_SQL} IN ('invoices','receipts') THEN 'finance'
+  ELSE 'other' END`;
+
+export async function smartMailActionCount(env,synthetic){
+  const row=await env.DB.prepare(`SELECT COUNT(*) n FROM mail_messages m LEFT JOIN mail_message_state s ON s.message_id=m.id
+    WHERE m.synthetic=? AND ${MAIL_CATEGORY_ELIGIBLE} AND ${actionState}
+    AND (${MAIL_CATEGORY_SQL}) IN ('inquiries','appointments') AND NOT ${marketing}`).bind(synthetic).first();
+  return Number(row?.n??0);
+}
+
+export async function smartMailCounts(env,synthetic,accountId=null){
+  const {results}=await env.DB.prepare(`SELECT ${MAIL_SMART_SQL} bucket,COUNT(*) n
+    FROM mail_messages m LEFT JOIN mail_message_state s ON s.message_id=m.id
+    WHERE m.synthetic=? AND (? IS NULL OR m.account_id=?) AND ${MAIL_CATEGORY_ELIGIBLE}
+    GROUP BY bucket`).bind(synthetic,accountId,accountId).all();
+  return Object.fromEntries(MAIL_SMART_TABS.map(({id})=>[id,Number(results.find(row=>row.bucket===id)?.n??0)]));
 }

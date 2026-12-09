@@ -4,9 +4,11 @@ import {assertRecordOperation} from '../src/record-compat.mjs';
 import {authResponse,digest,limited} from './auth.mjs';
 import {listTeamBank,classifyBank} from './bank-accounting.mjs';
 import {derive,inputFor} from './password-auth.mjs';
+import {WORKSHOP_GRANT,workshopSchema,workshopToday,handleWorkshop,workshopVisible} from './workshop.mjs';
 
 const grants={
   'orders.read':'Aufträge ansehen','orders.note':'Auftragsnotizen hinzufügen',
+  [WORKSHOP_GRANT]:'Werkstatt · nur zugewiesene Aufträge bearbeiten',
   'customers.read':'Kundenkontakte ansehen','appointments.read':'Auftragstermine ansehen',
   'team.manage':'Adminrecht · Mitarbeiter verwalten','bank.assign':'Kontorecht · Bankumsätze ansehen und zuordnen'
 };
@@ -20,11 +22,13 @@ export function teamSchema(env){
     revision INTEGER NOT NULL DEFAULT 1,salt TEXT,derived TEXT,activation TEXT,activation_until INTEGER);
     CREATE TABLE IF NOT EXISTS team_sessions(hash TEXT PRIMARY KEY,account_id TEXT NOT NULL REFERENCES team_accounts(id),revision INTEGER NOT NULL,expires INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS team_session_account ON team_sessions(account_id)`);
+  workshopSchema(env);
 }
 function account(row){return {id:row.id,email:row.email,enabled:Boolean(row.enabled),permissions:JSON.parse(row.permissions),revision:row.revision};}
 function permissions(input){
   need(Array.isArray(input)&&input.every(p=>Object.hasOwn(grants,p)),'Ungültige Berechtigung.');
   need(!input.includes('orders.note')||input.includes('orders.read'),'Notizen benötigen Leserechte für Aufträge.');
+  if(input.includes(WORKSHOP_GRANT))need(input.every(grant=>[WORKSHOP_GRANT,'orders.read','orders.note','appointments.read'].includes(grant)),'Werkstattzugänge dürfen keine erweiterten Rechte erhalten.',403);
   return JSON.stringify([...new Set(input)].sort());
 }
 export async function administerTeam(env,request,isOwner){
@@ -78,6 +82,10 @@ function session(env,request){
   const row=env.DB.sql.prepare('SELECT a.* FROM team_accounts a JOIN team_sessions s ON a.id=s.account_id WHERE s.hash=? AND s.expires>? AND s.revision=a.revision AND a.enabled=1').get(cookieHash(request),Date.now());
   need(row,'Bitte im Mitarbeiterzugang anmelden.',401);return account(row);
 }
+export function hasWorkshopSession(env,request){
+  if(!cookieHash(request))return false;
+  try{return session(env,request).permissions.includes(WORKSHOP_GRANT);}catch{return false;}
+}
 async function authenticate(env,request,activate){
   const data=await inputFor(env,request),email=String(data.email||'').trim().toLowerCase(),now=Date.now(),db=env.DB.sql;
   need(email.length<=180&&typeof data.password==='string'&&data.password.length<=128&&data.password.length>0,'Anmeldedaten prüfen.',400);
@@ -111,6 +119,9 @@ export async function handleTeam(env,request){
     need(request.method==='POST','Methode nicht erlaubt.',405);return authenticate(env,request,path.endsWith('activate'));
   }
   const who=session(env,request);
+  const workshop=who.permissions.includes(WORKSHOP_GRANT);
+  const workspace=path.match(/^\/api\/team-work\/shop\/([a-z0-9-]+)(?:\/(intake|return|status|photo)(?:\/([a-z0-9-]+))?)?$/i);
+  if(workspace)return handleWorkshop(env,request,()=>session(env,request),workspace);
   if(path==='/api/team-work/team')return manageAccounts(env,request,true);
   if(path==='/api/team-work/bank'||path==='/api/team-work/bank/classify'){
     const authorize=()=>{
@@ -127,12 +138,28 @@ export async function handleTeam(env,request){
     const r=authResponse({ok:true});r.headers.set('Set-Cookie',cookie+'=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0');return r;
   }
   if(path==='/api/team-work/session'&&request.method==='GET')return authResponse({email:who.email,permissions:who.permissions});
+  if(path==='/api/team-work/today'){
+    need(request.method==='GET','Methode nicht erlaubt.',405);
+    const ordersAllowed=who.permissions.includes('orders.read')||workshop,appointmentsAllowed=who.permissions.includes('appointments.read');
+    need(ordersAllowed||appointmentsAllowed,'Tagesansicht nicht freigegeben.',403);
+    const format=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'}),now=Date.now(),day=format.format(now);
+    const orders=workshop?workshopToday(env,who):ordersAllowed?db.prepare(`SELECT id,wg AS title,status AS detail,version FROM orders WHERE ${visibleOrder}
+      AND status IN ('Termin verbindlich','In Arbeit') AND COALESCE(json_extract(data,'$.recordsRestriction.status'),'') NOT IN ('blocked','anonymized')
+      ORDER BY updated_at DESC,id LIMIT 50`).all():[];
+    const appointments=appointmentsAllowed?db.prepare(`SELECT a.order_id AS id,o.wg AS title,a.start,a.end FROM appointments a JOIN orders o ON o.id=a.order_id
+      WHERE o.synthetic=0 AND json_extract(o.data,'$.trash.deletedAt') IS NULL AND COALESCE(json_extract(o.data,'$.recordsRestriction.status'),'') NOT IN ('blocked','anonymized')
+      AND (? IS NULL OR json_extract(o.data,'$.workshop.assignedTo')=?)
+      AND a.start<? AND a.end>? ORDER BY a.start,a.order_id`).all(workshop?who.id:null,who.id,new Date(now+86400000).toISOString(),new Date(now-86400000).toISOString())
+      .filter(row=>[row.start,row.end].every(value=>Number.isFinite(Date.parse(value)))&&format.format(new Date(row.start))<=day&&format.format(new Date(row.end))>=day).slice(0,50):[];
+    return authResponse({day,orders,appointments});
+  }
   if(path==='/api/team-work/orders/note'){
     need(request.method==='POST','Methode nicht erlaubt.',405);
     need(who.permissions.includes('orders.note'),'Aktion nicht freigegeben.',403);
     const input=await inputFor(env,request);need(typeof input.id==='string'&&Number.isSafeInteger(input.version)&&typeof input.note==='string'&&input.note.trim()&&input.note.length<=2000,'Notiz und Auftragsversion prüfen.');
     const row=db.prepare('SELECT id,wg,status,version,data FROM orders WHERE id=? AND '+visibleOrder).get(input.id);
     need(row,'Auftrag nicht gefunden.',404);const order={...JSON.parse(row.data),id:row.id,wg:row.wg,status:row.status,version:row.version};
+    if(workshop)need(order.workshop?.assignedTo===who.id,'Auftrag nicht gefunden.',404);
     assertRecordOperation(order,'note');
     const now=new Date().toISOString(),next=transition(order,'note',{note:input.note},now,'staff');
     need(session(env,request).permissions.includes('orders.note'),'Aktion nicht freigegeben.',403);
@@ -142,6 +169,15 @@ export async function handleTeam(env,request){
   const module=path.slice('/api/team-work/'.length);need(Object.hasOwn(lists,module),'Bereich nicht gefunden.',404);
   need(request.method==='GET','Methode nicht erlaubt.',405);need(who.permissions.includes(module+'.read'),'Bereich nicht freigegeben.',403);
   const offset=Number(url.searchParams.get('offset')||0);need(Number.isSafeInteger(offset)&&offset>=0,'Ungültige Seite.');
+  if(workshop&&module==='orders'){
+    const items=db.prepare(`SELECT id,wg AS title,status AS detail,version FROM orders WHERE ${workshopVisible} AND json_extract(data,'$.workshop.assignedTo')=? ORDER BY updated_at DESC,id LIMIT 51 OFFSET ?`).all(who.id,offset);
+    return authResponse({items:items.slice(0,50),next:items.length>50?offset+50:null});
+  }
+  if(workshop&&module==='appointments'){
+    const items=db.prepare(`SELECT a.order_id AS id,o.wg AS title,a.start,a.end FROM appointments a JOIN orders o ON o.id=a.order_id
+      WHERE o.id IN (SELECT id FROM orders WHERE ${workshopVisible} AND json_extract(data,'$.workshop.assignedTo')=?) AND a.end>=? ORDER BY a.start,a.order_id LIMIT 51 OFFSET ?`).all(who.id,new Date().toISOString(),offset);
+    return authResponse({items:items.slice(0,50),next:items.length>50?offset+50:null});
+  }
   const items=db.prepare(lists[module]+' LIMIT 51 OFFSET ?').all(...(module==='appointments'?[new Date().toISOString()]:[]),offset);
   return authResponse({items:items.slice(0,50),next:items.length>50?offset+50:null});
 }

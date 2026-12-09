@@ -1,7 +1,10 @@
+import {runMiraJob} from './ai/jobs.mjs';
 import {handleQontoSupplierIntake,qontoSupplierIntakeSchema} from './qonto-supplier-intake.mjs';
 import {deliverWorkflowMail,workflowMailSettings,workflowMailSchema} from './workflow-mail.mjs';
 import {mailboxOAuthSchema,mailboxOAuth} from './mailbox-oauth.mjs';
-import {teamSchema,handleTeam,administerTeam} from './team.mjs';
+import {teamSchema,handleTeam,administerTeam,hasWorkshopSession} from './team.mjs';
+import {administerWorkshop} from './workshop.mjs';
+import {orderInvoicesSchema,handleOrderInvoices} from './order-invoices.mjs';
 import {paypalLinkSchema} from './paypal-link.mjs';
 import {mcpConfig,mcpSchema,mcpMaintenance} from './mcp-auth.mjs';
 import {handleMcp} from './mcp.mjs';
@@ -28,16 +31,15 @@ import {advisorSchema} from './advisor-auth.mjs';
 import {handleAdvisor} from './advisor.mjs';
 import {bookkeepingSchema} from './bookkeeping-schema.mjs';
 import {handleBookkeeping,reconcileInvoiceCredits} from './bookkeeping.mjs';
-import {mailboxSchema,handleMailbox,mailboxBackground} from './mailbox.mjs';
+import {mailboxSchema,handleMailbox} from './mailbox.mjs';
 import {requestReviewSchema,handleRequestReview} from './request-review.mjs';
 import {assistantSchema,handleAssistant} from './assistant.mjs';
 import {agentSchema,agentMaintenance,handleAgent,handleAgentBridge} from './agent.mjs';
 import {agentDraftSchema,handleAgentDraftBridge,handleAgentDraftOwner} from './agent-drafts.mjs';
-import {whatsappSchema,initializeWhatsAppReview,handleWhatsApp,handleWhatsAppWebhook,processWhatsAppDocumentImports,retainRecentWhatsAppAttachments} from './whatsapp.mjs';
+import {whatsappSchema,initializeWhatsAppReview,handleWhatsApp,handleWhatsAppWebhook,retainRecentWhatsAppAttachments} from './whatsapp.mjs';
 import {pushSchema,handlePush,notifyOwner,revokePushSession,prunePush} from './push.mjs';
 import {appointmentReminderSchema,sendAppointmentReminders} from './appointment-reminders.mjs';
-import {reviewPendingReceipts} from './receipt-ai.mjs';
-import {documentOrganizationSchema,handleDocumentOrganization,organizePendingDocuments} from './document-organization.mjs';
+import {documentOrganizationSchema,handleDocumentOrganization} from './document-organization.mjs';
 import {sendMonthEndReminder} from './month-reminders.mjs';
 import {receiptIntakeSchema} from './receipt-intake.mjs';
 import {sendFridayReceiptReminder} from './friday-receipts.mjs';
@@ -68,7 +70,7 @@ function endPreviousRole(env,request,response){
 export async function createApplication(env){
   const origin=new URL(env.PANEL_ORIGIN);if(origin.protocol!=='https:'||origin.origin!==env.PANEL_ORIGIN||origin.username||origin.password)throw Error('PANEL_ORIGIN muss ein eindeutiger HTTPS-Ursprung sein.');
   if(!/^[a-f0-9]{64}$/.test(env.OWNER_EMAIL_SHA256??''))throw Error('Betreiberidentität fehlt.');
-  await init(env);teamSchema(env);workflowMailSchema(env);await orderMediaSchema(env);await authSchema(env);await calendarOAuthSchema(env);await providerSchema(env);await paypalLinkSchema(env);await chatSchema(env);await portalSchema(env);await businessPortalSchema(env);await accountingSchema(env);await receiptIntakeSchema(env);await bankAccountingSchema(env);await qontoSupplierIntakeSchema(env);await advisorSchema(env);await bookkeepingSchema(env);await mailboxSchema(env);mailboxOAuthSchema(env);await assistantSchema(env);await requestReviewSchema(env);await documentOrganizationSchema(env);await cloudSchema(env);await agentSchema(env);await whatsappSchema(env);await pushSchema(env);await appointmentReminderSchema(env);
+  await init(env);teamSchema(env);workflowMailSchema(env);await orderMediaSchema(env);await authSchema(env);await calendarOAuthSchema(env);await providerSchema(env);await orderInvoicesSchema(env);await paypalLinkSchema(env);await chatSchema(env);await portalSchema(env);await businessPortalSchema(env);await accountingSchema(env);await receiptIntakeSchema(env);await bankAccountingSchema(env);await qontoSupplierIntakeSchema(env);await advisorSchema(env);await bookkeepingSchema(env);await mailboxSchema(env);mailboxOAuthSchema(env);await assistantSchema(env);await requestReviewSchema(env);await documentOrganizationSchema(env);await cloudSchema(env);await agentSchema(env);await whatsappSchema(env);await pushSchema(env);await appointmentReminderSchema(env);
   if(mcpConfig(env))await mcpSchema(env);
   await customerAuthSchema(env);await websiteReceiptSchema(env);await withdrawalSchema(env);await agentDraftSchema(env);await calendarSourcesSchema(env);await kiAssistentSchema(env);await dayPlannerSchema(env);
   env.websiteReceipt=order=>ensureWebsiteReceipt(env,order);
@@ -111,12 +113,16 @@ export async function createApplication(env){
       const advisor=await handleAdvisor(env,request);if(advisor)return advisor;
       const changes=url.pathname==='/api/panel/changes';
       const identity=await sessionIdentity(env,request,Date.now(),!changes);
+      if(request.method==='GET'&&url.pathname==='/vor-ort'&&(!identity||digest(identity)!==env.OWNER_EMAIL_SHA256)&&hasWorkshopSession(env,request))
+        return Response.redirect(new URL('/mitarbeiter',env.PANEL_ORIGIN),303);
       if(!identity&&request.method==='GET'&&(url.pathname===PORTAL_PATH||/^\/(?:angebot|dokument|rechnung|chat)\/[a-f0-9]{64}$/.test(url.pathname))){const login=new URL('/auth/customer',env.PANEL_ORIGIN);if(url.pathname!==PORTAL_PATH)login.searchParams.set('returnTo',url.pathname);return Response.redirect(login,303);}
       if(!identity){if(request.method==='GET'&&!url.pathname.startsWith('/api/')){const login=new URL('/auth/login',env.PANEL_ORIGIN);if(/^\/(?:angebot|dokument|rechnung|chat)\/[a-f0-9]{64}$/.test(url.pathname)||url.pathname==='/vor-ort'||url.pathname===PORTAL_PATH)login.searchParams.set('returnTo',url.pathname);if(url.pathname==='/auth/password')login.searchParams.set('setup','1');return Response.redirect(login,303);}return errorResponse('Bitte persönlich anmelden.',401);}
       const isOwner=digest(identity)===env.OWNER_EMAIL_SHA256;
       if(['/auth/mailbox/start','/auth/mailbox/callback'].includes(url.pathname))return await mailboxOAuth(env,request,isOwner);
       if(url.pathname==='/api/workflow-mail')return await workflowMailSettings(env,request,identity);
       if(url.pathname==='/api/team')return await administerTeam(env,request,isOwner);
+      if(url.pathname.startsWith('/api/order-invoices/'))return await handleOrderInvoices(env,request,isOwner);
+      if(url.pathname==='/api/workshop/assignment')return await administerWorkshop(env,request,isOwner);
       if(changes){
         if(!isOwner)return errorResponse('Nur für den Betreiber.',403);
         if(request.method!=='GET')return errorResponse('Nur GET erlaubt.',405);
@@ -246,20 +252,23 @@ export async function maintenance(env,now=Date.now()){
     try{errors.push(...(await providerOperations.background(env)).errors);}catch(error){errors.push('Anbieterabgleich: '+error.message);}
     // Read-only provider check; its findings appear as admin hints, not as job errors.
     try{await syncMailDeliveries(env,now);}catch(error){errors.push('E-Mail-Zustellprüfung: '+error.message);}
-    try{await mailboxBackground(env);}catch(error){errors.push('Postfachabruf: '+error.message);}
-    try{await reviewPendingReceipts(env);}catch(error){errors.push('KI-Belegprüfung: '+error.message);}
+    try{await runMiraJob(env,'mailbox');}catch(error){errors.push('Postfachabruf: '+error.message);}
+    try{await runMiraJob(env,'receipts');}catch{errors.push('Belegsuche über E-Mail, WhatsApp und Cloud konnte nicht abgeschlossen werden.');}
+    try{await runMiraJob(env,'review');}catch(error){errors.push('KI-Belegprüfung: '+error.message);}
     try{await bankAccountingBackground(env,now);}catch(error){errors.push('Bankabgleich: '+error.message);}
+    try{await runMiraJob(env,'supplierDrafts');}catch{errors.push('Lieferantenentwürfe konnten nicht vorbereitet werden.');}
     try{await reconcileInvoiceCredits(env);}catch(error){errors.push('Rechnungsabgleich: '+error.message);}
     try{await autoBookConfiguredMatches(env);}catch(error){errors.push('Automatische Buchung: '+error.message);}
     try{await sendAppointmentReminders(env,new Date(now));}catch(error){errors.push('Termin-Push: '+error.message);}
     try{await sendMonthEndReminder(env,new Date(now));}catch(error){errors.push('Monatsprüfung: '+error.message);}
     try{await sendFridayReceiptReminder(env,new Date(now));}catch(error){errors.push('Freitagsmappe: '+error.message);}
-    try{const imports=await processWhatsAppDocumentImports(env);if(imports.failed)errors.push('WhatsApp-Belege: '+imports.failed+' Importe fehlgeschlagen. Bitte im WhatsApp-Eingang prüfen.');}catch{errors.push('WhatsApp-Belegimporte konnten nicht geprüft werden.');}
+    try{const imports=await runMiraJob(env,'whatsapp');if(imports.failed)errors.push('WhatsApp-Belege: '+imports.failed+' Importe fehlgeschlagen. Bitte im WhatsApp-Eingang prüfen.');}catch{errors.push('WhatsApp-Belegimporte konnten nicht geprüft werden.');}
     try{errors.push(...(await calendarSourcesBackground(env,new Date(now))).errors);}catch{errors.push('Zusätzliche Kalender konnten nicht abgeglichen werden.');}
     try{errors.push(...await chatBackground(env,now));}catch(error){errors.push('Kundenchat: '+error.message);}
     try{await retainRecentWhatsAppAttachments(env);}catch{errors.push('WhatsApp-Anhänge konnten nicht gesichert werden.');}
+    try{await runMiraJob(env,'whatsappAudio');}catch{errors.push('WhatsApp-Sprachnotizen konnten nicht verarbeitet werden.');}
     let result;try{result=await background(env);if(result.deliveryError)errors.push(result.deliveryError);}catch(error){errors.push('Fälligkeitsprüfung: '+error.message);result={ok:false};}
-    try{await organizePendingDocuments(env);}catch{errors.push('Automatische Dokumentzuordnung konnte nicht abgeschlossen werden.');}
+    try{await runMiraJob(env,'documents');}catch{errors.push('Automatische Dokumentzuordnung konnte nicht abgeschlossen werden.');}
     try{await cloudBackground(env,now);}catch{errors.push('Cloud-Suchindex konnte nicht aktualisiert werden.');}
     const deliveryError=errors.length?errors.join(' · '):null;await setting(env,'lastScheduledError',deliveryError);
     if(!deliveryError)await setting(env,'lastScheduledAt',new Date().toISOString());

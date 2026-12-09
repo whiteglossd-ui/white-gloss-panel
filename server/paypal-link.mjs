@@ -1,4 +1,5 @@
-import {need,paidCents} from '../src/domain.mjs';
+import {need} from '../src/domain.mjs';
+import {mainInvoicePaid} from '../src/order-billing.mjs';
 import {saveOrder} from '../src/worker.mjs';
 import {paypalCheckoutLink} from '../src/paypal-link.mjs';
 
@@ -13,7 +14,7 @@ export async function savePayPalLink(env,order,input){
     const next={...order};delete next.paypalPayment;
     return saveOrder(env,next,order.version,'PayPal-Link entfernt');
   }
-  const open=inv.totalCents-paidCents(order),url=paypalCheckoutLink(input.url);
+  const open=inv.totalCents-mainInvoicePaid(order),url=paypalCheckoutLink(input.url);
   need(inv.status==='unpaid'&&Number.isSafeInteger(open)&&open>0&&!['Abgelehnt','Storniert','Abgelaufen'].includes(order.status),'Für diese Rechnung ist kein Betrag offen.',409);
   need(url,'Bitte einen offiziellen PayPal-Zahlungslink einfügen.',400);
   need(input.confirmed===true&&input.amountCents===open,'Bestätige einen eigenen PayPal-Link mit dem aktuell offenen Festbetrag in EUR.',409);

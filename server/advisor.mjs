@@ -11,7 +11,7 @@ export async function handleAdvisor(env,request){
   }
   const auth=await handleAdvisorAuth(env,request);if(auth)return auth;
   const context=await advisorContext(env,request);need(context,'Bitte im Kanzleizugang anmelden.',401);
-  if(!context.isOwner)need(request.method==='GET','Die Kanzlei hat ausschließlich Leserechte.',403);
+  if(!context.isOwner)need(request.method==='GET'||request.method==='POST'&&path==='/api/advisor/comments','Die Kanzlei darf nur lesen und Rückfragen stellen.',403);
   let response;
   if(path==='/api/advisor/session'&&request.method==='GET')response=advisorJSON({isOwner:context.isOwner,company:context.company,email:context.email});
   else if(path==='/api/advisor/accounts')response=await handleAdvisorAccounts(env,request,context);

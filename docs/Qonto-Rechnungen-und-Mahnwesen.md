@@ -1,18 +1,21 @@
 # Qonto: Rechnungen, Quittungen und Mahnwesen
 
 Betreiberentscheidung vom 13. Oktober 2026: Das Panel rechnet ausschließlich über **Qonto** ab.
-Die bisherige Lexware-Anbindung ist entfernt. Zahlungsziel: **7 Tage**.
+Die bisherige Lexware-Anbindung ist entfernt. Das Standard-Zahlungsziel von **7 Tagen**
+bleibt für bestehende Rechnungen und Entwürfe ohne abweichende Vereinbarung bestehen.
 
 ## Ablauf im Panel
 
 1. Arbeit abschließen, Rückgabeprotokoll speichern → Status „Erledigt“.
 2. Auftrag → **Zahlung & Rechnung** → **Abrechnen · Rechnung oder Quittung**.
    Bei unerwarteter Mehrarbeit zuerst **Rechnungspositionen bearbeiten**: Positionen,
-   Beschreibungen und Bruttobeträge bearbeiten oder ergänzen, Grund und Kundenvereinbarung
+   Beschreibungen, Mengen, Brutto-Einzelpreise, Positionsrabatte oder Aufschläge,
+   Steuersätze und Reihenfolge bearbeiten oder ergänzen. Das Zahlungsziel, die vereinbarte
+   Zahlungsart und ein Rechnungshinweis lassen sich mit demselben Entwurf speichern. Grund und Kundenvereinbarung
    festhalten und **Entwurf speichern**. Dieser Schritt speichert nur im Panel; er erstellt
    keine Qonto-Rechnung und versendet keine E-Mail. Das unterschriebene Angebot bleibt unverändert.
 3. Der Betreiber wählt und bestätigt ausdrücklich:
-   - **Rechnung senden** – zahlbar in 7 Tagen. Fälligkeit = Rechnungsdatum + 7 Tage.
+   - **Rechnung senden** – fällig zum geprüften Zahlungsziel ab Rechnungsdatum.
    - **Bereits bezahlt (Bar, Karte oder Überweisung)** – die Rechnung trägt den Vermerk
      „vollständig bezahlt … gilt zugleich als Quittung“, wird in Qonto als bezahlt markiert
      und die Zahlung wird im Auftrag erfasst (Status „Bezahlt“).
@@ -36,6 +39,12 @@ Die bisherige Lexware-Anbindung ist entfernt. Zahlungsziel: **7 Tage**.
   ihre ID bleibt erhalten. Eine Aktualisierung wird vor der endgültigen Ausstellung erneut geprüft.
 - Das unterschriebene Angebot, frühere Rechnungsentwürfe und ausgestellte Rechnungspositionen
   bleiben erhalten. Auftrag und Entwurf werden vor Anbieteränderungen erneut auf Änderungen geprüft.
+- Mira kann eine eindeutig einem Auftrag zuzuordnende Zusatzposition zunächst lokal vorschlagen
+  und nach Bestätigung einmalig im Entwurf speichern. Es entsteht keine ausgestellte Rechnung.
+- Unter **Einstellungen → Verbindungen → Status** steht Schreibzugriff getrennt für
+  Umsatzanhänge und Lieferantenbelege. Der Status beruht auf einer tatsächlich angenommenen
+  oder verweigerten regulären Übergabe mit demselben Zugang. Ein reiner Kontenabruf ist kein
+  Schreibnachweis und löst keinen Probe-Upload aus.
 - Nettopreise werden so übergeben, dass Netto + Umsatzsteuer exakt den geprüften Bruttopreis ergeben.
   Lehnt Qonto die Genauigkeit ab, folgt genau ein zweiter Entwurf mit centgenauen Preisen und erneuter Summenprüfung.
 - Das Original-PDF von Qonto wird beim ersten Versand bzw. Download privat im Panel gespeichert
@@ -63,6 +72,10 @@ Die bisherige Lexware-Anbindung ist entfernt. Zahlungsziel: **7 Tage**.
 - Automatisch nur mit Freigabe „Zahlungserinnerungen und Mahnungen … automatisch senden“
   (Einstellungen → Automatische Abläufe freigeben) sowie geprüftem und freigegebenem E-Mail-Versand.
 - Ohne Freigabe zeigt der Auftrag die fällige Stufe; Versand per Klick „… jetzt senden“.
+- Ohne automatische Versandfreigabe bereitet der Hintergrundlauf nach mehr als sieben Tagen
+  Überfälligkeit einen Mahnentwurf für die fällige Stufe vor, sobald der offene Stand bei Qonto
+  bestätigt ist. Er legt keine Mail in die Versandwarteschlange. Der Betreiber prüft den
+  Entwurf im Auftrag und bestätigt den Versand. Zwischenzeitliche Änderungen erzwingen eine neue Prüfung.
 - Vor jeder Mahnung wird der Zahlstatus in Qonto gelesen. Bereits bezahlt → keine Mahnung.
 - Nach der 2. Mahnung endet der automatische Ablauf. Weitere Schritte entscheidet der Betreiber.
 - Keine Mahngebühren und keine Verzugszinsen werden automatisch berechnet.

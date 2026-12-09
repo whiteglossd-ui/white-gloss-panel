@@ -22,6 +22,10 @@ test('owner provisions scoped staff, notes require an explicit grant and access 
   assert.equal((await call('/api/team-activate','',{token,email,password})).status,403);
   const listing=await (await call('/api/team-work/orders',staff)).json();
   assert.deepEqual(listing.items,[{id:'one',title:'WG-one',detail:'In Arbeit',version:1}]);
+  const day=await (await call('/api/team-work/today',staff)).json();
+  assert.deepEqual(day.orders,[{id:'one',title:'WG-one',detail:'In Arbeit',version:1}]);
+  assert.deepEqual(day.appointments,[]);
+  assert.doesNotMatch(JSON.stringify(day),/private@example|invoice|bank|cents/i);
   for(const path of ['/api/team','/api/state','/api/advisor/documents','/api/portal/overview'])assert.ok([401,403].includes((await call(path,staff)).status),path);
   for(const path of ['/api/team','/api/team-work/orders'])assert.ok([401,403].includes((await call(path,customer)).status));
   const note={id:'one',version:1,note:'Fahrzeug bereit'};assert.equal((await call('/api/team-work/orders/note',staff,note)).status,403);

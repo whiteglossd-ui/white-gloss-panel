@@ -14,7 +14,7 @@ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42
 const signatureURL='data:image/png;base64,'+Buffer.concat([png,Buffer.alloc(300)]).toString('base64');
 let loads=0;
 function environment(){const files=new Map();return {DB:new PanelDatabase(':memory:'),BUCKET:{async put(id,bytes,o){files.set(id,{body:new Uint8Array(bytes instanceof ArrayBuffer?bytes:bytes),httpMetadata:o?.httpMetadata??{}});},async get(id){return files.get(id)??null;},async delete(id){files.delete(id);}},ASSETS:{fetch:async()=>new Response('')},OWNER_EMAIL_SHA256:createHash('sha256').update(owner).digest('hex'),CONFIG_KEY:Buffer.alloc(32,5).toString('base64')};}
-async function boot(t,{page,script,hash='',path=null,env=environment(),storage={},identity=owner}){
+async function boot(t,{page,script,hash='',path=null,env=environment(),storage={},identity=owner,intercept=null}){
   const html=readFileSync(new URL('../dist/client/'+page,import.meta.url),'utf8').replace(/<script[^>]*><\/script>/g,'');
   const dom=new JSDOM(html,{url:origin+(path??(page==='index.html'?'/':'/vor-ort'))+hash,pretendToBeVisual:true});const w=dom.window;
   for(const [key,value] of Object.entries(storage))w.localStorage.setItem(key,value);
@@ -23,7 +23,7 @@ async function boot(t,{page,script,hash='',path=null,env=environment(),storage={
   const ctx=new Proxy({},{get:(_target,key)=>key==='canvas'?null:()=>{},set:()=>true});
   w.HTMLCanvasElement.prototype.getContext=()=>ctx;w.HTMLCanvasElement.prototype.toDataURL=()=>signatureURL;w.HTMLCanvasElement.prototype.toBlob=callback=>callback(new Blob([Buffer.concat([png,Buffer.alloc(300)])],{type:'image/png'}));
   let pending=0;const errors=[];
-  const fetchImpl=async(url,options={})=>{pending++;try{const headers=new Headers(options.headers);headers.set('oai-authenticated-user-email',identity);headers.set('origin',origin);if(options.body instanceof Blob&&!headers.has('content-length'))headers.set('content-length',String(options.body.size));return await worker.fetch(new Request(new URL(url,origin),{...options,headers}),env);}finally{pending--;}};
+  const fetchImpl=async(url,options={})=>{pending++;try{const headers=new Headers(options.headers);headers.set('oai-authenticated-user-email',identity);headers.set('origin',origin);if(options.body instanceof Blob&&!headers.has('content-length'))headers.set('content-length',String(options.body.size));const request=new Request(new URL(url,origin),{...options,headers});return await intercept?.(request)??await worker.fetch(request,env);}finally{pending--;}};
   const globals={window:w,document:w.document,location:w.location,history:w.history,localStorage:w.localStorage,FormData:w.FormData,HTMLElement:w.HTMLElement,Event:w.Event,fetch:fetchImpl};
   for(const [key,value] of Object.entries(globals))Object.defineProperty(globalThis,key,{value,configurable:true,writable:true});
   Object.defineProperty(globalThis,'navigator',{value:{},configurable:true,writable:true});
@@ -371,6 +371,43 @@ test('panel: one order list filters requests, active work and completed orders',
   assert.deepEqual(ui.errors,[]);
 });
 
+test('panel: order list shows the active invoice or draft without changing the agreed offer',async t=>{
+  const env=environment();
+  for(const [name,invoice,draft] of [['Rechnung',{status:'paid',totalCents:13500,paidAt:'2026-12-01',paymentMethod:'Karte'},14500],['Entwurf',{status:'canceled',totalCents:13500},14500],['Angebot',null,null]]){
+    const response=await worker.fetch(new Request(origin+'/api/create',{method:'POST',headers:{origin,'oai-authenticated-user-email':owner,'Content-Type':'application/json'},body:JSON.stringify({synthetic:true,source:{name,vehicle:'Testfahrzeug'}})}),env);
+    assert.equal(response.status,200);const order=await response.json();
+    order.status=name==='Rechnung'?'Bezahlt':'Erledigt';order.offer={totalCents:10000};
+    if(invoice)order.invoice=invoice;
+    if(draft!==null)order.invoiceDraft={totalCents:draft};
+    await saveOrder(env,order,order.version,'Synthetischer Betragsabgleich');
+  }
+  const ui=await boot(t,{page:'index.html',script:'app.js',env});await ui.click('[data-click="test"]');await ui.click('.mobile-dock [data-view="orders"]');
+  const rows=Array.from(ui.w.document.querySelectorAll('tr[data-order]'));
+  for(const [name,amount,label] of [['Rechnung','135,00','Rechnungsbetrag'],['Entwurf','145,00','Rechnungsentwurf'],['Angebot','100,00','Angebotsfestpreis']]){
+    const row=rows.find(item=>item.cells[0].textContent.includes(name));assert.ok(row);
+    assert.match(row.cells[4].textContent,new RegExp(amount));assert.match(row.cells[4].textContent,new RegExp(label));
+    if(name==='Rechnung')assert.match(row.cells[3].textContent,/Karte.*01\.12\.2026/);
+  }
+  assert.deepEqual(ui.errors,[]);
+});
+
+test('panel: a protocol request interrupted in transit shows an inline error and keeps the checklist',async t=>{
+  let blocked=0;
+  const ui=await boot(t,{page:'index.html',script:'app.js',intercept:async request=>{
+    if(new URL(request.url).pathname==='/api/action'&&(await request.clone().json()).action==='intake'){
+      blocked++;throw new TypeError('Failed to fetch');
+    }
+  }});
+  await ui.click('[data-click="test"]');await ui.click('[data-click="create"]');await ui.submit('#createform');
+  await ui.click('[data-tab="intake"]');
+  const form=ui.$('#protocolform'),check=form.querySelector('.quick-checklist input[type="checkbox"]'),submit=form.querySelector('[data-submit="save"]');
+  await ui.click(check);await ui.submit(form,submit);
+  assert.equal(blocked,1);assert.equal(check.checked,true);assert.equal(submit.disabled,false);
+  assert.match(form.querySelector('.error').textContent,/Ob gespeichert wurde, ist nicht bestätigt/);
+  assert.doesNotMatch(ui.$('#toast').textContent,/Failed to fetch/);
+  assert.deepEqual(ui.errors,[]);
+});
+
 test('panel: grouped navigation and care queue use real order follow-ups',async t=>{
   const ui=await boot(t,{page:'index.html',script:'app.js'});
   assert.equal(ui.w.document.querySelectorAll('.sidebar .navgroup').length,2);
@@ -688,7 +725,8 @@ test('panel: accordion navigation preserves manual choices and opens the active 
 test('panel: navigation groups daily work, customers, finance subpages and administration without dead routes',async t=>{
   const env=environment();env.STANDALONE_AUTH='true';const ui=await boot(t,{page:'index.html',script:'app.js',env});
   const ids=[...ui.w.document.querySelectorAll('.sidebar [data-view]')].map(button=>button.dataset.view);
-  assert.deepEqual(ids.slice(0,9),['inbox','mailbox','prices','calendar','overview','orders','customers','documents','finance']);
+  assert.deepEqual(ids.slice(0,10),['overview','inbox','mailbox','calendar','orders','customers','prices','dilution','finance','documents']);
+  assert.deepEqual([...ui.w.document.querySelectorAll('.sidebar [data-navigation-section]')].map(element=>element.dataset.navigationSection),['ZENTRALE','WERKSTATT','FINANZEN','BETRIEB']);
   assert.ok(!ids.includes('care')&&!ids.includes('protocols')&&!ids.some(id=>id.startsWith('finance-')));
   assert.equal(ids.at(-1),'settings');assert.equal(ui.$('.sidebar [data-view="inbox"] strong').textContent,'Nachrichten');assert.ok(ui.$('.sidebar .nav-primary [data-view="mailbox"]'));
   const mobileIds=[...ui.w.document.querySelectorAll('.mobile-dock [data-view]')].map(button=>button.dataset.view);assert.deepEqual(mobileIds,['overview','inbox','mailbox','orders']);assert.match(ui.$('.mobile-dock [data-view="inbox"]').textContent,/Nachrichten/);assert.equal(ui.w.document.querySelectorAll('.mobile-dock > button').length,5);
@@ -696,6 +734,8 @@ test('panel: navigation groups daily work, customers, finance subpages and admin
   assert.ok(agenda.compareDocumentPosition(stats)&ui.w.Node.DOCUMENT_POSITION_FOLLOWING,'Tagesplanung steht vor den Kennzahlen');
   for(const [view,title] of [['finance','Finanzen'],['finance-income','Einnahmen'],['finance-expenses','Ausgaben'],['finance-invoices','Rechnungen'],['finance-receipts','Belege'],['finance-cash','Barkasse'],['finance-private','Privat'],['finance-bank','Konto'],['finance-ai','KI-Zuordnung'],['finance-review','Überprüfen'],['finance-advisor','Steuerberater']]){
     await ui.go('#'+view);assert.equal(ui.$('.content > .heading h1').textContent,title,view);assert.equal(ui.$('.sidebar [data-view="finance"]').getAttribute('aria-current'),'page',view);
+    assert.equal(ui.w.document.querySelectorAll('.finance-top-nav button').length,4);
+    assert.equal(ui.w.document.querySelectorAll('.finance-top-nav [aria-current="page"]').length,1);
   }
   await ui.go('#trash');assert.match(ui.$('h1').textContent,/Papierkorb/);await ui.go('#system');assert.ok(ui.$('.system-page'));
   assert.deepEqual(ui.errors,[]);

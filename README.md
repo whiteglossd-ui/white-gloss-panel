@@ -91,6 +91,8 @@ Hostinger Mail verwendet `imap.hostinger.com` mit Port 993 und
 ist die vollständige Postfachadresse. Die [Hostinger-Anleitung](https://www.hostinger.com/support/1575756-how-to-get-email-account-configuration-details-for-hostinger-email/)
 führt die Verbindungsdaten auf.
 
-`scripts/verify-live.mjs` ist eine frühere Prüfroutine mit schreibenden synthetischen
-Aktionen. Sie darf nicht ohne gezielt erlaubten Prüfzugang und vorherige Prüfung
-ihres Umfangs gegen eine laufende App ausgeführt werden.
+`node scripts/verify-live.mjs <vollständiger Commit> [dist/client]` prüft das
+Hostinger-Panel lesend über HTTPS. Geprüft werden Release-Header, Anmeldung und
+der Zugriffsschutz der Mira-Endpunkte. Mit lokalem Build-Verzeichnis kommt der
+Bytevergleich der öffentlichen Assets hinzu. Die Prüfung verwendet keine
+Nutzerzugänge und löst keine Kundenaktion aus.

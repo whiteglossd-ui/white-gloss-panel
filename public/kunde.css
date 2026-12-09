@@ -245,6 +245,10 @@
 .portal-tabs button[data-pending] small{color:var(--warn);font-weight:600}
 .portal-tabs button[data-pending] strong::after{content:" •";color:var(--warn)}
 .portal-tabs button:focus-visible{outline:3px solid var(--gold);outline-offset:-3px}
+.portal-progress{position:sticky;top:var(--portal-top-height,62px);z-index:4;margin:0 0 10px;padding:8px 10px;background:var(--surface);border:1px solid var(--line);border-radius:8px}
+.portal-progress .portal-rail{margin:0;padding:0;border:0}
+.portal-progress .is-now .portal-steplabel{color:var(--fg)}
+.portal-tabs{scroll-margin-top:var(--portal-scroll-offset,90px)}
 .portal-panel{display:grid;gap:16px;align-items:start;min-width:0}
 .portal-panel[hidden]{display:none}
 .portal-panel:focus{outline:none}

@@ -25,22 +25,23 @@ async function fixture(t,{status=ready,statusOk=true,chatOk=true,chat=async()=>(
   return {root,calls,historyCalls,input,consent,submit,tick,dom};
 }
 
-test('settings adds Hermes alongside existing assistant without nesting settings forms',async t=>{
+test('one KI & Mira settings page replaces the old settings panels',async t=>{
   const source=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
-  assert.match(source,/import\s*\{mountAgent\}\s*from '\.\/agent\.js'/);
-  assert.match(source,/mountAgent\(\$\('#agent-root'\),\{synthetic\}\)/);
-  assert.match(source,/mountAssistantSettings\(\$\('#assistant-settings'\),\{synthetic\}\)/);
+  assert.doesNotMatch(source,/mountAgent\(/);
   const settingsFunction=source.slice(source.indexOf('function settingsPage(')).split(/\n(?:async )?function /,1)[0];
-  const render=new Function('location','state','heading','notice','input','esc',settingsFunction+';return settingsPage(\'\');');
+  const render=new Function('location','state','heading','notice','input','esc',settingsFunction+";return settingsPage('');");
   const page=hash=>{
     const html=render({hash},{settings:{standaloneAuth:true},integrations:{}},()=>'',()=>'',(label,name)=>'<input name="'+name+'">',String);
     const dom=new JSDOM(html);t.after(()=>dom.window.close());return dom.window.document;
   };
   const directory=page('#settings');assert.equal(directory.querySelector('form'),null);
-  assert.ok([...directory.querySelectorAll('nav a')].every(a=>/^\S+$/.test(a.textContent)));
-  const hermes=page('#settings-hermes');assert.ok(hermes.querySelector('#agent-root'));assert.equal(hermes.querySelector('#assistant-settings'),null);
-  assert.equal(hermes.querySelector('#agent-root').closest('form'),null);
-  assert.ok(page('#settings-ki').querySelector('#assistant-settings'));
+  assert.equal(directory.querySelector('a[href="#settings-ki"]').textContent,'KI & Mira');
+  for(const hash of ['#settings-ki','#settings-sprache','#settings-hermes','#settings-zuordnung']){
+    const settings=page(hash);
+    for(const id of ['assistant-settings','ki-voice-settings','organization-settings'])assert.ok(settings.getElementById(id));
+    assert.equal(settings.querySelector('#agent-root'),null);
+    assert.equal(settings.querySelector('form'),null);
+  }
   assert.ok(page('#settings-nummern').querySelector('#settingsform [name=numberAudit]'));
   assert.ok(page('#settings-qonto').querySelector('#settingsform [name=qontoKey]'));
 });

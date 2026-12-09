@@ -1,3 +1,4 @@
+import {selectedVoice} from './ai/voice-options.mjs';
 import {need} from '../src/domain.mjs';
 import {assistantCredentials} from './assistant.mjs';
 
@@ -24,10 +25,10 @@ export async function synthesizeSpeech(env,input,synthetic,requestSignal){
   need(row.data_approved===1&&row.verified_at&&supportsSpeech(config.provider),'KI-Stimme für diese Verbindung nicht verfügbar.',409);
   const transport=env.ASSISTANT_ADAPTERS?.speechFetch;
   need(!synthetic||transport,'Im Testbereich ist die externe Sprachausgabe gesperrt.',409);
-  const google=config.provider==='gemini';
+  const google=config.provider==='gemini',voice=selectedVoice(config.provider,config.voice);
   const url=google?'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent':'https://api.openai.com/v1/audio/speech';
   const headers=google?{'x-goog-api-key':config.apiKey}:{Authorization:'Bearer '+config.apiKey};
-  const body=google?{contents:[{parts:[{text:instructions+'\n\n'+input.text}]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Achernar'}}}}}:{model:'gpt-4o-mini-tts',voice:'marin',input:input.text,instructions,response_format:'mp3'};
+  const body=google?{contents:[{parts:[{text:instructions+'\n\n'+input.text}]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:voice}}}}}:{model:'gpt-4o-mini-tts',voice,input:input.text,instructions,response_format:'mp3'};
   const result=await (transport||fetch)(url,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.any([requestSignal,AbortSignal.timeout(14000)])});
   need(result.ok,'KI-Stimme gerade nicht verfügbar.',502);
   let audio;
