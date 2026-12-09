@@ -32,11 +32,11 @@ const moneyInput=value=>{
 };
 const savedText='Gespeichert.';
 let jumpFilter=null;
-export function mountFinanceWorkspace(root,{view,api,synthetic,orders,toast,navigate}){
+export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,orders,toast,navigate}){
   const section=financeSection(view),list=root.querySelector('[data-finance-list]'),side=root.querySelector('[data-finance-side]');
   const sheet=root.querySelector('[data-finance-sheet]'),capture=root.querySelector('[data-finance-capture]');
   const badge=root.querySelector('[data-finance-badge]'),status=root.querySelector('[data-finance-status]');
-  const narrow=window.matchMedia('(max-width: 760px)'),invoices=invoiceRows(orders);
+  const narrow=window.matchMedia?.('(max-width: 760px)')??{matches:false},invoices=invoiceRows(orders);
   let thumbs=null;
   let selected=null,opener=null,busy=false,serial=0,previewAbort=null,loaded=null,keepDetail=false,limit=10;
   let filter=jumpFilter??({'finance-income':'credit','finance-expenses':'debit'})[view]??'all',receiptFolder='review',hideInternal=true;
@@ -50,13 +50,13 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,orders,toast,navi
     for(const button of list.querySelectorAll('[aria-expanded="true"]'))button.setAttribute('aria-expanded','false');
   };
   sheet.addEventListener('close',()=>{if(!keepDetail&&selected)closeDetails();});
-  const media=()=>{if(selected)drawDetail();};narrow.addEventListener('change',media);
-  const unmount=new window.MutationObserver(()=>{if(!root.isConnected){unmount.disconnect();previewAbort?.abort();thumbs?.abort();narrow.removeEventListener('change',media);}});
+  const media=()=>{if(selected)drawDetail();};narrow.addEventListener?.('change',media);
+  const unmount=new window.MutationObserver(()=>{if(!root.isConnected){unmount.disconnect();previewAbort?.abort();thumbs?.abort();narrow.removeEventListener?.('change',media);}});
   unmount.observe(document.getElementById('app'),{childList:true});
   if(section==='closing'){mountFinanceClose(list,{api,toast,synthetic});return;}
   function drawDetail(edit=false,focus=false){
     if(!selected)return;
-    previewAbort?.abort();previewAbort=new AbortController();
+    previewAbort?.abort();previewAbort=new window.AbortController();
     const [kind,key]=selected;
     const entity=kind==='bank'?loaded?.bank.find(item=>item.revisionId===key):kind==='receipt'?loaded?.docs.find(doc=>doc.id===key):invoices.find(item=>item.key===key);
     if(!entity){closeDetails();return;}
@@ -91,7 +91,7 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,orders,toast,navi
   }
   function draw(){
     if(!loaded)return;
-    thumbs?.abort();thumbs=new AbortController();
+    thumbs?.abort();thumbs=new window.AbortController();
     const {docs,bank,proposals,matches,supplier,overview,linked,loadedReview,loadedDocs,missing}=loaded;
     const review=docs.filter(d=>receiptReview(d,linked.has(d.id))),done=docs.filter(d=>receiptDone(d,linked.has(d.id)));
     const shown=receiptFolder==='review'?[...review,...docs.filter(d=>d.folder==='pending'&&!linked.has(d.id))]:done;
@@ -115,10 +115,10 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,orders,toast,navi
     const token=++serial;
     const none=Promise.resolve(null);
     const settled=await Promise.allSettled([
-      api(query('accounting',{exceptions:'true',...(section==='receipts'?{archive:'true'}:{}),...(synthetic?{test:'true'}:{})})),
-      !synthetic?api('finance/ledger'):none,!synthetic?api('accounting/bank/review'):none,
-      !synthetic&&section==='receipts'?api('accounting/qonto-supplier-intake'):none,
-      section==='overview'?api(scoped('finance/overview')):none
+      standalone?api(query('accounting',{exceptions:'true',...(section==='receipts'?{archive:'true'}:{}),...(synthetic?{test:'true'}:{})})):none,
+      standalone&&!synthetic?api('finance/ledger'):none,standalone&&!synthetic?api('accounting/bank/review'):none,
+      standalone&&!synthetic&&section==='receipts'?api('accounting/qonto-supplier-intake'):none,
+      section==='overview'&&standalone?api(scoped('finance/overview')):none
     ]);
     if(token!==serial||!root.isConnected||!canRender())return false;
     const [documents,ledger,review,imports,overview]=settled.map(r=>r.status==='fulfilled'?r.value:null);
@@ -152,7 +152,7 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,orders,toast,navi
     const d=button.dataset;
     if('financeClose' in d){closeDetails();return;}
     if('financeCaptureClose' in d){if(!busy)capture.close();return;}
-    if('financeScan' in d){showScan(Number(d.financeScan)||0);return;}
+    if('financeScan' in d&&standalone){showScan(Number(d.financeScan)||0);return;}
     if('financeCreate' in d){
       capture.innerHTML=`<header class="fz-detail-head"><h2>Rechnung erstellen</h2><button type="button" class="fz-icon" data-finance-capture-close aria-label="Schließen">×</button></header>
         <div class="fz-detail-fields"><p>Wähle den Auftrag, den du abrechnen möchtest.</p>${orders.filter(o=>o.offer&&!['paid','unpaid'].includes(o.invoice?.status)).map(o=>
@@ -188,7 +188,7 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,orders,toast,navi
     if(d.financeProposed&&bank){
       const doc=loaded.docs.find(d=>d.id===button.dataset.financeProposed),panel=narrow.matches?sheet:side;
       if(doc){let original=panel.querySelector('[data-finance-original]');if(!original){original=document.createElement('div');original.className='fz-original';original.dataset.financeOriginal='';panel.querySelector('.fz-detail-grid').append(original);}
-        previewAbort.abort();previewAbort=new AbortController();original.replaceChildren();mountFinancePreview(original,{url:receiptURL(doc.id,false),mime:doc.mime,name:doc.filename,signal:previewAbort.signal});}
+        previewAbort.abort();previewAbort=new window.AbortController();original.replaceChildren();mountFinancePreview(original,{url:receiptURL(doc.id,false),mime:doc.mime,name:doc.filename,signal:previewAbort.signal});}
     }
     if('financeShare' in d&&selected?.[0]==='receipt')action(async()=>{
       const doc=loaded.docs.find(doc=>doc.id===selected[1]);await api('accounting/advisor-share',{documentId:doc.id,shared:!doc.advisorShared});

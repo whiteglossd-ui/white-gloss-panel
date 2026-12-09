@@ -210,10 +210,9 @@ test("panel: connect Qonto in settings, then settle a completed order as invoice
   assert.ok($('input[name="dunningApproved"]'));
   // Open the completed order from the finance overview and settle it.
   await click('[data-view="finance"]');
-  await click('tr[data-order="' + order.id + '"]');
-  await click('[data-tab="payment"]');
+  await click('[data-finance-create]');
+  await click('[data-finance-order-action="invoiceDraft"][data-finance-order-id="' + order.id + '"]');
   assert.ok($('[data-click="invoice"]'), "Abrechnen-Schaltfläche fehlt");
-  await click('[data-click="invoiceDraft"]');
   const draftForm = $("#invoiceDraftform");
   assert.ok(draftForm, "Rechnungsentwurf-Dialog fehlt");
   await click('[data-invoice-add]');
