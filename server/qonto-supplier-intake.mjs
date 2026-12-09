@@ -62,6 +62,25 @@ async function submit(env,request){
   const raw=await request.text();need(raw.length<=1500,'Anfrage zu groß.',413);
   let input;
   try{input=JSON.parse(raw);}catch{throw new AppError('Ungültige Eingabe.',400);}
+  return reply(await submitQontoSupplier(env,input));
+}
+
+export async function previewQontoSupplier(env,documentId){
+  need(enabled(env),'Qonto-Lieferantenimport ist nicht aktiviert.',409);
+  const config=await qontoAccess(env);
+  const row=await env.DB.prepare(`SELECT d.id,d.sha256,d.filename,p.draft FROM accounting_documents d JOIN qonto_supplier_drafts p ON p.document_id=d.id
+    WHERE d.id=? AND d.synthetic=0 AND d.mime='application/pdf' AND d.size BETWEEN 1 AND ?
+    AND ${ACCOUNTING_DOCUMENT_VISIBLE} AND ${permitsReceiptAutomation}
+    AND NOT EXISTS(SELECT 1 FROM qonto_supplier_intake qi WHERE qi.organization_id=? AND qi.sha256=d.sha256)`)
+    .bind(documentId,MAX_PDF,config.qontoOrganizationId).first();
+  need(row,'Kein unbearbeiteter Lieferantenentwurf verfügbar.',404);
+  const draft=JSON.parse(row.draft);
+  return {input:{documentId:row.id,invoiceNumber:draft.invoiceNumber,reviewHash:hash(Buffer.from(JSON.stringify([row.sha256,row.draft,config.qontoOrganizationId])))},
+    draft,filename:row.filename};
+}
+
+export async function submitQontoSupplier(env,input,{reviewHash=null}={}){
+  need(enabled(env),'Qonto-Lieferantenimport ist nicht aktiviert.',409);
   need(input?.confirmedUnpaid===true&&uuid(input?.documentId),'Bitte den Originalbeleg und die unbezahlte Lieferantenrechnung bestätigen.',400);
   const invoiceNumber=typeof input.invoiceNumber==='string'?input.invoiceNumber.normalize('NFKC').trim():'';
   need(invoiceNumber.length>=2&&invoiceNumber.length<=80&&/[\p{L}\p{N}]/u.test(invoiceNumber)&&!/\p{C}/u.test(invoiceNumber),
@@ -73,9 +92,11 @@ async function submit(env,request){
   const prepared=await env.DB.prepare('SELECT draft FROM qonto_supplier_drafts WHERE document_id=?').bind(document.id).first();
   if(prepared)need(JSON.parse(prepared.draft).invoiceNumber===invoiceNumber,'Rechnungsnummer weicht vom vorbereiteten Entwurf ab. Bitte Original prüfen.',409);
   const config=await qontoAccess(env),organization=config.qontoOrganizationId;
+  const validateReview=()=>!reviewHash||prepared&&hash(Buffer.from(JSON.stringify([document.sha256,prepared.draft,organization])))===reviewHash;
+  need(validateReview(),'Lieferantenentwurf oder Qonto-Organisation wurde seit der Vorschau geändert.',409);
   const existing=()=>env.DB.prepare('SELECT state FROM qonto_supplier_intake WHERE organization_id=? AND sha256=?').bind(organization,document.sha256).first();
   const prior=await existing();
-  if(prior)return reply(stateResult(prior.state));
+  if(prior)return stateResult(prior.state);
   const object=await env.BUCKET.get(document.id),bytes=object&&Buffer.from(object.body);
   need(bytes&&bytes.length===document.size&&bytes.subarray(0,5).toString()==='%PDF-'&&hash(bytes)===document.sha256,'Originaldatei fehlt oder stimmt nicht mit dem PDF überein.',409);
   // Skip network use if a bank path already reserved the same bytes. The
@@ -98,7 +119,7 @@ async function submit(env,request){
     .bind(id,organization,document.sha256,document.id,new Date().toISOString(),document.id,organization,document.sha256).run();
   if(!claim.meta.changes){
     const duplicate=await existing();
-    if(duplicate)return reply(stateResult(duplicate.state));
+    if(duplicate)return stateResult(duplicate.state);
     throw new AppError('Beleg bereits für einen Qonto-Umsatz vorgesehen oder inzwischen nicht mehr verfügbar.',409);
   }
   let state='UNKNOWN',supplierId=null,writeStatus=null;
@@ -111,6 +132,10 @@ async function submit(env,request){
       const latest=await qontoAccess(env);
       need(enabled(env)&&latest.qontoOrganizationId===organization&&latest.qontoLogin===config.qontoLogin&&latest.qontoKey===config.qontoKey,
         'Qonto-Verbindung wurde geändert.',409);
+      if(reviewHash){
+        const current=await env.DB.prepare('SELECT draft FROM qonto_supplier_drafts WHERE document_id=?').bind(document.id).first();
+        need(current?.draft===prepared?.draft,'Lieferantenentwurf wurde seit der Vorschau geändert.',409);
+      }
       need(await env.DB.prepare(`SELECT 1 FROM accounting_documents d WHERE d.id=? AND d.synthetic=0 AND ${ACCOUNTING_DOCUMENT_VISIBLE} AND ${permitsReceiptAutomation}`).bind(document.id).first(),
         'Datei oder Freigabe wurde geändert. Kein Upload erfolgt.',409);
     }});
@@ -124,7 +149,7 @@ async function submit(env,request){
   await env.DB.prepare("UPDATE qonto_supplier_intake SET state=?,supplier_invoice_id=?,checked_at=? WHERE id=? AND state='PENDING'")
     .bind(state,supplierId,new Date().toISOString(),id).run();
   await observeQontoWrite(env,config,'supplier_invoice.write',writeStatus).catch(()=>{});
-  return reply(stateResult(state));
+  return stateResult(state);
 }
 
 export async function handleQontoSupplierIntake(env,request,isOwner){

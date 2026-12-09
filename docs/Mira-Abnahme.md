@@ -9,11 +9,14 @@ Entwurfs-PR #67 bleibt vor dem Produktionsgate. Grüne Tests ersetzen die noch f
 - [x] Der typisierte Tool-Bus bietet zusätzlich Auftrags-Arbeitsschritte, Werkstattentwürfe, Aufgabenstatus, Mail-Archivierung und Cloud-Dateiänderungen. Die Werkstattwerkzeuge ändern keine unterschriebenen Kundendokumente.
 - [x] Terminbuchung und -verschiebung im Panel über sitzungsgebundene Freigabe. Der Slot wird vor Vorschau und Ausführung geprüft, der Google-Kalender nur bei bestehender verifizierter Verbindung. Eine verbindliche Freigabe ohne Kundenunterschrift braucht einen ausdrücklich genannten Grund und einen angenommenen Auftrag. Es wird keine Nachricht versendet.
 - [x] Reguläre Rechnungsausstellung für einen eindeutig passenden, vollständigen Qonto-Rechnungskunden mit geprüftem Betrag, Steuer, Zahlungskonto und ausdrücklicher Versandwahl. Die Freigabe ist an Sitzungs- und Auftragsstand gebunden.
-- [ ] Die übrigen Schreibwege sind nicht lückenlos über denselben Tool-Bus und dieselbe Sprachfreigabe abgedeckt. Dazu gehören insbesondere ausdrückliche Kunden-Terminzusagen per Nachricht, vollständige Kunden- und Auftragsbearbeitung, Angebotsausstellung, Storno-/Korrekturentwürfe, Kanzleiantworten und Website-Entwürfe.
+- [x] Vorbereitete Lieferantenbelege und fällige Mahnentwürfe nutzen die sitzungsgebundene Freigabe. Der Lieferantenbeleg geht ausschließlich zur Prüfung an Qonto, keine Zahlung. Mira kann eine Antwort im bestehenden Vorgang zur Kanzlei-Rückfrage hinterlegen.
+- [ ] Die übrigen Schreibwege sind nicht lückenlos über denselben Tool-Bus und dieselbe Sprachfreigabe abgedeckt. Dazu gehören insbesondere ausdrückliche Kunden-Terminzusagen per Nachricht, vollständige Kunden- und Auftragsbearbeitung, Angebotsausstellung und Website-Entwürfe.
+
+- [x] Nachtrags- und Korrekturentwürfe werden getrennt von der Originalrechnung vorbereitet. Sie füllen die bestehenden Rechnungsdialoge vor. Eine echte Stornierung bleibt außerhalb der Mira-Freigabe geschützt.
 
 ## Rückgängig
 
-- [x] Versionsgeprüftes Undo für Mira-Rechnungspositionen, ausgewählte Arbeitsschritte, interne Protokollnotizen und einzelne Checklistenpunkte sowie Aufgabenstatus.
+- [x] Versionsgeprüftes Undo für von Mira vorbereitete Nachtrags- und Korrekturentwürfe, Mira-Rechnungspositionen, ausgewählte Arbeitsschritte, interne Protokollnotizen und einzelne Checklistenpunkte sowie Aufgabenstatus.
 - [x] Undo für Archivierung und Rückführung von E-Mails sowie für Umbenennen und Verschieben eigener Cloud-Dateien. Die Änderungen werden an den konkreten Datensatz gebunden. Ein neuer Bearbeitungsstand darf nicht überschrieben werden.
 - [x] Vorbereitete Freigaben lassen sich bis zur Ausführung in der eigenen Sitzung verwerfen. Ein konkurrierendes Bestätigen und Verwerfen kann nicht gleichzeitig gewinnen. Bereits übergebene Nachrichten und ausgestellte Rechnungen oder Nachträge sind im Aktionslog nicht rückgängig machbar.
 - [ ] Undo ist noch nicht für die Erstellung und Pflege sämtlicher Aufgaben, Smart-Tab-Korrekturen und alle Entwurfsarten vorhanden.

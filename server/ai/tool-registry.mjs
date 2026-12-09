@@ -144,6 +144,33 @@ tools.set('invoice.regular.issue',defineTool({risk:TOOL_RISK.confirmation,synthe
   validate:input=>validateSchema(regularIssue,input),
   async run(env,input){return (await import('./invoice-issue.mjs')).issueMiraInvoice(env,input);}
 }));
+const reviewHash={type:'string',pattern:'^[a-f0-9]{64}$'};
+const qontoDraftSchemas={
+  'supplier.document.submit':{properties:{requestId:{type:'string',pattern:uuid.source},documentId:{type:'string',pattern:uuid.source},
+    invoiceNumber:{type:'string',minLength:2,maxLength:80},reviewHash},required:['requestId','documentId','invoiceNumber','reviewHash']},
+  'invoice.reminder.send':{properties:{requestId:{type:'string',pattern:uuid.source},orderId:{type:'string',pattern:uuid.source},
+    version:{type:'integer',minimum:1},reviewHash},required:['requestId','orderId','version','reviewHash']}
+};
+for(const [tool,schema] of Object.entries(qontoDraftSchemas))tools.set(tool,defineTool({risk:TOOL_RISK.confirmation,synthetic:false,
+  validate:input=>validateSchema(schema,input),async run(env,input){
+    const service=await import('./qonto-drafts.mjs');
+    return tool==='supplier.document.submit'?service.executeMiraSupplier(env,input):service.executeMiraReminder(env,input);
+  }
+}));
+const advisorAnswer={properties:{requestId:{type:'string',pattern:uuid.source},questionId:{type:'string',pattern:uuid.source},body:{type:'string',minLength:1,maxLength:1800}},
+  required:['requestId','questionId','body']};
+tools.set('advisor.question.answer',defineTool({risk:TOOL_RISK.confirmation,synthetic:false,
+  validate:value=>validateSchema(advisorAnswer,value),
+  async run(env,input){return (await import('../advisor-finance.mjs')).saveMiraAdvisorAnswer(env,input);}
+}));
+const followup={properties:{requestId:{type:'string',pattern:uuid.source},orderId:{type:'string',pattern:uuid.source},invoiceId:{type:'string',pattern:uuid.source},
+  version:{type:'integer',minimum:1},kind:{type:'string',enum:['supplement','correction']},reason:{type:'string',minLength:3,maxLength:400},
+  title:{type:'string',minLength:2,maxLength:160},amountCents:{type:'integer',minimum:1}},
+  required:['requestId','orderId','invoiceId','version','kind','reason']};
+tools.set('invoice.followup.prepare',defineTool({risk:TOOL_RISK.confirmation,synthetic:true,
+  validate:value=>validateSchema(followup,value),
+  async run(env,input,synthetic){return (await import('./invoice-followups.mjs')).saveMiraFollowup(env,input,synthetic);}
+}));
 tools.set('invoice.supplement.issue',defineTool({
   risk:TOOL_RISK.confirmation,synthetic:false,
   validate(input){

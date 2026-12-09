@@ -584,3 +584,64 @@ test('undo revokes the exact staged draft approval without affecting another ses
   assert.equal((await confirm(second)).status,200);
   assert.equal((await undo(second)).status,409);
 });
+
+test('Mira replies in the right Kanzlei thread only after explicit session approval',async t=>{
+  const f=await fixture(t),advisorId=randomUUID(),questionId=randomUUID(),now=new Date().toISOString();
+  await f.env.DB.prepare('INSERT INTO advisor_accounts(id,company,email,enabled,revision,created_at,updated_at) VALUES(?,?,?,1,?,?,?)')
+    .bind(advisorId,'Kanzlei Test','kanzlei@example.invalid',randomUUID(),now,now).run();
+  const providerId=randomUUID(),org=randomUUID();
+  await f.env.DB.prepare('INSERT INTO accounting_bank_revisions(organization_id,account_iban,provider_id,sha256,status,side,amount_minor,currency,label,reference,settled_at,provider_updated_at,raw_json,received_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .bind(org,'DE89370400440532013000',providerId,'fixture','completed','debit',2500,'EUR','Reiniger','',now,now,'{}',now).run();
+  const bank=await f.env.DB.prepare('SELECT revision_id FROM accounting_bank_revisions WHERE provider_id=?').bind(providerId).first();
+  const target=String(bank.revision_id);
+  await f.env.DB.prepare("INSERT INTO advisor_comments VALUES(?,'bank',?,?,?,?)").bind(questionId,target,'Beleg vorhanden?','advisor:'+advisorId,now).run();
+  const api='/api/ki-assistent',command='Kanzlei beantworten: '+questionId+', Der Beleg liegt vor.';
+  const stage=(query='')=>f.call(api+'/plan'+query,{text:command,confirmed:true});
+  assert.equal((await stage('?test=true')).status,409);
+  const staged=await stage();assert.equal(staged.status,200,await staged.clone().text());
+  const approval=(await staged.json()).approval;
+  assert.equal(approval.tool,'advisor.question.answer');
+  assert.deepEqual(approval.details,['Beleg vorhanden?','Der Beleg liegt vor.']);
+  assert.equal((await f.env.DB.prepare("SELECT COUNT(*) n FROM advisor_comments WHERE actor='owner'").first()).n,0);
+  assert.equal((await f.call(api+'/confirm',{id:approval.id,confirmed:true},{role:'customer'})).status,403);
+  const confirm=()=>f.call(api+'/confirm',{id:approval.id,confirmed:true});
+  assert.equal((await confirm()).status,200);
+  assert.equal((await confirm()).status,200);
+  const rows=(await f.env.DB.prepare("SELECT target_id,body FROM advisor_comments WHERE actor='owner'").all()).results;
+  assert.deepEqual(rows.map(row=>({...row})),[{target_id:target,body:'Der Beleg liegt vor.'}]);
+});
+
+test('Mira saves and undoes separate correction and supplement drafts without altering a finalized invoice',async t=>{
+  const f=await fixture(t),{createOrder,getOrder,saveOrder}=await import('../src/worker.mjs');
+  const base=await createOrder(f.env,{name:'Mira Rechnungstest'},true);
+  const invoice={id:randomUUID(),number:'WG-000931',provider:'qonto',status:'unpaid',totalCents:10000,vatBasisPoints:1900,
+    lines:[{title:'Reinigung',amountCents:10000}]};
+  const order=await saveOrder(f.env,{...base,invoice},base.version,'Fixture','test');
+  const api='/api/ki-assistent',scope='?test=true';
+  async function prepare(text){
+    const staged=await f.call(api+'/plan'+scope,{text,orderId:order.id,confirmed:true});
+    assert.equal(staged.status,200,await staged.clone().text());
+    const approval=(await staged.json()).approval;
+    assert.equal(approval.tool,'invoice.followup.prepare');
+    const confirmed=await f.call(api+'/confirm'+scope,{id:approval.id,confirmed:true});
+    assert.equal(confirmed.status,200,await confirmed.clone().text());
+    return (await confirmed.json()).actionId;
+  }
+  const undo=id=>f.call(api+'/actions/undo'+scope,{id,confirmed:true});
+  const first=await prepare('Korrekturentwurf: Rechnungsanschrift nach Absprache');
+  assert.equal((await getOrder(f.env,order.id)).miraInvoiceFollowups.correction.reason,'Rechnungsanschrift nach Absprache');
+  assert.equal((await undo(first)).status,200);
+  const second=await prepare('Nachtragsentwurf: Ozon für 65 Euro');
+  const updated=await getOrder(f.env,order.id);
+  assert.deepEqual(updated.invoice,invoice);
+  assert.equal(updated.miraInvoiceFollowups.supplement.lines[0].amountCents,6500);
+  assert.equal((await undo(second)).status,200);
+  assert.equal((await (await undo(second)).json()).alreadyUndone,true);
+  assert.equal((await getOrder(f.env,order.id)).miraInvoiceFollowups,undefined);
+  const third=await prepare('Korrekturentwurf: Position nach Absprache korrigieren');
+  const latest=await getOrder(f.env,order.id);
+  await saveOrder(f.env,{...latest,notes:[{note:'Nicht überschreiben'}]},latest.version,'Fixture','test');
+  assert.equal((await undo(third)).status,409);
+  assert.deepEqual((await getOrder(f.env,order.id)).invoice,invoice);
+  assert.equal(f.requests.length,0);
+});

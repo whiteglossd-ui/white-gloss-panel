@@ -43,7 +43,7 @@ export async function miraAuditList(env,synthetic,session=null){
   const approvals=(await env.DB.prepare(`SELECT id,tool,datetime(expires_at/1000-300,'unixepoch') as createdAt,
     CASE WHEN state='pending' AND canceled_at IS NULL AND expires_at>? THEN 1 ELSE 0 END AS reversible,
     CASE WHEN state='done' THEN 1 ELSE 0 END AS irreversible, canceled_at AS undoneAt, state
-    FROM mira_approvals WHERE synthetic=? AND (state='done' OR (session_hash=? AND state='pending' AND (canceled_at IS NOT NULL OR expires_at>?)))
+    FROM mira_approvals WHERE synthetic=? AND ((state='done' AND tool!='invoice.followup.prepare') OR (session_hash=? AND state='pending' AND (canceled_at IS NOT NULL OR expires_at>?)))
     ORDER BY expires_at DESC LIMIT 50`).bind(Date.now(),Number(synthetic),session,Date.now()).all()).results;
   return {actions:[...results,...objects,...approvals].sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt)).slice(0,50)
     .map(row=>({...row,reversible:row.reversible===1}))};
@@ -51,15 +51,17 @@ export async function miraAuditList(env,synthetic,session=null){
 
 export async function undoMiraAction(env,id,synthetic,session=null){
   need(typeof id==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id),'Ungültige Mira-Aktion.');
-  if(session){
-    const approval=await undoStagedMiraApproval(env,session,synthetic,id);
-    if(approval)return approval;
-  }
+
   const entry=await env.DB.prepare('SELECT * FROM mira_object_actions WHERE id=? AND synthetic=?').bind(id,Number(synthetic)).first();
   if(!entry){
-    const orderEntry=await env.DB.prepare("SELECT * FROM mira_action_log WHERE id=? AND synthetic=? AND tool IN ('order.setStatus','workshop.protocol.update')").bind(id,Number(synthetic)).first();
+    const orderEntry=await env.DB.prepare("SELECT * FROM mira_action_log WHERE id=? AND synthetic=? AND tool IN ('order.setStatus','workshop.protocol.update','invoice.followup.prepare')").bind(id,Number(synthetic)).first();
+    if(orderEntry?.tool==='invoice.followup.prepare')return (await import('./invoice-followups.mjs')).undoMiraFollowup(env,orderEntry,synthetic);
     if(orderEntry?.tool==='workshop.protocol.update')return (await import('./workshop-update.mjs')).undoMiraWorkshopUpdate(env,orderEntry,synthetic);
     if(orderEntry)return (await import('./order-status.mjs')).undoMiraOrderStatus(env,orderEntry,synthetic);
+    if(session){
+      const approval=await undoStagedMiraApproval(env,session,synthetic,id);
+      if(approval)return approval;
+    }
     return undoMiraInvoiceLine(env,id,synthetic);
   }
   if(entry.undone_at)return {ok:true,alreadyUndone:true};

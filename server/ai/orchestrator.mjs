@@ -96,6 +96,15 @@ export async function previewMiraNativeAction(env,transcript,orderId,synthetic){
 export async function previewMiraApproval(env,command,orderId,synthetic){
   const supplement=await previewMiraSupplement(env,command,orderId,synthetic);
   if(supplement)return {...supplement,tool:'invoice.supplement.issue'};
+  const answer=/^Kanzlei beantworten: ([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}),\s*(.{1,1800})$/iu.exec(command);
+  if(answer){
+    need(!synthetic,'Testbereich kann keine echten Kanzlei-Rückfragen beantworten.',409);
+    return (await import('../advisor-finance.mjs')).previewMiraAdvisorAnswer(env,answer[1].toLowerCase(),answer[2]);
+  }
+  const followup=await (await import('./invoice-followups.mjs')).previewMiraFollowup(env,command,orderId,synthetic);
+  if(followup)return followup;
+  const qonto=await (await import('./qonto-drafts.mjs')).previewMiraQontoDraft(env,command,orderId,synthetic);
+  if(qonto)return qonto;
   const invoice=await (await import('./invoice-issue.mjs')).previewMiraInvoice(env,command,orderId,synthetic);
   return invoice??await (await import('./calendar.mjs')).previewMiraCalendar(env,command,orderId,synthetic);
 }

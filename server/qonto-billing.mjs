@@ -1073,15 +1073,17 @@ export function reminderPlan(order, deliveries, today = berlinDay()) {
   return { ...none, finished: true };
 }
 // Betreiberaktion: nächste Mahnstufe sofort senden (nur bei überfälliger, offener Rechnung).
-export async function sendReminderNow(env, order, reviewHash=null) {
+export async function sendReminderNow(env, order, reviewHash=null, {requireDraft=false}={}) {
   assertRecordOperation(order, "send");
   need(validEmail(order.source.email), "Für den Versand fehlt eine gültige Kunden-E-Mail.", 409);
   await qontoSchema(env);
   mailReady(await settings(env));
   const fresh = await syncQontoInvoice(env, order);
   const plan = reminderPlan(fresh, await deliveryStates(env, fresh.id));
+  if(requireDraft)need(plan.due&&!plan.pending,"Kein unveränderter fälliger Mahnentwurf verfügbar.",409);
   if(plan.due){
     const draft=await reminderDraft(env,fresh,plan.due.kind);
+    if(requireDraft)need(draft,"Der geprüfte Mahnentwurf ist nicht mehr verfügbar.",409);
     if(draft)need(reviewHash===draft.reviewHash,"Der Mahnentwurf muss nach der aktuellen Prüfung noch einmal geöffnet und bestätigt werden.",409);
   }
   if (plan.pending) {

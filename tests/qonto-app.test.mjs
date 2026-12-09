@@ -290,3 +290,30 @@ test("Mira stages an exact Qonto invoice and requires a separate voice turn befo
   assert.equal(qonto.invoices.length,1);
   assert.equal(qonto.mails.length,0);
 });
+
+test("Mira stages a prepared reminder and rejects it if the order changes before approval",async t=>{
+  const {env,qonto}=await boot(t,"");
+  const {miraApprovalSchema}=await import("../server/ai/approvals.mjs");
+  const {createNativeApprovals}=await import("../server/ai/native-approval.mjs");
+  const {saveOrder}=await import("../src/worker.mjs");
+  await miraApprovalSchema(env);
+  const id=randomUUID(),invoiceId=randomUUID(),number="WG-000902";
+  const issueDate=new Date(Date.now()-40*86400000).toISOString().slice(0,10),dueDate=new Date(Date.now()-30*86400000).toISOString().slice(0,10);
+  const order={id,wg:number,synthetic:false,status:"Erledigt",source:{name:"Mira Test",email:"sample@example.invalid"},
+    offer:{totalCents:10000},invoice:{id:invoiceId,number,provider:"qonto",mode:"invoice",status:"unpaid",issueDate,dueDate,totalCents:10000},payments:[]};
+  await env.DB.prepare("INSERT INTO orders(id,wg,status,data,updated_at,actor,action) VALUES(?,?,?,?,?,?,?)")
+    .bind(id,number,order.status,JSON.stringify(order),new Date().toISOString(),"test","fixture").run();
+  await env.DB.prepare("INSERT INTO invoice_reminder_drafts VALUES(?,?,?,?)").bind(invoiceId,"reminder-1",id,new Date().toISOString()).run();
+  const events=[];
+  const native=createNativeApprovals(env,{session:"1".repeat(64),valid:()=>true,notify:event=>events.push(event)});
+  t.after(()=>native.close());
+  const context={orderId:id,synthetic:false};
+  const proposed=await native.propose("Mahnentwurf senden",context);
+  assert.equal(proposed.approval,true,JSON.stringify(proposed));
+  assert.match(proposed.reply,/Zahlungserinnerung/);
+  assert.ok(events.at(-1).details.includes("sample@example.invalid"));
+  await saveOrder(env,{...order,source:{name:"Mira Test",email:"changed@example.invalid"}},(await getOrder(env,id)).version,"Fixture");
+  native.presented();
+  assert.match((await native.transcript("Ja",context)).reply,/nicht bestätigen/);
+  assert.equal(qonto.mails.length,0);
+});

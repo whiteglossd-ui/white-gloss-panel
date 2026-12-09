@@ -631,7 +631,7 @@ document.addEventListener('click',async e=>{if(isOffer||isDocument||isInvoicePag
     const order=selected,endpoint='order-invoices/'+encodeURIComponent(order.id),{pending}=await api(endpoint);
     if(selected?.id!==order.id||selected?.version!==order.version)return;
     if(pending&&pending.kind!=='supplement')throw Error('Zuerst den offenen Storno abschließen.');
-    const formHTML=invoiceDraftForm({...order,invoiceDraft:pending?.draft??null},{supplement:true});
+    const formHTML=invoiceDraftForm({...order,invoiceDraft:pending?.draft??(order.miraInvoiceFollowups?.supplement?.invoiceId===order.invoice.id?order.miraInvoiceFollowups.supplement:null)},{supplement:true});
     const dialog=modal('Nachtragsrechnung · '+esc(order.invoice.number),formHTML);
     const form=dialog.querySelector('#invoiceDraftform');form.dataset.supplement=order.id;form.dataset.version=order.version;
     form.dataset.requestId=pending?.id??crypto.randomUUID();mountInvoiceDraftForm(form);
@@ -643,7 +643,7 @@ document.addEventListener('click',async e=>{if(isOffer||isDocument||isInvoicePag
     modal('Storno &amp; korrigierte Rechnung',`<form id="correction-invoice-form" data-id="${esc(order.id)}" data-version="${order.version}" data-request-id="${esc(pending?.id??crypto.randomUUID())}">
       <p>Rechnung <strong>${esc(order.invoice.number)}</strong> über ${money(order.invoice.totalCents)}. Das Original bleibt erhalten. Qonto stellt einen vollständigen Stornobeleg aus. Der neue Entwurf wird nicht ausgestellt oder versendet.</p>
       ${order.invoice.status==='paid'?'<p class="notice">Die ursprüngliche Zahlung bleibt beim Original. Keine Erstattung oder Umbuchung wird ausgelöst.</p>':''}
-      <label>Stornogrund<textarea name="reason" required minlength="3" maxlength="500">${esc(pending?.reason??'')}</textarea></label>
+      <label>Stornogrund<textarea name="reason" required minlength="3" maxlength="500">${esc(pending?.reason??(order.miraInvoiceFollowups?.correction?.invoiceId===order.invoice.id?order.miraInvoiceFollowups.correction.reason:''))}</textarea></label>
       <label>Ursprüngliche Rechnungsnummer bestätigen<input name="invoiceNumber" required autocomplete="off"></label>
       <button class="primary" type="submit">Stornobeleg erstellen und Korrekturentwurf öffnen</button><div id="modal-error" class="error"></div></form>`);
   }

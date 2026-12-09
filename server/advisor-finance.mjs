@@ -116,6 +116,37 @@ async function decide(env,request,context){
   need(results[0].meta.changes===1,'Vorschlag bereits entschieden oder Zuordnung inzwischen geändert. Bitte neu prüfen.',409);
   return advisorJSON({ok:true});
 }
+async function miraAdvisorTarget(env,questionId){
+  const question=await env.DB.prepare("SELECT c.* FROM advisor_comments c JOIN advisor_accounts a ON c.actor='advisor:'||a.id WHERE c.id=? AND a.enabled=1")
+    .bind(questionId).first();
+  need(question,'Aktive Kanzlei-Rückfrage nicht gefunden.',404);
+  const object=await target(env,question.target_kind,question.target_id);
+  return {question,object};
+}
+
+export async function previewMiraAdvisorAnswer(env,questionId,body){
+  const {question}=await miraAdvisorTarget(env,questionId);
+  body=boundedText(body,1800,'Antwort');need(body,'Antwort fehlt.');
+  return {tool:'advisor.question.answer',input:{questionId,body},
+    summary:'Antwort zur Kanzlei-Rückfrage im zugehörigen Buchungsvorgang hinterlegen. Es wird keine E-Mail versendet.',
+    details:[question.body,body]};
+}
+
+export async function saveMiraAdvisorAnswer(env,{questionId,body,requestId}){
+  const {question,object}=await miraAdvisorTarget(env,questionId),kind=question.target_kind,at=new Date().toISOString();
+  const guard=kind==='bank'?{sql:'?=(SELECT MAX(revision_id) FROM accounting_bank_revisions WHERE organization_id=? AND account_iban=? AND provider_id=?)',
+    params:[object.revision_id,object.organization_id,object.account_iban,object.provider_id]}:
+    {sql:`EXISTS(SELECT 1 FROM accounting_documents d WHERE d.id=? AND d.synthetic=0 AND ${ADVISOR_DOCUMENT_VISIBLE})`,params:[question.target_id]};
+  const results=await env.DB.batch([
+    env.DB.prepare(`INSERT INTO advisor_comments SELECT ?,?,?,?,'owner',? WHERE ${guard.sql}
+      AND EXISTS(SELECT 1 FROM advisor_accounts a WHERE 'advisor:'||a.id=? AND a.enabled=1)`)
+      .bind(requestId,kind,question.target_id,body,at,...guard.params,question.actor),
+    env.DB.prepare("INSERT INTO advisor_audit(at,actor,action,target) SELECT ?,'owner','COMMENTED',? WHERE changes()=1").bind(at,requestId)
+  ]);
+  need(results[0].meta.changes===1,'Zugang oder Buchung wurde geändert. Bitte Rückfrage erneut prüfen.',409);
+  return {ok:true,reply:'Antwort im Kanzleivorgang hinterlegt. Keine E-Mail versendet.'};
+}
+
 async function comments(env,request,context,url){
   if(request.method==='POST'){
     const input=await inputFor(env,request),row=await target(env,input.kind,String(input.targetId??''));

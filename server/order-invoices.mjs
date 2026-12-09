@@ -110,6 +110,10 @@ export async function issueSupplement(env,order,input){
       draftHash:hash(draft),kind:'supplement',mode:'invoice',clientId:parent.client.id,terms:draft.terms,vatBasisPoints:draft.vatBasisPoints,
       lines:invoiceLines(lane,draft.vatBasisPoints),changeReason:draft.reason};
     const updated={...order,supplementaryInvoices:[...(order.supplementaryInvoices??[]),invoice]};
+    if(updated.miraInvoiceFollowups?.supplement?.invoiceId===parent.id){
+      updated.miraInvoiceFollowups={...updated.miraInvoiceFollowups};
+      delete updated.miraInvoiceFollowups.supplement;
+    }
     if(updated.status==='Bezahlt'&&!orderBalance(updated).settled){updated.status='Erledigt';updated.paidManually=false;}
     await saveOrder(env,updated,order.version,'Nachtragsrechnung '+invoice.number+' ausgestellt','provider');
     await statusDone(env,row.id);return {ok:true,invoice};
@@ -180,6 +184,7 @@ export async function correctInvoice(env,order,input){
       ...(order.invoiceDraft?{invoiceDraftHistory:[...(order.invoiceDraftHistory??[]),{...order.invoiceDraft,replacedAt:new Date().toISOString()}]}:{}),
       invoiceDraft:{...draft,offerHash:hash(order.offer),createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()},paidManually:false,
       ...(order.status==='Bezahlt'?{status:'Erledigt'}:{})};
+    delete updated.miraInvoiceFollowups;
     const check="EXISTS(SELECT 1 FROM orders WHERE id=? AND version=? AND json_extract(data,'$.invoice.creditNote.operationId')=?)";
     const args=[order.id,order.version+1,row.id];
     await saveOrder(env,updated,order.version,'Stornobeleg '+note.number+' und Korrekturentwurf gespeichert','provider',[
