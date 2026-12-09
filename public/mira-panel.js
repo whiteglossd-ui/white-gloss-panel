@@ -451,7 +451,7 @@ ${miraAttachmentsMarkup(activeOrder)}
           setStatus('');showOffer(result,synthetic,command);speak('Die Angebotsvorschau verändert keine Anfrage.');}
         return;
       }
-      const contextOrder=getCurrentOrder()||lastOrderId;
+      const contextOrder=getCurrentOrder()||lastOrderId||'';
       const result=preparedPlan??await call('ki-assistent/plan'+query(),{text:command,confirmed:true,...(contextOrder?{orderId:contextOrder}:{}),...(history.length?{history}: {})});
       if(mine!==session||!dialog||input.value.trim()!==command||synthetic!==getSynthetic())return;
       plan=result.plan;
@@ -463,7 +463,7 @@ ${miraAttachmentsMarkup(activeOrder)}
         approve.type='button';approve.className='primary';approve.textContent=({'calendar.appointment.save':'Termin freigeben','invoice.regular.issue':'Rechnung ausstellen','supplier.document.submit':'An Qonto übergeben','invoice.reminder.send':'Mahnung senden','advisor.question.answer':'Antwort hinterlegen','invoice.followup.prepare':'Entwurf speichern','customer.notice.send':'Versand freigeben','order.offer.draft':'Angebotsentwurf speichern','website.page.draft':'Seitenentwurf speichern','customer.record.update':'Kundenakte speichern','order.record.update':'Auftrag speichern','order.record.create':'Auftrag anlegen','customer.record.create':'Kundenakte anlegen','order.offer.create':'Angebot erstellen','task.draft.save':'Aufgabenentwurf speichern','mail.reply.draft':'E-Mail-Entwurf speichern','whatsapp.reply.draft':'WhatsApp-Entwurf speichern','mail.category.correct':'Smart-Tab korrigieren'})[result.approval.tool]??'Nachtragsrechnung ausstellen';
         async function apply(heard){
           if(busy||approve.disabled||mine!==session||scope!==getSynthetic()||input.value.trim()!==command||
-            contextOrder!==getCurrentOrder()||Date.now()>=result.approval.expiresAt){
+            contextOrder!==(getCurrentOrder()||lastOrderId||'')||Date.now()>=result.approval.expiresAt){
             setStatus('Die Freigabe passt nicht mehr zum geöffneten Auftrag. Bitte neu prüfen.',true);return;
           }
           if(!heard&&spokenApproval)endConversation();
@@ -479,6 +479,12 @@ ${miraAttachmentsMarkup(activeOrder)}
         say.type='button';say.className='smallbtn';say.textContent='Mit gesprochenem Ja bestätigen';
         say.addEventListener('click',()=>{
           if(busy||say.disabled||!say.isConnected)return;
+          if(live){
+            area.dataset.nativeApproval=result.approval.id;
+            live.armApproval(result.approval.id);
+            setStatus('Wartet auf OK. Sage „Ja“ oder „Nein“.');
+            return;
+          }
           endConversation();
           spokenApproval={command,apply};
           setStatus('Wartet auf OK. Sage nur „Ja“ für: '+plan.reply);

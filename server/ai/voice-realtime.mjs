@@ -88,6 +88,11 @@ export function relayVoice(client,upstream,provider,setup,valid,lookup=null,appr
           void native.click(message.id,{...context}).then(result=>{
             if(result){send(client,JSON.stringify({type:'approval-result',text:result.reply}));turns.panelSpeech(result.reply);}
           }).catch(close);
+        }else if(message?.type==='arm-approval'&&native){
+          if(Object.keys(message).length!==2||typeof message.id!=='string'||!/^[a-f0-9-]{36}$/.test(message.id))return;
+          void native.arm(message.id,{...context}).then(result=>{
+            if(result){send(client,JSON.stringify({type:'approval-result',text:result.reply}));turns.panelSpeech(result.reply);}
+          }).catch(close);
         }else if(message?.type==='read-confirmation'&&approvalAccess){
           if(Object.keys(message).length!==2||typeof message.id!=='string'||!/^[a-f0-9-]{36}$/.test(message.id)||acknowledged.size>=50)return;
           if(acknowledged.has(message.id))return;

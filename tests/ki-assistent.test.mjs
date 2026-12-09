@@ -801,3 +801,22 @@ for(const provider of ['gemini','openai','xai'])test('native '+provider+' contra
   assert.equal(browser.filter(e=>e.type==='panel-command').at(-1).result.candidates[0].name,'Sabine Müller');
   assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM mail_deliveries').first()).n,0);
 });
+
+test('arming a browser-prepared approval keeps native confirmation bound to its original owner session',async t=>{
+  const f=await fixture(t);
+  const {createNativeApprovals}=await import('../server/ai/native-approval.mjs');
+  const {stageMiraApproval}=await import('../server/ai/approvals.mjs');
+  const ownerSession='1'.repeat(64),otherSession='2'.repeat(64);
+  const {id}=await stageMiraApproval(f.env,ownerSession,true,'task.draft.save',{title:'Nativ bestätigt'});
+  const voice=(session)=>createNativeApprovals(f.env,{session,valid:()=>true,notify(){}});
+  const ownerVoice=voice(ownerSession),foreign=voice(otherSession);
+  t.after(()=>{ownerVoice.close();foreign.close();});
+  const context={orderId:'',synthetic:true};
+  assert.match((await foreign.arm(id,context)).reply,/nicht mehr verfügbar/);
+  assert.equal(foreign.hasPending(),false);
+  assert.match((await ownerVoice.arm(id,context)).reply,/sichtbare Zusammenfassung/);
+  assert.match((await ownerVoice.transcript('Ja',context)).reply,/warte/);
+  ownerVoice.presented();
+  assert.match((await ownerVoice.transcript('Ja',context)).reply,/Aufgabe gespeichert/);
+  assert.equal((await f.env.DB.prepare('SELECT title FROM mail_tasks WHERE id=?').bind(id).first()).title,'Nativ bestätigt');
+});

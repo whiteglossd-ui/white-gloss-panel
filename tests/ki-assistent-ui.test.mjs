@@ -419,3 +419,15 @@ test('after interrupting provider audio, a silent confirmation remains visible w
   assert.equal(played.length,1,'local answer was not sent to the speech provider without consent');
   f.handle.close();
 });
+
+test('a task approval without an open order can be confirmed from Mira',async t=>{
+  const id='00000000-0000-4000-8000-000000000022';
+  const f=fixture(t,{getCurrentOrder:()=>'',
+    planResult:{plan:{action:'approval',reply:'Aufgabenentwurf speichern.'},approval:{id,tool:'task.draft.save',expiresAt:Date.now()+60000}},
+    respond:async path=>path.endsWith('/confirm')?Response.json({ok:true,actionId:id,reply:'Aufgabe gespeichert.'}):null});
+  await command(f,'Aufgabenentwurf: Frist prüfen');
+  f.doc.querySelector('[data-ki-result] .primary').click();
+  await settle();
+  assert.deepEqual(f.calls.filter(call=>call.url.endsWith('/confirm')).map(call=>call.body),[{id,confirmed:true}]);
+  assert.match(f.doc.querySelector('[data-ki-result]').textContent,/Aufgabe gespeichert/);
+});

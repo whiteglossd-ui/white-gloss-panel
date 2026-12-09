@@ -93,5 +93,5 @@ export function startLiveVoice(win,{provider,ready,listening,speaking,caption,co
     }
   }
   void begin();
-  return {stop,readConfirmation(id){if(active&&accepted&&socket.readyState===1){updateContext();socket.send(JSON.stringify({type:'read-confirmation',id}));}},confirm(id){if(active&&accepted&&socket.readyState===1){updateContext();socket.send(JSON.stringify({type:'approval-click',id}));}}};
+  return {stop,armApproval(id){if(active&&accepted&&socket.readyState===1){updateContext();socket.send(JSON.stringify({type:'arm-approval',id}));}},readConfirmation(id){if(active&&accepted&&socket.readyState===1){updateContext();socket.send(JSON.stringify({type:'read-confirmation',id}));}},confirm(id){if(active&&accepted&&socket.readyState===1){updateContext();socket.send(JSON.stringify({type:'approval-click',id}));}}};
 }

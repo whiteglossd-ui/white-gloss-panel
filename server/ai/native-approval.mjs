@@ -69,6 +69,23 @@ export function createNativeApprovals(env,{session,valid,notify,now=Date.now,pre
       }catch(error){return {reply:error?.status<500?error.message:'Die Freigabe konnte nicht vorbereitet werden.'};}
       finally{busy=false;}
     },
+    async arm(id,context){
+      if(closed||busy||pending||!await valid()||closed||busy||pending)return null;
+      const version=generation;
+      busy=true;
+      try{
+        const row=await env.DB.prepare(`SELECT tool,input,expires_at FROM mira_approvals WHERE id=? AND session_hash=? AND synthetic=?
+          AND state='pending' AND canceled_at IS NULL AND expires_at>?`).bind(id,session,Number(context.synthetic),now()).first();
+        if(closed||version!==generation)return null;
+        if(!row)return {reply:'Diese Freigabe ist nicht mehr verfügbar.'};
+        const input=JSON.parse(row.input);
+        if(input.orderId&&input.orderId!==context.orderId)return {reply:'Bitte zuerst den zugehörigen Auftrag öffnen.'};
+        const action={id,tool:row.tool,orderId:context.orderId,synthetic:context.synthetic,expiresAt:row.expires_at,ready:false,timer:null};
+        pending=action;
+        action.timer=setTimeout(()=>void clear().catch(()=>{}),Math.max(1,row.expires_at-now()));
+        return {reply:'Prüfe die sichtbare Zusammenfassung im Panel. Sage anschließend Ja oder Nein.'};
+      }finally{busy=false;}
+    },
     presented(){if(pending)pending.ready=true;},
     hasPending(){return !!pending;},
     async transcript(text,context){
