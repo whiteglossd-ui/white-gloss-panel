@@ -219,7 +219,10 @@ function documents(o){
   return `<section class="portal-card" id="dokumente-${esc(o.id)}"><div class="portal-card-heading"><h2>Dokumente</h2><span>${o.documents.length} ${o.documents.length===1?'Datei':'Dateien'}</span></div><ul class="portal-docs">${o.documents.map(d=>`<li><a href="${esc(d.url)}" download>${icon(ICONS.doc)}<span><strong>${esc(d.label)}</strong><small>${d.at?esc(day(d.at)):''}${d.signed===false?(d.at?', ':'')+'ohne Ihre Unterschrift':''}</small></span>${icon(ICONS.down)}</a></li>`).join('')}</ul></section>`;
 }
 function invoice(o){
-  const inv=o.invoice;if(!inv)return '';
+  const items=[o.invoice,...(o.supplementaryInvoices??[])].filter(Boolean);
+  return (o.billing?`<section class="portal-card"><h2>Rechnungen zum Auftrag</h2><p>Gesamt ${money(o.billing.total)} · offen ${money(o.billing.open)}</p></section>`:'')+items.map(invoiceCard).join('');
+}
+function invoiceCard(inv){
   const open=inv.status==='open'||inv.status==='overdue',p=inv.payment??{},lines=inv.lines??[],giro=!data.preview&&giroCodePayload(inv);
   return `<section class="portal-card portal-invoice"><h2>Rechnung ${esc(inv.number)}</h2>
     <div class="portal-amount"><span><small>${open?'Noch zu zahlen':'Rechnungsbetrag'}</small><strong>${money(open?inv.openCents:inv.totalCents)}</strong></span><span class="portal-state ${inv.status}">${esc(INVOICE_STATUS[inv.status]??inv.status)}</span></div>

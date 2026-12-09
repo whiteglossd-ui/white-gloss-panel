@@ -5,6 +5,8 @@ import {AppError,need,text} from '../src/domain.mjs';
 import {qontoAccess,qontoJSON,qontoRequest,uuid,observeQontoWrite} from './qonto.mjs';
 import {ACCOUNTING_DOCUMENT_VISIBLE} from './accounting.mjs';
 import {permitsReceiptAutomation} from './mailbox-policy.mjs';
+import {collectReceiptHunterCandidates} from './receipt-hunter.mjs';
+import {receiptAttachmentPrefilter} from './mail-finance.mjs';
 
 const ROOT='/api/accounting/bank';
 export const CREDIT=['UNCLEAR','SERVICE_B2C','SERVICE_B2B','PRIVATE_CONTRIBUTION','TAX_REFUND','TRANSFER_IN','OTHER_INCOME'];
@@ -12,6 +14,7 @@ export const DEBIT=['UNCLEAR','OPERATING_EXPENSE','PRIVATE_WITHDRAWAL','TAX_PAYM
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const validISO=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))&&value.length<=40;
+const qontoAttachmentMime=mime=>['application/pdf','image/jpeg','image/png'].includes(mime);
 
 export async function bankAccountingSchema(env){
   await env.DB.batch([
@@ -139,6 +142,12 @@ export async function bankAccountingBackground(env,now=Date.now()){
   }
   try{return await syncBankAccounting(env);}catch(error){if(error instanceof AppError&&error.status===409&&/Qonto zuerst/.test(error.message))return {skipped:true};throw error;}
 }
+export async function huntBankReceipts(env){
+  let config;
+  try{config=await qontoAccess(env);}
+  catch(error){if(error instanceof AppError&&error.status===409)return {searched:0,imported:0,skipped:true};throw error;}
+  return collectReceiptHunterCandidates(env,config);
+}
 
 const normalizeWords=value=>String(value??'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replaceAll('ß','ss').replace(/[^a-z0-9]+/g,' ').trim();
 function bankAmountDateMatch(bank,document){
@@ -180,6 +189,7 @@ async function bankDocumentCandidates(env,match=bankDocumentMatch){
     ORDER BY d.received_at DESC`).all()).results;
   const byAmount=new Map();
   for(const doc of documents){
+    if(!receiptAttachmentPrefilter({filename:doc.filename,mime:doc.mime,size:doc.size})||/\bWG-000\d{3}\b/i.test(doc.invoice_number??''))continue;
     if(!byAmount.has(doc.amount_minor))byAmount.set(doc.amount_minor,[]);
     byAmount.get(doc.amount_minor).push(doc);
   }
@@ -196,7 +206,7 @@ export function bankMatchExceptions(candidates){
 async function bankReview(env,candidates){
   candidates??=await bankDocumentCandidates(env,bankAmountDateMatch);
   const exceptions=bankMatchExceptions(candidates);
-  return candidates.filter(({row,matches})=>matches.length&&(matches.some(doc=>exceptions.has(doc.id))||!verifiedBankDocumentMatch(row,matches[0])))
+  return candidates.filter(({row,matches})=>matches.length&&(matches.some(doc=>exceptions.has(doc.id)||!qontoAttachmentMime(doc.mime))||!verifiedBankDocumentMatch(row,matches[0])))
     .map(({row,matches})=>({revisionId:row.revision_id,version:row.prior_version,label:row.label,reference:row.reference,date:row.settled_at,amount:row.amount_minor,
       reason:matches.length>1?'Betrag und Zeitraum passen zu '+matches.length+' Belegen.':exceptions.has(matches[0].id)?'Dieser Beleg passt zu mehreren Abbuchungen.':bankDocumentMatch(row,matches[0])?'Die KI-Belegprüfung liegt unter 95 %. Bitte das Original prüfen.':'Betrag und Zeitraum passen. Bitte den Zahlungspartner prüfen.',
       documents:matches.map(d=>({id:d.id,name:d.filename,partner:d.partner,date:d.document_date,amount:d.amount_minor,mime:d.mime}))}));
@@ -259,14 +269,16 @@ export async function autoLinkBankDocuments(env,config,candidates){
   for(const {row,matches} of candidates){if(matches.length!==1||exceptions.has(matches[0].id)||!verifiedBankDocumentMatch(row,matches[0]))continue;
     const provider=JSON.parse(row.raw_json);
     if(provider.attachment_ids?.length||provider.attachments?.length)continue;
-    const doc=matches[0],at=new Date().toISOString(),id=randomUUID(),jobId=randomUUID();
+    const doc=matches[0];if(!qontoAttachmentMime(doc.mime))continue;
+    const at=new Date().toISOString(),id=randomUUID(),jobId=randomUUID();
     const result=await env.DB.batch([
       env.DB.prepare(`INSERT INTO accounting_bank_classifications(id,bank_revision_id,version,category,document_id,note,created_at,actor)
         SELECT ?,?,?,'OPERATING_EXPENSE',?,?,?,'system'
         WHERE COALESCE((SELECT MAX(version) FROM accounting_bank_classifications WHERE bank_revision_id=?),0)=?
         AND ?=(SELECT MAX(revision_id) FROM accounting_bank_revisions WHERE organization_id=? AND account_iban=? AND provider_id=?)
         AND NOT EXISTS(SELECT 1 FROM accounting_bank_classifications WHERE document_id=?)
-        AND NOT EXISTS(SELECT 1 FROM qonto_supplier_intake WHERE organization_id=? AND sha256=?)`).bind(id,row.revision_id,row.prior_version+1,doc.id,row.prior_note||'Automatisch nach Betrag, Datum und Originalbeleg zugeordnet',at,row.revision_id,row.prior_version,row.revision_id,row.organization_id,row.account_iban,row.provider_id,doc.id,row.organization_id,doc.sha256),
+        AND NOT EXISTS(SELECT 1 FROM qonto_supplier_intake WHERE organization_id=? AND sha256=?)
+        AND NOT EXISTS(SELECT 1 FROM accounting_bank_attachment_jobs j JOIN accounting_documents d ON d.id=j.document_id JOIN accounting_bank_revisions r ON r.revision_id=j.bank_revision_id WHERE r.organization_id=? AND d.sha256=?)`).bind(id,row.revision_id,row.prior_version+1,doc.id,row.prior_note||'Automatisch nach Betrag, Datum und Originalbeleg zugeordnet',at,row.revision_id,row.prior_version,row.revision_id,row.organization_id,row.account_iban,row.provider_id,doc.id,row.organization_id,doc.sha256,row.organization_id,doc.sha256),
       env.DB.prepare(`INSERT INTO accounting_bank_events(bank_revision_id,at,actor,action,payload)
         SELECT ?,?,'system','AUTO_MATCHED',? WHERE changes()=1`).bind(row.revision_id,at,JSON.stringify({documentId:doc.id,amountMinor:row.amount_minor})),
       env.DB.prepare(`INSERT INTO accounting_bank_attachment_jobs(id,bank_revision_id,document_id,status,at,detail)
@@ -300,6 +312,8 @@ export async function classifyBank(env,request,authorize=()=>'owner',review=fals
   need(latest.id===revision,'Qonto-Umsatz wurde geändert. Bitte neu prüfen.',409);
   need((row.side==='credit'?CREDIT:DEBIT).includes(input.category),'Kategorie passt nicht zur Umsatzrichtung.');
   const documentId=input.documentId||null;if(documentId){need(uuid(documentId),'Beleg nicht gefunden.',404);need(await env.DB.prepare(`SELECT d.id FROM accounting_documents d WHERE d.id=? AND d.synthetic=0 AND ${ACCOUNTING_DOCUMENT_VISIBLE}`).bind(documentId).first(),'Beleg nicht gefunden.',404);}
+  const attach=input.attach===true;
+  need(!attach||review,'Upload ist nur beim bestätigten Belegvorschlag möglich.',403);
   const prior=review&&input.note==null?await env.DB.prepare('SELECT note FROM accounting_bank_classifications WHERE bank_revision_id=? ORDER BY version DESC LIMIT 1').bind(revision).first():null;
   const note=text(input.note??prior?.note,800),at=new Date().toISOString(),id=randomUUID(),version=Number(input.version??0);
   need(Number.isSafeInteger(version)&&version>=0,'Version ungültig.');
@@ -308,16 +322,35 @@ export async function classifyBank(env,request,authorize=()=>'owner',review=fals
     const options=await bankReview(env);
     need(options.some(item=>item.revisionId===revision&&item.version===version&&item.documents.some(d=>d.id===documentId)),'Vorschlag wurde geändert. Bitte erneut prüfen.',409);
   }
+  let config=null,doc=null,jobId=null;
+  if(attach){
+    const remote=JSON.parse(row.raw_json);
+    need(!remote.attachment_ids?.length&&!remote.attachments?.length,'Qonto führt bereits einen Anhang. Bitte zuerst abgleichen.',409);
+    config=await qontoAccess(env);
+    need(config.qontoOrganizationId===row.organization_id&&config.qontoAccounts?.some(account=>account.iban===row.account_iban),'Umsatz gehört nicht zur aktiven Qonto-Verbindung.',409);
+    doc=await env.DB.prepare(`SELECT d.* FROM accounting_documents d WHERE d.id=? AND d.synthetic=0 AND ${ACCOUNTING_DOCUMENT_VISIBLE} AND ${permitsReceiptAutomation}`).bind(documentId).first();
+    need(doc&&qontoAttachmentMime(doc.mime)&&/^[a-f0-9]{64}$/.test(doc.sha256),'Qonto akzeptiert PDF, JPEG oder PNG. Beleg oder Freigabe prüfen.',409);
+    jobId=randomUUID();
+  }
   const actor=authorize();
   const result=await env.DB.batch([
     env.DB.prepare(`INSERT INTO accounting_bank_classifications(id,bank_revision_id,version,category,document_id,note,created_at,actor)
       SELECT ?,?,COALESCE(MAX(version),0)+1,?,?,?,?,? FROM accounting_bank_classifications WHERE bank_revision_id=?
-      HAVING COALESCE(MAX(version),0)=? AND ?=(SELECT MAX(revision_id) FROM accounting_bank_revisions WHERE organization_id=? AND account_iban=? AND provider_id=?) AND (?=0 OR NOT EXISTS(SELECT 1 FROM accounting_bank_classifications WHERE document_id=?))`).bind(id,revision,input.category,documentId,note,at,actor,revision,version,revision,row.organization_id,row.account_iban,row.provider_id,Number(review),documentId),
+      HAVING COALESCE(MAX(version),0)=? AND ?=(SELECT MAX(revision_id) FROM accounting_bank_revisions WHERE organization_id=? AND account_iban=? AND provider_id=?) AND (?=0 OR NOT EXISTS(SELECT 1 FROM accounting_bank_classifications WHERE document_id=?))
+        AND (?=0 OR (NOT EXISTS(SELECT 1 FROM qonto_supplier_intake WHERE organization_id=? AND sha256=?)
+        AND NOT EXISTS(SELECT 1 FROM accounting_bank_attachment_jobs j JOIN accounting_documents d ON d.id=j.document_id JOIN accounting_bank_revisions r ON r.revision_id=j.bank_revision_id WHERE r.organization_id=? AND d.sha256=?)))`)
+        .bind(id,revision,input.category,documentId,note,at,actor,revision,version,revision,row.organization_id,row.account_iban,row.provider_id,Number(review),documentId,
+          Number(attach),row.organization_id,doc?.sha256??null,row.organization_id,doc?.sha256??null),
     env.DB.prepare(`INSERT INTO accounting_bank_events(bank_revision_id,at,actor,action,payload)
-      SELECT ?,?,?,?,? WHERE changes()=1`).bind(revision,at,actor,'CLASSIFIED',JSON.stringify({id,category:input.category,documentId,note}))
+      SELECT ?,?,?,?,? WHERE changes()=1`).bind(revision,at,actor,'CLASSIFIED',JSON.stringify({id,category:input.category,documentId,note})),
+    ...(jobId?[env.DB.prepare(`INSERT INTO accounting_bank_attachment_jobs(id,bank_revision_id,document_id,status,at,detail)
+      SELECT ?,?,?,'PENDING',?,'Vom Betreiber freigegeben' WHERE changes()=1`).bind(jobId,revision,documentId,at)]:[])
   ]);
   need(result[0].meta.changes===1,'Umsatz wurde zwischenzeitlich zugeordnet. Bitte neu laden.',409);
-  return json({ok:true,id,version:version+1});
+  if(!jobId)return json({ok:true,id,version:version+1});
+  await sendBankAttachment(env,config,row,doc,jobId);
+  const job=await env.DB.prepare('SELECT status,detail FROM accounting_bank_attachment_jobs WHERE id=?').bind(jobId).first();
+  return json({ok:true,id,version:version+1,attachment:job});
 }
 
 // Compare metadata only: a same-name, same-size attachment is not proof of
@@ -373,6 +406,10 @@ export async function handleBankAccounting(env,request,isOwner){
     if(request.method==='POST'){need(!synthetic,'Testbereich enthält keine Bankumsätze.',409);return classifyBank(env,request,undefined,true);}
   }
   if(path===ROOT&&request.method==='GET')return json(await list(env));
+  if(path===ROOT+'/hunt'&&request.method==='POST'){
+    await readJSON(request);need(new URL(request.url).searchParams.get('test')!=='true','Im Testbereich stehen keine Bankumsätze zur Verfügung.',409);
+    return json(await huntBankReceipts(env));
+  }
   if(path===ROOT+'/attachment-inspection'&&request.method==='POST')return json(await inspectUnclearAttachment(env,await readJSON(request)));
   if(path===ROOT+'/sync'&&request.method==='POST'){await readJSON(request);return json(await syncBankAccounting(env));}
   if(path===ROOT+'/classify'&&request.method==='POST')return classifyBank(env,request);

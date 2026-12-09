@@ -1,7 +1,7 @@
 import {normalizeAssessment} from './assessment.mjs';
 import {immediateStartNotice,priceNote} from './catalog.mjs';
 import {REMOTE_HANDOVER_VERSION,remoteHandoverText} from './handover.mjs';
-import {billedTotalCents,paidCents} from './order-billing.mjs';
+import {billedTotalCents,paidCents,activeInvoices,invoiceBalance,orderBalance} from './order-billing.mjs';
 export {billedTotalCents,paidCents};
 export const STATES = ['Preise prüfen','Angebot offen','Angenommen','Termin verbindlich','In Arbeit','Erledigt','Bezahlt','Abgelehnt','Storniert','Abgelaufen'];
 const BEFORE_ACCEPT=['Preise prüfen','Angebot offen','Abgelaufen'],BEFORE_WORK=[...BEFORE_ACCEPT,'Angenommen','Termin verbindlich'];
@@ -70,7 +70,7 @@ export function protocolValid(p,kind,assetIds) {
   return out;
 }
 export function paintSummary(values){if(!values?.length)return null;const min=Math.min(...values),max=Math.max(...values);return {min,max,average:Math.round(values.reduce((a,b)=>a+b,0)/values.length)};}
-function settle(o){const total=billedTotalCents(o),paid=paidCents(o),open=(o.payments??[]).some(p=>!p.cancelledAt);if(o.status==='Erledigt'&&open&&Number.isSafeInteger(total)&&paid>=total)o.status='Bezahlt';else if(o.status==='Bezahlt'&&!o.paidManually&&!(open&&Number.isSafeInteger(total)&&paid>=total))o.status='Erledigt';}
+function settle(o){const {settled}=orderBalance(o);if(o.status==='Erledigt'&&settled)o.status='Bezahlt';else if(o.status==='Bezahlt'&&!o.paidManually&&!settled)o.status='Erledigt';}
 const history=(o,key,entry)=>{o[key]=[...(o[key]??[]),entry];};
 // Consent texts the customer actually saw are stored with the acceptance as evidence.
 const consents=input=>({paymentObligation:input.paymentObligation===true,immediateStart:input.immediateStart===true,immediateStartText:input.immediateStart===true?immediateStartNotice:'',withdrawalNotice:input.withdrawalNotice===true,withdrawalText:text(input.withdrawalText,8000),cancellationText:text(input.cancellationText,8000)});
@@ -192,9 +192,15 @@ export function transition(order,action,input,now=new Date().toISOString(),role=
     const amount=cents(input.amountCents); need(amount>0,'Zahlungsbetrag muss positiv sein.');
     const at=input.at?optionalTime(input.at):now;need(Date.parse(at)<=Date.parse(now)+86400000,'Zahlungszeitpunkt liegt in der Zukunft.');
     const method=text(input.method,40)||'Überweisung';need(['Überweisung','Karte','Bar','PayPal'].includes(method),'Zahlungsart ist ungültig.');
-    const payment={id:crypto.randomUUID(),amountCents:amount,at,method,receipt:text(input.receipt,100)||null,cashConfirmed:input.cashConfirmed===true,note:text(input.note,500)};
+    const invoices=activeInvoices(o);
+    const target=input.invoiceId?invoices.find(invoice=>invoice.id===input.invoiceId):invoices.length===1?invoices[0]:null;
+    need((!input.invoiceId||target)&&(invoices.length<2||target),'Bitte eine aktive Rechnung für die Zahlung auswählen.',409);
+    if(target&&(input.invoiceId||o.supplementaryInvoices?.length||o.invoice?.creditNote||o.invoiceHistory?.some(invoice=>invoice.creditNote)))
+      need(input.allowOverpayment===true||amount<=invoiceBalance(o,target).open,'Zahlung überschreitet den offenen Betrag dieser Rechnung.',409);
+    const payment={id:crypto.randomUUID(),amountCents:amount,at,method,receipt:text(input.receipt,100)||null,cashConfirmed:input.cashConfirmed===true,note:text(input.note,500),
+      ...(target?.id&&(input.invoiceId||o.supplementaryInvoices?.length||o.invoice?.creditNote||o.invoiceHistory?.some(invoice=>invoice.creditNote))?{invoiceId:target.id}:{})};
     o.payments=[...(o.payments??[]),payment];
-    need(input.allowOverpayment===true||!Number.isSafeInteger(billedTotalCents(o))||paidCents(o)<=billedTotalCents(o),'Zahlung überschreitet den Rechnungsbetrag bzw. vereinbarten Festpreis. Bitte Betrag prüfen oder Überzahlung ausdrücklich bestätigen.',409);
+    need(input.allowOverpayment===true||!Number.isSafeInteger(billedTotalCents(o))||(o.supplementaryInvoices?.length||o.invoice?.creditNote||o.invoiceHistory?.some(invoice=>invoice.creditNote)?Boolean(target):paidCents(o)<=billedTotalCents(o)),'Zahlung überschreitet den Rechnungsbetrag bzw. vereinbarten Festpreis. Bitte Betrag prüfen oder Überzahlung ausdrücklich bestätigen.',409);
     settle(o);
   }
   else if(action==='paymentEdit') {

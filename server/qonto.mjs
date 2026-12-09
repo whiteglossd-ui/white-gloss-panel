@@ -3,7 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { configuration, init } from "../src/worker.mjs";
 import { AppError, need, cents, paidCents } from "../src/domain.mjs";
 import { assertRecordOperation } from "../src/record-compat.mjs";
-import {invoiceDiscountLines,invoiceTaxBreakdown} from "../src/order-billing.mjs";
+import {invoiceDiscountLines,invoiceTaxBreakdown,mainInvoicePaid} from "../src/order-billing.mjs";
 
 // Qonto Business API · https://docs.qonto.com
 // Authentifizierung mit Organisations-Login und Secret Key: "Authorization: {login}:{secret}".
@@ -209,6 +209,7 @@ export async function qontoSchema(env) {
       "CREATE TRIGGER IF NOT EXISTS no_invoice_document_history_delete BEFORE DELETE ON invoice_document_history BEGIN SELECT RAISE(ABORT,'Rechnungsarchiv wird nicht gelöscht'); END",
       "CREATE TABLE IF NOT EXISTS invoice_deliveries(job_id TEXT PRIMARY KEY,order_id TEXT NOT NULL,kind TEXT NOT NULL,recipient TEXT NOT NULL,copy_to TEXT NOT NULL,processing_until INTEGER NOT NULL DEFAULT 0,lease_owner TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL,UNIQUE(order_id,kind))",
       "CREATE TABLE IF NOT EXISTS invoice_tokens(hash TEXT PRIMARY KEY,order_id TEXT NOT NULL,expires_at TEXT NOT NULL,revoked INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL)",
+      "CREATE TABLE IF NOT EXISTS supplement_invoice_checks(invoice_id TEXT PRIMARY KEY,checked_at TEXT NOT NULL)",
       "CREATE TABLE IF NOT EXISTS invoice_checks(order_id TEXT PRIMARY KEY,checked_at TEXT NOT NULL,error TEXT)",
       "CREATE TABLE IF NOT EXISTS invoice_reminder_drafts(invoice_id TEXT NOT NULL,kind TEXT NOT NULL,order_id TEXT NOT NULL,prepared_at TEXT NOT NULL,PRIMARY KEY(invoice_id,kind))",
       "CREATE TABLE IF NOT EXISTS qonto_write_observations(capability TEXT PRIMARY KEY,credential_fingerprint TEXT NOT NULL,result TEXT NOT NULL,observed_at TEXT NOT NULL)",
@@ -483,7 +484,7 @@ export async function qontoInventory(env, order) {
     dueDate: addDays(issueDate, invoiceTermDays(order)),
     paymentTermDays: invoiceTermDays(order),
     customerEmail: validEmail(order.source.email) ? email(order.source.email) : "",
-    paidCents: paidCents(order),
+    paidCents: mainInvoicePaid(order),
     draftReviewHash: invoiceDraftReviewHash(order),
     mailReady: config.emailVerified === true && config.sendApproved === true && Boolean(config.sender),
   };
@@ -551,7 +552,7 @@ export function eligibleForInvoice(order, input) {
   );
   if (input.mode === "invoice")
     need(
-      paidCents(order) === 0,
+      mainInvoicePaid(order) === 0,
       "Für diesen Auftrag sind bereits Zahlungen erfasst. Eine Rechnung über einen Restbetrag ist nicht vorgesehen: Zahlung vollständig erfassen und als Quittung abrechnen oder die Teilzahlung im Auftrag stornieren.",
       409,
     );

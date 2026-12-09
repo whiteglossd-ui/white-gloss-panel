@@ -1,0 +1,113 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomBytes,randomUUID} from 'node:crypto';
+import {PDFDocument} from 'pdf-lib';
+import {browserFixture,origin,owner} from './harness.mjs';
+import {digest} from '../server/auth.mjs';
+import {ingestMessage} from '../server/mailbox.mjs';
+import {classifyPendingMail} from '../server/mail-ai.mjs';
+
+const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jz1sAAAAASUVORK5CYII=','base64');
+
+for(const width of [390,1440])test(`workshop day opens assigned protocols and status without financial access at ${width}px`,async t=>{
+  const f=await browserFixture(t,{identity:null,viewport:{width,height:900}}),p=f.page;p.setDefaultTimeout(10000);
+  const member=randomUUID(),token=randomBytes(32).toString('hex');
+  await f.env.DB.prepare('INSERT INTO team_accounts(id,email,enabled,permissions) VALUES(?,?,1,?)').bind(member,'staff@example.invalid',JSON.stringify(['orders.read','orders.note','appointments.read','workshop.operate'])).run();
+  await f.env.DB.prepare('INSERT INTO team_sessions VALUES(?,?,1,?)').bind(digest(token),member,Date.now()+3600000).run();
+  const order=await f.seedOrder({status:'In Arbeit',workshop:{assignedTo:member}}),other=await f.seedOrder({status:'In Arbeit'});
+  await f.context.addCookies([{name:'__Host-wg-team',value:token,url:origin,secure:true,httpOnly:true,sameSite:'Strict'}]);
+  await p.goto(origin+'/vor-ort');await p.getByRole('heading',{name:'Mein Tag'}).waitFor();
+  assert.equal(new URL(p.url()).pathname,'/mitarbeiter');
+  assert.equal(await p.getByRole('heading',{name:other.wg,exact:true}).count(),0);
+  assert.equal(await p.getByRole('button',{name:'Bankkonto',exact:true}).count(),0);
+  await p.getByRole('button',{name:'Checkliste',exact:true}).click();
+  await p.locator('.quick-checklist').waitFor();
+  await p.locator('[name="check-damageKnown"]').check();
+  await p.getByRole('button',{name:'Internen Entwurf speichern'}).click();await p.getByText('Entwurf gespeichert.',{exact:true}).waitFor();
+  await p.getByRole('button',{name:'Rückgabeprotokoll',exact:true}).click();
+  await p.locator('[name="openPoints"]').fill('Endkontrolle');
+  await p.getByRole('button',{name:'Internen Entwurf speichern'}).click();await p.getByText('Entwurf gespeichert.',{exact:true}).waitFor();
+  await p.getByRole('button',{name:'Schadensfotos',exact:true}).click();
+  await p.locator('[name="photos"]').setInputFiles({name:'Test.png',mimeType:'image/png',buffer:png});
+  await p.getByRole('button',{name:'Foto speichern',exact:true}).click();await p.locator('.workshop-photos img').waitFor();
+  await p.getByRole('button',{name:'Status',exact:true}).click();
+  await p.getByRole('button',{name:'Fertig zur Endkontrolle',exact:true}).click();await p.getByText('Werkstattstatus gespeichert.',{exact:true}).waitFor();
+  await p.getByRole('group',{name:'Werkstattfunktionen'}).getByRole('button',{name:'Mischrechner',exact:true}).click();
+  assert.match(await p.locator('[data-shop-content]').textContent(),/Mischverhältnis|Mischrechner/);
+  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  assert.deepEqual(await p.evaluate(async id=>Promise.all(['/api/state','/api/mailbox','/api/team-work/bank','/api/order/'+id].map(path=>fetch(path).then(r=>r.status))),order.id),[401,401,403,401]);
+  assert.deepEqual(f.errors,[]);
+});
+
+for(const width of [390,1440])test(`Cloud PDF and image previews and fixed Mira header at ${width}px`,async t=>{
+  const f=await browserFixture(t,{viewport:{width,height:900}}),p=f.page;p.setDefaultTimeout(10000);
+  await p.goto(origin+'/#cloud-folder=belege');
+  const doc=await PDFDocument.create();doc.addPage().drawText('Belegtest');
+  const files=[{name:'Lauf1-Beleg.pdf',mime:'application/pdf',bytes:[...await doc.save()]},{name:'Lauf1-Foto.png',mime:'image/png',bytes:[...png]}];
+  for(const file of files)await p.evaluate(async({name,mime,bytes})=>{
+    const response=await fetch('/api/cloud/upload/belege',{method:'POST',headers:{'Content-Type':mime,'X-File-Name':encodeURIComponent(name)},body:new Uint8Array(bytes)});
+    if(!response.ok)throw Error(await response.text());
+  },file);
+  await p.reload();
+  for(const {name,mime} of files){
+    const row=p.locator('.cloud-row',{hasText:name});await row.getByRole('button',{name:'Ansehen'}).click();
+    const modal=p.getByRole('dialog',{name:'Dokumentvorschau'});
+    if(mime==='application/pdf')await modal.getByLabel('PDF-Seite').waitFor();
+    else await p.waitForFunction(()=>document.querySelector('[data-receipt-image]')?.naturalWidth>0);
+    assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    await modal.getByRole('button',{name:'Vorschau schließen'}).click();
+  }
+  for(const label of ['Mira-Chat öffnen','Mira-Live-Gespräch starten']){
+    const button=p.getByRole('button',{name:label,exact:true});assert.equal(await button.count(),1);
+    assert.ok(await button.evaluate(el=>Boolean(el.closest('.topbar'))));
+  }
+  assert.deepEqual(f.errors,[]);
+});
+
+test('settings connect a second Gmail inbox and reuse opted-in classification with synthetic Google',async t=>{
+  const f=await browserFixture(t),p=f.page;p.setDefaultTimeout(10000);
+  f.env.GOOGLE_CLIENT_ID='synthetic-oauth-client.apps.googleusercontent.com';f.env.GOOGLE_CLIENT_SECRET='synthetic-oauth-secret';
+  f.env.ASSISTANT_ADAPTERS={async check(){},async analyze(){
+    return {status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({category:'invoices',confidence:1,reason:'Synthetische Prüfung'})}]}]};
+  }};
+  const gmail='synthetic.mailbox@gmail.com',id='abc123def456',mail=Buffer.from('From: Werkstatt <mail@example.invalid>\r\nTo: '+gmail+'\r\nSubject: Gmail Pruefmail 4711\r\nMessage-ID: <gmail-fixture@example.invalid>\r\n\r\nSynthetische Rechnung');
+  const calls=[];
+  t.mock.method(globalThis,'fetch',async(url,params)=>{
+    const target=new URL(String(url));calls.push(target.pathname);
+    if(target.origin==='https://oauth2.googleapis.com')return Response.json({access_token:'synthetic-access',refresh_token:'synthetic-refresh',scope:'https://mail.google.com/'});
+    if(target.pathname.endsWith('/profile'))return Response.json({emailAddress:gmail,historyId:'1200'});
+    if(target.pathname.endsWith('/messages'))return Response.json({messages:[{id}]});
+    if(target.pathname.endsWith('/history'))return Response.json({historyId:'1201',history:[{messagesAdded:[{message:{id}}]}]});
+    if(target.pathname.endsWith('/messages/'+id))return Response.json({id,labelIds:['INBOX'],raw:mail.toString('base64url'),sizeEstimate:mail.length});
+    throw Error('Unexpected mocked provider request: '+target.pathname+' '+params?.method);
+  });
+  await p.route('https://accounts.google.com/**',async route=>{
+    const target=new URL(route.request().url());assert.equal(target.searchParams.get('code_challenge_method'),'S256');
+    const callback=new URL(target.searchParams.get('redirect_uri'));callback.searchParams.set('state',target.searchParams.get('state'));callback.searchParams.set('code','synthetic-code');
+    await route.fulfill({status:303,headers:{location:callback.href},body:''});
+  });
+  await p.goto(origin+'/#settings-postfach');
+  async function call(path,body){return p.evaluate(async({path,body})=>{
+    const response=await fetch(path,{method:body===undefined?'GET':'POST',headers:body===undefined?{}:{'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
+    if(!response.ok)throw Error(await response.text());return response.json();
+  },{path,body});}
+  const existing=await call('/api/mailbox/settings',{email:owner,username:owner,imapHost:'imap.example.invalid',imapPort:993,imapSecure:true,smtpHost:'smtp.example.invalid',smtpPort:465,smtpSecure:true,password:'synthetic-existing-mailbox'});
+  await ingestMessage(f.env,Buffer.from('From: Kunde <sample@example.invalid>\r\nTo: '+owner+'\r\nSubject: Bisheriges Postfach\r\n\r\nSynthetische Anfrage.'),{uid:1,uidValidity:'imap'},{accountId:existing.accountId,notify:false});
+  await f.env.DB.prepare("INSERT INTO settings(key,value) VALUES('calendarId',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify('synthetic-calendar')).run();
+  await p.getByRole('button',{name:'Gmail-Konto verbinden',exact:true}).click();
+  await p.waitForURL(/postfach-einstellungen/);
+  const accounts=(await call('/api/mailbox')).accounts,g=accounts.find(a=>a.email===gmail);
+  assert.equal(accounts.length,2);assert.equal(g.gmailHistory,true);assert.equal(g.privateMode,true);
+  await call('/api/mailbox/automation',{accountId:g.id,aiSort:true,receiptScan:true,privateMode:false});
+  await call('/api/mailbox/check',{accountId:g.id,kind:'imap'});
+  assert.equal((await call('/api/mailbox/sync',{accountId:g.id})).imported,1);
+  assert.equal((await call('/api/mailbox/sync',{accountId:g.id})).imported,0);
+  await call('/api/assistant/settings',{apiKey:'synthetic-ai-key',model:'synthetic-text',dataApproved:true});
+  await call('/api/assistant/check',{});
+  assert.equal((await classifyPendingMail(f.env)).done,2);
+  const mailView=await call('/api/mailbox?smart=finance&accountId='+g.id);
+  assert.deepEqual(mailView.messages.map(message=>message.subject),['Gmail Pruefmail 4711']);
+  assert.ok(calls.some(path=>path.endsWith('/history')));
+  assert.equal((await f.env.DB.prepare("SELECT value FROM settings WHERE key='calendarId'").first()).value,JSON.stringify('synthetic-calendar'));
+  assert.deepEqual(f.errors,[]);
+});

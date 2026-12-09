@@ -1,7 +1,10 @@
+import {prepareSupplierDrafts} from './supplier-drafts.mjs';
 import {handleQontoSupplierIntake,qontoSupplierIntakeSchema} from './qonto-supplier-intake.mjs';
 import {deliverWorkflowMail,workflowMailSettings,workflowMailSchema} from './workflow-mail.mjs';
 import {mailboxOAuthSchema,mailboxOAuth} from './mailbox-oauth.mjs';
-import {teamSchema,handleTeam,administerTeam} from './team.mjs';
+import {teamSchema,handleTeam,administerTeam,hasWorkshopSession} from './team.mjs';
+import {administerWorkshop} from './workshop.mjs';
+import {orderInvoicesSchema,handleOrderInvoices} from './order-invoices.mjs';
 import {paypalLinkSchema} from './paypal-link.mjs';
 import {mcpConfig,mcpSchema,mcpMaintenance} from './mcp-auth.mjs';
 import {handleMcp} from './mcp.mjs';
@@ -22,7 +25,7 @@ import {chatSchema,handleChat,chatBackground,CUSTOMER_CHAT_PREFIXES} from './cha
 import {portalSchema,handlePortal,handlePortalAdmin,PORTAL_PATH,PORTAL_PREFIXES} from './portal.mjs';
 import {businessPortalSchema,handleBusinessPortal,handleBusinessAdmin} from './business-portal.mjs';
 import {accountingSchema,handleAccounting} from './accounting.mjs';
-import {bankAccountingSchema,handleBankAccounting,bankAccountingBackground} from './bank-accounting.mjs';
+import {bankAccountingSchema,handleBankAccounting,bankAccountingBackground,huntBankReceipts} from './bank-accounting.mjs';
 import {handleQontoOverview} from './qonto-overview.mjs';
 import {advisorSchema} from './advisor-auth.mjs';
 import {handleAdvisor} from './advisor.mjs';
@@ -68,7 +71,7 @@ function endPreviousRole(env,request,response){
 export async function createApplication(env){
   const origin=new URL(env.PANEL_ORIGIN);if(origin.protocol!=='https:'||origin.origin!==env.PANEL_ORIGIN||origin.username||origin.password)throw Error('PANEL_ORIGIN muss ein eindeutiger HTTPS-Ursprung sein.');
   if(!/^[a-f0-9]{64}$/.test(env.OWNER_EMAIL_SHA256??''))throw Error('Betreiberidentität fehlt.');
-  await init(env);teamSchema(env);workflowMailSchema(env);await orderMediaSchema(env);await authSchema(env);await calendarOAuthSchema(env);await providerSchema(env);await paypalLinkSchema(env);await chatSchema(env);await portalSchema(env);await businessPortalSchema(env);await accountingSchema(env);await receiptIntakeSchema(env);await bankAccountingSchema(env);await qontoSupplierIntakeSchema(env);await advisorSchema(env);await bookkeepingSchema(env);await mailboxSchema(env);mailboxOAuthSchema(env);await assistantSchema(env);await requestReviewSchema(env);await documentOrganizationSchema(env);await cloudSchema(env);await agentSchema(env);await whatsappSchema(env);await pushSchema(env);await appointmentReminderSchema(env);
+  await init(env);teamSchema(env);workflowMailSchema(env);await orderMediaSchema(env);await authSchema(env);await calendarOAuthSchema(env);await providerSchema(env);await orderInvoicesSchema(env);await paypalLinkSchema(env);await chatSchema(env);await portalSchema(env);await businessPortalSchema(env);await accountingSchema(env);await receiptIntakeSchema(env);await bankAccountingSchema(env);await qontoSupplierIntakeSchema(env);await advisorSchema(env);await bookkeepingSchema(env);await mailboxSchema(env);mailboxOAuthSchema(env);await assistantSchema(env);await requestReviewSchema(env);await documentOrganizationSchema(env);await cloudSchema(env);await agentSchema(env);await whatsappSchema(env);await pushSchema(env);await appointmentReminderSchema(env);
   if(mcpConfig(env))await mcpSchema(env);
   await customerAuthSchema(env);await websiteReceiptSchema(env);await withdrawalSchema(env);await agentDraftSchema(env);await calendarSourcesSchema(env);await kiAssistentSchema(env);await dayPlannerSchema(env);
   env.websiteReceipt=order=>ensureWebsiteReceipt(env,order);
@@ -111,12 +114,16 @@ export async function createApplication(env){
       const advisor=await handleAdvisor(env,request);if(advisor)return advisor;
       const changes=url.pathname==='/api/panel/changes';
       const identity=await sessionIdentity(env,request,Date.now(),!changes);
+      if(request.method==='GET'&&url.pathname==='/vor-ort'&&(!identity||digest(identity)!==env.OWNER_EMAIL_SHA256)&&hasWorkshopSession(env,request))
+        return Response.redirect(new URL('/mitarbeiter',env.PANEL_ORIGIN),303);
       if(!identity&&request.method==='GET'&&(url.pathname===PORTAL_PATH||/^\/(?:angebot|dokument|rechnung|chat)\/[a-f0-9]{64}$/.test(url.pathname))){const login=new URL('/auth/customer',env.PANEL_ORIGIN);if(url.pathname!==PORTAL_PATH)login.searchParams.set('returnTo',url.pathname);return Response.redirect(login,303);}
       if(!identity){if(request.method==='GET'&&!url.pathname.startsWith('/api/')){const login=new URL('/auth/login',env.PANEL_ORIGIN);if(/^\/(?:angebot|dokument|rechnung|chat)\/[a-f0-9]{64}$/.test(url.pathname)||url.pathname==='/vor-ort'||url.pathname===PORTAL_PATH)login.searchParams.set('returnTo',url.pathname);if(url.pathname==='/auth/password')login.searchParams.set('setup','1');return Response.redirect(login,303);}return errorResponse('Bitte persönlich anmelden.',401);}
       const isOwner=digest(identity)===env.OWNER_EMAIL_SHA256;
       if(['/auth/mailbox/start','/auth/mailbox/callback'].includes(url.pathname))return await mailboxOAuth(env,request,isOwner);
       if(url.pathname==='/api/workflow-mail')return await workflowMailSettings(env,request,identity);
       if(url.pathname==='/api/team')return await administerTeam(env,request,isOwner);
+      if(url.pathname.startsWith('/api/order-invoices/'))return await handleOrderInvoices(env,request,isOwner);
+      if(url.pathname==='/api/workshop/assignment')return await administerWorkshop(env,request,isOwner);
       if(changes){
         if(!isOwner)return errorResponse('Nur für den Betreiber.',403);
         if(request.method!=='GET')return errorResponse('Nur GET erlaubt.',405);
@@ -247,8 +254,10 @@ export async function maintenance(env,now=Date.now()){
     // Read-only provider check; its findings appear as admin hints, not as job errors.
     try{await syncMailDeliveries(env,now);}catch(error){errors.push('E-Mail-Zustellprüfung: '+error.message);}
     try{await mailboxBackground(env);}catch(error){errors.push('Postfachabruf: '+error.message);}
+    try{await huntBankReceipts(env);}catch{errors.push('Belegsuche über E-Mail, WhatsApp und Cloud konnte nicht abgeschlossen werden.');}
     try{await reviewPendingReceipts(env);}catch(error){errors.push('KI-Belegprüfung: '+error.message);}
     try{await bankAccountingBackground(env,now);}catch(error){errors.push('Bankabgleich: '+error.message);}
+    try{await prepareSupplierDrafts(env);}catch{errors.push('Lieferantenentwürfe konnten nicht vorbereitet werden.');}
     try{await reconcileInvoiceCredits(env);}catch(error){errors.push('Rechnungsabgleich: '+error.message);}
     try{await autoBookConfiguredMatches(env);}catch(error){errors.push('Automatische Buchung: '+error.message);}
     try{await sendAppointmentReminders(env,new Date(now));}catch(error){errors.push('Termin-Push: '+error.message);}

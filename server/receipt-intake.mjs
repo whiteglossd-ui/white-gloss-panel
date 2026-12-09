@@ -6,6 +6,7 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {ACCOUNTING_DOCUMENT_VISIBLE} from './accounting.mjs';
 import {permitsMailReceipts} from './mailbox-policy.mjs';
+import {receiptHunterSchema} from './receipt-hunter.mjs';
 
 export const RECEIPT_CATEGORIES=['Rechnung','Quittung','Zahlungsbeleg'];
 const MIMES=new Set(['application/pdf','image/jpeg','image/png','image/webp']);
@@ -13,6 +14,7 @@ const MAX=12*1024*1024;
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 
 export async function receiptIntakeSchema(env){
+  await receiptHunterSchema(env);
   await env.DB.batch([
     `CREATE TABLE IF NOT EXISTS receipt_auto_imports(
       document_key TEXT PRIMARY KEY,document_id TEXT NOT NULL UNIQUE REFERENCES accounting_documents(id),

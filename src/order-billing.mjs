@@ -1,8 +1,48 @@
 const validBillingAmount = value => Number.isSafeInteger(value) && value >= 0;
 const inactiveInvoiceStatuses = new Set(['canceled', 'cancelled', 'void', 'voided']);
 
+export function activeInvoices(order){
+  return [...new Map([order.invoice,...(order.supplementaryInvoices??[])].filter(invoice=>
+    invoice&&!inactiveInvoiceStatuses.has(invoice.status)&&invoice.status!=='draft'&&validBillingAmount(invoice.totalCents))
+    .map((invoice,index)=>[invoice.id??String(index),invoice])).values()];
+}
+export function paymentsForInvoice(order,invoice){
+  return (order.payments??[]).filter(payment=>!payment.cancelledAt&&
+    (payment.invoiceId?payment.invoiceId===invoice.id:invoice===order.invoice||Boolean(invoice.id&&invoice.id===order.invoice?.id)));
+}
+export function invoiceBalance(order,invoice){
+  const paid=paymentsForInvoice(order,invoice).reduce((sum,payment)=>sum+payment.amountCents,0);
+  return {paid,open:Math.max(0,invoice.totalCents-paid)};
+}
+export function mainInvoicePaid(order){
+  if(order.invoice?.status==='canceled'&&order.invoice?.creditNote)return 0;
+  if(order.invoice&&order.supplementaryInvoices?.length)return invoiceBalance(order,order.invoice).paid;
+  if(order.invoiceHistory?.some(invoice=>invoice.creditNote)&&order.invoice)return invoiceBalance(order,order.invoice).paid;
+  return paidCents(order);
+}
+export function orderBalance(order){
+  const total=billedTotalCents(order),invoices=activeInvoices(order);
+  if((order.supplementaryInvoices??[]).length||order.invoice?.creditNote||order.invoiceHistory?.some(invoice=>invoice.creditNote)){
+    const paid=invoices.reduce((sum,invoice)=>sum+invoiceBalance(order,invoice).paid,0);
+    const open=invoices.reduce((sum,invoice)=>sum+invoiceBalance(order,invoice).open,0)+
+      (order.invoice?.creditNote&&inactiveInvoiceStatuses.has(order.invoice.status)&&validBillingAmount(order.invoiceDraft?.totalCents)?order.invoiceDraft.totalCents:0);
+    if(invoices.length)return {total,paid,open,settled:paid>0&&open===0};
+    // A credit does not make available historical payments settle the replacement draft.
+    return {total,paid:0,open:total,settled:false};
+  }
+  const paid=paidCents(order),open=Number.isSafeInteger(total)?Math.max(0,total-paid):undefined;
+  return {total,paid,open,settled:(order.payments??[]).some(payment=>!payment.cancelledAt)&&open===0};
+}
+
 export function orderBilling(order) {
   const {invoice, invoiceDraft, offer} = order;
+  if((order.supplementaryInvoices??[]).length){
+    const active=activeInvoices(order);
+    if(active.length){
+      const replacement=invoice?.creditNote&&inactiveInvoiceStatuses.has(invoice.status)&&validBillingAmount(invoiceDraft?.totalCents)?invoiceDraft.totalCents:0;
+      return {source:'invoice',totalCents:active.reduce((sum,record)=>sum+record.totalCents,0)+replacement};
+    }
+  }
   if (invoice && !inactiveInvoiceStatuses.has(invoice.status) && validBillingAmount(invoice.totalCents)) {
     return {source: 'invoice', totalCents: invoice.totalCents};
   }

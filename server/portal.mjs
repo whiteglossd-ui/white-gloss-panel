@@ -1,3 +1,4 @@
+import {orderBalance} from '../src/order-billing.mjs';
 // Kundenportal „Mein White Gloss“: Der Kunde meldet sich mit E-Mail-Adresse und Passwort an
 // (bestehende Link-/PIN-Zugänge bleiben erhalten) und sieht eigene Aufträge: Status, Termin, Leistungen,
 // unterschriebene Dokumente als PDF, offene Unterschriften, Rechnung, Chat mit Fotos und den
@@ -132,6 +133,14 @@ async function portalOrder(env,o,config,preview){
   }
   let invoice=null;
   if(o.invoice?.provider==='qonto'&&o.invoice.number&&!o.synthetic){try{const view=invoicePortalView(o,preview);invoice={...view.invoice,lines:view.lines,payment:view.payment,payUrl:view.payUrl,paypalUrl:view.paypalUrl,vat:view.vat,pdfUrl:'/api/portal/o/'+o.id+'/rechnung.pdf'};}catch{invoice=null;}}
+  const supplementaryInvoices=[];
+  if(!o.synthetic)for(const record of o.supplementaryInvoices??[]){
+    if(record.provider!=='qonto')continue;
+    const view=invoicePortalView(o,preview,record);
+    supplementaryInvoices.push({...view.invoice,lines:view.lines,payment:view.payment,payUrl:view.payUrl,vat:view.vat,
+      pdfUrl:'/api/portal/o/'+o.id+'/rechnung/'+record.id+'.pdf'});
+  }
+  const billing=supplementaryInvoices.length?orderBalance(o):null;
   const a=o.appointment&&!CLOSED.includes(o.status)?{start:o.appointment.start,end:o.appointment.end,duration:o.appointment.duration??null,delivery:o.appointment.delivery??'',location:o.appointment.location??'',workDays:o.appointment.workDays??null,curingNote:o.appointment.curing?.note??'',
     confirmed:Boolean(o.appointment.confirmation)||!CONFIRMABLE.includes(o.status),confirmedAt:o.appointment.confirmation?.at??null,confirmedHow:o.appointment.confirmation?.mode??null,
     // Der Kunde unterschreibt genau diesen Stand; der Server prüft den Hash beim Absenden.
@@ -140,7 +149,7 @@ async function portalOrder(env,o,config,preview){
   return {
     id:o.id,wg:o.wg,status:o.status,statusText:o.status==='Angenommen'&&o.appointment&&!o.appointment.confirmation?'Ihr Termin ist vorgeschlagen. Bitte bestätigen Sie ihn mit Ihrer Unterschrift.':o.status==='Preise prüfen'&&rundum.requestKind?'Ihre Rundum-Service-Anfrage ist eingegangen. Nach Begutachtung und Abstimmung mit unseren Partnerbetrieben erhalten Sie ein individuelles Angebot.':STATUS_TEXT[o.status]??o.status,step:STEP_OF[o.status]??null,steps:STEPS,closed:CLOSED.includes(o.status),restricted:false,canReschedule:Boolean(a)&&RESCHEDULE.includes(o.status),
     createdAt:o.createdAt??null,vehicle:o.source?.vehicle??'',plate:o.source?.plate??'',package:o.source?.requestKind==='rundum-service'?'Rundum-Service':packages.find(p=>p.id===packageOf(o))?.name??o.source?.package??'',vehicleClass:classOf(o)?.label??o.source?.vehicleClass??'',
-    desiredDate:o.source?.desiredDate??'',delivery:o.source?.delivery??'',appointment:a,offer:offerView(o),todo,documents,invoice,handover,
+    desiredDate:o.source?.desiredDate??'',delivery:o.source?.delivery??'',appointment:a,offer:offerView(o),todo,documents,invoice,supplementaryInvoices,billing,handover,
     inquiry:{...rundum,name:o.source?.name??'',phone:o.source?.phone??'',vehicle:o.source?.vehicle??'',plate:o.source?.plate??'',vehicleClass:classOf(o)?.label??o.source?.vehicleClass??'',package:o.source?.requestKind==='rundum-service'?'Rundum-Service':packages.find(p=>p.id===packageOf(o))?.name??o.source?.package??'',desiredDate:o.source?.desiredDate??'',timeWindow:o.source?.timeWindow??'',delivery:o.source?.delivery??'',address:[o.source?.address,o.source?.city].filter(Boolean).join(', '),note:o.source?.note??''},
     ...await (async()=>{const requests=await requestsOf(env,o.id);return {extras:availableExtras(o,requestedExtras(requests),(await readServicePrices(env)).prices),requests};})(),
     review:done&&/^https:\/\//.test(config.reviewUrl??'')?config.reviewUrl:null
@@ -181,6 +190,14 @@ export async function handlePortal(env,request,identity,isOwner){
     if(/^pdf\/(acceptance|intake|return)$/.test(op)){
       const kind=op.slice(4);need(kind==='acceptance'?o.acceptance:o[kind],'Dieses Dokument liegt noch nicht vor.',404);
       const r=await protocolDownload(env,o.id,kind);return new Response(r.body,{headers:{...Object.fromEntries(r.headers),...headers}});
+    }
+    const supplement=op.match(/^rechnung\/([a-f0-9-]{36})\.pdf$/i);
+    if(supplement){
+      const record=!o.synthetic&&(o.supplementaryInvoices??[]).find(inv=>inv.id===supplement[1]);
+      need(record?.provider==='qonto','Nachtragsrechnung nicht gefunden.',404);
+      const pdf=await invoicePDF(env,{...o,invoice:record},record.id);
+      need(pdf,'Qonto erstellt das Rechnungs-PDF noch.',409);
+      const response=pdfResponse(pdf);return new Response(response.body,{headers:{...Object.fromEntries(response.headers),...headers}});
     }
     if(op==='rechnung.pdf'){
       need(o.invoice?.provider==='qonto'&&o.invoice.number&&!o.synthetic,'Für diesen Auftrag liegt keine Rechnung vor.',404);

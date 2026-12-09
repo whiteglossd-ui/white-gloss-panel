@@ -1,6 +1,8 @@
 import {dilutionCalculatorHTML,mountDilutionCalculator} from './dilution.js';
+import {mountWorkshop,workshopShortcuts} from './workshop.js';
+const workshopGrant='workshop.operate';
 const escape=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-const profiles={werkstatt:['orders.read','orders.note','appointments.read'],buero:['orders.read','customers.read','appointments.read'],partner:['appointments.read']};
+const profiles={werkstatt:[workshopGrant,'orders.read','orders.note','appointments.read'],buero:['orders.read','customers.read','appointments.read'],partner:['appointments.read']};
 async function api(path,body){
   const r=await fetch(path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,cache:'no-store'});
   const data=await r.json();if(!r.ok)throw Object.assign(new Error(data.error||'Anfrage fehlgeschlagen.'),{status:r.status});return data;
@@ -34,6 +36,11 @@ const work=document.querySelector('#team-work');
 if(work){
   const status=document.querySelector('#team-status'),modules={orders:'Aufträge',appointments:'Termine',customers:'Kundenkontakte'};
   const special={team:['team.manage','Mitarbeiterverwaltung'],bank:['bank.assign','Bankkonto']};
+  const isWorkshop=()=>who?.permissions.includes(workshopGrant);
+  const openWorkshop=async(id,pane)=>{
+    const seq=++sequence,container=work.querySelector('[data-list]');if(!container)return;
+    active='today';await mountWorkshop(container,id,pane,{api,back:()=>show('today'),active:()=>seq===sequence});
+  };
   let token=new URLSearchParams(location.hash.slice(1)).get('einrichten'),who,active='',next=null,sequence=0;
   if(token)history.replaceState(null,'',location.pathname);
   function login(){
@@ -53,7 +60,7 @@ if(work){
       const time=value=>new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',hour:'2-digit',minute:'2-digit'}).format(new Date(value));
       container.innerHTML=`<section class="card"><h2>Mein Tag</h2><p>${escape(day.split('-').reverse().join('.'))}</p>
         ${who.permissions.includes('appointments.read')?`<h3>Termine</h3>${appointments.length?'<ul>'+appointments.map(a=>'<li>'+escape(time(a.start)+' · '+a.title)+'</li>').join('')+'</ul>':'<p>Keine Termine heute.</p>'}`:''}
-        ${who.permissions.includes('orders.read')?`<h3>Werkstatt</h3>${orders.length?'<ul>'+orders.map(o=>'<li>'+escape(o.title+' · '+o.detail)+'</li>').join('')+'</ul>':'<p>Keine laufenden Werkstattaufträge.</p>'}`:''}</section>`;
+        ${(who.permissions.includes('orders.read')||isWorkshop())?`<h3>Werkstatt</h3>${orders.length?orders.map(o=>isWorkshop()?workshopShortcuts(o):'<p>'+escape(o.title+' · '+o.detail)+'</p>').join(''):'<p>Keine laufenden Werkstattaufträge.</p>'}`:''}</section>`;
       return;
     }
     if(module==='team'){
@@ -71,6 +78,7 @@ if(work){
       return;
     }
     for(const row of data.items){
+      if(isWorkshop()&&module==='orders'){list.insertAdjacentHTML('beforeend',workshopShortcuts(row));continue;}
       const detail=module==='appointments'?[row.start,row.end].map(d=>new Date(d).toLocaleString('de-DE',{timeZone:'Europe/Berlin'})).join(' – '):[row.detail,row.email,row.phone].filter(Boolean).join(' · ');
       list.insertAdjacentHTML('beforeend','<article class="card"><h3>'+escape(row.title)+'</h3><p>'+escape(detail)+'</p>'+(module==='orders'&&who.permissions.includes('orders.note')?'<details><summary>Notiz hinzufügen</summary><form data-order="'+escape(row.id)+'" data-version="'+row.version+'"><label>Auftragsnotiz<textarea name="note" maxlength="2000" required></textarea></label><button>Notiz speichern</button></form></details>':'')+'</article>');
     }
@@ -81,14 +89,15 @@ if(work){
     who=await api('/api/team-work/session');
     document.querySelector('#team-title').textContent='Arbeitsbereich';
     document.querySelector('#team-login-back').hidden=true;
-    const daily=who.permissions.includes('orders.read')||who.permissions.includes('appointments.read');
-    const allowed=[...(daily?['today']:[]),...Object.keys(modules).filter(m=>who.permissions.includes(m+'.read')),...(who.permissions.includes('orders.read')?['dilution']:[]),...Object.keys(special).filter(m=>who.permissions.includes(special[m][0]))];
+    const daily=isWorkshop()||who.permissions.includes('orders.read')||who.permissions.includes('appointments.read');
+    const allowed=[...(daily?['today']:[]),...Object.keys(modules).filter(m=>who.permissions.includes(m+'.read')),...((isWorkshop()||who.permissions.includes('orders.read'))?['dilution']:[]),...Object.keys(special).filter(m=>who.permissions.includes(special[m][0]))];
     const names={...modules,today:'Mein Tag',dilution:'Mischrechner'};
     work.innerHTML='<header><strong>'+escape(who.email)+'</strong> <button data-logout>Abmelden</button></header><nav aria-label="Arbeitsbereiche">'+allowed.map(m=>'<button data-module="'+m+'">'+(names[m]??special[m][1])+'</button>').join('')+'</nav><div data-list></div><button hidden data-more>Weitere laden</button>';
-    if(allowed.length)await show(allowed[0]);else status.textContent='Noch keine Bereiche freigegeben.';
+    if(isWorkshop()&&/^#auftrag=[a-f0-9-]{36}$/i.test(location.hash))await openWorkshop(location.hash.slice(9),'intake');
+    else if(allowed.length)await show(allowed[0]);else status.textContent='Noch keine Bereiche freigegeben.';
   }
   function failed(error){status.textContent=error.message;if(error.status===401){sequence++;who=null;login();}}
-  work.onsubmit=async e=>{e.preventDefault();const form=e.target,data=Object.fromEntries(new FormData(form));
+  work.onsubmit=async e=>{if(e.defaultPrevented)return;e.preventDefault();const form=e.target,data=Object.fromEntries(new FormData(form));
     try{if(form.hasAttribute('data-bank-classify')){
         await api('/api/team-work/bank/classify',{revisionId:Number(form.dataset.bankClassify),version:Number(form.dataset.version),category:data.category,documentId:data.documentId||null,note:data.note});
         if(active==='bank')await show('bank');status.textContent='Zuordnung gespeichert.';
@@ -98,7 +107,7 @@ if(work){
   };
   work.onclick=async e=>{const b=e.target.closest('button');if(!b)return;
     try{if(b.hasAttribute('data-logout')){await api('/api/team-work/logout',{});sequence++;who=null;status.textContent='Abgemeldet.';login();}
-      else if(b.dataset.module)await show(b.dataset.module);else if(b.hasAttribute('data-more'))await show(active,true);
+      else if(b.dataset.shopOrder)await openWorkshop(b.dataset.shopOrder,b.dataset.shopPane);else if(b.dataset.module)await show(b.dataset.module);else if(b.hasAttribute('data-more'))await show(active,true);
     }catch(error){failed(error);}
   };
   if(token)login();else session().catch(error=>{if(error.status===401)login();else failed(error);});

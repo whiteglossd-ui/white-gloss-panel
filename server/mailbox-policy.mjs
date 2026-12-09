@@ -11,5 +11,8 @@ export const permitsMailReceipts="COALESCE((SELECT receipt_scan=1 AND private_mo
 export const publicMailDocument="COALESCE((SELECT private_mode=0 FROM mailbox_automation_policy WHERE account_id=m.account_id),1)";
 export const permitsReceiptAutomation=`NOT EXISTS(
   SELECT 1 FROM mail_attachments ma JOIN mail_messages m ON m.id=ma.message_id
-  WHERE (ma.document_id=d.id OR EXISTS(SELECT 1 FROM receipt_auto_imports intake WHERE intake.document_key='mail:'||ma.id AND intake.document_id=d.id))
-    AND NOT (${permitsMailReceipts}))`;
+  WHERE (ma.document_id=d.id OR EXISTS(SELECT 1 FROM receipt_auto_imports intake WHERE intake.document_key='mail:'||ma.id AND intake.document_id=d.id)
+    OR EXISTS(SELECT 1 FROM receipt_hunter_imports h WHERE h.source='mail' AND h.source_id=ma.id AND h.document_id=d.id))
+    AND NOT (${permitsMailReceipts}))
+  AND NOT EXISTS(SELECT 1 FROM receipt_hunter_imports h WHERE h.source='cloud' AND h.document_id=d.id
+    AND NOT EXISTS(SELECT 1 FROM cloud_files f WHERE f.id=h.source_id AND f.synthetic=0 AND f.deleted_at IS NULL))`;

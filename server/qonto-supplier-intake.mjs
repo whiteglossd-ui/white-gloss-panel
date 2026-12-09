@@ -1,6 +1,8 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {AppError,need} from '../src/domain.mjs';
 import {ACCOUNTING_DOCUMENT_VISIBLE} from './accounting.mjs';
+import {permitsReceiptAutomation} from './mailbox-policy.mjs';
+import {supplierDraftSchema} from './supplier-drafts.mjs';
 import {qontoAccess,qontoJSON,uuid,observeQontoWrite} from './qonto.mjs';
 
 const MAX_PDF=10*1024*1024;
@@ -9,6 +11,7 @@ const enabled=env=>env.QONTO_SUPPLIER_INTAKE_ENABLED==='true';
 const reply=data=>Response.json(data,{headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 
 export async function qontoSupplierIntakeSchema(env){
+  await supplierDraftSchema(env);
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS qonto_supplier_intake(
     id TEXT PRIMARY KEY,organization_id TEXT NOT NULL,sha256 TEXT NOT NULL,
     document_id TEXT NOT NULL REFERENCES accounting_documents(id),
@@ -28,15 +31,15 @@ function stateResult(state){return {status:state,message:stateLabel[state]};}
 async function list(env){
   if(!enabled(env))return reply({enabled:false});
   const config=await qontoAccess(env);
-  const documents=(await env.DB.prepare(`SELECT d.id,d.sha256 FROM accounting_documents d
+  const documents=(await env.DB.prepare(`SELECT d.id,d.sha256,p.draft FROM accounting_documents d LEFT JOIN qonto_supplier_drafts p ON p.document_id=d.id
     WHERE d.synthetic=0 AND d.mime='application/pdf' AND d.size BETWEEN 1 AND ?
-    AND ${ACCOUNTING_DOCUMENT_VISIBLE} ORDER BY d.received_at DESC LIMIT 200`).bind(MAX_PDF).all()).results;
+    AND ${ACCOUNTING_DOCUMENT_VISIBLE} AND ${permitsReceiptAutomation} ORDER BY d.received_at DESC LIMIT 200`).bind(MAX_PDF).all()).results;
   const stored=(await env.DB.prepare(`SELECT j.sha256,j.state FROM qonto_supplier_intake j
     WHERE j.organization_id=? AND j.sha256 IN
     (SELECT d.sha256 FROM accounting_documents d WHERE d.synthetic=0 AND d.mime='application/pdf'
       AND d.size BETWEEN 1 AND ? AND ${ACCOUNTING_DOCUMENT_VISIBLE} ORDER BY d.received_at DESC LIMIT 200)`).bind(config.qontoOrganizationId,MAX_PDF).all()).results;
   const states=new Map(stored.map(job=>[job.sha256,job.state]));
-  return reply({enabled:true,documents:documents.map(doc=>({id:doc.id,state:states.get(doc.sha256)??null}))});
+  return reply({enabled:true,documents:documents.map(doc=>({id:doc.id,state:states.get(doc.sha256)??null,...(doc.draft?{draft:JSON.parse(doc.draft)}:{})}))});
 }
 
 // A provider search is an additional stop, not proof that an unindexed document
@@ -65,8 +68,10 @@ async function submit(env,request){
     'Bitte die Rechnungsnummer aus dem Original eingeben.',400);
   const document=await env.DB.prepare(`SELECT d.* FROM accounting_documents d
     WHERE d.id=? AND d.synthetic=0 AND d.mime='application/pdf' AND d.size BETWEEN 1 AND ?
-    AND ${ACCOUNTING_DOCUMENT_VISIBLE}`).bind(input.documentId,MAX_PDF).first();
+    AND ${ACCOUNTING_DOCUMENT_VISIBLE} AND ${permitsReceiptAutomation}`).bind(input.documentId,MAX_PDF).first();
   need(document&&/^[a-f0-9]{64}$/.test(document.sha256),'Kein geeignetes echtes PDF vorhanden.',404);
+  const prepared=await env.DB.prepare('SELECT draft FROM qonto_supplier_drafts WHERE document_id=?').bind(document.id).first();
+  if(prepared)need(JSON.parse(prepared.draft).invoiceNumber===invoiceNumber,'Rechnungsnummer weicht vom vorbereiteten Entwurf ab. Bitte Original prüfen.',409);
   const config=await qontoAccess(env),organization=config.qontoOrganizationId;
   const existing=()=>env.DB.prepare('SELECT state FROM qonto_supplier_intake WHERE organization_id=? AND sha256=?').bind(organization,document.sha256).first();
   const prior=await existing();

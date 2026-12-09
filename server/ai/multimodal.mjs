@@ -1,3 +1,4 @@
+import {normalizeInvoiceIban} from '../supplier-drafts.mjs';
 import {Worker} from 'node:worker_threads';
 
 const {SaxesParser}=await import(new URL('../../dist/runtime/xml.mjs',import.meta.url).href);
@@ -44,7 +45,9 @@ export function parseStructuredInvoice(value){
   const taxMinor=cents(get(cii?totals+'TaxTotalAmount':'TaxTotal/TaxAmount'));
   const payable=get(cii?totals+'DuePayableAmount':'LegalMonetaryTotal/PayableAmount');
   if(kind!=='380'||!id||id.length>100||!partner||partner.length>180||!documentDate||currency!=='EUR'||!amountMinor||netMinor===null||taxMinor===null||amountMinor!==netMinor+taxMinor||payable&&cents(payable)!==amountMinor)return null;
-  return {kind:'invoice',invoiceNumber:id,partner,documentDate,dueDate:toDay(get(cii?settlement+'SpecifiedTradePaymentTerms/DueDateDateTime/DateTimeString':'DueDate')),amountMinor,netMinor,taxMinor,currency,payment:'unknown',recipient:null,lines:[],confidence:1,warnings:[],ready:true};
+  const iban=normalizeInvoiceIban(get(cii?settlement+'SpecifiedTradeSettlementPaymentMeans/PayeePartyCreditorFinancialAccount/IBANID':'PaymentMeans/PayeeFinancialAccount/ID'));
+  const reference=get(cii?settlement+'PaymentReference':'PaymentMeans/PaymentID');
+  return {...(iban?{iban}:{}),...(reference?{reference:reference.slice(0,140)}:{}),kind:'invoice',invoiceNumber:id,partner,documentDate,dueDate:toDay(get(cii?settlement+'SpecifiedTradePaymentTerms/DueDateDateTime/DateTimeString':'DueDate')),amountMinor,netMinor,taxMinor,currency,payment:'unknown',recipient:null,lines:[],confidence:1,warnings:[],ready:true};
 }
 
 export function inspectReceiptPdf(bytes,timeout=5000){

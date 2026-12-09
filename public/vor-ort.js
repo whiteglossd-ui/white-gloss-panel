@@ -122,14 +122,31 @@ async function showOrder(id){
   order=await api('order/'+encodeURIComponent(id));if(order.trash?.deletedAt){location.assign('/#auftrag='+encodeURIComponent(order.id));return;}const o=order,paid=(o.payments??[]).filter(p=>!p.cancelledAt).reduce((n,p)=>n+p.amountCents,0),open=(billingTotal(o)??0)-paid;
   root.innerHTML=top(esc(o.wg),'#')+`<div class="card"><h2>${esc(o.source.name||'Ohne Namen')}</h2><p>${esc([o.source.vehicle,o.source.plate].filter(Boolean).join(' · '))}</p><p><span class="badge">${esc(o.status)}</span> ${o.offer?money(o.offer.totalCents):''}${o.appointment?' · '+date(o.appointment.start):''}</p>${contacts(o.source)}</div>${Object.keys(o.pending??{}).length?'<p class="notice">Ein Dokument wartet auf die Unterschrift des Kunden. Im Panel unterschreiben lassen oder den Link senden.</p>':''}<div class="vo-list">${o.acceptance?`<button class="vo-item" type="button" data-share="acceptance"><span><strong>Auftragsbestätigung teilen</strong><small>${o.acceptance.signature?'PDF mit Leistungen, Festpreis, Unterschrift und Widerrufsbelehrung':o.acceptance.release||o.acceptance.mode==='ohne Unterschrift freigegeben'?'PDF mit Leistungen, Festpreis und Freigabe ohne Kundenunterschrift':'PDF mit Leistungen und Festpreis ohne Kundenunterschrift'}</small></span><span>›</span></button>`:''}<a class="vo-item" href="#auftrag=${o.id}/annahme"><span><strong>Annahmeprotokoll</strong><small>${o.intake?(o.intake.customerSignature?'Unterschrieben':'Gespeichert, nicht unterschrieben'):'Noch offen'}</small></span><span>›</span></a><a class="vo-item" href="#auftrag=${o.id}/rueckgabe"><span><strong>Rückgabeprotokoll</strong><small>${o.return?(o.return.customerSignature?'Unterschrieben':'Gespeichert, nicht unterschrieben'):'Noch offen'}</small></span><span>›</span></a><a class="vo-item" href="#auftrag=${o.id}/zahlung"><span><strong>Zahlung erfassen</strong><small>Eingegangen ${money(paid)}${o.offer?' · offen '+money(Math.max(0,open)):''}</small></span><span>›</span></a><a class="vo-item" href="/#auftrag=${o.id}"><span><strong>Im Panel bearbeiten</strong><small>Alle Angaben, Preise, Termin, Status und Ersatzdokumente</small></span><span>›</span></a></div>`;
   mountShare(o,'acceptance',root.querySelector('[data-share="acceptance"]'));
+  if(!o.synthetic&&state?.settings?.standaloneAuth)void mountAssignment(o);
 }
-async function showProtocol(id,kind){
-  order=await api('order/'+encodeURIComponent(id));if(order.trash?.deletedAt){location.assign('/#auftrag='+encodeURIComponent(order.id));return;}const o=order,p=o[kind],formProtocol=o.pending?.[kind]?.content??p,label=kind==='intake'?'Annahmeprotokoll':'Rückgabeprotokoll';
+async function mountAssignment(o){
+  const panel=document.createElement('section');panel.className='card';root.append(panel);
+  const endpoint='workshop/assignment?id='+encodeURIComponent(o.id);
+  try{
+    const options=await api(endpoint);if(!panel.isConnected)return;
+    panel.innerHTML=`<h3>Werkstattzuweisung</h3><form><label>Werkstattzugang<select name="member"><option value="">Nicht zugewiesen</option>${options.members.map(member=>`<option value="${esc(member.id)}" ${options.assignedTo===member.id?'selected':''}>${esc(member.email)}</option>`).join('')}</select></label><button type="submit">Zuweisung speichern</button></form><p role="status"></p>`;
+    panel.querySelector('form').onsubmit=async e=>{
+      e.preventDefault();const button=e.submitter;button.disabled=true;
+      try{await api(endpoint,{assignedTo:e.target.elements.member.value||null,version:options.version});if(panel.isConnected){await showOrder(o.id);toast('Werkstattzuweisung gespeichert.');}}
+      catch(error){panel.querySelector('[role=status]').textContent=error.message;}finally{button.disabled=false;}
+    };
+  }catch(error){if(panel.isConnected)panel.textContent='Werkstattzuweisung: '+error.message;}
+}
+async function showProtocol(id,kind,usingWorkshop=false){
+  order=await api('order/'+encodeURIComponent(id));if(order.trash?.deletedAt){location.assign('/#auftrag='+encodeURIComponent(order.id));return;}const o=order,p=o[kind],shopDraft=o.workshop?.[kind],formProtocol=usingWorkshop&&shopDraft?shopDraft:(o.pending?.[kind]?.content??p),label=kind==='intake'?'Annahmeprotokoll':'Rückgabeprotokoll';
   const pdf=p?`<div class="actions"><a class="button" href="/api/protocol/pdf?id=${encodeURIComponent(o.id)}&kind=${kind}">PDF</a><button type="button" id="p-share">PDF teilen</button></div>`:'';
-  if(p?.customerSignature){root.innerHTML=top(label,'#auftrag='+o.id)+`<p class="notice">Unterschrieben am ${date(p.signedAt??p.savedAt)}. Änderungen nur als Ersatzprotokoll, das der Kunde neu unterschreibt.</p>${pdf}<div class="card">${protocolSummaryHTML(p,{kind})}</div><a class="button big" href="/#auftrag=${o.id}">Ersatzprotokoll im Panel erstellen</a>`;mountShare(o,kind);return;}
+  if(p?.customerSignature||p?.operatorSignature){root.innerHTML=top(label,'#auftrag='+o.id)+`<p class="notice">Unterschrieben am ${date(p.signedAt??p.savedAt)}. Änderungen nur als Ersatzprotokoll, das der Kunde neu unterschreibt.</p>${pdf}<div class="card">${protocolSummaryHTML(p,{kind})}</div><a class="button big" href="/#auftrag=${o.id}">Ersatzprotokoll im Panel erstellen</a>`;mountShare(o,kind);return;}
   if(o.pending?.[kind]?.content?.operatorSignature&&o.pending[kind].content.customerAbsent){root.innerHTML=top(label,'#auftrag='+o.id)+`<p class="notice">Vom Betrieb unterschrieben – Kundenunterschrift ausstehend.</p><div class="card">${protocolSummaryHTML(formProtocol,{kind})}</div><a class="button big" href="/#auftrag=${encodeURIComponent(o.id)}">Im Panel bereitstellen, senden oder neue Fassung erstellen</a>`;return;}
-  root.innerHTML=top(label,'#auftrag='+o.id)+pdf+protocolFormHTML({kind,protocol:formProtocol,order:o,company:state?.company,id:'p-form',submitLabel:p?'Änderungen speichern':'Speichern ohne Unterschrift',signLabel:'Anzeigen & unterschreiben',remoteLabel:'Kunde nicht vor Ort · selbst unterschreiben'});
+  root.innerHTML=top(label,'#auftrag='+o.id)+pdf+(shopDraft?(usingWorkshop?'<p class="notice">Werkstattentwurf geladen. Bitte prüfen und wie gewohnt freigeben.</p>':'<button type="button" class="smallbtn" data-workshop-draft>Werkstattentwurf laden</button>'):'')+protocolFormHTML({kind,protocol:formProtocol,order:o,company:state?.company,id:'p-form',submitLabel:p?'Änderungen speichern':'Speichern ohne Unterschrift',signLabel:'Anzeigen & unterschreiben',remoteLabel:'Kunde nicht vor Ort · selbst unterschreiben'});
   mountShare(o,kind);const form=$('#p-form');mountProtocolForm(form);
+  const loadShop=root.querySelector('[data-workshop-draft]');
+  if(loadShop)loadShop.onclick=()=>{if(!form.matches('[data-dirty="true"]')||window.confirm('Eingaben durch den Werkstattentwurf ersetzen?'))showProtocol(id,kind,true).catch(error=>toast(error.message));};
+  form.addEventListener('input',()=>{form.dataset.dirty='true';});
   form.onsubmit=async e=>{e.preventDefault();const button=e.submitter;button.disabled=true;try{
     const protocol=await collectProtocol(form,file=>upload(file),formProtocol??{});
     const remote=button.dataset.submit==='remote';
