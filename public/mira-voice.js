@@ -3,7 +3,7 @@ export function supportsLiveVoice(win){
 }
 
 // Instantiate and resume in the originating tap so iOS can play the first reply.
-export function startLiveVoice(win,{provider,ready,listening,speaking,caption,command,fallback,denied,panelContext=null,currentContext=null,approval=()=>{},approvalDone=()=>{},approvalResult=()=>{}}){
+export function startLiveVoice(win,{provider,ready,listening,speaking,caption,command,fallback,denied,panelContext=null,currentContext=null,approval=()=>{},approvalDone=()=>{},approvalResult=()=>{},panelCommand=()=>{}}){
   const Context=win.AudioContext||win.webkitAudioContext;
   const context=new Context();
   let active=true,stream,mic,input,socket,next=0,inReply=false,accepted=false,timeout;
@@ -83,6 +83,7 @@ export function startLiveVoice(win,{provider,ready,listening,speaking,caption,co
           else if(message.type==='approval'&&accepted)approval(message);
           else if(message.type==='approval-done'&&accepted)approvalDone(message.id);
           else if(message.type==='approval-result'&&accepted)approvalResult(message.text);
+          else if(message.type==='panel-command'&&accepted&&typeof message.text==='string')panelCommand(message.text,message.result);
           else if(message.type==='command'&&typeof message.text==='string'){stop();command(message.text);}
         }catch{failed();}
       };
@@ -92,5 +93,5 @@ export function startLiveVoice(win,{provider,ready,listening,speaking,caption,co
     }
   }
   void begin();
-  return {stop,confirm(id){if(active&&accepted&&socket.readyState===1){updateContext();socket.send(JSON.stringify({type:'approval-click',id}));}}};
+  return {stop,readConfirmation(id){if(active&&accepted&&socket.readyState===1){updateContext();socket.send(JSON.stringify({type:'read-confirmation',id}));}},confirm(id){if(active&&accepted&&socket.readyState===1){updateContext();socket.send(JSON.stringify({type:'approval-click',id}));}}};
 }

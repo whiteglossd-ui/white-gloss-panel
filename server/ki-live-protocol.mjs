@@ -46,6 +46,12 @@ export function liveTurns(provider,{control,audio,fail,sendProvider=(_event)=>{}
   let outputItem='',contentIndex=0,bytesSent=0,canTruncate=false;
   let user='',answer='',item='',finished=false,pending=false,handedOff=false,timer,discardedResponse='',responseId='';
   let epoch=0,lookups=0,lookupBusy=false,nativeCall='',decisionSeen=false;
+  function panelSpeech(reply){
+    if(handedOff||typeof reply!=='string'||!reply.trim())return;
+    const prompt='Panel-Rückmeldung. Lies nur diesen Text vor: '+reply.slice(0,1600);
+    if(provider==='gemini')sendProvider({realtimeInput:{text:prompt}});
+    else sendProvider({type:'response.create',response:{instructions:prompt}});
+  }
   async function answerNative(text,id,decision){
     const generation=epoch;
     lookupBusy=true;
@@ -61,13 +67,7 @@ export function liveTurns(provider,{control,audio,fail,sendProvider=(_event)=>{}
     else if(id){
       sendProvider({type:'conversation.item.create',item:{type:'function_call_output',call_id:id,output:JSON.stringify(output)}});
       sendProvider({type:'response.create'});
-    }else if(result){
-      if(provider==='gemini')sendProvider({realtimeInput:{text:'Panel-Rückmeldung. Lies nur diesen Text vor: '+output.reply}});
-      else{
-        sendProvider({type:'response.cancel'});
-        sendProvider({type:'response.create',response:{instructions:'Panel-Rückmeldung. Lies nur diesen Text vor: '+output.reply}});
-      }
-    }
+    }else if(result)panelSpeech(output.reply);
   }
   async function sendStatus(id,args){
     if(!lookup||lookupBusy||typeof id!=='string'||!id||id.length>200||lookups>=20)return;
@@ -105,7 +105,7 @@ export function liveTurns(provider,{control,audio,fail,sendProvider=(_event)=>{}
   }
   function request(){
     pending=true;deliver();
-    if(!handedOff&&!timer)timer=setTimeout(()=>{if(pending&&!handedOff)fail();},2200);
+    if(!handedOff&&!timer)timer=setTimeout(()=>{if(pending&&!handedOff&&!lookupBusy)fail();},2200);
   }
   function playback(data,event=null){
     if(pending||typeof data!=='string'||!data.length)return;
@@ -124,7 +124,7 @@ export function liveTurns(provider,{control,audio,fail,sendProvider=(_event)=>{}
   function caption(){
     if(answer.trim())control({type:'caption',text:answer.trim().slice(-1600)});
   }
-  return {close(){clearTimeout(timer);handedOff=true;epoch++;},
+  return {panelSpeech,close(){clearTimeout(timer);handedOff=true;epoch++;},
   played(report){
     if(provider!=='openai'||!canTruncate||report?.type!=='played'||report.id!==outputItem||!Number.isInteger(report.ms)||report.ms<0)return;
     canTruncate=false;

@@ -683,3 +683,121 @@ test('Mira confirms a reviewed offer or an existing binding appointment without 
   assert.equal((await confirm(repeat)).status,200);
   assert.equal(messages.length,1);
 });
+
+test('Mira draft log can undo task creation and edits, but never a later manual edit',async t=>{
+  const f=await fixture(t),api='/api/ki-assistent',scope='?test=true';
+  async function approve(text){
+    const preview=await f.call(api+'/plan'+scope,{text,confirmed:true});
+    assert.equal(preview.status,200,await preview.clone().text());
+    const id=(await preview.json()).approval.id;
+    const saved=await f.call(api+'/confirm'+scope,{id,confirmed:true});assert.equal(saved.status,200,await saved.clone().text());
+    const {actionId}=await saved.json();assert.equal(actionId,id);return id;
+  }
+  const created=await approve('Aufgabenentwurf: Frist prüfen');
+  assert.equal((await f.call(api+'/actions/undo'+scope,{id:created,confirmed:true})).status,200);
+  assert.equal(await f.env.DB.prepare('SELECT id FROM mail_tasks WHERE id=?').bind(created).first(),null);
+  const id=await approve('Aufgabenentwurf: Original');
+  const edit=await approve('Aufgabenentwurf '+id+': Geändert');
+  assert.equal((await f.call(api+'/actions/undo'+scope,{id:edit,confirmed:true})).status,200);
+  assert.equal((await f.env.DB.prepare('SELECT title FROM mail_tasks WHERE id=?').bind(id).first()).title,'Original');
+  const next=await approve('Aufgabenentwurf '+id+': Neuer Text');
+  await f.env.DB.prepare("UPDATE mail_tasks SET updated_at='2100-01-01',title='Neuere Arbeit' WHERE id=?").bind(id).run();
+  assert.equal((await f.call(api+'/actions/undo'+scope,{id:next,confirmed:true})).status,409);
+});
+
+test('mail draft, WhatsApp draft and Smart-Tab correction can each be undone without sending',async t=>{
+  const f=await fixture(t),api='/api/ki-assistent',scope='?test=true';
+  const {ingestMessage}=await import('../server/mailbox.mjs');
+  const {id:mail}=await ingestMessage(f.env,Buffer.from('From: Test <me@example.invalid>\r\nSubject: Termin\r\n\r\nBitte melden.'),{folder:'INBOX',uid:1,uidValidity:'done'},{synthetic:true,notify:false});
+  const wa=randomUUID(),now=new Date().toISOString();
+  await f.env.DB.prepare(`INSERT INTO whatsapp_messages(id,provider_message_id,synthetic,conversation_key,sender_phone,sender_key,profile_name,message_type,body,sent_at,received_at,phone_number_id)
+    VALUES(?,?,1,'491234567','491234567','491234567','Kunde','text','Hallo',?,?,'111')`).bind(wa,'wamid.'+wa,now,now).run();
+  for(const [text,table,key] of [
+    ['E-Mail-Antwortentwurf '+mail+': Gern.', 'mail_drafts','id'],
+    ['WhatsApp-Antwortentwurf '+wa+': Gern.', 'whatsapp_reply_drafts','id'],
+    ['Smart-Tab korrigieren '+mail+': other','mail_category_overrides','message_id']
+  ]){
+    const preview=await f.call(api+'/plan'+scope,{text,confirmed:true});assert.equal(preview.status,200,await preview.clone().text());
+    const stage=(await preview.json()).approval.id;
+    const saved=await f.call(api+'/confirm'+scope,{id:stage,confirmed:true});assert.equal(saved.status,200,await saved.clone().text());
+    const target=key==='id'?stage:mail;
+    assert.ok(await f.env.DB.prepare('SELECT 1 FROM '+table+' WHERE '+key+'=?').bind(target).first());
+    const undo=await f.call(api+'/actions/undo'+scope,{id:stage,confirmed:true});assert.equal(undo.status,200,await undo.clone().text());
+    assert.equal(await f.env.DB.prepare('SELECT 1 FROM '+table+' WHERE '+key+'=?').bind(target).first(),null);
+  }
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM mail_deliveries').first()).n,0);
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM whatsapp_outgoing').first()).n,0);
+});
+
+test('Mira customer, order and offer tools require approval and preserve issued records',async t=>{
+  const f=await fixture(t),api='/api/ki-assistent',scope='?test=true';
+  const {createOrder,getOrder}=await import('../src/worker.mjs');
+  const order=await createOrder(f.env,{name:'Mira Schreibtest'},true);
+  async function approve(text){
+    const preview=await f.call(api+'/plan'+scope,{text,orderId:order.id,confirmed:true});
+    assert.equal(preview.status,200,await preview.clone().text());
+    const {id}=((await preview.json()).approval);
+    assert.equal((await f.call(api+'/confirm'+scope,{id,confirmed:true},{role:'customer'})).status,403);
+    const saved=await f.call(api+'/confirm'+scope,{id,confirmed:true});assert.equal(saved.status,200,await saved.clone().text());
+    return id;
+  }
+  await approve('Kundenakte ändern: Telefon: 07451 123456');
+  assert.equal((await getOrder(f.env,order.id)).source.phone,undefined);
+  await approve('Auftrag ändern: Fahrzeug: VW Golf');
+  assert.equal((await getOrder(f.env,order.id)).source.vehicle,'VW Golf');
+  const id=await approve('Angebotsentwurf speichern: Ozonbehandlung für 65 Euro');
+  const stored=await getOrder(f.env,order.id);
+  assert.equal(stored.assessment.totalCents,6500);assert.equal(stored.offer,undefined);
+  assert.equal((await f.call(api+'/actions/undo'+scope,{id,confirmed:true})).status,200);
+  assert.equal((await getOrder(f.env,order.id)).assessment,undefined);
+});
+
+test('Mira website draft uses the existing draft editor and undo does not change published content',async t=>{
+  const f=await fixture(t),api='/api/ki-assistent';
+  const {ensureWebsiteCatalog}=await import('../src/website-catalog.mjs');
+  await ensureWebsiteCatalog(f.env);
+  const page=await f.env.DB.prepare("SELECT * FROM website_pages WHERE status IN ('draft','active') ORDER BY slug LIMIT 1").first();
+  assert.ok(page);
+  const response=await f.call(api+'/plan',{text:'Website-Entwurf: '+page.slug+', Titel: Überarbeiteter Entwurf',confirmed:true});
+  assert.equal(response.status,200,await response.clone().text());
+  const {id}=(await response.json()).approval;
+  assert.equal((await f.call(api+'/confirm',{id,confirmed:true})).status,200);
+  const get=()=>f.env.DB.prepare('SELECT * FROM website_pages WHERE id=?').bind(page.id).first();
+  assert.equal(JSON.parse((await get()).draft).title,'Überarbeiteter Entwurf');
+  const undo=await f.call(api+'/actions/undo',{id,confirmed:true});assert.equal(undo.status,200,await undo.clone().text());
+  const restored=await get();
+  assert.equal(restored.draft,page.draft);assert.equal(restored.published,page.published);
+  assert.equal(f.requests.length,0);
+});
+
+for(const provider of ['gemini','openai','xai'])test('native '+provider+' contract renders a draft and follow-up on the same connection',async t=>{
+  let turns=0;
+  const f=await fixture(t,{answer:()=>++turns===1?plan({action:'unclear',customer:'',message:'',question:'Welche Kundin?',reply:''}):plan({action:'email',customer:'Müller',reply:'Entwurf bereit.'})});
+  await connectAI(f);await customer(f,{name:'Sabine Müller',email:'sabine@example.invalid'});
+  const {createNativeApprovals}=await import('../server/ai/native-approval.mjs');
+  const {liveTurns}=await import('../server/ki-live-protocol.mjs');
+  const browser=[],upstream=[],context={orderId:'',synthetic:false,panelSpeech:false};
+  const native=createNativeApprovals(f.env,{session:'1'.repeat(64),valid:()=>true,notify:event=>browser.push(event)});
+  const connection=liveTurns(provider,{control:event=>browser.push(event),audio(){},sendProvider:event=>upstream.push(event),fail:assert.fail,
+    native:{propose:text=>native.propose(text,context),transcript:text=>native.transcript(text,context),hasPending:()=>native.hasPending(),presented:()=>native.presented()}});
+  t.after(()=>{connection.close();native.close();});
+  async function send(text,id){
+    if(provider==='gemini'){
+      connection.event({serverContent:{inputTranscription:{text,finished:true}}});
+      connection.event({toolCall:{functionCalls:[{id,name:'panel_auftrag',args:{text:'not trusted'}}]}});
+    }else{
+      connection.event({type:'input_audio_buffer.speech_started',item_id:id});
+      connection.event({type:'conversation.item.input_audio_transcription.completed',item_id:id,transcript:text});
+      connection.event({type:'response.function_call_arguments.done',name:'panel_auftrag',call_id:id,arguments:'{}'});
+    }
+    for(let i=0;i<30&&!browser.some(e=>e.type==='panel-command'&&e.text===text);i++)await new Promise(r=>setTimeout(r,5));
+    assert.ok(browser.some(e=>e.type==='panel-command'&&e.text===text));
+    if(provider==='gemini')connection.event({serverContent:{turnComplete:true}});
+  }
+  await send('Schreibe eine Antwort','draft-first');
+  await send('Sabine Müller','draft-next');
+  assert.ok(!browser.some(e=>e.type==='command'));
+  assert.match(JSON.stringify(upstream),/Welche Kundin/);
+  assert.equal(browser.filter(e=>e.type==='panel-command').at(-1).result.candidates[0].name,'Sabine Müller');
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM mail_deliveries').first()).n,0);
+});

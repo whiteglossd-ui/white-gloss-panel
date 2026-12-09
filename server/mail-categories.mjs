@@ -19,7 +19,7 @@ export const MAIL_CATEGORY_RULE_SQL=`CASE
  WHEN ${has(subject,['termin','appointment','kalendereinladung','einladung zum'])} OR ${has(body,['termin verschieben','termin absagen','termin bestätigen','wann wäre ein termin'])} THEN 'appointments'
  WHEN ${has(subject,['bestellung','bestellbestätigung','lieferung','versandbestätigung','lieferschein','order confirmation','shipment'])} OR ${has(files,['lieferschein'])} THEN 'suppliers'
  ELSE 'other' END`;
-export const MAIL_CATEGORY_SQL=`COALESCE((SELECT ai.category FROM mail_ai_classifications ai WHERE ai.message_id=m.id AND ai.status='DONE'),${MAIL_CATEGORY_RULE_SQL})`;
+export const MAIL_CATEGORY_SQL=`COALESCE((SELECT category FROM mail_category_overrides override WHERE override.message_id=m.id AND override.synthetic=m.synthetic),(SELECT ai.category FROM mail_ai_classifications ai WHERE ai.message_id=m.id AND ai.status='DONE'),${MAIL_CATEGORY_RULE_SQL})`;
 export const MAIL_CATEGORY_ELIGIBLE="m.direction='INBOUND' AND COALESCE(s.work_folder,m.folder) NOT IN ('Trash','Spam') AND m.folder NOT IN ('Trash','Spam')";
 export async function mailCategoryCounts(env,synthetic,accountId=null){
   const rows=(await env.DB.prepare(`SELECT ${MAIL_CATEGORY_SQL} category,COUNT(*) total,SUM(CASE WHEN s.read_at IS NULL THEN 1 ELSE 0 END) unread FROM mail_messages m LEFT JOIN mail_message_state s ON s.message_id=m.id WHERE m.synthetic=? AND (? IS NULL OR m.account_id=?) AND ${MAIL_CATEGORY_ELIGIBLE} GROUP BY category`).bind(synthetic,accountId,accountId).all()).results;
@@ -47,9 +47,9 @@ export const MAIL_SMART_TABS=Object.freeze([
   {id:'action',label:'Aktion nötig'}, {id:'customers',label:'Kunden'},
   {id:'finance',label:'Rechnungen & Qonto'}, {id:'other',label:'Sonstiges / Werbung'}
 ]);
-const marketing=`(EXISTS(SELECT 1 FROM mail_list_metadata list WHERE list.message_id=m.id)
+const marketing=`(NOT EXISTS(SELECT 1 FROM mail_category_overrides c WHERE c.message_id=m.id AND c.synthetic=m.synthetic) AND (EXISTS(SELECT 1 FROM mail_list_metadata list WHERE list.message_id=m.id)
   OR ${has(subject,['newsletter','sonderangebot','black friday','werbung:','produktvorstellung'])}
-  OR ${has(body,['vom newsletter abmelden','unsubscribe from this list'])})`;
+  OR ${has(body,['vom newsletter abmelden','unsubscribe from this list'])}))`;
 const actionState=`COALESCE(s.work_folder,m.folder)='INBOX' AND ${MAIL_UNANSWERED_SQL}`;
 export const MAIL_SMART_SQL=`CASE
   WHEN ${marketing} THEN 'other'

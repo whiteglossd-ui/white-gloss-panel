@@ -42,3 +42,13 @@ test('authority deadline extraction rejects ambiguous, invalid, relative and non
   for(const body of ['Finanzamt\nBis spätestens 31.2.2027','Finanzamt\nBis spätestens 7.1.2027, zahlbar bis 8.1.2027',
     'Rechnung\nBis spätestens 7.1.2027','Finanzamt\nInnerhalb von zwei Wochen'])assert.equal(authorityDeadline(body),null);
 });
+
+test('live verification requires the expected commit and refuses an unprotected Mira endpoint',async()=>{
+  const {verifyLive}=await import('../scripts/verify-live.mjs'),commit='0'.repeat(40);
+  const responses=async({pathname})=>pathname==='/healthz'?new Response('ok',{headers:{'x-panel-commit':commit}}):
+    pathname==='/auth/login'?new Response('White Gloss',{headers:{'content-type':'text/html'}}):
+    Response.json({error:'not authenticated'},{status:401});
+  assert.equal((await verifyLive(commit,{fetchImpl:responses})).mira,3);
+  await assert.rejects(verifyLive('1'.repeat(40),{fetchImpl:responses}),/Commitheader/);
+  await assert.rejects(verifyLive(commit,{fetchImpl:url=>url.pathname==='/api/ki-assistent'?Response.json({ok:true}):responses(url)}),/ungeschützt/);
+});

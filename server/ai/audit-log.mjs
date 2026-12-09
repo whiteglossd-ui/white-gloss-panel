@@ -38,12 +38,22 @@ export async function miraAuditList(env,synthetic,session=null){
        WHEN a.tool='mail.message.organize' THEN EXISTS(
         SELECT 1 FROM mail_message_state s WHERE s.message_id=a.target AND s.updated_at=json_extract(a.after_state,'$.updated_at'))
        WHEN a.tool='task.setDone' THEN EXISTS(SELECT 1 FROM mail_tasks t WHERE t.id=a.target AND t.synthetic=a.synthetic AND t.updated_at=json_extract(a.after_state,'$.updated_at'))
+       WHEN a.tool='task.draft.save' THEN EXISTS(SELECT 1 FROM mail_tasks t WHERE t.id=a.target AND t.synthetic=a.synthetic AND t.updated_at=json_extract(a.after_state,'$.updated_at') AND t.reminder_claim IS NULL AND t.reminded_at IS NULL)
+       WHEN a.tool='mail.reply.draft' THEN EXISTS(SELECT 1 FROM mail_drafts d WHERE d.id=a.target AND d.synthetic=a.synthetic AND d.updated_at=json_extract(a.after_state,'$.updated_at')) AND NOT EXISTS(SELECT 1 FROM mail_draft_send_claims c WHERE c.draft_id=a.target)
+       WHEN a.tool='mail.category.correct' THEN EXISTS(SELECT 1 FROM mail_category_overrides c WHERE c.message_id=a.target AND c.synthetic=a.synthetic AND c.updated_at=json_extract(a.after_state,'$.updated_at'))
+       WHEN a.tool='supplier.draft.prepare' THEN EXISTS(SELECT 1 FROM qonto_supplier_drafts d WHERE d.document_id=a.target AND d.prepared_at=json_extract(a.after_state,'$.updated_at') AND d.draft=json_extract(a.after_state,'$.draft'))
+         AND NOT EXISTS(SELECT 1 FROM qonto_supplier_intake q JOIN accounting_documents s ON s.id=q.document_id JOIN accounting_documents t ON t.sha256=s.sha256 WHERE t.id=a.target)
+       WHEN a.tool='invoice.reminder.draft' THEN EXISTS(SELECT 1 FROM invoice_reminder_drafts d WHERE d.invoice_id||':'||d.kind=a.target AND d.prepared_at=json_extract(a.after_state,'$.updated_at'))
+         AND NOT EXISTS(SELECT 1 FROM jobs j WHERE j.order_id=json_extract(a.after_state,'$.orderId') AND j.kind='invoice-'||json_extract(a.after_state,'$.kind'))
+       WHEN a.tool='whatsapp.reply.draft' THEN EXISTS(SELECT 1 FROM whatsapp_reply_drafts d WHERE d.id=a.target AND d.synthetic=a.synthetic AND d.updated_at=json_extract(a.after_state,'$.updated_at'))
+         AND NOT EXISTS(SELECT 1 FROM whatsapp_outgoing WHERE request_id=a.target)
+       WHEN a.tool='website.page.draft' THEN EXISTS(SELECT 1 FROM website_pages p WHERE p.id=a.target AND p.version=json_extract(a.after_state,'$.version') AND p.status IN ('draft','active'))
        ELSE 0 END) THEN 1 ELSE 0 END AS reversible
     FROM mira_object_actions a WHERE a.synthetic=? ORDER BY a.created_at DESC LIMIT 50`).bind(Number(synthetic)).all()).results;
   const approvals=(await env.DB.prepare(`SELECT id,tool,datetime(expires_at/1000-300,'unixepoch') as createdAt,
     CASE WHEN state='pending' AND canceled_at IS NULL AND expires_at>? THEN 1 ELSE 0 END AS reversible,
     CASE WHEN state='done' THEN 1 ELSE 0 END AS irreversible, canceled_at AS undoneAt, state
-    FROM mira_approvals WHERE synthetic=? AND ((state='done' AND tool!='invoice.followup.prepare') OR (session_hash=? AND state='pending' AND (canceled_at IS NOT NULL OR expires_at>?)))
+    FROM mira_approvals WHERE synthetic=? AND ((state='done' AND tool NOT IN ('invoice.followup.prepare','order.offer.draft')) OR (session_hash=? AND state='pending' AND (canceled_at IS NOT NULL OR expires_at>?)))
     ORDER BY expires_at DESC LIMIT 50`).bind(Date.now(),Number(synthetic),session,Date.now()).all()).results;
   return {actions:[...results,...objects,...approvals].sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt)).slice(0,50)
     .map(row=>({...row,reversible:row.reversible===1}))};
@@ -54,7 +64,8 @@ export async function undoMiraAction(env,id,synthetic,session=null){
 
   const entry=await env.DB.prepare('SELECT * FROM mira_object_actions WHERE id=? AND synthetic=?').bind(id,Number(synthetic)).first();
   if(!entry){
-    const orderEntry=await env.DB.prepare("SELECT * FROM mira_action_log WHERE id=? AND synthetic=? AND tool IN ('order.setStatus','workshop.protocol.update','invoice.followup.prepare')").bind(id,Number(synthetic)).first();
+    const orderEntry=await env.DB.prepare("SELECT * FROM mira_action_log WHERE id=? AND synthetic=? AND tool IN ('order.setStatus','workshop.protocol.update','invoice.followup.prepare','order.offer.draft')").bind(id,Number(synthetic)).first();
+    if(orderEntry?.tool==='order.offer.draft')return (await import('./business-writes.mjs')).undoMiraOfferDraft(env,orderEntry,synthetic);
     if(orderEntry?.tool==='invoice.followup.prepare')return (await import('./invoice-followups.mjs')).undoMiraFollowup(env,orderEntry,synthetic);
     if(orderEntry?.tool==='workshop.protocol.update')return (await import('./workshop-update.mjs')).undoMiraWorkshopUpdate(env,orderEntry,synthetic);
     if(orderEntry)return (await import('./order-status.mjs')).undoMiraOrderStatus(env,orderEntry,synthetic);
@@ -68,6 +79,10 @@ export async function undoMiraAction(env,id,synthetic,session=null){
   if(entry.tool==='cloud.file.organize')return (await import('../cloud.mjs')).undoMiraCloudFile(env,entry);
   if(entry.tool==='task.setDone')return (await import('../mailbox-center.mjs')).undoMiraTaskState(env,entry);
   if(entry.tool==='mail.message.organize')return (await import('../mailbox-center.mjs')).undoMiraMailFolder(env,entry);
+  if(entry.tool==='website.page.draft')return (await import('../../src/website-catalog.mjs')).restoreMiraPageDraft(env,entry);
+  const drafts=await import('./draft-actions.mjs');
+  const draft=await drafts.undoDraftAction(env,entry)??await drafts.undoGeneratedDraft(env,entry);
+  if(draft)return draft;
   need(false,'Diese Aktion kann nicht rückgängig gemacht werden.',409);
 }
 

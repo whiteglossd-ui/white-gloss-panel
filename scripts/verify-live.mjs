@@ -1,8 +1,34 @@
-import {writeFileSync,mkdirSync} from 'node:fs';
-let raw='';for await(const c of process.stdin)raw+=c;const config=JSON.parse(raw);raw='';
-const checks=[];const root=config.url;
-async function request(path,data,authorized=true){const r=await fetch(root+'/api/'+path,{method:data===undefined?'GET':'POST',headers:{...(authorized?{'OAI-Sites-Authorization':config.token}:{}),Origin:root,...(data!==undefined?{'Content-Type':'application/json'}:{})},body:data===undefined?undefined:JSON.stringify(data),redirect:'manual'});const text=await r.text();let value;try{value=JSON.parse(text);}catch{value={};}return {status:r.status,value};}
-function check(name,ok,detail=''){checks.push({name,passed:!!ok,detail});if(!ok)throw Error(name+': '+detail);}
-try{const anon=await request('state',undefined,false);check('Private ingress blocks anonymous API',anon.status!==200,'HTTP '+anon.status);const initial=await request('state');check('Authorized owner can load durable state',initial.status===200,initial.value.error??('HTTP '+initial.status));check('No live orders imported',initial.value.orders.filter(o=>!o.synthetic).length===0);const create=await request('create',{source:{name:'Speicherprüfung',vehicle:'Synthetisches Testfahrzeug',package:'Testleistung',amountCents:12300},synthetic:true});check('Synthetic test order created',create.status===200,'HTTP '+create.status);let o=create.value;check('Synthetic record uses TEST number',o.wg?.startsWith('TEST-'));const price=await request('action',{id:o.id,version:o.version,action:'price',input:{services:'Synthetische Testleistung',condition:'Ausschließlich synthetische Daten',totalCents:12300,pickupCents:0}});check('Assessment persists',price.status===200,'HTTP '+price.status);o=price.value;const stale=await request('action',{id:o.id,version:1,action:'price',input:{services:'stale',totalCents:999}});check('Stale view rejected',stale.status===409);const note=await request('action',{id:o.id,version:o.version,action:'note',input:{kind:'Prüfung',note:'Synthetischer Test: keine Kundenaktion, kein Versand, keine Rechnung.'}});check('Customer care note persists',note.status===200);o=note.value;const state=await request('state');const stored=state.value.orders.find(x=>x.id===o.id);check('Independent HTTP read retains saved data',stored?.assessment.totalCents===12300&&stored.notes.length===1);const accepted=await request('action',{id:o.id,version:o.version,action:'accept',input:{}});check('Operator acceptance rejected',accepted.status===403);const live=await request('create',{source:{name:'Must not be saved',vehicle:'Must not be saved'}});check('Live order blocked without numbering audit',live.status===409);const audit=await request('audit');check('Audit entries stored with state changes',audit.value.filter(a=>a.order_id===o.id).length===3);const blocked=await request('action',{id:o.id,version:o.version,action:'invoice',input:{}});check('Real invoice remains blocked',blocked.status===409);const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6ypcAAAAASUVORK5CYII=','base64');const up=await fetch(root+'/api/upload/'+o.id,{method:'POST',headers:{'OAI-Sites-Authorization':config.token,Origin:root,'Content-Type':'image/png'},body:png});const img=await up.json();check('Private R2 photo storage works',up.status===200,img.error??'');const read=await fetch(root+'/api/asset/'+img.id,{headers:{'OAI-Sites-Authorization':config.token},redirect:'manual'});check('Owner can read protected uploaded photo',read.status===200&&(await read.arrayBuffer()).byteLength===png.length);const secret=await fetch(root+'/api/asset/'+img.id,{redirect:'manual'});check('Anonymous photo read blocked',secret.status!==200);}
-catch(e){checks.push({name:'Verification stopped',passed:false,detail:e.message});}
-const receipt={url:root,checkedAt:new Date().toISOString(),checks,passed:checks.every(x=>x.passed)};mkdirSync('test-results',{recursive:true});writeFileSync('test-results/live.json',JSON.stringify(receipt,null,2));console.log(JSON.stringify(receipt));config.token='';process.exit(receipt.passed?0:1);
+import {readFile} from 'node:fs/promises';
+import {pathToFileURL} from 'node:url';
+
+const origin='https://panel.white-gloss.de';
+const assets=['app.js','mailbox.js','assistant.js','unified-inbox.js','order-communication.js','chat-ui.js',
+  'customer-auth.js','kunde.js','kunde.css','chat.css','communication.css','style.css','enterprise.css','surface.css'];
+const protectedRoutes=['/api/ki-assistent','/api/ki-assistent/actions','/api/ki-assistent/tools'];
+const requireCondition=(ok,message)=>{if(!ok)throw Error(message);};
+
+export async function verifyLive(commit,{fetchImpl=fetch,assetDirectory=null,readAsset=readFile}={}){
+  requireCondition(/^[a-f0-9]{40}$/.test(commit??''),'Vollständiger Release-Commit fehlt.');
+  const get=path=>fetchImpl(new URL(path,origin),{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000)});
+  const version='?release='+commit;
+  const health=await get('/healthz'+version);
+  requireCondition(health.status===200&&(await health.text()).trim()==='ok'&&health.headers.get('x-panel-commit')===commit,
+    'Öffentliche Panel-Gesundheitsprüfung oder Commitheader fehlgeschlagen.');
+  const login=await get('/auth/login');
+  requireCondition(login.status===200&&/text\/html/i.test(login.headers.get('content-type')||'')&&(await login.text()).includes('White Gloss'),
+    'Panel-Anmeldung nicht erreichbar.');
+  await Promise.all(protectedRoutes.map(async path=>{
+    const response=await get(path+version);
+    requireCondition(response.status===401&&/application\/json/i.test(response.headers.get('content-type')||''),'Mira-Endpunkt nicht erreichbar oder ungeschützt: '+path);
+  }));
+  if(assetDirectory)await Promise.all(assets.map(async name=>{
+    const [remote,local]=await Promise.all([get('/'+name+version),readAsset(assetDirectory+'/'+name)]);
+    requireCondition(remote.status===200&&Buffer.from(await remote.arrayBuffer()).equals(local),'Öffentliche Paneldatei stimmt nicht überein: '+name);
+  }));
+  return {commit,health:true,login:true,mira:protectedRoutes.length,assets:assetDirectory?assets.length:0};
+}
+
+if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
+  try{const result=await verifyLive(process.argv[2],{assetDirectory:process.argv[3]??null});console.log(JSON.stringify(result));}
+  catch(error){console.error(error.message);process.exitCode=1;}
+}

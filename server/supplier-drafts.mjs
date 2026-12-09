@@ -1,4 +1,5 @@
-import {createHash} from 'node:crypto';
+import {miraObjectSchema,miraObjectLog} from './ai/object-audit.mjs';
+import {createHash,randomUUID} from 'node:crypto';
 import {ACCOUNTING_DOCUMENT_VISIBLE,validDay} from './accounting.mjs';
 import {permitsReceiptAutomation} from './mailbox-policy.mjs';
 
@@ -16,6 +17,7 @@ export function supplierDraftIdentity(partner,invoiceNumber){
   return createHash('sha256').update(JSON.stringify([canonical(partner),canonical(invoiceNumber)])).digest('hex');
 }
 export async function supplierDraftSchema(env){
+  await miraObjectSchema(env);
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS qonto_supplier_drafts(
     document_id TEXT PRIMARY KEY REFERENCES accounting_documents(id),semantic_key TEXT NOT NULL UNIQUE,
     draft TEXT NOT NULL,prepared_at TEXT NOT NULL)`).run();
@@ -26,6 +28,7 @@ export async function prepareSupplierDrafts(env,{limit=20}={}){
     WHERE d.synthetic=0 AND d.mime='application/pdf' AND r.status='READY' AND ${ACCOUNTING_DOCUMENT_VISIBLE} AND ${permitsReceiptAutomation}
     AND json_extract(r.result_json,'$.kind')='invoice' AND json_extract(r.result_json,'$.iban') IS NOT NULL
     AND NOT EXISTS(SELECT 1 FROM qonto_supplier_drafts p WHERE p.document_id=d.id)
+    AND NOT EXISTS(SELECT 1 FROM mira_dismissed_drafts m WHERE m.kind='supplier.document.dismissed' AND m.target=d.id)
     AND NOT EXISTS(SELECT 1 FROM accounting_bank_attachment_jobs j JOIN accounting_documents x ON x.id=j.document_id WHERE x.synthetic=0 AND x.sha256=d.sha256)
     AND NOT EXISTS(SELECT 1 FROM accounting_bank_classifications c JOIN accounting_documents x ON x.id=c.document_id
       JOIN accounting_bank_revisions b ON b.revision_id=c.bank_revision_id
@@ -43,9 +46,13 @@ export async function prepareSupplierDrafts(env,{limit=20}={}){
     const draft={supplier:r.partner,invoiceNumber:r.invoiceNumber,iban,amountMinor:r.amountMinor,dueDate:r.dueDate,
       reference:typeof r.reference==='string'&&r.reference.trim()?r.reference.trim().slice(0,140):r.invoiceNumber,currency:'EUR'};
     const id=supplierDraftIdentity(draft.supplier,draft.invoiceNumber);
-    const result=await env.DB.prepare(`INSERT OR IGNORE INTO qonto_supplier_drafts SELECT ?,?,?,? WHERE EXISTS(
-      SELECT 1 FROM accounting_documents d WHERE d.id=? AND d.synthetic=0 AND ${ACCOUNTING_DOCUMENT_VISIBLE} AND ${permitsReceiptAutomation})`)
-      .bind(row.id,id,JSON.stringify(draft),new Date().toISOString(),row.id).run();
+    const at=new Date().toISOString(),tool='supplier.draft.prepare';
+    const [result]=await env.DB.batch([
+      env.DB.prepare(`INSERT OR IGNORE INTO qonto_supplier_drafts SELECT ?,?,?,? WHERE EXISTS(
+        SELECT 1 FROM accounting_documents d WHERE d.id=? AND d.synthetic=0 AND ${ACCOUNTING_DOCUMENT_VISIBLE} AND ${permitsReceiptAutomation})
+        AND NOT EXISTS(SELECT 1 FROM mira_dismissed_drafts WHERE kind=? AND target=?)`).bind(row.id,id,JSON.stringify(draft),at,row.id,tool,id),
+      miraObjectLog(env,tool,row.id,0,{requestId:randomUUID()},null,{updated_at:at,semantic:id,draft:JSON.stringify(draft)},at)
+    ]);
     prepared+=result.meta.changes;
   }
   return {prepared};

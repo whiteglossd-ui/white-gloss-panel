@@ -62,4 +62,10 @@ test('bank-driven intake searches eligible mail, WhatsApp and Cloud without uplo
   assert.equal((await prepareSupplierDrafts(env)).prepared,0);
   assert.equal((await env.DB.prepare('SELECT COUNT(*) n FROM qonto_supplier_intake').first()).n,0,'draft generation never queues a provider submission');
   assert.equal(JSON.parse(db.sql.prepare('SELECT draft FROM qonto_supplier_drafts').get().draft).reference,'Referenz 4711');
+  const {undoMiraAction}=await import('../server/ai/audit-log.mjs');
+  const log=db.sql.prepare("SELECT id FROM mira_object_actions WHERE tool='supplier.draft.prepare'").get();
+  assert.equal((await undoMiraAction(env,log.id,false)).ok,true);
+  assert.equal((await prepareSupplierDrafts(env)).prepared,0,'a dismissed draft is not silently recreated');
+  assert.equal(db.sql.prepare('SELECT COUNT(*) n FROM qonto_supplier_drafts').get().n,0);
+
 });

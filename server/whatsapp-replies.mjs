@@ -1,3 +1,4 @@
+import {miraObjectSchema} from './ai/object-audit.mjs';
 // Manual replies only: signed customer evidence, a bounded service window and a durable send reservation.
 import {createHash,createHmac} from 'node:crypto';
 import {stageReplyUpload} from './whatsapp-uploads.mjs';
@@ -37,7 +38,9 @@ export async function saveReopenTemplate(env,input){
 const templateBody=template=>template.preview||`Vorlage „${template.name}“`;
 
 export async function whatsappReplySchema(env){
+  await miraObjectSchema(env);
   const tables=[
+    'CREATE TABLE IF NOT EXISTS whatsapp_reply_drafts(id TEXT PRIMARY KEY,synthetic INTEGER NOT NULL,conversation_key TEXT NOT NULL,body TEXT NOT NULL,updated_at TEXT NOT NULL)',
     `CREATE TABLE IF NOT EXISTS whatsapp_outgoing(
       request_id TEXT PRIMARY KEY,request_hash TEXT NOT NULL,conversation_key TEXT NOT NULL,
       source_message_id TEXT NOT NULL REFERENCES whatsapp_messages(id),phone_number_id TEXT NOT NULL,
@@ -174,8 +177,10 @@ async function deliver(env,input,synthetic,loadCredentials,kind){
     const uploaded=kind.file?await stageReplyUpload(env,config,kind.file):null;
     const reserve=env.DB.prepare(`INSERT INTO whatsapp_outgoing(request_id,request_hash,conversation_key,source_message_id,phone_number_id,recipient_phone,body,created_at,send_state)
       SELECT ?,?,?,?,?,?,?,?,'pending' WHERE EXISTS(SELECT 1 FROM whatsapp_settings WHERE id=1 AND ${configMatch})
+      AND (NOT EXISTS(SELECT 1 FROM mira_object_actions a WHERE a.id=? AND a.tool='whatsapp.reply.draft')
+        OR EXISTS(SELECT 1 FROM whatsapp_reply_drafts WHERE id=? AND conversation_key=? AND synthetic=0))
       AND NOT EXISTS(SELECT 1 FROM whatsapp_outgoing WHERE phone_number_id=? AND recipient_phone=? AND send_state IN ('pending','uncertain')) ON CONFLICT(request_id) DO NOTHING`)
-      .bind(input.requestId,requestHash,input.conversationKey,input.sourceMessageId,row.phone_number_id,context.recipient,prepared.body,now,...configValues(row),row.phone_number_id,context.recipient);
+      .bind(input.requestId,requestHash,input.conversationKey,input.sourceMessageId,row.phone_number_id,context.recipient,prepared.body,now,...configValues(row),input.requestId,input.requestId,input.conversationKey,row.phone_number_id,context.recipient);
     let reserved;
     if(uploaded){
       try{

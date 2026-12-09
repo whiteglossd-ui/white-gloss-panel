@@ -94,6 +94,10 @@ export async function previewMiraNativeAction(env,transcript,orderId,synthetic){
 }
 
 export async function previewMiraApproval(env,command,orderId,synthetic){
+  const business=await (await import('./business-writes.mjs')).previewMiraBusinessWrite(env,command,orderId,synthetic);
+  if(business)return business;
+  const draft=await (await import('./draft-actions.mjs')).previewDraftAction(env,command,synthetic);
+  if(draft)return draft;
   const supplement=await previewMiraSupplement(env,command,orderId,synthetic);
   if(supplement)return {...supplement,tool:'invoice.supplement.issue'};
   const answer=/^Kanzlei beantworten: ([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}),\s*(.{1,1800})$/iu.exec(command);

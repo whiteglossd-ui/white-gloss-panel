@@ -44,6 +44,15 @@ for(const width of [390,1440])test('Mira hears, speaks and yields the floor at '
   });
   ws.send(Buffer.alloc(96000));await status.filter({hasText:'Mira spricht'}).waitFor();
   ws.send(JSON.stringify({type:'interrupted'}));await status.filter({hasText:'Ich höre zu'}).waitFor();
+  ws.send(JSON.stringify({type:'panel-command',text:'Wie geht es mit der Anfrage weiter?',result:{plan:{action:'crm_answer',
+    reply:'Prüfe zuerst die Anfrage.',question:''},candidates:[],notice:''}}));
+  await status.filter({hasText:'Prüfe zuerst die Anfrage.'}).waitFor();
+  assert.equal(await page.evaluate(()=>window.miraTestTrack.readyState),'live');
+  const sentBefore=pcmFrames;
+  await new Promise((resolve,reject)=>{
+    const limit=Date.now()+6000;
+    const poll=()=>pcmFrames>sentBefore?resolve():Date.now()>limit?reject(Error('Panelaktion hat die native Sitzung beendet.')):setTimeout(poll,40);poll();
+  });
   await talk.click();await status.filter({hasText:'Gespräch beendet'}).waitFor();
   assert.equal(await page.evaluate(()=>window.miraTestTrack.readyState),'ended');
   assert.equal(await talk.getAttribute('aria-pressed'),'false');
@@ -144,5 +153,25 @@ test('Mira calendar proposal reserves a slot only after clicking the displayed a
   await confirm.click();
   await dialog.getByText('Termin im Panel gespeichert. Es wurde keine Nachricht versendet.',{exact:true}).waitFor();
   assert.equal((await env.DB.prepare('SELECT start FROM appointments WHERE order_id=?').bind(order.id).first()).start,'2090-10-17T09:00:00.000Z');
+  assert.deepEqual(errors,[]);
+});
+
+test('Mira stores and undoes an approved task draft from the panel',async t=>{
+  const {page,env,origin,errors}=await browserFixture(t,{viewport:{width:390,height:850}});
+  await page.goto(origin+'/');
+  await page.getByRole('button',{name:'Mira-Chat öffnen',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'Mira'});
+  await dialog.getByLabel('Was soll Mira für dich tun?').fill('Aufgabenentwurf: Frist aus Browser-Test prüfen');
+  await dialog.getByRole('button',{name:'An Mira',exact:true}).click();
+  const approve=dialog.getByRole('button',{name:'Aufgabenentwurf speichern',exact:true});
+  await approve.waitFor();
+  const stored=()=>env.DB.prepare("SELECT id FROM mail_tasks WHERE title='Frist aus Browser-Test prüfen'").first();
+  assert.equal(await stored(),null);
+  await approve.click();
+  await dialog.getByText('Aufgabe gespeichert.',{exact:false}).waitFor();
+  assert.ok(await stored());
+  await dialog.getByRole('button',{name:'Rückgängig',exact:true}).click();
+  await dialog.getByText('Aktion rückgängig gemacht.',{exact:true}).waitFor();
+  assert.equal(await stored(),null);
   assert.deepEqual(errors,[]);
 });

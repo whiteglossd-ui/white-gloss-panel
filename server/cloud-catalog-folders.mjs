@@ -11,6 +11,7 @@ export const SYSTEM_FOLDERS = [
 ];
 export const autoFolderOf = doc => {
   const category = doc.category || '';
+  if(category==='Behördenpost')return 'behoerdenpost';
   if (doc.source === 'order' && doc.kind === 'Auftragsbestätigung') return 'auftragsbestaetigungen';
   if (doc.source === 'order' && doc.kind === 'Annahmeprotokoll') return 'annahmeprotokolle';
   if (doc.source === 'order' && doc.kind === 'Rückgabeprotokoll') return 'rueckgabeprotokolle';

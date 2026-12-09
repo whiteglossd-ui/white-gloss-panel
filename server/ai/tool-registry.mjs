@@ -177,6 +177,38 @@ tools.set('customer.notice.send',defineTool({risk:TOOL_RISK.confirmation,synthet
   validate:value=>validateSchema(customerNotice,value),
   async run(env,input){return (await import('./customer-notices.mjs')).executeMiraCustomerNotice(env,input);}
 }));
+const businessOrder={requestId:{type:'string',pattern:uuid.source},orderId:{type:'string',pattern:uuid.source},version:{type:'integer',minimum:1}};
+const fieldValue={field:{type:'string',minLength:1,maxLength:30},value:{type:'string',minLength:1,maxLength:1600}};
+const recordCreate={properties:{requestId:{type:'string',pattern:uuid.source},value:{type:'string',minLength:2,maxLength:180}},required:['requestId','value']};
+const businessSchemas={
+  'customer.record.create':recordCreate,
+  'order.record.create':recordCreate,
+  'order.offer.create':{properties:businessOrder,required:Object.keys(businessOrder)},
+  'customer.record.update':{properties:{...businessOrder,...fieldValue,customerId:{type:'string',pattern:uuid.source},customerVersion:{type:'integer',minimum:1}},
+    required:[...Object.keys(businessOrder),'field','value','customerId','customerVersion']},
+  'order.record.update':{properties:{...businessOrder,...fieldValue},required:[...Object.keys(businessOrder),'field','value']},
+  'order.offer.draft':{properties:{...businessOrder,value:{type:'string',minLength:3,maxLength:500},amountCents:{type:'integer',minimum:1}},
+    required:[...Object.keys(businessOrder),'value','amountCents']},
+  'website.page.draft':{properties:{requestId:{type:'string',pattern:uuid.source},slug:{type:'string',pattern:'^[a-z0-9-]{2,120}$'},
+    version:{type:'integer',minimum:1},...fieldValue},required:['requestId','slug','version','field','value']}
+};
+for(const [tool,schema] of Object.entries(businessSchemas))tools.set(tool,defineTool({risk:TOOL_RISK.confirmation,synthetic:!['website.page.draft','order.offer.create'].includes(tool),
+  validate:input=>validateSchema(schema,input),async run(env,input,synthetic){return (await import('./business-writes.mjs')).executeMiraBusinessWrite(env,tool,input,synthetic);}
+}));
+const draftId={type:'string',pattern:uuid.source},digestValue={type:'string',pattern:'^[a-f0-9]{64}$'};
+const draftSchemas={
+  'task.draft.save':{properties:{requestId:draftId,id:draftId,expectedHash:digestValue,title:{type:'string',minLength:1,maxLength:200},
+    due:{type:'string',pattern:'^(?:[0-9]{4}-[0-9]{2}-[0-9]{2})?$'}},required:['requestId','title']},
+  'whatsapp.reply.draft':{properties:{requestId:draftId,messageId:draftId,body:{type:'string',minLength:1,maxLength:1600},
+    conversationKey:{type:'string',pattern:'^[0-9+]{6,30}$'}},required:['requestId','messageId','body','conversationKey']},
+  'mail.reply.draft':{properties:{requestId:draftId,messageId:draftId,body:{type:'string',minLength:1,maxLength:1600},targetHash:digestValue},
+    required:['requestId','messageId','body','targetHash']},
+  'mail.category.correct':{properties:{requestId:draftId,messageId:draftId,category:{type:'string',minLength:1,maxLength:20},expectedHash:digestValue},
+    required:['requestId','messageId','category','expectedHash']}
+};
+for(const [tool,schema] of Object.entries(draftSchemas))tools.set(tool,defineTool({risk:TOOL_RISK.confirmation,synthetic:true,
+  validate:input=>validateSchema(schema,input),async run(env,input,synthetic){return (await import('./draft-actions.mjs')).runDraftAction(env,tool,input,synthetic);}
+}));
 tools.set('invoice.supplement.issue',defineTool({
   risk:TOOL_RISK.confirmation,synthetic:false,
   validate(input){

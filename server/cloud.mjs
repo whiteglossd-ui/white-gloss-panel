@@ -28,8 +28,9 @@ const system = new Map(SYSTEM_FOLDERS.map(folder => [folder.id, folder]));
 const invoice = "(d.kind='Rechnung' OR COALESCE(a.category,'')='Rechnung')";
 // Which catalog documents appear automatically in which fixed area.
 const AUTO = {
+  behoerdenpost:"a.category='Behördenpost' AND a.status='assigned'",
   rechnungen:invoice,
-  belege:`(d.source='accounting' OR d.kind='Zahlungsbeleg' OR COALESCE(a.category,'') IN ('Quittung','Zahlungsbeleg')) AND NOT ${invoice}`,
+  belege:`(d.source='accounting' OR d.kind='Zahlungsbeleg' OR COALESCE(a.category,'') IN ('Quittung','Zahlungsbeleg')) AND COALESCE(a.category,'')!='Behördenpost' AND NOT ${invoice}`,
   fotos:"d.kind='Foto' AND d.source IN ('order','business')",
   auftragsbestaetigungen:"d.source='order' AND d.kind='Auftragsbestätigung'",
   annahmeprotokolle:"d.source='order' AND d.kind='Annahmeprotokoll'",
@@ -592,7 +593,8 @@ export async function cloudBackground(env, at = Date.now()) {
   for (const doc of eligible) {
     if (indexed >= 10) break;
     // Photos: only receipts and invoices (Belege/Rechnungen). Car photos have no text worth reading.
-    const image = OCR_TYPES.has(doc.mime) && ['belege', 'rechnungen'].includes(autoFolderOf(doc));
+    const image = OCR_TYPES.has(doc.mime) && (['belege', 'rechnungen'].includes(autoFolderOf(doc)) ||
+      ['mail','whatsapp','accounting'].includes(doc.source));
     if ((doc.mime !== 'application/pdf' && !image) || !doc.storageKey || !doc.sha256) continue;
     // Unreadable files get three tries per version, then stay name-only and stop blocking the queue.
     if (doc.indexed_sha === doc.sha256 && (doc.indexed_status !== 'failed' || doc.indexed_attempts >= 3)) continue;

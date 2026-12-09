@@ -1,3 +1,4 @@
+import {classifyIndexedAuthority} from './ai/authority-intake.mjs';
 import {randomUUID} from 'node:crypto';
 import {need} from '../src/domain.mjs';
 import {assistantCredentials,completeAssistant} from './assistant.mjs';
@@ -5,7 +6,7 @@ import {visible} from './mcp-visibility.mjs';
 import {DOCUMENT_CATALOG_SQL,catalogOriginal} from './document-library.mjs';
 import {RECEIPT_CATEGORIES,importRecognizedReceipt} from './receipt-intake.mjs';
 
-const categories=['Rechnung','Quittung','Zahlungsbeleg','Angebot','Auftragsbestätigung','Protokoll','Lieferschein','Vertrag','Korrespondenz','Foto','Audio','Video','Buchhaltungsexport','Sonstiges'];
+const categories=['Rechnung','Quittung','Zahlungsbeleg','Angebot','Auftragsbestätigung','Protokoll','Lieferschein','Vertrag','Korrespondenz','Behördenpost','Foto','Audio','Video','Buchhaltungsexport','Sonstiges'];
 const knownKinds={
   Angebot:'Angebot',Rechnung:'Rechnung',Auftragsbestätigung:'Auftragsbestätigung',Quittung:'Quittung',
   Zahlungsbeleg:'Zahlungsbeleg',Protokoll:'Protokoll',Annahmeprotokoll:'Protokoll',Rückgabeprotokoll:'Protokoll',
@@ -116,7 +117,7 @@ function modelClassification(answer,allowWg,refs){
   need(typeof raw==='string'&&raw.length<=5000,'Ungültige KI-Antwort.',502);
   const value=JSON.parse(raw);
   need(categories.includes(value?.category)&&Number.isFinite(value.confidence)&&value.confidence>=0&&value.confidence<=1&&typeof value.uncertain==='boolean'&&(value.wg===null||typeof value.wg==='string'&&/^WG-\d{6,12}$/i.test(value.wg)),'Ungültige Dokumentzuordnung.',502);
-  const confident=!value.uncertain&&value.confidence>=0.90&&value.category!=='Sonstiges';
+  const confident=!value.uncertain&&value.confidence>=0.90&&!['Sonstiges','Behördenpost'].includes(value.category);
   const wg=value.wg?.toUpperCase()??null;
   const referenceConflict=refs.length>1||Boolean(wg&&refs.length===1&&wg!==refs[0]);
   return {category:confident?value.category:'',status:confident&&!referenceConflict?'assigned':'review',
@@ -239,6 +240,7 @@ export async function organizePendingDocuments(env,{limit=4}={}){
   const grant=await policy(env);
   if(!grant.enabled||env.WHATSAPP_REVIEW_MODE==='true')return {skipped:true};
   const stats=await seedDocuments(env);
+  await classifyIndexedAuthority(env,grant);
   let processed=0;
   if(providerState(grant)==='ready'){
     // Final lease expiry is recoverable even after the last allowed attempt.

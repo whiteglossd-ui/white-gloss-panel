@@ -26,6 +26,7 @@ export async function voiceAccess(env,incoming){
 }
 
 export function relayVoice(client,upstream,provider,setup,valid,lookup=null,approvalAccess=null){
+  const acknowledged=new Set();
   let context={orderId:'',synthetic:false,panelSpeech:false};
   let closed=false,ready=false,checking=false,deadline,expiry,authorization;
   const close=()=>{
@@ -85,8 +86,21 @@ export function relayVoice(client,upstream,provider,setup,valid,lookup=null,appr
         }else if(message?.type==='approval-click'&&native){
           if(Object.keys(message).length!==2||typeof message.id!=='string'){close();return;}
           void native.click(message.id,{...context}).then(result=>{
-            if(result)send(client,JSON.stringify({type:'approval-result',text:result.reply}));
+            if(result){send(client,JSON.stringify({type:'approval-result',text:result.reply}));turns.panelSpeech(result.reply);}
           }).catch(close);
+        }else if(message?.type==='read-confirmation'&&approvalAccess){
+          if(Object.keys(message).length!==2||typeof message.id!=='string'||!/^[a-f0-9-]{36}$/.test(message.id)||acknowledged.size>=50)return;
+          if(acknowledged.has(message.id))return;
+          const scope=context.synthetic;
+          void (async()=>{
+            if(!await valid())return;
+            const row=await approvalAccess.env.DB.prepare(`SELECT tool FROM mira_approvals WHERE id=? AND session_hash=? AND synthetic=? AND state='done'`)
+              .bind(message.id,approvalAccess.session,Number(scope)).first();
+            if(!row||closed||context.synthetic!==scope||acknowledged.has(message.id))return;
+            acknowledged.add(message.id);
+            turns.panelSpeech(['mail.send','whatsapp.send','customer.notice.send'].includes(row.tool)?
+              'Die Nachricht wurde dem Versanddienst übergeben.':'Die freigegebene Aktion wurde ausgeführt.');
+          })().catch(close);
         }else turns.played(message);
       }catch{close();}
       return;

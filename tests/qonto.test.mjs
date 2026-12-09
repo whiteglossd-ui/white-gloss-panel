@@ -972,3 +972,22 @@ test("marking a backdated panel payment as paid in Qonto uses at least the invoi
   assert.deepEqual(qonto.calls.filter((call) => call.url.endsWith("/mark_as_paid")).at(-1).body, { paid_at: created.order.invoice.issueDate });
   assert.equal(saved.invoice.paidAt, berlinDay(paid.payments[0].at));
 });
+
+test('undo of a queued reminder draft prevents background recreation and mail',async t=>{
+  const {env,order}=await fixture(t,completedOrder(),{dunningApproved:false});
+  const qonto=providers(t);
+  const created=await qontoInvoice(env,order,newClientInput({sendMail:false}));
+  const overdue=structuredClone(created.order);
+  overdue.invoice.dueDate=addDays(berlinDay(),-8);
+  await env.DB.prepare("UPDATE orders SET data=?,version=version+1 WHERE id=?").bind(JSON.stringify(overdue),order.id).run();
+  qonto.invoices[0].due_date=overdue.invoice.dueDate;
+  await pendingInvoiceWork(env);
+  const log=await env.DB.prepare("SELECT id FROM mira_object_actions WHERE tool='invoice.reminder.draft'").first();
+  assert.ok(log);
+  const {undoMiraAction}=await import('../server/ai/audit-log.mjs');
+  assert.equal((await undoMiraAction(env,log.id,false)).ok,true);
+  await setting(env,"dunningApproved",true);
+  assert.deepEqual(await pendingInvoiceWork(env),[]);
+  assert.equal(qonto.mails.length,0);
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) n FROM invoice_reminder_drafts").first()).n,0);
+});

@@ -199,3 +199,29 @@ test('metadata mode only sends descriptive filenames and never links an invented
   assert.equal(f.get(id).category,'Vertrag');assert.equal(f.get(id).order_id,null);
   assert.equal(f.get(id).basis,'metadata');
 });
+
+test('indexed official notices route to Behördenpost with a single absolute deadline task, never to receipts',async t=>{
+  const f=await fixture(t,{configured:false});
+  const first=f.add('Steuer.pdf',Buffer.from('%PDF-1.6 Test 1'));
+  const second=f.add('Anhörung.pdf',Buffer.from('%PDF-1.6 Test 2'));
+  const invoice=f.add('Rechnung.pdf',Buffer.from('%PDF-1.6 Test 3'));
+  const addIndex=(key,body)=>{
+    const row=f.db.prepare('SELECT sha256,filename FROM accounting_documents WHERE id=?').get(key.split(':')[1]);
+    f.db.prepare("INSERT INTO cloud_catalog_text(document_key,sha256,status,at) VALUES(?,?,'done',?)").run(key,row.sha256,at);
+    f.db.prepare('INSERT INTO cloud_search(doc_key,synthetic,name,body) VALUES(?,0,?,?)').run(key,row.filename,body);
+  };
+  addIndex(first,'Finanzamt Böblingen\nSteuerbescheid\nBitte antworten bis 7. Januar 2027.');
+  addIndex(second,'Landratsamt Böblingen\nAnhörung\nInnerhalb von zwei Wochen antworten.');
+  addIndex(invoice,'Rechnung Nr. 1 an das Finanzamt\nRechnungsnummer: 1\nzahlbar bis 2027-01-08');
+  await organizePendingDocuments(f.env);
+  await organizePendingDocuments(f.env);
+  for(const key of [first,second])assert.equal(f.get(key).category,'Behördenpost');
+  assert.notEqual(f.get(invoice).category,'Behördenpost');
+  const tasks=f.db.prepare('SELECT due_date FROM mail_tasks').all();
+  assert.equal(tasks.length,1);assert.equal(tasks[0].due_date,'2027-01-07');
+  assert.equal(f.calls.length,0);
+  const {listFolder}=await import('../server/cloud.mjs');
+  const folder=await listFolder(f.env,'behoerdenpost',0);
+  assert.deepEqual(folder.auto.items.map(file=>file.id).sort(),[first,second].sort());
+  assert.equal((await listFolder(f.env,'belege',0)).auto.items.some(file=>file.id===first),false);
+});

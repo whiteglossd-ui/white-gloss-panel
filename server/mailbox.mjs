@@ -294,6 +294,8 @@ export async function sendMail(env,input,expectedSender=null,{expectedOrderVersi
   if(previous){need(previous.status==='SENT'||previous.status==='PARTIAL','Dieser Versand ist noch ungeklärt. Kein automatischer Neuversuch; bitte zuerst das Postfach prüfen.',409);return {ok:true,status:previous.status,duplicate:true};}
   const {row,password}=await accountCredentials(env,accountIdFor(input.accountId,original?.account_id??1));need(row.smtp_verified_at,'SMTP-Verbindung zuerst erfolgreich prüfen.',409);
   if(expectedSender)need(row.email.trim().toLowerCase()===expectedSender,'Das Dot-Absenderpostfach wurde geändert.',409);
+  const draftId=input.draftId?text(input.draftId,36):null;
+  if(draftId)need(UUID.test(draftId),'Entwurfs-ID ist ungültig.');
   const target=await mailOrderTarget(env,input.orderId,recipients);
   need(expectedOrderVersion===null||target?.version===expectedOrderVersion,'Der Auftragsstand wurde vor dem Versand geändert.',409);
   const resolved=await resolveAttachments(env,input.attachments??[],0),files=[];
@@ -311,6 +313,8 @@ export async function sendMail(env,input,expectedSender=null,{expectedOrderVersi
     ...mailOrderStatement(env,target,id,at),
     ...files.map(file=>env.DB.prepare('INSERT INTO mail_attachments(id,message_id,filename,mime,size,sha256,archived,document_id,inline) VALUES(?,?,?,?,?,?,1,NULL,0)').bind(file.storedId,id,file.filename,file.mime,file.content.length,file.sha256))
   ];if(original?.message_id_hash)statements.push(env.DB.prepare('INSERT INTO mail_thread_links VALUES(?,?)').bind(id,original.message_id_hash));
+  if(draftId)statements.unshift(env.DB.prepare(`INSERT INTO mail_draft_send_claims(draft_id,request_id)
+    VALUES((SELECT id FROM mail_drafts WHERE id=? AND synthetic=0),?)`).bind(draftId,input.requestId));
   try{await env.DB.batch(statements);}catch(error){for(const storedId of copied)await env.BUCKET.delete(storedId).catch(()=>{});throw error;}
   const message={from:row.display_name?`"${row.display_name.replace(/["\\\r\n]/g,'')}" <${row.email}>`:row.email,to:recipients.join(', '),...(copies.length?{cc:copies.join(', ')}:{}),...(blind.length?{bcc:blind.join(', ')}:{}),subject,text:body,...(html?{html:outboundHtml(html)}:{}),messageId:providerId,...(inReplyTo?{inReplyTo,references}:{}),...(files.length?{attachments:files.map(file=>({filename:file.filename,content:file.content,contentType:file.mime}))}:{})};
   // Recheck immediately before SMTP; a concurrent block/change cancels this attempt.

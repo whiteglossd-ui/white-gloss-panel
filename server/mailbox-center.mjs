@@ -38,10 +38,13 @@ async function addColumns(env,table,columns){
   for(const [name,definition] of columns)if(!existing.has(name))await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`).run();
 }
 export async function mailCenterSchema(env){
+  await (await import('./ai/object-audit.mjs')).miraObjectSchema(env);
   await env.DB.batch([
     `CREATE TABLE IF NOT EXISTS mail_message_state(
       message_id TEXT PRIMARY KEY REFERENCES mail_messages(id),read_at TEXT,flagged INTEGER NOT NULL DEFAULT 0,
       work_folder TEXT,updated_at TEXT NOT NULL)`,
+    'CREATE TABLE IF NOT EXISTS mail_category_overrides(message_id TEXT PRIMARY KEY REFERENCES mail_messages(id),synthetic INTEGER NOT NULL,category TEXT NOT NULL,updated_at TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS mail_draft_send_claims(draft_id TEXT NOT NULL PRIMARY KEY,request_id TEXT NOT NULL)',
     `CREATE TABLE IF NOT EXISTS mail_folders(id TEXT PRIMARY KEY,name TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS mail_drafts(
       id TEXT PRIMARY KEY,synthetic INTEGER NOT NULL,recipient TEXT NOT NULL,subject TEXT NOT NULL,body TEXT NOT NULL,
@@ -194,11 +197,17 @@ export async function saveNote(env,input,synthetic){
 }
 export async function deleteNote(env,input,synthetic){need(UUID.test(input.id??''),'Notiz nicht gefunden.',404);await env.DB.prepare('DELETE FROM mail_notes WHERE id=? AND synthetic=?').bind(input.id,synthetic).run();return {ok:true};}
 
-export async function saveTask(env,input,synthetic){
+export async function saveTask(env,input,synthetic,audit=null){
   const id=input.id?text(input.id,36):input.createId??randomUUID();need(UUID.test(id),'Aufgaben-ID ist ungültig.');
   const old=await env.DB.prepare('SELECT * FROM mail_tasks WHERE id=? AND synthetic=?').bind(id,synthetic).first();if(input.id)need(old,'Aufgabe nicht gefunden.',404);
   need(!(input.id&&input.createId),'Widersprüchliche Aufgaben-ID.');
   if(input.createId&&old)return {ok:true,id};
+  if(input.createId&&!audit){
+    const {priorMiraObject}=await import('./ai/object-audit.mjs');
+    const logged={...input,requestId:id};
+    if(await priorMiraObject(env,id,'task.draft.save',id,synthetic,logged))return {ok:true,id};
+    audit={input:logged,id,tool:'task.draft.save',before:null,at:new Date().toISOString()};
+  }
   const title=text(input.title===undefined?old?.title:input.title,200);need(title,'Aufgabentitel fehlt.');
   const body=text(input.body===undefined?old?.body:input.body,10000),dueDate=input.due===undefined?old?.due_date??null:input.due?text(input.due,10):null,dueTime=input.time===undefined?old?.due_time??null:input.time?text(input.time,5):null;
   need(!dueDate||(/^\d{4}-\d{2}-\d{2}$/.test(dueDate)&&Number.isFinite(Date.parse(dueDate+'T12:00:00Z'))&&new Date(dueDate+'T12:00:00Z').toISOString().slice(0,10)===dueDate),'Fälligkeit ist ungültig.');
@@ -215,10 +224,19 @@ export async function saveTask(env,input,synthetic){
   if(remind){need(dueDate&&dueTime,'Für die Erinnerung fehlen Datum und Uhrzeit.');berlinISO(dueDate+'T'+dueTime);}
   if(input.retryReminder===true)need(old&&remind&&!done&&['failed','unavailable','unknown'].includes(old.reminder_state),'Diese Erinnerung kann nicht erneut vorgemerkt werden.',409);
   const changed=dueDate!==(old?.due_date??null)||dueTime!==(old?.due_time??null)||remind!==(old?.remind??0)||input.retryReminder===true;
-  const at=new Date().toISOString(),remindedAt=changed?null:old?.reminded_at??null;
-  await env.DB.prepare(`INSERT INTO mail_tasks(id,synthetic,title,body,due_date,due_time,remind,reminded_at,done,important,order_id,message_id,created_at,updated_at,task_type,reminder_state,reminder_error,reminder_claim,reminder_attempt_at,whatsapp_message_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-    ON CONFLICT(id) DO ${input.createId?'NOTHING':'UPDATE SET title=excluded.title,body=excluded.body,due_date=excluded.due_date,due_time=excluded.due_time,remind=excluded.remind,reminded_at=excluded.reminded_at,done=excluded.done,important=excluded.important,order_id=excluded.order_id,message_id=excluded.message_id,whatsapp_message_id=excluded.whatsapp_message_id,updated_at=excluded.updated_at,task_type=excluded.task_type,reminder_state=excluded.reminder_state,reminder_error=excluded.reminder_error,reminder_claim=excluded.reminder_claim,reminder_attempt_at=excluded.reminder_attempt_at'}`)
-    .bind(id,synthetic,title,body,dueDate,dueTime,remind,remindedAt,done,important,orderId,messageId,old?.created_at??at,at,type,changed?'scheduled':old?.reminder_state??'scheduled',changed?null:old?.reminder_error??null,changed||done?null:old?.reminder_claim??null,changed?null:old?.reminder_attempt_at??null,wa).run();return {ok:true,id};
+  const at=audit?.at??new Date().toISOString(),remindedAt=changed?null:old?.reminded_at??null;
+  if(audit){
+    need(audit.before?.updated_at===old?.updated_at&&(!old||!old.reminder_claim&&!old.reminded_at&&old.reminder_state==='scheduled'),'Aufgabenstand wurde geändert oder eine Erinnerung läuft.',409);
+  }
+  const write=env.DB.prepare(`INSERT INTO mail_tasks(id,synthetic,title,body,due_date,due_time,remind,reminded_at,done,important,order_id,message_id,created_at,updated_at,task_type,reminder_state,reminder_error,reminder_claim,reminder_attempt_at,whatsapp_message_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(id) DO ${input.createId?'NOTHING':'UPDATE SET title=excluded.title,body=excluded.body,due_date=excluded.due_date,due_time=excluded.due_time,remind=excluded.remind,reminded_at=excluded.reminded_at,done=excluded.done,important=excluded.important,order_id=excluded.order_id,message_id=excluded.message_id,whatsapp_message_id=excluded.whatsapp_message_id,updated_at=excluded.updated_at,task_type=excluded.task_type,reminder_state=excluded.reminder_state,reminder_error=excluded.reminder_error,reminder_claim=excluded.reminder_claim,reminder_attempt_at=excluded.reminder_attempt_at'}${audit&&input.id?" WHERE updated_at=? AND reminder_claim IS NULL AND reminded_at IS NULL AND reminder_state='scheduled'":''}`)
+    .bind(id,synthetic,title,body,dueDate,dueTime,remind,remindedAt,done,important,orderId,messageId,old?.created_at??at,at,type,changed?'scheduled':old?.reminder_state??'scheduled',changed?null:old?.reminder_error??null,changed||done?null:old?.reminder_claim??null,changed?null:old?.reminder_attempt_at??null,wa,...(audit&&input.id?[audit.before.updated_at]:[]));
+  if(audit){
+    const {miraObjectLog}=await import('./ai/object-audit.mjs');
+    const [changed]=await env.DB.batch([write,miraObjectLog(env,audit.tool,id,synthetic,audit.input,audit.before,{updated_at:at},at)]);
+    need(changed.meta.changes>0,'Aufgabenstand wurde geändert.',409);
+  }else await write.run();
+  return {ok:true,id};
 }
 export async function setTaskDone(env,input,synthetic){need(UUID.test(input.id??''),'Aufgabe nicht gefunden.',404);const old=await env.DB.prepare('SELECT id FROM mail_tasks WHERE id=? AND synthetic=?').bind(input.id,synthetic).first();need(old,'Aufgabe nicht gefunden.',404);await env.DB.prepare('UPDATE mail_tasks SET done=?,updated_at=?,reminder_claim=NULL WHERE id=? AND synthetic=?').bind(input.done===true?1:0,new Date().toISOString(),input.id,synthetic).run();return {ok:true};}
 export async function deleteTask(env,input,synthetic){need(UUID.test(input.id??''),'Aufgabe nicht gefunden.',404);await env.DB.prepare('DELETE FROM mail_tasks WHERE id=? AND synthetic=?').bind(input.id,synthetic).run();return {ok:true};}

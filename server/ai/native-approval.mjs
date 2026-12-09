@@ -5,9 +5,9 @@ const affirmative=/^ja(?:\s*,?\s*mach das)?[.!]?$/iu;
 const negative=/^(?:nein|stopp|abbrechen)[.!]?$/iu;
 
 export function createNativeApprovals(env,{session,valid,notify,now=Date.now,preview=previewMiraNativeAction}){
-  let pending=null,busy=false,closed=false,generation=0;
+  let pending=null,busy=false,closed=false,generation=0,history=[];
   async function clear(){
-    generation++;
+    generation++;history=[];
     const action=pending;pending=null;
     if(!action)return;
     clearTimeout(action.timer);
@@ -41,7 +41,22 @@ export function createNativeApprovals(env,{session,valid,notify,now=Date.now,pre
         if(closed||version!==generation)return null;
         if(!result){
           const summary=await nativePanelSummary(env,transcript,context);
-          return closed||version!==generation?null:summary;
+          if(closed||version!==generation)return null;
+          if(summary)return summary;
+          const {localKiAction}=await import('../../public/ki-assistent-actions.js');
+          // These existing panel flows need the selected message or other UI context.
+          // Ask the browser to present the action, never drop or restart the microphone session.
+          if(localKiAction(transcript)){
+            notify({type:'panel-command',text:transcript});
+            return {reply:'Ich zeige das Ergebnis im Panel.'};
+          }
+          const {planCommand}=await import('../ki-assistent.mjs');
+          const planned=await planCommand(env,{text:transcript,orderId:context.orderId,confirmed:true,history},context.synthetic);
+          if(closed||version!==generation||!await valid()||closed||version!==generation)return null;
+          const question=planned.plan.action==='unclear'?planned.plan.question:'';
+          history=question?[...history,{user:transcript,answer:question}].slice(-4):[];
+          notify({type:'panel-command',text:transcript,result:planned});
+          return {reply:question||(planned.plan.action==='crm_answer'?planned.plan.reply:'Der Vorschlag steht im Panel. Es wurde nichts versendet.')};
         }
         const tool=result.tool??'invoice.supplement.issue';
         const staged=await stageMiraApproval(env,session,context.synthetic,tool,result.input);

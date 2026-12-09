@@ -1,3 +1,4 @@
+import {miraObjectLog,miraObjectSchema} from './ai/object-audit.mjs';
 import {invoiceDraftAudit} from './ai/audit-log.mjs';
 import {payablePayPalLink} from '../src/paypal-link.mjs';
 import {invoiceLineGross,invoiceTaxBreakdown,invoiceBalance,paymentsForInvoice,orderBalance,mainInvoicePaid} from '../src/order-billing.mjs';
@@ -1080,6 +1081,9 @@ export async function sendReminderNow(env, order, reviewHash=null, {requireDraft
   mailReady(await settings(env));
   const fresh = await syncQontoInvoice(env, order);
   const plan = reminderPlan(fresh, await deliveryStates(env, fresh.id));
+  await miraObjectSchema(env);
+  if(plan.due)need(!await env.DB.prepare("SELECT 1 FROM mira_dismissed_drafts WHERE kind='invoice.reminder.draft' AND target=?").bind(fresh.invoice.id+':'+plan.due.kind).first(),
+    "Der Mahnentwurf wurde verworfen.",409);
   if(requireDraft)need(plan.due&&!plan.pending,"Kein unveränderter fälliger Mahnentwurf verfügbar.",409);
   if(plan.due){
     const draft=await reminderDraft(env,fresh,plan.due.kind);
@@ -1101,7 +1105,10 @@ export async function sendReminderNow(env, order, reviewHash=null, {requireDraft
     plan.next.label + " ist erst ab " + germanDay(plan.next.on) + " fällig (Zahlungsziel " + germanDay(fresh.invoice.dueDate) + ").",
     409,
   );
-  await env.DB.batch(invoiceDeliveryStatements(env, fresh, plan.due.kind));
+  await env.DB.batch(invoiceDeliveryStatements(env,fresh,plan.due.kind,{
+    sql:"NOT EXISTS(SELECT 1 FROM mira_dismissed_drafts WHERE kind='invoice.reminder.draft' AND target=?)",
+    params:[fresh.invoice.id+':'+plan.due.kind]
+  }));
   return deliverInvoiceMail(env, fresh.id, plan.due.kind);
 }
 async function reminderDraft(env,order,kind){
@@ -1117,6 +1124,7 @@ async function reminderDraft(env,order,kind){
 }
 
 async function prepareReminderDrafts(env,now){
+  await miraObjectSchema(env);
   const today=berlinDay(new Date(now).toISOString()),cutoff=addDays(today,-7);
   const due=await env.DB.prepare(`SELECT o.id FROM orders o JOIN invoice_checks c ON c.order_id=o.id
     WHERE o.synthetic=0 AND json_extract(o.data,'$.trash.deletedAt') IS NULL
@@ -1129,9 +1137,14 @@ async function prepareReminderDrafts(env,now){
     if(recordOperationIssue(order,"send")||!validEmail(order.source.email))continue;
     const plan=reminderPlan(order,await deliveryStates(env,order.id),today);
     if(!plan.due)continue;
-    await env.DB.prepare(`INSERT OR IGNORE INTO invoice_reminder_drafts
-      SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM orders WHERE id=? AND version=?)`)
-      .bind(order.invoice.id,plan.due.kind,order.id,new Date(now).toISOString(),order.id,order.version).run();
+    const at=new Date(now).toISOString(),target=order.invoice.id+':'+plan.due.kind,tool='invoice.reminder.draft';
+    await env.DB.batch([
+      env.DB.prepare(`INSERT OR IGNORE INTO invoice_reminder_drafts
+        SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM orders WHERE id=? AND version=?)
+        AND NOT EXISTS(SELECT 1 FROM mira_dismissed_drafts WHERE kind=? AND target=?)`)
+        .bind(order.invoice.id,plan.due.kind,order.id,at,order.id,order.version,tool,target),
+      miraObjectLog(env,tool,target,0,{requestId:randomUUID()},null,{updated_at:at,orderId:order.id,invoiceId:order.invoice.id,kind:plan.due.kind},at)
+    ]);
   }
 }
 // Hintergrundlauf: wartende Mails, Zahlstatus und fällige Mahnungen.
@@ -1179,7 +1192,8 @@ export async function pendingInvoiceWork(env, now = Date.now()) {
       if (recordOperationIssue(order, "send") || !validEmail(order.source.email)) continue;
       const plan = reminderPlan(order, await deliveryStates(env, order.id));
       if (!plan.due) continue;
-      if(await reminderDraft(env,order,plan.due.kind))continue;
+      if(await reminderDraft(env,order,plan.due.kind)||await env.DB.prepare("SELECT 1 FROM mira_dismissed_drafts WHERE kind='invoice.reminder.draft' AND target=?")
+        .bind(order.invoice.id+':'+plan.due.kind).first())continue;
       remaining--;
       await env.DB.batch(invoiceDeliveryStatements(env, order, plan.due.kind));
       const result = await deliverInvoiceMail(env, order.id, plan.due.kind).catch((error) => ({

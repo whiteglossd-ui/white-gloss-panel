@@ -347,7 +347,7 @@ async function inbox(env,synthetic,conversationKey='',detailOnly=false,focusId=n
   if(!policy&&!detailOnly&&conversationKey&&!conversations.some(item=>item.conversationKey===conversationKey)){
     conversations.push(...await conversationList(env,synthetic,{key:conversationKey}));
   }
-  const result={settings,conversations:conversations.map(item=>({...item,matches:[],orderIds:[]})),messages:[],suggestions:[],orders:[],readThroughId:null};
+  const result={settings,conversations:conversations.map(item=>({...item,matches:[],orderIds:[]})),messages:[],suggestions:[],orders:[],readThroughId:null,miraReplyDraft:null};
   for(const conversation of result.conversations){const rows=(await env.DB.prepare("SELECT id,data FROM customers WHERE synthetic=? AND json_extract(data,'$.phoneKey')=? ORDER BY created_at LIMIT 5").bind(synthetic,conversation.conversationKey).all()).results;conversation.matches=rows.map(row=>{const data=JSON.parse(row.data);return {id:row.id,name:data.name,company:data.company,city:data.city,phone:data.phone};});if(rows.length){const marks=rows.map(()=>'?').join(',');conversation.orderIds=(await env.DB.prepare('SELECT order_id FROM customer_orders WHERE customer_id IN ('+marks+') ORDER BY order_id LIMIT 20').bind(...rows.map(row=>row.id)).all()).results.map(row=>row.order_id);}}
   result.orders=(await env.DB.prepare("SELECT id,wg,status,data,updated_at FROM orders WHERE synthetic=? AND json_extract(data,'$.trash.deletedAt') IS NULL ORDER BY updated_at DESC LIMIT 100").bind(synthetic).all()).results.map(row=>{const order=JSON.parse(row.data);return {id:row.id,wg:row.wg,status:row.status,name:order.source?.name??'',vehicle:order.source?.vehicle??''};});
   if(conversationKey){
@@ -356,6 +356,10 @@ async function inbox(env,synthetic,conversationKey='',detailOnly=false,focusId=n
     const checkpoint=await env.DB.prepare(`SELECT message_id FROM whatsapp_unread WHERE synthetic=? AND conversation_key=?
       ORDER BY rowid DESC LIMIT 1`).bind(synthetic,conversationKey).first();
     result.readThroughId=checkpoint?.message_id??null;
+    result.miraReplyDraft=await env.DB.prepare(`SELECT d.id,d.body FROM whatsapp_reply_drafts d
+      WHERE d.synthetic=? AND d.conversation_key=? AND NOT EXISTS(SELECT 1 FROM whatsapp_outgoing o WHERE o.request_id=d.id)
+      ORDER BY d.updated_at DESC LIMIT 1`).bind(synthetic,conversationKey).first();
+
     result.messages=(await env.DB.prepare(`SELECT m.*,(SELECT a.order_id FROM whatsapp_media_assignments a WHERE a.message_id=m.id ORDER BY a.created_at LIMIT 1) assigned_order_id
       FROM whatsapp_messages m WHERE m.synthetic=? AND m.conversation_key=? ORDER BY m.sent_at DESC,m.received_at DESC,m.rowid DESC LIMIT 500`).bind(synthetic,conversationKey).all()).results.reverse().map(messageView);
     if(focusId&&!result.messages.some(m=>m.id===focusId)){

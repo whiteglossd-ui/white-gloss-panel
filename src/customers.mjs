@@ -61,13 +61,20 @@ export async function searchCustomers(env,query,synthetic=false,limit=100){
   const counts=(await env.DB.prepare("SELECT l.customer_id id,COUNT(*) n,MAX(o.updated_at) last FROM customer_orders l JOIN orders o ON o.id=l.order_id WHERE json_extract(o.data,'$.trash.deletedAt') IS NULL AND l.customer_id IN ("+marks+') GROUP BY l.customer_id').bind(...ids).all()).results;
   return customers.map(c=>({...c,vehicles:vehicles.filter(v=>v.customerId===c.id),orderCount:counts.find(x=>x.id===c.id)?.n??0,lastOrderAt:counts.find(x=>x.id===c.id)?.last??null}));
 }
-export async function saveCustomer(env,input,synthetic=false){
+export async function saveCustomer(env,input,synthetic=false,{orderGuard=null}={}){
   const at=new Date().toISOString();
   if(!input.id){const data=normalizeCustomer(input.customer??{});const id=crypto.randomUUID();await env.DB.batch(customerInsert(env,id,data,synthetic,at));return getCustomer(env,id);}
   const old=await getCustomer(env,input.id);need(input.version===undefined||input.version===old.version,'Diese Kundenansicht ist veraltet. Bitte neu öffnen.',409);
   const {id:_id,version:_version,synthetic:_synthetic,createdAt:_created,updatedAt:_updated,...stored}=old;
   const data=normalizeCustomer(input.customer??{},stored);data.history=[...(stored.history??[]),{at,before:Object.fromEntries(Object.keys(input.customer??{}).filter(key=>key in CUSTOMER_FIELDS||key==='reviewConsent').map(key=>[key,stored[key]??null]))}].slice(-50);
-  const r=await env.DB.batch([env.DB.prepare('UPDATE customers SET data=?,search=?,version=version+1,updated_at=? WHERE id=? AND version=?').bind(JSON.stringify(data),customerSearch(data),at,old.id,old.version)]);
+  const guard=orderGuard?` AND synthetic=? AND COALESCE(json_extract(data,'$.recordsRestriction.status'),'') NOT IN ('blocked','anonymized')
+    AND EXISTS(SELECT 1 FROM customer_orders l JOIN orders o ON o.id=l.order_id
+      WHERE l.customer_id=customers.id AND o.id=? AND o.version=? AND o.synthetic=customers.synthetic
+      AND json_extract(o.data,'$.trash.deletedAt') IS NULL)
+    AND NOT EXISTS(SELECT 1 FROM customer_orders linked JOIN orders restricted ON restricted.id=linked.order_id
+      WHERE linked.customer_id=customers.id AND COALESCE(json_extract(restricted.data,'$.recordsRestriction.status'),'') IN ('blocked','anonymized'))`:'';
+  const r=await env.DB.batch([env.DB.prepare('UPDATE customers SET data=?,search=?,version=version+1,updated_at=? WHERE id=? AND version=?'+guard)
+    .bind(JSON.stringify(data),customerSearch(data),at,old.id,old.version,...(orderGuard?[Number(synthetic),orderGuard.id,orderGuard.version]:[]))]);
   if(!r[0].meta.changes)throw new AppError('Diese Kundenansicht ist veraltet. Bitte neu öffnen.',409);return getCustomer(env,old.id);
 }
 export async function saveVehicle(env,input){

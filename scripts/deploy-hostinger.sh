@@ -58,24 +58,36 @@ node scripts/package-ionos.mjs "$archive" > "$temporary/package.json"
 archive_hash=$(sha256sum "$archive")
 archive_hash=${archive_hash%% *}
 if [[ $previous != "$commit" ]]; then
+    # Prepare the exact active revision before activation. The server installer
+    # takes a private backup and restores its previous link on install failure.
+    if ! git cat-file -e "$previous^{commit}"; then git fetch --quiet --depth=1 origin "$previous"; fi
+    git clone --quiet --shared --no-checkout . "$temporary/rollback-tree"
+    git -C "$temporary/rollback-tree" checkout --quiet --detach "$previous"
+    rollback_archive="$temporary/white-gloss-panel-$previous.tar.gz"
+    (cd "$temporary/rollback-tree" && npm ci --prefer-offline && node scripts/package-ionos.mjs "$rollback_archive")
+    rollback_hash=$(sha256sum "$rollback_archive")
+    rollback_hash=${rollback_hash%% *}
     # A queued older workflow must not replace a newer main release.
     if latest_main; then :; else code=$?; [[ $code == 2 ]] && exit 0; exit "$code"; fi
-    remote panel-publish "$commit" "$archive_hash" "$previous" < "$archive"
+    if ! remote panel-publish "$commit" "$archive_hash" "$previous" < "$archive"; then
+        if [[ $(remote panel-status) == "$previous" ]]; then node scripts/verify-live.mjs "$previous" || true; fi
+        exit 1
+    fi
 fi
-active=$(remote panel-status)
-[[ $active == "$commit" ]] || { echo 'Der aktive Panel-Commit stimmt nicht mit dem geprüften Commit überein.' >&2; exit 1; }
-
-curl_options=(--proto '=https' --tlsv1.2 --fail --silent --show-error --max-time 30 --retry 2)
-curl "${curl_options[@]}" --dump-header "$temporary/health.headers" --output "$temporary/health.body" "https://panel.white-gloss.de/healthz?release=$commit"
-[[ $(< "$temporary/health.body") == ok ]] || { echo 'Öffentliche Panel-Gesundheitsprüfung fehlgeschlagen.' >&2; exit 1; }
-live_commit=$(awk 'tolower($1)=="x-panel-commit:" {gsub("\r", "", $2); print $2}' "$temporary/health.headers")
-[[ $live_commit == "$commit" ]] || { echo 'Die öffentliche HTTPS-Antwort bestätigt den Release-Commit nicht.' >&2; exit 1; }
-curl "${curl_options[@]}" --output "$temporary/login.html" https://panel.white-gloss.de/auth/login
-[[ $(< "$temporary/login.html") == *'White Gloss'* ]] || { echo 'Panel-Anmeldung nicht erreichbar.' >&2; exit 1; }
-for asset in app.js mailbox.js assistant.js unified-inbox.js order-communication.js chat-ui.js customer-auth.js kunde.js kunde.css chat.css communication.css style.css enterprise.css surface.css; do
-    curl "${curl_options[@]}" --output "$temporary/$asset" "https://panel.white-gloss.de/$asset?release=$commit"
-    cmp --silent "dist/client/$asset" "$temporary/$asset" || { echo "Öffentliche Paneldatei stimmt nicht überein: $asset" >&2; exit 1; }
-done
+if ! active=$(remote panel-status) || [[ $active != "$commit" ]] || ! node scripts/verify-live.mjs "$commit" dist/client; then
+    echo '::error::Hostinger-Liveprüfung fehlgeschlagen.' >&2
+    if [[ $previous != "$commit" && $(remote panel-status) == "$commit" ]]; then
+        echo "Liveprüfung fehlgeschlagen. Aktiviere den vorherigen Release $previous."
+        if remote panel-publish "$previous" "$rollback_hash" "$commit" < "$rollback_archive" &&
+            [[ $(remote panel-status) == "$previous" ]] &&
+            node scripts/verify-live.mjs "$previous" "$temporary/rollback-tree/dist/client"; then
+            echo "Rollback über HTTPS bestätigt: $previous"
+        else
+            echo '::error::Rollback nicht bestätigt. Administrator muss den aktiven Stand prüfen.' >&2
+        fi
+    fi
+    exit 1
+fi
 printf 'Hostinger-Panel veröffentlicht und über HTTPS geprüft: %s\n' "$commit"
 if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
     printf 'Panel-Commit `%s` auf Hostinger aktiv. HTTPS, Commitheader, Anmeldung, aktive Paneldateien, Dienste und Timer geprüft.\n' "$commit" >> "$GITHUB_STEP_SUMMARY"

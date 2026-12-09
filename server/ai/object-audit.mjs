@@ -6,6 +6,8 @@ export async function miraObjectSchema(env){
     id TEXT PRIMARY KEY, tool TEXT NOT NULL, target TEXT NOT NULL,
     synthetic INTEGER NOT NULL CHECK(synthetic IN (0,1)), fingerprint TEXT NOT NULL,
     before_state TEXT NOT NULL, after_state TEXT NOT NULL, created_at TEXT NOT NULL, undone_at TEXT)`).run();
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS mira_dismissed_drafts(
+    kind TEXT NOT NULL,target TEXT NOT NULL,updated_at TEXT NOT NULL,PRIMARY KEY(kind,target))`).run();
   await env.DB.prepare('CREATE INDEX IF NOT EXISTS mira_object_scope ON mira_object_actions(synthetic,created_at DESC)').run();
 }
 export async function priorMiraObject(env,id,tool,target,synthetic,input){
