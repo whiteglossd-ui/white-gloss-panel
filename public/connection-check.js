@@ -15,7 +15,9 @@ export async function mountConnectionCheck(root,{synthetic=false}={}){
         const row=document.createElement(item.section?'a':'div'),tag=document.createElement('small');
         if(item.section)row.setAttribute('href','#settings-'+item.section);
         row.className='connection-row';row.textContent=item.label;
-        tag.textContent=labels[item.state];row.append(tag);return row;
+        tag.textContent=labels[item.state];row.append(tag);
+        if(item.hint){const hint=document.createElement('span');hint.className='sub connection-detail';hint.textContent=item.hint;row.append(hint);}
+        return row;
       }));
       status.textContent=live?result.reply:'';
     }catch(error){status.textContent=error.message;}finally{button.disabled=synthetic;}

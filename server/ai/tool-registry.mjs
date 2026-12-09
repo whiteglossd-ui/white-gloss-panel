@@ -8,8 +8,11 @@ import {TOOL_RISK,authorizeMiraTool} from './guardrails.mjs';
 
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const wg=/^WG-\d{6,12}$/;
+/** @template Input @param {{risk:number,synthetic:boolean,validate:(input:any)=>Input,run:(env:any,input:Input,synthetic:boolean)=>Promise<object>}} tool */
+const defineTool=tool=>({risk:tool.risk,synthetic:tool.synthetic,
+  invoke:async(env,input,synthetic)=>tool.run(env,tool.validate(input),synthetic)});
 const tools=new Map([
-  ['order.status',{
+  ['order.status',defineTool({
     risk:TOOL_RISK.automatic,synthetic:true,
     validate(input){
       const {id='',number=''}=input??{};
@@ -24,8 +27,8 @@ const tools=new Map([
       if(!order||recordOperationIssue(order,'assistant'))return {reply:'Ich finde diesen Auftrag im aktuellen Bereich nicht. Bitte prüfe die WG-Nummer.'};
       return {reply:row.wg+' steht auf „'+order.status+'“. Nächster Schritt: '+nextStep(order)+'.',orderId:row.id};
     }
-  }],
-  ['invoice.draft.addLine',{
+  })],
+  ['invoice.draft.addLine',defineTool({
     risk:TOOL_RISK.confirmation,synthetic:true,
     validate(input){
       need(input&&Object.keys(input).every(key=>['orderId','version','title','amountCents','requestId','confirmed'].includes(key)),'Ungültige Entwurfsaktion.');
@@ -55,12 +58,12 @@ const tools=new Map([
       },{miraOperation:{id:input.requestId,fingerprint}});
       return {ok:true,orderId:changed.id,totalCents:billedTotalCents(changed)};
     }
-  }]
+  })]
 ]);
 
 export async function runMiraTool(env,name,input,context){
   const tool=tools.get(name);
   need(tool,'Diese Aktion ist nicht im Mira-Toolregister verfügbar.',404);
   authorizeMiraTool(tool,context);
-  return tool.run(env,tool.validate(input),context.synthetic===true);
+  return tool.invoke(env,input,context.synthetic===true);
 }

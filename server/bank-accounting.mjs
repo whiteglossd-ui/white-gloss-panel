@@ -2,7 +2,7 @@
 // it never initiates a transfer or turns a classification into a journal entry.
 import {createHash,randomUUID} from 'node:crypto';
 import {AppError,need,text} from '../src/domain.mjs';
-import {qontoAccess,qontoJSON,qontoRequest,uuid} from './qonto.mjs';
+import {qontoAccess,qontoJSON,qontoRequest,uuid,observeQontoWrite} from './qonto.mjs';
 import {ACCOUNTING_DOCUMENT_VISIBLE} from './accounting.mjs';
 import {permitsReceiptAutomation} from './mailbox-policy.mjs';
 
@@ -228,7 +228,10 @@ async function sendBankAttachment(env,config,row,doc,jobId,attempt=1,now=Date.no
         env.DB.prepare(`INSERT INTO accounting_bank_attachment_retries VALUES(?,?,?) ON CONFLICT(job_id) DO UPDATE SET attempts=excluded.attempts,next_at=excluded.next_at`).bind(jobId,attempt,nextAt),
         env.DB.prepare("UPDATE accounting_bank_attachment_jobs SET status='RETRYABLE',detail=? WHERE id=? AND status='PENDING'").bind('Qonto-Limit. Wiederholung frühestens '+new Date(nextAt).toISOString(),jobId)
       ]);
-    }else await finish(response.ok?'ACCEPTED':response.status>=500?'UNKNOWN':'FAILED','Qonto HTTP '+response.status);
+    }else{
+      await finish(response.ok?'ACCEPTED':response.status>=500?'UNKNOWN':'FAILED','Qonto HTTP '+response.status);
+      await observeQontoWrite(env,config,'attachment.write',response.ok?200:response.status).catch(()=>{});
+    }
   }catch(error){await finish('UNKNOWN',String(error?.message??'Upload unklar').slice(0,300));}
 }
 

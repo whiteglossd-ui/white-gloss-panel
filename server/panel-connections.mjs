@@ -5,6 +5,7 @@ import {checkAssistant} from './assistant.mjs';
 import {checkWhatsApp} from './whatsapp.mjs';
 import {calendarAccessToken} from './calendar-oauth.mjs';
 import {channelObservations} from './channel-sync.mjs';
+import {qontoWriteStatus} from './qonto.mjs';
 
 const running=new WeakMap(),lastProbe=new WeakMap();
 export async function panelConnections(env,{live=false,voiceCheck=null}={}){
@@ -71,6 +72,7 @@ async function inspect(env,live,voiceCheck){
   add('Sprache','sprache',voice?.configured,voice?.verified_at,voice?.last_error,voiceCheck,voice?.verified_at,voice?.updated_at);
   add('Hermes','hermes',env.PANEL_AGENT_ENABLED==='true'&&!!env.HERMES_AGENT_API_KEY,!!hermes?.at,false,null,hermes?.at?new Date(hermes.at).toISOString():null);
   rows.push({label:'Nachrichten',section:null,state:chat?'ok':'unchecked',at:new Date().toISOString()});
+  rows.push(...await qontoWriteStatus(env).catch(()=>[]));
   // Begrenzte gleichzeitige Verbindungen, auch bei mehreren Postfächern.
   async function next(){for(let job;(job=jobs.shift());)await job();}
   await Promise.all([next(),next(),next()]);

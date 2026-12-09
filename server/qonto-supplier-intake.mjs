@@ -1,7 +1,7 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {AppError,need} from '../src/domain.mjs';
 import {ACCOUNTING_DOCUMENT_VISIBLE} from './accounting.mjs';
-import {qontoAccess,qontoJSON,uuid} from './qonto.mjs';
+import {qontoAccess,qontoJSON,uuid,observeQontoWrite} from './qonto.mjs';
 
 const MAX_PDF=10*1024*1024;
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -96,7 +96,7 @@ async function submit(env,request){
     if(duplicate)return reply(stateResult(duplicate.state));
     throw new AppError('Beleg bereits für einen Qonto-Umsatz vorgesehen oder inzwischen nicht mehr verfügbar.',409);
   }
-  let state='UNKNOWN',supplierId=null;
+  let state='UNKNOWN',supplierId=null,writeStatus=null;
   try{
     const form=new FormData();
     form.append('supplier_invoices[][file]',new Blob([bytes],{type:'application/pdf'}),document.filename.replace(/[\\/\u0000-\u001f\u007f]/g,'_'));
@@ -110,12 +110,13 @@ async function submit(env,request){
     const rows=remote.supplier_invoices,errors=remote.errors;
     if(Array.isArray(errors)&&Array.isArray(rows)){
       if(!errors.length&&rows.length===1&&uuid(rows[0]?.id)&&rows[0].organization_id===organization&&rows[0].status==='to_review'){
-        state='ACCEPTED';supplierId=rows[0].id;
+        state='ACCEPTED';supplierId=rows[0].id;writeStatus=200;
       }else if(errors.length&&rows.length===0)state='REJECTED';
     }
-  }catch(error){if([400,401,403,413,415,422].includes(error?.providerStatus))state='REJECTED';}
+  }catch(error){if([400,401,403,413,415,422].includes(error?.providerStatus))state='REJECTED';writeStatus=error?.providerStatus;}
   await env.DB.prepare("UPDATE qonto_supplier_intake SET state=?,supplier_invoice_id=?,checked_at=? WHERE id=? AND state='PENDING'")
     .bind(state,supplierId,new Date().toISOString(),id).run();
+  await observeQontoWrite(env,config,'supplier_invoice.write',writeStatus).catch(()=>{});
   return reply(stateResult(state));
 }
 

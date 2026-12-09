@@ -107,6 +107,22 @@ test('HTTP 200 errors and ambiguous responses do not confirm or retry; pending b
   assert.equal(calls,2);
 });
 
+test('connection state reflects a denied supplier write, never infers it from a successful read and resets on key change',async t=>{
+  const f=await fixture(t);f.env.QONTO_SUPPLIER_INTAKE_ENABLED='true';
+  const doc=await f.seed('observer'),requested=[];
+  t.mock.method(globalThis,'fetch',(url,options)=>{
+    requested.push(options.method??'GET');
+    return new URL(url).pathname==='/v2/supplier_invoices'?clearSearch():Response.json({errors:[{code:'forbidden'}]},{status:403});
+  });
+  const status=async()=>((await (await f.call('/api/ki-assistent/connections')).json()).rows.find(item=>item.scope==='supplier_invoice.write'));
+  assert.equal((await status()).state,'unchecked');assert.deepEqual(requested,[]);
+  assert.equal((await (await f.call(path,{documentId:doc.id,invoiceNumber,confirmedUnpaid:true})).json()).status,'REJECTED');
+  const denied=await status();assert.equal(denied.state,'error');assert.match(denied.hint,/supplier_invoice\.write/);
+  assert.doesNotMatch(JSON.stringify(denied),/supplier-fixture-key/);
+  await setting(f.env,'qontoKey',await protect(f.env,'synthetic-replacement-key'));
+  assert.equal((await status()).state,'unchecked');assert.deepEqual(requested,['GET','POST']);
+});
+
 test('supplier PDF transfer is an explicit action inside the existing receipt UI',async t=>{
   const documentId=randomUUID(),dom=new JSDOM('<main></main>'),root=dom.window.document.querySelector('main');
   t.after(()=>dom.window.close());

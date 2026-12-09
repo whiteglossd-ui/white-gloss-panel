@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash,createHmac } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { configuration, init } from "../src/worker.mjs";
 import { AppError, need, cents, paidCents } from "../src/domain.mjs";
@@ -210,6 +210,7 @@ export async function qontoSchema(env) {
       "CREATE TABLE IF NOT EXISTS invoice_deliveries(job_id TEXT PRIMARY KEY,order_id TEXT NOT NULL,kind TEXT NOT NULL,recipient TEXT NOT NULL,copy_to TEXT NOT NULL,processing_until INTEGER NOT NULL DEFAULT 0,lease_owner TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL,UNIQUE(order_id,kind))",
       "CREATE TABLE IF NOT EXISTS invoice_tokens(hash TEXT PRIMARY KEY,order_id TEXT NOT NULL,expires_at TEXT NOT NULL,revoked INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL)",
       "CREATE TABLE IF NOT EXISTS invoice_checks(order_id TEXT PRIMARY KEY,checked_at TEXT NOT NULL,error TEXT)",
+      "CREATE TABLE IF NOT EXISTS qonto_write_observations(capability TEXT PRIMARY KEY,credential_fingerprint TEXT NOT NULL,result TEXT NOT NULL,observed_at TEXT NOT NULL)",
     ].map((sql) => env.DB.prepare(sql)),
   );
 }
@@ -292,6 +293,42 @@ export async function qontoAccess(env) {
     409,
   );
   return config;
+}
+
+const qontoWriteScopeNames={
+  'attachment.write':'Qonto · Umsatzanhänge',
+  'supplier_invoice.write':'Qonto · Lieferantenbelege'
+};
+const qontoWriteFingerprint=config=>config.qontoKey&&config.qontoLogin&&config.qontoOrganizationId?
+  createHmac('sha256',config.qontoKey).update(JSON.stringify([config.qontoLogin,config.qontoOrganizationId])).digest('hex'):null;
+
+// Organization keys have no documented scope introspection. Never upload
+// a test document to discover permission, and never infer it from a GET.
+export async function observeQontoWrite(env,config,capability,status){
+  if(!Object.hasOwn(qontoWriteScopeNames,capability))return;
+  const result=status===200?'allowed':status===403?'forbidden':status===401?'unauthorized':null;
+  const fingerprint=qontoWriteFingerprint(config);
+  if(result&&fingerprint){
+    const current=await configuration(env,['qontoKey']);
+    if(qontoWriteFingerprint(current)!==fingerprint)return;
+    await env.DB.prepare(`INSERT INTO qonto_write_observations VALUES(?,?,?,?)
+      ON CONFLICT(capability) DO UPDATE SET credential_fingerprint=excluded.credential_fingerprint,result=excluded.result,observed_at=excluded.observed_at`)
+      .bind(capability,fingerprint,result,new Date().toISOString()).run();
+  }
+}
+
+export async function qontoWriteStatus(env){
+  const config=await configuration(env,['qontoKey']),fingerprint=qontoWriteFingerprint(config);
+  if(!fingerprint||!config.qontoVerified)return [];
+  const {results}=await env.DB.prepare('SELECT capability,result,observed_at FROM qonto_write_observations WHERE credential_fingerprint=?').bind(fingerprint).all();
+  return Object.entries(qontoWriteScopeNames).map(([scope,label])=>{
+    const observation=results.find(row=>row.capability===scope);
+    return {label,section:'qonto',scope,state:!observation?'unchecked':observation.result==='allowed'?'previous':'error',
+      at:observation?.observed_at??null,hint:!observation?'Lesender Zugriff ist kein Schreibnachweis. Ein regulärer Upload liefert den Schreibnachweis.':
+        observation.result==='allowed'?'Letzte Übergabe mit diesem Zugang von Qonto angenommen.':
+        observation.result==='unauthorized'?'Qonto hat den Schlüssel nicht akzeptiert. Hinterlege einen gültigen Schlüssel und prüfe die Verbindung erneut.':
+          'Qonto verweigert den Schreibzugriff. Prüfe den API-Zugang in Qonto erneut. Bei einem OAuth-Zugang muss '+scope+' freigegeben sein.'};
+  });
 }
 
 // Liest einen vollständigen paginierten Qonto-Bestand.

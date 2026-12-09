@@ -689,6 +689,8 @@ button.cc-photo{padding:0;cursor:pointer}
 html[data-area="operator"] .content:has(.settings-screen,.unified-inbox,.cc-shell){width:100%;max-width:none;min-width:0}
 .settings-list{display:grid;border-top:1px solid var(--line)}
 .settings-list a,.connection-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;padding:8px 4px;border-bottom:1px solid var(--line);color:var(--text);text-decoration:none}
+.connection-row:has(.connection-detail){flex-wrap:wrap}
+.connection-row .connection-detail{flex-basis:100%;margin:0;overflow-wrap:anywhere}
 .settings-list a::after{content:'';width:8px;height:8px;margin-right:5px;border-right:1px solid var(--muted);border-top:1px solid var(--muted);transform:rotate(45deg)}
 .settings-list a:hover,.settings-list a:focus-visible{background:var(--surface)}
 .settings-back{display:inline-flex;align-items:center;min-height:44px;color:var(--muted)}
