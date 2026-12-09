@@ -36,6 +36,7 @@ for(const width of [390,1440]){
     });
     await page.addInitScript(()=>{
       Object.defineProperty(window,'speechSynthesis',{configurable:true,value:{speak(){window.testDeviceVoiceUsed=true;}}});
+      Object.defineProperty(window,'AudioWorkletNode',{configurable:true,value:undefined});
       Object.defineProperty(window,'AudioContext',{configurable:true,value:class{
         state='running';
         async resume(){}
