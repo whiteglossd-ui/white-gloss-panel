@@ -66,17 +66,16 @@ export async function triageReceipts(env,{scope=0,limit=12,documentId=null,ignor
       SELECT d.id,1,?,? FROM accounting_documents d WHERE d.id=? AND ${eligible}
       ON CONFLICT(document_id,rule_version) DO UPDATE SET decision=excluded.decision,at=excluded.at
       WHERE decision='review' AND excluded.decision!='review'`).bind(decision,at,doc.id,scope)];
-    const runGuard='EXISTS(SELECT 1 FROM finance_triage_runs t WHERE t.document_id=? AND t.rule_version=1 AND t.decision=? AND t.at=?)';
+    // Each write depends on the preceding write in the same SQLite transaction,
+    // not on matching wall-clock timestamps across concurrent runs.
     if(cloud?.created)writes.push(env.DB.prepare(`INSERT INTO cloud_files(id,synthetic,folder_id,name,mime,size,sha256,created_at,updated_at)
-      SELECT ?,?,'behoerdenpost',?,?,?,?,?,? WHERE ${runGuard}`).bind(cloud.id,scope,doc.filename,doc.mime,doc.size,doc.sha256,at,at,doc.id,decision,at));
-    if(decision==='authority'&&authority.due){
-      // The event immediately before the task is conditional on a successful claim.
-      writes.push(env.DB.prepare(`INSERT INTO accounting_events(document_id,at,actor,action,payload)
-        SELECT ?,?,'system','AUTHORITY_ROUTED',? WHERE ${runGuard}`).bind(doc.id,at,JSON.stringify({cloudId:cloud.id,due:authority.due}),doc.id,decision,at),
-      authorityTaskStatement(env,{scope,sha:doc.sha256,name:doc.filename,due:authority.due,at}));
-    }
+      SELECT ?,?,'behoerdenpost',?,?,?,?,?,? WHERE changes()>0`).bind(cloud.id,scope,doc.filename,doc.mime,doc.size,doc.sha256,at,at));
     if(decision!=='review')writes.push(env.DB.prepare(`INSERT INTO accounting_events(document_id,at,actor,action,payload)
-      SELECT ?,?,?, 'NON_FINANCIAL',? WHERE ${runGuard}`).bind(doc.id,at,ignore?'owner':'system',JSON.stringify({reason:decision,cloudId:cloud?.id??null,orderId:target}),doc.id,decision,at));
+      SELECT ?,?,?, 'NON_FINANCIAL',? WHERE changes()>0`).bind(doc.id,at,ignore?'owner':'system',JSON.stringify({reason:decision,cloudId:cloud?.id??null,orderId:target})));
+    if(decision==='authority'&&authority.due)writes.push(
+      env.DB.prepare(`INSERT INTO accounting_events(document_id,at,actor,action,payload)
+        SELECT ?,?,'system','AUTHORITY_ROUTED',? WHERE changes()>0`).bind(doc.id,at,JSON.stringify({cloudId:cloud.id,due:authority.due})),
+      authorityTaskStatement(env,{scope,sha:doc.sha256,name:doc.filename,due:authority.due,at}));
     try{
       const result=await env.DB.batch(writes);
       if(cloud?.created&&!result[0].meta.changes)await env.BUCKET.delete?.(cloud.id);

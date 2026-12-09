@@ -24,7 +24,7 @@ export function ledgerView({items,proposals,filter,hideInternal,selected}){
     <button class="fz-icon" type="button" data-ledger-refresh aria-label="Umsätze aktualisieren" title="Umsätze aktualisieren">↻</button></div>
     <div class="fz-list" aria-label="Umsätze">${filtered.length?filtered.map(item=>{
       const parsed=day(item.settledAt??item.updatedAt);const title=parsed===date?'':`<h3 class="fz-date">${parsed}</h3>`;date=parsed;
-      return title+`<button class="fz-row" type="button" data-finance-ledger="${item.revisionId}" aria-expanded="${Number(selected)===item.revisionId}"><span class="fz-row-main"><strong>${esc(partner(item))}</strong><small>${esc(categoryLabels[item.classification?.category]??'Nicht kategorisiert')}</small></span><span class="fz-row-end"><strong class="fz-amount">${signed(item)}</strong>${status(ledgerStatus(item,proposals.has(item.revisionId)))}</span></button>`;
+      return title+`<button class="fz-row" type="button" data-finance-ledger="${item.revisionId}" aria-expanded="${Number(selected)===item.revisionId}"><span class="fz-row-main"><strong>${esc(partner(item))}</strong><small>${status(['neutral',categoryLabels[item.classification?.category]??'Nicht kategorisiert'])}</small></span><span class="fz-row-end"><strong class="fz-amount">${signed(item)}</strong>${status(ledgerStatus(item,proposals.has(item.revisionId)))}</span></button>`;
     }).join(''):empty('Keine Umsätze für diese Auswahl.')}</div>`;
 }
 export function receiptView({docs,reviewCount,folder,matches,supplier,selected,more}){

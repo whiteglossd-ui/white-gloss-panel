@@ -45,7 +45,8 @@ test('legacy triage keeps immutable originals, archives decorations and verified
   const reviewed=await f.store('logo.png','image/png',Buffer.from([3,4,5]));
   f.db.prepare("INSERT INTO accounting_classifications VALUES(?,?,1,'OTHER_EXPENSE','CASH',100,?,'Test','','2026-10-19','owner')").run(randomUUID(),reviewed,day);
   assert.equal((await f.call('/api/finance/triage',{},'customer')).status,403);
-  const result=await triageReceipts(f.env);
+  const attempts=await Promise.all([triageReceipts(f.env),triageReceipts(f.env)]);
+  const result=Object.fromEntries(Object.keys(attempts[0]).map(key=>[key,attempts[0][key]+attempts[1][key]]));
   assert.deepEqual(result,{checked:4,authority:1,decoration:1,invoice:1,review:1,ignored:0});
   assert.equal((await triageReceipts(f.env)).checked,0);
   assert.equal(f.db.prepare("SELECT COUNT(*) n FROM cloud_files WHERE folder_id='behoerdenpost'").get().n,1);

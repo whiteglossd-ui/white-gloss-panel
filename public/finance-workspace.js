@@ -38,7 +38,7 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,o
   const badge=root.querySelector('[data-finance-badge]'),status=root.querySelector('[data-finance-status]');
   const narrow=window.matchMedia?.('(max-width: 760px)')??{matches:false},invoices=invoiceRows(orders);
   let thumbs=null;
-  let selected=null,opener=null,busy=false,serial=0,previewAbort=null,loaded=null,keepDetail=false,limit=10;
+  let selected=null,opener=null,busy=false,serial=0,previewAbort=null,loaded=null,limit=10;
   let filter=jumpFilter??({'finance-income':'credit','finance-expenses':'debit'})[view]??'all',receiptFolder='review',hideInternal=true;
   jumpFilter=null;
   const report=(message,error=false)=>{status.textContent=message;status.classList.toggle('error',error);if(error&&(sheet.open||capture.open))toast(message,{error:true});};
@@ -49,7 +49,7 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,o
     sheet.replaceChildren();if(opener?.isConnected)opener.focus();
     for(const button of list.querySelectorAll('[aria-expanded="true"]'))button.setAttribute('aria-expanded','false');
   };
-  sheet.addEventListener('close',()=>{if(!keepDetail&&selected)closeDetails();});
+  sheet.addEventListener('close',()=>{if(selected&&narrow.matches&&!sheet.open)closeDetails();});
   const media=()=>{if(selected)drawDetail();};narrow.addEventListener?.('change',media);
   const unmount=new window.MutationObserver(()=>{if(!root.isConnected){unmount.disconnect();previewAbort?.abort();thumbs?.abort();narrow.removeEventListener?.('change',media);}});
   unmount.observe(document.getElementById('app'),{childList:true});
@@ -64,7 +64,7 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,o
       kind==='receipt'?receiptDetail(entity,{supplier:loaded.supplier.get(key),edit}):invoiceDetail(entity,synthetic);
     const panel=narrow.matches?sheet:side;
     if(panel===sheet){side.hidden=true;side.replaceChildren();if(!sheet.open)sheet.showModal();}
-    else if(sheet.open){keepDetail=true;sheet.close();sheet.replaceChildren();window.setTimeout(()=>{keepDetail=false;});}
+    else if(sheet.open){sheet.close();sheet.replaceChildren();}
     panel.hidden=false;panel.classList.toggle('accounting-document',kind==='receipt');panel.innerHTML=`<header class="fz-detail-head"><h2>${esc(source.title)}</h2><button class="fz-icon" type="button" data-finance-close aria-label="Details schließen">×</button></header>
       <div class="fz-detail-grid"><div class="fz-detail-fields">${source.html}</div>${source.preview||source.remote?'<div class="fz-original" data-finance-original aria-label="Originalvorschau"></div>':''}</div>`;
     if(source.preview){const d=source.preview;mountFinancePreview(panel.querySelector('[data-finance-original]'),{url:d.url??receiptURL(d.id,synthetic),mime:d.mime,name:d.filename,signal:previewAbort.signal});}
@@ -95,7 +95,7 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,o
     const {docs,bank,proposals,matches,supplier,overview,linked,loadedReview,loadedDocs,missing}=loaded;
     const review=docs.filter(d=>receiptReview(d,linked.has(d.id))),done=docs.filter(d=>receiptDone(d,linked.has(d.id)));
     const shown=receiptFolder==='review'?[...review,...docs.filter(d=>d.folder==='pending'&&!linked.has(d.id))]:done;
-    badge.hidden=!review.length;badge.textContent=String(review.length);
+    badge.hidden=!review.length;badge.textContent=review.length?String(review.length):'';
     const key=selected?.[1];
     if(section==='overview')list.innerHTML=overviewView({data:overview,reviewCount:review.length,
       missing,
