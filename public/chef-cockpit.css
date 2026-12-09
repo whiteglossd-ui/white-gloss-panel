@@ -11,7 +11,7 @@
 .cockpit-kpi:focus-visible,.cockpit-pipeline a:focus-visible{outline-offset:-3px}
 .cockpit-pipeline{overflow:auto;scrollbar-width:thin;padding-block-end:3px}
 .cockpit-shell .cockpit-pipeline .workflow-stages{display:flex;flex-flow:row nowrap;align-items:start;gap:6px;margin:0;padding:0;list-style:none}
-.cockpit-shell .cockpit-pipeline li{display:block;flex:none;margin:0;border:0}
+.cockpit-shell .cockpit-pipeline .workflow-stages>li{display:block;flex:none;margin:0;border:0}
 .cockpit-shell .cockpit-pipeline .workflow-stages a{display:flex;align-items:center;gap:8px;block-size:48px;min-block-size:48px;padding:4px 9px;border:1px solid var(--line);border-radius:1rem;text-align:start;white-space:nowrap}
 .cockpit-pipeline a[data-populated="false"]{color:var(--muted)}
 .cockpit-pipeline a[data-populated="true"]{font-weight:600;background:var(--elevated)}
