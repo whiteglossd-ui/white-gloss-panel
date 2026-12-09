@@ -230,12 +230,12 @@ function mobileNavigation(){const items=[['overview','home','Start'],['inbox','c
 let menuOpener=null;
 function setMenu(open,opener=null,record=true){if(open)menuOpener=opener??document.activeElement;const sidebar=$('.sidebar');sidebar?.classList.toggle('open',open);const backdrop=$('.sidebar-backdrop');if(backdrop)backdrop.hidden=!open;for(const button of document.querySelectorAll('[data-click="menu"]'))button.setAttribute('aria-expanded',String(open));if(open)sidebar?.querySelector('.sidebar-close')?.focus();else (menuOpener?.isConnected?menuOpener:[...document.querySelectorAll('[data-click="menu"]')].find(button=>button.offsetParent!==null)??$('.mobile-menu'))?.focus();if(!record)return;historyStep(()=>{const layer=history.state?.wgLayer==='menu';if(open&&!layer)pushEntry({wgLayer:'menu'});else if(!open&&layer)historyBack();});}
 document.addEventListener('click',event=>{
-  for(const menu of document.querySelectorAll('.context-actions[open]')){
+  for(const menu of document.querySelectorAll('.context-actions[open],.panel-tools[open]')){
     if(!menu.contains(event.target)||event.target.closest('button,a'))menu.open=false;
   }
 });
 document.addEventListener('keydown',event=>{
-  const menu=event.target.closest?.('.context-actions[open]');
+  const menu=event.target.closest?.('.context-actions[open],.panel-tools[open]');
   if(event.key==='Escape'&&menu){event.preventDefault();menu.open=false;menu.querySelector('summary').focus();}
 });
 document.addEventListener('keydown',event=>{const sidebar=$('.sidebar.open');if(!sidebar)return;if(event.key==='Escape'){setMenu(false);return;}if(event.key!=='Tab')return;const controls=[...sidebar.querySelectorAll('button,a[href]')].filter(control=>!control.closest('[hidden]'));const first=controls[0],last=controls.at(-1);if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}});
@@ -831,7 +831,7 @@ async function openLocation(destination=location.hash){
 }
 let panelRefresh;
 function canRefreshScreen(){
-  return !document.hidden&&!document.querySelector('dialog[open],.sidebar.open,.context-actions[open],.action-more[open],[aria-busy="true"]')&&
+  return !document.hidden&&!document.querySelector('dialog[open],.sidebar.open,.context-actions[open],.panel-tools[open],.action-more[open],[aria-busy="true"]')&&
     !document.activeElement?.matches('input,textarea,select,[contenteditable="true"]')&&!hasUnsavedForms($('#content')??document);
 }
 async function refreshPanelChanges(groups){

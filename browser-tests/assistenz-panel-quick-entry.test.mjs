@@ -13,7 +13,7 @@ async function modalFits(page){
 }
 for(const width of [1440,390,320])test(`assistenz quick entry and camera shortcut persist only reviewed input ${width}`,async t=>{
  const f=await browserFixture(t,{viewport:{width,height:900}}),p=f.page;p.setDefaultTimeout(10000);
- await p.goto(origin);await p.locator('[data-click="quickEntry"]').waitFor();
+ await p.goto(origin);await p.locator('.topbar .panel-tools summary').click();
  await p.locator('[data-click="quickEntry"]').click();const dialog=p.locator('dialog.quick-entry');await dialog.waitFor();
  await dialog.locator('[data-quick-input] [name="command"]').fill('Erinnerung am 17.11.2035 um 09:30 Kunde zurückrufen');
  await dialog.locator('[data-quick-input] [type="submit"]').click();const preview=dialog.locator('[data-quick-preview]');await preview.waitFor({state:'visible'});

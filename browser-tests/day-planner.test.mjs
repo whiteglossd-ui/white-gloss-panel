@@ -55,15 +55,15 @@ for(const width of [390,1440])test(`overview opens the day planner and summarize
   await briefing.scrollIntoViewIfNeeded();
   await page.screenshot({path:`test-results/day-planner-${width}.png`});
 
-  await briefing.getByRole('button',{name:'Heute anzeigen'}).click();
+  await briefing.getByRole('button',{name:/Bad Seven Planung/}).click();
   await timeline.getByRole('button',{name:/Fahrzeug vorbereiten/}).click();
   await page.getByRole('dialog',{name:'Aufgabe',exact:true}).getByRole('button',{name:'Erledigt markieren'}).click();
   await timeline.getByText(/Aufgabe · Erledigt/).waitFor();
   await page.locator('.section-back').getByRole('button',{name:'Zurück',exact:true}).click();
-  await briefing.getByRole('button',{name:'Gesehen'}).click();
   await page.reload();
-  await briefing.locator('.planner-briefing-seen').waitFor();
-  await briefing.getByRole('button',{name:'Heute anzeigen'}).click();
+  await briefing.getByRole('button',{name:/Bad Seven Planung/}).waitFor();
+  assert.equal(await briefing.getByRole('button',{name:/Fahrzeug vorbereiten/}).count(),0);
+  await briefing.getByRole('button',{name:/Bad Seven Planung/}).click();
   await timeline.getByText('Bad Seven Planung',{exact:true}).waitFor();
   assert.deepEqual(errors,[]);
 });

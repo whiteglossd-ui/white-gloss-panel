@@ -18,7 +18,8 @@ for(const width of [320,1440])test(`finance dashboard has one compact register, 
   const bounds=await actions.evaluateAll(buttons=>buttons.map(button=>{const box=button.getBoundingClientRect();return [Math.round(box.y),Math.round(box.width)];}));
   assert.equal(new Set(bounds.map(([y])=>y)).size,1);
   assert.ok(Math.max(...bounds.map(([,w])=>w))-Math.min(...bounds.map(([,w])=>w))<=1);
-  assert.ok(await root.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  const fit=await root.evaluate(el=>({width:el.clientWidth,scroll:el.scrollWidth,children:[...el.querySelectorAll('*')].filter(n=>n.getBoundingClientRect().right>el.getBoundingClientRect().right+1&&!n.closest('.fz-tabs')).slice(0,10).map(n=>n.className)}));
+  assert.ok(fit.scroll<=fit.width+1,JSON.stringify(fit));
   assert.equal(await root.locator('input[type=file]').count(),0);
   assert.equal(await root.getByRole('heading',{name:'Finanzen',exact:true}).count(),1);
   assert.equal(await root.getByText('Ergebnis',{exact:true}).count(),1);

@@ -735,7 +735,7 @@ test('panel: navigation groups daily work, customers, finance subpages and admin
   for(const [view,title] of [['finance','Finanzen'],['finance-income','Finanzen'],['finance-expenses','Finanzen'],['finance-invoices','Finanzen'],['finance-receipts','Finanzen'],['finance-cash','Barkasse'],['finance-private','Private Vorgänge'],['finance-bank','Finanzen'],['finance-ai','Finanzen'],['finance-review','Finanzen'],['finance-advisor','Finanzen']]){
     await ui.go('#'+view);assert.equal(ui.$('.content h1').textContent,title,view);assert.equal(ui.$('.sidebar [data-view="finance"]').getAttribute('aria-current'),'page',view);
     assert.equal(ui.w.document.querySelectorAll('.finance-top-nav button').length,4);
-    assert.equal(ui.w.document.querySelectorAll('.fz-header [aria-current="page"]').length,1);
+    assert.equal(ui.w.document.querySelectorAll('.finance-top-nav [aria-current="page"], .fz-header [aria-current="page"]').length,1);
   }
   await ui.go('#trash');assert.match(ui.$('h1').textContent,/Papierkorb/);await ui.go('#system');assert.ok(ui.$('.system-page'));
   assert.deepEqual(ui.errors,[]);

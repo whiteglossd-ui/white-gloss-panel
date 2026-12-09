@@ -53,7 +53,7 @@ const marketing=`(EXISTS(SELECT 1 FROM mail_list_metadata list WHERE list.messag
   OR ${has(body,['vom newsletter abmelden','unsubscribe from this list','newsletter abbestellen','mailingliste abmelden','abmelden | impressum'])})`;
 const informational=`(${has(subject,['terminbestätigung','termin bestätigt','termin-erinnerung','terminerinnerung','appointment confirmation','appointment reminder','automatische antwort','eingangsbestätigung','ihre anfrage ist eingegangen','ihre anfrage erhalten','zustellbericht','kalender: akzeptiert','accepted:', 'declined:'])}
   OR lower(m.from_address) LIKE 'no-reply@%' OR lower(m.from_address) LIKE 'noreply@%' OR lower(m.from_address) LIKE 'donotreply@%')`;
-const request=`(${has(subject,['anfrage','termin?','termin verschieben','termin absagen','termin bestätigen','request an appointment','appointment request'])}
+const request=`(${has(subject,['anfrage','termin?','termin verschieben','termin absagen','termin bestätigen','termin neu abstimmen','termin vereinbaren','request an appointment','appointment request'])}
   OR ${has(body,['ich interessiere mich','was kostet','bitte um ein angebot','bitte um einen kostenvoranschlag','können sie','kann ich','hätten sie','wann wäre ein termin','termin verschieben','termin absagen','could you','can i book','please confirm','bitte bestätigen'])})`;
 const actionState=`COALESCE(s.work_folder,m.folder)='INBOX' AND ${MAIL_UNANSWERED_SQL}
   AND NOT ${marketing} AND (${overrideIntention} OR (NOT ${informational} AND ${request}))`;
