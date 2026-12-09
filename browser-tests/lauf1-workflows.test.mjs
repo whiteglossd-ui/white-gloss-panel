@@ -18,8 +18,11 @@ for(const width of [390,1440])test(`workshop day opens assigned protocols and st
   await f.env.DB.prepare('INSERT INTO team_sessions VALUES(?,?,1,?)').bind(digest(token),member,Date.now()+3600000).run();
   const order=await f.seedOrder({status:'In Arbeit',workshop:{assignedTo:member}}),other=await f.seedOrder({status:'In Arbeit'});
   await f.context.addCookies([{name:'__Host-wg-team',value:token,url:origin,secure:true,httpOnly:true,sameSite:'Strict'}]);
-  await p.goto(origin+'/vor-ort');await p.getByRole('heading',{name:'Mein Tag'}).waitFor();
-  assert.equal(new URL(p.url()).pathname,'/mitarbeiter');
+  const redirect=await f.app.fetch(new Request(origin+'/vor-ort',{headers:{cookie:'__Host-wg-team='+token}}));
+  assert.equal(redirect.status,303);
+  const target=new URL(redirect.headers.get('location'),origin);assert.equal(target.pathname,'/mitarbeiter');
+  // Playwright's intercepted redirects fall through to DNS on the fake host.
+  await p.goto(target.href);await p.getByRole('heading',{name:'Mein Tag'}).waitFor();
   assert.equal(await p.getByRole('heading',{name:other.wg,exact:true}).count(),0);
   assert.equal(await p.getByRole('button',{name:'Bankkonto',exact:true}).count(),0);
   await p.getByRole('button',{name:'Checkliste',exact:true}).click();
@@ -83,10 +86,12 @@ test('settings connect a second Gmail inbox and reuse opted-in classification wi
     if(target.pathname.endsWith('/messages/'+id))return Response.json({id,labelIds:['INBOX'],raw:mail.toString('base64url'),sizeEstimate:mail.length});
     throw Error('Unexpected mocked provider request: '+target.pathname+' '+params?.method);
   });
+  let resolveOAuth;
+  const oauthStarted=new Promise(resolve=>{resolveOAuth=resolve;});
   await p.route('https://accounts.google.com/**',async route=>{
-    const target=new URL(route.request().url());assert.equal(target.searchParams.get('code_challenge_method'),'S256');
-    const callback=new URL(target.searchParams.get('redirect_uri'));callback.searchParams.set('state',target.searchParams.get('state'));callback.searchParams.set('code','synthetic-code');
-    await route.fulfill({status:303,headers:{location:callback.href},body:''});
+    const target=new URL(route.request().url());
+    await route.fulfill({contentType:'text/html',body:'<!doctype html><title>Synthetic Google consent</title>'});
+    resolveOAuth(target);
   });
   await p.goto(origin+'/#settings-postfach');
   async function call(path,body){return p.evaluate(async({path,body})=>{
@@ -96,8 +101,14 @@ test('settings connect a second Gmail inbox and reuse opted-in classification wi
   const existing=await call('/api/mailbox/settings',{email:owner,username:owner,imapHost:'imap.example.invalid',imapPort:993,imapSecure:true,smtpHost:'smtp.example.invalid',smtpPort:465,smtpSecure:true,password:'synthetic-existing-mailbox'});
   await ingestMessage(f.env,Buffer.from('From: Kunde <sample@example.invalid>\r\nTo: '+owner+'\r\nSubject: Bisheriges Postfach\r\n\r\nSynthetische Anfrage.'),{uid:1,uidValidity:'imap'},{accountId:existing.accountId,notify:false});
   await f.env.DB.prepare("INSERT INTO settings(key,value) VALUES('calendarId',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify('synthetic-calendar')).run();
+  const cookie=(await f.context.cookies(origin)).find(entry=>entry.name==='__Host-wg-session');
   await p.getByRole('button',{name:'Gmail-Konto verbinden',exact:true}).click();
-  await p.waitForURL(/postfach-einstellungen/);
+  const target=await oauthStarted;assert.equal(target.searchParams.get('code_challenge_method'),'S256');
+  const callback=new URL(target.searchParams.get('redirect_uri'));callback.searchParams.set('state',target.searchParams.get('state'));callback.searchParams.set('code','synthetic-code');
+  const result=await f.app.fetch(new Request(callback,{headers:{cookie:cookie.name+'='+cookie.value}}));
+  assert.equal(result.status,303,await result.clone().text());
+  const destination=result.headers.get('location');assert.equal(new URL(destination).hash,'#postfach-einstellungen');
+  await p.goto(destination);
   const accounts=(await call('/api/mailbox')).accounts,g=accounts.find(a=>a.email===gmail);
   assert.equal(accounts.length,2);assert.equal(g.gmailHistory,true);assert.equal(g.privateMode,true);
   await call('/api/mailbox/automation',{accountId:g.id,aiSort:true,receiptScan:true,privateMode:false});
