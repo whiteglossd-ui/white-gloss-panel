@@ -1,0 +1,96 @@
+import {need} from '../src/domain.mjs';
+import {inputFor} from './password-auth.mjs';
+import {qontoAccess,qontoJSON} from './qonto.mjs';
+import {listBankTransactions} from './bank-accounting.mjs';
+import {triageReceipts} from './finance-triage.mjs';
+
+const reply=value=>Response.json(value,{headers:{'Cache-Control':'no-store'}});
+const period=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit'}).format(new Date()).slice(0,7);
+const cache=new WeakMap();
+const signedDate=value=>typeof value==='string'?value.slice(0,10):'';
+
+async function balance(env,config){
+  const hit=cache.get(env);
+  if(hit?.organization===config.qontoOrganizationId&&hit.expires>Date.now())return hit.balance;
+  const {organization}=await qontoJSON(config,'/v2/organization');
+  need(organization?.id===config.qontoOrganizationId&&Array.isArray(organization.bank_accounts),'Kontostand nicht verfügbar.',502);
+  const accounts=config.qontoAccounts??[],amounts=accounts.map(a=>organization.bank_accounts.find(b=>b.iban===a.iban));
+  const result=amounts.length&&amounts.every(account=>Number.isSafeInteger(account?.balance_cents)&&(!account.currency||account.currency==='EUR'))
+    ?amounts.reduce((sum,a)=>sum+a.balance_cents,0):null;
+  cache.set(env,{organization:config.qontoOrganizationId,expires:Date.now()+60_000,balance:result});
+  return result;
+}
+
+const currentRevisions=`r.revision_id=(SELECT MAX(x.revision_id) FROM accounting_bank_revisions x
+  WHERE x.organization_id=r.organization_id AND x.account_iban=r.account_iban AND x.provider_id=r.provider_id)`;
+const bankExtras=`json_extract(r.raw_json,'$.attachment_required') attachment_required,
+  COALESCE(json_array_length(r.raw_json,'$.attachment_ids'),json_array_length(r.raw_json,'$.attachments'),0) attachment_count,
+  (SELECT e.action FROM accounting_bank_events e WHERE e.bank_revision_id=r.revision_id AND e.action IN ('RECEIPT_NOT_REQUIRED','RECEIPT_REQUIRED') ORDER BY e.id DESC LIMIT 1) receipt_decision,
+  json_extract(ai.result_json,'$.netMinor') net_minor,json_extract(ai.result_json,'$.taxMinor') vat_minor`;
+
+async function configuredLedger(env){
+  const rows=(await env.DB.prepare("SELECT key,value FROM settings WHERE key IN ('qontoOrganizationId','qontoAccounts')").all()).results;
+  const config=Object.fromEntries(rows.map(row=>[row.key,JSON.parse(row.value)]));
+  return {id:config.qontoOrganizationId??null,ibans:JSON.stringify((config.qontoAccounts??[]).map(a=>a.iban))};
+}
+async function overview(env){
+  const month=period(),ledger=await configuredLedger(env);
+  const rows=(await env.DB.prepare(`SELECT r.side,r.amount_minor,r.settled_at,r.currency,c.category
+    FROM accounting_bank_revisions r LEFT JOIN accounting_bank_classifications c ON c.id=(SELECT id FROM accounting_bank_classifications WHERE bank_revision_id=r.revision_id ORDER BY version DESC LIMIT 1)
+    WHERE r.organization_id=? AND r.account_iban IN (SELECT value FROM json_each(?)) AND r.status='completed' AND r.currency='EUR'
+      AND substr(r.settled_at,1,7)=? AND ${currentRevisions}`).bind(ledger.id,ledger.ibans,month).all()).results;
+  const days={};let income=0,expenses=0;
+  for(const row of rows){
+    if(['TRANSFER_IN','TRANSFER_OUT','PRIVATE_CONTRIBUTION','PRIVATE_WITHDRAWAL'].includes(row.category))continue;
+    const day=signedDate(row.settled_at);
+    days[day]??={date:day,income:0,expenses:0};
+    const field=row.side==='credit'?'income':'expenses';
+    days[day][field]+=row.amount_minor;
+    if(field==='income')income+=row.amount_minor;else expenses+=row.amount_minor;
+  }
+  const done=await env.DB.prepare(`SELECT COUNT(DISTINCT r.revision_id) AS count FROM accounting_bank_events e
+    JOIN accounting_bank_revisions r ON r.revision_id=e.bank_revision_id
+    JOIN accounting_bank_attachment_jobs j ON j.bank_revision_id=r.revision_id AND j.status='ACCEPTED'
+    WHERE r.organization_id=? AND e.action='AUTO_MATCHED' AND substr(e.at,1,7)=?`).bind(ledger.id,month).first();
+  let current=null;
+  try{current=await balance(env,await qontoAccess(env));}catch{/* No balance is more accurate than a reconstructed or stale balance. */}
+  return {month,balance:current,income,expenses,result:income-expenses,trend:Object.values(days).sort((a,b)=>a.date.localeCompare(b.date)),autoLinked:done.count};
+}
+async function listLedger(env){
+  const ledger=await configuredLedger(env),{items}=await listBankTransactions(env,ledger);
+  if(!items.length)return {items};
+  const data=(await env.DB.prepare(`SELECT r.revision_id,${bankExtras} FROM accounting_bank_revisions r
+    LEFT JOIN accounting_bank_classifications c ON c.id=(SELECT id FROM accounting_bank_classifications WHERE bank_revision_id=r.revision_id ORDER BY version DESC LIMIT 1)
+    LEFT JOIN accounting_ai_reviews ai ON ai.document_id=c.document_id
+    WHERE r.revision_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(items.map(item=>item.revisionId))).all()).results;
+  const extras=new Map(data.map(row=>[row.revision_id,row]));
+  return {items:items.map(item=>({...item,...extras.get(item.revisionId)}))};
+}
+async function receiptDecision(env,input){
+  const revision=Number(input.revisionId),ledger=await configuredLedger(env);
+  need(Number.isSafeInteger(revision)&&revision>0&&typeof input.required==='boolean','Ungültiger Belegstatus.');
+  const result=await env.DB.prepare(`INSERT INTO accounting_bank_events(bank_revision_id,at,actor,action,payload)
+    SELECT r.revision_id,?,'owner',?,'{}' FROM accounting_bank_revisions r WHERE r.revision_id=?
+    AND r.organization_id=? AND r.account_iban IN (SELECT value FROM json_each(?)) AND ${currentRevisions}`)
+    .bind(new Date().toISOString(),input.required?'RECEIPT_REQUIRED':'RECEIPT_NOT_REQUIRED',revision,ledger.id,ledger.ibans).run();
+  need(result.meta.changes===1,'Umsatz nicht verfügbar oder geändert.',409);
+  return {ok:true};
+}
+export async function handleFinanceWorkspace(env,request,isOwner){
+  need(isOwner,'Nur für den Betreiber vorgesehen.',403);
+  const url=new URL(request.url),path=url.pathname.slice('/api/finance/'.length);
+  if(request.method==='GET'){
+    if(path==='ledger')return reply(url.searchParams.get('test')==='true'?{items:[]}:await listLedger(env));
+    if(path==='overview')return reply(url.searchParams.get('test')==='true'?{month:period(),trend:[],autoLinked:0}:await overview(env));
+  }
+  if(request.method==='POST'){
+    const input=await inputFor(env,request),scope=Number(url.searchParams.get('test')==='true');
+    if(path==='triage'){
+      need(input.documentId===undefined||/^[a-f0-9-]{36}$/i.test(input.documentId),'Beleg nicht gefunden.');
+      need(input.ignore!==true||Boolean(input.documentId),'Bitte den Beleg zum Ignorieren auswählen.');
+      return reply(await triageReceipts(env,{scope,documentId:input.documentId,ignore:input.ignore===true,limit:30}));
+    }
+    if(path==='receipt-decision'&&!scope)return reply(await receiptDecision(env,input));
+  }
+  return Response.json({error:'Funktion nicht gefunden.'},{status:404});
+}

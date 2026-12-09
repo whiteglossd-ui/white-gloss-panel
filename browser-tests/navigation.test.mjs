@@ -97,7 +97,7 @@ test('accordion navigation works by keyboard, persists after reload and reveals 
   assert.equal(await operations.getAttribute('aria-expanded'),'true');assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('wg-nav-groups'))),[0,3]);
   await page.reload();await page.locator('h1').waitFor();assert.equal(await operations.getAttribute('aria-expanded'),'true');
   await operations.focus();await page.keyboard.press('Space');assert.equal(await operations.getAttribute('aria-expanded'),'false');
-  await page.locator('.sidebar [data-view="finance"]').click();await page.locator('.finance-choices [data-view="finance-review"]').click();await page.getByRole('heading',{name:'Überprüfen',exact:true}).waitFor();
+  await page.locator('.sidebar [data-view="finance"]').click();await page.getByRole('navigation',{name:'Finanzregister'}).getByRole('button',{name:'Belege',exact:true}).click();await page.getByRole('button',{name:/Zu klären/}).waitFor();
   await page.evaluate(()=>{location.hash='#system';});await page.locator('.system-page').waitFor();
   assert.equal(await page.locator('[data-nav-group="3"]').getAttribute('aria-expanded'),'true');assert.equal(await page.locator('#nav-group-3').isVisible(),true);assert.equal(await page.locator('.sidebar [data-view="system"]').getAttribute('aria-current'),'page');
   await f.screenshot('operator-navigation-accordion',{fullPage:false});assert.deepEqual(f.errors,[]);
@@ -109,11 +109,13 @@ test('invoice register keeps the whole invoice visible at phone and tablet width
   await page.goto(origin+'/#finance-invoices');
   for(const width of [320,390,768,1280]){
     await page.setViewportSize({width,height:820});
-    const register=page.locator('.invoice-register .tablewrap');
-    await register.waitFor();
+    const register=page.locator('.fz-list[aria-label="Rechnungen"]');
+    await page.locator('[data-finance-invoice]').waitFor();
+    assert.equal(await register.count(),1);
     assert.ok(await register.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'invoice register fits '+width);
-    assert.ok(await page.getByText('WG-2026-123456',{exact:true}).isVisible());
-    assert.ok(await register.locator('[data-order-tab="payment"]').isVisible());
+    assert.match(await register.textContent(),/WG-2026-123456/);
+    await register.locator('[data-finance-invoice]').click();await page.getByRole('button',{name:'Auftrag öffnen',exact:true}).waitFor();
+    await page.getByRole('button',{name:'Details schließen',exact:true}).click();
   }
   assert.deepEqual(f.errors,[]);
 });

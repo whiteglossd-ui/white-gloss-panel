@@ -3,19 +3,28 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {browserFixture,origin,owner,customer} from './harness.mjs';
 import {ingestMessage} from '../server/mailbox.mjs';
+import {setting} from '../src/worker.mjs';
 import {seedBankReview} from '../tests/office-workflow-fixture.mjs';
 
 for(const width of [390,1440]){
   const options={viewport:{width,height:844},mobile:width<600};
   test(`bank review at ${width}px compares both receipts and assigns the selected one`,async t=>{
     const {env,page,errors}=await browserFixture(t,options),ids=await seedBankReview(env);
-    await page.goto(origin+'/#finance-review');
-    const card=page.locator('[data-bank-case]');await card.waitFor();
+    await setting(env,'qontoOrganizationId','org');
+    await setting(env,'qontoAccounts',[{iban:'DE-fixture'}]);
+    await page.goto(origin+'/#finance-bank');
+    const tabs=page.getByRole('navigation',{name:'Finanzregister'}).getByRole('button');
+    assert.deepEqual((await tabs.allTextContents()).map(text=>text.trim()),['Übersicht','Umsätze','Belege','Rechnungen']);
+    assert.equal(await page.locator('.finance-choices').count(),0);
+    assert.equal(await page.getByText('Ansicht laden',{exact:true}).count(),0);
+    await page.getByRole('button',{name:/Werkstattbedarf/}).click();
+    const card=page.locator(width<600?'dialog[data-finance-sheet][open]':'[data-finance-side]:visible');await card.waitFor();
     assert.match(await card.textContent(),/Pflegemittel A/);assert.match(await card.textContent(),/Pflegemittel B/);
-    const choose=card.locator('[data-bank-choose="'+ids[1]+'"]');await choose.scrollIntoViewIfNeeded();
+    const choose=card.locator('[data-finance-ledger-match="'+ids[1]+'"]');await choose.scrollIntoViewIfNeeded();
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-    await choose.click();await page.getByText('Zuordnung gespeichert.',{exact:true}).waitFor();
-    assert.equal(await card.count(),0);
+    const box=await card.boundingBox();if(width<600){assert.ok(box.y>0);assert.ok((await choose.boundingBox()).height>=48);}else assert.ok(box.x>width/3);
+    await choose.click();await page.locator('[data-finance-status]').filter({hasText:'Beleg verknüpft.'}).waitFor();
+    assert.equal(await card.locator('[data-finance-ledger-match]').count(),0);
     assert.equal((await env.DB.prepare('SELECT document_id FROM accounting_bank_classifications').first()).document_id,ids[1]);
     assert.deepEqual(errors,[]);
   });

@@ -177,9 +177,10 @@ test('operator can find a missing bank receipt and inspect a supplier draft befo
   await f.env.BUCKET.put(id,bytes,{httpMetadata:{contentType:'application/pdf'}});
   await f.env.DB.prepare(`INSERT INTO cloud_files(id,synthetic,folder_id,name,mime,size,sha256,created_at,updated_at)
     VALUES(?,0,'belege','Reinigungsfirma 149,00 Rechnung.pdf','application/pdf',?,?,?,?)`).bind(id,bytes.length,sha,at,at).run();
-  await p.goto(origin+'/#finance-review');
-  await p.getByRole('button',{name:'Belege suchen',exact:true}).click();
-  await p.getByText('1 Dateien geprüft, 1 Kandidaten zur Belegprüfung hinzugefügt.',{exact:true}).waitFor();
+  await p.route('**/api/finance/overview',route=>route.fulfill({json:{month:day.slice(0,7),balance:80000,income:0,expenses:amount,result:-amount,trend:[],autoLinked:0}}));
+  await p.goto(origin+'/#finance');
+  await p.getByRole('button',{name:'Beleg-Jäger',exact:true}).click();
+  await p.locator('[data-finance-status]').filter({hasText:'1 neue Belege gefunden.'}).waitFor();
   const doc=(await f.env.DB.prepare('SELECT document_id FROM receipt_hunter_imports WHERE source_id=?').bind(id).first()).document_id;
   // This separately reviewed invoice has no confirmed debit and needs operator approval.
   const data={kind:'invoice',ready:true,currency:'EUR',confidence:.99,invoiceNumber:'INV-4711',partner:'Reinigungsfirma',
@@ -187,10 +188,10 @@ test('operator can find a missing bank receipt and inspect a supplier draft befo
   await f.env.DB.prepare("INSERT INTO accounting_ai_reviews(document_id,status,attempted_at,result_json) VALUES(?,'READY',?,?)").bind(doc,at,JSON.stringify(data)).run();
   assert.equal((await prepareSupplierDrafts(f.env)).prepared,1);
   await p.goto(origin+'/#finance-receipts');
-  await p.getByText('Unbezahlte Lieferantenrechnung an Qonto',{exact:true}).click();
-  const form=p.locator('[data-qonto-supplier-intake]');
-  assert.equal(await form.getByLabel('Rechnungsnummer aus dem Original').inputValue(),'INV-4711');
-  assert.match(await form.textContent(),/Vorbereiteter Entwurf.*Referenz 4711/);
+  await p.getByRole('button',{name:'Als offene Lieferantenrechnung speichern',exact:true}).click();
+  const form=p.locator('[data-finance-supplier-form]:visible');
+  assert.equal(await form.getByLabel('Rechnungsnummer').inputValue(),'INV-4711');
+  assert.match(await form.textContent(),/Offene Lieferantenrechnung.*Referenz 4711/s);
   assert.equal(await form.getByRole('checkbox').isChecked(),false);
   assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM qonto_supplier_intake').first()).n,0);
   assert.deepEqual(f.errors,[]);

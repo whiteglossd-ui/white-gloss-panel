@@ -137,6 +137,27 @@ function originalResponse(file){
   return new Response(null,{status:303,headers:{Location:location.href,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
 }
 
+async function previewOriginal(file){
+  const location=originalLocation(file);
+  need(location,'Das Original bitte direkt in Qonto öffnen.',502);
+  const limit=12*1024*1024;
+  const response=await fetch(location,{redirect:'error',signal:AbortSignal.timeout(15000)});
+  const mime=(response.headers.get('content-type')??'').split(';')[0].toLowerCase();
+  need(response.ok&&response.body&&Number(response.headers.get('content-length'))<=limit,'Vorschau nicht verfügbar.',502);
+  const reader=response.body.getReader(),chunks=[];let size=0;
+  try{
+    for(;;){
+      const {done,value}=await reader.read();if(done)break;
+      size+=value.length;need(size<=limit,'Das Original ist zu groß für die Vorschau.',413);chunks.push(value);
+    }
+  }finally{await reader.cancel().catch(()=>{});}
+  const bytes=Buffer.concat(chunks,size);
+  const detected=bytes.subarray(0,5).toString()==='%PDF-'?'application/pdf':
+    bytes.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex'))?'image/png':
+    bytes.subarray(0,3).equals(Buffer.from('ffd8ff','hex'))?'image/jpeg':null;
+  need(detected&&(mime===detected||mime==='application/octet-stream'),'Vorschau nur für PDF, JPEG und PNG.',415);
+  return new Response(bytes,{headers:{'Content-Type':detected,'Cache-Control':'no-store','Content-Disposition':'inline','X-Content-Type-Options':'nosniff'}});
+}
 export async function handleQontoOverview(env,request,isOwner){
   const url=new URL(request.url);
   if(url.pathname!==root&&!url.pathname.startsWith(root+'/'))return null;
@@ -159,5 +180,5 @@ export async function handleQontoOverview(env,request,isOwner){
   need(uuid(match[2]),'Beleg nicht gefunden.',404);
   const file=attachments.find(entry=>entry.id===match[2]);
   need(file,'Beleg gehört nicht zu diesem Umsatz.',404);
-  return originalResponse(file);
+  return url.searchParams.get('preview')==='true'?previewOriginal(file):originalResponse(file);
 }
