@@ -209,7 +209,12 @@ export function transition(order,action,input,now=new Date().toISOString(),role=
     if(input.cancelled===true)next.cancelledAt=now;
     else{if(input.amountCents!==undefined){next.amountCents=cents(input.amountCents);need(next.amountCents>0,'Zahlungsbetrag muss positiv sein.');}if(input.at){next.at=optionalTime(input.at);need(Date.parse(next.at)<=Date.parse(now)+86400000,'Zahlungszeitpunkt liegt in der Zukunft.');}if(input.method!==undefined){next.method=text(input.method,40);need(['Überweisung','Karte','Bar','PayPal'].includes(next.method),'Zahlungsart ist ungültig.');}if(input.note!==undefined)next.note=text(input.note,500);if(input.reactivate===true)delete next.cancelledAt;}
     o.payments=payments.map((p,i)=>i===index?next:p);
-    need(input.allowOverpayment===true||!Number.isSafeInteger(billedTotalCents(o))||paidCents(o)<=billedTotalCents(o)||paidCents(o)<=paidCents(order),'Korrektur überschreitet den Rechnungsbetrag bzw. vereinbarten Festpreis. Bitte Betrag prüfen oder Überzahlung ausdrücklich bestätigen.',409);settle(o);
+    const separate=Boolean(o.supplementaryInvoices?.length||o.invoice?.creditNote||o.invoiceHistory?.some(invoice=>invoice.creditNote));
+    const invoice=separate&&activeInvoices(o).find(inv=>old.invoiceId?inv.id===old.invoiceId:inv===o.invoice);
+    const valid=separate?(invoice?invoiceBalance(o,invoice).paid<=Math.max(invoice.totalCents,invoiceBalance(order,invoice).paid):
+      next.cancelledAt||!old.cancelledAt&&next.amountCents<=old.amountCents):
+      !Number.isSafeInteger(billedTotalCents(o))||paidCents(o)<=billedTotalCents(o)||paidCents(o)<=paidCents(order);
+    need(input.allowOverpayment===true||valid,'Korrektur überschreitet den Rechnungsbetrag bzw. vereinbarten Festpreis. Bitte Betrag prüfen oder Überzahlung ausdrücklich bestätigen.',409);settle(o);
   }
   else if(action==='reject') { need(status!=='Bezahlt','Ein bezahlter Auftrag wird nicht abgelehnt.',409); history(o,'statusHistory',{from:status,to:'Abgelehnt',at:now,reason:text(input.reason)}); o.status='Abgelehnt'; o.closeReason=text(input.reason); }
   else if(action==='cancel') { need(status!=='Bezahlt','Ein bezahlter Auftrag wird nicht storniert.',409); history(o,'statusHistory',{from:status,to:'Storniert',at:now,reason:text(input.reason)}); o.status='Storniert';o.closeReason=text(input.reason); }

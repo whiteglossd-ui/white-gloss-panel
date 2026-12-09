@@ -1,4 +1,4 @@
-import {billedTotalCents as billingTotal,orderBilling,paidCents,activeInvoices,invoiceBalance,orderBalance} from './order-billing.mjs';
+import {billedTotalCents as billingTotal,orderBilling,activeInvoices,invoiceBalance,orderBalance} from './order-billing.mjs';
 import {mountFileLinks} from './receipt-preview.js';
 import {mountConnectionCheck} from './connection-check.js';
 import {mountWorkflowMail} from './workflow-mail.js';

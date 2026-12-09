@@ -1,7 +1,7 @@
 import { createHash,createHmac } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { configuration, init } from "../src/worker.mjs";
-import { AppError, need, cents, paidCents } from "../src/domain.mjs";
+import { AppError, need, cents } from "../src/domain.mjs";
 import { assertRecordOperation } from "../src/record-compat.mjs";
 import {invoiceDiscountLines,invoiceTaxBreakdown,mainInvoicePaid} from "../src/order-billing.mjs";
 

@@ -149,7 +149,7 @@ export async function correctInvoice(env,order,input){
   need(draft.totalCents===main.totalCents,'Ausgangspositionen stimmen nicht mit der gespeicherten Rechnung überein.',409);
   const config=await qontoAccess(env),remote=await readQontoInvoice(config,main.id);
   need(!remoteInvoiceProblem(remote,order)&&Array.isArray(remote.items)&&remote.items.length&&
-    !remote.welfare_fund&&!remote.withholding_tax&&!remote.stamp_duty_amount,'Qonto-Original kann nicht sicher vollständig storniert werden.',409);
+    !remote.welfare_fund&&!remote.withholding_tax&&(!remote.stamp_duty_amount||/^(?:0|0\.0+)$/.test(String(remote.stamp_duty_amount))),'Qonto-Original kann nicht sicher vollständig storniert werden.',409);
   const items=remote.items.map(item=>{
     const quantity=String(item.quantity),value=String(item.unit_price?.value),rate=String(item.vat_rate);
     need(/^\d+(?:\.\d+)?$/.test(quantity)&&+quantity>0&&/^-?\d+(?:\.\d+)?$/.test(value)&&item.unit_price?.currency==='EUR'&&/^\d+(?:\.\d+)?$/.test(rate),

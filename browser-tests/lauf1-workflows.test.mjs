@@ -52,7 +52,7 @@ for(const width of [390,1440])test(`Cloud PDF and image previews and fixed Mira 
   for(const {name,mime} of files){
     const row=p.locator('.cloud-row',{hasText:name});await row.getByRole('button',{name:'Ansehen'}).click();
     const modal=p.getByRole('dialog',{name:'Dokumentvorschau'});
-    if(mime==='application/pdf')await modal.getByLabel('PDF-Seite').waitFor();
+    if(mime==='application/pdf'){await modal.getByLabel('PDF-Seite').waitFor();await p.waitForFunction(()=>document.querySelector('.receipt-preview [data-receipt-status]')?.textContent==='');}
     else await p.waitForFunction(()=>document.querySelector('[data-receipt-image]')?.naturalWidth>0);
     assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     await modal.getByRole('button',{name:'Vorschau schließen'}).click();
@@ -109,5 +109,31 @@ test('settings connect a second Gmail inbox and reuse opted-in classification wi
   assert.deepEqual(mailView.messages.map(message=>message.subject),['Gmail Pruefmail 4711']);
   assert.ok(calls.some(path=>path.endsWith('/history')));
   assert.equal((await f.env.DB.prepare("SELECT value FROM settings WHERE key='calendarId'").first()).value,JSON.stringify('synthetic-calendar'));
+  assert.deepEqual(f.errors,[]);
+});
+
+test('finalized invoice opens a separate supplement and a protected correction',async t=>{
+  const f=await browserFixture(t,{viewport:{width:390,height:900}}),p=f.page;p.setDefaultTimeout(10000);
+  const number='WG-000123';
+  const order=await f.seedOrder({status:'Erledigt',invoice:{id:randomUUID(),provider:'qonto',number,status:'unpaid',mode:'invoice',
+    issueDate:'2026-10-12',dueDate:'2026-10-19',totalCents:43625}});
+  await p.goto(origin+'/#auftrag='+order.id);await p.locator('#order-tab-payment').click();
+  await p.getByRole('button',{name:'Nachtragsrechnung für Zusatzleistungen',exact:true}).click();
+  const form=p.locator('#invoiceDraftform');await form.waitFor();
+  assert.equal(await form.locator('[data-invoice-draft-line]').count(),0);
+  const catalog=form.locator('[data-invoice-catalog]');await catalog.selectOption({index:1});
+  await form.getByRole('button',{name:'Auswahl hinzufügen',exact:true}).click();
+  assert.equal(await form.locator('[data-invoice-draft-line]').count(),1);
+  await form.getByRole('button',{name:'Eigene Position mit Preis hinzufügen',exact:true}).click();
+  const newLine=form.locator('[data-invoice-draft-line]').last();
+  await newLine.locator('[data-draft-title]').fill('Ozonbehandlung');
+  await newLine.locator('[data-draft-amount]').fill('65,00');
+  assert.match(await form.locator('[data-invoice-draft-total]').textContent(),/Rechnungsbetrag/);
+  await p.locator('#modal').evaluate(dialog=>dialog.close());
+  await p.getByRole('button',{name:'Storno & korrigierte Rechnung',exact:true}).click();
+  const correction=p.locator('#correction-invoice-form');
+  await correction.getByLabel('Ursprüngliche Rechnungsnummer bestätigen').waitFor();
+  assert.match(await correction.textContent(),/Original bleibt erhalten/);
+  assert.equal(f.requests.filter(r=>r.path.startsWith('/api/order-invoices/')&&r.method==='POST').length,0);
   assert.deepEqual(f.errors,[]);
 });

@@ -7,7 +7,7 @@ export async function receiptHunterSchema(env){
     source TEXT NOT NULL,source_id TEXT NOT NULL,document_id TEXT NOT NULL UNIQUE REFERENCES accounting_documents(id),
     created_at TEXT NOT NULL,PRIMARY KEY(source,source_id))`).run();
 }
-const wordList=s=>String(s??'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().split(/[^a-z0-9]+/).filter(word=>word.length>=5&&!['zahlung','paypal','transfer','überweisung','rechnung','card','bank'].includes(word));
+const wordList=s=>String(s??'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().split(/[^a-z0-9]+/).filter(word=>word.length>=3&&!['zahlung','paypal','transfer','uberweisung','rechnung','card','bank','gmbh','ltd','the','and','von','fuer','fur','eur'].includes(word));
 const cents=s=>{
   const result=new Set();
   for(const match of s.matchAll(/(?<![\d.,])(\d{1,8}|\d{1,3}(?:\.\d{3})+),(\d{2})(?!\d)|(?<![\d.,])(\d{1,8})\.(\d{2})(?![\d.])/g)){
@@ -51,7 +51,7 @@ export async function collectReceiptHunterCandidates(env,config,{limit=12}={}){
       AND r.status='completed' AND r.side='debit' AND r.currency='EUR' AND r.amount_minor>0
       AND r.revision_id=(SELECT MAX(x.revision_id) FROM accounting_bank_revisions x WHERE x.organization_id=r.organization_id AND x.account_iban=r.account_iban AND x.provider_id=r.provider_id)
       AND NOT EXISTS(SELECT 1 FROM accounting_bank_classifications c WHERE c.bank_revision_id=r.revision_id AND c.version=(SELECT MAX(version) FROM accounting_bank_classifications WHERE bank_revision_id=r.revision_id) AND (c.document_id IS NOT NULL OR c.category NOT IN ('OPERATING_EXPENSE','UNCLEAR')))
-    ORDER BY r.settled_at DESC LIMIT 300`).bind(config.qontoOrganizationId,JSON.stringify(config.qontoAccounts.map(account=>account.iban))).all()).results;
+    ORDER BY r.settled_at DESC`).bind(config.qontoOrganizationId,JSON.stringify(config.qontoAccounts.map(account=>account.iban))).all()).results;
   const context=bank.filter(row=>{
     const provider=JSON.parse(row.raw_json);
     return provider.attachment_required!==false&&!provider.attachment_ids?.length&&!provider.attachments?.length;
@@ -62,37 +62,43 @@ export async function collectReceiptHunterCandidates(env,config,{limit=12}={}){
   let searched=0,imported=0;
   // Limit each channel independently, so a busy mailbox cannot starve the others.
   for(const [source,selection] of Object.entries(selects)){
-    const rows=(await env.DB.prepare(`SELECT h.* FROM (${selection}) h WHERE at>=? AND at<=? AND
+    const batchSize=160,maxImports=Math.max(1,Math.min(12,Math.ceil(limit/3)));
+    let channelImported=0,cursorAt=to,cursorId='\uffff';
+    while(channelImported<maxImports){
+      const rows=(await env.DB.prepare(`SELECT h.* FROM (${selection}) h WHERE at>=? AND at<=? AND
       mime IN ('application/pdf','image/jpeg','image/png') AND size BETWEEN 1 AND 12582912
       AND NOT EXISTS(SELECT 1 FROM accounting_documents d WHERE d.synthetic=0 AND d.sha256=h.sha256)
       AND NOT EXISTS(SELECT 1 FROM receipt_hunter_imports r WHERE r.source=? AND r.source_id=h.source_id)
-      ORDER BY at DESC LIMIT 160`).bind(from,to,source).all()).results;
-    let channelImported=0;
-    for(const row of rows){
-      if(channelImported>=Math.max(1,Math.min(12,Math.ceil(limit/3))))break;
-      searched++;
-      if(!matches(context,row)||!/^[a-f0-9]{64}$/.test(row.sha256))continue;
-      const file=await env.BUCKET.get(row.storage_id);
-      if(!file?.body||file.body.byteLength!==row.size||createHash('sha256').update(file.body).digest('hex')!==row.sha256)continue;
-      const id=randomUUID(),at=new Date().toISOString();
-      await env.BUCKET.put(id,file.body,{httpMetadata:{contentType:row.mime}});
-      try{
-        const result=await env.DB.batch([
-          env.DB.prepare(`INSERT INTO accounting_documents SELECT ?,0,?,?,?,?,?,'PANEL'
-            WHERE NOT EXISTS(SELECT 1 FROM accounting_documents d WHERE d.synthetic=0 AND d.sha256=?)
-            AND EXISTS(SELECT 1 FROM (${selection}) h WHERE h.source_id=? AND h.sha256=?)
-            AND NOT EXISTS(SELECT 1 FROM receipt_hunter_imports WHERE source=? AND source_id=?)`)
-            .bind(id,row.name.slice(0,180),row.mime,row.sha256,row.size,at,row.sha256,row.source_id,row.sha256,source,row.source_id),
-          env.DB.prepare('INSERT INTO receipt_hunter_imports SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM accounting_documents WHERE id=?)')
-            .bind(source,row.source_id,id,at,id),
-          env.DB.prepare("INSERT INTO accounting_events(document_id,at,actor,action,payload) SELECT id,?,'receipt-hunter','RECEIVED',? FROM accounting_documents WHERE id=?")
-            .bind(at,JSON.stringify({source,sha256:row.sha256}),id),
-          env.DB.prepare("INSERT INTO accounting_events(document_id,at,actor,action,payload) SELECT id,?,'receipt-hunter','ADVISOR_WITHHELD','{}' FROM accounting_documents WHERE id=?")
-            .bind(at,id)
-        ]);
-        if(result[0].meta.changes===1){imported++;channelImported++;}
-        else await env.BUCKET.delete(id);
-      }catch(error){await env.BUCKET.delete(id).catch(()=>{});throw error;}
+      AND (at<? OR (at=? AND source_id<?))
+      ORDER BY at DESC,source_id DESC LIMIT ?`).bind(from,to,source,cursorAt,cursorAt,cursorId,batchSize).all()).results;
+      for(const row of rows){
+        if(channelImported>=maxImports)break;
+        searched++;
+        if(!matches(context,row)||!/^[a-f0-9]{64}$/.test(row.sha256))continue;
+        const file=await env.BUCKET.get(row.storage_id);
+        if(!file?.body||file.body.byteLength!==row.size||createHash('sha256').update(file.body).digest('hex')!==row.sha256)continue;
+        const id=randomUUID(),at=new Date().toISOString();
+        await env.BUCKET.put(id,file.body,{httpMetadata:{contentType:row.mime}});
+        try{
+          const result=await env.DB.batch([
+            env.DB.prepare(`INSERT INTO accounting_documents SELECT ?,0,?,?,?,?,?,'PANEL'
+              WHERE NOT EXISTS(SELECT 1 FROM accounting_documents d WHERE d.synthetic=0 AND d.sha256=?)
+              AND EXISTS(SELECT 1 FROM (${selection}) h WHERE h.source_id=? AND h.sha256=?)
+              AND NOT EXISTS(SELECT 1 FROM receipt_hunter_imports WHERE source=? AND source_id=?)`)
+              .bind(id,row.name.slice(0,180),row.mime,row.sha256,row.size,at,row.sha256,row.source_id,row.sha256,source,row.source_id),
+            env.DB.prepare('INSERT INTO receipt_hunter_imports SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM accounting_documents WHERE id=?)')
+              .bind(source,row.source_id,id,at,id),
+            env.DB.prepare("INSERT INTO accounting_events(document_id,at,actor,action,payload) SELECT id,?,'receipt-hunter','RECEIVED',? FROM accounting_documents WHERE id=?")
+              .bind(at,JSON.stringify({source,sha256:row.sha256}),id),
+            env.DB.prepare("INSERT INTO accounting_events(document_id,at,actor,action,payload) SELECT id,?,'receipt-hunter','ADVISOR_WITHHELD','{}' FROM accounting_documents WHERE id=?")
+              .bind(at,id)
+          ]);
+          if(result[0].meta.changes===1){imported++;channelImported++;}
+          else await env.BUCKET.delete(id);
+        }catch(error){await env.BUCKET.delete(id).catch(()=>{});throw error;}
+      }
+      if(rows.length<batchSize)break;
+      const last=rows.at(-1);cursorAt=last.at;cursorId=last.source_id;
     }
   }
   return {searched,imported};

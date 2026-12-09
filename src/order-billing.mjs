@@ -10,9 +10,9 @@ export function paymentsForInvoice(order,invoice){
   return (order.payments??[]).filter(payment=>!payment.cancelledAt&&
     (payment.invoiceId?payment.invoiceId===invoice.id:invoice===order.invoice||Boolean(invoice.id&&invoice.id===order.invoice?.id)));
 }
-export function invoiceBalance(order,invoice){
+export function invoiceBalance(order,invoice,total=invoice.totalCents){
   const paid=paymentsForInvoice(order,invoice).reduce((sum,payment)=>sum+payment.amountCents,0);
-  return {paid,open:Math.max(0,invoice.totalCents-paid)};
+  return {paid,open:Math.max(0,total-paid)};
 }
 export function mainInvoicePaid(order){
   if(order.invoice?.status==='canceled'&&order.invoice?.creditNote)return 0;

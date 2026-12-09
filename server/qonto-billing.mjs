@@ -2,7 +2,7 @@ import {payablePayPalLink} from '../src/paypal-link.mjs';
 import {invoiceLineGross,invoiceTaxBreakdown,invoiceBalance,paymentsForInvoice,orderBalance,mainInvoicePaid} from '../src/order-billing.mjs';
 import { randomUUID, randomBytes } from "node:crypto";
 import { configuration, settings, getOrder, saveOrder, claimJob } from "../src/worker.mjs";
-import { AppError, need, transition, paidCents, optionalTime } from "../src/domain.mjs";
+import { AppError, need, transition, optionalTime } from "../src/domain.mjs";
 import { COMPANY } from "../src/company.mjs";
 import {
   recordOperationIssue,
@@ -1051,7 +1051,7 @@ export function reminderPlan(order, deliveries, today = berlinDay()) {
     !validDay(inv.dueDate) ||
     order.synthetic ||
     order.status === "Bezahlt" ||
-    invoiceBalance(order,{...inv,totalCents:inv.totalCents??order.offer?.totalCents??0}).open===0
+    invoiceBalance(order,inv,inv.totalCents??order.offer?.totalCents??0).open===0
   )
     return none;
   let previous = null;

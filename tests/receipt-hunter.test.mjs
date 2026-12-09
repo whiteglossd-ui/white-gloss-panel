@@ -42,6 +42,12 @@ test('bank-driven intake searches eligible mail, WhatsApp and Cloud without uplo
     const id=randomUUID();files.set(id,{body:content});
     db.sql.prepare("INSERT INTO cloud_files(id,synthetic,folder_id,name,mime,size,sha256,created_at,updated_at) VALUES(?,0,'belege',?,'application/pdf',?,?,?,?)").run(id,name,content.length,sha(content),now,now);
   }
+  // A noisy first page must not bury an older valid original.
+  for(let i=0;i<165;i++){
+    const content=bytes('unrelated-'+i),recent='2026-11-25T10:00:00.000Z';
+    db.sql.prepare("INSERT INTO cloud_files(id,synthetic,folder_id,name,mime,size,sha256,created_at,updated_at) VALUES(?,0,'belege','Unrelated.pdf','application/pdf',?,?,?,?)")
+      .run(randomUUID(),content.length,sha(content),recent,recent);
+  }
   assert.equal((await collectReceiptHunterCandidates(env,config)).imported,3);
   assert.equal((await collectReceiptHunterCandidates(env,config)).imported,0);
   assert.deepEqual(db.sql.prepare('SELECT source FROM receipt_hunter_imports ORDER BY source').all().map(row=>row.source),['cloud','mail','whatsapp']);
