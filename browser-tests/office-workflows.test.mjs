@@ -44,7 +44,7 @@ for(const width of [390,1440]){
       if(prefix==='mail')await page.locator('[data-quick-form="'+id+'"]').waitFor();
       else await page.locator('[data-wa-message="'+id+'"][data-wa-selected]').waitFor();
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-      await page.getByRole('button',{name:'KI-Assistent öffnen',exact:true}).click();
+      await page.getByRole('button',{name:'Mira-Chat öffnen',exact:true}).click();
       const mira=page.getByRole('dialog',{name:'Mira',exact:true});
       await mira.waitFor();
       const bounds=await mira.boundingBox();

@@ -1,5 +1,6 @@
 import {settings,checkProvider} from '../src/worker.mjs';
 import {checkMailbox} from './mailbox.mjs';
+import {disconnectedGoogleMailbox} from './mailbox-oauth.mjs';
 import {checkAssistant} from './assistant.mjs';
 import {checkWhatsApp} from './whatsapp.mjs';
 import {calendarAccessToken} from './calendar-oauth.mjs';
@@ -16,7 +17,7 @@ export async function panelConnections(env,{live=false,voiceCheck=null}={}){
 
 async function inspect(env,live,voiceCheck){
   const [s,accounts,wa,assistant,voice,hermes,chat]=await Promise.all([
-    settings(env),env.DB.prepare(`SELECT a.id,a.updated_at,a.imap_verified_at,a.smtp_verified_at,a.last_sync_error,h.account_id AS gmail_history
+    settings(env),env.DB.prepare(`SELECT a.id,a.password,a.updated_at,a.imap_verified_at,a.smtp_verified_at,a.last_sync_error,h.account_id AS gmail_history
       FROM mailbox_accounts a LEFT JOIN mailbox_gmail_history h ON h.account_id=a.id ORDER BY a.id`).all(),
     env.DB.prepare('SELECT last_received_at,updated_at,verified_at,last_error,length(access_token)>0 AS configured FROM whatsapp_settings WHERE id=1').first(),
     env.DB.prepare('SELECT updated_at,verified_at,last_error,length(api_key)>0 AS configured FROM assistant_settings WHERE id=1').first(),
@@ -55,11 +56,13 @@ async function inspect(env,live,voiceCheck){
   }
   if(!accounts.results.length)add('Postfach','postfach',false);
   for(const account of accounts.results){
+    const configured=!disconnectedGoogleMailbox(account);
     for(const kind of ['imap','smtp']){
-      const seen=kind==='imap'?channelObservations(env).get('imap-'+account.id):null;
+      const observation=kind==='imap'?channelObservations(env).get('imap-'+account.id):null;
+      const seen=observation&&Date.parse(observation.at)>=Date.parse(account.updated_at)?observation:null;
       const label=(kind==='imap'&&account.gmail_history?'Gmail':kind.toUpperCase())+(accounts.results.length>1?' · Postfach '+account.id:'');
-      const row=add(label,'postfach',true,!!account[kind+'_verified_at'],kind==='imap'&&(seen?!seen.ok:!!account.last_sync_error),()=>checkMailbox(env,kind,account.id,{diagnostic:true}),seen?.at??account[kind+'_verified_at'],account.updated_at);
-      if(seen?.ok&&Date.now()-Date.parse(seen.at)<60000)row.state='ok';
+      const row=add(label,'postfach',configured,!!account[kind+'_verified_at'],kind==='imap'&&(seen?!seen.ok:!!account.last_sync_error),()=>checkMailbox(env,kind,account.id,{diagnostic:true}),seen?.at??account[kind+'_verified_at'],account.updated_at);
+      if(configured&&seen?.ok&&Date.now()-Date.parse(seen.at)<60000)row.state='ok';
     }
   }
   add('WhatsApp','whatsapp',wa?.configured,wa?.verified_at,wa?.last_error,()=>checkWhatsApp(env,{diagnostic:true}),wa?.verified_at,wa?.updated_at);

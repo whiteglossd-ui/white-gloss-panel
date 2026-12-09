@@ -712,9 +712,10 @@ html[data-area="operator"] .content:has(.settings-screen,.unified-inbox,.cc-shel
 
 .workspace .topbar .top-actions{margin-inline-start:auto}
 @media(max-width:500px){
-  html[data-area="operator"] .workspace .topbar{height:auto;min-height:calc(60px + env(safe-area-inset-top,0px))}
-  html[data-area="operator"] .topbar .top-actions{flex-wrap:wrap;gap:6px}
-  html[data-area="operator"] .topbar .search{order:1;flex:1 0 100%}
+  html[data-area="operator"] .topbar .top-actions{gap:6px}
+  html[data-area="operator"] .workspace .topbar:has(.search-return){height:auto;min-height:calc(60px + env(safe-area-inset-top,0px))}
+  html[data-area="operator"] .topbar:has(.search-return) .top-actions{flex-wrap:wrap}
+  html[data-area="operator"] .topbar .search:has(.search-return){order:1;flex:1 0 100%}
 }
 
 button.refresh-control { display: inline-grid; place-items: center; padding: 0; inline-size: 44px; min-inline-size: 44px; min-block-size: 44px; flex: none; }

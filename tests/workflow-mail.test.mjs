@@ -118,6 +118,9 @@ test('new Gmail account uses paginated History checkpoints, retries a failed pag
   assert.equal((await sync()).imported,0);assert.equal(state().history_id,'500');
   assert.equal((await call('/api/mailbox/google-disconnect',{accountId:account.id,confirmed:false})).status,400);
   assert.equal((await call('/api/mailbox/google-disconnect',{accountId:account.id,confirmed:true})).status,200);
+  const connections=await (await call('/api/ki-assistent/connections')).json();
+  assert.equal(connections.rows.find(row=>row.label==='Gmail').state,'missing');
+  assert.equal(connections.rows.find(row=>row.label==='SMTP').state,'missing');
   await assert.rejects(sync,/getrennt/);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM mail_messages').get().n,3);
   const reconnect=new URL((await (await call('/auth/mailbox/start',{reconnectAccountId:account.id})).json()).authorizationUrl);
