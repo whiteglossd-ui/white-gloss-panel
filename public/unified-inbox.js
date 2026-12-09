@@ -10,14 +10,14 @@ export function combineInboxData({chats,whatsapp}){
     channel:'Panelchat',kind:'chat',id:thread.id,name:thread.name||'Ohne Namen',
     description:[thread.wg,thread.vehicle,thread.closed?'beendet':''].filter(Boolean).join(' · '),
     preview:(thread.last?.sender==='owner'?'Du: ':'')+(thread.last?.text||(thread.last?.files?'Anhang':'Noch keine Nachrichten')),
-    at:thread.lastAt,unreadCount:Number(thread.unread)||0,href:'#chat='+encodeURIComponent(thread.id)
+    done:thread.done===true||thread.closed===true,open:thread.last?.sender==='customer',hasOrder:Boolean(thread.orderId||thread.wg),at:thread.lastAt,unreadCount:Number(thread.unread)||0,href:'#chat='+encodeURIComponent(thread.id)
   }));
   for(const conversation of whatsapp?.conversations??[]){
     items.push({
       channel:'WhatsApp',kind:'whatsapp',id:conversation.conversationKey,name:conversation.profileName||conversation.senderPhone||'Unbekannter Absender',
       description:conversation.profileName?conversation.senderPhone:'',
       preview:(conversation.lastDirection==='outgoing'?'Du: ':'')+whatsappPreview(conversation.lastMessageType,conversation.lastBody,conversation.lastMediaName),
-      at:conversation.lastAt||conversation.lastReceivedAt,unreadCount:Number(conversation.unread)||0,href:'#whatsapp='+encodeURIComponent(conversation.conversationKey)
+      done:Boolean(conversation.done),open:conversation.lastDirection!=='outgoing'&&conversation.lastMessageType!=='reaction',hasOrder:Boolean(conversation.hasOrder),at:conversation.lastAt||conversation.lastReceivedAt,unreadCount:Number(conversation.unread)||0,href:'#whatsapp='+encodeURIComponent(conversation.conversationKey)
     });
   }
   return items.sort((a,b)=>timestamp(b.at)-timestamp(a.at)||a.href.localeCompare(b.href));
@@ -25,7 +25,7 @@ export function combineInboxData({chats,whatsapp}){
 
 export function renderUnifiedInboxList(items,{query='',filter='all',active=''}={}){
   const needle=query.trim().toLocaleLowerCase('de-DE');
-  const visible=items.filter(item=>(filter!=='unread'||item.unreadCount)&&[item.name,item.description,item.preview,item.channel].join(' ').toLocaleLowerCase('de-DE').includes(needle));
+  const visible=items.filter(item=>(filter==='open'?!item.done&&item.open:filter==='done'?item.done:filter==='orders'?item.hasOrder:filter==='unread'?item.unreadCount:true)&&[item.name,item.description,item.preview,item.channel].join(' ').toLocaleLowerCase('de-DE').includes(needle));
   if(!visible.length)return '<p class="unified-inbox-empty">'+(items.length?'Keine passenden Unterhaltungen.':'Noch keine Unterhaltungen.')+'</p>';
   return `<ul class="unified-inbox-list">${visible.map(item=>`<li><a href="${esc(item.href)}" class="unified-inbox-item" ${active===item.href?'aria-current="true"':''}><span class="unified-inbox-channel">${esc(item.channel)}</span><span class="unified-inbox-main"><span class="unified-inbox-head"><strong>${esc(item.name)}</strong><time datetime="${esc(item.at??'')}">${timestamp(item.at)?esc(dates.format(new Date(item.at))):''}</time></span>${item.description?`<small class="unified-inbox-description">${esc(item.description)}</small>`:''}<span class="unified-inbox-preview">${esc(item.preview)}</span></span>${item.unreadCount?`<span class="unified-inbox-unread" aria-label="${item.unreadCount} ungelesen">${item.unreadCount}</span>`:''}</a></li>`).join('')}</ul>`;
 }
@@ -33,7 +33,7 @@ export function renderUnifiedInboxList(items,{query='',filter='all',active=''}={
 export function mountUnifiedInbox(root,{synthetic=false,threadId=null,conversationKey=null,focusId=null,toast}={}){
   root.innerHTML=`<section class="unified-inbox"><header class="unified-inbox-header"><h1>Nachrichten</h1><details class="inbox-tools"><summary aria-label="Weitere Optionen">•••</summary><div><a class="smallbtn" href="#notifications">Benachrichtigungen</a><button class="smallbtn" type="button" data-unified-refresh>Aktualisieren</button></div></details></header>
     <div class="messages-workspace"><aside class="messages-overview" aria-label="Unterhaltungen">
-    <div class="unified-inbox-controls"><label><span class="visually-hidden">Unterhaltungen durchsuchen</span><input type="search" data-unified-search placeholder="Name oder Nachricht suchen"></label><label><span class="visually-hidden">Nachrichten filtern</span><select data-unified-filter><option value="all">Alle Nachrichten</option><option value="unread">Ungelesen</option></select></label></div>
+    <div class="unified-inbox-controls"><label><span class="visually-hidden">Unterhaltungen durchsuchen</span><input type="search" data-unified-search placeholder="Name oder Nachricht suchen"></label><div class="communication-segments" tabindex="0" data-unified-filter role="group" aria-label="Nachrichten filtern">${[['open','Offen'],['all','Alle'],['orders','Aufträge'],['done','Erledigt']].map(([id,label])=>`<button type="button" class="cc-chip" tabindex="-1" data-message-filter="${id}" aria-pressed="${id==='open'}">${label}</button>`).join('')}</div></div>
     <p class="unified-inbox-status" data-unified-status role="status" aria-live="polite">Unterhaltungen werden geladen …</p><div data-unified-list></div></aside>
     <section class="messages-detail" aria-label="Unterhaltung"><a href="#inbox" class="smallbtn messages-back">Zurück zu Nachrichten</a><div data-thread-content></div></section></div></section>`;
   const list=root.querySelector('[data-unified-list]'),search=root.querySelector('[data-unified-search]'),filter=root.querySelector('[data-unified-filter]');
@@ -41,7 +41,7 @@ export function mountUnifiedInbox(root,{synthetic=false,threadId=null,conversati
   const scope=synthetic?'?test=true':'';
   const whatsappFiles=new Map();
   let chats=null,whatsapp=null,active='',previousHtml='',detail=null,disposeDetail=null,loading=false,queued=false,disposed=false,needsRetry=false,retryTimer=null,retryDelay=2000;
-  let acknowledgeVisible=()=>{};
+  let acknowledgeVisible=()=>{},mode='open';
 
   async function request(path,data){
     const options=data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{};
@@ -50,7 +50,7 @@ export function mountUnifiedInbox(root,{synthetic=false,threadId=null,conversati
     return response.json();
   }
   function draw(){
-    const html=renderUnifiedInboxList(combineInboxData({chats,whatsapp}),{query:search.value,filter:filter.value,active});
+    const html=renderUnifiedInboxList(combineInboxData({chats,whatsapp}),{query:search.value,filter:mode,active});
     if(previousHtml===html)return;
     const focusHref=list.contains(document.activeElement)?document.activeElement.getAttribute('href'):null;
     previousHtml=html;list.innerHTML=html;
@@ -137,7 +137,20 @@ export function mountUnifiedInbox(root,{synthetic=false,threadId=null,conversati
   window.addEventListener('focus',retry);window.addEventListener('online',retry);
   window.addEventListener('wg-panel-change',onChange);
   document.addEventListener('visibilitychange',visibility);
-  search.addEventListener('input',draw);filter.addEventListener('change',draw);
+  function setFilter(next){
+    mode=next;
+    for(const button of filter.querySelectorAll('button'))button.setAttribute('aria-pressed',String(button.dataset.messageFilter===mode));
+    draw();
+  }
+  search.addEventListener('input',draw);
+  filter.addEventListener('click',event=>{const target=event.target.closest('button');if(target)setFilter(target.dataset.messageFilter);});
+  filter.addEventListener('keydown',event=>{
+    if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+    event.preventDefault();const choices=[...filter.querySelectorAll('button')],index=choices.findIndex(button=>button.dataset.messageFilter===mode);
+    const next=event.key==='Home'?0:event.key==='End'?choices.length-1:(index+(event.key==='ArrowRight'?1:-1)+choices.length)%choices.length;
+    setFilter(choices[next].dataset.messageFilter);choices[next].scrollIntoView({block:'nearest',inline:'nearest'});
+  });
+
   refresh.addEventListener('click',()=>window.dispatchEvent(new window.CustomEvent('wg-panel-change',{detail:{groups:['chat','whatsapp']}})));
   select(threadId,conversationKey,focusId);void reload();
   return {

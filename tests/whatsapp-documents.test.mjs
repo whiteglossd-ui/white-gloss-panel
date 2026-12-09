@@ -204,3 +204,28 @@ test('private streamed WhatsApp originals verify host, owner account, file conte
   assert.equal(partial.status,206);assert.equal(partial.headers.get('content-range'),'bytes 1-4/'+pdf.length);
   assert.deepEqual(Buffer.from(await partial.arrayBuffer()),pdf.subarray(1,5));
 });
+
+test('PDF is assigned as a private order attachment without producing a finance receipt',async t=>{
+  const {randomUUID}=await import('node:crypto'),f=await fixture(t),message=await f.incoming('order-pdf');
+  const id=randomUUID(),at=new Date().toISOString(),data={id,wg:'WG-SYNTHETIC',version:1,status:'Anfrage',source:{name:'Beispiel'},payments:[]};
+  await f.env.DB.prepare('INSERT INTO orders(id,wg,status,data,updated_at,actor,action,synthetic) VALUES(?,?,?,?,?,?,?,0)')
+    .bind(id,data.wg,data.status,JSON.stringify(data),at,'test','fixture').run();
+  const response=await f.call('/api/whatsapp/media/assign',{messageId:message.id,orderId:id,confirmed:true});
+  assert.equal(response.status,200,await response.clone().text());
+  const assigned=await response.json(),asset=await f.env.DB.prepare('SELECT kind,mime,order_id FROM assets WHERE id=?').bind(assigned.assetId).first();
+  assert.deepEqual({...asset},{kind:'communication-document',mime:'application/pdf',order_id:id});
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM accounting_documents').first()).n,0);
+  assert.equal((await (await f.call('/api/whatsapp?detail=true&conversation='+message.conversation_key)).json()).messages[0].assignedOrderId,id);
+});
+
+test('finishing a WhatsApp conversation is local and a new incoming item reopens it',async t=>{
+  const f=await fixture(t),first=await f.incoming('done-original'),key=first.conversation_key;
+  const list=async()=> (await (await f.call('/api/whatsapp?list=true')).json()).conversations[0];
+  assert.equal((await list()).done,0);
+  assert.equal((await f.call('/api/whatsapp/done?test=true',{conversationKey:key,done:true})).status,404);
+  assert.ok((await (await f.call('/api/whatsapp/done',{conversationKey:key,done:true})).json()).done);
+  assert.equal((await list()).done,1);
+  await f.incoming('done-followup');
+  assert.equal((await list()).done,0);
+  assert.equal(f.downloads.length,0);
+});

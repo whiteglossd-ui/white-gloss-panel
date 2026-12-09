@@ -31,7 +31,8 @@ const moneyInput=value=>{
   const [whole,fraction='']=v.split(/[.,]/);return Number(whole)*100+Number(fraction.padEnd(2,'0'));
 };
 const savedText='Gespeichert.';
-let jumpFilter=null,jumpAmount=null;
+let jumpFilter=null,jumpAmount=null,jumpReceipt=null;
+export function focusFinanceReceipt(id){jumpReceipt=id;}
 export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,orders,toast,navigate}){
   const section=financeSection(view),list=root.querySelector('[data-finance-list]'),side=root.querySelector('[data-finance-side]');
   const sheet=root.querySelector('[data-finance-sheet]'),capture=root.querySelector('[data-finance-capture]');
@@ -40,7 +41,7 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,o
   let thumbs=null;
   let selected=null,opener=null,busy=false,serial=0,previewAbort=null,loaded=null,limit=10;
   let filter=jumpFilter??({'finance-income':'credit','finance-expenses':'debit'})[view]??'all',receiptFolder='review',hideInternal=true;
-  let searchAmount=jumpAmount;jumpFilter=null;jumpAmount=null;
+  let searchAmount=jumpAmount,receiptToOpen=section==='receipts'?jumpReceipt:null;jumpFilter=null;jumpAmount=null;jumpReceipt=null;
   const report=(message,error=false)=>{
     const target=error&&(capture.open||sheet.open)?(capture.open?capture.querySelector('[data-capture-status]'):sheet.querySelector('[data-detail-status]'))??status:status;
     target.textContent=message;target.classList.toggle('error',error);
@@ -132,6 +133,11 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,o
     const supplier=new Map((imports?.documents??[]).map(doc=>[doc.id,doc]));
     loaded={docs,bank,proposals,matches,supplier,overview,receiptStatus,linked:new Set(bank.map(item=>item.classification?.documentId).filter(Boolean)),
       missing:review?.missingCount??bank.filter(item=>ledgerStatus(item,proposals.has(item.revisionId))[0]==='danger').length,loadedDocs:Boolean(documents),loadedReview:synthetic||Boolean(ledger&&review)};
+    if(receiptToOpen){
+      const doc=loaded.docs.find(row=>row.id===receiptToOpen);
+      receiptToOpen=null;
+      if(doc){selected=['receipt',doc.id];receiptFolder=receiptDone(doc,loaded.linked.has(doc.id))?'done':'review';}
+    }
     draw();
     if(settled.slice(0,3).some(r=>r.status==='rejected'))report('Ein Teil der Finanzdaten ist gerade nicht verfügbar.',true);
     return true;

@@ -136,7 +136,7 @@ for(const viewport of viewports)test(`Panel chat and WhatsApp replies in Nachric
   assert.equal(sends.length,0);
   if(!(await waThread.isVisible())){await inbox.getByRole('link',{name:'Zurück zu Nachrichten'}).click();await waThread.waitFor();}
   await waThread.click();
-  await inbox.locator('.unified-inbox-item').nth(1).waitFor({state:'attached'});
+  await inbox.locator('.unified-inbox-item[href^="#whatsapp="]').waitFor({state:'attached'});
   const textarea=page.locator('#whatsapp-reply-form textarea'),sendButton=page.locator('[data-wa-reply-send]');
   await textarea.waitFor({state:'visible'});
   assert.equal(await textarea.getAttribute('maxlength'),'4096');assert.equal(await textarea.evaluate(element=>element.readOnly),false);

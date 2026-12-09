@@ -496,3 +496,35 @@ button.cc-bubble-preview{display:grid;gap:6px;width:100%;text-align:start;backgr
 .cc-smart-register{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
 .cc-smart .cc-chip{min-height:44px;min-width:0;white-space:normal;overflow-wrap:anywhere}
 .cc-smart select{width:100%;margin:0;min-height:44px}
+
+/* Communication 2.0 keeps horizontal controls inside their own track. */
+.cc-smart,.cc-smart-register,.communication-segments{display:flex;flex-flow:row nowrap;align-items:center;gap:5px;min-width:0;max-width:100%;overflow-x:auto;scrollbar-width:none}
+.cc-smart::-webkit-scrollbar,.cc-smart-register::-webkit-scrollbar,.communication-segments::-webkit-scrollbar{display:none}
+.cc-smart .cc-smart-register{flex:1 1 auto}
+.cc-smart .cc-chip,.communication-segments button{flex:none;white-space:nowrap;overflow-wrap:normal;min-height:44px}
+.cc-smart select{flex:0 0 auto;width:auto;max-width:105px;min-height:44px}
+.cc-smart>.cc-icon-btn{flex:none}
+.communication-segments button[aria-pressed=true]{color:var(--ink);background:var(--elevated);border-color:var(--accent)}
+.cc-thread-quick,.wa-operator-actions{display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding:4px 12px}
+.cc-thread-quick button,.wa-operator-actions button,.communication-context summary,.wa-template-strip button{min-height:48px}
+.communication-context{padding:0 12px;min-width:0;max-height:30%;overflow-y:auto}
+.communication-context summary{align-content:center;cursor:pointer}
+.communication-context p{margin:4px 0;overflow-wrap:anywhere}
+.wa-operator-actions:empty{display:none}
+.wa-transcript:not([hidden]){display:block;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}
+.wa-template-strip{margin:0 auto 4px;max-width:min(100%,860px)}
+.unified-inbox-controls .communication-segments{max-width:100%}
+.cc-row-preview{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(min-width:1600px){
+  .cc-reader-inner:has(>.cc-crm){grid-template-columns:minmax(0,1fr) minmax(180px,23%)}
+  .cc-reader-inner:has(>.cc-crm)>*{grid-column:1}
+  .cc-reader-inner:has(>.cc-crm)>.cc-reader-bar{grid-column:1/-1}
+  .cc-reader-inner>.cc-crm{grid-column:2;grid-row:2 / span 5;align-self:start;margin:6px 12px 0 0}
+  .cc-reader-inner>.cc-crm>summary{min-height:44px;align-content:center}
+}
+@media(max-width:999px){
+  .cc-smart,.cc-smart-register{padding-inline:0}
+  .cc-smart{padding-inline:10px}
+  .cc-smart .cc-chip,.communication-segments button{min-height:48px}
+  .cc-smart>.cc-icon-btn{min-height:48px}
+}

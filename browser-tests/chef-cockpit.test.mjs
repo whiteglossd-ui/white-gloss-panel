@@ -24,6 +24,9 @@ for(const width of [320,1440])test(`cockpit has one Today hub, compact stage nav
   assert.equal(await page.locator('.panel-quick-actions,#overview-briefing').count(),0);
   await work.getByRole('button',{name:/Besprechung/}).waitFor();await work.getByRole('button',{name:/Unterlagen prüfen/}).waitFor();
   assert.ok(await page.locator('#cockpit-open-count').isVisible());
+  const inset=await page.locator('.cockpit-kpi').evaluateAll(cards=>cards.map(card=>Math.abs(card.firstElementChild.getBoundingClientRect().left-card.lastElementChild.getBoundingClientRect().left)));
+  assert.ok(inset.every(value=>value<1));
+
   assert.equal(await page.getByRole('heading',{name:'Heute',exact:true}).count(),1);
   const bank=work.locator('.cockpit-bank-alerts');
   await bank.getByText('2 abgelehnte Zahlungen',{exact:true}).click();
