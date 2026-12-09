@@ -44,8 +44,8 @@ for (const scheme of ['dark', 'light']) for (const viewport of viewports) for (c
       const heading = document.querySelector('#action-center-title');
       let dashboard;
       if (heading) {
-        const button = getComputedStyle(document.querySelector('.action-center .card-title .primary'));
-        const card = getComputedStyle(document.querySelector('.overview-orders'));
+        const button = getComputedStyle(document.querySelector('.cockpit-head .primary'));
+        const card = getComputedStyle(document.querySelector('.cockpit-radar'));
         const stops = [...button.backgroundImage.matchAll(/rgba?\([^)]*\)/g)].map(m => lum(parse(m[0])));
         const ink = lum(parse(button.color));
         dashboard = {

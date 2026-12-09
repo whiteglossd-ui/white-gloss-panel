@@ -697,14 +697,14 @@ test('panel: overview has one clear work queue and hash navigation updates the v
   assert.equal(ui.w.document.querySelectorAll('.overview-shell').length,1);
   assert.equal(ui.w.document.querySelectorAll('.operations-panel').length,1);
   assert.equal(ui.w.document.querySelectorAll('.action-center').length,1);
-  assert.equal(ui.w.document.querySelectorAll('.overview-orders').length,1);
+  assert.equal(ui.w.document.querySelectorAll('.cockpit-pipeline').length,1);
   assert.equal(ui.w.document.querySelectorAll('.premium-hero,.premium-modules,.integration-grid').length,0);
   assert.equal(ui.w.document.querySelectorAll('script[src="/premium.js"],link[href="/premium.css"],link[href="/agency.css"]').length,0);
   await ui.go('#system');assert.ok(ui.$('.system-page'));assert.equal(ui.$('.sidebar [data-view="system"]').getAttribute('aria-current'),'page');
   await ui.go('#overview');assert.equal(ui.$('.cockpit-head h1').textContent,'Übersicht');assert.equal(ui.$('.sidebar [data-view="overview"]').getAttribute('aria-current'),'page');
   await ui.click('[data-click="test"]');await ui.click('[data-click="create"]');ui.fill(ui.$('#createform'),{name:'Navigation Test',vehicle:'BMW M4'});await ui.submit('#createform');
   const id=(await ui.env.DB.prepare('SELECT id FROM orders').first()).id;
-  await ui.go('#overview');assert.ok(ui.$('.overview-orders'));assert.equal(ui.w.document.querySelectorAll('.overview-shell [data-click="create"]').length,1);
+  await ui.go('#overview');assert.ok(ui.$('.cockpit-pipeline'));assert.equal(ui.w.document.querySelectorAll('.overview-shell [data-click="create"]').length,1);
   await ui.go('#auftrag='+id);assert.match(ui.$('.detail-header').textContent,/Navigation Test/);
   await ui.go('#finance');assert.equal(ui.$('.detail-header'),null);assert.match(ui.$('.content h1').textContent,/Finanz/);assert.deepEqual(ui.errors,[]);
 });

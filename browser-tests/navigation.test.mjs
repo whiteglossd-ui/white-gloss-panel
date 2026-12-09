@@ -124,7 +124,7 @@ for(const width of [1440,1024,805,390,320])test(`compact operator workspace rema
   const f=await browserFixture(t,{viewport:{width,height:900}}),{page}=f;
   const order=await f.seedOrder({status:'Preise prüfen'});
   await page.goto(origin);await page.locator('.overview-shell').waitFor();
-  assert.equal(await page.locator('.overview-orders').count(),1);assert.equal(await page.locator('.operations-panel').count(),1);assert.equal(await page.locator('.action-center').count(),1);assert.equal(await page.locator('.premium-hero,.premium-modules,.integration-grid').count(),0);
+  assert.equal(await page.locator('.cockpit-pipeline').count(),1);assert.equal(await page.locator('.operations-panel').count(),1);assert.equal(await page.locator('.action-center').count(),1);assert.equal(await page.locator('.premium-hero,.premium-modules,.integration-grid').count(),0);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no horizontal page overflow');
   const skipLink=await page.getByRole('link',{name:'Zum Inhalt springen',exact:true}).boundingBox();assert.ok(skipLink.width<=1&&skipLink.height<=1,'keyboard skip link stays visually hidden until focused');
   const topbar=await page.locator('.topbar').boundingBox();assert.ok(topbar.height<=(width<=760?65:69),'compact application header');
@@ -144,7 +144,9 @@ for(const width of [1440,1024,805,390,320])test(`compact operator workspace rema
   await page.reload();await page.locator('[data-filter="Preise prüfen"][aria-pressed=true]').waitFor();
   await page.locator(`.order-table button[data-order="${order.id}"]`).click();await page.locator('.order-tabs').waitFor();
   await page.locator('[data-click="back"]').click();await page.locator('[data-filter="Preise prüfen"][aria-pressed=true]').waitFor();
-  await page.locator('.section-back').getByRole('button',{name:'Zurück',exact:true}).click();await page.locator('.overview-shell').waitFor();assert.equal(await page.locator('.sidebar [data-view="overview"]').getAttribute('aria-current'),'page');
+  assert.equal(await page.locator('.section-back').count(),0);
+  await page.locator(width<=760?'.mobile-dock [data-view="overview"]':'.sidebar [data-view="overview"]').click();
+  await page.locator('.overview-shell').waitFor();assert.equal(await page.locator('.sidebar [data-view="overview"]').getAttribute('aria-current'),'page');
   await f.screenshot('operator-workspace-'+width,{fullPage:true});assert.deepEqual(f.errors,[]);
 });
 

@@ -15,7 +15,7 @@ const closed=new Set(['Storniert','Abgelehnt','Abgelaufen','Bezahlt','Erledigt']
 export function cockpitItems(model,orders,extras={}){
   const booked=new Set(model.items.filter(item=>item.kind==='appointment-today').map(item=>item.orderId));
   const result=[...model.items];
-  const planner=extras.planner;
+  const planner=extras?.planner;
   for(const entry of planner?.entries??[]){
     if(entry.kind!=='event'||booked.has(entry.orderId)||orders.some(order=>order.id===entry.orderId&&closed.has(order.status)))continue;
     const day=plannerEntryOnDay(entry,model.today);
@@ -29,9 +29,9 @@ export function cockpitItems(model,orders,extras={}){
     result.push({id:'task:'+task.id,kind:'planner-task',level:task.day<model.today?'overdue':'today',label:task.start||'Aufgabe',
       title:task.title,detail:task.day<model.today?'Überfällig':'Heute fällig',sort:task.start??'99:99',control:'tasks'});
   }
-  const pending=(extras.mira?.actions??[]).filter(row=>row.state==='pending'&&!row.undoneAt);
+  const pending=(extras?.mira?.actions??[]).filter(row=>row.state==='pending'&&!row.undoneAt);
   if(pending.length)result.push({id:'mira-pending',kind:'mira',level:'today',label:'Mira-Freigaben',title:pending.length+' zur Prüfung',detail:'Im Aktionslog öffnen',sort:'',control:'mira-log',weight:pending.length});
-  for(const alert of extras.radar?.alerts??[])result.push({id:'bank-alert:'+alert.id,kind:'bank-alert',level:'overdue',
+  for(const alert of extras?.radar?.alerts??[])result.push({id:'bank-alert:'+alert.id,kind:'bank-alert',level:'overdue',
     label:'Zahlung abgelehnt',title:alert.label||'Qonto-Zahlung prüfen',detail:'Umsatz prüfen',sort:alert.at,view:'finance-bank'});
   const urgency={overdue:0,today:1,waiting:2},critical=item=>item.kind==='bank-alert'||item.kind==='withdrawal';
   const timed=item=>item.kind==='appointment-today'||item.kind==='planner-event'||item.kind==='planner-task'&&/\d\d:\d\d/.test(item.label);
