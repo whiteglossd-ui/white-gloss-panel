@@ -12,7 +12,7 @@ async function fixture(t){
   const env={PANEL_ORIGIN:origin,OWNER_EMAIL_SHA256:digest(owner),CONFIG_KEY:Buffer.alloc(32,3).toString('base64'),GOOGLE_CLIENT_ID:'test-client',GOOGLE_CLIENT_SECRET:'fixture-secret',DB:new PanelDatabase(':memory:')};
   t.after(()=>env.DB.close());const app=await createApplication(env),raw='a'.repeat(64),db=env.DB.sql;
   db.prepare('INSERT INTO auth_sessions VALUES(?,?,?,?)').run(digest(raw),owner,Date.now()+3600000,Date.now());
-  const call=(path,body)=>app.fetch(new Request(origin+path,{method:body?'POST':'GET',headers:{origin,cookie:'__Host-wg-session='+raw,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined}));
+  const call=(path,body,cookie='__Host-wg-session='+raw)=>app.fetch(new Request(origin+path,{method:body?'POST':'GET',headers:{origin,cookie,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined}));
   return {env,call,db,owner};
 }
 test('real status changes enqueue one frozen owner email and retry with the identical provider key',async t=>{
@@ -51,6 +51,36 @@ test('Google mailbox consent is tied to the session; encrypted refresh credentia
   await assert.rejects(checkMailbox(env,'smtp',row.id),/Google-Server/);assert.equal(seen.length,2);
 });
 
+test('adding Gmail always offers account selection without a hint and uses the configured callback throughout',async t=>{
+  const {call,env,db}=await fixture(t),route='/api/mailbox/oauth-redirect-uri',selected='chosen.additional@gmail.com';
+  const expected=env.PANEL_ORIGIN+'/auth/mailbox/callback';
+  assert.equal((await call(route,undefined,'')).status,401);
+  const response=await call(route);
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),{redirectUri:expected});
+  assert.equal((await call(route,{})).status,405);
+  t.mock.method(globalThis,'fetch',async(url,params)=>{
+    if(url.endsWith('/profile')){
+      assert.equal(params.headers.Authorization,'Bearer access-for-tests');
+      return Response.json({emailAddress:' Chosen.Additional@gmail.com '});
+    }
+    assert.equal(url,'https://oauth2.googleapis.com/token');
+    assert.equal(params.body.get('redirect_uri'),expected);
+    return Response.json({access_token:'access-for-tests',refresh_token:'refresh-for-tests',scope:'https://mail.google.com/'});
+  });
+  const start=await call('/auth/mailbox/start',{gmailHistory:true});
+  assert.equal(start.status,200);
+  const {searchParams}=new URL((await start.json()).authorizationUrl);
+  assert.equal(searchParams.get('prompt'),'select_account consent');
+  assert.equal(searchParams.get('access_type'),'offline');
+  assert.equal(searchParams.has('login_hint'),false);
+  assert.equal(searchParams.get('redirect_uri'),expected);
+  assert.equal((await call('/auth/mailbox/callback?code=fixture&state='+searchParams.get('state'))).status,303);
+  const row=db.prepare('SELECT email,username FROM mailbox_accounts').get();
+  assert.equal(row.email,selected);
+  assert.equal(row.username,selected);
+});
+
 test('two targeted Google grants bind distinct identities and only enable verified inboxes',async t=>{
   const {call,env,db}=await fixture(t),first='first.example@gmail.com',second='second.example@gmail.com';
   let profile=second;
@@ -58,7 +88,7 @@ test('two targeted Google grants bind distinct identities and only enable verifi
   env.MAILBOX_ADAPTERS={verifyImap:async()=>{},verifySmtp:async()=>{}};
   const consent=async email=>{
     const start=await call('/auth/mailbox/start',{email});assert.equal(start.status,200);
-    const link=new URL((await start.json()).authorizationUrl);assert.equal(link.searchParams.get('login_hint'),email);
+    const link=new URL((await start.json()).authorizationUrl);assert.equal(link.searchParams.has('login_hint'),false);
     return call('/auth/mailbox/callback?code=fixture&state='+link.searchParams.get('state'));
   };
   assert.equal((await consent(first)).status,409);assert.equal(db.prepare('SELECT COUNT(*) n FROM mailbox_accounts').get().n,0);
