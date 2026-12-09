@@ -77,8 +77,9 @@ export async function localMiraPlan(env,command,orderId,synthetic){
 }
 
 export async function previewMiraNativeAction(env,transcript,orderId,synthetic){
-  const supplement=await previewMiraSupplement(env,transcript,orderId,synthetic);
-  if(supplement)return {...supplement,tool:'invoice.supplement.issue'};
+  const staged=await previewMiraApproval(env,transcript,orderId,synthetic);
+  if(staged)return staged;
+
   const mail=/^(?:sende )?e-mail an ([^\s,;]+@[^\s,;]+?)[,; ]+betreff\s*:\s*([^\n;]{1,200})[;\n]+\s*text\s*:\s*(.{1,1800})$/iu.exec(transcript);
   const wa=/^(?:sende )?whatsapp an (\+?[0-9]{6,30})\s*:\s*(.{1,1800})$/iu.exec(transcript);
   if(!mail&&!wa)return null;
@@ -90,4 +91,11 @@ export async function previewMiraNativeAction(env,transcript,orderId,synthetic){
     AND conversation_key IN (?,?) AND message_type!='reaction' ORDER BY sent_at DESC,received_at DESC,id LIMIT 1`).bind(phone,'+'+phone).first();
   need(message,'Keine WhatsApp-Unterhaltung für diese Nummer gefunden.',404);
   return previewMiraMessage('whatsapp.send',{conversationKey:message.conversation_key,sourceMessageId:message.id,body:wa[2].trim()});
+}
+
+export async function previewMiraApproval(env,command,orderId,synthetic){
+  const supplement=await previewMiraSupplement(env,command,orderId,synthetic);
+  if(supplement)return {...supplement,tool:'invoice.supplement.issue'};
+  const invoice=await (await import('./invoice-issue.mjs')).previewMiraInvoice(env,command,orderId,synthetic);
+  return invoice??await (await import('./calendar.mjs')).previewMiraCalendar(env,command,orderId,synthetic);
 }

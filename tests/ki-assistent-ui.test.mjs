@@ -40,20 +40,26 @@ async function command(f,value){
   await settle();
 }
 
-function liveFixture(t,{planResult,onPlan}={}){
-  const f=fixture(t,{planResult,respond:async(url,body)=>{
-    if(url==='/api/ki-assistent')return Response.json({ai:{live:'gemini',speech:false},voice:{ready:false}});
-    if(url.endsWith('/speech'))return Response.json({error:'Provider speech disabled'}, {status:503});
-    if(url.endsWith('/plan')&&onPlan)return Response.json(onPlan(body));
-  }});
-  const win=f.dom.window,sockets=[],spoken=[],recordings=[];
-  win.isSecureContext=true;
-  Object.defineProperty(win.navigator,'mediaDevices',{value:{getUserMedia:async()=>({getTracks:()=>[]})}});
+function withProviderPlayback(win){
+  const utterances=[];
   win.AudioContext=class{
     state='running';audioWorklet={addModule:async()=>{}};
     async resume(){} async close(){this.state='closed';}
+    async decodeAudioData(bytes){return bytes;}
     createMediaStreamSource(){return {connect(){},disconnect(){}};}
+    createBufferSource(){return {connect(){},start(){utterances.push(this);},stop(){this.onended?.();}};}
   };
+  return utterances;
+}
+function liveFixture(t,{planResult,onPlan}={}){
+  const f=fixture(t,{planResult,respond:async(url,body)=>{
+    if(url==='/api/ki-assistent')return Response.json({ai:{live:'gemini',speech:true},voice:{ready:false}});
+    if(url.endsWith('/speech'))return new Response(new Uint8Array([0,1]));
+    if(url.endsWith('/plan')&&onPlan)return Response.json(onPlan(body));
+  }});
+  const win=f.dom.window,sockets=[],recordings=[],spoken=withProviderPlayback(win);
+  win.isSecureContext=true;
+  Object.defineProperty(win.navigator,'mediaDevices',{value:{getUserMedia:async()=>({getTracks:()=>[]})}});
   win.AudioWorkletNode=class{port={};disconnect(){}};
   win.WebSocket=class{
     constructor(){sockets.push(this);}
@@ -61,8 +67,6 @@ function liveFixture(t,{planResult,onPlan}={}){
     send(data){this.lastSent=data;}
     close(){this.closed=true;}
   };
-  win.SpeechSynthesisUtterance=class{constructor(text){this.text=text;}};
-  win.speechSynthesis={cancel(){},speak(turn){spoken.push(turn);}};
   win.SpeechRecognition=class{
     start(){recordings.push(this);}
     abort(){this.onend?.();}
@@ -72,7 +76,8 @@ function liveFixture(t,{planResult,onPlan}={}){
 }
 async function startLive(f){
   f.handle.open();await settle();
-  f.doc.querySelector('[data-ki-talk]').click();await settle();
+  f.doc.querySelector('[data-ki-talk]').click();
+  f.doc.querySelector('[data-mira-speak-panel]').checked=true;await settle();
   assert.equal(f.sockets.length,1);
   f.sockets[0].emit('ready');
 }
@@ -85,7 +90,7 @@ test('live captions leave an edited draft and its send control intact',async t=>
   draft.value='Der Wagen ist ab 14 Uhr abholbereit.';
   subject.value='Abholung ab 14 Uhr';
   for(const field of [draft,subject])field.dispatchEvent(new f.dom.window.Event('input'));
-  f.spoken.at(-1).onend();await settle();
+  f.spoken.at(-1).onended();await settle();
   assert.equal(f.sockets.length,2);
   const socket=f.sockets[1];socket.emit('ready');socket.emit('caption','Ich höre zu.');socket.emit('caption','<b>Gern.</b>');
   assert.equal(f.doc.querySelector('[data-ki-message]'),draft,'captions must not replace the draft');
@@ -106,8 +111,8 @@ test('a live panel clarification accepts a spoken name with the original planner
     :{plan:{action:'unclear',question},candidates:[]}});
   await startLive(f);
   f.sockets[0].emit('command',first);await settle();
-  assert.equal(f.spoken.at(-1).text,question);
-  f.spoken.at(-1).onend();await settle();
+  assert.equal(f.calls.filter(call=>call.url.endsWith('/speech')).at(-1).body.text,question);
+  f.spoken.at(-1).onended();await settle();
   assert.equal(f.sockets.length,1,'no new live session while the planner is waiting for an answer');
   assert.equal(f.sockets[0].closed,true);
   const dictation=f.recordings.at(-1);assert.equal(dictation.continuous,false);
@@ -118,7 +123,7 @@ test('a live panel clarification accepts a spoken name with the original planner
   ]);
   assert.match(f.doc.querySelector('[data-ki-send]').textContent,/Sabine Müller/);
   assert.equal(f.calls.filter(c=>c.url==='/api/ki-assistent/message-preview').length,0,'a name alone grants no permission to send');
-  f.spoken.at(-1).onend();await settle();
+  f.spoken.at(-1).onended();await settle();
   assert.equal(f.sockets.length,2,'ordinary live conversation can resume once the clarification is resolved');
 });
 
@@ -277,23 +282,23 @@ test('chat dictation recovers from a busy microphone, appends speech to the edit
 });
 
 test('Mira listens after her answer, resolves a follow-up, and releases the microphone on close',async t=>{
-  const f=fixture(t,{planResult:{plan:{action:'crm_answer',reply:'Prüfe zuerst die Anfrage.'},candidates:[]}});
-  const win=f.dom.window,spoken=[],microphones=[];
-  win.SpeechSynthesisUtterance=class{constructor(text){this.text=text;}};
-  win.speechSynthesis={cancel(){},getVoices:()=>[{name:'Stefan',lang:'de-DE',default:true},{name:'Microsoft Katja',lang:'de-DE',voiceURI:'katja'}],speak(turn){spoken.push(turn);}};
+  const f=fixture(t,{planResult:{plan:{action:'crm_answer',reply:'Prüfe zuerst die Anfrage.'},candidates:[]},respond:async url=>{
+    if(url.endsWith('/speech'))return new Response(new Uint8Array([0,1]));
+  }});
+  const win=f.dom.window,spoken=withProviderPlayback(win),microphones=[];
   win.SpeechRecognition=class{start(){microphones.push(this);}abort(){this.aborted=true;this.onend?.();}};
   const answer=(mic,text)=>{mic.onresult({resultIndex:0,results:[{0:{transcript:text},isFinal:true}]});mic.onend();};
-  f.handle.open();f.doc.querySelector('[data-ki-talk]').click();
-  assert.equal(spoken[0].voice.name,'Microsoft Katja');
+  f.handle.open();f.doc.querySelector('[data-ki-talk]').click();await settle();
+  assert.ok(spoken[0]);
   f.doc.querySelector('[data-ki-mic]').click();await settle();
-  spoken[0].onend();await settle();assert.equal(microphones.length,1);
-  answer(microphones[0],'Was passiert nach einer Anfrage?');await settle();
+  spoken[0].onended();await settle();assert.ok(microphones.length>=1);
+  answer(microphones.at(-1),'Was passiert nach einer Anfrage?');await settle();
   assert.equal(microphones.at(-1).continuous,true);const monitor=microphones.at(-1);
-  spoken.at(-1).onend();await settle();assert.equal(monitor.aborted,true);assert.equal(microphones.length,3);
+  spoken.at(-1).onended();await settle();assert.equal(monitor.aborted,true);assert.notEqual(microphones.at(-1),monitor);
   answer(microphones.at(-1),'Und danach?');await settle();
   const plans=f.calls.filter(c=>c.url.endsWith('/plan'));
   assert.deepEqual(plans[1].body.history,[{user:'Was passiert nach einer Anfrage?',answer:'Prüfe zuerst die Anfrage.'}]);
-  spoken.at(-1).onend();await settle();
+  spoken.at(-1).onended();await settle();
   f.handle.close();assert.equal(microphones.at(-1).aborted,true);
   await command(f,'Guten Morgen');assert.equal(f.calls.at(-1).body.history,undefined);
 });
@@ -317,7 +322,7 @@ test('natural voice plays provider audio and an interrupted download stays silen
   assert.ok(requests[1].options.signal.aborted);assert.equal(nodes.length,1);player.close();
 });
 
-test('Mira greets in her conversation voice and repeats local CRM details on the device',async t=>{
+test('Mira asks permission before reading out panel data and never uses the device voice',async t=>{
   const localReply='Dein Testauftrag ist heute zur Abholung bereit.',spoken=[];
   const f=fixture(t,{respond:async url=>{
     if(url.endsWith('/speech'))return new Response(new Uint8Array([0,1]));
@@ -331,6 +336,7 @@ test('Mira greets in her conversation voice and repeats local CRM details on the
     async decodeAudioData(bytes){await tick();return bytes;}
     createBufferSource(){return {connect(){},start(){},stop(){this.onended?.();}};}
   };
+  win.SpeechRecognition=class{start(){}abort(){this.onend?.();}};
   win.SpeechSynthesisUtterance=class{constructor(text){this.text=text;}};
   win.speechSynthesis={cancel(){},getVoices:()=>[],speak(turn){spoken.push(turn.text);}};
   const providerText=()=>f.calls.filter(call=>call.url.endsWith('/speech')).map(call=>call.body.text);
@@ -338,8 +344,12 @@ test('Mira greets in her conversation voice and repeats local CRM details on the
   const greeting=f.doc.querySelector('[data-ki-status]').textContent;
   assert.match(greeting,/Mira/);assert.deepEqual(providerText(),[greeting]);assert.deepEqual(spoken,[]);
   await command(f,'Noch mal bitte');assert.deepEqual(providerText(),[greeting,greeting]);
-  await command(f,'Tagesüberblick');await command(f,'Noch mal bitte');
-  assert.deepEqual(spoken,[localReply,localReply]);assert.deepEqual(providerText(),[greeting,greeting]);
+  await command(f,'Tagesüberblick');
+  assert.match(f.doc.querySelector('[data-ki-caption]').textContent,/Freigabe/);
+  assert.deepEqual(providerText(),[greeting,greeting]);
+  f.doc.querySelector('[data-mira-speak-panel]').checked=true;
+  await command(f,'Tagesüberblick');
+  assert.deepEqual(spoken,[]);assert.deepEqual(providerText(),[greeting,greeting,localReply]);
   f.handle.close();
 });
 

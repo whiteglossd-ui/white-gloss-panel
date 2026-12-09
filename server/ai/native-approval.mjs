@@ -25,7 +25,7 @@ export function createNativeApprovals(env,{session,valid,notify,now=Date.now,pre
       if(!await valid()||closed||pending!==action)return null;
       pending=null;clearTimeout(action.timer);notify({type:'approval-done',id});
       const result=await confirmMiraApproval(env,session,action.synthetic,id);
-      return {reply:action.tool==='invoice.supplement.issue'?'Nachtragsrechnung '+result.number+' wurde ausgestellt. Es wurde keine E-Mail versendet.':'Die Nachricht wurde dem Versanddienst übergeben.'};
+      return {reply:action.tool==='invoice.supplement.issue'?'Nachtragsrechnung '+result.number+' wurde ausgestellt. Es wurde keine E-Mail versendet.':(result.reply??'Die Nachricht wurde dem Versanddienst übergeben.')};
     }catch{
       return {reply:'Ich kann die Ausführung nicht bestätigen. Bitte zuerst den Anbieterstatus prüfen.'};
     }finally{busy=false;}
@@ -45,7 +45,7 @@ export function createNativeApprovals(env,{session,valid,notify,now=Date.now,pre
         const action={...staged,tool,orderId:context.orderId,synthetic:context.synthetic,ready:false,summary:result.summary,timer:null};
         pending=action;
         action.timer=setTimeout(()=>void clear().catch(()=>{}),Math.max(1,staged.expiresAt-now()));
-        notify({type:'approval',id:staged.id,summary:result.summary,expiresAt:staged.expiresAt});
+        notify({type:'approval',id:staged.id,summary:result.summary,details:result.details,expiresAt:staged.expiresAt});
         return {reply:result.summary+' Möchtest du das freigeben?',approval:true};
       }catch(error){return {reply:error?.status<500?error.message:'Die Freigabe konnte nicht vorbereitet werden.'};}
       finally{busy=false;}

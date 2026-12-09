@@ -2,7 +2,7 @@ import {miraAttachmentsMarkup,mountMiraAttachments} from './mira-attachments.js'
 import {supportsLiveVoice,startLiveVoice} from './mira-voice.js';
 import {monitorInterruption,isSpokenEcho} from './ki-interruption.js';
 import {displayedMessage} from './task-source.js';
-import {spokenReply,storedVoice,setupVoiceChoice,listenForPause,providerSpeechPlayer} from './ki-voice-dialog.js';
+import {listenForPause,providerSpeechPlayer} from './ki-voice-dialog.js';
 import {parseQuickEntry,validateQuickEntry} from './quick-entry-model.js';
 import {localKiAction} from './ki-assistent-actions.js';
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -65,9 +65,15 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
   function setStatus(message,error=false){if(!status)return;status.textContent=message;status.classList.toggle('error',error);}
   let talking=false,playing=false,starting=false,micGeneration=0,speechGeneration=0;
   const player=providerSpeechPlayer(win,fetchImpl);
-  let cloudVoice=null,cloudFailed=false,live=null,liveUnavailable=false,liveConfig=null;
-  const canGoLive=()=>!getSynthetic()&&!storedVoice(win)&&supportsLiveVoice(win);
+  let cloudFailed=false,live=null,liveUnavailable=false,liveConfig=null;
+  const canGoLive=()=>!getSynthetic()&&supportsLiveVoice(win);
   function setCaption(text){const caption=dialog?.querySelector('[data-ki-caption]');if(caption)caption.textContent=text;}
+  function appendApprovalDetails(root,details){
+    if(!Array.isArray(details)||!details.length)return;
+    const list=doc.createElement('ul');
+    for(const text of details){const item=doc.createElement('li');item.textContent=text;list.append(item);}
+    root.append(list);
+  }
   function stopLive(){live?.stop();live=null;setCaption('');}
   function startDuplex(){
     // Eine offene Panel-Rückfrage gehört mit ihrem Verlauf zurück in den Planer.
@@ -77,7 +83,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     function fallback(){
       stopLive();
       if(!valid())return;
-      liveUnavailable=true;setStatus('Live-Stimme nicht verfügbar. Diktat startet …');void toggleRecording();
+      liveUnavailable=true;setStatus('Live-Verbindung nicht verfügbar. Diktat und Text bleiben verfügbar.');void toggleRecording();
     }
     try{
       setStatus('Mira verbindet …');
@@ -93,7 +99,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
           summary.textContent=message.summary;confirm.type='button';confirm.className='primary';confirm.textContent='Jetzt freigeben';
           root.dataset.nativeApproval=message.id;
           confirm.addEventListener('click',()=>{if(valid()&&Date.now()<message.expiresAt){confirm.disabled=true;live?.confirm(message.id);}});
-          root.replaceChildren(summary,confirm);setStatus('Wartet auf OK.');
+          root.replaceChildren(summary);appendApprovalDetails(root,message.details);root.append(confirm);setStatus('Wartet auf OK.');
         },
         approvalDone(id){
           if(!valid())return;
@@ -115,7 +121,6 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
   function cancelSpeech(){
     listeningDuringSpeech?.cancel();listeningDuringSpeech=null;
     speechGeneration++;playing=false;player.stop();
-    try{win.speechSynthesis?.cancel();}catch{/* Browser ohne Sprachausgabe. */}
   }
   function conversation(active){
     talking=active;
@@ -124,6 +129,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
   }
   function endConversation(){
     stopLive();spokenApproval=null;
+    const speechConsent=dialog?.querySelector('[data-mira-speak-panel]');if(speechConsent)speechConsent.checked=false;
     if(talking&&busy){session++;busy=false;const submit=dialog?.querySelector('[data-ki-run]');if(submit)submit.disabled=false;}
     interruptedTurn?.cancel();interruptedTurn=null;
     conversation(false);cancelSpeech();player.close();micGeneration++;starting=false;
@@ -140,27 +146,24 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
       playing=false;setMic(false,'Diktieren');
       if(resume&&talking)win.setTimeout(()=>{if(version===speechGeneration&&talking&&dialog&&!busy&&scope===getSynthetic()&&!startDuplex())void toggleRecording();},0);
     };
-    function device(){
-      if(!win.speechSynthesis||!win.SpeechSynthesisUtterance){finished();return;}
-      try{
-        const utterance=spokenReply(win,message);
-        utterance.onend=finished;utterance.onerror=finished;
-        win.speechSynthesis.speak(utterance);
-      }catch{finished();}
-    }
+    const permitted=allowProvider||dialog?.querySelector('[data-mira-speak-panel]')?.checked;
+    const showOnly=()=>{
+      if(version!==speechGeneration)return;
+      setCaption(permitted?'KI-Sprachausgabe nicht verfügbar. Die Antwort steht als Text im Panel.':
+        'Antwort steht als Text im Panel. Für die KI-Sprachausgabe von Panel-Daten ist eine Freigabe nötig.');
+      finished();
+    };
+    if(!permitted||cloudFailed||!player.available()){showOnly();return;}
     playing=true;if(talking)setMic(false,'Unterbrechen');
     if(talking&&resume)void listenWhileSpeaking(message,version);
-    if(talking&&allowProvider&&cloudVoice!==false&&!cloudFailed&&player.available()){
-      void player.play(message,query()).then(finished,()=>{
-        if(version===speechGeneration){cloudFailed=true;device();}
-      });
-    }else device();
+    void player.play(message,query()).then(finished,()=>{
+      if(version===speechGeneration){cloudFailed=true;showOnly();}
+    });
   }
   async function listenWhileSpeaking(reply,version){
     let config;
     try{config=await call('ki-assistent'+query());}catch{/* Browserdiktat verwenden. */}
     if(!playing||!talking||version!==speechGeneration||scope!==getSynthetic())return;
-    if(typeof config?.ai?.speech==='boolean')cloudVoice=config.ai.speech;
     const mine=session;
     const valid=()=>talking&&mine===session&&scope===getSynthetic()&&interruptedTurn===watch;
     const watch=monitorInterruption(win,{server:config?.voice?.ready===true,reply,
@@ -187,10 +190,6 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     history=history.slice(-4);
   }
   // iOS spricht erst nach einer Berührung: ein leerer Satz direkt im Tipp schaltet frei.
-  function unlockSpeech(){
-    const synth=win.speechSynthesis;if(!synth||!win.SpeechSynthesisUtterance||!dialog?.querySelector('[data-ki-speak]')?.checked)return;
-    try{synth.speak(new win.SpeechSynthesisUtterance(''));}catch{/* optional */}
-  }
   function close(){
     endConversation();liveConfig=null;resetContext();
     if(dialog?.open)dialog.close();
@@ -222,6 +221,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     <button type="button" class="smallbtn" data-ki-example="Angebotsentwurf">Angebot vorbereiten</button>
     <label class="ki-speak"><input type="checkbox" data-ki-speak ${readSpeak()?'checked':''}> Antwort vorlesen</label>
   </div>
+  <label class="ki-speak"><input type="checkbox" data-mira-speak-panel> Panel-Antworten in diesem Gespräch vom KI-Anbieter vorlesen lassen. Dabei wird der Antworttext übertragen.</label>
   <p class="ki-status" data-ki-status role="status" aria-live="polite"></p>
   <div class="ki-output"><p class="ki-caption" data-ki-caption aria-live="polite" aria-atomic="true"></p><div data-ki-result></div></div>
 </form>
@@ -252,9 +252,9 @@ ${miraAttachmentsMarkup(activeOrder)}
     }
     dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
     dialog.addEventListener('click',event=>{if(event.target===dialog||event.target.closest('[data-ki-close]'))close();});
-    dialog.querySelector('[data-ki-speak]').addEventListener('change',event=>{writeSpeak(event.target.checked);if(!event.target.checked)win.speechSynthesis?.cancel();});
-    dialog.querySelector('[data-ki-form]').addEventListener('submit',event=>{event.preventDefault();unlockSpeech();runCommand();});
-    dialog.querySelector('[data-ki-input]').addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();unlockSpeech();runCommand();}});
+    dialog.querySelector('[data-ki-speak]').addEventListener('change',event=>{writeSpeak(event.target.checked);if(!event.target.checked)cancelSpeech();});
+    dialog.querySelector('[data-ki-form]').addEventListener('submit',event=>{event.preventDefault();player.prime();runCommand();});
+    dialog.querySelector('[data-ki-input]').addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();player.prime();runCommand();}});
     dialog.querySelectorAll('[data-ki-example]').forEach(button=>button.addEventListener('click',()=>{
       if(busy)return;
       const input=dialog.querySelector('[data-ki-input]');input.value=button.dataset.kiExample;input.focus();
@@ -263,13 +263,13 @@ ${miraAttachmentsMarkup(activeOrder)}
     function startConversation(){
       if(talking){endConversation();resetContext();setStatus('Gespräch beendet.');return;}
       if(busy||starting||recognition||recorder)return;
-      player.prime();cloudVoice=null;cloudFailed=false;liveUnavailable=false;conversation(true);
+      player.prime();cloudFailed=false;liveUnavailable=false;conversation(true);
       if(startDuplex())return;
       const prompt=clarification||'Hey, ich bin Mira. Was liegt bei dir an?';
       setStatus(prompt);speak(prompt,true,true);
     }
     dialog.querySelector('[data-ki-talk]').addEventListener('click',startConversation);
-    dialog.querySelector('[data-ki-mic]').addEventListener('click',()=>{if(live)endConversation();if(playing)cancelSpeech();else unlockSpeech();void toggleRecording();});
+    dialog.querySelector('[data-ki-mic]').addEventListener('click',()=>{if(live)endConversation();if(playing)cancelSpeech();else player.prime();void toggleRecording();});
     dialog.showModal();
     const startFocus=win.matchMedia?.('(pointer: coarse)').matches?'#ki-title':'[data-ki-input]';
     dialog.querySelector(startFocus).focus();
@@ -329,7 +329,7 @@ ${miraAttachmentsMarkup(activeOrder)}
     starting=true;
     try{
       let voice;
-      try{const config=await call('ki-assistent'+query());if(valid()){voice=config.voice;cloudVoice=config.ai?.speech===true;}}catch{/* Browserdiktat verfügbar. */}
+      try{const config=await call('ki-assistent'+query());if(valid())voice=config.voice;}catch{/* Browserdiktat verfügbar. */}
       if(!valid())return;
       if(voice?.ready&&win.navigator.mediaDevices?.getUserMedia&&win.MediaRecorder){
         try{await recordForServer(valid);return;}
@@ -459,7 +459,7 @@ ${miraAttachmentsMarkup(activeOrder)}
         setStatus(plan.reply);
         const area=dialog.querySelector('[data-ki-result]'),approve=doc.createElement('button'),say=doc.createElement('button'),summary=doc.createElement('p');
         summary.textContent=plan.reply;
-        approve.type='button';approve.className='primary';approve.textContent='Nachtragsrechnung ausstellen';
+        approve.type='button';approve.className='primary';approve.textContent=result.approval.tool==='calendar.appointment.save'?'Termin freigeben':result.approval.tool==='invoice.regular.issue'?'Rechnung ausstellen':'Nachtragsrechnung ausstellen';
         async function apply(heard){
           if(busy||approve.disabled||mine!==session||scope!==getSynthetic()||input.value.trim()!==command||
             contextOrder!==getCurrentOrder()||Date.now()>=result.approval.expiresAt){
@@ -469,7 +469,7 @@ ${miraAttachmentsMarkup(activeOrder)}
           spokenApproval=null;approve.disabled=true;say.disabled=true;busy=true;
           try{
             const issued=await call('ki-assistent/confirm'+query(),{id:result.approval.id,confirmed:true});
-            if(approve.isConnected){area.textContent='Nachtragsrechnung '+issued.number+' ausgestellt. Keine E-Mail versendet.';setStatus('');}
+            if(approve.isConnected){area.textContent=issued.reply??('Nachtragsrechnung '+issued.number+' ausgestellt. Keine E-Mail versendet.');setStatus('');}
           }catch(error){if(approve.isConnected)setStatus(error.message,true);}
           finally{busy=false;}
         }
@@ -482,7 +482,7 @@ ${miraAttachmentsMarkup(activeOrder)}
           setStatus('Wartet auf OK. Sage nur „Ja“ für: '+plan.reply);
           void toggleRecording();
         });
-        area.replaceChildren(summary,approve,' ',say);return;
+        area.replaceChildren(summary);appendApprovalDetails(area,result.approval.details);area.append(approve,' ',say);return;
       }
       if(plan.action==='tool_summary'){
         setStatus(plan.reply);
@@ -693,7 +693,7 @@ export async function mountVoiceSettings(root,{fetchImpl=globalThis.fetch.bind(g
     root.innerHTML=`<section class="card formsection sectiongap ki-voice-settings"><h2>KI-Assistent · Spracherkennung</h2>
 <p>Diktate werden über das freigegebene Mistral Voxtral oder die Spracherkennung deines Browsers transkribiert.</p>
 <p class="hint">Status: ${voice.ready?'bereit':voice.configured?(voice.verifiedAt?'Freigabe fehlt':'noch nicht geprüft'):'nicht eingerichtet'}${voice.lastError?' · '+esc(voice.lastError):''}</p>
-<label>Gesprächsstimme<select data-voice-choice></select></label><p class="hint">Beim Live-Gespräch hört der angezeigte Anbieter (Gemini, OpenAI oder Grok) dein Mikrofon. Du kannst Mira jederzeit unterbrechen. Lokale Vorgangsdaten liest die Gerätestimme vor.</p>
+<p class="hint">Mira nutzt die eingestellte KI-Stimme. Beim Live-Gespräch erhält der angezeigte Anbieter dein Mikrofon. Du kannst Mira jederzeit unterbrechen. Panel-Antworten werden nur nach gesonderter Freigabe im laufenden Gespräch zur Sprachausgabe übertragen.</p>
 <form data-voice-form>
 <label>Mistral-Schlüssel<input name="apiKey" type="password" autocomplete="off" placeholder="${voice.configured?'gespeichert · nur zum Ändern eintragen':'Schlüssel aus console.mistral.ai'}"></label>
 <label>Modell<input name="model" value="${esc(voice.model)}" maxlength="100" autocomplete="off"></label>
@@ -703,7 +703,6 @@ export async function mountVoiceSettings(root,{fetchImpl=globalThis.fetch.bind(g
 <div class="actions"><button class="primary" type="submit">Speichern</button> <button class="smallbtn" type="button" data-voice-check ${voice.configured?'':'disabled'}>Verbindung prüfen</button></div>
 <p class="hint" data-voice-status role="status" aria-live="polite"></p>
 </form></section>`;
-    setupVoiceChoice(root.querySelector('[data-voice-choice]'));
     const form=root.querySelector('[data-voice-form]'),status=root.querySelector('[data-voice-status]');
     form.addEventListener('submit',async event=>{event.preventDefault();status.textContent='Wird gespeichert …';try{const result=await call('/voice-settings',{apiKey:form.elements.apiKey.value,model:form.elements.model.value,dataApproved:form.elements.dataApproved.checked,chatApproved:form.elements.chatApproved.checked,autoChatApproved:form.elements.autoChatApproved.checked});voice=result.voice;render();root.querySelector('[data-voice-status]').textContent=result.message;}catch(error){status.textContent=error.message;}});
     root.querySelector('[data-voice-check]').addEventListener('click',async()=>{status.textContent='Wird geprüft …';try{const result=await call('/voice-check',{});voice=result.voice;render();root.querySelector('[data-voice-status]').textContent=result.message;}catch(error){status.textContent=error.message;try{voice=(await call('')).voice;}catch{/* Status bleibt */}}});

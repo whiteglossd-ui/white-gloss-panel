@@ -80,7 +80,7 @@ function validateSchema(schema,value){
     if(field.type==='string')need(typeof input==='string'&&input.trim().length>=(field.minLength??0)&&input.length<=(field.maxLength??180)
       &&(!field.enum||field.enum.includes(input))&&(!field.pattern||new RegExp(field.pattern).test(input)),'Ungültiges Werkzeugargument.');
     else if(field.type==='boolean')need(typeof input==='boolean','Ungültiges Werkzeugargument.');
-    else need(Number.isSafeInteger(input)&&input>=(field.minimum??0),'Ungültiges Werkzeugargument.');
+    else need(Number.isSafeInteger(input)&&input>=(field.minimum??0)&&(!field.enum||field.enum.includes(input)),'Ungültiges Werkzeugargument.');
   }
   return value;
 }
@@ -128,6 +128,22 @@ addRead('finance.month.status',false,async(env,input)=>{
   const view=monthView(await bookData(env),input.month);
   return {reply:input.month+' · '+(view.period?.kind==='close'&&!view.period.changed?'Abgeschlossen.':view.problems.length+' offene Prüfpunkte.')};
 });
+const calendarWrite={properties:{orderId:{type:'string',pattern:uuid.source},version:{type:'integer',minimum:1},mode:{type:'string',enum:['book','move']},
+  start:{type:'string',pattern:'^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z$'},duration:{type:'integer',minimum:15},
+  releaseReason:{type:'string',maxLength:180},requestId:{type:'string',pattern:uuid.source}},
+  required:['orderId','version','mode','start','duration','releaseReason','requestId']};
+tools.set('calendar.appointment.save',defineTool({risk:TOOL_RISK.confirmation,synthetic:true,
+  validate:input=>validateSchema(calendarWrite,input),
+  async run(env,input,synthetic){return (await import('./calendar.mjs')).applyMiraCalendar(env,input,synthetic);}
+}));
+const regularIssue={properties:{orderId:{type:'string',pattern:uuid.source},version:{type:'integer',minimum:1},vatBasisPoints:{type:'integer',enum:[0,700,1900]},
+  clientId:{type:'string',pattern:uuid.source},sendMail:{type:'boolean'},clientReviewHash:{type:'string',pattern:'^[a-f0-9]{64}$'},
+  draftReviewHash:{type:'string',pattern:'^(?:[a-f0-9]{64})?$'},issueDate:{type:'string',pattern:'^20[0-9]{2}-[0-9]{2}-[0-9]{2}$'},
+  expectedIban:{type:'string',pattern:'^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$'},requestId:{type:'string',pattern:uuid.source}},required:['orderId','version','vatBasisPoints','clientId','sendMail','clientReviewHash','draftReviewHash','issueDate','expectedIban','requestId']};
+tools.set('invoice.regular.issue',defineTool({risk:TOOL_RISK.confirmation,synthetic:false,
+  validate:input=>validateSchema(regularIssue,input),
+  async run(env,input){return (await import('./invoice-issue.mjs')).issueMiraInvoice(env,input);}
+}));
 tools.set('invoice.supplement.issue',defineTool({
   risk:TOOL_RISK.confirmation,synthetic:false,
   validate(input){
@@ -173,6 +189,13 @@ for(const name of ['invoice.cancel','bank.transfer','account.changePermissions',
   tools.set(name,defineTool({risk:TOOL_RISK.protected,synthetic:false,validate:value=>value,async run(){throw Error('Geschützt.');}}));
 }
 const objectSchemas=Object.freeze({
+  'vehicle.registration.import':{properties:{requestId:{type:'string',pattern:uuid.source},orderId:{type:'string',pattern:uuid.source},
+    orderVersion:{type:'integer',minimum:1},customerId:{type:'string',pattern:uuid.source},customerVersion:{type:'integer',minimum:1},
+    vehicleId:{type:'string',pattern:uuid.source},vehicleVersion:{type:'integer',minimum:1},confirmed:{type:'boolean'},
+    holderName:{type:'string',minLength:1,maxLength:180},vin:{type:'string',minLength:17,maxLength:17},plate:{type:'string',minLength:4,maxLength:40},
+    make:{type:'string',minLength:1,maxLength:80},model:{type:'string',minLength:1,maxLength:80},
+    firstRegistered:{type:'string',minLength:10,maxLength:10}},
+    required:['requestId','orderId','orderVersion','customerId','customerVersion','confirmed','holderName','vin','plate','make','model','firstRegistered']},
   'workshop.protocol.update':{properties:{requestId:{type:'string',pattern:uuid.source},orderId:{type:'string',pattern:uuid.source},version:{type:'integer',minimum:1},
     kind:{type:'string',enum:['intake','return']},note:{type:'string',minLength:1,maxLength:900},check:{type:'string',minLength:1,maxLength:40},checked:{type:'boolean'}},
     required:['requestId','orderId','version','kind']},
@@ -192,6 +215,7 @@ for(const [name,schema] of Object.entries(objectSchemas)){
     if(name==='cloud.file.organize')need(value.name!==undefined||value.folderId!==undefined,'Bitte Dateiname oder Zielordner angeben.');
     return value;
   },async run(env,input,synthetic){
+    if(name==='vehicle.registration.import'){need(input.confirmed===true,'Bitte Fahrzeugschein und Zuordnung ausdrücklich prüfen.');return (await import('./registration.mjs')).applyRegistration(env,input,synthetic);}
     if(name==='workshop.protocol.update')return (await import('./workshop-update.mjs')).miraWorkshopUpdate(env,input,synthetic);
     if(name==='task.setDone')return (await import('../mailbox-center.mjs')).miraTaskState(env,input,synthetic);
     if(name==='order.setStatus')return (await import('./order-status.mjs')).miraSetOrderStatus(env,input,synthetic);

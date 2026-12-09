@@ -1,3 +1,4 @@
+import {miraRegistrationSchema,registrationTarget} from './ai/registration.mjs';
 import {miraAudioSchema} from './ai/audio-intake.mjs';
 import {miraVisionSchema} from './ai/vision.mjs';
 import {limited,sessionHash} from './auth.mjs';
@@ -20,7 +21,7 @@ import {replyAvailability} from './whatsapp-replies.mjs';
 import {makeDotHandoffPilotDraft} from './dot-handoff-pilot.mjs';
 import {orderHandoffSchema,orderHandoffSettings,enableOrderHandoffs,disableOrderHandoffs,issueOrderHandoff} from './dot-order-handoff.mjs';
 import {sendDotOrderSignal} from './mailbox.mjs';
-import {localMiraPlan,previewMiraSupplement} from './ai/orchestrator.mjs';
+import {localMiraPlan,previewMiraApproval} from './ai/orchestrator.mjs';
 import {runMiraTool,runMiraObjectTool,miraObjectToolSchemas,previewMiraMessage} from './ai/tool-registry.mjs';
 
 const ROOT='/api/ki-assistent';
@@ -74,6 +75,7 @@ export async function kiAssistentSchema(env){
   await miraAuditSchema(env);
   await miraApprovalSchema(env);
   await miraVisionSchema(env);
+  await miraRegistrationSchema(env);
   await miraAudioSchema(env);
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS ki_chat_voice_consent(id INTEGER PRIMARY KEY CHECK(id=1),approved INTEGER NOT NULL DEFAULT 0)").run();
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS ki_voice_settings(
@@ -368,11 +370,11 @@ export async function handleKiAssistent(env,request,isOwner){
   if(request.method==='POST'&&path===ROOT+'/plan'){
     const input=await bodyJSON(request);
     if(input.confirmed===true){
-      const preview=await previewMiraSupplement(env,text(input.text,2000),text(input.orderId,36),synthetic);
+      const preview=await previewMiraApproval(env,text(input.text,2000),text(input.orderId,36),synthetic);
       if(preview){
         need(!await limited(env,'mira-approval-preview',Date.now(),30),'Zu viele Freigaben vorbereitet.',429);
-        const approval=await stageMiraApproval(env,sessionHash(request),synthetic,'invoice.supplement.issue',preview.input);
-        return response({ok:true,local:true,plan:{action:'approval',reply:preview.summary,question:''},approval,candidates:[],notice:''});
+        const approval=await stageMiraApproval(env,sessionHash(request),synthetic,preview.tool,preview.input);
+        return response({ok:true,local:true,plan:{action:'approval',reply:preview.summary,question:''},approval:{...approval,tool:preview.tool,details:preview.details??[]},candidates:[],notice:''});
       }
     }
     return response(await planCommand(env,input,synthetic));
@@ -390,6 +392,7 @@ export async function handleKiAssistent(env,request,isOwner){
     return response(await confirmMiraApproval(env,sessionHash(request),synthetic,input.id));
   }
 
+  if(request.method==='GET'&&path===ROOT+'/registration-target')return response(await registrationTarget(env,url.searchParams.get('orderId'),synthetic));
   if(request.method==='POST'&&path===ROOT+'/image-analysis'){
     need(request.headers.get('origin')===env.PANEL_ORIGIN,'Ungültiger Ursprung.',403);
     need(!await limited(env,'mira-vision',Date.now(),40),'Stundenbudget für Bildprüfungen erreicht.',429);

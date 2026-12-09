@@ -99,3 +99,50 @@ test('Mira scales a large synthetic batch picture before the Vision request',asy
   assert.equal(sizes.length,5);
   assert.deepEqual(errors,[]);
 });
+
+test('Mira reviews a registration PDF in the selected order before saving to the vehicle record',async t=>{
+  const {page,env,seedOrder,origin,errors}=await browserFixture(t,{viewport:{width:390,height:850}});
+  const {saveCustomer}=await import('../src/customers.mjs');
+  const customer=await saveCustomer(env,{customer:{name:'Mira Aktenprüfung'}},false);
+  const order=await seedOrder({source:{name:'Mira Aktenprüfung',vehicle:'',plate:''}});
+  await env.DB.prepare('INSERT INTO customer_orders(order_id,customer_id) VALUES(?,?)').bind(order.id,customer.id).run();
+  await page.route('**/api/ki-assistent/image-analysis?kind=registration',async route=>{
+    assert.equal(route.request().headers()['content-type'],'application/pdf');
+    assert.equal(route.request().postDataBuffer().subarray(0,5).toString(),'%PDF-');
+    await route.fulfill({json:{kind:'registration',fields:{summary:'Teil I',holderName:'Halter Test',
+      plate:'BB WG 67',manufacturer:'VW',model:'Golf',vin:'WVWZZZ1KZ6W000001',firstRegistered:'2024-02-29'}}});
+  });
+  await page.goto(origin+'/#auftrag='+order.id);
+  await page.getByRole('button',{name:'Mira-Chat öffnen',exact:true}).click();
+  await page.getByText('Datei und Kamera',{exact:true}).click();
+  await page.locator('[data-mira-vision-kind]').selectOption('registration');
+  await page.locator('[data-mira-vision-photos]').setInputFiles({name:'Teil-I-Test.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.6')});
+  await page.getByRole('button',{name:'Komprimierte Bilder an KI senden',exact:true}).click();
+  const apply=page.getByRole('button',{name:'Geprüfte Daten am Auftrag übernehmen',exact:true});
+  await apply.waitFor();
+  assert.equal(await page.getByLabel('Marke',{exact:true}).inputValue(),'VW');
+  assert.equal((await env.DB.prepare('SELECT vehicle_id FROM customer_orders WHERE order_id=?').bind(order.id).first()).vehicle_id,null);
+  await page.getByLabel('Halter',{exact:true}).fill('Halter korrigiert');
+  await apply.click();
+  await page.getByText('Fahrzeugschein am Auftrag gespeichert.',{exact:true}).waitFor();
+  const vehicle=await env.DB.prepare("SELECT v.data FROM customer_orders c JOIN vehicles v ON v.id=c.vehicle_id WHERE c.order_id=?").bind(order.id).first();
+  assert.equal(JSON.parse(vehicle.data).holderName,'Halter korrigiert');
+  assert.deepEqual(errors,[]);
+});
+
+test('Mira calendar proposal reserves a slot only after clicking the displayed approval',async t=>{
+  const {page,env,seedOrder,origin,errors}=await browserFixture(t,{viewport:{width:1440,height:850}});
+  const order=await seedOrder({appointment:null});
+  await page.goto(origin+'/#auftrag='+order.id);
+  await page.getByRole('button',{name:'Mira-Chat öffnen',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'Mira'});
+  await dialog.getByLabel('Was soll Mira für dich tun?').fill('Termin buchen: 2090-10-17 11:00, 60 Minuten');
+  await dialog.getByRole('button',{name:'An Mira',exact:true}).click();
+  const confirm=dialog.getByRole('button',{name:'Termin freigeben',exact:true});
+  await confirm.waitFor();
+  assert.equal(await env.DB.prepare('SELECT * FROM appointments WHERE order_id=?').bind(order.id).first(),null);
+  await confirm.click();
+  await dialog.getByText('Termin im Panel gespeichert. Es wurde keine Nachricht versendet.',{exact:true}).waitFor();
+  assert.equal((await env.DB.prepare('SELECT start FROM appointments WHERE order_id=?').bind(order.id).first()).start,'2090-10-17T09:00:00.000Z');
+  assert.deepEqual(errors,[]);
+});

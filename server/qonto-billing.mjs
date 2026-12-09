@@ -194,7 +194,7 @@ async function archiveCanceledInvoice(env, order, number) {
 }
 
 // ---------- Rechnung oder Quittung erstellen ----------
-export async function qontoInvoice(env, order, input) {
+export async function qontoInvoice(env, order, input, {expectedIban=null}={}) {
   assertRecordOperation(order, "invoice");
   eligibleForInvoice(order, input);
   need(!order.invoiceDraft || input.draftReviewHash === invoiceDraftReviewHash(order),
@@ -203,6 +203,7 @@ export async function qontoInvoice(env, order, input) {
     number = invoiceNumberFor(order);
   need(!order.invoice || reissue, "Für diesen Auftrag ist bereits eine Rechnung zugeordnet.", 409);
   const config = await qontoAccess(env);
+  need(!expectedIban||config.qontoIban===expectedIban,'Das geprüfte Zahlungskonto wurde geändert.',409);
   need(config.numberAudit === true, "WG-Nummernabgleich fehlt. Bitte zuerst in den Einstellungen bestätigen.", 409);
   const accounts = Array.isArray(config.qontoAccounts) ? config.qontoAccounts : [];
   need(

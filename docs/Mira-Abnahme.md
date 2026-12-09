@@ -7,7 +7,9 @@ Entwurfs-PR #67 bleibt vor dem Produktionsgate. Grüne Tests ersetzen die noch f
 - [x] Mira versendet E-Mail und WhatsApp über dieselbe sitzungsgebundene Freigabewarteschlange wie Nachtragsrechnungen. Der ausführende Dienst erhält nur die gespeicherten Angaben. Ein ungeklärter Versand bekommt keinen automatischen Neuversuch.
 - [x] Die native Sitzung kann eine vorbereitete Freigabe vorlesen und ein gesprochenes „Ja“ oder „Ja, mach das“ aus dem neuen Nutzerturn annehmen. „Nein“, „Stopp“, Timeout oder ein Kontextwechsel verwerfen die offene Aktion. Die sichtbare Karte kann ebenfalls bestätigt werden. Unterstützt sind Nachtrag sowie exakt formulierbare Mail- und WhatsApp-Vorlagen. Ein Modellargument kann keine Freigabe auslösen.
 - [x] Der typisierte Tool-Bus bietet zusätzlich Auftrags-Arbeitsschritte, Werkstattentwürfe, Aufgabenstatus, Mail-Archivierung und Cloud-Dateiänderungen. Die Werkstattwerkzeuge ändern keine unterschriebenen Kundendokumente.
-- [ ] Die übrigen Schreibwege sind nicht lückenlos über denselben Tool-Bus und dieselbe Sprachfreigabe abgedeckt. Dazu gehören insbesondere Terminbuchung und Terminverschiebung, vollständige Kunden- und Auftragsbearbeitung, Angebots- und Rechnungsausstellung, Kanzleiantworten und Website-Entwürfe. Der bisherige Ausweichpfad mit Gerätestimme ist für andere Gesprächsfälle weiterhin vorhanden.
+- [x] Terminbuchung und -verschiebung im Panel über sitzungsgebundene Freigabe. Der Slot wird vor Vorschau und Ausführung geprüft, der Google-Kalender nur bei bestehender verifizierter Verbindung. Eine verbindliche Freigabe ohne Kundenunterschrift braucht einen ausdrücklich genannten Grund und einen angenommenen Auftrag. Es wird keine Nachricht versendet.
+- [x] Reguläre Rechnungsausstellung für einen eindeutig passenden, vollständigen Qonto-Rechnungskunden mit geprüftem Betrag, Steuer, Zahlungskonto und ausdrücklicher Versandwahl. Die Freigabe ist an Sitzungs- und Auftragsstand gebunden.
+- [ ] Die übrigen Schreibwege sind nicht lückenlos über denselben Tool-Bus und dieselbe Sprachfreigabe abgedeckt. Dazu gehören insbesondere ausdrückliche Kunden-Terminzusagen per Nachricht, vollständige Kunden- und Auftragsbearbeitung, Angebotsausstellung, Storno-/Korrekturentwürfe, Kanzleiantworten und Website-Entwürfe.
 
 ## Rückgängig
 
@@ -22,6 +24,8 @@ Entwurfs-PR #67 bleibt vor dem Produktionsgate. Grüne Tests ersetzen die noch f
 - [x] Typisierte Vorschläge zu Fahrzeugzustand, Fahrzeugschein und fotografierten Belegen. Keine automatische Übernahme ungeprüfter Fahrzeugdaten.
 - [x] Bestehende Cloud-PDFs mit eindeutiger expliziter Behördenfrist können per Mira in Behördenpost abgelegt werden. Eine deduplizierte Tagesaufgabe übernimmt das erkannte Datum. Mehrdeutige oder relative Fristen werden nicht übernommen.
 - [x] Neue WhatsApp-Sprachnotizen können nach gesonderter Freigabe im Hintergrund transkribiert werden. Der Auszug erscheint bei der Nachricht. Ein Auftrag wird nur bei eindeutiger Verknüpfung über den vorhandenen Kundendatensatz zugeordnet.
-- [ ] Vollständige direkte Aktenübernahme von Fahrzeugscheinen, automatische Klassifikation aller Formen von Behördenpost und die native Anbieterstimme im autorisierten Live-Test sind nicht abschließend abgenommen.
+- [x] Fahrzeugschein Teil I als Foto oder PDF mit Vorschau und ausdrücklicher Übernahme in die verknüpfte Fahrzeugakte. Ein fehlendes Fahrzeug kann am geöffneten Auftrag angelegt werden. Eine geänderte Zuordnung oder FIN blockiert die Übernahme.
+- [x] Keine Browser-Gerätestimme im Mira-Panel. Wo keine native Sitzung aktiv ist, nutzt Mira die eingestellte Stimme desselben KI-Anbieters, sofern dieser TTS unterstützt. Panel-Antworten gehen dabei nur nach Freigabe des Antworttexts an den Anbieter. Ohne Freigabe oder bei einem Fehler bleibt die Antwort sichtbar.
+- [ ] Automatische Klassifikation aller Formen von Behördenpost sowie durchgehend dieselbe native Verbindung in allen Gesprächsfällen und autorisierter Live-Test beim Anbieter sind offen.
 
 Solange ein vereinbarter Punkt offen ist, weder PR #67 mergen noch Hostinger-Backup, Release oder Rollback auslösen.
