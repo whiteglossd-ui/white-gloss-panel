@@ -50,12 +50,20 @@ export const MAIL_SMART_TABS=Object.freeze([
 const marketing=`(EXISTS(SELECT 1 FROM mail_list_metadata list WHERE list.message_id=m.id)
   OR ${has(subject,['newsletter','sonderangebot','black friday','werbung:','produktvorstellung'])}
   OR ${has(body,['vom newsletter abmelden','unsubscribe from this list'])})`;
+const actionState=`COALESCE(s.work_folder,m.folder)='INBOX' AND ${MAIL_UNANSWERED_SQL}`;
 export const MAIL_SMART_SQL=`CASE
   WHEN ${marketing} THEN 'other'
   WHEN ${MAIL_CATEGORY_SQL} IN ('inquiries','appointments') THEN
-    CASE WHEN COALESCE(s.work_folder,m.folder)='INBOX' AND ${MAIL_UNANSWERED_SQL} THEN 'action' ELSE 'customers' END
+    CASE WHEN ${actionState} THEN 'action' ELSE 'customers' END
   WHEN ${MAIL_CATEGORY_SQL} IN ('invoices','receipts') THEN 'finance'
   ELSE 'other' END`;
+
+export async function smartMailActionCount(env,synthetic){
+  const row=await env.DB.prepare(`SELECT COUNT(*) n FROM mail_messages m LEFT JOIN mail_message_state s ON s.message_id=m.id
+    WHERE m.synthetic=? AND ${MAIL_CATEGORY_ELIGIBLE} AND ${actionState}
+    AND (${MAIL_CATEGORY_SQL}) IN ('inquiries','appointments') AND NOT ${marketing}`).bind(synthetic).first();
+  return Number(row?.n??0);
+}
 
 export async function smartMailCounts(env,synthetic,accountId=null){
   const {results}=await env.DB.prepare(`SELECT ${MAIL_SMART_SQL} bucket,COUNT(*) n

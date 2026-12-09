@@ -6,7 +6,8 @@ import {billedTotalCents} from '../../src/order-billing.mjs';
 // requests or a command with additional instructions as a local action.
 const currentStatus=/^(?:bitte )?(?:status|auftragsstatus|wie ist der status)(?: bitte)?[.!?]?$/iu;
 const explicitStatus=/^(?:bitte )?(?:status|auftragsstatus) (?:von |für )?(WG-\d{6,12})(?: bitte)?[.!?]?$/iu;
-const appendInvoice=/^(?:bitte )?füg(?:e)? (?:bei|zu) (?:der|die)(?: geöffneten?| aktuellen?)? rechnung(?: von ([\p{L}\p{M}\d -]{2,100}?))? (?:spontan )?(?:noch )?([\p{L}\p{M}\d][^\n;]{0,160}?) für (\d{1,7})(?:[,.](\d{1,2}))? (?:euro|€) hinzu[.!]?$/iu;
+// Delimit the name explicitly so it cannot be folded into the service title.
+const appendInvoice=/^(?:bitte )?füg(?:e)? (?:bei|zu) (?:der|die)(?: geöffneten?| aktuellen?)? rechnung(?: von ([\p{L}\p{M}\d -]{2,100}?)(?:,\s*| (?:spontan(?: noch)?|noch) )| (?:spontan )?(?:noch )?)([\p{L}\p{M}\d][^\n;]{0,160}?) für (\d{1,7})(?:[,.](\d{1,2}))? (?:euro|€) hinzu[.!]?$/iu;
 
 async function previewInvoiceLine(env,match,orderId,synthetic){
   const [,customer,title,whole,fraction='']=match,amountCents=Number(whole)*100+Number(fraction.padEnd(2,'0'));

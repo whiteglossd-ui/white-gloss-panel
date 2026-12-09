@@ -7,7 +7,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {protect,unprotect} from '../src/worker.mjs';
 import {AppError,need,text} from '../src/domain.mjs';
 import {UPLOAD_MIMES,validUpload,SAVED_MAIL_UPLOADS,mailCenterSchema,centerData,changeState,createFolder,deleteFolder,saveNote,deleteNote,saveTask,setTaskDone,deleteTask,inlineReply,saveInlineReply,saveDraft,deleteDraft,crmLinks,threadMessages,suggestReply,listQuery,listMessages,folderCounts,crmHints,resolveAttachments,storeUpload,deleteUpload,pruneUploads,ATTACHMENT_LIMITS} from './mailbox-center.mjs';
-import {MAIL_CATEGORIES,MAIL_SMART_TABS,mailCategoryCounts,smartMailCounts} from './mail-categories.mjs';
+import {MAIL_CATEGORIES,MAIL_SMART_TABS,mailCategoryCounts,smartMailActionCount,smartMailCounts} from './mail-categories.mjs';
 import {financialMailAttachment} from './mail-finance.mjs';
 import {gmailHistorySchema,gmailMessage,gmailProfile,isGmailLocator,syncGmailHistory} from './gmail-history.mjs';
 import {mailboxPolicySchema} from './mailbox-policy.mjs';
@@ -347,7 +347,7 @@ async function mailboxView(env,synthetic,params){
   const categoryCounts=params.get('categories')==='true'||query.category?await mailCategoryCounts(env,synthetic,query.accountId):{};
   const totalUnread=(query.accountId===null?counts:await folderCounts(env,synthetic)).Unread.total;
   const smartCounts=await smartMailCounts(env,synthetic,query.accountId);
-  const actionRequired=(query.accountId===null?smartCounts:await smartMailCounts(env,synthetic)).action;
+  const actionRequired=query.accountId===null?smartCounts.action:await smartMailActionCount(env,synthetic);
   return {account,accounts,totalUnread,actionRequired,smartCounts,smartTabs:MAIL_SMART_TABS,messages:page.messages.map(row=>messageView(row,hints.get(partner(row)))),total:page.total,offset:page.offset,limit:page.limit,query:{folder:query.view,q:query.q,filter:query.filter,sort:query.sort,category:query.category,smart:query.smart},counts,categories:MAIL_CATEGORIES,categoryCounts,deliveries,limits:{attachmentBytes:ATTACHMENT_LIMITS.fileBytes,totalBytes:ATTACHMENT_LIMITS.totalBytes,files:ATTACHMENT_LIMITS.files},...await centerData(env,synthetic,query.accountId)};
 }
 async function detailRow(env,id,synthetic){
@@ -446,7 +446,7 @@ async function messageDocument(env,id,synthetic,images){
   return new Response(mailDocument(html,{images}).html,{headers:{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':mailDocumentPolicy(images),'X-Frame-Options':'SAMEORIGIN','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}});
 }
 // Schlanke Zahl ungelesener Nachrichten für Menü und mobile Leiste.
-async function mailboxSummary(env,synthetic){const counts=await folderCounts(env,synthetic);return {unread:counts.Unread.total,inboxUnread:counts.INBOX.unread,actionRequired:(await smartMailCounts(env,synthetic)).action};}
+async function mailboxSummary(env,synthetic){const counts=await folderCounts(env,synthetic);return {unread:counts.Unread.total,inboxUnread:counts.INBOX.unread,actionRequired:await smartMailActionCount(env,synthetic)};}
 
 export async function handleMailbox(env,request,isOwner){
   const url=new URL(request.url),path=url.pathname;if(path!==ROOT&&!path.startsWith(ROOT+'/'))return null;need(isOwner,'Nur für den Betreiber vorgesehen.',403);const synthetic=url.searchParams.get('test')==='true'?1:0;

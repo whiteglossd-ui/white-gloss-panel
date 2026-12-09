@@ -74,10 +74,11 @@ test('Mira proposes an exact invoice line locally, then saves once after owner a
   const f=await fixture(t),{createOrder,getOrder,saveOrder}=await import('../src/worker.mjs');
   const created=await createOrder(f.env,{name:'Lena Müller'},true);
   const original=await saveOrder(f.env,{...created,offer:{totalCents:10000,lines:[{title:'Reinigung',amountCents:10000}]}},created.version,'Fixture','test');
-  const suffix='?test=true',command={text:'Füg bei der Rechnung von Müller spontan noch Ozonbehandlung für 65 Euro hinzu',confirmed:true};
+  const suffix='?test=true',command={text:'Füg bei der Rechnung von Lena Müller spontan noch Ozonbehandlung für 65 Euro hinzu',confirmed:true};
   const planned=await f.call('/api/ki-assistent/plan'+suffix,command);
   assert.equal(planned.status,200);const plan=await planned.json();
   assert.equal(plan.plan.action,'invoice_draft_line');assert.equal(plan.invoiceDraft.amountCents,6500);assert.equal(plan.invoiceDraft.orderId,original.id);
+  assert.equal(plan.invoiceDraft.title,'Ozonbehandlung');
   assert.equal((await getOrder(f.env,original.id)).invoiceDraft,undefined);
   const route='/api/ki-assistent/invoice-draft-line',action={...plan.invoiceDraft,requestId:randomUUID()};
   assert.equal((await f.call(route+suffix,action)).status,409);
