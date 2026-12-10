@@ -1081,3 +1081,5 @@ dialog.modal::backdrop{backdrop-filter:blur(18px)}
 .cloud-album h2 small{color:var(--muted);font-variant-numeric:tabular-nums}
 
 .cloud-toolbar .cloud-upload{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;padding:0;border-radius:50%;background:var(--primary-fill);color:var(--primary-text)}
+
+html[data-area="operator"] .unified-inbox-controls .communication-segments>button{flex:1 0 max-content;min-width:max-content}

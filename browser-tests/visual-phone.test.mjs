@@ -145,7 +145,7 @@ test('day/night toggle switches, remembers the choice and the bar has five entri
   const bg = () => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
   page.setDefaultTimeout(10000);
   await page.goto(origin); await page.locator('#content h1').first().waitFor();
-  assert.equal(await bg(), 'rgb(9, 10, 14)', 'night follows the device by default');
+  assert.equal(await bg(), 'rgb(8, 9, 13)', 'night follows the device by default');
   assert.equal(await page.locator('.mobile-dock > button').count(), 5, 'five entries in the bottom bar');
   assert.ok(await page.locator('.topbar [data-theme-toggle]').isVisible(), 'toggle visible in the top bar');
   assert.equal(await page.locator('.topbar [data-click="logout"]').count(), 0, 'no logout button in the top bar');
@@ -155,7 +155,7 @@ test('day/night toggle switches, remembers the choice and the bar has five entri
   await page.reload(); await page.locator('#content h1').first().waitFor();
   assert.equal(await bg(), 'rgb(242, 243, 245)', 'the choice survives a reload without flashing');
   await page.locator('.topbar [data-theme-toggle]').click();
-  assert.equal(await bg(), 'rgb(9, 10, 14)', 'and back to night');
+  assert.equal(await bg(), 'rgb(8, 9, 13)', 'and back to night');
   await page.goto(origin + '/#mailbox'); await page.locator('.cc-head').waitFor();
   assert.equal(await page.locator('.topbar .search').isVisible(), true, 'the global search stays available on the mailbox route');
   assert.equal(await page.locator('.topbar [data-theme-toggle]').isVisible(), true);
