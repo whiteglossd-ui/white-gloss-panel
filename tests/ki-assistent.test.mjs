@@ -860,3 +860,71 @@ test('Mira-Skills prüfen Rollen, Bereiche, vier Runden und sitzungsgebundene Fr
   assert.equal((await invoke([{name:'trigger_receipt_qonto_match',input:{}}])).status,409);
   assert.deepEqual(f.requests,[]);
 });
+
+test('Mira verwendet Katalogpreise und Kalenderbelegung und übernimmt Nachrichtendaten erst nach Prüfung',async t=>{
+  const f=await fixture(t),base='/api/ki-assistent',scope='?test=true';
+  const query=async(name,input={})=>{
+    const r=await f.call(base+'/skills/run'+scope,{steps:[{name,input}]});assert.equal(r.status,200,await r.clone().text());return (await r.json()).results[0].value;
+  };
+  const {vehicleClasses,packages,catalogQuote}=await import('../src/catalog.mjs');
+  const selection={packageId:packages[0].id,classId:vehicleClasses[0].id};
+  const quote=await query('calculate_quote_draft',selection);
+  const local=catalogQuote({...selection,extraIds:[],delivery:'Kunde bringt'});
+  assert.equal(quote.totalCents,local.totalCents);assert.equal(quote.netCents+quote.taxCents,quote.totalCents);
+  const day='2040-04-04',occupied='2040-04-04T07:00:00.000Z';
+  await f.env.DB.prepare("INSERT INTO day_planner_entries(id,synthetic,day,category,kind,title,start,end,note) VALUES(?,1,?,'work','event','Belegt','09:00','10:00','')").bind(randomUUID(),day).run();
+  const free=await query('suggest_free_slots',{day,duration:60});
+  assert.ok(free.slots.length);assert.ok(!free.slots.includes(occupied));assert.ok(!free.slots.includes('2040-04-04T06:30:00.000Z'));
+  const {ingestMessage}=await import('../server/mailbox.mjs');
+  const mail=await ingestMessage(f.env,Buffer.from('From: Erika <office@example.invalid>\r\nSubject: Termin\r\n\r\nAdresse: Marktweg 8\r\nObjekt: Werkraum\r\nTermin: 2040-04-04\r\nLeistung: Wartung'),{folder:'INBOX',uid:1,uidValidity:'skills'}, {synthetic:true,notify:false});
+  const data=await query('extract_booking_data_from_thread',{channel:'email',messageId:mail.id});assert.equal(data.services,'Wartung');
+  const planned=await f.call(base+'/plan'+scope,{confirmed:true,text:'Daten in Auftrag übernehmen',page:{route:'mailbox',entityType:'email',entityId:mail.id}});
+  assert.equal(planned.status,200,await planned.clone().text());const {approval}=await planned.json();
+  assert.ok(approval.details.includes('Werkraum'));assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM orders').first()).n,0);
+  const applied=await f.call(base+'/confirm'+scope,{id:approval.id,confirmed:true});assert.equal(applied.status,200,await applied.clone().text());
+  const source=JSON.parse((await f.env.DB.prepare('SELECT data FROM orders').first()).data).source;
+  assert.equal(source.address,'Marktweg 8');assert.equal(source.vehicle,'Werkraum');assert.equal(source.email,'office@example.invalid');
+  assert.equal(source.desiredDate,day);assert.deepEqual(f.requests,[]);
+});
+
+test('Mira plant höchstens vier Modellrunden und gibt nur lokale Ergebnisse aus',async t=>{
+  const f=await fixture(t,{answer:()=>({tool:'get_service_catalog',input:{}})});
+  const {modelSkillPlan}=await import('../server/mira/skills/planner.mjs'),{skills}=await import('../server/mira/skills/index.mjs');
+  const result=await modelSkillPlan(f.env,{provider:'gemini',model:'synthetic-text',apiKey:'fixture'},{model:'synthetic-text'},true,'8'.repeat(64),'Katalog lesen',{route:'overview'},[skills.get('get_service_catalog')]);
+  assert.equal(f.requests.length,4);assert.equal(result.plan.action,'tool_summary');assert.ok(result.items.length>0);
+  assert.ok(f.requests.every(p=>p.text.format.strict&&p.text.format.schema.anyOf[0].properties.tool.enum[0]==='get_service_catalog'));
+});
+
+test('Mandanten-Wording und Kalenderraster folgen Branche und echtem Monatsbedarf',async()=>{
+  const {industryTerms}=await import('../src/company.mjs'),{calendarToday,calendarWorkspaceHTML}=await import('../public/calendar-ui.js');
+  assert.deepEqual(['automotive','trades','services'].map(p=>industryTerms(p).object),['Fahrzeug','Projekt','Objekt']);
+  const [year,month]=calendarToday().split('-').map(Number);
+  for(const [targetMonth,count] of [[2,35],[8,42]]){
+    const offset=(2026-year)*12+targetMonth-month;
+    const html=calendarWorkspaceHTML([],{offset});
+    assert.equal((html.match(/class="schedule-cell\b/g)??[]).length,count);
+  }
+});
+
+test('Cloud-Skill zeigt alle Vertragsfristen vorab, dedupliziert Tagesaufgaben und findet bestätigte Schlagwörter',async t=>{
+  const f=await fixture(t),id=randomUUID(),at=new Date().toISOString(),text='Vertragsende: 15.07.2035\nKündigungsfrist bis 01.05.2035',scope='?test=true';
+  await f.env.DB.prepare("INSERT INTO cloud_files(id,synthetic,folder_id,name,mime,size,sha256,created_at,updated_at) VALUES(?,1,'root','Vertrag.pdf','application/pdf',32,?,?,?)").bind(id,'a'.repeat(64),at,at).run();
+  await f.env.DB.prepare('INSERT INTO cloud_search(doc_key,synthetic,name,body) VALUES(?,1,?,?)').bind('cloud:'+id,'Vertrag.pdf',text).run();
+  const run=async(name,input)=>{
+    const resp=await f.call('/api/ki-assistent/skills/run'+scope,{steps:[{name,input}]});assert.equal(resp.status,200,await resp.clone().text());return resp.json();
+  };
+  const approve=async proposal=>{
+    const resp=await f.call('/api/ki-assistent/confirm'+scope,{id:proposal.approval.id,confirmed:true});assert.equal(resp.status,200,await resp.clone().text());
+  };
+  const proposal=await run('extract_deadlines_and_create_reminders',{fileId:id});
+  assert.deepEqual(proposal.approval.details,['Vertrag.pdf','2035-05-01','2035-07-15']);
+  const rows=()=>f.env.DB.prepare('SELECT due_date FROM mail_tasks WHERE synthetic=1 ORDER BY due_date').all();
+  assert.equal((await rows()).results.length,0);await approve(proposal);await approve(await run('extract_deadlines_and_create_reminders',{fileId:id}));
+  assert.deepEqual((await rows()).results.map(t=>t.due_date),['2035-05-01','2035-07-15']);
+  const tag=await run('move_or_tag_document',{fileId:id,tag:'Einkaufsvertrag'});await approve(tag);
+  const hits=()=>run('search_cloud_documents',{query:'Einkaufsvertrag'});
+  assert.equal((await hits()).results[0].value.items[0].writeTarget,id);
+  const res=await f.call('/api/ki-assistent/actions/undo'+scope,{id:tag.approval.id,confirmed:true});
+  assert.equal(res.status,200,await res.clone().text());assert.equal((await hits()).results[0].value.items.length,0);
+  assert.deepEqual(f.requests,[]);
+});

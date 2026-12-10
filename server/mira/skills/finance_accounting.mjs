@@ -2,6 +2,8 @@ import {group,id,string,choice,orderContext} from './shared.mjs';
 import {need,berlinISO} from '../../../src/domain.mjs';
 import {orderBalance,activeInvoices} from '../../../src/order-billing.mjs';
 import {ledgerSnapshot,radar} from '../../finance-workspace.mjs';
+import {ACCOUNTING_DOCUMENT_VISIBLE} from '../../accounting.mjs';
+import {permitsReceiptAutomation} from '../../mailbox-policy.mjs';
 import {bankReview} from '../../bank-accounting.mjs';
 import {invoiceInfo} from '../../qonto-billing.mjs';
 const skill=group('finance_accounting');
@@ -31,8 +33,11 @@ export const finance=[
   }),
   skill('list_open_receipts_and_matches','read',{},async(env,_p,scope)=>{
     need(!scope,'Belege gehören zum Betriebsbereich.',409);
-    const [{review,missing},matches]=await Promise.all([radar(env),bankReview(env)]);
-    return {review,missing,matches:matches.slice(0,12)};
+    const [{review,missing},matches,docs]=await Promise.all([radar(env),bankReview(env),env.DB.prepare(`SELECT d.id,d.filename name,d.received_at receivedAt
+      FROM accounting_documents d WHERE d.synthetic=0 AND ${ACCOUNTING_DOCUMENT_VISIBLE} AND ${permitsReceiptAutomation}
+      AND COALESCE((SELECT category FROM accounting_classifications WHERE document_id=d.id ORDER BY version DESC LIMIT 1),'UNCLEAR')='UNCLEAR'
+      AND NOT EXISTS(SELECT 1 FROM accounting_bank_classifications c WHERE c.document_id=d.id) ORDER BY d.received_at LIMIT 24`).all()]);
+    return {review,missing,documents:docs.results,matches:matches.slice(0,12)};
   }),
   skill('trigger_receipt_qonto_match','write',{},async(_env,_p,scope)=>{
     need(!scope,'Der Belegabgleich gehört zum Betriebsbereich.',409);

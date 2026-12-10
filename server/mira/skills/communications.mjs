@@ -9,21 +9,28 @@ const skill=group('communications');
 export const communications=[
   skill('get_unread_action_inbox','read',{},async(env,_input,scope)=>{
     const query=listQuery(new URLSearchParams({smart:'action',folder:'INBOX',filter:'unread',limit:'12'}));
-    const {total,messages}=await listMessages(env,Number(scope),query);
+    const {total,messages}=await listMessages(env,Number(scope),{...query,automation:true});
     return {total,messages:messages.map(m=>({id:m.id,subject:m.subject,sender:m.fromName??m.from_name}))};
   }),
   skill('summarize_customer_history','read',{customerId:id},async(env,{customerId},scope)=>{
     const allowed=await env.DB.prepare("SELECT id FROM customers WHERE id=? AND synthetic=? AND COALESCE(json_extract(data,'$.recordsRestriction.status'),'') NOT IN ('blocked','anonymized')").bind(customerId,Number(scope)).first();
     need(allowed,'Kundenakte nicht verfügbar.',404);
     const {record}=await readCustomerRecord(env,customerId);
-    return {orders:record.orders,messages:record.messages.slice(0,12)};
+    const recent=record.messages.slice(0,24),ids=recent.filter(m=>m.channel==='E-Mail').map(m=>m.id);
+    const allowedMail=new Set((await env.DB.prepare('SELECT m.id FROM mail_messages m WHERE m.synthetic=? AND m.id IN (SELECT value FROM json_each(?)) AND '+permitsMailSort).bind(Number(scope),JSON.stringify(ids)).all()).results.map(m=>m.id));
+    return {orders:record.orders,messages:recent.filter(m=>m.channel!=='E-Mail'||allowedMail.has(m.id)).slice(0,12)};
   }),
   skill('extract_booking_data_from_thread','read',{channel:choice('email','whatsapp'),messageId:id},async(env,p,scope)=>{
-    const sql=p.channel==='email'?"SELECT text_body body,from_name name,from_address email FROM mail_messages m WHERE id=? AND synthetic=? AND direction='INBOUND' AND folder NOT IN ('Spam','Trash') AND "+permitsMailSort:"SELECT body,profile_name name,sender_phone phone FROM whatsapp_messages WHERE id=? AND synthetic=? AND inbox_incoming=1";
+    const sql=p.channel==='email'?"SELECT m.id,m.account_id,m.message_id_hash,text_body body,from_name name,from_address email FROM mail_messages m WHERE id=? AND synthetic=? AND direction='INBOUND' AND folder NOT IN ('Spam','Trash') AND "+permitsMailSort:"SELECT body,conversation_key,sent_at,profile_name name,sender_phone phone FROM whatsapp_messages WHERE id=? AND synthetic=? AND inbox_incoming=1";
     const row=await env.DB.prepare(sql).bind(p.messageId,Number(scope)).first();
     need(row,'Nachricht nicht verfügbar.',404);
-    const fields={address:'Adresse|Anschrift',object:'Objekt|Fahrzeug',desiredDate:'Wunschtermin|Termin',services:'Leistungen?|Service'};
-    const extracted=Object.fromEntries(Object.entries(fields).map(([key,label])=>[key,new RegExp('(?:^|\\n)(?:'+label+')\\s*:\\s*([^\\n]{1,250})','iu').exec(row.body)?.[1]?.trim()??null]));
+    const texts=p.channel==='email'?(await threadMessages(env,row,Number(scope))).filter(m=>m.direction==='INBOUND').map(m=>m.text_body):
+      (await env.DB.prepare("SELECT body FROM whatsapp_messages WHERE synthetic=? AND conversation_key=? AND inbox_incoming=1 AND sent_at<=? AND message_type!='reaction' ORDER BY sent_at DESC LIMIT 10").bind(Number(scope),row.conversation_key,row.sent_at).all()).results.map(m=>m.body);
+    const original=[...new Set([row.body,...texts])].filter(Boolean).join('\n').slice(0,8000);
+    const fields={address:'Adresse|Anschrift',object:'Objekt|Fahrzeug',desiredDate:'Wunschtermin|Termin',services:'Leistung(?:en)?|Service'};
+    const extracted=Object.fromEntries(Object.entries(fields).map(([key,label])=>[key,new RegExp('(?:^|\\n)(?:'+label+')\\s*:\\s*([^\\n]{1,250})','iu').exec(original)?.[1]?.trim()??null]));
+    if(!extracted.desiredDate)extracted.desiredDate=/\b(?:20\d{2}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.20\d{2})\b/u.exec(original)?.[0]??null;
+    if(!extracted.address)extracted.address=/\b[\p{Lu}][\p{L}.-]*(?:straße|strasse|weg|platz|allee)\s+\d+[a-z]?\b/iu.exec(original)?.[0]??null;
     return {...extracted,name:row.name??'',email:row.email??'',phone:row.phone??''};
 
   }),

@@ -1,3 +1,4 @@
+import {permitsMailSort} from './mailbox-policy.mjs';
 // Veränderliche Arbeitsmetadaten des Communication Centers. Originalnachweise
 // bleiben in mailbox.mjs unverändert; Ordner sind bewusst lokale CRM-Ordner.
 import {createHash,randomUUID} from 'node:crypto';
@@ -107,9 +108,10 @@ export function listQuery(params){
   need(VIEWS.has(view)||view.length<=60,'Ordner ist ungültig.');need(['all','unread','flagged','attachments','crm','openRequests'].includes(filter),'Filter ist ungültig.');need(['newest','oldest','sender'].includes(sort),'Sortierung ist ungültig.');
   return {view,q,filter,sort,offset,limit,category,smart};
 }
-export async function listMessages(env,synthetic,{view,q,filter,sort,offset,limit,accountId=null,category=null,smart=null}){
+export async function listMessages(env,synthetic,{view,q,filter,sort,offset,limit,accountId=null,category=null,smart=null,automation=false}){
   if(!VIEWS.has(view))need(await env.DB.prepare('SELECT id FROM mail_folders WHERE name=?').bind(view).first(),'Ordner nicht gefunden.',404);
   const [folderSql,folderValues]=viewClause(view),where=['m.synthetic=?',folderSql],values=[synthetic,...folderValues];
+  if(automation)where.push(permitsMailSort);
   if(smart){where.push(MAIL_CATEGORY_ELIGIBLE,`(${MAIL_SMART_SQL})=?`);values.push(smart);}
   if(category){where.push(MAIL_CATEGORY_ELIGIBLE,`(${MAIL_CATEGORY_SQL})=?`);values.push(category);}
   if(accountId!==null){where.push('m.account_id=?');values.push(accountId);}

@@ -275,12 +275,12 @@ const objectSchemas=Object.freeze({
   'mail.message.organize':{properties:{requestId:{type:'string',pattern:uuid.source},messageId:{type:'string',pattern:uuid.source},
     folder:{type:'string',enum:['Archive','INBOX']}},required:['requestId','messageId','folder']},
   'cloud.file.organize':{properties:{requestId:{type:'string',pattern:uuid.source},fileId:{type:'string',pattern:uuid.source},
-    name:{type:'string',minLength:1,maxLength:180},folderId:{type:'string',pattern:'^[a-zA-Z0-9-]{1,60}$'}},required:['requestId','fileId']}
+    tag:{type:'string',minLength:1,maxLength:80},name:{type:'string',minLength:1,maxLength:180},folderId:{type:'string',pattern:'^[a-zA-Z0-9-]{1,60}$'}},required:['requestId','fileId']}
 });
 for(const [name,schema] of Object.entries(objectSchemas)){
   tools.set(name,defineTool({risk:TOOL_RISK.automatic,synthetic:true,validate(input){
     const value=validateSchema(schema,input);
-    if(name==='cloud.file.organize')need(value.name!==undefined||value.folderId!==undefined,'Bitte Dateiname oder Zielordner angeben.');
+    if(name==='cloud.file.organize')need(value.name!==undefined||value.folderId!==undefined||value.tag!==undefined,'Bitte Dateiname oder Zielordner angeben.');
     return value;
   },async run(env,input,synthetic){
     if(name==='vehicle.registration.import'){need(input.confirmed===true,'Bitte Fahrzeugschein und Zuordnung ausdrücklich prüfen.');return (await import('./registration.mjs')).applyRegistration(env,input,synthetic);}
@@ -292,6 +292,10 @@ for(const [name,schema] of Object.entries(objectSchemas)){
       (await import('../mailbox-center.mjs')).miraMailFolder(env,input,synthetic);
   }}));
 }
+tools.set('cloud.deadlines.save',defineTool({risk:TOOL_RISK.confirmation,synthetic:true,
+  validate:value=>validateSchema({properties:{requestId:draftId,fileId:draftId,sha256:digestValue,days:{type:'string',minLength:10,maxLength:3200}},required:['requestId','fileId','sha256','days']},value),
+  async run(env,input,scope){return (await import('../mira/skills/document-deadlines.mjs')).saveDeadlineTasks(env,input,scope);}
+}));
 tools.set('order.lead.create',defineTool({risk:TOOL_RISK.confirmation,synthetic:true,
   validate:value=>validateSchema({properties:{requestId:draftId,name:{type:'string',minLength:1,maxLength:180},address:{type:'string',maxLength:600},object:{type:'string',maxLength:180},
     desiredDate:{type:'string',maxLength:80},services:{type:'string',maxLength:180},email:{type:'string',maxLength:180},phone:{type:'string',maxLength:80}},required:['name','requestId']},value),

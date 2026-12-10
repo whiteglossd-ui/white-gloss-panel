@@ -8,6 +8,7 @@ export async function miraApprovalSchema(env){
     id TEXT PRIMARY KEY, session_hash TEXT NOT NULL, synthetic INTEGER NOT NULL CHECK(synthetic IN (0,1)),
     tool TEXT NOT NULL, input TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','running','done','review')),
     expires_at INTEGER NOT NULL, result TEXT, canceled_at TEXT)`).run();
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS mira_approval_action ON mira_approvals(json_extract(input,'$.requestId'),state)").run();
   const columns=(await env.DB.prepare('PRAGMA table_info(mira_approvals)').all()).results;
   if(!columns.some(column=>column.name==='canceled_at'))await env.DB.prepare('ALTER TABLE mira_approvals ADD COLUMN canceled_at TEXT').run();
   await env.DB.prepare('CREATE INDEX IF NOT EXISTS mira_approval_expiry ON mira_approvals(expires_at)').run();

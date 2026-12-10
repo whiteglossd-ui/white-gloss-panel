@@ -1,11 +1,16 @@
 import {group,id,string,day,integer,choice,agingOrders,orderContext} from './shared.mjs';
+import {activeInvoices,orderBalance} from '../../../src/order-billing.mjs';
 import {communicationOrder} from '../../communication-preferences.mjs';
 import {previewMiraCalendar} from '../../ai/calendar.mjs';
 const skill=group('operations_calendar');
 export const operations=[
   skill('get_order_full_context','read',{orderId:id},async(env,{orderId},scope)=>{
     const order=await orderContext(env,orderId,scope);
-    return {...communicationOrder(order),customer:order.source?.name,services:order.offer?.services??order.source?.services,object:order.source?.vehicle,version:order.version};
+    return {...communicationOrder(order),customer:order.source?.name,services:order.offer?.services??order.source?.services,object:order.source?.vehicle,version:order.version,
+      desiredDate:order.source?.desiredDate,location:order.appointment?.location,scheduledEnd:order.appointment?.end,
+      offer:order.offer?{amountCents:order.offer.totalCents,expires:order.offer.expiresAt}:null,
+      billing:orderBalance(order),invoices:activeInvoices(order).map(i=>({number:i.number,amount:i.totalCents,status:i.status,dueDate:i.dueDate})),
+      protocols:{intake:Boolean(order.intake),returned:Boolean(order.return)}};
   }),
   skill('update_order_status','write',{orderId:id,status:choice('In Arbeit','Erledigt'),reason:string()},async(env,input,scope)=>{
     const order=await orderContext(env,input.orderId,scope);

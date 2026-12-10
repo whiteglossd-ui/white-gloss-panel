@@ -1,5 +1,5 @@
 import {skills,preferences,runSteps} from './index.mjs';
-import {need} from '../../../src/domain.mjs';
+import {berlinISO,need} from '../../../src/domain.mjs';
 import {assistantCredentials,completeAssistant} from '../../assistant.mjs';
 import {orderContext} from './shared.mjs';
 import {communicationPreferences} from '../../communication-preferences.mjs';
@@ -10,6 +10,7 @@ const currency=n=>new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'
 function summarize(name,v){
   if(v.reply)return v.reply;
   if(name==='get_finance_kpi_snapshot')return v.connected?'Einnahmen '+currency(v.income)+' · Ausgaben '+currency(v.expenses)+' · Ergebnis '+currency(v.result)+' · Offen '+currency(v.openCents):'Für diesen Zeitraum ist kein Bankkonto verbunden.';
+  if(name==='prepare_payment_reminder')return v.number+' · '+v.draft.recipient+' · '+v.draft.text;
   if(name==='list_open_receipts_and_matches')return v.review+' Belege zu klären · '+v.missing+' Umsätze ohne Beleg.';
   if(name==='get_unread_action_inbox')return v.total+' E-Mails mit Handlungsbedarf.';
   if(name==='prepare_quote_follow_ups')return v.drafts.length+' Angebote zum Nachfassen.';
@@ -24,6 +25,7 @@ function resultPlan(run){
   for(const {name,value} of run.results){
     const summary=summarize(name,value);if(summary)summaries.push(summary);
     if(value.drafts)items.push(...value.drafts.map(d=>({title:d.recipient||'Angebot',detail:d.text})));
+    else if(value.documents)items.push(...value.documents.map(d=>({title:d.name,detail:d.receivedAt})),...value.matches.map(m=>({title:m.label,detail:m.reason})));
     else if(value.items)items.push(...value.items.map(d=>({title:d.title??d.name,detail:d.detail??(d.amountCents!=null?currency(d.amountCents):'')})));
     else if(!summary)items.push(...Object.entries(value).flatMap(([key,data])=>Array.isArray(data)?data.slice(0,12).map(row=>({title:row.name??row.wg??row.subject??row.title??key,detail:row.body??row.status??row.text??''})):data==null?[]:[{title:key,detail:typeof data==='object'?data.text??data.subject??'':String(data)}]));
   }
@@ -68,12 +70,28 @@ export async function planSkills(env,input,synthetic,session){
   if(cmd==='Dringendste 3 Aufgaben'||cmd==='Tagesbriefing'){
     need(config.enabled.operations_calendar,'Skill ist deaktiviert.',403);
     const tasks=(await env.DB.prepare("SELECT title,due_date FROM mail_tasks WHERE synthetic=? AND done=0 ORDER BY important DESC,COALESCE(NULLIF(due_date,''),'9999'),created_at LIMIT 3").bind(Number(synthetic)).all()).results;
-    return {ok:true,local:true,plan:{action:'tool_summary',reply:tasks.length?'Nächste Aufgaben':'Keine offenen Aufgaben.',question:''},items:tasks.map(t=>({title:t.title,detail:t.due_date})),candidates:[]};
+    const items=tasks.map(t=>({title:t.title,detail:t.due_date}));
+    if(cmd==='Tagesbriefing'){
+      const steps=[];
+      if(config.enabled.communications)steps.push(step('get_unread_action_inbox'));
+      if(config.enabled.finance_accounting&&!synthetic)steps.push(step('list_open_receipts_and_matches'));
+      const read=steps.length?resultPlan(await runSteps(env,synthetic,session,steps)):null;
+      if(read)items.push({title:'Büro',detail:read.plan.reply});
+      const appointments=(await env.DB.prepare("SELECT o.wg,json_extract(o.data,'$.source.name') name,a.start FROM appointments a JOIN orders o ON o.id=a.order_id WHERE o.synthetic=? AND a.start>=? AND a.start<? AND json_extract(o.data,'$.trash.deletedAt') IS NULL ORDER BY a.start").bind(Number(synthetic),berlinISO(today+'T00:00'),berlinISO(new Date(Date.parse(today+'T12:00Z')+86400000).toISOString().slice(0,10)+'T00:00')).all()).results;
+      for(const a of appointments)items.push({title:a.name||a.wg,detail:new Date(a.start).toLocaleTimeString('de-DE',{timeZone:'Europe/Berlin',hour:'2-digit',minute:'2-digit'})+' · '+a.wg});
+    }
+    return {ok:true,local:true,plan:{action:'tool_summary',reply:cmd==='Tagesbriefing'?'Dein Tag':tasks.length?'Nächste Aufgaben':'Keine offenen Aufgaben.',question:''},items,candidates:[]};
   }
   if(cmd==='Überfällige mahnen'){
     need(config.enabled.finance_accounting&&!synthetic,'Finanzskill im Betriebsbereich erforderlich.',403);
     const {dunning}=await overviewWork(env);
-    return {ok:true,local:true,plan:{action:'tool_summary',reply:dunning.length+' fällige Erinnerungen.',question:''},items:dunning.map(d=>({title:d.name,detail:d.wg+' · '+d.label})),candidates:[]};
+    const items=[];
+    for(const d of dunning.slice(0,4)){
+      const read=await runSteps(env,synthetic,session,[step('prepare_payment_reminder',{orderId:d.orderId})]);
+      const draft=read.results[0].value.draft;
+      items.push({title:d.wg+' · '+draft.recipient,detail:draft.text});
+    }
+    return {ok:true,local:true,plan:{action:'tool_summary',reply:dunning.length+' fällige Erinnerungen.',question:''},items,candidates:[]};
   }
   return null;
 }
@@ -102,6 +120,8 @@ export async function modelSkillPlan(env,config,row,scope,session,prompt,page,se
   return resultPlan({results:outcomes});
 }
 export function selectSkills(command,enabled){
+  const explicit=skills.get(command.split(/\s+/)[0]);
+  if(explicit&&enabled[explicit.skillGroup])return [explicit];
   const groups=[];
   for(const [group,match] of Object.entries({sales_leads:/Katalog|kalkulier|Kunden such|Anfrage anlegen|freie Slots/iu,operations_calendar:/Status ändern|Termin verschieben|liegengeblieb|Auftragskontext/iu,communications:/Firmenstil|Kunden-Update|Nachfass|Kundenverlauf/iu,finance_accounting:/Quartal|Jahresumsatz|Belegabgleich|Finanzkennzahl/iu,cloud_documents:/Dokument verschieben|Behördenfrist/iu})){
     if(match.test(command)&&enabled[group])groups.push(group);

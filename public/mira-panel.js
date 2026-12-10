@@ -486,7 +486,7 @@ ${miraAttachmentsMarkup(activeOrder)}
           try{
             const issued=await call('ki-assistent/confirm'+query(),{id:result.approval.id,confirmed:true});
             live?.readConfirmation(result.approval.id);
-            if(approve.isConnected){area.textContent=issued.reply??('Nachtragsrechnung '+issued.number+' ausgestellt. Keine E-Mail versendet.');if(issued.actionId)area.append(' ',undoButton(issued.actionId,area));setStatus('');}
+            if(approve.isConnected){area.textContent=issued.reply??(result.approval.tool==='invoice.supplement.issue'?'Nachtragsrechnung '+issued.number+' ausgestellt. Keine E-Mail versendet.':'Aktion ausgeführt.');if(issued.actionId)area.append(' ',undoButton(issued.actionId,area));setStatus('');}
           }catch(error){if(approve.isConnected)setStatus(error.message,true);}
           finally{busy=false;}
         }
