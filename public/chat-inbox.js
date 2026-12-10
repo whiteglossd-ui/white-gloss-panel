@@ -63,7 +63,9 @@ export function mountPanelThread(pane,id,{synthetic=false,toast,onDisplayed}){
     head.querySelector('[data-head-order]').onclick=event=>{
       const context=meta.orderContext;
       const lines=[meta.name,meta.wg,context?.status,context?.appointment?new Date(context.appointment).toLocaleString('de-DE',{timeZone:'Europe/Berlin'}):'',meta.email,meta.phone].filter(Boolean);
-      openChatContext(event.currentTarget,lines.map(value=>'<p>'+esc(value)+'</p>').join('')+'<button type="button" data-order="'+esc(meta.orderId)+'">Auftrag öffnen</button>');
+      const invitation=head.querySelector('[data-chat-do="invite"]');
+      const sheet=openChatContext(event.currentTarget,lines.map(value=>'<p>'+esc(value)+'</p>').join('')+'<button type="button" data-order="'+esc(meta.orderId)+'">Auftrag öffnen</button>'+(invitation?'<button type="button" data-context-invite>Kundenlink senden</button>':''));
+      sheet.querySelector('[data-context-invite]')?.addEventListener('click',()=>{sheet.close();invitation.click();});
     };
     head.querySelector('[data-head-menu]').innerHTML=menuHTML(meta);
     const choices=pane.querySelector('[data-panel-templates]');
@@ -72,7 +74,7 @@ export function mountPanelThread(pane,id,{synthetic=false,toast,onDisplayed}){
       choices.querySelector('div').innerHTML=data.templates.map((t,i)=>'<button type="button" class="smallbtn" data-panel-template="'+i+'">'+esc(t.label)+'</button>').join('')||'Keine Vorlagen hinterlegt.';
     }
     const empty=pane.querySelector('.chat-empty');
-    if(empty&&!empty.querySelector('button')&&meta.email&&!meta.synthetic){
+    if(empty&&!empty.querySelector('button')&&head.querySelector('[data-chat-do="invite"]')){
       const invite=document.createElement('button');invite.type='button';invite.textContent='Kundenlink senden';
       invite.onclick=()=>head.querySelector('[data-chat-do="invite"]')?.click();empty.append(' ',invite);
     }

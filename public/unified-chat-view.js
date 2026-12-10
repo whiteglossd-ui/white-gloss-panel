@@ -21,5 +21,5 @@ export function openChatContext(trigger,content){
   sheet.querySelector('header button').onclick=()=>sheet.close();
   sheet.addEventListener('click',event=>{if(event.target.closest('a,[data-customer],[data-order]'))sheet.close();});
   sheet.addEventListener('close',()=>{sheet.remove();if(trigger.isConnected)trigger.focus();},{once:true});
-  sheet.showModal();
+  sheet.showModal();return sheet;
 }

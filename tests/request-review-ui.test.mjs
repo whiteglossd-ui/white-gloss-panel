@@ -87,3 +87,12 @@ test('editable local draft is populated without provider; a later confirmed AI r
   assert.equal(calls.length,3);
   assert.ok(calls.every(call=>call.path.startsWith('request-review?')));
 });
+
+test('Abholposition synchronisiert einen unbestätigten Terminentwurf einschließlich Adresse',async()=>{
+  const {transition}=await import('../src/domain.mjs');
+  const source={address:'Teststraße 2'},appointment={start:'2030-01-03T08:00:00Z',duration:90,delivery:'Kunde bringt',location:''};
+  const priced=transition({source,appointment,status:'Preise prüfen'},'price',{lines:[{id:'p',kind:'pickup',amountCents:0,title:'Abholung & Rückbringung'}]});
+  assert.equal(priced.appointment.delivery,'Abholung');assert.equal(priced.appointment.location,source.address);
+  const saved=transition(priced,'appointment',{start:'2030-01-03T09:00:00Z',duration:90,delivery:'Kunde bringt'});
+  assert.equal(saved.appointment.delivery,'Abholung');assert.equal(saved.appointment.location,source.address);
+});
