@@ -71,7 +71,7 @@ export async function publicBooking(env,request){
   extra.push(env.DB.prepare('INSERT INTO public_booking_requests(id,fingerprint,order_id) VALUES(?,?,?)').bind(input.requestId,fingerprint,id));
   const source={name,email,phone:field(input.phone,50),vehicle:object,vehicleClass:field(input.category,80),address:appointment.location,note:field(input.note,1800),
     package:s.name,amountCents:s.price??0,pickupCents:0,extras:[...new Set(input.addons)],desiredDate:input.day,timeWindow:start,
-    requestKind:'booking',intakeVersion:1,pickupRequested:appointment.delivery==='Abholung',requestedServices:[s.name]};
+    bookingServiceId:s.id,reviewConsent:input.reviewConsent===true,retentionConsent:input.retentionConsent===true,requestKind:'booking',intakeVersion:1,pickupRequested:appointment.delivery==='Abholung',requestedServices:[s.name]};
   need(Array.isArray(input.photos)&&input.photos.length<=3,'Höchstens drei Fotos auswählen.');
   const staged=[];
   try{

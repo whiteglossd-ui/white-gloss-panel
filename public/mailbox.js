@@ -1,3 +1,4 @@
+import {mountProposals} from './proactive-cards.js';
 import {taskSourcePath} from './task-source.js';
 import {replyAutosave} from './reply-autosave.js';
 // Communication Center: E-Mail, Termine, Notizen und laufende Aufträge in einer Arbeitsfläche.
@@ -294,7 +295,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
         ${mail.flagged||!inbound||mail.folder!=='INBOX'?`<div class="cc-message-tags">${mail.folder!=='INBOX'?`<span class="cc-tag">${esc(FOLDER_LABEL[mail.folder]??mail.folder)}</span>`:''}${mail.flagged?'<span class="cc-tag warn">Wichtig</span>':''}${inbound?'':'<span class="cc-tag">Ausgehend</span>'}</div>`:''}</header>
       ${inbound?`<div class="cc-thread-quick" aria-label="Aktionen zur E-Mail"><button type="button" class="smallbtn" data-mail-action-done="${!mail.actionDone}">${mail.actionDone?'Wieder öffnen':'Erledigt'}</button>${replyTo?'<button type="button" class="smallbtn" data-mail-ai="short">KI-Antwort</button>':''}${detail.intake||detail.crm?.orders?.length?'<button type="button" class="smallbtn" data-mail-order-quick>Auftrag verknüpfen / erstellen</button>':''}${detail.attachments.find(item=>item.documentId)?`<button type="button" class="smallbtn" data-view="finance-receipts" data-finance-focus="${esc(detail.attachments.find(item=>item.documentId).documentId)}">In Finanzen öffnen</button>`:''}</div>`:''}
       ${crmHTML()}
-      ${mailIntakeHTML()}
+      <div data-proposals></div>${mailIntakeHTML()}
       ${threadHTML(`
       <div class="cc-body">${frame}${mail.restoreError&&mail.hasHtml?`<p class="cc-restore-note">Originaldarstellung derzeit nicht abrufbar (${esc(mail.restoreError)}). Angezeigt wird der beim Empfang gespeicherte Stand.</p>`:''}</div>
       ${photosHTML()}${attachmentsHTML()}`)}
@@ -306,6 +307,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
       ${inbound&&replyTo?'<div class="cc-local-reply"><button type="button" class="smallbtn" data-mail-local-reply>Lokale Antwortvorlage</button></div>':''}
       ${inbound&&replyTo?`<details class="cc-ai"><summary>${icon('chat')}<span>KI-Antwortvorschlag</span></summary><div class="mail-ai-replies"><small>Der Nachrichtentext wird erst nach Ihrem Klick übertragen. Es wird nichts versendet; der Entwurf öffnet sich im Editor.</small><div>${STYLES.map(([id,label])=>`<button type="button" class="smallbtn" data-mail-ai="${id}">${label}</button>`).join('')}</div></div></details>`:''}
     </article>`;
+    if(inbound&&replyTo)void mountProposals(element.querySelector('[data-proposals]'),synthetic,mail.id);
     const iframe=element.querySelector('[data-mail-frame]');if(iframe)iframe.addEventListener('load',()=>fitFrame(iframe));
   }
   // Volle Höhe: der Inhalt erscheint komplett ohne eigenen Scrollbereich, auch wenn Bilder später laden.

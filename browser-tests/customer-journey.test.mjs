@@ -29,12 +29,12 @@ for(const colorScheme of ['dark','light'])for(const width of [390,768,1440])for(
   const roles=await page.evaluate(()=>{const style=el=>{const c=getComputedStyle(el),box=el.getBoundingClientRect();return {font:c.fontFamily,size:parseFloat(c.fontSize),weight:c.fontWeight,case:c.textTransform,width:el.clientWidth,scroll:el.scrollWidth,height:box.height,left:box.left,right:box.right};};return {tabs:[...document.querySelectorAll('.portal-tabs [role="tab"]')].map(style),amounts:[...document.querySelectorAll('.portal-lines tbody td:last-child')].filter(el=>el.getClientRects().length).map(style),totals:[...document.querySelectorAll('.portal-lines tfoot td')].filter(el=>el.getClientRects().length).map(style)};});
   t.diagnostic('portal type roles '+colorScheme+' '+width+' '+JSON.stringify(roles));
   const textFont = /^['"]?Barlow['"]?(?:,|$)/;
-  assert.ok(roles.tabs.length===4&&roles.tabs.every(tab=>textFont.test(tab.font)&&tab.case==='none'&&tab.height>=44&&tab.scroll<=tab.width+1&&tab.left>=0&&tab.right<=width+.5),'all four portal areas keep the text font and touch targets inside the viewport');
+  assert.ok(roles.tabs.length===3&&roles.tabs.every(tab=>textFont.test(tab.font)&&tab.case==='none'&&tab.height>=44&&tab.scroll<=tab.width+1&&tab.left>=0&&tab.right<=width+.5),'all three portal areas keep the text font and touch targets inside the viewport');
   assert.ok(roles.amounts.length>0&&roles.amounts.every(amount=>textFont.test(amount.font)&&amount.weight==='400'&&amount.size===14),'line amounts keep their compact text styling');
   assert.ok(roles.totals.length>0&&roles.totals.every(total=>textFont.test(total.font)&&total.weight==='700'&&total.size===15),'offer and invoice totals keep the bold table role');
   await page.waitForFunction(()=>{const portal=document.querySelector('.portal'),top=document.querySelector('.portal-top').getBoundingClientRect().height;return parseFloat(getComputedStyle(portal).getPropertyValue('--portal-scroll-offset'))===Math.ceil(top+(document.querySelector('.portal-progress')?.getBoundingClientRect().height??0)+16);});
   const areas=await page.locator('.portal-tabs [role="tab"]').evaluateAll(tabs=>tabs.map(tab=>tab.dataset.portalTab)),writes=f.requests.filter(request=>request.method==='POST').length;
-  assert.deepEqual(areas,['termin','fahrzeug','dokumente','profil']);
+  assert.deepEqual(areas,['termin','dokumente','profil']);
   for(const id of areas){
     await page.locator('[data-portal-tab="'+id+'"]').click();
     assert.equal(await page.locator('[data-portal-tab="'+id+'"]').getAttribute('aria-selected'),'true');
@@ -43,7 +43,7 @@ for(const colorScheme of ['dark','light'])for(const width of [390,768,1440])for(
     t.diagnostic('portal area '+width+' '+id+' '+JSON.stringify(target));
     assert.ok(arrived&&target.arrived,'the area opens alone and its heading is visible and unobscured: '+id);
   }
-  await page.locator('[data-portal-tab="fahrzeug"]').click();await page.locator('[data-form=handover-preference]').waitFor();
+  await page.locator('[data-portal-tab="dokumente"]').click();await page.locator('[data-form=handover-preference]').waitFor();
   assert.equal(f.requests.filter(request=>request.method==='POST').length,writes,'switching areas only reads existing content');
  }
  await page.locator('.gallery-photo').waitFor();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no horizontal page overflow');

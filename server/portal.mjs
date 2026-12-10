@@ -45,6 +45,9 @@ const SIGN_LABEL={offer:'Ergänztes Angebot prüfen und unterschreiben',intake:'
 export async function portalSchema(env){
   await env.DB.batch([
     "CREATE TABLE IF NOT EXISTS portal_requests(id TEXT PRIMARY KEY,order_id TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('extras','termin')),data TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'offen' CHECK(status IN ('offen','übernommen','erledigt','abgelehnt')),created_at TEXT NOT NULL,decided_at TEXT)",
+    'CREATE TABLE IF NOT EXISTS portal_links(hash TEXT PRIMARY KEY,order_id TEXT NOT NULL,email TEXT NOT NULL,expires INTEGER NOT NULL,opened INTEGER)',
+    'CREATE INDEX IF NOT EXISTS portal_links_order ON portal_links(order_id,opened)',
+    'CREATE TABLE IF NOT EXISTS portal_feedback(order_id TEXT PRIMARY KEY,task_id TEXT UNIQUE NOT NULL,stars INTEGER NOT NULL CHECK(stars BETWEEN 1 AND 3),at TEXT NOT NULL)',
     'CREATE INDEX IF NOT EXISTS portal_requests_order ON portal_requests(order_id,created_at)',
     "CREATE TRIGGER IF NOT EXISTS no_portal_request_delete BEFORE DELETE ON portal_requests BEGIN SELECT RAISE(ABORT,'Kundenwünsche werden nicht gelöscht'); END",
     "CREATE TABLE IF NOT EXISTS portal_change_requests(id TEXT PRIMARY KEY,order_id TEXT NOT NULL,data TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'offen' CHECK(status IN ('offen','erledigt','abgelehnt')),created_at TEXT NOT NULL,decided_at TEXT)",
@@ -186,6 +189,12 @@ export async function handlePortal(env,request,identity,isOwner){
   const o=await owned(env,email,rest[1],isOwner),op=rest.slice(2).join('/');
   if(request.method==='GET'){
     assertRecordOperation(o,'customer-document');
+    if(op==='folgetermin')return json({name:o.source.name,email:o.source.email,phone:o.source.phone,object:o.source.vehicle,address:o.source.address});
+    if(op==='termin.ics'){
+      need(o.appointment&&!CLOSED.includes(o.status),'Kein aktueller Termin vorhanden.',404);
+      const {appointmentCalendar}=await import('../src/calendar.mjs');
+      return new Response(appointmentCalendar(o,(await customerBrand(env)).name),{headers:{...headers,'Content-Type':'text/calendar; charset=utf-8','Content-Disposition':'attachment; filename="termin.ics"'}});
+    }
     if(op==='chat-summary')return json(await orderChatSummary(env,o,'customer'));
     if(op==='pdf/offer'){
       need(o.offer&&(o.acceptance||o.status==='Angebot offen'&&await validLink(env,'offer_tokens',o.offerToken,o.id)),'Angebot nicht freigegeben.',404);
@@ -255,6 +264,18 @@ export async function handlePortal(env,request,identity,isOwner){
     await portalNotice(env,o.id,(kind==='intake'?'Abholung':'Rückgabe')+' unterschrieben: '+(plan.mode==='contactless'?'Kontaktlos – Einzelheiten ausschließlich im geschützten Auftrag':'Persönliche Übergabe'),now).catch(()=>null);
     return json({ok:true,message:'Vielen Dank! Ihre Übergabeangaben sind unterschrieben gespeichert.'});
   }
+  if(op==='feedback'){
+    need(['Erledigt','Bezahlt'].includes(o.status),'Feedback ist nach Abschluss möglich.',409);
+    const note=text(input.note,2000),stars=input.stars;
+    need(Number.isInteger(stars)&&stars>=1&&stars<=3&&note,'Bitte Bewertung und Rückmeldung angeben.');
+    const at=new Date(now).toISOString(),taskId=randomUUID();
+    await env.DB.batch([
+      env.DB.prepare('INSERT OR IGNORE INTO portal_feedback(order_id,task_id,stars,at) VALUES(?,?,?,?)').bind(o.id,taskId,stars,at),
+      env.DB.prepare(`INSERT INTO mail_tasks(id,synthetic,title,body,important,order_id,created_at,updated_at)
+        SELECT task_id,?,?,?,?,order_id,at,at FROM portal_feedback WHERE order_id=? AND task_id=?`).bind(Number(o.synthetic),'Kundenfeedback · '+o.wg,note,1,o.id,taskId)
+    ]);
+    return json({ok:true,message:'Vielen Dank. Ihre Rückmeldung liegt dem Betrieb vor.'});
+  }
   if(op==='extras'){
     const offered=new Map(availableExtras(o,requestedExtras(await requestsOf(env,o.id)),(await readServicePrices(env)).prices).map(e=>[e.id,e]));
     const ids=[...new Set(Array.isArray(input.extraIds)?input.extraIds:[])];
@@ -312,6 +333,11 @@ export async function handlePortal(env,request,identity,isOwner){
 export async function handlePortalAdmin(env,request,isOwner){
   const url=new URL(request.url);if(!url.pathname.startsWith('/api/portal-admin/'))return null;
   need(isOwner,'Nur für den Betreiber.',403);
+  if(request.method==='POST'&&url.pathname==='/api/portal-admin/link'){
+    const input=await readJSON(request);need(UUID.test(input.orderId??''),'Ungültiger Auftrag.');
+    const {issuePortalLink}=await import('./portal-access.mjs');
+    return json(await issuePortalLink(env,await getOrder(env,input.orderId)));
+  }
   if(request.method==='GET'&&url.pathname==='/api/portal-admin/requests'){
     const order=url.searchParams.get('order'),condition=order?'r.order_id=?':"r.status='offen' AND json_extract(o.data,'$.trash.deletedAt') IS NULL",params=order?[order]:[];
     const regular=(await env.DB.prepare(`SELECT r.*,o.wg,o.data AS order_data FROM portal_requests r JOIN orders o ON o.id=r.order_id WHERE ${condition} ORDER BY r.created_at DESC LIMIT 100`).bind(...params).all()).results;

@@ -93,7 +93,7 @@ const tel=phone=>String(phone??'').replace(/[^\d+]/g,'').replace(/^0/,'+49');
 
 // Auftrag wie im Admin-Panel: Status und Kontakt oben, darunter vier klar getrennte Bereiche als Tabs.
 // Alle Bereiche bleiben im DOM (nur ausgeblendet), damit Chat, Unterschriften und Formulare beim Wechsel erhalten bleiben.
-const PORTAL_TABS=[{id:'termin',label:'Status & Termin'},{id:'fahrzeug',label:'Protokolle & Fotos'},{id:'dokumente',label:'Rechnung & Zahlung'},{id:'profil',label:'Direkt-Nachricht'}];
+const PORTAL_TABS=[{id:'termin',label:'Übersicht'},{id:'dokumente',label:'Dokumente & Fotos'},{id:'profil',label:'Nachrichten'}];
 function tabHint(o,id){
   const a=o.appointment,inv=o.invoice;
   if(id==='termin')return a?(a.confirmed?'Bestätigt · '+day(a.start):a.canConfirm?'Bitte bestätigen':'Vorgeschlagen'):o.closed?'Abgeschlossen':'Wird abgestimmt';
@@ -111,9 +111,8 @@ function locationCard(o){
 function orderView(o){
   if(o.restricted)return `${hero(o)}<div class="portal-grid"><div class="portal-col">${todo(o)}<div class="portal-section">${appointment(o)}${handover(o)}${services(o)}${extrasView(o)}</div></div><div class="portal-col">${orderGalleryHTML()}${invoice(o)}${review(o)}</div></div>`;
   const panels={
-    termin:`${appointment(o)}${extrasView(o)}`||emptyPanel('Termin',o.closed?'Für diesen Auftrag ist kein Termin mehr offen.':'Den genauen Termin stimmen wir mit Ihnen ab und tragen ihn hier ein.'),
-    dokumente:`${services(o)}${invoice(o)}${documents(o)}${review(o)}`,
-    fahrzeug:`${handover(o)}${orderGalleryHTML()}`,
+    termin:`${appointment(o)}${extrasView(o)}${review(o)}`||emptyPanel('Termin',o.closed?'Für diesen Auftrag ist kein Termin mehr offen.':'Den genauen Termin stimmen wir mit Ihnen ab und tragen ihn hier ein.'),
+    dokumente:`${services(o)}${invoice(o)}${documents(o)}${handover(o)}${orderGalleryHTML()}`,
     profil:`${messages(o)}${inquiry(o)}${locationCard(o)}`
   };
   if(!PORTAL_TABS.some(t=>t.id===portalTab))portalTab='termin';
@@ -194,6 +193,7 @@ function appointment(o){
     <p class="portal-when">${icon(ICONS.cal)}<span><strong>${esc(when(a.start))}</strong>${a.end?`<span>Voraussichtlich fertig: ${esc(when(a.end))}</span>`:''}</span></p>
     <dl class="portal-facts"><div><dt>Übergabe</dt><dd>${a.delivery==='Abholung'?'Wir holen Ihr Fahrzeug ab':'Sie bringen Ihr Fahrzeug zu uns'}</dd></div>${a.location?`<div><dt>Ort</dt><dd>${esc(a.location)}</dd></div>`:''}${a.duration?`<div><dt>Arbeitsdauer</dt><dd>${esc(hoursLabel(a.duration))}</dd></div>`:''}${a.workDays>1?`<div><dt>Dauer</dt><dd>${a.workDays} Arbeitstage</dd></div>`:''}</dl>
     ${a.curingNote?`<p class="portal-note">Nach der Versiegelung: ${esc(a.curingNote)}</p>`:''}
+    <a class="button" download href="/api/portal/o/${esc(o.id)}/termin.ics">In Kalender speichern</a>
     ${confirm}
     ${open?`<p class="portal-note">Ihr Terminwunsch vom ${esc(day(open.createdAt))} liegt uns vor. Wir melden uns.</p>`:!o.canReschedule?'':`<details class="portal-more"><summary>${a.confirmed?'Termin verschieben?':'Termin passt nicht'}</summary><form data-form="termin"><label>Ihr Wunsch<textarea name="wish" rows="3" maxlength="500" required placeholder="z. B. lieber eine Woche später, vormittags"></textarea></label><button class="primary" type="submit"${data.preview?' disabled':''}>Terminwunsch senden</button><p class="hint">${a.confirmed?'Bis zur bestätigten Änderung gilt der bisherige Termin.':'Der Vorschlag ist noch nicht verbindlich. Wir stimmen einen passenden Termin im Kundenchat ab.'}</p><p class="error" role="alert"></p></form></details>`}
   </section>`;
@@ -246,8 +246,12 @@ app.addEventListener('toggle',async event=>{
   finally{delete box.dataset.loading;}
 },true);
 function review(o){
-  if(!o.review)return '';
-  return `<section class="portal-card portal-review"><h2>Wie zufrieden sind Sie?</h2><p>Eine kurze Bewertung auf Google hilft uns als kleinem Betrieb sehr. Vielen Dank!</p><a class="button primary" href="${esc(o.review)}" target="_blank" rel="noopener noreferrer">${icon(ICONS.star)}Auf Google bewerten</a></section>`;
+  if(!['Erledigt','Bezahlt'].includes(o.status)||o.restricted)return '';
+  return `<section class="portal-card portal-review"><h2>Wie zufrieden sind Sie?</h2>
+    <div role="group" aria-label="Bewertung">${[1,2,3,4,5].map(n=>`<button type="button" data-rating="${n}" aria-pressed="false" aria-label="${n} ${n===1?'Stern':'Sterne'}">☆</button>`).join('')}</div>
+    <div data-thanks hidden><p>Vielen Dank für Ihre Bewertung, ${esc(data.customer.name)}!</p>${o.review?`<a class="button" href="${esc(o.review)}" target="_blank" rel="noopener noreferrer">Auf Google bewerten</a>`:''}</div>
+    <form data-form="feedback" hidden><label>Was können wir verbessern?<textarea name="note" required maxlength="2000"></textarea></label><button type="submit"${data.preview?' disabled':''}>Privates Feedback senden</button><p class="error" role="alert"></p></form>
+    ${data.preview?'':`<a class="button" href="/book?folgeauftrag=${encodeURIComponent(o.id)}">Nächsten Termin anfragen</a>`}</section>`;
 }
 
 async function openChat(attach=false,scroll=true){
@@ -308,6 +312,16 @@ window.addEventListener('pagehide',event=>{if(!event.persisted){disposeChatSumma
 window.addEventListener('pageshow',event=>{if(event.persisted)refreshChatSummary();});
 
 document.addEventListener('click',async event=>{
+  const rating=event.target.closest('[data-rating]');
+  if(rating){
+    const value=Number(rating.dataset.rating),card=rating.closest('.portal-review'),form=card.querySelector('form');
+    for(const button of card.querySelectorAll('[data-rating]')){
+      button.textContent=Number(button.dataset.rating)<=value?'★':'☆';
+      button.setAttribute('aria-pressed',String(button===rating));
+    }
+    form.dataset.stars=String(value);form.hidden=value>3;card.querySelector('[data-thanks]').hidden=value<4;
+    return;
+  }
   const tab=event.target.closest('[data-portal-tab]');if(tab&&data){selectPortalTab(tab.dataset.portalTab,{scroll:true});return;}
   const link=event.target.closest('a[href^="#"]');
   if(link&&data&&app.contains(link)){const id=decodeURIComponent(link.getAttribute('href').slice(1)),destination=id&&document.getElementById(id);if(destination&&app.contains(destination)){event.preventDefault();revealPortalTarget(destination);destination.scrollIntoView({behavior:motion(),block:'start'});return;}}
@@ -335,6 +349,7 @@ document.addEventListener('submit',async event=>{
   try{
     let r;
     if(form.dataset.form==='business-request'){form.dataset.requestKey??=crypto.randomUUID();r=await api('business/request',{accountId:form.dataset.account,requestKey:form.dataset.requestKey,count:Number(form.elements.count.value),desiredDate:form.elements.desiredDate.value,note:form.elements.note.value});}
+    if(form.dataset.form==='feedback')r=await api('o/'+selectedId+'/feedback',{stars:Number(form.dataset.stars),note:form.elements.note.value});
     if(form.dataset.form==='extras'){const extraIds=[...form.querySelectorAll('input[name=extra]:checked')].map(x=>x.value);if(!extraIds.length)throw Error('Bitte mindestens eine Zusatzleistung auswählen.');r=await api('o/'+selectedId+'/extras',{extraIds,note:form.elements.note.value});}
     if(form.dataset.form==='handover-preference')r=await api('o/'+selectedId+'/uebergabewunsch',{choice:form.elements.choice.value});
     if(form.dataset.form==='handover-revoke')r=await api('o/'+selectedId+'/uebergabe-widerruf',{kind:form.dataset.kind,signedAt:form.dataset.signedAt});

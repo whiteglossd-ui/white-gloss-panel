@@ -13,3 +13,13 @@ export function calendarExport(orders,at=new Date().toISOString()){
   }
   lines.push('END:VCALENDAR');return lines.map(foldCalendarLine).join('\r\n')+'\r\n';
 }
+
+export function appointmentCalendar(order,brand,at=new Date().toISOString()){
+  const a=order.appointment;
+  need(Number.isFinite(Date.parse(a.start))&&Date.parse(a.end)>Date.parse(a.start),'Termin ist unvollständig.',409);
+  return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Kundenportal//Termin//DE','BEGIN:VEVENT',
+    'UID:'+calendarText(order.id),'DTSTAMP:'+calendarDate(at),'SEQUENCE:'+order.version,
+    'DTSTART:'+calendarDate(a.start),'DTEND:'+calendarDate(a.end),'SUMMARY:'+calendarText([brand,order.wg].filter(Boolean).join(' · ')),
+    'LOCATION:'+calendarText(a.location),'STATUS:'+(a.confirmation||['Termin verbindlich','In Arbeit'].includes(order.status)?'CONFIRMED':'TENTATIVE'),
+    'END:VEVENT','END:VCALENDAR'].map(foldCalendarLine).join('\r\n')+'\r\n';
+}

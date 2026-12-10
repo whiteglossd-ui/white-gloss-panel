@@ -1,3 +1,4 @@
+import {customerBrand} from './customer-brand.mjs';
 import {qontoSchema,qontoInventory,qontoCheck,qontoNumberCheck} from './qonto.mjs';
 import {qontoInvoice,saveInvoiceDraft,syncQontoInvoice,qontoMarkPaid,resendInvoiceMail,sendReminderNow,pendingInvoiceWork,invoiceInfo,invoiceDownload,invoicePDF,invoicePortalView,pdfResponse} from './qonto-billing.mjs';
 import {configuration,settings,setting,getOrder,saveOrder,claimJob,importWebsite,documentLinkUpdate,documentVisible,orderDetail} from '../src/worker.mjs';
@@ -65,8 +66,9 @@ async function sendPortalInvite(env,order){
   let attempted=false;
   try{
     assertCurrentRecordOperation(env,order,'send',order.version);
-    const access=customerAccountAccess(env);
-    const result=await providerJSON('https://api.resend.com/emails',{method:'POST',beforeSend:()=>{assertCurrentRecordOperation(env,order,'send',order.version);attempted=true;},headers:{Authorization:'Bearer '+config.resendKey,'Content-Type':'application/json','Idempotency-Key':'wg-'+order.id+'-'+kind},body:JSON.stringify({from:config.sender,to:[email],subject:'Ihr White-Gloss-Kundenportal',text:'Hallo '+order.source.name+',\n\nin Ihrem Kundenbereich finden Sie die Unterlagen, Termine und Nachrichten zu Ihrem Auftrag '+order.wg+'.\n\nHier geht es zu Ihrem persönlichen Zugang:\n'+access.url+'\n\n'+access.hint+'\n\nBei Fragen melden Sie sich gerne bei mir.\n\nViele Grüße\nLars Hägele\nWhite-Gloss Detailing'})});
+    const {issuePortalLink}=await import('./portal-access.mjs');
+    const access=await issuePortalLink(env,order),brand=await customerBrand(env);
+    const result=await providerJSON('https://api.resend.com/emails',{method:'POST',beforeSend:()=>{assertCurrentRecordOperation(env,order,'send',order.version);attempted=true;},headers:{Authorization:'Bearer '+config.resendKey,'Content-Type':'application/json','Idempotency-Key':'wg-'+order.id+'-'+kind},body:JSON.stringify({from:config.sender,to:[email],subject:'Ihr Kundenportal · '+brand.name,text:'Hallo '+order.source.name+',\n\nin Ihrem Kundenbereich finden Sie die Unterlagen, Termine und Nachrichten zu Ihrem Auftrag '+order.wg+'.\n\nHier geht es zu Ihrem persönlichen Zugang:\n'+access.url+'\n\n'+'Der persönliche Link ist einen Tag gültig und kann einmal geöffnet werden.\n\nViele Grüße\n'+brand.name})});
     need(typeof result.id==='string','Versand nicht eindeutig bestätigt.',502);await finishJob(env,job,'sent',result.id);return {...await orderDetail(env,order.id),message:'Einladung vom Versanddienst angenommen. Die Zustellung ist noch nicht bestätigt.'};
   }catch(error){await finishJob(env,job,attempted?'unknown':'failed',null,attempted?'Versandergebnis ungeklärt; kein Neuversuch.':'Vor dem Versand angehalten.');throw error;}
 }

@@ -509,7 +509,14 @@ ${miraAttachmentsMarkup(activeOrder)}
           setStatus('Wartet auf OK. Sage nur „Ja“ für: '+plan.reply);
           void toggleRecording();
         });
-        area.replaceChildren(summary);appendApprovalDetails(area,result.approval.details);const discard=undoButton(result.approval.id,area);discard.textContent='Verwerfen';
+        area.replaceChildren(summary);
+        if(result.approval.steps?.length){
+          const steps=doc.createElement('ol');steps.setAttribute('aria-label','Aktionsplan');
+          const labels={get_order_full_context:'Auftragsdaten lesen',search_customers_and_orders:'Kunde und Auftrag suchen',suggest_free_slots:'Kalender prüfen',get_service_catalog:'Leistungskatalog lesen',calculate_quote_draft:'Angebot berechnen'};
+          for(const step of result.approval.steps){const li=doc.createElement('li');li.textContent=step.mode==='read'?'✓ '+(labels[step.name]??'Daten abgefragt'):'Freigabe erforderlich · '+plan.reply;steps.append(li);}
+          area.append(steps);
+        }
+        appendApprovalDetails(area,result.approval.details);const discard=undoButton(result.approval.id,area);discard.textContent='Verwerfen';
         const edit=doc.createElement('button');edit.type='button';edit.textContent='Bearbeiten';
         edit.onclick=async()=>{
           edit.disabled=true;
