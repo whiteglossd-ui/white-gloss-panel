@@ -40,6 +40,17 @@ async function configuredLedger(env){
   const config=Object.fromEntries(rows.map(row=>[row.key,JSON.parse(row.value)]));
   return {id:config.qontoOrganizationId??null,ibans:JSON.stringify((config.qontoAccounts??[]).map(a=>a.iban))};
 }
+export async function ledgerSnapshot(env,from,to){
+  const ledger=await configuredLedger(env);
+  const totals=await env.DB.prepare(`SELECT COALESCE(SUM(CASE WHEN r.side='credit' THEN r.amount_minor ELSE 0 END),0) income,
+    COALESCE(SUM(CASE WHEN r.side='debit' THEN r.amount_minor ELSE 0 END),0) expenses
+    FROM accounting_bank_revisions r LEFT JOIN accounting_bank_classifications c ON c.id=(SELECT id FROM accounting_bank_classifications
+      WHERE bank_revision_id=r.revision_id ORDER BY version DESC LIMIT 1)
+    WHERE r.organization_id=? AND r.account_iban IN (SELECT value FROM json_each(?)) AND r.status='completed' AND r.currency='EUR'
+      AND COALESCE(c.category,'') NOT IN ('TRANSFER_IN','TRANSFER_OUT','PRIVATE_CONTRIBUTION','PRIVATE_WITHDRAWAL')
+      AND r.settled_at>=? AND r.settled_at<? AND ${currentRevisions}`).bind(ledger.id,ledger.ibans,from,to).first();
+  return {...totals,connected:Boolean(ledger.id),result:totals.income-totals.expenses};
+}
 async function overview(env){
   const month=period(),months=monthsThrough(month),ledger=await configuredLedger(env);
   const rows=(await env.DB.prepare(`SELECT r.side,r.amount_minor,r.settled_at,r.currency,c.category
@@ -73,7 +84,7 @@ async function listLedger(env){
   const extras=new Map(data.map(row=>[row.revision_id,row]));
   return {items:items.map(item=>({...item,...extras.get(item.revisionId)}))};
 }
-async function radar(env){
+export async function radar(env){
   const ledger=await configuredLedger(env);
   const review=await env.DB.prepare(`SELECT COUNT(*) n FROM accounting_documents d LEFT JOIN accounting_ai_reviews a ON a.document_id=d.id
     WHERE d.synthetic=0 AND NOT EXISTS(SELECT 1 FROM accounting_events e WHERE e.document_id=d.id AND e.action='NON_FINANCIAL')

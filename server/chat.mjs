@@ -184,8 +184,18 @@ async function storeFile(env,thread,sender,request,now){
 }
 
 async function postMessage(env,thread,sender,request,now,fileUrl,notify=true){
+  return storeMessage(env,thread,sender,await readJSON(env,request),now,fileUrl,notify);
+}
+export async function sendMiraPortal(env,input){
+  const order=await getOrder(env,input.orderId);assertRecordOperation(order,'chat');
+  need(!order.synthetic,'Echte Kundennachrichten sind im Testbereich gesperrt.',409);
+  const now=Date.now(),thread=await threadForOrder(env,order.id,now);
+  need(!thread.closed&&!thread.link_revoked,'Dieser Kundenchat ist geschlossen.',409);
+  const result=await storeMessage(env,thread,'owner',{text:input.text,clientId:input.requestId},now,id=>'/api/chats/t/'+thread.id+'/file/'+id,true);
+  return {ok:true,reply:'Nachricht im Kundenportal gespeichert.',duplicate:'duplicate' in result&&result.duplicate};
+}
+async function storeMessage(env,thread,sender,input,now,fileUrl,notify){
   const order=await getOrder(env,thread.order_id);assertRecordOperation(order,'chat');
-  const input=await readJSON(env,request);
   need(!thread.closed,'Dieser Chat ist beendet. Bitte telefonisch oder per E-Mail Kontakt aufnehmen.',409);
   const text=String(input.text??'').replace(/\r\n?/g,'\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g,'').trim();
   need(text.length<=CHAT_LIMITS.text,'Eine Nachricht darf höchstens 4000 Zeichen lang sein.');

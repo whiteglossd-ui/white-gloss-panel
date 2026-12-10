@@ -82,6 +82,7 @@ for(const width of [390,1440]){
       await page.evaluate(()=>window.testMic.onresult({results:[{0:{transcript:'Hey ich bin Mira'},isFinal:false}]}));
       assert.equal(await page.evaluate(()=>window.testCancellations||0),before);
       await page.evaluate(()=>window.testMic.onresult({results:[{0:{transcript:'Erinnere mich morgen um neun an den Rückruf'},isFinal:true}]}));
+      await mira.locator('.mira-approval-card').getByRole('button',{name:'Ausführen',exact:true}).click();
       try{await page.locator('[data-ki-caption]').filter({hasText:'eingetragen'}).waitFor({timeout:15000});}
       catch(cause){throw Error(prefix+' · '+(await page.locator('[data-ki-status]').allTextContents()).join(' '),{cause});}
       assert.ok(await page.evaluate(()=>window.testCancellations)>before);

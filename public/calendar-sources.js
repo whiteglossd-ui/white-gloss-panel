@@ -24,7 +24,7 @@ function calendarEventsHTML(data,message){
     return `<article class="calendar-feed-item"><strong>${esc(item.title)}</strong><span>${esc(rangeLabel(item.day))} · ${esc(item.start??'Ganztägig')}</span>${item.order?`<button class="smallbtn" data-order="${esc(item.order.id)}">Auftrag öffnen</button>`:''}</article>`;
   }
   return `<section class="calendar-sources card" data-calendar-events aria-labelledby="calendar-events-title">
-    <h2 id="calendar-events-title">Weitere Termine</h2>
+    <h2 id="calendar-events-title">Terminvorschau</h2>
     <details class="calendar-period" ${message?'open':''}><summary>Zeitraum · ${esc(rangeLabel(data.range.from))} – ${esc(rangeLabel(lastDay))}</summary>
       <form class="calendar-source-range" data-calendar-range>
         <label>Von<input type="date" name="from" required value="${esc(data.range.from)}"></label>
@@ -56,7 +56,7 @@ export function mountCalendarSources(root,{synthetic=false,settings=false,loadFe
   function render(message='',error=false){if(root.isConnected&&data){root.innerHTML=calendarSourcesHTML(data,{available,message,error,settings});root.setAttribute('aria-busy',String(busy));}}
   async function fetchFeed(query){
     const params=new URLSearchParams(query),from=params.get('from')||new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin'}).format(new Date());
-    const to=params.get('to')||shiftCalendarDay(from,31);
+    const to=params.get('to')||shiftCalendarDay(from,7);
     if(!(to>from&&Date.parse(to)-Date.parse(from)<=366*86400000))throw Error('Bitte bis zu zwölf Monate auswählen.');
     const {events,sources}=await loadFeed(from,to);
     return {...sources,feed:events};

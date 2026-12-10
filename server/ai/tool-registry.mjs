@@ -1,6 +1,7 @@
+import {toolGroup,assertEnabled} from '../mira/skills/policy.mjs';
 import {need,nextStep,berlinISO} from '../../src/domain.mjs';
 import {billedTotalCents} from '../../src/order-billing.mjs';
-import {getOrder} from '../../src/worker.mjs';
+import {getOrder,createOrder} from '../../src/worker.mjs';
 import {hash} from '../qonto.mjs';
 import {saveInvoiceDraft} from '../qonto-billing.mjs';
 import {recordOperationIssue} from '../../src/record-compat.mjs';
@@ -8,9 +9,9 @@ import {TOOL_RISK,authorizeMiraTool} from './guardrails.mjs';
 
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const wg=/^WG-\d{6,12}$/;
-/** @template Input @param {{risk:number,synthetic:boolean,validate:(input:any)=>Input,run:(env:any,input:Input,synthetic:boolean)=>Promise<object>}} tool */
+/** @template Input @returns {{risk:number,synthetic:boolean,validate:(input:any)=>any,invoke:(env:any,input:any,synthetic:boolean)=>Promise<object>}} @param {{risk:number,synthetic:boolean,validate:(input:any)=>Input,run:(env:any,input:Input,synthetic:boolean)=>Promise<object>}} tool */
 const defineTool=tool=>({risk:tool.risk,synthetic:tool.synthetic,
-  invoke:async(env,input,synthetic)=>tool.run(env,tool.validate(input),synthetic)});
+  validate:tool.validate,invoke:async(env,input,synthetic)=>tool.run(env,tool.validate(input),synthetic)});
 const tools=new Map([
   ['order.status',defineTool({
     risk:TOOL_RISK.automatic,synthetic:true,
@@ -71,7 +72,7 @@ const schemas=Object.freeze({
   'cloud.search':{properties:{query:{type:'string',minLength:2,maxLength:160}},required:['query']},
   'finance.month.status':{properties:{month:{type:'string',pattern:'^20[0-9]{2}-(0[1-9]|1[0-2])$'}},required:['month']}
 });
-function validateSchema(schema,value){
+export function validateSchema(schema,value){
   need(value&&typeof value==='object'&&!Array.isArray(value),'JSON-Objekt erwartet.');
   need(Object.keys(value).every(key=>Object.hasOwn(schema.properties,key)),'Unbekanntes Werkzeugargument.');
   for(const key of schema.required)need(Object.hasOwn(value,key),'Pflichtargument fehlt.');
@@ -80,11 +81,11 @@ function validateSchema(schema,value){
     if(field.type==='string')need(typeof input==='string'&&input.trim().length>=(field.minLength??0)&&input.length<=(field.maxLength??180)
       &&(!field.enum||field.enum.includes(input))&&(!field.pattern||new RegExp(field.pattern).test(input)),'Ungültiges Werkzeugargument.');
     else if(field.type==='boolean')need(typeof input==='boolean','Ungültiges Werkzeugargument.');
-    else need(Number.isSafeInteger(input)&&input>=(field.minimum??0)&&(!field.enum||field.enum.includes(input)),'Ungültiges Werkzeugargument.');
+    else need(Number.isSafeInteger(input)&&input>=(field.minimum??0)&&input<=(field.maximum??Number.MAX_SAFE_INTEGER)&&(!field.enum||field.enum.includes(input)),'Ungültiges Werkzeugargument.');
   }
   return value;
 }
-const addRead=(name,synthetic,run)=>tools.set(name,defineTool({risk:TOOL_RISK.automatic,synthetic,
+const addRead=(name,synthetic,run)=>tools.set(name,defineTool({risk:['receipt.hunt','supplier.prepare'].includes(name)?TOOL_RISK.confirmation:TOOL_RISK.automatic,synthetic,
   validate:value=>validateSchema(schemas[name],value),run}));
 addRead('mail.search',true,async(env,input,synthetic)=>{
   const {listMessages,listQuery}=await import('../mailbox-center.mjs');
@@ -226,6 +227,7 @@ tools.set('invoice.supplement.issue',defineTool({
   }
 }));
 const messageSchemas={
+  'portal.send':{properties:{requestId:{type:'string',pattern:uuid.source},orderId:{type:'string',pattern:uuid.source},text:{type:'string',minLength:1,maxLength:4000}},required:['requestId','orderId','text']},
   'mail.send':{properties:{requestId:{type:'string',pattern:uuid.source},to:{type:'string',maxLength:320,pattern:'^[^\\s<>,;@]+@[^\\s<>,;@]+\\.[^\\s<>,;@]+$'},
     subject:{type:'string',minLength:1,maxLength:200},text:{type:'string',minLength:1,maxLength:4000},orderId:{type:'string',pattern:uuid.source},accountId:{type:'integer',minimum:1}},
     required:['requestId','to','subject','text']},
@@ -236,6 +238,7 @@ const messageSchemas={
 for(const [name,schema] of Object.entries(messageSchemas)){
   tools.set(name,defineTool({risk:TOOL_RISK.confirmation,synthetic:false,validate(input){return validateSchema(schema,input);},
     async run(env,input,synthetic){
+      if(name==='portal.send')return (await import('../chat.mjs')).sendMiraPortal(env,input);
       const result=name==='mail.send'?await (await import('../mailbox.mjs')).sendMail(env,{...input,confirmed:true}):
         await (await import('../whatsapp.mjs')).sendMiraWhatsApp(env,{...input,confirmed:true},synthetic);
       need(result.ok===true,'Die Nachrichtenübergabe wurde nicht bestätigt. Bitte den Versandstatus prüfen.',409);
@@ -247,7 +250,7 @@ export function previewMiraMessage(tool,input){
   need(!Object.hasOwn(input??{},'requestId'),'Versand-ID wird vom Panel vergeben.');
   const fields={...validateSchema(messageSchemas[tool],{...input,requestId:'00000000-0000-4000-8000-000000000000'})};
   delete fields.requestId;
-  return {tool,input:fields,summary:tool==='mail.send'?'E-Mail an '+fields.to+' · '+fields.subject+' · '+fields.text:
+  return {tool,input:fields,summary:tool==='portal.send'?'Nachricht im Kundenportal · '+fields.text:tool==='mail.send'?'E-Mail an '+fields.to+' · '+fields.subject+' · '+fields.text:
     'WhatsApp an '+fields.conversationKey+' · '+fields.body};
 }
 for(const name of ['invoice.cancel','bank.transfer','account.changePermissions','settings.changeKeys','record.delete']){
@@ -272,12 +275,12 @@ const objectSchemas=Object.freeze({
   'mail.message.organize':{properties:{requestId:{type:'string',pattern:uuid.source},messageId:{type:'string',pattern:uuid.source},
     folder:{type:'string',enum:['Archive','INBOX']}},required:['requestId','messageId','folder']},
   'cloud.file.organize':{properties:{requestId:{type:'string',pattern:uuid.source},fileId:{type:'string',pattern:uuid.source},
-    name:{type:'string',minLength:1,maxLength:180},folderId:{type:'string',pattern:'^[a-zA-Z0-9-]{1,60}$'}},required:['requestId','fileId']}
+    tag:{type:'string',minLength:1,maxLength:80},name:{type:'string',minLength:1,maxLength:180},folderId:{type:'string',pattern:'^[a-zA-Z0-9-]{1,60}$'}},required:['requestId','fileId']}
 });
 for(const [name,schema] of Object.entries(objectSchemas)){
   tools.set(name,defineTool({risk:TOOL_RISK.automatic,synthetic:true,validate(input){
     const value=validateSchema(schema,input);
-    if(name==='cloud.file.organize')need(value.name!==undefined||value.folderId!==undefined,'Bitte Dateiname oder Zielordner angeben.');
+    if(name==='cloud.file.organize')need(value.name!==undefined||value.folderId!==undefined||value.tag!==undefined,'Bitte Dateiname oder Zielordner angeben.');
     return value;
   },async run(env,input,synthetic){
     if(name==='vehicle.registration.import'){need(input.confirmed===true,'Bitte Fahrzeugschein und Zuordnung ausdrücklich prüfen.');return (await import('./registration.mjs')).applyRegistration(env,input,synthetic);}
@@ -288,6 +291,55 @@ for(const [name,schema] of Object.entries(objectSchemas)){
     return name==='cloud.file.organize'?(await import('../cloud.mjs')).miraCloudFile(env,input,synthetic):
       (await import('../mailbox-center.mjs')).miraMailFolder(env,input,synthetic);
   }}));
+}
+tools.set('cloud.pending.organize',defineTool({risk:TOOL_RISK.confirmation,synthetic:false,
+  validate:value=>validateSchema({properties:{requestId:draftId},required:['requestId']},value),
+  async run(env){
+    const {organizePendingDocuments,documentOrganizationStatus}=await import('../document-organization.mjs');
+    const info=await documentOrganizationStatus(env);
+    const result=await organizePendingDocuments(env,{limit:8});
+    const reply=!('assigned' in result)?'Die Dokumentprüfung ist zurzeit pausiert.':
+      (result.assigned||result.review||result.failed?'Ich habe '+result.assigned+' Dokumente zugeordnet. '+result.review+' brauchen deine Einschätzung. Fehler bei der Prüfung: '+result.failed+'.':'Es gibt keine neuen Zuordnungen oder Fehler in diesem Durchlauf.')+(info.providerState!=='ready'?' Für die KI-Prüfung fehlt eine geprüfte, freigegebene Verbindung.':'');
+    return {ok:true,reply};
+  }
+}));
+tools.set('cloud.deadlines.save',defineTool({risk:TOOL_RISK.confirmation,synthetic:true,
+  validate:value=>validateSchema({properties:{requestId:draftId,fileId:draftId,sha256:digestValue,days:{type:'string',minLength:10,maxLength:3200}},required:['requestId','fileId','sha256','days']},value),
+  async run(env,input,scope){return (await import('../mira/skills/document-deadlines.mjs')).saveDeadlineTasks(env,input,scope);}
+}));
+tools.set('order.lead.create',defineTool({risk:TOOL_RISK.confirmation,synthetic:true,
+  validate:value=>validateSchema({properties:{requestId:draftId,name:{type:'string',minLength:1,maxLength:180},address:{type:'string',maxLength:600},object:{type:'string',maxLength:180},
+    desiredDate:{type:'string',maxLength:80},services:{type:'string',maxLength:180},email:{type:'string',maxLength:180},phone:{type:'string',maxLength:80}},required:['name','requestId']},value),
+  async run(env,input,synthetic){
+    const {requestId,object,services,...source}=input;
+    const order=await createOrder(env,{...source,vehicle:object??'',package:services??''},synthetic,{id:requestId});
+    return {ok:true,reply:'Anfrage '+order.wg+' angelegt.',orderId:order.id};
+  }
+}));
+const quickEntrySchema={properties:{requestId:draftId,kind:{type:'string',enum:['task','note']},title:{type:'string',maxLength:200},
+  type:{type:'string',enum:['task','call','appointment','followup']},body:{type:'string',maxLength:4000},due:{type:'string',maxLength:10},
+  time:{type:'string',maxLength:5},remind:{type:'boolean'},messageId:draftId,whatsappMessageId:draftId},required:['kind','requestId','body']};
+tools.set('quick.entry.save',defineTool({risk:TOOL_RISK.confirmation,synthetic:true,validate:value=>validateSchema(quickEntrySchema,value),
+  async run(env,input,synthetic){
+    const {saveTask,saveNote}=await import('../mailbox-center.mjs');
+    const result=input.kind==='task'?await saveTask(env,{...input,createId:input.requestId},Number(synthetic)):await saveNote(env,input,Number(synthetic));
+    return {...result,reply:input.kind==='task'?'Aufgabe eingetragen.':'Notiz gespeichert.'};
+  }
+}));
+tools.set('invoice.draft.fromOffer',defineTool({risk:TOOL_RISK.confirmation,synthetic:true,
+  validate:value=>validateSchema({properties:businessOrder,required:Object.keys(businessOrder)},value),
+  async run(env,input,synthetic){
+    const order=await getOrder(env,input.orderId);
+    need(order.synthetic===synthetic&&order.version===input.version&&order.offer&&!order.invoice,'Auftrag seit Vorschau geändert.',409);
+    const base=order.invoiceDraft??order.offer,discountCents=base.discountCents??0;
+    const lines=base.lines?.length?base.lines:[{title:base.services||'Leistung',amountCents:base.totalCents+discountCents}];
+    const changed=await saveInvoiceDraft(env,order,{lines,discountCents,reason:'Aus geprüftem Angebot übernommen'});
+    return {ok:true,reply:'Rechnungsentwurf '+changed.wg+' gespeichert.'};
+  }
+}));
+export function reviewedObjectInput(name,input){
+  need(Object.hasOwn(objectSchemas,name)||['quick.entry.save','invoice.draft.addLine'].includes(name),'Unbekannter Mira-Schreibweg.',404);
+  return tools.get(name).validate(input);
 }
 export function miraObjectToolSchemas(){
   return Object.entries(objectSchemas).map(([name,schema])=>({name,inputSchema:{type:'object',additionalProperties:false,...schema}}));
@@ -305,5 +357,6 @@ export async function runMiraTool(env,name,input,context){
   const tool=tools.get(name);
   need(tool,'Diese Aktion ist nicht im Mira-Toolregister verfügbar.',404);
   authorizeMiraTool(tool,context);
+  await assertEnabled(env,context.synthetic,toolGroup(name));
   return tool.invoke(env,input,context.synthetic===true);
 }

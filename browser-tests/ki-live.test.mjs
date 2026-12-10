@@ -68,6 +68,7 @@ test('Mira invoice draft logs an action, supports Undo and shows no legacy panel
   await dialog.getByLabel('Was soll Mira für dich tun?').fill('Füg bei der Rechnung spontan noch Ozonbehandlung für 65 Euro hinzu');
   await dialog.getByRole('button',{name:'An Mira',exact:true}).click();
   await dialog.getByRole('button',{name:'Zusatzposition im Entwurf speichern'}).click();
+  await dialog.locator('.mira-approval-card').getByRole('button',{name:'Ausführen',exact:true}).click();
   await dialog.getByText('Zusatzposition im Entwurf gespeichert.',{exact:false}).waitFor();
   await dialog.getByText('Mira-Aktionslog',{exact:true}).click();
   const log=dialog.locator('[data-mira-actions]');
@@ -133,6 +134,7 @@ test('Mira reviews a registration PDF in the selected order before saving to the
   assert.equal((await env.DB.prepare('SELECT vehicle_id FROM customer_orders WHERE order_id=?').bind(order.id).first()).vehicle_id,null);
   await page.getByLabel('Halter',{exact:true}).fill('Halter korrigiert');
   await apply.click();
+  await page.locator('.mira-approval-card').getByRole('button',{name:'Ausführen',exact:true}).click();
   await page.getByText('Fahrzeugschein am Auftrag gespeichert.',{exact:true}).waitFor();
   const vehicle=await env.DB.prepare("SELECT v.data FROM customer_orders c JOIN vehicles v ON v.id=c.vehicle_id WHERE c.order_id=?").bind(order.id).first();
   assert.equal(JSON.parse(vehicle.data).holderName,'Halter korrigiert');

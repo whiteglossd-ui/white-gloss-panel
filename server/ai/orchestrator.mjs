@@ -59,10 +59,8 @@ export async function localMiraPlan(env,command,orderId,synthetic){
     return {ok:true,local:true,plan:{action:'tool_summary',reply:result.reply,question:''},items:result.items??[],candidates:[],notice:''};
   }
   const calendar=/^Kalender prüfen: (20[0-9]{2}-[0-9]{2}-[0-9]{2})$/iu.exec(command);
-  const work=/^(Beleg-Jäger starten|Lieferantenentwürfe vorbereiten)[.!]?$/iu.exec(command);
-  if(calendar||work){
-    const type=calendar?'calendar.day.inspect':work[1].toLowerCase().startsWith('beleg')?'receipt.hunt':'supplier.prepare';
-    const result=await runMiraTool(env,type,calendar?{day:calendar[1]}:{}, {role:'owner',synthetic});
+  if(calendar){
+    const result=await runMiraTool(env,'calendar.day.inspect',{day:calendar[1]}, {role:'owner',synthetic});
     return {ok:true,local:true,plan:{action:'tool_summary',reply:result.reply,question:''},candidates:[],notice:''};
   }
   const line=appendInvoice.exec(command);
@@ -94,6 +92,11 @@ export async function previewMiraNativeAction(env,transcript,orderId,synthetic){
 }
 
 export async function previewMiraApproval(env,command,orderId,synthetic){
+  if(/^(Beleg-Jäger starten|Lieferantenentwürfe vorbereiten)[.!]?$/iu.test(command)){
+    need(!synthetic,'Der Belegabgleich gehört zum Betriebsbereich.',409);
+    const hunt=command.toLowerCase().startsWith('beleg');
+    return {tool:hunt?'receipt.hunt':'supplier.prepare',input:{},summary:hunt?'Fehlende Belege suchen und eindeutige Treffer an Qonto übergeben.':'Offene Lieferantenbelege als Entwürfe vorbereiten.'};
+  }
   const business=await (await import('./business-writes.mjs')).previewMiraBusinessWrite(env,command,orderId,synthetic);
   if(business)return business;
   const draft=await (await import('./draft-actions.mjs')).previewDraftAction(env,command,synthetic);

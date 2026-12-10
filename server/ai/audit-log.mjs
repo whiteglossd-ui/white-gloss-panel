@@ -8,6 +8,8 @@ import {recordOperationIssue} from '../../src/record-compat.mjs';
 export async function miraAuditSchema(env){
   await miraObjectSchema(env);
   await env.DB.batch([
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS mira_read_log(id INTEGER PRIMARY KEY,skill TEXT NOT NULL,skill_group TEXT NOT NULL,synthetic INTEGER NOT NULL,created_at TEXT NOT NULL,outcome TEXT NOT NULL)`),
+    env.DB.prepare('CREATE INDEX IF NOT EXISTS mira_read_log_scope ON mira_read_log(synthetic,id DESC)'),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS mira_action_log (
       id TEXT PRIMARY KEY, tool TEXT NOT NULL, order_id TEXT NOT NULL,
       synthetic INTEGER NOT NULL CHECK(synthetic IN (0,1)), resulting_version INTEGER NOT NULL,
@@ -31,7 +33,7 @@ export async function miraAuditList(env,synthetic,session=null){
     WHERE a.synthetic=? AND json_extract(o.data,'$.trash.deletedAt') IS NULL
       AND COALESCE(json_extract(o.data,'$.recordsRestriction.status'),'') NOT IN ('blocked','anonymized')
     ORDER BY a.created_at DESC,a.id DESC LIMIT 50`).bind(Number(synthetic)).all();
-  const objects=(await env.DB.prepare(`SELECT a.id,a.tool,a.created_at AS createdAt,a.undone_at AS undoneAt,
+  const objects=(await env.DB.prepare(`SELECT a.id,a.tool,(SELECT json_extract(p.input,'$.miraSkill.name') FROM mira_approvals p WHERE json_extract(p.input,'$.requestId')=a.id AND p.state='done' ORDER BY p.expires_at LIMIT 1) skill,'done' state,a.created_at AS createdAt,a.undone_at AS undoneAt,
     CASE WHEN a.undone_at IS NULL AND
       (CASE WHEN a.tool='cloud.file.organize' THEN EXISTS(
         SELECT 1 FROM cloud_files f WHERE f.id=a.target AND f.synthetic=a.synthetic AND f.deleted_at IS NULL AND f.updated_at=json_extract(a.after_state,'$.updated_at'))
@@ -50,12 +52,14 @@ export async function miraAuditList(env,synthetic,session=null){
        WHEN a.tool='website.page.draft' THEN EXISTS(SELECT 1 FROM website_pages p WHERE p.id=a.target AND p.version=json_extract(a.after_state,'$.version') AND p.status IN ('draft','active'))
        ELSE 0 END) THEN 1 ELSE 0 END AS reversible
     FROM mira_object_actions a WHERE a.synthetic=? ORDER BY a.created_at DESC LIMIT 50`).bind(Number(synthetic)).all()).results;
-  const approvals=(await env.DB.prepare(`SELECT id,tool,datetime(expires_at/1000-300,'unixepoch') as createdAt,
+  const approvals=(await env.DB.prepare(`SELECT id,tool,json_extract(input,'$.miraSkill.name') skill,json_extract(input,'$.miraSkill.group') skillGroup,json_extract(input,'$.miraSkill.summary') summary,datetime(expires_at/1000-300,'unixepoch') as createdAt,
     CASE WHEN state='pending' AND canceled_at IS NULL AND expires_at>? THEN 1 ELSE 0 END AS reversible,
     CASE WHEN state='done' THEN 1 ELSE 0 END AS irreversible, canceled_at AS undoneAt, state
-    FROM mira_approvals WHERE synthetic=? AND ((state='done' AND tool NOT IN ('invoice.followup.prepare','order.offer.draft')) OR (session_hash=? AND state='pending' AND (canceled_at IS NOT NULL OR expires_at>?)))
+    FROM mira_approvals WHERE synthetic=? AND ((state='done' AND NOT EXISTS(SELECT 1 FROM mira_action_log l WHERE l.id=json_extract(mira_approvals.input,'$.requestId'))
+      AND NOT EXISTS(SELECT 1 FROM mira_object_actions a WHERE a.id=json_extract(mira_approvals.input,'$.requestId')) AND tool NOT IN ('invoice.followup.prepare','order.offer.draft')) OR (session_hash=? AND state='pending' AND (canceled_at IS NOT NULL OR expires_at>?)))
     ORDER BY expires_at DESC LIMIT 50`).bind(Date.now(),Number(synthetic),session,Date.now()).all()).results;
-  return {actions:[...results,...objects,...approvals].sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt)).slice(0,50)
+  const reads=(await env.DB.prepare("SELECT 'read-'||id AS id,skill AS tool,skill,skill_group AS skillGroup,created_at AS createdAt,outcome AS summary,'done' state FROM mira_read_log WHERE synthetic=? ORDER BY id DESC LIMIT 50").bind(Number(synthetic)).all()).results;
+  return {actions:[...results,...objects,...approvals,...reads].sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt)).slice(0,50)
     .map(row=>({...row,reversible:row.reversible===1}))};
 }
 

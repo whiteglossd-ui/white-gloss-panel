@@ -59,6 +59,7 @@ export async function cloudSchema(env) {
       id TEXT PRIMARY KEY, synthetic INTEGER NOT NULL CHECK(synthetic IN (0,1)), folder_id TEXT NOT NULL, name TEXT NOT NULL,
       mime TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
       deleted_at TEXT, trashed_with TEXT, text_status TEXT NOT NULL DEFAULT 'pending', text_attempts INTEGER NOT NULL DEFAULT 0)`,
+    `CREATE TABLE IF NOT EXISTS cloud_file_labels(file_id TEXT PRIMARY KEY REFERENCES cloud_files(id) ON DELETE CASCADE,labels TEXT NOT NULL)`,
     'CREATE INDEX IF NOT EXISTS cloud_files_folder ON cloud_files(synthetic,folder_id)',
     `CREATE VIRTUAL TABLE IF NOT EXISTS cloud_search USING fts5(doc_key UNINDEXED, synthetic UNINDEXED, name, body,
       tokenize="unicode61 remove_diacritics 2")`,
@@ -502,6 +503,9 @@ export async function searchCloud(env, synthetic, q, {any = false} = {}) {
   const hits = (await env.DB.prepare(`SELECT doc_key,snippet(cloud_search,3,'\u0002','\u0003','…',14) snip FROM cloud_search
     WHERE cloud_search MATCH ? AND synthetic=?
     AND doc_key NOT IN (SELECT 'cloud:'||id FROM cloud_files WHERE deleted_at IS NOT NULL) ORDER BY bm25(cloud_search,0,0,5,1) LIMIT 80`).bind(ftsQuery(words, any), synthetic).all()).results;
+  const tagged=(await env.DB.prepare(`SELECT f.id FROM cloud_file_labels l JOIN cloud_files f ON f.id=l.file_id
+    WHERE f.synthetic=? AND f.deleted_at IS NULL AND (${words.map(()=>"instr(lower(l.labels),?)>0").join(any?' OR ':' AND ')}) ORDER BY f.updated_at DESC LIMIT 80`).bind(synthetic,...words).all()).results;
+  for(const file of tagged)if(!hits.some(hit=>hit.doc_key==='cloud:'+file.id))hits.push({doc_key:'cloud:'+file.id,snip:''});
   const ownIds = hits.filter(h => h.doc_key.startsWith('cloud:')).map(h => h.doc_key.slice(6));
   const docIds = hits.filter(h => !h.doc_key.startsWith('cloud:')).map(h => h.doc_key);
   const snippets = new Map(hits.map(h => [h.doc_key, h.snip]));
@@ -690,12 +694,14 @@ export async function miraCloudFile(env,input,synthetic){
   await requirePlace(env,place,Number(synthetic));
   const name=await freeFileName(env,Number(synthetic),place,input.name===undefined?row.name:cleanName(input.name),id);
   const at=new Date(Math.max(Date.now(),Date.parse(row.updated_at)+1)).toISOString();
-  const next={name,folder_id:place,updated_at:at};
+  const labels=input.tag?JSON.parse((await env.DB.prepare('SELECT labels FROM cloud_file_labels WHERE file_id=?').bind(id).first())?.labels??'[]'):null;
+  const next={name,folder_id:place,updated_at:at,...(labels?{labels:[...new Set([...labels,input.tag.trim()])]}:{})};
   const [changed]=await env.DB.batch([
     env.DB.prepare(`UPDATE cloud_files SET name=?,folder_id=?,updated_at=? WHERE id=? AND synthetic=? AND deleted_at IS NULL AND updated_at=?
       AND NOT EXISTS(SELECT 1 FROM cloud_files WHERE synthetic=? AND folder_id=? AND name=? AND id<>? AND deleted_at IS NULL)`)
       .bind(name,place,at,id,Number(synthetic),row.updated_at,Number(synthetic),place,name,id),
-    miraObjectLog(env,tool,id,synthetic,input,row,next,at),
+    miraObjectLog(env,tool,id,synthetic,input,{...row,...(labels?{labels}:{})},next,at),
+    ...(labels?[env.DB.prepare('INSERT INTO cloud_file_labels(file_id,labels) SELECT ?,? WHERE EXISTS(SELECT 1 FROM mira_object_actions WHERE id=?) ON CONFLICT(file_id) DO UPDATE SET labels=excluded.labels').bind(id,JSON.stringify(next.labels),input.requestId)]:[]),
     env.DB.prepare("UPDATE cloud_search SET name=? WHERE doc_key=? AND EXISTS(SELECT 1 FROM mira_object_actions WHERE id=?)").bind(name,'cloud:'+id,input.requestId)
   ]);
   need(changed.meta.changes>0,'Die Datei oder der Zielname wurde inzwischen geändert.',409);
@@ -713,6 +719,7 @@ export async function undoMiraCloudFile(env,entry){
       .bind(before.name,before.folder_id,at,entry.target,entry.synthetic,after.updated_at,after.name,after.folder_id,
         entry.synthetic,before.folder_id,before.name,entry.target),
     miraObjectUndone(env,entry.id,at),
+    ...(before.labels?[env.DB.prepare('UPDATE cloud_file_labels SET labels=? WHERE file_id=? AND EXISTS(SELECT 1 FROM mira_object_actions WHERE id=? AND undone_at=?)').bind(JSON.stringify(before.labels),entry.target,entry.id,at)]:[]),
     env.DB.prepare("UPDATE cloud_search SET name=? WHERE doc_key=? AND EXISTS(SELECT 1 FROM mira_object_actions WHERE id=? AND undone_at=?)")
       .bind(before.name,'cloud:'+entry.target,entry.id,at)
   ]);

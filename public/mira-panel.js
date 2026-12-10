@@ -1,3 +1,5 @@
+import {reviewCard} from './mira-approval-card.js';
+import {miraPageContext,miraChips} from './mira-context.js';
 import {miraAttachmentsMarkup,mountMiraAttachments} from './mira-attachments.js';
 import {supportsLiveVoice,startLiveVoice} from './mira-voice.js';
 import {monitorInterruption,isSpokenEcho} from './ki-interruption.js';
@@ -60,6 +62,10 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     const response=await fetchImpl('/api/'+path,{method:body===undefined?'GET':'POST',signal,credentials:'same-origin',headers:body===undefined?{}:{'Content-Type':type},body:body===undefined?undefined:raw?body:JSON.stringify(body)});
     const data=await response.json().catch(()=>({error:'Antwort nicht lesbar.'}));
     if(!response.ok)throw Object.assign(Error(data.error||'Anfrage fehlgeschlagen.'),{status:response.status,data});
+    if(data.state==='pending_approval'&&data.approval){
+      const drawer=dialog,initial=pageContext(),initialScope=getSynthetic();
+      return reviewCard(drawer.querySelector('[data-ki-result]'),data,{valid:()=>dialog===drawer&&getSynthetic()===initialScope&&JSON.stringify(initial)===JSON.stringify(pageContext()),perform:(action,args)=>call('ki-assistent/'+action+query(),args)});
+    }
     return data;
   }
   function setStatus(message,error=false){if(!status)return;status.textContent=message;status.classList.toggle('error',error);}
@@ -88,7 +94,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     try{
       setStatus('Mira verbindet …');
       const provider=liveConfig||call('ki-assistent').then(data=>data.ai?.live).catch(()=>null);
-      live=startLiveVoice(win,{provider,currentContext:()=>({orderId:getCurrentOrder()||'',synthetic:getSynthetic(),panelSpeech:dialog?.querySelector('[data-mira-speak-panel]')?.checked===true}),
+      live=startLiveVoice(win,{provider,currentContext:()=>({page:pageContext(),orderId:getCurrentOrder()||'',synthetic:getSynthetic(),panelSpeech:dialog?.querySelector('[data-mira-speak-panel]')?.checked===true}),
         ready(name){if(valid()){setMic(false,'Diktieren');setStatus('Mira hört zu · '+({gemini:'Gemini',openai:'OpenAI',xai:'Grok'}[name]||'Live'));}},
         listening(){if(valid())setStatus('Ich höre zu …');},
         speaking(){if(valid())setStatus('Mira spricht …');},
@@ -196,6 +202,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     dialog?.remove();dialog=null;status=null;plan=null;state=null;busy=false;session++;
     (opener?.isConnected?opener:doc.querySelector(opener?.matches('[data-ki-live-button]')?'[data-ki-live-button]':'[data-ki-mobile]'))?.focus();
   }
+  const pageContext=()=>miraPageContext(doc,getCurrentOrder());
   function open(startVoice=false){
     if(dialog){dialog.querySelector('[data-ki-input]')?.focus();return;}
     scope=getSynthetic();source=displayedMessage(doc);
@@ -203,7 +210,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     const activeOrder=getHandoffOrder();
     dialog.innerHTML=`<header class="ki-head">
   <div class="ki-identity"><span class="ki-emblem" aria-hidden="true">${SPARK}</span><div><p class="ki-eyebrow">KI-Assistent</p><h2 id="ki-title" tabindex="-1">Mira</h2></div></div>
-  <div class="ki-context">${scope?'Testbereich':activeOrder?.wg?'Auftrag '+esc(activeOrder.wg):'White Gloss'}</div>
+  <div class="ki-context">${scope?'Testbereich':activeOrder?.wg?'Auftrag '+esc(activeOrder.wg) :esc(pageContext().route)}</div>
   <button type="button" class="ki-close" data-ki-close aria-label="Schließen">×</button>
 </header>
 <form class="ki-body" data-ki-form>
@@ -217,8 +224,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     </div>
   </div>
   <div class="ki-row ki-quick" aria-label="Beispielbefehle">
-    <button type="button" class="smallbtn" data-ki-example="Aufgabe: morgen ">Aufgabe anlegen</button>
-    <button type="button" class="smallbtn" data-ki-example="Angebotsentwurf">Angebot vorbereiten</button>
+    ${miraChips(pageContext()).map(label=>'<button type="button" class="smallbtn" data-ki-example="'+esc(label)+'">'+esc(label)+'</button>').join('')}
     <label class="ki-speak"><input type="checkbox" data-ki-speak ${readSpeak()?'checked':''}> Antwort vorlesen</label>
   </div>
   <label class="ki-speak"><input type="checkbox" data-mira-speak-panel> Panel-Antworten in diesem Gespräch vom KI-Anbieter vorlesen lassen. Dabei wird der Antworttext übertragen.</label>
@@ -258,7 +264,7 @@ ${miraAttachmentsMarkup(activeOrder)}
     dialog.querySelectorAll('[data-ki-example]').forEach(button=>button.addEventListener('click',()=>{
       if(busy)return;
       const input=dialog.querySelector('[data-ki-input]');input.value=button.dataset.kiExample;input.focus();
-      if(input.value==='Angebotsentwurf')void runCommand();
+      void runCommand();
     }));
     function startConversation(){
       if(talking){endConversation();resetContext();setStatus('Gespräch beendet.');return;}
@@ -310,7 +316,12 @@ ${miraAttachmentsMarkup(activeOrder)}
       const list=doc.createElement('ul');
       for(const entry of data.actions??[]){
         const row=doc.createElement('li');
-        row.textContent=[entry.number,entry.state==='pending'?'Vorbereitete Freigabe':null,({'invoice.draft.addLine':'Zusatzposition im Rechnungsentwurf','invoice.supplement.issue':'Nachtragsrechnung','invoice.regular.issue':'Rechnung','calendar.appointment.save':'Kalendertermin','task.setDone':'Aufgabenstatus geändert','workshop.protocol.update':'Werkstattentwurf ergänzt','order.setStatus':'Arbeitsschritt geändert','mail.message.organize':'E-Mail einsortiert','cloud.file.organize':'Cloud-Datei organisiert'})[entry.tool]??entry.tool].filter(Boolean).join(' · ')+' · '+new Date(entry.createdAt).toLocaleString('de-DE',{timeZone:'Europe/Berlin'})+(entry.undoneAt?' · rückgängig gemacht':entry.irreversible?' · nicht rückgängig machbar':'')+' ';
+        row.textContent=[entry.summary,entry.number,entry.state==='pending'?'Vorbereitete Freigabe':null,({'invoice.draft.addLine':'Zusatzposition im Rechnungsentwurf','invoice.supplement.issue':'Nachtragsrechnung','invoice.regular.issue':'Rechnung','calendar.appointment.save':'Kalendertermin','task.setDone':'Aufgabenstatus geändert','workshop.protocol.update':'Werkstattentwurf ergänzt','order.setStatus':'Arbeitsschritt geändert','mail.message.organize':'E-Mail einsortiert','cloud.file.organize':'Cloud-Datei organisiert'})[entry.tool]??entry.tool].filter(Boolean).join(' · ')+' · '+new Date(entry.createdAt).toLocaleString('de-DE',{timeZone:'Europe/Berlin'})+(entry.undoneAt?' · rückgängig gemacht':entry.irreversible?' · nicht rückgängig machbar':'')+' ';
+        if(entry.state==='pending'&&entry.reversible&&entry.summary){
+          const apply=doc.createElement('button');apply.type='button';apply.textContent='Ausführen';apply.className='smallbtn';
+          apply.onclick=async()=>{if(busy)return;busy=true;apply.disabled=true;try{await call('ki-assistent/confirm'+query(),{id:entry.id,confirmed:true});await loadActionLog(log);}catch(error){setStatus(error.message,true);}finally{busy=false;apply.disabled=false;}};
+          row.append(apply);
+        }
         if(entry.reversible)row.append(undoButton(entry.id,row,()=>loadActionLog(log)));
         list.append(row);
       }
@@ -430,7 +441,7 @@ ${miraAttachmentsMarkup(activeOrder)}
         const context=parsed.type==='call'?source:{};
         if(parsed.warnings.length){openTask(local.command,close,context);return;}
         const {kind,...payload}=validateQuickEntry(parsed);
-        await call('mailbox/'+kind+query(),{...payload,...context,createId:commandId(JSON.stringify([command,context]),synthetic)});
+        await call('ki-assistent/tools'+query(),{tool:'quick.entry.save',input:{kind,...payload,...context,requestId:commandId(JSON.stringify([command,context]),synthetic)}});
         attempt=null;
         if(mine===session){setStatus('Erledigt. Ich habe „'+payload.title+'“ eingetragen.');input.value='';speak(status.textContent,true);}
         return;
@@ -456,7 +467,7 @@ ${miraAttachmentsMarkup(activeOrder)}
         return;
       }
       const contextOrder=getCurrentOrder()||lastOrderId||'';
-      const result=preparedPlan??await call('ki-assistent/plan'+query(),{text:command,confirmed:true,...(contextOrder?{orderId:contextOrder}:{}),...(history.length?{history}: {})});
+      const result=preparedPlan??await call('ki-assistent/plan'+query(),{text:command,confirmed:true,page:pageContext(),...(contextOrder?{orderId:contextOrder}:{}),...(history.length?{history}: {})});
       if(mine!==session||!dialog||input.value.trim()!==command||synthetic!==getSynthetic())return;
       plan=result.plan;
       clarification=plan.action==='unclear'?plan.question:'';
@@ -464,7 +475,7 @@ ${miraAttachmentsMarkup(activeOrder)}
         setStatus(plan.reply);
         const area=dialog.querySelector('[data-ki-result]'),approve=doc.createElement('button'),say=doc.createElement('button'),summary=doc.createElement('p');
         summary.textContent=plan.reply;
-        approve.type='button';approve.className='primary';approve.textContent=({'calendar.appointment.save':'Termin freigeben','invoice.regular.issue':'Rechnung ausstellen','supplier.document.submit':'An Qonto übergeben','invoice.reminder.send':'Mahnung senden','advisor.question.answer':'Antwort hinterlegen','invoice.followup.prepare':'Entwurf speichern','customer.notice.send':'Versand freigeben','order.offer.draft':'Angebotsentwurf speichern','website.page.draft':'Seitenentwurf speichern','customer.record.update':'Kundenakte speichern','order.record.update':'Auftrag speichern','order.record.create':'Auftrag anlegen','customer.record.create':'Kundenakte anlegen','order.offer.create':'Angebot erstellen','task.draft.save':'Aufgabenentwurf speichern','mail.reply.draft':'E-Mail-Entwurf speichern','whatsapp.reply.draft':'WhatsApp-Entwurf speichern','mail.category.correct':'Smart-Tab korrigieren'})[result.approval.tool]??'Nachtragsrechnung ausstellen';
+        approve.type='button';approve.className='primary';approve.textContent=result.approval.skill?'Ausführen':({'calendar.appointment.save':'Termin freigeben','invoice.regular.issue':'Rechnung ausstellen','supplier.document.submit':'An Qonto übergeben','invoice.reminder.send':'Mahnung senden','advisor.question.answer':'Antwort hinterlegen','invoice.followup.prepare':'Entwurf speichern','customer.notice.send':'Versand freigeben','order.offer.draft':'Angebotsentwurf speichern','website.page.draft':'Seitenentwurf speichern','customer.record.update':'Kundenakte speichern','order.record.update':'Auftrag speichern','order.record.create':'Auftrag anlegen','customer.record.create':'Kundenakte anlegen','order.offer.create':'Angebot erstellen','task.draft.save':'Aufgabenentwurf speichern','mail.reply.draft':'E-Mail-Entwurf speichern','whatsapp.reply.draft':'WhatsApp-Entwurf speichern','mail.category.correct':'Smart-Tab korrigieren'})[result.approval.tool]??(result.approval.tool==='invoice.supplement.issue'?'Nachtragsrechnung ausstellen':'Ausführen');
         async function apply(heard){
           if(busy||approve.disabled||mine!==session||scope!==getSynthetic()||input.value.trim()!==command||
             contextOrder!==(getCurrentOrder()||lastOrderId||'')||Date.now()>=result.approval.expiresAt){
@@ -475,7 +486,7 @@ ${miraAttachmentsMarkup(activeOrder)}
           try{
             const issued=await call('ki-assistent/confirm'+query(),{id:result.approval.id,confirmed:true});
             live?.readConfirmation(result.approval.id);
-            if(approve.isConnected){area.textContent=issued.reply??('Nachtragsrechnung '+issued.number+' ausgestellt. Keine E-Mail versendet.');if(issued.actionId)area.append(' ',undoButton(issued.actionId,area));setStatus('');}
+            if(approve.isConnected){area.textContent=issued.reply??(result.approval.tool==='invoice.supplement.issue'?'Nachtragsrechnung '+issued.number+' ausgestellt. Keine E-Mail versendet.':'Aktion ausgeführt.');if(issued.actionId)area.append(' ',undoButton(issued.actionId,area));setStatus('');}
           }catch(error){if(approve.isConnected)setStatus(error.message,true);}
           finally{busy=false;}
         }
@@ -494,7 +505,33 @@ ${miraAttachmentsMarkup(activeOrder)}
           setStatus('Wartet auf OK. Sage nur „Ja“ für: '+plan.reply);
           void toggleRecording();
         });
-        area.replaceChildren(summary);appendApprovalDetails(area,result.approval.details);area.append(approve,' ',say,' ',undoButton(result.approval.id,area));return;
+        area.replaceChildren(summary);appendApprovalDetails(area,result.approval.details);const discard=undoButton(result.approval.id,area);discard.textContent='Verwerfen';
+        const edit=doc.createElement('button');edit.type='button';edit.textContent='Bearbeiten';
+        edit.onclick=async()=>{
+          edit.disabled=true;
+          try{
+            await call('ki-assistent/actions/undo'+query(),{id:result.approval.id,confirmed:true});
+            spokenApproval=null;area.replaceChildren();
+            if(!result.approval.skill){input.value=command;input.focus();setStatus('Änderung eingeben und erneut prüfen.');return;}
+            const fields=[],submit=doc.createElement('button');
+            for(const [key,field] of Object.entries(result.approval.parameters.properties)){
+              const label=doc.createElement('label'),control=doc.createElement(field.enum?'select':'input');
+              label.textContent=({orderId:'Auftrag',name:'Name',title:'Titel',body:'Text',due:'Fällig am',reason:'Grund',day:'Tag',time:'Uhrzeit',duration:'Dauer in Minuten',folderId:'Zielordner',fileId:'Dokument'})[key]??key;
+              if(field.enum){for(const value of field.enum){const option=doc.createElement('option');option.value=value;option.textContent=value;control.append(option);}}
+              else {control.type=field.type==='integer'?'number':'text';if(field.maxLength)control.maxLength=field.maxLength;}
+              control.value=result.approval.arguments[key]??'';label.append(control);area.append(label);fields.push({key,control,field});
+            }
+            submit.type='button';submit.textContent='Vorschau aktualisieren';area.append(submit);
+            submit.onclick=async()=>{submit.disabled=true;
+              try{
+                const args=Object.fromEntries(fields.filter(x=>x.control.value!=='').map(x=>[x.key,x.field.type==='integer'?Number(x.control.value):x.control.value]));
+                const revised=await call('ki-assistent/skills/run'+query(),{steps:[{name:result.approval.skill,input:args}]});
+                if(area.isConnected)await runCommand(false,{plan:{plan:{action:'approval',reply:revised.summary},approval:revised.approval}});
+              }catch(error){setStatus(error.message,true);submit.disabled=false;}
+            };
+          }catch(error){setStatus(error.message,true);edit.disabled=false;}
+        };
+        area.append(approve,' ',say,' ',edit,' ',discard);return;
       }
       if(plan.action==='tool_summary'){
         setStatus(plan.reply);
@@ -666,22 +703,17 @@ ${state.channel==='email'&&openMailDraft?'<button type="button" class="smallbtn"
     const controls=[...root.querySelectorAll('input,textarea,button')];
     busy=true;controls.forEach(control=>{control.disabled=true;});setStatus('Wird gesendet …');
     try{
-      if(channel==='whatsapp'||channel==='email'){
-        const wa=candidate.channels.whatsapp;
-        const tool=channel==='whatsapp'?'whatsapp.send':'mail.send';
-        const input=channel==='whatsapp'?{conversationKey:wa.conversationKey,sourceMessageId:wa.sourceMessageId,body:message}:
-          {to:candidate.channels.email.address,subject,text:message};
-        if(state.approvalRequestId!==requestId){
-          const staged=await call('ki-assistent/message-preview'+query(),{tool,input});
-          if(!dialog||mine!==session)return;
-          state.approvalRequestId=requestId;state.messageApproval=staged.id;
-        }
-        await call('ki-assistent/confirm'+query(),{id:state.messageApproval,confirmed:true});
-        live?.readConfirmation(state.messageApproval);
-      }else{
-        const thread=await call('chats/open',{orderId:candidate.channels.portal.orderId});
-        await call('chats/t/'+thread.id+'/message',{text:message,clientId:requestId});
+      const wa=candidate.channels.whatsapp;
+      const tool={whatsapp:'whatsapp.send',email:'mail.send',portal:'portal.send'}[channel];
+      const input=channel==='whatsapp'?{conversationKey:wa.conversationKey,sourceMessageId:wa.sourceMessageId,body:message}:
+        channel==='email'?{to:candidate.channels.email.address,subject,text:message}:{orderId:candidate.channels.portal.orderId,text:message};
+      if(state.approvalRequestId!==requestId){
+        const staged=await call('ki-assistent/message-preview'+query(),{tool,input});
+        if(!dialog||mine!==session)return;
+        state.approvalRequestId=requestId;state.messageApproval=staged.id;
       }
+      await call('ki-assistent/confirm'+query(),{id:state.messageApproval,confirmed:true});
+      live?.readConfirmation(state.messageApproval);
       const done=CHANNEL_LABELS[channel]+' an '+candidate.name+' wurde übergeben.';
       attempt=null;toast(done);speak(done);if(mine===session){if(live){root.replaceChildren();setStatus(done);}else close();}
     }catch(error){

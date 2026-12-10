@@ -42,7 +42,7 @@ for(const width of [1440,390,320])test(`assistenz reminder status and separate c
 
  const sourceIds=await seedCalendars(f.env);await p.goto(origin+'/#calendar');const sources=p.locator('#calendar-sources-root');await sources.locator('[data-calendar-events]').waitFor();
  await sources.locator('.calendar-external-event',{hasText:'Familientag'}).waitFor();
- await p.locator('#calendar-week .agenda-item',{hasText:'Familientag'}).waitFor();
+ assert.equal(await sources.locator('article',{hasText:'Familientag'}).count(),1);
  assert.equal(await p.locator('a[href^="/api/calendar.ics"]').count(),1);
  assert.equal(await sources.locator('.calendar-external-event').count(),2);assert.equal(await sources.locator('[data-calendar-connect]').count(),0);
  const colors=await sources.locator('.calendar-external-event').evaluateAll(events=>events.map(event=>getComputedStyle(event).borderInlineStartColor));assert.notEqual(colors[0],colors[1],'calendar sources have visibly different border colors');

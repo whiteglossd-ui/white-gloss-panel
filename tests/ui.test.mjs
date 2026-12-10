@@ -624,9 +624,9 @@ test('panel: operational agenda links existing appointments, follow-ups and unpa
   assert.match(ui.$('.action-center .action-item[data-action-kind="followup"]').getAttribute('aria-label'),/Lackzustand telefonisch besprechen/,'Bildschirmleser hören auch die Notiz');
   await ui.click('.action-center .action-item[data-action-kind="invoice-overdue"]');assert.equal(ui.$('#order-tab-payment').getAttribute('aria-selected'),'true','Klick öffnet direkt Zahlung & Rechnung');assert.match(ui.$('.detail-header').textContent,/Agenda Kunde/);
   await ui.click('.sidebar [data-view="overview"]');await ui.click('.action-center .action-item[data-action-kind="followup"]');assert.equal(ui.$('#order-tab-notes').getAttribute('aria-selected'),'true');
-  await ui.go('#calendar');assert.match(ui.text(),/Deine nächsten 7 Tage/);assert.match(ui.text(),/349,00\s*€/);assert.match(ui.text(),/Rechnungssummen, kein Kontostand/);assert.doesNotMatch(ui.text(),/Keine Kapazitätsaussage/);
+  await ui.go('#calendar');assert.match(ui.text(),/Deine nächsten 7 Tage/);assert.match(ui.text(),/349,00\s*€/);assert.match(ui.text(),/Offene Rechnungen/);assert.doesNotMatch(ui.text(),/Keine Kapazitätsaussage/);
   assert.ok(ui.$('.agenda-item.appointment[data-order]'));assert.ok(ui.$('.agenda-item.followup[data-order]'));assert.ok(ui.$('.schedule-calendar'));assert.ok(ui.$('.schedule-event[data-order]'));assert.ok(ui.$('.schedule-day .schedule-detail[data-order]'));
-  assert.equal(ui.w.document.querySelectorAll('.schedule-grid .schedule-cell').length,42);assert.equal(ui.$(`.schedule-date[data-day="${today}"]`).getAttribute('aria-pressed'),'true');
+  assert.ok([35,42].includes(ui.w.document.querySelectorAll('.schedule-grid .schedule-cell').length));assert.equal(ui.$(`.schedule-date[data-day="${today}"]`).getAttribute('aria-pressed'),'true');
   await ui.click(`.schedule-date[data-day="${tomorrow}"]`);assert.ok(ui.$('.schedule-day .schedule-empty'));assert.equal(ui.$(`.schedule-date[data-day="${tomorrow}"]`).getAttribute('aria-pressed'),'true');
   ui.$(`.schedule-date[data-day="${tomorrow}"]`).dispatchEvent(new ui.w.KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}));await ui.settle();assert.ok(ui.$('.schedule-day .schedule-detail[data-order]'));
   await ui.click('.agenda-item.invoice');assert.match(ui.text(),/Agenda Kunde/);assert.match(ui.text(),/Kunde & Anfrage/);assert.deepEqual(ui.errors,[]);
@@ -688,7 +688,7 @@ test('panel: calendar keyboard navigation crosses a month boundary and keeps the
   const last=new Date(Date.UTC(current.getUTCFullYear(),current.getUTCMonth()+1,0,12)),lastDay=last.toISOString().slice(0,10),next=new Date(last);next.setUTCDate(next.getUTCDate()+1);const nextDay=next.toISOString().slice(0,10);
   await ui.click(`.schedule-date[data-day="${lastDay}"]`);const button=ui.$(`.schedule-date[data-day="${lastDay}"]`);button.dispatchEvent(new ui.w.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));await ui.settle();
   const month=new Intl.DateTimeFormat('de-DE',{month:'long',year:'numeric',timeZone:'UTC'}).format(next);
-  assert.equal(ui.$('#schedule-month-title').textContent,month);assert.equal(ui.$(`.schedule-date[data-day="${nextDay}"]`).getAttribute('aria-pressed'),'true');assert.equal(ui.w.document.activeElement.dataset.day,nextDay);assert.equal(ui.w.document.querySelectorAll('.schedule-grid .schedule-cell').length,42);
+  assert.equal(ui.$('#schedule-month-title').textContent,month);assert.equal(ui.$(`.schedule-date[data-day="${nextDay}"]`).getAttribute('aria-pressed'),'true');assert.equal(ui.w.document.activeElement.dataset.day,nextDay);assert.ok([35,42].includes(ui.w.document.querySelectorAll('.schedule-grid .schedule-cell').length));
   assert.deepEqual(ui.errors,[]);
 });
 

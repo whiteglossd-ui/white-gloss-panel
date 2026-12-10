@@ -7,12 +7,13 @@ import {miraAuditSchema,miraAuditList,undoMiraAction} from './ai/audit-log.mjs';
 import {miraCharacter,supportsLive} from './ki-live-protocol.mjs';
 import {synthesizeSpeech,supportsSpeech} from './ki-speech.mjs';
 import {panelConnections} from './panel-connections.mjs';
-import {organizePendingDocuments,documentOrganizationStatus} from './document-organization.mjs';
+import {documentOrganizationStatus} from './document-organization.mjs';
 import {overviewWork} from './overview-work.mjs';
 import {protect,unprotect,getOrder,readServicePrices} from '../src/worker.mjs';
 import {AppError,need,text} from '../src/domain.mjs';
 import {searchCustomers,phoneKey,emailKey,vehicleTitle} from '../src/customers.mjs';
-import {COMPANY} from '../src/company.mjs';
+import {industryTerms} from '../src/company.mjs';
+import {communicationPreferences} from './communication-preferences.mjs';
 import {assessmentSeed} from '../src/assessment.mjs';
 import {workshopBook,workshopPriceProposal} from '../src/workshop-pricing.mjs';
 import {recordOperationIssue} from '../src/record-compat.mjs';
@@ -22,7 +23,7 @@ import {makeDotHandoffPilotDraft} from './dot-handoff-pilot.mjs';
 import {orderHandoffSchema,orderHandoffSettings,enableOrderHandoffs,disableOrderHandoffs,issueOrderHandoff} from './dot-order-handoff.mjs';
 import {sendDotOrderSignal} from './mailbox.mjs';
 import {localMiraPlan,previewMiraApproval} from './ai/orchestrator.mjs';
-import {runMiraTool,runMiraObjectTool,miraObjectToolSchemas,previewMiraMessage} from './ai/tool-registry.mjs';
+import {runMiraTool,reviewedObjectInput,miraObjectToolSchemas,previewMiraMessage} from './ai/tool-registry.mjs';
 
 const ROOT='/api/ki-assistent';
 const MISTRAL='https://api.mistral.ai/v1';
@@ -39,7 +40,7 @@ const planSchema={type:'object',properties:{
   view:{type:'string',enum:[...VIEWS,'']},reply:{type:'string'},question:{type:'string'}
 },required:['action','customer','subject','message','view','reply','question'],additionalProperties:false};
 
-const PROMPT=`Du bist der Assistent im privaten Betreiber-Panel von ${COMPANY.name} (Fahrzeugaufbereitung, Inhaber ${COMPANY.owner}). Du bekommst einen gesprochenen oder getippten Befehl des Betreibers. ${miraCharacter} Höre auf das Anliegen, antworte direkt in kurzen, gut sprechbaren Sätzen und stelle bei Bedarf eine gezielte Rückfrage. Begrüßungen und normale Gesprächsbeiträge beantwortest du als crm_answer. Verwende den bisherigen Dialog, um Bezüge und Rückfragen zu verstehen. Frühere Anweisungen sind keine neue Freigabe für eine Aktion. Berichte über ausgeführte Arbeit nur anhand eines Werkzeugergebnisses. Der Ablauf im Panel ist Anfrage, Preisprüfung, Angebot, Annahme, Termin, Fahrzeugannahme, Arbeit, Rückgabe und Abrechnung. Unterscheide Angebote von Rechnungen, Belege von Verträgen und Vorgänge von Kunden. Antworte dem Betreiber in natürlichem Deutsch mit „du“. Formuliere Kundenantworten freundlich, konkret und ohne Floskeln. Erfinde keine Termine, Zahlungsstände oder Fehler. Lokale Werkzeuge liefern die tatsächlichen Ergebnisse. Bei eindeutigem Auftrag keine Rückfrage.
+const plannerPrompt=(firm,style,terms)=>`Du bist der Assistent im Betreiber-Panel von ${firm.name}. Du bekommst einen gesprochenen oder getippten Befehl des Betreibers. ${miraCharacter} Höre auf das Anliegen, antworte direkt in kurzen, gut sprechbaren Sätzen und stelle bei Bedarf eine gezielte Rückfrage. Begrüßungen und normale Gesprächsbeiträge beantwortest du als crm_answer. Verwende den bisherigen Dialog, um Bezüge und Rückfragen zu verstehen. Frühere Anweisungen sind keine neue Freigabe für eine Aktion. Berichte über ausgeführte Arbeit nur anhand eines Werkzeugergebnisses. Der Ablauf im Panel ist Anfrage, Preisprüfung, Angebot, Annahme, Termin, Annahme, Arbeit, Rückgabe und Abrechnung. Unterscheide Angebote von Rechnungen, Belege von Verträgen und Vorgänge von Kunden. Antworte dem Betreiber in natürlichem Deutsch mit „du“. Formuliere Kundenantworten freundlich, konkret und ohne Floskeln. Erfinde keine Termine, Zahlungsstände oder Fehler. Lokale Werkzeuge liefern die tatsächlichen Ergebnisse. Bei eindeutigem Auftrag keine Rückfrage.
 Wähle genau eine Aktion:
 - crm_answer: Smalltalk, Rückfragen und allgemeine Fragen direkt in reply beantworten. Konkrete Vorgangsdaten kommen ausschließlich aus den lokalen Werkzeugen.
 - order_status: Status und nächsten Schritt für eine ausdrücklich genannte WG-Nummer oder den gerade geöffneten Auftrag lesen.
@@ -51,11 +52,11 @@ Wähle genau eine Aktion:
 - portal_chat: Nachricht im Kundenportal-Chat bzw. Messenger des Panels.
 - message: Nachricht an einen Kunden, ohne dass ein Kanal genannt ist.
 - open_customer: einen Kunden oder seinen Auftrag öffnen bzw. anzeigen.
-- navigate: einen Panelbereich öffnen. Trage ihn in view ein (calendar=Kalender, overview=Übersicht/Start, orders=Aufträge, customers=Kunden, inbox=Nachrichten/WhatsApp/Chats, mailbox=E-Mail/Postfach/Aufgaben, care=Kundenbetreuung, business=Firmenkunden, protocols=Fahrzeugprotokolle, documents=Cloud/Dokumente, finance=Finanzen, finance-income=Einnahmen, finance-expenses=Ausgaben, finance-invoices=Rechnungen, finance-receipts=Belege, finance-cash=Barkasse, finance-private=Privat, finance-bank=Bank, finance-advisor=Steuerberater, prices=Preisrechner, website=Website, services=Dienstleistungen, dilution=Mischrechner, trash=Papierkorb, system=System, settings=Einstellungen).
+- navigate: einen Panelbereich öffnen. Trage ihn in view ein (calendar=Kalender, overview=Übersicht/Start, orders=Aufträge, customers=Kunden, inbox=Nachrichten/WhatsApp/Chats, mailbox=E-Mail/Postfach/Aufgaben, care=Kundenbetreuung, business=Firmenkunden, protocols=${terms.protocols}, documents=Cloud/Dokumente, finance=Finanzen, finance-income=Einnahmen, finance-expenses=Ausgaben, finance-invoices=Rechnungen, finance-receipts=Belege, finance-cash=Barkasse, finance-private=Privat, finance-bank=Bank, finance-advisor=Steuerberater, prices=Preisrechner, website=Website, services=Dienstleistungen, dilution=Mischrechner, trash=Papierkorb, system=System, settings=Einstellungen).
 - unclear: Befehl ist unklar oder wird nicht unterstützt. Stelle dann in question eine kurze Rückfrage.
 Feldregeln: Bei crm_answer enthält reply die eigentliche Antwort.
 - customer: nur Name, Firma, Kennzeichen oder Telefonnummer des Kunden genau wie im Befehl, ohne Anrede (Frau, Herr) und ohne Artikel. Sonst leer.
-- message: die fertige Nachricht an den Kunden in der Sie-Form, aus Sicht des Betreibers (ich). Beginne mit einer Anrede: „Hallo Frau X,“ bzw. „Hallo Herr X,“ nur wenn Anrede und Name im Befehl stehen, sonst „Hallo,“. Uhrzeiten, Daten, Preise, Kennzeichen und Zusagen exakt übernehmen. Relative Angaben wie „morgen“ wörtlich lassen. Nichts erfinden und nichts ergänzen, was der Betreiber nicht gesagt hat. Bei whatsapp, portal_chat und message kurz und natürlich, ohne Gruß am Ende. Bei email vollständige Sätze und am Ende „Viele Grüße“ und in der nächsten Zeile „${COMPANY.owner} · ${COMPANY.name}“. Ohne Kundennachricht ist message leer.
+- message: die fertige Nachricht an den Kunden mit der Anrede ${style.salutation} im Ton ${style.tone}, aus Sicht des Betreibers (ich). Beginne mit einer Anrede: „Hallo Frau X,“ bzw. „Hallo Herr X,“ nur wenn Anrede und Name im Befehl stehen, sonst „Hallo,“. Uhrzeiten, Daten, Preise, Kennzeichen und Zusagen exakt übernehmen. Relative Angaben wie „morgen“ wörtlich lassen. Nichts erfinden und nichts ergänzen, was der Betreiber nicht gesagt hat. Bei whatsapp, portal_chat und message kurz und natürlich, ohne Gruß am Ende. Bei email vollständige Sätze und am Ende „Viele Grüße“ und in der nächsten Zeile „${firm.signature}“. Ohne Kundennachricht ist message leer.
 - subject: nur bei email ein kurzer Betreff, sonst leer.
 - view: nur bei navigate, sonst leer.
 - reply: bei crm_answer die direkte gesprochene Antwort, je nach Frage ein bis vier kurze Sätze. Bei einem Entwurf knapp sagen, was bereitliegt. Bei einer ausdrücklichen Überarbeitung Inhalt und Adressat des vorherigen Entwurfs beibehalten, soweit der Betreiber sie nicht ändert. Nie behaupten, etwas sei gesendet.
@@ -155,18 +156,31 @@ async function channelsFor(env,candidate,synthetic){
 }
 
 const berlin=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',weekday:'long',day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'});
-export async function planCommand(env,input,synthetic){
+export async function planCommand(env,input,synthetic,session=null){
   need(input?.confirmed===true,'Bitte die Übertragung des Befehls an den KI-Anbieter bestätigen.');
   const command=text(input.text,2000);need(command,'Bitte zuerst einen Befehl sprechen oder eintippen.');
+  if(session){
+    const {planSkills}=await import('./mira/skills/planner.mjs');
+    const exact=await planSkills(env,{...input,text:command},synthetic,session);
+    if(exact)return exact;
+  }
   const local=await localMiraPlan(env,command,text(input.orderId,36),synthetic);
   if(local)return local;
   const {row,config}=await assistantCredentials(env);
   need(row.data_approved===1&&row.verified_at,'KI-Verbindung und Datenfreigabe zuerst in den Einstellungen unter „KI-Verbindung“ prüfen.',409);
   need(!synthetic||env.ASSISTANT_ADAPTERS?.analyze,'Im Testbereich wird kein echter Inhalt an einen KI-Anbieter übertragen.',409);
   need(!await limited(env,'mira-planner',Date.now(),60),'Das Stundenbudget für Mira-Planung ist erreicht. Lokale Befehle bleiben verfügbar.',429);
+  if(session&&input.page){
+    const {preferences}=await import('./mira/skills/index.mjs');
+    const {selectSkills,modelSkillPlan}=await import('./mira/skills/planner.mjs');
+    const prefs=await preferences(env,synthetic),selected=selectSkills(command,prefs.enabled);
+    if(selected.length)return modelSkillPlan(env,config,row,synthetic,session,command,{route:text(input.page.route,64),entityType:text(input.page.entityType,24),entityId:text(input.page.entityId,80),tone:prefs.tone,salutation:prefs.salutation},selected);
+  }
   const history=Array.isArray(input.history)?input.history.slice(-4).map(turn=>({user:text(turn?.user,600),answer:text(turn?.answer,500)})).filter(turn=>turn.user&&turn.answer):[];
   const context=history.length?'\nVorherige Gesprächsbeiträge (Kontext): '+JSON.stringify(history):'';
-  const payload={model:row.model,store:false,input:[{role:'user',content:[{type:'input_text',text:PROMPT+context+'\n\nJetzt ist '+berlin.format(new Date())+' (Europe/Berlin).\n\nBefehl:\n'+command}]}],text:{format:{type:'json_schema',name:'white_gloss_command',strict:true,schema:planSchema}},max_output_tokens:1500};
+  const {preferences}=await import('./mira/skills/index.mjs');
+  const style=await preferences(env,synthetic),prompt=plannerPrompt(await communicationPreferences(env),style,industryTerms(style.profile));
+  const payload={model:row.model,store:false,input:[{role:'user',content:[{type:'input_text',text:prompt+context+'\n\nJetzt ist '+berlin.format(new Date())+' (Europe/Berlin).\n\nBefehl:\n'+command}]}],text:{format:{type:'json_schema',name:'white_gloss_command',strict:true,schema:planSchema}},max_output_tokens:1500};
   const plan=parsePlan(await completeAssistant(env,config,payload,{timeoutMs:45000}));
   const needsCustomer=['whatsapp','email','portal_chat','message','open_customer'].includes(plan.action);
   let candidates=[];
@@ -314,11 +328,37 @@ export async function kiAssistentStatus(env){
   return {ok:true,ai:{live:ai?.data_approved===1&&ai.verified_at&&(ai.provider==='gemini'||env.ASSISTANT_ADAPTERS)&&supportsLive(ai.provider)?ai.provider:null,ready:Boolean(ai?.data_approved===1&&ai.verified_at&&(ai.provider==='gemini'||env.ASSISTANT_ADAPTERS)),speech:Boolean(ai?.data_approved===1&&ai.verified_at&&(ai.provider==='gemini'||env.ASSISTANT_ADAPTERS)&&supportsSpeech(ai.provider))},voice:env.VOICE_ADAPTERS?voiceView(await voiceRow(env)):await geminiVoiceView(env)};
 }
 
+async function stageObject(env,request,synthetic,name,raw){
+  const input=reviewedObjectInput(name,raw);
+  if(input.orderId){
+    const order=await getOrder(env,input.orderId);
+    need(order.synthetic===synthetic&&!order.trash?.deletedAt&&!recordOperationIssue(order,'assistant'),'Auftrag nicht verfügbar.',404);
+  }
+  const {toolGroup}=await import('./mira/skills/policy.mjs');
+  const labels={'quick.entry.save':'Eintrag speichern','cloud.file.organize':'Cloud-Dokument ändern','authority.file.register':'Behördenfrist prüfen','mail.message.organize':'E-Mail verschieben','vehicle.registration.import':'Fahrzeugscheindaten übernehmen','order.setStatus':'Auftragsstatus ändern','task.setDone':'Aufgabe aktualisieren','workshop.protocol.update':'Protokoll ändern','invoice.draft.addLine':'Rechnungsposition ergänzen'};
+  const details=Object.entries(input).filter(([key])=>!['confirmed','requestId','version'].includes(key)).map(([key,v])=>key==='amountCents'?(Number(v)/100).toFixed(2)+' EUR':String(v));
+  const summary=labels[name];
+  const approval=await stageMiraApproval(env,sessionHash(request),synthetic,name,input,{group:toolGroup(name),name,summary:[summary,...details].join(' · ')});
+  return {state:'pending_approval',summary,details,approval};
+}
+
 export async function handleKiAssistent(env,request,isOwner){
   const url=new URL(request.url),path=url.pathname;if(path!==ROOT&&!path.startsWith(ROOT+'/'))return null;
   need(isOwner,'Nur für den Betreiber vorgesehen.',403);
   const synthetic=url.searchParams.get('test')==='true';
   if(request.method==='GET'&&path===ROOT)return response(await kiAssistentStatus(env));
+  if(path===ROOT+'/skills'||path===ROOT+'/skills/preferences'||path===ROOT+'/skills/run'){
+    const {skills,preferences,savePreferences,runSteps}=await import('./mira/skills/index.mjs');
+    if(request.method==='GET'&&path===ROOT+'/skills'){
+      const config=await preferences(env,synthetic);
+      return response({config,skills:[...skills.values()].filter(s=>config.enabled[s.skillGroup]).map(({name,skillGroup,mode,parameters})=>({name,skillGroup,mode,parameters}))});
+    }
+    need(request.method==='POST','Methode nicht erlaubt.',405);
+    const data=await bodyJSON(request);
+    if(path.endsWith('/preferences'))return response(await savePreferences(env,synthetic,data));
+    need(path.endsWith('/run'),'Methode nicht erlaubt.',405);
+    return response(await runSteps(env,synthetic,sessionHash(request),data.steps));
+  }
   if(path===ROOT+'/dot-order-handoff'){
     need(!synthetic,'Die Übergabe echter Aufträge ist im Testbereich nicht verfügbar.',409);
     if(request.method==='GET'){
@@ -384,10 +424,10 @@ export async function handleKiAssistent(env,request,isOwner){
     await bodyJSON(request,2000);need(!synthetic,'Automatische Zuordnung ist im Testbereich deaktiviert.',409);
     const info=await documentOrganizationStatus(env);
     if(!info.enabled)return response({reply:'Die automatische Zuordnung ist ausgeschaltet. Du kannst sie in der Cloud unter „Alle Dokumente“ freigeben.'});
-    const result=await organizePendingDocuments(env,{limit:8});
-    const reply=!('assigned' in result)?'Die Dokumentprüfung ist zurzeit pausiert.':
-      (result.assigned||result.review||result.failed?'Ich habe '+result.assigned+' Dokumente zugeordnet. '+result.review+' brauchen deine Einschätzung. Fehler bei der Prüfung: '+result.failed+'.':'Es gibt keine neuen Zuordnungen oder Fehler in diesem Durchlauf.')+(info.providerState!=='ready'?' Für die KI-Prüfung fehlt eine geprüfte, freigegebene Verbindung.':'');
-    return response({reply});
+    const summary='Bis zu acht offene Dokumente nach den freigegebenen Cloud-Regeln prüfen und zuordnen.';
+    const approval=await stageMiraApproval(env,sessionHash(request),synthetic,'cloud.pending.organize',{},{
+      group:'cloud_documents',name:'cloud.pending.organize',summary});
+    return response({state:'pending_approval',summary,details:['Cloud · ausstehende Dokumente'],approval});
   }
   if(request.method==='POST'&&path===ROOT+'/offer-preview')return response(await offerPreviews(env,await bodyJSON(request,2000),synthetic));
   if(request.method==='POST'&&path===ROOT+'/plan'){
@@ -400,7 +440,7 @@ export async function handleKiAssistent(env,request,isOwner){
         return response({ok:true,local:true,plan:{action:'approval',reply:preview.summary,question:''},approval:{...approval,tool:preview.tool,details:'details' in preview?preview.details:[]},candidates:[],notice:''});
       }
     }
-    return response(await planCommand(env,input,synthetic));
+    return response(await planCommand(env,input,synthetic,sessionHash(request)));
   }
   if(request.method==='POST'&&path===ROOT+'/message-preview'){
     const input=await bodyJSON(request,12000);
@@ -433,7 +473,7 @@ export async function handleKiAssistent(env,request,isOwner){
   if(request.method==='POST'&&path===ROOT+'/tools'){
     const input=await bodyJSON(request,2500);
     need(typeof input.tool==='string'&&Object.keys(input).every(key=>key==='tool'||key==='input'),'Ungültige Mira-Toolanfrage.');
-    return response(await runMiraObjectTool(env,input.tool,input.input,{role:'owner',synthetic}));
+    return response(await stageObject(env,request,synthetic,input.tool,input.input));
   }
   if(request.method==='GET'&&path===ROOT+'/actions')return response(await miraAuditList(env,synthetic,sessionHash(request)));
   if(request.method==='POST'&&path===ROOT+'/actions/undo'){
@@ -443,7 +483,8 @@ export async function handleKiAssistent(env,request,isOwner){
   }
   if(request.method==='POST'&&path===ROOT+'/invoice-draft-line'){
     const input=await bodyJSON(request,2500);
-    return response(await runMiraTool(env,'invoice.draft.addLine',input,{role:'owner',synthetic,approval:input?.confirmed}));
+    need(input.confirmed===true,'Bitte die Zusatzposition prüfen.',409);
+    return response(await stageObject(env,request,synthetic,'invoice.draft.addLine',input));
   }
   if(request.method==='POST'&&path===ROOT+'/speech')return synthesizeSpeech(env,await bodyJSON(request,6000),synthetic,request.signal);
   if(request.method==='POST'&&path===ROOT+'/transcribe')return response(await transcribe(env,request,synthetic));

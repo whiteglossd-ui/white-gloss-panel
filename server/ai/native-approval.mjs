@@ -25,7 +25,7 @@ export function createNativeApprovals(env,{session,valid,notify,now=Date.now,pre
       if(!await valid()||closed||pending!==action)return null;
       pending=null;clearTimeout(action.timer);notify({type:'approval-done',id});
       const result=await confirmMiraApproval(env,session,action.synthetic,id);
-      return {reply:action.tool==='invoice.supplement.issue'?'Nachtragsrechnung '+result.number+' wurde ausgestellt. Es wurde keine E-Mail versendet.':(result.reply??'Die Nachricht wurde dem Versanddienst übergeben.')};
+      return {reply:action.tool==='invoice.supplement.issue'?'Nachtragsrechnung '+result.number+' wurde ausgestellt. Es wurde keine E-Mail versendet.':(result.reply??(['mail.send','whatsapp.send'].includes(action.tool)?'Die Nachricht wurde dem Versanddienst übergeben.':'Aktion ausgeführt.'))};
     }catch{
       return {reply:'Ich kann die Ausführung nicht bestätigen. Bitte zuerst den Anbieterstatus prüfen.'};
     }finally{busy=false;}
@@ -51,7 +51,7 @@ export function createNativeApprovals(env,{session,valid,notify,now=Date.now,pre
             return {reply:'Ich zeige das Ergebnis im Panel.'};
           }
           const {planCommand}=await import('../ki-assistent.mjs');
-          const planned=await planCommand(env,{text:transcript,orderId:context.orderId,confirmed:true,history},context.synthetic);
+          const planned=await planCommand(env,{text:transcript,orderId:context.orderId,confirmed:true,history,page:context.page},context.synthetic,session);
           if(closed||version!==generation||!await valid()||closed||version!==generation)return null;
           const question=planned.plan.action==='unclear'?planned.plan.question:'';
           history=question?[...history,{user:transcript,answer:question}].slice(-4):[];

@@ -78,11 +78,12 @@ export function relayVoice(client,upstream,provider,setup,valid,lookup=null,appr
       try{
         const message=JSON.parse(pcm.toString());
         if(message?.type==='context'&&lookup){
-          if(!Object.keys(message).every(key=>['type','orderId','synthetic','panelSpeech'].includes(key))||typeof message.synthetic!=='boolean'||typeof message.orderId!=='string'||
+          if(!Object.keys(message).every(key=>['type','orderId','synthetic','panelSpeech','page'].includes(key))||typeof message.synthetic!=='boolean'||typeof message.orderId!=='string'||
+            (message.page!==undefined&&(!message.page||typeof message.page!=='object'||!['route','entityType','entityId'].every(k=>typeof message.page[k]==='string'&&message.page[k].length<=80)||Object.keys(message.page).length!==3))||
             (message.panelSpeech!==undefined&&typeof message.panelSpeech!=='boolean')||
             message.orderId&&!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(message.orderId)){close();return;}
-          if(context.orderId!==message.orderId||context.synthetic!==message.synthetic||context.panelSpeech!==(message.panelSpeech===true))native?.contextChanged();
-          context={orderId:message.orderId,synthetic:message.synthetic,panelSpeech:message.panelSpeech===true};
+          if(JSON.stringify(context.page)!==JSON.stringify(message.page)||context.orderId!==message.orderId||context.synthetic!==message.synthetic||context.panelSpeech!==(message.panelSpeech===true))native?.contextChanged();
+          context={...(message.page?{page:message.page}:{}),orderId:message.orderId,synthetic:message.synthetic,panelSpeech:message.panelSpeech===true};
         }else if(message?.type==='approval-click'&&native){
           if(Object.keys(message).length!==2||typeof message.id!=='string'){close();return;}
           void native.click(message.id,{...context}).then(result=>{
