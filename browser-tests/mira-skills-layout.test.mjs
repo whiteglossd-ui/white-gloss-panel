@@ -19,6 +19,12 @@ for(const [width,height] of [[390,844],[1440,900]]){
     assert.equal(await p.locator('.toolbar').getByRole('button',{name:'Alle',exact:true}).count(),1);
     const rows=await p.locator('.order-groups,.order-filters').evaluateAll(groups=>groups.map(group=>new Set(Array.from(group.children,c=>Math.round(c.getBoundingClientRect().top))).size));
     assert.deepEqual(rows,[1,1]);
+    const positions=await p.locator('.order-directory tbody tr').first().evaluate(tr=>{
+      const cols=tr.querySelectorAll('td'),rect=n=>n.getBoundingClientRect();
+      return {name:rect(cols[0]).top,info:rect(cols[1]).top,status:rect(cols[2]).top,
+        amount:rect(cols[4]).right,card:rect(tr).right,remaining:rect(cols[3]).height};
+    });
+    assert.ok(positions.name<positions.info&&positions.info<positions.status&&positions.amount<=positions.card+1,JSON.stringify(positions));
     await p.goto(origin+'/#auftrag='+order.id);
     await p.locator('.order-tabs').waitFor();
     await p.getByRole('button',{name:'Mira-Chat öffnen'}).filter({visible:true}).first().click();

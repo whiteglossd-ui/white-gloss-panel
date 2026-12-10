@@ -56,7 +56,17 @@ export async function planSkills(env,input,synthetic,session){
     const candidate={name:order.source.name??order.wg,orderId:order.id,channels:{portal:{orderId:order.id},email:order.source.email?{address:order.source.email}:null,whatsapp:null}};
     return {ok:true,local:true,plan:{action:order.source.email?'email':'portal_chat',message,subject:'Stand zu '+order.wg,reply:'Kunden-Update zur Prüfung'},candidates:[candidate],notice:''};
   }
+  const search=/^(?:Kunde|Kunden|Aufträge) suchen:\s*(.{2,120})$/iu.exec(cmd);
+  const stalled=/^(?:Aufträge ohne Fortschritt|Liegengebliebene Aufträge)(?: seit (\d{1,3}) Tagen)?[.!?]?$/iu.exec(cmd);
+  const kpi=/^(?:Finanzen|Finanzkennzahlen|Umsatz) (Monat|Quartal|Jahr) (20\d\d-(?:0[1-9]|1[0-2]))$/iu.exec(cmd);
+  if(search||stalled||kpi){
+    const read=search?step('search_customers_and_orders',{query:search[1]}):stalled?step('list_stalled_orders',{days:Number(stalled[1]??7)}):step('get_finance_kpi_snapshot',{month:kpi[2],period:{monat:'month',quartal:'quarter',jahr:'year'}[kpi[1].toLowerCase()]});
+    return resultPlan(await runSteps(env,synthetic,session,[read]));
+  }
   const known={
+    'Leistungskatalog':[step('get_service_catalog')],
+    'Leistungskatalog anzeigen':[step('get_service_catalog')],
+    'Offene E-Mails':[step('get_unread_action_inbox')],
     'Offene Angebote nachfassen':[step('prepare_quote_follow_ups',{days:7})],
     'Offene Belege klären':[step('list_open_receipts_and_matches')],
     'Termin prüfen':[step('suggest_free_slots',{day:today,duration:60})],
