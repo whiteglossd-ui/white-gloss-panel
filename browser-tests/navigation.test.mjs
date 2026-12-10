@@ -139,10 +139,8 @@ for(const width of [1440,1024,805,390,320])test(`compact operator workspace rema
   await menu.getByRole('button',{name:'Aktualisieren',exact:true}).focus();await page.keyboard.press('Escape');
   assert.equal(await menu.evaluate(el=>!el.open&&el.querySelector('summary')===document.activeElement),true);
   await menu.locator('summary').click();await menu.getByRole('button',{name:'System & Status'}).click();await page.locator('.system-page').waitFor();
-  if(width>=1024){
-    assert.equal(await page.locator('.section-back:visible').count(),0);
-    await page.locator('.sidebar [data-view="overview"]').click();
-  }else await page.locator('.section-back').getByRole('button',{name:'Zurück',exact:true}).click();
+  assert.equal(await page.locator('.section-back:visible').count(),0);
+  await page.locator(width<=760?'.mobile-dock [data-view="overview"]':'.sidebar [data-view="overview"]').click();
   await page.locator('[data-stage="Preise prüfen"]').click();await page.locator('.order-table').waitFor();
   await page.reload();await page.locator('[data-filter="Preise prüfen"][aria-pressed=true]').waitFor();
   await page.locator(`.order-table button[data-order="${order.id}"]`).click();await page.locator('.order-tabs').waitFor();

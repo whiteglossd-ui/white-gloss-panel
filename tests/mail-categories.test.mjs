@@ -119,3 +119,10 @@ test('legacy newsletter and read appointment notices cannot fill the action badg
   assert.deepEqual((await f.view('folder=all&smart=action')).messages.map(message=>message.id),[request.id]);
   assert.equal((await (await f.call('/api/mailbox/summary')).json()).actionRequired,1);
 });
+
+test('legacy summaries use a German category preview without calling a provider',async t=>{
+  const f=await fixture(t),entry=await f.mail('Anfrage zur Terminplanung');
+  await f.env.DB.prepare("INSERT INTO mail_ai_classifications(message_id,status,category,confidence,reason,attempted_at) VALUES(?,'DONE','inquiries',1,'Customer asks about availability.',?)").bind(entry.id,new Date().toISOString()).run();
+  const result=await f.view('smart=action');
+  assert.equal(result.messages.find(m=>m.id===entry.id).triageSummary,'Kundenanfrage zur Prüfung.');
+});

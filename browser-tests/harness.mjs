@@ -51,6 +51,7 @@ export async function browserFixture(t,{viewport={width:1280,height:720},identit
   if(identity!==null)await env.DB.prepare('INSERT INTO auth_sessions VALUES(?,?,?,?)').bind(digest(raw),identity,Date.now()+3600000,Date.now()).run();
   const engine={chromium,firefox,webkit}[browserName];if(!engine)throw Error('Unbekannte Browser-Engine.');
   browser=await engine.launch({headless:true});context=await browser.newContext({viewport,serviceWorkers:'block',reducedMotion:'reduce',...(mobile?{isMobile:browserName!=='firefox',hasTouch:true,deviceScaleFactor:3}:{}),...(colorScheme?{colorScheme}:{}),...(httpsTransport?{ignoreHTTPSErrors:true}:{})});
+  if(colorScheme)await context.addInitScript(({scheme,panel})=>{if(location.origin===panel&&window===window.top&&!localStorage.getItem('wg-theme'))localStorage.setItem('wg-theme',scheme);},{scheme:colorScheme,panel:fixtureOrigin});
   if(identity!==null)await context.addCookies([{name:'__Host-wg-session',value:raw,url:fixtureOrigin,secure:true,httpOnly:true,sameSite:'Lax'}]);
   await context.route('**/*',async route=>{
     const request=route.request(),url=new URL(request.url());

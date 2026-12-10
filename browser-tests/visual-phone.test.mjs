@@ -50,7 +50,7 @@ test('phone layout: equal header buttons, content clear of the tasks button, com
   const title = await page.evaluate(() => { const h = document.querySelector('#action-center-title'); return h ? parseFloat(getComputedStyle(h).fontSize) : null; });
   if (title !== null) assert.ok(title >= 28, 'the start title uses the large title size: ' + title);
   await f.screenshot('ios-start-390-dark', {fullPage: false});
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await page.locator('.workspace').evaluate(el=>el.scrollTo(0,el.scrollHeight));
   const clearance = await page.evaluate(() => {
     const top = document.querySelector('.mobile-dock').getBoundingClientRect().top;
     const last = [...document.querySelectorAll('.content *')].filter(el => el.getBoundingClientRect().height > 0 && getComputedStyle(el).position !== 'fixed').reduce((m, el) => Math.max(m, el.getBoundingClientRect().bottom), 0);
@@ -109,7 +109,7 @@ test('phone layout: equal header buttons, content clear of the tasks button, com
   await page.locator('.mobile-dock [data-view="inbox"]').click(); await page.locator('.unified-inbox-item').first().waitFor();
   const inbox = await page.evaluate(() => {
     const px = sel => parseFloat(getComputedStyle(document.querySelector(sel)).fontSize), item = document.querySelector('.unified-inbox-item').getBoundingClientRect();
-    return {title: px('.unified-inbox-header h1'), name: px('.unified-inbox-head strong'), preview: px('.unified-inbox-preview'), time: px('.unified-inbox-head time'), channel: px('.unified-inbox-channel'), itemH: Math.round(item.height), inside: item.left >= 0 && item.right <= innerWidth + .5, noOverflow: document.documentElement.scrollWidth <= innerWidth, search: Math.round(document.querySelector('[data-unified-search]').getBoundingClientRect().height), controlGap: Math.round(document.querySelector('[data-unified-filter]').getBoundingClientRect().top - document.querySelector('[data-unified-search]').getBoundingClientRect().bottom)};
+    return {title: px('.unified-inbox-header h1'), name: px('.unified-inbox-head strong'), preview: px('.unified-inbox-preview'), time: px('.unified-inbox-head time'), channel: document.querySelector('.unified-inbox-item .unified-avatar svg').getBoundingClientRect().width, itemH: Math.round(item.height), inside: item.left >= 0 && item.right <= innerWidth + .5, noOverflow: document.documentElement.scrollWidth <= innerWidth, search: Math.round(document.querySelector('[data-unified-search]').getBoundingClientRect().height), controlGap: Math.round(document.querySelector('[data-unified-filter]').getBoundingClientRect().top - document.querySelector('[data-unified-search]').getBoundingClientRect().bottom)};
   });
   log('inbox', inbox);
   assert.ok(inbox.title >= 26 && inbox.name >= 16 && inbox.preview >= 14 && inbox.time >= 12 && inbox.channel >= 11, 'inbox text uses readable sizes');
@@ -125,7 +125,7 @@ test('phone layout: equal header buttons, content clear of the tasks button, com
 
   await page.goto(origin + '/#mailbox'); await page.locator('.cc-head').waitFor();
   // Der kompakte Kopf gilt im Mail-Bereich: erst den Posteingang öffnen (Start des Postfachs ist die Übersicht).
-  await page.locator('[data-cc-rail]').click(); await page.locator('.cc-rail [data-mail-folder="INBOX"]').click(); await page.locator('.cc-row[data-mail-open]').first().waitFor();
+  await page.locator('[data-cc-rail]').click(); if(!await page.locator('.cc-rail [data-mail-folder="INBOX"]').isVisible())await page.locator('.cc-rail [data-cc-group=more]>summary').click();await page.locator('.cc-rail [data-mail-folder="INBOX"]').click(); await page.locator('.cc-row[data-mail-open]').first().waitFor();
   const head = await page.evaluate(() => {
     const visible = el => { const r = el.getBoundingClientRect(); return r.width > 2 && r.height > 2 && getComputedStyle(el).display !== 'none'; };
     const conn = document.querySelector('.cc-connection');
@@ -145,7 +145,7 @@ test('day/night toggle switches, remembers the choice and the bar has five entri
   const bg = () => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
   page.setDefaultTimeout(10000);
   await page.goto(origin); await page.locator('#content h1').first().waitFor();
-  assert.equal(await bg(), 'rgb(5, 6, 10)', 'night follows the device by default');
+  assert.equal(await bg(), 'rgb(9, 10, 14)', 'night follows the device by default');
   assert.equal(await page.locator('.mobile-dock > button').count(), 5, 'five entries in the bottom bar');
   assert.ok(await page.locator('.topbar [data-theme-toggle]').isVisible(), 'toggle visible in the top bar');
   assert.equal(await page.locator('.topbar [data-click="logout"]').count(), 0, 'no logout button in the top bar');
@@ -155,7 +155,7 @@ test('day/night toggle switches, remembers the choice and the bar has five entri
   await page.reload(); await page.locator('#content h1').first().waitFor();
   assert.equal(await bg(), 'rgb(242, 243, 245)', 'the choice survives a reload without flashing');
   await page.locator('.topbar [data-theme-toggle]').click();
-  assert.equal(await bg(), 'rgb(5, 6, 10)', 'and back to night');
+  assert.equal(await bg(), 'rgb(9, 10, 14)', 'and back to night');
   await page.goto(origin + '/#mailbox'); await page.locator('.cc-head').waitFor();
   assert.equal(await page.locator('.topbar .search').isVisible(), false, 'the mailbox has its own search, the top one is hidden');
   assert.equal(await page.locator('.topbar [data-theme-toggle]').isVisible(), true);
@@ -249,13 +249,9 @@ test('back gesture returns to the previous screen and closes the menu sheet', as
   await page.locator('#action-center-title').waitFor();
   log('after delete', await where());
 
-  // „Testbereich“ aus dem Blatt zeichnet neu und schließt es: danach bleibt kein unsichtbarer Eintrag zurück.
-  await page.locator('.mobile-dock [data-view="orders"]').click(); await page.locator('#content h1').first().waitFor();
-  await page.locator('.mobile-dock [data-click="menu"]').click(); await page.locator('.sidebar.open').waitFor();
-  await page.locator('.sidebar [data-click="test"]').click();
-  await until(() => !document.querySelector('.sidebar.open') && history.state?.wgLayer !== 'menu');
-  await page.goBack(); await page.locator('#action-center-title').waitFor();
-  assert.equal((await where()).hash, '', 'one back step after the test switch leaves the list');
+  await page.locator('.mobile-dock [data-click="menu"]').click();await page.locator('.sidebar.open').waitFor();
+  assert.equal(await page.locator('.sidebar [data-click="test"]:visible').count(),0);
+  await page.keyboard.press('Escape');
   assert.deepEqual(f.errors, []);
 });
 

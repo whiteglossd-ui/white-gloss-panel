@@ -1,3 +1,4 @@
+import {mountReceiptPicker} from './receipt-picker.js';
 import {attachReceiptAssistant} from './assistant.js';
 import {uploadReceiptFile} from './receipt-capture.js';
 import {esc,invoiceRows,ledgerStatus,receiptReview,receiptDone} from './finance-data.js';
@@ -69,8 +70,9 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,o
     const panel=narrow.matches?sheet:side;
     if(panel===sheet){side.hidden=true;side.replaceChildren();if(!sheet.open)sheet.showModal();}
     else if(sheet.open){sheet.close();sheet.replaceChildren();}
-    panel.hidden=false;panel.dataset.miraEntityType=kind;panel.dataset.miraEntityId=String(key);panel.classList.toggle('accounting-document',kind==='receipt');panel.innerHTML=`<header class="fz-detail-head"><h2>${esc(source.title)}</h2>${kind==='receipt'?'<button type="button" class="smallbtn" data-ki-mobile aria-label="Mira zum Beleg öffnen">Mira</button>':''}<button class="fz-icon" type="button" data-finance-close aria-label="Details schließen">×</button></header>
+    panel.hidden=false;panel.dataset.miraEntityType=kind;panel.dataset.miraEntityId=String(key);panel.classList.toggle('accounting-document',kind==='receipt');panel.innerHTML=`<header class="fz-detail-head"><h2>${esc(source.title)}</h2>${kind==='receipt'?'<button type="button" class="smallbtn" data-ki-mobile aria-label="Mira zum Beleg öffnen">Mira</button>':''}<button class="fz-icon" type="button" data-finance-close aria-label="Details schließen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
       <p data-detail-status role="status"></p><div class="fz-detail-grid"><div class="fz-detail-fields">${source.html}</div>${source.preview||source.remote?'<div class="fz-original" data-finance-original aria-label="Originalvorschau"></div>':''}</div>`;
+    if(kind==='bank')mountReceiptPicker(panel,loaded.docs.filter(doc=>!doc.archived),entity);
     if(source.preview){const d=source.preview;mountFinancePreview(panel.querySelector('[data-finance-original]'),{url:d.url??receiptURL(d.id,synthetic),mime:d.mime,name:d.filename,signal:previewAbort.signal});}
     else if(source.remote){
       const target=panel.querySelector('[data-finance-original]'),signal=previewAbort.signal;

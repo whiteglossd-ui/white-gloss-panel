@@ -7,7 +7,7 @@ import {setting} from '../src/worker.mjs';
 import {seedBankReview} from '../tests/office-workflow-fixture.mjs';
 
 for(const width of [390,1440]){
-  const options={viewport:{width,height:844},mobile:width<600};
+  const options={viewport:{width,height:width===390?844:900},mobile:width<600};
   test(`bank review at ${width}px compares both receipts and assigns the selected one`,async t=>{
     const {env,page,errors}=await browserFixture(t,options),ids=await seedBankReview(env);
     await setting(env,'qontoOrganizationId','org');
@@ -21,6 +21,15 @@ for(const width of [390,1440]){
     await page.getByRole('button',{name:/Werkstattbedarf/}).click();
     const card=page.locator(width<600?'dialog[data-finance-sheet][open]':'[data-finance-side]:visible');await card.waitFor();
     assert.match(await card.textContent(),/Pflegemittel A/);assert.match(await card.textContent(),/Pflegemittel B/);
+    assert.equal(await card.locator('[data-finance-close] svg path').count(),1);
+    assert.equal(await card.locator('select[name=documentId]').count(),0);
+    await card.locator('[data-pick-receipt]').click();
+    const picker=page.getByRole('dialog',{name:'Beleg auswählen'});
+    await picker.getByRole('searchbox').fill('Pflegemittel B');
+    const receipt=picker.getByRole('button',{name:/Pflegemittel B.*119,00.*18.9.2026.*Panel/});
+    const bounds=await receipt.evaluate(el=>{const r=el.getBoundingClientRect(),p=el.closest('dialog').getBoundingClientRect();return r.left>=p.left&&r.right<=p.right+1;});
+    assert.ok(bounds);await receipt.click();
+    assert.equal(await card.locator('[name=documentId]').inputValue(),ids[1]);
     const choose=card.locator('[data-finance-ledger-match="'+ids[1]+'"]:not([data-finance-attach])');await choose.scrollIntoViewIfNeeded();
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     const box=await card.boundingBox();if(width<600){assert.ok(box.y>0);assert.ok((await choose.boundingBox()).height>=48);}else assert.ok(box.x>width/3);

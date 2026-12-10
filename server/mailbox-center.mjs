@@ -125,7 +125,8 @@ export async function listMessages(env,synthetic,{view,q,filter,sort,offset,limi
   const from='FROM mail_messages m LEFT JOIN mail_message_state s ON s.message_id=m.id WHERE '+where.join(' AND ');
   const total=Number((await env.DB.prepare('SELECT COUNT(*) n '+from).bind(...values).first())?.n??0);
   const rows=(await env.DB.prepare(`SELECT m.id,m.account_id,m.direction,m.folder,m.from_name,m.from_address,m.to_json,m.cc_json,m.subject,substr(m.text_body,1,600) text_preview,
-    (SELECT a.reason FROM mail_ai_classifications a WHERE a.message_id=m.id AND a.status='DONE') triage_summary,
+    (SELECT CASE WHEN a.summary_locale='de' OR a.reason='' THEN a.reason ELSE
+      CASE a.category WHEN 'inquiries' THEN 'Kundenanfrage zur Prüfung.' WHEN 'appointments' THEN 'Nachricht zur Terminabstimmung.' WHEN 'invoices' THEN 'Nachricht zu einer Rechnung.' WHEN 'receipts' THEN 'Nachricht zu einem Beleg oder einer Zahlung.' WHEN 'suppliers' THEN 'Nachricht eines Lieferanten.' ELSE 'Sonstige Mitteilung.' END END FROM mail_ai_classifications a WHERE a.message_id=m.id AND a.status='DONE') triage_summary,
     CASE WHEN m.text_body='' THEN substr(m.html_body,1,6000) ELSE '' END html_preview,length(m.html_body)>0 has_html,m.received_at,m.imported_at,s.read_at,s.flagged,s.work_folder,
     (SELECT COUNT(*) FROM mail_attachments a WHERE a.message_id=m.id) attachment_count,(SELECT COUNT(*) FROM mail_attachments a WHERE a.message_id=m.id AND a.document_id IS NOT NULL) receipt_count,
     (SELECT COUNT(*) FROM mail_thread_links l WHERE l.message_id=m.id) reference_count

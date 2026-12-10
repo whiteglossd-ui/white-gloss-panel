@@ -135,3 +135,11 @@ test('liquidity uses the displayed cent amounts even with a stale cached result;
   assert.equal((await f.call('/api/accounting/profile',change)).status,200);
   assert.equal((await f.call('/api/accounting/profile',change)).status,409);
 });
+
+test('receipt picker ranks exact currency and amount matches and deduplicates file hashes',async()=>{
+  const {receiptChoices}=await import('../dist/client/receipt-picker.js');
+  const doc=(id,hash,currency,amount)=>({id,sha256:hash,aiReview:{partner:'Lieferant '+id,currency,amountMinor:amount},source:'EMAIL',receivedAt:'2026-11-06'});
+  const choices=receiptChoices([doc('a','1','USD',100),doc('b','2','EUR',100),doc('c','2','EUR',100)],{amountMinor:100,currency:'EUR'});
+  assert.deepEqual(choices.map(c=>c.id),['b','a']);
+  assert.match(choices[0].detail,/1,00.*6.11.2026.*E-Mail/);
+});

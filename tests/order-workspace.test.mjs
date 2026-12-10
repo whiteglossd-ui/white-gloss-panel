@@ -23,7 +23,7 @@ test('pending replacements stay visible alongside workflow annotations',()=>{
 });
 test('requested date, proposal and confirmed appointment remain distinct without mutations',()=>{
   const order={source:{desiredDate:'2026-12-01',timeWindow:'Vormittags'},status:'Termin verbindlich'};
-  assert.equal(orderAppointment(order).wish,'2026-12-01 · Vormittags');
+  assert.equal(orderAppointment(order).wish,'01.12.2026 · Vormittags');
   assert.equal(orderAppointment(order).start,null);
   order.appointment={start:'2026-12-02T10:00:00Z'};
   assert.equal(orderAppointment(order).label,'Terminvorschlag · unbestätigt');

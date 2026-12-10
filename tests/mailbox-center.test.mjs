@@ -245,5 +245,6 @@ test('newsletter, Auto-Submitted and already classified messages do not consume 
   assert.equal((await classifyPendingMail(f.env)).done,2);
   assert.equal(calls.length,2,'a genuine copy of an already classified Message-ID reuses the result');
   assert.equal(calls[0].input[0].role,'developer');
+  assert.match(calls[0].input[0].content,/ausschließlich auf Deutsch/);
   assert.equal((await (await f.call('/api/mailbox/summary')).json()).actionRequired,2);
 });

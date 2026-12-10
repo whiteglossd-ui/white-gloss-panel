@@ -1,3 +1,4 @@
+import {chatInputRow} from './unified-chat-view.js';
 import {mountChatVoice,voiceButton} from './chat-voice.js';
 // Gemeinsame Chatansicht für die Kundenseite und das Panel.
 // Nachrichten werden als DOM-Knoten aufgebaut (kein innerHTML für Inhalte), Bilder vor dem
@@ -98,12 +99,8 @@ export function mountConversation(root,options){
       <div class="chat-pending" hidden></div>
       <p class="chat-preparing" role="status" hidden>Dateien werden vorbereitet …</p>
       <p class="chat-error" role="alert"></p>
-      <div class="chat-inputrow">
-        <label class="chat-attach" title="Foto, Video oder PDF anhängen">${svg(chatIcons.attach)}<span class="sr-only">Foto, Video oder PDF anhängen</span><input class="sr-only" type="file" multiple accept="image/*,video/mp4,video/quicktime,application/pdf"></label>
-        <span data-chat-emoji></span>${options.role==='owner'&&!options.readonly?voiceButton:''}
-        <textarea rows="1" maxlength="4000" placeholder="Nachricht schreiben" aria-label="Nachricht" enterkeyhint="send" autocomplete="off"></textarea>
-        <button type="submit" class="chat-send" aria-label="Senden">${svg(chatIcons.send)}</button>
-      </div>
+      ${chatInputRow({attach:`<label class="chat-attach" title="Foto, Video oder PDF anhängen">${svg(chatIcons.attach)}<span class="sr-only">Foto, Video oder PDF anhängen</span><input class="sr-only" type="file" multiple accept="image/*,video/mp4,video/quicktime,application/pdf"></label>`,field:`<textarea rows="1" maxlength="4000" placeholder="Nachricht schreiben…" aria-label="Nachricht" enterkeyhint="send" autocomplete="off"></textarea>`,voice:options.role==='owner'&&!options.readonly?voiceButton:'',send:`<button type="submit" class="chat-send" aria-label="Senden">${svg(chatIcons.send)}</button>`})}
+      <span data-chat-emoji></span>
     </form>
     <div class="chat-lightbox" role="dialog" aria-modal="true" aria-label="Bildansicht" hidden><button type="button" class="chat-lightbox-close" aria-label="Bildansicht schließen">${svg(chatIcons.close)}</button><img alt=""></div>
   </div>`;

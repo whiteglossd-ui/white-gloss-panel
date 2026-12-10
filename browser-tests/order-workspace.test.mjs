@@ -9,6 +9,7 @@ for(const colorScheme of ['dark','light'])for(const width of [320,390,768,1440])
     const order=await f.seedOrder({pending:{offer:{createdAt:new Date().toISOString(),content:{lines:[],totalCents:43625}}},workflow:{intake:{state:'skipped',reason:'Kunde nicht vor Ort',at:new Date().toISOString()}},source:{name:'Erika Muster',phone:'+49 170 0000000',email:'customer@example.invalid',address:'Teststraße 1',city:'Horb',vehicle:'Mercedes-Benz C-Klasse',plate:'FDS-WG 1',desiredDate:'2035-10-14',timeWindow:'Vormittags'}});
     const dialogs=[];page.on('dialog',async dialog=>{dialogs.push(dialog.message());await dialog.dismiss();});
     await page.goto(origin+'/#auftrag='+order.id);await page.locator('.order-tabs').waitFor();
+    assert.doesNotMatch(await page.locator('#content').innerText(),/\b\d{4}-\d{2}-\d{2}\b/);
     assert.equal(await page.locator('[role="tablist"]').count(),1);
     assert.equal(await page.locator('.order-tabs [role="tab"]').count(),5);
     assert.equal(await page.locator('.card:has(>.order-next) .primary:visible').count(),1);

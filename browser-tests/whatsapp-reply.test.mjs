@@ -10,7 +10,7 @@ import {portalNotice} from '../server/chat.mjs';
 
 const settings={phoneNumberId:'123456789012345',graphVersion:'v99.1',accessToken:'synthetic-browser-whatsapp-token',appSecret:'synthetic-browser-whatsapp-secret',verifyToken:'synthetic-browser-whatsapp-verify'};
 const sender='491700000000';
-const viewports=[{width:1280,height:850},{width:900,height:900},{width:390,height:844},{width:320,height:680}];
+const viewports=[{width:1440,height:900},{width:1280,height:850},{width:900,height:900},{width:390,height:844},{width:320,height:680}];
 
 async function signedWebhook(env,value){
   const raw=Buffer.from(JSON.stringify({object:'whatsapp_business_account',entry:[{id:'synthetic-browser-waba',changes:[{field:'messages',value:{messaging_product:'whatsapp',metadata:{phone_number_id:settings.phoneNumberId},...value}}]}]}));
@@ -95,7 +95,10 @@ async function assertReplyLayout(page,viewport){
     const input=await row.locator('textarea').boundingBox(),send=await row.locator('.chat-send').boundingBox();
     assert.ok(input.width>=48&&Math.abs(send.y+send.height/2-input.y-input.height/2)<4,'composer controls share one row');
     assert.equal(await page.locator('[data-wa-reply-count]').isVisible(),false);
-    assert.ok(await page.locator('.wa-compose-toolbar').getByRole('button',{name:'Emoji auswählen'}).isVisible());
+    const more=page.locator('.wa-head .wa-menu > summary');
+    await more.click();
+    assert.ok(await page.locator('.wa-menu').getByRole('button',{name:'Emoji auswählen'}).isVisible());
+    await more.click();
   }
   for(const selector of ['#whatsapp-reply-form textarea','[data-wa-reply-send]']){
     const element=page.locator(selector);
@@ -143,6 +146,13 @@ for(const viewport of viewports)test(`Panel chat and WhatsApp replies in Nachric
   await panelThread.click();await inbox.locator('.chat-msg.theirs',{hasText:'Frage aus dem Kundenpanel'}).waitFor();
   assert.equal(await inbox.locator('.chat-composer [data-ai-suggest]:visible').count(),1);
   if(await page.evaluate(()=>innerWidth>=1024))assert.equal(await inbox.getByRole('link',{name:'Zurück zu Nachrichten'}).count(),0);
+  async function checkComposer(){
+    const row=inbox.locator('.unified-inputrow:visible');
+    assert.ok(await row.evaluate(el=>{const parent=el.getBoundingClientRect();return [...el.children].filter(c=>c.getBoundingClientRect().width).every(c=>{const r=c.getBoundingClientRect();return r.left>=parent.left-1&&r.right<=parent.right+1&&r.bottom<=parent.bottom+1;});}));
+    const tools=inbox.locator('.unified-chat-tools:visible');
+    assert.ok(await tools.evaluate(el=>{const buttons=[...el.querySelectorAll('button,summary')].filter(e=>e.getBoundingClientRect().width);return buttons.length>0&&buttons.every(b=>b.textContent.trim()||b.getAttribute('aria-label'))&&Math.max(...buttons.map(b=>b.getBoundingClientRect().top))-Math.min(...buttons.map(b=>b.getBoundingClientRect().top))<=8;}));
+  }
+  await checkComposer();
   await inbox.locator('.chat-composer textarea').fill('Antwort im Kundenpanel');
   await inbox.getByRole('button',{name:'Senden',exact:true}).click();
   await inbox.locator('.chat-msg.mine .chat-delivery',{hasText:'Im Kundenbereich gespeichert'}).waitFor();
@@ -152,6 +162,7 @@ for(const viewport of viewports)test(`Panel chat and WhatsApp replies in Nachric
   await inbox.locator('.unified-inbox-item[href^="#whatsapp="]').waitFor({state:'attached'});
   const textarea=page.locator('#whatsapp-reply-form textarea'),sendButton=page.locator('[data-wa-reply-send]');
   await textarea.waitFor({state:'visible'});
+  await checkComposer();
   assert.equal(await textarea.getAttribute('maxlength'),'4096');assert.equal(await textarea.evaluate(element=>element.readOnly),false);
   assert.equal(await sendButton.getAttribute('type'),'button');
   assert.match(await page.locator('.wa-head').textContent(),/\+491700000000/);

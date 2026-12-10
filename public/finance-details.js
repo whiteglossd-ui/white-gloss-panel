@@ -20,8 +20,7 @@ export function bankDetail(entry,{proposal,docs}){
     ${entry.attachment?.status==='UNKNOWN'?'<button type="button" data-finance-inspect-attachment>Anhang in Qonto prüfen</button>':''}
     ${!known&&!isInternal(entry)&&!(entry.attachment_count>0)?`<button type="button" data-finance-no-receipt>${entry.receipt_decision==='RECEIPT_NOT_REQUIRED'?'Beleg wieder anfordern':'Ohne Beleg markieren'}</button>`:''}</div>
     <form class="fz-form" data-finance-bank-form><label>Kategorie<select name="category">${bankCategories[entry.side].map(k=>option(k,categoryLabels[k],c?.category)).join('')}</select></label>
-    <label>Beleg<select name="documentId">${option('','Kein Beleg',c?.documentId)}${known&&!doc?option(c.documentId,'Verknüpfter Beleg',c.documentId):''}
-    ${docs.map(d=>option(d.id,d.filename,c?.documentId)).join('')}</select></label>
+    <div><input type="hidden" name="documentId" value="${esc(c?.documentId)}"><button type="button" data-pick-receipt>${known?'Verknüpften Beleg ändern':'Beleg auswählen'}</button></div>
     <label>Notiz<textarea name="note" rows="2" maxlength="800">${esc(c?.note)}</textarea></label><button type="submit" class="primary">Zuordnung speichern</button></form>`};
 }
 export function receiptDetail(doc,{supplier,edit}){

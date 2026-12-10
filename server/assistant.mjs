@@ -76,7 +76,7 @@ async function geminiGenerate(config,payload,timeoutMs){
   const system=(payload.input??[]).filter(message=>['developer','system'].includes(message.role));
   const messages=(payload.input??[]).filter(message=>!['developer','system'].includes(message.role));
   const contents=await Promise.all(messages.map(async message=>({role:message.role==='assistant'?'model':'user',parts:await geminiParts({input:[message]})})));
-  const instruction=system.length?{systemInstruction:{parts:await geminiParts({input:system})}}:{};
+  const instruction={systemInstruction:{parts:[...await geminiParts({input:system}),{text:'Antworte ausschließlich auf Deutsch. Behalte technische Schemawerte, Eigennamen und wörtliche Belege unverändert.'}]}};
 
   const result=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(config.model)+':generateContent',{
     method:'POST',redirect:'error',signal:AbortSignal.timeout(timeoutMs),headers:{'Content-Type':'application/json','x-goog-api-key':config.apiKey},

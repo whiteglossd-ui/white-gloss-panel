@@ -148,7 +148,7 @@ test('a refresh overtaken by a conversation switch cannot patch or acknowledge t
   await f.select('two');
   const textarea=f.$('#whatsapp-reply-form textarea');
   f.type('Für den zweiten Chat');release();await f.settle();
-  assert.equal(f.$('.whatsapp-thread-head h2').textContent,'Kunde 1');
+  assert.equal(f.$('.whatsapp-thread-head [data-head-name]').textContent,'Kunde 1');
   assert.equal(f.$('#whatsapp-reply-form textarea'),textarea);
   assert.equal(textarea.value,'Für den zweiten Chat');assert.equal(displayed.includes('delayed'),false);assert.equal(f.sends().length,0);
 });

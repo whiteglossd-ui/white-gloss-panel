@@ -10,7 +10,7 @@ const pages = [
   {name: 'kunde', path: '/kunde', area: 'customer', identity: customer},
   {name: 'kanzlei', path: '/kanzlei', area: 'advisor'}
 ];
-const background = {dark: 'rgb(5, 6, 10)', light: 'rgb(242, 243, 245)'};
+const background = {dark: 'rgb(9, 10, 14)', light: 'rgb(242, 243, 245)'};
 
 const viewports = [{width: 390, height: 844}, {width: 1366, height: 800}];
 
@@ -66,8 +66,8 @@ for (const scheme of ['dark', 'light']) for (const viewport of viewports) for (c
       assert.match(dashboard.headingFont, /^['"]?WG Display['"]?,/);
       assert.ok(typography.loaded.includes('WG Display'), 'the local display face loads for the dashboard heading');
       assert.deepEqual([dashboard.cardRadius, dashboard.buttonRadius], ['14px', '14px']);
-      assert.equal(dashboard.buttonInk, 'rgb(11, 11, 13)');
-      assert.equal(dashboard.fill,'rgb(244, 244, 246)');assert.equal(dashboard.image,'none');
+      assert.equal(dashboard.buttonInk, 'rgb(11, 13, 18)');
+      assert.equal(dashboard.fill,'rgb(244, 245, 247)');assert.equal(dashboard.image,'none');
       assert.ok(dashboard.contrast>=4.5,'the matte primary action remains readable');
     }
     await f.screenshot(`design-${spec.name}-${scheme}-${viewport.width}`);

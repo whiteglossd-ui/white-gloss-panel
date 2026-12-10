@@ -482,7 +482,7 @@ async function threadList(env,synthetic){
       (SELECT COUNT(*) FROM chat_messages m WHERE m.thread_id=t.id AND m.sender='customer' AND m.id>t.owner_read_id) AS unread,
       EXISTS(SELECT 1 FROM communication_done d WHERE d.channel='chat' AND d.synthetic=o.synthetic AND d.conversation=t.id
         AND d.last_inbound>=COALESCE((SELECT MAX(id) FROM chat_messages WHERE thread_id=t.id AND sender='customer'),0)) done,
-      (SELECT json_object('id',m.id,'sender',m.sender,'text',substr(m.body,1,160),'at',m.created_at,'files',(SELECT COUNT(*) FROM chat_attachments c WHERE c.message_id=m.id AND c.thread_id=t.id)) FROM chat_messages m WHERE m.thread_id=t.id ORDER BY m.id DESC LIMIT 1) AS last
+      (SELECT json_object('id',m.id,'sender',m.sender,'text',substr(m.body,1,160),'at',m.created_at,'mime',(SELECT a.mime FROM chat_attachments c JOIN assets a ON a.id=c.asset_id WHERE c.message_id=m.id AND c.thread_id=t.id ORDER BY c.created_at,c.asset_id LIMIT 1),'files',(SELECT COUNT(*) FROM chat_attachments c WHERE c.message_id=m.id AND c.thread_id=t.id)) FROM chat_messages m WHERE m.thread_id=t.id ORDER BY m.id DESC LIMIT 1) AS last
     FROM chat_threads t JOIN orders o ON o.id=t.order_id WHERE o.synthetic=? AND json_extract(o.data,'$.trash.deletedAt') IS NULL ORDER BY t.last_at DESC LIMIT 500`).bind(iso(Date.now()),synthetic?1:0).all()).results;
   return rows.map(row=>{const data=JSON.parse(row.data);return {id:row.id,...orderSummary({...data,id:row.order_id,wg:row.wg}),closed:Boolean(row.closed),done:Boolean(row.done),linked:Boolean(row.linked),lastAt:row.last_at,unread:Number(row.unread),last:row.last?JSON.parse(row.last):null};});
 }

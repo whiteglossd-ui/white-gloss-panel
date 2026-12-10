@@ -14,7 +14,7 @@ export function overviewView({data,reviewCount,missing,late,known}){
     const label=monthLabel(d.month),value=`${label} · Einnahmen ${formatMoney(d.income)} · Ausgaben ${formatMoney(d.expenses)}`;
     return `<button type="button" class="fz-trend-month" data-finance-trend="${esc(value)}" title="${esc(value)}" aria-label="${esc(value)}"><meter value="${d.income}" max="${total}" aria-label="Einnahmen"></meter><meter value="${d.expenses}" max="${total}" aria-label="Ausgaben"></meter><span>${esc(label)}</span></button>`;
   }).join('')}</div><output class="fz-trend-value" aria-live="polite"></output>`:'';
-  const actions=[[reviewCount,'Belege zu klären','finance-receipts'],[missing,'Umsätze ohne Beleg','finance-bank'],[late,'überfällige Rechnungen','finance-invoices']];
+  const actions=[[reviewCount,reviewCount===1?'Beleg zu klären':'Belege zu klären','finance-receipts'],[missing,'Umsätze ohne Beleg','finance-bank'],[late,'überfällige Rechnungen','finance-invoices']];
   return `<section class="fz-card fz-liquidity"><div class="fz-eyebrow">Liquidität · ${esc(data?.month??'Aktueller Monat')}</div><h2>Qonto-Kontostand</h2><p class="fz-balance fz-amount">${formatMoney(data?.balance)}</p>
     <dl class="fz-kpis"><div><dt>Einnahmen</dt><dd data-tone="good">${amount(data?.income)}</dd></div><div><dt>Ausgaben</dt><dd>${amount(data?.expenses)}</dd></div><div><dt>Ergebnis</dt><dd data-tone="${net>0?'good':net<0?'danger':'neutral'}">${amount(net)}</dd></div></dl>${trend}</section>
   <section class="fz-card"><h2>Beleg-Autopilot</h2><p>${Number(data?.autoLinked??0)} Belege diesen Monat automatisch verknüpft und an Qonto übergeben.</p>

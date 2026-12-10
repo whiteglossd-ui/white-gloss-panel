@@ -7,6 +7,13 @@ export function miraPageContext(doc,orderId){
   const [entityType,entityId]=selected?['customer',selected]:mail?['email',mail]:wa?['whatsapp',wa]:orderId?['order',orderId]:receipt?['receipt',receipt]:['calendar','kalender'].includes(route)?['calendar','']:['page',target];
   return {route:route.slice(0,64)||'overview',entityType,entityId:entityId.slice(0,80)};
 }
+export function miraContextLabel({route,entityType}){
+  if(entityType==='email'||/^(mail|postfach)/.test(route))return 'E-Mail';
+  if(route.startsWith('finance')||entityType==='receipt')return 'Finanzen';
+  if(route.startsWith('settings'))return 'Einstellungen';
+  return ({order:'Auftrag',customer:'Kundenakte',calendar:'Kalender',whatsapp:'WhatsApp'})[entityType]||
+    ({orders:'Aufträge',customers:'Kunden',documents:'Cloud',inbox:'Nachrichten',chat:'Kundenchat',website:'Website',services:'Dienstleistungen',system:'System'})[route]||'Übersicht';
+}
 export function miraChips({route,entityType}){
   if(entityType==='order')return ['Angebot & Termin vorschlagen','Kunden-Update entwerfen','Rechnung vorbereiten'];
   if(['email','whatsapp'].includes(entityType)||/mail|nachricht|whatsapp|inbox/i.test(route))return ['Daten in Auftrag übernehmen','Antwort im Firmenstil','Termin prüfen'];
