@@ -45,6 +45,10 @@ const SIGN_LABEL={offer:'Ergänztes Angebot prüfen und unterschreiben',intake:'
 export async function portalSchema(env){
   await env.DB.batch([
     "CREATE TABLE IF NOT EXISTS portal_requests(id TEXT PRIMARY KEY,order_id TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('extras','termin')),data TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'offen' CHECK(status IN ('offen','übernommen','erledigt','abgelehnt')),created_at TEXT NOT NULL,decided_at TEXT)",
+    'CREATE TABLE IF NOT EXISTS portal_rsvps(order_id TEXT NOT NULL,snapshot TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(order_id,snapshot))',
+    'CREATE TABLE IF NOT EXISTS portal_links(hash TEXT PRIMARY KEY,order_id TEXT NOT NULL,email TEXT NOT NULL,expires INTEGER NOT NULL,opened INTEGER)',
+    'CREATE INDEX IF NOT EXISTS portal_links_order ON portal_links(order_id,opened)',
+    'CREATE TABLE IF NOT EXISTS portal_feedback(order_id TEXT PRIMARY KEY,task_id TEXT UNIQUE NOT NULL,stars INTEGER NOT NULL CHECK(stars BETWEEN 1 AND 3),at TEXT NOT NULL)',
     'CREATE INDEX IF NOT EXISTS portal_requests_order ON portal_requests(order_id,created_at)',
     "CREATE TRIGGER IF NOT EXISTS no_portal_request_delete BEFORE DELETE ON portal_requests BEGIN SELECT RAISE(ABORT,'Kundenwünsche werden nicht gelöscht'); END",
     "CREATE TABLE IF NOT EXISTS portal_change_requests(id TEXT PRIMARY KEY,order_id TEXT NOT NULL,data TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'offen' CHECK(status IN ('offen','erledigt','abgelehnt')),created_at TEXT NOT NULL,decided_at TEXT)",
@@ -81,6 +85,14 @@ export function availableExtras(o,requested=new Set(),prices=null){
   if(!EXTRA_STATES.includes(o.status))return [];
   const klass=classOf(o),pack=packageOf(o),booked=bookedExtras(o),factor=klass?.factorPercent??100;for(const id of requested)booked.add(id);
   return extras.filter(e=>e.requestable&&!booked.has(e.id)&&!extraIncluded(pack,e.id)).map(e=>({id:e.id,name:e.name,hint:e.hint,group:e.group,inspect:e.inspect===true,priceCents:Math.round(catalogPrice(e,prices)*factor/100),classKnown:Boolean(klass)}));
+}
+async function tenantExtras(env,o,requests,config){
+  const requested=requestedExtras(requests),prefs=config.miraSkills??{};
+  if((prefs.profile??'automotive')==='automotive'&&!prefs.options?.length)return availableExtras(o,requested,(await readServicePrices(env)).prices);
+  if(!EXTRA_STATES.includes(o.status))return [];
+  const booked=bookedExtras(o);
+  return (prefs.options??[]).filter(opt=>(!opt.service||opt.service===(o.source.bookingServiceId??o.source.packageId))&&!requested.has(opt.id)&&!booked.has(opt.id))
+    .map(opt=>({id:opt.id,name:opt.title,hint:'',group:'Zusatzleistungen',inspect:false,priceCents:opt.amountCents,classKnown:true}));
 }
 function requestedExtras(requests){return new Set(requests.filter(r=>r.kind==='extras'&&['offen','übernommen'].includes(r.status)).flatMap(r=>(r.extras??[]).map(e=>e.id)));}
 async function requestsOf(env,orderId){
@@ -146,13 +158,14 @@ async function portalOrder(env,o,config,preview){
     confirmed:Boolean(o.appointment.confirmation)||!CONFIRMABLE.includes(o.status),confirmedAt:o.appointment.confirmation?.at??null,confirmedHow:o.appointment.confirmation?.mode??null,
     // Der Kunde unterschreibt genau diesen Stand; der Server prüft den Hash beim Absenden.
     snapshotHash:digest(JSON.stringify(appointmentSnapshot(o))),canConfirm:!openOffer&&!o.appointment.confirmation&&CONFIRMABLE.includes(o.status)}:null;
+  if(a)a.attending=Boolean(await env.DB.prepare('SELECT 1 FROM portal_rsvps WHERE order_id=? AND snapshot=?').bind(o.id,a.snapshotHash).first());
   const done=['Erledigt','Bezahlt'].includes(o.status),rundum=rundumInquiry(o.source);
   return {
     id:o.id,wg:o.wg,status:o.status,statusText:o.status==='Angenommen'&&o.appointment&&!o.appointment.confirmation?'Ihr Termin ist vorgeschlagen. Bitte bestätigen Sie ihn mit Ihrer Unterschrift.':o.status==='Preise prüfen'&&rundum.requestKind?'Ihre Rundum-Service-Anfrage ist eingegangen. Nach Begutachtung und Abstimmung mit unseren Partnerbetrieben erhalten Sie ein individuelles Angebot.':STATUS_TEXT[o.status]??o.status,step:STEP_OF[o.status]??null,steps:STEPS,closed:CLOSED.includes(o.status),restricted:false,canReschedule:Boolean(a)&&RESCHEDULE.includes(o.status),
     createdAt:o.createdAt??null,vehicle:o.source?.vehicle??'',plate:o.source?.plate??'',package:o.source?.requestKind==='rundum-service'?'Rundum-Service':packages.find(p=>p.id===packageOf(o))?.name??o.source?.package??'',vehicleClass:classOf(o)?.label??o.source?.vehicleClass??'',
     desiredDate:o.source?.desiredDate??'',delivery:o.source?.delivery??'',appointment:a,offer:offerView(o),todo,documents,invoice,supplementaryInvoices,billing,handover,
     inquiry:{...rundum,name:o.source?.name??'',phone:o.source?.phone??'',vehicle:o.source?.vehicle??'',plate:o.source?.plate??'',vehicleClass:classOf(o)?.label??o.source?.vehicleClass??'',package:o.source?.requestKind==='rundum-service'?'Rundum-Service':packages.find(p=>p.id===packageOf(o))?.name??o.source?.package??'',desiredDate:o.source?.desiredDate??'',timeWindow:o.source?.timeWindow??'',delivery:o.source?.delivery??'',address:[o.source?.address,o.source?.city].filter(Boolean).join(', '),note:o.source?.note??''},
-    ...await (async()=>{const requests=await requestsOf(env,o.id);return {extras:availableExtras(o,requestedExtras(requests),(await readServicePrices(env)).prices),requests};})(),
+    ...await (async()=>{const requests=await requestsOf(env,o.id);return {extras:await tenantExtras(env,o,requests,config),requests};})(),
     review:done&&/^https:\/\//.test(config.reviewUrl??'')?config.reviewUrl:null
   };
 }
@@ -186,7 +199,13 @@ export async function handlePortal(env,request,identity,isOwner){
   const o=await owned(env,email,rest[1],isOwner),op=rest.slice(2).join('/');
   if(request.method==='GET'){
     assertRecordOperation(o,'customer-document');
-    if(op==='chat-summary')return json(await orderChatSummary(env,o,'customer'));
+    if(op==='folgetermin')return json({name:o.source.name,email:o.source.email,phone:o.source.phone,object:o.source.vehicle,address:o.source.address});
+    if(op==='termin.ics'){
+      need(o.appointment&&!CLOSED.includes(o.status),'Kein aktueller Termin vorhanden.',404);
+      const {appointmentCalendar}=await import('../src/calendar.mjs');
+      return new Response(appointmentCalendar(o,(await customerBrand(env)).name),{headers:{...headers,'Content-Type':'text/calendar; charset=utf-8','Content-Disposition':'attachment; filename="termin.ics"'}});
+    }
+    if(op==='chat-summary')return json({...await orderChatSummary(env,o,'customer'),orderStatus:o.status,orderStep:STEP_OF[o.status]??null,orderStatusText:STATUS_TEXT[o.status]??o.status});
     if(op==='pdf/offer'){
       need(o.offer&&(o.acceptance||o.status==='Angebot offen'&&await validLink(env,'offer_tokens',o.offerToken,o.id)),'Angebot nicht freigegeben.',404);
       const {offerDownload}=await import('./acceptance-document.mjs');return offerDownload(o,await customerBrand(env));
@@ -255,8 +274,27 @@ export async function handlePortal(env,request,identity,isOwner){
     await portalNotice(env,o.id,(kind==='intake'?'Abholung':'Rückgabe')+' unterschrieben: '+(plan.mode==='contactless'?'Kontaktlos – Einzelheiten ausschließlich im geschützten Auftrag':'Persönliche Übergabe'),now).catch(()=>null);
     return json({ok:true,message:'Vielen Dank! Ihre Übergabeangaben sind unterschrieben gespeichert.'});
   }
+  if(op==='teilnahme'){
+    const snapshot=digest(JSON.stringify(appointmentSnapshot(o)));
+    need(o.status==='Termin verbindlich'&&o.appointment&&input.snapshotHash===snapshot,'Termin wurde geändert. Bitte neu laden.',409);
+    await env.DB.prepare('INSERT OR IGNORE INTO portal_rsvps SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM orders WHERE id=? AND version=?)').bind(o.id,snapshot,new Date(now).toISOString(),o.id,o.version).run();
+    need(await env.DB.prepare('SELECT 1 FROM portal_rsvps WHERE order_id=? AND snapshot=?').bind(o.id,snapshot).first(),'Termin wurde inzwischen geändert.',409);
+    return json({ok:true,message:'Danke, Ihre Teilnahme ist bestätigt.'});
+  }
+  if(op==='feedback'){
+    need(['Erledigt','Bezahlt'].includes(o.status),'Feedback ist nach Abschluss möglich.',409);
+    const note=text(input.note,2000),stars=input.stars;
+    need(Number.isInteger(stars)&&stars>=1&&stars<=3&&note,'Bitte Bewertung und Rückmeldung angeben.');
+    const at=new Date(now).toISOString(),taskId=randomUUID();
+    await env.DB.batch([
+      env.DB.prepare('INSERT OR IGNORE INTO portal_feedback(order_id,task_id,stars,at) VALUES(?,?,?,?)').bind(o.id,taskId,stars,at),
+      env.DB.prepare(`INSERT INTO mail_tasks(id,synthetic,title,body,important,order_id,created_at,updated_at)
+        SELECT task_id,?,?,?,?,order_id,at,at FROM portal_feedback WHERE order_id=? AND task_id=?`).bind(Number(o.synthetic),'Kundenfeedback · '+o.wg,note,1,o.id,taskId)
+    ]);
+    return json({ok:true,message:'Vielen Dank. Ihre Rückmeldung liegt dem Betrieb vor.'});
+  }
   if(op==='extras'){
-    const offered=new Map(availableExtras(o,requestedExtras(await requestsOf(env,o.id)),(await readServicePrices(env)).prices).map(e=>[e.id,e]));
+    const offered=new Map((await tenantExtras(env,o,await requestsOf(env,o.id),await settings(env))).map(e=>[e.id,e]));
     const ids=[...new Set(Array.isArray(input.extraIds)?input.extraIds:[])];
     need(ids.length>0&&ids.length<=10&&ids.every(id=>offered.has(id)),'Bitte mindestens eine verfügbare Zusatzleistung auswählen.');
     const note=text(input.note,500),chosen=ids.map(id=>offered.get(id)),id=randomUUID(),at=new Date(now).toISOString();
@@ -312,6 +350,11 @@ export async function handlePortal(env,request,identity,isOwner){
 export async function handlePortalAdmin(env,request,isOwner){
   const url=new URL(request.url);if(!url.pathname.startsWith('/api/portal-admin/'))return null;
   need(isOwner,'Nur für den Betreiber.',403);
+  if(request.method==='POST'&&url.pathname==='/api/portal-admin/link'){
+    const input=await readJSON(request);need(UUID.test(input.orderId??''),'Ungültiger Auftrag.');
+    const {issuePortalLink}=await import('./portal-access.mjs');
+    return json(await issuePortalLink(env,await getOrder(env,input.orderId)));
+  }
   if(request.method==='GET'&&url.pathname==='/api/portal-admin/requests'){
     const order=url.searchParams.get('order'),condition=order?'r.order_id=?':"r.status='offen' AND json_extract(o.data,'$.trash.deletedAt') IS NULL",params=order?[order]:[];
     const regular=(await env.DB.prepare(`SELECT r.*,o.wg,o.data AS order_data FROM portal_requests r JOIN orders o ON o.id=r.order_id WHERE ${condition} ORDER BY r.created_at DESC LIMIT 100`).bind(...params).all()).results;

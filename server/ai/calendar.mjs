@@ -1,3 +1,5 @@
+import {hash} from '../qonto.mjs';
+import {randomUUID} from 'node:crypto';
 import {busyIntervals} from '../mira/skills/calendar-busy.mjs';
 import {berlin,berlinISO,need,transition,CLOSED_STATES} from '../../src/domain.mjs';
 import {getOrder,saveOrder,settings} from '../../src/worker.mjs';
@@ -39,6 +41,9 @@ export async function previewMiraCalendar(env,command,id,synthetic){
 export async function applyMiraCalendar(env,input,synthetic){
   const order=await getOrder(env,input.orderId);
   need(order.synthetic===synthetic,'Auftrag ist in diesem Bereich nicht verfügbar.',404);
+  const actionId=input.requestId??randomUUID();
+  const prior=await env.DB.prepare('SELECT * FROM mira_action_log WHERE id=?').bind(actionId).first();
+  if(prior){need(prior.tool==='calendar.appointment.save'&&prior.order_id===order.id&&prior.after_hash===hash(input),'Aktionskennung bereits verwendet.',409);return {ok:true,actionId,alreadyApplied:true};}
   need(order.version===input.version,'Der Termin wurde seit der Mira-Vorschau geändert.',409);
   const updated=proposal(order,input);
   await check(env,updated);
@@ -46,7 +51,20 @@ export async function applyMiraCalendar(env,input,synthetic){
     SELECT ?,?,? WHERE changes()=1 ON CONFLICT(order_id) DO UPDATE SET start=excluded.start,end=excluded.end`)
     .bind(order.id,updated.appointment.start,updated.appointment.end);
   try{
-    await saveOrder(env,updated,order.version,'Mira-Termin nach Freigabe','owner',[extra]);
+    await saveOrder(env,updated,order.version,'Mira-Termin nach Freigabe','owner',[env.DB.prepare(`INSERT INTO mira_action_log SELECT ?,'calendar.appointment.save',?,?,?,?,?,?,NULL WHERE changes()=1`).bind(actionId,order.id,Number(synthetic),order.version+1,JSON.stringify({appointment:order.appointment??null,handover:order.handover??null,status:order.status}),hash(input),new Date().toISOString()),extra]);
   }catch(error){if(String(error.message).includes('Terminüberschneidung'))need(false,'Dieser Zeitraum wurde inzwischen belegt.',409);throw error;}
-  return {ok:true,orderId:order.id,reply:'Termin im Panel gespeichert. Es wurde keine Nachricht versendet.'};
+  return {ok:true,actionId,orderId:order.id,reply:'Termin im Panel gespeichert. Es wurde keine Nachricht versendet.'};
+}
+
+export async function undoMiraCalendar(env,entry,synthetic){
+  const order=await getOrder(env,entry.order_id);
+  need(order.synthetic===synthetic&&!recordOperationIssue(order,'appointment'),'Auftrag nicht verfügbar.',404);
+  if(entry.undone_at)return {ok:true,alreadyUndone:true};
+  need(order.version===entry.resulting_version,'Termin wurde inzwischen geändert.',409);
+  const old=JSON.parse(entry.before_state),next={...order,...old};
+  if(next.appointment)await check(env,next);
+  const mark=env.DB.prepare('UPDATE mira_action_log SET undone_at=? WHERE id=? AND undone_at IS NULL AND changes()=1').bind(new Date().toISOString(),entry.id);
+  const slot=old.appointment?env.DB.prepare('UPDATE appointments SET start=?,end=? WHERE order_id=? AND changes()=1').bind(old.appointment.start,old.appointment.end,order.id):env.DB.prepare('DELETE FROM appointments WHERE order_id=? AND changes()=1').bind(order.id);
+  await saveOrder(env,next,order.version,'Mira: Terminänderung rückgängig','owner',[mark,slot]);
+  return {ok:true,orderId:order.id};
 }

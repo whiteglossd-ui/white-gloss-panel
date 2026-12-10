@@ -68,7 +68,8 @@ export async function undoMiraAction(env,id,synthetic,session=null){
 
   const entry=await env.DB.prepare('SELECT * FROM mira_object_actions WHERE id=? AND synthetic=?').bind(id,Number(synthetic)).first();
   if(!entry){
-    const orderEntry=await env.DB.prepare("SELECT * FROM mira_action_log WHERE id=? AND synthetic=? AND tool IN ('order.setStatus','workshop.protocol.update','invoice.followup.prepare','order.offer.draft')").bind(id,Number(synthetic)).first();
+    const orderEntry=await env.DB.prepare("SELECT * FROM mira_action_log WHERE id=? AND synthetic=? AND tool IN ('calendar.appointment.save','order.setStatus','workshop.protocol.update','invoice.followup.prepare','order.offer.draft')").bind(id,Number(synthetic)).first();
+    if(orderEntry?.tool==='calendar.appointment.save')return (await import('./calendar.mjs')).undoMiraCalendar(env,orderEntry,synthetic);
     if(orderEntry?.tool==='order.offer.draft')return (await import('./business-writes.mjs')).undoMiraOfferDraft(env,orderEntry,synthetic);
     if(orderEntry?.tool==='invoice.followup.prepare')return (await import('./invoice-followups.mjs')).undoMiraFollowup(env,orderEntry,synthetic);
     if(orderEntry?.tool==='workshop.protocol.update')return (await import('./workshop-update.mjs')).undoMiraWorkshopUpdate(env,orderEntry,synthetic);

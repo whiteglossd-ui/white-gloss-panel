@@ -347,6 +347,13 @@ export async function handleKiAssistent(env,request,isOwner){
   need(isOwner,'Nur für den Betreiber vorgesehen.',403);
   const synthetic=url.searchParams.get('test')==='true';
   if(request.method==='GET'&&path===ROOT)return response(await kiAssistentStatus(env));
+  if(path===ROOT+'/proposals'){
+    const {listProposals,decideProposal}=await import('./mira/skills/proactive.mjs');
+    if(request.method==='GET')return response({items:await listProposals(env,synthetic,{thread:url.searchParams.get('thread')??''})});
+    need(request.method==='POST','Methode nicht erlaubt.',405);
+    const input=await bodyJSON(request);
+    return response(await decideProposal(env,synthetic,{id:input.id,body:input.body,discard:input.discard===true}));
+  }
   if(path===ROOT+'/skills'||path===ROOT+'/skills/preferences'||path===ROOT+'/skills/run'){
     const {skills,preferences,savePreferences,runSteps}=await import('./mira/skills/index.mjs');
     if(request.method==='GET'&&path===ROOT+'/skills'){

@@ -3,7 +3,7 @@ import {group,string,day,integer} from './shared.mjs';
 import {berlinISO,need} from '../../../src/domain.mjs';
 import {packages,extras,catalogPrice,catalogQuote} from '../../../src/catalog.mjs';
 import {invoiceTaxBreakdown} from '../../../src/order-billing.mjs';
-import {readServicePrices} from '../../../src/worker.mjs';
+import {readServicePrices,settings} from '../../../src/worker.mjs';
 const skill=group('sales_leads');
 export const sales=[
   skill('search_customers_and_orders','read',{query:string(120)},async(env,{query},scope)=>{
@@ -28,6 +28,14 @@ export const sales=[
     const start=berlinISO(input.day+'T08:00'),end=berlinISO(input.day+'T18:00');
     need(new Date(start).toISOString().slice(0,10)===input.day,'Kalendertag ungültig.');
     const busy=await busyIntervals(env,synthetic,start,end);
+    if(!synthetic){
+      const config=await settings(env);
+      if(config.calendarOAuth){
+        need(config.calendarVerified&&config.calendarReadApproved&&config.calendarId,'Kalenderzugriff prüfen.',503);
+        const result=await env.operations.validateAppointment(env,{appointment:{start,end}},{preview:true,intervals:busy});
+        need(result==='clear','Kalender muss erneut verbunden werden.',503);
+      }
+    }
     const slots=[];
     for(let time=Math.max(Date.parse(start),Math.ceil(Date.now()/1800000)*1800000);time+input.duration*60000<=Date.parse(end);time+=1800000){
       const until=time+input.duration*60000;

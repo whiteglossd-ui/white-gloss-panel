@@ -55,6 +55,8 @@ function render(preserveChat=false){
   disposeChatSummary();
   if(!preservedBox){chatGeneration++;chatOpening=null;chat?.destroy();chat=null;}
   const o=data.orders.find(x=>x.id===selectedId);
+  document.title=data.company.name+' · Kundenportal';
+  if(/^#[a-f0-9]{6}$/i.test(data.company.color??''))document.documentElement.style.setProperty('--gold',data.company.color);
   const first=(data.customer.name||businessData.accounts[0]?.name||'').split(/\s+/)[0];
   app.innerHTML=`<div class="portal">
   <header class="portal-top"><a class="portal-brand" href="/kunde">${data.company.logo?`<img class="portal-brand-logo" src="${esc(data.company.logo)}" alt="">`:''}<span><strong>${esc(data.company.name)}</strong><small>Mein Kundenportal</small></span></a><button class="portal-logout" data-act="logout"${data.preview?' disabled':''}>Abmelden</button></header>
@@ -93,7 +95,7 @@ const tel=phone=>String(phone??'').replace(/[^\d+]/g,'').replace(/^0/,'+49');
 
 // Auftrag wie im Admin-Panel: Status und Kontakt oben, darunter vier klar getrennte Bereiche als Tabs.
 // Alle Bereiche bleiben im DOM (nur ausgeblendet), damit Chat, Unterschriften und Formulare beim Wechsel erhalten bleiben.
-const PORTAL_TABS=[{id:'termin',label:'Status & Termin'},{id:'fahrzeug',label:'Protokolle & Fotos'},{id:'dokumente',label:'Rechnung & Zahlung'},{id:'profil',label:'Direkt-Nachricht'}];
+const PORTAL_TABS=[{id:'termin',label:'Übersicht'},{id:'dokumente',label:'Dokumente & Fotos'},{id:'profil',label:'Nachrichten'}];
 function tabHint(o,id){
   const a=o.appointment,inv=o.invoice;
   if(id==='termin')return a?(a.confirmed?'Bestätigt · '+day(a.start):a.canConfirm?'Bitte bestätigen':'Vorgeschlagen'):o.closed?'Abgeschlossen':'Wird abgestimmt';
@@ -111,9 +113,8 @@ function locationCard(o){
 function orderView(o){
   if(o.restricted)return `${hero(o)}<div class="portal-grid"><div class="portal-col">${todo(o)}<div class="portal-section">${appointment(o)}${handover(o)}${services(o)}${extrasView(o)}</div></div><div class="portal-col">${orderGalleryHTML()}${invoice(o)}${review(o)}</div></div>`;
   const panels={
-    termin:`${appointment(o)}${extrasView(o)}`||emptyPanel('Termin',o.closed?'Für diesen Auftrag ist kein Termin mehr offen.':'Den genauen Termin stimmen wir mit Ihnen ab und tragen ihn hier ein.'),
-    dokumente:`${services(o)}${invoice(o)}${documents(o)}${review(o)}`,
-    fahrzeug:`${handover(o)}${orderGalleryHTML()}`,
+    termin:`${appointment(o)}${extrasView(o)}${review(o)}`||emptyPanel('Termin',o.closed?'Für diesen Auftrag ist kein Termin mehr offen.':'Den genauen Termin stimmen wir mit Ihnen ab und tragen ihn hier ein.'),
+    dokumente:`${services(o)}${invoice(o)}${documents(o)}${handover(o)}${orderGalleryHTML()}`,
     profil:`${messages(o)}${inquiry(o)}${locationCard(o)}`
   };
   if(!PORTAL_TABS.some(t=>t.id===portalTab))portalTab='termin';
@@ -150,24 +151,25 @@ function inquiry(o){
   if(o.restricted||!o.inquiry)return '';
   const values=[...(o.inquiry.requestKind==='rundum-service'?[['Anfrageart','Rundum-Service · unverbindlich'],['Gewünschte Leistungen',(o.inquiry.requestedServices??[]).join(' · ')],[data.company.terms.pickup,o.inquiry.pickupRequested?'Gewünscht · Kosten vorab abstimmen':'Nicht gewünscht']]:[]),['Name',o.inquiry.name],['E-Mail',data.customer.email],['Telefon',o.inquiry.phone],[data.company.terms.object,[o.inquiry.vehicleMake,o.inquiry.vehicleModel].filter(Boolean).join(' ')||o.inquiry.vehicle],['Kennzeichen',o.inquiry.plate],['Kategorie',o.inquiry.vehicleClass],['Gewünschtes Paket',o.inquiry.package],['Wunschtermin',o.inquiry.desiredDate?day(o.inquiry.desiredDate)+' · unverbindlicher Wunsch':''],['Zeitfenster',o.inquiry.timeWindow],['Übergabe',o.inquiry.delivery],['Adresse',o.inquiry.address],['Ihre Anmerkung',o.inquiry.note]].filter(([,value])=>value);
   const requests=o.requests.filter(r=>r.kind==='details');
-  return `<section class="portal-card portal-inquiry" id="angaben-${esc(o.id)}"><h2>Ihre Anfrage und Angaben</h2><p>Bitte prüfen Sie Ihre Angaben. Weitere Wünsche, Besonderheiten oder Korrekturen können Sie unten ergänzen.</p>${o.inquiry.requestKind==='rundum-service'?'<p class="hint">Individuelles Angebot nach Begutachtung und Abstimmung mit unseren Partnerbetrieben. Erst nach Ihrer Freigabe werden die vereinbarten Arbeiten ausgeführt. Ein Wunschtermin ist noch kein bestätigter Termin.</p>':''}<dl class="portal-facts">${values.map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${requests.length?`<ul class="portal-requests">${requests.map(r=>`<li><span><strong>Ergänzung / Änderungswunsch</strong><small>${esc(r.wish)}</small></span><span class="portal-state">${esc(REQUEST_STATUS[r.status]??r.status)}</span></li>`).join('')}</ul>`:''}<details class="portal-more"><summary>Anfrage ergänzen oder Angaben korrigieren</summary><form data-form="angaben"><label>Ihre Ergänzung oder Korrektur<textarea name="wish" rows="4" maxlength="1000" required placeholder="z. B. eine weitere Leistung, besondere Verschmutzung, ein Lackschaden oder korrigierte Fahrzeugdaten"></textarea></label><button class="primary" type="submit"${data.preview?' disabled':''}>Ergänzung senden</button><p class="hint">Zusätzliche Wünsche sind unverbindlich. Leistungen, Preise und Termine ändern sich erst nach Abstimmung und Ihrer Freigabe. Ein unterschriebenes Angebot wird dadurch nicht automatisch geändert.</p><p class="error" role="alert"></p></form></details></section>`;
+  return `<section class="portal-card portal-inquiry" id="angaben-${esc(o.id)}"><h2>Ihre Anfrage und Angaben</h2><p>Bitte prüfen Sie Ihre Angaben. Weitere Wünsche, Besonderheiten oder Korrekturen können Sie unten ergänzen.</p>${o.inquiry.requestKind==='rundum-service'?'<p class="hint">Individuelles Angebot nach Begutachtung und Abstimmung mit unseren Partnerbetrieben. Erst nach Ihrer Freigabe werden die vereinbarten Arbeiten ausgeführt. Ein Wunschtermin ist noch kein bestätigter Termin.</p>':''}<dl class="portal-facts">${values.map(([label,value])=>`<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${requests.length?`<ul class="portal-requests">${requests.map(r=>`<li><span><strong>Ergänzung / Änderungswunsch</strong><small>${esc(r.wish)}</small></span><span class="portal-state">${esc(REQUEST_STATUS[r.status]??r.status)}</span></li>`).join('')}</ul>`:''}<details class="portal-more"><summary>Anfrage ergänzen oder Angaben korrigieren</summary><form data-form="angaben"><label>Ihre Ergänzung oder Korrektur<textarea name="wish" rows="4" maxlength="1000" required placeholder="z. B. eine weitere Leistung, besondere Verschmutzung, ein Lackschaden oder korrigierte Fahrzeugdaten"></textarea></label><button class="primary" type="submit"${data.preview?' disabled':''}>Ergänzung senden</button><p class="hint">Zusätzliche Wünsche sind unverbindlich. Leistungen, Preise und Termine ändern sich erst nach Abstimmung und Ihrer Freigabe. Ein unterschriebenes Angebot wird dadurch nicht automatisch geändert.</p><p class="error" role="alert"></p></form></details></section>`;
 }
 const businessStatus={OPEN:'Eingegangen',IN_PROGRESS:'In Bearbeitung',DONE:'Erledigt',DECLINED:'Abgelehnt'};
-function businessView(){return `<div class="business-portal">${businessData.accounts.map(account=>`<section aria-labelledby="business-${esc(account.id)}"><div class="business-portal-head"><div><h2 id="business-${esc(account.id)}">${esc(account.company)}</h2></div><span class="badge good">Geschäftskunde</span></div><div class="business-portal-grid"><div class="portal-col"><section class="portal-card"><h2>Fahrzeuge zur Reinigung melden</h2><p>Teilen Sie uns die Anzahl mit. Wir stimmen anschließend Leistungen und Termin mit Ihnen ab. Das ist noch keine Buchung.</p><form data-form="business-request" data-account="${esc(account.id)}" class="business-request-form"><label>Anzahl Fahrzeuge<input type="number" name="count" min="1" max="100" step="1" inputmode="numeric" required placeholder="z. B. 5"></label><label>Wunschtermin (optional)<input type="date" name="desiredDate"></label><label>Hinweis (optional)<textarea name="note" rows="3" maxlength="500" placeholder="z. B. Fahrzeugtypen oder gewünschter Zeitraum"></textarea></label><button class="primary" type="submit"${data.preview?' disabled':''}>Anfrage senden</button><p class="error" role="alert"></p></form></section><section class="portal-card"><h2>Ihre Anfragen</h2>${account.requests.length?`<ul class="portal-requests">${account.requests.map(request=>`<li><span><strong>${request.count} ${request.count===1?'Fahrzeug':'Fahrzeuge'}</strong>${request.desiredDate?` · Wunschtermin ${esc(day(request.desiredDate))}`:''}${request.note?`<small>${esc(request.note)}</small>`:''}</span><span class="portal-state">${esc(businessStatus[request.status]??request.status)}</span></li>`).join('')}</ul>`:'<p>Noch keine Fahrzeuganfrage.</p>'}</section></div><div class="portal-col"><section class="portal-card"><h2>Erledigte Fahrzeuge</h2>${account.vehicles.length?account.vehicles.map(vehicle=>`<article class="business-fleet-card"><h3>${esc(vehicle.title)}${vehicle.plate?' · '+esc(vehicle.plate):''}</h3><p>Erledigt am ${esc(day(vehicle.completedOn))}</p><p class="business-fleet-price">${money(vehicle.netPriceMinor)} netto</p>${vehicle.note?`<p>${esc(vehicle.note)}</p>`:''}${vehicle.photos.length?`<div class="business-fleet-gallery">${vehicle.photos.map(photo=>`<a href="${esc(photo.url)}" target="_blank" rel="noopener noreferrer"><img src="${esc(photo.url)}" alt="${esc(vehicle.title)} nach der Reinigung" loading="lazy"></a>`).join('')}</div>`:''}</article>`).join(''):'<p>Hier erscheinen abgeschlossene Fahrzeuge, sobald White Gloss sie für Sie freigegeben hat.</p>'}<p class="hint">Die Übersicht dient Ihrer Information. Rechnungen finden Sie wie bisher beim jeweiligen Auftrag.</p></section></div></div></section>`).join('')}</div>`;}
+function businessView(){const terms=data.company.terms,objects=esc(terms.objects);return `<div class="business-portal">${businessData.accounts.map(account=>`<section aria-labelledby="business-${esc(account.id)}"><div class="business-portal-head"><div><h2 id="business-${esc(account.id)}">${esc(account.company)}</h2></div><span class="badge good">Geschäftskunde</span></div><div class="business-portal-grid"><div class="portal-col"><section class="portal-card"><h2>${terms.object==='Fahrzeug'?'Fahrzeuge zur Reinigung melden':objects+' anmelden'}</h2><p>Teilen Sie uns die Anzahl mit. Wir stimmen anschließend Leistungen und Termin mit Ihnen ab. Das ist noch keine Buchung.</p><form data-form="business-request" data-account="${esc(account.id)}" class="business-request-form"><label>Anzahl ${objects}<input type="number" name="count" min="1" max="100" step="1" inputmode="numeric" required placeholder="z. B. 5"></label><label>Wunschtermin (optional)<input type="date" name="desiredDate"></label><label>Hinweis (optional)<textarea name="note" rows="3" maxlength="500" placeholder="z. B. gewünschter Zeitraum"></textarea></label><button class="primary" type="submit"${data.preview?' disabled':''}>Anfrage senden</button><p class="error" role="alert"></p></form></section><section class="portal-card"><h2>Ihre Anfragen</h2>${account.requests.length?`<ul class="portal-requests">${account.requests.map(request=>`<li><span><strong>${request.count} ${request.count===1?esc(terms.object):objects}</strong>${request.desiredDate?` · Wunschtermin ${esc(day(request.desiredDate))}`:''}${request.note?`<small>${esc(request.note)}</small>`:''}</span><span class="portal-state">${esc(businessStatus[request.status]??request.status)}</span></li>`).join('')}</ul>`:'<p>Noch keine Anfrage.</p>'}</section></div><div class="portal-col"><section class="portal-card"><h2>Erledigte ${objects}</h2>${account.vehicles.length?account.vehicles.map(vehicle=>`<article class="business-fleet-card"><h3>${esc(vehicle.title)}${vehicle.plate?' · '+esc(vehicle.plate):''}</h3><p>Erledigt am ${esc(day(vehicle.completedOn))}</p><p class="business-fleet-price">${money(vehicle.netPriceMinor)} netto</p>${vehicle.note?`<p>${esc(vehicle.note)}</p>`:''}${vehicle.photos.length?`<div class="business-fleet-gallery">${vehicle.photos.map(photo=>`<a href="${esc(photo.url)}" target="_blank" rel="noopener noreferrer"><img src="${esc(photo.url)}" alt="${esc(vehicle.title)} nach Abschluss" loading="lazy"></a>`).join('')}</div>`:''}</article>`).join(''):`<p>Hier erscheinen abgeschlossene ${objects}, sobald ${esc(data.company.name)} sie für Sie freigegeben hat.</p>`}<p class="hint">Die Übersicht dient Ihrer Information. Rechnungen finden Sie wie bisher beim jeweiligen Auftrag.</p></section></div></div></section>`).join('')}</div>`;}
+function progressItems(o){return o.steps.map((label,i)=>`<li class="${i<o.step?'is-done':i===o.step?'is-now':''}"${i===o.step?' aria-current="step"':''}><span class="portal-dot" aria-hidden="true">${i<o.step?'✓':''}</span><span class="portal-steplabel">${esc(label)}</span></li>`).join('');}
 function progressStepper(o){
   if(o.step===null||!Array.isArray(o.steps)||!o.steps.length)return '';
-  return `<div class="portal-progress"><ol class="portal-rail" aria-label="Fortschritt">${o.steps.map((label,i)=>`<li class="${i<o.step?'is-done':i===o.step?'is-now':''}"${i===o.step?' aria-current="step"':''}><span class="portal-dot" aria-hidden="true">${i<o.step?'✓':''}</span><span class="portal-steplabel">${esc(label)}</span></li>`).join('')}</ol></div>`;
+  return `<div class="portal-progress"><ol class="portal-rail" aria-label="Fortschritt">${progressItems(o)}</ol></div>`;
 }
 function hero(o){
   const early=!o.restricted&&o.status==='Preise prüfen'&&!o.offer,request=o.inquiry??{},rundum=request.requestKind==='rundum-service';
-  const facts=early?[['Gewünschte Leistungen',rundum?(request.requestedServices??[]).join(' · '):request.package],...(rundum?[['Hol- und Bringservice',request.pickupRequested?'Gewünscht · Kosten vorher abstimmen':'Nicht gewünscht']]:[]),['Wunschtermin',request.desiredDate?day(request.desiredDate)+' · noch nicht bestätigt':'Noch offen']].filter(([,value])=>value):[];
+  const facts=early?[['Gewünschte Leistungen',rundum?(request.requestedServices??[]).join(' · '):request.package],...(rundum?[[data.company.terms.pickup,request.pickupRequested?'Gewünscht · Kosten vorher abstimmen':'Nicht gewünscht']]:[]),['Wunschtermin',request.desiredDate?day(request.desiredDate)+' · noch nicht bestätigt':'Noch offen']].filter(([,value])=>value):[];
   const description=early&&request.note?(request.note.length>180?`<details class="portal-more portal-inquiry-description"><summary>Ihre Beschreibung ansehen</summary><p>${esc(request.note)}</p></details>`:`<p class="portal-inquiry-description"><strong>Ihr Anliegen:</strong> ${esc(request.note)}</p>`):'';
   return `<section class="portal-hero${o.closed?' is-closed':''}${early?' is-inquiry':''}" aria-labelledby="hero-${o.id}">
     <p class="portal-vehicle">${esc(o.vehicle||data.company.terms?.object||'Objekt')}${o.plate?` <span class="portal-plate">${esc(o.plate)}</span>`:''}</p>
     <h2 id="hero-${o.id}">${early?'Ihre Anfrage ist eingegangen':esc(o.statusText)}</h2>
     ${early?`<p class="portal-inquiry-intro">${rundum?'Nach Begutachtung und Abstimmung mit unseren Partnerbetrieben erhalten Sie ein individuelles Angebot.':'Wir prüfen Ihre Angaben und erstellen Ihr persönliches Festpreis-Angebot.'}</p>`:''}
     <p class="portal-meta">Auftrag ${esc(o.wg)}${o.package&&(!early||rundum||request.package!==o.package)?', '+esc(o.package):''}${o.createdAt?', angefragt am '+esc(day(o.createdAt)):''}</p>
-    ${facts.length?`<dl class="portal-facts portal-inquiry-summary" data-inquiry-summary>${facts.map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${description}<a class="portal-inquiry-link" href="#angaben-${esc(o.id)}">Alle Angaben ansehen</a>`:''}</section>`;
+    ${facts.length?`<dl class="portal-facts portal-inquiry-summary" data-inquiry-summary>${facts.map(([label,value])=>`<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${description}<a class="portal-inquiry-link" href="#angaben-${esc(o.id)}">Alle Angaben ansehen</a>`:''}</section>`;
 }
 function todo(o){
   const waiting=o.requests.some(r=>r.status==='offen');
@@ -192,8 +194,10 @@ function appointment(o){
   const confirm=a.canConfirm?`<div class="portal-confirm" id="termin-${esc(o.id)}"><p>Bitte bestätigen Sie diesen Termin mit Ihrer Unterschrift. Erst dann ist er für beide Seiten verbindlich.</p><form data-form="confirm" data-hash="${esc(a.snapshotHash)}"><label>Ihr Name<input name="customerName" maxlength="180" autocomplete="name" value="${esc(data.customer.name)}"></label>${signatureBox('confirm-sign','Ihre Unterschrift')}<label class="check portal-check"><input type="checkbox" name="confirmed"> Ich bestätige den oben angezeigten Termin verbindlich.</label><button class="primary" type="submit"${data.preview?' disabled':''}>Termin verbindlich bestätigen</button><p class="error" role="alert"></p></form></div>`:'';
   return `<section class="portal-card portal-termin"><h2>Termin</h2>${status}
     <p class="portal-when">${icon(ICONS.cal)}<span><strong>${esc(when(a.start))}</strong>${a.end?`<span>Voraussichtlich fertig: ${esc(when(a.end))}</span>`:''}</span></p>
-    <dl class="portal-facts"><div><dt>Übergabe</dt><dd>${a.delivery==='Abholung'?'Wir holen Ihr Fahrzeug ab':'Sie bringen Ihr Fahrzeug zu uns'}</dd></div>${a.location?`<div><dt>Ort</dt><dd>${esc(a.location)}</dd></div>`:''}${a.duration?`<div><dt>Arbeitsdauer</dt><dd>${esc(hoursLabel(a.duration))}</dd></div>`:''}${a.workDays>1?`<div><dt>Dauer</dt><dd>${a.workDays} Arbeitstage</dd></div>`:''}</dl>
+    <dl class="portal-facts"><div><dt>Übergabe</dt><dd>${a.delivery==='Abholung'?'Abholung':'Vor Ort'}</dd></div>${a.location?`<div><dt>Ort</dt><dd>${esc(a.location)}</dd></div>`:''}${a.duration?`<div><dt>Arbeitsdauer</dt><dd>${esc(hoursLabel(a.duration))}</dd></div>`:''}${a.workDays>1?`<div><dt>Dauer</dt><dd>${a.workDays} Arbeitstage</dd></div>`:''}</dl>
     ${a.curingNote?`<p class="portal-note">Nach der Versiegelung: ${esc(a.curingNote)}</p>`:''}
+    <a class="button" download href="/api/portal/o/${esc(o.id)}/termin.ics">In Kalender speichern</a>
+    ${o.status==='Termin verbindlich'?(a.attending?'<p class="portal-confirmed">Ihre Teilnahme ist bestätigt.</p>':`<form data-form="teilnahme" data-hash="${esc(a.snapshotHash)}"><button type="submit"${data.preview?' disabled':''}>Ich komme zum Termin</button><p class="error" role="alert"></p></form>`):''}
     ${confirm}
     ${open?`<p class="portal-note">Ihr Terminwunsch vom ${esc(day(open.createdAt))} liegt uns vor. Wir melden uns.</p>`:!o.canReschedule?'':`<details class="portal-more"><summary>${a.confirmed?'Termin verschieben?':'Termin passt nicht'}</summary><form data-form="termin"><label>Ihr Wunsch<textarea name="wish" rows="3" maxlength="500" required placeholder="z. B. lieber eine Woche später, vormittags"></textarea></label><button class="primary" type="submit"${data.preview?' disabled':''}>Terminwunsch senden</button><p class="hint">${a.confirmed?'Bis zur bestätigten Änderung gilt der bisherige Termin.':'Der Vorschlag ist noch nicht verbindlich. Wir stimmen einen passenden Termin im Kundenchat ab.'}</p><p class="error" role="alert"></p></form></details>`}
   </section>`;
@@ -206,7 +210,7 @@ function services(o){
 function extrasView(o){
   const requests=o.requests.filter(r=>r.kind==='extras');
   if(!o.extras.length&&!requests.length)return '';
-  const list=o.extras.length?`<details class="portal-more portal-extrasbox"><summary>${requests.length?'Weitere Zusatzleistungen ansehen':o.extras.length+' Zusatzleistungen für Ihr Fahrzeug ansehen'}</summary><form data-form="extras" class="portal-extras"><fieldset><legend class="sr-only">Zusatzleistungen auswählen</legend>${o.extras.map(e=>`<label class="portal-extra"><input type="checkbox" name="extra" value="${esc(e.id)}"><span><strong>${esc(e.name)}</strong><small>${esc(e.hint)}</small></span><span class="portal-price">ab ${money(e.priceCents)}</span></label>`).join('')}</fieldset><label>Hinweis (optional)<textarea name="note" rows="2" maxlength="500"></textarea></label><button class="primary" type="submit"${data.preview?' disabled':''}>Unverbindlich anfragen</button><p class="hint">Die Anfrage ist noch keine Buchung. Wir prüfen sie und schicken Ihnen ein ergänztes Angebot, das Sie hier unterschreiben.${o.extras.some(e=>!e.classKnown)?' Preise gelten für die Kompaktklasse; für größere Fahrzeuge bestätigen wir den Preis.':''}</p><p class="error" role="alert"></p></form></details>`:'';
+  const list=o.extras.length?`<details class="portal-more portal-extrasbox"><summary>${requests.length?'Weitere Zusatzleistungen ansehen':o.extras.length+' Zusatzleistungen ansehen'}</summary><form data-form="extras" class="portal-extras"><fieldset><legend class="sr-only">Zusatzleistungen auswählen</legend>${o.extras.map(e=>`<label class="portal-extra"><input type="checkbox" name="extra" value="${esc(e.id)}"><span><strong>${esc(e.name)}</strong><small>${esc(e.hint)}</small></span><span class="portal-price">ab ${money(e.priceCents)}</span></label>`).join('')}</fieldset><label>Hinweis (optional)<textarea name="note" rows="2" maxlength="500"></textarea></label><button class="primary" type="submit"${data.preview?' disabled':''}>Unverbindlich anfragen</button><p class="hint">Die Anfrage ist noch keine Buchung. Wir prüfen sie und schicken Ihnen ein ergänztes Angebot, das Sie hier unterschreiben.${o.extras.some(e=>!e.classKnown)?' Preise gelten für die Kompaktklasse; für größere Fahrzeuge bestätigen wir den Preis.':''}</p><p class="error" role="alert"></p></form></details>`:'';
   return `<section class="portal-card"><h2>Zusatzleistungen</h2>${requests.length?`<ul class="portal-requests">${requests.map(r=>`<li><span>${esc((r.extras??[]).map(e=>e.name).join(', '))}</span><span class="portal-state">${esc(REQUEST_STATUS[r.status]??r.status)}</span></li>`).join('')}</ul>`:''}${list}</section>`;
 }
 function messages(o){
@@ -246,8 +250,12 @@ app.addEventListener('toggle',async event=>{
   finally{delete box.dataset.loading;}
 },true);
 function review(o){
-  if(!o.review)return '';
-  return `<section class="portal-card portal-review"><h2>Wie zufrieden sind Sie?</h2><p>Eine kurze Bewertung auf Google hilft uns als kleinem Betrieb sehr. Vielen Dank!</p><a class="button primary" href="${esc(o.review)}" target="_blank" rel="noopener noreferrer">${icon(ICONS.star)}Auf Google bewerten</a></section>`;
+  if(!['Erledigt','Bezahlt'].includes(o.status)||o.restricted)return '';
+  return `<section class="portal-card portal-review"><h2>Wie zufrieden sind Sie?</h2>
+    <div role="group" aria-label="Bewertung">${[1,2,3,4,5].map(n=>`<button type="button" data-rating="${n}" aria-pressed="false" aria-label="${n} ${n===1?'Stern':'Sterne'}">☆</button>`).join('')}</div>
+    <div data-thanks hidden><p>Vielen Dank für Ihre Bewertung, ${esc(data.customer.name)}!</p>${o.review?`<a class="button" href="${esc(o.review)}" target="_blank" rel="noopener noreferrer">Auf Google bewerten</a>`:''}</div>
+    <form data-form="feedback" hidden><label>Was können wir verbessern?<textarea name="note" required maxlength="2000"></textarea></label><button type="submit"${data.preview?' disabled':''}>Privates Feedback senden</button><p class="error" role="alert"></p></form>
+    ${data.preview?'':`<a class="button" href="/book?folgeauftrag=${encodeURIComponent(o.id)}">Nächsten Termin anfragen</a>`}</section>`;
 }
 
 async function openChat(attach=false,scroll=true){
@@ -287,6 +295,13 @@ function mountChatSummary(order){
       const summary=await api('o/'+order.id+'/chat-summary');if(!alive)return;
       // Im geöffneten, geladenen Chat sind die Antworten bereits sichtbar. Die Server-Lesemarkierung
       // folgt mit der nächsten Chat-Abfrage; die Zusammenfassung selbst verändert sie weiterhin nicht.
+      if(summary.orderStatus&&summary.orderStatus!==order.status){
+        // Keep chat drafts and signature canvases mounted while updating the live timeline.
+        order.status=summary.orderStatus;order.step=summary.orderStep;order.statusText=summary.orderStatusText;
+        const rail=app.querySelector('.portal-progress .portal-rail');
+        if(rail)rail.innerHTML=progressItems(order);
+        const headline=document.getElementById('hero-'+order.id);if(headline)headline.textContent=order.statusText;
+      }
       const unread=chat?.data?.read?0:Math.max(0,Number(summary.unread)||0);
       badge.hidden=!unread;badge.textContent=unread===1?'1 neue Antwort':unread+' neue Antworten';
       if(hint)hint.textContent=unread?badge.textContent:defaultHint;
@@ -308,6 +323,16 @@ window.addEventListener('pagehide',event=>{if(!event.persisted){disposeChatSumma
 window.addEventListener('pageshow',event=>{if(event.persisted)refreshChatSummary();});
 
 document.addEventListener('click',async event=>{
+  const rating=event.target.closest('[data-rating]');
+  if(rating){
+    const value=Number(rating.dataset.rating),card=rating.closest('.portal-review'),form=card.querySelector('form');
+    for(const button of card.querySelectorAll('[data-rating]')){
+      button.textContent=Number(button.dataset.rating)<=value?'★':'☆';
+      button.setAttribute('aria-pressed',String(button===rating));
+    }
+    form.dataset.stars=String(value);form.hidden=value>3;card.querySelector('[data-thanks]').hidden=value<4;
+    return;
+  }
   const tab=event.target.closest('[data-portal-tab]');if(tab&&data){selectPortalTab(tab.dataset.portalTab,{scroll:true});return;}
   const link=event.target.closest('a[href^="#"]');
   if(link&&data&&app.contains(link)){const id=decodeURIComponent(link.getAttribute('href').slice(1)),destination=id&&document.getElementById(id);if(destination&&app.contains(destination)){event.preventDefault();revealPortalTarget(destination);destination.scrollIntoView({behavior:motion(),block:'start'});return;}}
@@ -335,6 +360,8 @@ document.addEventListener('submit',async event=>{
   try{
     let r;
     if(form.dataset.form==='business-request'){form.dataset.requestKey??=crypto.randomUUID();r=await api('business/request',{accountId:form.dataset.account,requestKey:form.dataset.requestKey,count:Number(form.elements.count.value),desiredDate:form.elements.desiredDate.value,note:form.elements.note.value});}
+    if(form.dataset.form==='teilnahme')r=await api('o/'+selectedId+'/teilnahme',{snapshotHash:form.dataset.hash});
+    if(form.dataset.form==='feedback')r=await api('o/'+selectedId+'/feedback',{stars:Number(form.dataset.stars),note:form.elements.note.value});
     if(form.dataset.form==='extras'){const extraIds=[...form.querySelectorAll('input[name=extra]:checked')].map(x=>x.value);if(!extraIds.length)throw Error('Bitte mindestens eine Zusatzleistung auswählen.');r=await api('o/'+selectedId+'/extras',{extraIds,note:form.elements.note.value});}
     if(form.dataset.form==='handover-preference')r=await api('o/'+selectedId+'/uebergabewunsch',{choice:form.elements.choice.value});
     if(form.dataset.form==='handover-revoke')r=await api('o/'+selectedId+'/uebergabe-widerruf',{kind:form.dataset.kind,signedAt:form.dataset.signedAt});

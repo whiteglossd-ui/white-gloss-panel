@@ -31,7 +31,7 @@ form.onsubmit=async e=>{e.preventDefault();if(!catalog||!selected()||loadingPhot
   if(step<2){step++;draw();if(step===2)await loadSlots();return;}
   el('next').disabled=true;
   try{const input=Object.fromEntries(['object','category','address','note','name','email','phone','day','service'].map(id=>[id,el(id).value]));
-    Object.assign(input,{requestId,addons:[...el('addons').querySelectorAll(':checked')].map(v=>v.value),pickup:el('pickup').checked,privacy:el('privacy').checked,start:el('slot').value,photos});
+    Object.assign(input,{requestId,addons:[...el('addons').querySelectorAll(':checked')].map(v=>v.value),pickup:el('pickup').checked,retentionConsent:el('retention').checked,reviewConsent:el('review-consent').checked,privacy:el('privacy').checked,start:el('slot').value,photos});
     const result=await api('',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});
     form.replaceChildren();const h=document.createElement('h1');h.textContent='Anfrage eingegangen';form.append(h,'Ihre Referenz: '+result.reference+'. Die Terminbestätigung erhalten Sie nach der Prüfung.');photos=[];
   }catch(error){el('status').textContent=error.message;el('next').disabled=false;}};
@@ -40,5 +40,10 @@ try{catalog=await api('/catalog');const b=catalog.brand;el('brand').textContent=
   if(b.logo){const u=new URL(b.logo,b.website);if(u.protocol==='https:'){el('logo').src=u.href;el('logo').hidden=false;}}
   el('object-label').textContent=catalog.terms.object;el('object-title').textContent=catalog.terms.object+' & Details';el('pickup-label').hidden=el('category-label').hidden=catalog.profile!=='automotive';
   el('service').replaceChildren(...catalog.services.map(s=>new window.Option(s.name,s.id)));if(!catalog.services.length)throw Error('Aktuell sind keine Leistungen zur Buchung freigegeben.');
+  const previous=new URLSearchParams(location.search).get('folgeauftrag');
+  if(previous&&/^[a-f0-9-]{36}$/i.test(previous)){
+    const response=await fetch('/api/portal/o/'+previous+'/folgetermin');
+    if(response.ok){const values=await response.json();for(const key of ['name','email','phone','object','address'])el(key).value=values[key]??'';}
+  }
   serviceChanged();draw();
 }catch(error){el('status').textContent=error.message;el('next').disabled=true;}

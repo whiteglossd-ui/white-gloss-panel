@@ -21,7 +21,7 @@ for(const width of [320,768,1024,1440])test(`RUNDUM001 customer setup, private p
  const login=async()=>{await page.getByLabel('E-Mail-Adresse',{exact:true}).fill(customer);await page.getByLabel('Passwort',{exact:true}).fill(password);await page.getByRole('checkbox').check();await page.getByRole('button',{name:'Anmelden',exact:true}).click();await page.waitForURL(origin+'/kunde');await page.locator('.portal-hello').waitFor();};
  await page.waitForURL(origin+'/kunde');await page.locator('.portal-hello').waitFor();assert.equal(f.requests.filter(request=>request.path==='/auth/customer/login').length,0,'Rundum setup opens the customer account without a second login');
  assert.ok(!(await page.locator('body').textContent()).includes('FOREIGN PRIVATE'));
- await page.locator('[data-portal-tab="fahrzeug"]').click();await page.locator('[data-gallery-upload]').waitFor();
+ await page.locator('[data-portal-tab="dokumente"]').click();await page.locator('[data-gallery-upload]').waitFor();
  assert.equal(await page.locator('.gallery-photo').count(),0);
  await page.locator('[data-gallery-upload] [name=stage]').selectOption('inquiry');
  await page.locator('[name=photos]').setInputFiles({name:'invalid.png',mimeType:'image/png',buffer:Buffer.from('This is not an image')});
@@ -42,7 +42,7 @@ for(const width of [320,768,1024,1440])test(`RUNDUM001 customer setup, private p
  assert.deepEqual(foreignReads,[403,403],'authenticated customer cannot read another request or its files');
  const forbiddenUpload=await page.evaluate(async id=>{const r=await fetch('/api/order-media/'+id+'?stage=inquiry&name=forbidden.png',{method:'POST',headers:{'Content-Type':'image/png'},body:new Uint8Array([1,2,3])});return r.status;},foreign.id);
  assert.equal(forbiddenUpload,403);assert.equal((await env.DB.prepare('SELECT count(*) n FROM order_media').first()).n,1);
- await page.locator('[data-portal-tab="profil"]').click();await page.locator('[data-portal-tab="fahrzeug"]').click();
+ await page.locator('[data-portal-tab="profil"]').click();await page.locator('[data-portal-tab="dokumente"]').click();
  await page.locator('#vehicle-gallery h3').scrollIntoViewIfNeeded();
  await page.waitForFunction(()=>{const section=document.querySelector('#vehicle-gallery'),top=document.querySelector('.portal-top');if(!section||!top||section.closest('[hidden]'))return false;const heading=(section.querySelector('h2,h3')??section).getBoundingClientRect();return heading.top>=top.getBoundingClientRect().bottom&&heading.top<innerHeight;});
  await page.screenshot({path:`test-results/RUNDUM001-${width}-protected-photo.png`});await compact('protected-photo');

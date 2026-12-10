@@ -92,7 +92,7 @@ export function pdfLayout({doc,font,rgb,ops,documentName,reference,company,synth
     const pages=doc.getPages(),site=(firm.website??'').replace(/^https?:\/\//,'');
     const columns=[
       [firm.name,firm.owner],
-      ['Standort',BRAND.location],
+      ['Standort',firm.name===COMPANY.name?BRAND.location:firm.serviceLocation||firm.city],
       [[firm.phone,firm.email].filter(Boolean).join(' · '),site],
     ];
     pages.forEach((item,index)=>{

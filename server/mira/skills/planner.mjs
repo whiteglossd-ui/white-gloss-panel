@@ -21,7 +21,7 @@ function summarize(name,v){
   return null;
 }
 function resultPlan(run){
-  if(run.approval)return {ok:true,local:true,plan:{action:'approval',reply:run.summary,question:''},approval:run.approval,candidates:[],notice:''};
+  if(run.approval)return {ok:true,local:true,plan:{action:'approval',reply:run.summary,question:''},approval:{...run.approval,steps:[...run.results.map(r=>({name:r.name,mode:'read'})),{name:run.approval.skill,mode:'write'}]},candidates:[],notice:''};
   const items=[],summaries=[];
   for(const {name,value} of run.results){
     const summary=summarize(name,value);if(summary)summaries.push(summary);
@@ -40,7 +40,8 @@ export async function planSkills(env,input,synthetic,session){
     const data=read.results[0].value;
     if(!data.name&&!data.email&&!data.phone)return {plan:{action:'unclear',question:'Für wen soll die Anfrage angelegt werden?'}};
     const fields=Object.fromEntries(Object.entries({...data,name:data.name||data.email||data.phone}).filter(([,v])=>v));
-    return resultPlan(await runSteps(env,synthetic,session,[step('create_lead_draft',fields)]));
+    const write=await runSteps(env,synthetic,session,[step('create_lead_draft',fields)]);
+    return resultPlan({...write,results:read.results});
   }
   if(cmd==='Angebot & Termin vorschlagen'&&orderId){
     const order=await orderContext(env,orderId,synthetic),source=order.source??{},steps=[step('get_order_full_context',{orderId})];
@@ -65,6 +66,9 @@ export async function planSkills(env,input,synthetic,session){
     return resultPlan(await runSteps(env,synthetic,session,[read]));
   }
   const known={
+    'Wartungsanfragen':[step('retention_follow_up')],
+    'Antwortvorschläge':[step('auto_draft_queue')],
+    'Erinnerungen und Bewertungen':[step('appointment_and_review_automation')],
     'Offene Buchungsanfragen':[step('summarize_online_booking_requests')],
     ...(orderId?{'Portal-Link senden':[step('generate_customer_portal_link',{orderId})],'Buchungsbestätigung vorbereiten':[step('prepare_booking_confirmation',{orderId})]}:{}),
     'Leistungskatalog':[step('get_service_catalog')],
@@ -126,7 +130,7 @@ export async function modelSkillPlan(env,config,row,scope,session,prompt,page,se
     }
     need(selected.some(s=>s.name===value.tool),'Skill nicht freigegeben.',403);
     const run=await runSteps(env,scope,session,[step(value.tool,value.input)]);
-    if(run.approval)return resultPlan(run);
+    if(run.approval)return resultPlan({...run,results:outcomes});
     outcomes.push(...run.results);
     records.push({tool:value.tool,result:JSON.stringify(run.results[0].value).slice(0,1800)});
   }

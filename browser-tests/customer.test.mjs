@@ -59,13 +59,15 @@ for(const viewport of viewports)test(`customer requests extras and a date change
   await noOverflow(page);await page.locator('[data-act="logout"]').click();await page.waitForURL(url=>url.pathname==='/auth/customer');await page.getByLabel('E-Mail-Adresse',{exact:true}).waitFor();assert.equal(await page.evaluate(async()=>fetch('/api/portal/me').then(r=>r.status)),401);assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM auth_sessions').first()).n,0);assert.deepEqual(f.errors,[]);
 });
 
-test('mobile customer accepts the offer and appointment with one real canvas signature',async t=>{
-  const f=await browserFixture(t,{viewport:{width:390,height:740},identity:customer}),{page}=f,token='a'.repeat(64),expiresAt=new Date(Date.now()+86400000).toISOString();
+for(const viewport of [{width:390,height:844},{width:1440,height:900}])test('Kunde bestätigt Zusatzoption und Termin mit Unterschrift bei '+viewport.width,async t=>{
+  const f=await browserFixture(t,{viewport,identity:customer}),{page}=f,token='a'.repeat(64),expiresAt=new Date(Date.now()+86400000).toISOString();
   const order=await f.seedOrder({status:'Angebot offen',acceptance:null,offerToken:token,offer:{lines:[{id:'package',kind:'package',title:'TEST · Fahrzeugpflege',amountCents:43625}],services:'TEST · Fahrzeugpflege',totalCents:43625,pickupCents:0,createdAt:new Date().toISOString(),expiresAt}});
   await f.env.DB.prepare('INSERT INTO offer_tokens(hash,order_id,expires_at) VALUES(?,?,?)').bind(digest(token),order.id,expiresAt).run();
+  await f.env.DB.prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('miraSkills',?)").bind(JSON.stringify({options:[{id:'pflege',title:'Zusatzpflege',amountCents:6500,minutes:25,service:''}]})).run();
   await page.goto(origin+'/kunde');const action=page.locator('.portal-todo a[href="/angebot/'+token+'"]');await action.waitFor();assert.match(await action.textContent(),/Angebot & Termin/);assert.equal(await page.locator('[data-form="confirm"]').count(),0);await action.click();await page.locator('#customerOfferForm').waitFor();
+  await page.getByLabel(/Zusatzpflege/).check();assert.match(await page.locator('[data-offer-total]').innerText(),/501,25/);assert.match(await page.locator('[data-estimate]').innerText(),/205 Min/);
   await draw(page,'#offerSignature');await page.locator('#offerObligation').check();await page.locator('#offerAppointment').check();await noOverflow(page);await page.locator('#customerOfferForm [type="submit"]').click();await page.waitForFunction(()=>document.querySelector('h1')?.textContent.includes('Annahme ist gespeichert'));
-  const saved=await getOrder(f.env,order.id);assert.equal(saved.status,'Termin verbindlich');assert.equal(saved.acceptance.signature,saved.appointment.confirmation.signature);assert.equal(f.files.size,1);assert.equal(f.requests.filter(request=>request.path==='/api/offer/'+token&&request.method==='POST').length,1);assert.deepEqual(f.errors,[]);
+  const saved=await getOrder(f.env,order.id);assert.equal(saved.status,'Termin verbindlich');assert.equal(saved.acceptance.snapshot.offer.totalCents,50125);assert.equal(saved.acceptance.signature,saved.appointment.confirmation.signature);assert.equal(f.files.size,1);assert.equal(f.requests.filter(request=>request.path==='/api/offer/'+token&&request.method==='POST').length,1);assert.deepEqual(f.errors,[]);
 });
 
 for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
@@ -96,3 +98,24 @@ for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
     assert.deepEqual(f.errors,[]);
   });
 }
+
+for(const viewport of [{width:390,height:844},{width:1440,height:900}])test('Portalbewertung, Folgetermin und Fotovergleich bei '+viewport.width,async t=>{
+  const f=await browserFixture(t,{viewport,identity:customer}),{page}=f,o=await f.seedOrder({status:'Bezahlt'});
+  await f.env.DB.prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('reviewUrl',?)").bind(JSON.stringify('https://google.example.invalid/review')).run();
+  for(const stage of ['intake','return']){
+    const id=randomUUID();await f.env.DB.prepare('INSERT INTO assets VALUES(?,?,?,?,?,?,?)').bind(id,o.id,'gallery','image/png',digest(png),png.length,new Date().toISOString()).run();
+    await f.env.BUCKET.put(id,png,{httpMetadata:{contentType:'image/png'}});
+    await f.env.DB.prepare('INSERT INTO order_media(asset_id,order_id,stage,shared,role,name) VALUES(?,?,?,1,?,?)').bind(id,o.id,stage,'customer',stage+'.png').run();
+  }
+  await page.goto(origin+'/kunde');
+  const tabs=page.locator('.portal-tabs [role=tab]');
+  await tabs.first().waitFor();assert.deepEqual(await tabs.locator('strong').allTextContents(),['Übersicht','Dokumente & Fotos','Nachrichten']);
+  await page.getByRole('button',{name:'5 Sterne'}).click();assert.equal(await page.getByRole('link',{name:'Auf Google bewerten'}).getAttribute('href'),'https://google.example.invalid/review');
+  await page.getByRole('button',{name:'2 Sterne'}).click();assert.equal(await page.getByRole('link',{name:'Auf Google bewerten'}).count(),0);
+  await page.getByLabel('Was können wir verbessern?').fill('Bitte um Rückruf');await page.getByRole('button',{name:'Privates Feedback senden'}).click();await page.getByText('Vielen Dank. Ihre Rückmeldung liegt dem Betrieb vor.').waitFor();
+  await tabs.nth(1).click();const slider=page.getByRole('slider',{name:'Anteil des Vorher-Fotos'});await slider.focus();await slider.press('End');await slider.press('ArrowLeft');
+  const bounds=await slider.evaluate(e=>{const r=e.getBoundingClientRect(),card=e.closest('section').getBoundingClientRect();return r.left>=card.left&&r.right<=card.right+1;});assert.ok(bounds);
+  assert.match(await page.locator('[data-before]').evaluate(e=>e.style.clipPath),/1%/);
+  await tabs.first().click();await page.getByRole('link',{name:'Nächsten Termin anfragen'}).click();await page.waitForFunction(()=>document.querySelector('#name')?.value==='Erika Muster');
+  assert.equal(await page.locator('#object').inputValue(),o.source.vehicle);
+});

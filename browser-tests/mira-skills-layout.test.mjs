@@ -32,6 +32,14 @@ for(const [width,height] of [[390,844],[1440,900]]){
     assert.equal(await dialog.locator('input[type=checkbox][data-ki-speak]').count(),1);
     if(width>=1024){const box=await dialog.boundingBox();assert.equal(Math.round(box.width),420);assert.equal(Math.round(box.x+box.width),width);assert.equal(await dialog.evaluate(el=>el.matches(':modal')),false);}
     assert.deepEqual(await dialog.locator('[data-ki-example]').allTextContents(),['Angebot & Termin vorschlagen','Kunden-Update entwerfen','Rechnung vorbereiten']);
+    let resume;
+    const pending=new Promise(resolve=>{resume=resolve;});
+    await p.route('**/api/ki-assistent/plan*',async route=>{await pending;await route.fallback();},{times:1});
+    await dialog.getByRole('button',{name:'Angebot & Termin vorschlagen',exact:true}).click();
+    try{
+      assert.deepEqual(await dialog.getByRole('list',{name:'Schritt-Vorschau'}).locator('li').allTextContents(),['Automatisch · Auftrag lesen','Automatisch · Leistungen und Preise prüfen','Automatisch · Kalender prüfen']);
+    }finally{resume();}
+    await p.waitForFunction(()=>!document.querySelector('[data-ki-run]').disabled);
     await dialog.getByRole('button',{name:'Rechnung vorbereiten',exact:true}).click();
     await dialog.getByRole('button',{name:'Ausführen',exact:true}).waitFor();
     assert.equal(JSON.parse((await f.env.DB.prepare('SELECT data FROM orders WHERE id=?').bind(order.id).first()).data).invoiceDraft,undefined);

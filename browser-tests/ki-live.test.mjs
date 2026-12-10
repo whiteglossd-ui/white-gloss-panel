@@ -155,6 +155,9 @@ test('Mira calendar proposal reserves a slot only after clicking the displayed a
   await confirm.click();
   await dialog.getByText('Termin im Panel gespeichert. Es wurde keine Nachricht versendet.',{exact:true}).waitFor();
   assert.equal((await env.DB.prepare('SELECT start FROM appointments WHERE order_id=?').bind(order.id).first()).start,'2090-10-17T09:00:00.000Z');
+  await dialog.getByRole('button',{name:'Rückgängig',exact:true}).click();
+  await dialog.getByText('Aktion rückgängig gemacht.').waitFor();
+  assert.equal(await env.DB.prepare('SELECT * FROM appointments WHERE order_id=?').bind(order.id).first(),null);
   assert.deepEqual(errors,[]);
 });
 
@@ -176,4 +179,19 @@ test('Mira stores and undoes an approved task draft from the panel',async t=>{
   await dialog.getByText('Aktion rückgängig gemacht.',{exact:true}).waitFor();
   assert.equal(await stored(),null);
   assert.deepEqual(errors,[]);
+});
+
+for(const viewport of [{width:390,height:844},{width:1440,height:900}])test('Proaktiven Entwurf im Tagescockpit bearbeiten und verwerfen bei '+viewport.width,async t=>{
+  const {page,env,origin}=await browserFixture(t,{viewport});
+  await env.DB.prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('miraSkills',?)").bind(JSON.stringify({automation:{autoDraft:true}})).run();
+  const id='1435893c-e9cb-4e1f-ba93-66f449739df2';
+  await env.DB.prepare('INSERT INTO mira_proposals(id,identity,kind,source,thread,synthetic,recipient,title,body,details,created) VALUES(?,?,?,?,?,0,?,?,?,?,?)')
+    .bind(id,id,'lead',id,id,'kontakt@example.invalid','Antwort auf Terminanfrage','Gerne vereinbaren wir einen Termin.','[]',Date.now()).run();
+  await page.goto(origin+'/');
+  const card=page.locator('#today-proposals article').filter({hasText:'Antwort auf Terminanfrage'});
+  await card.getByRole('button',{name:'Bearbeiten'}).click();
+  await card.getByLabel('Nachrichtenentwurf').fill('Neuer Vorschlag');
+  const fits=await card.evaluate(el=>{const r=el.getBoundingClientRect();return [...el.querySelectorAll('button,textarea')].every(item=>{const b=item.getBoundingClientRect();return b.left>=r.left-1&&b.right<=r.right+1;});});assert.ok(fits);
+  await card.getByRole('button',{name:'Verwerfen'}).click();await card.waitFor({state:'detached'});
+  assert.equal((await env.DB.prepare('SELECT state FROM mira_proposals WHERE id=?').bind(id).first()).state,'discarded');
 });

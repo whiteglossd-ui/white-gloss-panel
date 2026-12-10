@@ -286,6 +286,17 @@ ${miraAttachmentsMarkup(activeOrder)}
     if(startVoice)startConversation();
   }
   doc.addEventListener('click',event=>{
+    const photo=event.target.closest?.('[data-intake-analysis]');
+    if(photo&&!busy){
+      opener=photo;open();
+      const active=dialog,sessionAtStart=session;
+      const input=active.querySelector('[data-ki-input]');input.value='Fotozustand prüfen und Protokolleintrag vorbereiten';
+      setStatus('Mira prüft das Foto und den Leistungskatalog …');busy=true;
+      void call('ki-assistent/skills/run'+query(),{steps:[{name:'analyze_intake_media',input:{orderId:photo.dataset.order,assetId:photo.dataset.intakeAnalysis}}]}).then(result=>{
+        busy=false;if(active===dialog&&session===sessionAtStart)return runCommand(false,{plan:{plan:{action:'approval',reply:result.summary},approval:result.approval}});
+      }).catch(error=>{busy=false;if(active===dialog)setStatus(error.message,true);});
+      return;
+    }
     const button=event.target.closest?.('[data-ki-mobile],[data-ki-live-button],[data-mira-log-open]');
     if(button){opener=button;open(button.hasAttribute('data-ki-live-button'));
       if(button.hasAttribute('data-mira-log-open')){
@@ -471,6 +482,21 @@ ${miraAttachmentsMarkup(activeOrder)}
         return;
       }
       const contextOrder=getCurrentOrder()||lastOrderId||'';
+      if(!preparedPlan){
+        const paths={
+          'Angebot & Termin vorschlagen':[['Auftrag lesen'],['Leistungen und Preise prüfen'],['Kalender prüfen']],
+          'Daten in Auftrag übernehmen':[['Anfrage aus dem Verlauf lesen'],['Auftragsentwurf zur Freigabe vorlegen',true]],
+          'Kunden-Update entwerfen':[['Auftragsstatus lesen'],['Nachricht zur Prüfung vorbereiten',true]],
+          'Tagesbriefing':[['Fällige Aufgaben lesen'],['Aktive Bereiche auf offene Fälle prüfen']]
+        };
+        if(Object.hasOwn(paths,command)){
+          const planList=doc.createElement('ol');planList.setAttribute('aria-label','Schritt-Vorschau');
+          for(const [text,write] of paths[command]){
+            const step=doc.createElement('li');step.className=write?'':'good';step.textContent=(write?'Freigabe · ':'Automatisch · ')+text;planList.append(step);
+          }
+          dialog.querySelector('[data-ki-result]').append(planList);
+        }
+      }
       const result=preparedPlan??await call('ki-assistent/plan'+query(),{text:command,confirmed:true,page:pageContext(),...(contextOrder?{orderId:contextOrder}:{}),...(history.length?{history}: {})});
       if(mine!==session||!dialog||input.value.trim()!==command||synthetic!==getSynthetic())return;
       plan=result.plan;
@@ -490,7 +516,7 @@ ${miraAttachmentsMarkup(activeOrder)}
           try{
             const issued=await call('ki-assistent/confirm'+query(),{id:result.approval.id,confirmed:true});
             live?.readConfirmation(result.approval.id);
-            if(approve.isConnected){area.textContent=issued.reply??(result.approval.tool==='invoice.supplement.issue'?'Nachtragsrechnung '+issued.number+' ausgestellt. Keine E-Mail versendet.':'Aktion ausgeführt.');if(issued.actionId)area.append(' ',undoButton(issued.actionId,area));setStatus('');}
+            if(approve.isConnected){const message=doc.createElement('span');message.textContent=issued.reply??(result.approval.tool==='invoice.supplement.issue'?'Nachtragsrechnung '+issued.number+' ausgestellt. Keine E-Mail versendet.':'Aktion ausgeführt.');area.replaceChildren(message);if(issued.actionId)area.append(' ',undoButton(issued.actionId,area));setStatus('');}
           }catch(error){if(approve.isConnected)setStatus(error.message,true);}
           finally{busy=false;}
         }
@@ -509,7 +535,14 @@ ${miraAttachmentsMarkup(activeOrder)}
           setStatus('Wartet auf OK. Sage nur „Ja“ für: '+plan.reply);
           void toggleRecording();
         });
-        area.replaceChildren(summary);appendApprovalDetails(area,result.approval.details);const discard=undoButton(result.approval.id,area);discard.textContent='Verwerfen';
+        area.replaceChildren(summary);
+        if(result.approval.steps?.length){
+          const steps=doc.createElement('ol');steps.setAttribute('aria-label','Aktionsplan');
+          const labels={extract_booking_data_from_thread:'Anfragedaten aus dem Verlauf lesen',get_order_full_context:'Auftragsdaten lesen',search_customers_and_orders:'Kunde und Auftrag suchen',suggest_free_slots:'Kalender prüfen',get_service_catalog:'Leistungskatalog lesen',calculate_quote_draft:'Angebot berechnen'};
+          for(const step of result.approval.steps){const li=doc.createElement('li');li.className=step.mode==='read'?'good':'';li.textContent=step.mode==='read'?'✓ '+(labels[step.name]??'Daten abgefragt'):'Freigabe erforderlich · '+plan.reply;steps.append(li);}
+          area.append(steps);
+        }
+        appendApprovalDetails(area,result.approval.details);const discard=undoButton(result.approval.id,area);discard.textContent='Verwerfen';
         const edit=doc.createElement('button');edit.type='button';edit.textContent='Bearbeiten';
         edit.onclick=async()=>{
           edit.disabled=true;

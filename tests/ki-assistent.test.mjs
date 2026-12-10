@@ -590,7 +590,9 @@ test('undo revokes the exact staged draft approval without affecting another ses
   assert.equal((await confirm(first)).status,409);
   assert.equal((await getOrder(f.env,order.id)).appointment,undefined);
   assert.equal((await confirm(second)).status,200);
-  assert.equal((await undo(second)).status,409);
+  assert.equal((await undo(second)).status,200);
+  assert.equal((await getOrder(f.env,order.id)).appointment,null);
+  assert.equal(await f.env.DB.prepare('SELECT 1 FROM appointments WHERE order_id=?').bind(order.id).first(),null);
 });
 
 test('Mira replies in the right Kanzlei thread only after explicit session approval',async t=>{
@@ -834,7 +836,7 @@ test('Mira-Skills prüfen Rollen, Bereiche, vier Runden und sitzungsgebundene Fr
   const invoke=steps=>f.call(base+'/skills/run'+scope,{steps});
   const catalog=await (await f.call(base+'/skills'+scope)).json();
   assert.equal(new Set(catalog.skills.map(s=>s.skillGroup)).size,5);
-  assert.equal(catalog.skills.length,26);
+  assert.equal(catalog.skills.length,31);
   assert.ok(catalog.skills.every(s=>s.parameters.additionalProperties===false));
   const reads=['get_service_catalog','get_unread_action_inbox','list_stalled_orders','search_cloud_documents'].map((name,i)=>({name,input:[{},{},{days:7},{query:'nicht vorhanden'}][i]}));
   const result=await invoke(reads);assert.equal(result.status,200);assert.equal((await result.json()).results.length,4);
@@ -927,4 +929,45 @@ test('Cloud-Skill zeigt alle Vertragsfristen vorab, dedupliziert Tagesaufgaben u
   const res=await f.call('/api/ki-assistent/actions/undo'+scope,{id:tag.approval.id,confirmed:true});
   assert.equal(res.status,200,await res.clone().text());assert.equal((await hits()).results[0].value.items.length,0);
   assert.deepEqual(f.requests,[]);
+});
+
+test('Proaktive Karten entstehen einmalig für neue Kontakte, Wartung, Erinnerung und Bewertung',async t=>{
+  const f=await fixture(t,{answer:{text:'Danke für Ihre Anfrage.'}});
+  await connectAI(f);
+  const {collectProposals,listProposals,orderTriggers}=await import('../server/mira/skills/proactive.mjs');
+  const {createOrder,setting}=await import('../src/worker.mjs');
+  const now=Date.now(),automation={autoDraft:true,reminder:'approval',review:'approval',intervals:{pflege:6}};
+  await setting(f.env,'miraSkills',{automation,draftSince:now-60000});
+  await setting(f.env,'numberAudit',true);
+  const base={name:'Testkunde',email:'kunde@example.invalid',note:'Bitte um Termin',packageId:'pflege',reviewConsent:true,retentionConsent:true};
+  await createOrder(f.env,base,false);
+  async function seed(status,more){
+    const row=await createOrder(f.env,base,false);
+    await f.env.DB.prepare('UPDATE orders SET status=?,data=?,version=version+1 WHERE id=?').bind(status,JSON.stringify({...row,...more,status}),row.id).run();
+  }
+  await seed('Bezahlt',{completedAt:'2020-01-31',payments:[{at:new Date(now-86400000).toISOString()}]});
+  await seed('Termin verbindlich',{appointment:{start:new Date(now+86400000).toISOString(),confirmation:{at:new Date(now).toISOString()}}});
+  await collectProposals(f.env,now);await collectProposals(f.env,now);
+  const cards=await listProposals(f.env,false);
+  assert.deepEqual(cards.map(c=>c.kind).sort(),['lead','reminder','retention','review']);
+  assert.ok(cards.find(c=>c.kind==='lead').details.filter(s=>s.includes('Uhr')).length===2);
+  assert.equal(f.requests.length,1);
+  assert.deepEqual(orderTriggers({status:'Bezahlt',source:{},payments:[]},automation,now),[]);
+});
+
+test('Fotoanalyse bindet Katalog, Auftragsfoto und Freigabe und nutzt den Bildcache',async t=>{
+  const f=await fixture(t,{answer:{summary:'Oberflächliche Spur an der linken Seite.',ids:[]}});await connectAI(f);
+  const {createOrder,getOrder}=await import('../src/worker.mjs'),o=await createOrder(f.env,{name:'Test'},true);
+  const asset=randomUUID(),bytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4AWP4DwQACfsD/c8LaHIAAAAASUVORK5CYII=','base64');
+  f.env.BUCKET.get=async()=>({body:bytes});
+  await f.env.DB.prepare('INSERT INTO assets VALUES(?,?,?,?,?,?,?)').bind(asset,o.id,'booking','image/png',digest(bytes),bytes.length,new Date().toISOString()).run();
+  const run=()=>f.call('/api/ki-assistent/skills/run?test=true',{steps:[{name:'analyze_intake_media',input:{orderId:o.id,assetId:asset}}]});
+  const result=await run();assert.equal(result.status,200,await result.clone().text());
+  const {approval}=await result.json();assert.equal(approval.tool,'workshop.protocol.update');
+  assert.equal((await getOrder(f.env,o.id)).workshop,undefined);
+  assert.equal((await run()).status,200);assert.equal(f.requests.length,1);
+  assert.equal((await f.call('/api/ki-assistent/confirm?test=true',{id:approval.id,confirmed:true})).status,200);
+  assert.match((await getOrder(f.env,o.id)).workshop.intake.notes,/Oberflächliche Spur/);
+  const report=await f.call('/api/ki-assistent/skills/run?test=true',{steps:[{name:'act_and_report',input:{}}]});
+  assert.ok((await report.json()).results[0].value.items.some(row=>row.detail==='Rückgängig verfügbar'));
 });
