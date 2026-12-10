@@ -159,12 +159,14 @@ test('new Gmail account uses paginated History checkpoints, retries a failed pag
   assert.equal(state().history_id,'500');
 });
 
-test('a Gmail web client is encrypted, bound to its grant and independent of the calendar client',async t=>{
+test('the shared Google client is encrypted and each existing Gmail grant stays pinned',async t=>{
   const {call,db,env}=await fixture(t),route='/api/mailbox/oauth-client';
   const clientId='123-fixture.apps.googleusercontent.com',clientSecret='fixture-only-secret';
   assert.equal((await call(route,{clientId,clientSecret},'')).status,401);
   assert.equal((await call(route,{clientId,clientSecret})).status,200);
   assert.ok(!db.prepare("SELECT value FROM settings WHERE key='mailboxGoogleClient'").get().value.includes(clientSecret));
+  const {googleWebClient}=await import('../server/calendar-oauth.mjs');
+  assert.deepEqual(await googleWebClient(env),{id:clientId,secret:clientSecret});
   const consent=new URL((await (await call('/auth/mailbox/start',{})).json()).authorizationUrl);
   assert.equal(consent.searchParams.get('client_id'),clientId);
   await call(route,{clientId:'456-next.apps.googleusercontent.com',clientSecret:'different-secret'});
@@ -177,4 +179,28 @@ test('a Gmail web client is encrypted, bound to its grant and independent of the
   assert.equal((await call('/auth/mailbox/callback?code=fixture&state='+consent.searchParams.get('state'))).status,303);
   const {oauthCredentials}=await import('../server/mailbox-oauth.mjs');
   assert.equal((await oauthCredentials(env,db.prepare('SELECT * FROM mailbox_accounts').get())).accessToken,'access');
+});
+
+test('public booking reserves the requested slot atomically, queues portal access and stages scoped Mira actions',async t=>{
+  const {env,call,db}=await fixture(t);await setting(env,'numberAudit',true);
+  const day=new Date(Date.now()+4*86400000).toISOString().slice(0,10),service='svc:basis';
+  const catalog=await (await call('/api/book/catalog',undefined,'')).json();
+  assert.ok(catalog.services.some(s=>s.id===service));assert.ok(!JSON.stringify(catalog).includes('internalPriceCents'));
+  const slots=()=>call('/api/book/slots?service='+service+'&day='+day,undefined,'').then(r=>r.json()).then(r=>r.slots);
+  const [start]=await slots(),input={service,day,start,name:'Test Person',email:'booking@example.invalid',object:'Testobjekt',privacy:true,addons:[],photos:[]};
+  const results=await Promise.all([call('/api/book',input,''),call('/api/book',input,'')]);
+  assert.deepEqual(results.map(r=>r.status).sort(),[201,409]);assert.ok(!(await slots()).includes(start));
+  assert.equal(db.prepare('SELECT count(*) n FROM customer_orders').get().n,1);
+  assert.equal(db.prepare('SELECT count(*) n FROM website_receipts').get().n,1);
+  const id=db.prepare('SELECT id FROM orders').get().id;
+  const {runSteps}=await import('../server/mira/skills/index.mjs');
+  const run=name=>runSteps(env,false,'d'.repeat(64),[{name,input:name.startsWith('summarize')?{}:{orderId:id}}]);
+  assert.equal((await run('summarize_online_booking_requests')).results[0].value.count,1);
+  assert.equal((await run('generate_customer_portal_link')).approval.state,'pending_approval');
+  await assert.rejects(run('prepare_booking_confirmation'),/verbindlich bestätigen/);
+  const row=db.prepare('SELECT data FROM orders WHERE id=?').get(id),order=JSON.parse(row.data);
+  order.acceptance={signature:'fixture'};order.appointment.confirmation={at:new Date().toISOString()};
+  db.prepare('UPDATE orders SET data=?,version=version+1 WHERE id=?').run(JSON.stringify(order),id);
+  assert.equal((await run('prepare_booking_confirmation')).approval.state,'pending_approval');
+  assert.equal(db.prepare('SELECT count(*) n FROM mail_deliveries').get().n,0);
 });

@@ -29,6 +29,8 @@ for(const [width,height] of [[390,844],[1440,900]]){
     await p.locator('.order-tabs').waitFor();
     await p.getByRole('button',{name:'Mira-Chat öffnen'}).filter({visible:true}).first().click();
     const dialog=p.locator('.ki-dialog');
+    assert.equal(await dialog.locator('input[type=checkbox][data-ki-speak]').count(),1);
+    if(width>=1024){const box=await dialog.boundingBox();assert.equal(Math.round(box.width),420);assert.equal(Math.round(box.x+box.width),width);assert.equal(await dialog.evaluate(el=>el.matches(':modal')),false);}
     assert.deepEqual(await dialog.locator('[data-ki-example]').allTextContents(),['Angebot & Termin vorschlagen','Kunden-Update entwerfen','Rechnung vorbereiten']);
     await dialog.getByRole('button',{name:'Rechnung vorbereiten',exact:true}).click();
     await dialog.getByRole('button',{name:'Ausführen',exact:true}).waitFor();

@@ -34,7 +34,7 @@ function toast(message){const t=document.querySelector('#toast');t.textContent=m
 function gate(message,login=false){
   disposeNavigation();
   disposeChatSummary();chat?.destroy();chat=null;
-  app.innerHTML=`<main class="appoff card portal-gate"><span class="brandmark">WG</span><h1>Mein White Gloss</h1><p>${esc(message)}</p>${login?`<p><a class="button primary" href="${esc(loginUrl)}">Mit E-Mail-Adresse anmelden</a></p><p class="hint">Melden Sie sich mit E-Mail-Adresse und Passwort an. Beim ersten Zugang legen Sie über den Link in Ihrer E-Mail Ihr Passwort fest.</p>`:''}<p class="hint">White Gloss Detailing, Horb am Neckar · <a href="tel:+4915233540284">0152 33540284</a> · <a href="mailto:info@white-gloss.de">info@white-gloss.de</a></p></main>`;
+  app.innerHTML=`<main class="appoff card portal-gate"><h1>Mein Kundenportal</h1><p>${esc(message)}</p>${login?`<p><a class="button primary" href="${esc(loginUrl)}">Mit E-Mail-Adresse anmelden</a></p><p class="hint">Melden Sie sich mit E-Mail-Adresse und Passwort an. Beim ersten Zugang legen Sie über den Link in Ihrer E-Mail Ihr Passwort fest.</p>`:''}</main>`;
 }
 async function load(preserveChat=false){
   const previousId=selectedId;
@@ -57,14 +57,15 @@ function render(preserveChat=false){
   const o=data.orders.find(x=>x.id===selectedId);
   const first=(data.customer.name||businessData.accounts[0]?.name||'').split(/\s+/)[0];
   app.innerHTML=`<div class="portal">
-  <header class="portal-top"><a class="portal-brand" href="/kunde"><span class="brandmark">WG</span><span><strong>White Gloss</strong><small>Mein Kundenportal</small></span></a><button class="portal-logout" data-act="logout"${data.preview?' disabled':''}>Abmelden</button></header>
+  <header class="portal-top"><a class="portal-brand" href="/kunde">${data.company.logo?`<img class="portal-brand-logo" src="${esc(data.company.logo)}" alt="">`:''}<span><strong>${esc(data.company.name)}</strong><small>Mein Kundenportal</small></span></a><button class="portal-logout" data-act="logout"${data.preview?' disabled':''}>Abmelden</button></header>
   ${data.preview?'<p class="portal-preview" role="status">Betreibervorschau: So sieht der Kunde sein Portal. Aktionen sind hier gesperrt.</p>':''}
   <main class="portal-main">
     <div class="portal-heading"><h1 class="portal-hello">${first?'Hallo '+esc(first):'Willkommen'}</h1></div>
     ${businessData.accounts.length?`<nav class="portal-sections" aria-label="Kundenbereiche"><button type="button" data-portal-section="orders" aria-current="${portalSection==='orders'?'page':'false'}">Meine Aufträge</button><button type="button" data-portal-section="business" aria-current="${portalSection==='business'?'page':'false'}">Firmenbereich</button></nav>`:''}
-    ${portalSection==='business'&&businessData.accounts.length?businessView():`${data.orders.length>1?`<nav class="portal-orders" aria-label="Ihre Aufträge">${data.orders.map(x=>`<button data-order="${x.id}" aria-current="${x.id===selectedId?'true':'false'}"><strong>${esc(x.vehicle||x.wg)}</strong><span>${esc(x.wg)}, ${esc(x.status)}</span></button>`).join('')}</nav>`:''}${o?orderView(o):'<section class="portal-card"><h2>Noch kein Auftrag</h2><p>Unter dieser E-Mail-Adresse gibt es keinen aktiven Auftrag. Neue Anfragen stellen Sie auf <a href="https://white-gloss.de">white-gloss.de</a>.</p></section>'}`}
+    ${portalSection==='business'&&businessData.accounts.length?businessView():`${data.orders.length>1?`<nav class="portal-orders" aria-label="Ihre Aufträge">${data.orders.map(x=>`<button data-order="${x.id}" aria-current="${x.id===selectedId?'true':'false'}"><strong>${esc(x.vehicle||x.wg)}</strong><span>${esc(x.wg)}, ${esc(x.status)}</span></button>`).join('')}</nav>`:''}${o?orderView(o):'<section class="portal-card"><h2>Noch kein Auftrag</h2><p>Unter dieser E-Mail-Adresse gibt es keinen aktiven Auftrag. Neue Anfragen stellen Sie auf <a href="/book">der Buchungsseite</a>.</p></section>'}`}
   </main>
-  <footer class="portal-foot"><strong>${esc(data.company.name)}</strong><span>${esc(data.company.owner)}, ${esc(data.company.street)}, ${esc(data.company.city)}</span><span><a href="tel:${esc(tel(data.company.phone))}">${esc(data.company.phone)}</a> · <a href="mailto:${esc(data.company.email)}">${esc(data.company.email)}</a></span></footer></div>`;
+  <footer class="portal-foot"><strong>${esc(data.company.name)}</strong><span>${esc(data.company.owner)}, ${esc(data.company.street)}, ${esc(data.company.city)}</span><span><a href="tel:${esc(tel(data.company.phone))}">${esc(data.company.phone)}</a> · <a href="mailto:${esc(data.company.email)}">${esc(data.company.email)}</a></span>${[['Datenschutz',data.company.privacy],['Impressum',data.company.imprint]].filter(([,url])=>url).map(([label,url])=>`<a href="${esc(url)}" rel="noopener" target="_blank">${label}</a>`).join('')}</footer></div>`;
+  if(data.company.color)app.style.setProperty('--portal-brand-color',data.company.color);
   if(preservedBox){const replacement=app.querySelector('#portal-chat');if(replacement){replacement.replaceWith(preservedBox);const button=app.querySelector('[data-act="chat"]');button.textContent='Chat ist geöffnet';button.setAttribute('aria-expanded','true');}else{chatGeneration++;chat?.destroy();chat=null;}}
   // Alle sichtbaren Unterschriftsfelder werden nach jedem Neuzeichnen sauber neu aufgebaut.
   if(o)disposeGallery=mountOrderGallery(app.querySelector('[data-order-gallery]'),{id:o.id,preview:data.preview});
@@ -162,7 +163,7 @@ function hero(o){
   const facts=early?[['Gewünschte Leistungen',rundum?(request.requestedServices??[]).join(' · '):request.package],...(rundum?[['Hol- und Bringservice',request.pickupRequested?'Gewünscht · Kosten vorher abstimmen':'Nicht gewünscht']]:[]),['Wunschtermin',request.desiredDate?day(request.desiredDate)+' · noch nicht bestätigt':'Noch offen']].filter(([,value])=>value):[];
   const description=early&&request.note?(request.note.length>180?`<details class="portal-more portal-inquiry-description"><summary>Ihre Beschreibung ansehen</summary><p>${esc(request.note)}</p></details>`:`<p class="portal-inquiry-description"><strong>Ihr Anliegen:</strong> ${esc(request.note)}</p>`):'';
   return `<section class="portal-hero${o.closed?' is-closed':''}${early?' is-inquiry':''}" aria-labelledby="hero-${o.id}">
-    <p class="portal-vehicle">${esc(o.vehicle||'Ihr Fahrzeug')}${o.plate?` <span class="portal-plate">${esc(o.plate)}</span>`:''}</p>
+    <p class="portal-vehicle">${esc(o.vehicle||data.company.terms?.object||'Objekt')}${o.plate?` <span class="portal-plate">${esc(o.plate)}</span>`:''}</p>
     <h2 id="hero-${o.id}">${early?'Ihre Anfrage ist eingegangen':esc(o.statusText)}</h2>
     ${early?`<p class="portal-inquiry-intro">${rundum?'Nach Begutachtung und Abstimmung mit unseren Partnerbetrieben erhalten Sie ein individuelles Angebot.':'Wir prüfen Ihre Angaben und erstellen Ihr persönliches Festpreis-Angebot.'}</p>`:''}
     <p class="portal-meta">Auftrag ${esc(o.wg)}${o.package&&(!early||rundum||request.package!==o.package)?', '+esc(o.package):''}${o.createdAt?', angefragt am '+esc(day(o.createdAt)):''}</p>
@@ -210,7 +211,7 @@ function extrasView(o){
 }
 function messages(o){
   if(o.restricted)return '';
-  const number=String(data.company.whatsapp??''),whatsapp=/^[0-9]{8,15}$/.test(number)?'https://api.whatsapp.com/send?phone='+number+'&text='+encodeURIComponent('Hallo White Gloss, ich habe eine Frage zu meiner Anfrage '+o.wg+'.'):null;
+  const number=String(data.company.whatsapp??''),whatsapp=/^[0-9]{8,15}$/.test(number)?'https://api.whatsapp.com/send?phone='+number+'&text='+encodeURIComponent('Hallo '+data.company.name+', ich habe eine Frage zu meiner Anfrage '+o.wg+'.'):null;
   return `<section class="portal-card portal-chatcard" id="nachrichten-${esc(o.id)}" aria-labelledby="chat-heading-${esc(o.id)}"><div class="portal-card-heading"><h2 id="chat-heading-${esc(o.id)}">Nachrichten</h2><span class="portal-unread" data-chat-unread hidden></span></div><p class="portal-chat-summary" data-chat-summary role="status">${data.preview?'Betreibervorschau: Nachrichten bitte im Panel öffnen.':'Nachrichten werden geprüft …'}</p><div class="portal-chatactions"><button type="button" class="primary" data-act="chat" aria-controls="portal-chat" aria-expanded="false"${data.preview?' disabled':''}>Nachricht schreiben</button><button type="button" data-act="photo"${data.preview?' disabled':''}>${icon(ICONS.camera)}Fotos senden</button></div>${o.inquiry?`<button type="button" class="portal-text-action portal-amend" data-act="amend" aria-controls="angaben-${esc(o.id)}"${data.preview?' disabled':''}>Anfrage ergänzen <span aria-hidden="true">→</span></button>`:''}<div class="portal-contact">${whatsapp?`${data.preview?'<span data-customer-whatsapp aria-disabled="true">Lieber per WhatsApp</span>':`<a class="portal-whatsapp" data-customer-whatsapp href="${esc(whatsapp)}" target="_blank" rel="noopener noreferrer">Lieber per WhatsApp <span aria-hidden="true">↗</span></a>`}<details><summary>Zum WhatsApp-Kontakt</summary>WhatsApp öffnet separat. Nachrichten erscheinen nicht automatisch im Kundenbereich.</details>`:''}<span class="portal-contact-other">Telefon: <a href="tel:${esc(tel(data.company.phone))}">${esc(data.company.phone)}</a> · <a href="mailto:${esc(data.company.email)}">${esc(data.company.email)}</a></span></div><div class="portal-chat" id="portal-chat" hidden></div></section>`;
 }
 function documents(o){
@@ -291,8 +292,8 @@ function mountChatSummary(order){
       if(hint)hint.textContent=unread?badge.textContent:defaultHint;
       if(summary.closed)status.textContent='Diese Unterhaltung ist beendet. Vorhandene Nachrichten können Sie weiterhin lesen.';
       else if(summary.accessRevoked)status.textContent='Der Chat-Zugang ist derzeit gesperrt. Bitte melden Sie sich telefonisch oder per E-Mail bei uns.';
-      else if(unread)status.textContent='White Gloss hat geantwortet. Öffnen Sie die Unterhaltung, um die Antwort zu lesen.';
-      else if(summary.last?.sender==='owner')status.textContent='Letzte Antwort von White Gloss: '+(summary.last.text||'Foto oder Datei');
+      else if(unread)status.textContent=data.company.name+' hat geantwortet. Öffnen Sie die Unterhaltung, um die Antwort zu lesen.';
+      else if(summary.last?.sender==='owner')status.textContent='Letzte Antwort von '+data.company.name+': '+(summary.last.text||'Foto oder Datei');
       else if(summary.last)status.textContent='Ihre Nachricht ist im Kundenbereich gespeichert. Unsere Antwort finden Sie hier.';
       else status.textContent='Ihre direkte Verbindung zu uns – auch vor dem Angebot.';
     }catch{if(alive){badge.hidden=true;status.textContent='Der Nachrichtenstatus konnte gerade nicht aktualisiert werden. Sie können den Chat öffnen oder es später erneut versuchen.';}}

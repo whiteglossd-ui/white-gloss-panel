@@ -121,3 +121,17 @@ test('repeat vendor documents only auto-link a unique exact-amount debit and nev
   assert.equal(f.db.prepare('SELECT 1 FROM accounting_bank_classifications WHERE bank_revision_id=?').get(ambiguous.revision_id),undefined);
   assert.equal(uploads.length,1);
 });
+
+test('liquidity uses the displayed cent amounts even with a stale cached result; tax profile changes detect conflicts',async t=>{
+  const {overviewView}=await import('../dist/client/finance-views.js');
+  const html=overviewView({data:{income:173654,expenses:160030,result:11624}});
+  assert.match(html,/136,24/);assert.doesNotMatch(html,/116,24/);
+  const f=await fixture(t),{profile}=await (await f.call('/api/accounting')).json();
+  const {taxFields,taxLabel}=await import('../public/tax-profile.js');
+  const previous=Object.fromEntries(Object.keys(taxFields).map(k=>[k,profile[k]]));
+  for(const [key,value] of Object.entries(previous))assert.notEqual(taxLabel(key,value),value);
+  const change={previous,values:{...previous,vatTiming:'SOLL'}};
+  assert.equal((await f.call('/api/accounting/profile',change,'customer')).status,403);
+  assert.equal((await f.call('/api/accounting/profile',change)).status,200);
+  assert.equal((await f.call('/api/accounting/profile',change)).status,409);
+});

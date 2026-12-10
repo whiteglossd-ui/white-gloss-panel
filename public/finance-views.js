@@ -7,6 +7,7 @@ const phases={all:'Alle',missing:'Ohne Beleg',credit:'Einnahmen',debit:'Ausgaben
 const invoicePhases={all:'Alle',draft:'Entwürfe',open:'Offen',late:'Überfällig',paid:'Bezahlt'};
 
 export function overviewView({data,reviewCount,missing,late,known}){
+  const net=Number.isSafeInteger(data?.income)&&Number.isSafeInteger(data?.expenses)?data.income-data.expenses:null;
   const total=data?.trend?.reduce((max,d)=>Math.max(max,d.income,d.expenses),1)??1;
   const monthLabel=period=>new Intl.DateTimeFormat('de-DE',{month:'short',timeZone:'UTC'}).format(new Date(period+'-15T12:00:00Z')).slice(0,3);
   const trend=data?.trend?.some(d=>/^\d{4}-\d{2}$/.test(d.month??''))?`<div class="fz-trend" role="group" aria-label="Liquiditätsverlauf nach Monat">${data.trend.filter(d=>/^\d{4}-\d{2}$/.test(d.month??'')).map(d=>{
@@ -15,7 +16,7 @@ export function overviewView({data,reviewCount,missing,late,known}){
   }).join('')}</div><output class="fz-trend-value" aria-live="polite"></output>`:'';
   const actions=[[reviewCount,'Belege zu klären','finance-receipts'],[missing,'Umsätze ohne Beleg','finance-bank'],[late,'überfällige Rechnungen','finance-invoices']];
   return `<section class="fz-card fz-liquidity"><div class="fz-eyebrow">Liquidität · ${esc(data?.month??'Aktueller Monat')}</div><h2>Qonto-Kontostand</h2><p class="fz-balance fz-amount">${formatMoney(data?.balance)}</p>
-    <dl class="fz-kpis"><div><dt>Einnahmen</dt><dd data-tone="good">${amount(data?.income)}</dd></div><div><dt>Ausgaben</dt><dd>${amount(data?.expenses)}</dd></div><div><dt>Ergebnis</dt><dd data-tone="${data?.result>0?'good':data?.result<0?'danger':'neutral'}">${amount(data?.result)}</dd></div></dl>${trend}</section>
+    <dl class="fz-kpis"><div><dt>Einnahmen</dt><dd data-tone="good">${amount(data?.income)}</dd></div><div><dt>Ausgaben</dt><dd>${amount(data?.expenses)}</dd></div><div><dt>Ergebnis</dt><dd data-tone="${net>0?'good':net<0?'danger':'neutral'}">${amount(net)}</dd></div></dl>${trend}</section>
   <section class="fz-card"><h2>Beleg-Autopilot</h2><p>${Number(data?.autoLinked??0)} Belege diesen Monat automatisch verknüpft und an Qonto übergeben.</p>
     ${actions.some(([n])=>n)?`<div class="fz-followups">${actions.filter(([n])=>n).map(([n,label,target])=>`<button type="button" data-finance-jump="${target}"><strong>${n}</strong> ${label}<span aria-hidden="true"> →</span></button>`).join('')}</div>`:known?`<p class="fz-success">Alles erledigt – bereit für den Monatsabschluss</p>`:''}</section>
   <section class="fz-quick" aria-label="Finanz-Schnellaktionen"><button type="button" data-finance-create>Rechnung erstellen</button><button type="button" data-finance-hunt>Beleg-Jäger</button></section>`;

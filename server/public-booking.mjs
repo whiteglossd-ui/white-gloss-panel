@@ -13,7 +13,7 @@ export async function bookingCatalog(env){
   const profile=config.miraSkills?.profile??'automotive',brand=snapshot.settings;
   const services=snapshot.services.map(s=>({id:s.id,name:s.name,summary:s.summary,price:s.priceCents,from:s.priceFrom,
     duration:s.duration,minutes:packageMinutes[s.catalogId]??null,addons:s.addons??[]}));
-  return {brand:{name:brand.name,logo:brand.logo,website:brand.website,privacy:brand.privacyPath,imprint:brand.imprintPath},
+  return {brand:{name:brand.name,logo:brand.logo,color:brand.brandColor,website:brand.website,privacy:brand.privacyPath,imprint:brand.imprintPath},
     profile,terms:industryTerms(profile),services};
 }
 const dateKey=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin'});

@@ -10,7 +10,7 @@ function serviceChanged(){const s=selected();el('description').textContent=s.sum
   el('addons').replaceChildren(...s.addons.map(value=>{const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.value=value;label.append(input,' '+value);return label;}));el('slot').replaceChildren();}
 async function loadSlots(){const seq=++slotRequest;el('slot').replaceChildren();if(!el('day').value)return;
   try{const data=await api('/slots?'+new URLSearchParams({service:selected().id,day:el('day').value}));if(seq!==slotRequest)return;
-    el('slot').replaceChildren(...data.slots.map(v=>new Option(clock.format(new Date(v))+' Uhr',v)));
+    el('slot').replaceChildren(...data.slots.map(v=>new window.Option(clock.format(new Date(v))+' Uhr',v)));
     el('status').textContent=data.slots.length?'':'Für diesen Tag ist kein Zeitfenster frei.';
   }catch(error){if(seq===slotRequest)el('status').textContent=error.message;}}
 async function addPhotos(files){
@@ -34,10 +34,10 @@ form.onsubmit=async e=>{e.preventDefault();if(!catalog||!selected()||loadingPhot
     const result=await api('',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});
     form.replaceChildren();const h=document.createElement('h1');h.textContent='Anfrage eingegangen';form.append(h,'Ihre Referenz: '+result.reference+'. Die Terminbestätigung erhalten Sie nach der Prüfung.');photos=[];
   }catch(error){el('status').textContent=error.message;el('next').disabled=false;}};
-try{catalog=await api('/catalog');const b=catalog.brand;el('brand').textContent=b.name;
+try{catalog=await api('/catalog');const b=catalog.brand;el('brand').textContent=b.name;if(b.color)document.documentElement.style.setProperty('--brand',b.color);
   for(const [id,path] of [['privacy-link',b.privacy],['imprint',b.imprint]])if(path){const u=new URL(path,b.website);if(u.protocol==='https:'){el(id).href=u.href;el(id).target='_blank';el(id).rel='noopener';}}
   if(b.logo){const u=new URL(b.logo,b.website);if(u.protocol==='https:'){el('logo').src=u.href;el('logo').hidden=false;}}
   el('object-label').textContent=catalog.terms.object;el('object-title').textContent=catalog.terms.object+' & Details';el('pickup-label').hidden=el('category-label').hidden=catalog.profile!=='automotive';
-  el('service').replaceChildren(...catalog.services.map(s=>new Option(s.name,s.id)));if(!catalog.services.length)throw Error('Aktuell sind keine Leistungen zur Buchung freigegeben.');
+  el('service').replaceChildren(...catalog.services.map(s=>new window.Option(s.name,s.id)));if(!catalog.services.length)throw Error('Aktuell sind keine Leistungen zur Buchung freigegeben.');
   serviceChanged();draw();
 }catch(error){el('status').textContent=error.message;el('next').disabled=true;}

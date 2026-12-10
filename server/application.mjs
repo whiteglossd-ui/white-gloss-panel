@@ -238,6 +238,10 @@ export async function createApplication(env){
       secured.headers.delete('X-Frame-Options');
       secured.headers.set('Content-Security-Policy',lockedHeaders['Content-Security-Policy'].replace("frame-ancestors 'none'","frame-ancestors 'self' https:"));
     }
+    if(request.method==='GET'&&['/book','/kunde'].includes(url.pathname)&&result.status===200){
+      const {customerBrand}=await import('./customer-brand.mjs'),brand=await customerBrand(env);
+      if(brand.logo)secured.headers.set('Content-Security-Policy',secured.headers.get('Content-Security-Policy').replace("img-src 'self' data:","img-src 'self' data: "+new URL(brand.logo).origin));
+    }
     if(operatorPage){
       secured.headers.set('Permissions-Policy','camera=(), microphone=(self), geolocation=()');
       secured.headers.set('Content-Security-Policy',lockedHeaders['Content-Security-Policy'].replace("connect-src 'self'","connect-src 'self' wss://"+new URL(env.PANEL_ORIGIN).host)+"; frame-src 'self' https://drive.google.com");

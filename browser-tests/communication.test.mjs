@@ -105,7 +105,7 @@ await f.screenshot('communication-home-'+tag,{fullPage:false});
     t.diagnostic('note diagnostics '+tag+' '+JSON.stringify({...state,requests:f.requests.filter(item=>item.path.startsWith('/api/mailbox')).slice(-8),errors:f.errors}));
   }
   assert.ok(noteShown,'saved note appears in the notes list');await noOverflow(page,'notes');
-  await openRail(page,viewport.width);await page.locator('.cc-rail [data-view="inbox"]').click();await page.getByRole('heading',{name:'Nachrichten',exact:true,level:1}).waitFor();
+  assert.equal(await page.locator('.cc-rail [data-view="inbox"]').count(),0);await page.goto(origin+'/#inbox');await page.getByRole('heading',{name:'Nachrichten',exact:true,level:1}).waitFor();
   assert.equal(new URL(page.url()).hash,'#inbox');assert.equal(await page.locator('.unified-inbox-item[href^="#mail="]').count(),0);
   await page.goto(origin+'/#mailbox');
   await page.locator('.cc[data-section="notes"] .cc-note',{hasText:'Rückruf'}).waitFor();

@@ -154,6 +154,7 @@ function settingsContent(input){
     whatsapp:media(input.whatsapp,'WhatsApp'),
     instagram:media(input.instagram,'Instagram'),
     facebook:media(input.facebook,'Facebook'),
+    ...(input.brandColor&&/^#[a-f0-9]{6}$/i.test(input.brandColor)?{brandColor:input.brandColor}:{}),
     logo:media(input.logo,'Logo'),
     profileImage:media(input.profileImage,'Profilbild'),
     description:plain(input.description,4000,'Beschreibung'),

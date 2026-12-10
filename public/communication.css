@@ -541,3 +541,11 @@ button.cc-bubble-preview{display:grid;gap:6px;width:100%;text-align:start;backgr
   .wa-chat .wa-compose-toolbar .ai-menu-toggle{justify-content:center}
   .wa-chat .wa-compose-toolbar .ai-quick-suggest{white-space:nowrap}
 }
+.panel-template-menu{position:relative}
+.panel-template-menu>div{position:absolute;z-index:5;inset:auto 0 100% auto;display:grid;min-width:145px;background:var(--surface);padding:4px;border:1px solid var(--line);border-radius:8px}
+.panel-template-menu:not([open])>div{display:none}
+.chat-composer .ai-status,.wa-composer .ai-status{flex:1 1 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(min-width:1024px){
+  .messages-detail>.messages-panel-thread{height:100%}
+  .messages-detail .wa-chat{height:100%;max-height:100%}
+}

@@ -233,7 +233,7 @@ tools.set('portal.access.mail',defineTool({risk:TOOL_RISK.confirmation,synthetic
     const {bookingMessage}=await import('../mira/skills/booking.mjs');
     const proposal=await bookingMessage(env,input.orderId,false,input.confirmation);
     need(proposal.input.version===input.version,'Auftrag oder Termin wurde geändert. Bitte erneut prüfen.',409);
-    const result=await (await import('../mailbox.mjs')).sendMail(env,{...proposal.mail,confirmed:true,requestId:input.requestId});
+    const result=await (await import('../mailbox.mjs')).sendMail(env,{...proposal.mail,confirmed:true,requestId:input.requestId},null,{expectedOrderVersion:input.version});
     need(result.ok,'Versand wurde nicht bestätigt.',409);
     return {ok:true,reply:'Die E-Mail wurde zum Versand angenommen.'};
   }

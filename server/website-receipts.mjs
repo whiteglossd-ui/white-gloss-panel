@@ -1,3 +1,4 @@
+import {customerBrand} from './customer-brand.mjs';
 import {configuration,protect,unprotect,getOrder} from '../src/worker.mjs';
 import {need} from '../src/domain.mjs';
 import {recordOperationIssue,assertRecordOperation} from '../src/record-compat.mjs';
@@ -40,8 +41,9 @@ async function preparePayload(env,row,config,now){
  // The credential and the encrypted mail carrying its password are committed together,
  // so a crash cannot leave an account whose password no mail will ever contain.
  const destination='/kunde#'+order.id,login=customerAccountAccess(env,destination).url;
+ const brand=await customerBrand(env);
  const build=password=>{const access=password?customerPasswordText(env,email,password,destination):'Direkt zu Ihrer Anfrage:\n'+login+'\n\nMelden Sie sich mit Ihrer E-Mail-Adresse und Ihrem Passwort an. Passwort vergessen? Dort erhalten Sie einen neuen Zugang.';
-  return {from:config.sender,to:[email],subject:'Anfrage eingegangen · White Gloss '+order.wg,text:'Hallo '+order.source.name+',\n\nIhre unverbindliche '+(order.source.requestKind==='rundum-service'?'Rundum-Service-':'')+'Anfrage '+order.wg+' ist bei uns eingegangen. Wir prüfen Ihre Angaben und stimmen das individuelle Angebot mit Ihnen ab. Diese E-Mail bestätigt keinen verbindlichen Auftrag oder Termin. Vereinbarte Arbeiten beginnen erst nach Ihrer Freigabe.\n\n'+access+'\n\nIn Ihrem Kundenbereich können Sie uns schreiben, Wünsche und Besonderheiten mitteilen und Fotos direkt bei Ihrer Anfrage ergänzen.\n\nViele Grüße\nLars Hägele\nWhite-Gloss Detailing'};};
+  return {from:config.sender,to:[email],subject:'Anfrage eingegangen · '+brand.name+' '+order.wg,text:'Hallo '+order.source.name+',\n\nIhre unverbindliche '+(order.source.requestKind==='rundum-service'?'Rundum-Service-':'')+'Anfrage '+order.wg+' ist bei uns eingegangen. Wir prüfen Ihre Angaben und stimmen das individuelle Angebot mit Ihnen ab. Diese E-Mail bestätigt keinen verbindlichen Auftrag oder Termin. Vereinbarte Arbeiten beginnen erst nach Ihrer Freigabe.\n\n'+access+'\n\nIn Ihrem Kundenbereich können Sie uns schreiben, Wünsche und Besonderheiten mitteilen und Fotos direkt bei Ihrer Anfrage ergänzen.\n\nViele Grüße\n'+brand.name};};
  const prepared=await prepareCustomerPassword(env,email,now);
  let encrypted=await protect(env,JSON.stringify(build(prepared?.password)));
  if(prepared){

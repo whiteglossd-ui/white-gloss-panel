@@ -9,7 +9,7 @@ import {randomUUID} from 'node:crypto';
 import {AppError,need,transition,text,appointmentSnapshot} from '../src/domain.mjs';
 import {getOrder,saveOrder,settings,readServicePrices,documentLinkUpdate,storeDataSignature} from '../src/worker.mjs';
 import {packages,findPackage,extras,catalogPrice,vehicleClasses,extraIncluded} from '../src/catalog.mjs';
-import {COMPANY} from '../src/company.mjs';
+import {customerBrand} from './customer-brand.mjs';
 import {digest,limited} from './auth.mjs';
 import {recordOperationIssue,assertRecordOperation} from '../src/record-compat.mjs';
 import {isTrashedOrder} from '../src/order-trash.mjs';
@@ -155,7 +155,6 @@ async function portalOrder(env,o,config,preview){
     review:done&&/^https:\/\//.test(config.reviewUrl??'')?config.reviewUrl:null
   };
 }
-function company(){return {name:COMPANY.name,owner:COMPANY.owner,street:COMPANY.street,city:COMPANY.city,phone:COMPANY.phone,email:COMPANY.email,whatsapp:COMPANY.whatsapp};}
 async function readJSON(request,max=8000){
   need(request.headers.get('origin')===new URL(request.url).origin,'Ungültiger Ursprung.',403);
   need(request.headers.get('content-type')?.startsWith('application/json'),'JSON-Eingabe erforderlich.',415);
@@ -180,7 +179,7 @@ export async function handlePortal(env,request,identity,isOwner){
     const config=await settings(env);
     const views=[];for(const o of orders)views.push(await portalOrder(env,o,config,preview));
     const name=orders.find(o=>o.source?.name)?.source.name??'';
-    return json({customer:{name,email:customerEmail},preview,company:company(),orders:views});
+    return json({customer:{name,email:customerEmail},preview,company:await customerBrand(env),orders:views});
   }
   need(rest[0]==='o'&&rest.length>=3,'Funktion nicht gefunden.',404);
   const o=await owned(env,email,rest[1],isOwner),op=rest.slice(2).join('/');
