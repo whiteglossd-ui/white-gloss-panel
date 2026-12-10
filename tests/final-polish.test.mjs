@@ -172,3 +172,26 @@ test('cloud folder endpoint supports server-side sort and returns trashCount',as
   const afterTrash=await (await f.call('/api/cloud/folder?id=belege')).json();
   assert.equal(afterTrash.trashCount,1);
 });
+
+test('request review invalidates cached review when a newer inquiry photo arrives without bumping order version',async t=>{
+  const f=await appFixture(t),orderId=randomUUID(),photoId=randomUUID();
+  const earlier='2026-12-10T09:00:00.000Z',later='2026-12-10T09:05:00.000Z';
+  const order={id:orderId,wg:'WG-PHOTO-1',version:1,synthetic:false,status:'Preise prüfen',source:{name:'Erika Muster',email:'erika@example.invalid',vehicle:'Porsche 911'},notes:[],payments:[]};
+  await f.env.DB.prepare('INSERT INTO orders(id,wg,status,data,updated_at,actor,action,synthetic) VALUES(?,?,?,?,?,?,?,0)').bind(orderId,order.wg,order.status,JSON.stringify(order),earlier,'owner','seed').run();
+  await f.env.DB.prepare('INSERT INTO request_reviews(order_id,version,created_at,result) VALUES(?,?,?,?)').bind(orderId,1,earlier,JSON.stringify({observations:[],missing:['Foto fehlt'],uncertainties:[],packageId:'',reason:'Kurz.',draft:'Bitte Fotos.',photosAnalyzed:0})).run();
+  const before=await (await f.call('/api/request-review?order='+orderId)).json();
+  assert.equal(before.review?.reason,'Kurz.');
+  await f.env.DB.prepare("INSERT INTO assets(id,order_id,kind,mime,hash,size,created_at) VALUES(?,?,'booking','image/jpeg','abc',120,?)").bind(photoId,orderId,later).run();
+  const after=await (await f.call('/api/request-review?order='+orderId)).json();
+  assert.equal(after.review,null,'newer inquiry photo must invalidate stale cached review');
+  assert.deepEqual(after.photos,[photoId]);
+});
+
+test('remote Qonto attachments and chat images keep 1-click fullscreen Lightbox hooks',()=>{
+  const financeJs=readFileSync(new URL('../public/finance-workspace.js',import.meta.url),'utf8');
+  assert.match(financeJs,/openReceiptPreview\(\{url:url\+'\?preview=true',mime,name:doc\.name,opener:content,sourceRoot:root,fullscreen:true\}\)/);
+  const chatJs=readFileSync(new URL('../public/chat-ui.js',import.meta.url),'utf8');
+  assert.match(chatJs,/button\.dataset\.mime=file\.mime/);
+  assert.match(chatJs,/mime:image\.dataset\.mime\|\|'image\/jpeg'/);
+});
+

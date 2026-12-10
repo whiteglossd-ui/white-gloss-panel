@@ -108,7 +108,10 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,o
           const mime=/\.png$/i.test(doc.name)?'image/png':/\.jpe?g$/i.test(doc.name)?'image/jpeg':'application/pdf';
           const url='/api/accounting/qonto-overview/transaction/'+key+'/attachment/'+encodeURIComponent(doc.id);
           const link=document.createElement('a');link.textContent='Original öffnen';link.href=url;link.target='_blank';link.rel='noreferrer';
-          const content=document.createElement('div');preview.replaceChildren(content,link);
+          const content=document.createElement('div');
+          content.style.cursor='zoom-in';content.title='Klicken für Vollbild-Vorschau';
+          content.addEventListener('click',event=>{if(!event.target.closest('a,button'))openReceiptPreview({url:url+'?preview=true',mime,name:doc.name,opener:content,sourceRoot:root,fullscreen:true});},{signal});
+          preview.replaceChildren(content,link);
           mountFinancePreview(content,{url:url+'?preview=true',mime,name:doc.name,signal});
         };
         target.addEventListener('click',event=>{const doc=data.items.find(d=>d.id===event.target.closest('button')?.dataset.remoteAttachment);if(doc)show(doc);},{signal});

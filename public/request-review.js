@@ -51,7 +51,7 @@ export async function mountRequestReview(root,{api,order,synthetic,useDraft=null
           :`KI-Vorprüfung aktiv (${data.provider.label}).`;
       }
       if(form)form.hidden=false;
-      const attemptKey=`${order.id}:${order.updatedAt??order.version??''}`;
+      const attemptKey=`${order.id}:${order.updatedAt??order.version??''}:${data.photos?.length??0}`;
       if(!hasConsentCheckbox&&!data.review&&!autoAttempted.has(attemptKey)){
         autoAttempted.add(attemptKey);
         void runReview();

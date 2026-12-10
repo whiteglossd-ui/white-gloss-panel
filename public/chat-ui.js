@@ -133,7 +133,7 @@ export function mountConversation(root,options){
       media.replaceWith(link);
     }
     if(file.mime.startsWith('image/')){
-      const button=el('button','chat-image');button.type='button';button.dataset.full=url;button.setAttribute('aria-label','Bild vergrößern: '+file.name);
+      const button=el('button','chat-image');button.type='button';button.dataset.full=url;button.dataset.mime=file.mime;button.setAttribute('aria-label','Bild vergrößern: '+file.name);
       const image=el('img');image.src=url;image.alt=file.name;image.loading='lazy';image.decoding='async';
       image.addEventListener('error',()=>unavailable(button),{once:true});
       image.addEventListener('load',()=>{if(stick())toBottom();},{once:true});button.append(image);return button;
@@ -302,9 +302,9 @@ export function mountConversation(root,options){
     if(retry){const local=outbox.find(entry=>entry.clientId===retry.dataset.retry);if(local?.state==='failed'){local.state='sending';showError('');render();enqueue(local);}return;}
     const discard=target.closest('[data-discard]');if(discard){const index=outbox.findIndex(entry=>entry.clientId===discard.dataset.discard);if(index>=0){outbox.splice(index,1);showError('');render();}return;}
     if(image){
-      const allImgs=[...list.querySelectorAll('[data-full]')].map(btn=>({url:btn.dataset.full,mime:'image/jpeg',name:btn.querySelector('img')?.alt||'Foto'}));
+      const allImgs=[...list.querySelectorAll('[data-full]')].map(btn=>({url:btn.dataset.full,mime:btn.dataset.mime||'image/jpeg',name:btn.querySelector('img')?.alt||'Foto'}));
       const idx=Math.max(0,allImgs.findIndex(item=>item.url===image.dataset.full));
-      try{openReceiptPreview({url:image.dataset.full,mime:'image/jpeg',name:image.querySelector('img')?.alt||'Foto',items:allImgs,index:idx,opener:image,sourceRoot:root,fullscreen:true});return;}
+      try{openReceiptPreview({url:image.dataset.full,mime:image.dataset.mime||'image/jpeg',name:image.querySelector('img')?.alt||'Foto',items:allImgs,index:idx,opener:image,sourceRoot:root,fullscreen:true});return;}
       catch{/* Fallback to inline lightbox if dialog is unavailable */}
       opener=image;const big=lightbox.querySelector('img');big.src=image.dataset.full;big.alt=image.getAttribute('aria-label')??'';lightbox.hidden=false;lightbox.querySelector('button').focus();return;
     }

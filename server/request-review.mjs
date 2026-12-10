@@ -41,7 +41,7 @@ export function localRequestReview(source,photoCount){
 }
 async function photosFor(env,id){
   // Gallery originals require an explicit inquiry stage. Keep older booking/photo uploads without stage metadata.
-  return (await env.DB.prepare(`SELECT a.id,a.mime,a.hash,a.size FROM assets a
+  return (await env.DB.prepare(`SELECT a.id,a.mime,a.hash,a.size,a.created_at FROM assets a
     LEFT JOIN order_media m ON m.asset_id=a.id AND m.order_id=a.order_id
     WHERE a.order_id=? AND a.mime IN ('image/jpeg','image/png','image/webp')
       AND ((m.stage='inquiry' AND a.kind IN ('booking','photo','gallery'))
@@ -110,8 +110,9 @@ export async function handleRequestReview(env,request,isOwner){
     for(const entry of rows){
       const o=await getOrder(env,entry.id);
       if(recordOperationIssue(o,'assistant'))continue;
-      const checklist=localRequestReview(o.source,(await photosFor(env,o.id)).length);
-      const review=entry.version===entry.review_version?JSON.parse(entry.result):null;
+      const orderPhotos=await photosFor(env,o.id);
+      const checklist=localRequestReview(o.source,orderPhotos.length);
+      const review=entry.version===entry.review_version&&!orderPhotos.some(photo=>String(photo.created_at??'')>String(entry.created_at??''))?JSON.parse(entry.result):null;
       items.push({orderId:o.id,wg:o.wg,vehicle:o.source.vehicle||[o.source.vehicleMake,o.source.vehicleModel].filter(Boolean).join(' '),
         next:checklist.missing[0]??review?.missing?.[0]??(review?'KI-Vorschlag prüfen':'Anfrage und Fotos prüfen'),draftReady:Boolean(review?.draft||checklist.localDraft)});
     }
@@ -128,7 +129,8 @@ export async function handleRequestReview(env,request,isOwner){
     const saved=await env.DB.prepare('SELECT * FROM request_reviews WHERE order_id=?').bind(id).first();
     const settings=await env.DB.prepare('SELECT provider,base_url,data_approved,verified_at,updated_at FROM assistant_settings WHERE id=1').first();
     const provider=assistantProviderChoices().find(item=>item.id===settings?.provider);
-    return reply({checklist,catalog,provider:provider?{id:provider.id,label:provider.id==='compatible'&&settings.base_url?provider.label+' ('+settings.base_url+')':provider.label,revision:settings.updated_at,ready:settings.data_approved===1&&Boolean(settings.verified_at),photoLimits:requestPhotoLimits(provider.id)}:null,photos:photos.slice(0,8).map(photo=>photo.id),review:saved&&saved.version===order.version?{...JSON.parse(saved.result),createdAt:saved.created_at}:null});
+    const freshReview=saved&&saved.version===order.version&&!photos.some(photo=>String(photo.created_at??'')>String(saved.created_at??''));
+    return reply({checklist,catalog,provider:provider?{id:provider.id,label:provider.id==='compatible'&&settings.base_url?provider.label+' ('+settings.base_url+')':provider.label,revision:settings.updated_at,ready:settings.data_approved===1&&Boolean(settings.verified_at),photoLimits:requestPhotoLimits(provider.id)}:null,photos:photos.slice(0,8).map(photo=>photo.id),review:freshReview?{...JSON.parse(saved.result),createdAt:saved.created_at}:null});
   }
   need(!synthetic,'Im Testbereich werden keine Anfrageinhalte übertragen.',409);
   need(request.headers.get('origin')===url.origin&&request.headers.get('content-type')?.startsWith('application/json'),'Ungültiger Ursprung.',403);
