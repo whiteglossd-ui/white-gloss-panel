@@ -29,8 +29,8 @@ for(const width of [390,1440])test(`mail smart tabs and account badge at ${width
   await syntheticMail('Rechnung November',accounts[1]);await syntheticMail('Termin Newsletter',accounts[0],true);
   await p.reload();
   const tabs=p.getByRole('group',{name:'Smart-Tabs'}),rows=p.locator('[data-region="items"] [data-mail-open]');
-  await tabs.getByRole('button',{name:/Aktion nötig/}).waitFor();
-  assert.equal(await tabs.getByRole('button',{name:/Aktion nötig/}).getAttribute('aria-pressed'),'true');
+  await tabs.getByRole('button',{name:/^Aktion\b/}).waitFor();
+  assert.equal(await tabs.getByRole('button',{name:/^Aktion\b/}).getAttribute('aria-pressed'),'true');
   assert.equal(new Set(await tabs.getByRole('button').evaluateAll(nodes=>nodes.map(node=>Math.round(node.getBoundingClientRect().top)))).size,1);
   await rows.filter({hasText:'Termin neu abstimmen'}).waitFor();
   assert.equal(await rows.count(),2);
@@ -46,7 +46,7 @@ for(const width of [390,1440])test(`mail smart tabs and account badge at ${width
   await p.waitForFunction(()=>[...document.querySelectorAll('[data-mail-count]')].every(node=>node.textContent==='1'));
   assert.equal(await rows.count(),0,'completed message leaves action list without loading the page');
   if(width===390)await p.getByRole('button',{name:'Zurück zur Liste',exact:true}).click();
-  await tabs.getByRole('button',{name:'Rechnungen & Bank'}).click();await rows.filter({hasText:'Rechnung November'}).waitFor();
+  await tabs.getByRole('button',{name:'Belege'}).click();await rows.filter({hasText:'Rechnung November'}).waitFor();
   assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
   assert.deepEqual(f.errors,[]);
 });
