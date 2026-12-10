@@ -82,8 +82,9 @@ async function sendDocument(env,order,input){
   let attempted=false;try{
     const link=await documentLinkUpdate(env,order,kind);const saved=await saveOrder(env,link.updated,order.version,'Kundendokument-Link erstellt','owner',link.statements);
     const access=customerAccountAccess(env,'/dokument/'+link.updated.pending[kind].token);
+    const brand=await customerBrand(env);
     const replaced=pending.replaces?.signedAt?' vom '+berlin(pending.replaces.signedAt):'';
-    const result=await providerJSON('https://api.resend.com/emails',{method:'POST',beforeSend:()=>{assertCurrentRecordOperation(env,saved,'send',saved.version);attempted=true;},headers:{Authorization:'Bearer '+config.resendKey,'Content-Type':'application/json','Idempotency-Key':'wg-'+order.id+'-'+job},body:JSON.stringify({from:config.sender,to:[order.source.email],subject:'White Gloss · '+label+' zur Unterschrift · '+order.wg,text:'Hallo '+(order.source.name||'')+',\n\nfür Ihren Auftrag '+order.wg+' liegt ein '+label+' zur Prüfung und Unterschrift bereit.'+(pending.replaces?' Es ersetzt nach Ihrer Unterschrift ausdrücklich das bisher unterschriebene Dokument'+replaced+'.':' Bitte prüfen Sie die Angaben und unterschreiben Sie persönlich in Ihrem Kundenzugang.')+'\n\nSchauen Sie sich die Angaben bitte in Ruhe an. Bei Fragen antworten Sie einfach auf diese E-Mail.\n\nHier können Sie das Dokument öffnen:\n'+access.url+'\n\n'+access.hint+'\n\nViele Grüße\nLars Hägele\nWhite-Gloss Detailing'})});
+    const result=await providerJSON('https://api.resend.com/emails',{method:'POST',beforeSend:()=>{assertCurrentRecordOperation(env,saved,'send',saved.version);attempted=true;},headers:{Authorization:'Bearer '+config.resendKey,'Content-Type':'application/json','Idempotency-Key':'wg-'+order.id+'-'+job},body:JSON.stringify({from:config.sender,to:[order.source.email],subject:brand.name+' · '+label+' zur Unterschrift · '+order.wg,text:'Hallo '+(order.source.name||'')+',\n\nfür Ihren Auftrag '+order.wg+' liegt ein '+label+' zur Prüfung und Unterschrift bereit.'+(pending.replaces?' Es ersetzt nach Ihrer Unterschrift ausdrücklich das bisher unterschriebene Dokument'+replaced+'.':' Bitte prüfen Sie die Angaben und unterschreiben Sie persönlich in Ihrem Kundenzugang.')+'\n\nSchauen Sie sich die Angaben bitte in Ruhe an. Bei Fragen antworten Sie einfach auf diese E-Mail.\n\nHier können Sie das Dokument öffnen:\n'+access.url+'\n\n'+access.hint+'\n\nViele Grüße\n'+brand.name})});
     need(typeof result.id==='string','Versand nicht eindeutig bestätigt.',502);await finishJob(env,job,'sent',result.id);return saved;
   }catch(error){if([401,403].includes(error.providerStatus)){await finishJob(env,job,'failed',null,error.message);throw error;}await finishJob(env,job,attempted?'unknown':'failed',null,attempted?'Versandergebnis ungeklärt. Kein automatischer Neuversuch.':'Vor dem Versand angehalten; keine Anbieteränderung.');throw error;}
 }
@@ -155,10 +156,10 @@ export const providerOperations={
   protocolDownload,
   async validateAppointment(env,order,options={}){
     if(options.preview)return calendarAvailability(env,order,options);
-    try{await calendarAvailability(env,order,options);}
+    try{await calendarAvailability(env,order,options);if(order.calendarWarning&&(await settings(env)).calendarVerified)delete order.calendarWarning;}
     catch(error){
-      if(![401,403].includes(error.providerStatus))throw error;
-      order.calendarWarning=error.message+' Die externe Belegung konnte nicht geprüft werden. Kalenderverbindung prüfen.';
+      if(error.status===409||(!error.providerStatus&&error.status!==502&&!['TypeError','TimeoutError','AbortError'].includes(error.name)))throw error;
+      order.calendarWarning=(error instanceof AppError?error.message:'Google-Kalender ist nicht erreichbar.')+' Die externe Belegung konnte nicht geprüft werden. Kalenderverbindung prüfen.';
       if(order.id&&await env.DB.prepare('SELECT id FROM orders WHERE id=?').bind(order.id).first()){
         const at=new Date().toISOString();
         await env.DB.prepare("INSERT INTO jobs(id,order_id,kind,state,created_at,updated_at,detail) VALUES(?,?,'calendar-availability','failed',?,?,?) ON CONFLICT(order_id,kind) DO UPDATE SET updated_at=excluded.updated_at,detail=excluded.detail").bind(crypto.randomUUID(),order.id,at,at,order.calendarWarning).run();

@@ -78,7 +78,7 @@ const acceptanceSnapshot=(order,offer,acceptance)=>({...acceptance,confirmationI
 const emptyAssessment=()=>({condition:'',lines:[],totalCents:0,pickupCents:0,services:'',pricesReviewed:false});
 const SOURCE_FIELDS={name:180,phone:80,email:180,vehicle:180,plate:80,address:600,city:180,note:2000,desiredDate:80,timeWindow:100,company:180};
 function applyDocument(o,kind,content,acceptance,now){
-  if(kind==='offer'){if(content.amendment){o.assessment=structuredClone(content);if(o.invoiceDraft){history(o,'invoiceDraftHistory',{...o.invoiceDraft,replacedAt:now});delete o.invoiceDraft;}}if(o.offer||o.acceptance)history(o,'offerHistory',{offer:o.offer??null,acceptance:o.acceptance??null,replacedAt:now});o.acceptance=acceptanceSnapshot(o,content,acceptance);o.offer=content;return;}
+  if(kind==='offer'){if(content.amendment)o.assessment=structuredClone(content);if(o.offer||o.acceptance)history(o,'offerHistory',{offer:o.offer??null,acceptance:o.acceptance??null,replacedAt:now});o.acceptance=acceptanceSnapshot(o,content,acceptance);o.offer=content;return;}
   if(o[kind])history(o,kind+'History',{...o[kind],replacedAt:now});o[kind]=content;
 }
 export const documentBaseSnapshot=(o,kind)=>JSON.stringify(kind==='offer'?{offer:o.offer??null,acceptance:o.acceptance??null}:{document:o[kind]??null});
@@ -108,7 +108,7 @@ export function transition(order,action,input,now=new Date().toISOString(),role=
   if(action==='price') {
     if(input.lines!==undefined){try{o.assessment=normalizeAssessment(input);}catch(error){throw new AppError(error.message,400);}}
     else{const totalCents=cents(input.totalCents??0),pickupCents=cents(input.pickupCents??0);need(totalCents>=pickupCents,'Gesamtfestpreis darf nicht niedriger als die Abholung sein.');o.assessment={condition:text(input.condition),services:text(input.services),totalCents,pickupCents};}
-    if(o.appointment&&needsPickup(o)&&o.appointment.delivery!=='Abholung'&&!appointmentConfirmed(o)&&BEFORE_ACCEPT.includes(o.status)){
+    if(o.appointment&&!o.appointment.manualDelivery&&needsPickup(o)&&o.appointment.delivery!=='Abholung'&&!appointmentConfirmed(o)&&BEFORE_ACCEPT.includes(o.status)){
       o.appointment={...o.appointment,delivery:'Abholung',location:o.source.address||o.appointment.location||''};
     }
     // An unsigned offer follows the edited prices; a signed offer stays and needs a signed replacement.
@@ -202,8 +202,8 @@ export function transition(order,action,input,now=new Date().toISOString(),role=
     const {[kind]:_done,...rest}=o.pending;o.pending=rest;
   }
   else if(action==='workflowStep') {
-    const step=text(input.step,40),state=text(input.state,20);need(['source','price','intake','return','payment','notes'].includes(step),'Unbekannter Auftragsschritt.');need(['open','completed','skipped'].includes(state),'Unbekannter Schrittzustand.');
-    const reason=text(input.reason,500);need(state==='open'||reason.length>=3,'Bitte einen Grund für das Überspringen oder manuelle Erledigen angeben.');
+    const step=text(input.step,40),state=text(input.state,20);need(['source','price','intake','work','return','payment','finish','notes'].includes(step),'Unbekannter Auftragsschritt.');need(['open','completed','skipped'].includes(state),'Unbekannter Schrittzustand.');
+    const reason=text(input.reason,500);
     o.workflow={...(o.workflow??{}),[step]:{state,reason,at:now,by:role}};history(o,'workflowHistory',{step,state,reason,at:now,by:role});
   }
   else if(action==='payment') {
