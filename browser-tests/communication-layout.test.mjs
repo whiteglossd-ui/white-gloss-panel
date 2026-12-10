@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {browserFixture,origin,owner} from './harness.mjs';
 import {ingestMessage} from '../server/mailbox.mjs';
 
-for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
+for(const viewport of [{width:390,height:844},{width:768,height:1024},{width:1440,height:900},{width:1920,height:1080}]){
   test('Postfach, Mira und Kontext bleiben getrennt bei '+viewport.width,async t=>{
     const {page,env}=await browserFixture(t,{viewport});
     await env.DB.prepare("INSERT INTO mailbox_accounts(id,email,display_name,imap_host,imap_port,imap_secure,smtp_host,smtp_port,smtp_secure,username,password,updated_at) VALUES(1,?,'Test','imap.invalid',993,1,'smtp.invalid',465,1,?,'',?)").bind(owner,owner,new Date().toISOString()).run();

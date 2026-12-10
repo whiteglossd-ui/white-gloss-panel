@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {COMPANY} from '../src/company.mjs';
 import {mkdirSync,readFileSync,writeFileSync,copyFileSync,rmSync,readdirSync} from 'node:fs';
 rmSync('dist',{recursive:true,force:true});mkdirSync('dist/server',{recursive:true});mkdirSync('dist/client',{recursive:true});mkdirSync('dist/.openai',{recursive:true});
@@ -20,3 +21,11 @@ copyFileSync('node_modules/pdfjs-dist/build/pdf.worker.mjs','dist/client/pdf.wor
 copyFileSync('src/catalog.mjs','dist/client/catalog.mjs');copyFileSync('src/assessment.mjs','dist/client/assessment.mjs');copyFileSync('src/handover.mjs','dist/client/handover.mjs');
 copyFileSync('src/order-billing.mjs','dist/client/order-billing.mjs');
 copyFileSync('.openai/hosting.json','dist/.openai/hosting.json');console.log('Build abgeschlossen. Kein Server gestartet.');
+
+// A changed client file publishes a byte-different worker and a new offline shell.
+const clientHash=createHash('sha256');
+for(const name of readdirSync('dist/client').sort()){
+  clientHash.update(name+'\0').update(readFileSync('dist/client/'+name));
+}
+const workerPath='dist/client/sw.js';
+writeFileSync(workerPath,readFileSync(workerPath,'utf8').replace('wg-vor-ort-v10','wg-vor-ort-'+clientHash.digest('hex').slice(0,20)));

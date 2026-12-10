@@ -27,16 +27,17 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
   const q = path => path + (suffix ? (path.includes('?') ? '&' : '?') + suffix : '');
   root.innerHTML = `<header class="cloud-header"><div><h1 id="cloud-title">Cloud</h1></div>
       <details class="cloud-capacity"><summary>Speicher</summary><div class="cloud-storage" data-cloud-storage aria-live="polite"></div></details></header>
-    <div class="cloud-tabs" role="tablist"><button type="button" role="tab" data-cloud-tab="folders" aria-selected="true">Ordner</button><button type="button" role="tab" data-cloud-tab="all" aria-selected="false">Alle Dokumente</button></div>
+    <div class="cloud-tabs" role="tablist"><button type="button" role="tab" data-cloud-tab="photos" aria-selected="false">Fotos</button><button type="button" role="tab" data-cloud-tab="files" aria-selected="false">Dateien</button><button type="button" role="tab" data-cloud-tab="folders" aria-selected="true">Ordner</button><button type="button" role="tab" data-cloud-tab="all" aria-selected="false">Alle Dokumente</button></div>
     <section data-cloud-panel="folders">
       <form class="cloud-search" data-cloud-search role="search"><label class="sr-only" for="cloud-q">In der Cloud suchen</label>
-        <input id="cloud-q" type="search" maxlength="200" placeholder="Dateiname, Dokumenttext oder Auftragsnummer" autocomplete="off" enterkeyhint="search">
+        <input id="cloud-q" type="search" maxlength="200" placeholder="Fotos &amp; Dokumente durchsuchen …" autocomplete="off" enterkeyhint="search">
         <button type="submit" class="smallbtn" aria-label="Cloud durchsuchen" title="Suchen">${svg('search')}</button><button type="button" class="smallbtn" data-cloud-ai hidden>KI-Suche</button></form>
       <div class="cloud-toolbar" data-cloud-toolbar>
         <label class="button smallbtn cloud-upload">${svg('upload')}Hochladen<input type="file" multiple data-cloud-file hidden></label>
         <button type="button" class="smallbtn" data-cloud-new>${svg('plus')}Neuer Ordner</button>
         <button type="button" class="smallbtn" aria-label="Papierkorb" title="Papierkorb" data-cloud-open="trash">${svg('trash')}</button>
       </div>
+      <div class="cloud-view-tools"><select data-cloud-sort aria-label="Sortierung"><option value="recent">Neueste zuerst</option><option value="name">Name A–Z</option><option value="size">Größe</option></select><button type="button" data-cloud-layout aria-pressed="false">Raster</button></div>
       <nav class="cloud-path" data-cloud-path aria-label="Ordnerpfad"></nav>
       <p data-cloud-status class="hint" role="status"></p>
       <div data-cloud-body class="cloud-body"></div>
@@ -51,6 +52,18 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
   const settingsBox = find('[data-cloud-settings]'), dialog = find('[data-cloud-dialog]');
   let current = 'root', view = null, items = new Map(), sequence = 0, libraryRefresh = null, mode = 'folder', autoItems = [];
 
+  let sort='recent', gallery=false;
+  const folderUrl=id=>'cloud/folder?id='+encodeURIComponent(id)+'&sort='+sort;
+  function setGallery(value){
+    gallery=value; body.classList.toggle('cloud-gallery',value);
+    find('[data-cloud-layout]').setAttribute('aria-pressed',String(value));
+  }
+  function entry(name,mime,url,key,info){
+    const thumb=url&&['image/jpeg','image/webp','image/png'].includes(mime)
+      ? `<img class="cloud-thumb" src="${esc(url)}" alt="" loading="lazy">` : fileIcon(mime);
+    const label=thumb+`<span class="cloud-info"><strong>${esc(name)}</strong><small>${info}</small></span>`;
+    return url?`<button class="cloud-entry" data-cloud-preview="${esc(key)}" data-url="${esc(url)}" aria-label="Ansehen: ${esc(name)}">${label}</button>`:`<div class="cloud-entry">${label}</div>`;
+  }
   function ask({title, html, ok = 'OK', read = () => true}) {
     return new Promise(resolve => {
       find('[data-cloud-dialog-title]').textContent = title;
@@ -107,21 +120,19 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
     const when = Date.parse(file.deletedAt || file.at);
     const actions = trash
       ? `<button type="button" class="smallbtn" data-cloud-act="restore" data-kind="file" data-id="${esc(file.id)}">Wiederherstellen</button><button type="button" class="smallbtn danger" data-cloud-act="delete" data-kind="file" data-id="${esc(file.id)}">Endgültig löschen</button>`
-      : `${file.preview || (file.mime!=='application/pdf'&&canPreviewDocument(file.mime)) ? `<button type="button" class="smallbtn" data-cloud-preview="f:${esc(file.id)}" data-url="${esc(href)}">Ansehen</button>` : ''}<a class="smallbtn button" href="${esc(down)}" download="${esc(file.name)}">Herunterladen</a>
-        <details class="cloud-more"><summary class="smallbtn" aria-label="Weitere Aktionen für ${esc(file.name)}">⋯</summary><div class="cloud-menu">
+      : `<details class="cloud-more"><summary class="smallbtn" aria-label="Weitere Aktionen für ${esc(file.name)}">⋯</summary><div class="cloud-menu"><a href="${esc(down)}" download="${esc(file.name)}">Herunterladen</a>
           <button type="button" data-cloud-act="rename" data-kind="file" data-id="${esc(file.id)}">Umbenennen</button>
           <button type="button" data-cloud-act="move" data-kind="file" data-id="${esc(file.id)}">Verschieben</button>
           <button type="button" data-cloud-act="trash" data-kind="file" data-id="${esc(file.id)}">Löschen</button></div></details>`;
-    return `<li class="cloud-row" data-cloud-file="${esc(file.id)}">${fileIcon(file.mime)}<div class="cloud-info"><strong>${esc(file.name)}</strong>
-      <p>${meta(location, formatBytes(file.size), Number.isFinite(when) ? (trash ? 'gelöscht am ' : '') + day.format(new Date(when)) : '', ocrHint(file))}</p>${file.snippet ? `<p class="cloud-snippet">${snippet(file.snippet)}</p>` : ''}</div>
-      <div class="cloud-actions">${actions}</div></li>`;
+    const preview=!trash&&(file.preview||(file.mime!=='application/pdf'&&canPreviewDocument(file.mime)));
+    const info=meta(location,formatBytes(file.size),Number.isFinite(when)?day.format(new Date(when)):'',ocrHint(file));
+    return `<li class="cloud-row" data-cloud-file="${esc(file.id)}">${entry(file.name,file.mime,preview?href:'','f:'+file.id,info)}${file.snippet?`<p class="cloud-snippet">${snippet(file.snippet)}</p>`:''}<div class="cloud-actions">${actions}</div></li>`;
   }
-  function docRow(doc, index, location = '') {
-    const url = downloadUrl(doc.url), when = Date.parse(doc.at);
-    const preview = url && canPreviewDocument(doc.mime) ? `<button type="button" class="smallbtn" data-cloud-preview="a:${index}" data-url="${esc(doc.url)}">Ansehen</button>` : '';
-    return `<li class="cloud-row" data-cloud-doc="${esc(doc.id)}">${fileIcon(doc.mime)}<div class="cloud-info"><strong>${esc(doc.name)}</strong>
-      <p>${meta(location, doc.kind, doc.wg, formatBytes(doc.size), Number.isFinite(when) ? day.format(new Date(when)) : '')} <span class="cloud-auto">${svg('lock')}automatisch</span></p>${doc.snippet ? `<p class="cloud-snippet">${snippet(doc.snippet)}</p>` : ''}</div>
-      <div class="cloud-actions">${preview}${url ? `<a class="smallbtn button" href="${esc(url)}" download="${esc(doc.name)}">Herunterladen</a>` : ''}${contextLink(doc)}</div></li>`;
+  function docRow(doc,index,location=''){
+    const url=downloadUrl(doc.url),when=Date.parse(doc.at);
+    const info=meta(location,doc.kind,doc.wg,formatBytes(doc.size),Number.isFinite(when)?day.format(new Date(when)):'');
+    const actions=(url?`<a href="${esc(url)}" download="${esc(doc.name)}">Herunterladen</a>`:'')+contextLink(doc);
+    return `<li class="cloud-row" data-cloud-doc="${esc(doc.id)}">${entry(doc.name,doc.mime,canPreviewDocument(doc.mime)?url:'','a:'+index,info)}${doc.snippet?`<p class="cloud-snippet">${snippet(doc.snippet)}</p>`:''}${actions?`<details class="cloud-more"><summary aria-label="Weitere Aktionen für ${esc(doc.name)}">⋯</summary><div class="cloud-menu">${actions}</div></details>`:''}</li>`;
   }
   function folderTile(folder, trash = false) {
     items.set('d:' + folder.id, folder);
@@ -152,7 +163,7 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
     mode = 'folder';
     if (!keepStatus) status.textContent = 'Wird geladen …';
     try {
-      const result = await api(q('cloud/folder?id=' + encodeURIComponent(id)));
+      const result = await api(q(folderUrl(id)));
       if (request !== sequence || !root.isConnected) return;
       current = id; view = result; render();
       if (!keepStatus) status.textContent = '';
@@ -164,12 +175,12 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
   }
   async function moreAuto() {
     const offset = view.auto.offset + view.auto.items.length;
-    const next = await api(q('cloud/folder?id=' + encodeURIComponent(current) + '&offset=' + offset));
+    const next = await api(q(folderUrl(current) + '&offset=' + offset));
     view.auto = {...next.auto, offset:0, items:[...view.auto.items, ...next.auto.items]};
     render();
   }
   async function moreFiles() {
-    const next = await api(q('cloud/folder?id=' + encodeURIComponent(current) + '&fileOffset=' + view.files.length));
+    const next = await api(q(folderUrl(current) + '&fileOffset=' + view.files.length));
     view.files = [...view.files, ...next.files]; view.filesTotal = next.filesTotal;
     render();
   }
@@ -240,6 +251,7 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
   root.addEventListener('click', event => {
     const target = event.target.closest('button,a');
     if (!target || !root.contains(target)) return;
+    if(target.matches('[data-cloud-layout]')){setGallery(!gallery);return;}
     if (target.dataset.cloudOpen) { search.value = ''; void open(target.dataset.cloudOpen); return; }
     if (target.dataset.cloudAct) { void act(target); return; }
     if (target.matches('[data-cloud-new]')) {
@@ -265,12 +277,17 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
       for (const tab of root.querySelectorAll('[data-cloud-tab]')) tab.setAttribute('aria-selected', String(tab === target));
       find('[data-cloud-panel="folders"]').hidden = all;
       find('[data-cloud-panel="all"]').hidden = !all;
+      if(!all){
+        const photos=target.dataset.cloudTab==='photos';
+        setGallery(photos); search.value=''; void open(photos?'fotos':'root');
+      }
       if (all && !libraryRefresh) libraryRefresh = mountDocumentLibrary(find('[data-cloud-library]'), {api, synthetic, toast});
     }
   });
   find('[data-cloud-search]').addEventListener('submit', event => { event.preventDefault(); void runSearch(false); });
   find('[data-cloud-file]').addEventListener('change', event => { const input = event.target; void uploadFiles(input.files).finally(() => { input.value = ''; }); });
   root.addEventListener('change', async event => {
+    if(event.target.matches('[data-cloud-sort]')){sort=event.target.value;void open(current);return;}
     if (!event.target.matches('[data-cloud-ai-toggle]')) return;
     try { await api('cloud/settings', {aiSearch:event.target.checked}); toast(event.target.checked ? 'KI-Suche eingeschaltet.' : 'KI-Suche ausgeschaltet.'); }
     catch (error) { event.target.checked = !event.target.checked; toast(error.message, {error:true}); }

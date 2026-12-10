@@ -147,7 +147,9 @@ export async function huntBankReceipts(env,revisionId){
   let config;
   try{config=await qontoAccess(env);}
   catch(error){if(error instanceof AppError&&error.status===409)return {searched:0,imported:0,skipped:true};throw error;}
-  return collectReceiptHunterCandidates(env,config,{revisionId});
+  const found=await collectReceiptHunterCandidates(env,config,{revisionId});
+  const matched=await autoLinkBankDocuments(env,config,undefined,revisionId);
+  return {...found,matched};
 }
 
 const normalizeWords=value=>String(value??'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replaceAll('ß','ss').replace(/[^a-z0-9]+/g,' ').trim();
@@ -274,7 +276,7 @@ export async function retryQontoAttachments(env,config,now=Date.now()){
   }
   return attempted;
 }
-export async function autoLinkBankDocuments(env,config,candidates){
+export async function autoLinkBankDocuments(env,config,candidates,revisionId=null){
   if(!candidates){
     const possible=await bankDocumentCandidates(env,bankAmountDateMatch);
     candidates=[];
@@ -287,7 +289,7 @@ export async function autoLinkBankDocuments(env,config,candidates){
   if(config.qontoOrganizationId)candidates=candidates.filter(({row})=>row.organization_id===config.qontoOrganizationId&&config.qontoAccounts?.some(a=>a.iban===row.account_iban));
   const exceptions=bankMatchExceptions(candidates);
   let linked=0;
-  for(const {row,matches,learnt} of candidates){if(matches.length!==1||exceptions.has(matches[0].id)||(!verifiedBankDocumentMatch(row,matches[0])&&!learnt?.has(matches[0].id)))continue;
+  for(const {row,matches,learnt} of candidates){if(revisionId!=null&&row.revision_id!==Number(revisionId))continue;if(matches.length!==1||exceptions.has(matches[0].id)||(!verifiedBankDocumentMatch(row,matches[0])&&!learnt?.has(matches[0].id)))continue;
     const provider=JSON.parse(row.raw_json);
     if(provider.attachment_required===false||provider.attachment_ids?.length||provider.attachments?.length)continue;
     const doc=matches[0];if(!qontoAttachmentMime(doc.mime))continue;
@@ -442,6 +444,24 @@ export async function handleBankAccounting(env,request,isOwner){
   }
   if(path===ROOT+'/attachment-inspection'&&request.method==='POST')return json(await inspectUnclearAttachment(env,await readJSON(request)));
   if(path===ROOT+'/sync'&&request.method==='POST'){await readJSON(request);return json(await syncBankAccounting(env));}
+  if(path===ROOT+'/undo-match'&&request.method==='POST'){
+    const {revisionId,version}=await readJSON(request);
+    need(Number.isSafeInteger(revisionId)&&Number.isSafeInteger(version),'Umsatzversion fehlt.');
+    const at=new Date().toISOString();
+    const result=await env.DB.batch([
+      env.DB.prepare(`INSERT INTO accounting_bank_classifications(id,bank_revision_id,version,category,document_id,note,created_at,actor)
+        SELECT ?,c.bank_revision_id,c.version+1,COALESCE(p.category,'UNCLEAR'),p.document_id,COALESCE(p.note,''),?,'owner'
+        FROM accounting_bank_classifications c JOIN accounting_bank_revisions r ON r.revision_id=c.bank_revision_id
+        LEFT JOIN accounting_bank_classifications p ON p.bank_revision_id=c.bank_revision_id AND p.version=c.version-1
+        WHERE c.bank_revision_id=? AND c.version=? AND c.actor='system' AND c.document_id IS NOT NULL
+        AND c.version=(SELECT MAX(version) FROM accounting_bank_classifications WHERE bank_revision_id=?)
+        AND r.revision_id=(SELECT MAX(revision_id) FROM accounting_bank_revisions WHERE organization_id=r.organization_id AND account_iban=r.account_iban AND provider_id=r.provider_id)
+        AND NOT EXISTS(SELECT 1 FROM accounting_bank_attachment_jobs WHERE bank_revision_id=? AND status='PENDING')`).bind(randomUUID(),at,revisionId,version,revisionId,revisionId),
+      env.DB.prepare(`INSERT INTO accounting_bank_events(bank_revision_id,at,actor,action,payload) SELECT ?,?,'owner','AUTO_MATCH_UNDONE','{}' WHERE changes()=1`).bind(revisionId,at)
+    ]);
+    need(result[0].meta.changes===1,'Zuordnung inzwischen geändert oder Übermittlung läuft.',409);
+    return json({ok:true});
+  }
   if(path===ROOT+'/classify'&&request.method==='POST')return classifyBank(env,request);
   return json({error:'Funktion nicht gefunden.'},404);
 }

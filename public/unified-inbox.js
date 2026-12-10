@@ -26,7 +26,7 @@ export function combineInboxData({chats,whatsapp}){
 
 export function renderUnifiedInboxList(items,{query='',filter='all',active=''}={}){
   const needle=query.trim().toLocaleLowerCase('de-DE');
-  const visible=items.filter(item=>(filter==='open'?!item.done&&item.open:filter==='done'?item.done:filter==='orders'?item.hasOrder:filter==='unread'?item.unreadCount:true)&&[item.name,item.description,item.preview,item.channel].join(' ').toLocaleLowerCase('de-DE').includes(needle));
+  const visible=items.filter(item=>(filter==='open'?!item.done&&item.open:filter==='done'?item.done:filter==='orders'?item.hasOrder:filter==='unread'?item.unreadCount:['chat','whatsapp'].includes(filter)?item.kind===filter:true)&&[item.name,item.description,item.preview,item.channel].join(' ').toLocaleLowerCase('de-DE').includes(needle));
   if(!visible.length)return '<p class="unified-inbox-empty">'+(items.length?'Keine passenden Unterhaltungen.':'Noch keine Unterhaltungen.')+'</p>';
   return `<ul class="unified-inbox-list">${visible.map(item=>`<li><a href="${esc(item.href)}" class="unified-inbox-item" ${active===item.href?'aria-current="true"':''}><span class="unified-avatar"><span class="chat-avatar">${esc(item.name.trim().slice(0,1).toUpperCase())}</span>${channelIcon(item.channel)}</span><span class="unified-inbox-main"><span class="unified-inbox-head"><strong>${esc(item.name)}</strong><time datetime="${esc(item.at??'')}">${timestamp(item.at)?esc(dates.format(new Date(item.at))):''}</time></span>${item.description?`<small class="unified-inbox-description">${esc(item.description)}</small>`:''}<span class="unified-inbox-preview">${esc(item.preview)}</span></span>${item.unreadCount?`<span class="unified-inbox-unread" aria-label="${item.unreadCount} ungelesen">${item.unreadCount}</span>`:''}</a></li>`).join('')}</ul>`;
 }
@@ -34,7 +34,7 @@ export function renderUnifiedInboxList(items,{query='',filter='all',active=''}={
 export function mountUnifiedInbox(root,{synthetic=false,threadId=null,conversationKey=null,focusId=null,toast}={}){
   root.innerHTML=`<section class="unified-inbox"><header class="unified-inbox-header"><h1>Nachrichten</h1><details class="inbox-tools"><summary aria-label="Weitere Optionen">•••</summary><div><a class="smallbtn" href="#notifications">Benachrichtigungen</a><button class="smallbtn" type="button" data-unified-refresh>Aktualisieren</button></div></details></header>
     <div class="messages-workspace"><aside class="messages-overview" aria-label="Unterhaltungen">
-    <div class="unified-inbox-controls"><label><span class="visually-hidden">Unterhaltungen durchsuchen</span><input type="search" data-unified-search placeholder="Name oder Nachricht suchen"></label><div class="communication-segments" tabindex="0" data-unified-filter role="group" aria-label="Nachrichten filtern">${[['open','Offen'],['all','Alle'],['orders','Aufträge'],['done','Erledigt']].map(([id,label])=>`<button type="button" class="cc-chip" tabindex="-1" data-message-filter="${id}" aria-pressed="${id==='open'}">${label}</button>`).join('')}</div></div>
+    <div class="unified-inbox-controls"><label><span class="visually-hidden">Unterhaltungen durchsuchen</span><input type="search" data-unified-search placeholder="Name oder Nachricht suchen"></label><div class="communication-segments" tabindex="0" data-unified-filter role="group" aria-label="Nachrichten filtern">${[['all','Alle Nachrichten'],['unread','Ungelesen'],['whatsapp','WhatsApp'],['chat','Kundenportal']].map(([id,label])=>`<button type="button" class="cc-chip" tabindex="-1" data-message-filter="${id}" aria-pressed="${id==='all'}">${label}</button>`).join('')}</div></div>
     <p class="unified-inbox-status" data-unified-status role="status" aria-live="polite">Unterhaltungen werden geladen …</p><div data-unified-list></div></aside>
     <section class="messages-detail" aria-label="Unterhaltung"><a href="#inbox" class="smallbtn messages-back">Zurück zu Nachrichten</a><div data-thread-content></div></section></div></section>`;
   const list=root.querySelector('[data-unified-list]'),search=root.querySelector('[data-unified-search]'),filter=root.querySelector('[data-unified-filter]');
@@ -42,7 +42,7 @@ export function mountUnifiedInbox(root,{synthetic=false,threadId=null,conversati
   const scope=synthetic?'?test=true':'';
   const whatsappFiles=new Map();
   let chats=null,whatsapp=null,active='',previousHtml='',detail=null,disposeDetail=null,loading=false,queued=false,disposed=false,needsRetry=false,retryTimer=null,retryDelay=2000;
-  let acknowledgeVisible=()=>{},mode='open';
+  let acknowledgeVisible=()=>{},mode='all';
 
   async function request(path,data){
     const options=data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{};

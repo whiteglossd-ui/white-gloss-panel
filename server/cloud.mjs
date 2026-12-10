@@ -154,7 +154,9 @@ const catalogView = row => ({id:row.id, name:row.name, source:row.source, kind:r
   wg:row.wg, orderId:row.orderId, url:row.url, contextUrl:row.contextUrl, folderId:autoFolderOf(row), readonly:true});
 const reviewFilter = env => env.WHATSAPP_REVIEW_MODE === 'true' ? " AND d.source!='whatsapp'" : '';
 
-export async function listFolder(env, id, synthetic, offset = 0, fileOffset = 0) {
+export async function listFolder(env, id, synthetic, offset = 0, fileOffset = 0, sort = null) {
+  const fileOrder=sort==='size'?'size DESC':sort==='recent'?'updated_at DESC':'name COLLATE NOCASE';
+  const catalogOrder=sort==='size'?'d.size DESC':sort==='name'?'d.name COLLATE NOCASE':'d.at DESC';
   if (id === TRASH) {
     const [folders, files] = await Promise.all([
       env.DB.prepare('SELECT * FROM cloud_folders WHERE synthetic=? AND deleted_at IS NOT NULL AND trashed_with=id ORDER BY deleted_at DESC').bind(synthetic).all(),
@@ -167,7 +169,7 @@ export async function listFolder(env, id, synthetic, offset = 0, fileOffset = 0)
   const [path, own, files, fileCount] = await Promise.all([
     ancestry(env, id, synthetic),
     env.DB.prepare('SELECT * FROM cloud_folders WHERE synthetic=? AND parent_id=? AND deleted_at IS NULL ORDER BY name COLLATE NOCASE').bind(synthetic, id).all(),
-    env.DB.prepare('SELECT * FROM cloud_files WHERE synthetic=? AND folder_id=? AND deleted_at IS NULL ORDER BY name COLLATE NOCASE,id LIMIT ? OFFSET ?').bind(synthetic, id, CLOUD_LIMITS.folderFiles, fileOffset).all(),
+    env.DB.prepare(`SELECT * FROM cloud_files WHERE synthetic=? AND folder_id=? AND deleted_at IS NULL ORDER BY ${fileOrder},id LIMIT ? OFFSET ?`).bind(synthetic, id, CLOUD_LIMITS.folderFiles, fileOffset).all(),
     env.DB.prepare('SELECT COUNT(*) total FROM cloud_files WHERE synthetic=? AND folder_id=? AND deleted_at IS NULL').bind(synthetic, id).first()
   ]);
   const folders = [...SYSTEM_FOLDERS.filter(folder => folder.parent === id).map(folder => ({id:folder.id, name:folder.name, parentId:folder.parent, fixed:true, auto:Boolean(AUTO[folder.id])})), ...own.results.map(folderView)];
@@ -175,7 +177,7 @@ export async function listFolder(env, id, synthetic, offset = 0, fileOffset = 0)
   if (AUTO[id]) {
     const where = `WHERE d.synthetic=? AND d.url IS NOT NULL AND ${AUTO[id]}${reviewFilter(env)}`;
     const [rows, count] = await Promise.all([
-      env.DB.prepare(`SELECT ${CATALOG_FIELDS} ${CATALOG_FROM} ${where} ORDER BY d.at DESC,d.id LIMIT ? OFFSET ?`).bind(synthetic, CLOUD_LIMITS.pageSize, offset).all(),
+      env.DB.prepare(`SELECT ${CATALOG_FIELDS} ${CATALOG_FROM} ${where} ORDER BY ${catalogOrder},d.id LIMIT ? OFFSET ?`).bind(synthetic, CLOUD_LIMITS.pageSize, offset).all(),
       env.DB.prepare(`SELECT COUNT(*) total ${CATALOG_FROM} ${where}`).bind(synthetic).first()
     ]);
     auto = {items:rows.results.map(catalogView), total:count.total, offset, limit:CLOUD_LIMITS.pageSize};
@@ -638,7 +640,7 @@ export async function handleCloud(env, request, isOwner) {
     need(Number.isSafeInteger(offset) && offset >= 0, 'Ungültige Seite.');
     const fileOffset = Number(url.searchParams.get('fileOffset') ?? 0);
     need(Number.isSafeInteger(fileOffset) && fileOffset >= 0, 'Ungültige Seite.');
-    return json(await listFolder(env, url.searchParams.get('id') || ROOT, synthetic, offset, fileOffset));
+    return json(await listFolder(env, url.searchParams.get('id') || ROOT, synthetic, offset, fileOffset,url.searchParams.get('sort')));
   }
   if (path === '/api/cloud/search' && method === 'GET') {
     const q = url.searchParams.get('q') ?? ''; need(q.length <= 200, 'Der Suchbegriff ist zu lang.');

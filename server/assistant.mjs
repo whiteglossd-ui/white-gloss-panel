@@ -136,7 +136,7 @@ export async function migrateGeminiKey(env){
   if(previous?.api_key)await env.DB.prepare('INSERT OR IGNORE INTO assistant_legacy_credentials VALUES(?,?)').bind(previous.provider,previous.api_key).run();
   const apiKey=await protect(env,key),now=new Date().toISOString();
   await env.DB.prepare(`INSERT INTO assistant_settings(id,api_key,model,data_approved,updated_at,provider)
-    VALUES(1,?,?,0,?,'gemini') ON CONFLICT(id) DO UPDATE SET api_key=excluded.api_key,model=excluded.model,
+    VALUES(1,?,?,1,?,'gemini') ON CONFLICT(id) DO UPDATE SET api_key=excluded.api_key,model=excluded.model,
     provider='gemini',verified_at=NULL,last_error=NULL,base_url=NULL,fast_model=NULL,vision_model=NULL,live_voice=NULL,updated_at=excluded.updated_at
     WHERE assistant_settings.provider!='gemini' OR assistant_settings.api_key=''`).bind(apiKey,GEMINI_FLASH,now).run();
 }
@@ -185,7 +185,7 @@ async function saveSettings(env,input){
     VALUES(1,?,?,?,?,NULL,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET api_key=excluded.api_key,model=excluded.model,data_approved=excluded.data_approved,
     verified_at=excluded.verified_at,last_error=NULL,updated_at=excluded.updated_at,provider=excluded.provider,base_url=excluded.base_url,
     fast_model=excluded.fast_model,vision_model=excluded.vision_model,live_voice=excluded.live_voice`)
-    .bind(apiKey,model,input.dataApproved===true?1:0,changed?null:old.verified_at,at,target.provider,target.stored,fast,vision,voice).run();
+    .bind(apiKey,model,(input.dataApproved??(old?old.data_approved===1:true))===true?1:0,changed?null:old.verified_at,at,target.provider,target.stored,fast,vision,voice).run();
   return {ok:true,message:'KI-Verbindung geschützt gespeichert. Bitte Verbindung prüfen, bevor Inhalte analysiert werden.'};
 }
 export async function checkAssistant(env,{diagnostic=false}={}){

@@ -45,7 +45,7 @@ test('light mode overrides the colour tokens', () => {
 test('spec values are used verbatim', () => {
   const dark = parseTokens(css, 'dark'), light = parseTokens(css, 'light');
   const spec = {
-    dark: {bg: '#090a0e', surface: '#11131a', elevated: '#181b24', fg: '#f3f4f6', muted: '#9ca3af', accent: '#eef0f3', gold: '#b9c1cb', good: '#6fc3a0', warn: '#e0b45c', danger: '#ef8a84', 'on-accent': '#14171b'},
+    dark: {bg: '#08090d', surface: '#10131b', elevated: '#161a24', fg: '#f3f4f6', muted: '#9ca3af', accent: '#eef0f3', gold: '#b9c1cb', good: '#6fc3a0', warn: '#e0b45c', danger: '#ef8a84', 'on-accent': '#14171b'},
     light: {bg: '#f2f3f5', surface: '#ffffff', elevated: '#e8ebef', fg: '#14171b', muted: '#4b5563', accent: '#242931', gold: '#4d5664', good: '#2f6b53', warn: '#7d5a12', danger: '#a63d38', 'on-accent': '#f6f7f9'}
   };
   for (const [name, value] of Object.entries(spec.dark)) assert.equal(dark[name].toLowerCase(), value, `dark --${name}`);

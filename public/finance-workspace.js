@@ -221,7 +221,18 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,o
     },button);
     if('financeReceiptRefresh' in d)action(async()=> 'Belege aktualisiert.',button);
     if('ledgerRefresh' in d&&!synthetic)action(async()=>{await api('accounting/bank/sync',{});return 'Umsätze aktualisiert.';},button);
-    if('financeHunt' in d&&!synthetic)action(async()=>{const r=await api('accounting/bank/hunt',d.financeHunt?{revisionId:Number(d.financeHunt)}:{});return r.skipped?'Bitte zuerst die Qonto-Verbindung prüfen.':r.imported+' neue Belege gefunden.';},button);
+    if('financeHunt' in d&&!synthetic)action(async()=>{
+      const revisionId=Number(d.financeHunt),r=await api('accounting/bank/hunt',revisionId?{revisionId}:{});
+      if(r.skipped)return 'Bitte zuerst die Qonto-Verbindung prüfen.';
+      await load();
+      if(revisionId&&!selectedBank()?.classification?.documentId)(narrow.matches?sheet:side).querySelector('[data-pick-receipt]')?.click();
+      return r.matched?'Automatisch zugeordnet.':r.imported+' neue Belege gefunden.';
+    },button,false);
+    if('financeUndoMatch' in d&&!synthetic)action(async()=>{
+      const bank=selectedBank();
+      await api('accounting/bank/undo-match',{revisionId:bank.revisionId,version:bank.classification.version});
+      return 'Panel-Zuordnung aufgehoben. Bereits übermittelte Qonto-Anhänge bleiben erhalten.';
+    },button);
     if('financeTriage' in d||d.financeTriageDoc||d.financeIgnore)action(async()=>{
       const doc=d.financeTriageDoc||d.financeIgnore,summary=await api(scoped('finance/triage'),{...(doc?{documentId:doc}:{}),...(d.financeIgnore?{ignore:true}:d.financeTriageDoc?{authorityConfirmed:true}:{})});
       if(doc){if(!summary.authority&&!summary.ignored)throw Error('Das Original konnte nicht verifiziert werden.');return summary.authority?'In Cloud › Behörden abgelegt.':'Beleg ignoriert. Original bleibt erhalten.';}
