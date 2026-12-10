@@ -551,10 +551,10 @@ export async function searchCloud(env, synthetic, q, {any = false} = {}) {
 
 async function aiSettings(env) {
   const [settings, assistant] = await Promise.all([
-    env.DB.prepare('SELECT ai_search FROM cloud_settings WHERE id=1').first(),
+    env.DB.prepare('SELECT ai_search,updated_at FROM cloud_settings WHERE id=1').first(),
     env.DB.prepare('SELECT api_key,data_approved,verified_at FROM assistant_settings WHERE id=1').first().catch(() => null)
   ]);
-  return {aiSearch:settings?.ai_search === 1, providerConfigured:Boolean(assistant?.api_key), providerVerified:Boolean(assistant?.verified_at), dataApproved:assistant?.data_approved === 1};
+  return {aiSearch:settings?.updated_at?settings.ai_search===1:Boolean(assistant?.api_key&&assistant?.data_approved&&assistant?.verified_at), providerConfigured:Boolean(assistant?.api_key), providerVerified:Boolean(assistant?.verified_at), dataApproved:assistant?.data_approved === 1};
 }
 const aiSchema = {type:'object', additionalProperties:false, required:['keywords', 'folder'],
   properties:{keywords:{type:'array', items:{type:'string'}}, folder:{type:'string', enum:['', ...SYSTEM_FOLDERS.map(f => f.id)]}}};
@@ -563,10 +563,10 @@ export async function aiSearch(env, synthetic, q) {
   const question = String(q ?? '').trim();
   need(question.length >= 2 && question.length <= 300, 'Bitte eine Suchfrage mit 2 bis 300 Zeichen eingeben.');
   const state = await aiSettings(env);
-  need(state.aiSearch, 'Die KI-Suche ist ausgeschaltet. Du kannst sie in der Cloud unter „Einstellungen“ einschalten.', 409);
+  need(state.aiSearch, 'Die KI-Suche ist ausgeschaltet. Du kannst sie unter „Einstellungen → KI & Mira“ einschalten.', 409);
   const {row, config} = await assistantCredentials(env);
   need(row.data_approved === 1 && row.verified_at, 'Bitte zuerst die KI-Verbindung in den KI-Einstellungen prüfen und freigeben.', 409);
-  const prompt = 'Du hilfst bei der Suche in der Firmenablage eines Fahrzeugaufbereiters (Belege, Rechnungen, Fotos, Versicherung, '
+  const prompt = 'Du hilfst bei der Suche in der Firmenablage eines Dienstleistungsbetriebs (Belege, Rechnungen, Fotos, Versicherung, '
     + 'Auftragsbestätigungen, Annahme- und Rückgabeprotokolle). Wandle die Suchfrage in höchstens 8 kurze deutsche Suchwörter um, '
     + 'inklusive naheliegender Synonyme und Schreibweisen (z. B. Kfz/Auto, Police/Versicherung). Keine Sätze. '
     + 'Wähle als folder den passendsten Bereich oder einen leeren Text. Suchfrage: ' + question;

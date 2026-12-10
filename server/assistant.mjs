@@ -4,7 +4,7 @@ import {voiceOptions} from './ai/voice-options.mjs';
 import {createHash,randomUUID} from 'node:crypto';
 import {protect,unprotect,getOrder} from '../src/worker.mjs';
 import {AppError,need,text} from '../src/domain.mjs';
-import {assertRecordOperation} from '../src/record-compat.mjs';
+import {assertRecordOperation,recordOperationIssue} from '../src/record-compat.mjs';
 import {CATEGORIES,PAYMENT_PATHS} from './accounting.mjs';
 import {rewriteText} from './compose-ai.mjs';
 
@@ -273,6 +273,22 @@ async function analyze(env,input,synthetic){
   await env.DB.prepare('INSERT INTO assistant_suggestions(id,request_id,request_hash,kind,source_id,source_hash,synthetic,provider_response_id,model,result_json,created_at,actor) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
     .bind(id,input.requestId,requestHash,input.kind,source.sourceId,source.sourceHash,synthetic?1:0,text(data.id,180)||null,text(data.model||config.model,100),JSON.stringify(result),at,'owner').run();
   return {ok:true,suggestion:suggestionView(await env.DB.prepare('SELECT * FROM assistant_suggestions WHERE id=?').bind(id).first())};
+}
+export async function reviewNewPhotos(env){
+  const settings=await env.DB.prepare("SELECT updated_at FROM assistant_settings WHERE id=1 AND provider='gemini' AND data_approved=1 AND verified_at IS NOT NULL").first();
+  if(!settings)return 0;
+  const rows=(await env.DB.prepare(`SELECT a.id,a.order_id FROM assets a JOIN orders o ON o.id=a.order_id
+    WHERE o.synthetic=0 AND o.status!='Preise prüfen' AND json_extract(o.data,'$.trash.deletedAt') IS NULL
+    AND a.created_at>=? AND a.kind IN ('booking','photo') AND a.mime IN ('image/jpeg','image/webp','image/png')
+    AND NOT EXISTS(SELECT 1 FROM assistant_suggestions s WHERE s.kind='vehicle' AND s.source_id=a.id AND s.source_hash=a.hash)
+    ORDER BY a.created_at,a.id LIMIT 4`).bind(settings.updated_at).all()).results;
+  let reviewed=0;
+  for(const row of rows){
+    if(recordOperationIssue(await getOrder(env,row.order_id),'assistant'))continue;
+    await analyze(env,{kind:'vehicle',confirmed:true,sourceId:row.id,requestId:randomUUID()},false);
+    reviewed++;
+  }
+  return reviewed;
 }
 export async function handleAssistant(env,request,isOwner){
   const url=new URL(request.url),path=url.pathname;if(path!==ROOT&&!path.startsWith(ROOT+'/'))return null;need(isOwner,'Nur für den Betreiber vorgesehen.',403);

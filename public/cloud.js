@@ -30,10 +30,10 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
     <div class="cloud-tabs" role="tablist"><button type="button" role="tab" data-cloud-tab="photos" aria-selected="false">Fotos</button><button type="button" role="tab" data-cloud-tab="files" aria-selected="false">Dateien</button><button type="button" role="tab" data-cloud-tab="folders" aria-selected="true">Ordner</button><button type="button" role="tab" data-cloud-tab="all" aria-selected="false">Alle Dokumente</button></div>
     <section data-cloud-panel="folders">
       <form class="cloud-search" data-cloud-search role="search"><label class="sr-only" for="cloud-q">In der Cloud suchen</label>
-        <input id="cloud-q" type="search" maxlength="200" placeholder="Fotos &amp; Dokumente durchsuchen …" autocomplete="off" enterkeyhint="search">
+        <input id="cloud-q" type="search" maxlength="200" placeholder="✨ Fotos &amp; Dokumente durchsuchen …" autocomplete="off" enterkeyhint="search">
         <button type="submit" class="smallbtn" aria-label="Cloud durchsuchen" title="Suchen">${svg('search')}</button><button type="button" class="smallbtn" data-cloud-ai hidden>KI-Suche</button></form>
       <div class="cloud-toolbar" data-cloud-toolbar>
-        <label class="button smallbtn cloud-upload">${svg('upload')}Hochladen<input type="file" multiple data-cloud-file hidden></label>
+        <label class="button smallbtn cloud-upload" title="Hochladen">${svg('plus')}<span class="sr-only">Hochladen</span><input type="file" multiple data-cloud-file hidden></label>
         <button type="button" class="smallbtn" data-cloud-new>${svg('plus')}Neuer Ordner</button>
         <button type="button" class="smallbtn" aria-label="Papierkorb" title="Papierkorb" data-cloud-open="trash">${svg('trash')}</button>
       </div>
@@ -124,11 +124,7 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
     try {
       const s = await api('cloud/settings');
       aiButton.hidden = !s.aiSearch;
-      settingsBox.hidden = false;
-      const ready = s.providerConfigured && s.providerVerified && s.dataApproved;
-      find('[data-cloud-settings-body]').innerHTML = `<p class="hint"><strong>Nur deine Suchfrage</strong> geht an deinen KI-Anbieter, keine Dokumentinhalte. Kosten nur bei Nutzung.</p>
-        ${ready ? '' : '<p class="hint"><a href="#settings-ki">KI verbinden und freigeben</a></p>'}
-        <label class="cloud-switch"><input type="checkbox" data-cloud-ai-toggle ${s.aiSearch ? 'checked' : ''}> KI-Suche einschalten</label>`;
+      settingsBox.hidden=true;
     } catch { settingsBox.hidden = true; }
   }
 
@@ -324,10 +320,7 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
   find('[data-cloud-file]').addEventListener('change', event => { const input = event.target; void uploadFiles(input.files).finally(() => { input.value = ''; }); });
   root.addEventListener('change', async event => {
     if(event.target.matches('[data-cloud-sort]')){sort=event.target.value;if(mode==='media')void loadMedia();else void open(current);return;}
-    if (!event.target.matches('[data-cloud-ai-toggle]')) return;
-    try { await api('cloud/settings', {aiSearch:event.target.checked}); toast(event.target.checked ? 'KI-Suche eingeschaltet.' : 'KI-Suche ausgeschaltet.'); }
-    catch (error) { event.target.checked = !event.target.checked; toast(error.message, {error:true}); }
-    void loadSettings();
+
   });
   // Desktop: drop files anywhere on the cloud to upload into the open folder.
   root.addEventListener('dragover', event => { if (mode === 'folder' && !view?.folder.trash && event.dataTransfer?.types?.includes('Files')) { event.preventDefault(); root.classList.add('cloud-drop'); } });

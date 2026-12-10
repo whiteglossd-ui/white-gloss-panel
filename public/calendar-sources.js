@@ -105,5 +105,13 @@ export function mountCalendarSources(root,{synthetic=false,settings=false,loadFe
       const result=await api('/source',value);available=[];await load();render('Kalenderquelle gespeichert.');if(!id){try{await api('/sync',{id:result.id});await load();render('Kalender gespeichert und lesend abgeglichen.');}catch(error){await load();render('Kalender gespeichert. '+error.message,true);}}
     });
   });
-  root.innerHTML='<section class="card formsection" aria-busy="true"><h2>Weitere Kalender</h2><p>Gespeicherten Kalenderstand laden …</p></section>';void run(async()=>{await load();render();});
+  root.innerHTML='<section class="card formsection" aria-busy="true"><h2>Weitere Kalender</h2><p>Gespeicherten Kalenderstand laden …</p></section>';void run(async()=>{
+    await load();
+    const here=new URL(window.location.href),selected=here.searchParams.get('kalenderkonto');
+    if(settings&&selected&&data.connection?.accounts?.some(account=>account.subject===selected)){
+      subject=selected;here.searchParams.delete('kalenderkonto');window.history.replaceState(window.history.state,'',here);
+      available=(await api('/available',{subject})).items;
+    }
+    render();
+  });
 }

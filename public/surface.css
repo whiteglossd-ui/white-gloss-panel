@@ -1079,3 +1079,5 @@ dialog.modal::backdrop{backdrop-filter:blur(18px)}
 .cloud-album h2{display:flex;align-items:center;gap:8px;font-size:1rem}
 .cloud-album h2 img{width:36px;height:36px;object-fit:cover;border-radius:8px}
 .cloud-album h2 small{color:var(--muted);font-variant-numeric:tabular-nums}
+
+.cloud-toolbar .cloud-upload{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;padding:0;border-radius:50%;background:var(--primary-fill);color:var(--primary-text)}

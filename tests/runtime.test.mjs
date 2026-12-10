@@ -37,7 +37,8 @@ test('Kalenderkonten behalten unabhängige Freigaben, Kalenderlisten und Trennun
     if(String(url).includes('/token'))return Response.json({access_token:'access-'+account,refresh_token:'refresh-'+account,expires_in:3600,scope});
     if(String(url).includes('/userinfo'))return Response.json({email:account+'@example.invalid',email_verified:true,sub:'subject-'+account});
     assert.equal(options.headers.Authorization,'Bearer access-'+account);
-    return Response.json({items:[{id:'cal-'+account,summary:'Privat '+account,accessRole:'reader'}]});
+    if(String(url).endsWith('/cal-'+account))return Response.json({id:'cal-'+account,accessRole:'owner'});
+    return Response.json({items:[{id:'cal-'+account,summary:'Privat '+account,accessRole:'owner'}]});
   });
   for(account of ['a','b']){
     const start=await api('/auth/calendar/start',{}),url=new URL((await start.json()).authorizationUrl);
@@ -50,6 +51,8 @@ test('Kalenderkonten behalten unabhängige Freigaben, Kalenderlisten und Trennun
     const result=await api('/api/calendar-sources/available',{subject:'subject-'+account});
     assert.equal((await result.json()).items[0].providerId,'cal-'+account);
   }
+  assert.equal((await api('/api/calendar-sources/work-calendar',{subject:'subject-b',calendarId:'cal-b'})).status,200);
+  assert.equal(JSON.parse((await e.DB.prepare("SELECT value FROM settings WHERE key='calendarId'").first()).value),'cal-b');
   assert.equal((await api('/api/calendar-sources/disconnect',{subject:'subject-a'})).status,200);
   assert.equal((await api('/api/calendar-sources/available',{subject:'subject-a'})).status,409);
   account='b';assert.equal((await api('/api/calendar-sources/available',{subject:'subject-b'})).status,200);

@@ -54,7 +54,23 @@ export function mountAssistantSettings(root,{synthetic=false}={}){
     <label class="check"><input type="checkbox" name="dataApproved" ${(!settings?.configured||settings.dataApproved)?'checked':''}>Übertragung von Inhalten für KI-Analysen an Google Gemini erlauben</label>
     <div class="actions"><button class="primary" type="submit">KI-Zugang geschützt speichern</button><button type="button" data-assistant-check ${settings?.configured?'':'disabled'}>Verbindung testen</button></div></form>
     <p class="hint">Der Verbindungstest überträgt keine Belege, Texte oder Fotos.</p>${settings?.lastError?`<p class="error">${esc(settings.lastError)}</p>`:''}<p data-assistant-message role="status" aria-live="polite"></p></section>`;};
-  async function reload(){const result=await api(synthetic?'?test=true':'');settings=result.settings;draw();}
+  async function reload(){
+    const result=await api(synthetic?'?test=true':'');settings=result.settings;draw();
+    if(synthetic)return;
+    const resp=await fetch('/api/cloud/settings',{credentials:'same-origin'});
+    if(!resp.ok||!root.isConnected)return;
+    const state=await resp.json(),label=document.createElement('label'),toggle=document.createElement('input');
+    label.className='check';toggle.type='checkbox';toggle.checked=state.aiSearch;
+    label.append(toggle,' KI-Suche in der Cloud');root.querySelector('form')?.after(label);
+    toggle.onchange=async()=>{
+      toggle.disabled=true;
+      try{
+        const saved=await fetch('/api/cloud/settings',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({aiSearch:toggle.checked})});
+        if(!saved.ok)throw Error('Cloud-Einstellung konnte nicht gespeichert werden.');
+      }catch(error){toggle.checked=!toggle.checked;statusMessage(root,error.message,true);}
+      finally{toggle.disabled=false;}
+    };
+  }
   root.addEventListener('submit',event=>{if(event.target.id!=='assistant-settings-form')return;event.preventDefault();event.stopPropagation();if(busy)return;busy=true;const fields=new FormData(event.target);
     api('/settings',{apiKey:fields.get('apiKey'),liveVoice:fields.get('liveVoice'),dataApproved:fields.get('dataApproved')==='on'}).then(async result=>{await reload();statusMessage(root,result.message);}).catch(error=>statusMessage(root,error.message,true)).finally(()=>busy=false);});
   root.addEventListener('click',event=>{if(!event.target.closest('[data-assistant-check]')||busy)return;busy=true;api('/check',{}).then(async result=>{await reload();statusMessage(root,result.message);}).catch(async error=>{await reload().catch(()=>{});statusMessage(root,error.message,true);}).finally(()=>busy=false);});

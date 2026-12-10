@@ -41,7 +41,7 @@ import {bookkeepingSchema} from './bookkeeping-schema.mjs';
 import {handleBookkeeping,reconcileInvoiceCredits} from './bookkeeping.mjs';
 import {mailboxSchema,handleMailbox} from './mailbox.mjs';
 import {requestReviewSchema,handleRequestReview,reviewNewInquiries} from './request-review.mjs';
-import {assistantSchema,handleAssistant,verifyManagedGemini} from './assistant.mjs';
+import {assistantSchema,handleAssistant,verifyManagedGemini,reviewNewPhotos} from './assistant.mjs';
 import {agentSchema,agentMaintenance,handleAgent,handleAgentBridge} from './agent.mjs';
 import {agentDraftSchema,handleAgentDraftBridge,handleAgentDraftOwner} from './agent-drafts.mjs';
 import {whatsappSchema,initializeWhatsAppReview,handleWhatsApp,handleWhatsAppWebhook,retainRecentWhatsAppAttachments} from './whatsapp.mjs';
@@ -277,6 +277,7 @@ export async function maintenance(env,now=Date.now()){
     // Read-only provider check; its findings appear as admin hints, not as job errors.
     try{await syncMailDeliveries(env,now);}catch(error){errors.push('E-Mail-Zustellprüfung: '+error.message);}
     await verifyManagedGemini(env);
+    try{await reviewNewPhotos(env);}catch{errors.push('Fotoprüfung konnte nicht abgeschlossen werden.');}
     try{await reviewNewInquiries(env);}catch{errors.push('Anfragevorprüfung konnte nicht abgeschlossen werden.');}
     try{await runMiraJob(env,'mailbox');}catch(error){errors.push('Postfachabruf: '+error.message);}
     try{await runMiraJob(env,'receipts');}catch{errors.push('Belegsuche über E-Mail, WhatsApp und Cloud konnte nicht abgeschlossen werden.');}

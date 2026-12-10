@@ -65,7 +65,7 @@ export async function calendarCallback(env,request,email,now=Date.now()){
   const row={subject:identity.sub,email:identity.email.toLowerCase(),token:await protect(env,data.access_token),refresh,expires:now+data.expires_in*1000,client:pinned};
   const upsert=env.DB.prepare('INSERT INTO calendar_google_accounts VALUES(?,?,?,?,?,?) ON CONFLICT(subject) DO UPDATE SET email=excluded.email,token=excluded.token,refresh=excluded.refresh,expires=excluded.expires,client=excluded.client').bind(row.subject,row.email,row.token,row.refresh,row.expires,row.client);
   await env.DB.batch([upsert,...(!config.calendarOAuth||config.calendarSubject===row.subject?writeSettings(env,activeSettings(row)):[])]);
-  return Response.redirect(env.PANEL_ORIGIN+'/#settings-kalender',303);
+  return Response.redirect(env.PANEL_ORIGIN+'/?kalenderkonto='+encodeURIComponent(row.subject)+'#settings-kalender',303);
 }
 let calendarRefreshing=new WeakMap();
 const pendingAccounts=new WeakMap();
