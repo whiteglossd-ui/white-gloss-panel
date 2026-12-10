@@ -69,7 +69,11 @@ test('vehicle analysis is limited to an owned image and validates provider outpu
   await settings(f);const orderId=randomUUID(),assetId=randomUUID(),data={id:orderId,wg:'WG-2',version:1,status:'Preise prüfen',synthetic:false,source:{name:'Testkunde'},notes:[],payments:[]},image=Buffer.concat([Buffer.from([0xff,0xd8,0xff,0xe0]),Buffer.alloc(100,1),Buffer.from([0xff,0xd9])]);await f.env.DB.prepare('INSERT INTO orders(id,wg,status,data,updated_at,actor,action,synthetic) VALUES(?,?,?,?,?,?,?,0)').bind(orderId,data.wg,data.status,JSON.stringify(data),new Date().toISOString(),'test','fixture').run();await f.env.DB.prepare('INSERT INTO assets VALUES(?,?,?,?,?,?,?)').bind(assetId,orderId,'booking','image/jpeg',sha256(image),image.length,new Date().toISOString()).run();await f.files.set(assetId,{body:image,httpMetadata:{contentType:'image/jpeg'}});
   assert.equal((await f.call('/api/assistant/analyze',{requestId:randomUUID(),kind:'vehicle',sourceId:randomUUID(),confirmed:true})).status,404);
   const response=await f.call('/api/assistant/analyze',{requestId:randomUUID(),kind:'vehicle',sourceId:assetId,confirmed:true}),raw=await response.text();assert.equal(response.status,200,raw);const result=JSON.parse(raw);assert.equal(result.suggestion.result.findings[0].area,'Tür');assert.equal(result.suggestion.sourceHash,sha256(image));
-  fail=true;assert.equal((await f.call('/api/assistant/analyze',{requestId:randomUUID(),kind:'vehicle',sourceId:assetId,confirmed:true})).status,502);assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM assistant_suggestions').first()).n,1);
+  fail=true;
+  const cached=await f.call('/api/assistant/analyze',{requestId:randomUUID(),kind:'vehicle',sourceId:assetId,confirmed:true});
+  assert.equal((await cached.json()).duplicate,true);
+  const nextId=randomUUID();await f.env.DB.prepare('INSERT INTO assets VALUES(?,?,?,?,?,?,?)').bind(nextId,orderId,'booking','image/jpeg',sha256(image),image.length,new Date().toISOString()).run();f.files.set(nextId,{body:image,httpMetadata:{contentType:'image/jpeg'}});
+  assert.equal((await f.call('/api/assistant/analyze',{requestId:randomUUID(),kind:'vehicle',sourceId:nextId,confirmed:true})).status,502);assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM assistant_suggestions').first()).n,1);
 });
 
 test('assistant can use another provider and rejects an unsafe address',async t=>{

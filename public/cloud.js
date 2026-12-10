@@ -74,7 +74,18 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
       mediaItems=append?[...mediaItems,...data.items]:data.items;
       items=new Map();autoItems=mediaItems;
       const rows=mediaItems.map((doc,i)=>doc.source==='cloud'?fileRow(doc):docRow(doc,i));
-      body.innerHTML=(rows.length?`<ul class="cloud-list">${rows.join('')}</ul>`:'<p class="cloud-empty">Keine passenden Dateien.</p>')+
+      const albums=new Map();
+      if(mediaKind==='photos'&&gallery)mediaItems.forEach((doc,index)=>{
+        const id=doc.albumId;
+        if(!albums.has(id))albums.set(id,{doc,rows:[]});
+        albums.get(id).rows.push(rows[index]);
+      });
+      const albumName=doc=>doc.albumName||({root:'Cloud',chat:'Panelchat',whatsapp:'WhatsApp',mail:'E-Mail',business:'Firmenkunden'}[doc.albumId])||'Fotos';
+      const listing=albums.size?[...albums.values()].map(({doc,rows:albumRows})=>{
+        const url=doc.source==='cloud'?q('/api/cloud/file/'+doc.id):downloadUrl(doc.url);
+        return `<section class="cloud-album"><h2>${url?`<img src="${esc(url)}" alt="" loading="lazy">`:''}${esc(albumName(doc))} <small>${Number(doc.albumCount)}</small></h2><ul class="cloud-list">${albumRows.join('')}</ul></section>`;
+      }).join(''):`<ul class="cloud-list">${rows.join('')}</ul>`;
+      body.innerHTML=(rows.length?listing:'<p class="cloud-empty">Keine passenden Dateien.</p>')+
         (mediaItems.length<data.total?'<button type="button" data-cloud-next-media>Weitere laden</button>':'');
       status.textContent=data.total+' '+(data.total===1?'Datei':'Dateien');
     }catch(error){if(ticket===sequence)status.textContent=error.message;}
@@ -271,8 +282,8 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
     const target = event.target.closest('button,a');
     if (!target || !root.contains(target)) return;
     if(target.matches('[data-cloud-next-media]')){void loadMedia(true);return;}
-    if(target.matches('[data-cloud-layout]')){setGallery(!gallery);return;}
-    if (target.dataset.cloudOpen) { search.value = ''; void open(target.dataset.cloudOpen); return; }
+    if(target.matches('[data-cloud-layout]')){setGallery(!gallery);if(mode==='media')void loadMedia();return;}
+    if (target.dataset.cloudOpen) { mediaKind='';setGallery(target.dataset.cloudOpen==='fotos');for(const tab of root.querySelectorAll('[data-cloud-tab]'))tab.setAttribute('aria-selected',String(tab.dataset.cloudTab==='folders'));search.value = ''; void open(target.dataset.cloudOpen); return; }
     if (target.dataset.cloudAct) { void act(target); return; }
     if (target.matches('[data-cloud-new]')) {
       void askName('Neuer Ordner').then(async name => {
@@ -329,7 +340,7 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
   return canRender => {
     if (!root.isConnected || !canRender() || dialog.open) return Promise.resolve(false);
     if (libraryRefresh && !find('[data-cloud-panel="all"]').hidden) return libraryRefresh(canRender);
-    if(mode==='media'&&!root.querySelector('details[open]'))return loadMedia().then(()=>true);
+    if(mode==='media'&&!root.querySelector('details[open]')&&!body.contains(document.activeElement)&&!document.querySelector('.receipt-preview[open]'))return loadMedia().then(()=>true);
     if (mode === 'folder' && !root.querySelector('details[open]')) return open(current, {keepStatus:true}).then(() => true);
     return Promise.resolve(true);
   };

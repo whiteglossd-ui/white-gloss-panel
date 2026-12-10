@@ -161,11 +161,12 @@ async function mediaPage(env,synthetic,params){
   need(query.length<=200,'Der Suchbegriff ist zu lang.');
   const where=" WHERE mime LIKE 'image/%' ",order=params.get('sort')==='size'?'size DESC':params.get('sort')==='name'?'name COLLATE NOCASE':'at DESC';
   const sql=`WITH media AS (
-    SELECT id,name,mime,size,updated_at at,NULL wg,NULL url,NULL contextUrl,'cloud' source,'Datei' kind
+    SELECT id,name,mime,size,updated_at at,NULL wg,NULL url,NULL contextUrl,'cloud' source,'Datei' kind,folder_id albumId,
+      (SELECT name FROM cloud_folders WHERE id=folder_id) albumName
     FROM cloud_files WHERE synthetic=? AND deleted_at IS NULL
-    UNION ALL SELECT d.id,d.name,d.mime,d.size,d.at,d.wg,d.url,d.contextUrl,d.source,d.kind
+    UNION ALL SELECT d.id,d.name,d.mime,d.size,d.at,d.wg,d.url,d.contextUrl,d.source,d.kind,coalesce(d.orderId,d.source),d.wg
     ${CATALOG_FROM} WHERE d.synthetic=? AND d.url IS NOT NULL${reviewFilter(env)}
-  ) SELECT *,COUNT(*) OVER() total FROM media ${images?where:'WHERE 1=1'}
+  ) SELECT *,COUNT(*) OVER() total,COUNT(*) OVER(PARTITION BY albumId) albumCount FROM media ${images?where:'WHERE 1=1'}
     AND (?='' OR instr(lower(name||' '||COALESCE(wg,'')),lower(?))>0)
     ORDER BY ${order},source,id LIMIT ? OFFSET ?`;
   const rows=(await env.DB.prepare(sql).bind(synthetic,synthetic,query,query,CLOUD_LIMITS.pageSize,offset).all()).results;

@@ -12,7 +12,7 @@ import {protect,setting} from '../src/worker.mjs';
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jz1sAAAAASUVORK5CYII=','base64');
 
 for(const width of [390,1440])test(`workshop day opens assigned protocols and status without financial access at ${width}px`,async t=>{
-  const f=await browserFixture(t,{identity:null,viewport:{width,height}}),p=f.page;p.setDefaultTimeout(10000);
+  const f=await browserFixture(t,{identity:null,viewport:{width,height:900}}),p=f.page;p.setDefaultTimeout(10000);
   const member=randomUUID(),token=randomBytes(32).toString('hex');
   await f.env.DB.prepare('INSERT INTO team_accounts(id,email,enabled,permissions) VALUES(?,?,1,?)').bind(member,'staff@example.invalid',JSON.stringify(['orders.read','orders.note','appointments.read','workshop.operate'])).run();
   await f.env.DB.prepare('INSERT INTO team_sessions VALUES(?,?,1,?)').bind(digest(token),member,Date.now()+3600000).run();

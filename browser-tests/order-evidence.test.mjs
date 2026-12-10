@@ -37,6 +37,19 @@ for(const viewport of [{width:390,height:844},{width:768,height:1024},{width:144
     assert.ok(await page.locator('#search').isVisible(),hash+' zeigt die Suche');
     assert.equal(await page.locator('[data-theme-toggle]:visible').count(),1);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),hash+' passt in den Viewport');
+    const boxes=await page.locator('#content').evaluate(root=>{
+      const errors=[];
+      for(const el of root.querySelectorAll('button,[role=tab],a.button')){
+        const box=el.getBoundingClientRect();
+        if(!box.width||!box.height||box.bottom<0||box.top>innerHeight)continue;
+        const card=el.closest('.card,.fz-card,.fz-receipt,.cloud-row');
+        if(el.scrollWidth>el.clientWidth+1||(card&&box.right>card.getBoundingClientRect().right+1))
+          errors.push({label:el.getAttribute('aria-label')||el.textContent.trim().slice(0,40),width:el.clientWidth,scroll:el.scrollWidth});
+      }
+      return errors;
+    });
+    assert.deepEqual(boxes,[],hash+' · Bedienelemente');
+
   }
   await page.locator('.inquiry-wish').waitFor();
   assert.ok((await page.locator('.inquiry-wish').innerText()).includes(source.note));

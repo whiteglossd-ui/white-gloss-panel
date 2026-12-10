@@ -11,6 +11,11 @@ for(const viewport of [{width:390,height:844},{width:768,height:1024},{width:144
     await page.goto(origin+'/#mailbox');
     const tabs=page.locator('.cc-smart-register');await tabs.waitFor();
     assert.equal(await tabs.getByRole('button').count(),4);
+    for(const id of ['all','customers','finance','action']){
+      const tab=tabs.locator('[data-mail-smart="'+id+'"]');
+      if(await tab.count()){await tab.click();await page.waitForFunction(id=>document.querySelector('[data-mail-smart="'+id+'"]')?.getAttribute('aria-pressed')==='true',id);}
+    }
+    for(const order of ['oldest','unread','newest'])await page.locator('[data-mail-sort]').selectOption(order);
     const acct=page.locator('.cc-head [data-mail-account]');
     {
       const a=await acct.boundingBox(),b=await tabs.boundingBox();assert.ok(a.y+a.height<=b.y);

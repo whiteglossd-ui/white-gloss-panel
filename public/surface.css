@@ -1075,3 +1075,7 @@ dialog.modal::backdrop{backdrop-filter:blur(18px)}
 :is(.order-tabs,.cloud-tabs,.cc-smart-register,.fz-tabs,.communication-segments){mask-image:none;scrollbar-width:none;max-width:100%;width:100%;overflow-x:auto}
 .cloud-tabs{display:flex;flex-wrap:nowrap}
 .cloud-tabs button{flex:1 0 auto;white-space:nowrap}
+
+.cloud-album h2{display:flex;align-items:center;gap:8px;font-size:1rem}
+.cloud-album h2 img{width:36px;height:36px;object-fit:cover;border-radius:8px}
+.cloud-album h2 small{color:var(--muted);font-variant-numeric:tabular-nums}

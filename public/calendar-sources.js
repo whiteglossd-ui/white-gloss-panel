@@ -77,7 +77,8 @@ export function mountCalendarSources(root,{synthetic=false,settings=false,loadFe
     const target=event.target.closest('button');if(!target)return;
     if(target.hasAttribute('data-calendar-reload')){event.stopPropagation();void run(async()=>{await load();render();});}
     if(target.hasAttribute('data-calendar-disconnect')){void run(async()=>{
-      await api('/disconnect',{subject:root.querySelector('[data-calendar-account]').value});
+      const account=root.querySelector('[data-calendar-account]');if(!window.confirm(account.selectedOptions[0].textContent+' vom Kalender trennen?'))return;
+      await api('/disconnect',{subject:account.value});
       subject='';available=[];await load();render('Google-Konto getrennt.');
     });return;}
     if(target.hasAttribute('data-calendar-work')){void run(async()=>{

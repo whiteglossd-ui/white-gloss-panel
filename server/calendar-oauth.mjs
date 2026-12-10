@@ -28,6 +28,7 @@ export async function disconnectCalendarAccount(env,subject){
   const current=await settings(env);
   need(await env.DB.prepare('SELECT subject FROM calendar_google_accounts WHERE subject=?').bind(subject).first(),'Google-Konto fehlt.',404);
   const changes=[env.DB.prepare('DELETE FROM calendar_google_accounts WHERE subject=?').bind(subject)];
+  changes.push(env.DB.prepare('UPDATE calendar_sources SET enabled=0,auto_sync=0,revision=revision+1 WHERE account_subject=?').bind(subject));
   if(current.calendarSubject===subject)changes.push(...writeSettings(env,[['calendarToken',null],['calendarRefreshToken',null],['calendarGrantClient',null],['calendarAccount',null],['calendarSubject',null],['calendarOAuth',false],['calendarVerified',false],['calendarReadApproved',false],['calendarSyncApproved',false]]));
   await env.DB.batch(changes);
 }
