@@ -40,7 +40,7 @@ export async function handleWebsiteIntake(env,request){
  if(previous)need(previous.fingerprint===fingerprint,'Diese Website-ID wurde mit anderen Angaben verwendet.',409);
  if(row&&!previous)need(JSON.stringify(websiteInboxSnapshot(JSON.parse(row.data).source))===JSON.stringify(snapshot),'Diese Website-ID gehört zu einer anderen gespeicherten Anfrage.',409);
  if(!row){
-  try{const order=await createOrder(env,source);row={id:order.id,data:JSON.stringify(order)};created=true;}
+  try{const order=await createOrder(env,source,false,{notifyInquiry:true});row={id:order.id,data:JSON.stringify(order)};created=true;}
   catch(error){row=await env.DB.prepare('SELECT id,data FROM orders WHERE website_id=?').bind(source.id).first();if(!row)throw error;need(JSON.stringify(websiteInboxSnapshot(JSON.parse(row.data).source))===JSON.stringify(snapshot),'Diese Website-ID wurde gleichzeitig mit anderen Angaben verwendet.',409);}
  }
  const order=await getOrder(env,row.id),at=new Date().toISOString();
@@ -50,8 +50,10 @@ export async function handleWebsiteIntake(env,request){
  ]);
  // Everything before this point is persisted. Mail/provider failure never turns
  // the successful stored intake into an apparent failed booking.
+ const ownerDelivery=env.deliverInquiry?.(order.id).catch(()=>null);
  let emailStatus='queued';
  try{await ensureWebsiteReceipt(env,order);await deliverWebsiteReceipts(env,Date.now(),order.id);emailStatus=await receiptStatus(env,order.id);}catch{emailStatus='failed';}
+ await ownerDelivery;
  if(created)await env.operations?.ownerActivity?.(env,'website',{orderId:order.id}).catch(()=>null);
  return json({saved:true,reference:order.wg,emailStatus});
 }

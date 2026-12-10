@@ -117,6 +117,7 @@ export function mountOrderCommunication(root,{order,businessName='Team'}){
   void loadSummary();
   return {
     element:root,orderId:order.id,
+    async useDraft(text){await open();return Boolean(conversation?.setDraft(text));},
     hasPending:()=>Boolean(conversation?.hasPending()),
     hasSending:()=>Boolean(conversation?.hasSending()),
     updateOrder(next){currentOrder=next;},

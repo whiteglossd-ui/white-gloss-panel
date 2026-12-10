@@ -210,3 +210,30 @@ test('incremental website poll recovers a preflight row and performs no writes w
   assert.deepEqual(await env.DB.prepare('SELECT count(*) AS n FROM website_import_runs').first(),runs);
   assert.equal(cursors.at(-1),81);
 });
+
+test('Betreiber erhält die vollständige Anfrage separat mit sicherem Wiederholungsversuch',async t=>{
+  const {env,send}=await fixture(t);
+  const {deliverInquiryNotifications,inquiryRecipient}=await import('../server/inquiry-notification.mjs');
+  assert.equal(inquiryRecipient({},'https://panel.white-gloss.de'),'anfrage@white-gloss.de');
+  const recipient='disposition@example.invalid',calls=[];
+  await setting(env,'inquiryRecipient',recipient);
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    if(url.endsWith('/api/hub'))return Response.json({photos:[{mime:'image/jpeg'}]});
+    const body=JSON.parse(options.body),key=options.headers['Idempotency-Key'];
+    calls.push({body,key});
+    if(body.to.includes(recipient)&&calls.filter(c=>c.body.to.includes(recipient)).length===1)return new Response('',{status:503});
+    return Response.json({id:'synthetic-mail'});
+  });
+  const input=inquiry(671,{preferred_slot:'09:00 – 11:00'});
+  const response=await send(input);assert.equal(response.status,200);
+  assert.equal((await response.json()).emailStatus,'accepted');
+  const job=await env.DB.prepare("SELECT * FROM jobs WHERE kind='inquiry-owner'").first();
+  assert.equal(job.state,'unknown');assert.ok(job.detail.includes(recipient));
+  await deliverInquiryNotifications(env,job.order_id,Date.now()+65000);
+  await send(input);
+  const owner=calls.filter(c=>c.body.to.includes(recipient));
+  assert.equal(owner.length,2);assert.deepEqual(owner[0],owner[1]);
+  assert.match(owner[0].body.subject,/Neue Anfrage WG-\d+ – Synthetic request/);
+  for(const field of [input.note,'20.01.2027','09:00','Buchungsfotos: 1',origin+'/#auftrag='+job.order_id])assert.ok(owner[0].body.text.includes(field),field);
+  assert.equal((await env.DB.prepare('SELECT state FROM jobs WHERE id=?').bind(job.id).first()).state,'sent');
+});

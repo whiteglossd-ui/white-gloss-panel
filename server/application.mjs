@@ -1,3 +1,4 @@
+import {deliverInquiryNotifications,inquirySchema,inquiryRecipient} from './inquiry-notification.mjs';
 import {collectProposals,proactiveSchema} from './mira/skills/proactive.mjs';
 import {offerPresentation} from './portal-options.mjs';
 import {openPortalLink} from './portal-access.mjs';
@@ -79,7 +80,9 @@ export async function createApplication(env){
   if(!/^[a-f0-9]{64}$/.test(env.OWNER_EMAIL_SHA256??''))throw Error('Betreiberidentität fehlt.');
   await init(env);teamSchema(env);workflowMailSchema(env);await orderMediaSchema(env);await authSchema(env);await calendarOAuthSchema(env);await providerSchema(env);await orderInvoicesSchema(env);await paypalLinkSchema(env);await chatSchema(env);await portalSchema(env);await proactiveSchema(env);await businessPortalSchema(env);await accountingSchema(env);await receiptIntakeSchema(env);await bankAccountingSchema(env);await vendorRulesSchema(env);await financeTriageSchema(env);await qontoSupplierIntakeSchema(env);await advisorSchema(env);await bookkeepingSchema(env);await mailboxSchema(env);mailboxOAuthSchema(env);await assistantSchema(env);await requestReviewSchema(env);await documentOrganizationSchema(env);await cloudSchema(env);await agentSchema(env);await whatsappSchema(env);await pushSchema(env);await appointmentReminderSchema(env);
   if(mcpConfig(env))await mcpSchema(env);
-  await customerAuthSchema(env);await websiteReceiptSchema(env);await withdrawalSchema(env);await agentDraftSchema(env);await calendarSourcesSchema(env);await kiAssistentSchema(env);await dayPlannerSchema(env);
+  await customerAuthSchema(env);await websiteReceiptSchema(env);await inquirySchema(env);
+  env.inquiryRecipient=settings=>inquiryRecipient(settings,env.PANEL_ORIGIN);
+  env.deliverInquiry=id=>deliverInquiryNotifications(env,id);await withdrawalSchema(env);await agentDraftSchema(env);await calendarSourcesSchema(env);await kiAssistentSchema(env);await dayPlannerSchema(env);
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS public_booking_requests(id TEXT PRIMARY KEY,fingerprint TEXT NOT NULL,order_id TEXT NOT NULL UNIQUE)').run();
   env.offerPresentation=order=>offerPresentation(env,order);
   env.readPortalAccess=id=>env.DB.prepare(`SELECT MAX(opened) AS opened,(SELECT MAX(updated_at) FROM jobs WHERE order_id=? AND kind LIKE 'portal-invite-%' AND state='sent') AS sent FROM portal_links WHERE order_id=?`).bind(id,id).first();
@@ -266,7 +269,7 @@ export async function maintenance(env,now=Date.now()){
     await setting(env,'lastScheduledAttempt',new Date(now).toISOString());await pruneAuth(env,now);await prunePush(env);
     await env.DB.prepare('DELETE FROM auth_customer_codes WHERE expires_at<?').bind(now-86400000).run();
     await env.DB.prepare('DELETE FROM calendar_oauth_states WHERE expires_at<?').bind(now).run();
-    let errors=[];try{await deliverWebsiteReceipts(env,now);}catch{errors.push('Anfragebestätigung: Versandvorbereitung fehlgeschlagen.');}
+    let errors=[];try{await deliverInquiryNotifications(env,null,now);}catch{errors.push('Betreiberbenachrichtigung konnte nicht verarbeitet werden.');}try{await deliverWebsiteReceipts(env,now);}catch{errors.push('Anfragebestätigung: Versandvorbereitung fehlgeschlagen.');}
     try{await deliverWorkflowMail(env,now);}catch{errors.push('Statusmails: Versandvorbereitung fehlgeschlagen.');}
     try{await deliverWithdrawalReceipts(env,now);}catch{errors.push('Widerrufsbestätigung: Versandvorbereitung fehlgeschlagen.');}
     try{await deliverCustomerCodes(env,now);}catch{errors.push('Kontoeinrichtung: Versandvorbereitung fehlgeschlagen.');}

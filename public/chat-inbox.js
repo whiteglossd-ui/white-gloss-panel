@@ -68,12 +68,17 @@ export function mountPanelThread(pane,id,{synthetic=false,toast,onDisplayed}){
     head.querySelector('[data-head-menu]').innerHTML=menuHTML(meta);
     const choices=pane.querySelector('[data-panel-templates]');
     if(choices&&Array.isArray(data.templates)){
-      choices.hidden=!data.templates.length;
-      choices.querySelector('div').innerHTML=data.templates.map((t,i)=>'<button type="button" class="smallbtn" data-panel-template="'+i+'">'+esc(t.label)+'</button>').join('');
+      choices.hidden=false;
+      choices.querySelector('div').innerHTML=data.templates.map((t,i)=>'<button type="button" class="smallbtn" data-panel-template="'+i+'">'+esc(t.label)+'</button>').join('')||'Keine Vorlagen hinterlegt.';
+    }
+    const empty=pane.querySelector('.chat-empty');
+    if(empty&&!empty.querySelector('button')&&meta.email&&!meta.synthetic){
+      const invite=document.createElement('button');invite.type='button';invite.textContent='Kundenlink senden';
+      invite.onclick=()=>head.querySelector('[data-chat-do="invite"]')?.click();empty.append(' ',invite);
     }
     if(data.read&&head.isConnected)onDisplayed?.(data);
   };
-  const conversation=mountConversation(pane,{base:'/api/chats/t/'+id,role:'owner',synthetic,header:head,emptyText:'Noch keine Nachrichten. Schreib dem Kunden oder sende ihm zuerst den Kundenlink über „Kundenzugang“.',onData:describe});
+  const conversation=mountConversation(pane,{base:'/api/chats/t/'+id,role:'owner',synthetic,header:head,emptyText:'Noch keine Nachrichten. Schreib dem Kunden oder sende ihm zuerst den Kundenlink über „Kontext“.',onData:describe});
   const emojis=pane.querySelector('[data-chat-emoji]');
   if(emojis)head.querySelector('[data-panel-emoji]').append(emojis);
   const field=pane.querySelector('.chat-composer textarea');
