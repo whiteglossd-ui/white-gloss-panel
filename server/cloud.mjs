@@ -154,6 +154,24 @@ const catalogView = row => ({id:row.id, name:row.name, source:row.source, kind:r
   wg:row.wg, orderId:row.orderId, url:row.url, contextUrl:row.contextUrl, folderId:autoFolderOf(row), readonly:true});
 const reviewFilter = env => env.WHATSAPP_REVIEW_MODE === 'true' ? " AND d.source!='whatsapp'" : '';
 
+async function mediaPage(env,synthetic,params){
+  const offset=Number(params.get('offset')||0);
+  need(Number.isSafeInteger(offset)&&offset>=0,'Ungültige Seite.');
+  const images=params.get('kind')==='photos',query=(params.get('q')||'').trim();
+  need(query.length<=200,'Der Suchbegriff ist zu lang.');
+  const where=" WHERE mime LIKE 'image/%' ",order=params.get('sort')==='size'?'size DESC':params.get('sort')==='name'?'name COLLATE NOCASE':'at DESC';
+  const sql=`WITH media AS (
+    SELECT id,name,mime,size,updated_at at,NULL wg,NULL url,NULL contextUrl,'cloud' source,'Datei' kind
+    FROM cloud_files WHERE synthetic=? AND deleted_at IS NULL
+    UNION ALL SELECT d.id,d.name,d.mime,d.size,d.at,d.wg,d.url,d.contextUrl,d.source,d.kind
+    ${CATALOG_FROM} WHERE d.synthetic=? AND d.url IS NOT NULL${reviewFilter(env)}
+  ) SELECT *,COUNT(*) OVER() total FROM media ${images?where:'WHERE 1=1'}
+    AND (?='' OR instr(lower(name||' '||COALESCE(wg,'')),lower(?))>0)
+    ORDER BY ${order},source,id LIMIT ? OFFSET ?`;
+  const rows=(await env.DB.prepare(sql).bind(synthetic,synthetic,query,query,CLOUD_LIMITS.pageSize,offset).all()).results;
+  return {items:rows.map(row=>({...row,preview:PREVIEW.has(row.mime)&&(row.mime!=='application/pdf'||row.size<=CLOUD_LIMITS.previewPdfBytes)})),total:rows[0]?.total??0};
+}
+
 export async function listFolder(env, id, synthetic, offset = 0, fileOffset = 0, sort = null) {
   const fileOrder=sort==='size'?'size DESC':sort==='recent'?'updated_at DESC':'name COLLATE NOCASE';
   const catalogOrder=sort==='size'?'d.size DESC':sort==='name'?'d.name COLLATE NOCASE':'d.at DESC';
@@ -635,6 +653,7 @@ export async function handleCloud(env, request, isOwner) {
   if (path !== '/api/cloud' && !path.startsWith('/api/cloud/')) return null;
   need(isOwner, 'Nur für den Betreiber vorgesehen.', 403);
   const synthetic = url.searchParams.get('test') === 'true' ? 1 : 0, method = request.method;
+  if(path==='/api/cloud/media'&&method==='GET')return json(await mediaPage(env,synthetic,url.searchParams));
   if (path === '/api/cloud/folder' && method === 'GET') {
     const offset = Number(url.searchParams.get('offset') ?? 0);
     need(Number.isSafeInteger(offset) && offset >= 0, 'Ungültige Seite.');

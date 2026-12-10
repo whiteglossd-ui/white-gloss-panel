@@ -12,7 +12,7 @@ import {protect,setting} from '../src/worker.mjs';
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jz1sAAAAASUVORK5CYII=','base64');
 
 for(const width of [390,1440])test(`workshop day opens assigned protocols and status without financial access at ${width}px`,async t=>{
-  const f=await browserFixture(t,{identity:null,viewport:{width,height:900}}),p=f.page;p.setDefaultTimeout(10000);
+  const f=await browserFixture(t,{identity:null,viewport:{width,height}}),p=f.page;p.setDefaultTimeout(10000);
   const member=randomUUID(),token=randomBytes(32).toString('hex');
   await f.env.DB.prepare('INSERT INTO team_accounts(id,email,enabled,permissions) VALUES(?,?,1,?)').bind(member,'staff@example.invalid',JSON.stringify(['orders.read','orders.note','appointments.read','workshop.operate'])).run();
   await f.env.DB.prepare('INSERT INTO team_sessions VALUES(?,?,1,?)').bind(digest(token),member,Date.now()+3600000).run();
@@ -44,8 +44,8 @@ for(const width of [390,1440])test(`workshop day opens assigned protocols and st
   assert.deepEqual(f.errors,[]);
 });
 
-for(const width of [390,1440])test(`Cloud PDF and image previews and fixed Mira header at ${width}px`,async t=>{
-  const f=await browserFixture(t,{viewport:{width,height:900}}),p=f.page;p.setDefaultTimeout(10000);
+for(const [width,height] of [[390,844],[768,1024],[1440,900],[1920,1080]])test(`Cloud PDF and image previews and fixed Mira header at ${width}px`,async t=>{
+  const f=await browserFixture(t,{viewport:{width,height}}),p=f.page;p.setDefaultTimeout(10000);
   await p.goto(origin+'/#cloud-folder=belege');
   const doc=await PDFDocument.create();doc.addPage().drawText('Belegtest');
   const files=[{name:'Lauf1-Beleg.pdf',mime:'application/pdf',bytes:[...await doc.save()]},{name:'Lauf1-Foto.png',mime:'image/png',bytes:[...png]}];
@@ -54,6 +54,12 @@ for(const width of [390,1440])test(`Cloud PDF and image previews and fixed Mira 
     if(!response.ok)throw Error(await response.text());
   },file);
   await p.reload();
+  await p.getByRole('tab',{name:'Fotos',exact:true}).click();
+  await p.waitForFunction(()=>document.querySelector('.cloud-thumb')?.naturalWidth>0);
+  await p.locator('.cloud-thumb').first().click();await p.getByRole('dialog',{name:'Dokumentvorschau'}).waitFor();
+  await p.getByRole('button',{name:'Vorschau schließen'}).click();
+  await p.getByRole('tab',{name:'Dateien',exact:true}).click();
+  await p.getByLabel('Sortierung',{exact:true}).selectOption('size');
   for(const {name,mime} of files){
     const row=p.locator('.cloud-row',{hasText:name});await row.getByRole('button',{name:'Ansehen'}).click();
     const modal=p.getByRole('dialog',{name:'Dokumentvorschau'});

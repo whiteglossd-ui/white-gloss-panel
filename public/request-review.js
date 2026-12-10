@@ -5,7 +5,7 @@ export function requestReviewHTML(data,editedDraft=null){
   const {review,checklist,photos,catalog}=data,pack=catalog.find(item=>item.id===(review?.packageId||checklist.requestedPackage));
   const draft=editedDraft??(review?.draft||checklist.localDraft);
   return `<p>${checklist.photoCount} gespeicherte Fahrzeugfotos${review?` · ${review.photosAnalyzed} im gespeicherten KI-Lauf ausgewertet`:''}</p>
-  ${photos.length?`<div class="photos">${photos.map((id,i)=>`<a href="/api/asset/${encodeURIComponent(id)}" target="_blank" rel="noopener noreferrer"><img loading="lazy" src="/api/asset/${encodeURIComponent(id)}" alt="Fahrzeugfoto ${i+1}"></a>`).join('')}</div>`:''}
+  ${photos.length?`<div class="photos">${photos.map((id,i)=>`<a href="/api/asset/${encodeURIComponent(id)}" data-file-preview="auto"><img loading="lazy" src="/api/asset/${encodeURIComponent(id)}" alt="Fahrzeugfoto ${i+1}"></a>`).join('')}</div>`:''}
   ${list('Fehlende Angaben',Array.from(new Map([...checklist.missing,...(review?.missing??[])].map(item=>[item.toLocaleLowerCase('de').replace(/[\s.!?]+/g,' ').trim(),item])).values()).slice(0,4))}
   ${list('Auf den Fotos sichtbar',review?.observations)}${list('Selbst genauer prüfen',review?.uncertainties)}
   ${pack?`<p><strong>${review?.packageId?'KI-Paketvorschlag':'Angefragtes Paket'}:</strong> ${esc(pack.name)} · ab ${esc(money.format(pack.priceCents/100))}. Katalogpreis, kein Angebot.</p>`:''}

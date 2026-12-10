@@ -2,7 +2,7 @@ import {mountReceiptPicker} from './receipt-picker.js';
 import {attachReceiptAssistant} from './assistant.js';
 import {uploadReceiptFile} from './receipt-capture.js';
 import {esc,invoiceRows,ledgerStatus,receiptReview,receiptDone} from './finance-data.js';
-import {overviewView,ledgerView,receiptView,receiptCard,invoiceView} from './finance-views.js';
+import {overviewView,ledgerView,receiptView,invoiceView} from './finance-views.js';
 import {bankDetail,receiptDetail,invoiceDetail,receiptURL} from './finance-details.js';
 import {mountFinancePreview} from './finance-preview.js';
 import {mountFinanceClose} from './finance-close.js';
@@ -187,33 +187,6 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,o
       drawDetail('financeEdit' in d,true);return;
     }
     if(busy||!loaded)return;
-    if(d.financeCheck&&!synthetic){
-      const doc=loaded.docs.find(row=>row.id===d.financeCheck),card=button.closest('[data-receipt-id]');
-      if(!doc||!card)return;
-      const feedback=card.querySelector('[data-receipt-feedback]');
-      button.disabled=true;button.setAttribute('aria-busy','true');button.textContent='KI prüft …';feedback.hidden=true;
-      void (async()=>{try{
-        const {review,matches,checkedAt}=await api('finance/receipt-check',{documentId:doc.id});
-        if(!card.isConnected)return;
-        doc.aiReview=review;
-        doc.folder=review.status==='READY'?(review.payment==='cash'?'cash':'invoices'):'review';
-        const count=loaded.docs.filter(row=>receiptReview(row,loaded.linked.has(row.id))).length;
-        badge.hidden=!count;badge.textContent=count?String(count):'';
-        list.querySelector('[data-receipt-filter="review"]').textContent='Zu klären ('+count+')';
-        const stamp=list.querySelector('[data-receipt-run]');
-        if(stamp&&checkedAt){loaded.receiptStatus.lastRun=checkedAt;stamp.textContent=new Date(checkedAt).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Berlin'}); }
-        if(matches?.length===1)loaded.matches.set(doc.id,matches[0]);else loaded.matches.delete(doc.id);
-        const template=document.createElement('template');
-        template.innerHTML=receiptCard(doc,{folder:receiptFolder,matches:loaded.matches,supplier:loaded.supplier,selected:selected?.[1],synthetic});
-        const replacement=template.content.firstElementChild;
-        card.replaceWith(replacement);
-        mountFinancePreview(replacement.querySelector('[data-finance-thumb]'),{url:receiptURL(doc.id,false),mime:doc.mime,name:doc.filename,signal:thumbs.signal,thumbnail:true});
-        const info=replacement.querySelector('[data-receipt-feedback]');info.textContent='KI-Prüfung abgeschlossen.';info.hidden=false;
-        replacement.querySelector('[data-finance-check]')?.focus();
-      }catch(error){feedback.textContent=error.message;feedback.hidden=false;}
-      finally{button.disabled=false;button.removeAttribute('aria-busy');button.textContent='KI prüfen';}})();
-      return;
-    }
     if(d.financeAdopt&&!synthetic)action(async()=>{
       const doc=loaded.docs.find(row=>row.id===d.financeAdopt),r=doc.aiReview;
       await api('accounting/classify',{documentId:doc.id,version:doc.classification?.version??0,category:'OTHER_EXPENSE',paymentPath:r.alreadyPaid?'UNKNOWN':'UNPAID',amountMinor:r.amountMinor,documentDate:r.documentDate,partner:r.partner,note:''});

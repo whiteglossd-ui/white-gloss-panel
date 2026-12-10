@@ -64,6 +64,21 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
     const label=thumb+`<span class="cloud-info"><strong>${esc(name)}</strong><small>${info}</small></span>`;
     return url?`<button class="cloud-entry" data-cloud-preview="${esc(key)}" data-url="${esc(url)}" aria-label="Ansehen: ${esc(name)}">${label}</button>`:`<div class="cloud-entry">${label}</div>`;
   }
+  let mediaKind='',mediaItems=[];
+  async function loadMedia(append=false){
+    const ticket=++sequence,offset=append?mediaItems.length:0;
+    mode='media';current='root';pathNav.hidden=true;toolbar.hidden=false;
+    try{
+      const data=await api(q('cloud/media?'+new URLSearchParams({kind:mediaKind,sort,offset:String(offset),q:search.value.trim()})));
+      if(ticket!==sequence||!root.isConnected)return;
+      mediaItems=append?[...mediaItems,...data.items]:data.items;
+      items=new Map();autoItems=mediaItems;
+      const rows=mediaItems.map((doc,i)=>doc.source==='cloud'?fileRow(doc):docRow(doc,i));
+      body.innerHTML=(rows.length?`<ul class="cloud-list">${rows.join('')}</ul>`:'<p class="cloud-empty">Keine passenden Dateien.</p>')+
+        (mediaItems.length<data.total?'<button type="button" data-cloud-next-media>Weitere laden</button>':'');
+      status.textContent=data.total+' '+(data.total===1?'Datei':'Dateien');
+    }catch(error){if(ticket===sequence)status.textContent=error.message;}
+  }
   function ask({title, html, ok = 'OK', read = () => true}) {
     return new Promise(resolve => {
       find('[data-cloud-dialog-title]').textContent = title;
@@ -174,13 +189,16 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
     }
   }
   async function moreAuto() {
-    const offset = view.auto.offset + view.auto.items.length;
+    const ticket=sequence,offset = view.auto.offset + view.auto.items.length;
     const next = await api(q(folderUrl(current) + '&offset=' + offset));
+    if(ticket!==sequence)return;
     view.auto = {...next.auto, offset:0, items:[...view.auto.items, ...next.auto.items]};
     render();
   }
   async function moreFiles() {
+    const ticket=sequence;
     const next = await api(q(folderUrl(current) + '&fileOffset=' + view.files.length));
+    if(ticket!==sequence)return;
     view.files = [...view.files, ...next.files]; view.filesTotal = next.filesTotal;
     render();
   }
@@ -217,7 +235,8 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
     }
     status.textContent = done ? `${done} ${done === 1 ? 'Datei' : 'Dateien'} hochgeladen.` : '';
     void loadStorage();
-    if (current === target && mode === 'folder') await open(target, {keepStatus:true});
+    if(mode==='media')await loadMedia();
+    else if (current === target && mode === 'folder') await open(target, {keepStatus:true});
   }
 
   async function act(button) {
@@ -244,13 +263,14 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
       await api(q(path), payload);
       toast({rename:'Umbenannt.', move:'Verschoben.', trash:'In den Papierkorb gelegt.', restore:'Wiederhergestellt.', delete:'Endgültig gelöscht.'}[action]);
       if (action === 'delete') void loadStorage();
-      if (mode === 'search') await runSearch(); else await open(current, {keepStatus:true});
+      if(mode==='media')await loadMedia();else if (mode === 'search') await runSearch(); else await open(current, {keepStatus:true});
     } catch (error) { toast(error.message, {error:true}); }
   }
 
   root.addEventListener('click', event => {
     const target = event.target.closest('button,a');
     if (!target || !root.contains(target)) return;
+    if(target.matches('[data-cloud-next-media]')){void loadMedia(true);return;}
     if(target.matches('[data-cloud-layout]')){setGallery(!gallery);return;}
     if (target.dataset.cloudOpen) { search.value = ''; void open(target.dataset.cloudOpen); return; }
     if (target.dataset.cloudAct) { void act(target); return; }
@@ -267,7 +287,11 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
     if (target.dataset.cloudPreview) {
       const key = target.dataset.cloudPreview, item = key.startsWith('a:') ? autoItems[Number(key.slice(2))] : items.get(key);
       if (!item) return;
-      try { openReceiptPreview({url:target.dataset.url, mime:item.mime, name:item.name, opener:target, sourceRoot:root, fullscreen:item.mime==='application/pdf'}); }
+      const row=target.closest('li'),actions=[];
+      const jump=row?.querySelector('[data-document-context]'),remove=row?.querySelector('[data-cloud-act="trash"]');
+      if(jump)actions.push({label:jump.textContent,run:()=>jump.click()});
+      if(remove)actions.push({label:'In den Papierkorb',run:()=>remove.click()});
+      try { openReceiptPreview({actions,url:target.dataset.url, mime:item.mime, name:item.name, opener:target, sourceRoot:root, fullscreen:true, gallery:[...body.querySelectorAll('[data-cloud-preview]')]}); }
       catch (error) { status.textContent = error.message; }
       return;
     }
@@ -279,15 +303,16 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
       find('[data-cloud-panel="all"]').hidden = !all;
       if(!all){
         const photos=target.dataset.cloudTab==='photos';
-        setGallery(photos); search.value=''; void open(photos?'fotos':'root');
+        setGallery(photos); search.value=''; mediaKind=photos?'photos':target.dataset.cloudTab==='files'?'files':'';
+        if(mediaKind)void loadMedia();else void open('root');
       }
       if (all && !libraryRefresh) libraryRefresh = mountDocumentLibrary(find('[data-cloud-library]'), {api, synthetic, toast});
     }
   });
-  find('[data-cloud-search]').addEventListener('submit', event => { event.preventDefault(); void runSearch(false); });
+  find('[data-cloud-search]').addEventListener('submit', event => { event.preventDefault(); if(mode==='media')void loadMedia();else void runSearch(false); });
   find('[data-cloud-file]').addEventListener('change', event => { const input = event.target; void uploadFiles(input.files).finally(() => { input.value = ''; }); });
   root.addEventListener('change', async event => {
-    if(event.target.matches('[data-cloud-sort]')){sort=event.target.value;void open(current);return;}
+    if(event.target.matches('[data-cloud-sort]')){sort=event.target.value;if(mode==='media')void loadMedia();else void open(current);return;}
     if (!event.target.matches('[data-cloud-ai-toggle]')) return;
     try { await api('cloud/settings', {aiSearch:event.target.checked}); toast(event.target.checked ? 'KI-Suche eingeschaltet.' : 'KI-Suche ausgeschaltet.'); }
     catch (error) { event.target.checked = !event.target.checked; toast(error.message, {error:true}); }
@@ -304,6 +329,7 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
   return canRender => {
     if (!root.isConnected || !canRender() || dialog.open) return Promise.resolve(false);
     if (libraryRefresh && !find('[data-cloud-panel="all"]').hidden) return libraryRefresh(canRender);
+    if(mode==='media'&&!root.querySelector('details[open]'))return loadMedia().then(()=>true);
     if (mode === 'folder' && !root.querySelector('details[open]')) return open(current, {keepStatus:true}).then(() => true);
     return Promise.resolve(true);
   };

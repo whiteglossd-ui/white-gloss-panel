@@ -77,6 +77,10 @@ test('cloud shows fixed areas, accepts own folders and files and keeps them owne
   assert.deepEqual(folder.body.path.map(p => p.name), ['Cloud', 'Versicherung', 'KFZ']);
   assert.deepEqual(folder.body.files.map(file => file.name), ['Police (2).pdf', 'Police.pdf']);
 
+  const all=await f.call('/api/cloud/media?kind=files&sort=name&q=Police');
+  assert.equal(all.status,200);assert.deepEqual(all.body.items.map(file=>file.name),['Police (2).pdf','Police.pdf']);
+  assert.equal((await f.call('/api/cloud/media?kind=photos&q=Police')).body.total,0);
+  assert.equal((await f.call('/api/cloud/media?test=true&q=Police')).body.total,0);
   const download = await f.call('/api/cloud/file/' + first.body.id + '?download=1', undefined, {raw:true});
   assert.equal(download.status, 200);
   assert.match(download.headers.get('content-disposition'), /^attachment/);

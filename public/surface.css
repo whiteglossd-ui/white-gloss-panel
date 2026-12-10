@@ -1069,3 +1069,9 @@ dialog.modal::backdrop{backdrop-filter:blur(18px)}
 .cloud-gallery .cloud-thumb{width:100%;height:auto;aspect-ratio:4/3}
 .cloud-gallery .cloud-actions{justify-content:flex-end}
 @media(max-width:767px){.cloud-body.cloud-gallery .cloud-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.cloud-entry small{display:block;color:var(--muted)}
+.document-preview-title{background:none;color:var(--fg);text-align:start;border:0;padding:0;overflow-wrap:anywhere}
+:is(.order-tabs,.cloud-tabs,.cc-smart-register,.fz-tabs,.communication-segments){mask-image:none;scrollbar-width:none;max-width:100%;width:100%;overflow-x:auto}
+.cloud-tabs{display:flex;flex-wrap:nowrap}
+.cloud-tabs button{flex:1 0 auto;white-space:nowrap}

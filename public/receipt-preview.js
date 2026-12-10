@@ -78,7 +78,7 @@ export function validateDocumentUrl(value){
  return url;
 }
 
-export function openReceiptPreview({url,mime,name='Dokument',opener=document.activeElement,sourceRoot=opener,renderPdf=renderPdfInPanel,fullscreen=false}){
+export function openReceiptPreview({url,mime,name='Dokument',opener=document.activeElement,sourceRoot=opener,renderPdf=renderPdfInPanel,fullscreen=true,gallery=null,actions=[]}){
  if(!canPreviewDocument(mime))throw Error('Für dieses Dateiformat ist keine Dokumentvorschau verfügbar.');
  const original=validateDocumentUrl(url);activePreview?.();
  const dialog=document.createElement('dialog');dialog.className='modal receipt-preview'+(fullscreen?' receipt-preview-full':'');dialog.setAttribute('aria-label','Dokumentvorschau');
@@ -98,10 +98,25 @@ export function openReceiptPreview({url,mime,name='Dokument',opener=document.act
  };
  const observer=new window.MutationObserver(()=>{if(!dialog.isConnected||sourceRoot&&!sourceRoot.isConnected)close();});
  const showError=()=>{if(closed)return;clearTimeout(timer);status.classList.add('error');status.textContent='Die Vorschau konnte nicht geladen werden. Du kannst das Original herunterladen oder die Ansicht schließen.';};
+ const controls=dialog.querySelector('[data-receipt-download]').parentElement;
+ const addAction=(title,run)=>{
+  const button=document.createElement('button');button.type='button';button.textContent=title;
+  button.addEventListener('click',run);controls.prepend(button);return button;
+ };
+ const peers=gallery??(opener?.matches?.('[data-file-preview]')?[...(opener.closest('.photos,.photo-gallery,section')??opener.parentElement).querySelectorAll('[data-file-preview]')]:[]);
+ const position=peers.indexOf(opener);
+ if(position>=0&&peers.length>1){
+  for(const [label,index] of [['Nächste Datei',position+1],['Vorherige Datei',position-1]]){
+   const peer=peers[index];addAction(label,()=>{close();peer?.click();}).disabled=!peer;
+  }
+ }
+ for(const action of actions)addAction(action.label,()=>{close();action.run();});
  if(mime.startsWith('image/')){
   status.textContent='Vorschau wird geladen …';const image=document.createElement('img');image.dataset.receiptImage='';image.alt=name;
   image.addEventListener('load',()=>{if(!closed){clearTimeout(timer);status.textContent='';}});image.addEventListener('error',showError);
   image.src=original.pathname+original.search;content.append(image);
+  let zoomed=false;
+  const zoom=addAction('Vergrößern',()=>{zoomed=!zoomed;image.classList.toggle('receipt-image-zoom',zoomed);zoom.textContent=zoomed?'Einpassen':'Vergrößern';zoom.setAttribute('aria-pressed',String(zoomed));});
  }else if(/^(audio|video)\//.test(mime)){
   const media=document.createElement(mime.split('/')[0]);media.controls=true;media.preload='metadata';media.setAttribute('playsinline','');
   media.addEventListener('error',showError);media.src=original.pathname+original.search;content.append(media);

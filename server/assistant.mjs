@@ -76,7 +76,7 @@ async function geminiGenerate(config,payload,timeoutMs){
   const system=(payload.input??[]).filter(message=>['developer','system'].includes(message.role));
   const messages=(payload.input??[]).filter(message=>!['developer','system'].includes(message.role));
   const contents=await Promise.all(messages.map(async message=>({role:message.role==='assistant'?'model':'user',parts:await geminiParts({input:[message]})})));
-  const instruction={systemInstruction:{parts:[...await geminiParts({input:system}),{text:'Antworte ausschließlich auf Deutsch. Behalte technische Schemawerte, Eigennamen und wörtliche Belege unverändert.'}]}};
+  const instruction={systemInstruction:{parts:[...await geminiParts({input:system}),{text:'Antworte ausschließlich auf Deutsch. Zusammenfassungen umfassen maximal zwei kurze Sätze oder drei knappe Stichpunkte. Behalte technische Schemawerte, Eigennamen und wörtliche Belege unverändert.'}]}};
 
   const result=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(config.model)+':generateContent',{
     method:'POST',redirect:'error',signal:AbortSignal.timeout(timeoutMs),headers:{'Content-Type':'application/json','x-goog-api-key':config.apiKey},
@@ -262,6 +262,11 @@ async function analyze(env,input,synthetic){
   const source=await sourceForAnalysis(env,input,synthetic?1:0),requestHash=hash(JSON.stringify({kind:input.kind,sourceId:source.sourceId,sourceHash:source.sourceHash}));
   const previous=await env.DB.prepare('SELECT * FROM assistant_suggestions WHERE request_id=?').bind(input.requestId).first();if(previous){need(previous.request_hash===requestHash,'Diese Analyse-ID wurde bereits für andere Inhalte verwendet.',409);return {ok:true,duplicate:true,suggestion:suggestionView(previous)};}
   need(!synthetic||env.ASSISTANT_ADAPTERS?.analyze,'Im Testbereich werden keine echten Inhalte an einen KI-Anbieter übertragen.',409);
+  if(input.kind!=='text'){
+    const cached=await env.DB.prepare('SELECT * FROM assistant_suggestions WHERE kind=? AND source_id=? AND source_hash=? AND synthetic=? ORDER BY created_at DESC LIMIT 1')
+      .bind(input.kind,source.sourceId,source.sourceHash,synthetic?1:0).first();
+    if(cached)return {ok:true,duplicate:true,suggestion:suggestionView(cached)};
+  }
   const payload={model:config.model,store:false,input:[{role:'user',content:[...source.content,{type:'input_text',text:prompts[input.kind]}]}],text:{format:{type:'json_schema',name:'white_gloss_'+input.kind+'_review',strict:true,schema:schemas[input.kind]}},max_output_tokens:3000};
   let data;if(env.ASSISTANT_ADAPTERS?.analyze)data=await env.ASSISTANT_ADAPTERS.analyze(config,payload);else data=await completeAssistant({...env,ASSISTANT_ADAPTERS:null},config,payload);
   const result=validateResult(input.kind,outputJSON(data)),id=randomUUID(),at=new Date().toISOString();
