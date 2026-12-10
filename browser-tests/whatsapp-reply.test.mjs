@@ -95,7 +95,10 @@ async function assertReplyLayout(page,viewport){
     const input=await row.locator('textarea').boundingBox(),send=await row.locator('.chat-send').boundingBox();
     assert.ok(input.width>=48&&Math.abs(send.y+send.height/2-input.y-input.height/2)<4,'composer controls share one row');
     assert.equal(await page.locator('[data-wa-reply-count]').isVisible(),false);
-    assert.ok(await page.locator('.wa-compose-toolbar').getByRole('button',{name:'Emoji auswählen'}).isVisible());
+    const more=page.locator('.wa-head .wa-menu > summary');
+    await more.click();
+    assert.ok(await page.locator('.wa-menu').getByRole('button',{name:'Emoji auswählen'}).isVisible());
+    await more.click();
   }
   for(const selector of ['#whatsapp-reply-form textarea','[data-wa-reply-send]']){
     const element=page.locator(selector);
