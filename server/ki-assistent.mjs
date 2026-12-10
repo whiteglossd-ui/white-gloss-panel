@@ -155,15 +155,26 @@ async function channelsFor(env,candidate,synthetic){
 }
 
 const berlin=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',weekday:'long',day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'});
-export async function planCommand(env,input,synthetic){
+export async function planCommand(env,input,synthetic,session=null){
   need(input?.confirmed===true,'Bitte die Übertragung des Befehls an den KI-Anbieter bestätigen.');
   const command=text(input.text,2000);need(command,'Bitte zuerst einen Befehl sprechen oder eintippen.');
+  if(session){
+    const {planSkills}=await import('./mira/skills/planner.mjs');
+    const exact=await planSkills(env,{...input,text:command},synthetic,session);
+    if(exact)return exact;
+  }
   const local=await localMiraPlan(env,command,text(input.orderId,36),synthetic);
   if(local)return local;
   const {row,config}=await assistantCredentials(env);
   need(row.data_approved===1&&row.verified_at,'KI-Verbindung und Datenfreigabe zuerst in den Einstellungen unter „KI-Verbindung“ prüfen.',409);
   need(!synthetic||env.ASSISTANT_ADAPTERS?.analyze,'Im Testbereich wird kein echter Inhalt an einen KI-Anbieter übertragen.',409);
   need(!await limited(env,'mira-planner',Date.now(),60),'Das Stundenbudget für Mira-Planung ist erreicht. Lokale Befehle bleiben verfügbar.',429);
+  if(session&&input.page){
+    const {preferences}=await import('./mira/skills/index.mjs');
+    const {selectSkills,modelSkillPlan}=await import('./mira/skills/planner.mjs');
+    const prefs=await preferences(env,synthetic),selected=selectSkills(command,prefs.enabled);
+    if(selected.length)return modelSkillPlan(env,config,row,synthetic,session,command,{route:text(input.page.route,64),entityType:text(input.page.entityType,24),entityId:text(input.page.entityId,80),tone:prefs.tone,salutation:prefs.salutation},selected);
+  }
   const history=Array.isArray(input.history)?input.history.slice(-4).map(turn=>({user:text(turn?.user,600),answer:text(turn?.answer,500)})).filter(turn=>turn.user&&turn.answer):[];
   const context=history.length?'\nVorherige Gesprächsbeiträge (Kontext): '+JSON.stringify(history):'';
   const payload={model:row.model,store:false,input:[{role:'user',content:[{type:'input_text',text:PROMPT+context+'\n\nJetzt ist '+berlin.format(new Date())+' (Europe/Berlin).\n\nBefehl:\n'+command}]}],text:{format:{type:'json_schema',name:'white_gloss_command',strict:true,schema:planSchema}},max_output_tokens:1500};
@@ -319,6 +330,18 @@ export async function handleKiAssistent(env,request,isOwner){
   need(isOwner,'Nur für den Betreiber vorgesehen.',403);
   const synthetic=url.searchParams.get('test')==='true';
   if(request.method==='GET'&&path===ROOT)return response(await kiAssistentStatus(env));
+  if(path===ROOT+'/skills'||path===ROOT+'/skills/preferences'||path===ROOT+'/skills/run'){
+    const {skills,preferences,savePreferences,runSteps}=await import('./mira/skills/index.mjs');
+    if(request.method==='GET'&&path===ROOT+'/skills'){
+      const config=await preferences(env,synthetic);
+      return response({config,skills:[...skills.values()].filter(s=>config.enabled[s.skillGroup]).map(({name,skillGroup,mode,parameters})=>({name,skillGroup,mode,parameters}))});
+    }
+    need(request.method==='POST','Methode nicht erlaubt.',405);
+    const data=await bodyJSON(request);
+    if(path.endsWith('/preferences'))return response(await savePreferences(env,synthetic,data));
+    need(path.endsWith('/run'),'Methode nicht erlaubt.',405);
+    return response(await runSteps(env,synthetic,sessionHash(request),data.steps));
+  }
   if(path===ROOT+'/dot-order-handoff'){
     need(!synthetic,'Die Übergabe echter Aufträge ist im Testbereich nicht verfügbar.',409);
     if(request.method==='GET'){
@@ -400,7 +423,7 @@ export async function handleKiAssistent(env,request,isOwner){
         return response({ok:true,local:true,plan:{action:'approval',reply:preview.summary,question:''},approval:{...approval,tool:preview.tool,details:'details' in preview?preview.details:[]},candidates:[],notice:''});
       }
     }
-    return response(await planCommand(env,input,synthetic));
+    return response(await planCommand(env,input,synthetic,sessionHash(request)));
   }
   if(request.method==='POST'&&path===ROOT+'/message-preview'){
     const input=await bodyJSON(request,12000);

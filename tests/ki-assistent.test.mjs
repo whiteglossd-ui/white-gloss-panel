@@ -820,3 +820,35 @@ test('arming a browser-prepared approval keeps native confirmation bound to its 
   assert.match((await ownerVoice.transcript('Ja',context)).reply,/Aufgabe gespeichert/);
   assert.equal((await f.env.DB.prepare('SELECT title FROM mail_tasks WHERE id=?').bind(id).first()).title,'Nativ bestätigt');
 });
+
+test('Mira-Skills prüfen Rollen, Bereiche, vier Runden und sitzungsgebundene Freigaben',async t=>{
+  const f=await fixture(t),base='/api/ki-assistent',scope='?test=true';
+  const invoke=steps=>f.call(base+'/skills/run'+scope,{steps});
+  const catalog=await (await f.call(base+'/skills'+scope)).json();
+  assert.equal(new Set(catalog.skills.map(s=>s.skillGroup)).size,5);
+  assert.equal(catalog.skills.length,23);
+  assert.ok(catalog.skills.every(s=>s.parameters.additionalProperties===false));
+  const reads=['get_service_catalog','get_unread_action_inbox','list_stalled_orders','search_cloud_documents'].map((name,i)=>({name,input:[{},{},{days:7},{query:'nicht vorhanden'}][i]}));
+  const result=await invoke(reads);assert.equal(result.status,200);assert.equal((await result.json()).results.length,4);
+  assert.equal((await invoke([...reads,reads[0]])).status,400);
+  assert.equal((await invoke([{name:'list_stalled_orders',input:{days:366}}])).status,400);
+  assert.equal((await f.call(base+'/skills/run'+scope,{steps:reads},{role:'customer'})).status,403);
+  const draft={name:'create_task_or_reminder',input:{title:'Synthetische Mira-Aufgabe'}};
+  const propose=async()=>{const res=await invoke([draft]);assert.equal(res.status,200);return (await res.json()).approval;};
+  const count=async()=>(await f.env.DB.prepare('SELECT COUNT(*) n FROM mail_tasks WHERE title=?').bind(draft.input.title).first()).n;
+  const first=await propose();assert.equal(first.state,'pending_approval');assert.equal(await count(),0);
+  assert.equal((await f.call(base+'/actions/undo'+scope,{id:first.id,confirmed:true})).status,200);
+  assert.equal((await f.call(base+'/confirm'+scope,{id:first.id,confirmed:true})).status,409);
+  const second=await propose(),confirm=()=>f.call(base+'/confirm'+scope,{id:second.id,confirmed:true});
+  assert.equal((await confirm()).status,200);assert.equal((await confirm()).status,200);assert.equal(await count(),1);
+  const audit=await (await f.call(base+'/actions'+scope)).json();
+  assert.ok(audit.actions.some(a=>a.id===second.id&&a.skill==='create_task_or_reminder'&&a.state==='done'));
+  const third=await propose();
+  catalog.config.enabled.operations_calendar=false;
+  assert.equal((await f.call(base+'/skills/preferences'+scope,catalog.config)).status,200);
+  assert.equal((await invoke([draft])).status,403);
+  assert.equal((await f.call(base+'/confirm'+scope,{id:third.id,confirmed:true})).status,403);
+  assert.equal(await count(),1);
+  assert.equal((await invoke([{name:'trigger_receipt_qonto_match',input:{}}])).status,409);
+  assert.deepEqual(f.requests,[]);
+});

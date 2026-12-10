@@ -50,7 +50,7 @@ export async function miraAuditList(env,synthetic,session=null){
        WHEN a.tool='website.page.draft' THEN EXISTS(SELECT 1 FROM website_pages p WHERE p.id=a.target AND p.version=json_extract(a.after_state,'$.version') AND p.status IN ('draft','active'))
        ELSE 0 END) THEN 1 ELSE 0 END AS reversible
     FROM mira_object_actions a WHERE a.synthetic=? ORDER BY a.created_at DESC LIMIT 50`).bind(Number(synthetic)).all()).results;
-  const approvals=(await env.DB.prepare(`SELECT id,tool,datetime(expires_at/1000-300,'unixepoch') as createdAt,
+  const approvals=(await env.DB.prepare(`SELECT id,tool,json_extract(input,'$.miraSkill.name') skill,json_extract(input,'$.miraSkill.group') skillGroup,json_extract(input,'$.miraSkill.summary') summary,datetime(expires_at/1000-300,'unixepoch') as createdAt,
     CASE WHEN state='pending' AND canceled_at IS NULL AND expires_at>? THEN 1 ELSE 0 END AS reversible,
     CASE WHEN state='done' THEN 1 ELSE 0 END AS irreversible, canceled_at AS undoneAt, state
     FROM mira_approvals WHERE synthetic=? AND ((state='done' AND tool NOT IN ('invoice.followup.prepare','order.offer.draft')) OR (session_hash=? AND state='pending' AND (canceled_at IS NOT NULL OR expires_at>?)))

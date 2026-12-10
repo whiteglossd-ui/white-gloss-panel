@@ -1,3 +1,4 @@
+import {miraPageContext,miraChips} from './mira-context.js';
 import {miraAttachmentsMarkup,mountMiraAttachments} from './mira-attachments.js';
 import {supportsLiveVoice,startLiveVoice} from './mira-voice.js';
 import {monitorInterruption,isSpokenEcho} from './ki-interruption.js';
@@ -88,7 +89,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     try{
       setStatus('Mira verbindet …');
       const provider=liveConfig||call('ki-assistent').then(data=>data.ai?.live).catch(()=>null);
-      live=startLiveVoice(win,{provider,currentContext:()=>({orderId:getCurrentOrder()||'',synthetic:getSynthetic(),panelSpeech:dialog?.querySelector('[data-mira-speak-panel]')?.checked===true}),
+      live=startLiveVoice(win,{provider,currentContext:()=>({page:pageContext(),orderId:getCurrentOrder()||'',synthetic:getSynthetic(),panelSpeech:dialog?.querySelector('[data-mira-speak-panel]')?.checked===true}),
         ready(name){if(valid()){setMic(false,'Diktieren');setStatus('Mira hört zu · '+({gemini:'Gemini',openai:'OpenAI',xai:'Grok'}[name]||'Live'));}},
         listening(){if(valid())setStatus('Ich höre zu …');},
         speaking(){if(valid())setStatus('Mira spricht …');},
@@ -196,6 +197,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     dialog?.remove();dialog=null;status=null;plan=null;state=null;busy=false;session++;
     (opener?.isConnected?opener:doc.querySelector(opener?.matches('[data-ki-live-button]')?'[data-ki-live-button]':'[data-ki-mobile]'))?.focus();
   }
+  const pageContext=()=>miraPageContext(doc,getCurrentOrder());
   function open(startVoice=false){
     if(dialog){dialog.querySelector('[data-ki-input]')?.focus();return;}
     scope=getSynthetic();source=displayedMessage(doc);
@@ -203,7 +205,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     const activeOrder=getHandoffOrder();
     dialog.innerHTML=`<header class="ki-head">
   <div class="ki-identity"><span class="ki-emblem" aria-hidden="true">${SPARK}</span><div><p class="ki-eyebrow">KI-Assistent</p><h2 id="ki-title" tabindex="-1">Mira</h2></div></div>
-  <div class="ki-context">${scope?'Testbereich':activeOrder?.wg?'Auftrag '+esc(activeOrder.wg):'White Gloss'}</div>
+  <div class="ki-context">${scope?'Testbereich':activeOrder?.wg?'Auftrag '+esc(activeOrder.wg) :esc(pageContext().route)}</div>
   <button type="button" class="ki-close" data-ki-close aria-label="Schließen">×</button>
 </header>
 <form class="ki-body" data-ki-form>
@@ -217,8 +219,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     </div>
   </div>
   <div class="ki-row ki-quick" aria-label="Beispielbefehle">
-    <button type="button" class="smallbtn" data-ki-example="Aufgabe: morgen ">Aufgabe anlegen</button>
-    <button type="button" class="smallbtn" data-ki-example="Angebotsentwurf">Angebot vorbereiten</button>
+    ${miraChips(pageContext()).map(label=>'<button type="button" class="smallbtn" data-ki-example="'+esc(label)+'">'+esc(label)+'</button>').join('')}
     <label class="ki-speak"><input type="checkbox" data-ki-speak ${readSpeak()?'checked':''}> Antwort vorlesen</label>
   </div>
   <label class="ki-speak"><input type="checkbox" data-mira-speak-panel> Panel-Antworten in diesem Gespräch vom KI-Anbieter vorlesen lassen. Dabei wird der Antworttext übertragen.</label>
@@ -258,7 +259,7 @@ ${miraAttachmentsMarkup(activeOrder)}
     dialog.querySelectorAll('[data-ki-example]').forEach(button=>button.addEventListener('click',()=>{
       if(busy)return;
       const input=dialog.querySelector('[data-ki-input]');input.value=button.dataset.kiExample;input.focus();
-      if(input.value==='Angebotsentwurf')void runCommand();
+      void runCommand();
     }));
     function startConversation(){
       if(talking){endConversation();resetContext();setStatus('Gespräch beendet.');return;}
@@ -456,7 +457,7 @@ ${miraAttachmentsMarkup(activeOrder)}
         return;
       }
       const contextOrder=getCurrentOrder()||lastOrderId||'';
-      const result=preparedPlan??await call('ki-assistent/plan'+query(),{text:command,confirmed:true,...(contextOrder?{orderId:contextOrder}:{}),...(history.length?{history}: {})});
+      const result=preparedPlan??await call('ki-assistent/plan'+query(),{text:command,confirmed:true,page:pageContext(),...(contextOrder?{orderId:contextOrder}:{}),...(history.length?{history}: {})});
       if(mine!==session||!dialog||input.value.trim()!==command||synthetic!==getSynthetic())return;
       plan=result.plan;
       clarification=plan.action==='unclear'?plan.question:'';
@@ -464,7 +465,7 @@ ${miraAttachmentsMarkup(activeOrder)}
         setStatus(plan.reply);
         const area=dialog.querySelector('[data-ki-result]'),approve=doc.createElement('button'),say=doc.createElement('button'),summary=doc.createElement('p');
         summary.textContent=plan.reply;
-        approve.type='button';approve.className='primary';approve.textContent=({'calendar.appointment.save':'Termin freigeben','invoice.regular.issue':'Rechnung ausstellen','supplier.document.submit':'An Qonto übergeben','invoice.reminder.send':'Mahnung senden','advisor.question.answer':'Antwort hinterlegen','invoice.followup.prepare':'Entwurf speichern','customer.notice.send':'Versand freigeben','order.offer.draft':'Angebotsentwurf speichern','website.page.draft':'Seitenentwurf speichern','customer.record.update':'Kundenakte speichern','order.record.update':'Auftrag speichern','order.record.create':'Auftrag anlegen','customer.record.create':'Kundenakte anlegen','order.offer.create':'Angebot erstellen','task.draft.save':'Aufgabenentwurf speichern','mail.reply.draft':'E-Mail-Entwurf speichern','whatsapp.reply.draft':'WhatsApp-Entwurf speichern','mail.category.correct':'Smart-Tab korrigieren'})[result.approval.tool]??'Nachtragsrechnung ausstellen';
+        approve.type='button';approve.className='primary';approve.textContent=({'calendar.appointment.save':'Termin freigeben','invoice.regular.issue':'Rechnung ausstellen','supplier.document.submit':'An Qonto übergeben','invoice.reminder.send':'Mahnung senden','advisor.question.answer':'Antwort hinterlegen','invoice.followup.prepare':'Entwurf speichern','customer.notice.send':'Versand freigeben','order.offer.draft':'Angebotsentwurf speichern','website.page.draft':'Seitenentwurf speichern','customer.record.update':'Kundenakte speichern','order.record.update':'Auftrag speichern','order.record.create':'Auftrag anlegen','customer.record.create':'Kundenakte anlegen','order.offer.create':'Angebot erstellen','task.draft.save':'Aufgabenentwurf speichern','mail.reply.draft':'E-Mail-Entwurf speichern','whatsapp.reply.draft':'WhatsApp-Entwurf speichern','mail.category.correct':'Smart-Tab korrigieren'})[result.approval.tool]??(result.approval.tool==='invoice.supplement.issue'?'Nachtragsrechnung ausstellen':'Ausführen');
         async function apply(heard){
           if(busy||approve.disabled||mine!==session||scope!==getSynthetic()||input.value.trim()!==command||
             contextOrder!==(getCurrentOrder()||lastOrderId||'')||Date.now()>=result.approval.expiresAt){
@@ -494,7 +495,10 @@ ${miraAttachmentsMarkup(activeOrder)}
           setStatus('Wartet auf OK. Sage nur „Ja“ für: '+plan.reply);
           void toggleRecording();
         });
-        area.replaceChildren(summary);appendApprovalDetails(area,result.approval.details);area.append(approve,' ',say,' ',undoButton(result.approval.id,area));return;
+        area.replaceChildren(summary);appendApprovalDetails(area,result.approval.details);const discard=undoButton(result.approval.id,area);discard.textContent='Verwerfen';
+        const edit=doc.createElement('button');edit.type='button';edit.textContent='Bearbeiten';
+        edit.onclick=async()=>{edit.disabled=true;try{await call('ki-assistent/actions/undo'+query(),{id:result.approval.id,confirmed:true});spokenApproval=null;area.replaceChildren();input.value=command;input.focus();setStatus('Änderung eingeben und erneut prüfen.');}catch(error){setStatus(error.message,true);edit.disabled=false;}};
+        area.append(approve,' ',say,' ',edit,' ',discard);return;
       }
       if(plan.action==='tool_summary'){
         setStatus(plan.reply);

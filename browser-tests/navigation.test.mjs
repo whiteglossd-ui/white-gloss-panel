@@ -170,7 +170,7 @@ for(const width of [1440,768,390,320])test(`calendar workspace stays precise and
   const f=await browserFixture(t,{viewport:{width,height:900}}),{page}=f,today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   await f.seedOrder({status:'Termin verbindlich',appointment:{start:today+'T10:00:00.000Z',end:today+'T13:00:00.000Z',duration:180,delivery:'Kunde bringt',location:'Teststraße 1, Horb',confirmation:{at:new Date().toISOString(),mode:'Test'}}});
   await page.goto(origin+'/#calendar');await page.locator('.schedule-event[data-order]').waitFor();
-  assert.equal(await page.locator('.schedule-grid .schedule-cell').count(),42);assert.equal(await page.locator(`.schedule-date[data-day="${today}"]`).getAttribute('aria-pressed'),'true');assert.equal(await page.locator('.schedule-day .schedule-detail[data-order]').count(),1);
+  assert.ok([35,42].includes(await page.locator('.schedule-grid .schedule-cell').count()));assert.equal(await page.locator(`.schedule-date[data-day="${today}"]`).getAttribute('aria-pressed'),'true');assert.equal(await page.locator('.schedule-day .schedule-detail[data-order]').count(),1);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'calendar causes no horizontal page overflow');
   if(width===768){
     const event=page.locator('.schedule-event[data-order]').first();

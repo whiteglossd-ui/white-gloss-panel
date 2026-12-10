@@ -888,3 +888,30 @@ html[data-area="operator"] .tabs.order-tabs{position:relative;min-width:0;contai
 html[data-area="operator"] .tabs.order-tabs{inset:auto}
 .schedule-actions .context-actions{margin-inline-start:auto}
 .schedule-actions .context-actions:not([open])>.context-options{display:none}
+
+.panel-tools>summary::after{content:none!important;display:none!important}
+.top-actions .panel-tools>summary{display:grid;place-items:center;padding:0;line-height:1}
+.order-status-contact{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+html[data-area="operator"] .order-status-contact .order-contact{margin:0;display:flex;flex-wrap:nowrap}
+.order-status-contact .order-contact :is(button,a){display:grid;place-items:center;width:44px;height:44px;padding:0;color:var(--fg)}
+.order-communication{grid-template-columns:minmax(0,1fr) minmax(44px,max-content)}
+.order-communication-summary{min-width:0;overflow-wrap:anywhere}
+.order-communication-actions{min-width:0;justify-content:flex-end}
+.order-communication-actions>[data-order-communication-open]{flex:0 0 44px;min-width:0;max-width:44px}
+.record-links{display:grid;gap:6px}.record-links>.portal-access{margin:0}
+.gmail-uri{display:flex;align-items:center;gap:6px}.gmail-uri input{font-family:monospace;min-width:0;flex:1;resize:none}
+html[data-area="operator"] .content .toolbar:has(.order-groups){display:grid;grid-template-columns:minmax(0,1fr)}
+html[data-area="operator"] .content .toolbar:has(.order-groups) :is(.order-groups,.order-filters),
+.customer-directory-nav{display:flex;flex-wrap:nowrap;align-items:center;min-width:0;gap:4px}
+.order-groups,.customer-directory-nav,.order-tabs{overflow-x:auto;scrollbar-width:none;mask-image:linear-gradient(to right,#000 96%,transparent);padding-inline-end:8px}
+html[data-area="operator"] .content .toolbar:has(.order-groups) .order-filters button,
+html[data-area="operator"] .content .toolbar:has(.order-groups) .filter-more>summary{padding-inline:6px;font-size:clamp(11px,3vw,14px)}
+.customer-identity,.customer-identity span{min-width:0;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.customer-directory-nav>button{flex:1 0 auto;min-height:44px}
+@media(max-width:760px){
+ html[data-area="operator"] .workspace .content .order-table tbody td.order-subject{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+ html[data-area="operator"] .workspace .content .order-table tbody td:nth-child(3){grid-column:1;grid-row:3}
+ html[data-area="operator"] .workspace .content .order-table tbody td:nth-child(4){grid-column:2;grid-row:3;font-size:12px;align-self:center;text-align:end}
+ html[data-area="operator"] .workspace .content .order-table tbody td:nth-child(4)::before{content:none}
+ html[data-area="operator"] .workspace .content .order-table tbody td .order-name{font-size:17px}
+}

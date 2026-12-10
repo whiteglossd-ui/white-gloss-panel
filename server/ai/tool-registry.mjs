@@ -71,7 +71,7 @@ const schemas=Object.freeze({
   'cloud.search':{properties:{query:{type:'string',minLength:2,maxLength:160}},required:['query']},
   'finance.month.status':{properties:{month:{type:'string',pattern:'^20[0-9]{2}-(0[1-9]|1[0-2])$'}},required:['month']}
 });
-function validateSchema(schema,value){
+export function validateSchema(schema,value){
   need(value&&typeof value==='object'&&!Array.isArray(value),'JSON-Objekt erwartet.');
   need(Object.keys(value).every(key=>Object.hasOwn(schema.properties,key)),'Unbekanntes Werkzeugargument.');
   for(const key of schema.required)need(Object.hasOwn(value,key),'Pflichtargument fehlt.');
@@ -80,7 +80,7 @@ function validateSchema(schema,value){
     if(field.type==='string')need(typeof input==='string'&&input.trim().length>=(field.minLength??0)&&input.length<=(field.maxLength??180)
       &&(!field.enum||field.enum.includes(input))&&(!field.pattern||new RegExp(field.pattern).test(input)),'Ungültiges Werkzeugargument.');
     else if(field.type==='boolean')need(typeof input==='boolean','Ungültiges Werkzeugargument.');
-    else need(Number.isSafeInteger(input)&&input>=(field.minimum??0)&&(!field.enum||field.enum.includes(input)),'Ungültiges Werkzeugargument.');
+    else need(Number.isSafeInteger(input)&&input>=(field.minimum??0)&&input<=(field.maximum??Number.MAX_SAFE_INTEGER)&&(!field.enum||field.enum.includes(input)),'Ungültiges Werkzeugargument.');
   }
   return value;
 }
@@ -289,6 +289,17 @@ for(const [name,schema] of Object.entries(objectSchemas)){
       (await import('../mailbox-center.mjs')).miraMailFolder(env,input,synthetic);
   }}));
 }
+tools.set('invoice.draft.fromOffer',defineTool({risk:TOOL_RISK.confirmation,synthetic:true,
+  validate:value=>validateSchema({properties:businessOrder,required:Object.keys(businessOrder)},value),
+  async run(env,input,synthetic){
+    const order=await getOrder(env,input.orderId);
+    need(order.synthetic===synthetic&&order.version===input.version&&order.offer&&!order.invoice,'Auftrag seit Vorschau geändert.',409);
+    const base=order.invoiceDraft??order.offer,discountCents=base.discountCents??0;
+    const lines=base.lines?.length?base.lines:[{title:base.services||'Leistung',amountCents:base.totalCents+discountCents}];
+    const changed=await saveInvoiceDraft(env,order,{lines,discountCents,reason:'Aus geprüftem Angebot übernommen'});
+    return {ok:true,reply:'Rechnungsentwurf '+changed.wg+' gespeichert.'};
+  }
+}));
 export function miraObjectToolSchemas(){
   return Object.entries(objectSchemas).map(([name,schema])=>({name,inputSchema:{type:'object',additionalProperties:false,...schema}}));
 }

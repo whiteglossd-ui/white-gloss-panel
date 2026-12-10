@@ -59,7 +59,9 @@ export function calendarWorkspaceHTML(orders,{offset=0,selectedDay='',synthetic=
   const appointments=feed.filter(item=>item.order).map(item=>item.order);
   const byDay=new Map();
   const gridStart=new Date(first);gridStart.setUTCDate(gridStart.getUTCDate()-((first.getUTCDay()+6)%7));
-  const gridDays=Array.from({length:42},(_,index)=>{const date=new Date(gridStart);date.setUTCDate(date.getUTCDate()+index);return date;});
+  const daysInMonth=new Date(Date.UTC(first.getUTCFullYear(),first.getUTCMonth()+1,0)).getUTCDate();
+  const cellsNeeded=Math.max(35,7*Math.ceil((((first.getUTCDay()+6)%7)+daysInMonth)/7));
+  const gridDays=Array.from({length:cellsNeeded},(_,index)=>{const date=new Date(gridStart);date.setUTCDate(date.getUTCDate()+index);return date;});
   for(const date of gridDays){
     const key=isoDay(date);
     byDay.set(key,feed.map(item=>plannerEntryOnDay(item,key)).filter(Boolean));
