@@ -80,7 +80,7 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
           <button type="button" class="smallbtn" data-cloud-ai hidden>KI</button>
           <label class="cloud-upload-round" title="Dateien oder Fotos hochladen" aria-label="Dateien oder Fotos hochladen">${svg('plus')}<input type="file" multiple data-cloud-file></label>
           <button type="button" class="cloud-icon-btn" data-cloud-new aria-label="Neuer Ordner" title="Neuer Ordner">${svg('folderPlus')}</button>
-          <button type="button" class="cloud-icon-btn" aria-label="Papierkorb" title="Papierkorb" data-cloud-open="trash">${svg('trash')}</button>
+          <button type="button" class="cloud-icon-btn" aria-label="Papierkorb" title="Papierkorb" data-cloud-open="trash">${svg('trash')}<span class="cloud-trash-count" data-cloud-trash-count hidden></span></button>
         </div>
       </form>
       <nav class="cloud-path" data-cloud-path aria-label="Ordnerpfad"></nav>
@@ -305,6 +305,9 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
       albums.get(key).push(item);
     }
     const visible = activeAlbum ? (albums.get(activeAlbum) ?? []) : source;
+    const foldersHtml = !activeAlbum && view.folders.length
+      ? `<ul class="cloud-grid" aria-label="Ordner">${view.folders.map(f => folderTile(f, false)).join('')}</ul>`
+      : '';
     const albumsHtml = !activeAlbum && albums.size > 1
       ? `<h2 class="cloud-sub">Alben</h2><div class="cloud-albums-grid">${[...albums.entries()].map(([name, list]) => {
           const cover = list.find(x => String(x.mime || '').startsWith('image/'));
@@ -320,10 +323,10 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
             ? `<ul class="cloud-file-list">${visible.map(item => item.fileId ? fileRow(item.raw) : docRow(item.raw)).join('')}</ul>`
             : `<div class="cloud-photo-grid">${visible.map(photoTile).join('')}</div>`
         }`
-      : '<p class="cloud-empty">Noch keine Fotos vorhanden. Tippe oben auf +, um Fotos hochzuladen.</p>';
+      : (!foldersHtml ? '<p class="cloud-empty">Noch keine Fotos vorhanden. Tippe oben auf +, um Fotos hochzuladen.</p>' : '');
     const more = (view.auto && view.auto.offset + (view.auto.items?.length ?? 0) < view.auto.total)
       ? `<button type="button" class="smallbtn" data-cloud-more-auto>Weitere Fotos laden</button>` : '';
-    body.innerHTML = albumsHtml + gridHtml + more;
+    body.innerHTML = foldersHtml + albumsHtml + gridHtml + more;
   }
 
   function render() {
@@ -336,6 +339,11 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
     }
     const trashBtn = find('[data-cloud-open="trash"]');
     if (trashBtn) trashBtn.setAttribute('aria-pressed', String(trash));
+    const trashCountEl = find('[data-cloud-trash-count]');
+    if (trashCountEl && Number.isFinite(view.trashCount)) {
+      trashCountEl.hidden = view.trashCount <= 0;
+      trashCountEl.textContent = view.trashCount > 99 ? '99+' : String(view.trashCount);
+    }
 
     if (activeTab === 'photos' && !trash) {
       renderPhotosView();
@@ -392,7 +400,7 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
     mode = 'folder';
     if (!keepStatus) status.textContent = 'Wird geladen …';
     try {
-      const result = await api(q('cloud/folder?id=' + encodeURIComponent(id)));
+      const result = await api(q('cloud/folder?id=' + encodeURIComponent(id) + '&sort=' + encodeURIComponent(sortMode)));
       if (request !== sequence || !root.isConnected) return;
       current = id; view = result; render();
       if (!keepStatus) status.textContent = '';
@@ -404,12 +412,12 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
   }
   async function moreAuto() {
     const offset = view.auto.offset + view.auto.items.length;
-    const next = await api(q('cloud/folder?id=' + encodeURIComponent(current) + '&offset=' + offset));
+    const next = await api(q('cloud/folder?id=' + encodeURIComponent(current) + '&offset=' + offset + '&sort=' + encodeURIComponent(sortMode)));
     view.auto = {...next.auto, offset:0, items:[...view.auto.items, ...next.auto.items]};
     render();
   }
   async function moreFiles() {
-    const next = await api(q('cloud/folder?id=' + encodeURIComponent(current) + '&fileOffset=' + view.files.length));
+    const next = await api(q('cloud/folder?id=' + encodeURIComponent(current) + '&fileOffset=' + view.files.length + '&sort=' + encodeURIComponent(sortMode)));
     view.files = [...view.files, ...next.files]; view.filesTotal = next.filesTotal;
     render();
   }
@@ -571,7 +579,15 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
       }
     }
   });
-  sortSelect.addEventListener('change', () => { sortMode = sortSelect.value; if (view && mode === 'folder') render(); });
+  sortSelect.addEventListener('change', () => {
+    sortMode = sortSelect.value;
+    if (!view || mode !== 'folder') return;
+    if (view.filesTotal > view.files.length || (view.auto && view.auto.total > (view.auto.items?.length ?? 0))) {
+      void open(current, {keepStatus: true});
+    } else {
+      render();
+    }
+  });
   find('[data-cloud-search]').addEventListener('submit', event => { event.preventDefault(); void runSearch(false); });
   find('[data-cloud-file]').addEventListener('change', event => { const input = event.target; void uploadFiles(input.files).finally(() => { input.value = ''; }); });
   // Desktop: drop files anywhere on the cloud to upload into the open folder.

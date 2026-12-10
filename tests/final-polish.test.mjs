@@ -146,3 +146,29 @@ test('portal extras configurator includes live total preview and 1-click gallery
   assert.match(kundeJs,/data-price-cents/);
   assert.match(kundeJs,/openReceiptPreview/);
 });
+
+test('tax profile persists vatPeriod and expanded options via /api/accounting/profile',async t=>{
+  const f=await appFixture(t);
+  const initial=await (await f.call('/api/accounting')).json();
+  assert.equal(initial.profile.vatPeriod,'MONTHLY');
+  const next={...initial.profile,legalForm:'GMBH',vatPeriod:'QUARTERLY',vatTimingEvidence:'OFFICIAL_EVIDENCE_VERIFIED'};
+  const update=await f.call('/api/accounting/profile',{previous:initial.profile,values:next});
+  assert.equal(update.status,200);
+  const reloaded=await (await f.call('/api/accounting')).json();
+  assert.equal(reloaded.profile.legalForm,'GMBH');
+  assert.equal(reloaded.profile.vatPeriod,'QUARTERLY');
+  assert.equal(reloaded.profile.vatTimingEvidence,'OFFICIAL_EVIDENCE_VERIFIED');
+});
+
+test('cloud folder endpoint supports server-side sort and returns trashCount',async t=>{
+  const f=await appFixture(t),at=new Date().toISOString();
+  const idA=randomUUID(),idB=randomUUID();
+  f.env.DB.sql.prepare("INSERT INTO cloud_files(id,synthetic,folder_id,name,mime,size,sha256,created_at,updated_at) VALUES(?,0,'belege','Klein.txt','text/plain',10,'a',?,?)").run(idA,at,at);
+  f.env.DB.sql.prepare("INSERT INTO cloud_files(id,synthetic,folder_id,name,mime,size,sha256,created_at,updated_at) VALUES(?,0,'belege','Gross.txt','text/plain',5000,'b',?,?)").run(idB,at,at);
+  const bySize=await (await f.call('/api/cloud/folder?id=belege&sort=size')).json();
+  assert.deepEqual(bySize.files.map(x=>x.name),['Gross.txt','Klein.txt']);
+  assert.equal(bySize.trashCount,0);
+  assert.equal((await f.call('/api/cloud/files/'+idA,{action:'trash'})).status,200);
+  const afterTrash=await (await f.call('/api/cloud/folder?id=belege')).json();
+  assert.equal(afterTrash.trashCount,1);
+});

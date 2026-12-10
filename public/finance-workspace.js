@@ -50,7 +50,7 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,o
     if(!lastAutoLinked.length){autoBanner.hidden=true;autoBanner.replaceChildren();return;}
     const label=lastAutoLinked.length===1?(lastAutoLinked[0].partner||lastAutoLinked[0].label||'Beleg'):`${lastAutoLinked.length} Belege`;
     autoBanner.hidden=false;
-    autoBanner.innerHTML=`<div class="fz-auto-match-banner" role="status"><span><strong>Automatisch zugeordnet:</strong> ${esc(label)}</span><button type="button" class="smallbtn" data-finance-undo>Rückgängig</button></div>`;
+    autoBanner.innerHTML=`<div class="fz-auto-match-banner" role="status"><div><strong>Automatisch zugeordnet</strong><small>${esc(label)}</small></div><div class="fz-auto-match-actions"><button type="button" class="fz-undo-btn" data-finance-undo>Rückgängig</button></div></div>`;
   };
   const openFinanceLightbox=(docId,trigger)=>{
     if(!loaded)return;
@@ -200,6 +200,15 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,o
       action(async()=>{
         await api('accounting/bank/undo',{items:lastAutoLinked.map(({revisionId,documentId})=>({revisionId,documentId}))});
         lastAutoLinked=[];renderAutoBanner();
+        return 'Automatische Zuordnung rückgängig gemacht.';
+      },button);
+      return;
+    }
+    if(d.financeUndoSingle&&!synthetic){
+      action(async()=>{
+        await api('accounting/bank/undo',{revisionId:Number(d.financeUndoSingle),documentId:d.docId||null});
+        lastAutoLinked=lastAutoLinked.filter(item=>item.revisionId!==Number(d.financeUndoSingle));
+        renderAutoBanner();
         return 'Automatische Zuordnung rückgängig gemacht.';
       },button);
       return;

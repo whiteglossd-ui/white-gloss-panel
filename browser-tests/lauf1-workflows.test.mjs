@@ -54,14 +54,19 @@ for(const width of [390,1440])test(`Cloud PDF and image previews and fixed Mira 
     if(!response.ok)throw Error(await response.text());
   },file);
   await p.reload();
+  await p.getByLabel('Sortierung',{exact:true}).selectOption('size');
   for(const {name,mime} of files){
-    const row=p.locator('.cloud-row',{hasText:name});await row.getByRole('button',{name:'Ansehen'}).click();
+    const row=p.locator('.cloud-row',{hasText:name});await row.locator('[data-cloud-preview-index]').click();
     const modal=p.getByRole('dialog',{name:'Dokumentvorschau'});
     if(mime==='application/pdf'){await modal.getByLabel('PDF-Seite').waitFor();await p.waitForFunction(()=>document.querySelector('.receipt-preview [data-receipt-status]')?.textContent==='');}
     else await p.waitForFunction(()=>document.querySelector('[data-receipt-image]')?.naturalWidth>0);
     assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     await modal.getByRole('button',{name:'Vorschau schließen'}).click();
   }
+  await p.getByRole('tab',{name:'Fotos',exact:true}).click();
+  await p.locator('[data-cloud-tab="photos"][aria-selected="true"]').waitFor();
+  await p.getByRole('tab',{name:'Dateien',exact:true}).click();
+  await p.locator('[data-cloud-tab="folders"][aria-selected="true"]').waitFor();
   for(const label of ['Mira-Chat öffnen','Mira-Live-Gespräch starten']){
     const button=p.getByRole('button',{name:label,exact:true});assert.equal(await button.count(),1);
     assert.ok(await button.evaluate(el=>Boolean(el.closest('.topbar'))));
