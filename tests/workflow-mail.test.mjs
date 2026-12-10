@@ -57,7 +57,7 @@ test('adding Gmail always offers account selection without a hint and uses the c
   assert.equal((await call(route,undefined,'')).status,401);
   const response=await call(route);
   assert.equal(response.status,200);
-  assert.deepEqual(await response.json(),{redirectUri:expected});
+  assert.deepEqual(await response.json(),{redirectUri:expected,calendarRedirectUri:env.PANEL_ORIGIN+'/auth/calendar/callback'});
   assert.equal((await call(route,{})).status,405);
   t.mock.method(globalThis,'fetch',async(url,params)=>{
     if(url.endsWith('/profile')){

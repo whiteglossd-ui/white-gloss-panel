@@ -226,6 +226,18 @@ tools.set('invoice.supplement.issue',defineTool({
     return {ok:true,orderId:order.id,number:saved.invoice.number};
   }
 }));
+tools.set('portal.access.mail',defineTool({risk:TOOL_RISK.confirmation,synthetic:false,
+  validate:input=>validateSchema({properties:{orderId:{type:'string',pattern:uuid.source},requestId:{type:'string',pattern:uuid.source},
+    version:{type:'integer',minimum:1},confirmation:{type:'boolean'}},required:['orderId','requestId','version','confirmation']},input),
+  async run(env,input){
+    const {bookingMessage}=await import('../mira/skills/booking.mjs');
+    const proposal=await bookingMessage(env,input.orderId,false,input.confirmation);
+    need(proposal.input.version===input.version,'Auftrag oder Termin wurde geändert. Bitte erneut prüfen.',409);
+    const result=await (await import('../mailbox.mjs')).sendMail(env,{...proposal.mail,confirmed:true,requestId:input.requestId});
+    need(result.ok,'Versand wurde nicht bestätigt.',409);
+    return {ok:true,reply:'Die E-Mail wurde zum Versand angenommen.'};
+  }
+}));
 const messageSchemas={
   'portal.send':{properties:{requestId:{type:'string',pattern:uuid.source},orderId:{type:'string',pattern:uuid.source},text:{type:'string',minLength:1,maxLength:4000}},required:['requestId','orderId','text']},
   'mail.send':{properties:{requestId:{type:'string',pattern:uuid.source},to:{type:'string',maxLength:320,pattern:'^[^\\s<>,;@]+@[^\\s<>,;@]+\\.[^\\s<>,;@]+$'},

@@ -95,6 +95,19 @@ export async function handleAccounting(env,request,isOwner){
     if(existing){need(existing.synthetic===synthetic&&existing.amount_minor===amount&&existing.entry_date===date&&existing.description===description,'Vorgangs-ID wurde bereits anders verwendet.',409);return response({ok:true,id:input.id,duplicate:true});}
     await env.DB.prepare('INSERT INTO accounting_cash_entries VALUES(?,?,?,?,?,?,?,?)').bind(input.id,synthetic,'INCOME',amount,date,description,new Date().toISOString(),'owner').run();return response({ok:true,id:input.id});
   }
+  if(request.method==='POST'&&path===ROOT+'/profile'){
+    const {values,previous}=await bodyJSON(request);
+    const fields={legalForm:['legal_form',['SOLE_PROPRIETOR','PARTNERSHIP','CORPORATION']],profitMethod:['profit_method',['EUR','BALANCE_SHEET']],
+      vatRegime:['vat_regime',['REGULAR','SMALL_BUSINESS']],vatTiming:['vat_timing',['IST','SOLL']],
+      vatTimingEvidence:['vat_timing_evidence',['USER_CONFIRMED_OFFICIAL_EVIDENCE_PENDING','UNCONFIRMED']]};
+    const keys=Object.keys(fields);
+    need(values&&previous&&keys.every(key=>fields[key][1].includes(values[key])&&typeof previous[key]==='string'),'Steuerprofil ist unvollständig.');
+    const columns=keys.map(key=>fields[key][0]+'=?');
+    const changed=await env.DB.prepare('UPDATE accounting_profile SET '+columns.join(',')+' WHERE id=1 AND '+columns.join(' AND '))
+      .bind(...keys.map(k=>values[k]),...keys.map(k=>previous[k])).run();
+    need(changed.meta.changes===1,'Steuerprofil wurde zwischenzeitlich geändert. Bitte neu öffnen.',409);
+    return response({ok:true});
+  }
   if(request.method==='GET'&&path===ROOT){
     const synthetic=url.searchParams.get('test')==='true'?1:0;
     const profile=await env.DB.prepare('SELECT * FROM accounting_profile WHERE id=1').first();

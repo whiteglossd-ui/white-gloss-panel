@@ -15,7 +15,7 @@ export const miraHeaderButtons='<button type="button" class="ki-header-button" d
   '<button type="button" class="ki-header-button" data-ki-live-button aria-label="Mira-Live-Gespräch starten" aria-haspopup="dialog">'+MIC+'</button>';
 const CHANNEL_LABELS={whatsapp:'WhatsApp',email:'E-Mail',portal:'Portal-Chat'};
 const MAX_RECORDING_MS=60000;
-const SPEAK_KEY='wg-ki-speak';
+const SPEAK_KEY='wg-mira-provider-speech-consent-v1';
 
 export function newRequestId(cryptoImpl=globalThis.crypto){return cryptoImpl.randomUUID();}
 // Welcher Kanal zum Befehl passt. Bei „message“ (kein Kanal genannt) zuerst eine
@@ -136,7 +136,6 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
   }
   function endConversation(){
     stopLive();spokenApproval=null;
-    const speechConsent=dialog?.querySelector('[data-mira-speak-panel]');if(speechConsent)speechConsent.checked=false;
     if(talking&&busy){session++;busy=false;const submit=dialog?.querySelector('[data-ki-run]');if(submit)submit.disabled=false;}
     interruptedTurn?.cancel();interruptedTurn=null;
     conversation(false);cancelSpeech();player.close();micGeneration++;starting=false;
@@ -211,6 +210,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     dialog.innerHTML=`<header class="ki-head">
   <div class="ki-identity"><span class="ki-emblem" aria-hidden="true">${SPARK}</span><div><p class="ki-eyebrow">KI-Assistent</p><h2 id="ki-title" tabindex="-1">Mira</h2></div></div>
   <div class="ki-context">${scope?'Testbereich':activeOrder?.wg?'Auftrag '+esc(activeOrder.wg) :esc(pageContext().route)}</div>
+  <label class="ki-speak"><input type="checkbox" data-ki-speak data-mira-speak-panel ${readSpeak()?'checked':''}> Antworten vorlesen</label>
   <button type="button" class="ki-close" data-ki-close aria-label="Schließen">×</button>
 </header>
 <form class="ki-body" data-ki-form>
@@ -225,9 +225,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
   </div>
   <div class="ki-row ki-quick" aria-label="Beispielbefehle">
     ${miraChips(pageContext()).map(label=>'<button type="button" class="smallbtn" data-ki-example="'+esc(label)+'">'+esc(label)+'</button>').join('')}
-    <label class="ki-speak"><input type="checkbox" data-ki-speak ${readSpeak()?'checked':''}> Antwort vorlesen</label>
   </div>
-  <label class="ki-speak"><input type="checkbox" data-mira-speak-panel> Panel-Antworten in diesem Gespräch vom KI-Anbieter vorlesen lassen. Dabei wird der Antworttext übertragen.</label>
   <p class="ki-status" data-ki-status role="status" aria-live="polite"></p>
   <div class="ki-output"><p class="ki-caption" data-ki-caption aria-live="polite" aria-atomic="true"></p><div data-ki-result></div></div>
 </form>
@@ -258,7 +256,8 @@ ${miraAttachmentsMarkup(activeOrder)}
     }
     dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
     dialog.addEventListener('click',event=>{if(event.target===dialog||event.target.closest('[data-ki-close]'))close();});
-    dialog.querySelector('[data-ki-speak]').addEventListener('change',event=>{writeSpeak(event.target.checked);if(!event.target.checked)cancelSpeech();});
+    dialog.querySelector('[data-ki-speak]').addEventListener('change',event=>{if(event.target.checked&&!readSpeak()&&!win.confirm('Mira überträgt den Antworttext zur Sprachausgabe an den KI-Anbieter. Antworten künftig vorlesen?'))event.target.checked=false;
+      writeSpeak(event.target.checked);if(!event.target.checked)cancelSpeech();});
     dialog.querySelector('[data-ki-form]').addEventListener('submit',event=>{event.preventDefault();player.prime();runCommand();});
     dialog.querySelector('[data-ki-input]').addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();player.prime();runCommand();}});
     dialog.querySelectorAll('[data-ki-example]').forEach(button=>button.addEventListener('click',()=>{
@@ -276,7 +275,8 @@ ${miraAttachmentsMarkup(activeOrder)}
     }
     dialog.querySelector('[data-ki-talk]').addEventListener('click',startConversation);
     dialog.querySelector('[data-ki-mic]').addEventListener('click',()=>{if(live)endConversation();if(playing)cancelSpeech();else player.prime();void toggleRecording();});
-    dialog.showModal();
+    if(win.matchMedia?.('(min-width:1024px)').matches&&!doc.querySelector('dialog:modal'))dialog.show();
+    else dialog.showModal();
     const startFocus=win.matchMedia?.('(pointer: coarse)').matches?'#ki-title':'[data-ki-input]';
     dialog.querySelector(startFocus).focus();
     if(startVoice)startConversation();

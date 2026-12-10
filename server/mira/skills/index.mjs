@@ -1,3 +1,4 @@
+import {bookingSkills} from './booking.mjs';
 import {need} from '../../../src/domain.mjs';
 import {sales} from './sales_leads.mjs';
 import {operations} from './operations_calendar.mjs';
@@ -6,7 +7,7 @@ import {finance} from './finance_accounting.mjs';
 import {cloud} from './cloud_documents.mjs';
 import {validateSchema} from '../../ai/tool-registry.mjs';
 import {stageMiraApproval} from '../../ai/approvals.mjs';
-export const skills=new Map([...sales,...operations,...communications,...finance,...cloud].map(s=>[s.name,s]));
+export const skills=new Map([...sales,...operations,...communications,...finance,...cloud,...bookingSkills].map(s=>[s.name,s]));
 export const groups=[...new Set([...skills.values()].map(s=>s.skillGroup))];
 export async function preferences(env,synthetic){
   const key=synthetic?'miraSkillsTest':'miraSkills';
