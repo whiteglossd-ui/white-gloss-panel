@@ -876,3 +876,12 @@ html[data-area="operator"] .order-overview>div{background:transparent;padding:0;
   mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 4h16v12H9l-5 5z' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat
 }
 .chat-menu-panel [data-head-menu]{display:grid;gap:6px}
+
+html[data-area="operator"] .tabs.order-tabs{position:relative;min-width:0;contain:inline-size}
+.order-tabs [role="tab"]{position:relative}
+.customer-record{grid-template-columns:minmax(0,1fr);min-width:0}
+.customer-record>section,.record-documents{min-width:0;max-width:100%}
+@media(max-width:360px){
+  html[data-area="operator"] .workspace[data-screen="inbox"] .content:has(.wa-inputrow){padding-inline:4px}
+  .wa-chat .wa-composer{padding-inline:4px}
+}
