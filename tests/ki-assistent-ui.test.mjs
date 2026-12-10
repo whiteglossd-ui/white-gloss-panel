@@ -379,7 +379,7 @@ test('Mira drawer has one action log and no Dot or Hermes entry points',async t=
 
 test('spoken confirmation only consumes the displayed approval after explicitly opening the microphone',async t=>{
   const id='00000000-0000-4000-8000-000000000022',ask='Nachtrag: Ozonbehandlung für 65 Euro';
-  const f=fixture(t,{getCurrentOrder:()=>id,planResult:{plan:{action:'approval',reply:'WG-000123 · Ozonbehandlung · 65,00 € brutto.'},approval:{id,expiresAt:Date.now()+60000}},
+  const f=fixture(t,{getCurrentOrder:()=>id,planResult:{plan:{action:'approval',reply:'WG-000123 · Ozonbehandlung · 65,00 € brutto.'},approval:{id,tool:'invoice.supplement.issue',expiresAt:Date.now()+60000}},
     respond:async path=>path.endsWith('/confirm')?Response.json({ok:true,number:'WG-000123-N1'}):null});
   let microphone;
   f.dom.window.SpeechRecognition=class{
