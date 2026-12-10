@@ -24,7 +24,7 @@ with tempfile.TemporaryDirectory() as temporary:
         for p in (root / folder).rglob("*") if p.is_file()
     }
     required = {"dist/server/index.js", "dist/.openai/hosting.json", "dist/release.json",
-                "dist/client/index.html", "server/start.mjs"}
+                "dist/client/index.html", "dist/client/ki-assistent-actions.js", "server/start.mjs"}
     if not required <= expected:
         raise ValueError(f"Build lacks required release files: {sorted(required - expected)}")
     with tarfile.open(package, "r:gz") as archive:
