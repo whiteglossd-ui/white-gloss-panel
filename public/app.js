@@ -752,7 +752,7 @@ document.addEventListener('click',async e=>{if(isOffer||isDocument||isInvoicePag
   if(k==='closeOrderSource')$('.record-editor').close();
   if(k==='editCustomerContact'){const form=$('#customerform');form.closest('details').open=true;form.elements.name.focus();}
   if(k==='sharePdf')await sharePdf(kind);
-}catch(err){const el=err.formError??$('#modal[open] #modal-error')??$('#form-error')??$('#settings-error');if(el){el.textContent=err.message;el.setAttribute('role','alert');if(err.formError)el.scrollIntoView({block:'center'});}else toast(err.message,{error:true});}});
+}catch(err){const el=err.formError??$('#modal[open] #modal-error')??$('#form-error:not(dialog:not([open]) #form-error)')??$('#settings-error');if(el){el.textContent=err.message;el.setAttribute('role','alert');if(err.formError)el.scrollIntoView({block:'center'});}else toast(err.message,{error:true});}});
 async function loadGmailRedirectUri(field){
   try{
     const {redirectUri}=await api('mailbox/oauth-redirect-uri');
