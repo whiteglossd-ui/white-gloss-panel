@@ -19,7 +19,7 @@ export async function stageMiraApproval(env,session,synthetic,tool,input,skill=n
   need(/^[a-f0-9]{64}$/.test(session??''),'Mira-Sitzung fehlt.',403);
   await assertEnabled(env,synthetic,skill?.group??toolGroup(tool));
   const id=randomUUID(),expiresAt=Date.now()+5*60000;
-  await env.DB.prepare("DELETE FROM mira_approvals WHERE expires_at<? AND state IN ('pending','done')")
+  await env.DB.prepare("DELETE FROM mira_approvals WHERE expires_at<? AND state='pending'")
     .bind(Date.now()-86400000).run();
   await env.DB.prepare("INSERT INTO mira_approvals(id,session_hash,synthetic,tool,input,state,expires_at) VALUES(?,?,?,?,?,'pending',?)")
     .bind(id,session,Number(synthetic),tool,JSON.stringify({requestId:id,...input,...(skill?{miraSkill:skill}:{})}),expiresAt).run();

@@ -168,8 +168,8 @@ test('portal chat sends through the existing chat with an idempotent client id',
   const f=fixture(t,{planResult:{ok:true,plan:{action:'portal_chat',customer:'Müller',subject:'',message:'Ihr Auto ist fertig.',view:'',reply:'',question:''},candidates:[candidate()],notice:''}});
   await command(f,'Schreib Müller im Portal, das Auto ist fertig');
   f.doc.querySelector('[data-ki-send]').click();await settle();
-  const message=f.calls.find(c=>c.url.endsWith('/message'));
-  assert.equal(message.url,'/api/chats/t/00000000-0000-4000-8000-0000000000cc/message');assert.equal(message.body.text,'Ihr Auto ist fertig.');assert.match(message.body.clientId,/^[0-9a-f-]{36}$/);
+  const message=f.calls.find(c=>c.url.endsWith('/message-preview'));assert.equal(message.body.tool,'portal.send');assert.equal(message.body.input.text,'Ihr Auto ist fertig.');
+  assert.deepEqual(f.calls.find(c=>c.url.endsWith('/confirm')).body,{id:'staged',confirmed:true});
 });
 
 test('a command answer for a closed window does not touch the reopened window',async t=>{

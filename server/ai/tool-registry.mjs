@@ -1,7 +1,7 @@
 import {toolGroup,assertEnabled} from '../mira/skills/policy.mjs';
 import {need,nextStep,berlinISO} from '../../src/domain.mjs';
 import {billedTotalCents} from '../../src/order-billing.mjs';
-import {getOrder} from '../../src/worker.mjs';
+import {getOrder,createOrder} from '../../src/worker.mjs';
 import {hash} from '../qonto.mjs';
 import {saveInvoiceDraft} from '../qonto-billing.mjs';
 import {recordOperationIssue} from '../../src/record-compat.mjs';
@@ -9,7 +9,7 @@ import {TOOL_RISK,authorizeMiraTool} from './guardrails.mjs';
 
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const wg=/^WG-\d{6,12}$/;
-/** @template Input @param {{risk:number,synthetic:boolean,validate:(input:any)=>Input,run:(env:any,input:Input,synthetic:boolean)=>Promise<object>}} tool */
+/** @template Input @returns {{risk:number,synthetic:boolean,validate:(input:any)=>any,invoke:(env:any,input:any,synthetic:boolean)=>Promise<object>}} @param {{risk:number,synthetic:boolean,validate:(input:any)=>Input,run:(env:any,input:Input,synthetic:boolean)=>Promise<object>}} tool */
 const defineTool=tool=>({risk:tool.risk,synthetic:tool.synthetic,
   validate:tool.validate,invoke:async(env,input,synthetic)=>tool.run(env,tool.validate(input),synthetic)});
 const tools=new Map([
@@ -227,6 +227,7 @@ tools.set('invoice.supplement.issue',defineTool({
   }
 }));
 const messageSchemas={
+  'portal.send':{properties:{requestId:{type:'string',pattern:uuid.source},orderId:{type:'string',pattern:uuid.source},text:{type:'string',minLength:1,maxLength:4000}},required:['requestId','orderId','text']},
   'mail.send':{properties:{requestId:{type:'string',pattern:uuid.source},to:{type:'string',maxLength:320,pattern:'^[^\\s<>,;@]+@[^\\s<>,;@]+\\.[^\\s<>,;@]+$'},
     subject:{type:'string',minLength:1,maxLength:200},text:{type:'string',minLength:1,maxLength:4000},orderId:{type:'string',pattern:uuid.source},accountId:{type:'integer',minimum:1}},
     required:['requestId','to','subject','text']},
@@ -237,6 +238,7 @@ const messageSchemas={
 for(const [name,schema] of Object.entries(messageSchemas)){
   tools.set(name,defineTool({risk:TOOL_RISK.confirmation,synthetic:false,validate(input){return validateSchema(schema,input);},
     async run(env,input,synthetic){
+      if(name==='portal.send')return (await import('../chat.mjs')).sendMiraPortal(env,input);
       const result=name==='mail.send'?await (await import('../mailbox.mjs')).sendMail(env,{...input,confirmed:true}):
         await (await import('../whatsapp.mjs')).sendMiraWhatsApp(env,{...input,confirmed:true},synthetic);
       need(result.ok===true,'Die Nachrichtenübergabe wurde nicht bestätigt. Bitte den Versandstatus prüfen.',409);
@@ -248,7 +250,7 @@ export function previewMiraMessage(tool,input){
   need(!Object.hasOwn(input??{},'requestId'),'Versand-ID wird vom Panel vergeben.');
   const fields={...validateSchema(messageSchemas[tool],{...input,requestId:'00000000-0000-4000-8000-000000000000'})};
   delete fields.requestId;
-  return {tool,input:fields,summary:tool==='mail.send'?'E-Mail an '+fields.to+' · '+fields.subject+' · '+fields.text:
+  return {tool,input:fields,summary:tool==='portal.send'?'Nachricht im Kundenportal · '+fields.text:tool==='mail.send'?'E-Mail an '+fields.to+' · '+fields.subject+' · '+fields.text:
     'WhatsApp an '+fields.conversationKey+' · '+fields.body};
 }
 for(const name of ['invoice.cancel','bank.transfer','account.changePermissions','settings.changeKeys','record.delete']){
@@ -290,6 +292,15 @@ for(const [name,schema] of Object.entries(objectSchemas)){
       (await import('../mailbox-center.mjs')).miraMailFolder(env,input,synthetic);
   }}));
 }
+tools.set('order.lead.create',defineTool({risk:TOOL_RISK.confirmation,synthetic:true,
+  validate:value=>validateSchema({properties:{requestId:draftId,name:{type:'string',minLength:1,maxLength:180},address:{type:'string',maxLength:600},object:{type:'string',maxLength:180},
+    desiredDate:{type:'string',maxLength:80},services:{type:'string',maxLength:180},email:{type:'string',maxLength:180},phone:{type:'string',maxLength:80}},required:['name','requestId']},value),
+  async run(env,input,synthetic){
+    const {requestId,object,services,...source}=input;
+    const order=await createOrder(env,{...source,vehicle:object??'',package:services??''},synthetic,{id:requestId});
+    return {ok:true,reply:'Anfrage '+order.wg+' angelegt.',orderId:order.id};
+  }
+}));
 const quickEntrySchema={properties:{requestId:draftId,kind:{type:'string',enum:['task','note']},title:{type:'string',maxLength:200},
   type:{type:'string',enum:['task','call','appointment','followup']},body:{type:'string',maxLength:4000},due:{type:'string',maxLength:10},
   time:{type:'string',maxLength:5},remind:{type:'boolean'},messageId:draftId,whatsappMessageId:draftId},required:['kind','requestId','body']};

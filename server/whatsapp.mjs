@@ -456,7 +456,7 @@ async function analyze(env,input,synthetic){
     .bind(id,input.requestId,synthetic?1:0,key,source.sourceHash,text(data.id,180)||null,text(data.model||row.model,100),JSON.stringify(result),at,'owner').run();
   return {ok:true,suggestion:suggestionView(await env.DB.prepare('SELECT * FROM whatsapp_suggestions WHERE id=?').bind(id).first())};
 }
-async function suggestWhatsAppReply(env,input,synthetic){
+export async function suggestWhatsAppReply(env,input,synthetic){
   need(input.confirmed===true,'Bitte die Übertragung des Verlaufs ausdrücklich bestätigen.');
   const key=text(input.conversationKey,40);need(/^[0-9+]{6,30}$/.test(key),'WhatsApp-Unterhaltung nicht gefunden.',404);
   const flag=synthetic?1:0;

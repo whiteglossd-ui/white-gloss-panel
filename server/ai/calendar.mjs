@@ -1,3 +1,4 @@
+import {busyIntervals} from '../mira/skills/calendar-busy.mjs';
 import {berlin,berlinISO,need,transition,CLOSED_STATES} from '../../src/domain.mjs';
 import {getOrder,saveOrder,settings} from '../../src/worker.mjs';
 import {recordOperationIssue} from '../../src/record-compat.mjs';
@@ -13,9 +14,8 @@ function proposal(order,input){
     release:Boolean(input.releaseReason),releaseReason:input.releaseReason});
 }
 async function check(env,order){
-  const row=await env.DB.prepare('SELECT order_id FROM appointments WHERE order_id<>? AND start<? AND end>? LIMIT 1')
-    .bind(order.id,order.appointment.end,order.appointment.start).first();
-  need(!row,'Dieser Zeitraum ist im Panel bereits belegt.',409);
+  const busy=await busyIntervals(env,order.synthetic,order.appointment.start,order.appointment.end,order.id);
+  need(!busy.length,'Dieser Zeitraum ist im Panel bereits belegt.',409);
   const config=await settings(env),connected=!order.synthetic&&config.calendarVerified&&config.calendarOAuth&&config.calendarId;
   if(connected){need(env.operations?.validateAppointment,'Google-Kalender ist nicht verfügbar.',409);await env.operations.validateAppointment(env,order);}
   return Boolean(connected);

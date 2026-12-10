@@ -32,11 +32,17 @@ export async function runSteps(env,synthetic,session,steps){
   });
   const results=[];
   for(const {skill,input} of selected){
-    const value=await skill.execute(env,input,synthetic);
-    if(skill.mode==='read'){results.push({name:skill.name,value});continue;}
+    const execute=()=>skill.execute(env,input,synthetic);
+    if(skill.mode==='read'){
+      const log=outcome=>env.DB.prepare('INSERT INTO mira_read_log(skill,skill_group,synthetic,created_at,outcome) VALUES(?,?,?,?,?)').bind(skill.name,skill.skillGroup,Number(synthetic),new Date().toISOString(),outcome).run();
+      let value;
+      try{value=await execute();}catch(error){await log('Abfrage fehlgeschlagen');throw error;}
+      await log('Abfrage abgeschlossen');results.push({name:skill.name,value});continue;
+    }
+    const value=await execute();
     need(value?.tool&&value.input,'Aktionsvorschau fehlt.');
     const approval=await stageMiraApproval(env,session,synthetic,value.tool,value.input,{name:skill.name,group:skill.skillGroup,summary:skill.previewSummary(value)});
-    return {results,approval:{...approval,state:'pending_approval',tool:value.tool,details:value.details??[]},summary:value.summary};
+    return {results,approval:{...approval,state:'pending_approval',skill:skill.name,arguments:input,parameters:skill.parameters,tool:value.tool,details:value.details??[]},summary:value.summary};
   }
   return {results};
 }

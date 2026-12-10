@@ -475,7 +475,7 @@ ${miraAttachmentsMarkup(activeOrder)}
         setStatus(plan.reply);
         const area=dialog.querySelector('[data-ki-result]'),approve=doc.createElement('button'),say=doc.createElement('button'),summary=doc.createElement('p');
         summary.textContent=plan.reply;
-        approve.type='button';approve.className='primary';approve.textContent=({'calendar.appointment.save':'Termin freigeben','invoice.regular.issue':'Rechnung ausstellen','supplier.document.submit':'An Qonto übergeben','invoice.reminder.send':'Mahnung senden','advisor.question.answer':'Antwort hinterlegen','invoice.followup.prepare':'Entwurf speichern','customer.notice.send':'Versand freigeben','order.offer.draft':'Angebotsentwurf speichern','website.page.draft':'Seitenentwurf speichern','customer.record.update':'Kundenakte speichern','order.record.update':'Auftrag speichern','order.record.create':'Auftrag anlegen','customer.record.create':'Kundenakte anlegen','order.offer.create':'Angebot erstellen','task.draft.save':'Aufgabenentwurf speichern','mail.reply.draft':'E-Mail-Entwurf speichern','whatsapp.reply.draft':'WhatsApp-Entwurf speichern','mail.category.correct':'Smart-Tab korrigieren'})[result.approval.tool]??(result.approval.tool==='invoice.supplement.issue'?'Nachtragsrechnung ausstellen':'Ausführen');
+        approve.type='button';approve.className='primary';approve.textContent=result.approval.skill?'Ausführen':({'calendar.appointment.save':'Termin freigeben','invoice.regular.issue':'Rechnung ausstellen','supplier.document.submit':'An Qonto übergeben','invoice.reminder.send':'Mahnung senden','advisor.question.answer':'Antwort hinterlegen','invoice.followup.prepare':'Entwurf speichern','customer.notice.send':'Versand freigeben','order.offer.draft':'Angebotsentwurf speichern','website.page.draft':'Seitenentwurf speichern','customer.record.update':'Kundenakte speichern','order.record.update':'Auftrag speichern','order.record.create':'Auftrag anlegen','customer.record.create':'Kundenakte anlegen','order.offer.create':'Angebot erstellen','task.draft.save':'Aufgabenentwurf speichern','mail.reply.draft':'E-Mail-Entwurf speichern','whatsapp.reply.draft':'WhatsApp-Entwurf speichern','mail.category.correct':'Smart-Tab korrigieren'})[result.approval.tool]??(result.approval.tool==='invoice.supplement.issue'?'Nachtragsrechnung ausstellen':'Ausführen');
         async function apply(heard){
           if(busy||approve.disabled||mine!==session||scope!==getSynthetic()||input.value.trim()!==command||
             contextOrder!==(getCurrentOrder()||lastOrderId||'')||Date.now()>=result.approval.expiresAt){
@@ -507,7 +507,30 @@ ${miraAttachmentsMarkup(activeOrder)}
         });
         area.replaceChildren(summary);appendApprovalDetails(area,result.approval.details);const discard=undoButton(result.approval.id,area);discard.textContent='Verwerfen';
         const edit=doc.createElement('button');edit.type='button';edit.textContent='Bearbeiten';
-        edit.onclick=async()=>{edit.disabled=true;try{await call('ki-assistent/actions/undo'+query(),{id:result.approval.id,confirmed:true});spokenApproval=null;area.replaceChildren();input.value=command;input.focus();setStatus('Änderung eingeben und erneut prüfen.');}catch(error){setStatus(error.message,true);edit.disabled=false;}};
+        edit.onclick=async()=>{
+          edit.disabled=true;
+          try{
+            await call('ki-assistent/actions/undo'+query(),{id:result.approval.id,confirmed:true});
+            spokenApproval=null;area.replaceChildren();
+            if(!result.approval.skill){input.value=command;input.focus();setStatus('Änderung eingeben und erneut prüfen.');return;}
+            const fields=[],submit=doc.createElement('button');
+            for(const [key,field] of Object.entries(result.approval.parameters.properties)){
+              const label=doc.createElement('label'),control=doc.createElement(field.enum?'select':'input');
+              label.textContent=({orderId:'Auftrag',name:'Name',title:'Titel',body:'Text',due:'Fällig am',reason:'Grund',day:'Tag',time:'Uhrzeit',duration:'Dauer in Minuten',folderId:'Zielordner',fileId:'Dokument'})[key]??key;
+              if(field.enum){for(const value of field.enum){const option=doc.createElement('option');option.value=value;option.textContent=value;control.append(option);}}
+              else {control.type=field.type==='integer'?'number':'text';if(field.maxLength)control.maxLength=field.maxLength;}
+              control.value=result.approval.arguments[key]??'';label.append(control);area.append(label);fields.push({key,control,field});
+            }
+            submit.type='button';submit.textContent='Vorschau aktualisieren';area.append(submit);
+            submit.onclick=async()=>{submit.disabled=true;
+              try{
+                const args=Object.fromEntries(fields.filter(x=>x.control.value!=='').map(x=>[x.key,x.field.type==='integer'?Number(x.control.value):x.control.value]));
+                const revised=await call('ki-assistent/skills/run'+query(),{steps:[{name:result.approval.skill,input:args}]});
+                if(area.isConnected)await runCommand(false,{plan:{plan:{action:'approval',reply:revised.summary},approval:revised.approval}});
+              }catch(error){setStatus(error.message,true);submit.disabled=false;}
+            };
+          }catch(error){setStatus(error.message,true);edit.disabled=false;}
+        };
         area.append(approve,' ',say,' ',edit,' ',discard);return;
       }
       if(plan.action==='tool_summary'){
@@ -680,22 +703,17 @@ ${state.channel==='email'&&openMailDraft?'<button type="button" class="smallbtn"
     const controls=[...root.querySelectorAll('input,textarea,button')];
     busy=true;controls.forEach(control=>{control.disabled=true;});setStatus('Wird gesendet …');
     try{
-      if(channel==='whatsapp'||channel==='email'){
-        const wa=candidate.channels.whatsapp;
-        const tool=channel==='whatsapp'?'whatsapp.send':'mail.send';
-        const input=channel==='whatsapp'?{conversationKey:wa.conversationKey,sourceMessageId:wa.sourceMessageId,body:message}:
-          {to:candidate.channels.email.address,subject,text:message};
-        if(state.approvalRequestId!==requestId){
-          const staged=await call('ki-assistent/message-preview'+query(),{tool,input});
-          if(!dialog||mine!==session)return;
-          state.approvalRequestId=requestId;state.messageApproval=staged.id;
-        }
-        await call('ki-assistent/confirm'+query(),{id:state.messageApproval,confirmed:true});
-        live?.readConfirmation(state.messageApproval);
-      }else{
-        const thread=await call('chats/open',{orderId:candidate.channels.portal.orderId});
-        await call('chats/t/'+thread.id+'/message',{text:message,clientId:requestId});
+      const wa=candidate.channels.whatsapp;
+      const tool={whatsapp:'whatsapp.send',email:'mail.send',portal:'portal.send'}[channel];
+      const input=channel==='whatsapp'?{conversationKey:wa.conversationKey,sourceMessageId:wa.sourceMessageId,body:message}:
+        channel==='email'?{to:candidate.channels.email.address,subject,text:message}:{orderId:candidate.channels.portal.orderId,text:message};
+      if(state.approvalRequestId!==requestId){
+        const staged=await call('ki-assistent/message-preview'+query(),{tool,input});
+        if(!dialog||mine!==session)return;
+        state.approvalRequestId=requestId;state.messageApproval=staged.id;
       }
+      await call('ki-assistent/confirm'+query(),{id:state.messageApproval,confirmed:true});
+      live?.readConfirmation(state.messageApproval);
       const done=CHANNEL_LABELS[channel]+' an '+candidate.name+' wurde übergeben.';
       attempt=null;toast(done);speak(done);if(mine===session){if(live){root.replaceChildren();setStatus(done);}else close();}
     }catch(error){

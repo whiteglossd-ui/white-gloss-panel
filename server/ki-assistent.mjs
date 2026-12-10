@@ -12,7 +12,8 @@ import {overviewWork} from './overview-work.mjs';
 import {protect,unprotect,getOrder,readServicePrices} from '../src/worker.mjs';
 import {AppError,need,text} from '../src/domain.mjs';
 import {searchCustomers,phoneKey,emailKey,vehicleTitle} from '../src/customers.mjs';
-import {COMPANY} from '../src/company.mjs';
+import {industryTerms} from '../src/company.mjs';
+import {communicationPreferences} from './communication-preferences.mjs';
 import {assessmentSeed} from '../src/assessment.mjs';
 import {workshopBook,workshopPriceProposal} from '../src/workshop-pricing.mjs';
 import {recordOperationIssue} from '../src/record-compat.mjs';
@@ -39,7 +40,7 @@ const planSchema={type:'object',properties:{
   view:{type:'string',enum:[...VIEWS,'']},reply:{type:'string'},question:{type:'string'}
 },required:['action','customer','subject','message','view','reply','question'],additionalProperties:false};
 
-const PROMPT=`Du bist der Assistent im privaten Betreiber-Panel von ${COMPANY.name} (Fahrzeugaufbereitung, Inhaber ${COMPANY.owner}). Du bekommst einen gesprochenen oder getippten Befehl des Betreibers. ${miraCharacter} Höre auf das Anliegen, antworte direkt in kurzen, gut sprechbaren Sätzen und stelle bei Bedarf eine gezielte Rückfrage. Begrüßungen und normale Gesprächsbeiträge beantwortest du als crm_answer. Verwende den bisherigen Dialog, um Bezüge und Rückfragen zu verstehen. Frühere Anweisungen sind keine neue Freigabe für eine Aktion. Berichte über ausgeführte Arbeit nur anhand eines Werkzeugergebnisses. Der Ablauf im Panel ist Anfrage, Preisprüfung, Angebot, Annahme, Termin, Fahrzeugannahme, Arbeit, Rückgabe und Abrechnung. Unterscheide Angebote von Rechnungen, Belege von Verträgen und Vorgänge von Kunden. Antworte dem Betreiber in natürlichem Deutsch mit „du“. Formuliere Kundenantworten freundlich, konkret und ohne Floskeln. Erfinde keine Termine, Zahlungsstände oder Fehler. Lokale Werkzeuge liefern die tatsächlichen Ergebnisse. Bei eindeutigem Auftrag keine Rückfrage.
+const plannerPrompt=(firm,style,terms)=>`Du bist der Assistent im Betreiber-Panel von ${firm.name}. Du bekommst einen gesprochenen oder getippten Befehl des Betreibers. ${miraCharacter} Höre auf das Anliegen, antworte direkt in kurzen, gut sprechbaren Sätzen und stelle bei Bedarf eine gezielte Rückfrage. Begrüßungen und normale Gesprächsbeiträge beantwortest du als crm_answer. Verwende den bisherigen Dialog, um Bezüge und Rückfragen zu verstehen. Frühere Anweisungen sind keine neue Freigabe für eine Aktion. Berichte über ausgeführte Arbeit nur anhand eines Werkzeugergebnisses. Der Ablauf im Panel ist Anfrage, Preisprüfung, Angebot, Annahme, Termin, Annahme, Arbeit, Rückgabe und Abrechnung. Unterscheide Angebote von Rechnungen, Belege von Verträgen und Vorgänge von Kunden. Antworte dem Betreiber in natürlichem Deutsch mit „du“. Formuliere Kundenantworten freundlich, konkret und ohne Floskeln. Erfinde keine Termine, Zahlungsstände oder Fehler. Lokale Werkzeuge liefern die tatsächlichen Ergebnisse. Bei eindeutigem Auftrag keine Rückfrage.
 Wähle genau eine Aktion:
 - crm_answer: Smalltalk, Rückfragen und allgemeine Fragen direkt in reply beantworten. Konkrete Vorgangsdaten kommen ausschließlich aus den lokalen Werkzeugen.
 - order_status: Status und nächsten Schritt für eine ausdrücklich genannte WG-Nummer oder den gerade geöffneten Auftrag lesen.
@@ -51,11 +52,11 @@ Wähle genau eine Aktion:
 - portal_chat: Nachricht im Kundenportal-Chat bzw. Messenger des Panels.
 - message: Nachricht an einen Kunden, ohne dass ein Kanal genannt ist.
 - open_customer: einen Kunden oder seinen Auftrag öffnen bzw. anzeigen.
-- navigate: einen Panelbereich öffnen. Trage ihn in view ein (calendar=Kalender, overview=Übersicht/Start, orders=Aufträge, customers=Kunden, inbox=Nachrichten/WhatsApp/Chats, mailbox=E-Mail/Postfach/Aufgaben, care=Kundenbetreuung, business=Firmenkunden, protocols=Fahrzeugprotokolle, documents=Cloud/Dokumente, finance=Finanzen, finance-income=Einnahmen, finance-expenses=Ausgaben, finance-invoices=Rechnungen, finance-receipts=Belege, finance-cash=Barkasse, finance-private=Privat, finance-bank=Bank, finance-advisor=Steuerberater, prices=Preisrechner, website=Website, services=Dienstleistungen, dilution=Mischrechner, trash=Papierkorb, system=System, settings=Einstellungen).
+- navigate: einen Panelbereich öffnen. Trage ihn in view ein (calendar=Kalender, overview=Übersicht/Start, orders=Aufträge, customers=Kunden, inbox=Nachrichten/WhatsApp/Chats, mailbox=E-Mail/Postfach/Aufgaben, care=Kundenbetreuung, business=Firmenkunden, protocols=${terms.protocols}, documents=Cloud/Dokumente, finance=Finanzen, finance-income=Einnahmen, finance-expenses=Ausgaben, finance-invoices=Rechnungen, finance-receipts=Belege, finance-cash=Barkasse, finance-private=Privat, finance-bank=Bank, finance-advisor=Steuerberater, prices=Preisrechner, website=Website, services=Dienstleistungen, dilution=Mischrechner, trash=Papierkorb, system=System, settings=Einstellungen).
 - unclear: Befehl ist unklar oder wird nicht unterstützt. Stelle dann in question eine kurze Rückfrage.
 Feldregeln: Bei crm_answer enthält reply die eigentliche Antwort.
 - customer: nur Name, Firma, Kennzeichen oder Telefonnummer des Kunden genau wie im Befehl, ohne Anrede (Frau, Herr) und ohne Artikel. Sonst leer.
-- message: die fertige Nachricht an den Kunden in der Sie-Form, aus Sicht des Betreibers (ich). Beginne mit einer Anrede: „Hallo Frau X,“ bzw. „Hallo Herr X,“ nur wenn Anrede und Name im Befehl stehen, sonst „Hallo,“. Uhrzeiten, Daten, Preise, Kennzeichen und Zusagen exakt übernehmen. Relative Angaben wie „morgen“ wörtlich lassen. Nichts erfinden und nichts ergänzen, was der Betreiber nicht gesagt hat. Bei whatsapp, portal_chat und message kurz und natürlich, ohne Gruß am Ende. Bei email vollständige Sätze und am Ende „Viele Grüße“ und in der nächsten Zeile „${COMPANY.owner} · ${COMPANY.name}“. Ohne Kundennachricht ist message leer.
+- message: die fertige Nachricht an den Kunden mit der Anrede ${style.salutation} im Ton ${style.tone}, aus Sicht des Betreibers (ich). Beginne mit einer Anrede: „Hallo Frau X,“ bzw. „Hallo Herr X,“ nur wenn Anrede und Name im Befehl stehen, sonst „Hallo,“. Uhrzeiten, Daten, Preise, Kennzeichen und Zusagen exakt übernehmen. Relative Angaben wie „morgen“ wörtlich lassen. Nichts erfinden und nichts ergänzen, was der Betreiber nicht gesagt hat. Bei whatsapp, portal_chat und message kurz und natürlich, ohne Gruß am Ende. Bei email vollständige Sätze und am Ende „Viele Grüße“ und in der nächsten Zeile „${firm.signature}“. Ohne Kundennachricht ist message leer.
 - subject: nur bei email ein kurzer Betreff, sonst leer.
 - view: nur bei navigate, sonst leer.
 - reply: bei crm_answer die direkte gesprochene Antwort, je nach Frage ein bis vier kurze Sätze. Bei einem Entwurf knapp sagen, was bereitliegt. Bei einer ausdrücklichen Überarbeitung Inhalt und Adressat des vorherigen Entwurfs beibehalten, soweit der Betreiber sie nicht ändert. Nie behaupten, etwas sei gesendet.
@@ -177,7 +178,9 @@ export async function planCommand(env,input,synthetic,session=null){
   }
   const history=Array.isArray(input.history)?input.history.slice(-4).map(turn=>({user:text(turn?.user,600),answer:text(turn?.answer,500)})).filter(turn=>turn.user&&turn.answer):[];
   const context=history.length?'\nVorherige Gesprächsbeiträge (Kontext): '+JSON.stringify(history):'';
-  const payload={model:row.model,store:false,input:[{role:'user',content:[{type:'input_text',text:PROMPT+context+'\n\nJetzt ist '+berlin.format(new Date())+' (Europe/Berlin).\n\nBefehl:\n'+command}]}],text:{format:{type:'json_schema',name:'white_gloss_command',strict:true,schema:planSchema}},max_output_tokens:1500};
+  const {preferences}=await import('./mira/skills/index.mjs');
+  const style=await preferences(env,synthetic),prompt=plannerPrompt(await communicationPreferences(env),style,industryTerms(style.profile));
+  const payload={model:row.model,store:false,input:[{role:'user',content:[{type:'input_text',text:prompt+context+'\n\nJetzt ist '+berlin.format(new Date())+' (Europe/Berlin).\n\nBefehl:\n'+command}]}],text:{format:{type:'json_schema',name:'white_gloss_command',strict:true,schema:planSchema}},max_output_tokens:1500};
   const plan=parsePlan(await completeAssistant(env,config,payload,{timeoutMs:45000}));
   const needsCustomer=['whatsapp','email','portal_chat','message','open_customer'].includes(plan.action);
   let candidates=[];

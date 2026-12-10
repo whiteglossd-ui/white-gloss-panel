@@ -8,6 +8,8 @@ import {recordOperationIssue} from '../../src/record-compat.mjs';
 export async function miraAuditSchema(env){
   await miraObjectSchema(env);
   await env.DB.batch([
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS mira_read_log(id INTEGER PRIMARY KEY,skill TEXT NOT NULL,skill_group TEXT NOT NULL,synthetic INTEGER NOT NULL,created_at TEXT NOT NULL,outcome TEXT NOT NULL)`),
+    env.DB.prepare('CREATE INDEX IF NOT EXISTS mira_read_log_scope ON mira_read_log(synthetic,id DESC)'),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS mira_action_log (
       id TEXT PRIMARY KEY, tool TEXT NOT NULL, order_id TEXT NOT NULL,
       synthetic INTEGER NOT NULL CHECK(synthetic IN (0,1)), resulting_version INTEGER NOT NULL,
@@ -56,7 +58,8 @@ export async function miraAuditList(env,synthetic,session=null){
     FROM mira_approvals WHERE synthetic=? AND ((state='done' AND NOT EXISTS(SELECT 1 FROM mira_action_log l WHERE l.id=json_extract(mira_approvals.input,'$.requestId'))
       AND NOT EXISTS(SELECT 1 FROM mira_object_actions a WHERE a.id=json_extract(mira_approvals.input,'$.requestId')) AND tool NOT IN ('invoice.followup.prepare','order.offer.draft')) OR (session_hash=? AND state='pending' AND (canceled_at IS NOT NULL OR expires_at>?)))
     ORDER BY expires_at DESC LIMIT 50`).bind(Date.now(),Number(synthetic),session,Date.now()).all()).results;
-  return {actions:[...results,...objects,...approvals].sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt)).slice(0,50)
+  const reads=(await env.DB.prepare("SELECT 'read-'||id AS id,skill AS tool,skill,skill_group AS skillGroup,created_at AS createdAt,outcome AS summary,'done' state FROM mira_read_log WHERE synthetic=? ORDER BY id DESC LIMIT 50").bind(Number(synthetic)).all()).results;
+  return {actions:[...results,...objects,...approvals,...reads].sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt)).slice(0,50)
     .map(row=>({...row,reversible:row.reversible===1}))};
 }
 

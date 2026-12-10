@@ -19,7 +19,7 @@ export const finance=[
       const o=JSON.parse(row.data);
       openCents+=orderBalance(o).open??0;
       for(const inv of activeInvoices(o)){
-        const day=(inv.issueDate??inv.createdAt??'').slice(0,10);
+        const day=(inv.issueDate??inv.at??inv.createdAt??'').slice(0,10);
         if(day>=from&&day<to){
           if(Number.isSafeInteger(inv.taxCents))taxCents+=inv.taxCents;
           else if(Number.isInteger(inv.vatBasisPoints))taxCents+=Math.round(inv.totalCents*inv.vatBasisPoints/(10000+inv.vatBasisPoints));

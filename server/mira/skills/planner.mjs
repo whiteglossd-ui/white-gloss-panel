@@ -1,6 +1,8 @@
 import {skills,preferences,runSteps} from './index.mjs';
 import {need} from '../../../src/domain.mjs';
 import {assistantCredentials,completeAssistant} from '../../assistant.mjs';
+import {orderContext} from './shared.mjs';
+import {communicationPreferences} from '../../communication-preferences.mjs';
 import {overviewWork} from '../../overview-work.mjs';
 const date=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin'}).format(new Date());
 const step=(name,input={})=>({name,input});
@@ -12,6 +14,7 @@ function summarize(name,v){
   if(name==='get_unread_action_inbox')return v.total+' E-Mails mit Handlungsbedarf.';
   if(name==='prepare_quote_follow_ups')return v.drafts.length+' Angebote zum Nachfassen.';
   if(name==='suggest_free_slots')return v.slots.length?'Freie Startzeiten am '+v.day+': '+v.slots.slice(0,6).map(t=>new Date(t).toLocaleTimeString('de-DE',{timeZone:'Europe/Berlin',hour:'2-digit',minute:'2-digit'})).join(', '):'Keine freie Zeit am '+v.day+'.';
+  if(name==='calculate_quote_draft')return 'Angebotskalkulation '+currency(v.totalCents)+' brutto · '+currency(v.taxCents)+' USt.';
   if(name==='get_order_full_context')return [v.wg,v.customer,v.status,v.services].filter(Boolean).join(' · ');
   return null;
 }
@@ -29,15 +32,36 @@ function resultPlan(run){
 export async function planSkills(env,input,synthetic,session){
   const cmd=input.text.trim(),page=input.page??{},today=date();
   const orderId=input.orderId||(page.entityType==='order'?page.entityId:null);
+  if(cmd==='Daten in Auftrag übernehmen'&&['email','whatsapp'].includes(page.entityType)){
+    const read=await runSteps(env,synthetic,session,[step('extract_booking_data_from_thread',{channel:page.entityType,messageId:page.entityId})]);
+    const data=read.results[0].value;
+    if(!data.name&&!data.email&&!data.phone)return {plan:{action:'unclear',question:'Für wen soll die Anfrage angelegt werden?'}};
+    const fields=Object.fromEntries(Object.entries({...data,name:data.name||data.email||data.phone}).filter(([,v])=>v));
+    return resultPlan(await runSteps(env,synthetic,session,[step('create_lead_draft',fields)]));
+  }
+  if(cmd==='Angebot & Termin vorschlagen'&&orderId){
+    const order=await orderContext(env,orderId,synthetic),source=order.source??{},steps=[step('get_order_full_context',{orderId})];
+    if(source.packageId&&source.classId)steps.push(step('calculate_quote_draft',{packageId:source.packageId,classId:source.classId}));
+    else steps.push(step('get_service_catalog'));
+    steps.push(step('suggest_free_slots',{day:/^20\d\d-\d\d-\d\d$/.test(source.desiredDate)&&source.desiredDate>=today?source.desiredDate:today,duration:order.appointment?.duration??60}));
+    return resultPlan(await runSteps(env,synthetic,session,steps));
+  }
+  if(cmd==='Kunden-Update entwerfen'&&orderId){
+    const read=await runSteps(env,synthetic,session,[step('get_order_full_context',{orderId})]),context=read.results[0].value;
+    const cfg=await preferences(env,synthetic);need(cfg.enabled.communications,'Kommunikation ist deaktiviert.',403);
+    const order=await orderContext(env,orderId,synthetic),style=await communicationPreferences(env);
+    const message='Hallo '+(order.source.name||'')+',\n\n'+(cfg.salutation==='Du'?'dein':'Ihr')+' Auftrag '+order.wg+' hat den Status „'+context.status+'“.\n\n'+style.signature;
+    const candidate={name:order.source.name??order.wg,orderId:order.id,channels:{portal:{orderId:order.id},email:order.source.email?{address:order.source.email}:null,whatsapp:null}};
+    return {ok:true,local:true,plan:{action:order.source.email?'email':'portal_chat',message,subject:'Stand zu '+order.wg,reply:'Kunden-Update zur Prüfung'},candidates:[candidate],notice:''};
+  }
   const known={
     'Offene Angebote nachfassen':[step('prepare_quote_follow_ups',{days:7})],
     'Offene Belege klären':[step('list_open_receipts_and_matches')],
     'Termin prüfen':[step('suggest_free_slots',{day:today,duration:60})],
     'Monatsüberblick erklären':[step('get_finance_kpi_snapshot',{month:today.slice(0,7),period:'month'})],
-    ...(orderId?{'Rechnung vorbereiten':[step('prepare_invoice_draft',{orderId})],
-      'Angebot & Termin vorschlagen':[step('get_order_full_context',{orderId}),step('get_service_catalog'),step('suggest_free_slots',{day:today,duration:60})]}:{}),
+    ...(orderId?{'Rechnung vorbereiten':[step('prepare_invoice_draft',{orderId})]}:{}),
     ...(page.entityType==='customer'?{'Kundenverlauf zusammenfassen':[step('summarize_customer_history',{customerId:page.entityId})]}:{}),
-    ...(['email','whatsapp'].includes(page.entityType)?{'Daten in Auftrag übernehmen':[step('extract_booking_data_from_thread',{channel:page.entityType,messageId:page.entityId})]}:{})
+    ...(['email','whatsapp'].includes(page.entityType)?{'Antwort im Firmenstil':[step('draft_reply_message',{channel:page.entityType,messageId:page.entityId})]}:{})
   };
   if(Object.hasOwn(known,cmd))return resultPlan(await runSteps(env,synthetic,session,known[cmd]));
   const config=await preferences(env,synthetic);

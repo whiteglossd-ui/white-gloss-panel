@@ -926,3 +926,5 @@ html[data-area="operator"] .content .toolbar:has(.order-groups) .order-filters{o
 }
 .mira-approval-card{margin-block:12px;padding:12px;border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere}
 .mira-skill-toggle{display:flex;gap:8px;align-items:center;min-height:44px}
+
+html[data-area="operator"] .content .toolbar .order-filters > :is(button,.order-status-select){box-sizing:border-box;align-self:stretch;height:44px;min-height:44px;margin:0}
