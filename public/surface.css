@@ -885,3 +885,6 @@ html[data-area="operator"] .tabs.order-tabs{position:relative;min-width:0;contai
   html[data-area="operator"] .workspace[data-screen="inbox"] .content:has(.wa-inputrow){padding-inline:4px}
   .wa-chat .wa-composer{padding-inline:4px}
 }
+html[data-area="operator"] .tabs.order-tabs{inset:auto}
+.schedule-actions .context-actions{margin-inline-start:auto}
+.schedule-actions .context-actions:not([open])>.context-options{display:none}
