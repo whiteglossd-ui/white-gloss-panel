@@ -6,6 +6,7 @@ import {communications} from './communications.mjs';
 import {sales} from './sales_leads.mjs';
 import {bookingCatalog} from '../../public-booking.mjs';
 import {communicationPreferences} from '../../communication-preferences.mjs';
+import {compressGeminiPhoto} from '../../ai/image-compression.mjs';
 import {assistantCredentials,completeAssistant} from '../../assistant.mjs';
 import {suggestConversationReply} from '../../compose-ai.mjs';
 import {MAIL_SMART_SQL,MAIL_CATEGORY_ELIGIBLE} from '../../mail-categories.mjs';
@@ -64,6 +65,18 @@ export async function collectProposals(env,now=Date.now(),scope=false){
     }
     if(cfg.autoDraft&&o.status==='Preise prüfen'&&Date.parse(o.createdAt)>=prefs.draftSince)sources.push({kind:'lead',id:o.id,recipient:o.source.email,order:o.id,text:[o.source.requestedServices?.join(', '),o.source.note,o.source.package].filter(Boolean).join(' · '),fields:{name:o.source.name,object:o.source.vehicle,desiredDate:o.source.desiredDate}});
   }
+  let failures=0;
+  if(!scope){
+    const pending=await env.DB.prepare("SELECT id,kind,order_id,identity FROM mira_proposals WHERE synthetic=0 AND state='pending' AND kind IN(SELECT value FROM json_each(?)) ORDER BY created LIMIT 200").bind(JSON.stringify(['reminder','review'].filter(kind=>cfg[kind]==='auto'))).all();
+    for(const p of pending.results){
+      const o=await getOrder(env,p.order_id);
+      if(recordOperationIssue(o,'send')||!orderTriggers(o,cfg,now).some(t=>keyOf(false,t.kind,o.id,t.stamp)===p.identity)){
+        await env.DB.prepare("UPDATE mira_proposals SET state='expired' WHERE id=? AND state='pending'").bind(p.id).run();
+        continue;
+      }
+      try{await decideProposal(env,false,{id:p.id,auto:true},now);}catch{failures++;}
+    }
+  }
   if(cfg.autoDraft){
     const mailRows=await env.DB.prepare(`SELECT m.id,m.from_address,m.from_name,m.subject,m.text_body FROM mail_messages m
       LEFT JOIN mail_message_state s ON s.message_id=m.id
@@ -74,7 +87,7 @@ export async function collectProposals(env,now=Date.now(),scope=false){
       ORDER BY m.received_at LIMIT 8`).bind(Number(scope),new Date(prefs.draftSince).toISOString()).all();
     for(const mail of mailRows.results)sources.push({kind:'email',id:mail.id,recipient:mail.from_address,text:mail.subject+'\n'+mail.text_body,fields:{name:mail.from_name}});
     const audio=(await env.DB.prepare("SELECT m.id,m.conversation_key,m.sender_phone,m.profile_name,t.transcript FROM mira_audio_transcripts t JOIN whatsapp_messages m ON m.id=t.message_id WHERE m.synthetic=? AND t.state='done' AND t.updated_at>=? AND NOT EXISTS(SELECT 1 FROM mira_proposals p WHERE p.source=m.id) ORDER BY t.updated_at LIMIT 8").bind(Number(scope),new Date(prefs.draftSince).toISOString()).all()).results;
-    for(const a of audio)sources.push({kind:'whatsapp',id:a.id,thread:a.conversation_key,recipient:a.sender_phone,text:a.transcript,fields:{name:a.profile_name}});
+    for(const a of audio)if(!env.WHATSAPP_REVIEW_MODE||env.WHATSAPP_REVIEW_MODE==='false')sources.push({kind:'whatsapp',id:a.id,thread:a.conversation_key,recipient:a.sender_phone,text:a.transcript,fields:{name:a.profile_name}});
     let generated=0;
     for(const source of sources){
       const identity=keyOf(scope,source.kind,source.id,'');
@@ -90,14 +103,30 @@ export async function collectProposals(env,now=Date.now(),scope=false){
       await add(env,scope,{identity,kind:source.kind,source:source.id,thread:source.thread??source.id,order:source.order,recipient:source.recipient,title:'Antwortvorschlag · '+(fields.name||source.recipient),body:[reply.text,source.kind==='whatsapp'?'':signature].filter(Boolean).join('\n\n'),details:[...Object.values(fields).filter(Boolean),...slots.map(s=>berlin(s)+' Uhr')]},now);
     }
   }
-  if(!scope){
-    const pending=await env.DB.prepare("SELECT id,kind FROM mira_proposals WHERE synthetic=0 AND state='pending' AND kind IN ('reminder','review') ORDER BY created LIMIT 200").all();
-    for(const p of pending.results)if(cfg[p.kind]==='auto')await decideProposal(env,false,{id:p.id,auto:true},now);
-  }
+  if(failures)throw Error('Einzelne Vorschläge erfordern eine Prüfung.');
+}
+async function permittedReply(env,messageId,scope){
+  return env.DB.prepare(`SELECT 1 FROM mail_messages m LEFT JOIN mail_message_state s ON s.message_id=m.id
+    WHERE m.id=? AND m.synthetic=? AND ${permitsMailSort} AND ${MAIL_CATEGORY_ELIGIBLE} AND (${MAIL_SMART_SQL})='action'
+    AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.synthetic=m.synthetic AND lower(trim(json_extract(o.data,'$.source.email')))=lower(m.from_address)
+      AND json_extract(o.data,'$.recordsRestriction.status') IN ('blocked','anonymized'))`).bind(messageId,Number(scope)).first();
 }
 export async function listProposals(env,scope,{thread='',kinds=[]}={}){
   const rows=await env.DB.prepare("SELECT id,kind,order_id AS orderId,source,thread,recipient,title,body,details FROM mira_proposals WHERE synthetic=? AND state='pending' AND (?='' OR thread=?) AND (?='[]' OR kind IN(SELECT value FROM json_each(?))) ORDER BY created DESC LIMIT 50").bind(Number(scope),thread,thread,JSON.stringify(kinds),JSON.stringify(kinds)).all();
-  return rows.results.map(r=>({...r,details:JSON.parse(r.details)}));
+  const visible=[];
+  const prefs=await configOf(env,scope);
+  if(!prefs.enabled.communications)return visible;
+  for(const row of rows.results){
+    if(row.orderId){
+      const o=await getOrder(env,row.orderId);
+      if(o.synthetic!==scope||recordOperationIssue(o,'send')||o.source.email!==row.recipient)continue;
+      if(['retention','review','reminder'].includes(row.kind)&&!orderTriggers(o,prefs.automation,Date.now()).some(t=>t.kind===row.kind))continue;
+    }
+    if(['email','whatsapp','lead'].includes(row.kind)&&!prefs.automation.autoDraft)continue;
+    if(row.kind==='email'&&!await permittedReply(env,row.source,scope))continue;
+    visible.push({...row,details:JSON.parse(row.details)});
+  }
+  return visible;
 }
 export async function decideProposal(env,scope,input,now=Date.now()){
   const p=await env.DB.prepare("SELECT * FROM mira_proposals WHERE id=? AND synthetic=? AND state='pending'").bind(input.id,Number(scope)).first();
@@ -113,20 +142,24 @@ export async function decideProposal(env,scope,input,now=Date.now()){
     if(input.auto)need(prefs.automation[p.kind]==='auto','Automatik deaktiviert.',409);
   }else need(prefs.automation.autoDraft,'Automatische Entwürfe deaktiviert.',409);
   need(!scope,'Im Testbereich ist kein Kundenversand möglich.',409);
+  if(p.kind==='email')need(await permittedReply(env,p.source,scope),'Nachricht oder Postfachfreigabe geändert.',409);
   const claim=await env.DB.prepare("UPDATE mira_proposals SET state='sending',body=? WHERE id=? AND state='pending'").bind(body,p.id).run();need(claim.meta.changes,'Vorschlag bereits in Bearbeitung.',409);
   try{
     if(p.kind==='whatsapp'){
       const {sendMiraWhatsApp}=await import('../../whatsapp.mjs');
       await sendMiraWhatsApp(env,{sourceMessageId:p.source,conversationKey:p.thread,requestId:p.id,body,confirmed:true},false);
     }else{
-      if(p.kind==='email')need(await env.DB.prepare('SELECT 1 FROM mail_messages m WHERE id=? AND '+permitsMailSort).bind(p.source).first(),'Postfachfreigabe geändert.',409);
       let outbound=body;
-      if(['review','reminder'].includes(p.kind)&&body.includes(proposalLink(env,order,p.kind))){
-        const link=await issuePortalLink(env,order);outbound=body.replace(proposalLink(env,order,p.kind),link.url);
+      if(['review','reminder','retention'].includes(p.kind)&&body.includes(proposalLink(env,order,p.kind))){
+        const link=await issuePortalLink(env,order);outbound=body.replace(proposalLink(env,order,p.kind),link.url+(p.kind==='retention'?'?ziel=folgetermin':''));
       }
       await sendMail(env,{requestId:p.id,orderId:p.order_id,replyTo:p.kind==='email'?p.source:null,to:p.recipient,subject:p.title,text:outbound,confirmed:true},null,{expectedOrderVersion:order?.version??null});
     }
-    await env.DB.prepare("UPDATE mira_proposals SET state='sent' WHERE id=?").bind(p.id).run();
+    await env.DB.batch([
+      env.DB.prepare("UPDATE mira_proposals SET state='sent' WHERE id=?").bind(p.id),
+      env.DB.prepare('INSERT INTO mira_read_log(skill,skill_group,synthetic,created_at,outcome) VALUES(?,?,?,?,?)')
+        .bind(p.kind==='retention'?'retention_follow_up':['review','reminder'].includes(p.kind)?'appointment_and_review_automation':'auto_draft_queue','communications',Number(scope),new Date(now).toISOString(),'Nachricht versendet')
+    ]);
   }catch(error){await env.DB.prepare("UPDATE mira_proposals SET state='unknown' WHERE id=?").bind(p.id).run();throw error;}
   return {ok:true};
 }
@@ -153,7 +186,8 @@ export const proactiveSkills=[
     if(cached)result=JSON.parse(cached.result);
     else{
       const file=await env.BUCKET.get(asset.id);need(file&&createHash('sha256').update(file.body).digest('hex')===asset.hash,'Bild ist nicht verfügbar.',409);
-      const response=await completeAssistant(env,config,{input:[{role:'system',content:'Beschreibe ausschließlich sichtbaren Zustand auf Deutsch. Empfehle nur passende Leistungs-IDs aus dem Katalog. Keine Diagnose oder Preiszusage.'},{role:'user',content:[{type:'input_text',text:JSON.stringify(items)},{type:'input_image',image_url:'data:'+asset.mime+';base64,'+Buffer.from(file.body).toString('base64')}]}],text:{format:{type:'json_schema',name:'intake',strict:true,schema:{type:'object',properties:{summary:{type:'string'},ids:{type:'array',items:{type:'string'}}},required:['summary','ids'],additionalProperties:false}}},max_output_tokens:500});
+      const photo=await compressGeminiPhoto(Buffer.from(file.body),asset.mime);
+      const response=await completeAssistant(env,config,{input:[{role:'system',content:'Beschreibe ausschließlich sichtbaren Zustand auf Deutsch. Empfehle nur passende Leistungs-IDs aus dem Katalog. Keine Diagnose oder Preiszusage.'},{role:'user',content:[{type:'input_text',text:JSON.stringify(items)},{type:'input_image',image_url:'data:image/jpeg;base64,'+photo.toString('base64')}]}],text:{format:{type:'json_schema',name:'intake',strict:true,schema:{type:'object',properties:{summary:{type:'string'},ids:{type:'array',items:{type:'string'}}},required:['summary','ids'],additionalProperties:false}}},max_output_tokens:500});
       result=JSON.parse(response.output.flatMap(r=>r.content??[]).find(x=>x.type==='output_text').text);
       need(typeof result.summary==='string'&&result.summary.trim()&&Array.isArray(result.ids)&&result.ids.every(id=>items.some(s=>s.id===id)),'Unbekannte Empfehlung.',502);
       await env.DB.prepare('INSERT OR REPLACE INTO mira_vision_cache VALUES(?,?,?)').bind(key,Date.now(),JSON.stringify(result)).run();

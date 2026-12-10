@@ -286,6 +286,17 @@ ${miraAttachmentsMarkup(activeOrder)}
     if(startVoice)startConversation();
   }
   doc.addEventListener('click',event=>{
+    const photo=event.target.closest?.('[data-intake-analysis]');
+    if(photo&&!busy){
+      opener=photo;open();
+      const active=dialog,sessionAtStart=session;
+      const input=active.querySelector('[data-ki-input]');input.value='Fotozustand prüfen und Protokolleintrag vorbereiten';
+      setStatus('Mira prüft das Foto und den Leistungskatalog …');busy=true;
+      void call('ki-assistent/skills/run'+query(),{steps:[{name:'analyze_intake_media',input:{orderId:photo.dataset.order,assetId:photo.dataset.intakeAnalysis}}]}).then(result=>{
+        busy=false;if(active===dialog&&session===sessionAtStart)return runCommand(false,{plan:{plan:{action:'approval',reply:result.summary},approval:result.approval}});
+      }).catch(error=>{busy=false;if(active===dialog)setStatus(error.message,true);});
+      return;
+    }
     const button=event.target.closest?.('[data-ki-mobile],[data-ki-live-button],[data-mira-log-open]');
     if(button){opener=button;open(button.hasAttribute('data-ki-live-button'));
       if(button.hasAttribute('data-mira-log-open')){
@@ -512,8 +523,8 @@ ${miraAttachmentsMarkup(activeOrder)}
         area.replaceChildren(summary);
         if(result.approval.steps?.length){
           const steps=doc.createElement('ol');steps.setAttribute('aria-label','Aktionsplan');
-          const labels={get_order_full_context:'Auftragsdaten lesen',search_customers_and_orders:'Kunde und Auftrag suchen',suggest_free_slots:'Kalender prüfen',get_service_catalog:'Leistungskatalog lesen',calculate_quote_draft:'Angebot berechnen'};
-          for(const step of result.approval.steps){const li=doc.createElement('li');li.textContent=step.mode==='read'?'✓ '+(labels[step.name]??'Daten abgefragt'):'Freigabe erforderlich · '+plan.reply;steps.append(li);}
+          const labels={extract_booking_data_from_thread:'Anfragedaten aus dem Verlauf lesen',get_order_full_context:'Auftragsdaten lesen',search_customers_and_orders:'Kunde und Auftrag suchen',suggest_free_slots:'Kalender prüfen',get_service_catalog:'Leistungskatalog lesen',calculate_quote_draft:'Angebot berechnen'};
+          for(const step of result.approval.steps){const li=doc.createElement('li');li.className=step.mode==='read'?'good':'';li.textContent=step.mode==='read'?'✓ '+(labels[step.name]??'Daten abgefragt'):'Freigabe erforderlich · '+plan.reply;steps.append(li);}
           area.append(steps);
         }
         appendApprovalDetails(area,result.approval.details);const discard=undoButton(result.approval.id,area);discard.textContent='Verwerfen';

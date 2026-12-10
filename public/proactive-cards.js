@@ -9,6 +9,7 @@ export async function mountProposals(root,synthetic=false,thread=''){
     if(!root.isConnected||!items?.length)return;
     for(const item of items){
       const card=document.createElement('article'),title=document.createElement('h3'),recipient=document.createElement('p'),details=document.createElement('small'),body=document.createElement('textarea'),status=document.createElement('p');
+      card.className='proactive-proposal';
       title.textContent=item.title;recipient.textContent=item.recipient;details.textContent=item.details.join(' · ');body.value=item.body;body.rows=3;body.readOnly=true;body.setAttribute('aria-label','Nachrichtenentwurf');status.setAttribute('role','status');
       const edit=document.createElement('button');edit.type='button';edit.textContent='Bearbeiten';edit.onclick=()=>{body.readOnly=false;body.focus();};
       card.append(title,recipient,details,body,edit);

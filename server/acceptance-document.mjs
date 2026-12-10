@@ -23,7 +23,7 @@ export async function acceptanceDocument(env,order){
     fontBytes??=await readFile(new URL('../dist/pdf/NotoSans.ttf',import.meta.url));const font=await doc.embedFont(fontBytes,{subset:true});
     const company=a.snapshot?.business??COMPANY;
     doc.setTitle('Auftragsbestätigung · '+order.wg);doc.setAuthor(company.name+' · '+company.owner);doc.setSubject('Auftragsbestätigung mit Widerrufsbelehrung');doc.setCreationDate(new Date(a.at));doc.setModificationDate(new Date(a.at));
-    const pdf=pdfLayout({doc,font,rgb,ops:{setCharacterSpacing},documentName:'Auftragsbestätigung',reference:order.wg,company:company,synthetic:order.synthetic,testNotice:'TEST · Keine echte Auftragsbestätigung',wordmark:company.name,slogan:false,logo:company.name===COMPANY.name?await embedLogo(doc):null});
+    const pdf=pdfLayout({doc,font,rgb,ops:{setCharacterSpacing},documentName:'Auftragsbestätigung',reference:order.wg,company:company,synthetic:order.synthetic,testNotice:'TEST · Keine echte Auftragsbestätigung',wordmark:company.name===COMPANY.name?null:company.name,slogan:false,logo:company.name===COMPANY.name?await embedLogo(doc):null});
     const {paragraph,heading,field}=pdf,{muted:grey,red}=pdf.colors;
     pdf.newPage();pdf.title('Auftragsbestätigung'+(offer.replaces||a.replaces?' · Ersatz':''),['Auftrag '+order.wg+' · '+company.name+' · '+company.owner,company.street+' · '+company.city+' · '+company.phone+' · '+company.email]);
     if(a.replaces)pdf.callout('Diese Annahme ersetzt ausdrücklich das'+(a.replaces.signedAt?' am '+berlin(a.replaces.signedAt):' zuvor')+' unterschriebene Angebot.',red);

@@ -40,7 +40,8 @@ export async function planSkills(env,input,synthetic,session){
     const data=read.results[0].value;
     if(!data.name&&!data.email&&!data.phone)return {plan:{action:'unclear',question:'Für wen soll die Anfrage angelegt werden?'}};
     const fields=Object.fromEntries(Object.entries({...data,name:data.name||data.email||data.phone}).filter(([,v])=>v));
-    return resultPlan(await runSteps(env,synthetic,session,[step('create_lead_draft',fields)]));
+    const write=await runSteps(env,synthetic,session,[step('create_lead_draft',fields)]);
+    return resultPlan({...write,results:read.results});
   }
   if(cmd==='Angebot & Termin vorschlagen'&&orderId){
     const order=await orderContext(env,orderId,synthetic),source=order.source??{},steps=[step('get_order_full_context',{orderId})];

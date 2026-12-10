@@ -958,9 +958,9 @@ test('Proaktive Karten entstehen einmalig für neue Kontakte, Wartung, Erinnerun
 test('Fotoanalyse bindet Katalog, Auftragsfoto und Freigabe und nutzt den Bildcache',async t=>{
   const f=await fixture(t,{answer:{summary:'Oberflächliche Spur an der linken Seite.',ids:[]}});await connectAI(f);
   const {createOrder,getOrder}=await import('../src/worker.mjs'),o=await createOrder(f.env,{name:'Test'},true);
-  const asset=randomUUID(),bytes=Buffer.from('fixture-image');
+  const asset=randomUUID(),bytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4AWP4DwQACfsD/c8LaHIAAAAASUVORK5CYII=','base64');
   f.env.BUCKET.get=async()=>({body:bytes});
-  await f.env.DB.prepare('INSERT INTO assets VALUES(?,?,?,?,?,?,?)').bind(asset,o.id,'booking','image/jpeg',digest(bytes),bytes.length,new Date().toISOString()).run();
+  await f.env.DB.prepare('INSERT INTO assets VALUES(?,?,?,?,?,?,?)').bind(asset,o.id,'booking','image/png',digest(bytes),bytes.length,new Date().toISOString()).run();
   const run=()=>f.call('/api/ki-assistent/skills/run?test=true',{steps:[{name:'analyze_intake_media',input:{orderId:o.id,assetId:asset}}]});
   const result=await run();assert.equal(result.status,200,await result.clone().text());
   const {approval}=await result.json();assert.equal(approval.tool,'workshop.protocol.update');

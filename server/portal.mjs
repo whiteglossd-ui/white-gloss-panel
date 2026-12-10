@@ -86,6 +86,14 @@ export function availableExtras(o,requested=new Set(),prices=null){
   const klass=classOf(o),pack=packageOf(o),booked=bookedExtras(o),factor=klass?.factorPercent??100;for(const id of requested)booked.add(id);
   return extras.filter(e=>e.requestable&&!booked.has(e.id)&&!extraIncluded(pack,e.id)).map(e=>({id:e.id,name:e.name,hint:e.hint,group:e.group,inspect:e.inspect===true,priceCents:Math.round(catalogPrice(e,prices)*factor/100),classKnown:Boolean(klass)}));
 }
+async function tenantExtras(env,o,requests,config){
+  const requested=requestedExtras(requests),prefs=config.miraSkills??{};
+  if((prefs.profile??'automotive')==='automotive'&&!prefs.options?.length)return availableExtras(o,requested,(await readServicePrices(env)).prices);
+  if(!EXTRA_STATES.includes(o.status))return [];
+  const booked=bookedExtras(o);
+  return (prefs.options??[]).filter(opt=>(!opt.service||opt.service===(o.source.bookingServiceId??o.source.packageId))&&!requested.has(opt.id)&&!booked.has(opt.id))
+    .map(opt=>({id:opt.id,name:opt.title,hint:'',group:'Zusatzleistungen',inspect:false,priceCents:opt.amountCents,classKnown:true}));
+}
 function requestedExtras(requests){return new Set(requests.filter(r=>r.kind==='extras'&&['offen','übernommen'].includes(r.status)).flatMap(r=>(r.extras??[]).map(e=>e.id)));}
 async function requestsOf(env,orderId){
   const rows=(await env.DB.prepare("SELECT * FROM (SELECT id,kind,data,status,created_at,decided_at FROM portal_requests WHERE order_id=? UNION ALL SELECT id,'details' AS kind,data,status,created_at,decided_at FROM portal_change_requests WHERE order_id=?) ORDER BY created_at DESC LIMIT 50").bind(orderId,orderId).all()).results;
@@ -157,7 +165,7 @@ async function portalOrder(env,o,config,preview){
     createdAt:o.createdAt??null,vehicle:o.source?.vehicle??'',plate:o.source?.plate??'',package:o.source?.requestKind==='rundum-service'?'Rundum-Service':packages.find(p=>p.id===packageOf(o))?.name??o.source?.package??'',vehicleClass:classOf(o)?.label??o.source?.vehicleClass??'',
     desiredDate:o.source?.desiredDate??'',delivery:o.source?.delivery??'',appointment:a,offer:offerView(o),todo,documents,invoice,supplementaryInvoices,billing,handover,
     inquiry:{...rundum,name:o.source?.name??'',phone:o.source?.phone??'',vehicle:o.source?.vehicle??'',plate:o.source?.plate??'',vehicleClass:classOf(o)?.label??o.source?.vehicleClass??'',package:o.source?.requestKind==='rundum-service'?'Rundum-Service':packages.find(p=>p.id===packageOf(o))?.name??o.source?.package??'',desiredDate:o.source?.desiredDate??'',timeWindow:o.source?.timeWindow??'',delivery:o.source?.delivery??'',address:[o.source?.address,o.source?.city].filter(Boolean).join(', '),note:o.source?.note??''},
-    ...await (async()=>{const requests=await requestsOf(env,o.id);return {extras:availableExtras(o,requestedExtras(requests),(await readServicePrices(env)).prices),requests};})(),
+    ...await (async()=>{const requests=await requestsOf(env,o.id);return {extras:await tenantExtras(env,o,requests,config),requests};})(),
     review:done&&/^https:\/\//.test(config.reviewUrl??'')?config.reviewUrl:null
   };
 }
@@ -286,7 +294,7 @@ export async function handlePortal(env,request,identity,isOwner){
     return json({ok:true,message:'Vielen Dank. Ihre Rückmeldung liegt dem Betrieb vor.'});
   }
   if(op==='extras'){
-    const offered=new Map(availableExtras(o,requestedExtras(await requestsOf(env,o.id)),(await readServicePrices(env)).prices).map(e=>[e.id,e]));
+    const offered=new Map((await tenantExtras(env,o,await requestsOf(env,o.id),await settings(env))).map(e=>[e.id,e]));
     const ids=[...new Set(Array.isArray(input.extraIds)?input.extraIds:[])];
     need(ids.length>0&&ids.length<=10&&ids.every(id=>offered.has(id)),'Bitte mindestens eine verfügbare Zusatzleistung auswählen.');
     const note=text(input.note,500),chosen=ids.map(id=>offered.get(id)),id=randomUUID(),at=new Date(now).toISOString();
