@@ -25,7 +25,7 @@ export function mountComposeAssistant(host,options){
   if(!host||host.dataset.aiReady)return;host.dataset.aiReady='true';
   const {channel,synthetic=false,read,write,context=()=>'',suggest=null,quickSuggest=false,canWrite=()=>true}=options;
   host.classList.add('ai-tools');
-  host.innerHTML=(quickSuggest&&suggest?'<button type="button" class="smallbtn ai-quick-suggest" data-ai-suggest="short" aria-label="KI-Antwort vorschlagen">KI-Antwort</button>':'')+(suggest?menu('suggest','KI-Vorschlag',REPLY_STYLES,'Der Verlauf wird erst nach deinem Klick an die KI übertragen. Eigener Text gilt als Stichpunkte. Es wird nichts gesendet.'):'')
+  host.innerHTML=(quickSuggest&&suggest?'<button type="button" class="smallbtn ai-quick-suggest" data-ai-suggest="short" aria-label="KI-Antwort vorschlagen">'+sparkle+' KI-Vorschlag</button>':'')+(suggest?menu('suggest','KI-Vorschlag',REPLY_STYLES,'Der Verlauf wird erst nach deinem Klick an die KI übertragen. Eigener Text gilt als Stichpunkte. Es wird nichts gesendet.'):'')
     +menu('rewrite','Text verbessern',REWRITE_MODES,'Dein Text wird erst nach deinem Klick an die KI übertragen. Es wird nichts gesendet.')
     +'<button type="button" class="ai-undo" data-ai-undo hidden>Rückgängig</button><small class="ai-status" data-ai-status role="status" aria-live="polite"></small>';
   const status=host.querySelector('[data-ai-status]'),undo=host.querySelector('[data-ai-undo]');

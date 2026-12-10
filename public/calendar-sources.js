@@ -1,3 +1,4 @@
+import {shiftCalendarDay} from './calendar-feed.js';
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const COLORS={blue:'Blau',green:'Grün',orange:'Orange',purple:'Violett',red:'Rot',teal:'Türkis'};
 const time=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',dateStyle:'medium',timeStyle:'short'});
@@ -13,9 +14,15 @@ function calendarFiles(event){
   }).join('');
 }
 function calendarEventsHTML(data,message){
-  if(!data.sources.some(source=>source.enabled))return '';
+  if(!data.feed&&!data.sources.some(source=>source.enabled))return '';
   const rangeLabel=day=>day.split('-').reverse().join('.');
   const lastDay=new Date(Date.parse(data.range.to)-86400000).toISOString().slice(0,10);
+  const rows=data.feed??data.events.map(external=>({external}));
+  function row(item){
+    const event=item.external;
+    if(event)return `<article class="calendar-external-event calendar-source-color-${color(event.color)}"><strong>${esc(event.title)}</strong><span>${esc(eventTime(event))}</span><small>${esc(event.sourceName)}</small>${calendarFiles(event)}</article>`;
+    return `<article class="calendar-feed-item"><strong>${esc(item.title)}</strong><span>${esc(rangeLabel(item.day))} · ${esc(item.start??'Ganztägig')}</span>${item.order?`<button class="smallbtn" data-order="${esc(item.order.id)}">Auftrag öffnen</button>`:''}</article>`;
+  }
   return `<section class="calendar-sources card" data-calendar-events aria-labelledby="calendar-events-title">
     <h2 id="calendar-events-title">Weitere Termine</h2>
     <details class="calendar-period" ${message?'open':''}><summary>Zeitraum · ${esc(rangeLabel(data.range.from))} – ${esc(rangeLabel(lastDay))}</summary>
@@ -25,7 +32,7 @@ function calendarEventsHTML(data,message){
         <button type="submit">Zeitraum anzeigen</button>
       </form>${message?`<p role="alert">${esc(message)}</p>`:''}
     </details>
-    <div class="calendar-external-events" aria-label="Termine aus weiteren Kalendern">${data.events.length?data.events.map(event=>`<article class="calendar-external-event calendar-source-color-${color(event.color)}"><strong>${esc(event.title)}</strong><span>${esc(eventTime(event))}</span><small>${esc(event.sourceName)}</small>${calendarFiles(event)}</article>`).join(''):'<p class="hint">Keine Termine in diesem Zeitraum.</p>'}</div>
+    <div class="calendar-external-events" aria-label="Termine aus weiteren Kalendern">${rows.length?rows.map(row).join(''):'<p class="hint">Keine Termine in diesem Zeitraum.</p>'}</div>
     ${data.hasMore?'<p class="hint">Die ersten 1.000 Termine werden gezeigt. Bitte den Zeitraum eingrenzen.</p>':''}</section>`;
 }
 export function calendarSourcesHTML(data,{available=[],message='',error=false,settings=false}={}){
@@ -40,14 +47,21 @@ export function calendarSourcesHTML(data,{available=[],message='',error=false,se
 
   <details class="calendar-familywall"><summary>Google-Familienkalender und FamilyWall verbinden</summary><p>Den Google-Familienkalender kannst du oben auswählen, sobald das verbundene Google-Konto Zugriff hat.</p><p>FamilyWall ist ein eigener Dienst: Erzeuge dort den iCal-Link und füge ihn in Google Kalender unter „Weitere Kalender → Per URL“ hinzu. Wähle den danach in Google sichtbaren Kalender hier aus. Die Aktualisierung wird auch durch Google und FamilyWall bestimmt; sie ist weder sofortig noch in beide Richtungen.</p><a href="https://support.familywall.com/en/support/solutions/articles/47001239518-display-familywall-events-in-google-calendar" target="_blank" rel="noopener noreferrer">Offizielle FamilyWall-Anleitung</a></details></section>`;
 }
-export function mountCalendarSources(root,{synthetic=false,settings=false}={}){
+export function mountCalendarSources(root,{synthetic=false,settings=false,loadFeed=null}={}){
   if(!root)return;
-  if(synthetic&&!settings)return;
-  if(synthetic){root.innerHTML='<section class="card formsection"><h2>Weitere Kalender</h2><p>Im Testbereich werden keine privaten externen Kalender geladen.</p></section>';return;}
+  if(synthetic&&!settings&&!loadFeed)return;
+  if(synthetic&&settings){root.innerHTML='<section class="card formsection"><h2>Weitere Kalender</h2><p>Im Testbereich werden keine privaten externen Kalender geladen.</p></section>';return;}
   let data=null,available=[],busy=false,range='',generation=0;
   async function api(path='',body){const response=await fetch('/api/calendar-sources'+path,{credentials:'same-origin',method:body===undefined?'GET':'POST',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const value=await response.json().catch(()=>({error:'Kalenderantwort konnte nicht gelesen werden.'}));if(!response.ok)throw Error(value.error||'Kalenderzugriff fehlgeschlagen.');return value;}
   function render(message='',error=false){if(root.isConnected&&data){root.innerHTML=calendarSourcesHTML(data,{available,message,error,settings});root.setAttribute('aria-busy',String(busy));}}
-  async function load(nextRange=range){const token=++generation,result=await api(nextRange);if(token===generation&&root.isConnected){data=result;range=nextRange;}}
+  async function fetchFeed(query){
+    const params=new URLSearchParams(query),from=params.get('from')||new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin'}).format(new Date());
+    const to=params.get('to')||shiftCalendarDay(from,31);
+    if(!(to>from&&Date.parse(to)-Date.parse(from)<=366*86400000))throw Error('Bitte bis zu zwölf Monate auswählen.');
+    const {events,sources}=await loadFeed(from,to);
+    return {...sources,feed:events};
+  }
+  async function load(nextRange=range){const token=++generation,result=loadFeed?await fetchFeed(nextRange):await api(nextRange);if(token===generation&&root.isConnected){data=result;range=nextRange;}}
   async function run(action){if(busy)return;busy=true;root.setAttribute('aria-busy','true');try{await action();}catch(error){if(root.isConnected){if(data)render(error.message,true);else root.innerHTML=`<section class="card formsection"><h2>Weitere Kalender</h2><p role="alert">${esc(error.message)}</p><button type="button" data-calendar-reload>Erneut laden</button></section>`;}}finally{busy=false;root.setAttribute('aria-busy','false');}}
   root.addEventListener('toggle',event=>{
     const details=event.target;if(!details.matches?.('[data-calendar-file]'))return;

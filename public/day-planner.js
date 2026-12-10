@@ -1,3 +1,4 @@
+import {loadCalendarFeed,shiftCalendarDay} from './calendar-feed.js';
 import {calendarMonthFirst,calendarToday,calendarWorkspaceHTML,plannerCategories,plannerEntryOnDay} from './calendar-ui.js';
 
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -56,7 +57,7 @@ export function briefingHTML(orders,data,today,synthetic){
 export function mountDayPlanner(root,{api,orders,options,linkedOrders=orders}){
   if(!root)return;
   const {offset,selectedDay,synthetic,connectionLabel,mode}=options;
-  const area=synthetic?'&test=true':'',suffix=synthetic?'?test=true':'';
+  const suffix=synthetic?'?test=true':'';
   const today=calendarToday(),range=plannerRange(offset,today);
   let data=empty,loading=true,failed=false,request=0,dialog=null;
   function draw(){
@@ -69,9 +70,9 @@ export function mountDayPlanner(root,{api,orders,options,linkedOrders=orders}){
   async function load(){
     const version=++request;
     try{
-      const result=await api('day-planner?from='+range.from+'&to='+range.to+area);
+      const result=await loadCalendarFeed(api,orders,range.from,shiftCalendarDay(range.to,1),synthetic);
       if(!root.isConnected||version!==request)return;
-      data=result;failed=false;
+      data={...result.planner,feed:result.events};failed=false;
     }catch{
       if(!root.isConnected||version!==request)return;
       failed=true;

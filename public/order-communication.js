@@ -10,7 +10,7 @@ export function orderCommunicationHTML(){
   return `<section class="order-communication" data-order-communication aria-labelledby="order-communication-title">
     <div class="order-communication-heading"><div><h3 id="order-communication-title">Kundenchat</h3></div><span class="badge warn" data-order-communication-unread hidden></span></div>
     <p class="order-communication-summary" data-order-communication-summary role="status">Nachrichtenstatus wird geladen …</p>
-    <div class="order-communication-actions"><button type="button" class="primary" data-order-communication-open aria-expanded="false" aria-controls="order-communication-panel">Kunden schreiben</button><button type="button" data-order-communication-retry hidden>Status erneut laden</button></div>
+    <div class="order-communication-actions"><button type="button" class="smallbtn" data-order-communication-open aria-expanded="false" aria-controls="order-communication-panel">Kunden schreiben</button><button type="button" data-order-communication-retry hidden>Status erneut laden</button></div>
     <p class="order-communication-notification" data-order-communication-notification role="status"></p>
     <p class="order-communication-error" data-order-communication-error role="alert" hidden></p>
     <div id="order-communication-panel" data-order-communication-panel hidden>

@@ -154,7 +154,27 @@ test('new Gmail account uses paginated History checkpoints, retries a failed pag
   await assert.rejects(sync,/getrennt/);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM mail_messages').get().n,3);
   const reconnect=new URL((await (await call('/auth/mailbox/start',{reconnectAccountId:account.id})).json()).authorizationUrl);
-  assert.equal(reconnect.searchParams.get('login_hint'),email);
+  assert.equal(reconnect.searchParams.has('login_hint'),false);
   assert.equal((await call('/auth/mailbox/callback?code=fixture&state='+reconnect.searchParams.get('state'))).status,303);
   assert.equal(state().history_id,'500');
+});
+
+test('a Gmail web client is encrypted, bound to its grant and independent of the calendar client',async t=>{
+  const {call,db,env}=await fixture(t),route='/api/mailbox/oauth-client';
+  const clientId='123-fixture.apps.googleusercontent.com',clientSecret='fixture-only-secret';
+  assert.equal((await call(route,{clientId,clientSecret},'')).status,401);
+  assert.equal((await call(route,{clientId,clientSecret})).status,200);
+  assert.ok(!db.prepare("SELECT value FROM settings WHERE key='mailboxGoogleClient'").get().value.includes(clientSecret));
+  const consent=new URL((await (await call('/auth/mailbox/start',{})).json()).authorizationUrl);
+  assert.equal(consent.searchParams.get('client_id'),clientId);
+  await call(route,{clientId:'456-next.apps.googleusercontent.com',clientSecret:'different-secret'});
+  t.mock.method(globalThis,'fetch',async(url,params)=>{
+    if(url.endsWith('/profile'))return Response.json({emailAddress:'fixture@example.test'});
+    assert.equal(params.body.get('client_id'),clientId);
+    assert.equal(params.body.get('client_secret'),clientSecret);
+    return Response.json({access_token:'access',refresh_token:'refresh',scope:'https://mail.google.com/'});
+  });
+  assert.equal((await call('/auth/mailbox/callback?code=fixture&state='+consent.searchParams.get('state'))).status,303);
+  const {oauthCredentials}=await import('../server/mailbox-oauth.mjs');
+  assert.equal((await oauthCredentials(env,db.prepare('SELECT * FROM mailbox_accounts').get())).accessToken,'access');
 });

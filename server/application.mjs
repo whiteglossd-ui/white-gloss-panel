@@ -121,7 +121,7 @@ export async function createApplication(env){
       if(!identity&&request.method==='GET'&&(url.pathname===PORTAL_PATH||/^\/(?:angebot|dokument|rechnung|chat)\/[a-f0-9]{64}$/.test(url.pathname))){const login=new URL('/auth/customer',env.PANEL_ORIGIN);if(url.pathname!==PORTAL_PATH)login.searchParams.set('returnTo',url.pathname);return Response.redirect(login,303);}
       if(!identity){if(request.method==='GET'&&!url.pathname.startsWith('/api/')){const login=new URL('/auth/login',env.PANEL_ORIGIN);if(/^\/(?:angebot|dokument|rechnung|chat)\/[a-f0-9]{64}$/.test(url.pathname)||url.pathname==='/vor-ort'||url.pathname===PORTAL_PATH)login.searchParams.set('returnTo',url.pathname);if(url.pathname==='/auth/password')login.searchParams.set('setup','1');return Response.redirect(login,303);}return errorResponse('Bitte persönlich anmelden.',401);}
       const isOwner=digest(identity)===env.OWNER_EMAIL_SHA256;
-      if(['/auth/mailbox/start','/auth/mailbox/callback','/api/mailbox/oauth-redirect-uri'].includes(url.pathname))return await mailboxOAuth(env,request,isOwner);
+      if(['/auth/mailbox/start','/auth/mailbox/callback','/api/mailbox/oauth-redirect-uri','/api/mailbox/oauth-client'].includes(url.pathname))return await mailboxOAuth(env,request,isOwner);
       if(url.pathname==='/api/workflow-mail')return await workflowMailSettings(env,request,identity);
       if(url.pathname==='/api/team')return await administerTeam(env,request,isOwner);
       if(url.pathname.startsWith('/api/order-invoices/'))return await handleOrderInvoices(env,request,isOwner);

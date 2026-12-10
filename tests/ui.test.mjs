@@ -86,7 +86,7 @@ test('panel: create, edit every step, sign on site, protocol with paint thicknes
   await ui.click('[data-click="signPending"][data-kind="intake"]');ui.draw(ui.$('#customerSign'));await ui.submit('#signform');
   current=await getOrder(ui.env,o.id);assert.equal(current.intake.mileage,45100);assert.ok(current.intake.replaces);assert.equal(current.pending.intake,undefined);
   // Return and payments in euro with correction.
-  await ui.click('[data-tab="return"]');ui.fill(ui.$('#protocolform'),{services:'Innenreinigung',workComplete:true});await ui.submit(ui.$('#protocolform'),'[data-submit="save"]');
+  if(!ui.$('[data-tab="return"]'))await ui.click('#order-tab-intake');await ui.click('[data-tab="return"]');ui.fill(ui.$('#protocolform'),{services:'Innenreinigung',workComplete:true});await ui.submit(ui.$('#protocolform'),'[data-submit="save"]');
   current=await getOrder(ui.env,o.id);assert.equal(current.status,'Erledigt');
   await ui.click('[data-tab="payment"]');ui.fill(ui.$('#paymentform'),{amount:'50,00',method:'Bar'});await ui.submit('#paymentform');
   current=await getOrder(ui.env,o.id);assert.equal(current.payments[0].amountCents,5000);
@@ -97,7 +97,7 @@ test('panel: create, edit every step, sign on site, protocol with paint thicknes
   // Admin status change.
   await ui.click('[data-tab="notes"]');ui.fill(ui.$('#statusform'),{status:'Bezahlt',reason:'Rest bar erhalten'});await ui.submit('#statusform');
   current=await getOrder(ui.env,o.id);assert.equal(current.status,'Bezahlt');
-  assert.equal(ui.w.document.querySelectorAll('.order-tabs [role="tab"]').length,6);assert.equal(ui.$('.order-next'),null);
+  assert.equal(ui.w.document.querySelectorAll('.order-tabs [role="tab"]').length,5);assert.equal(ui.$('.order-next'),null);
   // Vehicle details stay available in the record linked from the compact directory.
   await ui.click('[data-click="back"]');await ui.click('[data-view="customers"]');
   assert.match(ui.$('#customer-list').textContent,/Erika Test/);
@@ -624,7 +624,7 @@ test('panel: operational agenda links existing appointments, follow-ups and unpa
   assert.match(ui.$('.action-center .action-item[data-action-kind="followup"]').getAttribute('aria-label'),/Lackzustand telefonisch besprechen/,'Bildschirmleser hören auch die Notiz');
   await ui.click('.action-center .action-item[data-action-kind="invoice-overdue"]');assert.equal(ui.$('#order-tab-payment').getAttribute('aria-selected'),'true','Klick öffnet direkt Zahlung & Rechnung');assert.match(ui.$('.detail-header').textContent,/Agenda Kunde/);
   await ui.click('.sidebar [data-view="overview"]');await ui.click('.action-center .action-item[data-action-kind="followup"]');assert.equal(ui.$('#order-tab-notes').getAttribute('aria-selected'),'true');
-  await ui.go('#calendar');assert.match(ui.text(),/Deine nächsten 7 Tage/);assert.match(ui.text(),/349,00\s*€/);assert.match(ui.text(),/Rechnungssummen, kein Kontostand/);assert.match(ui.text(),/Keine Kapazitätsaussage/);
+  await ui.go('#calendar');assert.match(ui.text(),/Deine nächsten 7 Tage/);assert.match(ui.text(),/349,00\s*€/);assert.match(ui.text(),/Rechnungssummen, kein Kontostand/);assert.doesNotMatch(ui.text(),/Keine Kapazitätsaussage/);
   assert.ok(ui.$('.agenda-item.appointment[data-order]'));assert.ok(ui.$('.agenda-item.followup[data-order]'));assert.ok(ui.$('.schedule-calendar'));assert.ok(ui.$('.schedule-event[data-order]'));assert.ok(ui.$('.schedule-day .schedule-detail[data-order]'));
   assert.equal(ui.w.document.querySelectorAll('.schedule-grid .schedule-cell').length,42);assert.equal(ui.$(`.schedule-date[data-day="${today}"]`).getAttribute('aria-pressed'),'true');
   await ui.click(`.schedule-date[data-day="${tomorrow}"]`);assert.ok(ui.$('.schedule-day .schedule-empty'));assert.equal(ui.$(`.schedule-date[data-day="${tomorrow}"]`).getAttribute('aria-pressed'),'true');
@@ -771,8 +771,8 @@ test('panel quick booking opens price and appointment while agenda and keyboard 
   await ui.click('.schedule-commandbar [data-click="bookNow"]');assert.equal(ui.$('#createform').dataset.quickBooking,'true');
   ui.fill(ui.$('#createform'),{name:'Sofort Test',vehicle:'BMW M4'});await ui.submit('#createform');
   assert.equal(ui.$('[role="tab"][aria-selected="true"]').dataset.tab,'price');assert.ok(ui.$('#priceform'));assert.ok(ui.$('#appointmentform'));
-  assert.equal(ui.w.document.querySelectorAll('[role="tablist"]').length,1);assert.equal(ui.w.document.querySelectorAll('.order-tabs [role="tab"]').length,6);assert.equal(ui.$('.guided-workflow'),null);assert.match(ui.$('#order-tab-source').textContent,/Anfrage erfasst/);
-  await ui.click('#order-tab-return');assert.equal(ui.$('[role="tab"][aria-selected="true"]').dataset.tab,'return');await ui.click('.order-next [data-tab]');assert.equal(ui.$('[role="tab"][aria-selected="true"]').dataset.tab,'price');
+  assert.equal(ui.w.document.querySelectorAll('[role="tablist"]').length,1);assert.equal(ui.w.document.querySelectorAll('.order-tabs [role="tab"]').length,5);assert.equal(ui.$('.guided-workflow'),null);assert.match(ui.$('#order-tab-source').textContent,/Anfrage erfasst/);
+  if(!ui.$('.protocol-switch'))await ui.click('#order-tab-intake');await ui.click('.protocol-switch [data-tab="return"]');assert.equal(ui.$('[role="tab"][aria-selected="true"]').dataset.tab,'return');await ui.click('.order-next [data-tab]');assert.equal(ui.$('[role="tab"][aria-selected="true"]').dataset.tab,'price');
   ui.$('#order-tab-price').dispatchEvent(new ui.w.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));await ui.settle();
   assert.equal(ui.$('[role="tab"][aria-selected="true"]').dataset.tab,'intake');assert.equal(ui.w.document.activeElement.id,'order-tab-intake');assert.deepEqual(ui.errors,[]);
 });
@@ -814,12 +814,12 @@ test('order workspace keeps skipped intake independent, persists annotation and 
   await ui.click('#order-tab-intake');ui.fill(ui.$('#workflowform'),{state:'skipped',reason:'Kunde nicht vor Ort'});await ui.submit('#workflowform');
   assert.match(ui.$('#order-tab-intake').textContent,/Kein Protokoll/);assert.match(ui.$('#order-tab-intake').textContent,/Übersprungen/);
   assert.equal(ui.$('#workflowform').elements.state.value,'skipped');
-  await ui.click('#order-tab-return');assert.equal(ui.$('[role="tab"][aria-selected="true"]').dataset.tab,'return');
+  if(!ui.$('.protocol-switch'))await ui.click('#order-tab-intake');await ui.click('.protocol-switch [data-tab="return"]');assert.equal(ui.$('[role="tab"][aria-selected="true"]').dataset.tab,'return');
   assert.match(ui.$('#order-tab-return').textContent,/Kein Protokoll/);
   const o=await getOrder(ui.env,row.id);assert.equal(o.status,'Preise prüfen');assert.equal(o.intake,undefined);assert.equal(o.return,undefined);
   assert.equal(o.workflow.intake.state,'skipped');
   assert.match(ui.$('.order-overview').textContent,/Noch kein bestätigter Termin/);assert.doesNotMatch(ui.$('.order-overview').textContent,/Angebotsfestpreis/);
-  for(const target of ['source','price','intake','return','payment','notes']){await ui.click('#order-tab-'+target);assert.equal(ui.$('[role="tab"][aria-selected="true"]').dataset.tab,target);assert.ok(ui.$('#order-panel-'+target));}
+  for(const target of ['source','price','intake','return','payment','notes']){await ui.click(target==='return'?'.protocol-switch [data-tab="return"]':'#order-tab-'+target);assert.equal(ui.$('[role="tab"][aria-selected="true"]').dataset.tab,target);assert.ok(ui.$('#order-panel-'+target));}
   ui.$('#order-tab-notes').dispatchEvent(new ui.w.KeyboardEvent('keydown',{key:'Home',bubbles:true}));await ui.settle();assert.equal(ui.w.document.activeElement.id,'order-tab-source');
   ui.$('#order-tab-source').dispatchEvent(new ui.w.KeyboardEvent('keydown',{key:'End',bubbles:true}));await ui.settle();assert.equal(ui.w.document.activeElement.id,'order-tab-notes');
   assert.deepEqual(ui.errors,[]);
@@ -841,8 +841,8 @@ test('empty booking photo form does not block navigation but selected files rema
   ui.$('.detail').insertAdjacentHTML('beforeend','<form id="bookingphotoform"><input name="bookingphotos" type="file" multiple></form>');
   await ui.settle();const input=ui.$('#bookingphotoform input');
   Object.defineProperty(input,'files',{configurable:true,value:[new ui.w.File(['synthetic photo'],'test.png',{type:'image/png',lastModified:1})]});
-  await ui.click('#order-tab-return');assert.equal(ui.$('#order-tab-price').getAttribute('aria-selected'),'true');assert.equal(confirm.mock.callCount(),1);
-  confirm.mock.mockImplementation(()=>true);await ui.click('#order-tab-return');assert.equal(ui.$('#order-tab-return').getAttribute('aria-selected'),'true');
+  await ui.click('#order-tab-intake');assert.equal(ui.$('#order-tab-price').getAttribute('aria-selected'),'true');assert.equal(confirm.mock.callCount(),1);
+  confirm.mock.mockImplementation(()=>true);await ui.click('#order-tab-intake');await ui.click('.protocol-switch [data-tab="return"]');assert.equal(ui.$('#order-tab-return').getAttribute('aria-selected'),'true');
   assert.deepEqual(ui.errors,[]);
 });
 test('order evidence keeps six tabs and existing notes and protects unsaved navigation',async t=>{

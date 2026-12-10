@@ -19,7 +19,7 @@ export function setBadge(unread){
 
 function ownerHeader(){
   const head=document.createElement('header');head.className='chat-head';
-  head.innerHTML=`<span class="chat-avatar" data-head-avatar></span><div class="chat-title"><strong data-head-name></strong><small data-head-sub></small></div><div class="chat-head-actions"><button type="button" class="smallbtn" data-head-order>Auftrag</button><button type="button" class="smallbtn" data-chat-do="done" data-head-done>Erledigt</button><details class="chat-menu"><summary class="smallbtn">Kundenzugang</summary><div class="chat-menu-panel" data-head-menu></div></details></div>`;
+  head.innerHTML=`<span class="chat-avatar" data-head-avatar></span><div class="chat-title"><strong data-head-name></strong><small data-head-sub></small></div><div class="chat-head-actions"><button type="button" class="smallbtn" data-head-order>Auftrag</button><details class="chat-menu"><summary class="smallbtn" aria-label="Weitere Chataktionen">⋯</summary><div class="chat-menu-panel"><button type="button" class="smallbtn" data-chat-do="done" data-head-done>Erledigt</button><strong>Kundenzugang</strong><div data-head-menu></div></div></details></div>`;
   return head;
 }
 function menuHTML(data){

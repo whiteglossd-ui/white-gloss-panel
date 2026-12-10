@@ -25,8 +25,12 @@ export function mailboxOAuthSchema(env){
   gmailHistorySchema(env);
   mailboxPolicySchema(env);
 }
-async function exchange(env,params){
-  const client=await googleWebClient(env);
+async function configuredMailboxClient(env){
+  const row=env.DB.sql.prepare("SELECT value FROM settings WHERE key='mailboxGoogleClient'").get();
+  return row?JSON.parse(await unprotect(env,JSON.parse(row.value))):null;
+}
+async function exchange(env,params,pinned){
+  const client=pinned??await googleWebClient(env);
   const r=await fetch('https://oauth2.googleapis.com/token',{method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),body:new URLSearchParams({...params,client_id:client.id,client_secret:client.secret})});
   const data=await r.json().catch(()=>null);
   need(r.ok&&typeof data?.access_token==='string'&&data.access_token,'Google hat den Postfachzugang nicht bestätigt.',502);
@@ -40,7 +44,7 @@ export async function oauthCredentials(env,row){
   need(googleMailboxSettings(row),'Google-Postfach benötigt die Google-Server mit TLS.',409);
   const credential=JSON.parse(await unprotect(env,row.password.slice(prefix.length)));
   need(credential.email===row.email,'Postfachadresse stimmt nicht mit der Freigabe überein.',409);
-  const data=await exchange(env,{grant_type:'refresh_token',refresh_token:credential.refresh});
+  const data=await exchange(env,{grant_type:'refresh_token',refresh_token:credential.refresh},credential.client);
   return {accessToken:data.access_token};
 }
 export async function mailboxOAuth(env,request,isOwner){
@@ -51,6 +55,15 @@ export async function mailboxOAuth(env,request,isOwner){
     return authResponse({redirectUri});
   }
   const db=env.DB.sql,session=sessionHash(request);
+  if(url.pathname==='/api/mailbox/oauth-client'){
+    need(request.method==='POST','Methode nicht erlaubt.',405);
+    const input=await inputFor(env,request);
+    const id=String(input.clientId??'').trim(),secret=String(input.clientSecret??'').trim();
+    need(/^[0-9]+-[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/.test(id)&&secret.length>=10&&secret.length<=512,'Bitte Client-ID und Client-Secret eines Google-Webclients eingeben.');
+    const encrypted=await protect(env,JSON.stringify({id,secret}));
+    db.prepare("INSERT INTO settings(key,value) VALUES('mailboxGoogleClient',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(JSON.stringify(encrypted));
+    return authResponse({ok:true});
+  }
   if(url.pathname==='/auth/mailbox/start'){
     need(request.method==='POST','Methode nicht erlaubt.',405);const input=await inputFor(env,request);
     const email=String(input.email??'').trim().toLowerCase();
@@ -62,11 +75,11 @@ export async function mailboxOAuth(env,request,isOwner){
       const current=db.prepare('SELECT email,password FROM mailbox_accounts WHERE id=?').get(input.reconnectAccountId);
       need(usesMailboxOAuth(current),'Google-Postfach nicht gefunden.',404);reconnect=current.email;
     }
-    const client=await googleWebClient(env),state=randomBytes(32).toString('hex'),verifier=randomBytes(48).toString('base64url');
+    const pinned=await configuredMailboxClient(env),client=pinned??await googleWebClient(env),state=randomBytes(32).toString('hex'),verifier=randomBytes(48).toString('base64url');
     db.prepare('DELETE FROM mailbox_oauth_states WHERE expires<=?').run(Date.now());
-    db.prepare('INSERT INTO mailbox_oauth_states VALUES(?,?,?,?)').run(digest(state),session,await protect(env,JSON.stringify({verifier,email,reconnect,gmailHistory:!email&&!reconnect&&input.gmailHistory===true})),Date.now()+600000);
+    db.prepare('INSERT INTO mailbox_oauth_states VALUES(?,?,?,?)').run(digest(state),session,await protect(env,JSON.stringify({verifier,email,reconnect,client:pinned,gmailHistory:!email&&!reconnect&&input.gmailHistory===true})),Date.now()+600000);
     const destination=new URL('https://accounts.google.com/o/oauth2/v2/auth');
-    destination.search=new URLSearchParams({client_id:client.id,...(reconnect?{login_hint:reconnect}:{}),response_type:'code',redirect_uri:redirectUri,scope,access_type:'offline',prompt:'select_account consent',state,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256'}).toString();
+    destination.search=new URLSearchParams({client_id:client.id,response_type:'code',redirect_uri:redirectUri,scope,access_type:'offline',prompt:'select_account consent',state,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256'}).toString();
     return authResponse({authorizationUrl:destination.href});
   }
   need(request.method==='GET','Methode nicht erlaubt.',405);
@@ -76,13 +89,13 @@ export async function mailboxOAuth(env,request,isOwner){
   const code=url.searchParams.get('code');need(code&&!url.searchParams.has('error'),'Postfachfreigabe abgebrochen.',409);
   const stored=await unprotect(env,pending.verifier);
   const grant=stored.startsWith('{')?JSON.parse(stored):{verifier:stored,email:''};
-  const data=await exchange(env,{grant_type:'authorization_code',code,code_verifier:grant.verifier,redirect_uri:redirectUri});
+  const data=await exchange(env,{grant_type:'authorization_code',code,code_verifier:grant.verifier,redirect_uri:redirectUri},grant.client);
   need(data.refresh_token&&String(data.scope).split(' ').includes(scope),'Dauerhafte IMAP-/SMTP-Freigabe fehlt.',409);
   const profile=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/profile',{redirect:'error',signal:AbortSignal.timeout(15000),headers:{Authorization:'Bearer '+data.access_token}});
   const email=String((await profile.json().catch(()=>null))?.emailAddress||'').trim().toLowerCase();
   need(profile.ok&&email.length<=320&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),'Google-Postfachadresse konnte nicht bestätigt werden.',502);
   need(!(grant.email||grant.reconnect)||email===(grant.email||grant.reconnect),'Das ausgewählte Google-Konto stimmt nicht mit dem angeforderten Postfach überein.',409);
-  const credential=prefix+await protect(env,JSON.stringify({email,refresh:data.refresh_token}));
+  const credential=prefix+await protect(env,JSON.stringify({email,refresh:data.refresh_token,client:grant.client}));
   const existing=db.prepare(`SELECT a.id,h.account_id AS history_enabled FROM mailbox_accounts a
     LEFT JOIN mailbox_gmail_history h ON h.account_id=a.id WHERE a.email=?`).get(email);
   need(!grant.gmailHistory||!existing||existing.history_enabled,'Dieses Postfach ist bereits angebunden. Ein bestehender IMAP-Import wird nicht durch Gmail-API ersetzt.',409);

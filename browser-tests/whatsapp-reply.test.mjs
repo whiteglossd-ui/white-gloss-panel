@@ -90,11 +90,12 @@ test('a WhatsApp photo, reaction and PDF can be opened on a phone from Nachricht
 async function assertReplyLayout(page,viewport){
   await page.evaluate(async()=>{await document.fonts.ready;});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'WhatsApp view has no horizontal overflow');
-  if(viewport.width===320){
+  if(viewport.width<=390){
     const row=page.locator('#whatsapp-reply-form .chat-inputrow');
     const input=await row.locator('textarea').boundingBox(),send=await row.locator('.chat-send').boundingBox();
-    assert.ok(input.width>=(await row.boundingBox()).width-2&&send.y>=input.y+input.height-1);
-    assert.ok(await row.getByRole('button',{name:'Emoji auswählen'}).isVisible());
+    assert.ok(input.width>=48&&Math.abs(send.y+send.height/2-input.y-input.height/2)<4,'composer controls share one row');
+    assert.equal(await page.locator('[data-wa-reply-count]').isVisible(),false);
+    assert.ok(await page.locator('.wa-compose-toolbar').getByRole('button',{name:'Emoji auswählen'}).isVisible());
   }
   for(const selector of ['#whatsapp-reply-form textarea','[data-wa-reply-send]']){
     const element=page.locator(selector);
