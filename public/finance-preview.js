@@ -3,6 +3,7 @@ export function mountFinancePreview(root,{url,mime,name,thumbnail=false,signal})
   if(!root||!url)return;
   if(!mime.startsWith('image/')&&mime!=='application/pdf')return;
   const original=validateDocumentUrl(url),src=original.pathname+original.search;
+  if(thumbnail)root.dataset.financeGallery='';
   const show=event=>{
     if(event.target.closest('button,a')&&!thumbnail)return;
     event.preventDefault();event.stopPropagation();openReceiptPreview({url:src,mime,name,opener:root,sourceRoot:root});

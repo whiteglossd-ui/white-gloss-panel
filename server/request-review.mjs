@@ -105,7 +105,11 @@ export async function reviewNewInquiries(env){
   if(settings?.provider!=='gemini'||!settings.data_approved||!settings.verified_at)return 0;
   const rows=(await env.DB.prepare(`SELECT o.id FROM orders o LEFT JOIN request_reviews r ON r.order_id=o.id
     WHERE o.synthetic=0 AND o.status='Preise prüfen' AND json_extract(o.data,'$.trash.deletedAt') IS NULL
-    AND (r.version IS NULL OR r.version<>o.version) ORDER BY o.updated_at DESC,o.id LIMIT 4`).all()).results;
+    AND (r.version IS NULL OR r.version<>o.version OR EXISTS (
+      SELECT 1 FROM assets a LEFT JOIN order_media m ON m.asset_id=a.id AND m.order_id=o.id
+      WHERE a.order_id=o.id AND a.created_at>r.created_at AND a.mime IN ('image/jpeg','image/png','image/webp')
+        AND ((m.stage='inquiry' AND a.kind IN ('booking','photo','gallery')) OR (m.asset_id IS NULL AND a.kind IN ('booking','photo')))
+    )) ORDER BY o.updated_at DESC,o.id LIMIT 4`).all()).results;
   let completed=0;
   for(const {id} of rows){
     const order=await getOrder(env,id);

@@ -102,16 +102,15 @@ export function mountConversation(root,options){
       ${chatInputRow({attach:`<label class="chat-attach" title="Foto, Video oder PDF anhängen">${svg(chatIcons.attach)}<span class="sr-only">Foto, Video oder PDF anhängen</span><input class="sr-only" type="file" multiple accept="image/*,video/mp4,video/quicktime,application/pdf"></label>`,field:`<textarea rows="1" maxlength="4000" placeholder="Nachricht schreiben…" aria-label="Nachricht" enterkeyhint="send" autocomplete="off"></textarea>`,voice:options.role==='owner'&&!options.readonly?voiceButton:'',send:`<button type="submit" class="chat-send" aria-label="Senden">${svg(chatIcons.send)}</button>`})}
       <span data-chat-emoji></span>
     </form>
-    <div class="chat-lightbox" role="dialog" aria-modal="true" aria-label="Bildansicht" hidden><button type="button" class="chat-lightbox-close" aria-label="Bildansicht schließen">${svg(chatIcons.close)}</button><img alt=""></div>
   </div>`;
   const $=selector=>root.querySelector(selector);
-  const scroll=$('.chat-scroll'),list=$('.chat-list'),emptyState=$('.chat-empty'),form=$('.chat-composer'),textarea=$('textarea'),fileInput=$('input[type=file]'),pendingBox=$('.chat-pending'),errorBox=$('.chat-error'),banner=$('.chat-banner'),lightbox=$('.chat-lightbox');
+  const scroll=$('.chat-scroll'),list=$('.chat-list'),emptyState=$('.chat-empty'),form=$('.chat-composer'),textarea=$('textarea'),fileInput=$('input[type=file]'),pendingBox=$('.chat-pending'),errorBox=$('.chat-error'),banner=$('.chat-banner');
   const stopVoice=mountChatVoice($('[data-chat-voice]'),textarea,{synthetic:options.synthetic,report:value=>{errorBox.textContent=value;}});
   mountEmojiPicker($('[data-chat-emoji]'),textarea);
   if(options.header)$('.chat-head-slot').replaceWith(options.header);else $('.chat-head-slot').remove();
   emptyState.textContent=options.emptyText;
   const messages=new Map(),nodes=new Map(),outbox=[],listeners=new AbortController(),bound={signal:listeners.signal};
-  let opener=null,cursor=0,otherRead=0,alive=true,closed=false,controller=null,pending=[],preparing=0,queue=Promise.resolve(),fileQueue=Promise.resolve(),wakeLoop=null,lastData=null;
+  let cursor=0,otherRead=0,alive=true,closed=false,controller=null,pending=[],preparing=0,queue=Promise.resolve(),fileQueue=Promise.resolve(),wakeLoop=null,lastData=null;
   const hasPending=()=>Boolean(textarea.value.trim()||pending.length||preparing||outbox.length);
   const beforeUnload=event=>{if(!hasPending())return;event.preventDefault();event.returnValue='';};
   window.addEventListener('beforeunload',beforeUnload);
@@ -133,7 +132,7 @@ export function mountConversation(root,options){
       media.replaceWith(link);
     }
     if(file.mime.startsWith('image/')){
-      const button=el('button','chat-image');button.type='button';button.dataset.full=url;button.setAttribute('aria-label','Bild vergrößern: '+file.name);
+      const button=el('button','chat-image');button.type='button';button.dataset.full=url;button.dataset.mime=file.mime;button.dataset.name=file.name;button.setAttribute('aria-label','Bild vergrößern: '+file.name);
       const image=el('img');image.src=url;image.alt=file.name;image.loading='lazy';image.decoding='async';
       image.addEventListener('error',()=>unavailable(button),{once:true});
       image.addEventListener('load',()=>{if(stick())toBottom();},{once:true});button.append(image);return button;
@@ -301,17 +300,12 @@ export function mountConversation(root,options){
     if(remove){pending.splice(Number(remove.dataset.remove),1);renderPending();return;}
     if(retry){const local=outbox.find(entry=>entry.clientId===retry.dataset.retry);if(local?.state==='failed'){local.state='sending';showError('');render();enqueue(local);}return;}
     const discard=target.closest('[data-discard]');if(discard){const index=outbox.findIndex(entry=>entry.clientId===discard.dataset.discard);if(index>=0){outbox.splice(index,1);showError('');render();}return;}
-    if(image){opener=image;const big=lightbox.querySelector('img');big.src=image.dataset.full;big.alt=image.getAttribute('aria-label')??'';lightbox.hidden=false;lightbox.querySelector('button').focus();return;}
-    if(target.closest('.chat-lightbox'))closeLightbox();
+    if(image)openReceiptPreview({url:image.dataset.full,mime:image.dataset.mime,name:image.dataset.name,opener:image,sourceRoot:root});
   },bound);
-  function closeLightbox(){lightbox.hidden=true;lightbox.querySelector('img').removeAttribute('src');opener?.focus?.();opener=null;}
-  // While the image is open, focus stays on its close button (the only control of the dialog).
-  const escape=event=>{if(lightbox.hidden)return;if(event.key==='Escape')closeLightbox();if(event.key==='Tab'){event.preventDefault();lightbox.querySelector('button').focus();}};
-  document.addEventListener('keydown',escape);
 
   loop();
   return {
-    destroy(){stopVoice();alive=false;controller?.abort();listeners.abort();wakeLoop?.();document.removeEventListener('visibilitychange',visibility);document.removeEventListener('keydown',escape);window.removeEventListener('beforeunload',beforeUnload);},
+    destroy(){stopVoice();alive=false;controller?.abort();listeners.abort();wakeLoop?.();document.removeEventListener('visibilitychange',visibility);window.removeEventListener('beforeunload',beforeUnload);},
     focus(){textarea.focus();},
     hasPending,
     hasSending(){return outbox.some(entry=>entry.state==='sending');},

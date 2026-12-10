@@ -103,7 +103,9 @@ export function openReceiptPreview({url,mime,name='Dokument',opener=document.act
   const button=document.createElement('button');button.type='button';button.textContent=title;
   button.addEventListener('click',run);controls.prepend(button);return button;
  };
- const peers=gallery??(opener?.matches?.('[data-file-preview]')?[...(opener.closest('.photos,.photo-gallery,section')??opener.parentElement).querySelectorAll('[data-file-preview]')]:[]);
+ const selector=['[data-full],.chat-pdf','[data-wa-preview]','[data-mail-receipt-open]','[data-finance-gallery]','[data-file-preview]'].find(value=>opener?.matches?.(value));
+ const group=sourceRoot!==opener?sourceRoot:opener?.closest?.('.photos,.photo-gallery,#finance-workspace,section');
+ const peers=gallery??(selector&&group?[...group.querySelectorAll(selector)]:[]);
  const position=peers.indexOf(opener);
  if(position>=0&&peers.length>1){
   for(const [label,index] of [['Nächste Datei',position+1],['Vorherige Datei',position-1]]){

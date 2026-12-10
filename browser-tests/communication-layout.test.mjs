@@ -13,7 +13,7 @@ for(const viewport of [{width:390,height:844},{width:768,height:1024},{width:144
     assert.equal(await tabs.getByRole('button').count(),4);
     for(const id of ['all','customers','finance','action']){
       const tab=tabs.locator('[data-mail-smart="'+id+'"]');
-      if(await tab.count()){await tab.click();await page.waitForFunction(id=>document.querySelector('[data-mail-smart="'+id+'"]')?.getAttribute('aria-pressed')==='true',id);}
+      await tab.click();await page.waitForFunction(id=>document.querySelector('[data-mail-smart="'+id+'"]')?.getAttribute('aria-pressed')==='true',id);
     }
     for(const order of ['oldest','unread','newest'])await page.locator('[data-mail-sort]').selectOption(order);
     const acct=page.locator('.cc-head [data-mail-account]');
