@@ -17,5 +17,5 @@ export async function offerPresentation(env,order){
   const config=await env.DB.prepare('SELECT value FROM settings WHERE key=?').bind(key).first();
   const options=JSON.parse(config?.value??'{}').options??[];
   const tax=await env.DB.prepare('SELECT vat_regime FROM accounting_profile WHERE id=1').first();
-  return {business:await customerBrand(env),options:options.filter(o=>(!o.service||o.service===order.source.packageId)&&!order.offer?.lines?.some(l=>l.id==='option-'+o.id)),vatBasisPoints:order.offer?.vatBasisPoints??(tax?.vat_regime==='REGULAR'?1900:0)};
+  return {business:await customerBrand(env),options:options.filter(o=>(!o.service||o.service===(order.source.bookingServiceId??order.source.packageId))&&!order.offer?.lines?.some(l=>l.id==='option-'+o.id)),vatBasisPoints:order.offer?.vatBasisPoints??(tax?.vat_regime==='REGULAR'?1900:0)};
 }

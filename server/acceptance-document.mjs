@@ -21,16 +21,17 @@ export async function acceptanceDocument(env,order){
   try{
     const {PDFDocument,rgb,fontkit,setCharacterSpacing}=await import(libraryURL.href),doc=await PDFDocument.create();doc.registerFontkit(fontkit);
     fontBytes??=await readFile(new URL('../dist/pdf/NotoSans.ttf',import.meta.url));const font=await doc.embedFont(fontBytes,{subset:true});
-    doc.setTitle('Auftragsbestätigung · '+order.wg);doc.setAuthor(COMPANY.name+' · '+COMPANY.owner);doc.setSubject('Auftragsbestätigung mit Widerrufsbelehrung');doc.setCreationDate(new Date(a.at));doc.setModificationDate(new Date(a.at));
-    const pdf=pdfLayout({doc,font,rgb,ops:{setCharacterSpacing},documentName:'Auftragsbestätigung',reference:order.wg,company:COMPANY,synthetic:order.synthetic,testNotice:'TEST · Keine echte Auftragsbestätigung',logo:await embedLogo(doc)});
+    const company=a.snapshot?.business??COMPANY;
+    doc.setTitle('Auftragsbestätigung · '+order.wg);doc.setAuthor(company.name+' · '+company.owner);doc.setSubject('Auftragsbestätigung mit Widerrufsbelehrung');doc.setCreationDate(new Date(a.at));doc.setModificationDate(new Date(a.at));
+    const pdf=pdfLayout({doc,font,rgb,ops:{setCharacterSpacing},documentName:'Auftragsbestätigung',reference:order.wg,company:company,synthetic:order.synthetic,testNotice:'TEST · Keine echte Auftragsbestätigung',wordmark:company.name,slogan:false,logo:company.name===COMPANY.name?await embedLogo(doc):null});
     const {paragraph,heading,field}=pdf,{muted:grey,red}=pdf.colors;
-    pdf.newPage();pdf.title('Auftragsbestätigung'+(offer.replaces||a.replaces?' · Ersatz':''),['Auftrag '+order.wg+' · '+COMPANY.name+' · '+COMPANY.owner,COMPANY.street+' · '+COMPANY.city+' · '+COMPANY.phone+' · '+COMPANY.email]);
+    pdf.newPage();pdf.title('Auftragsbestätigung'+(offer.replaces||a.replaces?' · Ersatz':''),['Auftrag '+order.wg+' · '+company.name+' · '+company.owner,company.street+' · '+company.city+' · '+company.phone+' · '+company.email]);
     if(a.replaces)pdf.callout('Diese Annahme ersetzt ausdrücklich das'+(a.replaces.signedAt?' am '+berlin(a.replaces.signedAt):' zuvor')+' unterschriebene Angebot.',red);
-    heading('Kunde und Fahrzeug');
-    for(const [label,value] of [['Kunde',[source.name,source.company].filter(Boolean).join(' · ')],['Anschrift',[source.address,source.city].filter(Boolean).join(', ')],['Kontakt',[source.phone,source.email].filter(Boolean).join(' · ')],['Fahrzeug',[source.vehicle,source.plate].filter(Boolean).join(' · ')],['Auftrag',order.wg]])field(label,value);
+    const object=company.terms?.object??'Fahrzeug';heading('Kunde und '+object);
+    for(const [label,value] of [['Kunde',[source.name,source.company].filter(Boolean).join(' · ')],['Anschrift',[source.address,source.city].filter(Boolean).join(', ')],['Kontakt',[source.phone,source.email].filter(Boolean).join(' · ')],[object,[source.vehicle,source.plate].filter(Boolean).join(' · ')],['Auftrag',order.wg]])field(label,value);
     heading('Vereinbarte Leistungen');
     pdf.tableHead('Leistung','Betrag');
-    const lines=offer.lines??[{title:offer.services||'Fahrzeugaufbereitung',amountCents:offer.totalCents}];for(const line of lines)pdf.amountRow(line.title||'Leistung',euro(line.amountCents),line.description);
+    const lines=offer.lines??[{title:offer.services||'Vereinbarte Leistung',amountCents:offer.totalCents}];for(const line of lines)pdf.amountRow(line.title||'Leistung',euro(line.amountCents),line.description);
     if(offer.discountCents)pdf.amountRow('Rabatt',euro(-offer.discountCents));pdf.totalRow('Gesamtfestpreis inklusive Umsatzsteuer',euro(offer.totalCents));paragraph(a.snapshot?.priceNote??priceNote,9,grey);
     const appointment=a.snapshot?.appointment;
     if(appointment){heading('Gemeinsam vereinbarter Termin');field('Beginn',berlin(appointment.start));field('Voraussichtlich fertig',berlin(appointment.end));field('Übergabe',appointment.delivery);if(appointment.location)field('Ort',appointment.location);paragraph(a.signature?'Angebot und dieser Termin wurden gemeinsam mit einer Kundenunterschrift bestätigt.':'Angebot und dieser Termin wurden gemeinsam vom Betreiber freigegeben.',9,grey);}

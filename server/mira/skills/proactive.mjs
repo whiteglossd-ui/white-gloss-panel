@@ -8,6 +8,7 @@ import {bookingCatalog} from '../../public-booking.mjs';
 import {communicationPreferences} from '../../communication-preferences.mjs';
 import {assistantCredentials,completeAssistant} from '../../assistant.mjs';
 import {suggestConversationReply} from '../../compose-ai.mjs';
+import {MAIL_SMART_SQL,MAIL_CATEGORY_ELIGIBLE} from '../../mail-categories.mjs';
 import {permitsMailSort} from '../../mailbox-policy.mjs';
 import {sendMail} from '../../mailbox.mjs';
 import {issuePortalLink} from '../../portal-access.mjs';
@@ -64,11 +65,14 @@ export async function collectProposals(env,now=Date.now(),scope=false){
     if(cfg.autoDraft&&o.status==='Preise prüfen'&&Date.parse(o.createdAt)>=prefs.draftSince)sources.push({kind:'lead',id:o.id,recipient:o.source.email,order:o.id,text:[o.source.requestedServices?.join(', '),o.source.note,o.source.package].filter(Boolean).join(' · '),fields:{name:o.source.name,object:o.source.vehicle,desiredDate:o.source.desiredDate}});
   }
   if(cfg.autoDraft){
-    const skill=communications.find(s=>s.name==='get_unread_action_inbox');
-    for(const {id} of (await skill.execute(env,{},scope)).messages){
-      const mail=await env.DB.prepare("SELECT from_address,from_name,subject,text_body,received_at FROM mail_messages m WHERE id=? AND "+permitsMailSort).bind(id).first();
-      if(mail&&Date.parse(mail.received_at)>=prefs.draftSince&&await env.DB.prepare("SELECT 1 FROM orders WHERE synthetic=? AND lower(trim(json_extract(data,'$.source.email')))=lower(?) AND json_extract(data,'$.trash.deletedAt') IS NULL AND COALESCE(json_extract(data,'$.recordsRestriction.status'),'') NOT IN ('blocked','anonymized') LIMIT 1").bind(Number(scope),mail.from_address).first())sources.push({kind:'email',id,recipient:mail.from_address,text:mail.subject+'\n'+mail.text_body,fields:{name:mail.from_name}});
-    }
+    const mailRows=await env.DB.prepare(`SELECT m.id,m.from_address,m.from_name,m.subject,m.text_body FROM mail_messages m
+      LEFT JOIN mail_message_state s ON s.message_id=m.id
+      WHERE m.synthetic=? AND m.received_at>=? AND ${permitsMailSort} AND ${MAIL_CATEGORY_ELIGIBLE} AND (${MAIL_SMART_SQL})='action'
+        AND NOT EXISTS(SELECT 1 FROM mira_proposals p WHERE p.source=m.id AND p.synthetic=m.synthetic)
+        AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.synthetic=m.synthetic AND lower(trim(json_extract(o.data,'$.source.email')))=lower(m.from_address)
+          AND json_extract(o.data,'$.recordsRestriction.status') IN ('blocked','anonymized'))
+      ORDER BY m.received_at LIMIT 8`).bind(Number(scope),new Date(prefs.draftSince).toISOString()).all();
+    for(const mail of mailRows.results)sources.push({kind:'email',id:mail.id,recipient:mail.from_address,text:mail.subject+'\n'+mail.text_body,fields:{name:mail.from_name}});
     const audio=(await env.DB.prepare("SELECT m.id,m.conversation_key,m.sender_phone,m.profile_name,t.transcript FROM mira_audio_transcripts t JOIN whatsapp_messages m ON m.id=t.message_id WHERE m.synthetic=? AND t.state='done' AND t.updated_at>=? AND NOT EXISTS(SELECT 1 FROM mira_proposals p WHERE p.source=m.id) ORDER BY t.updated_at LIMIT 8").bind(Number(scope),new Date(prefs.draftSince).toISOString()).all()).results;
     for(const a of audio)sources.push({kind:'whatsapp',id:a.id,thread:a.conversation_key,recipient:a.sender_phone,text:a.transcript,fields:{name:a.profile_name}});
     let generated=0;
@@ -82,7 +86,7 @@ export async function collectProposals(env,now=Date.now(),scope=false){
         const date=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin'}).format(new Date(now+d*day));
         const available=await sales.find(s=>s.name==='suggest_free_slots').execute(env,{day:date,duration:60},scope);slots.push(...available.slots.slice(0,2-slots.length));
       }
-      const reply=await suggestConversationReply(env,{channel:source.kind==='whatsapp'?'whatsapp':'email',style:'friendly',messages:[{from:'customer',text:source.text}],context:[fields,...slots]},scope);
+      const reply=await suggestConversationReply(env,{channel:source.kind==='whatsapp'?'whatsapp':'email',style:{freundlich:'friendly',knapp:'short',sachlich:'professional'}[prefs.tone],draft:'Anrede: '+prefs.salutation,messages:[{from:'customer',text:source.text}],context:[fields,...slots]},scope);
       await add(env,scope,{identity,kind:source.kind,source:source.id,thread:source.thread??source.id,order:source.order,recipient:source.recipient,title:'Antwortvorschlag · '+(fields.name||source.recipient),body:[reply.text,source.kind==='whatsapp'?'':signature].filter(Boolean).join('\n\n'),details:[...Object.values(fields).filter(Boolean),...slots.map(s=>berlin(s)+' Uhr')]},now);
     }
   }
@@ -131,11 +135,17 @@ export const proactiveSkills=[
   comm('auto_draft_queue','read',{},async(env,_p,scope)=>({items:await listProposals(env,scope,{kinds:['lead','email','whatsapp']})})),
   comm('retention_follow_up','read',{},async(env,_p,scope)=>({items:await listProposals(env,scope,{kinds:['retention']})})),
   comm('appointment_and_review_automation','read',{},async(env,_p,scope)=>({items:await listProposals(env,scope,{kinds:['reminder','review']})})),
+  ops('act_and_report','read',{},async(env,_input,scope)=>{
+    const {miraAuditList}=await import('../../ai/audit-log.mjs');
+    const {actions}=await miraAuditList(env,scope);
+    return {items:actions.map(action=>({title:action.summary||action.skill||action.tool,detail:action.undoneAt?'Rückgängig gemacht':action.reversible?'Rückgängig verfügbar':'Protokolliert',actionId:action.id}))};
+  }),
   ops('analyze_intake_media','write',{orderId:id,assetId:id},async(env,p,scope)=>{
     const o=await orderContext(env,p.orderId,scope);
     const asset=await env.DB.prepare("SELECT id,mime,hash FROM assets WHERE order_id=? AND id=? AND kind IN ('photo','booking','gallery')").bind(o.id,p.assetId).first();
     need(asset&&['image/png','image/jpeg','image/webp'].includes(asset.mime),'Kein Auftragsfoto gefunden.',404);
-    const catalog=await bookingCatalog(env),items=catalog.services.map(s=>({id:s.id,name:s.name,options:s.addons}));
+    const catalog=await bookingCatalog(env),options=(await configOf(env,scope)).options;
+    const items=[...catalog.services.map(s=>({id:s.id,name:s.name})),...options.filter(item=>!item.service||item.service===(o.source.bookingServiceId??o.source.packageId)).map(item=>({id:'option:'+item.id,name:item.title}))];
     const {row,config}=await assistantCredentials(env,'vision');need(row.data_approved&&row.verified_at&&(!scope||env.ASSISTANT_ADAPTERS?.analyze),'Bildanalyse nicht freigegeben.',409);
     const key=createHash('sha256').update(JSON.stringify(['intake',scope,asset.hash,items,config.model,row.updated_at])).digest('hex');
     const cached=await env.DB.prepare('SELECT result FROM mira_vision_cache WHERE key=? AND result!=?').bind(key,'').first();

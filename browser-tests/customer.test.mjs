@@ -113,9 +113,9 @@ for(const viewport of [{width:390,height:844},{width:1440,height:900}])test('Por
   await page.getByRole('button',{name:'5 Sterne'}).click();assert.equal(await page.getByRole('link',{name:'Auf Google bewerten'}).getAttribute('href'),'https://google.example.invalid/review');
   await page.getByRole('button',{name:'2 Sterne'}).click();assert.equal(await page.getByRole('link',{name:'Auf Google bewerten'}).count(),0);
   await page.getByLabel('Was können wir verbessern?').fill('Bitte um Rückruf');await page.getByRole('button',{name:'Privates Feedback senden'}).click();await page.getByText('Vielen Dank. Ihre Rückmeldung liegt dem Betrieb vor.').waitFor();
-  await tabs.nth(1).click();const slider=page.getByRole('slider',{name:'Anteil des Vorher-Fotos'});await slider.fill('75');
+  await tabs.nth(1).click();const slider=page.getByRole('slider',{name:'Anteil des Vorher-Fotos'});await slider.focus();await slider.press('End');await slider.press('ArrowLeft');
   const bounds=await slider.evaluate(e=>{const r=e.getBoundingClientRect(),card=e.closest('section').getBoundingClientRect();return r.left>=card.left&&r.right<=card.right+1;});assert.ok(bounds);
-  assert.match(await page.locator('[data-before]').evaluate(e=>e.style.clipPath),/25%/);
+  assert.match(await page.locator('[data-before]').evaluate(e=>e.style.clipPath),/1%/);
   await tabs.first().click();await page.getByRole('link',{name:'Nächsten Termin anfragen'}).click();await page.waitForFunction(()=>document.querySelector('#name')?.value==='Erika Muster');
   assert.equal(await page.locator('#object').inputValue(),o.source.vehicle);
 });

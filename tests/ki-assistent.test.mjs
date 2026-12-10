@@ -836,7 +836,7 @@ test('Mira-Skills prüfen Rollen, Bereiche, vier Runden und sitzungsgebundene Fr
   const invoke=steps=>f.call(base+'/skills/run'+scope,{steps});
   const catalog=await (await f.call(base+'/skills'+scope)).json();
   assert.equal(new Set(catalog.skills.map(s=>s.skillGroup)).size,5);
-  assert.equal(catalog.skills.length,30);
+  assert.equal(catalog.skills.length,31);
   assert.ok(catalog.skills.every(s=>s.parameters.additionalProperties===false));
   const reads=['get_service_catalog','get_unread_action_inbox','list_stalled_orders','search_cloud_documents'].map((name,i)=>({name,input:[{},{},{days:7},{query:'nicht vorhanden'}][i]}));
   const result=await invoke(reads);assert.equal(result.status,200);assert.equal((await result.json()).results.length,4);
@@ -968,4 +968,6 @@ test('Fotoanalyse bindet Katalog, Auftragsfoto und Freigabe und nutzt den Bildca
   assert.equal((await run()).status,200);assert.equal(f.requests.length,1);
   assert.equal((await f.call('/api/ki-assistent/confirm?test=true',{id:approval.id,confirmed:true})).status,200);
   assert.match((await getOrder(f.env,o.id)).workshop.intake.notes,/Oberflächliche Spur/);
+  const report=await f.call('/api/ki-assistent/skills/run?test=true',{steps:[{name:'act_and_report',input:{}}]});
+  assert.ok((await report.json()).results[0].value.items.some(row=>row.detail==='Rückgängig verfügbar'));
 });

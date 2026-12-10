@@ -25,7 +25,7 @@ export const communications=[
     const row=await env.DB.prepare(sql).bind(p.messageId,Number(scope)).first();
     need(row,'Nachricht nicht verfügbar.',404);
     const texts=p.channel==='email'?(await threadMessages(env,row,Number(scope))).filter(m=>m.direction==='INBOUND').map(m=>m.text_body):
-      (await env.DB.prepare("SELECT body FROM whatsapp_messages WHERE synthetic=? AND conversation_key=? AND inbox_incoming=1 AND sent_at<=? AND message_type!='reaction' ORDER BY sent_at DESC LIMIT 10").bind(Number(scope),row.conversation_key,row.sent_at).all()).results.map(m=>m.body);
+      (await env.DB.prepare("SELECT COALESCE(NULLIF(m.body,''),t.transcript) body FROM whatsapp_messages m LEFT JOIN mira_audio_transcripts t ON t.message_id=m.id AND t.state='done' WHERE m.synthetic=? AND m.conversation_key=? AND m.inbox_incoming=1 AND m.sent_at<=? AND message_type!='reaction' ORDER BY sent_at DESC LIMIT 10").bind(Number(scope),row.conversation_key,row.sent_at).all()).results.map(m=>m.body);
     const original=[...new Set([row.body,...texts])].filter(Boolean).join('\n').slice(0,8000);
     const fields={address:'Adresse|Anschrift',object:'Objekt|Fahrzeug',desiredDate:'Wunschtermin|Termin',services:'Leistung(?:en)?|Service'};
     const extracted=Object.fromEntries(Object.entries(fields).map(([key,label])=>[key,new RegExp('(?:^|\\n)(?:'+label+')\\s*:\\s*([^\\n]{1,250})','iu').exec(original)?.[1]?.trim()??null]));

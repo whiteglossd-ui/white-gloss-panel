@@ -155,6 +155,9 @@ test('Mira calendar proposal reserves a slot only after clicking the displayed a
   await confirm.click();
   await dialog.getByText('Termin im Panel gespeichert. Es wurde keine Nachricht versendet.',{exact:true}).waitFor();
   assert.equal((await env.DB.prepare('SELECT start FROM appointments WHERE order_id=?').bind(order.id).first()).start,'2090-10-17T09:00:00.000Z');
+  await dialog.getByRole('button',{name:'Rückgängig',exact:true}).click();
+  await dialog.getByText('Aktion rückgängig gemacht.').waitFor();
+  assert.equal(await env.DB.prepare('SELECT * FROM appointments WHERE order_id=?').bind(order.id).first(),null);
   assert.deepEqual(errors,[]);
 });
 
