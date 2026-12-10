@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import {PanelDatabase} from '../server/storage.mjs';
+import {accountingSchema} from '../server/accounting.mjs';
 import {createApplication} from '../server/application.mjs';
 import {digest} from '../server/auth.mjs';
 
@@ -14,6 +15,24 @@ async function fixture(t){
   const call=(path,role,body,mime='application/json')=>app.fetch(new Request(origin+path,{method:body===undefined?'GET':'POST',headers:{origin,cookie:cookies[role],...(body===undefined?{}:{'Content-Type':mime})},body:body===undefined?undefined:mime==='application/json'?JSON.stringify(body):body}));
   return {env,call,files};
 }
+
+test('Hostinger upgrade preserves the legacy profile, the rollback seed and an existing VAT period',async t=>{
+  const DB=new PanelDatabase(':memory:');t.after(()=>DB.close());
+  DB.sql.exec(`CREATE TABLE accounting_profile(id INTEGER PRIMARY KEY,legal_form TEXT,profit_method TEXT,vat_regime TEXT,
+    vat_timing TEXT,vat_timing_evidence TEXT,reserve_mode TEXT,reserve_target_account_id TEXT,reserve_policy TEXT,
+    datev_target TEXT,owner_name TEXT,vat_id TEXT)`);
+  const seed="INSERT OR IGNORE INTO accounting_profile VALUES(1,'GBR','EUR','REGULAR','IST','','OFF',NULL,'','DATEV','Beispielfirma','')";
+  DB.sql.exec(seed);
+  await accountingSchema({DB});DB.sql.exec(seed);
+  assert.equal(DB.sql.prepare('SELECT owner_name FROM accounting_profile').get().owner_name,'Beispielfirma');
+  assert.equal(DB.sql.prepare('SELECT period FROM accounting_vat_period').get().period,'MONTHLY');
+  // Also cover an installation that already stored the period inline.
+  DB.sql.exec("DELETE FROM accounting_vat_period; ALTER TABLE accounting_profile ADD COLUMN vat_period TEXT DEFAULT 'QUARTERLY'");
+  await accountingSchema({DB});
+  assert.equal(DB.sql.prepare('SELECT period FROM accounting_vat_period').get().period,'QUARTERLY');
+  DB.sql.exec("UPDATE accounting_vat_period SET period='ANNUAL'");await accountingSchema({DB});
+  assert.equal(DB.sql.prepare('SELECT period FROM accounting_vat_period').get().period,'ANNUAL');
+});
 
 test('accounting profile is declared, while official Ist evidence and tax reserve stay pending/off',async t=>{
   const f=await fixture(t),result=await f.call('/api/accounting','owner'),data=await result.json();
