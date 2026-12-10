@@ -273,7 +273,7 @@ test('connection overview recognizes a refresh-only calendar and uses the newer 
   const calendar=list=>list.find(row=>row.label==='Kalender').state;
   assert.equal(calendar(await rows()),'unchecked');
   assert.equal(calendar(await rows({})),'error');
-  assert.deepEqual(checks,['https://oauth2.googleapis.com/token','https://www.googleapis.com/calendar/v3/calendars/primary']);
+  assert.deepEqual(checks,['https://oauth2.googleapis.com/token','https://www.googleapis.com/calendar/v3/calendars/primary?fields=id%2CtimeZone']);
   assert.equal(calendar(await rows()),'error');
   await setting(f.env,'calendarVerified',true);
   await setting(f.env,'calendarCheckedAt',new Date().toISOString());

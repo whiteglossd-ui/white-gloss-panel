@@ -1,5 +1,6 @@
 import {settings,unprotect} from '../src/worker.mjs';
 import {checkMailDelivery,MailDeliveryError} from './mail-delivery-status.mjs';
+import {qontoWriteStatus} from './qonto.mjs';
 import {visible} from './mcp-visibility.mjs';
 
 const stamp=value=>typeof value==='string'&&value.length<=40&&/^\d{4}-\d{2}-\d{2}T/.test(value)&&Number.isFinite(Date.parse(value))?new Date(value).toISOString():null;
@@ -20,6 +21,22 @@ function senderDomain(value){
  return match&&match[2].includes('.')?match[2].toLowerCase():null;
 }
 
+// Only fixed categories leave the server. Provider errors can contain identifiers.
+function issueCodes(message){
+ /** @type {Array<[RegExp,string]>} */
+ const categories=[
+  [/invalid_grant|Freigabe abgelaufen oder widerrufen/iu,'google_reconnect'],
+  [/OAuth-Webclient abgelehnt/iu,'google_client'],
+  [/Google hat keinen verwendbaren Kalenderzugang/iu,'google_token'],
+  [/Google-Leserechte|erneute Autorisierung/iu,'google_permissions'],
+  [/Google|Kalender/iu,'calendar'],[/Qonto|Bankabgleich/iu,'qonto'],
+  [/WhatsApp/iu,'whatsapp'],[/Postfach|E-Mail-Zustellprüfung/iu,'mailbox'],
+  [/Beleg|Lieferantenentw/iu,'receipts'],[/Versand|Kunden-E-Mail/iu,'delivery'],
+  [/Rechnungsabgleich|Buchung/iu,'accounting'],[/Cloud-Suchindex/iu,'cloud']
+ ];
+ return [...new Set(String(message??'').split(' · ').filter(Boolean).map(part=>categories.find(([pattern])=>pattern.test(part))?.[1]??'other'))];
+}
+
 export async function readConnections(env){
  const saved=await settings(env);
  const [hub,resend]=await Promise.all([credential(env,saved.hubKey),credential(env,saved.resendKey)]);
@@ -34,12 +51,13 @@ export async function readConnections(env){
  const [calendarRefresh,whatsappAccess]=await Promise.all([credential(env,saved.calendarRefreshToken),credential(env,whatsapp?.access_token)]);
  return {
   source:'stored-panel-configuration',mode:'read-only',retrievedAt:new Date().toISOString(),providerReadPerformed:false,
+  qonto:{storedVerified:saved.qontoVerified===true,writeObservations:saved.qontoVerified?(await qontoWriteStatus(env).catch(()=>[])).map(({scope,state,at})=>({scope,state,at})):[]},
   website:{credential:hub,storedVerified:saved.hubVerified===true,checkedAt:stamp(saved.websiteCheckedAt),numberAudit:saved.numberAudit===true},
   email:{provider:'resend',credential:resend,senderConfigured:Boolean(domain),senderDomain:domain,storedVerified:saved.emailVerified===true,checkedAt:stamp(saved.emailCheckedAt),sendApproved:saved.sendApproved===true,firstReceiptConfigured:mailReady,configurationOnly:true},
   customerAccount:{enabled:env.CUSTOMER_ACCESS_APPROVED==='true',passwordLogin:true,setupEmailConfigured:mailReady},
-  calendar:{oauthConnected:saved.calendarOAuth===true,storedVerified:saved.calendarVerified===true,additionalReadApproved:saved.calendarReadApproved===true,refreshCredential:calendarRefresh,additionalSources:calendarCounts?.total??0,enabledSources:calendarCounts?.enabled??0,lastAdditionalSyncAt:stamp(calendarCounts?.last_success_at),configurationOnly:true},
+  calendar:{oauthConnected:saved.calendarOAuth===true,storedVerified:saved.calendarVerified===true,additionalReadApproved:saved.calendarReadApproved===true,refreshCredential:calendarRefresh,workCalendarSelected:Boolean(saved.calendarId),sourceIssues:tables.has('calendar_sources')?[...new Set((await env.DB.prepare('SELECT DISTINCT last_error FROM calendar_sources WHERE enabled=1 AND last_error IS NOT NULL').all()).results.flatMap(row=>issueCodes(row.last_error)))]:[],additionalSources:calendarCounts?.total??0,enabledSources:calendarCounts?.enabled??0,lastAdditionalSyncAt:stamp(calendarCounts?.last_success_at),configurationOnly:true},
   whatsapp:{credential:whatsappAccess,phoneConfigured:Boolean(whatsapp?.phone_number_id),appSecretConfigured:Boolean(whatsapp?.app_secret),webhookTokenConfigured:Boolean(whatsapp?.verify_token),storedVerifiedAt:stamp(whatsapp?.verified_at),lastInboundAt:stamp(whatsapp?.last_received_at),lastCheckFailed:Boolean(whatsapp?.last_error),reviewMode:env.WHATSAPP_REVIEW_MODE==='true',automaticReceiptSources:importSources,configurationOnly:true},
-  background:{standalone:env.STANDALONE_AUTH==='true',lastAttemptAt:stamp(saved.lastScheduledAttempt),lastSuccessAt:stamp(saved.lastScheduledAt),lastAttemptFailed:Boolean(saved.lastScheduledError),lastBusinessRunAt:stamp(saved.lastBackgroundAt),lastBusinessRunFailed:Boolean(saved.lastBackgroundError),scheduledBusinessMailApproved:saved.backgroundApproved===true,firstReceiptRequiresBackgroundApproval:false},
+  background:{standalone:env.STANDALONE_AUTH==='true',lastAttemptAt:stamp(saved.lastScheduledAttempt),lastSuccessAt:stamp(saved.lastScheduledAt),lastAttemptFailed:Boolean(saved.lastScheduledError),issues:issueCodes(saved.lastScheduledError),lastBusinessRunAt:stamp(saved.lastBackgroundAt),lastBusinessRunFailed:Boolean(saved.lastBackgroundError),scheduledBusinessMailApproved:saved.backgroundApproved===true,firstReceiptRequiresBackgroundApproval:false},
   mailboxes,mailboxCoverage:{available:mailboxAvailable,limit:50,hasMore:accounts.length>50},
   detail:'Gespeicherte Konfiguration und frühere Prüfzeitpunkte. Es wurde kein Anbieter neu geprüft, keine Nachricht versendet und keine Einstellung geändert.'
  };

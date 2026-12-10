@@ -21,7 +21,7 @@ import {passwordLogin,savePassword,passwordPage} from './password-auth.mjs';
 import {customerAuthSchema,customerAuth,customerAuthPage,deliverCustomerCodes} from './customer-auth.mjs';
 import {listDocuments} from './document-library.mjs';
 import {readCustomerRecord} from './customer-record.mjs';
-import {calendarOAuthSchema,calendarAuthorize,calendarCallback,calendarAccessToken} from './calendar-oauth.mjs';
+import {calendarOAuthSchema,calendarAuthorize,calendarCallback,verifySelectedCalendar} from './calendar-oauth.mjs';
 import {calendarSourcesSchema,handleCalendarSources,calendarSourcesBackground} from './calendar-sources.mjs';
 import {createStorage} from './storage.mjs';
 import {trackPanelRevisions} from './panel-revisions.mjs';
@@ -225,9 +225,6 @@ export async function createApplication(env){
       if(url.pathname===PORTAL_PATH&&request.method==='GET')return env.ASSETS.fetch(request);
       if(isOwner&&url.pathname==='/api/invoice/pdf'&&request.method==='GET')return await providerOperations.invoiceDownload(env,await (await import('../src/worker.mjs')).getOrder(env,url.searchParams.get('id')));
       if(isOwner&&url.pathname==='/api/protocol/pdf'&&request.method==='GET')return await providerOperations.protocolDownload(env,url.searchParams.get('id'),url.searchParams.get('kind'));
-      if(isOwner&&url.pathname==='/api/check'&&request.method==='POST'){
-        const input=await request.clone().json().catch(()=>({}));if(input.kind==='calendar'&&(await settings(env)).calendarOAuth)await calendarAccessToken(env);
-      }
       const headers=new Headers(request.headers);headers.delete('oai-authenticated-user-email');headers.set('oai-authenticated-user-email',identity);
       const trusted=new Request(request,{headers});
       return worker.fetch(trusted,env);
@@ -289,6 +286,14 @@ export async function maintenance(env,now=Date.now()){
     try{await sendMonthEndReminder(env,new Date(now));}catch(error){errors.push('Monatsprüfung: '+error.message);}
     try{await sendFridayReceiptReminder(env,new Date(now));}catch(error){errors.push('Freitagsmappe: '+error.message);}
     try{const imports=await runMiraJob(env,'whatsapp');if(imports.failed)errors.push('WhatsApp-Belege: '+imports.failed+' Importe fehlgeschlagen. Bitte im WhatsApp-Eingang prüfen.');}catch{errors.push('WhatsApp-Belegimporte konnten nicht geprüft werden.');}
+    const calendar=await settings(env);
+    if(calendar.calendarOAuth&&calendar.calendarReadApproved&&calendar.calendarId&&!calendar.calendarVerified){
+      try{
+        await verifySelectedCalendar(env,calendar);
+        await setting(env,'calendarCheckedAt',new Date().toISOString());
+        await setting(env,'calendarError',null);
+      }catch(error){errors.push('Arbeitskalender: '+(error instanceof AppError?error.message:'Google nicht erreichbar.'));}
+    }
     try{errors.push(...(await calendarSourcesBackground(env,new Date(now))).errors);}catch{errors.push('Zusätzliche Kalender konnten nicht abgeglichen werden.');}
     try{errors.push(...await chatBackground(env,now));}catch(error){errors.push('Kundenchat: '+error.message);}
     try{await retainRecentWhatsAppAttachments(env);}catch{errors.push('WhatsApp-Anhänge konnten nicht gesichert werden.');}

@@ -37,7 +37,7 @@ test('stored connection diagnostics reveal readiness and unknown timestamps with
  for(const [key,value] of Object.entries({sender:'White Gloss <info@example.invalid>',emailVerified:true,emailCheckedAt:'2026-11-16T00:00:00Z',sendApproved:true,backgroundApproved:false,lastScheduledError:'PRIVATE Bearer othersecret',qontoKey:'PRIVATE financial secret'}))await setting(env,key,value);
  const before=businessSnapshot(env),result=await readConnections(env);
  assert.equal(result.email.firstReceiptConfigured,true);assert.equal(result.customerAccount.setupEmailConfigured,true);assert.equal(result.background.scheduledBusinessMailApproved,false);assert.equal(result.background.firstReceiptRequiresBackgroundApproval,false);
- assert.equal(result.email.checkedAt,'2026-11-16T00:00:00.000Z');assert.equal(result.website.checkedAt,null);assert.equal(result.background.lastAttemptFailed,true);assert.equal(result.email.senderDomain,'example.invalid');assert.equal(result.providerReadPerformed,false);
+ assert.deepEqual(result.background.issues,['other']);assert.equal(result.email.checkedAt,'2026-11-16T00:00:00.000Z');assert.equal(result.website.checkedAt,null);assert.equal(result.background.lastAttemptFailed,true);assert.equal(result.email.senderDomain,'example.invalid');assert.equal(result.providerReadPerformed,false);
  assert.doesNotMatch(JSON.stringify(result),/PRIVATE|synthetic-read-key|othersecret|info@example|qontoKey|payload/);assert.equal(businessSnapshot(env),before);
  await setting(env,'resendKey','unreadable-private-key');const unreadable=await readConnections(env);assert.deepEqual(unreadable.email.credential,{configured:true,decryptable:false});assert.equal(unreadable.email.firstReceiptConfigured,false);
 });

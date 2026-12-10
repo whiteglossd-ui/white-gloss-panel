@@ -3,7 +3,7 @@ import {qontoSchema,qontoInventory,qontoCheck,qontoNumberCheck} from './qonto.mj
 import {qontoInvoice,saveInvoiceDraft,syncQontoInvoice,qontoMarkPaid,resendInvoiceMail,sendReminderNow,pendingInvoiceWork,invoiceInfo,invoiceDownload,invoicePDF,invoicePortalView,pdfResponse} from './qonto-billing.mjs';
 import {configuration,settings,setting,getOrder,saveOrder,claimJob,importWebsite,documentLinkUpdate,documentVisible,orderDetail} from '../src/worker.mjs';
 import {AppError,need,berlin,berlinISO} from '../src/domain.mjs';
-import {calendarAccessToken} from './calendar-oauth.mjs';
+import {calendarAccessToken,verifySelectedCalendar} from './calendar-oauth.mjs';
 import {digest,customerAccountAccess} from './auth.mjs';
 import {appointmentSnapshot} from '../src/domain.mjs';
 import {bookingPhotos,syncBookingPhotos,bookingPhotoSchema} from './booking-photos.mjs';
@@ -149,6 +149,7 @@ async function reconcile(env,order){
   return current;
 }
 export const providerOperations={
+  verifySelectedCalendar,
   proposalMail:notifyAppointmentProposal,
   qontoCheck,qontoNumberCheck,invoiceInfo,invoiceDownload,invoicePDF,invoicePortalView,pdfResponse,reviewMailInfo,
   protocolQueue:protocolQueueStatements,
