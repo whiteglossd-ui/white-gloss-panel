@@ -67,3 +67,21 @@ for(const colorScheme of ['dark','light'])for(const width of [320,390,768,1440])
     assert.deepEqual(f.errors,[]);
   });
 }
+
+for(const viewport of [{width:390,height:844},{width:1440,height:900}])test('Manuelle Phase und Nachtrag '+viewport.width,async t=>{
+  const f=await browserFixture(t,{viewport}),{page}=f;
+  const order=await f.seedOrder({acceptance:{at:'2030-01-01T10:00:00Z',signature:'fixture-signature'}});
+  await page.goto(origin+'/#auftrag='+order.id);
+  await page.locator('.order-more summary').click();await page.locator('[data-click=editOrderStatus]').click();
+  await page.locator('#statusform select').selectOption('In Arbeit');await page.locator('#statusform button[type=submit]').click();
+  await page.locator('#order-tab-price').click();await page.locator('[data-price-edit]').first().click();
+  await page.locator('dialog[open] [data-line-price]').fill('500,00');await page.locator('[data-price-apply]:visible').click();
+  await page.locator('[data-click=amendOffer]').click();
+  const form=page.locator('#amendOfferForm');await form.locator('textarea').fill('Zusatzaufwand nach Prüfung');
+  await form.locator('input[type=file]').setInputFiles({name:'befund.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6ypcAAAAASUVORK5CYII=','base64')});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth));
+  for(const button of await form.locator('button').all())assert.ok(await button.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().right<=el.parentElement.getBoundingClientRect().right+1));
+  await form.locator('[value=owner]').click();await form.waitFor({state:'hidden'});
+  const data=JSON.parse((await f.env.DB.prepare('SELECT data FROM orders WHERE id=?').bind(order.id).first()).data);
+  assert.equal(data.status,'In Arbeit');assert.equal(data.offer.totalCents,50000);assert.equal(data.offer.amendment.photos.length,1);
+});

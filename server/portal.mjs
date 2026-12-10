@@ -142,7 +142,7 @@ async function portalOrder(env,o,config,preview){
     if(!openOffer&&o.appointment&&!o.appointment.confirmation&&CONFIRMABLE.includes(o.status))todo.push({kind:'confirm-appointment',label:'Termin bestätigen und unterschreiben',anchor:'termin-'+o.id});
     if(o.appointment?.delivery==='Abholung'&&!handover.intake.signed&&!handover.intake.locked&&!CLOSED.includes(o.status))todo.push({kind:'handover-intake',label:'Übergabe und Schlüssel für die Abholung festlegen',anchor:'uebergabe-'+o.id});
     if(o.status==='In Arbeit'&&!handover.return.signed&&!handover.return.locked)todo.push({kind:'handover-return',label:'Rückgabe und Schlüsselübergabe festlegen',anchor:'uebergabe-'+o.id});
-    for(const kind of ['offer','intake','return']){const pending=o.pending?.[kind];if(pending&&(pending.content?.customerAbsent!==true||pending.releasedAt))todo.push({kind:'sign-'+kind,document:kind,label:SIGN_LABEL[kind],action:'/api/portal/o/'+o.id+'/sign/'+kind});}
+    for(const kind of ['offer','intake','return']){const pending=o.pending?.[kind];if(pending&&(pending.content?.customerAbsent!==true||pending.releasedAt))todo.push({kind:'sign-'+kind,document:kind,label:pending.content?.amendment?'Nachtrag freigeben':SIGN_LABEL[kind],action:'/api/portal/o/'+o.id+'/sign/'+kind});}
   }
   let invoice=null;
   if(o.invoice?.provider==='qonto'&&o.invoice.number&&!o.synthetic){try{const view=invoicePortalView(o,preview);invoice={...view.invoice,lines:view.lines,payment:view.payment,payUrl:view.payUrl,paypalUrl:view.paypalUrl,vat:view.vat,pdfUrl:'/api/portal/o/'+o.id+'/rechnung.pdf'};}catch{invoice=null;}}
@@ -163,7 +163,7 @@ async function portalOrder(env,o,config,preview){
   return {
     id:o.id,wg:o.wg,status:o.status,statusText:o.status==='Angenommen'&&o.appointment&&!o.appointment.confirmation?'Ihr Termin ist vorgeschlagen. Bitte bestätigen Sie ihn mit Ihrer Unterschrift.':o.status==='Preise prüfen'&&rundum.requestKind?'Ihre Rundum-Service-Anfrage ist eingegangen. Nach Begutachtung und Abstimmung mit unseren Partnerbetrieben erhalten Sie ein individuelles Angebot.':STATUS_TEXT[o.status]??o.status,step:STEP_OF[o.status]??null,steps:STEPS,closed:CLOSED.includes(o.status),restricted:false,canReschedule:Boolean(a)&&RESCHEDULE.includes(o.status),
     createdAt:o.createdAt??null,vehicle:o.source?.vehicle??'',plate:o.source?.plate??'',package:o.source?.requestKind==='rundum-service'?'Rundum-Service':packages.find(p=>p.id===packageOf(o))?.name??o.source?.package??'',vehicleClass:classOf(o)?.label??o.source?.vehicleClass??'',
-    desiredDate:o.source?.desiredDate??'',delivery:o.source?.delivery??'',appointment:a,offer:offerView(o),todo,documents,invoice,supplementaryInvoices,billing,handover,
+    desiredDate:o.source?.desiredDate??'',delivery:o.source?.delivery??'',appointment:a,amendment:o.pending?.offer?.content?.amendment??o.offer?.amendment??null,amendmentPending:Boolean(o.pending?.offer?.content?.amendment),offer:offerView(o),todo,documents,invoice,supplementaryInvoices,billing,handover,
     inquiry:{...rundum,name:o.source?.name??'',phone:o.source?.phone??'',vehicle:o.source?.vehicle??'',plate:o.source?.plate??'',vehicleClass:classOf(o)?.label??o.source?.vehicleClass??'',package:o.source?.requestKind==='rundum-service'?'Rundum-Service':packages.find(p=>p.id===packageOf(o))?.name??o.source?.package??'',desiredDate:o.source?.desiredDate??'',timeWindow:o.source?.timeWindow??'',delivery:o.source?.delivery??'',address:[o.source?.address,o.source?.city].filter(Boolean).join(', '),note:o.source?.note??''},
     ...await (async()=>{const requests=await requestsOf(env,o.id);return {extras:await tenantExtras(env,o,requests,config),requests};})(),
     review:done&&/^https:\/\//.test(config.reviewUrl??'')?config.reviewUrl:null
@@ -199,6 +199,13 @@ export async function handlePortal(env,request,identity,isOwner){
   const o=await owned(env,email,rest[1],isOwner),op=rest.slice(2).join('/');
   if(request.method==='GET'){
     assertRecordOperation(o,'customer-document');
+    if(op.startsWith('befundfoto/')){
+      const id=op.slice('befundfoto/'.length);
+      need([o.offer?.amendment,o.pending?.offer?.content?.amendment].some(a=>a?.photos.includes(id)),'Foto nicht gefunden.',404);
+      const asset=await env.DB.prepare("SELECT mime FROM assets WHERE id=? AND order_id=? AND kind='photo'").bind(id,o.id).first();
+      const file=asset&&await env.BUCKET.get(id);need(file,'Foto nicht verfügbar.',404);
+      return new Response(file.body,{headers:{...headers,'Content-Type':asset.mime}});
+    }
     if(op==='folgetermin')return json({name:o.source.name,email:o.source.email,phone:o.source.phone,object:o.source.vehicle,address:o.source.address});
     if(op==='termin.ics'){
       need(o.appointment&&!CLOSED.includes(o.status),'Kein aktueller Termin vorhanden.',404);

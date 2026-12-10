@@ -118,7 +118,7 @@ function orderView(o){
     profil:`${messages(o)}${inquiry(o)}${locationCard(o)}`
   };
   if(!PORTAL_TABS.some(t=>t.id===portalTab))portalTab='termin';
-  return `${progressStepper(o)}${hero(o)}${todo(o)}
+  return `${progressStepper(o)}${o.amendment?`<section class="portal-card"><h2>${o.amendmentPending?'Nachtrag zur Freigabe':'Bestätigter Nachtrag'}</h2><p>${esc(o.amendment.description)}</p><p>${money(o.amendment.previousTotal)} → ${money(o.amendment.previousTotal+o.amendment.deltaCents)} · Differenz ${money(o.amendment.deltaCents)}</p>${o.amendment.photos.map(id=>'<img width="80" alt="Befundfoto" src="/api/portal/o/'+esc(o.id)+'/befundfoto/'+esc(id)+'">').join('')}</section>`:''}${hero(o)}${todo(o)}
   <div class="portal-tabs" role="tablist" aria-label="Bereiche Ihres Auftrags">${PORTAL_TABS.map(t=>`<button type="button" role="tab" id="portal-tab-${t.id}" aria-controls="portal-panel-${t.id}" aria-selected="${portalTab===t.id}" tabindex="${portalTab===t.id?'0':'-1'}" data-portal-tab="${t.id}"><strong>${t.label}</strong><small${t.id==='profil'?' data-portal-message-hint':''}>${esc(tabHint(o,t.id))}</small></button>`).join('')}</div>
   ${PORTAL_TABS.map(t=>`<div class="portal-panel" role="tabpanel" id="portal-panel-${t.id}" aria-labelledby="portal-tab-${t.id}" data-portal-panel="${t.id}" tabindex="0"${portalTab===t.id?'':' hidden'}>${panels[t.id]}</div>`).join('')}`;
 }

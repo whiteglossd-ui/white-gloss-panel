@@ -78,7 +78,7 @@ const acceptanceSnapshot=(order,offer,acceptance)=>({...acceptance,confirmationI
 const emptyAssessment=()=>({condition:'',lines:[],totalCents:0,pickupCents:0,services:'',pricesReviewed:false});
 const SOURCE_FIELDS={name:180,phone:80,email:180,vehicle:180,plate:80,address:600,city:180,note:2000,desiredDate:80,timeWindow:100,company:180};
 function applyDocument(o,kind,content,acceptance,now){
-  if(kind==='offer'){if(o.offer||o.acceptance)history(o,'offerHistory',{offer:o.offer??null,acceptance:o.acceptance??null,replacedAt:now});o.acceptance=acceptanceSnapshot(o,content,acceptance);o.offer=content;return;}
+  if(kind==='offer'){if(content.amendment){o.assessment=structuredClone(content);if(o.invoiceDraft){history(o,'invoiceDraftHistory',{...o.invoiceDraft,replacedAt:now});delete o.invoiceDraft;}}if(o.offer||o.acceptance)history(o,'offerHistory',{offer:o.offer??null,acceptance:o.acceptance??null,replacedAt:now});o.acceptance=acceptanceSnapshot(o,content,acceptance);o.offer=content;return;}
   if(o[kind])history(o,kind+'History',{...o[kind],replacedAt:now});o[kind]=content;
 }
 export const documentBaseSnapshot=(o,kind)=>JSON.stringify(kind==='offer'?{offer:o.offer??null,acceptance:o.acceptance??null}:{document:o[kind]??null});
@@ -112,7 +112,7 @@ export function transition(order,action,input,now=new Date().toISOString(),role=
       o.appointment={...o.appointment,delivery:'Abholung',location:o.source.address||o.appointment.location||''};
     }
     // An unsigned offer follows the edited prices; a signed offer stays and needs a signed replacement.
-    if(o.offer&&!offerSigned(o)){history(o,'offerHistory',{offer:o.offer,acceptance:o.acceptance??null,replacedAt:now});o.offer={...structuredClone(o.assessment),createdAt:o.offer.createdAt,expiresAt:o.offer.expiresAt,editedAt:now};}
+    if(o.offer&&!offerSigned(o)&&!o.offer.amendment){history(o,'offerHistory',{offer:o.offer,acceptance:o.acceptance??null,replacedAt:now});o.offer={...structuredClone(o.assessment),createdAt:o.offer.createdAt,expiresAt:o.offer.expiresAt,editedAt:now};}
   }
   else if(action==='confirm') { need(['Preise prüfen','Abgelaufen'].includes(status)&&!o.acceptance,'Das Angebot ist bereits freigegeben.',409); if(o.offer)history(o,'offerHistory',{offer:o.offer,acceptance:null,replacedAt:now}); o.offer={...structuredClone(o.assessment??emptyAssessment()),createdAt:now,expiresAt:new Date(Date.parse(now)+14*86400000).toISOString()}; o.status='Angebot offen'; }
   else if(action==='accept') { need(role==='customer','Annahme ist ausschließlich dem Kunden vorbehalten.',403); if(customerSignedOnline(o)) return o; need(status==='Angebot offen'&&!o.acceptance&&Date.parse(o.offer.expiresAt)>Date.parse(now),'Angebot geschlossen oder abgelaufen.',409); need(input.signature&&input.snapshotHash&&input.paymentObligation===true,'Eigene Unterschrift und zahlungspflichtige Annahme sind erforderlich.'); o.acceptance=acceptanceSnapshot(o,o.offer,{signature:input.signature,snapshotHash:input.snapshotHash,at:now,mode:'online',...consents(input)});confirmOfferAppointment(o,input,now); o.status=appointmentConfirmed(o)?'Termin verbindlich':'Angenommen'; }
@@ -131,7 +131,7 @@ export function transition(order,action,input,now=new Date().toISOString(),role=
     const workStarted=['In Arbeit','Erledigt','Bezahlt'].includes(status);
     const invalidateHandover=()=>{for(const kind of ['intake','return'])if(o.handover?.[kind]&&!o[kind]?.customerSignature&&!o[kind]?.operatorSignature&&!o.pending?.[kind]?.content?.operatorSignature){history(o,'handoverHistory',{...o.handover[kind],kind,invalidatedAt:now,reason:'Termin geändert'});delete o.handover[kind];}};
     if(!text(input.start)){need(!workStarted||!o.appointment,'Nach Arbeitsbeginn bleibt der bestätigte Termin unverändert.',409);if(o.appointment)history(o,'appointmentHistory',{...o.appointment,replacedAt:now});o.appointment=null;invalidateHandover();if(status==='Termin verbindlich'){history(o,'statusHistory',{from:status,to:'Angenommen',at:now,reason:'Termin entfernt'});o.status='Angenommen';}}
-    else{const duration=input.duration===undefined||input.duration===null||input.duration===''?120:input.duration;need(Number.isInteger(duration)&&duration>=15&&duration<=4320,'Dauer: 15 Minuten bis 3 Tage.');const pickup=needsPickup(o);const delivery=pickup?'Abholung':text(input.delivery,40)||'Kunde bringt';need(['Abholung','Kunde bringt'].includes(delivery),'Übergabeart ist ungültig.');const start=optionalTime(input.start),previous=o.appointment;o.appointment={start,end:new Date(Date.parse(start)+duration*60000).toISOString(),duration,delivery,location:text(input.location||(pickup?o.source.address:''),600)};
+    else{const duration=input.duration===undefined||input.duration===null||input.duration===''?120:input.duration;need(Number.isInteger(duration)&&duration>=15&&duration<=4320,'Dauer: 15 Minuten bis 3 Tage.');const pickup=needsPickup(o);const delivery=pickup&&!input.manualDelivery?'Abholung':text(input.delivery,40)||'Kunde bringt';need(['Abholung','Kunde bringt'].includes(delivery),'Übergabeart ist ungültig.');const start=optionalTime(input.start),previous=o.appointment;o.appointment={start,end:new Date(Date.parse(start)+duration*60000).toISOString(),duration,delivery,...(input.manualDelivery?{manualDelivery:true}:{}),location:text(input.location||(pickup?o.source.address:''),600)};
       if(!sameAppointment(previous,o.appointment))invalidateHandover();
       if(workStarted&&!sameAppointment(previous,o.appointment))need(input.release===true,'Der Auftrag läuft bereits. Den Termin bitte nur mit Freigabe und Grund ändern.',409);
       // Ein unveränderter Termin behält seine Bestätigung; jede Änderung braucht eine neue.
@@ -165,6 +165,21 @@ export function transition(order,action,input,now=new Date().toISOString(),role=
     applyDocument(o,action,content,null,now);
     if(action==='intake'&&BEFORE_WORK.includes(status)&&workAuthorized(o))o.status='In Arbeit';
     if(action==='return'){if((BEFORE_WORK.includes(status)&&workAuthorized(o))||status==='In Arbeit')o.status='Erledigt';if(['Erledigt','Bezahlt'].includes(o.status)){o.completedAt??=now;settle(o);}}
+  }
+  else if(action==='amendOffer'){
+    need(role==='owner'&&o.offer&&o.acceptance,'Ein angenommener Auftrag ist erforderlich.',409);
+    const description=text(input.description,1200),photos=input.photos;
+    need(description&&Array.isArray(photos)&&photos.length>=1&&photos.length<=4&&new Set(photos).size===photos.length&&photos.every(id=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id)),'Befund und ein bis vier Fotos angeben.');
+    need(['owner','portal'].includes(input.approval),'Freigabeweg auswählen.');
+    const content=normalizeAssessment(input.quote);
+    content.amendment={description,photos,previousTotal:o.offer.totalCents,deltaCents:content.totalCents-o.offer.totalCents,at:now};
+    clearPendingDocument(o,'offer',now);
+    if(input.approval==='owner'){
+      applyDocument(o,'offer',{...content,createdAt:now},{at:now,mode:'vor Ort / telefonisch freigegeben',release:{by:'owner',at:now,reason:description},signature:null},now);
+      o.assessment=structuredClone(content);
+    }else{
+      o.pending={...o.pending,offer:{content,createdAt:now,requestId:crypto.randomUUID(),baseSnapshot:documentBaseSnapshot(o,'offer'),replaces:{at:o.offer.createdAt??null,signedAt:o.acceptance.signature?o.acceptance.at:null,snapshotHash:o.acceptance.snapshotHash??null}}};
+    }
   }
   else if(action==='replacement'||action==='protocolRequest') {
     const kind=input.kind;need(['offer','intake','return'].includes(kind),'Unbekanntes Dokument.');
@@ -245,7 +260,7 @@ export function transition(order,action,input,now=new Date().toISOString(),role=
     const BEYOND=['Angenommen','Termin verbindlich','In Arbeit','Erledigt','Bezahlt'],BINDING=['Termin verbindlich','In Arbeit','Erledigt','Bezahlt'];
     const skipsAcceptance=!o.acceptance&&BEYOND.includes(input.status)&&!BEYOND.includes(status);
     const skipsAppointment=BINDING.includes(input.status)&&!BINDING.includes(status)&&o.appointment&&!appointmentConfirmed(o);
-    if(skipsAcceptance||skipsAppointment){
+    if(!input.phaseOnly&&(skipsAcceptance||skipsAppointment)){
       need(text(input.reason).length>=3,skipsAcceptance?'Ohne Unterschrift des Kunden unter dem Angebot bitte einen Grund für die Freigabe angeben.':'Der Termin ist noch nicht vom Kunden bestätigt. Bitte einen Grund für die Freigabe angeben.');
       const release={by:'owner',at:now,reason:text(input.reason,300)};
       if(skipsAppointment)o.appointment.confirmation={mode:'ohne Unterschrift freigegeben',at:now,release};
