@@ -299,7 +299,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
       ${threadHTML(`
       <div class="cc-body">${frame}${mail.restoreError&&mail.hasHtml?`<p class="cc-restore-note">Originaldarstellung derzeit nicht abrufbar (${esc(mail.restoreError)}). Angezeigt wird der beim Empfang gespeicherte Stand.</p>`:''}</div>
       ${photosHTML()}${attachmentsHTML()}`)}
-      ${replyTo?`<form class="cc-quick-reply" data-quick-form="${esc(mail.id)}" data-dirty="${Boolean(quickReplies.state(mail.id)?.dirty)}">
+      ${replyTo?`<form class="cc-quick-reply" data-quick-form="${esc(mail.id)}" data-dirty="${Boolean(quickReplies.state(mail.id)?.dirty)}">${accounts().length>1?`<label class="cc-field"><span>Von</span><select data-quick-sender="${esc(mail.id)}" aria-label="Absenderpostfach">${accountOptions(replySenders.get(mail.id)??mail.accountId)}</select></label>`:''}
         <label><span>Antwort an ${esc(replyTo)}</span><textarea rows="2" maxlength="16000" data-quick-text placeholder="Antwort schreiben …" aria-label="Antwort schreiben">${esc(quickReplies.get(mail.id)||'')}</textarea></label>
         <div><button type="button" class="cc-icon-btn" data-mail-reply title="Anhänge und Antwortoptionen" aria-label="Anhänge und Antwortoptionen">${icon('clip')}</button>
         <small data-draft-status role="status">${esc(quickReplies.state(mail.id)?.error||'')}</small><button type="button" data-draft-retry hidden>Erneut sichern</button><span data-draft-resolve ${quickReplies.state(mail.id)?.conflict?'':'hidden'}><button type="button" data-draft-keep>Mein Text</button><button type="button" data-draft-remote>Gespeicherter Text</button></span><button type="submit" class="primary" ${quickReplies.get(mail.id)?.trim()?'':'disabled'}>${icon('sent')}<span>Senden</span></button></div></form>`:''}
@@ -457,10 +457,11 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     return `<div data-cc-quote><p>Am ${esc(full(mail.receivedAt))} schrieb ${sender}:</p><blockquote>${body}</blockquote></div>`;
   }
   const subjectWith=(prefix,subject)=>new RegExp('^'+prefix+':','i').test(subject)?subject:prefix+': '+subject;
+  const replySenders=new Map();
   function replyValues(mode,draftText=''){
     const mail=detail.message,own=new Set(accounts().map(account=>account.email.toLowerCase())),primary=(mail.replyTo?.length?mail.replyTo:[{address:mail.fromAddress}]).map(item=>item.address).filter(address=>address&&!own.has(address));
     const to=mail.direction==='OUTBOUND'?mail.to.map(item=>item.address):primary;const cc=mode==='replyAll'?[...mail.to,...(mail.cc??[])].map(item=>item.address).filter(address=>address&&!own.has(address)&&!to.includes(address)):[];
-    return {mode,accountId:mail.accountId,to:[...new Set(to)].join(', '),cc:[...new Set(cc)].join(', '),subject:subjectWith('Re',mail.subject),html:(draftText?textToHtml(draftText):'<p><br></p>')+'<p><br></p>'+quoteHTML(mail),replyTo:mail.id};
+    return {mode,accountId:replySenders.get(mail.id)??mail.accountId,to:[...new Set(to)].join(', '),cc:[...new Set(cc)].join(', '),subject:subjectWith('Re',mail.subject),html:(draftText?textToHtml(draftText):'<p><br></p>')+'<p><br></p>'+quoteHTML(mail),replyTo:mail.id};
   }
   function forwardValues(){const mail=detail.message;return {mode:'forward',accountId:mail.accountId,subject:subjectWith('Fwd',mail.subject),html:'<p><br></p>'+quoteHTML(mail,{forward:true}),attachments:detail.attachments.filter(item=>item.archived).map(item=>({id:item.id,source:'mail',filename:item.filename,mime:item.mime,size:item.size}))};}
   async function openThreadReply(review,mode='reply'){
@@ -798,6 +799,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
       ui.accountId=target.value||null;ui.openId=null;detail=null;selection.clear();list=[];listState='loading';drawMain();
       await load();drawStatus();drawRail();drawMain();$('[data-mail-account]')?.focus();
     });
+    if(target.matches('[data-quick-sender]')){replySenders.set(target.dataset.quickSender,target.value);return;}
     if(target.matches('select[name="accountId"]')&&compose){compose.accountId=target.value;const label=$('[data-compose-from]');if(label)label.textContent=composeAccount()?.email??'';markComposeDirty();drawComposeFoot();return;}
     if(target.matches('[data-mail-select]')){toggleSelect(target.dataset.mailSelect);return;}
     if(target.matches('[data-cc-images-auto]')){setImagesAuto(target.checked);ui.images.clear();ui.hiddenImages.clear();drawReader();message(target.checked?'Bilder werden automatisch angezeigt.':'Bilder werden erst nach Klick angezeigt.');return;}

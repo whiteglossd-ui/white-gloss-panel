@@ -35,10 +35,12 @@ function calendarEventsHTML(data,message){
     <div class="calendar-external-events" aria-label="Termine aus weiteren Kalendern">${rows.length?rows.map(row).join(''):'<p class="hint">Keine Termine in diesem Zeitraum.</p>'}</div>
     ${data.hasMore?'<p class="hint">Die ersten 1.000 Termine werden gezeigt. Bitte den Zeitraum eingrenzen.</p>':''}</section>`;
 }
-export function calendarSourcesHTML(data,{available=[],message='',error=false,settings=false}={}){
+export function calendarSourcesHTML(data,{available=[],message='',error=false,settings=false,subject=''}={}){
   if(!settings)return calendarEventsHTML(data,message);
-  const connected=data.connection?.readApproved===true;
-  return `<section class="calendar-sources card" data-calendar-sources aria-labelledby="calendar-sources-title"><header><div><h2 id="calendar-sources-title">Weitere Kalender</h2></div>${connected?'<div class="actions"><button type="button" data-calendar-available>Google-Kalender auswählen</button><button type="button" data-calendar-connect>Google-Zugang erneuern</button></div>':'<button type="button" data-calendar-connect>Google mit Leserechten verbinden</button>'}</header>
+  const connected=data.connection?.readApproved===true||Boolean(data.connection?.accounts?.length);
+  return `<section class="calendar-sources card" data-calendar-sources aria-labelledby="calendar-sources-title"><header><div><h2 id="calendar-sources-title">Weitere Kalender</h2></div>${connected?'<div class="actions"><button type="button" data-calendar-available>Google-Kalender auswählen</button><button type="button" data-calendar-connect>Google-Konto verbinden oder erneuern</button></div>':'<button type="button" data-calendar-connect>Google mit Leserechten verbinden</button>'}</header>
+  ${data.connection?.accounts?.length?`<label>Google-Konto<select data-calendar-account>${data.connection.accounts.map(account=>`<option value="${esc(account.subject)}" ${(subject||data.connection.activeSubject)===account.subject?'selected':''}>${esc(account.email)}</option>`).join('')}</select></label><button type="button" data-calendar-disconnect>Dieses Konto trennen</button>`:''}
+  ${available.length&&data.connection?.accounts?.length?'<button type="button" data-calendar-work>Auswahl als Arbeitskalender verwenden</button>':''}
   <p class="hint">Lesender Abgleich alle 15 Minuten.</p>
   ${!connected?'<p class="notice">Für zusätzliche Kalender ist eine Google-Freigabe erforderlich. </p>':''}
   <p class="calendar-sources-message ${error?'error':''}" data-calendar-message role="status">${esc(message)}</p>
@@ -51,9 +53,9 @@ export function mountCalendarSources(root,{synthetic=false,settings=false,loadFe
   if(!root)return;
   if(synthetic&&!settings&&!loadFeed)return;
   if(synthetic&&settings){root.innerHTML='<section class="card formsection"><h2>Weitere Kalender</h2><p>Im Testbereich werden keine privaten externen Kalender geladen.</p></section>';return;}
-  let data=null,available=[],busy=false,range='',generation=0;
+  let data=null,available=[],busy=false,range='',generation=0,subject='';
   async function api(path='',body){const response=await fetch('/api/calendar-sources'+path,{credentials:'same-origin',method:body===undefined?'GET':'POST',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const value=await response.json().catch(()=>({error:'Kalenderantwort konnte nicht gelesen werden.'}));if(!response.ok)throw Error(value.error||'Kalenderzugriff fehlgeschlagen.');return value;}
-  function render(message='',error=false){if(root.isConnected&&data){root.innerHTML=calendarSourcesHTML(data,{available,message,error,settings});root.setAttribute('aria-busy',String(busy));}}
+  function render(message='',error=false){if(root.isConnected&&data){root.innerHTML=calendarSourcesHTML(data,{available,message,error,settings,subject});root.setAttribute('aria-busy',String(busy));}}
   async function fetchFeed(query){
     const params=new URLSearchParams(query),from=params.get('from')||new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin'}).format(new Date());
     const to=params.get('to')||shiftCalendarDay(from,7);
@@ -74,11 +76,19 @@ export function mountCalendarSources(root,{synthetic=false,settings=false,loadFe
   root.addEventListener('click',event=>{
     const target=event.target.closest('button');if(!target)return;
     if(target.hasAttribute('data-calendar-reload')){event.stopPropagation();void run(async()=>{await load();render();});}
-    if(target.hasAttribute('data-calendar-available')){event.stopPropagation();void run(async()=>{available=(await api('/available',{})).items;render(available.length?'Kalender auswählen und lesend hinzufügen.':'Keine freigegebenen Kalender gefunden.');root.querySelector('[name=providerId]')?.focus();});}
+    if(target.hasAttribute('data-calendar-disconnect')){void run(async()=>{
+      await api('/disconnect',{subject:root.querySelector('[data-calendar-account]').value});
+      subject='';available=[];await load();render('Google-Konto getrennt.');
+    });return;}
+    if(target.hasAttribute('data-calendar-work')){void run(async()=>{
+      await api('/work-calendar',{subject:root.querySelector('[data-calendar-account]').value,calendarId:root.querySelector('[name=providerId]').value});
+      await load();render('Arbeitskalender gespeichert. Schreibabgleich in den Verbindungen prüfen.');
+    });return;}
+    if(target.hasAttribute('data-calendar-available')){event.stopPropagation();void run(async()=>{available=(await api('/available',root.querySelector('[data-calendar-account]')?{subject:root.querySelector('[data-calendar-account]').value}:{})).items;render(available.length?'Kalender auswählen und lesend hinzufügen.':'Keine freigegebenen Kalender gefunden.');root.querySelector('[name=providerId]')?.focus();});}
     if(target.hasAttribute('data-calendar-sync')){event.stopPropagation();void run(async()=>{try{await api('/sync',{id:target.dataset.calendarSync});await load();render('Kalender erfolgreich lesend abgeglichen.');}catch(error){await load();render(error.message,true);}});}
     if(target.hasAttribute('data-calendar-connect')){event.stopPropagation();void run(async()=>{const response=await fetch('/auth/calendar/start',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:'{}'}),value=await response.json();if(!response.ok)throw Error(value.error||'Google-Verbindung konnte nicht gestartet werden.');const url=new URL(value.authorizationUrl);if(url.origin!=='https://accounts.google.com')throw Error('Google-Anmeldeadresse ist ungültig.');if(root.isConnected)location.assign(url.href);});}
   });
-  root.addEventListener('change',event=>{if(event.target.name==='providerId'){const selected=available.find(item=>item.providerId===event.target.value);const field=root.querySelector('[data-calendar-add] [name=name]');if(field&&selected)field.value=selected.name;}});
+  root.addEventListener('change',event=>{if(event.target.matches('[data-calendar-account]')){subject=event.target.value;available=[];render();root.querySelector('[data-calendar-available]')?.click();return;}if(event.target.name==='providerId'){const selected=available.find(item=>item.providerId===event.target.value);const field=root.querySelector('[data-calendar-add] [name=name]');if(field&&selected)field.value=selected.name;}});
   root.addEventListener('submit',event=>{
     const form=event.target;if(!form.matches('[data-calendar-add],[data-calendar-source],[data-calendar-range]'))return;event.preventDefault();event.stopPropagation();
     void run(async()=>{
@@ -90,7 +100,7 @@ export function mountCalendarSources(root,{synthetic=false,settings=false,loadFe
         await load('?'+new URLSearchParams({from,to}));render();
         root.querySelector('.calendar-period summary')?.focus();return;
       }
-      const id=form.dataset.calendarSource,value={id,providerId:fields.get('providerId'),name:fields.get('name'),color:fields.get('color'),enabled:id?fields.get('enabled')==='on':true,autoSync:id?fields.get('autoSync')==='on':true};
+      const id=form.dataset.calendarSource,value={id,...(root.querySelector('[data-calendar-account]')?{subject:root.querySelector('[data-calendar-account]').value}:{}),providerId:fields.get('providerId'),name:fields.get('name'),color:fields.get('color'),enabled:id?fields.get('enabled')==='on':true,autoSync:id?fields.get('autoSync')==='on':true};
       const result=await api('/source',value);available=[];await load();render('Kalenderquelle gespeichert.');if(!id){try{await api('/sync',{id:result.id});await load();render('Kalender gespeichert und lesend abgeglichen.');}catch(error){await load();render('Kalender gespeichert. '+error.message,true);}}
     });
   });

@@ -59,6 +59,6 @@ test('chat previews open full screen and pass the mode to the PDF renderer',asyn
  assert.ok(f.dialog().classList.contains('receipt-preview-full'));assert.equal(calls.length,1);assert.equal(calls[0].fullscreen,true);
  f.dialog().querySelector('[data-receipt-close]').click();
  f.open({mime:'application/pdf',name:'Rechnung.pdf',renderPdf:async input=>{calls.push(input);}});
- assert.equal(f.dialog().classList.contains('receipt-preview-full'),false,'other areas keep the compact dialog');assert.equal(calls[1].fullscreen,false);
+ assert.equal(f.dialog().classList.contains('receipt-preview-full'),true,'all areas share the full-screen dialog');assert.equal(calls[1].fullscreen,true);
  f.dialog().querySelector('[data-receipt-close]').click();
 });
