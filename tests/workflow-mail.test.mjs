@@ -82,7 +82,7 @@ test('adding Gmail always offers account selection without a hint and uses the c
 });
 
 test('two targeted Google grants bind distinct identities and only enable verified inboxes',async t=>{
-  const {call,env,db}=await fixture(t),first='first.example@gmail.com',second='second.example@gmail.com';
+  const {call,env,db}=await fixture(t),first='first.example@gmail.com',second='team@example.invalid';
   let profile=second;
   t.mock.method(globalThis,'fetch',async url=>url.endsWith('/profile')?Response.json({emailAddress:profile}):Response.json({access_token:'access-for-tests',refresh_token:'refresh-for-tests',scope:'https://mail.google.com/'}));
   env.MAILBOX_ADAPTERS={verifyImap:async()=>{},verifySmtp:async()=>{}};
@@ -99,6 +99,14 @@ test('two targeted Google grants bind distinct identities and only enable verifi
   }
   assert.equal((await call('/auth/mailbox/start',{email:first})).status,409);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM mailbox_accounts').get().n,2);
+  const original=db.prepare('SELECT id,password FROM mailbox_accounts WHERE email=?').get(first);
+  const reconnect=await call('/auth/mailbox/start',{reconnectAccountId:original.id});
+  const choice=new URL((await reconnect.json()).authorizationUrl);
+  assert.equal(choice.searchParams.get('prompt'),'select_account consent');assert.equal(choice.searchParams.has('login_hint'),false);
+  profile='anders@example.invalid';assert.equal((await call('/auth/mailbox/callback?code=fixture&state='+choice.searchParams.get('state'))).status,303);
+  assert.equal(db.prepare('SELECT password FROM mailbox_accounts WHERE id=?').get(original.id).password,original.password);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM mailbox_accounts').get().n,3);
+
 });
 
 test('new Gmail account uses paginated History checkpoints, retries a failed page and stays private by default',async t=>{

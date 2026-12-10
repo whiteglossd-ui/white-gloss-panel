@@ -21,13 +21,43 @@ test('calendar navigation separates the authenticated request from Google consen
   const result=await app.fetch(post('/auth/calendar/start',{}, {cookie}));
   assert.equal(result.status,200);assert.equal(result.headers.get('cache-control'),'no-store');
   const url=new URL((await result.json()).authorizationUrl);
-  assert.equal(url.origin,'https://accounts.google.com');assert.equal(url.pathname,'/o/oauth2/v2/auth');
+  assert.equal(url.searchParams.get('prompt'),'select_account consent');assert.equal(url.searchParams.has('login_hint'),false);assert.equal(url.origin,'https://accounts.google.com');assert.equal(url.pathname,'/o/oauth2/v2/auth');
   assert.equal(url.searchParams.get('redirect_uri'),origin+'/auth/calendar/callback');assert.equal(url.searchParams.get('code_challenge_method'),'S256');
   assert.match(url.searchParams.get('state'),/^[a-f0-9]{64}$/);assert.equal((await e.DB.prepare('SELECT COUNT(*) n FROM calendar_oauth_states').first()).n,1);
   assert.equal((await app.fetch(post('/auth/calendar/start',{}, {cookie,origin:'https://evil.example.invalid'}))).status,403);
   const customerCookie=await cookieFor(e,'customer@example.invalid');assert.equal((await app.fetch(post('/auth/calendar/start',{}, {cookie:customerCookie}))).status,403);
   assert.equal((await e.DB.prepare('SELECT COUNT(*) n FROM calendar_oauth_states').first()).n,1);
 });
+test('Kalenderkonten behalten unabhängige Freigaben, Kalenderlisten und Trennung',async t=>{
+  const e=env();t.after(()=>e.DB.close());e.GOOGLE_CLIENT_ID='fixture';e.GOOGLE_CLIENT_SECRET='fixture';
+  const app=await createApplication(e),cookie=await cookieFor(e,owner);
+  const api=(path,data)=>app.fetch(post(path,data,{cookie}));
+  let account='a',scope='';
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    if(String(url).includes('/token'))return Response.json({access_token:'access-'+account,refresh_token:'refresh-'+account,expires_in:3600,scope});
+    if(String(url).includes('/userinfo'))return Response.json({email:account+'@example.invalid',email_verified:true,sub:'subject-'+account});
+    assert.equal(options.headers.Authorization,'Bearer access-'+account);
+    if(String(url).endsWith('/cal-'+account))return Response.json({id:'cal-'+account,accessRole:'owner'});
+    return Response.json({items:[{id:'cal-'+account,summary:'Privat '+account,accessRole:'owner'}]});
+  });
+  for(account of ['a','b']){
+    const start=await api('/auth/calendar/start',{}),url=new URL((await start.json()).authorizationUrl);
+    scope=url.searchParams.get('scope');
+    assert.equal(url.searchParams.get('prompt'),'select_account consent');assert.equal(url.searchParams.has('login_hint'),false);
+    const callback=await app.fetch(new Request(origin+'/auth/calendar/callback?code=ok&state='+url.searchParams.get('state'),{headers:{cookie}}));
+    assert.equal(callback.status,303);
+  }
+  for(account of ['a','b']){
+    const result=await api('/api/calendar-sources/available',{subject:'subject-'+account});
+    assert.equal((await result.json()).items[0].providerId,'cal-'+account);
+  }
+  assert.equal((await api('/api/calendar-sources/work-calendar',{subject:'subject-b',calendarId:'cal-b'})).status,200);
+  assert.equal(JSON.parse((await e.DB.prepare("SELECT value FROM settings WHERE key='calendarId'").first()).value),'cal-b');
+  assert.equal((await api('/api/calendar-sources/disconnect',{subject:'subject-a'})).status,200);
+  assert.equal((await api('/api/calendar-sources/available',{subject:'subject-a'})).status,409);
+  account='b';assert.equal((await api('/api/calendar-sources/available',{subject:'subject-b'})).status,200);
+});
+
 test('standalone gateway rejects forged Sites headers and wrong hosts',async t=>{const e=env();t.after(()=>e.DB.close());const app=await createApplication(e);assert.equal((await app.fetch(new Request(origin+'/api/state',{headers:{'oai-authenticated-user-email':owner}}))).status,401);assert.equal((await app.fetch(new Request('https://evil.example.invalid/api/state'))).status,400);const cookie=await cookieFor(e,owner);const state=await app.fetch(new Request(origin+'/api/state',{headers:{cookie,'oai-authenticated-user-email':'attacker@example.invalid'}}));assert.equal(state.status,200);assert.match(state.headers.get('content-security-policy'),/frame-ancestors 'none'/);const anonymous=await app.fetch(new Request(origin+'/'));assert.equal(anonymous.status,303);assert.equal(anonymous.headers.get('location'),origin+'/auth/login');});
 test('login redemption is one-use under concurrent requests and cookies remain private',async t=>{const e=env();t.after(()=>e.DB.close());await createApplication(e);const raw='a'.repeat(64);await e.DB.prepare('INSERT INTO auth_tokens VALUES(?,?,?,?,0)').bind(digest(raw),owner,'/',Date.now()+600000).run();const results=await Promise.all([redeemLogin(e,post('/auth/redeem',{token:raw})),redeemLogin(e,post('/auth/redeem',{token:raw}))]);assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);const header=results.find(r=>r.status===200).headers.get('set-cookie');assert.match(header,/HttpOnly; Secure; SameSite=Lax/);const rawSession=header.split(';')[0];assert.equal(await sessionIdentity(e,new Request(origin,{headers:{cookie:rawSession}})),owner);assert.equal(await sessionIdentity(e,new Request(origin,{headers:{cookie:rawSession}}),Date.now()+4*3600000+1),null);assert.equal((await redeemLogin(e,post('/auth/redeem',{token:raw},{origin:'https://evil.example.invalid'}))).status,403);});
 test('login mail sends only for the eligible owner and is throttled',async t=>{const e=env();t.after(()=>e.DB.close());await createApplication(e);await setting(e,'resendKey',await protect(e,'synthetic-key'));await setting(e,'emailVerified',true);await setting(e,'sender','test@example.invalid');const sent=[];t.mock.method(globalThis,'fetch',async(url,options)=>{assert.equal(String(url),'https://api.resend.com/emails');sent.push(JSON.parse(options.body));return new Response(JSON.stringify({id:'synthetic-mail-id'}));});await requestLogin(e,post('/auth/request',{email:'stranger@example.invalid'}));assert.equal(sent.length,0);await requestLogin(e,post('/auth/request',{email:owner,returnTo:'https://evil.example.invalid'}));assert.equal(sent.length,1);assert.deepEqual(sent[0].to,[owner]);const link=/https:\/\/\S+/.exec(sent[0].text)[0];assert.equal(new URL(link).origin,origin);const token=new URL(link).searchParams.get('token');assert.equal((await redeemLogin(e,post('/auth/redeem',{token}))).status,200);for(let n=0;n<5;n++)await requestLogin(e,post('/auth/request',{email:owner}));assert.equal((await requestLogin(e,post('/auth/request',{email:owner}))).status,429);});

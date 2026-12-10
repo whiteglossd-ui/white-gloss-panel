@@ -63,7 +63,7 @@ export async function mailboxOAuth(env,request,isOwner){
   if(url.pathname==='/auth/mailbox/start'){
     need(request.method==='POST','Methode nicht erlaubt.',405);const input=await inputFor(env,request);
     const email=String(input.email??'').trim().toLowerCase();
-    need(!email||/^[a-z0-9._%+-]{1,64}@gmail\.com$/.test(email),'Gmail-Adresse ungültig.');
+    need(!email||(email.length<=320&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)),'Gmail-Adresse ungültig.');
     if(email)need(!db.prepare('SELECT 1 FROM mailbox_accounts WHERE lower(email)=?').get(email),'Dieses Postfach besteht bereits. Verbindungen im Postfach prüfen.',409);
     let reconnect='';
     if(input.reconnectAccountId!==undefined){
@@ -90,7 +90,7 @@ export async function mailboxOAuth(env,request,isOwner){
   const profile=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/profile',{redirect:'error',signal:AbortSignal.timeout(15000),headers:{Authorization:'Bearer '+data.access_token}});
   const email=String((await profile.json().catch(()=>null))?.emailAddress||'').trim().toLowerCase();
   need(profile.ok&&email.length<=320&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),'Google-Postfachadresse konnte nicht bestätigt werden.',502);
-  need(!(grant.email||grant.reconnect)||email===(grant.email||grant.reconnect),'Das ausgewählte Google-Konto stimmt nicht mit dem angeforderten Postfach überein.',409);
+  need(!grant.email||email===grant.email,'Das ausgewählte Google-Konto stimmt nicht mit dem angeforderten Postfach überein.',409);
   const credential=prefix+await protect(env,JSON.stringify({email,refresh:data.refresh_token,client:grant.client}));
   const existing=db.prepare(`SELECT a.id,h.account_id AS history_enabled FROM mailbox_accounts a
     LEFT JOIN mailbox_gmail_history h ON h.account_id=a.id WHERE a.email=?`).get(email);
@@ -99,7 +99,7 @@ export async function mailboxOAuth(env,request,isOwner){
     VALUES(?,?,'imap.gmail.com',993,1,'smtp.gmail.com',465,1,?,?,?)
     ON CONFLICT(email) DO UPDATE SET password=excluded.password,updated_at=excluded.updated_at WHERE mailbox_accounts.password LIKE 'google-oauth:%' AND ?=0`).run(email,email,email,credential,new Date().toISOString(),Number(Boolean(grant.email)));
   need(saved.changes,'Diese Adresse ist bereits per Passwort angebunden.',409);
-  if(grant.gmailHistory){
+  if(grant.gmailHistory||(grant.reconnect&&email!==grant.reconnect&&!existing)){
     db.prepare(`INSERT OR IGNORE INTO mailbox_gmail_history(account_id) SELECT id FROM mailbox_accounts WHERE email=?`).run(email);
     db.prepare(`INSERT OR IGNORE INTO mailbox_automation_policy(account_id,ai_sort,receipt_scan,private_mode) SELECT id,0,0,1 FROM mailbox_accounts WHERE email=?`).run(email);
   }
