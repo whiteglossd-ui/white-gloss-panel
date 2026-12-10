@@ -23,7 +23,7 @@ export function mountReceiptPicker(panel,docs,entry){
   button.onclick=()=>{
     const dialog=document.createElement('dialog');
     dialog.className='fz-sheet receipt-picker';dialog.setAttribute('aria-label','Beleg auswählen');
-    dialog.innerHTML='<header><h2>Beleg auswählen</h2><button type="button" aria-label="Schließen">Schließen</button></header><label>Suche<input type="search" placeholder="Lieferant, Betrag oder Datum"></label><div class="receipt-options"></div>';
+    dialog.innerHTML='<header><h2>Beleg auswählen</h2><button type="button" class="fz-icon" aria-label="Schließen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header><label>Suche<input type="search" placeholder="Lieferant, Betrag oder Datum"></label><div class="receipt-options"></div>';
     panel.append(dialog);
     dialog.querySelector('header button').onclick=()=>dialog.close();
     const search=dialog.querySelector('input'),options=dialog.querySelector('.receipt-options');

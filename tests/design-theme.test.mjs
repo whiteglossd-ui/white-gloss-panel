@@ -86,11 +86,11 @@ test('the mobile dock has five entries and no more', () => {
   assert.match(enterprise, /\.mobile-dock\{grid-template-columns:repeat\(5,minmax\(0,1fr\)\)\}/);
   assert.doesNotMatch(enterprise, /\.mobile-dock\{grid-template-columns:repeat\(7/);
 });
-test('the mail view hides the top search because the mailbox has its own', () => {
+test('the mail view keeps the global topbar search visible consistently', () => {
   // Nicht data-view: Das Panel navigiert über closest('[data-view]'), ein solches Attribut auf <main> würde jeden Klick im Inhalt zur Navigation machen.
   assert.match(app, /<main class="workspace" data-screen="\$\{esc\(view\)\}">/);
   assert.doesNotMatch(app, /<main[^>]*data-view=/);
-  assert.match(surface, /\.workspace\[data-screen="mailbox"\] \.topbar \.search\s*\{[^}]*display:\s*none/);
+  assert.doesNotMatch(surface, /\.workspace\[data-screen="mailbox"\] \.topbar \.search\s*\{[^}]*display:\s*none/);
 });
 test('the theme toggle swaps sun and moon with the theme', () => {
   assert.match(surface, /\.theme-toggle \.ico-moon\s*\{[^}]*display:\s*none/);

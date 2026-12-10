@@ -10,7 +10,7 @@ function mediaHTML(photos){return photos.length?`<div class="evidence-media">${p
  const url=typeof p.url==='string'&&/^\/api\/asset\/[a-zA-Z0-9_-]+$/.test(p.url)?p.url:null;
  if(!url)return '<p>Medium nicht verfügbar.</p>';
  const label=p.name||'Zustandsfoto '+(i+1),mime=p.mime??'';
- return `<figure>${mime.startsWith('image/')?`<a href="${esc(url)}" target="_blank" rel="noreferrer"><img loading="lazy" src="${esc(url)}" alt="${esc(label)}"></a>`:mime.startsWith('video/')?`<video controls preload="none" src="${esc(url)}" aria-label="${esc(label)}"></video>`:`<a href="${esc(url)}" target="_blank" rel="noreferrer">${mime==='application/pdf'?'PDF öffnen':'Datei öffnen'}: ${esc(label)}</a>`}<figcaption>${esc(label)}${p.source?' · '+esc(p.source):''}</figcaption></figure>`;
+  return `<figure>${mime.startsWith('image/')?`<a href="${esc(url)}" data-file-preview="${esc(mime)}" data-file-name="${esc(label)}"><img loading="lazy" src="${esc(url)}" alt="${esc(label)}"></a>`:mime.startsWith('video/')?`<video controls preload="none" src="${esc(url)}" aria-label="${esc(label)}"></video>`:`<a href="${esc(url)}" data-file-preview="${esc(mime||'auto')}" data-file-name="${esc(label)}">${mime==='application/pdf'?'PDF öffnen':'Datei öffnen'}: ${esc(label)}</a>`}<figcaption>${esc(label)}${p.source?' · '+esc(p.source):''}</figcaption></figure>`;
  }).join('')}</div>`:'<p>Keine gespeicherten Medien vorhanden.</p>';}
 export function mountOrderMedia(root,{order,load}){
  let disposed=false;const cleanups=[];

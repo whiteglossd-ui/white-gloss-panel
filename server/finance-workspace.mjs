@@ -1,7 +1,7 @@
 import {need} from '../src/domain.mjs';
 import {inputFor} from './password-auth.mjs';
 import {qontoAccess,qontoJSON} from './qonto.mjs';
-import {listBankTransactions,bankReview} from './bank-accounting.mjs';
+import {listBankTransactions,bankReview,autoLinkBankDocumentsDetailed} from './bank-accounting.mjs';
 import {reviewPendingReceipts} from './receipt-ai.mjs';
 import {ACCOUNTING_DOCUMENT_VISIBLE} from './accounting.mjs';
 import {permitsReceiptAutomation} from './mailbox-policy.mjs';
@@ -151,8 +151,15 @@ export async function handleFinanceWorkspace(env,request,isOwner){
       const review={status:row.status,...JSON.parse(row.result_json)};
       need(row.status!=='PENDING','Der Beleg wird bereits geprüft.',409);
       need(row.status!=='FAILED',review.warnings?.[0]??'Prüfung fehlgeschlagen.',422);
-      const matches=(await bankReview(env)).filter(item=>item.documents.length===1&&item.documents[0].id===input.documentId);
-      return reply({review,matches,checkedAt:row.attempted_at});
+      let autoLinked=[];
+      if(row.status==='READY'){
+        try{
+          const auto=await autoLinkBankDocumentsDetailed(env,await qontoAccess(env));
+          autoLinked=auto.linked.filter(item=>item.documentId===input.documentId);
+        }catch{/* Qonto not connected or optional */}
+      }
+      const matches=autoLinked.length?[]:(await bankReview(env)).filter(item=>item.documents.length===1&&item.documents[0].id===input.documentId);
+      return reply({review,matches,autoLinked,checkedAt:row.attempted_at});
     }
     if(path==='triage'){
       need(input.documentId===undefined||/^[a-f0-9-]{36}$/i.test(input.documentId),'Beleg nicht gefunden.');

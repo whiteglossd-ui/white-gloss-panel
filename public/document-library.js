@@ -46,17 +46,38 @@ export function contextLink(doc) {
   return label ? `<a data-document-context href="${esc(hash)}">${label}</a>` : '';
 }
 
+function docBadge(doc) {
+  const mime = String(doc.mime || '').toLowerCase();
+  const text = String((doc.kind || '') + ' ' + (doc.name || '')).toLowerCase();
+  if (mime.startsWith('image/')) return ['image', 'BILD'];
+  if (/rechnung|invoice/.test(text)) return ['invoice', 'RECH'];
+  if (/vertrag|protokoll|bestätigung|angebot/.test(text)) return ['contract', 'DOK'];
+  if (mime === 'application/pdf') return ['pdf', 'PDF'];
+  return ['file', 'DATEI'];
+}
+
 function documentRow(doc, index) {
   const stamp = Date.parse(doc.at);
   const bytes = Number(doc.size);
   const fileSize = bytes > 0 ? (bytes >= 1024 * 1024 ? size.format(bytes / (1024 * 1024)) + ' MB' : size.format(bytes / 1024) + ' KB') : '';
-  const details = [sources[doc.source], doc.kind, doc.wg, Number.isFinite(stamp) ? day.format(new Date(stamp)) : '', fileSize].filter(Boolean);
+  const details = [doc.wg, sources[doc.source], doc.kind, fileSize, Number.isFinite(stamp) ? day.format(new Date(stamp)) : ''].filter(Boolean);
   const url = downloadUrl(doc.url);
-  const preview = url && canPreviewDocument(doc.mime) ? `<button type="button" class="smallbtn" data-document-preview="${index}">Vorschau</button>` : '';
-  const download = url ? `<a data-document-download href="${esc(url)}" download="${esc(doc.name)}">Herunterladen</a>` : '';
-  return `<li class="document-library-row" data-document-id="${esc(doc.id)}">
-    <div class="document-library-info"><strong>${esc(doc.name)}</strong><p>${esc(details.join(' · '))}</p>${doc.location?`<p>Ablage · <a href="#cloud-folder=${encodeURIComponent(doc.location.id)}">${esc(doc.location.path)}</a></p>`:''}${organizationRow(doc)}</div>
-    <div class="document-library-links">${preview}${download}${contextLink(doc)}</div>
+  const canPrev = Boolean(url && canPreviewDocument(doc.mime));
+  const [badgeKind, badgeLabel] = docBadge(doc);
+  const thumb = String(doc.mime || '').startsWith('image/') && url
+    ? `<span class="cloud-file-thumb" data-kind="image"><img loading="lazy" src="${esc(url)}" alt=""></span>`
+    : `<span class="cloud-file-thumb" data-kind="${badgeKind}">${badgeLabel}</span>`;
+  const download = url ? `<a class="button" data-document-download href="${esc(url)}" download="${esc(doc.name)}">Herunterladen</a>` : '';
+  const ctx = contextLink(doc).replace('<a ', '<a class="button" ');
+  return `<li class="cloud-file-row document-library-row" data-document-id="${esc(doc.id)}">
+    <div class="document-library-info">
+      <button type="button" class="cloud-file-main" ${canPrev ? `data-document-preview="${index}"` : 'disabled'}>
+        ${thumb}
+        <span class="cloud-file-text"><strong>${esc(doc.name)}</strong><small>${esc(details.join(' · '))}</small></span>
+      </button>
+      ${doc.location?`<p class="hint">Ablage · <a href="#cloud-folder=${encodeURIComponent(doc.location.id)}">${esc(doc.location.path)}</a></p>`:''}${organizationRow(doc)}
+    </div>
+    <details class="cloud-row-menu"><summary aria-label="Aktionen für ${esc(doc.name)}">⋯</summary><div class="cloud-menu">${download}${ctx}</div></details>
   </li>`;
 }
 
@@ -143,9 +164,16 @@ export function mountDocumentLibrary(root, {api, synthetic, toast, queue=''}) {
   list.addEventListener('click', event=>{
     const opener = event.target.closest('[data-document-preview]');
     if (!opener) return;
-    const doc = documents[Number(opener.dataset.documentPreview)];
+    const idx = Number(opener.dataset.documentPreview);
+    const doc = documents[idx];
     if (!doc) return;
-    try { openReceiptPreview({url:doc.url, mime:doc.mime, name:doc.name, opener, sourceRoot:root}); }
+    const previewable = documents.map((d, i) => ({doc: d, i, url: downloadUrl(d.url)})).filter(entry => entry.url && canPreviewDocument(entry.doc.mime));
+    const start = Math.max(0, previewable.findIndex(entry => entry.i === idx));
+    const items = previewable.map(entry => {
+      const m = /^#auftrag=([a-f0-9-]{36})$/i.exec(String(entry.doc.contextUrl ?? ''));
+      return {url: entry.url, mime: entry.doc.mime, name: entry.doc.name, orderId: m ? m[1] : null};
+    });
+    try { openReceiptPreview({url:doc.url, mime:doc.mime, name:doc.name, items:items.length?items:null, index:start, opener, sourceRoot:root, fullscreen:true}); }
     catch (error) { status.textContent = error.message; }
   });
   bindOrganization(root, {synthetic, refresh:()=>load(), toast});

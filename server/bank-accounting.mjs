@@ -146,8 +146,11 @@ export async function bankAccountingBackground(env,now=Date.now()){
 export async function huntBankReceipts(env,revisionId){
   let config;
   try{config=await qontoAccess(env);}
-  catch(error){if(error instanceof AppError&&error.status===409)return {searched:0,imported:0,skipped:true};throw error;}
-  return collectReceiptHunterCandidates(env,config,{revisionId});
+  catch(error){if(error instanceof AppError&&error.status===409)return {searched:0,imported:0,matched:0,autoLinked:[],skipped:true};throw error;}
+  const hunted=await collectReceiptHunterCandidates(env,config,{revisionId});
+  const auto=await autoLinkBankDocumentsDetailed(env,config);
+  const autoLinked=revisionId?auto.linked.filter(item=>item.revisionId===revisionId):auto.linked;
+  return {...hunted,matched:auto.count,autoLinked};
 }
 
 const normalizeWords=value=>String(value??'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replaceAll('ß','ss').replace(/[^a-z0-9]+/g,' ').trim();
@@ -274,7 +277,7 @@ export async function retryQontoAttachments(env,config,now=Date.now()){
   }
   return attempted;
 }
-export async function autoLinkBankDocuments(env,config,candidates){
+export async function autoLinkBankDocumentsDetailed(env,config,candidates){
   if(!candidates){
     const possible=await bankDocumentCandidates(env,bankAmountDateMatch);
     candidates=[];
@@ -286,12 +289,12 @@ export async function autoLinkBankDocuments(env,config,candidates){
   }
   if(config.qontoOrganizationId)candidates=candidates.filter(({row})=>row.organization_id===config.qontoOrganizationId&&config.qontoAccounts?.some(a=>a.iban===row.account_iban));
   const exceptions=bankMatchExceptions(candidates);
-  let linked=0;
+  const linked=[];
   for(const {row,matches,learnt} of candidates){if(matches.length!==1||exceptions.has(matches[0].id)||(!verifiedBankDocumentMatch(row,matches[0])&&!learnt?.has(matches[0].id)))continue;
     const provider=JSON.parse(row.raw_json);
     if(provider.attachment_required===false||provider.attachment_ids?.length||provider.attachments?.length)continue;
     const doc=matches[0];if(!qontoAttachmentMime(doc.mime))continue;
-    const at=new Date().toISOString(),id=randomUUID(),jobId=randomUUID();
+    const at=new Date().toISOString(),id=randomUUID(),jobId=randomUUID(),nextVersion=row.prior_version+1;
     const result=await env.DB.batch([
       env.DB.prepare(`INSERT INTO accounting_bank_classifications(id,bank_revision_id,version,category,document_id,note,created_at,actor)
         SELECT ?,?,?,'OPERATING_EXPENSE',?,?,?,'system'
@@ -299,18 +302,45 @@ export async function autoLinkBankDocuments(env,config,candidates){
         AND ?=(SELECT MAX(revision_id) FROM accounting_bank_revisions WHERE organization_id=? AND account_iban=? AND provider_id=?)
         AND NOT EXISTS(SELECT 1 FROM accounting_bank_classifications WHERE document_id=?)
         AND NOT EXISTS(SELECT 1 FROM qonto_supplier_intake WHERE organization_id=? AND sha256=?)
-        AND NOT EXISTS(SELECT 1 FROM accounting_bank_attachment_jobs j JOIN accounting_documents d ON d.id=j.document_id JOIN accounting_bank_revisions r ON r.revision_id=j.bank_revision_id WHERE r.organization_id=? AND d.sha256=?)`).bind(id,row.revision_id,row.prior_version+1,doc.id,row.prior_note||'Automatisch nach Betrag, Datum und Originalbeleg zugeordnet',at,row.revision_id,row.prior_version,row.revision_id,row.organization_id,row.account_iban,row.provider_id,doc.id,row.organization_id,doc.sha256,row.organization_id,doc.sha256),
+        AND NOT EXISTS(SELECT 1 FROM accounting_bank_attachment_jobs j JOIN accounting_documents d ON d.id=j.document_id JOIN accounting_bank_revisions r ON r.revision_id=j.bank_revision_id WHERE r.organization_id=? AND d.sha256=?)`).bind(id,row.revision_id,nextVersion,doc.id,row.prior_note||'Automatisch nach Betrag, Datum und Originalbeleg zugeordnet',at,row.revision_id,row.prior_version,row.revision_id,row.organization_id,row.account_iban,row.provider_id,doc.id,row.organization_id,doc.sha256,row.organization_id,doc.sha256),
       env.DB.prepare(`INSERT INTO accounting_bank_events(bank_revision_id,at,actor,action,payload)
         SELECT ?,?,'system','AUTO_MATCHED',? WHERE changes()=1`).bind(row.revision_id,at,JSON.stringify({documentId:doc.id,amountMinor:row.amount_minor})),
       env.DB.prepare(`INSERT INTO accounting_bank_attachment_jobs(id,bank_revision_id,document_id,status,at,detail)
         SELECT ?,?,?,'PENDING',?,'Upload vorbereitet' WHERE changes()=1`).bind(jobId,row.revision_id,doc.id,at)
     ]);
-    if(!result[0].meta.changes)continue;linked++;
+    if(!result[0].meta.changes)continue;
+    linked.push({revisionId:row.revision_id,documentId:doc.id,version:nextVersion,partner:doc.partner||row.label,amountMinor:row.amount_minor,label:row.label,filename:doc.filename});
     // Der Upload ist extern und damit nicht atomar mit SQLite. Unklare Ergebnisse
     // werden niemals still erneut gesendet.
     await sendBankAttachment(env,config,row,doc,jobId);
   }
-  return linked;
+  return {count:linked.length,linked};
+}
+export async function autoLinkBankDocuments(env,config,candidates){
+  return (await autoLinkBankDocumentsDetailed(env,config,candidates)).count;
+}
+export async function undoAutoLinkedBankDocuments(env,input){
+  const list=Array.isArray(input?.items)?input.items:(input?.revisionId?[{revisionId:input.revisionId,documentId:input.documentId}]:[]);
+  need(list.length>0&&list.length<=20,'Keine Zuordnung zum Rückgängigmachen angegeben.');
+  let undone=0;
+  for(const entry of list){
+    const revision=Number(entry?.revisionId),documentId=entry?.documentId??null;
+    need(Number.isSafeInteger(revision)&&revision>0,'Umsatzkennung ungültig.');
+    if(documentId!==null)need(uuid(documentId),'Belegkennung ungültig.');
+    const latest=await env.DB.prepare('SELECT version,document_id FROM accounting_bank_classifications WHERE bank_revision_id=? ORDER BY version DESC LIMIT 1').bind(revision).first();
+    if(!latest||!latest.document_id||(documentId&&latest.document_id!==documentId))continue;
+    const at=new Date().toISOString(),id=randomUUID();
+    const res=await env.DB.batch([
+      env.DB.prepare(`INSERT INTO accounting_bank_classifications(id,bank_revision_id,version,category,document_id,note,created_at,actor)
+        SELECT ?,?,?,'UNCLEAR',NULL,'Automatische Zuordnung rückgängig gemacht',?,'owner'
+        WHERE COALESCE((SELECT MAX(version) FROM accounting_bank_classifications WHERE bank_revision_id=?),0)=?`).bind(id,revision,latest.version+1,at,revision,latest.version),
+      env.DB.prepare(`INSERT INTO accounting_bank_events(bank_revision_id,at,actor,action,payload)
+        SELECT ?,?,'owner','AUTO_MATCH_UNDONE',? WHERE changes()=1`).bind(revision,at,JSON.stringify({id,previousDocumentId:latest.document_id}))
+    ]);
+    undone+=res[0].meta.changes;
+  }
+  need(undone>0,'Zuordnung wurde bereits geändert und konnte nicht rückgängig gemacht werden.',409);
+  return {ok:true,undone};
 }
 
 export async function listBankTransactions(env,ledger=null){
@@ -440,6 +470,7 @@ export async function handleBankAccounting(env,request,isOwner){
     need(input.revisionId===undefined||Number.isSafeInteger(input.revisionId)&&input.revisionId>0,'Umsatzkennung ungültig.');
     return json(await huntBankReceipts(env,input.revisionId));
   }
+  if(path===ROOT+'/undo'&&request.method==='POST')return json(await undoAutoLinkedBankDocuments(env,await readJSON(request)));
   if(path===ROOT+'/attachment-inspection'&&request.method==='POST')return json(await inspectUnclearAttachment(env,await readJSON(request)));
   if(path===ROOT+'/sync'&&request.method==='POST'){await readJSON(request);return json(await syncBankAccounting(env));}
   if(path===ROOT+'/classify'&&request.method==='POST')return classifyBank(env,request);

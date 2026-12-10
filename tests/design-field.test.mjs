@@ -46,7 +46,9 @@ test('service worker caches the design files and both local font families', () =
   const source = read('sw.js'), shell = vm.runInNewContext(/const SHELL=(\[[^;]+\]);/.exec(source)[1]);
   for (const path of ['/tokens.css', '/surface.css', '/motion.js', '/barlow-latin.woff2', '/barlow-latin-medium.woff2', '/barlow-latin-semibold.woff2', '/wg-display-light.woff2', '/wg-display-regular.woff2']) assert.ok(shell.includes(path), path);
   assert.ok(!shell.some(path=>/syne|jakarta/.test(path)),'unused font files are not cached');
-  assert.match(source, /const CACHE='wg-vor-ort-v10'/);
+  assert.match(source, /const CACHE='wg-vor-ort-v11'/);
+  assert.match(source, /skipWaiting\(\)/);
+  assert.match(source, /clients\.claim\(\)/);
 });
 
 test('photo counter shows new and kept photos out of 20', () => {

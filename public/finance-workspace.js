@@ -6,6 +6,7 @@ import {overviewView,ledgerView,receiptView,receiptCard,invoiceView} from './fin
 import {bankDetail,receiptDetail,invoiceDetail,receiptURL} from './finance-details.js';
 import {mountFinancePreview} from './finance-preview.js';
 import {mountFinanceClose} from './finance-close.js';
+import {openReceiptPreview,canPreviewDocument} from './receipt-preview.js';
 
 const routes={finance:'overview','finance-bank':'ledger','finance-income':'ledger','finance-expenses':'ledger',
   'finance-receipts':'receipts','finance-ai':'receipts','finance-review':'receipts','finance-friday':'receipts',
@@ -19,6 +20,7 @@ export function financeMarkup(view){
     <nav class="finance-top-nav fz-tabs" aria-label="Finanzregister">${tabs.map(([id,label])=>
       `<button type="button" data-view="${id}" ${routes[id]===active?'aria-current="page"':''}>${label}${id==='finance-receipts'?'<span data-finance-badge class="fz-count" hidden></span>':''}</button>`).join('')}</nav>
     <p data-finance-status class="fz-message" role="status" aria-live="polite"></p>
+    <div data-finance-automatch hidden></div>
     <div class="fz-split"><section data-finance-list aria-label="${active==='ledger'?'Umsatzliste':active==='receipts'?'Belegliste':'Finanzbereich'}"></section>
     <aside data-finance-side class="fz-side" aria-label="Details" hidden></aside></div>
     <dialog data-finance-sheet class="fz-sheet" aria-label="Details"></dialog>
@@ -37,12 +39,27 @@ export function focusFinanceReceipt(id){jumpReceipt=id;}
 export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,orders,toast,navigate}){
   const section=financeSection(view),list=root.querySelector('[data-finance-list]'),side=root.querySelector('[data-finance-side]');
   const sheet=root.querySelector('[data-finance-sheet]'),capture=root.querySelector('[data-finance-capture]');
-  const badge=root.querySelector('[data-finance-badge]'),status=root.querySelector('[data-finance-status]');
+  const badge=root.querySelector('[data-finance-badge]'),status=root.querySelector('[data-finance-status]'),autoBanner=root.querySelector('[data-finance-automatch]');
   const narrow=window.matchMedia?.('(max-width: 760px)')??{matches:false},invoices=invoiceRows(orders);
-  let thumbs=null;
+  let thumbs=null,lastAutoLinked=[];
   let selected=null,opener=null,busy=false,serial=0,previewAbort=null,loaded=null,limit=10;
   let filter=jumpFilter??({'finance-income':'credit','finance-expenses':'debit'})[view]??'all',receiptFolder='review',hideInternal=true;
   let searchAmount=jumpAmount,receiptToOpen=section==='receipts'?jumpReceipt:null;jumpFilter=null;jumpAmount=null;jumpReceipt=null;
+  const renderAutoBanner=()=>{
+    if(!autoBanner)return;
+    if(!lastAutoLinked.length){autoBanner.hidden=true;autoBanner.replaceChildren();return;}
+    const label=lastAutoLinked.length===1?(lastAutoLinked[0].partner||lastAutoLinked[0].label||'Beleg'):`${lastAutoLinked.length} Belege`;
+    autoBanner.hidden=false;
+    autoBanner.innerHTML=`<div class="fz-auto-match-banner" role="status"><span><strong>Automatisch zugeordnet:</strong> ${esc(label)}</span><button type="button" class="smallbtn" data-finance-undo>Rückgängig</button></div>`;
+  };
+  const openFinanceLightbox=(docId,trigger)=>{
+    if(!loaded)return;
+    const docs=loaded.docs.filter(d=>canPreviewDocument(d.mime));
+    const idx=docs.findIndex(d=>d.id===docId);
+    if(idx<0)return;
+    const items=docs.map(d=>({url:d.url??receiptURL(d.id,synthetic),mime:d.mime,name:d.filename}));
+    openReceiptPreview({...items[idx],items,index:idx,opener:trigger,sourceRoot:root,fullscreen:true});
+  };
   const report=(message,error=false)=>{
     const target=error&&(capture.open||sheet.open)?(capture.open?capture.querySelector('[data-capture-status]'):sheet.querySelector('[data-detail-status]'))??status:status;
     target.textContent=message;target.classList.toggle('error',error);
@@ -73,7 +90,13 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,o
     panel.hidden=false;panel.dataset.miraEntityType=kind;panel.dataset.miraEntityId=String(key);panel.classList.toggle('accounting-document',kind==='receipt');panel.innerHTML=`<header class="fz-detail-head"><h2>${esc(source.title)}</h2>${kind==='receipt'?'<button type="button" class="smallbtn" data-ki-mobile aria-label="Mira zum Beleg öffnen">Mira</button>':''}<button class="fz-icon" type="button" data-finance-close aria-label="Details schließen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
       <p data-detail-status role="status"></p><div class="fz-detail-grid"><div class="fz-detail-fields">${source.html}</div>${source.preview||source.remote?'<div class="fz-original" data-finance-original aria-label="Originalvorschau"></div>':''}</div>`;
     if(kind==='bank')mountReceiptPicker(panel,loaded.docs.filter(doc=>!doc.archived),entity);
-    if(source.preview){const d=source.preview;mountFinancePreview(panel.querySelector('[data-finance-original]'),{url:d.url??receiptURL(d.id,synthetic),mime:d.mime,name:d.filename,signal:previewAbort.signal});}
+    if(source.preview){
+      const d=source.preview,origBox=panel.querySelector('[data-finance-original]');
+      origBox.dataset.financeOriginalDoc=d.id||'';
+      origBox.style.cursor='zoom-in';
+      origBox.title='Klicken für Vollbild-Vorschau';
+      mountFinancePreview(origBox,{url:d.url??receiptURL(d.id,synthetic),mime:d.mime,name:d.filename,signal:previewAbort.signal});
+    }
     else if(source.remote){
       const target=panel.querySelector('[data-finance-original]'),signal=previewAbort.signal;
       target.textContent='Originale werden geladen …';
@@ -145,7 +168,7 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,o
     return true;
   }
   function showScan(revisionId=0){
-    capture.innerHTML=`<header class="fz-detail-head"><h2>Beleg scannen</h2><button type="button" class="fz-icon" data-finance-capture-close aria-label="Scan schließen">×</button></header>
+    capture.innerHTML=`<header class="fz-detail-head"><h2>Beleg scannen</h2><button type="button" class="fz-icon" data-finance-capture-close aria-label="Scan schließen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
       <div class="fz-detail-fields"><p>PDF oder Foto auswählen. Pro Datei sind bis zu 12 MiB möglich.</p><div class="fz-detail-actions">
       <label class="fz-file">Datei auswählen<input type="file" data-finance-file="${revisionId}" accept="application/pdf,image/jpeg,image/png,image/webp" ${revisionId?'':'multiple'}></label>
       <label class="fz-file">Beleg fotografieren<input type="file" data-finance-file="${revisionId}" accept="image/jpeg,image/png,image/webp" capture="environment"></label></div><p data-capture-status role="status"></p></div>`;
@@ -160,13 +183,32 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,o
   function selectedBank(){return selected?.[0]==='bank'?loaded?.bank.find(item=>item.revisionId===selected[1]):null;}
   function bankPayload(item,fields){return {revisionId:item.revisionId,version:item.classification?.version??0,...fields};}
   root.addEventListener('click',event=>{
+    const thumb=event.target.closest('[data-finance-thumb]');
+    if(thumb&&loaded){
+      event.preventDefault();event.stopPropagation();
+      openFinanceLightbox(thumb.dataset.financeThumb,thumb);
+      return;
+    }
+    const origBox=event.target.closest('[data-finance-original]');
+    if(origBox&&origBox.dataset.financeOriginalDoc&&!event.target.closest('a,button')){
+      openFinanceLightbox(origBox.dataset.financeOriginalDoc,origBox);
+      return;
+    }
     const button=event.target.closest('button');if(!button)return;
     const d=button.dataset;
+    if('financeUndo' in d&&lastAutoLinked.length){
+      action(async()=>{
+        await api('accounting/bank/undo',{items:lastAutoLinked.map(({revisionId,documentId})=>({revisionId,documentId}))});
+        lastAutoLinked=[];renderAutoBanner();
+        return 'Automatische Zuordnung rückgängig gemacht.';
+      },button);
+      return;
+    }
     if('financeClose' in d){closeDetails();return;}
     if('financeCaptureClose' in d){if(!busy)capture.close();return;}
     if('financeScan' in d&&standalone){showScan(Number(d.financeScan)||0);return;}
     if('financeCreate' in d){
-      capture.innerHTML=`<header class="fz-detail-head"><h2>Rechnung erstellen</h2><button type="button" class="fz-icon" data-finance-capture-close aria-label="Schließen">×</button></header>
+      capture.innerHTML=`<header class="fz-detail-head"><h2>Rechnung erstellen</h2><button type="button" class="fz-icon" data-finance-capture-close aria-label="Schließen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
         <div class="fz-detail-fields"><p>Wähle den Auftrag, den du abrechnen möchtest.</p>${orders.filter(o=>o.offer&&!['paid','unpaid'].includes(o.invoice?.status)).map(o=>
           `<button type="button" class="fz-row" data-finance-order-action="invoiceDraft" data-finance-order-id="${encodeURIComponent(o.id)}"><strong>${esc(o.source.name||o.wg)}</strong><small>${esc(o.wg)}</small></button>`).join('')||'<a class="button" href="#orders">Zu den Aufträgen</a>'}</div>`;
       capture.showModal();return;
@@ -193,8 +235,14 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,o
       const feedback=card.querySelector('[data-receipt-feedback]');
       button.disabled=true;button.setAttribute('aria-busy','true');button.textContent='KI prüft …';feedback.hidden=true;
       void (async()=>{try{
-        const {review,matches,checkedAt}=await api('finance/receipt-check',{documentId:doc.id});
+        const {review,matches,autoLinked,checkedAt}=await api('finance/receipt-check',{documentId:doc.id});
         if(!card.isConnected)return;
+        if(autoLinked?.length){
+          lastAutoLinked=autoLinked;renderAutoBanner();
+          await load();
+          report('Beleg geprüft und automatisch zugeordnet.');
+          return;
+        }
         doc.aiReview=review;
         doc.folder=review.status==='READY'?(review.payment==='cash'?'cash':'invoices'):'review';
         const count=loaded.docs.filter(row=>receiptReview(row,loaded.linked.has(row.id))).length;
@@ -211,7 +259,7 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,o
         const info=replacement.querySelector('[data-receipt-feedback]');info.textContent='KI-Prüfung abgeschlossen.';info.hidden=false;
         replacement.querySelector('[data-finance-check]')?.focus();
       }catch(error){feedback.textContent=error.message;feedback.hidden=false;}
-      finally{button.disabled=false;button.removeAttribute('aria-busy');button.textContent='KI prüfen';}})();
+      finally{button.disabled=false;button.removeAttribute('aria-busy');button.textContent='Neu prüfen';}})();
       return;
     }
     if(d.financeAdopt&&!synthetic)action(async()=>{
@@ -221,7 +269,20 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,o
     },button);
     if('financeReceiptRefresh' in d)action(async()=> 'Belege aktualisiert.',button);
     if('ledgerRefresh' in d&&!synthetic)action(async()=>{await api('accounting/bank/sync',{});return 'Umsätze aktualisiert.';},button);
-    if('financeHunt' in d&&!synthetic)action(async()=>{const r=await api('accounting/bank/hunt',d.financeHunt?{revisionId:Number(d.financeHunt)}:{});return r.skipped?'Bitte zuerst die Qonto-Verbindung prüfen.':r.imported+' neue Belege gefunden.';},button);
+    if('financeHunt' in d&&!synthetic)action(async()=>{
+      const targetRev=d.financeHunt?Number(d.financeHunt):null;
+      const r=await api('accounting/bank/hunt',targetRev?{revisionId:targetRev}:{});
+      if(r.skipped)return 'Bitte zuerst die Qonto-Verbindung prüfen.';
+      if(r.autoLinked?.length){
+        lastAutoLinked=r.autoLinked;renderAutoBanner();
+        return `${r.autoLinked.length} ${r.autoLinked.length===1?'Beleg':'Belege'} automatisch zugeordnet.`;
+      }
+      if(targetRev){
+        setTimeout(()=>{const panel=narrow.matches?sheet:side;panel.querySelector('[data-pick-receipt]')?.click();},60);
+        return r.imported?`${r.imported} Belege gefunden – bitte im Auswahldialog zuordnen.`:'Kein eindeutiger Treffer – Belegauswahl geöffnet.';
+      }
+      return r.imported+' neue Belege gefunden.';
+    },button);
     if('financeTriage' in d||d.financeTriageDoc||d.financeIgnore)action(async()=>{
       const doc=d.financeTriageDoc||d.financeIgnore,summary=await api(scoped('finance/triage'),{...(doc?{documentId:doc}:{}),...(d.financeIgnore?{ignore:true}:d.financeTriageDoc?{authorityConfirmed:true}:{})});
       if(doc){if(!summary.authority&&!summary.ignored)throw Error('Das Original konnte nicht verifiziert werden.');return summary.authority?'In Cloud › Behörden abgelegt.':'Beleg ignoriert. Original bleibt erhalten.';}

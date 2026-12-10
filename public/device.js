@@ -6,14 +6,26 @@ window.addEventListener('appinstalled',()=>{installPrompt=null;installAccepted=f
 const standalone=()=>installCompleted||window.matchMedia?.('(display-mode: standalone)')?.matches||navigator.standalone===true;
 const appleMobile=()=>/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const heardAlarms=new Set();
-if(typeof navigator.serviceWorker?.addEventListener==='function')navigator.serviceWorker.addEventListener('message',event=>{
-  const data=event.data;if(data?.type!=='wg-appointment-alarm'||!/^wg-appointment-[a-f0-9-]{36}-morning$/i.test(data.tag??'')||heardAlarms.has(data.tag))return;
-  heardAlarms.add(data.tag);if(heardAlarms.size>100)heardAlarms.delete(heardAlarms.values().next().value);
-  try{const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;const context=new Audio();
-    for(const [tone,delay] of [[880,0],[880,.35],[660,.7],[880,1.15],[880,1.5],[660,1.85]]){const oscillator=context.createOscillator(),gain=context.createGain();oscillator.frequency.value=tone;gain.gain.setValueAtTime(.0001,context.currentTime+delay);gain.gain.exponentialRampToValueAtTime(.28,context.currentTime+delay+.02);gain.gain.exponentialRampToValueAtTime(.0001,context.currentTime+delay+.26);oscillator.connect(gain).connect(context.destination);oscillator.start(context.currentTime+delay);oscillator.stop(context.currentTime+delay+.28);}
-    setTimeout(()=>void context.close().catch(()=>{}),2500);
-  }catch{/* Browser may block sound until the operator interacts with this page. */}
-});
+if(typeof navigator.serviceWorker?.addEventListener==='function'){
+  const hadController=Boolean(navigator.serviceWorker.controller);
+  let swReloading=false;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{
+    if(!hadController||swReloading)return;
+    swReloading=true;
+    window.location.reload();
+  });
+  const checkUpdate=()=>{void navigator.serviceWorker.getRegistration('/').then(reg=>reg?.update().catch(()=>{})).catch(()=>{});};
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdate();});
+  window.addEventListener('online',checkUpdate);
+  navigator.serviceWorker.addEventListener('message',event=>{
+    const data=event.data;if(data?.type!=='wg-appointment-alarm'||!/^wg-appointment-[a-f0-9-]{36}-morning$/i.test(data.tag??'')||heardAlarms.has(data.tag))return;
+    heardAlarms.add(data.tag);if(heardAlarms.size>100)heardAlarms.delete(heardAlarms.values().next().value);
+    try{const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;const context=new Audio();
+      for(const [tone,delay] of [[880,0],[880,.35],[660,.7],[880,1.15],[880,1.5],[660,1.85]]){const oscillator=context.createOscillator(),gain=context.createGain();oscillator.frequency.value=tone;gain.gain.setValueAtTime(.0001,context.currentTime+delay);gain.gain.exponentialRampToValueAtTime(.28,context.currentTime+delay+.02);gain.gain.exponentialRampToValueAtTime(.0001,context.currentTime+delay+.26);oscillator.connect(gain).connect(context.destination);oscillator.start(context.currentTime+delay);oscillator.stop(context.currentTime+delay+.28);}
+      setTimeout(()=>void context.close().catch(()=>{}),2500);
+    }catch{/* Browser may block sound until the operator interacts with this page. */}
+  });
+}
 function updateInstallHint(){
   const button=document.querySelector('#device-install'),hint=document.querySelector('#device-install-hint');if(!button||!hint)return;
   const installed=standalone();button.hidden=installed||!installPrompt||installAccepted;

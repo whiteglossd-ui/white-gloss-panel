@@ -9,6 +9,7 @@ import {hoursLabel} from './appointment-hours.js';
 import {mountConversation,esc} from './chat-ui.js';
 import {signatureBox,mountSignatures} from './signature.js';
 import {giroCodePayload} from './girocode-data.js';
+import {openReceiptPreview} from './receipt-preview.js';
 const app=document.querySelector('#app');
 const params=new URLSearchParams(location.search),previewId=params.get('vorschau');
 const loginUrl='/auth/customer';
@@ -113,7 +114,7 @@ function locationCard(o){
 function amendmentCard(o){
   if(!o.amendment)return '';
   const canSign=o.amendmentPending&&o.todo.some(t=>t.document==='offer'&&t.action);
-  return `<section class="portal-card"><h2>${o.amendmentPending?'Nachtrag zur Freigabe':'Bestätigter Nachtrag'}</h2><p>${esc(o.amendment.description)}</p><p>${money(o.amendment.previousTotal)} → ${money(o.amendment.previousTotal+o.amendment.deltaCents)} · Differenz ${money(o.amendment.deltaCents)}</p>${o.amendment.photos.map(id=>'<img width="80" alt="Befundfoto" src="/api/portal/o/'+esc(o.id)+'/befundfoto/'+esc(id)+'">').join('')}${canSign?`<button class="portal-action" type="button" data-act="sign" data-kind="offer"${data.preview?' disabled':''}>Nachtrag freigeben</button>`:''}</section>`;
+  return `<section class="portal-card"><h2>${o.amendmentPending?'Nachtrag zur Freigabe':'Bestätigter Nachtrag'}</h2><p>${esc(o.amendment.description)}</p><p>${money(o.amendment.previousTotal)} → ${money(o.amendment.previousTotal+o.amendment.deltaCents)} · Differenz ${money(o.amendment.deltaCents)}</p><div class="portal-photo-strip" data-portal-lightbox-group>${o.amendment.photos.map((id,i)=>`<button type="button" class="portal-photo-btn" data-portal-photo="/api/portal/o/${esc(o.id)}/befundfoto/${esc(id)}" data-portal-photo-name="Befundfoto ${i+1}.jpg"><img width="80" alt="Befundfoto ${i+1}" src="/api/portal/o/${esc(o.id)}/befundfoto/${esc(id)}"></button>`).join('')}</div>${canSign?`<button class="portal-action" type="button" data-act="sign" data-kind="offer"${data.preview?' disabled':''}>Nachtrag freigeben</button>`:''}</section>`;
 }
 function orderView(o){
   if(o.restricted)return `${hero(o)}<div class="portal-grid"><div class="portal-col">${todo(o)}<div class="portal-section">${appointment(o)}${handover(o)}${services(o)}${extrasView(o)}</div></div><div class="portal-col">${orderGalleryHTML()}${invoice(o)}${review(o)}</div></div>`;
@@ -159,7 +160,7 @@ function inquiry(o){
   return `<section class="portal-card portal-inquiry" id="angaben-${esc(o.id)}"><h2>Ihre Anfrage und Angaben</h2><p>Bitte prüfen Sie Ihre Angaben. Weitere Wünsche, Besonderheiten oder Korrekturen können Sie unten ergänzen.</p>${o.inquiry.requestKind==='rundum-service'?'<p class="hint">Individuelles Angebot nach Begutachtung und Abstimmung mit unseren Partnerbetrieben. Erst nach Ihrer Freigabe werden die vereinbarten Arbeiten ausgeführt. Ein Wunschtermin ist noch kein bestätigter Termin.</p>':''}<dl class="portal-facts">${values.map(([label,value])=>`<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${requests.length?`<ul class="portal-requests">${requests.map(r=>`<li><span><strong>Ergänzung / Änderungswunsch</strong><small>${esc(r.wish)}</small></span><span class="portal-state">${esc(REQUEST_STATUS[r.status]??r.status)}</span></li>`).join('')}</ul>`:''}<details class="portal-more"><summary>Anfrage ergänzen oder Angaben korrigieren</summary><form data-form="angaben"><label>Ihre Ergänzung oder Korrektur<textarea name="wish" rows="4" maxlength="1000" required placeholder="z. B. eine weitere Leistung, besondere Verschmutzung, ein Lackschaden oder korrigierte Fahrzeugdaten"></textarea></label><button class="primary" type="submit"${data.preview?' disabled':''}>Ergänzung senden</button><p class="hint">Zusätzliche Wünsche sind unverbindlich. Leistungen, Preise und Termine ändern sich erst nach Abstimmung und Ihrer Freigabe. Ein unterschriebenes Angebot wird dadurch nicht automatisch geändert.</p><p class="error" role="alert"></p></form></details></section>`;
 }
 const businessStatus={OPEN:'Eingegangen',IN_PROGRESS:'In Bearbeitung',DONE:'Erledigt',DECLINED:'Abgelehnt'};
-function businessView(){const terms=data.company.terms,objects=esc(terms.objects);return `<div class="business-portal">${businessData.accounts.map(account=>`<section aria-labelledby="business-${esc(account.id)}"><div class="business-portal-head"><div><h2 id="business-${esc(account.id)}">${esc(account.company)}</h2></div><span class="badge good">Geschäftskunde</span></div><div class="business-portal-grid"><div class="portal-col"><section class="portal-card"><h2>${terms.object==='Fahrzeug'?'Fahrzeuge zur Reinigung melden':objects+' anmelden'}</h2><p>Teilen Sie uns die Anzahl mit. Wir stimmen anschließend Leistungen und Termin mit Ihnen ab. Das ist noch keine Buchung.</p><form data-form="business-request" data-account="${esc(account.id)}" class="business-request-form"><label>Anzahl ${objects}<input type="number" name="count" min="1" max="100" step="1" inputmode="numeric" required placeholder="z. B. 5"></label><label>Wunschtermin (optional)<input type="date" name="desiredDate"></label><label>Hinweis (optional)<textarea name="note" rows="3" maxlength="500" placeholder="z. B. gewünschter Zeitraum"></textarea></label><button class="primary" type="submit"${data.preview?' disabled':''}>Anfrage senden</button><p class="error" role="alert"></p></form></section><section class="portal-card"><h2>Ihre Anfragen</h2>${account.requests.length?`<ul class="portal-requests">${account.requests.map(request=>`<li><span><strong>${request.count} ${request.count===1?esc(terms.object):objects}</strong>${request.desiredDate?` · Wunschtermin ${esc(day(request.desiredDate))}`:''}${request.note?`<small>${esc(request.note)}</small>`:''}</span><span class="portal-state">${esc(businessStatus[request.status]??request.status)}</span></li>`).join('')}</ul>`:'<p>Noch keine Anfrage.</p>'}</section></div><div class="portal-col"><section class="portal-card"><h2>Erledigte ${objects}</h2>${account.vehicles.length?account.vehicles.map(vehicle=>`<article class="business-fleet-card"><h3>${esc(vehicle.title)}${vehicle.plate?' · '+esc(vehicle.plate):''}</h3><p>Erledigt am ${esc(day(vehicle.completedOn))}</p><p class="business-fleet-price">${money(vehicle.netPriceMinor)} netto</p>${vehicle.note?`<p>${esc(vehicle.note)}</p>`:''}${vehicle.photos.length?`<div class="business-fleet-gallery">${vehicle.photos.map(photo=>`<a href="${esc(photo.url)}" target="_blank" rel="noopener noreferrer"><img src="${esc(photo.url)}" alt="${esc(vehicle.title)} nach Abschluss" loading="lazy"></a>`).join('')}</div>`:''}</article>`).join(''):`<p>Hier erscheinen abgeschlossene ${objects}, sobald ${esc(data.company.name)} sie für Sie freigegeben hat.</p>`}<p class="hint">Die Übersicht dient Ihrer Information. Rechnungen finden Sie wie bisher beim jeweiligen Auftrag.</p></section></div></div></section>`).join('')}</div>`;}
+function businessView(){const terms=data.company.terms,objects=esc(terms.objects);return `<div class="business-portal">${businessData.accounts.map(account=>`<section aria-labelledby="business-${esc(account.id)}"><div class="business-portal-head"><div><h2 id="business-${esc(account.id)}">${esc(account.company)}</h2></div><span class="badge good">Geschäftskunde</span></div><div class="business-portal-grid"><div class="portal-col"><section class="portal-card"><h2>${terms.object==='Fahrzeug'?'Fahrzeuge zur Reinigung melden':objects+' anmelden'}</h2><p>Teilen Sie uns die Anzahl mit. Wir stimmen anschließend Leistungen und Termin mit Ihnen ab. Das ist noch keine Buchung.</p><form data-form="business-request" data-account="${esc(account.id)}" class="business-request-form"><label>Anzahl ${objects}<input type="number" name="count" min="1" max="100" step="1" inputmode="numeric" required placeholder="z. B. 5"></label><label>Wunschtermin (optional)<input type="date" name="desiredDate"></label><label>Hinweis (optional)<textarea name="note" rows="3" maxlength="500" placeholder="z. B. gewünschter Zeitraum"></textarea></label><button class="primary" type="submit"${data.preview?' disabled':''}>Anfrage senden</button><p class="error" role="alert"></p></form></section><section class="portal-card"><h2>Ihre Anfragen</h2>${account.requests.length?`<ul class="portal-requests">${account.requests.map(request=>`<li><span><strong>${request.count} ${request.count===1?esc(terms.object):objects}</strong>${request.desiredDate?` · Wunschtermin ${esc(day(request.desiredDate))}`:''}${request.note?`<small>${esc(request.note)}</small>`:''}</span><span class="portal-state">${esc(businessStatus[request.status]??request.status)}</span></li>`).join('')}</ul>`:'<p>Noch keine Anfrage.</p>'}</section></div><div class="portal-col"><section class="portal-card"><h2>Erledigte ${objects}</h2>${account.vehicles.length?account.vehicles.map(vehicle=>`<article class="business-fleet-card"><h3>${esc(vehicle.title)}${vehicle.plate?' · '+esc(vehicle.plate):''}</h3><p>Erledigt am ${esc(day(vehicle.completedOn))}</p><p class="business-fleet-price">${money(vehicle.netPriceMinor)} netto</p>${vehicle.note?`<p>${esc(vehicle.note)}</p>`:''}${vehicle.photos.length?`<div class="business-fleet-gallery" data-portal-lightbox-group>${vehicle.photos.map((photo,i)=>`<a href="${esc(photo.url)}" data-portal-photo="${esc(photo.url)}" data-portal-photo-name="${esc(vehicle.title)} Foto ${i+1}.jpg"><img src="${esc(photo.url)}" alt="${esc(vehicle.title)} nach Abschluss" loading="lazy"></a>`).join('')}</div>`:''}</article>`).join(''):`<p>Hier erscheinen abgeschlossene ${objects}, sobald ${esc(data.company.name)} sie für Sie freigegeben hat.</p>`}<p class="hint">Die Übersicht dient Ihrer Information. Rechnungen finden Sie wie bisher beim jeweiligen Auftrag.</p></section></div></div></section>`).join('')}</div>`;}
 function progressItems(o){return o.steps.map((label,i)=>`<li class="${i<o.step?'is-done':i===o.step?'is-now':''}"${i===o.step?' aria-current="step"':''}><span class="portal-dot" aria-hidden="true">${i<o.step?'✓':''}</span><span class="portal-steplabel">${esc(label)}</span></li>`).join('');}
 function progressStepper(o){
   if(o.step===null||!Array.isArray(o.steps)||!o.steps.length)return '';
@@ -217,7 +218,8 @@ function services(o){
 function extrasView(o){
   const requests=o.requests.filter(r=>r.kind==='extras');
   if(!o.extras.length&&!requests.length)return '';
-  const list=o.extras.length?`<details class="portal-more portal-extrasbox"><summary>${requests.length?'Weitere Zusatzleistungen ansehen':o.extras.length+' Zusatzleistungen ansehen'}</summary><form data-form="extras" class="portal-extras"><fieldset><legend class="sr-only">Zusatzleistungen auswählen</legend>${o.extras.map(e=>`<label class="portal-extra"><input type="checkbox" name="extra" value="${esc(e.id)}"><span><strong>${esc(e.name)}</strong><small>${esc(e.hint)}</small></span><span class="portal-price">ab ${money(e.priceCents)}</span></label>`).join('')}</fieldset><label>Hinweis (optional)<textarea name="note" rows="2" maxlength="500"></textarea></label><button class="primary" type="submit"${data.preview?' disabled':''}>Unverbindlich anfragen</button><p class="hint">Die Anfrage ist noch keine Buchung. Wir prüfen sie und schicken Ihnen ein ergänztes Angebot, das Sie hier unterschreiben.${o.extras.some(e=>!e.classKnown)?' Preise gelten für die Kompaktklasse; für größere Fahrzeuge bestätigen wir den Preis.':''}</p><p class="error" role="alert"></p></form></details>`:'';
+  const baseCents=Number.isSafeInteger(o.offer?.totalCents)?o.offer.totalCents:null;
+  const list=o.extras.length?`<details class="portal-more portal-extrasbox"><summary>${requests.length?'Weitere Zusatzleistungen ansehen':o.extras.length+' Zusatzleistungen ansehen'}</summary><form data-form="extras" data-base-cents="${baseCents??''}" class="portal-extras"><fieldset><legend class="sr-only">Zusatzleistungen auswählen</legend>${o.extras.map(e=>`<label class="portal-extra"><input type="checkbox" name="extra" value="${esc(e.id)}" data-price-cents="${Number(e.priceCents)||0}"><span><strong>${esc(e.name)}</strong><small>${esc(e.hint)}</small></span><span class="portal-price">ab ${money(e.priceCents)}</span></label>`).join('')}</fieldset><p class="portal-extras-total" data-extras-total aria-live="polite" hidden></p><label>Hinweis (optional)<textarea name="note" rows="2" maxlength="500"></textarea></label><button class="primary" type="submit"${data.preview?' disabled':''}>Unverbindlich anfragen</button><p class="hint">Die Anfrage ist noch keine Buchung. Wir prüfen sie und schicken Ihnen ein ergänztes Angebot, das Sie hier unterschreiben.${o.extras.some(e=>!e.classKnown)?' Preise gelten für die Kompaktklasse; für größere Fahrzeuge bestätigen wir den Preis.':''}</p><p class="error" role="alert"></p></form></details>`:'';
   return `<section class="portal-card"><h2>Zusatzleistungen</h2>${requests.length?`<ul class="portal-requests">${requests.map(r=>`<li><span>${esc((r.extras??[]).map(e=>e.name).join(', '))}</span><span class="portal-state">${esc(REQUEST_STATUS[r.status]??r.status)}</span></li>`).join('')}</ul>`:''}${list}</section>`;
 }
 function messages(o){
@@ -330,6 +332,16 @@ window.addEventListener('pagehide',event=>{if(!event.persisted){disposeChatSumma
 window.addEventListener('pageshow',event=>{if(event.persisted)refreshChatSummary();});
 
 document.addEventListener('click',async event=>{
+  const portalPhoto=event.target.closest('[data-portal-photo]');
+  if(portalPhoto&&app.contains(portalPhoto)){
+    event.preventDefault();
+    const group=portalPhoto.closest('[data-portal-lightbox-group]')??app;
+    const nodes=[...group.querySelectorAll('[data-portal-photo]')];
+    const items=nodes.map(node=>({url:node.dataset.portalPhoto,mime:'image/jpeg',name:node.dataset.portalPhotoName||'Foto'}));
+    const idx=Math.max(0,nodes.indexOf(portalPhoto));
+    openReceiptPreview({...items[idx],items,index:idx,opener:portalPhoto,sourceRoot:app,fullscreen:true});
+    return;
+  }
   const rating=event.target.closest('[data-rating]');
   if(rating){
     const value=Number(rating.dataset.rating),card=rating.closest('.portal-review'),form=card.querySelector('form');
@@ -360,7 +372,26 @@ document.addEventListener('keydown',event=>{
   const tabs=[...current.parentElement.querySelectorAll('[data-portal-tab]')],index=tabs.indexOf(current),next=event.key==='Home'?tabs[0]:event.key==='End'?tabs.at(-1):tabs[(index+(event.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length];
   selectPortalTab(next.dataset.portalTab,{focus:true});
 });
-document.addEventListener('change',event=>{const mode=event.target.closest('[data-handover-mode]');if(mode)mode.form.querySelector('[data-contactless]').hidden=mode.value!=='contactless';});
+document.addEventListener('change',event=>{
+  const mode=event.target.closest('[data-handover-mode]');
+  if(mode)mode.form.querySelector('[data-contactless]').hidden=mode.value!=='contactless';
+  const extraCheck=event.target.closest('[data-form="extras"] input[name="extra"]');
+  if(extraCheck){
+    const form=extraCheck.form,out=form?.querySelector('[data-extras-total]');
+    if(out){
+      const checked=[...form.querySelectorAll('input[name="extra"]:checked')];
+      const delta=checked.reduce((sum,el)=>sum+(Number(el.dataset.priceCents)||0),0);
+      if(!checked.length){out.hidden=true;out.textContent='';}
+      else{
+        const base=form.dataset.baseCents!==''?Number(form.dataset.baseCents):null;
+        out.hidden=false;
+        out.textContent=Number.isSafeInteger(base)
+          ?`Ausgewählte Extras: + ab ${money(delta)} · Voraussichtlich gesamt: ab ${money(base+delta)}`
+          :`Ausgewählte Extras (${checked.length}): ab ${money(delta)}`;
+      }
+    }
+  }
+});
 document.addEventListener('submit',async event=>{
   const form=event.target.closest('[data-form]');if(!form)return;event.preventDefault();
   const button=form.querySelector('[type=submit]'),error=form.querySelector('.error');button.disabled=true;error.textContent='';

@@ -316,7 +316,7 @@ export default {
       saved=await saveOrder(env,updated,o.version,b.action,'owner',extra);}catch(error){for(const id of stored){const bound=await env.DB.prepare('SELECT id FROM assets WHERE id=?').bind(id).first();if(!bound)await env.BUCKET.delete(id);}throw error;}
       if(b.action==='amendOffer'&&input.approval==='portal'&&!saved.synthetic){
         let deliveryWarning;
-        try{need(env.operations?.action,'Mailversand nicht eingerichtet.',409);await env.operations.action(env,saved,'sendDocument',{kind:'offer'});}
+        try{need(env.operations?.action,'Mailversand nicht eingerichtet.',409);const sent=await env.operations.action(env,saved,'sendDocument',{kind:'offer'});if(sent?.deliveryWarning)deliveryWarning='Nachtrag im Kundenportal bereit. Benachrichtigung ausstehend: '+sent.deliveryWarning;}
         catch(error){deliveryWarning='Nachtrag im Kundenportal bereit. Benachrichtigung ausstehend: '+error.message;}
         return json({...await orderDetail(env,saved.id),deliveryWarning});
       }

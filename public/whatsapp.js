@@ -484,8 +484,21 @@ export function mountWhatsApp(root,{synthetic=false,toast=()=>{},conversationKey
     });
     const preview=event.target.closest('[data-wa-preview]');
     if(preview){
+      const toEntry=msg=>{
+        if(!(msg?.hasMedia||msg?.attachmentName))return null;
+        const sent=msg.direction==='outgoing',name=sent?msg.attachmentName:mediaName(msg);
+        const declared=sent?msg.attachmentMime:mediaMime(msg);
+        const mime=canPreviewDocument(declared)&&declared!=='application/octet-stream'?declared:fileMime(name);
+        if(!canPreviewDocument(mime))return null;
+        return {id:msg.id,url:sent?'/api/whatsapp/outgoing-file/'+encodeURIComponent(msg.id):mediaUrl(msg.id,synthetic),mime,name};
+      };
+      const gallery=(data.messages??[]).map(toEntry).filter(Boolean);
+      const idx=gallery.findIndex(item=>item.id===preview.dataset.waPreview);
       const message=data.messages.find(item=>item.id===preview.dataset.waPreview);
-      if(message?.hasMedia||message?.attachmentName){
+      if(idx>=0){
+        try{openReceiptPreview({...gallery[idx],items:gallery,index:idx,opener:preview,sourceRoot:root,fullscreen:true});}
+        catch(error){status(root,error.message,true);}
+      }else if(message?.hasMedia||message?.attachmentName){
         const sent=message.direction==='outgoing',name=sent?message.attachmentName:mediaName(message);
         const declared=sent?message.attachmentMime:mediaMime(message);
         const mime=canPreviewDocument(declared)&&declared!=='application/octet-stream'?declared:fileMime(name);
