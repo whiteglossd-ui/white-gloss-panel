@@ -84,11 +84,11 @@ export async function publicBooking(env,request){
       const key=randomUUID();await env.BUCKET.put(key,bytes,{httpMetadata:{contentType:'image/jpeg'}});staged.push(key);
       extra.push(env.DB.prepare('INSERT INTO assets VALUES(?,?,?,?,?,?,?)').bind(key,id,'booking','image/jpeg',createHash('sha256').update(bytes).digest('hex'),bytes.length,new Date().toISOString()));
     }
-    const order=await createOrder(env,source,false,{id,extra,action:'Online-Buchungsanfrage',prepare:o=>({...o,appointment,assessment:normalizeAssessment({lines:[{id:'service',kind:'custom',title:s.name,
+    const order=await createOrder(env,source,false,{id,extra,notifyInquiry:true,action:'Online-Buchungsanfrage',prepare:o=>({...o,appointment,assessment:normalizeAssessment({lines:[{id:'service',kind:'custom',title:s.name,
       description:s.from?'Preisindikation ab · endgültiger Preis nach Prüfung':'',amountCents:source.amountCents},
       ...source.extras.map((title,i)=>({id:'extra-'+i,kind:'custom',title,description:'Zusatzleistung angefragt · Preis prüfen',amountCents:0}))],pricesReviewed:false})})});
     staged.length=0;
-    await ensureWebsiteReceipt(env,order);
+    await Promise.allSettled([ensureWebsiteReceipt(env,order),env.deliverInquiry?.(order.id)]);
     return Response.json({reference:order.wg},{status:201});
   }finally{await Promise.all(staged.map(key=>env.BUCKET.delete(key)));}
 }

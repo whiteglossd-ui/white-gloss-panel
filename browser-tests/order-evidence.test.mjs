@@ -26,3 +26,27 @@ for(const colorScheme of ['dark','light'])for(const width of [320,390,768,1024,1
   assert.deepEqual(f.errors,[]);
  });
 }
+
+for(const viewport of [{width:390,height:844},{width:1440,height:900}])test('Anfrage und Finanznavigation '+viewport.width,async t=>{
+  const f=await browserFixture(t,{viewport}),{page}=f;
+  const source={name:'Erika Muster',email:'synthetic@example.invalid',note:'Bitte nur den Innenraum.',packageId:'basis',desiredDate:'2035-10-15',timeWindow:'09:00 bis 11:00',pickupRequested:true,address:'Teststraße 1'};
+  const order=await f.seedOrder({source,status:'Preise prüfen',appointment:null,acceptance:null,offer:null});
+  for(const hash of ['overview','orders','customers','calendar','mailbox','inbox','finance','documents','auftrag='+order.id]){
+    await page.goto(origin+'/#'+hash);
+    await page.locator('#content').waitFor();
+    assert.ok(await page.locator('#search').isVisible(),hash+' zeigt die Suche');
+    assert.equal(await page.locator('[data-theme-toggle]:visible').count(),1);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),hash+' passt in den Viewport');
+  }
+  await page.locator('.inquiry-wish').waitFor();
+  assert.ok((await page.locator('.inquiry-wish').innerText()).includes(source.note));
+  const controls=page.locator('.tabs.order-tabs button,[data-order-communication-open]:visible');
+  for(const control of await controls.all()){
+    assert.ok(await control.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().right<=el.parentElement.getBoundingClientRect().right+1));
+  }
+  await page.locator('#order-tab-price').click();await page.locator('[data-price-line]').first().waitFor();
+  assert.equal(await page.locator('[data-line-title]:visible').count(),0);
+  await page.locator('[data-click=appointmentWish]').click();
+  assert.equal(await page.locator('[name=start]').inputValue(),'2035-10-15T09:00');
+  assert.equal(await page.locator('#appointmentform [name=delivery]').inputValue(),'Abholung');
+});

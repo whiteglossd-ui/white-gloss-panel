@@ -38,7 +38,7 @@ for(const viewport of viewports)test(`communication center layout and mail workf
     const panels=await page.locator('.cc-panel>header').evaluateAll(headers=>headers.map(header=>{const style=getComputedStyle(header),title=header.querySelector('h2');return {title:title.textContent,width:title.getBoundingClientRect().width,available:header.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)};}));
     t.diagnostic('cc card headings '+tag+' '+JSON.stringify(panels));
     assert.ok(panels.every(panel=>panel.width>=panel.available-1),'card titles have their own full-width row');
-    const connection=page.locator('.cc-connection');assert.match(await connection.getAttribute('aria-label'),/Empfang prüfen.*Postfach-Einstellungen/);
+    await openRail(page,viewport.width);await expandRailGroup(page,'more');const connection=page.locator('.cc-connection');assert.match(await connection.getAttribute('aria-label'),/Empfang prüfen.*Postfach-Einstellungen/);
     await connection.click();await page.locator('.cc-drawer[role="dialog"]').waitFor();await page.locator('[data-mail-settings-close]').click();
     await openRail(page,viewport.width);const sync=page.locator('.cc-mobile-tools [data-mail-sync]');await sync.scrollIntoViewIfNeeded();
     assert.ok(await sync.isVisible()&&await sync.isDisabled(),'the labelled mobile sync entry is visible and disabled before verification');

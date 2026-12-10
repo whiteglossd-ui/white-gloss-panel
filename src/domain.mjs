@@ -1,4 +1,4 @@
-import {normalizeAssessment} from './assessment.mjs';
+import {normalizeAssessment,needsPickup} from './assessment.mjs';
 import {immediateStartNotice,priceNote} from './catalog.mjs';
 import {REMOTE_HANDOVER_VERSION,remoteHandoverText} from './handover.mjs';
 import {billedTotalCents,paidCents,activeInvoices,invoiceBalance,orderBalance} from './order-billing.mjs';
@@ -108,6 +108,9 @@ export function transition(order,action,input,now=new Date().toISOString(),role=
   if(action==='price') {
     if(input.lines!==undefined){try{o.assessment=normalizeAssessment(input);}catch(error){throw new AppError(error.message,400);}}
     else{const totalCents=cents(input.totalCents??0),pickupCents=cents(input.pickupCents??0);need(totalCents>=pickupCents,'Gesamtfestpreis darf nicht niedriger als die Abholung sein.');o.assessment={condition:text(input.condition),services:text(input.services),totalCents,pickupCents};}
+    if(o.appointment&&needsPickup(o)&&o.appointment.delivery!=='Abholung'&&!appointmentConfirmed(o)&&BEFORE_ACCEPT.includes(o.status)){
+      o.appointment={...o.appointment,delivery:'Abholung',location:o.source.address||o.appointment.location||''};
+    }
     // An unsigned offer follows the edited prices; a signed offer stays and needs a signed replacement.
     if(o.offer&&!offerSigned(o)){history(o,'offerHistory',{offer:o.offer,acceptance:o.acceptance??null,replacedAt:now});o.offer={...structuredClone(o.assessment),createdAt:o.offer.createdAt,expiresAt:o.offer.expiresAt,editedAt:now};}
   }
@@ -128,7 +131,7 @@ export function transition(order,action,input,now=new Date().toISOString(),role=
     const workStarted=['In Arbeit','Erledigt','Bezahlt'].includes(status);
     const invalidateHandover=()=>{for(const kind of ['intake','return'])if(o.handover?.[kind]&&!o[kind]?.customerSignature&&!o[kind]?.operatorSignature&&!o.pending?.[kind]?.content?.operatorSignature){history(o,'handoverHistory',{...o.handover[kind],kind,invalidatedAt:now,reason:'Termin geändert'});delete o.handover[kind];}};
     if(!text(input.start)){need(!workStarted||!o.appointment,'Nach Arbeitsbeginn bleibt der bestätigte Termin unverändert.',409);if(o.appointment)history(o,'appointmentHistory',{...o.appointment,replacedAt:now});o.appointment=null;invalidateHandover();if(status==='Termin verbindlich'){history(o,'statusHistory',{from:status,to:'Angenommen',at:now,reason:'Termin entfernt'});o.status='Angenommen';}}
-    else{const duration=input.duration===undefined||input.duration===null||input.duration===''?120:input.duration;need(Number.isInteger(duration)&&duration>=15&&duration<=4320,'Dauer: 15 Minuten bis 3 Tage.');const delivery=text(input.delivery,40)||'Kunde bringt';need(['Abholung','Kunde bringt'].includes(delivery),'Übergabeart ist ungültig.');const start=optionalTime(input.start),previous=o.appointment;o.appointment={start,end:new Date(Date.parse(start)+duration*60000).toISOString(),duration,delivery,location:text(input.location,600)};
+    else{const duration=input.duration===undefined||input.duration===null||input.duration===''?120:input.duration;need(Number.isInteger(duration)&&duration>=15&&duration<=4320,'Dauer: 15 Minuten bis 3 Tage.');const pickup=needsPickup(o);const delivery=pickup?'Abholung':text(input.delivery,40)||'Kunde bringt';need(['Abholung','Kunde bringt'].includes(delivery),'Übergabeart ist ungültig.');const start=optionalTime(input.start),previous=o.appointment;o.appointment={start,end:new Date(Date.parse(start)+duration*60000).toISOString(),duration,delivery,location:text(input.location||(pickup?o.source.address:''),600)};
       if(!sameAppointment(previous,o.appointment))invalidateHandover();
       if(workStarted&&!sameAppointment(previous,o.appointment))need(input.release===true,'Der Auftrag läuft bereits. Den Termin bitte nur mit Freigabe und Grund ändern.',409);
       // Ein unveränderter Termin behält seine Bestätigung; jede Änderung braucht eine neue.

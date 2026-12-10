@@ -2,6 +2,10 @@ import {catalogQuote, packages, findPackage, vehicleClasses, extras} from './cat
 
 function assessmentNeed(ok,message){if(!ok)throw Object.assign(new Error(message),{status:400});}
 function assessmentCents(value){assessmentNeed(Number.isSafeInteger(value)&&value>=0&&value<=100000000,'Jede Position benötigt einen ganzen, nicht negativen Centbetrag.');return value;}
+export function needsPickup(order){
+  const source=order.source??{},quote=order.assessment??order.offer;
+  return Boolean(source.pickupRequested||source.pickupCents>0||source.delivery==='Abholung'||quote?.pickupCents>0||quote?.lines?.some(line=>line.kind==='pickup'));
+}
 export function normalizeAssessment(input){
   // Keine Pflichtangaben: auch ein leeres Angebot darf gespeichert werden.
   const inputLines=input.lines??[];assessmentNeed(Array.isArray(inputLines)&&inputLines.length<=40,'Höchstens 40 Leistungspositionen angeben.');

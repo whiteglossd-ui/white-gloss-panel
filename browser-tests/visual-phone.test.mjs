@@ -128,7 +128,7 @@ test('phone layout: equal header buttons, content clear of the tasks button, com
   await page.locator('[data-cc-rail]').click(); if(!await page.locator('.cc-rail [data-mail-folder="INBOX"]').isVisible())await page.locator('.cc-rail [data-cc-group=more]>summary').click();await page.locator('.cc-rail [data-mail-folder="INBOX"]').click(); await page.locator('.cc-row[data-mail-open]').first().waitFor();
   const head = await page.evaluate(() => {
     const visible = el => { const r = el.getBoundingClientRect(); return r.width > 2 && r.height > 2 && getComputedStyle(el).display !== 'none'; };
-    const conn = document.querySelector('.cc-connection');
+    const conn = document.querySelector('.cc-head .cc-connection');
     return {headings: [...document.querySelectorAll('.cc-head h1')].filter(visible).length, kicker: [...document.querySelectorAll('.cc-head .eyebrow')].filter(visible).length, connectionWidth: conn ? Math.round(conn.getBoundingClientRect().width) : null, toggleIcon: document.querySelector('.cc-rail-toggle svg')?.outerHTML.length ?? 0};
   });
   log('mail-head', head);
@@ -157,7 +157,7 @@ test('day/night toggle switches, remembers the choice and the bar has five entri
   await page.locator('.topbar [data-theme-toggle]').click();
   assert.equal(await bg(), 'rgb(9, 10, 14)', 'and back to night');
   await page.goto(origin + '/#mailbox'); await page.locator('.cc-head').waitFor();
-  assert.equal(await page.locator('.topbar .search').isVisible(), false, 'the mailbox has its own search, the top one is hidden');
+  assert.equal(await page.locator('.topbar .search').isVisible(), true, 'the global search stays available on the mailbox route');
   assert.equal(await page.locator('.topbar [data-theme-toggle]').isVisible(), true);
   assert.deepEqual(f.errors, []);
 });

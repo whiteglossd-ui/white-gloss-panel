@@ -158,7 +158,7 @@ test('request preview is owner-only and only confirmed review sends scoped evide
   assert.equal(calls.length,1);assert.equal(calls[0].store,false);
   assert.ok(calls[0].input[0].content.some(part=>part.type==='input_image'&&part.detail==='high'));
   const evidence=JSON.parse(calls[0].input[0].content[0].text.split('\n').at(-1));
-  assert.deepEqual(evidence.inquiry,{vehicle:'BMW',requestedPackage:'premium',note:'Innen und außen',
+  assert.deepEqual(evidence.inquiry,{vehicle:'BMW',requestedPackage:'White-Gloss Signature',note:'Innen und außen',
     extras:['Geruchsbehandlung mit Ozon','Motorraumreinigung','Historische Sonderleistung','Felgenreinigung und Versiegelung'],
     extraIds:['ozon','felgen']});
   assert.doesNotMatch(JSON.stringify(calls[0]),/private@example.invalid|Nicht übertragen|privater Anrufkontakt|private Abholadresse|private Rohdaten|99900/);

@@ -149,8 +149,9 @@ for(const viewport of viewports)test(`Panel chat and WhatsApp replies in Nachric
   async function checkComposer(){
     const row=inbox.locator('.unified-inputrow:visible');
     assert.ok(await row.evaluate(el=>{const parent=el.getBoundingClientRect();return [...el.children].filter(c=>c.getBoundingClientRect().width).every(c=>{const r=c.getBoundingClientRect();return r.left>=parent.left-1&&r.right<=parent.right+1&&r.bottom<=parent.bottom+1;});}));
+    assert.ok(await row.evaluate(el=>{const mid=s=>{const r=el.querySelector(s).getBoundingClientRect();return r.top+r.height/2;};return Math.abs(mid('.chat-attach')-mid('.chat-send'))<=3;}),'Anhang und Senden liegen auf einer Höhe');
     const tools=inbox.locator('.unified-chat-tools:visible');
-    assert.ok(await tools.evaluate(el=>{const buttons=[...el.querySelectorAll('button,summary')].filter(e=>e.getBoundingClientRect().width);return buttons.length>0&&buttons.every(b=>b.textContent.trim()||b.getAttribute('aria-label'))&&Math.max(...buttons.map(b=>b.getBoundingClientRect().top))-Math.min(...buttons.map(b=>b.getBoundingClientRect().top))<=8;}));
+    assert.ok(await tools.evaluate(el=>{const buttons=[...el.querySelectorAll('button,summary')].filter(e=>e.getBoundingClientRect().width);return buttons.length===3&&getComputedStyle(el).columnGap==='8px'&&buttons.every(b=>b.textContent.trim()||b.getAttribute('aria-label'))&&Math.max(...buttons.map(b=>b.getBoundingClientRect().top))-Math.min(...buttons.map(b=>b.getBoundingClientRect().top))<=8;}));
   }
   await checkComposer();
   await inbox.locator('.chat-composer textarea').fill('Antwort im Kundenpanel');

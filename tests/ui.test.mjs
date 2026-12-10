@@ -455,8 +455,8 @@ test('panel: saving prices or appointment preserves the other form and saves uns
 test('panel: one save bar stores prices and appointment, combined send asks once before releasing',async t=>{
   const ui=await boot(t,{page:'index.html',script:'app.js'});
   await ui.click('[data-click="test"]');await ui.click('[data-click="create"]');await ui.submit('#createform');await ui.click('[data-tab="price"]');
-  assert.match(ui.$('[data-click="bookingSave"]').textContent,/Nur speichern/);
-  assert.match(ui.$('[data-click="bookingSend"]').textContent,/Speichern & Kundenlink erstellen/,'test area never mails customers');
+  assert.match(ui.$('[data-click="bookingSave"]').textContent,/Entwurf speichern/);
+  assert.match(ui.$('[data-click="bookingSend"]').textContent,/Angebotslink erstellen/,'test area never mails customers');
   await ui.click('[data-price-add-custom]');
   const price=ui.$('[data-kind="custom"] [data-line-price]');price.value='99,00';price.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
   ui.fill(ui.$('#appointmentform'),{start:'2030-03-01T09:00',duration:'120'});
