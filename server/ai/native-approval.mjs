@@ -43,7 +43,7 @@ export function createNativeApprovals(env,{session,valid,notify,now=Date.now,pre
           const summary=await nativePanelSummary(env,transcript,context);
           if(closed||version!==generation)return null;
           if(summary)return summary;
-          const {localKiAction}=await import('../../dist/client/ki-assistent-actions.js');
+          const {localKiAction}=await import('../../src/ki-assistent-actions.mjs');
           // These existing panel flows need the selected message or other UI context.
           // Ask the browser to present the action, never drop or restart the microphone session.
           if(localKiAction(transcript)){
