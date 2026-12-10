@@ -110,6 +110,11 @@ function locationCard(o){
   const maps=value=>'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(value);
   return `<section class="portal-card portal-location" id="standort-${esc(o.id)}"><h2>Standort & Kontakt</h2><dl class="portal-facts"><div><dt>Betrieb</dt><dd>${esc(c.name)}${c.owner?`<small>${esc(c.owner)}</small>`:''}</dd></div><div><dt>Standort</dt><dd><a href="${esc(maps(area))}" target="_blank" rel="noopener noreferrer">${esc(area)} <span aria-hidden="true">↗</span></a></dd></div>${place?`<div><dt>Ort Ihres Termins</dt><dd><a href="${esc(maps(place))}" target="_blank" rel="noopener noreferrer">${esc(place)} <span aria-hidden="true">↗</span></a></dd></div>`:''}${c.phone?`<div><dt>Telefon</dt><dd><a href="tel:${esc(tel(c.phone))}">${esc(c.phone)}</a></dd></div>`:''}${c.email?`<div><dt>E-Mail</dt><dd><a href="mailto:${esc(c.email)}">${esc(c.email)}</a></dd></div>`:''}</dl></section>`;
 }
+function amendmentCard(o){
+  if(!o.amendment)return '';
+  const canSign=o.amendmentPending&&o.todo.some(t=>t.document==='offer'&&t.action);
+  return `<section class="portal-card"><h2>${o.amendmentPending?'Nachtrag zur Freigabe':'Bestätigter Nachtrag'}</h2><p>${esc(o.amendment.description)}</p><p>${money(o.amendment.previousTotal)} → ${money(o.amendment.previousTotal+o.amendment.deltaCents)} · Differenz ${money(o.amendment.deltaCents)}</p>${o.amendment.photos.map(id=>'<img width="80" alt="Befundfoto" src="/api/portal/o/'+esc(o.id)+'/befundfoto/'+esc(id)+'">').join('')}${canSign?`<button class="portal-action" type="button" data-act="sign" data-kind="offer"${data.preview?' disabled':''}>Nachtrag freigeben</button>`:''}</section>`;
+}
 function orderView(o){
   if(o.restricted)return `${hero(o)}<div class="portal-grid"><div class="portal-col">${todo(o)}<div class="portal-section">${appointment(o)}${handover(o)}${services(o)}${extrasView(o)}</div></div><div class="portal-col">${orderGalleryHTML()}${invoice(o)}${review(o)}</div></div>`;
   const panels={
@@ -118,7 +123,7 @@ function orderView(o){
     profil:`${messages(o)}${inquiry(o)}${locationCard(o)}`
   };
   if(!PORTAL_TABS.some(t=>t.id===portalTab))portalTab='termin';
-  return `${progressStepper(o)}${hero(o)}${todo(o)}
+  return `${progressStepper(o)}${amendmentCard(o)}${hero(o)}${todo(o)}
   <div class="portal-tabs" role="tablist" aria-label="Bereiche Ihres Auftrags">${PORTAL_TABS.map(t=>`<button type="button" role="tab" id="portal-tab-${t.id}" aria-controls="portal-panel-${t.id}" aria-selected="${portalTab===t.id}" tabindex="${portalTab===t.id?'0':'-1'}" data-portal-tab="${t.id}"><strong>${t.label}</strong><small${t.id==='profil'?' data-portal-message-hint':''}>${esc(tabHint(o,t.id))}</small></button>`).join('')}</div>
   ${PORTAL_TABS.map(t=>`<div class="portal-panel" role="tabpanel" id="portal-panel-${t.id}" aria-labelledby="portal-tab-${t.id}" data-portal-panel="${t.id}" tabindex="0"${portalTab===t.id?'':' hidden'}>${panels[t.id]}</div>`).join('')}`;
 }
@@ -172,6 +177,8 @@ function hero(o){
     ${facts.length?`<dl class="portal-facts portal-inquiry-summary" data-inquiry-summary>${facts.map(([label,value])=>`<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${description}<a class="portal-inquiry-link" href="#angaben-${esc(o.id)}">Alle Angaben ansehen</a>`:''}</section>`;
 }
 function todo(o){
+  const tasks=o.todo.filter(t=>o.restricted||!o.amendmentPending||t.document!=='offer'||!t.action);
+  if(!tasks.length&&o.amendmentPending&&!o.restricted)return '';
   const waiting=o.requests.some(r=>r.status==='offen');
   const title=o.closed?(o.status==='Bezahlt'?'Vielen Dank – Ihr Auftrag ist abgeschlossen.':'Für diesen Vorgang ist nichts mehr offen.'):o.appointment?.confirmed?'Ihr Termin ist verbindlich bestätigt.':waiting?'Ihre Anfrage ist bei uns.':'Aktuell ist nichts zu unterschreiben.';
   const action=(t,index)=>{
@@ -184,7 +191,7 @@ function todo(o){
     if(t.kind==='offer-expired')return `<p class="portal-note">${esc(t.label)}</p><button type="button" class="${style}" data-act="contact"${data.preview?' disabled':''}>${icon(ICONS.mail)}<span>Neuen Angebotslink anfragen</span></button>`;
     return `<p class="portal-note">${esc(t.label)}</p>`;
   };
-  return `<section class="portal-card portal-next${o.todo.length?' portal-todo':' portal-next-clear'}" aria-labelledby="next-${esc(o.id)}"><h2 id="next-${esc(o.id)}">${o.todo.length?(o.todo.length===1?'Ihr nächster Schritt':'Ihre nächsten Schritte'):title}</h2>${o.todo.length?`<ul>${o.todo.map((t,index)=>`<li>${action(t,index)}</li>`).join('')}</ul>`:`<p>${o.closed?'Ihre vorhandenen Dokumente bleiben hier für Sie abrufbar.':o.appointment?.confirmed?'Die Details zu Termin, Übergabe und Leistungen finden Sie direkt darunter.':waiting?'Wir prüfen Ihren Wunsch. Bis zu unserer Bestätigung bleibt der bisherige Stand gültig.':'Sobald ein Angebot oder Dokument Ihre Bestätigung benötigt, erscheint es hier.'}</p>${o.restricted?'':`<button type="button" class="portal-text-action" data-act="contact"${data.preview?' disabled':''}>Frage zu diesem Auftrag? Nachricht schreiben <span aria-hidden="true">→</span></button>`}`}</section>`;
+  return `<section class="portal-card portal-next${tasks.length?' portal-todo':' portal-next-clear'}" aria-labelledby="next-${esc(o.id)}"><h2 id="next-${esc(o.id)}">${tasks.length?(tasks.length===1?'Ihr nächster Schritt':'Ihre nächsten Schritte'):title}</h2>${tasks.length?`<ul>${tasks.map((t,index)=>`<li>${action(t,index)}</li>`).join('')}</ul>`:`<p>${o.closed?'Ihre vorhandenen Dokumente bleiben hier für Sie abrufbar.':o.appointment?.confirmed?'Die Details zu Termin, Übergabe und Leistungen finden Sie direkt darunter.':waiting?'Wir prüfen Ihren Wunsch. Bis zu unserer Bestätigung bleibt der bisherige Stand gültig.':'Sobald ein Angebot oder Dokument Ihre Bestätigung benötigt, erscheint es hier.'}</p>${o.restricted?'':`<button type="button" class="portal-text-action" data-act="contact"${data.preview?' disabled':''}>Frage zu diesem Auftrag? Nachricht schreiben <span aria-hidden="true">→</span></button>`}`}</section>`;
 }
 function appointment(o){
   const a=o.appointment;

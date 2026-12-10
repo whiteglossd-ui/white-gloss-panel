@@ -132,3 +132,49 @@ test('Optionen werden serverseitig bepreist und zusammen mit dem unterschriebene
   assert.deepEqual(o.offer,o.acceptance.snapshot.offer);
   assert.equal(o.offer.additionalMinutes,30);
 });
+
+test('403 trennt Mailversand vom Auftrag und Nachträge behalten ihre jeweilige Freigabe',async t=>{
+  const f=await fixture(t,false);
+  const {providerOperations}=await import('../server/providers.mjs');
+  const {protect,setting}=await import('../src/worker.mjs');
+  const {invoiceLines}=await import('../server/qonto.mjs');
+  f.env.operations=providerOperations;
+  for(const [key,value] of Object.entries({emailVerified:true,sendApproved:true,sender:'test@example.invalid',resendKey:await protect(f.env,'fixture-key')}))await setting(f.env,key,value);
+  t.mock.method(globalThis,'fetch',async url=>{assert.equal(url,'https://api.resend.com/emails');return Response.json({message:'denied'},{status:403});});
+  const sent=await f.action('sendOffer',{});assert.match(sent.deliveryWarning,/Resend.*403/);assert.equal(sent.offer.totalCents,12500);
+  assert.equal((await f.env.DB.prepare("SELECT state FROM jobs WHERE kind LIKE 'offer-%'").first()).state,'failed');
+  f.env.operations={};
+  await f.action('onsiteAccept',{signature,paymentObligation:true});
+  await f.action('setStatus',{status:'In Arbeit',phaseOnly:true});
+  const photo=crypto.randomUUID();
+  await f.env.DB.prepare('INSERT INTO assets VALUES(?,?,?,?,?,?,?)').bind(photo,f.id,'photo','image/png',digest(png),png.length,at).run();
+  const quote={lines:[{id:'p',kind:'custom',title:'Mehrarbeit',amountCents:17000}],discountCents:1000};
+  const input={quote,description:'Befund am Objekt',photos:[photo],approval:'owner'};
+  const before=await getOrder(f.env,f.id);before.invoiceDraft={terms:{paymentTermDays:30},lines:[{title:'Mehrarbeit',amountCents:10000,vatBasisPoints:700}],totalCents:10000};await f.env.DB.prepare('UPDATE orders SET data=?,version=version+1 WHERE id=?').bind(JSON.stringify(before),f.id).run();
+  const direct=await f.action('amendOffer',input);assert.equal(direct.invoiceDraft.terms.paymentTermDays,30);assert.equal(direct.invoiceDraft.lines[0].vatBasisPoints,700);assert.equal(direct.status,'In Arbeit');assert.equal(direct.offer.totalCents,16000);
+  assert.equal(direct.offer.amendment.deltaCents,3500);assert.ok(direct.offerHistory.at(-1).acceptance.signature);
+  assert.equal(invoiceLines(direct).reduce((sum,line)=>sum+line.amountCents,0),16000);
+  f.env.operations=providerOperations;
+  const pending=await f.action('amendOffer',{...input,approval:'portal',quote:{...quote,discountCents:2000}});
+  assert.equal(pending.offer.totalCents,16000);assert.match(pending.deliveryWarning,/403/);
+  const link='document/'+pending.pending.offer.token,shown=await f.ok(link,undefined,customer);
+  assert.equal(shown.document.amendment.deltaCents,-1000);assert.deepEqual(shown.document.amendment.photos,[photo]);
+  assert.equal((await f.request(link,undefined,'other@example.invalid')).status,403);
+  f.env.operations={};
+  await f.ok(link,{confirmed:true,paymentObligation:true,signature,snapshotHash:digest(JSON.stringify(shown))},customer);
+  const signed=await getOrder(f.env,f.id);assert.equal(signed.offer.totalCents,15000);assert.ok(signed.acceptance.signature);
+  assert.equal(invoiceLines(signed).reduce((sum,line)=>sum+line.amountCents,0),15000);
+  const back=await f.action('setStatus',{status:'Preise prüfen',phaseOnly:true});assert.equal(back.status,'Preise prüfen');assert.equal(back.offer.totalCents,15000);
+});
+
+test('Kalender-403 lässt die lokale Terminänderung mit sichtbarem Hinweis speichern',async t=>{
+  const f=await fixture(t,false),{providerOperations}=await import('../server/providers.mjs');
+  const {setting,protect}=await import('../src/worker.mjs');
+  for(const [key,value] of Object.entries({calendarOAuth:true,calendarVerified:true,calendarId:'primary',calendarToken:await protect(f.env,'test-access'),calendarRefreshToken:await protect(f.env,'test-refresh'),calendarExpiresAt:Date.now()+3600000}))await setting(f.env,key,value);
+  f.env.operations={validateAppointment:providerOperations.validateAppointment};
+  t.mock.method(globalThis,'fetch',async url=>{assert.equal(new URL(url).pathname,'/calendar/v3/calendars/primary/events');return new Response(null,{status:403});});
+  const saved=await f.action('appointment',appointment);
+  assert.match(saved.calendarWarning,/Google-Kalender.*403/);assert.equal(saved.appointment.delivery,'Kunde bringt');
+  assert.equal((await f.env.DB.prepare('SELECT start FROM appointments WHERE order_id=?').bind(f.id).first()).start,saved.appointment.start);
+  assert.equal((await f.env.DB.prepare("SELECT state FROM jobs WHERE order_id=? AND kind='calendar-availability'").bind(f.id).first()).state,'failed');
+});
