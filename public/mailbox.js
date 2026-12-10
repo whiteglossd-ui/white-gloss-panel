@@ -196,14 +196,14 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
       </nav></details><details class="cc-nav-group" data-cc-group="more"><summary>Mehr</summary><nav class="cc-nav" aria-label="Weitere Ordner">${mailNav(['INBOX','Unread','Flagged','Archive','Spam','Trash'])}
         ${navButton({label:'Aufgaben',iconName:'task',count:(data?.tasks??[]).filter(task=>!task.done).length,active:ui.section==='tasks',attrs:'data-mail-tasks'})}
         ${navButton({label:'Notizen',iconName:'note',count:data?.notes?.length??0,active:ui.section==='notes',attrs:'data-mail-notes'})}
-      </nav></details>
+      </nav>
       ${categories?`<details class="cc-nav-group" data-cc-group="categories" ${ui.category?'open':''}><summary>Automatisch zugeordnet</summary><nav class="cc-nav" aria-label="Automatische E-Mail-Ansichten">${categories}</nav></details>`:''}
       <details class="cc-nav-group" data-cc-group="custom"><summary>Eigene Ordner</summary><div class="cc-nav">${custom||'<small class="cc-nav-empty">Noch keine eigenen Ordner</small>'}<form class="cc-new-folder" data-mail-new-folder><input name="name" maxlength="60" required placeholder="Neuer Ordner" aria-label="Name für eigenen Ordner"><button type="submit" class="cc-icon-btn" aria-label="Ordner anlegen">${icon('plus')}</button></form></div></details>
       <details class="cc-nav-group" data-cc-group="crm" ${['orders','calendar'].includes(ui.section)?'open':''}><summary>CRM</summary><nav class="cc-nav" aria-label="CRM">
         ${navButton({label:'Laufende Aufträge',iconName:'car',count:running().length,active:ui.section==='orders',attrs:'data-cc-section="orders"'})}
         ${navButton({label:'Kalender',iconName:'calendar',count:todayCount,active:ui.section==='calendar',attrs:'data-cc-section="calendar"'})}
         <button type="button" class="cc-nav-item cc-nav-out" data-view="customers">${icon('people')}<span class="cc-nav-label">Kunden</span>${icon('arrow','cc-out')}</button>
-      </nav></details>
+      </nav></details></details>
       <nav class="cc-nav cc-mobile-tools" aria-label="Postfach">${navButton({label:'Neue E-Mails abrufen',iconName:'sync',attrs:`data-mail-sync ${synthetic||!activeAccounts().some(item=>item.imapVerifiedAt)?'disabled':''}`})}</nav>`;
     for(const group of element.querySelectorAll('[data-cc-group]')){const saved=ui.openGroups?.[group.dataset.ccGroup];if(saved!==undefined)group.open=saved;group.addEventListener('toggle',()=>{ui.openGroups??={};ui.openGroups[group.dataset.ccGroup]=group.open;});}
     markSaved(element);
@@ -496,8 +496,8 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
       <div class="cc-compose-attachments" data-region="compose-attachments"></div>
       <div class="cc-toolbar" role="toolbar" aria-label="Formatierung">${[['bold','bold','Fett'],['italic','italic','Kursiv'],['underline','underline','Unterstrichen'],['insertUnorderedList','list','Aufzählung'],['insertOrderedList','olist','Nummerierung'],['quote','quote','Zitat'],['link','link','Link einfügen'],['removeFormat','clear','Formatierung entfernen']].map(([command,iconName,label])=>`<button type="button" class="cc-icon-btn" data-format="${command}" aria-label="${label}" title="${label}">${icon(iconName)}</button>`).join('')}</div>
       <div class="cc-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Nachricht" data-compose-editor spellcheck="true">${compose.html||'<p><br></p>'}</div>
-      <div class="cc-compose-tools"><button type="button" class="smallbtn" data-compose-local-reply title="Lokale Antwortvorlage">${icon('draft')}<span>Antwortvorlage</span></button>
-        <details class="cc-compose-assistant" data-compose-assistant><summary>${icon('chat')}<span>Text verbessern</span><small>KI</small></summary><div data-compose-assistant-content></div></details>
+      <div class="cc-compose-tools">${compose.replyTo?'<button type="button" class="smallbtn" data-compose-ai-reply>KI-Antwort</button>':''}<button type="button" class="smallbtn" data-compose-local-reply title="Lokale Antwortvorlage">${icon('draft')}<span>Vorlage</span></button>
+        <details class="cc-compose-assistant" data-compose-assistant><summary>${icon('chat')}<span>Verbessern</span></summary><div data-compose-assistant-content></div></details>
       </div>
       </div>
       <footer class="cc-compose-foot" data-region="compose-foot"></footer>
@@ -642,6 +642,11 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     if(target.closest('[data-draft-retry]')&&detail){void quickReplies.flush(detail.message.id).catch(()=>{});return;}
     if(target.closest('[data-jump-reply]')){root.querySelector('[data-quick-text]')?.focus();return;}
     if(target.closest('[data-mail-local-reply]')&&detail){const source=detail;openReplyTemplate({text:source.message.textBody||source.message.preview||'',onApply:draft=>{if(!root.isConnected||detail!==source)throw Error('Die Nachricht wurde gewechselt. Bitte die Vorlage erneut öffnen.');openCompose(replyValues('reply',draft));markComposeDirty();}});return;}
+    if(target.closest('[data-compose-ai-reply]')&&compose?.replyTo){const session=compose,editor=$('[data-compose-editor]'),before=ownText(editor);
+      return run(async()=>{const result=await api('/reply-suggestion',{messageId:session.replyTo,style:'short',confirmed:true});
+        if(compose===session&&editor.isConnected&&ownText(editor)===before){replaceOwnText(editor,result.draft);markComposeDirty();}
+      });
+    }
     if(target.closest('[data-compose-local-reply]')&&compose){const session=compose,editor=$('[data-compose-editor]');openReplyTemplate({text:detail?.message.textBody||'',onApply:draft=>{if(!root.isConnected||compose!==session||!editor?.isConnected)throw Error('Der Entwurf wurde gewechselt. Bitte die Vorlage erneut öffnen.');replaceOwnText(editor,draft);markComposeDirty();}});return;}
     const quick=target.closest('[data-mail-quick-action]');if(quick){event.stopPropagation();quickAction(quick.dataset.mailQuickAction,quick.dataset.id);return;}
     if(target.closest('[data-mail-quick]'))return;

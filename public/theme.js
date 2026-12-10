@@ -1,7 +1,7 @@
 // Tag/Nacht-Schalter. Läuft im <head> vor den Stylesheets, damit die gewählte Anzeige ohne Aufblitzen erscheint.
 // Ohne Wahl bestimmt das Gerät die Anzeige (prefers-color-scheme); die Wahl wird im Browser gemerkt.
 (function () {
-  var KEY = 'wg-theme', root = document.documentElement, COLORS = {dark: '#05060a', light: '#f2f3f5'};
+  var KEY = 'wg-theme', root = document.documentElement, COLORS = {dark: '#090a0e', light: '#f2f3f5'};
   function saved() { try { var v = localStorage.getItem(KEY); return v === 'dark' || v === 'light' ? v : null; } catch (e) { return null; } }
   function deviceLight() { try { return window.matchMedia('(prefers-color-scheme: light)').matches; } catch (e) { return false; } }
   function shown() { return root.dataset.theme || (deviceLight() ? 'light' : 'dark'); }
@@ -30,4 +30,33 @@
   if (document.body) paint(); else document.addEventListener('DOMContentLoaded', paint);
   // Das Panel zeichnet seine Leisten neu; die Beschriftung der Schalter folgt der Anzeige.
   try { new window.MutationObserver(paint).observe(root, {childList: true, subtree: true}); } catch (e) { /* ohne Beobachter: Beschriftung bleibt allgemein */ }
+})();
+
+// Pro sichtbarer Arbeitsfläche erhält eine Aktion die primäre Hervorhebung.
+(function(){
+  if(!window.IntersectionObserver||!window.MutationObserver)return;
+  const selector='button.primary,a.primary',visible=new Set(),tracked=new Set();
+  let frame=0;
+  function refresh(){
+    frame=0;
+    const modal=document.querySelector('dialog:modal:last-of-type')||document.querySelector('[aria-modal="true"]:not([hidden])');
+    const actions=Array.from(visible).filter(el=>el.isConnected&&(!modal||modal.contains(el))&&!el.disabled);
+    actions.sort((a,b)=>a.compareDocumentPosition(b)&window.Node.DOCUMENT_POSITION_FOLLOWING?-1:1);
+    for(const el of visible)el.toggleAttribute('data-secondary-action',el!==actions[0]);
+  }
+  function schedule(){if(!frame)frame=window.requestAnimationFrame(refresh);}
+  const observer=new window.IntersectionObserver(entries=>{
+    for(const entry of entries){if(entry.isIntersecting)visible.add(entry.target);else visible.delete(entry.target);}
+    schedule();
+  });
+  function scan(){
+    const current=new Set(document.querySelectorAll(selector));
+    for(const el of tracked)if(!current.has(el)){observer.unobserve(el);tracked.delete(el);visible.delete(el);}
+    for(const el of current)if(!tracked.has(el)){tracked.add(el);observer.observe(el);}
+    schedule();
+  }
+  new window.MutationObserver(changes=>{
+    if(changes.some(change=>change.type==='attributes'||[...change.addedNodes,...change.removedNodes].some(n=>n.nodeType===1&&(n.matches(selector)||n.querySelector(selector)))))scan();
+  }).observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['open','hidden','disabled']});
+  scan();
 })();

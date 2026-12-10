@@ -982,3 +982,23 @@ html[data-area="operator"] :is(.smallbtn,.fz-pill,.cc-chip){white-space:nowrap}
 .unified-inputrow .chat-send{width:44px;height:44px;flex:none;border-radius:50%}
 .cloud-tile{position:relative}.cloud-tile .cloud-more{position:absolute;right:4px;top:4px}.cloud-tile .cloud-folder{padding-inline-end:40px}
 .cloud-toolbar{display:flex;flex-wrap:nowrap;align-items:center;gap:6px}
+.unified-inbox .unified-inbox-item{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center}
+.unified-inbox .unified-inbox-main{grid-column:2;grid-row:1;min-width:0}
+.unified-inbox .unified-avatar{grid-column:1;grid-row:1}
+.unified-inbox .unified-inbox-unread{grid-column:3;grid-row:1}
+.unified-context-sheet{max-width:min(420px,100%);background:var(--popover);color:var(--fg);padding:16px}
+.unified-context-sheet header{display:flex;align-items:center;justify-content:space-between}
+.cc-compose-tools{display:flex;align-items:center;gap:6px;flex-flow:row nowrap}
+.thread-back{display:none}
+.messages-detail:has(.thread-back)>.messages-back{display:none}
+@media(max-width:1023px){
+  .messages-workspace.has-detail .chat-head .thread-back{display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:36px;width:36px;height:44px;padding:0}
+  .messages-workspace .chat-head{gap:4px;align-items:center}
+}
+html body :is(button.primary,a.button.primary)[data-secondary-action]{background:var(--elevated);color:var(--fg);border:1px solid var(--line);white-space:nowrap;box-shadow:none}
+html body :is(input:not([type=checkbox],[type=radio]),select,textarea){background-color:var(--elevated)}
+:is(.chat-menu-panel,.ai-menu-panel,.cloud-menu,.ki-dialog,.fz-sheet){background-color:var(--popover);backdrop-filter:blur(8px)}
+@media(max-width:760px){
+  html[data-area="operator"] .layout>.workspace{scroll-padding-top:calc(60px + env(safe-area-inset-top,0px))}
+  .workspace[data-screen="inbox"]:has(.messages-workspace.has-detail) .unified-inbox-header{display:none}
+}

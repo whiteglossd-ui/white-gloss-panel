@@ -22,7 +22,7 @@ test('login pages load theme.js too', async () => {
 });
 
 function boot({saved = null, prefersLight = false, body = '<button data-theme-toggle></button>'} = {}) {
-  const dom = new JSDOM(`<!doctype html><html><head><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#05060a"><meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f3f5"></head><body>${body}</body></html>`, {runScripts: 'outside-only', url: 'https://panel.example.invalid/'});
+  const dom = new JSDOM(`<!doctype html><html><head><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#090a0e"><meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f3f5"></head><body>${body}</body></html>`, {runScripts: 'outside-only', url: 'https://panel.example.invalid/'});
   const w = dom.window;
   w.matchMedia = query => ({matches: /light/.test(query) ? prefersLight : !prefersLight, addEventListener() {}});
   if (saved) w.localStorage.setItem('wg-theme', saved);
@@ -55,7 +55,7 @@ test('the toggle button announces the action and the browser colour follows the 
   assert.deepEqual([...w.document.querySelectorAll('meta[name=theme-color]')].map(m => m.content), ['#f2f3f5', '#f2f3f5']);
   button.click();
   assert.match(button.getAttribute('aria-label'), /Tag/);
-  assert.deepEqual([...w.document.querySelectorAll('meta[name=theme-color]')].map(m => m.content), ['#05060a', '#05060a']);
+  assert.deepEqual([...w.document.querySelectorAll('meta[name=theme-color]')].map(m => m.content), ['#090a0e', '#090a0e']);
 });
 test('toggle buttons added later still work (delegated click)', () => {
   const w = boot({body: ''});

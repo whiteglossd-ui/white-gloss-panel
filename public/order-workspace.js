@@ -1,3 +1,8 @@
+export function displayWish(value){
+  if(/^\d{4}-\d{2}-\d{2}$/.test(value??''))return value.split('-').reverse().join('.');
+  if(/^\d{4}-\d{2}-\d{2}T/.test(value??'')&&Number.isFinite(Date.parse(value)))return new Date(value).toLocaleString('de-DE',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Berlin'});
+  return value;
+}
 // Read-only view model: workflow annotations never replace document evidence.
 export function orderAreas(order) {
   const pending = order.pending ?? {};
@@ -25,5 +30,5 @@ export function orderAppointment(order) {
     wish: '',
   };
   return {label: 'Noch kein bestätigter Termin', start: null, confirmed: false,
-    wish: [order.source?.desiredDate, order.source?.timeWindow].filter(Boolean).join(' · ')};
+    wish: [displayWish(order.source?.desiredDate), displayWish(order.source?.timeWindow)].filter(Boolean).join(' · ')};
 }

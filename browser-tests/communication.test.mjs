@@ -13,7 +13,7 @@ async function noOverflow(page,label){assert.ok(await page.evaluate(()=>document
 // Liefert bei Layoutfehlern die Lage von Knopf, Lesebereich und Treffer im Testprotokoll.
 async function geometry(page,selector){return page.evaluate(selector=>{const box=element=>{if(!element)return null;const r=element.getBoundingClientRect();return {x:Math.round(r.left),y:Math.round(r.top),w:Math.round(r.width),h:Math.round(r.height),sl:element.scrollLeft,st:element.scrollTop,sw:element.scrollWidth,cw:element.clientWidth};};const target=document.querySelector(selector),rect=target?.getBoundingClientRect(),hit=rect?document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2):null;return {target:box(target),reader:box(document.querySelector('.cc-reader')),mail:box(document.querySelector('.cc-mail')),shell:box(document.querySelector('.cc-shell')),page:{x:scrollX,y:scrollY,sw:document.documentElement.scrollWidth,iw:innerWidth,ih:innerHeight},hit:hit?(hit.tagName+'.'+String(hit.className)).slice(0,80):null};},selector);}
 async function openRail(page,width){if(width<1400&&!(await page.locator('.cc').evaluate(element=>element.classList.contains('cc-rail-open'))))await page.locator('[data-cc-rail]').click();}
-async function expandRailGroup(page,name){const group=page.locator(`.cc-rail [data-cc-group="${name}"]`);if(!(await group.evaluate(element=>element.open)))await group.locator('summary').click();}
+async function expandRailGroup(page,name){const group=page.locator(`.cc-rail [data-cc-group="${name}"]`);if(!(await group.evaluate(element=>element.open)))await group.locator(':scope > summary').click();}
 
 for(const viewport of viewports)test(`communication center layout and mail workflow at ${viewport.width}x${viewport.height}`,async t=>{
   const f=await browserFixture(t,{viewport}),{page}=f,tag=viewport.width+'x'+viewport.height;
@@ -22,7 +22,7 @@ for(const viewport of viewports)test(`communication center layout and mail workf
   // Kurze Schrittzeit: ein hängender Schritt darf die übrigen Bildschirmbreiten nicht abbrechen.
   page.setDefaultTimeout(10000);
   await f.seedOrder({status:'In Arbeit'});
-  await ingestMessage(f.env,plain('Frage zur Politur'),{folder:'INBOX',uid:1,uidValidity:'browser'});
+  await ingestMessage(f.env,plain('Anfrage zur Politur'),{folder:'INBOX',uid:1,uidValidity:'browser'});
   await ingestMessage(f.env,html,{folder:'INBOX',uid:2,uidValidity:'browser'});
   // Realistische Voraussetzung: Postfach ist eingerichtet, die eigene Adresse ist bekannt.
   await page.goto(origin);await page.locator('#content h1').first().waitFor();
@@ -71,7 +71,7 @@ await f.screenshot('communication-home-'+tag,{fullPage:false});
   if(viewport.width<1000){assert.equal(await page.locator('.cc-list').isVisible(),false,'single column shows the reader only');}
   if(viewport.width<=760){
     // Die Leseleiste beginnt am oberen Rand der Karte und verdeckt den Nachrichtenkopf nicht.
-    await page.evaluate(()=>window.scrollTo(0,0));
+    await page.locator('.workspace').evaluate(el=>el.scrollTo(0,0));
     const reader=await page.evaluate(()=>{const top=selector=>document.querySelector(selector).getBoundingClientRect();const card=top('.cc-reader'),bar=top('.cc-reader-bar'),head=top('.cc-message-head');return {gap:Math.round(bar.top-card.top),overlap:Math.round(bar.bottom-head.top),barH:Math.round(bar.height)};});
     t.diagnostic('reader bar '+tag+' '+JSON.stringify(reader));
     assert.ok(reader.gap<=2,'no empty space above the reader bar: '+reader.gap);assert.ok(reader.overlap<=1,'the bar does not cover the message head: '+reader.overlap);
@@ -79,7 +79,7 @@ await f.screenshot('communication-home-'+tag,{fullPage:false});
   await noOverflow(page,'reader');await f.screenshot('communication-reader-'+tag,{fullPage:false});
   if(viewport.width<1000){await page.locator('.cc-back').click();await page.locator('.cc-list').waitFor({state:'visible'});}
 
-  await page.locator('.cc-row',{hasText:'Frage zur Politur'}).click();await page.locator('.cc-crm').waitFor();assert.match(await page.locator('.cc-crm').textContent(),/In Arbeit/);
+  await page.locator('.cc-row',{hasText:'Anfrage zur Politur'}).click();await page.locator('.cc-crm').waitFor();assert.match(await page.locator('.cc-crm').textContent(),/In Arbeit/);
   const intake=page.locator('.cc-mail-intake');assert.equal(await page.locator('.cc-crm').count(),1);await intake.locator('summary').click();await intake.locator('[name=vehicle]').waitFor();await intake.locator('summary').click();
   const layout=await geometry(page,'[data-mail-reply-all]');t.diagnostic('reply-all geometry '+tag+' '+JSON.stringify(layout));
   assert.ok(layout.reader.sw<=layout.reader.cw+1,'reader content fits its column without horizontal overflow');
@@ -91,7 +91,7 @@ await f.screenshot('communication-home-'+tag,{fullPage:false});
   await compose.locator('[data-compose-editor]').click();await page.keyboard.type('Gerne am Freitag.');await f.screenshot('communication-compose-'+tag,{fullPage:false});
   await page.locator('[data-mail-compose-close]').click();await page.locator('[data-compose-discard]').click();await compose.waitFor({state:'detached'});
 
-  for(const section of ['orders','calendar']){await openRail(page,viewport.width);await expandRailGroup(page,'crm');await page.locator(`.cc-rail [data-cc-section="${section}"]`).click();await page.locator(section==='orders'?'.cc-order-card':'.cc-day').first().waitFor();await noOverflow(page,section);}
+  for(const section of ['orders','calendar']){await openRail(page,viewport.width);await expandRailGroup(page,'more');await expandRailGroup(page,'crm');await page.locator(`.cc-rail [data-cc-section="${section}"]`).click();await page.locator(section==='orders'?'.cc-order-card':'.cc-day').first().waitFor();await noOverflow(page,section);}
   await f.screenshot('communication-calendar-'+tag,{fullPage:false});
   await openRail(page,viewport.width);await expandRailGroup(page,'more');await page.locator('.cc-rail [data-mail-notes]').click();await page.locator('#cc-note-body').fill('Rückruf vor Terminbestätigung');await page.locator('#mail-note-form [type="submit"]').click();
   const noteShown=await page.locator('.cc-note',{hasText:'Rückruf'}).waitFor({timeout:8000}).then(()=>true,()=>false);

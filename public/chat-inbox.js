@@ -1,4 +1,4 @@
-import {chatHeader} from './unified-chat-view.js';
+import {chatHeader,openChatContext} from './unified-chat-view.js';
 import {mountComposeAssistant,postComposeAssistant} from './compose-ai.js';
 // Auftragsgebundene Unterhaltung und Kundenkonto-Aktionen im Nachrichtenbereich.
 import {mountConversation,esc} from './chat-ui.js';
@@ -20,7 +20,7 @@ export function setBadge(unread){
 
 function ownerHeader(){
   const head=document.createElement('header');head.className='chat-head';
-  head.innerHTML=chatHeader('Panelchat',{avatar:'',name:'',subtitle:'',actions:`<button type="button" class="smallbtn" data-head-order>Kontext</button><details class="chat-menu"><summary class="smallbtn" aria-label="Weitere Chataktionen">⋯</summary><div class="chat-menu-panel"><button type="button" class="smallbtn" data-chat-do="done" data-head-done>Erledigt</button><strong>Kundenzugang</strong><div data-head-menu></div></div></details>`});
+  head.innerHTML=chatHeader('Panelchat',{avatar:'',name:'',subtitle:'',actions:`<button type="button" class="smallbtn" data-head-order>Kontext</button><details class="chat-menu"><summary class="smallbtn" aria-label="Weitere Chataktionen">⋯</summary><div class="chat-menu-panel"><button type="button" class="smallbtn" data-chat-do="done" data-head-done>Erledigt</button><span data-panel-emoji></span><strong>Kundenzugang</strong><div data-head-menu></div></div></details>`});
   return head;
 }
 function menuHTML(data){
@@ -60,7 +60,11 @@ export function mountPanelThread(pane,id,{synthetic=false,toast,onDisplayed}){
     head.querySelector('[data-head-name]').textContent=meta.name||'Ohne Namen';
     head.querySelector('[data-head-done]').textContent=meta.done?'Wieder öffnen':'Erledigt';
     head.querySelector('[data-head-sub]').textContent=[meta.wg,meta.vehicle,meta.closed?'beendet':''].filter(Boolean).join(' · ');
-    head.querySelector('[data-head-order]').dataset.order=meta.orderId;
+    head.querySelector('[data-head-order]').onclick=event=>{
+      const context=meta.orderContext;
+      const lines=[meta.name,meta.wg,context?.status,context?.appointment?new Date(context.appointment).toLocaleString('de-DE',{timeZone:'Europe/Berlin'}):'',meta.email,meta.phone].filter(Boolean);
+      openChatContext(event.currentTarget,lines.map(value=>'<p>'+esc(value)+'</p>').join('')+'<button type="button" data-order="'+esc(meta.orderId)+'">Auftrag öffnen</button>');
+    };
     head.querySelector('[data-head-menu]').innerHTML=menuHTML(meta);
     const choices=pane.querySelector('[data-panel-templates]');
     if(choices&&Array.isArray(data.templates)){
@@ -70,6 +74,8 @@ export function mountPanelThread(pane,id,{synthetic=false,toast,onDisplayed}){
     if(data.read&&head.isConnected)onDisplayed?.(data);
   };
   const conversation=mountConversation(pane,{base:'/api/chats/t/'+id,role:'owner',synthetic,header:head,emptyText:'Noch keine Nachrichten. Schreib dem Kunden oder sende ihm zuerst den Kundenlink über „Kundenzugang“.',onData:describe});
+  const emojis=pane.querySelector('[data-chat-emoji]');
+  if(emojis)head.querySelector('[data-panel-emoji]').append(emojis);
   const field=pane.querySelector('.chat-composer textarea');
   if(field&&!synthetic){
     const tools=document.createElement('div');tools.className='unified-chat-tools';field.closest('.chat-inputrow').before(tools);
