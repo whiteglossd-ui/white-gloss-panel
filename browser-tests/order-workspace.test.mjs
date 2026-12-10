@@ -10,6 +10,8 @@ for(const colorScheme of ['dark','light'])for(const width of [320,390,768,1440])
     const dialogs=[];page.on('dialog',async dialog=>{dialogs.push(dialog.message());await dialog.dismiss();});
     await page.goto(origin+'/#auftrag='+order.id);await page.locator('.order-tabs').waitFor();
     assert.equal(await page.locator('[role="tablist"]').count(),1);
+    assert.equal(await page.locator('.order-tabs [role="tab"]').count(),5);
+    assert.equal(await page.locator('.card:has(>.order-next) .primary:visible').count(),1);
     // Schnellkontakt: vier Geräte-Links im Auftragskopf, auf dem Handy jeweils mindestens 44 px und ohne Überlauf.
     const contact=await page.locator('.order-contact a').evaluateAll(links=>links.map(a=>{const r=a.getBoundingClientRect();return {href:a.getAttribute('href').split(/[:?]/)[0],w:r.width,h:r.height,inside:r.left>=0&&r.right<=innerWidth+.5&&a.scrollWidth<=a.clientWidth+1};}));
     assert.deepEqual(contact.map(c=>c.href),['tel','https','mailto','https']);

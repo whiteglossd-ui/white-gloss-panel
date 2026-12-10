@@ -111,7 +111,7 @@ export function mountDayPlanner(root,{api,orders,options,linkedOrders=orders}){
       try{
         const result=await api(path+suffix,payload);
         if(result.ok!==true)throw Error('Speicherung nicht bestätigt.');
-        box.close();if(root.isConnected){await load();if(payload.day&&payload.day!==date&&options.onSelect)options.onSelect(payload.day);}
+        box.close();if(root.isConnected){if(options.onSelect)options.onSelect(payload.day||selectedDay||date);else await load();}
       }catch(error){
         message.textContent=error.status&&error.status<500?error.message:'Speicherung nicht bestätigt. Bitte schließe das Fenster und prüfe den Kalender vor einem erneuten Versuch.';
         if(error.status&&error.status<500)for(const button of box.querySelectorAll('button'))button.disabled=false;

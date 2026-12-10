@@ -578,7 +578,7 @@ test('Vor-Ort app: scheduling later saves only the signed offer without an appoi
 for(const kind of ['intake','return'])test(`panel: absent ${kind} needs a fresh operator signature for each revised version`,async t=>{
   const ui=await boot(t,{page:'index.html',script:'app.js'});
   await ui.click('[data-click="test"]');await ui.click('[data-click="create"]');ui.fill(ui.$('#createform'),{name:'Fassungen Test'});await ui.submit('#createform');
-  const {id}=await ui.env.DB.prepare('SELECT id FROM orders').first();await ui.click('[data-tab="'+kind+'"]');ui.fill(ui.$('#protocolform'),{recipientName:'TEST · Übergabeperson'});
+  const {id}=await ui.env.DB.prepare('SELECT id FROM orders').first();if(kind==='return')await ui.click('#order-tab-intake');await ui.click('[data-tab="'+kind+'"]');ui.fill(ui.$('#protocolform'),{recipientName:'TEST · Übergabeperson'});
   // Opening and cancelling the absent-customer dialog must not change the order.
   await ui.submit('#protocolform','[data-submit="remote"]');await ui.click('#modal [data-click="close"]');assert.equal((await getOrder(ui.env,id)).pending?.[kind],undefined);
   await ui.submit('#protocolform','[data-submit="sign"]');assert.ok(ui.$('#customerSign'));assert.ok(ui.$('#operatorSign'));await ui.click('#modal [data-click="close"]');
@@ -845,11 +845,11 @@ test('empty booking photo form does not block navigation but selected files rema
   confirm.mock.mockImplementation(()=>true);await ui.click('#order-tab-intake');await ui.click('.protocol-switch [data-tab="return"]');assert.equal(ui.$('#order-tab-return').getAttribute('aria-selected'),'true');
   assert.deepEqual(ui.errors,[]);
 });
-test('order evidence keeps six tabs and existing notes and protects unsaved navigation',async t=>{
+test('order evidence keeps five tabs and existing notes and protects unsaved navigation',async t=>{
  const ui=await boot(t,{page:'index.html',script:'app.js'});
  await ui.click('[data-click="test"]');await ui.click('[data-click="create"]');
  ui.fill(ui.$('#createform'),{name:'Evidence Test',vehicle:'Testauto'});await ui.submit('#createform');
- await ui.click('[data-tab="notes"]');assert.equal(ui.w.document.querySelectorAll('[role="tab"]').length,6);
+ await ui.click('[data-tab="notes"]');assert.equal(ui.w.document.querySelectorAll('[role="tab"]').length,5);
  assert.match(ui.$('#order-tab-notes').textContent,/Kundenakte & Dokumente/);
  assert.equal(ui.w.document.querySelectorAll('[data-evidence-document]').length,4);assert.ok(ui.$('#noteform'));assert.ok(ui.$('#statusform'));assert.ok(!ui.text().includes('Kein automatischer Versand (keine Kundenunterschrift'));
  ui.fill(ui.$('#noteform'),{note:'Ungespeicherte Notiz'});ui.w.confirm=()=>false;

@@ -22,7 +22,7 @@ export function orderCommunicationHTML(){
   </section>`;
 }
 
-export function mountOrderCommunication(root,{order}){
+export function mountOrderCommunication(root,{order,businessName='Team'}){
   if(!root)return null;
   const document=root.ownerDocument,window=document.defaultView;
   const abort=new window.AbortController(),find=key=>root.querySelector(`[data-order-communication-${key}]`);
@@ -48,7 +48,7 @@ export function mountOrderCommunication(root,{order}){
     unread.hidden=count===0;
     unread.textContent=`${count} ${count===1?'ungelesene Nachricht':'ungelesene Nachrichten'}`;
     const last=data.last;
-    summary.textContent=last?`${last.sender==='customer'?'Kunde':'White Gloss'}: ${last.text||'Foto / Anhang'}`:'Noch keine Nachrichten zu dieser Anfrage.';
+    summary.textContent=last?`${last.sender==='customer'?'Kunde':businessName}: ${last.text||'Foto / Anhang'}`:'Noch keine Nachrichten zu dieser Anfrage.';
     if(data.closed)summary.textContent+=' Die Unterhaltung ist geschlossen. Du kannst sie in der Chatverwaltung wieder öffnen.';
     else if(data.accessRevoked)summary.textContent+=' Der Chat-Zugangslink ist gesperrt. Bitte den Kundenzugang in der Chatverwaltung prüfen.';
     summary.classList.remove('is-warning');
@@ -88,7 +88,7 @@ export function mountOrderCommunication(root,{order}){
         if(!data.error)showError('');
         if(data.notificationStatus)setNotification(data.notificationStatus);
         const messages=data.messages??[],last=messages.at(-1);
-        if(last)summary.textContent=`${last.sender==='customer'?'Kunde':'White Gloss'}: ${last.text||'Foto / Anhang'}`;
+        if(last)summary.textContent=`${last.sender==='customer'?'Kunde':businessName}: ${last.text||'Foto / Anhang'}`;
         find('templates').hidden=Boolean(data.closed||data.error);
         clearTimeout(refreshSoon);refreshSoon=setTimeout(()=>void loadSummary(),250);
       }});
