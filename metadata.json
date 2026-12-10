@@ -1,0 +1,7 @@
+{
+  "name": "White Gloss Panel",
+  "description": "Betriebs-, Auftrags-, Kunden- und Buchhaltungspanel für White-Gloss Detailing.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}
