@@ -284,3 +284,7 @@
 .portal-review [hidden]{display:none}
 
 .gallery-comparison{margin:0 0 1rem}.gallery-comparison>div{display:grid;aspect-ratio:4/3;overflow:hidden;background:var(--surface)}.gallery-comparison img{grid-area:1/1;width:100%;height:100%;min-height:0;object-fit:contain}.gallery-comparison [data-before]{clip-path:inset(0 50% 0 0);background:var(--surface)}.gallery-comparison input{width:100%;min-height:44px}
+.portal-photo-strip{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.portal-photo-btn{padding:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface);cursor:pointer}
+.portal-photo-btn img{display:block;width:80px;height:64px;object-fit:cover}
+.portal-extras-total{margin:8px 0 10px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}

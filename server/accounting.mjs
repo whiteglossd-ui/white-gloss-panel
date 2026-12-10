@@ -26,8 +26,8 @@ export async function accountingSchema(env){
       vat_regime TEXT NOT NULL,vat_timing TEXT NOT NULL,vat_timing_evidence TEXT NOT NULL,
       reserve_mode TEXT NOT NULL CHECK(reserve_mode IN ('OFF','READY')),
       reserve_target_account_id TEXT,reserve_policy TEXT NOT NULL,datev_target TEXT NOT NULL,
-      owner_name TEXT NOT NULL,vat_id TEXT NOT NULL)`,
-    `INSERT OR IGNORE INTO accounting_profile VALUES(1,'SOLE_PROPRIETOR','EUR','REGULAR','IST','USER_CONFIRMED_OFFICIAL_EVIDENCE_PENDING','OFF',NULL,'VAT_COMPONENT_OF_SETTLED_INCOME','DATEV','Lars Marco Hägele','DE465024196')`,
+      owner_name TEXT NOT NULL,vat_id TEXT NOT NULL,vat_period TEXT NOT NULL DEFAULT 'MONTHLY')`,
+    `INSERT OR IGNORE INTO accounting_profile(id,legal_form,profit_method,vat_regime,vat_timing,vat_timing_evidence,reserve_mode,reserve_target_account_id,reserve_policy,datev_target,owner_name,vat_id,vat_period) VALUES(1,'SOLE_PROPRIETOR','EUR','REGULAR','IST','USER_CONFIRMED_OFFICIAL_EVIDENCE_PENDING','OFF',NULL,'VAT_COMPONENT_OF_SETTLED_INCOME','DATEV','Lars Marco Hägele','DE465024196','MONTHLY')`,
     `CREATE TABLE IF NOT EXISTS accounting_documents(
       id TEXT PRIMARY KEY,synthetic INTEGER NOT NULL CHECK(synthetic IN (0,1)),
       filename TEXT NOT NULL,mime TEXT NOT NULL,sha256 TEXT NOT NULL,size INTEGER NOT NULL,
@@ -54,6 +54,8 @@ export async function accountingSchema(env){
       `CREATE TRIGGER IF NOT EXISTS no_${table}_delete BEFORE DELETE ON ${table} BEGIN SELECT RAISE(ABORT,'Buchhaltungsnachweise werden nicht gelöscht'); END`
     ])
   ].map(sql=>env.DB.prepare(sql)));
+  if(!(await env.DB.prepare("SELECT name FROM pragma_table_info('accounting_profile') WHERE name='vat_period'").first()))
+    await env.DB.prepare("ALTER TABLE accounting_profile ADD COLUMN vat_period TEXT NOT NULL DEFAULT 'MONTHLY'").run();
 }
 
 async function bodyJSON(request){
@@ -97,9 +99,14 @@ export async function handleAccounting(env,request,isOwner){
   }
   if(request.method==='POST'&&path===ROOT+'/profile'){
     const {values,previous}=await bodyJSON(request);
-    const fields={legalForm:['legal_form',['SOLE_PROPRIETOR','PARTNERSHIP','CORPORATION']],profitMethod:['profit_method',['EUR','BALANCE_SHEET']],
-      vatRegime:['vat_regime',['REGULAR','SMALL_BUSINESS']],vatTiming:['vat_timing',['IST','SOLL']],
-      vatTimingEvidence:['vat_timing_evidence',['USER_CONFIRMED_OFFICIAL_EVIDENCE_PENDING','UNCONFIRMED']]};
+    const fields={
+      legalForm:['legal_form',['SOLE_PROPRIETOR','PARTNERSHIP','GBR','OHG','KG','CORPORATION','GMBH','UG','FREELANCER']],
+      profitMethod:['profit_method',['EUR','CASH_BASIS','BALANCE_SHEET','ACCRUAL']],
+      vatRegime:['vat_regime',['REGULAR','STANDARD','SMALL_BUSINESS','EXEMPT']],
+      vatTiming:['vat_timing',['IST','CASH','SOLL','ACCRUAL']],
+      vatPeriod:['vat_period',['MONTHLY','QUARTERLY','ANNUAL','NONE']],
+      vatTimingEvidence:['vat_timing_evidence',['USER_CONFIRMED_OFFICIAL_EVIDENCE_PENDING','OFFICIAL_EVIDENCE_VERIFIED','CONFIRMED','PENDING','UNCONFIRMED']]
+    };
     const keys=Object.keys(fields);
     need(values&&previous&&keys.every(key=>fields[key][1].includes(values[key])&&typeof previous[key]==='string'),'Steuerprofil ist unvollständig.');
     const columns=keys.map(key=>fields[key][0]+'=?');
@@ -119,7 +126,7 @@ export async function handleAccounting(env,request,isOwner){
       WHERE d.synthetic=? AND json_extract(e.payload,'$.reason') IN ('invoice','authority','ignored') ORDER BY d.received_at DESC LIMIT 200`).bind(synthetic).all()).results:[];
     const bankExceptions=url.searchParams.get('exceptions')==='true'&&!synthetic?await receiptBankExceptions(env):new Map();
     const result=[];for(const doc of docs){const last=await env.DB.prepare('SELECT * FROM accounting_classifications WHERE document_id=? ORDER BY version DESC LIMIT 1').bind(doc.id).first(),review=await env.DB.prepare('SELECT status,result_json FROM accounting_ai_reviews WHERE document_id=?').bind(doc.id).first();result.push({id:doc.id,filename:doc.filename,mime:doc.mime,size:doc.size,sha256:doc.sha256,receivedAt:doc.received_at,source:doc.mail_message_id||doc.auto_source==='mail'?'EMAIL':doc.auto_source==='whatsapp'||(await env.DB.prepare("SELECT 1 FROM accounting_events WHERE document_id=? AND actor='whatsapp' AND action='RECEIVED' LIMIT 1").bind(doc.id).first())?'WHATSAPP':doc.source,autoImported:Boolean(doc.auto_source),mailMessageId:doc.mail_message_id??null,advisorShared:!!doc.advisor_shared,duplicateCount:doc.duplicate_count,classification:classification(last),aiReview:review?{status:review.status,...JSON.parse(review.result_json)}:null});const item=result.at(-1);Object.assign(item,{bankException:bankExceptions.get(doc.id)??null,folder:bankExceptions.has(doc.id)?'review':receiptFolder({classification:item.classification,review:item.aiReview,receivedAt:item.receivedAt})});}
-    return response({profile:{legalForm:profile.legal_form,profitMethod:profile.profit_method,vatRegime:profile.vat_regime,vatTiming:profile.vat_timing,vatTimingEvidence:profile.vat_timing_evidence,reserveMode:profile.reserve_mode,reserveTargetAccountId:profile.reserve_target_account_id,reservePolicy:profile.reserve_policy,datevTarget:profile.datev_target,ownerName:profile.owner_name,vatId:profile.vat_id},documents:result,archive});
+    return response({profile:{legalForm:profile.legal_form,profitMethod:profile.profit_method,vatRegime:profile.vat_regime,vatTiming:profile.vat_timing,vatPeriod:profile.vat_period??'MONTHLY',vatTimingEvidence:profile.vat_timing_evidence,reserveMode:profile.reserve_mode,reserveTargetAccountId:profile.reserve_target_account_id,reservePolicy:profile.reserve_policy,datevTarget:profile.datev_target,ownerName:profile.owner_name,vatId:profile.vat_id},documents:result,archive});
   }
   if(request.method==='GET'&&path.startsWith(ROOT+'/document/')){
     const id=path.slice((ROOT+'/document/').length);need(UUID.test(id),'Beleg nicht gefunden.',404);
