@@ -225,6 +225,7 @@ test('back gesture returns to the previous screen and closes the menu sheet', as
   let accept = false; const prompts = [];
   page.on('dialog', async dialog => { prompts.push(dialog.message()); if (accept) await dialog.accept(); else await dialog.dismiss(); });
   await page.locator('.order-table tbody tr').first().click(); await page.locator('.order-tabs').waitFor();
+  await page.getByRole('button',{name:'Stammdaten bearbeiten'}).click();
   await page.locator('#order-panel-source input[name="name"]').fill('Geändert');
   await page.goBack(); await until(() => /^#auftrag=/.test(location.hash) && history.state?.wgFrom === '#orders');
   log('refused discard', {...await where(), prompts: prompts.length});

@@ -7,7 +7,7 @@ for(const colorScheme of ['dark','light'])for(const width of [320,390,768,1024,1
   const order=await f.seedOrder({intake:{savedAt:'2026-11-01T10:00:00Z',customerSignature:'synthetic-signature',photos:[]},pending:{intake:{createdAt:'2026-11-02T10:00:00Z',content:{photos:[]}}},workflow:{intake:{state:'skipped',reason:'Separat dokumentierter Schritt',at:'2026-11-01T10:00:00Z'}}});
   const writes=[];page.on('request',r=>{if(r.method()!=='GET')writes.push(r.url());});
   await page.goto(origin+'/#auftrag='+order.id);await page.locator('#order-tab-notes').click();
-  assert.equal(await page.locator('[data-evidence-document]').count(),4);assert.equal(await page.locator('[role=tab]').count(),6);
+  assert.equal(await page.locator('[data-evidence-document]').count(),4);assert.equal(await page.locator('[role=tab]').count(),5);
   assert.match(await page.locator('[data-evidence-document=intake]').textContent(),/Vom Kunden unterschrieben.*Offene Fassung.*Übersprungen/s);
   await page.locator('[data-order-media=stored] summary').click();await page.getByText('Keine gespeicherten Medien vorhanden.').waitFor();
   assert.deepEqual(writes,[],'opening evidence must not write');
