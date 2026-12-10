@@ -1,3 +1,4 @@
+import {toolGroup,assertEnabled} from '../mira/skills/policy.mjs';
 import {need,nextStep,berlinISO} from '../../src/domain.mjs';
 import {billedTotalCents} from '../../src/order-billing.mjs';
 import {getOrder} from '../../src/worker.mjs';
@@ -10,7 +11,7 @@ const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const wg=/^WG-\d{6,12}$/;
 /** @template Input @param {{risk:number,synthetic:boolean,validate:(input:any)=>Input,run:(env:any,input:Input,synthetic:boolean)=>Promise<object>}} tool */
 const defineTool=tool=>({risk:tool.risk,synthetic:tool.synthetic,
-  invoke:async(env,input,synthetic)=>tool.run(env,tool.validate(input),synthetic)});
+  validate:tool.validate,invoke:async(env,input,synthetic)=>tool.run(env,tool.validate(input),synthetic)});
 const tools=new Map([
   ['order.status',defineTool({
     risk:TOOL_RISK.automatic,synthetic:true,
@@ -84,7 +85,7 @@ export function validateSchema(schema,value){
   }
   return value;
 }
-const addRead=(name,synthetic,run)=>tools.set(name,defineTool({risk:TOOL_RISK.automatic,synthetic,
+const addRead=(name,synthetic,run)=>tools.set(name,defineTool({risk:['receipt.hunt','supplier.prepare'].includes(name)?TOOL_RISK.confirmation:TOOL_RISK.automatic,synthetic,
   validate:value=>validateSchema(schemas[name],value),run}));
 addRead('mail.search',true,async(env,input,synthetic)=>{
   const {listMessages,listQuery}=await import('../mailbox-center.mjs');
@@ -289,6 +290,16 @@ for(const [name,schema] of Object.entries(objectSchemas)){
       (await import('../mailbox-center.mjs')).miraMailFolder(env,input,synthetic);
   }}));
 }
+const quickEntrySchema={properties:{requestId:draftId,kind:{type:'string',enum:['task','note']},title:{type:'string',maxLength:200},
+  type:{type:'string',enum:['task','call','appointment','followup']},body:{type:'string',maxLength:4000},due:{type:'string',maxLength:10},
+  time:{type:'string',maxLength:5},remind:{type:'boolean'},messageId:draftId,whatsappMessageId:draftId},required:['kind','requestId','body']};
+tools.set('quick.entry.save',defineTool({risk:TOOL_RISK.confirmation,synthetic:true,validate:value=>validateSchema(quickEntrySchema,value),
+  async run(env,input,synthetic){
+    const {saveTask,saveNote}=await import('../mailbox-center.mjs');
+    const result=input.kind==='task'?await saveTask(env,{...input,createId:input.requestId},Number(synthetic)):await saveNote(env,input,Number(synthetic));
+    return {...result,reply:input.kind==='task'?'Aufgabe eingetragen.':'Notiz gespeichert.'};
+  }
+}));
 tools.set('invoice.draft.fromOffer',defineTool({risk:TOOL_RISK.confirmation,synthetic:true,
   validate:value=>validateSchema({properties:businessOrder,required:Object.keys(businessOrder)},value),
   async run(env,input,synthetic){
@@ -300,6 +311,10 @@ tools.set('invoice.draft.fromOffer',defineTool({risk:TOOL_RISK.confirmation,synt
     return {ok:true,reply:'Rechnungsentwurf '+changed.wg+' gespeichert.'};
   }
 }));
+export function reviewedObjectInput(name,input){
+  need(Object.hasOwn(objectSchemas,name)||['quick.entry.save','invoice.draft.addLine'].includes(name),'Unbekannter Mira-Schreibweg.',404);
+  return tools.get(name).validate(input);
+}
 export function miraObjectToolSchemas(){
   return Object.entries(objectSchemas).map(([name,schema])=>({name,inputSchema:{type:'object',additionalProperties:false,...schema}}));
 }
@@ -316,5 +331,6 @@ export async function runMiraTool(env,name,input,context){
   const tool=tools.get(name);
   need(tool,'Diese Aktion ist nicht im Mira-Toolregister verfügbar.',404);
   authorizeMiraTool(tool,context);
+  await assertEnabled(env,context.synthetic,toolGroup(name));
   return tool.invoke(env,input,context.synthetic===true);
 }

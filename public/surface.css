@@ -915,3 +915,14 @@ html[data-area="operator"] .content .toolbar:has(.order-groups) .filter-more>sum
  html[data-area="operator"] .workspace .content .order-table tbody td:nth-child(4)::before{content:none}
  html[data-area="operator"] .workspace .content .order-table tbody td .order-name{font-size:17px}
 }
+
+html[data-area="operator"] .content .toolbar:has(.order-groups){min-width:0;max-width:100%}
+html[data-area="operator"] .content .toolbar:has(.order-groups) .order-filters{overflow-x:auto;scrollbar-width:none;gap:3px;max-width:100%}
+.order-status-select{width:5.5ch;min-width:46px;max-width:100%;height:44px;padding:0 3px;border-radius:99px;text-align:center;appearance:none;font-size:12px}
+@media(max-width:600px){
+ html[data-area="operator"] .content .toolbar:has(.order-groups) .order-groups{display:flex;gap:2px;max-width:100%;padding-inline:0}
+ html[data-area="operator"] .content .toolbar:has(.order-groups) .order-groups button{flex:1 0 auto;padding-inline:5px;font-size:13px}
+ html[data-area="operator"] .content .toolbar:has(.order-groups) .order-filters button{flex:0 0 auto;padding-inline:5px}
+}
+.mira-approval-card{margin-block:12px;padding:12px;border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere}
+.mira-skill-toggle{display:flex;gap:8px;align-items:center;min-height:44px}

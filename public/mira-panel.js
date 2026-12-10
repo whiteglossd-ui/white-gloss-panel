@@ -1,3 +1,4 @@
+import {reviewCard} from './mira-approval-card.js';
 import {miraPageContext,miraChips} from './mira-context.js';
 import {miraAttachmentsMarkup,mountMiraAttachments} from './mira-attachments.js';
 import {supportsLiveVoice,startLiveVoice} from './mira-voice.js';
@@ -61,6 +62,10 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     const response=await fetchImpl('/api/'+path,{method:body===undefined?'GET':'POST',signal,credentials:'same-origin',headers:body===undefined?{}:{'Content-Type':type},body:body===undefined?undefined:raw?body:JSON.stringify(body)});
     const data=await response.json().catch(()=>({error:'Antwort nicht lesbar.'}));
     if(!response.ok)throw Object.assign(Error(data.error||'Anfrage fehlgeschlagen.'),{status:response.status,data});
+    if(data.state==='pending_approval'&&data.approval){
+      const drawer=dialog,initial=pageContext(),initialScope=getSynthetic();
+      return reviewCard(drawer.querySelector('[data-ki-result]'),data,{valid:()=>dialog===drawer&&getSynthetic()===initialScope&&JSON.stringify(initial)===JSON.stringify(pageContext()),perform:(action,args)=>call('ki-assistent/'+action+query(),args)});
+    }
     return data;
   }
   function setStatus(message,error=false){if(!status)return;status.textContent=message;status.classList.toggle('error',error);}
@@ -311,7 +316,12 @@ ${miraAttachmentsMarkup(activeOrder)}
       const list=doc.createElement('ul');
       for(const entry of data.actions??[]){
         const row=doc.createElement('li');
-        row.textContent=[entry.number,entry.state==='pending'?'Vorbereitete Freigabe':null,({'invoice.draft.addLine':'Zusatzposition im Rechnungsentwurf','invoice.supplement.issue':'Nachtragsrechnung','invoice.regular.issue':'Rechnung','calendar.appointment.save':'Kalendertermin','task.setDone':'Aufgabenstatus geändert','workshop.protocol.update':'Werkstattentwurf ergänzt','order.setStatus':'Arbeitsschritt geändert','mail.message.organize':'E-Mail einsortiert','cloud.file.organize':'Cloud-Datei organisiert'})[entry.tool]??entry.tool].filter(Boolean).join(' · ')+' · '+new Date(entry.createdAt).toLocaleString('de-DE',{timeZone:'Europe/Berlin'})+(entry.undoneAt?' · rückgängig gemacht':entry.irreversible?' · nicht rückgängig machbar':'')+' ';
+        row.textContent=[entry.summary,entry.number,entry.state==='pending'?'Vorbereitete Freigabe':null,({'invoice.draft.addLine':'Zusatzposition im Rechnungsentwurf','invoice.supplement.issue':'Nachtragsrechnung','invoice.regular.issue':'Rechnung','calendar.appointment.save':'Kalendertermin','task.setDone':'Aufgabenstatus geändert','workshop.protocol.update':'Werkstattentwurf ergänzt','order.setStatus':'Arbeitsschritt geändert','mail.message.organize':'E-Mail einsortiert','cloud.file.organize':'Cloud-Datei organisiert'})[entry.tool]??entry.tool].filter(Boolean).join(' · ')+' · '+new Date(entry.createdAt).toLocaleString('de-DE',{timeZone:'Europe/Berlin'})+(entry.undoneAt?' · rückgängig gemacht':entry.irreversible?' · nicht rückgängig machbar':'')+' ';
+        if(entry.state==='pending'&&entry.reversible&&entry.summary){
+          const apply=doc.createElement('button');apply.type='button';apply.textContent='Ausführen';apply.className='smallbtn';
+          apply.onclick=async()=>{if(busy)return;busy=true;apply.disabled=true;try{await call('ki-assistent/confirm'+query(),{id:entry.id,confirmed:true});await loadActionLog(log);}catch(error){setStatus(error.message,true);}finally{busy=false;apply.disabled=false;}};
+          row.append(apply);
+        }
         if(entry.reversible)row.append(undoButton(entry.id,row,()=>loadActionLog(log)));
         list.append(row);
       }
@@ -431,7 +441,7 @@ ${miraAttachmentsMarkup(activeOrder)}
         const context=parsed.type==='call'?source:{};
         if(parsed.warnings.length){openTask(local.command,close,context);return;}
         const {kind,...payload}=validateQuickEntry(parsed);
-        await call('mailbox/'+kind+query(),{...payload,...context,createId:commandId(JSON.stringify([command,context]),synthetic)});
+        await call('ki-assistent/tools'+query(),{tool:'quick.entry.save',input:{kind,...payload,...context,requestId:commandId(JSON.stringify([command,context]),synthetic)}});
         attempt=null;
         if(mine===session){setStatus('Erledigt. Ich habe „'+payload.title+'“ eingetragen.');input.value='';speak(status.textContent,true);}
         return;

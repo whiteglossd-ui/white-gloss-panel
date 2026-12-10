@@ -1,0 +1,34 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {browserFixture,origin} from './harness.mjs';
+
+for(const [width,height] of [[390,844],[1440,900]]){
+  test('Mira im Seitenkontext und kompakte Listen '+width,async t=>{
+    const f=await browserFixture(t,{viewport:{width,height}}),p=f.page,order=await f.seedOrder();
+    const id=crypto.randomUUID(),at=new Date().toISOString();
+    await f.env.DB.prepare('INSERT INTO customers(id,data,search,synthetic,created_at,updated_at) VALUES(?,?,?,0,?,?)')
+      .bind(id,JSON.stringify({name:'Prüfkunde',email:'sehr.lange.adresse.zur.layoutpruefung@example.invalid'}),'prüfkunde',at,at).run();
+    await p.goto(origin+'/#customers');
+    const email=p.locator('.customer-identity span').filter({hasText:'layoutpruefung'});
+    await email.waitFor();
+    assert.ok(await email.evaluate(el=>{
+      const s=getComputedStyle(el),b=el.getBoundingClientRect(),parent=el.parentElement.getBoundingClientRect();
+      return s.whiteSpace==='nowrap'&&s.textOverflow==='ellipsis'&&b.width<=parent.width+1&&b.right<=innerWidth;
+    }));
+    await p.goto(origin+'/#orders');
+    assert.equal(await p.locator('.toolbar').getByRole('button',{name:'Alle',exact:true}).count(),1);
+    const rows=await p.locator('.order-groups,.order-filters').evaluateAll(groups=>groups.map(group=>new Set(Array.from(group.children,c=>Math.round(c.getBoundingClientRect().top))).size));
+    assert.deepEqual(rows,[1,1]);
+    await p.goto(origin+'/#auftrag='+order.id);
+    await p.locator('.order-tabs').waitFor();
+    await p.getByRole('button',{name:'Mira-Chat öffnen'}).filter({visible:true}).first().click();
+    const dialog=p.locator('.ki-dialog');
+    assert.deepEqual(await dialog.locator('[data-ki-example]').allTextContents(),['Angebot & Termin vorschlagen','Kunden-Update entwerfen','Rechnung vorbereiten']);
+    await dialog.getByRole('button',{name:'Rechnung vorbereiten',exact:true}).click();
+    await dialog.getByRole('button',{name:'Ausführen',exact:true}).waitFor();
+    assert.equal(JSON.parse((await f.env.DB.prepare('SELECT data FROM orders WHERE id=?').bind(order.id).first()).data).invoiceDraft,undefined);
+    await dialog.getByRole('button',{name:'Ausführen',exact:true}).click();
+    await dialog.getByText('Rechnungsentwurf '+order.wg+' gespeichert.',{exact:true}).first().waitFor();
+    assert.ok(JSON.parse((await f.env.DB.prepare('SELECT data FROM orders WHERE id=?').bind(order.id).first()).data).invoiceDraft);
+  });
+}

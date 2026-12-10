@@ -22,7 +22,7 @@ import {makeDotHandoffPilotDraft} from './dot-handoff-pilot.mjs';
 import {orderHandoffSchema,orderHandoffSettings,enableOrderHandoffs,disableOrderHandoffs,issueOrderHandoff} from './dot-order-handoff.mjs';
 import {sendDotOrderSignal} from './mailbox.mjs';
 import {localMiraPlan,previewMiraApproval} from './ai/orchestrator.mjs';
-import {runMiraTool,runMiraObjectTool,miraObjectToolSchemas,previewMiraMessage} from './ai/tool-registry.mjs';
+import {runMiraTool,reviewedObjectInput,miraObjectToolSchemas,previewMiraMessage} from './ai/tool-registry.mjs';
 
 const ROOT='/api/ki-assistent';
 const MISTRAL='https://api.mistral.ai/v1';
@@ -325,6 +325,20 @@ export async function kiAssistentStatus(env){
   return {ok:true,ai:{live:ai?.data_approved===1&&ai.verified_at&&(ai.provider==='gemini'||env.ASSISTANT_ADAPTERS)&&supportsLive(ai.provider)?ai.provider:null,ready:Boolean(ai?.data_approved===1&&ai.verified_at&&(ai.provider==='gemini'||env.ASSISTANT_ADAPTERS)),speech:Boolean(ai?.data_approved===1&&ai.verified_at&&(ai.provider==='gemini'||env.ASSISTANT_ADAPTERS)&&supportsSpeech(ai.provider))},voice:env.VOICE_ADAPTERS?voiceView(await voiceRow(env)):await geminiVoiceView(env)};
 }
 
+async function stageObject(env,request,synthetic,name,raw){
+  const input=reviewedObjectInput(name,raw);
+  if(input.orderId){
+    const order=await getOrder(env,input.orderId);
+    need(order.synthetic===synthetic&&!order.trash?.deletedAt&&!recordOperationIssue(order,'assistant'),'Auftrag nicht verfügbar.',404);
+  }
+  const {toolGroup}=await import('./mira/skills/policy.mjs');
+  const labels={'quick.entry.save':'Eintrag speichern','cloud.file.organize':'Cloud-Dokument ändern','authority.file.register':'Behördenfrist prüfen','mail.message.organize':'E-Mail verschieben','vehicle.registration.import':'Fahrzeugscheindaten übernehmen','order.setStatus':'Auftragsstatus ändern','task.setDone':'Aufgabe aktualisieren','workshop.protocol.update':'Protokoll ändern','invoice.draft.addLine':'Rechnungsposition ergänzen'};
+  const details=Object.entries(input).filter(([key])=>!['confirmed','requestId','version'].includes(key)).map(([key,v])=>key==='amountCents'?(Number(v)/100).toFixed(2)+' EUR':String(v));
+  const summary=labels[name];
+  const approval=await stageMiraApproval(env,sessionHash(request),synthetic,name,input,{group:toolGroup(name),name,summary:[summary,...details].join(' · ')});
+  return {state:'pending_approval',summary,details,approval};
+}
+
 export async function handleKiAssistent(env,request,isOwner){
   const url=new URL(request.url),path=url.pathname;if(path!==ROOT&&!path.startsWith(ROOT+'/'))return null;
   need(isOwner,'Nur für den Betreiber vorgesehen.',403);
@@ -456,7 +470,7 @@ export async function handleKiAssistent(env,request,isOwner){
   if(request.method==='POST'&&path===ROOT+'/tools'){
     const input=await bodyJSON(request,2500);
     need(typeof input.tool==='string'&&Object.keys(input).every(key=>key==='tool'||key==='input'),'Ungültige Mira-Toolanfrage.');
-    return response(await runMiraObjectTool(env,input.tool,input.input,{role:'owner',synthetic}));
+    return response(await stageObject(env,request,synthetic,input.tool,input.input));
   }
   if(request.method==='GET'&&path===ROOT+'/actions')return response(await miraAuditList(env,synthetic,sessionHash(request)));
   if(request.method==='POST'&&path===ROOT+'/actions/undo'){
@@ -466,7 +480,8 @@ export async function handleKiAssistent(env,request,isOwner){
   }
   if(request.method==='POST'&&path===ROOT+'/invoice-draft-line'){
     const input=await bodyJSON(request,2500);
-    return response(await runMiraTool(env,'invoice.draft.addLine',input,{role:'owner',synthetic,approval:input?.confirmed}));
+    need(input.confirmed===true,'Bitte die Zusatzposition prüfen.',409);
+    return response(await stageObject(env,request,synthetic,'invoice.draft.addLine',input));
   }
   if(request.method==='POST'&&path===ROOT+'/speech')return synthesizeSpeech(env,await bodyJSON(request,6000),synthetic,request.signal);
   if(request.method==='POST'&&path===ROOT+'/transcribe')return response(await transcribe(env,request,synthetic));

@@ -1,3 +1,4 @@
+import {toolGroup,assertEnabled} from '../mira/skills/policy.mjs';
 import {randomUUID} from 'node:crypto';
 import {need} from '../../src/domain.mjs';
 import {runMiraTool} from './tool-registry.mjs';
@@ -16,11 +17,12 @@ export async function miraApprovalSchema(env){
 // endpoint accepts an opaque ID plus affirmative intent, not action arguments.
 export async function stageMiraApproval(env,session,synthetic,tool,input,skill=null){
   need(/^[a-f0-9]{64}$/.test(session??''),'Mira-Sitzung fehlt.',403);
+  await assertEnabled(env,synthetic,skill?.group??toolGroup(tool));
   const id=randomUUID(),expiresAt=Date.now()+5*60000;
   await env.DB.prepare("DELETE FROM mira_approvals WHERE expires_at<? AND state IN ('pending','done')")
     .bind(Date.now()-86400000).run();
   await env.DB.prepare("INSERT INTO mira_approvals(id,session_hash,synthetic,tool,input,state,expires_at) VALUES(?,?,?,?,?,'pending',?)")
-    .bind(id,session,Number(synthetic),tool,JSON.stringify({...input,requestId:id,...(skill?{miraSkill:skill}:{})}),expiresAt).run();
+    .bind(id,session,Number(synthetic),tool,JSON.stringify({requestId:id,...input,...(skill?{miraSkill:skill}:{})}),expiresAt).run();
   return {id,expiresAt};
 }
 

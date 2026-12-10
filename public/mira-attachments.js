@@ -1,3 +1,4 @@
+import {reviewCard} from './mira-approval-card.js';
 const photos=new Set(['image/jpeg','image/png','image/webp']);
 const files=new Set(['application/pdf','application/xml','text/xml']);
 
@@ -106,6 +107,12 @@ export function mountMiraAttachments(root,{win,fetchImpl,valid,orderId,synthetic
             body:JSON.stringify({tool:'vehicle.registration.import',input:{...identity,...(vehicleId?{vehicleId,vehicleVersion}:{}),requestId,confirmed:true,
               ...Object.fromEntries(Object.entries(inputs).map(([field,input])=>[field,input.value]))}})});
           const result=await response.json();if(!response.ok)throw Error(result.error||'Fahrzeugdaten wurden nicht übernommen.');
+          if(result.state==='pending_approval'){
+            await reviewCard(item,result,{valid,perform:async(action,args)=>{
+              const r=await fetchImpl('/api/ki-assistent/'+action+scopeQuery,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(args)});
+              const data=await r.json();if(!r.ok)throw Error(data.error||'Freigabe fehlgeschlagen.');return data;
+            }});
+          }
           if(valid()){for(const input of Object.values(inputs))input.readOnly=true;apply.remove();}
           return 'Fahrzeugschein am Auftrag gespeichert.';
         }));

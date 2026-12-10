@@ -51,7 +51,7 @@ export function createNativeApprovals(env,{session,valid,notify,now=Date.now,pre
             return {reply:'Ich zeige das Ergebnis im Panel.'};
           }
           const {planCommand}=await import('../ki-assistent.mjs');
-          const planned=await planCommand(env,{text:transcript,orderId:context.orderId,confirmed:true,history},context.synthetic);
+          const planned=await planCommand(env,{text:transcript,orderId:context.orderId,confirmed:true,history,page:context.page},context.synthetic,session);
           if(closed||version!==generation||!await valid()||closed||version!==generation)return null;
           const question=planned.plan.action==='unclear'?planned.plan.question:'';
           history=question?[...history,{user:transcript,answer:question}].slice(-4):[];

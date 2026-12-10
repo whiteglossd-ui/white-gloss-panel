@@ -31,7 +31,7 @@ export async function miraAuditList(env,synthetic,session=null){
     WHERE a.synthetic=? AND json_extract(o.data,'$.trash.deletedAt') IS NULL
       AND COALESCE(json_extract(o.data,'$.recordsRestriction.status'),'') NOT IN ('blocked','anonymized')
     ORDER BY a.created_at DESC,a.id DESC LIMIT 50`).bind(Number(synthetic)).all();
-  const objects=(await env.DB.prepare(`SELECT a.id,a.tool,a.created_at AS createdAt,a.undone_at AS undoneAt,
+  const objects=(await env.DB.prepare(`SELECT a.id,a.tool,(SELECT json_extract(p.input,'$.miraSkill.name') FROM mira_approvals p WHERE json_extract(p.input,'$.requestId')=a.id AND p.state='done' ORDER BY p.expires_at LIMIT 1) skill,'done' state,a.created_at AS createdAt,a.undone_at AS undoneAt,
     CASE WHEN a.undone_at IS NULL AND
       (CASE WHEN a.tool='cloud.file.organize' THEN EXISTS(
         SELECT 1 FROM cloud_files f WHERE f.id=a.target AND f.synthetic=a.synthetic AND f.deleted_at IS NULL AND f.updated_at=json_extract(a.after_state,'$.updated_at'))
@@ -53,7 +53,8 @@ export async function miraAuditList(env,synthetic,session=null){
   const approvals=(await env.DB.prepare(`SELECT id,tool,json_extract(input,'$.miraSkill.name') skill,json_extract(input,'$.miraSkill.group') skillGroup,json_extract(input,'$.miraSkill.summary') summary,datetime(expires_at/1000-300,'unixepoch') as createdAt,
     CASE WHEN state='pending' AND canceled_at IS NULL AND expires_at>? THEN 1 ELSE 0 END AS reversible,
     CASE WHEN state='done' THEN 1 ELSE 0 END AS irreversible, canceled_at AS undoneAt, state
-    FROM mira_approvals WHERE synthetic=? AND ((state='done' AND tool NOT IN ('invoice.followup.prepare','order.offer.draft')) OR (session_hash=? AND state='pending' AND (canceled_at IS NOT NULL OR expires_at>?)))
+    FROM mira_approvals WHERE synthetic=? AND ((state='done' AND NOT EXISTS(SELECT 1 FROM mira_action_log l WHERE l.id=json_extract(mira_approvals.input,'$.requestId'))
+      AND NOT EXISTS(SELECT 1 FROM mira_object_actions a WHERE a.id=json_extract(mira_approvals.input,'$.requestId')) AND tool NOT IN ('invoice.followup.prepare','order.offer.draft')) OR (session_hash=? AND state='pending' AND (canceled_at IS NOT NULL OR expires_at>?)))
     ORDER BY expires_at DESC LIMIT 50`).bind(Date.now(),Number(synthetic),session,Date.now()).all()).results;
   return {actions:[...results,...objects,...approvals].sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt)).slice(0,50)
     .map(row=>({...row,reversible:row.reversible===1}))};

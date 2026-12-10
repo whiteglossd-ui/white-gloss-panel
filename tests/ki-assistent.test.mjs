@@ -22,7 +22,15 @@ async function fixture(t,{answer=plan(),voice={}}={}){
   await env.DB.prepare('INSERT INTO auth_sessions VALUES(?,?,?,?)').bind(digest(raw),owner,Date.now()+3600000,Date.now()).run();
   await env.DB.prepare('INSERT INTO auth_sessions VALUES(?,?,?,?)').bind(digest(customerRaw),'customer@example.invalid',Date.now()+3600000,Date.now()).run();
   const call=(path,body,{role='owner',type='application/json',headers={}}={})=>app.fetch(new Request(origin+path,{method:body===undefined?'GET':'POST',headers:{origin,cookie:'__Host-wg-session='+(role==='owner'?raw:customerRaw),...(body===undefined?{}:{'Content-Type':type}),...headers},body:body===undefined?undefined:type==='application/json'?JSON.stringify(body):body}));
-  return {env,app,call,requests,transcriptions};
+  async function reviewAndConfirm(path,body,options={}){
+    const response=await call(path,body,options);
+    if(!response.ok)return response;
+    const proposal=await response.json();
+    assert.equal(proposal.state,'pending_approval');
+    const scope=path.includes('?test=true')?'?test=true':'';
+    return call('/api/ki-assistent/confirm'+scope,{id:proposal.approval.id,confirmed:true},options);
+  }
+  return {env,app,call,reviewAndConfirm,requests,transcriptions};
 }
 async function connectAI(f,dataApproved=true){
   assert.equal((await f.call('/api/assistant/settings',{apiKey:'synthetic-ai-key',model:'synthetic-text',dataApproved})).status,200);
@@ -81,12 +89,12 @@ test('Mira proposes an exact invoice line locally, then saves once after owner a
   assert.equal(plan.invoiceDraft.title,'Ozonbehandlung');
   assert.equal((await getOrder(f.env,original.id)).invoiceDraft,undefined);
   const route='/api/ki-assistent/invoice-draft-line',action={...plan.invoiceDraft,requestId:randomUUID()};
-  assert.equal((await f.call(route+suffix,action)).status,409);
-  assert.equal((await f.call(route+suffix,{...action,confirmed:true},{role:'customer'})).status,403);
+  assert.equal((await f.reviewAndConfirm(route+suffix,action)).status,409);
+  assert.equal((await f.reviewAndConfirm(route+suffix,{...action,confirmed:true},{role:'customer'})).status,403);
   assert.equal((await f.call(route,{...action,confirmed:true})).status,404);
-  const first=await f.call(route+suffix,{...action,confirmed:true});assert.equal(first.status,200,await first.clone().text());
+  const first=await f.reviewAndConfirm(route+suffix,{...action,confirmed:true});assert.equal(first.status,200,await first.clone().text());
   assert.equal((await first.json()).totalCents,16500);
-  const repeat=await f.call(route+suffix,{...action,confirmed:true});assert.equal(repeat.status,200);assert.equal((await repeat.json()).alreadyApplied,true);
+  const repeat=await f.reviewAndConfirm(route+suffix,{...action,confirmed:true});assert.equal(repeat.status,200);assert.equal((await repeat.json()).alreadyApplied,true);
   const order=await getOrder(f.env,original.id);
   assert.deepEqual(order.offer,original.offer);assert.equal(order.invoice,undefined);assert.equal(order.invoiceDraft.lines.length,2);assert.equal(f.requests.length,0);
 });
@@ -96,7 +104,7 @@ test('invoice Undo is atomic, scoped, idempotent and never overwrites newer work
   const created=await createOrder(f.env,{name:'Synthetische Mira-Prüfung'},true);
   const original=await saveOrder(f.env,{...created,offer:{totalCents:10000,lines:[{title:'Reinigung',amountCents:10000}]}},created.version,'Fixture','test');
   const path='/api/ki-assistent',testMode='?test=true',id=randomUUID(),input={orderId:original.id,version:original.version,title:'Ozon',amountCents:6500,requestId:id,confirmed:true};
-  const first=await f.call(path+'/invoice-draft-line'+testMode,input);assert.equal(first.status,200,await first.clone().text());
+  const first=await f.reviewAndConfirm(path+'/invoice-draft-line'+testMode,input);assert.equal(first.status,200,await first.clone().text());
   const log=(await (await f.call(path+'/actions'+testMode)).json()).actions;
   assert.equal(log.length,1);assert.equal(log[0].id,id);assert.equal(log[0].reversible,true);
   assert.equal((await (await f.call(path+'/actions')).json()).actions.length,0);
@@ -107,10 +115,10 @@ test('invoice Undo is atomic, scoped, idempotent and never overwrites newer work
   const restored=await getOrder(f.env,original.id);assert.equal(restored.invoiceDraft,undefined);assert.deepEqual(restored.offer,original.offer);
   assert.equal(restored.invoiceDraftHistory.at(-1).totalCents,16500);
   assert.equal((await (await f.call(path+'/actions/undo'+testMode,{id,confirmed:true})).json()).alreadyUndone,true);
-  assert.equal((await (await f.call(path+'/invoice-draft-line'+testMode,input)).json()).alreadyApplied,true);
+  assert.equal((await (await f.reviewAndConfirm(path+'/invoice-draft-line'+testMode,input)).json()).alreadyApplied,true);
   assert.equal((await getOrder(f.env,original.id)).invoiceDraft,undefined);
   const secondId=randomUUID();
-  assert.equal((await f.call(path+'/invoice-draft-line'+testMode,{...input,requestId:secondId,version:restored.version})).status,200);
+  assert.equal((await f.reviewAndConfirm(path+'/invoice-draft-line'+testMode,{...input,requestId:secondId,version:restored.version})).status,200);
   const newer=await getOrder(f.env,original.id);
   await saveOrder(f.env,{...newer,notes:[{note:'Nicht überschreiben'}]},newer.version,'Fixture','test');
   assert.equal((await f.call(path+'/actions/undo'+testMode,{id:secondId,confirmed:true})).status,409);
@@ -425,11 +433,11 @@ test('Mira mail and Cloud tools enforce scope, deduplicate and Undo their exact 
   const mail=await ingestMessage(f.env,Buffer.from('From: Test <mail@example.invalid>\r\nSubject: Mira Undo\r\n\r\nTest'),{folder:'INBOX',uid:1,uidValidity:'mira-undo'}, {synthetic:true,notify:false});
   const base='/api/ki-assistent',scope='?test=true',fileId=randomUUID(),at=new Date().toISOString();
   await f.env.DB.prepare("INSERT INTO cloud_files(id,synthetic,folder_id,name,mime,size,sha256,created_at,updated_at) VALUES(?,1,'root','Alt.pdf','application/pdf',8,?,?,?)").bind(fileId,'a'.repeat(64),at,at).run();
-  const tool=(name,input,options)=>f.call(base+'/tools'+scope,{tool:name,input},options);
+  const tool=(name,input,options)=>f.reviewAndConfirm(base+'/tools'+scope,{tool:name,input},options);
   const a={requestId:randomUUID(),messageId:mail.id,folder:'Archive'};
   const b={requestId:randomUUID(),fileId,name:'Neu.pdf',folderId:'belege'};
   assert.equal((await tool('mail.message.organize',a,{role:'customer'})).status,403);
-  assert.equal((await f.call(base+'/tools',{tool:'mail.message.organize',input:a})).status,404);
+  assert.equal((await f.reviewAndConfirm(base+'/tools',{tool:'mail.message.organize',input:a})).status,404);
   assert.equal((await tool('mail.message.organize',{...a,folder:'Trash'})).status,400);
   const archived=await tool('mail.message.organize',a);assert.equal(archived.status,200,await archived.clone().text());
   const moved=await tool('cloud.file.organize',b);assert.equal(moved.status,200,await moved.clone().text());
@@ -456,7 +464,7 @@ test('Mira Undo restores operational status, workshop draft and task without sig
   const completed=await saveOrder(f.env,{...initial,status:'Erledigt',acceptance:{mode:'existing'},appointment:{confirmation:{mode:'existing'}}},initial.version,'Fixture','test');
   const inWork=await saveOrder(f.env,{...completed,status:'In Arbeit'},completed.version,'Fixture','test');
   const base='/api/ki-assistent',scope='?test=true',undo=id=>f.call(base+'/actions/undo'+scope,{id,confirmed:true});
-  const tool=(name,input)=>f.call(base+'/tools'+scope,{tool:name,input});
+  const tool=(name,input)=>f.reviewAndConfirm(base+'/tools'+scope,{tool:name,input});
   const first=randomUUID(),second=randomUUID(),third=randomUUID();
   const status=await tool('order.setStatus',{orderId:inWork.id,version:inWork.version,requestId:first,status:'Erledigt',reason:'Arbeiten abgeschlossen'});
   assert.equal(status.status,200,await status.clone().text());
@@ -497,13 +505,13 @@ test('Mira reviews a registration PDF and imports it only into the selected, unc
   const target=(await (await f.call(targetRoute)).json());
   assert.equal(target.customerName,'Betreuter Kunde');
   const {customerName,vehicleLabel,vehicleId,vehicleVersion,...binding}=target;
-  const post=input=>f.call(route+'/tools'+scope,{tool:'vehicle.registration.import',input});
+  const post=input=>f.reviewAndConfirm(route+'/tools'+scope,{tool:'vehicle.registration.import',input});
   const data={...binding,requestId:randomUUID(),holderName:fields.holderName,make:'VW',model:'Golf',plate:fields.plate,vin:fields.vin,
     firstRegistered:fields.firstRegistered,confirmed:true};
   assert.equal((await post({...data,confirmed:false})).status,400);
   assert.equal((await post({...data,firstRegistered:'2023-02-29'})).status,400);
-  assert.equal((await f.call(route+'/tools',{tool:'vehicle.registration.import',input:data})).status,404);
-  assert.equal((await f.call(route+'/tools'+scope,{tool:'vehicle.registration.import',input:data},{role:'customer'})).status,403);
+  assert.equal((await f.reviewAndConfirm(route+'/tools',{tool:'vehicle.registration.import',input:data})).status,404);
+  assert.equal((await f.reviewAndConfirm(route+'/tools'+scope,{tool:'vehicle.registration.import',input:data},{role:'customer'})).status,403);
   const imported=await post(data);assert.equal(imported.status,200,await imported.clone().text());
   const result=await imported.json(),vehicle=await getVehicle(f.env,result.vehicleId);
   assert.equal(vehicle.holderName,fields.holderName);

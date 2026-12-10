@@ -22,6 +22,7 @@ function fixture(t,{planResult,respond,openTask,openOffer,openMailDraft,getHando
     const reply=data=>({ok:true,status:200,json:async()=>data});
     if(respond){const custom=await respond(url,body);if(custom)return custom;}
     if(url==='/api/ki-assistent/dot-link')return reply({url:body?.url??''});
+    if(url.startsWith('/api/ki-assistent/tools'))return reply({state:'pending_approval',summary:'Eintrag speichern',details:[body.input.title],approval:{id:'test-id',expiresAt:Date.now()+60000}});
     if(url==='/api/ki-assistent/plan')return reply(planResult);
     if(url==='/api/ki-assistent/message-preview')return reply({id:'staged'});
     if(url==='/api/ki-assistent/confirm')return reply({ok:true});
@@ -118,8 +119,8 @@ test('a live panel clarification accepts a spoken name with the original planner
   const dictation=f.recordings.at(-1);assert.equal(dictation.continuous,false);
   dictation.dictate(followUp);await settle();
   assert.deepEqual(f.calls.filter(c=>c.url.endsWith('/plan')).map(c=>c.body),[
-    {text:first,confirmed:true},
-    {text:followUp,confirmed:true,history:[{user:first,answer:question}]}
+    {text:first,confirmed:true,page:{route:'overview',entityType:'page',entityId:''}},
+    {text:followUp,confirmed:true,page:{route:'overview',entityType:'page',entityId:''},history:[{user:first,answer:question}]}
   ]);
   assert.match(f.doc.querySelector('[data-ki-send]').textContent,/Sabine Müller/);
   assert.equal(f.calls.filter(c=>c.url==='/api/ki-assistent/message-preview').length,0,'a name alone grants no permission to send');
@@ -211,13 +212,15 @@ test('closing while the microphone permission is pending releases the microphone
   assert.equal(started,0,'no recording after close');assert.equal(stopped.length,1,'microphone track stopped');
 });
 
-test('clear task commands save directly without a provider request',async t=>{
+test('clear task commands require approval without a provider request',async t=>{
   const opened=[];
   const f=fixture(t,{openTask:(command,close)=>{opened.push(command);close();}});
   await command(f,'Aufgabe: morgen Material bestellen');
   assert.deepEqual(opened,[]);
-  assert.deepEqual(f.calls.map(c=>c.url),['/api/mailbox/task']);
-  assert.match(f.calls[0].body.title,/Material bestellen/);
+  assert.deepEqual(f.calls.map(c=>c.url),['/api/ki-assistent/tools']);
+  f.doc.querySelector('.mira-approval-card button').click();await settle();
+  assert.equal(f.calls.at(-1).url,'/api/ki-assistent/confirm');
+  assert.match(f.calls[0].body.input.title,/Material bestellen/);
 });
 test('offer preview does not open or modify anything until a specific request is chosen',async t=>{
   const opened=[];
@@ -414,7 +417,8 @@ test('after interrupting provider audio, a silent confirmation remains visible w
   monitor.onresult({results:[{0:{transcript:'Hey ich bin Mira'},isFinal:false}]});
   monitor.onresult({results:[{0:{transcript:'Erinnere mich morgen um neun an den Rückruf'},isFinal:true}]});
   await settle();
-  assert.equal(f.calls.filter(call=>call.url.startsWith('/api/mailbox/')).length,1);
+  assert.equal(f.calls.filter(call=>call.url.startsWith('/api/mailbox/')).length,0);
+  const approval=f.doc.querySelector('.mira-approval-card');assert.ok(approval);approval.querySelector('button').click();await settle();
   assert.match(f.doc.querySelector('[data-ki-caption]').textContent,/eingetragen/);
   assert.equal(played.length,1,'local answer was not sent to the speech provider without consent');
   f.handle.close();
