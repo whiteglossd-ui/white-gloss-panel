@@ -42,6 +42,11 @@ for(const width of [390,1440])test(`mail smart tabs and account badge at ${width
   assert.match(await rows.first().innerText(),/Termin neu abstimmen/);
   assert.equal(await dock.textContent(),'2','main navigation counts all accounts');
   await rows.first().click();
+  const sender=p.locator('[data-quick-sender]');
+  await sender.waitFor();
+  assert.equal(await sender.inputValue(),String(accounts[1]));
+  await sender.selectOption(String(accounts[0]));
+  assert.equal(await sender.inputValue(),String(accounts[0]));
   await p.getByRole('button',{name:'Erledigt',exact:true}).click();
   await p.waitForFunction(()=>[...document.querySelectorAll('[data-mail-count]')].every(node=>node.textContent==='1'));
   assert.equal(await rows.count(),0,'completed message leaves action list without loading the page');

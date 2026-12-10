@@ -26,8 +26,10 @@ export async function accountingSchema(env){
       vat_regime TEXT NOT NULL,vat_timing TEXT NOT NULL,vat_timing_evidence TEXT NOT NULL,
       reserve_mode TEXT NOT NULL CHECK(reserve_mode IN ('OFF','READY')),
       reserve_target_account_id TEXT,reserve_policy TEXT NOT NULL,datev_target TEXT NOT NULL,
-      owner_name TEXT NOT NULL,vat_id TEXT NOT NULL,vat_period TEXT NOT NULL DEFAULT 'MONTHLY')`,
-    `INSERT OR IGNORE INTO accounting_profile(id,legal_form,profit_method,vat_regime,vat_timing,vat_timing_evidence,reserve_mode,reserve_target_account_id,reserve_policy,datev_target,owner_name,vat_id,vat_period) VALUES(1,'SOLE_PROPRIETOR','EUR','REGULAR','IST','USER_CONFIRMED_OFFICIAL_EVIDENCE_PENDING','OFF',NULL,'VAT_COMPONENT_OF_SETTLED_INCOME','DATEV','Lars Marco Hägele','DE465024196','MONTHLY')`,
+      owner_name TEXT NOT NULL,vat_id TEXT NOT NULL)`,
+    `INSERT OR IGNORE INTO accounting_profile(id,legal_form,profit_method,vat_regime,vat_timing,vat_timing_evidence,reserve_mode,reserve_target_account_id,reserve_policy,datev_target,owner_name,vat_id) VALUES(1,'SOLE_PROPRIETOR','EUR','REGULAR','IST','USER_CONFIRMED_OFFICIAL_EVIDENCE_PENDING','OFF',NULL,'VAT_COMPONENT_OF_SETTLED_INCOME','DATEV','Lars Marco Hägele','DE465024196')`,
+    `CREATE TABLE IF NOT EXISTS accounting_vat_period(
+      id INTEGER PRIMARY KEY REFERENCES accounting_profile(id),period TEXT NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS accounting_documents(
       id TEXT PRIMARY KEY,synthetic INTEGER NOT NULL CHECK(synthetic IN (0,1)),
       filename TEXT NOT NULL,mime TEXT NOT NULL,sha256 TEXT NOT NULL,size INTEGER NOT NULL,
@@ -54,8 +56,10 @@ export async function accountingSchema(env){
       `CREATE TRIGGER IF NOT EXISTS no_${table}_delete BEFORE DELETE ON ${table} BEGIN SELECT RAISE(ABORT,'Buchhaltungsnachweise werden nicht gelöscht'); END`
     ])
   ].map(sql=>env.DB.prepare(sql)));
-  if(!(await env.DB.prepare("SELECT name FROM pragma_table_info('accounting_profile') WHERE name='vat_period'").first()))
-    await env.DB.prepare("ALTER TABLE accounting_profile ADD COLUMN vat_period TEXT NOT NULL DEFAULT 'MONTHLY'").run();
+  // Keep the 12-column profile compatible with the previous release during rollback.
+  const inlinePeriod=await env.DB.prepare("SELECT 1 FROM pragma_table_info('accounting_profile') WHERE name='vat_period'").first();
+  const period=inlinePeriod?'vat_period':"'MONTHLY'";
+  await env.DB.prepare('INSERT OR IGNORE INTO accounting_vat_period(id,period) SELECT id,'+period+' FROM accounting_profile').run();
 }
 
 async function bodyJSON(request){
@@ -109,15 +113,19 @@ export async function handleAccounting(env,request,isOwner){
     };
     const keys=Object.keys(fields);
     need(values&&previous&&keys.every(key=>fields[key][1].includes(values[key])&&typeof previous[key]==='string'),'Steuerprofil ist unvollständig.');
-    const columns=keys.map(key=>fields[key][0]+'=?');
-    const changed=await env.DB.prepare('UPDATE accounting_profile SET '+columns.join(',')+' WHERE id=1 AND '+columns.join(' AND '))
-      .bind(...keys.map(k=>values[k]),...keys.map(k=>previous[k])).run();
+    const profileKeys=keys.filter(key=>key!=='vatPeriod'),columns=profileKeys.map(key=>fields[key][0]+'=?');
+    const [changed]=await env.DB.batch([
+      env.DB.prepare('UPDATE accounting_profile SET '+columns.join(',')+' WHERE id=1 AND '+columns.join(' AND ')+
+        ' AND EXISTS(SELECT 1 FROM accounting_vat_period WHERE id=1 AND period=?)')
+        .bind(...profileKeys.map(k=>values[k]),...profileKeys.map(k=>previous[k]),previous.vatPeriod),
+      env.DB.prepare('UPDATE accounting_vat_period SET period=? WHERE id=1 AND changes()=1').bind(values.vatPeriod)
+    ]);
     need(changed.meta.changes===1,'Steuerprofil wurde zwischenzeitlich geändert. Bitte neu öffnen.',409);
     return response({ok:true});
   }
   if(request.method==='GET'&&path===ROOT){
     const synthetic=url.searchParams.get('test')==='true'?1:0;
-    const profile=await env.DB.prepare('SELECT * FROM accounting_profile WHERE id=1').first();
+    const profile=await env.DB.prepare('SELECT p.*,v.period AS current_period FROM accounting_profile p JOIN accounting_vat_period v USING(id) WHERE p.id=1').first();
     const docs=(await env.DB.prepare(`SELECT d.*,${ADVISOR_DOCUMENT_VISIBLE} AS advisor_shared,ma.message_id AS mail_message_id, (SELECT COUNT(*) FROM accounting_documents duplicate WHERE duplicate.sha256=d.sha256 AND duplicate.synthetic=d.synthetic) AS duplicate_count,(SELECT x.source FROM receipt_auto_imports x WHERE x.document_id=d.id) AS auto_source
       FROM accounting_documents d LEFT JOIN mail_attachments ma ON ma.document_id=d.id WHERE d.synthetic=? AND ${ACCOUNTING_DOCUMENT_VISIBLE} ORDER BY d.received_at DESC LIMIT 200`).bind(synthetic).all()).results;
     const archive=url.searchParams.get('archive')==='true'?(await env.DB.prepare(`SELECT d.id,d.filename,d.mime,d.received_at receivedAt,d.source,json_extract(e.payload,'$.reason') reason,
@@ -126,7 +134,7 @@ export async function handleAccounting(env,request,isOwner){
       WHERE d.synthetic=? AND json_extract(e.payload,'$.reason') IN ('invoice','authority','ignored') ORDER BY d.received_at DESC LIMIT 200`).bind(synthetic).all()).results:[];
     const bankExceptions=url.searchParams.get('exceptions')==='true'&&!synthetic?await receiptBankExceptions(env):new Map();
     const result=[];for(const doc of docs){const last=await env.DB.prepare('SELECT * FROM accounting_classifications WHERE document_id=? ORDER BY version DESC LIMIT 1').bind(doc.id).first(),review=await env.DB.prepare('SELECT status,result_json FROM accounting_ai_reviews WHERE document_id=?').bind(doc.id).first();result.push({id:doc.id,filename:doc.filename,mime:doc.mime,size:doc.size,sha256:doc.sha256,receivedAt:doc.received_at,source:doc.mail_message_id||doc.auto_source==='mail'?'EMAIL':doc.auto_source==='whatsapp'||(await env.DB.prepare("SELECT 1 FROM accounting_events WHERE document_id=? AND actor='whatsapp' AND action='RECEIVED' LIMIT 1").bind(doc.id).first())?'WHATSAPP':doc.source,autoImported:Boolean(doc.auto_source),mailMessageId:doc.mail_message_id??null,advisorShared:!!doc.advisor_shared,duplicateCount:doc.duplicate_count,classification:classification(last),aiReview:review?{status:review.status,...JSON.parse(review.result_json)}:null});const item=result.at(-1);Object.assign(item,{bankException:bankExceptions.get(doc.id)??null,folder:bankExceptions.has(doc.id)?'review':receiptFolder({classification:item.classification,review:item.aiReview,receivedAt:item.receivedAt})});}
-    return response({profile:{legalForm:profile.legal_form,profitMethod:profile.profit_method,vatRegime:profile.vat_regime,vatTiming:profile.vat_timing,vatPeriod:profile.vat_period??'MONTHLY',vatTimingEvidence:profile.vat_timing_evidence,reserveMode:profile.reserve_mode,reserveTargetAccountId:profile.reserve_target_account_id,reservePolicy:profile.reserve_policy,datevTarget:profile.datev_target,ownerName:profile.owner_name,vatId:profile.vat_id},documents:result,archive});
+    return response({profile:{legalForm:profile.legal_form,profitMethod:profile.profit_method,vatRegime:profile.vat_regime,vatTiming:profile.vat_timing,vatPeriod:profile.current_period,vatTimingEvidence:profile.vat_timing_evidence,reserveMode:profile.reserve_mode,reserveTargetAccountId:profile.reserve_target_account_id,reservePolicy:profile.reserve_policy,datevTarget:profile.datev_target,ownerName:profile.owner_name,vatId:profile.vat_id},documents:result,archive});
   }
   if(request.method==='GET'&&path.startsWith(ROOT+'/document/')){
     const id=path.slice((ROOT+'/document/').length);need(UUID.test(id),'Beleg nicht gefunden.',404);

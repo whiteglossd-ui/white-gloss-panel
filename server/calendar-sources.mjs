@@ -2,7 +2,7 @@
 import {randomUUID} from 'node:crypto';
 import {AppError,need,text,berlinISO} from '../src/domain.mjs';
 import {settings} from '../src/worker.mjs';
-import {calendarAccessToken} from './calendar-oauth.mjs';
+import {calendarAccessToken,calendarOAuthSchema,disconnectCalendarAccount,selectWorkCalendar} from './calendar-oauth.mjs';
 
 const ROOT='/api/calendar-sources',UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const COLORS=['blue','green','orange','purple','red','teal'],MAX_SOURCES=8,MAX_EVENTS=5000;
@@ -11,12 +11,17 @@ const day=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Num
 const instant=value=>typeof value==='string'&&day(value.slice(0,10))&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)&&Number.isFinite(Date.parse(value));
 
 export async function calendarSourcesSchema(env){
+  await calendarOAuthSchema(env);
   await env.DB.batch([
     `CREATE TABLE IF NOT EXISTS calendar_sources(id TEXT PRIMARY KEY,provider_id TEXT NOT NULL UNIQUE,name TEXT NOT NULL,color TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,auto_sync INTEGER NOT NULL DEFAULT 1,revision INTEGER NOT NULL DEFAULT 1,sync_token TEXT,window_start TEXT,window_end TEXT,full_sync_at TEXT,last_attempt_at TEXT,last_success_at TEXT,last_error TEXT,sync_lock TEXT,sync_started_at TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS calendar_cached_events(source_id TEXT NOT NULL REFERENCES calendar_sources(id),event_id TEXT NOT NULL,title TEXT NOT NULL,start TEXT NOT NULL,end TEXT NOT NULL,all_day INTEGER NOT NULL,event_timezone TEXT,PRIMARY KEY(source_id,event_id))`,
     `CREATE TABLE IF NOT EXISTS calendar_event_files(source_id TEXT NOT NULL,event_id TEXT NOT NULL,files TEXT NOT NULL,PRIMARY KEY(source_id,event_id),FOREIGN KEY(source_id,event_id) REFERENCES calendar_cached_events(source_id,event_id) ON DELETE CASCADE)`,
     'CREATE INDEX IF NOT EXISTS calendar_cached_events_start ON calendar_cached_events(start)'
   ].map(sql=>env.DB.prepare(sql)));
+  if(!(await env.DB.prepare("SELECT name FROM pragma_table_info('calendar_sources') WHERE name='account_subject'").first()))
+    await env.DB.prepare('ALTER TABLE calendar_sources ADD COLUMN account_subject TEXT').run();
+  const prior=await settings(env);
+  if(prior.calendarSubject)await env.DB.prepare('UPDATE calendar_sources SET account_subject=? WHERE account_subject IS NULL').bind(prior.calendarSubject).run();
 }
 async function input(request){
   need(request.headers.get('origin')===new URL(request.url).origin,'Ungültiger Ursprung.',403);
@@ -25,9 +30,9 @@ async function input(request){
   let value;try{value=JSON.parse(raw);}catch{throw new AppError('Ungültige Eingabe.');}
   need(value&&typeof value==='object'&&!Array.isArray(value),'Ungültige Eingabe.');return value;
 }
-async function google(env,path,params={}){
-  const saved=await settings(env);need(saved.calendarOAuth&&saved.calendarReadApproved===true,'Google erneut verbinden und die Leserechte für zusätzliche Kalender freigeben.',409);
-  const token=await calendarAccessToken(env),url=new URL('https://www.googleapis.com/calendar/v3/'+path);
+async function google(env,path,params={},subject=null){
+  const saved=await settings(env);need(subject||(saved.calendarOAuth&&saved.calendarReadApproved===true),'Google erneut verbinden und die Leserechte für zusätzliche Kalender freigeben.',409);
+  const token=await calendarAccessToken(env,Date.now(),{subject}),url=new URL('https://www.googleapis.com/calendar/v3/'+path);
   for(const [key,value] of Object.entries(params))url.searchParams.set(key,String(value));
   const response=await fetch(url,{headers:{Authorization:'Bearer '+token},redirect:'manual',signal:AbortSignal.timeout(15000)});
   if(response.status===410){const error=new AppError('Der Kalenderabgleich muss neu aufgebaut werden.',409);error.name='CalendarSyncExpired';throw error;}
@@ -42,11 +47,11 @@ function calendarView(item){
   need(typeof item.id==='string'&&item.id.length>0&&item.id.length<=1000&&['reader','writer','owner'].includes(item.accessRole),'Dieser Kalender hat keine ausreichende Lesefreigabe.',409);
   return {providerId:item.id,name:text(item.summaryOverride||item.summary||'Google-Kalender',180),primary:item.primary===true};
 }
-async function available(env){
+async function available(env,subject){
   const items=[],seen=new Set();let pageToken='';
   do{
     need(!seen.has(pageToken)&&seen.size<10,'Kalenderliste ist unvollständig. Bitte die Google-Freigaben prüfen.',502);seen.add(pageToken);
-    const data=await google(env,'users/me/calendarList',{maxResults:250,...(pageToken?{pageToken}:{})});need(Array.isArray(data.items),'Kalenderliste ist unvollständig.',502);
+    const data=await google(env,'users/me/calendarList',{maxResults:250,...(pageToken?{pageToken}:{})},subject);need(Array.isArray(data.items),'Kalenderliste ist unvollständig.',502);
     for(const item of data.items){if(item.deleted||!['reader','writer','owner'].includes(item.accessRole))continue;items.push(calendarView(item));need(items.length<=500,'Zu viele Kalender für eine sichere Auswahl.',413);}
     pageToken=data.nextPageToken??'';need(typeof pageToken==='string'&&pageToken.length<10000,'Google-Paginierung ist ungültig.',502);
   }while(pageToken);
@@ -59,21 +64,22 @@ async function snapshot(env,params){
   need(day(from)&&day(to)&&to>from&&Date.parse(to)-Date.parse(from)<=366*86400000,'Bitte einen Zeitraum von höchstens 366 Tagen auswählen.');
   const fromInstant=berlinISO(from+'T00:00'),toInstant=berlinISO(to+'T00:00');
   const rows=(await env.DB.prepare('SELECT e.*,f.files,s.name source_name,s.color source_color FROM calendar_cached_events e LEFT JOIN calendar_event_files f USING(source_id,event_id) JOIN calendar_sources s ON s.id=e.source_id WHERE s.enabled=1 AND ((e.all_day=1 AND e.start<? AND e.end>?) OR (e.all_day=0 AND e.start<? AND e.end>?)) ORDER BY e.start,e.event_id LIMIT 1001').bind(to,from,toInstant,fromInstant).all()).results;
-  return {sources:sources.map(sourceView),events:rows.slice(0,1000).map(row=>({id:row.source_id+':'+row.event_id,sourceId:row.source_id,sourceName:row.source_name,color:row.source_color,title:row.title,start:row.start,end:row.end,allDay:row.all_day===1,timeZone:row.event_timezone,...(row.files&&row.files!=='[]'?{files:JSON.parse(row.files)}:{})})),hasMore:rows.length>1000,range:{from,to},connection:{oauthConnected:saved.calendarOAuth===true,readApproved:saved.calendarReadApproved===true},timezone:'Europe/Berlin',cadenceMinutes:15,source:'stored-calendar-cache',retrievedAt:new Date().toISOString()};
+  return {sources:sources.map(sourceView),events:rows.slice(0,1000).map(row=>({id:row.source_id+':'+row.event_id,sourceId:row.source_id,sourceName:row.source_name,color:row.source_color,title:row.title,start:row.start,end:row.end,allDay:row.all_day===1,timeZone:row.event_timezone,...(row.files&&row.files!=='[]'?{files:JSON.parse(row.files)}:{})})),hasMore:rows.length>1000,range:{from,to},connection:{accounts:(await env.DB.prepare('SELECT subject,email FROM calendar_google_accounts ORDER BY email').all()).results,activeSubject:saved.calendarSubject??null,oauthConnected:saved.calendarOAuth===true,readApproved:saved.calendarReadApproved===true},timezone:'Europe/Berlin',cadenceMinutes:15,source:'stored-calendar-cache',retrievedAt:new Date().toISOString()};
 }
 async function saveSource(env,value){
   need(COLORS.includes(value.color),'Bitte eine Kalenderfarbe auswählen.');
   const old=value.id?await env.DB.prepare('SELECT * FROM calendar_sources WHERE id=?').bind(value.id).first():null;need(!value.id||old,'Kalenderquelle nicht gefunden.',404);
+  const account=old?.account_subject||value.subject||(await settings(env)).calendarSubject||null;
   let providerId=old?.provider_id;
   if(!old){
     need((await env.DB.prepare('SELECT COUNT(*) n FROM calendar_sources').first()).n<MAX_SOURCES,'Höchstens acht zusätzliche Kalender sind möglich.',409);
     providerId=text(value.providerId,1000);need(providerId,'Bitte einen Google-Kalender auswählen.');
-    const selected=calendarView(await google(env,'users/me/calendarList/'+encodeURIComponent(providerId)));need(selected.providerId===providerId,'Google hat einen anderen Kalender zurückgegeben.',502);
+    const selected=calendarView(await google(env,'users/me/calendarList/'+encodeURIComponent(providerId),{},account));need(selected.providerId===providerId,'Google hat einen anderen Kalender zurückgegeben.',502);
     need(!await env.DB.prepare('SELECT id FROM calendar_sources WHERE provider_id=?').bind(providerId).first(),'Dieser Kalender ist bereits eingebunden.',409);
   }
   const name=text(value.name,180);need(name,'Kalendername fehlt.');const id=old?.id??randomUUID(),at=new Date().toISOString();
-  const saved=await env.DB.prepare(`INSERT INTO calendar_sources(id,provider_id,name,color,enabled,auto_sync,created_at,updated_at) SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM calendar_sources WHERE id=?) OR (SELECT COUNT(*) FROM calendar_sources)<8 ON CONFLICT(id) DO UPDATE SET name=excluded.name,color=excluded.color,enabled=excluded.enabled,auto_sync=excluded.auto_sync,revision=revision+1,updated_at=excluded.updated_at`)
-    .bind(id,providerId,name,value.color,value.enabled===undefined?old?.enabled??1:value.enabled===false?0:1,value.autoSync===undefined?old?.auto_sync??1:value.autoSync===false?0:1,at,at,id).run();need(saved.meta.changes,'Höchstens acht zusätzliche Kalender sind möglich.',409);return {ok:true,id};
+  const saved=await env.DB.prepare(`INSERT INTO calendar_sources(id,provider_id,name,color,enabled,auto_sync,created_at,updated_at,account_subject) SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM calendar_sources WHERE id=?) OR (SELECT COUNT(*) FROM calendar_sources)<8 ON CONFLICT(id) DO UPDATE SET name=excluded.name,color=excluded.color,enabled=excluded.enabled,auto_sync=excluded.auto_sync,revision=revision+1,updated_at=excluded.updated_at`)
+    .bind(id,providerId,name,value.color,value.enabled===undefined?old?.enabled??1:value.enabled===false?0:1,value.autoSync===undefined?old?.auto_sync??1:value.autoSync===false?0:1,at,at,account,id).run();need(saved.meta.changes,'Höchstens acht zusätzliche Kalender sind möglich.',409);return {ok:true,id};
 }
 function driveAttachments(item){
   if(!Array.isArray(item.attachments))return [];
@@ -103,7 +109,7 @@ async function readEvents(env,source,full,now){
   do{
     need(!pages.has(pageToken)&&pages.size<10,'Kalenderbestand ist zu groß oder unvollständig. Der bisherige Stand bleibt erhalten.',502);pages.add(pageToken);
     const params={singleEvents:'true',showDeleted:'true',maxResults:500,...(full?{timeMin:start,timeMax:end}:{syncToken:source.sync_token}),...(pageToken?{pageToken}:{})};
-    const data=await google(env,'calendars/'+encodeURIComponent(source.provider_id)+'/events',params);need(Array.isArray(data.items),'Google-Terminliste ist unvollständig.',502);
+    const data=await google(env,'calendars/'+encodeURIComponent(source.provider_id)+'/events',params,source.account_subject);need(Array.isArray(data.items),'Google-Terminliste ist unvollständig.',502);
     for(const item of data.items){const event=eventView(item,start,end);events.set(event.id,event);need(events.size<=MAX_EVENTS,'Kalenderbestand ist zu groß. Der bisherige Stand bleibt erhalten.',413);}
     pageToken=data.nextPageToken??'';need(typeof pageToken==='string'&&pageToken.length<10000,'Google-Paginierung ist ungültig.',502);
     if(!pageToken){nextSyncToken=data.nextSyncToken;need(typeof nextSyncToken==='string'&&nextSyncToken.length>0&&nextSyncToken.length<10000,'Google hat den vollständigen Synchronisationsstand nicht bestätigt.',502);}
@@ -145,7 +151,16 @@ export async function handleCalendarSources(env,request,isOwner){
   if(request.method==='GET'&&url.pathname===ROOT)return json(await snapshot(env,url.searchParams));
   if(request.method==='POST'){
     const value=await input(request);
-    if(url.pathname===ROOT+'/available')return json(await available(env));
+    if(url.pathname===ROOT+'/available')return json(await available(env,value.subject));
+    if(url.pathname===ROOT+'/disconnect'){
+      need(typeof value.subject==='string'&&value.subject,'Google-Konto fehlt.');
+      await disconnectCalendarAccount(env,value.subject);return json({ok:true});
+    }
+    if(url.pathname===ROOT+'/work-calendar'){
+      const calendar=await google(env,'users/me/calendarList/'+encodeURIComponent(value.calendarId),{},value.subject);
+      need(calendar.id===value.calendarId&&calendar.accessRole==='owner','Für den Arbeitskalender sind eigene Schreibrechte erforderlich.',409);
+      await selectWorkCalendar(env,value.subject,value.calendarId);return json({ok:true});
+    }
     if(url.pathname===ROOT+'/source')return json(await saveSource(env,value));
     if(url.pathname===ROOT+'/sync')return json(await syncCalendarSource(env,value.id));
   }
