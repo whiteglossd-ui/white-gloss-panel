@@ -9,6 +9,7 @@ const step=(name,input={})=>({name,input});
 const currency=n=>new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'}).format(n/100);
 function summarize(name,v){
   if(v.reply)return v.reply;
+  if(name==='summarize_online_booking_requests')return v.count+' offene Buchungsanfragen · Schätzwert '+currency(v.estimatedCents);
   if(name==='get_finance_kpi_snapshot')return v.connected?'Einnahmen '+currency(v.income)+' · Ausgaben '+currency(v.expenses)+' · Ergebnis '+currency(v.result)+' · Offen '+currency(v.openCents):'Für diesen Zeitraum ist kein Bankkonto verbunden.';
   if(name==='prepare_payment_reminder')return v.number+' · '+v.draft.recipient+' · '+v.draft.text;
   if(name==='list_open_receipts_and_matches')return v.review+' Belege zu klären · '+v.missing+' Umsätze ohne Beleg.';
@@ -64,6 +65,8 @@ export async function planSkills(env,input,synthetic,session){
     return resultPlan(await runSteps(env,synthetic,session,[read]));
   }
   const known={
+    'Offene Buchungsanfragen':[step('summarize_online_booking_requests')],
+    ...(orderId?{'Portal-Link senden':[step('generate_customer_portal_link',{orderId})],'Buchungsbestätigung vorbereiten':[step('prepare_booking_confirmation',{orderId})]}:{}),
     'Leistungskatalog':[step('get_service_catalog')],
     'Leistungskatalog anzeigen':[step('get_service_catalog')],
     'Offene E-Mails':[step('get_unread_action_inbox')],

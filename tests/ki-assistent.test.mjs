@@ -834,7 +834,7 @@ test('Mira-Skills prüfen Rollen, Bereiche, vier Runden und sitzungsgebundene Fr
   const invoke=steps=>f.call(base+'/skills/run'+scope,{steps});
   const catalog=await (await f.call(base+'/skills'+scope)).json();
   assert.equal(new Set(catalog.skills.map(s=>s.skillGroup)).size,5);
-  assert.equal(catalog.skills.length,23);
+  assert.equal(catalog.skills.length,26);
   assert.ok(catalog.skills.every(s=>s.parameters.additionalProperties===false));
   const reads=['get_service_catalog','get_unread_action_inbox','list_stalled_orders','search_cloud_documents'].map((name,i)=>({name,input:[{},{},{days:7},{query:'nicht vorhanden'}][i]}));
   const result=await invoke(reads);assert.equal(result.status,200);assert.equal((await result.json()).results.length,4);

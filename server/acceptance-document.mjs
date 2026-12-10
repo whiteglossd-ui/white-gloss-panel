@@ -51,3 +51,21 @@ export async function acceptanceDocument(env,order){
     const bytes=await doc.save();return {bytes,filename:acceptanceFilename(order),sha256:digest(bytes)};
   }finally{rendering=false;}
 }
+
+export async function offerDownload(order,brand){
+  const offer=order.acceptance?.snapshot?.offer??order.offer;
+  need(offer,'Kein Angebot vorhanden.',404);
+  const {PDFDocument,rgb,fontkit,setCharacterSpacing}=await import(libraryURL.href);
+  const doc=await PDFDocument.create();doc.registerFontkit(fontkit);
+  fontBytes??=await readFile(new URL('../dist/pdf/NotoSans.ttf',import.meta.url));
+  const font=await doc.embedFont(fontBytes,{subset:true});
+  const pdf=pdfLayout({doc,font,rgb,ops:{setCharacterSpacing},documentName:'Angebot',reference:order.wg,company:brand,synthetic:order.synthetic,testNotice:'Testangebot',slogan:false,wordmark:brand.name});
+  doc.setTitle('Angebot · '+order.wg);doc.setAuthor(brand.name);
+  pdf.newPage();pdf.title('Angebot',[brand.name,order.wg,order.source.name]);
+  if(offer.expiresAt)pdf.field('Gültig bis',berlin(offer.expiresAt));
+  pdf.tableHead('Leistung','Betrag');
+  for(const line of offer.lines??[{title:offer.services||'Leistung',amountCents:offer.totalCents}])pdf.amountRow(line.title,euro(line.amountCents),line.description);
+  if(offer.discountCents)pdf.amountRow('Rabatt',euro(-offer.discountCents));
+  pdf.totalRow('Gesamtpreis',euro(offer.totalCents));pdf.finish();
+  return new Response(await doc.save(),{headers:{'Content-Type':'application/pdf','Content-Disposition':'attachment; filename="'+order.wg.replace(/[^A-Za-z0-9_-]/g,'_')+'-Angebot.pdf"'}});
+}

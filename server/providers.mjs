@@ -86,7 +86,7 @@ async function sendDocument(env,order,input){
   }catch(error){await finishJob(env,job,attempted?'unknown':'failed',null,attempted?'Versandergebnis ungeklärt. Kein automatischer Neuversuch.':'Vor dem Versand angehalten; keine Anbieteränderung.');throw error;}
 }
 export function calendarEvent(order){need(!order.synthetic,'Testaufträge werden nicht in den Geschäftskalender geschrieben.',409);need(order.acceptance&&order.appointment&&['Termin verbindlich','In Arbeit','Erledigt','Bezahlt'].includes(order.status),'Nur angenommene Aufträge mit verbindlichem Termin werden abgeglichen.',409);return {id:digest('white-gloss-panel:'+order.id),summary:order.wg+' · '+order.source.name,description:order.source.vehicle+'\n'+order.offer.services,location:order.appointment.location,start:{dateTime:order.appointment.start,timeZone:'Europe/Berlin'},end:{dateTime:order.appointment.end,timeZone:'Europe/Berlin'},visibility:'private',transparency:'opaque',extendedProperties:{private:{whiteGlossOrder:order.id,whiteGlossSnapshot:digest(JSON.stringify(order.appointment))}}};}
-export async function calendarAvailability(env,order,{preview=false}={}){
+export async function calendarAvailability(env,order,{preview=false,intervals=null}={}){
   if(order.synthetic)return;const config=await settings(env);if(!config.calendarVerified||!config.calendarOAuth||!config.calendarId)return;
   if(preview&&(!config.calendarReadApproved||config.calendarAccount?.toLowerCase()!==(env.CALENDAR_OWNER_EMAIL??'anfrage@white-gloss.de').toLowerCase()||!['primary',config.calendarAccount].includes(config.calendarId)))return;
   const accessToken=await calendarAccessToken(env,Date.now(),{diagnostic:preview}),seen=new Set();let token='',pages=0;
@@ -98,6 +98,7 @@ export async function calendarAvailability(env,order,{preview=false}={}){
       const start=event.start?.dateTime??(event.start?.date?berlinISO(event.start.date+'T00:00'):null),end=event.end?.dateTime??(event.end?.date?berlinISO(event.end.date+'T00:00'):null);
       need(start&&end&&Number.isFinite(Date.parse(start))&&Number.isFinite(Date.parse(end)),'Ein Google-Termin hat keine sicher prüfbare Zeit.',502);
       if(Date.parse(start)<Date.parse(order.appointment.end)&&Date.parse(end)>Date.parse(order.appointment.start)){
+        if(intervals){intervals.push({start,end});continue;}
         if(preview)return 'busy';
         throw new AppError('Dieser Zeitraum ist im geschäftlichen Google-Kalender bereits belegt.',409);
       }

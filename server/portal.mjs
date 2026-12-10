@@ -9,7 +9,7 @@ import {randomUUID} from 'node:crypto';
 import {AppError,need,transition,text,appointmentSnapshot} from '../src/domain.mjs';
 import {getOrder,saveOrder,settings,readServicePrices,documentLinkUpdate,storeDataSignature} from '../src/worker.mjs';
 import {packages,findPackage,extras,catalogPrice,vehicleClasses,extraIncluded} from '../src/catalog.mjs';
-import {COMPANY} from '../src/company.mjs';
+import {customerBrand} from './customer-brand.mjs';
 import {digest,limited} from './auth.mjs';
 import {recordOperationIssue,assertRecordOperation} from '../src/record-compat.mjs';
 import {isTrashedOrder} from '../src/order-trash.mjs';
@@ -124,6 +124,7 @@ async function portalOrder(env,o,config,preview){
   for(const kind of ['intake','return'])if(o[kind])documents.push({kind,label:DOCUMENT_LABEL[kind],at:o[kind].signedAt??o[kind].at??o[kind].savedAt??null,signed:Boolean(o[kind].customerSignature),url:pdf(kind)});
   const todo=[],openOffer=o.status==='Angebot offen'&&!o.acceptance&&await validLink(env,'offer_tokens',o.offerToken,o.id),handover={intake:handoverView(o,'intake'),return:handoverView(o,'return')};
   {
+    if(openOffer||o.acceptance&&o.offer)documents.push({kind:'offer',label:'Angebot',at:o.offer.createdAt??null,signed:null,url:pdf('offer')});
     if(openOffer)todo.push({kind:'offer-open',label:o.appointment?'Angebot & Termin prüfen und unterschreiben':'Angebot prüfen und annehmen',url:'/angebot/'+o.offerToken});
     else if(o.status==='Angebot offen'&&!o.acceptance)todo.push({kind:'offer-expired',label:'Ihr Angebotslink ist abgelaufen. Bitte schreiben Sie uns – wir senden Ihnen einen neuen.',url:null});
     if(!openOffer&&o.appointment&&!o.appointment.confirmation&&CONFIRMABLE.includes(o.status))todo.push({kind:'confirm-appointment',label:'Termin bestätigen und unterschreiben',anchor:'termin-'+o.id});
@@ -155,7 +156,6 @@ async function portalOrder(env,o,config,preview){
     review:done&&/^https:\/\//.test(config.reviewUrl??'')?config.reviewUrl:null
   };
 }
-function company(){return {name:COMPANY.name,owner:COMPANY.owner,street:COMPANY.street,city:COMPANY.city,phone:COMPANY.phone,email:COMPANY.email,whatsapp:COMPANY.whatsapp};}
 async function readJSON(request,max=8000){
   need(request.headers.get('origin')===new URL(request.url).origin,'Ungültiger Ursprung.',403);
   need(request.headers.get('content-type')?.startsWith('application/json'),'JSON-Eingabe erforderlich.',415);
@@ -180,13 +180,17 @@ export async function handlePortal(env,request,identity,isOwner){
     const config=await settings(env);
     const views=[];for(const o of orders)views.push(await portalOrder(env,o,config,preview));
     const name=orders.find(o=>o.source?.name)?.source.name??'';
-    return json({customer:{name,email:customerEmail},preview,company:company(),orders:views});
+    return json({customer:{name,email:customerEmail},preview,company:await customerBrand(env),orders:views});
   }
   need(rest[0]==='o'&&rest.length>=3,'Funktion nicht gefunden.',404);
   const o=await owned(env,email,rest[1],isOwner),op=rest.slice(2).join('/');
   if(request.method==='GET'){
     assertRecordOperation(o,'customer-document');
     if(op==='chat-summary')return json(await orderChatSummary(env,o,'customer'));
+    if(op==='pdf/offer'){
+      need(o.offer&&(o.acceptance||o.status==='Angebot offen'&&await validLink(env,'offer_tokens',o.offerToken,o.id)),'Angebot nicht freigegeben.',404);
+      const {offerDownload}=await import('./acceptance-document.mjs');return offerDownload(o,await customerBrand(env));
+    }
     if(/^pdf\/(acceptance|intake|return)$/.test(op)){
       const kind=op.slice(4);need(kind==='acceptance'?o.acceptance:o[kind],'Dieses Dokument liegt noch nicht vor.',404);
       const r=await protocolDownload(env,o.id,kind);return new Response(r.body,{headers:{...Object.fromEntries(r.headers),...headers}});

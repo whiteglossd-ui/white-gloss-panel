@@ -1,3 +1,4 @@
+import {publicBooking} from './public-booking.mjs';
 import {runMiraJob} from './ai/jobs.mjs';
 import {handleQontoSupplierIntake,qontoSupplierIntakeSchema} from './qonto-supplier-intake.mjs';
 import {deliverWorkflowMail,workflowMailSettings,workflowMailSchema} from './workflow-mail.mjs';
@@ -76,6 +77,7 @@ export async function createApplication(env){
   await init(env);teamSchema(env);workflowMailSchema(env);await orderMediaSchema(env);await authSchema(env);await calendarOAuthSchema(env);await providerSchema(env);await orderInvoicesSchema(env);await paypalLinkSchema(env);await chatSchema(env);await portalSchema(env);await businessPortalSchema(env);await accountingSchema(env);await receiptIntakeSchema(env);await bankAccountingSchema(env);await vendorRulesSchema(env);await financeTriageSchema(env);await qontoSupplierIntakeSchema(env);await advisorSchema(env);await bookkeepingSchema(env);await mailboxSchema(env);mailboxOAuthSchema(env);await assistantSchema(env);await requestReviewSchema(env);await documentOrganizationSchema(env);await cloudSchema(env);await agentSchema(env);await whatsappSchema(env);await pushSchema(env);await appointmentReminderSchema(env);
   if(mcpConfig(env))await mcpSchema(env);
   await customerAuthSchema(env);await websiteReceiptSchema(env);await withdrawalSchema(env);await agentDraftSchema(env);await calendarSourcesSchema(env);await kiAssistentSchema(env);await dayPlannerSchema(env);
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS public_booking_requests(id TEXT PRIMARY KEY,fingerprint TEXT NOT NULL,order_id TEXT NOT NULL UNIQUE)').run();
   env.websiteReceipt=order=>ensureWebsiteReceipt(env,order);
   await initializeWhatsAppReview(env);
   env.panelRevisions=trackPanelRevisions(env.DB.sql);
@@ -85,6 +87,7 @@ export async function createApplication(env){
       const url=new URL(request.url);if(url.origin!==env.PANEL_ORIGIN)return errorResponse('Ungültiger Host.',400);
       if(url.pathname==='/healthz')return new Response('ok',{headers:{'Content-Type':'text/plain',...(releaseCommit?{'X-Panel-Commit':releaseCommit}:{}),...(env.agentSchemaError?{'X-Agent-Schema':env.agentSchemaError}:{})}});
       if(url.pathname.startsWith('/android/')){const release=await androidRelease(request,url,env.ASSETS);if(release)return release;}
+      if(['/book','/api/book','/api/book/catalog','/api/book/slots'].includes(url.pathname))return await publicBooking(env,request);
       if(url.pathname==='/api/website/intake')return await handleWebsiteIntake(env,request);
       const mcp=await handleMcp(env,request,r=>sessionIdentity(env,r));if(mcp)return mcp;
       // Scripts, styles, the web app manifest and icons are public; customer data never is.
@@ -232,6 +235,14 @@ export async function createApplication(env){
     // Only the operator panel itself may ask for the microphone (KI-Assistent). Customer pages keep it blocked.
     const operatorPage=request.method==='GET'&&url.pathname==='/'&&result.status===200&&result.headers.get('content-type')?.startsWith('text/html');
     for(const [key,value] of Object.entries(lockedHeaders))if(!(sandboxed&&key==='Content-Security-Policy')&&!(frameable&&key==='X-Frame-Options')&&!(consentPage&&['Referrer-Policy','Content-Security-Policy'].includes(key)))secured.headers.set(key,value);
+    if(url.pathname==='/book'&&request.method==='GET'&&result.status===200){
+      secured.headers.delete('X-Frame-Options');
+      secured.headers.set('Content-Security-Policy',lockedHeaders['Content-Security-Policy'].replace("frame-ancestors 'none'","frame-ancestors 'self' https:"));
+    }
+    if(request.method==='GET'&&['/book','/kunde'].includes(url.pathname)&&result.status===200){
+      const {customerBrand}=await import('./customer-brand.mjs'),brand=await customerBrand(env);
+      if(brand.logo)secured.headers.set('Content-Security-Policy',secured.headers.get('Content-Security-Policy').replace("img-src 'self' data:","img-src 'self' data: "+new URL(brand.logo).origin));
+    }
     if(operatorPage){
       secured.headers.set('Permissions-Policy','camera=(), microphone=(self), geolocation=()');
       secured.headers.set('Content-Security-Policy',lockedHeaders['Content-Security-Policy'].replace("connect-src 'self'","connect-src 'self' wss://"+new URL(env.PANEL_ORIGIN).host)+"; frame-src 'self' https://drive.google.com");

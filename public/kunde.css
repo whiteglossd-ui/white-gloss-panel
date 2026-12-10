@@ -277,3 +277,5 @@
   .portal-main .portal-orders{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));overflow:visible}
   .portal-main .portal-orders button{min-width:0;white-space:normal;overflow-wrap:anywhere}
 }
+.portal-brand{border-inline-start:3px solid var(--portal-brand-color,transparent);padding-inline-start:8px}
+.portal-brand-logo{max-width:84px;max-height:42px;object-fit:contain}

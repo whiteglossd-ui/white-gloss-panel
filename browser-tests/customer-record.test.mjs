@@ -24,6 +24,9 @@ for(const width of [320,390,768,1440])for(const colorScheme of ['dark','light'])
    if(width===390)await page.goBack();else await page.locator('.order-commandbar [data-click="back"]').first().click();
    await page.locator('#modal[open] .customer-record').waitFor();
    assert.match(await page.locator('#modal h2').first().textContent(),/Erika Muster/);
+   await page.locator('#modal [data-compose-contact]').first().click();
+   const recipient=page.locator('#mailbox-compose [name=to]');await recipient.waitFor();
+   assert.equal(await recipient.inputValue(),customer);
  }
  assert.equal((await env.DB.prepare('SELECT owner_read_id FROM chat_threads').first()).owner_read_id,0);assert.deepEqual(f.errors,[]);
 });

@@ -41,7 +41,7 @@ for(const viewport of viewports)test(`customer signs a proposed appointment and 
   const accepted=await getOrder(f.env,order.id);assert.equal(accepted.status,'Termin verbindlich');assert.equal(accepted.appointment.confirmation.mode,'online');assert.ok(accepted.appointment.confirmation.signature);
   await cachedCompletion(f,accepted);await page.reload();await page.locator('[data-portal-tab="dokumente"]').click();await page.locator('.portal-invoice').waitFor();assert.match(await page.locator('.portal-invoice').textContent(),/456,25/);assert.match(await page.locator('.portal-invoice').textContent(),/Offen/);
   assert.equal(await page.getByRole('link',{name:'Online bezahlen'}).getAttribute('href'),'https://pay.qonto.com/invoices/synthetic');
-  const links=await page.locator('.portal-docs a,.portal-invoice a[download]').evaluateAll(elements=>elements.map(element=>({url:element.getAttribute('href'),download:element.hasAttribute('download')})));assert.equal(links.length,3);
+  const links=await page.locator('.portal-docs a,.portal-invoice a[download]').evaluateAll(elements=>elements.map(element=>({url:element.getAttribute('href'),download:element.hasAttribute('download')})));assert.equal(links.length,4);assert.ok(links.some(link=>link.url.endsWith('/pdf/offer')));
   for(const link of links){assert.ok(link.download);const response=await page.evaluate(async url=>{const r=await fetch(url),bytes=new Uint8Array(await r.arrayBuffer());return {status:r.status,type:r.headers.get('content-type'),prefix:new TextDecoder().decode(bytes.slice(0,5))};},link.url);assert.deepEqual(response,{status:200,type:'application/pdf',prefix:'%PDF-'});}
   await noOverflow(page);assert.deepEqual(f.errors,[]);
 });
@@ -67,3 +67,32 @@ test('mobile customer accepts the offer and appointment with one real canvas sig
   await draw(page,'#offerSignature');await page.locator('#offerObligation').check();await page.locator('#offerAppointment').check();await noOverflow(page);await page.locator('#customerOfferForm [type="submit"]').click();await page.waitForFunction(()=>document.querySelector('h1')?.textContent.includes('Annahme ist gespeichert'));
   const saved=await getOrder(f.env,order.id);assert.equal(saved.status,'Termin verbindlich');assert.equal(saved.acceptance.signature,saved.appointment.confirmation.signature);assert.equal(f.files.size,1);assert.equal(f.requests.filter(request=>request.path==='/api/offer/'+token&&request.method==='POST').length,1);assert.deepEqual(f.errors,[]);
 });
+
+for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
+  test('Online-Buchung bis zur unterschriebenen Freigabe '+viewport.width,async t=>{
+    const f=await browserFixture(t,{viewport,identity:customer}),{page}=f;
+    await f.env.DB.prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('numberAudit','true')").run();
+    await page.goto(origin+'/book');await page.locator('#service').selectOption('svc:basis');
+    await page.getByText('Weiter',{exact:true}).click();
+    await page.locator('#object').fill('Prüfobjekt');
+    const photo=await page.evaluate(()=>{const canvas=document.createElement('canvas');canvas.width=canvas.height=64;return canvas.toDataURL('image/png').split(',')[1];});
+    await page.locator('#photos').setInputFiles({name:'objekt.png',mimeType:'image/png',buffer:Buffer.from(photo,'base64')});
+    await page.getByText('1 / 3 Fotos').waitFor();
+    await page.getByText('Weiter',{exact:true}).click();await page.locator('#day').fill(new Date(Date.now()+4*86400000).toISOString().slice(0,10));
+    await page.waitForFunction(()=>document.querySelector('#slot').options.length>0);
+    await page.locator('#name').fill('Test Buchung');await page.locator('#email').fill(customer);await page.locator('#privacy').check();
+    await noOverflow(page);await page.getByText('Unverbindlich anfragen',{exact:true}).click();await page.getByRole('heading',{name:'Anfrage eingegangen'}).waitFor();
+    const row=await f.env.DB.prepare('SELECT id,data FROM orders').first(),order=JSON.parse(row.data),token='b'.repeat(64),expiresAt=new Date(Date.now()+86400000).toISOString();
+    assert.equal((await f.env.DB.prepare("SELECT count(*) n FROM assets WHERE kind='booking' AND order_id=?").bind(row.id).first()).n,1);
+    // The operator has now reviewed this exact request and released an offer.
+    order.offer={lines:[{id:'package',kind:'package',title:order.source.package,amountCents:order.source.amountCents}],services:order.source.package,totalCents:order.source.amountCents,pickupCents:0,createdAt:new Date().toISOString(),expiresAt};
+    order.offerToken=token;order.status='Angebot offen';
+    await f.env.DB.batch([f.env.DB.prepare('UPDATE orders SET status=?,data=?,version=version+1 WHERE id=?').bind(order.status,JSON.stringify(order),row.id),
+      f.env.DB.prepare('INSERT INTO offer_tokens(hash,order_id,expires_at) VALUES(?,?,?)').bind(digest(token),row.id,expiresAt)]);
+    await page.goto(origin+'/kunde#'+row.id);await page.locator('.portal-todo a[href="/angebot/'+token+'"]').click();
+    await draw(page,'#offerSignature');await page.locator('#offerObligation').check();await page.locator('#offerAppointment').check();
+    await page.locator('#customerOfferForm [type="submit"]').click();await page.getByRole('heading',{name:/Annahme ist gespeichert/}).waitFor();
+    const saved=await getOrder(f.env,row.id);assert.ok(saved.acceptance.signature);assert.equal(saved.acceptance.signature,saved.appointment.confirmation.signature);
+    assert.deepEqual(f.errors,[]);
+  });
+}

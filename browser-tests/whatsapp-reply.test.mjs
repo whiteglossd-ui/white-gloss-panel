@@ -141,6 +141,8 @@ for(const viewport of viewports)test(`Panel chat and WhatsApp replies in Nachric
   const panelThread=inbox.locator('.unified-inbox-item[href^="#chat="]'),waThread=inbox.locator('.unified-inbox-item[href^="#whatsapp="]');
   await panelThread.waitFor();await waThread.waitFor();
   await panelThread.click();await inbox.locator('.chat-msg.theirs',{hasText:'Frage aus dem Kundenpanel'}).waitFor();
+  assert.equal(await inbox.locator('.chat-composer [data-ai-suggest]:visible').count(),1);
+  if(await page.evaluate(()=>innerWidth>=1024))assert.equal(await inbox.getByRole('link',{name:'Zurück zu Nachrichten'}).count(),0);
   await inbox.locator('.chat-composer textarea').fill('Antwort im Kundenpanel');
   await inbox.getByRole('button',{name:'Senden',exact:true}).click();
   await inbox.locator('.chat-msg.mine .chat-delivery',{hasText:'Im Kundenbereich gespeichert'}).waitFor();

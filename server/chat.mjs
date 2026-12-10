@@ -542,7 +542,8 @@ export async function handleChat(env,request,identity,isOwner){
     const scope=Number(order.synthetic===true),email=emailKey(order.source?.email),phone=phoneKey(order.source?.phone);
     const mail=email?await env.DB.prepare("SELECT id FROM mail_messages WHERE synthetic=? AND direction='INBOUND' AND lower(from_address)=? ORDER BY received_at DESC LIMIT 1").bind(scope,email).first():null;
     const wa=phone?await env.DB.prepare('SELECT conversation_key FROM whatsapp_messages WHERE synthetic=? AND conversation_key=? LIMIT 1').bind(scope,phone).first():null;
-    return json({id:thread.id,...orderSummary(order),done:Boolean(done),businessName:(await communicationPreferences(env)).name,orderContext:communicationOrder(order),mailMessageId:mail?.id??null,whatsapp:wa?.conversation_key??null,email:order.source?.email??'',phone:order.source?.phone??'',closed:Boolean(view.thread.closed),link:await linkInfo(env,view.thread),notificationStatus:await customerNotificationStatus(env,order,view.thread),messages:view.messages,read:view.read,limits:{text:CHAT_LIMITS.text,files:CHAT_LIMITS.filesPerMessage,bytes:CHAT_LIMITS.fileBytes}});
+    const preferences=await communicationPreferences(env);
+    return json({id:thread.id,...orderSummary(order),done:Boolean(done),templates:preferences.templates,businessName:preferences.name,orderContext:communicationOrder(order),mailMessageId:mail?.id??null,whatsapp:wa?.conversation_key??null,email:order.source?.email??'',phone:order.source?.phone??'',closed:Boolean(view.thread.closed),link:await linkInfo(env,view.thread),notificationStatus:await customerNotificationStatus(env,order,view.thread),messages:view.messages,read:view.read,limits:{text:CHAT_LIMITS.text,files:CHAT_LIMITS.filesPerMessage,bytes:CHAT_LIMITS.fileBytes}});
   }
   if(request.method==='GET'&&rest[0]==='file'&&rest.length===2)return serveFile(env,thread,rest[1],request,false);
   need(request.method==='POST','Methode nicht erlaubt.',405);

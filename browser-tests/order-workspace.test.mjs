@@ -14,7 +14,7 @@ for(const colorScheme of ['dark','light'])for(const width of [320,390,768,1440])
     assert.equal(await page.locator('.card:has(>.order-next) .primary:visible').count(),1);
     // Die vorhandenen Kontaktkanäle bleiben gemeinsam im Auftragskopf.
     const contact=await page.locator('.order-contact a').evaluateAll(links=>links.map(a=>{const r=a.getBoundingClientRect();return {href:a.getAttribute('href').split(/[:?]/)[0],w:r.width,h:r.height,inside:r.left>=0&&r.right<=innerWidth+.5&&a.scrollWidth<=a.clientWidth+1};}));
-    assert.deepEqual(contact.map(c=>c.href),['mailto','tel']);
+    assert.deepEqual(contact.map(c=>c.href),['#mailbox','tel']);
     assert.ok(contact.every(c=>c.inside&&c.h>=40&&(width>760||c.w>=44)),'contact links are reachable: '+JSON.stringify(contact));
     if(width<=760){const bar=await page.locator('.order-commandbar>.button,.order-more>summary').evaluateAll(nodes=>nodes.map(n=>({h:Math.round(n.getBoundingClientRect().height),fits:n.scrollWidth<=n.clientWidth+1})));assert.ok(bar.every(b=>b.h<=50&&b.fits),'back and more stay on one line: '+JSON.stringify(bar));}
     const chat=page.locator('[data-order-communication-open]');

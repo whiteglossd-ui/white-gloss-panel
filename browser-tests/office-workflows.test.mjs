@@ -14,6 +14,7 @@ for(const width of [390,1440]){
     await setting(env,'qontoAccounts',[{iban:'DE-fixture'}]);
     await page.goto(origin+'/#finance-bank');
     const tabs=page.getByRole('navigation',{name:'Finanzregister'}).getByRole('button');
+    await tabs.first().waitFor();
     assert.deepEqual((await tabs.allTextContents()).map(text=>text.trim()),['Übersicht','Umsätze','Belege','Rechnungen']);
     assert.equal(await page.locator('.finance-choices').count(),0);
     assert.equal(await page.getByText('Ansicht laden',{exact:true}).count(),0);

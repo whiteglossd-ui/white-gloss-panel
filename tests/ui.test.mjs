@@ -152,7 +152,7 @@ test('panel: customer master with vehicles and a new order prefilled from the cu
   assert.equal(menu.open,false);
   await ui.click(menu.querySelector('summary'));assert.equal(menu.open,true);
   assert.equal(menu.querySelector('a[href^="tel:"]').getAttribute('href'),'tel:0711123456');
-  assert.equal(menu.querySelector('a[href^="mailto:"]').getAttribute('href'),'mailto:stamm@example.invalid');
+  assert.equal(menu.querySelector('a[href="#mailbox"]').dataset.composeContact,'stamm@example.invalid');
   assert.ok(menu.querySelector('a[href^="https://wa.me/"]'));assert.ok(menu.querySelector('a[href^="https://www.google.com/maps/"]'));
   await ui.click(menu.querySelector('[data-new-order]'));assert.equal(ui.$('#createform').elements.customerId.value,customer.id);
   assert.deepEqual(ui.errors,[]);

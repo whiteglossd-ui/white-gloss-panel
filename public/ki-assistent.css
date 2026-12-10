@@ -88,3 +88,12 @@
 .ki-action-log label{display:grid;gap:.3rem;margin:.5rem 0}
 .ki-action-log input[type="file"]{max-width:100%;min-width:0}
 .ki-action-log ul{padding-inline-start:1.15rem}
+
+@media(min-width:1024px){
+  .ki-dialog[open]:not(:modal){position:fixed;inset:0 0 0 auto;margin:0;width:420px;max-width:100vw;height:100dvh;max-height:100dvh;box-sizing:border-box;z-index:100;border-radius:0}
+  body:has(.ki-dialog[open]:not(:modal)) #app{margin-inline-end:420px}
+  .ki-head{flex-wrap:wrap}
+}
+@media(max-width:1023px){
+  .ki-dialog[open]{margin:0;width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;box-sizing:border-box;border-radius:0}
+}

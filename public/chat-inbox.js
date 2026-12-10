@@ -61,6 +61,11 @@ export function mountPanelThread(pane,id,{synthetic=false,toast,onDisplayed}){
     head.querySelector('[data-head-sub]').textContent=[meta.wg,meta.vehicle,meta.closed?'beendet':''].filter(Boolean).join(' · ');
     head.querySelector('[data-head-order]').dataset.order=meta.orderId;
     head.querySelector('[data-head-menu]').innerHTML=menuHTML(meta);
+    const choices=pane.querySelector('[data-panel-templates]');
+    if(choices&&Array.isArray(data.templates)){
+      choices.hidden=!data.templates.length;
+      choices.querySelector('div').innerHTML=data.templates.map((t,i)=>'<button type="button" class="smallbtn" data-panel-template="'+i+'">'+esc(t.label)+'</button>').join('');
+    }
     if(data.read&&head.isConnected)onDisplayed?.(data);
   };
   const conversation=mountConversation(pane,{base:'/api/chats/t/'+id,role:'owner',synthetic,header:head,emptyText:'Noch keine Nachrichten. Schreib dem Kunden oder sende ihm zuerst den Kundenlink über „Kundenzugang“.',onData:describe});
@@ -70,6 +75,12 @@ export function mountPanelThread(pane,id,{synthetic=false,toast,onDisplayed}){
     mountComposeAssistant(tools,{channel:'whatsapp',quickSuggest:true,context:()=>id,read:()=>field.value,canWrite:()=>!field.disabled&&!field.readOnly,
       write:value=>{field.value=value.slice(0,4000);field.dispatchEvent(new window.Event('input',{bubbles:true}));field.focus();return true;},
       suggest:async(style,draft)=>(await postComposeAssistant('/api/chats/t/'+id+'/reply-suggestion',{style,draft,confirmed:true})).text});
+    const templates=document.createElement('details');templates.className='panel-template-menu';templates.dataset.panelTemplates='';templates.hidden=true;
+    templates.innerHTML='<summary class="ai-menu-toggle">Vorlagen</summary><div></div>';tools.append(templates);
+    templates.onclick=event=>{const pick=event.target.closest('[data-panel-template]');if(!pick)return;
+      const body=meta?.templates?.[Number(pick.dataset.panelTemplate)]?.body;if(!body)return;
+      const next=[field.value.trimEnd(),body].filter(Boolean).join('\n');if(next.length>4000){toast?.('Die Vorlage passt nicht in den Entwurf.');return;}
+      field.value=next;field.dispatchEvent(new window.Event('input',{bubbles:true}));templates.open=false;field.focus();};
   }
   head.addEventListener('click',async event=>{
     const target=/** @type {HTMLElement} */(event.target),action=target.closest('[data-chat-do]');

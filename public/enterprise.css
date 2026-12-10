@@ -738,3 +738,9 @@ dialog{box-shadow:0 20px 60px color-mix(in srgb,var(--shadow-ink) 17%,transparen
   .cloud-actions{grid-column:1/-1;justify-content:flex-start}
   .cloud-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+@media(min-width:1024px){
+  .top-level-back,.messages-workspace.has-detail .messages-back{display:none}
+  .messages-workspace.has-detail{height:calc(100dvh - 11rem);min-height:320px;align-items:stretch}
+  .messages-workspace.has-detail .messages-overview,.messages-workspace.has-detail .messages-detail{min-height:0;overflow-y:auto;overscroll-behavior:contain}
+}
