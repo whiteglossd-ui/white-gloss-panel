@@ -1,6 +1,6 @@
 import {configuration,getOrder,protect,unprotect,websitePhotos} from '../src/worker.mjs';
 import {findPackage,extras,vehicleClasses} from '../src/catalog.mjs';
-import {recordOperationIssue} from '../src/record-compat.mjs';
+import {assertCurrentRecordOperation,recordOperationIssue} from '../src/record-compat.mjs';
 
 export const inquiryRecipient=(settings,origin)=>settings.inquiryRecipient??(origin==='https://panel.white-gloss.de'?'anfrage@white-gloss.de':'');
 export function inquiryMessage(order,photos,origin){
@@ -40,6 +40,7 @@ export async function deliverInquiryNotifications(env,orderId=null,now=Date.now(
       if(!current.sendApproved||!current.emailVerified||current.sender!==cfg.sender||current.resendKey!==cfg.resendKey||inquiryRecipient(current,env.PANEL_ORIGIN)!==to){await status(row.first_attempt?'unknown':'queued','Versandeinstellungen geändert.');continue;}
       await env.DB.prepare('UPDATE inquiry_notifications SET first_attempt=COALESCE(first_attempt,?) WHERE order_id=?').bind(now,order.id).run();
       await status('pending','Versand gestartet.');
+      assertCurrentRecordOperation(env,order,'send');
       const result=await fetch('https://api.resend.com/emails',{method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),headers:{Authorization:'Bearer '+cfg.resendKey,'Content-Type':'application/json','Idempotency-Key':id},body:payload});
       const data=await result.json().catch(()=>null);
       if(result.ok&&typeof data?.id==='string')await status('sent','Vom Versanddienst angenommen.');

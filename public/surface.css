@@ -1045,3 +1045,6 @@ html[data-area="operator"] .unified-inputrow :is(.chat-attach,.chat-send){displa
  .workspace .topbar .top-actions{gap:4px}
  html[data-area="operator"] :is(.wa-chat,.chat-shell):has(.unified-inputrow){border-inline:0;border-radius:0;min-width:0}
 }
+html[data-area="operator"] .tabs.order-tabs{height:46px;padding:0 2px;overflow-x:auto}
+html[data-area="operator"] .tabs.order-tabs>button{height:44px;min-height:44px;align-items:center}
+.booking-signature .booking-savebar{position:static}

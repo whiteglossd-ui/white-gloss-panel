@@ -183,6 +183,8 @@ test('the shared Google client is encrypted and each existing Gmail grant stays 
 
 test('public booking reserves the requested slot atomically, queues portal access and stages scoped Mira actions',async t=>{
   const {env,call,db}=await fixture(t);await setting(env,'numberAudit',true);
+  const operatorMails=[];for(const [k,v] of Object.entries({emailVerified:true,sendApproved:true,resendKey:await protect(env,'test-key'),sender:'verified@example.invalid',inquiryRecipient:'anfrage@white-gloss.de'}))await setting(env,k,v);
+  t.mock.method(globalThis,'fetch',async(url,params)=>{assert.equal(url,'https://api.resend.com/emails');operatorMails.push(JSON.parse(params.body));return Response.json({id:'synthetic-mail'});});
   const day=new Date(Date.now()+4*86400000).toISOString().slice(0,10),service='svc:basis';
   const catalog=await (await call('/api/book/catalog',undefined,'')).json();
   assert.ok(catalog.services.some(s=>s.id===service));assert.ok(!JSON.stringify(catalog).includes('internalPriceCents'));
@@ -193,6 +195,7 @@ test('public booking reserves the requested slot atomically, queues portal acces
   assert.equal(db.prepare('SELECT count(*) n FROM customer_orders').get().n,1);
   assert.equal(db.prepare('SELECT count(*) n FROM website_receipts').get().n,1);
   const id=db.prepare('SELECT id FROM orders').get().id;
+  assert.equal(operatorMails.length,1);assert.deepEqual(operatorMails[0].to,['anfrage@white-gloss.de']);assert.ok(operatorMails[0].text.includes('/#auftrag='+id));
   const {runSteps}=await import('../server/mira/skills/index.mjs');
   const run=name=>runSteps(env,false,'d'.repeat(64),[{name,input:name.startsWith('summarize')?{}:{orderId:id}}]);
   assert.equal((await run('summarize_online_booking_requests')).results[0].value.count,1);
