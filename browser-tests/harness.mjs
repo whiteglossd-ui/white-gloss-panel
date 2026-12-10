@@ -48,9 +48,11 @@ export async function browserFixture(t,{viewport={width:1280,height:720},identit
   };
   if(httpsTransport){transport=await startCiHttpsTransport(dispatch);env.PANEL_ORIGIN=transport.origin;t.diagnostic('Synthetic loopback HTTPS; runtime self-signed certificate trusted only by this browser fixture.');}
   const fixtureOrigin=env.PANEL_ORIGIN;app=await createApplication(env);const raw=randomBytes(32).toString('hex');
+  if(colorScheme)await context.addInitScript(({scheme,panel})=>{if(location.origin===panel&&window===window.top&&!localStorage.getItem('wg-theme'))localStorage.setItem('wg-theme',scheme);},{scheme:colorScheme,panel:fixtureOrigin});
   if(identity!==null)await env.DB.prepare('INSERT INTO auth_sessions VALUES(?,?,?,?)').bind(digest(raw),identity,Date.now()+3600000,Date.now()).run();
   const engine={chromium,firefox,webkit}[browserName];if(!engine)throw Error('Unbekannte Browser-Engine.');
   browser=await engine.launch({headless:true});context=await browser.newContext({viewport,serviceWorkers:'block',reducedMotion:'reduce',...(mobile?{isMobile:browserName!=='firefox',hasTouch:true,deviceScaleFactor:3}:{}),...(colorScheme?{colorScheme}:{}),...(httpsTransport?{ignoreHTTPSErrors:true}:{})});
+  if(colorScheme)await context.addInitScript(({scheme,panel})=>{if(location.origin===panel&&window===window.top&&!localStorage.getItem('wg-theme'))localStorage.setItem('wg-theme',scheme);},{scheme:colorScheme,panel:fixtureOrigin});
   if(identity!==null)await context.addCookies([{name:'__Host-wg-session',value:raw,url:fixtureOrigin,secure:true,httpOnly:true,sameSite:'Lax'}]);
   await context.route('**/*',async route=>{
     const request=route.request(),url=new URL(request.url());
@@ -59,7 +61,8 @@ export async function browserFixture(t,{viewport={width:1280,height:720},identit
     try{
       const headers=new Headers(await request.allHeaders());
       const otherCookies=(headers.get('cookie')??'').split(';').map(x=>x.trim()).filter(x=>x&&!x.startsWith('__Host-wg-session='));
-      if(identity!==null)headers.set('cookie',[...otherCookies,'__Host-wg-session='+raw].join('; '));
+      if(colorScheme)await context.addInitScript(({scheme,panel})=>{if(location.origin===panel&&window===window.top&&!localStorage.getItem('wg-theme'))localStorage.setItem('wg-theme',scheme);},{scheme:colorScheme,panel:fixtureOrigin});
+  if(identity!==null)headers.set('cookie',[...otherCookies,'__Host-wg-session='+raw].join('; '));
       if(!['GET','HEAD'].includes(request.method()))headers.set('origin',fixtureOrigin);
       // Avoid long-polling against a fixture which has no background process.
       if(url.searchParams.has('wait'))url.searchParams.set('wait','0');

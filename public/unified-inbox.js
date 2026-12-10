@@ -10,7 +10,7 @@ export function combineInboxData({chats,whatsapp}){
   const items=(chats?.threads??[]).map(thread=>({
     channel:'Panelchat',kind:'chat',id:thread.id,name:thread.name||'Ohne Namen',
     description:[thread.wg,thread.vehicle,thread.closed?'beendet':''].filter(Boolean).join(' · '),
-    preview:(thread.last?.sender==='owner'?'Du: ':'')+(thread.last?.text||(thread.last?.files?'Anhang':'Noch keine Nachrichten')),
+    preview:(thread.last?.sender==='owner'?'Du: ':'')+(thread.last?.text||(thread.last?.files?(thread.last.mime?.startsWith('image/')?'Foto':thread.last.mime==='application/pdf'?'PDF-Dokument':thread.last.mime?.startsWith('video/')?'Video':'Anhang'):'Noch keine Nachrichten')),
     done:thread.done===true||thread.closed===true,open:thread.last?.sender==='customer'||!thread.last?.sender&&Boolean(thread.unread),hasOrder:Boolean(thread.orderId||thread.wg),at:thread.lastAt,unreadCount:Number(thread.unread)||0,href:'#chat='+encodeURIComponent(thread.id)
   }));
   for(const conversation of whatsapp?.conversations??[]){

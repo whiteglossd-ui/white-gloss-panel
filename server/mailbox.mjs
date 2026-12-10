@@ -8,7 +8,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {protect,unprotect} from '../src/worker.mjs';
 import {AppError,need,text} from '../src/domain.mjs';
 import {UPLOAD_MIMES,validUpload,SAVED_MAIL_UPLOADS,mailCenterSchema,centerData,changeState,createFolder,deleteFolder,saveNote,deleteNote,saveTask,setTaskDone,deleteTask,inlineReply,saveInlineReply,saveDraft,deleteDraft,crmLinks,threadMessages,suggestReply,listQuery,listMessages,folderCounts,crmHints,resolveAttachments,storeUpload,deleteUpload,pruneUploads,ATTACHMENT_LIMITS} from './mailbox-center.mjs';
-import {MAIL_CATEGORY_SQL,MAIL_CATEGORIES,MAIL_SMART_TABS,mailCategoryCounts,smartMailActionCount,smartMailCounts} from './mail-categories.mjs';
+import {MAIL_INFORMATIONAL_SQL,MAIL_MARKETING_SQL,MAIL_CATEGORY_SQL,MAIL_CATEGORIES,MAIL_SMART_TABS,mailCategoryCounts,smartMailActionCount,smartMailCounts} from './mail-categories.mjs';
 import {receiptTriageMailAttachment} from './mail-finance.mjs';
 import {gmailHistorySchema,gmailMessage,gmailProfile,isGmailLocator,syncGmailHistory} from './gmail-history.mjs';
 import {mailboxPolicySchema} from './mailbox-policy.mjs';
@@ -368,7 +368,7 @@ async function mailboxView(env,synthetic,params){
   return {account,accounts,totalUnread,actionRequired,smartCounts,smartTabs:MAIL_SMART_TABS,messages:page.messages.map(row=>messageView(row,hints.get(partner(row)))),total:page.total,offset:page.offset,limit:page.limit,query:{folder:query.view,q:query.q,filter:query.filter,sort:query.sort,category:query.category,smart:query.smart},counts,categories:MAIL_CATEGORIES,categoryCounts,deliveries,limits:{attachmentBytes:ATTACHMENT_LIMITS.fileBytes,totalBytes:ATTACHMENT_LIMITS.totalBytes,files:ATTACHMENT_LIMITS.files},...await centerData(env,synthetic,query.accountId)};
 }
 async function detailRow(env,id,synthetic){
-  const row=await env.DB.prepare(`SELECT m.*,(${MAIL_CATEGORY_SQL}) AS resolved_category,substr(m.text_body,1,600) text_preview,'' html_preview,s.read_at,s.flagged,s.work_folder,(SELECT COUNT(*) FROM mail_thread_links l WHERE l.message_id=m.id) reference_count FROM mail_messages m LEFT JOIN mail_message_state s ON s.message_id=m.id WHERE m.id=? AND m.synthetic=?`).bind(id,synthetic).first();
+  const row=await env.DB.prepare(`SELECT m.*,(CASE WHEN ${MAIL_INFORMATIONAL_SQL} OR ${MAIL_MARKETING_SQL} THEN NULL ELSE ${MAIL_CATEGORY_SQL} END) AS resolved_category,substr(m.text_body,1,600) text_preview,'' html_preview,s.read_at,s.flagged,s.work_folder,(SELECT COUNT(*) FROM mail_thread_links l WHERE l.message_id=m.id) reference_count FROM mail_messages m LEFT JOIN mail_message_state s ON s.message_id=m.id WHERE m.id=? AND m.synthetic=?`).bind(id,synthetic).first();
   need(row,'E-Mail nicht gefunden.',404);return row;
 }
 // Liest eine ältere Nachricht einmalig lesend aus dem Postfach und bereitet HTML und Kopfdaten neu auf.

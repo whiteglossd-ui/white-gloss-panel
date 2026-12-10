@@ -1,10 +1,9 @@
 // Tag/Nacht-Schalter. Läuft im <head> vor den Stylesheets, damit die gewählte Anzeige ohne Aufblitzen erscheint.
-// Ohne Wahl bestimmt das Gerät die Anzeige (prefers-color-scheme); die Wahl wird im Browser gemerkt.
+// Ohne gespeicherte Wahl startet das Panel dunkel.
 (function () {
   var KEY = 'wg-theme', root = document.documentElement, COLORS = {dark: '#090a0e', light: '#f2f3f5'};
   function saved() { try { var v = localStorage.getItem(KEY); return v === 'dark' || v === 'light' ? v : null; } catch (e) { return null; } }
-  function deviceLight() { try { return window.matchMedia('(prefers-color-scheme: light)').matches; } catch (e) { return false; } }
-  function shown() { return root.dataset.theme || (deviceLight() ? 'light' : 'dark'); }
+  function shown() { return root.dataset.theme || 'dark'; }
   function paint() {
     var explicit = root.dataset.theme, label = shown() === 'dark' ? 'Zu Tag wechseln' : 'Zu Nacht wechseln', i, el;
     var metas = document.querySelectorAll('meta[name="theme-color"]');
@@ -16,8 +15,7 @@
     var buttons = document.querySelectorAll('[data-theme-toggle]');
     for (i = 0; i < buttons.length; i++) { buttons[i].setAttribute('aria-label', label); buttons[i].setAttribute('title', label); }
   }
-  var start = saved();
-  if (start) root.dataset.theme = start;
+  root.dataset.theme = saved() || 'dark';
   document.addEventListener('click', function (event) {
     var target = event.target, button = target && target.closest ? target.closest('[data-theme-toggle]') : null;
     if (!button) return;

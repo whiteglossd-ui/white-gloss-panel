@@ -1002,3 +1002,6 @@ html body :is(input:not([type=checkbox],[type=radio]),select,textarea){backgroun
   html[data-area="operator"] .layout>.workspace{scroll-padding-top:calc(60px + env(safe-area-inset-top,0px))}
   .workspace[data-screen="inbox"]:has(.messages-workspace.has-detail) .unified-inbox-header{display:none}
 }
+.cloud-search{display:flex;flex-flow:row nowrap;align-items:center}
+.cloud-search input[type="search"]{flex:1 1 0;min-width:0}
+.cloud-search .smallbtn,.cloud-toolbar .smallbtn{flex:none}

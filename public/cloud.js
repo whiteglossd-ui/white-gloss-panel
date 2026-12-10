@@ -32,12 +32,12 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
       <form class="cloud-search" data-cloud-search role="search"><label class="sr-only" for="cloud-q">In der Cloud suchen</label>
         <input id="cloud-q" type="search" maxlength="200" placeholder="Dateiname, Dokumenttext oder Auftragsnummer" autocomplete="off" enterkeyhint="search">
         <button type="submit" class="smallbtn" aria-label="Cloud durchsuchen" title="Suchen">${svg('search')}</button><button type="button" class="smallbtn" data-cloud-ai hidden>KI-Suche</button></form>
-      <nav class="cloud-path" data-cloud-path aria-label="Ordnerpfad"></nav>
       <div class="cloud-toolbar" data-cloud-toolbar>
         <label class="button smallbtn cloud-upload">${svg('upload')}Hochladen<input type="file" multiple data-cloud-file hidden></label>
         <button type="button" class="smallbtn" data-cloud-new>${svg('plus')}Neuer Ordner</button>
         <button type="button" class="smallbtn" aria-label="Papierkorb" title="Papierkorb" data-cloud-open="trash">${svg('trash')}</button>
       </div>
+      <nav class="cloud-path" data-cloud-path aria-label="Ordnerpfad"></nav>
       <p data-cloud-status class="hint" role="status"></p>
       <div data-cloud-body class="cloud-body"></div>
       <details class="cloud-settings" data-cloud-settings hidden><summary>Sucheinstellungen</summary><div data-cloud-settings-body></div></details>

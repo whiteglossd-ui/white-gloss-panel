@@ -34,8 +34,8 @@ test('a saved choice is applied immediately', () => {
   assert.equal(boot({saved: 'dark'}).document.documentElement.dataset.theme, 'dark');
   assert.equal(boot({saved: 'light'}).document.documentElement.dataset.theme, 'light');
 });
-test('an invalid saved value is ignored and the device decides', () => {
-  assert.equal(boot({saved: 'neon'}).document.documentElement.dataset.theme, undefined);
+test('an invalid saved value falls back to dark', () => {
+  assert.equal(boot({saved: 'neon'}).document.documentElement.dataset.theme, 'dark');
 });
 test('the toggle switches day and night against what is shown now, and remembers it', () => {
   const night = boot({prefersLight: false});
@@ -44,7 +44,7 @@ test('the toggle switches day and night against what is shown now, and remembers
   assert.equal(night.localStorage.getItem('wg-theme'), 'light');
   night.document.querySelector('[data-theme-toggle]').click();
   assert.equal(night.document.documentElement.dataset.theme, 'dark');
-  const day = boot({prefersLight: true});
+  const day = boot({prefersLight: true, saved:'light'});
   day.document.querySelector('[data-theme-toggle]').click();
   assert.equal(day.document.documentElement.dataset.theme, 'dark');
 });
