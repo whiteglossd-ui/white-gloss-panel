@@ -482,6 +482,21 @@ ${miraAttachmentsMarkup(activeOrder)}
         return;
       }
       const contextOrder=getCurrentOrder()||lastOrderId||'';
+      if(!preparedPlan){
+        const paths={
+          'Angebot & Termin vorschlagen':[['Auftrag lesen'],['Leistungen und Preise prüfen'],['Kalender prüfen']],
+          'Daten in Auftrag übernehmen':[['Anfrage aus dem Verlauf lesen'],['Auftragsentwurf zur Freigabe vorlegen',true]],
+          'Kunden-Update entwerfen':[['Auftragsstatus lesen'],['Nachricht zur Prüfung vorbereiten',true]],
+          'Tagesbriefing':[['Fällige Aufgaben lesen'],['Aktive Bereiche auf offene Fälle prüfen']]
+        };
+        if(Object.hasOwn(paths,command)){
+          const planList=doc.createElement('ol');planList.setAttribute('aria-label','Schritt-Vorschau');
+          for(const [text,write] of paths[command]){
+            const step=doc.createElement('li');step.className=write?'':'good';step.textContent=(write?'Freigabe · ':'Automatisch · ')+text;planList.append(step);
+          }
+          dialog.querySelector('[data-ki-result]').append(planList);
+        }
+      }
       const result=preparedPlan??await call('ki-assistent/plan'+query(),{text:command,confirmed:true,page:pageContext(),...(contextOrder?{orderId:contextOrder}:{}),...(history.length?{history}: {})});
       if(mine!==session||!dialog||input.value.trim()!==command||synthetic!==getSynthetic())return;
       plan=result.plan;

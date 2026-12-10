@@ -205,7 +205,7 @@ export async function handlePortal(env,request,identity,isOwner){
       const {appointmentCalendar}=await import('../src/calendar.mjs');
       return new Response(appointmentCalendar(o,(await customerBrand(env)).name),{headers:{...headers,'Content-Type':'text/calendar; charset=utf-8','Content-Disposition':'attachment; filename="termin.ics"'}});
     }
-    if(op==='chat-summary')return json(await orderChatSummary(env,o,'customer'));
+    if(op==='chat-summary')return json({...await orderChatSummary(env,o,'customer'),orderStatus:o.status,orderStep:STEP_OF[o.status]??null,orderStatusText:STATUS_TEXT[o.status]??o.status});
     if(op==='pdf/offer'){
       need(o.offer&&(o.acceptance||o.status==='Angebot offen'&&await validLink(env,'offer_tokens',o.offerToken,o.id)),'Angebot nicht freigegeben.',404);
       const {offerDownload}=await import('./acceptance-document.mjs');return offerDownload(o,await customerBrand(env));
