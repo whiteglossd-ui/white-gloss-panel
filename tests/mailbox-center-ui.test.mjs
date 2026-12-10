@@ -37,8 +37,8 @@ test('communication center covers start view, mail workflow, CRM context, calend
 
   // Startseite des Communication Centers
   assert.ok([...w.document.querySelectorAll('.sidebar [data-view="mailbox"]')].some(item=>item.textContent.startsWith('E-Mail')));
-  await click('.sidebar [data-view="mailbox"]');await click('.cc-rail [data-cc-section="home"]');assert.equal($('#mailbox-root h1').textContent,'E-Mail');assert.match(text(),/Ungelesene E-Mails/);assert.match(text(),/Fahrzeugpflege am Freitag/);
-  assert.match($('.cc-kpi').textContent,/Ungelesen\s*2/);assert.ok($('.cc-rail [data-cc-section="orders"]'),'Laufende Aufträge in der linken Navigation');assert.ok($('.cc-rail [data-cc-section="calendar"]'));assert.ok($('.cc-rail [data-mail-notes]'));
+  await click('.sidebar [data-view="mailbox"]');assert.equal($('#mailbox-root h1').textContent,'E-Mail');assert.equal($('.cc-home'),null);
+  assert.ok($('.cc-rail [data-cc-section="orders"]'),'Laufende Aufträge in der linken Navigation');assert.ok($('.cc-rail [data-cc-section="calendar"]'));assert.ok($('.cc-rail [data-mail-notes]'));
   assert.match($('.cc-rail [data-cc-section="orders"]').textContent,/Laufende Aufträge\s*1/);
 
   // Posteingang, Suche, Filter

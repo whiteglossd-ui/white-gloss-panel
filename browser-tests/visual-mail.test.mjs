@@ -46,14 +46,13 @@ for (const scheme of ['dark', 'light']) for (const viewport of [{width: 1366, he
     await page.goto(origin); await page.locator('#content h1').first().waitFor();
     await page.evaluate(async owner => { const response = await fetch('/api/mailbox/settings', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({email: owner, displayName: 'White Gloss', imapHost: 'imap.example.invalid', imapPort: 993, imapSecure: true, smtpHost: 'smtp.example.invalid', smtpPort: 465, smtpSecure: true, username: owner, password: 'synthetic-browser-secret'})}); if (!response.ok) throw Error(await response.text()); }, owner);
     await page.goto(origin + '/#mailbox'); await page.locator('.cc-head h1').waitFor(); await page.locator('.cc-head h1').waitFor();
-    if(!await page.locator('.cc-rail [data-cc-section="home"]').isVisible())await page.locator('[data-cc-rail]').click();
-    await page.locator('.cc-rail [data-cc-section="home"]').click();await page.locator('.cc-kpi').first().waitFor();
+
     const problems = [];
     const check = async (step, root) => { const report = await contrastReport(page, root); log(step, report); for (const item of report.bad) if (item.r < 3) problems.push(`${step}: ${item.el} "${item.t}" ${item.r}`); };
 
     await check('home', '.cc'); await noOverflow(page, 'home'); await f.screenshot('visual-mail-home-' + tag, {fullPage: false});
     if (viewport.width < 1400 && !(await page.locator('.cc').evaluate(el => el.classList.contains('cc-rail-open')))) await page.locator('[data-cc-rail]').click();
-    await check('rail', '.cc'); await page.locator('.cc-rail [data-mail-folder="INBOX"]').click(); await page.locator('.cc-row[data-mail-open]').nth(2).waitFor();
+    await check('rail', '.cc'); if(!await page.locator('.cc-rail [data-mail-folder="INBOX"]').isVisible())await page.locator('.cc-rail [data-cc-group=more]>summary').click();await page.locator('.cc-rail [data-mail-folder="INBOX"]').click(); await page.locator('.cc-row[data-mail-open]').nth(2).waitFor();
     await check('list', '.cc'); await noOverflow(page, 'list'); await f.screenshot('visual-mail-list-' + tag, {fullPage: false});
 
     for (const subject of ['Sommeraktion', 'Kurzmitteilung']) {
@@ -114,8 +113,7 @@ for (const viewport of [{width: 320, height: 480}, {width: 390, height: 480}]) {
       await post('/api/assistant/check', {});
     }, owner);
     await page.goto(origin + '/#mailbox'); await page.locator('.cc-head h1').waitFor();
-    if(!await page.locator('.cc-rail [data-cc-section="home"]').isVisible())await page.locator('[data-cc-rail]').click();
-    await page.locator('.cc-rail [data-cc-section="home"]').click();await page.locator('.cc-kpi').first().waitFor();
+
     if (!await page.locator('[data-mail-compose]').isVisible()) await page.locator('[data-cc-rail]').click();
     await page.locator('[data-mail-compose]').click();
     const compose = page.locator('#mailbox-compose'), editor = compose.locator('[data-compose-editor]'), tools = compose.locator('[data-compose-assistant]');

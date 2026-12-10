@@ -1,3 +1,4 @@
+import {channelIcon} from './unified-chat-view.js';
 import {esc} from './chat-ui.js';
 import {mountPanelThread,setBadge} from './chat-inbox.js';
 import {mountWhatsApp,whatsappPreview} from './whatsapp.js';
@@ -27,7 +28,7 @@ export function renderUnifiedInboxList(items,{query='',filter='all',active=''}={
   const needle=query.trim().toLocaleLowerCase('de-DE');
   const visible=items.filter(item=>(filter==='open'?!item.done&&item.open:filter==='done'?item.done:filter==='orders'?item.hasOrder:filter==='unread'?item.unreadCount:true)&&[item.name,item.description,item.preview,item.channel].join(' ').toLocaleLowerCase('de-DE').includes(needle));
   if(!visible.length)return '<p class="unified-inbox-empty">'+(items.length?'Keine passenden Unterhaltungen.':'Noch keine Unterhaltungen.')+'</p>';
-  return `<ul class="unified-inbox-list">${visible.map(item=>`<li><a href="${esc(item.href)}" class="unified-inbox-item" ${active===item.href?'aria-current="true"':''}><span class="unified-inbox-channel">${esc(item.channel)}</span><span class="unified-inbox-main"><span class="unified-inbox-head"><strong>${esc(item.name)}</strong><time datetime="${esc(item.at??'')}">${timestamp(item.at)?esc(dates.format(new Date(item.at))):''}</time></span>${item.description?`<small class="unified-inbox-description">${esc(item.description)}</small>`:''}<span class="unified-inbox-preview">${esc(item.preview)}</span></span>${item.unreadCount?`<span class="unified-inbox-unread" aria-label="${item.unreadCount} ungelesen">${item.unreadCount}</span>`:''}</a></li>`).join('')}</ul>`;
+  return `<ul class="unified-inbox-list">${visible.map(item=>`<li><a href="${esc(item.href)}" class="unified-inbox-item" ${active===item.href?'aria-current="true"':''}><span class="unified-avatar"><span class="chat-avatar">${esc(item.name.trim().slice(0,1).toUpperCase())}</span>${channelIcon(item.channel)}</span><span class="unified-inbox-main"><span class="unified-inbox-head"><strong>${esc(item.name)}</strong><time datetime="${esc(item.at??'')}">${timestamp(item.at)?esc(dates.format(new Date(item.at))):''}</time></span>${item.description?`<small class="unified-inbox-description">${esc(item.description)}</small>`:''}<span class="unified-inbox-preview">${esc(item.preview)}</span></span>${item.unreadCount?`<span class="unified-inbox-unread" aria-label="${item.unreadCount} ungelesen">${item.unreadCount}</span>`:''}</a></li>`).join('')}</ul>`;
 }
 
 export function mountUnifiedInbox(root,{synthetic=false,threadId=null,conversationKey=null,focusId=null,toast}={}){

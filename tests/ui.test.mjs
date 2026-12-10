@@ -95,7 +95,7 @@ test('panel: create, edit every step, sign on site, protocol with paint thicknes
   await ui.click('[data-payment-cancel="0"]');current=await getOrder(ui.env,o.id);assert.ok(current.payments[0].cancelledAt);
   await ui.click('[data-payment-reactivate="0"]');current=await getOrder(ui.env,o.id);assert.equal(current.payments[0].cancelledAt,undefined);
   // Admin status change.
-  await ui.click('[data-tab="notes"]');ui.fill(ui.$('#statusform'),{status:'Bezahlt',reason:'Rest bar erhalten'});await ui.submit('#statusform');
+  await ui.click('[data-tab="notes"]');await ui.click('[data-click="editOrderStatus"]');ui.fill(ui.$('#statusform'),{status:'Bezahlt',reason:'Rest bar erhalten'});await ui.submit('#statusform');
   current=await getOrder(ui.env,o.id);assert.equal(current.status,'Bezahlt');
   assert.equal(ui.w.document.querySelectorAll('.order-tabs [role="tab"]').length,5);assert.equal(ui.$('.order-next'),null);
   // Vehicle details stay available in the record linked from the compact directory.
@@ -851,7 +851,7 @@ test('order evidence keeps five tabs and existing notes and protects unsaved nav
  ui.fill(ui.$('#createform'),{name:'Evidence Test',vehicle:'Testauto'});await ui.submit('#createform');
  await ui.click('[data-tab="notes"]');assert.equal(ui.w.document.querySelectorAll('[role="tab"]').length,5);
  assert.match(ui.$('#order-tab-notes').textContent,/Kundenakte & Dokumente/);
- assert.equal(ui.w.document.querySelectorAll('[data-evidence-document]').length,4);assert.ok(ui.$('#noteform'));assert.ok(ui.$('#statusform'));assert.ok(!ui.text().includes('Kein automatischer Versand (keine Kundenunterschrift'));
+ assert.equal(ui.w.document.querySelectorAll('[data-evidence-document]').length,4);assert.ok(ui.$('#noteform'));assert.ok(ui.$('.order-more [data-click="editOrderStatus"]'));assert.ok(!ui.text().includes('Kein automatischer Versand (keine Kundenunterschrift'));
  ui.fill(ui.$('#noteform'),{note:'Ungespeicherte Notiz'});ui.w.confirm=()=>false;
  await ui.click('[data-evidence-document="return"] [data-tab]');assert.ok(ui.$('#noteform'));assert.equal(ui.$('#noteform').elements.note.value,'Ungespeicherte Notiz');
  ui.w.confirm=()=>true;await ui.click('[data-evidence-document="return"] [data-tab]');assert.ok(ui.$('#protocolform'));

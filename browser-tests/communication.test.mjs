@@ -27,13 +27,9 @@ for(const viewport of viewports)test(`communication center layout and mail workf
   // Realistische Voraussetzung: Postfach ist eingerichtet, die eigene Adresse ist bekannt.
   await page.goto(origin);await page.locator('#content h1').first().waitFor();
   await page.evaluate(async owner=>{const response=await fetch('/api/mailbox/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:owner,displayName:'White Gloss',imapHost:'imap.example.invalid',imapPort:993,imapSecure:true,smtpHost:'smtp.example.invalid',smtpPort:465,smtpSecure:true,username:owner,password:'synthetic-browser-secret'})});if(!response.ok)throw Error(await response.text());},owner);
-  await page.goto(origin+'/#mailbox');await page.locator('.cc-head h1').waitFor();await openRail(page,viewport.width);await page.locator('.cc-rail [data-cc-section="home"]').click();await page.locator('.cc-kpi').first().waitFor();
-  assert.equal((await page.locator('.cc-head h1').textContent()).trim(),'E-Mail');await noOverflow(page,'start view');
-  assert.equal(await page.locator('.cc-rail [data-cc-group="crm"]').evaluate(element=>element.open),false,'CRM starts collapsed');
-  // Kennzahlen stehen linksbündig mit gleichem Einzug; auf dem Handy liegt der Kopf in einer Reihe.
-  const kpis=await page.locator('.cc-kpi').evaluateAll(cards=>cards.map(card=>{const box=card.getBoundingClientRect();return [...card.children].map(child=>Math.round(child.getBoundingClientRect().left-box.left));}));
-  t.diagnostic('kpi insets '+tag+' '+JSON.stringify(kpis));
-  assert.ok(kpis.length>=5&&kpis.flat().every(inset=>inset>=10&&inset<=24),'every figure starts at the left edge of its card');
+  await page.goto(origin+'/#mailbox');await page.locator('.cc-head h1').waitFor();await page.locator('.cc-smart-register').waitFor();
+  assert.equal(await page.locator('.cc-home').count(),0);
+  await noOverflow(page,'mail');
   if(viewport.width<=760){
     const head=await page.locator('.cc-head').evaluate(element=>{const title=element.querySelector('h1'),style=getComputedStyle(title);return {h:Math.round(element.getBoundingClientRect().height),title:{size:parseFloat(style.fontSize),width:title.clientWidth,scroll:title.scrollWidth},targets:[...element.querySelectorAll('button')].filter(b=>b.getBoundingClientRect().width>0).map(b=>Math.round(Math.min(b.getBoundingClientRect().width,b.getBoundingClientRect().height)))};});
     t.diagnostic('cc head '+tag+' '+JSON.stringify(head));
@@ -50,7 +46,7 @@ for(const viewport of viewports)test(`communication center layout and mail workf
     // Nur die isolierte In-Memory-Fixture erhält einen bestätigten Kontostand. Es wird kein Abruf ausgelöst.
     await f.env.DB.prepare('UPDATE mailbox_accounts SET imap_verified_at=?,smtp_verified_at=? WHERE id=1').bind('2026-11-11T10:00:00Z','2026-11-11T10:00:00Z').run();
     // Ein normaler Ansichtswechsel aktualisiert Status und Menü ohne Seitenneuladen.
-    await page.locator('.cc-rail [data-cc-section="home"]').click();
+    await expandRailGroup(page,'more');if(!await page.locator('.cc-rail [data-mail-folder="INBOX"]').isVisible())await page.locator('.cc-rail [data-cc-group=more]>summary').click();await page.locator('.cc-rail [data-mail-folder="INBOX"]').click();
     await page.waitForFunction(()=>[...document.querySelectorAll('[data-mail-sync]')].length===2&&[...document.querySelectorAll('[data-mail-sync]')].every(button=>!button.disabled));
     assert.match(await connection.getAttribute('aria-label'),/Verbunden.*Postfach-Einstellungen/);
     assert.ok(await page.locator('[data-mail-sync]').evaluateAll(buttons=>buttons.length===2&&buttons.every(button=>!button.disabled)),'desktop and mobile sync use the same verified-account state');
@@ -59,7 +55,7 @@ for(const viewport of viewports)test(`communication center layout and mail workf
   }
 await f.screenshot('communication-home-'+tag,{fullPage:false});
 
-  await openRail(page,viewport.width);await page.locator('.cc-rail [data-mail-folder="INBOX"]').click();await page.locator('.cc-row[data-mail-open]').nth(1).waitFor();
+  await openRail(page,viewport.width);if(!await page.locator('.cc-rail [data-mail-folder="INBOX"]').isVisible())await page.locator('.cc-rail [data-cc-group=more]>summary').click();await page.locator('.cc-rail [data-mail-folder="INBOX"]').click();await page.locator('.cc-row[data-mail-open]').nth(1).waitFor();
   assert.equal(await page.locator('.cc-row.unread').count(),2);
   if(viewport.width>=1400){
     const fits=await page.locator('.cc-rail').evaluate(rail=>rail.scrollWidth<=rail.clientWidth+1&&getComputedStyle(rail).overflowY==='visible');
@@ -97,7 +93,7 @@ await f.screenshot('communication-home-'+tag,{fullPage:false});
 
   for(const section of ['orders','calendar']){await openRail(page,viewport.width);await expandRailGroup(page,'crm');await page.locator(`.cc-rail [data-cc-section="${section}"]`).click();await page.locator(section==='orders'?'.cc-order-card':'.cc-day').first().waitFor();await noOverflow(page,section);}
   await f.screenshot('communication-calendar-'+tag,{fullPage:false});
-  await openRail(page,viewport.width);await expandRailGroup(page,'email');await page.locator('.cc-rail [data-mail-notes]').click();await page.locator('#cc-note-body').fill('Rückruf vor Terminbestätigung');await page.locator('#mail-note-form [type="submit"]').click();
+  await openRail(page,viewport.width);await expandRailGroup(page,'more');await page.locator('.cc-rail [data-mail-notes]').click();await page.locator('#cc-note-body').fill('Rückruf vor Terminbestätigung');await page.locator('#mail-note-form [type="submit"]').click();
   const noteShown=await page.locator('.cc-note',{hasText:'Rückruf'}).waitFor({timeout:8000}).then(()=>true,()=>false);
   if(!noteShown){
     // Protokolliert Zustand von Formular, Statuszeile, Anfragen und Seitenfehlern für die Ursachenanalyse.
@@ -109,7 +105,7 @@ await f.screenshot('communication-home-'+tag,{fullPage:false});
   assert.equal(new URL(page.url()).hash,'#inbox');assert.equal(await page.locator('.unified-inbox-item[href^="#mail="]').count(),0);
   await page.goto(origin+'/#mailbox');
   await page.locator('.cc[data-section="notes"] .cc-note',{hasText:'Rückruf'}).waitFor();
-  await openRail(page,viewport.width);await page.locator('.cc-rail [data-cc-section="home"]').click();
-  await page.locator('.cc[data-section="home"] .cc-kpi').first().waitFor();
+  await openRail(page,viewport.width);await expandRailGroup(page,'more');if(!await page.locator('.cc-rail [data-mail-folder="INBOX"]').isVisible())await page.locator('.cc-rail [data-cc-group=more]>summary').click();await page.locator('.cc-rail [data-mail-folder="INBOX"]').click();
+  await page.locator('.cc[data-section="mail"] .cc-smart-register').waitFor();
   assert.ok(!f.requests.some(item=>item.path.startsWith('/pixel')),'tracking pixel was never requested');assert.deepEqual(f.errors,[]);
 });

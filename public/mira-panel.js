@@ -1,5 +1,5 @@
 import {reviewCard} from './mira-approval-card.js';
-import {miraPageContext,miraChips} from './mira-context.js';
+import {miraPageContext,miraChips,miraContextLabel} from './mira-context.js';
 import {miraAttachmentsMarkup,mountMiraAttachments} from './mira-attachments.js';
 import {supportsLiveVoice,startLiveVoice} from './mira-voice.js';
 import {monitorInterruption,isSpokenEcho} from './ki-interruption.js';
@@ -209,8 +209,8 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     const activeOrder=getHandoffOrder();
     dialog.innerHTML=`<header class="ki-head">
   <div class="ki-identity"><span class="ki-emblem" aria-hidden="true">${SPARK}</span><div><p class="ki-eyebrow">KI-Assistent</p><h2 id="ki-title" tabindex="-1">Mira</h2></div></div>
-  <div class="ki-context">${scope?'Testbereich':activeOrder?.wg?'Auftrag '+esc(activeOrder.wg) :esc(pageContext().route)}</div>
-  <label class="ki-speak"><input type="checkbox" data-ki-speak data-mira-speak-panel ${readSpeak()?'checked':''}> Antworten vorlesen</label>
+  <div class="ki-context">${scope?'Testbereich':activeOrder?.wg?'Auftrag '+esc(activeOrder.wg) :esc(miraContextLabel(pageContext()))}</div>
+  <label class="ki-speak"><input type="checkbox" data-ki-speak data-mira-speak-panel ${readSpeak()?'checked':''}><span aria-hidden="true">🔊</span><span class="sr-only">Antworten vorlesen</span></label>
   <button type="button" class="ki-close" data-ki-close aria-label="Schließen">×</button>
 </header>
 <form class="ki-body" data-ki-form>

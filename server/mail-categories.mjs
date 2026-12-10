@@ -15,7 +15,7 @@ const has=(field,words)=>'('+words.map(word=>`instr(${field},'${word}')>0`).join
 export const MAIL_CATEGORY_RULE_SQL=`CASE
  WHEN ${has(subject,['rechnung','invoice','mahnung','gutschrift'])} OR ${has(files,['rechnung','invoice','gutschrift'])} OR ${has(body,['rechnungsnummer:','invoice number:'])} THEN 'invoices'
  WHEN ${has(subject,['quittung','kassenbon','zahlungsbestätigung','zahlungseingang','beleg','payment receipt'])} OR ${has(files,['quittung','kassenbon','receipt','beleg'])} THEN 'receipts'
- WHEN ${has(subject,['anfrage','angebotsanfrage','kostenvoranschlag'])} OR ${has(body,['ich interessiere mich','was kostet','bitte um ein angebot','bitte um einen kostenvoranschlag'])} THEN 'inquiries'
+ WHEN ${has(subject,['anfrage','angebotsanfrage','kostenvoranschlag'])} OR ${has(body,['ich interessiere mich','bitte um einen termin','was kostet','bitte um ein angebot','bitte um einen kostenvoranschlag'])} THEN 'inquiries'
  WHEN ${has(subject,['termin','appointment','kalendereinladung','einladung zum'])} OR ${has(body,['termin verschieben','termin absagen','termin bestätigen','wann wäre ein termin'])} THEN 'appointments'
  WHEN ${has(subject,['bestellung','bestellbestätigung','lieferung','versandbestätigung','lieferschein','order confirmation','shipment'])} OR ${has(files,['lieferschein'])} THEN 'suppliers'
  ELSE 'other' END`;
@@ -54,7 +54,7 @@ export const MAIL_MARKETING_SQL=`(EXISTS(SELECT 1 FROM mail_list_metadata list W
 export const MAIL_INFORMATIONAL_SQL=`(EXISTS(SELECT 1 FROM mail_auto_metadata a WHERE a.message_id=m.id) OR ${has(subject,['terminbestätigung','termin bestätigt','termin-erinnerung','terminerinnerung','appointment confirmation','appointment reminder','automatische antwort','eingangsbestätigung','ihre anfrage ist eingegangen','ihre anfrage erhalten','zustellbericht','kalender: akzeptiert','accepted:', 'declined:'])}
   OR lower(m.from_address) LIKE 'no-reply@%' OR lower(m.from_address) LIKE 'noreply@%' OR lower(m.from_address) LIKE 'donotreply@%')`;
 const request=`(${has(subject,['anfrage','termin?','termin verschieben','termin absagen','termin bestätigen','termin neu abstimmen','termin vereinbaren','request an appointment','appointment request'])}
-  OR ${has(body,['ich interessiere mich','was kostet','bitte um ein angebot','bitte um einen kostenvoranschlag','können sie','kann ich','hätten sie','wann wäre ein termin','termin verschieben','termin absagen','could you','can i book','please confirm','bitte bestätigen'])})`;
+  OR ${has(body,['ich interessiere mich','bitte um einen termin','was kostet','bitte um ein angebot','bitte um einen kostenvoranschlag','können sie','kann ich','hätten sie','wann wäre ein termin','termin verschieben','termin absagen','could you','can i book','please confirm','bitte bestätigen'])})`;
 const actionState=`NOT EXISTS(SELECT 1 FROM mail_action_done a WHERE a.message_id=m.id) AND COALESCE(s.work_folder,m.folder)='INBOX' AND ${MAIL_UNANSWERED_SQL}
   AND NOT ${MAIL_MARKETING_SQL} AND (${overrideIntention} OR (NOT ${MAIL_INFORMATIONAL_SQL} AND ${request}))`;
 export const MAIL_SMART_SQL=`CASE

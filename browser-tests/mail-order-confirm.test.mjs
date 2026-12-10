@@ -9,8 +9,7 @@ for(const width of [390,1440])for(const colorScheme of ['dark','light'])test(`UX
  env.MAILBOX_ADAPTERS={sendMail:async(_config,message)=>{sent.push(message);return {accepted:[message.to],rejected:[],messageId:'synthetic'};}};
  await env.DB.prepare('INSERT INTO mailbox_accounts(id,email,display_name,imap_host,imap_port,imap_secure,smtp_host,smtp_port,smtp_secure,username,password,smtp_verified_at,updated_at) VALUES(1,?,?,?,?,?,?,?,?,?,?,?,?)').bind(owner,'Synthetic','imap.example.invalid',993,1,'smtp.example.invalid',465,1,owner,await protect(env,'synthetic-password'),at,at).run();
  await page.goto(origin+'/#mailbox');await page.locator('.cc-head h1').waitFor();
-    if(!await page.locator('.cc-rail [data-cc-section="home"]').isVisible())await page.locator('[data-cc-rail]').click();
-    await page.locator('.cc-rail [data-cc-section="home"]').click();await page.locator('.cc-kpi').first().waitFor();
+
  if(!await page.locator('[data-mail-compose]').isVisible())await page.locator('[data-cc-rail]').click();await page.locator('[data-mail-compose]').click();
  await page.locator('#mailbox-compose [name=to]').fill(customer);await page.locator('#mailbox-compose [name=orderId]').selectOption(o.id);await page.locator('#mailbox-compose [name=subject]').fill('Synthetic appointment reply');await page.locator('[data-compose-editor]').fill('This is a synthetic fixture.');
  await page.locator('#mailbox-compose button[type=submit]').click();const confirmation=page.getByRole('alertdialog',{name:'Versand bestätigen'});await confirmation.waitFor();

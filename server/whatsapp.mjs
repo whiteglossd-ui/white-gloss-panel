@@ -324,7 +324,8 @@ async function conversationList(env,synthetic,{key='',limit=-1,preview=false}={}
       EXISTS(SELECT 1 FROM customers c JOIN customer_orders l ON l.customer_id=c.id JOIN orders o ON o.id=l.order_id
         WHERE c.synthetic=latest.synthetic AND o.synthetic=latest.synthetic AND json_extract(c.data,'$.phoneKey')=latest.conversation_key
         AND json_extract(o.data,'$.trash.deletedAt') IS NULL) AS hasOrder,
-      substr(CASE WHEN outgoing_at>=received_at THEN outgoing_body ELSE body END,1,?) AS lastBody
+      substr(CASE WHEN outgoing_at>=received_at THEN outgoing_body WHEN message_type IN ('audio','voice') AND synthetic=0 THEN
+        COALESCE((SELECT NULLIF(t.transcript,'') FROM mira_audio_transcripts t WHERE t.message_id=latest.id AND t.state='done'),body) ELSE body END,1,?) AS lastBody
     FROM latest ORDER BY lastAt DESC,conversation_key LIMIT ?`).bind(synthetic,...(key?[key]:[]),synthetic,preview?180:20000,limit).all()).results;
   return rows;
 }

@@ -8,7 +8,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {protect,unprotect} from '../src/worker.mjs';
 import {AppError,need,text} from '../src/domain.mjs';
 import {UPLOAD_MIMES,validUpload,SAVED_MAIL_UPLOADS,mailCenterSchema,centerData,changeState,createFolder,deleteFolder,saveNote,deleteNote,saveTask,setTaskDone,deleteTask,inlineReply,saveInlineReply,saveDraft,deleteDraft,crmLinks,threadMessages,suggestReply,listQuery,listMessages,folderCounts,crmHints,resolveAttachments,storeUpload,deleteUpload,pruneUploads,ATTACHMENT_LIMITS} from './mailbox-center.mjs';
-import {MAIL_CATEGORIES,MAIL_SMART_TABS,mailCategoryCounts,smartMailActionCount,smartMailCounts} from './mail-categories.mjs';
+import {MAIL_CATEGORY_SQL,MAIL_CATEGORIES,MAIL_SMART_TABS,mailCategoryCounts,smartMailActionCount,smartMailCounts} from './mail-categories.mjs';
 import {receiptTriageMailAttachment} from './mail-finance.mjs';
 import {gmailHistorySchema,gmailMessage,gmailProfile,isGmailLocator,syncGmailHistory} from './gmail-history.mjs';
 import {mailboxPolicySchema} from './mailbox-policy.mjs';
@@ -77,6 +77,10 @@ export async function mailboxSchema(env){
       `CREATE TRIGGER IF NOT EXISTS no_${table}_delete BEFORE DELETE ON ${table} BEGIN SELECT RAISE(ABORT,'E-Mail-Nachweise werden nicht gelöscht'); END`
     ])
   ].map(sql=>env.DB.prepare(sql)));
+  const aiColumns=(await env.DB.prepare('PRAGMA table_info(mail_ai_classifications)').all()).results;
+  if(!aiColumns.some(column=>column.name==='summary_locale')){
+    await env.DB.prepare('ALTER TABLE mail_ai_classifications ADD COLUMN summary_locale TEXT').run();
+  }
   const accountTable=await env.DB.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='mailbox_accounts'").first();
   if(/CHECK\s*\(\s*id\s*=\s*1\s*\)/i.test(accountTable.sql)){
     await env.DB.batch([
@@ -364,7 +368,7 @@ async function mailboxView(env,synthetic,params){
   return {account,accounts,totalUnread,actionRequired,smartCounts,smartTabs:MAIL_SMART_TABS,messages:page.messages.map(row=>messageView(row,hints.get(partner(row)))),total:page.total,offset:page.offset,limit:page.limit,query:{folder:query.view,q:query.q,filter:query.filter,sort:query.sort,category:query.category,smart:query.smart},counts,categories:MAIL_CATEGORIES,categoryCounts,deliveries,limits:{attachmentBytes:ATTACHMENT_LIMITS.fileBytes,totalBytes:ATTACHMENT_LIMITS.totalBytes,files:ATTACHMENT_LIMITS.files},...await centerData(env,synthetic,query.accountId)};
 }
 async function detailRow(env,id,synthetic){
-  const row=await env.DB.prepare(`SELECT m.*,substr(m.text_body,1,600) text_preview,'' html_preview,s.read_at,s.flagged,s.work_folder,(SELECT COUNT(*) FROM mail_thread_links l WHERE l.message_id=m.id) reference_count FROM mail_messages m LEFT JOIN mail_message_state s ON s.message_id=m.id WHERE m.id=? AND m.synthetic=?`).bind(id,synthetic).first();
+  const row=await env.DB.prepare(`SELECT m.*,(${MAIL_CATEGORY_SQL}) AS resolved_category,substr(m.text_body,1,600) text_preview,'' html_preview,s.read_at,s.flagged,s.work_folder,(SELECT COUNT(*) FROM mail_thread_links l WHERE l.message_id=m.id) reference_count FROM mail_messages m LEFT JOIN mail_message_state s ON s.message_id=m.id WHERE m.id=? AND m.synthetic=?`).bind(id,synthetic).first();
   need(row,'E-Mail nicht gefunden.',404);return row;
 }
 // Liest eine ältere Nachricht einmalig lesend aus dem Postfach und bereitet HTML und Kopfdaten neu auf.
@@ -451,7 +455,8 @@ async function messageDetail(env,id,synthetic){
   const {row,render}=await effectiveRow(env,await detailRow(env,id,synthetic));
   const attachments=(await env.DB.prepare('SELECT a.*,r.attachment_id restored FROM mail_attachments a LEFT JOIN mail_attachment_restorations r ON r.attachment_id=a.id WHERE a.message_id=? ORDER BY a.filename').bind(id).all()).results.map(item=>({id:item.id,filename:item.filename,mime:item.mime,size:item.size,archived:item.archived===1||Boolean(item.restored),recoverable:item.archived!==1&&!item.restored&&recoverable(item,row),documentId:item.document_id,inline:item.inline===1}));
   const rendered=row.html_body?mailDocument(row.html_body,{images:false}):null;
-  return {intake:await mailIntakeView(env,row,synthetic),inlineReply:await inlineReply(env,id,synthetic),message:{actionDone:Boolean(await env.DB.prepare('SELECT 1 FROM mail_action_done WHERE message_id=?').bind(id).first()),...messageView({...row,attachment_count:attachments.length,receipt_count:attachments.filter(item=>item.documentId).length}),bcc:parse(row.bcc_json),replyTo:parse(row.reply_to_json),textBody:row.text_body,hasHtml:Boolean(row.html_body),htmlBody:rendered?rendered.html:'',blockedImages:rendered?rendered.blockedImages:0,threadable:Boolean(row.message_id_header),restored:Boolean(render&&!render.error&&render.html_body!==null),restoreError:render?.error??null},attachments,crm:await crmLinks(env,row,synthetic),thread:await threadMessages(env,row,synthetic)};
+  const intake=await mailIntakeView(env,row,synthetic);
+  return {intake:intake?.orderId||intake?.archived||row.resolved_category==='inquiries'?intake:null,inlineReply:await inlineReply(env,id,synthetic),message:{actionDone:Boolean(await env.DB.prepare('SELECT 1 FROM mail_action_done WHERE message_id=?').bind(id).first()),...messageView({...row,attachment_count:attachments.length,receipt_count:attachments.filter(item=>item.documentId).length}),bcc:parse(row.bcc_json),replyTo:parse(row.reply_to_json),textBody:row.text_body,hasHtml:Boolean(row.html_body),htmlBody:rendered?rendered.html:'',blockedImages:rendered?rendered.blockedImages:0,threadable:Boolean(row.message_id_header),restored:Boolean(render&&!render.error&&render.html_body!==null),restoreError:render?.error??null},attachments,crm:await crmLinks(env,row,synthetic),thread:await threadMessages(env,row,synthetic)};
 }
 async function messageDocument(env,id,synthetic,images){
   const stored=await env.DB.prepare('SELECT m.html_body,r.html_body render_html FROM mail_messages m LEFT JOIN mail_message_render r ON r.message_id=m.id AND r.error IS NULL WHERE m.id=? AND m.synthetic=?').bind(id,synthetic).first();

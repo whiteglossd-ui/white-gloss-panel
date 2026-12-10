@@ -30,17 +30,17 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
     <div class="cloud-tabs" role="tablist"><button type="button" role="tab" data-cloud-tab="folders" aria-selected="true">Ordner</button><button type="button" role="tab" data-cloud-tab="all" aria-selected="false">Alle Dokumente</button></div>
     <section data-cloud-panel="folders">
       <form class="cloud-search" data-cloud-search role="search"><label class="sr-only" for="cloud-q">In der Cloud suchen</label>
-        <input id="cloud-q" type="search" maxlength="200" placeholder="Dateiname, PDF-Text oder WG-Nummer" autocomplete="off" enterkeyhint="search">
+        <input id="cloud-q" type="search" maxlength="200" placeholder="Dateiname, Dokumenttext oder Auftragsnummer" autocomplete="off" enterkeyhint="search">
         <button type="submit" class="smallbtn" aria-label="Cloud durchsuchen" title="Suchen">${svg('search')}</button><button type="button" class="smallbtn" data-cloud-ai hidden>KI-Suche</button></form>
       <nav class="cloud-path" data-cloud-path aria-label="Ordnerpfad"></nav>
       <div class="cloud-toolbar" data-cloud-toolbar>
         <label class="button smallbtn cloud-upload">${svg('upload')}Hochladen<input type="file" multiple data-cloud-file hidden></label>
         <button type="button" class="smallbtn" data-cloud-new>${svg('plus')}Neuer Ordner</button>
-        <button type="button" class="smallbtn" data-cloud-open="trash">${svg('trash')}Papierkorb</button>
+        <button type="button" class="smallbtn" aria-label="Papierkorb" title="Papierkorb" data-cloud-open="trash">${svg('trash')}</button>
       </div>
       <p data-cloud-status class="hint" role="status"></p>
       <div data-cloud-body class="cloud-body"></div>
-      <details class="cloud-settings" data-cloud-settings hidden><summary>KI-Suche</summary><div data-cloud-settings-body></div></details>
+      <details class="cloud-settings" data-cloud-settings hidden><summary>Sucheinstellungen</summary><div data-cloud-settings-body></div></details>
     </section>
     <section data-cloud-panel="all" hidden><div class="document-library" data-cloud-library></div></section>
     <dialog class="modal cloud-dialog" data-cloud-dialog><form method="dialog" data-cloud-dialog-form><div class="modalhead"><h2 data-cloud-dialog-title></h2></div>

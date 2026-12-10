@@ -10,7 +10,7 @@ import {remindDueTasks} from '../server/mailbox.mjs';
 async function openTasks(page){
  await page.goto(origin+'/#mailbox');await page.locator('.cc-head h1').waitFor();
  if(await page.locator('[data-cc-rail]').isVisible()&&!(await page.locator('.cc').evaluate(element=>element.classList.contains('cc-rail-open'))))await page.locator('[data-cc-rail]').click();
- await page.locator('.cc-rail [data-mail-tasks]').click();await page.locator('#mail-task-form').waitFor();
+ if(!await page.locator('.cc-rail [data-mail-tasks]').isVisible())await page.locator('.cc-rail [data-cc-group=more]>summary').click();await page.locator('.cc-rail [data-mail-tasks]').click();await page.locator('#mail-task-form').waitFor();
 }
 async function sectionScreenshot(page,selector,name){await mkdir('test-results',{recursive:true});await page.locator(selector).evaluate(element=>element.scrollIntoView({block:'start'}));await page.screenshot({path:'test-results/'+name+'.png',fullPage:false});}
 async function seedCalendars(env){

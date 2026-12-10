@@ -20,7 +20,7 @@ for(const width of [1440,390,320])test(`assistenz separate mail categories prese
  await message(f.env,'Rechnung im Spam',90,'Spam');await message(f.env,'Rechnung im Papierkorb',91,'Trash');
  const before=(await storedMail(f.env)).results;
  await p.goto(origin+'/#mailbox');await p.locator('.cc-head h1').waitFor();
- await rail(p);await p.locator('.cc-rail [data-mail-folder="INBOX"]').click();await p.locator('.cc-row[data-mail-open]').nth(5).waitFor();
+ await rail(p);if(!await p.locator('.cc-rail [data-mail-folder="INBOX"]').isVisible())await p.locator('.cc-rail [data-cc-group=more]>summary').click();await p.locator('.cc-rail [data-mail-folder="INBOX"]').click();await p.locator('.cc-row[data-mail-open]').nth(5).waitFor();
  const originalIds=await p.locator('.cc-row[data-mail-open]').evaluateAll(rows=>rows.map(row=>row.dataset.mailOpen).sort());
  assert.equal(originalIds.length,6);
  for(const [category,subject] of cases){
@@ -34,7 +34,7 @@ for(const width of [1440,390,320])test(`assistenz separate mail categories prese
    if(width===320||width===1440)await p.screenshot({path:'test-results/review-assistenz-mail-'+width+'.jpg',type:'jpeg',quality:68,fullPage:false});
   }
  }
- await rail(p);await p.locator('.cc-rail [data-mail-folder="INBOX"]').click();await p.locator('.cc-row[data-mail-open]').nth(5).waitFor();
+ await rail(p);if(!await p.locator('.cc-rail [data-mail-folder="INBOX"]').isVisible())await p.locator('.cc-rail [data-cc-group=more]>summary').click();await p.locator('.cc-rail [data-mail-folder="INBOX"]').click();await p.locator('.cc-row[data-mail-open]').nth(5).waitFor();
  assert.deepEqual(await p.locator('.cc-row[data-mail-open]').evaluateAll(rows=>rows.map(row=>row.dataset.mailOpen).sort()),originalIds,'returning to INBOX retains the same original messages');
  assert.deepEqual((await storedMail(f.env)).results,before,'category browsing must not mutate original folders, work folders or read state');
  assert.deepEqual(f.errors,[]);
