@@ -10,6 +10,8 @@ for(const colorScheme of ['dark','light'])for(const width of [320,390,768,1440])
     const dialogs=[];page.on('dialog',async dialog=>{dialogs.push(dialog.message());await dialog.dismiss();});
     await page.goto(origin+'/#auftrag='+order.id);await page.locator('.order-tabs').waitFor();
     assert.equal(await page.locator('[role="tablist"]').count(),1);
+    assert.equal(await page.locator('.order-tabs [role="tab"]').count(),5);
+    assert.equal(await page.locator('.card:has(>.order-next) .primary:visible').count(),1);
     // Schnellkontakt: vier Geräte-Links im Auftragskopf, auf dem Handy jeweils mindestens 44 px und ohne Überlauf.
     const contact=await page.locator('.order-contact a').evaluateAll(links=>links.map(a=>{const r=a.getBoundingClientRect();return {href:a.getAttribute('href').split(/[:?]/)[0],w:r.width,h:r.height,inside:r.left>=0&&r.right<=innerWidth+.5&&a.scrollWidth<=a.clientWidth+1};}));
     assert.deepEqual(contact.map(c=>c.href),['tel','https','mailto','https']);
@@ -20,13 +22,14 @@ for(const colorScheme of ['dark','light'])for(const width of [320,390,768,1440])
     assert.match(await page.locator('#order-tab-intake').textContent(),/Kein Protokoll.*Übersprungen/);
     assert.match(await page.locator('#order-tab-price').textContent(),/Unterschrift offen/);
     for(const area of ['source','price','intake','return','payment','notes']){
+      if(area==='return')await page.locator('.protocol-switch [data-tab="return"]').click();
       const button=page.locator('#order-tab-'+area);await button.click();
       assert.equal(await button.getAttribute('aria-selected'),'true',area+' must open without changes');
       assert.deepEqual(dialogs,[],'untouched forms must not ask to discard changes');
       await page.locator('#order-panel-'+area).waitFor();
       // Handy: jede Beschriftung, jeder Hinweis, Abschnittstitel und jede aufklappbare Zeile in jedem der sechs Bereiche ist lesbar.
       if(width<=760){const small=await page.locator('#order-panel-'+area).evaluate(panel=>{const found=[],check=(selector,min)=>{for(const el of panel.querySelectorAll(selector)){if(!el.getClientRects().length)continue;const size=parseFloat(getComputedStyle(el).fontSize);if(size<min)found.push(selector+' '+size+'px: '+el.textContent.trim().slice(0,40));}};check('label',15);check('.hint',13);check('.sectiontitle',17);check('details>summary',16);return found;});assert.deepEqual(small,[],area+': form text is readable on phones');}
-      const box=await button.boundingBox();assert.ok(box.height>=48&&box.width>=48);
+      const box=await button.boundingBox();assert.ok(box.height===44&&box.width>=48);
       if(area==='price'){
         const total=await page.locator('[data-price-total]').evaluate(el=>{const r=el.getBoundingClientRect(),card=el.closest('.catalog-total').getBoundingClientRect(),c=getComputedStyle(el),range=document.createRange();range.selectNodeContents(el);const text=range.getBoundingClientRect();return {font:c.fontFamily,size:parseFloat(c.fontSize),weight:c.fontWeight,left:text.left,right:text.right,cardLeft:card.left,cardRight:card.right,width:r.width,scroll:el.scrollWidth,client:el.clientWidth};});
         t.diagnostic('order total '+colorScheme+' '+width+' '+JSON.stringify(total));
@@ -41,15 +44,15 @@ for(const colorScheme of ['dark','light'])for(const width of [320,390,768,1440])
     assert.equal(await page.locator('#order-tab-price').evaluate(el=>el===document.activeElement),true);
     assert.equal(await page.locator('.pending h3').textContent(),'Angebot · wartet auf Kundenunterschrift');
     assert.equal(await page.locator('.mobile-task').isVisible(),false);
-    assert.ok(await page.locator('.order-tabs').evaluate(el=>el.scrollWidth<=el.clientWidth),'all areas fit without horizontal scrolling');
+    assert.ok(await page.locator('.order-tabs').evaluate(el=>el.clientHeight<=44&&getComputedStyle(el).overflowX==='auto'),'tabs form a single scrollable rail');
     await f.screenshot(`order-workspace-${colorScheme}-${width}`);
     const photo=page.locator('#bookingphotoform input[type=file]');
     await photo.setInputFiles({name:'test.png',mimeType:'image/png',buffer:Buffer.from('synthetic fixture')});
-    await page.locator('#order-tab-return').click();
+    await page.locator('#order-tab-intake').click();
     assert.equal(await page.locator('#order-tab-price').getAttribute('aria-selected'),'true','selected photos must remain protected');
     assert.equal(dialogs.length,1);assert.match(dialogs[0],/ungespeicherte/);
     await photo.setInputFiles([]);dialogs.length=0;
-    await page.locator('#order-tab-return').click();await f.screenshot(`order-return-${colorScheme}-${width}`);
+    await page.locator('#order-tab-intake').click();await page.locator('.protocol-switch [data-tab="return"]').click();await f.screenshot(`order-return-${colorScheme}-${width}`);
     assert.deepEqual(dialogs,[]);
     assert.deepEqual(f.errors,[]);
   });

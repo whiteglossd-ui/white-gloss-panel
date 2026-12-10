@@ -103,7 +103,12 @@ test('settings connect a second Gmail inbox and reuse opted-in classification wi
     const response=await fetch(path,{method:body===undefined?'GET':'POST',headers:body===undefined?{}:{'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
     if(!response.ok)throw Error(await response.text());return response.json();
   },{path,body});}
-  const existing=await call('/api/mailbox/settings',{email:owner,username:owner,imapHost:'imap.example.invalid',imapPort:993,imapSecure:true,smtpHost:'smtp.example.invalid',smtpPort:465,smtpSecure:true,password:'synthetic-existing-mailbox'});
+  await p.getByText('Eigenen Google-Webclient einrichten',{exact:true}).click();
+  await p.getByLabel('Client-ID',{exact:true}).fill('123-browser.apps.googleusercontent.com');
+  await p.getByLabel('Client-Secret',{exact:true}).fill('synthetic-browser-secret');
+  await Promise.all([p.waitForResponse(r=>r.url().endsWith('/api/mailbox/oauth-client')&&r.status()===200),
+    p.getByRole('button',{name:'Für neue Verbindungen speichern'}).click()]);
+  const existing=await call('/api/mailbox/settings' ,{email:owner,username:owner,imapHost:'imap.example.invalid',imapPort:993,imapSecure:true,smtpHost:'smtp.example.invalid',smtpPort:465,smtpSecure:true,password:'synthetic-existing-mailbox'});
   await ingestMessage(f.env,Buffer.from('From: Kunde <sample@example.invalid>\r\nTo: '+owner+'\r\nSubject: Bisheriges Postfach\r\n\r\nSynthetische Anfrage.'),{uid:1,uidValidity:'imap'},{accountId:existing.accountId,notify:false});
   await f.env.DB.prepare("INSERT INTO settings(key,value) VALUES('calendarId',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify('synthetic-calendar')).run();
   const cookie=(await f.context.cookies(origin)).find(entry=>entry.name==='__Host-wg-session');
@@ -112,6 +117,7 @@ test('settings connect a second Gmail inbox and reuse opted-in classification wi
   const target=await oauthStarted;assert.equal(target.searchParams.get('code_challenge_method'),'S256');
   assert.equal(target.searchParams.get('prompt'),'select_account consent');
   assert.equal(target.searchParams.get('access_type'),'offline');
+  assert.equal(target.searchParams.get('client_id'),'123-browser.apps.googleusercontent.com');
   assert.equal(target.searchParams.has('login_hint'),false);
   assert.equal(target.searchParams.get('redirect_uri'),redirectUri);
   const callback=new URL(target.searchParams.get('redirect_uri'));callback.searchParams.set('state',target.searchParams.get('state'));callback.searchParams.set('code','synthetic-code');

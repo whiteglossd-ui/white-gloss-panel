@@ -7,6 +7,7 @@
 @font-face{font-family:"WG Display";font-style:normal;font-weight:400;font-display:swap;src:url('/wg-display-light.woff2') format('woff2')}
 @font-face{font-family:"WG Display";font-style:normal;font-weight:500;font-display:swap;src:url('/wg-display-regular.woff2') format('woff2')}
 :root{
+  --primary-fill:#f4f4f6;--primary-text:#0b0b0d;
   --calendar-blue:#7baaf7;--calendar-green:#6fc3a0;--calendar-orange:#e0b45c;--calendar-purple:#c6a6ef;--calendar-red:#ef8a84;--calendar-teal:#67c9ce;
   --font-ui:Barlow,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
   --font-display:"WG Display",Barlow,ui-sans-serif,system-ui,sans-serif;
@@ -20,7 +21,7 @@
   --glass:rgba(5,6,10,.86);--scrim:rgba(0,0,0,.62);--shadow-ink:#000000;
   --shadow-1:0 1px 2px rgba(0,0,0,.4),0 4px 16px rgba(0,0,0,.28);
   --shadow-2:0 2px 4px rgba(0,0,0,.45),0 18px 48px rgba(0,0,0,.45);
-  --button-sheen:linear-gradient(100deg,#f6f7f9 0%,#d5dae0 28%,#ffffff 46%,#bcc3cb 68%,#eceef1 100%);
+  --button-sheen:none;
   --card-sheen:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.015));
   --radius-s:10px;--radius-m:14px;--radius-l:14px;
 }
@@ -38,7 +39,7 @@
     --glass:rgba(242,243,245,.88);--scrim:rgba(20,24,29,.4);--shadow-ink:#14181d;
     --shadow-1:0 1px 2px rgba(20,24,29,.08),0 4px 16px rgba(20,24,29,.06);
     --shadow-2:0 2px 4px rgba(20,24,29,.1),0 18px 48px rgba(20,24,29,.16);
-    --button-sheen:linear-gradient(100deg,#323a44 0%,#222730 36%,#353e49 60%,#20252d 100%);
+    --button-sheen:none;
     --card-sheen:linear-gradient(180deg,transparent,rgba(77,86,100,.025));
   }
 }
@@ -54,7 +55,7 @@
   --glass:rgba(242,243,245,.88);--scrim:rgba(20,24,29,.4);--shadow-ink:#14181d;
   --shadow-1:0 1px 2px rgba(20,24,29,.08),0 4px 16px rgba(20,24,29,.06);
   --shadow-2:0 2px 4px rgba(20,24,29,.1),0 18px 48px rgba(20,24,29,.16);
-  --button-sheen:linear-gradient(100deg,#323a44 0%,#222730 36%,#353e49 60%,#20252d 100%);
+  --button-sheen:none;
   --card-sheen:linear-gradient(180deg,transparent,rgba(77,86,100,.025));
 }
 @media (prefers-reduced-transparency: reduce){

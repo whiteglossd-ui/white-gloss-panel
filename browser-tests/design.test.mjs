@@ -11,7 +11,7 @@ const pages = [
   {name: 'kanzlei', path: '/kanzlei', area: 'advisor'}
 ];
 const background = {dark: 'rgb(5, 6, 10)', light: 'rgb(242, 243, 245)'};
-const primaryInk = {dark: 'rgb(20, 23, 27)', light: 'rgb(246, 247, 249)'};
+
 const viewports = [{width: 390, height: 844}, {width: 1366, height: 800}];
 
 for (const scheme of ['dark', 'light']) for (const viewport of viewports) for (const spec of pages) {
@@ -46,15 +46,15 @@ for (const scheme of ['dark', 'light']) for (const viewport of viewports) for (c
       if (heading) {
         const button = getComputedStyle(document.querySelector('.cockpit-head .primary'));
         const card = getComputedStyle(document.querySelector('.cockpit-radar'));
-        const stops = [...button.backgroundImage.matchAll(/rgba?\([^)]*\)/g)].map(m => lum(parse(m[0])));
+        const fill = lum(parse(button.backgroundColor));
         const ink = lum(parse(button.color));
         dashboard = {
           headingFont: getComputedStyle(heading).fontFamily,
           cardRadius: card.borderTopLeftRadius,
           buttonRadius: button.borderTopLeftRadius,
           buttonInk: button.color,
-          gradient: button.backgroundImage.startsWith('linear-gradient('),
-          stopContrast: stops.map(stop => (Math.max(stop, ink) + 0.05) / (Math.min(stop, ink) + 0.05))
+          fill:button.backgroundColor,image:button.backgroundImage,
+          contrast:(Math.max(fill,ink)+0.05)/(Math.min(fill,ink)+0.05)
         };
       }
       return {bad: bad.slice(0, 12), overflow: document.documentElement.scrollWidth > innerWidth, dashboard};
@@ -66,9 +66,9 @@ for (const scheme of ['dark', 'light']) for (const viewport of viewports) for (c
       assert.match(dashboard.headingFont, /^['"]?WG Display['"]?,/);
       assert.ok(typography.loaded.includes('WG Display'), 'the local display face loads for the dashboard heading');
       assert.deepEqual([dashboard.cardRadius, dashboard.buttonRadius], ['14px', '14px']);
-      assert.equal(dashboard.buttonInk, primaryInk[scheme]);
-      assert.ok(dashboard.gradient && dashboard.stopContrast.length >= 2, 'the primary action uses a gradient');
-      assert.ok(dashboard.stopContrast.every(ratio => ratio >= 4.5), 'the primary action remains readable across its gradient');
+      assert.equal(dashboard.buttonInk, 'rgb(11, 11, 13)');
+      assert.equal(dashboard.fill,'rgb(244, 244, 246)');assert.equal(dashboard.image,'none');
+      assert.ok(dashboard.contrast>=4.5,'the matte primary action remains readable');
     }
     await f.screenshot(`design-${spec.name}-${scheme}-${viewport.width}`);
     assert.deepEqual(f.errors, []);
