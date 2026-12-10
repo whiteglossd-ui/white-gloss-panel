@@ -292,6 +292,16 @@ for(const [name,schema] of Object.entries(objectSchemas)){
       (await import('../mailbox-center.mjs')).miraMailFolder(env,input,synthetic);
   }}));
 }
+tools.set('cloud.pending.organize',defineTool({risk:TOOL_RISK.confirmation,synthetic:false,
+  validate:value=>validateSchema({properties:{requestId:draftId},required:['requestId']},value),
+  async run(env){
+    const {organizePendingDocuments}=await import('../document-organization.mjs');
+    const result=await organizePendingDocuments(env,{limit:8});
+    const reply=!('assigned' in result)?'Die Dokumentprüfung ist zurzeit pausiert.':
+      (result.assigned||result.review||result.failed?'Ich habe '+result.assigned+' Dokumente zugeordnet. '+result.review+' brauchen deine Einschätzung. Fehler bei der Prüfung: '+result.failed+'.':'Es gibt keine neuen Zuordnungen oder Fehler in diesem Durchlauf.')+(info.providerState!=='ready'?' Für die KI-Prüfung fehlt eine geprüfte, freigegebene Verbindung.':'');
+    return {ok:true,reply};
+  }
+}));
 tools.set('cloud.deadlines.save',defineTool({risk:TOOL_RISK.confirmation,synthetic:true,
   validate:value=>validateSchema({properties:{requestId:draftId,fileId:draftId,sha256:digestValue,days:{type:'string',minLength:10,maxLength:3200}},required:['requestId','fileId','sha256','days']},value),
   async run(env,input,scope){return (await import('../mira/skills/document-deadlines.mjs')).saveDeadlineTasks(env,input,scope);}

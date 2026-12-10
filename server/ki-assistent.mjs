@@ -7,7 +7,7 @@ import {miraAuditSchema,miraAuditList,undoMiraAction} from './ai/audit-log.mjs';
 import {miraCharacter,supportsLive} from './ki-live-protocol.mjs';
 import {synthesizeSpeech,supportsSpeech} from './ki-speech.mjs';
 import {panelConnections} from './panel-connections.mjs';
-import {organizePendingDocuments,documentOrganizationStatus} from './document-organization.mjs';
+import {documentOrganizationStatus} from './document-organization.mjs';
 import {overviewWork} from './overview-work.mjs';
 import {protect,unprotect,getOrder,readServicePrices} from '../src/worker.mjs';
 import {AppError,need,text} from '../src/domain.mjs';
@@ -424,10 +424,10 @@ export async function handleKiAssistent(env,request,isOwner){
     await bodyJSON(request,2000);need(!synthetic,'Automatische Zuordnung ist im Testbereich deaktiviert.',409);
     const info=await documentOrganizationStatus(env);
     if(!info.enabled)return response({reply:'Die automatische Zuordnung ist ausgeschaltet. Du kannst sie in der Cloud unter „Alle Dokumente“ freigeben.'});
-    const result=await organizePendingDocuments(env,{limit:8});
-    const reply=!('assigned' in result)?'Die Dokumentprüfung ist zurzeit pausiert.':
-      (result.assigned||result.review||result.failed?'Ich habe '+result.assigned+' Dokumente zugeordnet. '+result.review+' brauchen deine Einschätzung. Fehler bei der Prüfung: '+result.failed+'.':'Es gibt keine neuen Zuordnungen oder Fehler in diesem Durchlauf.')+(info.providerState!=='ready'?' Für die KI-Prüfung fehlt eine geprüfte, freigegebene Verbindung.':'');
-    return response({reply});
+    const summary='Bis zu acht offene Dokumente nach den freigegebenen Cloud-Regeln prüfen und zuordnen.';
+    const approval=await stageMiraApproval(env,sessionHash(request),synthetic,'cloud.pending.organize',{},{
+      group:'cloud_documents',name:'cloud.pending.organize',summary});
+    return response({state:'pending_approval',summary,details:['Cloud · ausstehende Dokumente'],approval});
   }
   if(request.method==='POST'&&path===ROOT+'/offer-preview')return response(await offerPreviews(env,await bodyJSON(request,2000),synthetic));
   if(request.method==='POST'&&path===ROOT+'/plan'){
