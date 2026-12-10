@@ -46,7 +46,10 @@ export async function calendarAuthorize(env,email,now=Date.now()){
   for(const [key,value] of Object.entries({client_id:client.id,redirect_uri:calendarRedirectUri(env),response_type:'code',scope:calendarScopes.join(' '),access_type:'offline',prompt:'select_account consent',state,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256'}))url.searchParams.set(key,value);
   return Response.redirect(url,303);
 }
-async function exchange(env,params,pinned){const client=pinned??await googleWebClient(env,{legacy:true});const result=await fetch('https://oauth2.googleapis.com/token',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({...params,client_id:client.id,client_secret:client.secret})});if([401,403].includes(result.status))throw Object.assign(new AppError('Google-Kalender benötigt eine erneute Autorisierung (HTTP '+result.status+').',502),{providerStatus:result.status});const data=await result.json();need(result.ok&&typeof data.access_token==='string'&&Number.isFinite(data.expires_in)&&data.expires_in>0,'Google hat keinen verwendbaren Kalenderzugang bestätigt.',502);return data;}
+async function exchange(env,params,pinned){const client=pinned??await googleWebClient(env,{legacy:true});const result=await fetch('https://oauth2.googleapis.com/token',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({...params,client_id:client.id,client_secret:client.secret})});if([401,403].includes(result.status))throw Object.assign(new AppError('Google-Kalender benötigt eine erneute Autorisierung (HTTP '+result.status+').',502),{providerStatus:result.status});const data=await result.json();
+  if(!result.ok&&data.error==='invalid_grant')throw new AppError('Google-Kalender: Freigabe abgelaufen oder widerrufen. Bitte das betroffene Konto erneut verbinden.',409);
+  if(!result.ok&&['invalid_client','unauthorized_client'].includes(data.error))throw new AppError('Google-Kalender: OAuth-Webclient abgelehnt. Bitte Client-ID und Secret prüfen und erneut verbinden.',409);
+  need(result.ok&&typeof data.access_token==='string'&&Number.isFinite(data.expires_in)&&data.expires_in>0,'Google hat keinen verwendbaren Kalenderzugang bestätigt.',502);return data;}
 export async function calendarCallback(env,request,email,now=Date.now()){
   need(email&&digest(email)===env.OWNER_EMAIL_SHA256,'Bitte zuerst als Betreiber anmelden.',403);
   const url=new URL(request.url),state=url.searchParams.get('state');need(/^[a-f0-9]{64}$/.test(state??''),'OAuth-Zustand ungültig.',403);
@@ -91,4 +94,26 @@ export async function calendarAccessToken(env,now=Date.now(),{diagnostic=false,s
   if(config.calendarExpiresAt>now+60000)return unprotect(env,config.calendarToken);
   if(!calendarRefreshing.has(env.DB))calendarRefreshing.set(env.DB,(async()=>{try{const data=await exchange(env,{grant_type:'refresh_token',refresh_token:await unprotect(env,config.calendarRefreshToken)},config.calendarGrantClient?JSON.parse(await unprotect(env,config.calendarGrantClient)):null);const statements=[env.DB.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').bind('calendarToken',JSON.stringify(await protect(env,data.access_token))),env.DB.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').bind('calendarExpiresAt',JSON.stringify(now+data.expires_in*1000))];if(data.refresh_token)statements.push(env.DB.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').bind('calendarRefreshToken',JSON.stringify(await protect(env,data.refresh_token))));await env.DB.batch(statements);return data.access_token;}catch(error){if(!diagnostic)await setting(env,'calendarVerified',false);throw error instanceof AppError?error:new AppError('Kalenderzugang muss erneut verbunden werden.',502);}finally{calendarRefreshing.delete(env.DB);}})());
   return calendarRefreshing.get(env.DB);
+}
+
+export async function verifySelectedCalendar(env,config,{diagnostic=false}={}){
+  need(config.calendarId&&config.calendarProvider==='Google','Bitte einen Google-Arbeitskalender auswählen.',409);
+  const token=await calendarAccessToken(env,Date.now(),{diagnostic,subject:config.calendarSubject});
+  const url=new URL('https://www.googleapis.com/calendar/v3/calendars/'+encodeURIComponent(config.calendarId));
+  url.searchParams.set('fields','id,timeZone');
+  const response=await fetch(url,{headers:{Authorization:'Bearer '+token},redirect:'manual',signal:AbortSignal.timeout(15000)});
+  need(response.ok,'Kalender-Verbindung fehlgeschlagen: HTTP '+response.status,502);
+  const data=await response.json();
+  need(data.id&&typeof data.timeZone==='string'&&(config.calendarId==='primary'||data.id===config.calendarId),'Google hat den gewählten Kalender nicht bestätigt.',502);
+  if(!diagnostic){
+    const changed=await env.DB.prepare(`INSERT INTO settings(key,value) SELECT 'calendarVerified','true'
+      WHERE (SELECT value FROM settings WHERE key='calendarOAuth')='true'
+      AND (SELECT value FROM settings WHERE key='calendarId')=?
+      AND (SELECT value FROM settings WHERE key='calendarSubject') IS ?
+      AND (SELECT value FROM settings WHERE key='calendarRefreshToken')=?
+      ON CONFLICT(key) DO UPDATE SET value=excluded.value`)
+      .bind(JSON.stringify(config.calendarId),config.calendarSubject===undefined?null:JSON.stringify(config.calendarSubject),JSON.stringify(config.calendarRefreshToken)).run();
+    need(changed.meta.changes,'Kalenderauswahl wurde während der Prüfung geändert.',409);
+  }
+  return {ok:true,message:'Lesender Zugriff auf den Arbeitskalender bestätigt.'};
 }
