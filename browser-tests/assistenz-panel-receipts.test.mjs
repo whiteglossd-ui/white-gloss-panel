@@ -42,7 +42,7 @@ for(const [browserName,width] of matrix)test(`assistenz receipt preview and anal
  await opener.click();await preview.waitFor();
  assert.equal(f.context.pages().length,1);
  const analyze=preview.locator('[data-assistant-start]');
- assert.equal(f.requests.some(request=>request.path==='/api/assistant/analyze'),false);
+ assert.equal(f.requests.some(request=>request.path==='/api/assistant/analyze'),true,'Die Prüfung läuft ohne Startschaltfläche an');
  const analyzed=p.waitForResponse(response=>response.url().includes('/api/assistant/analyze'));
  await analyze.click();await analyzed;
  await preview.locator('[data-assistant-message]').getByText(/KI|Schlüssel|Anbieter|Zugang/).waitFor();

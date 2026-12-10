@@ -88,6 +88,12 @@ test('only one exact bank/document match uploads to Qonto and configured future 
  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM book_entries').first()).n,1);
  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM book_matches').first()).n,1);
  assert.equal(monthView(await bookData(f.env),'2026-11').problems.length,0);
+ const auto=await f.env.DB.prepare('SELECT bank_revision_id revisionId,version FROM accounting_bank_classifications WHERE document_id=?').bind(docId).first();
+ assert.equal((await f.call('/api/accounting/bank/undo-match',{...auto,version:auto.version+1})).status,409);
+ assert.equal((await f.call('/api/accounting/bank/undo-match',auto)).status,200);
+ assert.equal((await f.call('/api/accounting/bank/undo-match',auto)).status,409);
+ assert.equal((await f.env.DB.prepare('SELECT document_id FROM accounting_bank_classifications ORDER BY version DESC LIMIT 1').first()).document_id,null);
+ assert.equal(uploads.length,1);
 });
 
 test('a Qonto match based on a 94 percent AI result stays in manual review',async t=>{

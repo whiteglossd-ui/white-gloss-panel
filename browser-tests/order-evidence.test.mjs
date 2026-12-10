@@ -27,16 +27,29 @@ for(const colorScheme of ['dark','light'])for(const width of [320,390,768,1024,1
  });
 }
 
-for(const viewport of [{width:390,height:844},{width:1440,height:900}])test('Anfrage und Finanznavigation '+viewport.width,async t=>{
+for(const viewport of [{width:390,height:844},{width:768,height:1024},{width:1440,height:900},{width:1920,height:1080}])test('Anfrage und Finanznavigation '+viewport.width,async t=>{
   const f=await browserFixture(t,{viewport}),{page}=f;
   const source={name:'Erika Muster',email:'synthetic@example.invalid',note:'Bitte nur den Innenraum.',packageId:'basis',desiredDate:'2035-10-15',timeWindow:'09:00 bis 11:00',pickupRequested:true,address:'Teststraße 1'};
   const order=await f.seedOrder({source,status:'Preise prüfen',appointment:null,acceptance:null,offer:null});
-  for(const hash of ['overview','orders','customers','calendar','mailbox','inbox','finance','documents','auftrag='+order.id]){
+  for(const hash of ['overview','orders','customers','calendar','mailbox','inbox','finance','documents','settings','auftrag='+order.id]){
     await page.goto(origin+'/#'+hash);
     await page.locator('#content').waitFor();
     assert.ok(await page.locator('#search').isVisible(),hash+' zeigt die Suche');
     assert.equal(await page.locator('[data-theme-toggle]:visible').count(),1);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),hash+' passt in den Viewport');
+    const boxes=await page.locator('#content').evaluate(root=>{
+      const errors=[];
+      for(const el of root.querySelectorAll('button,[role=tab],a.button')){
+        const box=el.getBoundingClientRect();
+        if(!box.width||!box.height||box.bottom<0||box.top>innerHeight)continue;
+        const card=el.closest('.card,.fz-card,.fz-receipt,.cloud-row');
+        if(el.scrollWidth>el.clientWidth+1||(card&&box.right>card.getBoundingClientRect().right+1))
+          errors.push({label:el.getAttribute('aria-label')||el.textContent.trim().slice(0,40),width:el.clientWidth,scroll:el.scrollWidth});
+      }
+      return errors;
+    });
+    assert.deepEqual(boxes,[],hash+' · Bedienelemente');
+
   }
   await page.locator('.inquiry-wish').waitFor();
   assert.ok((await page.locator('.inquiry-wish').innerText()).includes(source.note));

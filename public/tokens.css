@@ -7,12 +7,13 @@
 @font-face{font-family:"WG Display";font-style:normal;font-weight:400;font-display:swap;src:url('/wg-display-light.woff2') format('woff2')}
 @font-face{font-family:"WG Display";font-style:normal;font-weight:500;font-display:swap;src:url('/wg-display-regular.woff2') format('woff2')}
 :root{
-  --accent-primary:#f4f5f7;--primary-fill:var(--accent-primary);--primary-text:#0b0d12;
+  --accent-primary:#f4f5f7;--primary-fill:var(--accent-primary);--primary-text:#090b10;
   --calendar-blue:#7baaf7;--calendar-green:#6fc3a0;--calendar-orange:#e0b45c;--calendar-purple:#c6a6ef;--calendar-red:#ef8a84;--calendar-teal:#67c9ce;
   --font-ui:Barlow,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
   --font-display:"WG Display",Barlow,ui-sans-serif,system-ui,sans-serif;
   color-scheme:dark light;
-  --bg:#090a0e;--surface:#11131a;--elevated:#181b24;--popover:#1d212d;
+  --bg:#08090d;--surface:#10131b;--elevated:#161a24;--popover:#1b202c;
+  --ai-focus:#60a5fa;--ai-violet:#a78bfa;--ai-outline:rgba(96,165,250,.28);
   --fg:#f3f4f6;--muted:#9ca3af;--subtle:#6b7280;
   --accent:#eef0f3;--on-accent:#14171b;--gold:#b9c1cb;
   --good:#6fc3a0;--warn:#e0b45c;--danger:#ef8a84;

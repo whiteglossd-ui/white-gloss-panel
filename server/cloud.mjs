@@ -154,7 +154,28 @@ const catalogView = row => ({id:row.id, name:row.name, source:row.source, kind:r
   wg:row.wg, orderId:row.orderId, url:row.url, contextUrl:row.contextUrl, folderId:autoFolderOf(row), readonly:true});
 const reviewFilter = env => env.WHATSAPP_REVIEW_MODE === 'true' ? " AND d.source!='whatsapp'" : '';
 
-export async function listFolder(env, id, synthetic, offset = 0, fileOffset = 0) {
+async function mediaPage(env,synthetic,params){
+  const offset=Number(params.get('offset')||0);
+  need(Number.isSafeInteger(offset)&&offset>=0,'Ungültige Seite.');
+  const images=params.get('kind')==='photos',query=(params.get('q')||'').trim();
+  need(query.length<=200,'Der Suchbegriff ist zu lang.');
+  const where=" WHERE mime LIKE 'image/%' ",order=params.get('sort')==='size'?'size DESC':params.get('sort')==='name'?'name COLLATE NOCASE':'at DESC';
+  const sql=`WITH media AS (
+    SELECT id,name,mime,size,updated_at at,NULL wg,NULL url,NULL contextUrl,'cloud' source,'Datei' kind,folder_id albumId,
+      (SELECT name FROM cloud_folders WHERE id=folder_id) albumName
+    FROM cloud_files WHERE synthetic=? AND deleted_at IS NULL
+    UNION ALL SELECT d.id,d.name,d.mime,d.size,d.at,d.wg,d.url,d.contextUrl,d.source,d.kind,coalesce(d.orderId,d.source),d.wg
+    ${CATALOG_FROM} WHERE d.synthetic=? AND d.url IS NOT NULL${reviewFilter(env)}
+  ) SELECT *,COUNT(*) OVER() total,COUNT(*) OVER(PARTITION BY albumId) albumCount FROM media ${images?where:'WHERE 1=1'}
+    AND (?='' OR instr(lower(name||' '||COALESCE(wg,'')),lower(?))>0)
+    ORDER BY ${order},source,id LIMIT ? OFFSET ?`;
+  const rows=(await env.DB.prepare(sql).bind(synthetic,synthetic,query,query,CLOUD_LIMITS.pageSize,offset).all()).results;
+  return {items:rows.map(row=>({...row,preview:PREVIEW.has(row.mime)&&(row.mime!=='application/pdf'||row.size<=CLOUD_LIMITS.previewPdfBytes)})),total:rows[0]?.total??0};
+}
+
+export async function listFolder(env, id, synthetic, offset = 0, fileOffset = 0, sort = null) {
+  const fileOrder=sort==='size'?'size DESC':sort==='recent'?'updated_at DESC':'name COLLATE NOCASE';
+  const catalogOrder=sort==='size'?'d.size DESC':sort==='name'?'d.name COLLATE NOCASE':'d.at DESC';
   if (id === TRASH) {
     const [folders, files] = await Promise.all([
       env.DB.prepare('SELECT * FROM cloud_folders WHERE synthetic=? AND deleted_at IS NOT NULL AND trashed_with=id ORDER BY deleted_at DESC').bind(synthetic).all(),
@@ -167,7 +188,7 @@ export async function listFolder(env, id, synthetic, offset = 0, fileOffset = 0)
   const [path, own, files, fileCount] = await Promise.all([
     ancestry(env, id, synthetic),
     env.DB.prepare('SELECT * FROM cloud_folders WHERE synthetic=? AND parent_id=? AND deleted_at IS NULL ORDER BY name COLLATE NOCASE').bind(synthetic, id).all(),
-    env.DB.prepare('SELECT * FROM cloud_files WHERE synthetic=? AND folder_id=? AND deleted_at IS NULL ORDER BY name COLLATE NOCASE,id LIMIT ? OFFSET ?').bind(synthetic, id, CLOUD_LIMITS.folderFiles, fileOffset).all(),
+    env.DB.prepare(`SELECT * FROM cloud_files WHERE synthetic=? AND folder_id=? AND deleted_at IS NULL ORDER BY ${fileOrder},id LIMIT ? OFFSET ?`).bind(synthetic, id, CLOUD_LIMITS.folderFiles, fileOffset).all(),
     env.DB.prepare('SELECT COUNT(*) total FROM cloud_files WHERE synthetic=? AND folder_id=? AND deleted_at IS NULL').bind(synthetic, id).first()
   ]);
   const folders = [...SYSTEM_FOLDERS.filter(folder => folder.parent === id).map(folder => ({id:folder.id, name:folder.name, parentId:folder.parent, fixed:true, auto:Boolean(AUTO[folder.id])})), ...own.results.map(folderView)];
@@ -175,7 +196,7 @@ export async function listFolder(env, id, synthetic, offset = 0, fileOffset = 0)
   if (AUTO[id]) {
     const where = `WHERE d.synthetic=? AND d.url IS NOT NULL AND ${AUTO[id]}${reviewFilter(env)}`;
     const [rows, count] = await Promise.all([
-      env.DB.prepare(`SELECT ${CATALOG_FIELDS} ${CATALOG_FROM} ${where} ORDER BY d.at DESC,d.id LIMIT ? OFFSET ?`).bind(synthetic, CLOUD_LIMITS.pageSize, offset).all(),
+      env.DB.prepare(`SELECT ${CATALOG_FIELDS} ${CATALOG_FROM} ${where} ORDER BY ${catalogOrder},d.id LIMIT ? OFFSET ?`).bind(synthetic, CLOUD_LIMITS.pageSize, offset).all(),
       env.DB.prepare(`SELECT COUNT(*) total ${CATALOG_FROM} ${where}`).bind(synthetic).first()
     ]);
     auto = {items:rows.results.map(catalogView), total:count.total, offset, limit:CLOUD_LIMITS.pageSize};
@@ -530,10 +551,10 @@ export async function searchCloud(env, synthetic, q, {any = false} = {}) {
 
 async function aiSettings(env) {
   const [settings, assistant] = await Promise.all([
-    env.DB.prepare('SELECT ai_search FROM cloud_settings WHERE id=1').first(),
+    env.DB.prepare('SELECT ai_search,updated_at FROM cloud_settings WHERE id=1').first(),
     env.DB.prepare('SELECT api_key,data_approved,verified_at FROM assistant_settings WHERE id=1').first().catch(() => null)
   ]);
-  return {aiSearch:settings?.ai_search === 1, providerConfigured:Boolean(assistant?.api_key), providerVerified:Boolean(assistant?.verified_at), dataApproved:assistant?.data_approved === 1};
+  return {aiSearch:settings?.updated_at?settings.ai_search===1:Boolean(assistant?.api_key&&assistant?.data_approved&&assistant?.verified_at), providerConfigured:Boolean(assistant?.api_key), providerVerified:Boolean(assistant?.verified_at), dataApproved:assistant?.data_approved === 1};
 }
 const aiSchema = {type:'object', additionalProperties:false, required:['keywords', 'folder'],
   properties:{keywords:{type:'array', items:{type:'string'}}, folder:{type:'string', enum:['', ...SYSTEM_FOLDERS.map(f => f.id)]}}};
@@ -542,10 +563,10 @@ export async function aiSearch(env, synthetic, q) {
   const question = String(q ?? '').trim();
   need(question.length >= 2 && question.length <= 300, 'Bitte eine Suchfrage mit 2 bis 300 Zeichen eingeben.');
   const state = await aiSettings(env);
-  need(state.aiSearch, 'Die KI-Suche ist ausgeschaltet. Du kannst sie in der Cloud unter „Einstellungen“ einschalten.', 409);
+  need(state.aiSearch, 'Die KI-Suche ist ausgeschaltet. Du kannst sie unter „Einstellungen → KI & Mira“ einschalten.', 409);
   const {row, config} = await assistantCredentials(env);
   need(row.data_approved === 1 && row.verified_at, 'Bitte zuerst die KI-Verbindung in den KI-Einstellungen prüfen und freigeben.', 409);
-  const prompt = 'Du hilfst bei der Suche in der Firmenablage eines Fahrzeugaufbereiters (Belege, Rechnungen, Fotos, Versicherung, '
+  const prompt = 'Du hilfst bei der Suche in der Firmenablage eines Dienstleistungsbetriebs (Belege, Rechnungen, Fotos, Versicherung, '
     + 'Auftragsbestätigungen, Annahme- und Rückgabeprotokolle). Wandle die Suchfrage in höchstens 8 kurze deutsche Suchwörter um, '
     + 'inklusive naheliegender Synonyme und Schreibweisen (z. B. Kfz/Auto, Police/Versicherung). Keine Sätze. '
     + 'Wähle als folder den passendsten Bereich oder einen leeren Text. Suchfrage: ' + question;
@@ -633,12 +654,13 @@ export async function handleCloud(env, request, isOwner) {
   if (path !== '/api/cloud' && !path.startsWith('/api/cloud/')) return null;
   need(isOwner, 'Nur für den Betreiber vorgesehen.', 403);
   const synthetic = url.searchParams.get('test') === 'true' ? 1 : 0, method = request.method;
+  if(path==='/api/cloud/media'&&method==='GET')return json(await mediaPage(env,synthetic,url.searchParams));
   if (path === '/api/cloud/folder' && method === 'GET') {
     const offset = Number(url.searchParams.get('offset') ?? 0);
     need(Number.isSafeInteger(offset) && offset >= 0, 'Ungültige Seite.');
     const fileOffset = Number(url.searchParams.get('fileOffset') ?? 0);
     need(Number.isSafeInteger(fileOffset) && fileOffset >= 0, 'Ungültige Seite.');
-    return json(await listFolder(env, url.searchParams.get('id') || ROOT, synthetic, offset, fileOffset));
+    return json(await listFolder(env, url.searchParams.get('id') || ROOT, synthetic, offset, fileOffset,url.searchParams.get('sort')));
   }
   if (path === '/api/cloud/search' && method === 'GET') {
     const q = url.searchParams.get('q') ?? ''; need(q.length <= 200, 'Der Suchbegriff ist zu lang.');

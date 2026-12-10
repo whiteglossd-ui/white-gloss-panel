@@ -44,7 +44,7 @@ test('cloud: fixed areas, new folder, upload into it, search, trash and restore 
   ui.$('#cloud-q').value='haftpflicht';ui.$('[data-cloud-search]').requestSubmit();await ui.settle();
   assert.match(ui.$('[data-cloud-status]').textContent,/1 Treffer/);
   assert.match(ui.$('.cloud-snippet').innerHTML,/<mark>Haftpflicht<\/mark>/);
-  assert.match(ui.$('.cloud-info p').textContent,/Cloud \/ Versicherung \/ KFZ/);
+  assert.match(ui.$('.cloud-info small').textContent,/Cloud \/ Versicherung \/ KFZ/);
   await ui.click('[data-cloud-act="trash"][data-kind="file"]');
   assert.equal(ui.$('[data-cloud-status]').textContent.includes('keine Treffer'),true);
   await ui.click('[data-cloud-open="trash"]');

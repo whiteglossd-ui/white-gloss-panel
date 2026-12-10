@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {browserFixture,origin} from './harness.mjs';
 
-for(const [width,height] of [[390,844],[1440,900]]){
+for(const [width,height] of [[390,844],[768,1024],[1440,900],[1920,1080]]){
   test('Mira im Seitenkontext und kompakte Listen '+width,async t=>{
     const f=await browserFixture(t,{viewport:{width,height}}),p=f.page,order=await f.seedOrder();
     const id=crypto.randomUUID(),at=new Date().toISOString();

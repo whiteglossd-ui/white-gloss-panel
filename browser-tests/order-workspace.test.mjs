@@ -68,7 +68,7 @@ for(const colorScheme of ['dark','light'])for(const width of [320,390,768,1440])
   });
 }
 
-for(const viewport of [{width:390,height:844},{width:1440,height:900}])test('Manuelle Phase und Nachtrag '+viewport.width,async t=>{
+for(const viewport of [{width:390,height:844},{width:768,height:1024},{width:1440,height:900},{width:1920,height:1080}])test('Manuelle Phase und Nachtrag '+viewport.width,async t=>{
   const f=await browserFixture(t,{viewport}),{page}=f;
   const order=await f.seedOrder({acceptance:{at:'2030-01-01T10:00:00Z',signature:'fixture-signature'}});
   await page.goto(origin+'/#auftrag='+order.id);

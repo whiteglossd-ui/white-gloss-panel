@@ -52,11 +52,11 @@ function documentRow(doc, index) {
   const fileSize = bytes > 0 ? (bytes >= 1024 * 1024 ? size.format(bytes / (1024 * 1024)) + ' MB' : size.format(bytes / 1024) + ' KB') : '';
   const details = [sources[doc.source], doc.kind, doc.wg, Number.isFinite(stamp) ? day.format(new Date(stamp)) : '', fileSize].filter(Boolean);
   const url = downloadUrl(doc.url);
-  const preview = url && canPreviewDocument(doc.mime) ? `<button type="button" class="smallbtn" data-document-preview="${index}">Vorschau</button>` : '';
+  const preview = url && canPreviewDocument(doc.mime) ? `<button type="button" class="document-preview-title" data-document-preview="${index}"><strong>${esc(doc.name)}</strong></button>` : '';
   const download = url ? `<a data-document-download href="${esc(url)}" download="${esc(doc.name)}">Herunterladen</a>` : '';
   return `<li class="document-library-row" data-document-id="${esc(doc.id)}">
-    <div class="document-library-info"><strong>${esc(doc.name)}</strong><p>${esc(details.join(' · '))}</p>${doc.location?`<p>Ablage · <a href="#cloud-folder=${encodeURIComponent(doc.location.id)}">${esc(doc.location.path)}</a></p>`:''}${organizationRow(doc)}</div>
-    <div class="document-library-links">${preview}${download}${contextLink(doc)}</div>
+    <div class="document-library-info">${preview||'<strong>'+esc(doc.name)+'</strong>'}<p>${esc(details.join(' · '))}</p>${doc.location?`<p>Ablage · <a href="#cloud-folder=${encodeURIComponent(doc.location.id)}">${esc(doc.location.path)}</a></p>`:''}${organizationRow(doc)}</div>
+    ${download||contextLink(doc)?`<details class="cloud-more"><summary aria-label="Weitere Aktionen für ${esc(doc.name)}">⋯</summary><div class="cloud-menu">${download}${contextLink(doc)}</div></details>`:''}
   </li>`;
 }
 
@@ -145,7 +145,7 @@ export function mountDocumentLibrary(root, {api, synthetic, toast, queue=''}) {
     if (!opener) return;
     const doc = documents[Number(opener.dataset.documentPreview)];
     if (!doc) return;
-    try { openReceiptPreview({url:doc.url, mime:doc.mime, name:doc.name, opener, sourceRoot:root}); }
+    try { openReceiptPreview({url:doc.url, mime:doc.mime, name:doc.name, opener, sourceRoot:root,gallery:[...list.querySelectorAll('[data-document-preview]')]}); }
     catch (error) { status.textContent = error.message; }
   });
   bindOrganization(root, {synthetic, refresh:()=>load(), toast});

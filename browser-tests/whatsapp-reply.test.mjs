@@ -10,7 +10,7 @@ import {portalNotice} from '../server/chat.mjs';
 
 const settings={phoneNumberId:'123456789012345',graphVersion:'v99.1',accessToken:'synthetic-browser-whatsapp-token',appSecret:'synthetic-browser-whatsapp-secret',verifyToken:'synthetic-browser-whatsapp-verify'};
 const sender='491700000000';
-const viewports=[{width:1440,height:900},{width:1280,height:850},{width:900,height:900},{width:390,height:844},{width:320,height:680}];
+const viewports=[{width:768,height:1024},{width:1920,height:1080},{width:1440,height:900},{width:1280,height:850},{width:900,height:900},{width:390,height:844},{width:320,height:680}];
 
 async function signedWebhook(env,value){
   const raw=Buffer.from(JSON.stringify({object:'whatsapp_business_account',entry:[{id:'synthetic-browser-waba',changes:[{field:'messages',value:{messaging_product:'whatsapp',metadata:{phone_number_id:settings.phoneNumberId},...value}}]}]}));

@@ -15,6 +15,7 @@ export function bankDetail(entry,{proposal,docs}){
       ${item('Belegstatus',esc(ledgerStatus(entry,proposal)[1]))}${item('Netto',formatMoney(entry.net_minor,entry.currency))}${item('MwSt.',formatMoney(entry.vat_minor,entry.currency))}
       ${entry.reference?item('Verwendungszweck',esc(entry.reference)):''}</dl>
     ${proposal?`<section class="fz-proposals"><h3>Belegvorschläge</h3>${proposal.documents.map(doc=>`<p><button type="button" class="fz-subtle" data-finance-proposed="${esc(doc.id)}">${esc(doc.name)}</button> <button type="button" class="primary" data-finance-ledger-match="${esc(doc.id)}">Verknüpfen</button> ${['application/pdf','image/jpeg','image/png'].includes(doc.mime)?`<button type="button" data-finance-ledger-match="${esc(doc.id)}" data-finance-attach>Verknüpfen &amp; an Qonto hängen</button>`:''}</p>`).join('')}</section>`:''}
+    ${known&&c.actor==='system'?'<p>Automatisch zugeordnet · <button type="button" data-finance-undo-match>Rückgängig</button></p>':''}
     <div class="fz-detail-actions"><button type="button" data-finance-hunt="${entry.revisionId}">Beleg im Postfach/Cloud suchen</button>
     <button type="button" data-finance-scan="${entry.revisionId}">Beleg hochladen</button>
     ${entry.attachment?.status==='UNKNOWN'?'<button type="button" data-finance-inspect-attachment>Anhang in Qonto prüfen</button>':''}

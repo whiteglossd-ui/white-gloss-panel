@@ -4,7 +4,7 @@ import {voiceOptions} from './ai/voice-options.mjs';
 import {createHash,randomUUID} from 'node:crypto';
 import {protect,unprotect,getOrder} from '../src/worker.mjs';
 import {AppError,need,text} from '../src/domain.mjs';
-import {assertRecordOperation} from '../src/record-compat.mjs';
+import {assertRecordOperation,recordOperationIssue} from '../src/record-compat.mjs';
 import {CATEGORIES,PAYMENT_PATHS} from './accounting.mjs';
 import {rewriteText} from './compose-ai.mjs';
 
@@ -76,7 +76,7 @@ async function geminiGenerate(config,payload,timeoutMs){
   const system=(payload.input??[]).filter(message=>['developer','system'].includes(message.role));
   const messages=(payload.input??[]).filter(message=>!['developer','system'].includes(message.role));
   const contents=await Promise.all(messages.map(async message=>({role:message.role==='assistant'?'model':'user',parts:await geminiParts({input:[message]})})));
-  const instruction={systemInstruction:{parts:[...await geminiParts({input:system}),{text:'Antworte ausschließlich auf Deutsch. Behalte technische Schemawerte, Eigennamen und wörtliche Belege unverändert.'}]}};
+  const instruction={systemInstruction:{parts:[...await geminiParts({input:system}),{text:'Antworte ausschließlich auf Deutsch. Zusammenfassungen umfassen maximal zwei kurze Sätze oder drei knappe Stichpunkte. Behalte technische Schemawerte, Eigennamen und wörtliche Belege unverändert.'}]}};
 
   const result=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(config.model)+':generateContent',{
     method:'POST',redirect:'error',signal:AbortSignal.timeout(timeoutMs),headers:{'Content-Type':'application/json','x-goog-api-key':config.apiKey},
@@ -136,7 +136,7 @@ export async function migrateGeminiKey(env){
   if(previous?.api_key)await env.DB.prepare('INSERT OR IGNORE INTO assistant_legacy_credentials VALUES(?,?)').bind(previous.provider,previous.api_key).run();
   const apiKey=await protect(env,key),now=new Date().toISOString();
   await env.DB.prepare(`INSERT INTO assistant_settings(id,api_key,model,data_approved,updated_at,provider)
-    VALUES(1,?,?,0,?,'gemini') ON CONFLICT(id) DO UPDATE SET api_key=excluded.api_key,model=excluded.model,
+    VALUES(1,?,?,1,?,'gemini') ON CONFLICT(id) DO UPDATE SET api_key=excluded.api_key,model=excluded.model,
     provider='gemini',verified_at=NULL,last_error=NULL,base_url=NULL,fast_model=NULL,vision_model=NULL,live_voice=NULL,updated_at=excluded.updated_at
     WHERE assistant_settings.provider!='gemini' OR assistant_settings.api_key=''`).bind(apiKey,GEMINI_FLASH,now).run();
 }
@@ -185,7 +185,7 @@ async function saveSettings(env,input){
     VALUES(1,?,?,?,?,NULL,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET api_key=excluded.api_key,model=excluded.model,data_approved=excluded.data_approved,
     verified_at=excluded.verified_at,last_error=NULL,updated_at=excluded.updated_at,provider=excluded.provider,base_url=excluded.base_url,
     fast_model=excluded.fast_model,vision_model=excluded.vision_model,live_voice=excluded.live_voice`)
-    .bind(apiKey,model,input.dataApproved===true?1:0,changed?null:old.verified_at,at,target.provider,target.stored,fast,vision,voice).run();
+    .bind(apiKey,model,(input.dataApproved??(old?old.data_approved===1:true))===true?1:0,changed?null:old.verified_at,at,target.provider,target.stored,fast,vision,voice).run();
   return {ok:true,message:'KI-Verbindung geschützt gespeichert. Bitte Verbindung prüfen, bevor Inhalte analysiert werden.'};
 }
 export async function checkAssistant(env,{diagnostic=false}={}){
@@ -262,12 +262,33 @@ async function analyze(env,input,synthetic){
   const source=await sourceForAnalysis(env,input,synthetic?1:0),requestHash=hash(JSON.stringify({kind:input.kind,sourceId:source.sourceId,sourceHash:source.sourceHash}));
   const previous=await env.DB.prepare('SELECT * FROM assistant_suggestions WHERE request_id=?').bind(input.requestId).first();if(previous){need(previous.request_hash===requestHash,'Diese Analyse-ID wurde bereits für andere Inhalte verwendet.',409);return {ok:true,duplicate:true,suggestion:suggestionView(previous)};}
   need(!synthetic||env.ASSISTANT_ADAPTERS?.analyze,'Im Testbereich werden keine echten Inhalte an einen KI-Anbieter übertragen.',409);
+  if(input.kind!=='text'){
+    const cached=await env.DB.prepare('SELECT * FROM assistant_suggestions WHERE kind=? AND source_id=? AND source_hash=? AND synthetic=? ORDER BY created_at DESC LIMIT 1')
+      .bind(input.kind,source.sourceId,source.sourceHash,synthetic?1:0).first();
+    if(cached)return {ok:true,duplicate:true,suggestion:suggestionView(cached)};
+  }
   const payload={model:config.model,store:false,input:[{role:'user',content:[...source.content,{type:'input_text',text:prompts[input.kind]}]}],text:{format:{type:'json_schema',name:'white_gloss_'+input.kind+'_review',strict:true,schema:schemas[input.kind]}},max_output_tokens:3000};
   let data;if(env.ASSISTANT_ADAPTERS?.analyze)data=await env.ASSISTANT_ADAPTERS.analyze(config,payload);else data=await completeAssistant({...env,ASSISTANT_ADAPTERS:null},config,payload);
   const result=validateResult(input.kind,outputJSON(data)),id=randomUUID(),at=new Date().toISOString();
   await env.DB.prepare('INSERT INTO assistant_suggestions(id,request_id,request_hash,kind,source_id,source_hash,synthetic,provider_response_id,model,result_json,created_at,actor) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
     .bind(id,input.requestId,requestHash,input.kind,source.sourceId,source.sourceHash,synthetic?1:0,text(data.id,180)||null,text(data.model||config.model,100),JSON.stringify(result),at,'owner').run();
   return {ok:true,suggestion:suggestionView(await env.DB.prepare('SELECT * FROM assistant_suggestions WHERE id=?').bind(id).first())};
+}
+export async function reviewNewPhotos(env){
+  const settings=await env.DB.prepare("SELECT updated_at FROM assistant_settings WHERE id=1 AND provider='gemini' AND data_approved=1 AND verified_at IS NOT NULL").first();
+  if(!settings)return 0;
+  const rows=(await env.DB.prepare(`SELECT a.id,a.order_id FROM assets a JOIN orders o ON o.id=a.order_id
+    WHERE o.synthetic=0 AND o.status!='Preise prüfen' AND json_extract(o.data,'$.trash.deletedAt') IS NULL
+    AND a.created_at>=? AND a.kind IN ('booking','photo') AND a.mime IN ('image/jpeg','image/webp','image/png')
+    AND NOT EXISTS(SELECT 1 FROM assistant_suggestions s WHERE s.kind='vehicle' AND s.source_id=a.id AND s.source_hash=a.hash)
+    ORDER BY a.created_at,a.id LIMIT 4`).bind(settings.updated_at).all()).results;
+  let reviewed=0;
+  for(const row of rows){
+    if(recordOperationIssue(await getOrder(env,row.order_id),'assistant'))continue;
+    await analyze(env,{kind:'vehicle',confirmed:true,sourceId:row.id,requestId:randomUUID()},false);
+    reviewed++;
+  }
+  return reviewed;
 }
 export async function handleAssistant(env,request,isOwner){
   const url=new URL(request.url),path=url.pathname;if(path!==ROOT&&!path.startsWith(ROOT+'/'))return null;need(isOwner,'Nur für den Betreiber vorgesehen.',403);

@@ -16,8 +16,8 @@ function panelPosition({id,report=false}){
  const arrived=unobscured&&others===0&&box.top>=header.bottom+rail&&box.bottom<=innerHeight;
  return report?{arrived,top:box.top,bottom:box.bottom,headerBottom:header.bottom,others,unobscured,viewport:innerHeight}:arrived;
 }
-for(const colorScheme of ['dark','light'])for(const width of [390,768,1440])for(const role of ['customer','owner'])test(`FLOW003 ${role} ${colorScheme} ${width}`,async t=>{
- const f=await browserFixture(t,{viewport:{width,height:1000},colorScheme,...role==='customer'?{identity:customer}:{}}),{page}=f,o=await f.seedOrder();
+for(const colorScheme of ['dark','light'])for(const [width,height] of [[390,844],[768,1024],[1440,900],[1920,1080]])for(const role of ['customer','owner'])test(`FLOW003 ${role} ${colorScheme} ${width}`,async t=>{
+ const f=await browserFixture(t,{viewport:{width,height},colorScheme,...role==='customer'?{identity:customer}:{}}),{page}=f,o=await f.seedOrder();
  const id=randomUUID();await f.env.DB.prepare('INSERT INTO assets VALUES(?,?,?,?,?,?,?)').bind(id,o.id,'gallery','image/png','synthetic',png.length,new Date().toISOString()).run();await f.env.DB.prepare('INSERT INTO order_media(asset_id,order_id,stage,shared,role,name,description) VALUES(?,?,?,?,?,?,?)').bind(id,o.id,'intake',1,'customer','Synthetisches Testbild','Aufnahme bei der Annahme').run();f.files.set(id,{body:png,httpMetadata:{contentType:'image/png'}});
  await page.goto(origin+(role==='customer'?'/kunde':'/#auftrag='+o.id));
  if(role==='owner'){

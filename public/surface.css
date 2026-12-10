@@ -1054,3 +1054,30 @@ html[data-area="operator"] .tabs.order-tabs>button{height:44px;min-height:44px;m
 #amendOfferForm input[type=file]{width:100%;max-width:100%}
 .amendment-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .amendment-actions button{min-width:0;white-space:normal;min-height:44px}
+
+.ki-head,.cloud-search{background:radial-gradient(ellipse at top left,color-mix(in srgb,var(--ai-focus) 14%,transparent),transparent 65%),radial-gradient(ellipse at top right,color-mix(in srgb,var(--ai-violet) 12%,transparent),transparent 65%),var(--surface);border-color:var(--ai-outline)}
+.cloud-search:focus-within{outline:2px solid var(--ai-focus);outline-offset:1px}
+dialog.modal::backdrop{backdrop-filter:blur(18px)}
+.cloud-view-tools{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-block:8px}
+.cloud-view-tools select{width:auto;max-width:65%}
+.cloud-body .cloud-entry{display:flex;align-items:center;gap:10px;text-align:start;min-width:0;width:100%;color:inherit;background:transparent;border:0}
+.cloud-entry .cloud-info{min-width:0;overflow-wrap:anywhere}
+.cloud-thumb{width:48px;height:48px;object-fit:cover;border-radius:8px}
+.cloud-body.cloud-gallery .cloud-list{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.cloud-gallery .cloud-row{position:relative;display:block;min-width:0}
+.cloud-gallery .cloud-entry{display:grid}
+.cloud-gallery .cloud-thumb{width:100%;height:auto;aspect-ratio:4/3}
+.cloud-gallery .cloud-actions{justify-content:flex-end}
+@media(max-width:767px){.cloud-body.cloud-gallery .cloud-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.cloud-entry small{display:block;color:var(--muted)}
+.document-preview-title{background:none;color:var(--fg);text-align:start;border:0;padding:0;overflow-wrap:anywhere}
+:is(.order-tabs,.cloud-tabs,.cc-smart-register,.fz-tabs,.communication-segments){mask-image:none;scrollbar-width:none;max-width:100%;width:100%;overflow-x:auto}
+.cloud-tabs{display:flex;flex-wrap:nowrap}
+.cloud-tabs button{flex:1 0 auto;white-space:nowrap}
+
+.cloud-album h2{display:flex;align-items:center;gap:8px;font-size:1rem}
+.cloud-album h2 img{width:36px;height:36px;object-fit:cover;border-radius:8px}
+.cloud-album h2 small{color:var(--muted);font-variant-numeric:tabular-nums}
+
+.cloud-toolbar .cloud-upload{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;padding:0;border-radius:50%;background:var(--primary-fill);color:var(--primary-text)}

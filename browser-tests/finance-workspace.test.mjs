@@ -52,30 +52,16 @@ for(const width of [390,1440])test(`finance receipt has one full-width primary a
   assert.deepEqual(errors,[]);
 });
 
-test('single receipt check preserves the neighbouring card and offers incoming-invoice intake',async t=>{
-  const {page,errors}=await browserFixture(t,{viewport:{width:390,height:900}});
-  const id='e3daae61-1f54-4f13-981d-1cd9bfa385cb',second='feb2c742-80ac-4003-98b4-191fb76080ab';
-  let checks=0,loads=0;
-  await page.route('**/api/accounting?*',route=>{
-    loads++;
-    return route.fulfill({json:{documents:[id,second].map(id=>({id,folder:'review',filename:'Unterlagen.pdf',mime:'application/pdf',receivedAt:'2026-10-10'}))}});
-  });
+test('Hintergrundprüfung zeigt die Eingangsrechnung ohne manuellen KI-Start',async t=>{
+  const {page,errors}=await browserFixture(t,{viewport:{width:390,height:844}});
+  const id='e3daae61-1f54-4f13-981d-1cd9bfa385cb';
+  await page.route('**/api/accounting?*',route=>route.fulfill({json:{documents:[{id,folder:'review',filename:'Unterlagen.pdf',mime:'application/pdf',receivedAt:'2026-10-10',aiReview:{status:'READY',kind:'invoice',partner:'OpenAI Ireland Limited',documentDate:'2026-12-09',amountMinor:10299,currency:'EUR',incomingInvoice:true}}]}}));
   await page.route('**/api/finance/receipt-status',route=>route.fulfill({json:{active:true,mailboxes:2,lastRun:'2026-12-09T10:00:00Z'}}));
-  await page.route('**/api/finance/receipt-check',async route=>{
-    checks++;
-    assert.deepEqual(route.request().postDataJSON(),{documentId:id});
-    await route.fulfill({json:{review:{status:'READY',kind:'invoice',partner:'OpenAI Ireland Limited',documentDate:'2026-12-09',amountMinor:10299,currency:'EUR',incomingInvoice:true},matches:[]}});
-  });
   await page.goto(origin+'/#finance-receipts');
-  const card=page.locator(`[data-receipt-id="${id}"]`),neighbour=page.locator(`[data-receipt-id="${second}"]`);
-  await neighbour.evaluate(el=>el.dataset.unchanged='true');
-  await card.getByRole('button',{name:'KI prüfen',exact:true}).click();
+  const card=page.locator(`[data-receipt-id="${id}"]`);
   await card.getByRole('button',{name:'Als Eingangsrechnung übernehmen',exact:true}).waitFor();
-  assert.equal(await neighbour.getAttribute('data-unchanged'),'true');
-  assert.equal(loads,1);
-  assert.equal(checks,1);
+  assert.equal(await card.getByRole('button',{name:'KI prüfen',exact:true}).count(),0);
   assert.match(await page.locator('.fz-receipt-status').textContent(),/E-Mail \(2 Postfächer\)/);
-  assert.equal(await page.locator('.fz-receipt-status').evaluate(el=>getComputedStyle(el).whiteSpace),'nowrap');
   assert.deepEqual(errors,[]);
 });
 

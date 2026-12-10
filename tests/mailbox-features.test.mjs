@@ -63,6 +63,8 @@ test('server-side folders, counts, umlaut search, CRM filter, paging and bulk ac
   assert.equal((await (await f.call('/api/mailbox?folder=INBOX&sort=oldest&limit=1')).json()).messages[0].id,ids[0]);
   assert.equal((await f.call('/api/mailbox?folder=INBOX&filter=evil')).status,400);
   assert.equal((await f.call('/api/mailbox/state',{messageIds:ids.slice(0,5),read:true})).status,200);
+  const sorted=(await (await f.call('/api/mailbox?folder=INBOX&sort=unread&limit=50')).json()).messages;
+  assert.ok(sorted.every(message=>!ids.slice(0,5).includes(message.id)));
   assert.equal((await f.call('/api/mailbox/state',{messageIds:ids.slice(0,3),folder:'Archive'})).status,200);
   assert.equal((await f.call('/api/mailbox/state',{messageIds:[ids[5]],folder:'Trash',flagged:true})).status,200);
   view=await (await f.call('/api/mailbox?folder=Archive')).json();assert.equal(view.total,3);assert.equal(view.counts.INBOX.total,52);assert.equal(view.counts.INBOX.unread,50);assert.equal(view.counts.Trash.total,1);assert.equal(view.counts.Flagged.total,0,'flagged mail in trash is not listed as important');assert.equal(view.counts.Unread.total,50);

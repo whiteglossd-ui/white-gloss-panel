@@ -105,7 +105,7 @@ export function listQuery(params){
   const category=params.get('category')||null;need(category===null||MAIL_CATEGORIES.some(item=>item.id===category),'E-Mail-Kategorie ist ungültig.');
   const smart=params.get('smart')||null;need(!smart||MAIL_SMART_TABS.some(tab=>tab.id===smart),'Smart-Tab ist ungültig.');
   const offset=Math.max(0,Math.min(100000,Number.parseInt(params.get('offset')??'0',10)||0)),limit=Math.max(1,Math.min(100,Number.parseInt(params.get('limit')??'50',10)||50));
-  need(VIEWS.has(view)||view.length<=60,'Ordner ist ungültig.');need(['all','unread','flagged','attachments','crm','openRequests'].includes(filter),'Filter ist ungültig.');need(['newest','oldest','sender'].includes(sort),'Sortierung ist ungültig.');
+  need(VIEWS.has(view)||view.length<=60,'Ordner ist ungültig.');need(['all','unread','flagged','attachments','crm','openRequests'].includes(filter),'Filter ist ungültig.');need(['newest','oldest','sender','unread'].includes(sort),'Sortierung ist ungültig.');
   return {view,q,filter,sort,offset,limit,category,smart};
 }
 export async function listMessages(env,synthetic,{view,q,filter,sort,offset,limit,accountId=null,category=null,smart=null,automation=false}){
@@ -121,7 +121,7 @@ export async function listMessages(env,synthetic,{view,q,filter,sort,offset,limi
   if(filter==='flagged')where.push('COALESCE(s.flagged,0)=1');
   if(filter==='attachments')where.push('EXISTS(SELECT 1 FROM mail_attachments a WHERE a.message_id=m.id)');
   if(filter==='crm'){where.push(`${partnerSql} IN (SELECT value FROM json_each(?))`);values.push(JSON.stringify(await crmAddresses(env,synthetic)));}
-  const order=sort==='oldest'?'m.received_at ASC':sort==='sender'?"lower(COALESCE(NULLIF(m.from_name,''),m.from_address)) ASC,m.received_at DESC":'m.received_at DESC';
+  const order=sort==='unread'?"(m.direction='INBOUND' AND s.read_at IS NULL) DESC,m.received_at DESC":sort==='oldest'?'m.received_at ASC':sort==='sender'?"lower(COALESCE(NULLIF(m.from_name,''),m.from_address)) ASC,m.received_at DESC":'m.received_at DESC';
   const from='FROM mail_messages m LEFT JOIN mail_message_state s ON s.message_id=m.id WHERE '+where.join(' AND ');
   const total=Number((await env.DB.prepare('SELECT COUNT(*) n '+from).bind(...values).first())?.n??0);
   const rows=(await env.DB.prepare(`SELECT m.id,m.account_id,m.direction,m.folder,m.from_name,m.from_address,m.to_json,m.cc_json,m.subject,substr(m.text_body,1,600) text_preview,
