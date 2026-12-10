@@ -118,3 +118,17 @@ test('legacy immediate bookings do not describe their separately confirmed appoi
   assert.equal(Buffer.from(pdf.bytes.subarray(0,5)).toString(),'%PDF-');
   assert.doesNotMatch(text,/Gemeinsam vereinbarter Termin|dieser Termin wurden gemeinsam/);assert.ok(!text.includes(berlin(legacy.appointment.start)));
 });
+
+test('Optionen werden serverseitig bepreist und zusammen mit dem unterschriebenen Angebot festgeschrieben',async t=>{
+  const f=await fixture(t,false);
+  await f.env.DB.prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('miraSkills',?)").bind(JSON.stringify({options:[{id:'extra-service',title:'Zusatzservice',amountCents:6500,minutes:30,service:''}]})).run();
+  const shown=await f.ok(f.route,undefined,customer);
+  assert.equal(shown.options[0].minutes,30);
+  const input={signature,snapshotHash:digest(JSON.stringify(shown)),paymentObligation:true,immediateStart:true,withdrawalNotice:true};
+  assert.equal((await f.request(f.route,{...input,optionIds:['unbekannt']},customer)).status,400);
+  await f.ok(f.route,{...input,optionIds:['extra-service'],totalCents:1},customer);
+  const o=await getOrder(f.env,f.id);
+  assert.equal(o.offer.totalCents,shown.offer.totalCents+6500);
+  assert.deepEqual(o.offer,o.acceptance.snapshot.offer);
+  assert.equal(o.offer.additionalMinutes,30);
+});

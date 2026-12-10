@@ -312,3 +312,26 @@ test('Rundum inquiry projection is bounded and exposes own customer wishes witho
  await f.env.DB.prepare("UPDATE orders SET data=json_set(data,'$.recordsRestriction',json(?)),version=version+1 WHERE id=?").bind(JSON.stringify({status:'blocked'}),mine.id).run();
  const restricted=(await f.ok(await f.get('/api/portal/me',f.customer))).orders.find(value=>value.id===mine.id);assert.equal(restricted.restricted,true);assert.ok(!restricted.inquiry);
 });
+
+test('Portal-Link ist einmalig, scannersicher, auf die aktuelle Kundenadresse gebunden und im Auftrag nachvollziehbar',async t=>{
+  const f=await fixture(t),o=await order(f.env),route='/api/portal-admin/link';
+  assert.equal((await f.post(route,f.customer,{orderId:o.id})).status,403);
+  const issue=async()=>new URL((await f.ok(await f.post(route,f.owner,{orderId:o.id}))).url).pathname;
+  const path=await issue();
+  assert.equal((await f.get(path)).headers.get('set-cookie'),null);
+  assert.equal((await f.post(path,null,{}, {origin:'https://external.invalid'})).status,403);
+  const results=await Promise.all([f.post(path,null,{}),f.post(path,null,{})]);
+  assert.deepEqual(results.map(r=>r.status).sort(),[303,410]);
+  const cookie=results.find(r=>r.status===303).headers.get('set-cookie').split(';')[0];
+  assert.deepEqual((await f.ok(await f.get('/api/portal/me',cookie))).orders.map(x=>x.id),[o.id]);
+  assert.ok((await f.env.readPortalAccess(o.id)).opened);
+  const revoked=await issue();await f.env.DB.prepare("UPDATE orders SET data=json_set(data,'$.source.email','new@example.invalid'),version=version+1 WHERE id=?").bind(o.id).run();
+  assert.equal((await f.post(revoked,null,{})).status,410);
+});
+
+test('Privates Feedback erzeugt bei Wiederholung genau eine dringende Aufgabe',async t=>{
+  const f=await fixture(t),o=await order(f.env,{status:'Bezahlt'}),route='/api/portal/o/'+o.id+'/feedback';
+  assert.equal((await f.post(route,f.stranger,{stars:2,note:'Rückruf'})).status,403);
+  for(let i=0;i<2;i++)assert.equal((await f.post(route,f.customer,{stars:2,note:'Bitte Rückruf'})).status,200);
+  assert.deepEqual({...await f.env.DB.prepare('SELECT COUNT(*) AS n,important,body FROM mail_tasks WHERE order_id=?').bind(o.id).first()},{n:1,important:1,body:'Bitte Rückruf'});
+});

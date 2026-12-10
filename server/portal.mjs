@@ -45,6 +45,7 @@ const SIGN_LABEL={offer:'Ergänztes Angebot prüfen und unterschreiben',intake:'
 export async function portalSchema(env){
   await env.DB.batch([
     "CREATE TABLE IF NOT EXISTS portal_requests(id TEXT PRIMARY KEY,order_id TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('extras','termin')),data TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'offen' CHECK(status IN ('offen','übernommen','erledigt','abgelehnt')),created_at TEXT NOT NULL,decided_at TEXT)",
+    'CREATE TABLE IF NOT EXISTS portal_rsvps(order_id TEXT NOT NULL,snapshot TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(order_id,snapshot))',
     'CREATE TABLE IF NOT EXISTS portal_links(hash TEXT PRIMARY KEY,order_id TEXT NOT NULL,email TEXT NOT NULL,expires INTEGER NOT NULL,opened INTEGER)',
     'CREATE INDEX IF NOT EXISTS portal_links_order ON portal_links(order_id,opened)',
     'CREATE TABLE IF NOT EXISTS portal_feedback(order_id TEXT PRIMARY KEY,task_id TEXT UNIQUE NOT NULL,stars INTEGER NOT NULL CHECK(stars BETWEEN 1 AND 3),at TEXT NOT NULL)',
@@ -149,6 +150,7 @@ async function portalOrder(env,o,config,preview){
     confirmed:Boolean(o.appointment.confirmation)||!CONFIRMABLE.includes(o.status),confirmedAt:o.appointment.confirmation?.at??null,confirmedHow:o.appointment.confirmation?.mode??null,
     // Der Kunde unterschreibt genau diesen Stand; der Server prüft den Hash beim Absenden.
     snapshotHash:digest(JSON.stringify(appointmentSnapshot(o))),canConfirm:!openOffer&&!o.appointment.confirmation&&CONFIRMABLE.includes(o.status)}:null;
+  if(a)a.attending=Boolean(await env.DB.prepare('SELECT 1 FROM portal_rsvps WHERE order_id=? AND snapshot=?').bind(o.id,a.snapshotHash).first());
   const done=['Erledigt','Bezahlt'].includes(o.status),rundum=rundumInquiry(o.source);
   return {
     id:o.id,wg:o.wg,status:o.status,statusText:o.status==='Angenommen'&&o.appointment&&!o.appointment.confirmation?'Ihr Termin ist vorgeschlagen. Bitte bestätigen Sie ihn mit Ihrer Unterschrift.':o.status==='Preise prüfen'&&rundum.requestKind?'Ihre Rundum-Service-Anfrage ist eingegangen. Nach Begutachtung und Abstimmung mit unseren Partnerbetrieben erhalten Sie ein individuelles Angebot.':STATUS_TEXT[o.status]??o.status,step:STEP_OF[o.status]??null,steps:STEPS,closed:CLOSED.includes(o.status),restricted:false,canReschedule:Boolean(a)&&RESCHEDULE.includes(o.status),
@@ -263,6 +265,13 @@ export async function handlePortal(env,request,identity,isOwner){
     }catch(error){const bound=await env.DB.prepare('SELECT id FROM assets WHERE id=?').bind(signature.id).first();if(!bound)await env.BUCKET.delete(signature.id);throw error;}
     await portalNotice(env,o.id,(kind==='intake'?'Abholung':'Rückgabe')+' unterschrieben: '+(plan.mode==='contactless'?'Kontaktlos – Einzelheiten ausschließlich im geschützten Auftrag':'Persönliche Übergabe'),now).catch(()=>null);
     return json({ok:true,message:'Vielen Dank! Ihre Übergabeangaben sind unterschrieben gespeichert.'});
+  }
+  if(op==='teilnahme'){
+    const snapshot=digest(JSON.stringify(appointmentSnapshot(o)));
+    need(o.status==='Termin verbindlich'&&o.appointment&&input.snapshotHash===snapshot,'Termin wurde geändert. Bitte neu laden.',409);
+    await env.DB.prepare('INSERT OR IGNORE INTO portal_rsvps SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM orders WHERE id=? AND version=?)').bind(o.id,snapshot,new Date(now).toISOString(),o.id,o.version).run();
+    need(await env.DB.prepare('SELECT 1 FROM portal_rsvps WHERE order_id=? AND snapshot=?').bind(o.id,snapshot).first(),'Termin wurde inzwischen geändert.',409);
+    return json({ok:true,message:'Danke, Ihre Teilnahme ist bestätigt.'});
   }
   if(op==='feedback'){
     need(['Erledigt','Bezahlt'].includes(o.status),'Feedback ist nach Abschluss möglich.',409);

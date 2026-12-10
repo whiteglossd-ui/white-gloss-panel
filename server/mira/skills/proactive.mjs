@@ -10,6 +10,7 @@ import {assistantCredentials,completeAssistant} from '../../assistant.mjs';
 import {suggestConversationReply} from '../../compose-ai.mjs';
 import {permitsMailSort} from '../../mailbox-policy.mjs';
 import {sendMail} from '../../mailbox.mjs';
+import {issuePortalLink} from '../../portal-access.mjs';
 import {getOrder} from '../../../src/worker.mjs';
 
 const day=86400000;
@@ -115,7 +116,11 @@ export async function decideProposal(env,scope,input,now=Date.now()){
       await sendMiraWhatsApp(env,{sourceMessageId:p.source,conversationKey:p.thread,requestId:p.id,body,confirmed:true},false);
     }else{
       if(p.kind==='email')need(await env.DB.prepare('SELECT 1 FROM mail_messages m WHERE id=? AND '+permitsMailSort).bind(p.source).first(),'Postfachfreigabe geändert.',409);
-      await sendMail(env,{requestId:p.id,orderId:p.order_id,replyTo:p.kind==='email'?p.source:null,to:p.recipient,subject:p.title,text:body,confirmed:true},null,{expectedOrderVersion:order?.version??null});
+      let outbound=body;
+      if(['review','reminder'].includes(p.kind)&&body.includes(proposalLink(env,order,p.kind))){
+        const link=await issuePortalLink(env,order);outbound=body.replace(proposalLink(env,order,p.kind),link.url);
+      }
+      await sendMail(env,{requestId:p.id,orderId:p.order_id,replyTo:p.kind==='email'?p.source:null,to:p.recipient,subject:p.title,text:outbound,confirmed:true},null,{expectedOrderVersion:order?.version??null});
     }
     await env.DB.prepare("UPDATE mira_proposals SET state='sent' WHERE id=?").bind(p.id).run();
   }catch(error){await env.DB.prepare("UPDATE mira_proposals SET state='unknown' WHERE id=?").bind(p.id).run();throw error;}
