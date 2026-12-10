@@ -23,6 +23,7 @@ function senderDomain(value){
 
 // Only fixed categories leave the server. Provider errors can contain identifiers.
 function issueCodes(message){
+ /** @type {Array<[RegExp,string]>} */
  const categories=[
   [/invalid_grant|Freigabe abgelaufen oder widerrufen/iu,'google_reconnect'],
   [/OAuth-Webclient abgelehnt/iu,'google_client'],
