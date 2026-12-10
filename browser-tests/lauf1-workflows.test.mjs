@@ -103,7 +103,8 @@ test('settings connect a second Gmail inbox and reuse opted-in classification wi
     const response=await fetch(path,{method:body===undefined?'GET':'POST',headers:body===undefined?{}:{'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
     if(!response.ok)throw Error(await response.text());return response.json();
   },{path,body});}
-  await p.getByText('Eigenen Google-Webclient einrichten',{exact:true}).click();
+  assert.equal(await p.getByLabel('Kalender-Weiterleitungs-URI',{exact:true}).inputValue(),origin+'/auth/calendar/callback');
+  await p.getByText('Google-Webclient für Gmail und Kalender einrichten',{exact:true}).click();
   await p.getByLabel('Client-ID',{exact:true}).fill('123-browser.apps.googleusercontent.com');
   await p.getByLabel('Client-Secret',{exact:true}).fill('synthetic-browser-secret');
   await Promise.all([p.waitForResponse(r=>r.url().endsWith('/api/mailbox/oauth-client')&&r.status()===200),

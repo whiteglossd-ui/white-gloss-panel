@@ -41,7 +41,7 @@ for(const viewport of viewports)test(`customer signs a proposed appointment and 
   const accepted=await getOrder(f.env,order.id);assert.equal(accepted.status,'Termin verbindlich');assert.equal(accepted.appointment.confirmation.mode,'online');assert.ok(accepted.appointment.confirmation.signature);
   await cachedCompletion(f,accepted);await page.reload();await page.locator('[data-portal-tab="dokumente"]').click();await page.locator('.portal-invoice').waitFor();assert.match(await page.locator('.portal-invoice').textContent(),/456,25/);assert.match(await page.locator('.portal-invoice').textContent(),/Offen/);
   assert.equal(await page.getByRole('link',{name:'Online bezahlen'}).getAttribute('href'),'https://pay.qonto.com/invoices/synthetic');
-  const links=await page.locator('.portal-docs a,.portal-invoice a[download]').evaluateAll(elements=>elements.map(element=>({url:element.getAttribute('href'),download:element.hasAttribute('download')})));assert.equal(links.length,3);
+  const links=await page.locator('.portal-docs a,.portal-invoice a[download]').evaluateAll(elements=>elements.map(element=>({url:element.getAttribute('href'),download:element.hasAttribute('download')})));assert.equal(links.length,4);assert.ok(links.some(link=>link.url.endsWith('/pdf/offer')));
   for(const link of links){assert.ok(link.download);const response=await page.evaluate(async url=>{const r=await fetch(url),bytes=new Uint8Array(await r.arrayBuffer());return {status:r.status,type:r.headers.get('content-type'),prefix:new TextDecoder().decode(bytes.slice(0,5))};},link.url);assert.deepEqual(response,{status:200,type:'application/pdf',prefix:'%PDF-'});}
   await noOverflow(page);assert.deepEqual(f.errors,[]);
 });
