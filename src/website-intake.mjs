@@ -1,5 +1,9 @@
 import {normalizeSource,text} from './domain.mjs';
 
+export function isWebsiteArtifact(row){
+  const paths=typeof row==='string'?[row]:[row?.filename,row?.fileName,row?.sourceFile,row?.path];
+  return paths.some(value=>typeof value==='string'&&(/backup|triggerdb/i.test(value)||!row?.id&&!row?.booking_id));
+}
 // The inbox keeps only the established business fields, never the raw Hub payload.
 export function inspectWebsiteSource(row){
   const id=text(row&&typeof row==='object'?(row.id??row.booking_id):'',150);

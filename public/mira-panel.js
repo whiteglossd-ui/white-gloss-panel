@@ -231,7 +231,11 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
 </form>
 ${miraAttachmentsMarkup(activeOrder)}
 <details class="ki-action-log" data-mira-log><summary>Mira-Aktionslog</summary><div data-mira-actions></div></details>`;
-    doc.body.append(dialog);
+    const dock=win.matchMedia?.('(min-width:1024px)').matches;
+    const parent=dock?doc.querySelector('dialog:modal'):null;
+    (parent??doc.body).append(dialog);
+    if(parent){parent.addEventListener('close',()=>{if(dialog===opened)close();},{once:true});}
+    dialog.addEventListener('keydown',event=>{if(dock&&event.key==='Escape'){event.preventDefault();event.stopPropagation();close();}});
     registerForms(dialog);
     status=dialog.querySelector('[data-ki-status]');
     const opened=dialog;
@@ -275,7 +279,7 @@ ${miraAttachmentsMarkup(activeOrder)}
     }
     dialog.querySelector('[data-ki-talk]').addEventListener('click',startConversation);
     dialog.querySelector('[data-ki-mic]').addEventListener('click',()=>{if(live)endConversation();if(playing)cancelSpeech();else player.prime();void toggleRecording();});
-    if(win.matchMedia?.('(min-width:1024px)').matches&&!doc.querySelector('dialog:modal'))dialog.show();
+    if(dock)dialog.show();
     else dialog.showModal();
     const startFocus=win.matchMedia?.('(pointer: coarse)').matches?'#ki-title':'[data-ki-input]';
     dialog.querySelector(startFocus).focus();

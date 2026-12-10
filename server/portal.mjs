@@ -124,6 +124,7 @@ async function portalOrder(env,o,config,preview){
   for(const kind of ['intake','return'])if(o[kind])documents.push({kind,label:DOCUMENT_LABEL[kind],at:o[kind].signedAt??o[kind].at??o[kind].savedAt??null,signed:Boolean(o[kind].customerSignature),url:pdf(kind)});
   const todo=[],openOffer=o.status==='Angebot offen'&&!o.acceptance&&await validLink(env,'offer_tokens',o.offerToken,o.id),handover={intake:handoverView(o,'intake'),return:handoverView(o,'return')};
   {
+    if(openOffer||o.acceptance&&o.offer)documents.push({kind:'offer',label:'Angebot',at:o.offer.createdAt??null,signed:null,url:pdf('offer')});
     if(openOffer)todo.push({kind:'offer-open',label:o.appointment?'Angebot & Termin prüfen und unterschreiben':'Angebot prüfen und annehmen',url:'/angebot/'+o.offerToken});
     else if(o.status==='Angebot offen'&&!o.acceptance)todo.push({kind:'offer-expired',label:'Ihr Angebotslink ist abgelaufen. Bitte schreiben Sie uns – wir senden Ihnen einen neuen.',url:null});
     if(!openOffer&&o.appointment&&!o.appointment.confirmation&&CONFIRMABLE.includes(o.status))todo.push({kind:'confirm-appointment',label:'Termin bestätigen und unterschreiben',anchor:'termin-'+o.id});
@@ -186,6 +187,10 @@ export async function handlePortal(env,request,identity,isOwner){
   if(request.method==='GET'){
     assertRecordOperation(o,'customer-document');
     if(op==='chat-summary')return json(await orderChatSummary(env,o,'customer'));
+    if(op==='pdf/offer'){
+      need(o.offer&&(o.acceptance||o.status==='Angebot offen'&&await validLink(env,'offer_tokens',o.offerToken,o.id)),'Angebot nicht freigegeben.',404);
+      const {offerDownload}=await import('./acceptance-document.mjs');return offerDownload(o,await customerBrand(env));
+    }
     if(/^pdf\/(acceptance|intake|return)$/.test(op)){
       const kind=op.slice(4);need(kind==='acceptance'?o.acceptance:o[kind],'Dieses Dokument liegt noch nicht vor.',404);
       const r=await protocolDownload(env,o.id,kind);return new Response(r.body,{headers:{...Object.fromEntries(r.headers),...headers}});

@@ -187,8 +187,8 @@ test('public booking reserves the requested slot atomically, queues portal acces
   const catalog=await (await call('/api/book/catalog',undefined,'')).json();
   assert.ok(catalog.services.some(s=>s.id===service));assert.ok(!JSON.stringify(catalog).includes('internalPriceCents'));
   const slots=()=>call('/api/book/slots?service='+service+'&day='+day,undefined,'').then(r=>r.json()).then(r=>r.slots);
-  const [start]=await slots(),input={service,day,start,name:'Test Person',email:'booking@example.invalid',object:'Testobjekt',privacy:true,addons:[],photos:[]};
-  const results=await Promise.all([call('/api/book',input,''),call('/api/book',input,'')]);
+  const [start]=await slots(),input={requestId:crypto.randomUUID(),service,day,start,name:'Test Person',email:'booking@example.invalid',object:'Testobjekt',privacy:true,addons:[],photos:[]};
+  const results=await Promise.all([call('/api/book',input,''),call('/api/book',{...input,requestId:crypto.randomUUID()},'')]);
   assert.deepEqual(results.map(r=>r.status).sort(),[201,409]);assert.ok(!(await slots()).includes(start));
   assert.equal(db.prepare('SELECT count(*) n FROM customer_orders').get().n,1);
   assert.equal(db.prepare('SELECT count(*) n FROM website_receipts').get().n,1);

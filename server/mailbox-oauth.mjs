@@ -25,10 +25,6 @@ export function mailboxOAuthSchema(env){
   gmailHistorySchema(env);
   mailboxPolicySchema(env);
 }
-async function configuredMailboxClient(env){
-  const row=env.DB.sql.prepare("SELECT value FROM settings WHERE key='mailboxGoogleClient'").get();
-  return row?JSON.parse(await unprotect(env,JSON.parse(row.value))):null;
-}
 async function exchange(env,params,pinned){
   const client=pinned??await googleWebClient(env,{legacy:true});
   const r=await fetch('https://oauth2.googleapis.com/token',{method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),body:new URLSearchParams({...params,client_id:client.id,client_secret:client.secret})});
@@ -75,9 +71,9 @@ export async function mailboxOAuth(env,request,isOwner){
       const current=db.prepare('SELECT email,password FROM mailbox_accounts WHERE id=?').get(input.reconnectAccountId);
       need(usesMailboxOAuth(current),'Google-Postfach nicht gefunden.',404);reconnect=current.email;
     }
-    const pinned=await configuredMailboxClient(env),client=pinned??await googleWebClient(env),state=randomBytes(32).toString('hex'),verifier=randomBytes(48).toString('base64url');
+    const client=await googleWebClient(env),state=randomBytes(32).toString('hex'),verifier=randomBytes(48).toString('base64url');
     db.prepare('DELETE FROM mailbox_oauth_states WHERE expires<=?').run(Date.now());
-    db.prepare('INSERT INTO mailbox_oauth_states VALUES(?,?,?,?)').run(digest(state),session,await protect(env,JSON.stringify({verifier,email,reconnect,client:pinned,gmailHistory:!email&&!reconnect&&input.gmailHistory===true})),Date.now()+600000);
+    db.prepare('INSERT INTO mailbox_oauth_states VALUES(?,?,?,?)').run(digest(state),session,await protect(env,JSON.stringify({verifier,email,reconnect,client,gmailHistory:!email&&!reconnect&&input.gmailHistory===true})),Date.now()+600000);
     const destination=new URL('https://accounts.google.com/o/oauth2/v2/auth');
     destination.search=new URLSearchParams({client_id:client.id,response_type:'code',redirect_uri:redirectUri,scope,access_type:'offline',prompt:'select_account consent',state,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256'}).toString();
     return authResponse({authorizationUrl:destination.href});

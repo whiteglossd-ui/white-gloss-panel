@@ -97,7 +97,7 @@ test('website preflight accepts optional vehicle details and rejects incomplete 
  const valid={id:1,customer_name:'Gültig',phone:'071120000',vehicle:'VW Golf',package_id:'P',total_cents:1000,pickup_cents:0};
  const optionalVehicle={id:2,customer_name:'Fahrzeug offen',email:'kunde@example.invalid',package_id:'P',total_cents:1000,pickup_cents:0};
  const invalid={id:3,customer_name:'Unvollständig',email:'kunde@example.invalid',vehicle:'VW Golf',total_cents:1000,pickup_cents:0};
- const prior=globalThis.fetch;globalThis.fetch=async()=>Response.json({inquiries:[valid,optionalVehicle,invalid,valid]});
+ const prior=globalThis.fetch;globalThis.fetch=async()=>Response.json({inquiries:[valid,optionalVehicle,invalid,valid,{...valid,id:47,filename:"Teilbackup.csv"},{...valid,id:48,filename:"TriggerDB.json"}]});
  try{
   const preflight=await req(e,'system/inbox/check',{});assert.equal(preflight.status,200);const preview=await preflight.json();assert.equal(preview.checked,4);assert.equal(preview.rejected,1);assert.equal(preview.created,0);assert.equal(e.DB.sql.prepare('SELECT count(*) n FROM orders').get().n,0);
   let state=await(await req(e,'state')).json();assert.equal(state.websiteInbox.length,3);assert.equal(state.websiteInbox.find(row=>row.website_id==='2').validation,'ready');assert.equal(state.websiteInbox.find(row=>row.website_id==='3').validation,'rejected');assert.match(state.websiteInbox.find(row=>row.website_id==='3').errors.join(' '),/Leistung \/ Paket fehlt/);assert.ok(!Object.hasOwn(state.websiteInbox[0].source,'raw'));assert.equal(state.importRuns[0].mode,'preflight');

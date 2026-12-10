@@ -13,7 +13,7 @@ const W=595.28,H=841.89,L=42,R=554,TEXT=510,BOTTOM=104;
 let logoBytes;
 // Offizielles Logo (transparent, Schriftzug silber/weiß) für den dunklen Kopf.
 export async function embedLogo(doc){logoBytes??=await readFile(new URL('../dist/pdf/logo.png',import.meta.url));return doc.embedPng(logoBytes);}
-export function pdfLayout({doc,font,rgb,ops,documentName,reference,company,synthetic,testNotice,logo=null,slogan=!logo}){
+export function pdfLayout({doc,font,rgb,ops,documentName,reference,company,synthetic,testNotice,logo=null,slogan=!logo,wordmark=null}){
   const ink=rgb(0.039,0.039,0.039),text=rgb(0.1,0.11,0.13),muted=rgb(0.37,0.4,0.44),silver=rgb(0.725,0.757,0.796),rule=rgb(0.85,0.87,0.89),soft=rgb(0.955,0.96,0.965),white=rgb(1,1,1),red=rgb(0.65,0.08,0.08);
   const firm={...COMPANY,...(company??{})};
   /** @type {any} */ let page;let y=0;
@@ -27,6 +27,7 @@ export function pdfLayout({doc,font,rgb,ops,documentName,reference,company,synth
     page.drawRectangle({x:0,y:H-band-1.6,width:W,height:1.6,color:silver});
     if(first){
       if(logo){const h=band-26,w=logo.width*h/logo.height;page.drawImage(logo,{x:L,y:H-band+13,width:w,height:h});if(slogan)page.drawText(BRAND.slogan,{x:L,y:H-band+8,font,size:7.5,color:silver});}
+      else if(wordmark){page.drawText(wordmark,{x:L,y:H-57,size:Math.min(18,290/Math.max(1,width(wordmark,1))),font,color:white});}
       else{
         tracked(BRAND.wordmark,{x:L,y:H-50,size:22,color:white,spacing:3.2});
         tracked(BRAND.sub,{x:L+1,y:H-67,size:8.5,color:silver,spacing:5.2});
@@ -40,7 +41,7 @@ export function pdfLayout({doc,font,rgb,ops,documentName,reference,company,synth
       const site=(firm.website??'').replace(/^https?:\/\//,'');if(site)right(site,mid-27,8.5,silver);
       y=H-band-40;
     }else{
-      tracked(BRAND.wordmark,{x:L,y:H-33,size:13,color:white,spacing:2.4});
+      tracked(wordmark||BRAND.wordmark,{x:L,y:H-33,size:13,color:white,spacing:2.4});
       right(documentName+' · '+reference,H-32,8.5,silver);
       y=H-band-34;
     }

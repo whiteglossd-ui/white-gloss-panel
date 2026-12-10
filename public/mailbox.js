@@ -589,7 +589,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
         <p class="hint">Privatmodus hat Vorrang. Manuelles Lesen und Senden bleiben möglich.</p>
         <button type="submit" class="smallbtn" ${synthetic?'disabled':''}>Postfachfreigaben speichern</button></form>`:''}
       ${account?.lastSyncError?`<p class="notice">Letzter Abruffehler: ${esc(account.lastSyncError)}</p>`:''}
-      <h3>Versandprotokoll</h3>${data?.deliveries?.length?`<div class="tablewrap"><table><thead><tr><th>Zeitpunkt</th><th>Status</th><th>Angenommen</th><th>Hinweis</th></tr></thead><tbody>${data.deliveries.slice(0,20).map(item=>`<tr><td>${esc(full(item.createdAt))}</td><td>${esc(({SENT:'Gesendet',FAILED:'Fehlgeschlagen',PARTIAL:'Teilweise gesendet',PENDING:'Ausstehend',UNKNOWN:'Versandstatus unklar'})[item.status]??'In Bearbeitung')}</td><td>${item.acceptedCount}</td><td>${esc(item.error||'SMTP-Antwort gespeichert')}</td></tr>`).join('')}</tbody></table></div>`:'<p class="hint">Noch keine Versandvorgänge.</p>'}
+      <h3>Versandprotokoll</h3>${data?.deliveries?.length?`<div class="tablewrap"><table><thead><tr><th>Zeitpunkt</th><th>Status</th><th>Angenommen</th><th>Versuche</th><th>Hinweis</th></tr></thead><tbody>${data.deliveries.slice(0,20).map(item=>`<tr><td>${esc(full(item.createdAt))}</td><td>${esc(({SENT:'Gesendet',FAILED:'Fehlgeschlagen',PARTIAL:'Teilweise gesendet',PENDING:'Ausstehend',UNKNOWN:'Versandstatus unklar'})[item.status]??'In Bearbeitung')}</td><td>${item.acceptedCount}</td><td>1</td><td>${esc(item.error||'SMTP-Antwort gespeichert')}</td></tr>`).join('')}</tbody></table></div>`:'<p class="hint">Noch keine Versandvorgänge.</p>'}
     </section></div>`;markSaved(element);element.querySelector('input')?.focus();
   }
 

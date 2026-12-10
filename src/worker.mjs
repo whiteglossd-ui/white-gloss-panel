@@ -7,7 +7,7 @@ import {resolveOrderLink,linkStatement,searchCustomers,saveCustomer,saveVehicle,
 import {calendarExport} from './calendar.mjs';
 import {recordOperationIssue,assertRecordOperation,assertCurrentRecordOperation} from './record-compat.mjs';
 import {sealMigration} from './migration.mjs';
-import {inspectWebsiteSource,websiteInboxSnapshot,isMailJob} from './website-intake.mjs';
+import {inspectWebsiteSource,isWebsiteArtifact,websiteInboxSnapshot,isMailJob} from './website-intake.mjs';
 import {readWebsiteCatalog,mutateWebsiteCatalog,applyCatalogPrices} from './website-catalog.mjs';
 export {readServicePrices,storeDataSignature,init,settings,setting,configuration,protect,unprotect,getOrder,createOrder,saveOrder,background,claimJob,importWebsite,websitePhotos,checkProvider,documentLinkUpdate,documentVisible,orderDetail};
 const ready=new WeakMap();
@@ -101,7 +101,7 @@ async function importWebsite(env,{preflight=false,recentOnly=false}={}){
     need(Number.isSafeInteger(data.nextAfterId)&&data.nextAfterId>afterId&&page.length>0,'Website-Seitenfortsetzung ist ungültig.',502);afterId=data.nextAfterId;
   }
   if(incremental&&!list.length)return {created:0,updated:0,skipped:0,rejected:0};
-  const checkedAt=new Date().toISOString(),entries=list.filter(row=>![row?.filename,row?.fileName,row?.sourceFile,row?.path,typeof row==='string'?row:''].some(value=>typeof value==='string'&&/backup|triggerdb/i.test(value))).map((row,index)=>({...inspectWebsiteSource(row),inboxId:/^[1-9]\d*$/.test(text(row?.id??row?.booking_id,150))?text(row?.id??row?.booking_id,150):'unbekannt-'+index}));
+  const checkedAt=new Date().toISOString(),entries=list.filter(row=>!isWebsiteArtifact(row)).map((row,index)=>({...inspectWebsiteSource(row),inboxId:/^[1-9]\d*$/.test(text(row?.id??row?.booking_id,150))?text(row?.id??row?.booking_id,150):'unbekannt-'+index}));
   await env.DB.batch(entries.map(entry=>env.DB.prepare("INSERT INTO website_inbox(website_id,source,validation,errors,first_seen_at,last_checked_at,order_id) VALUES(?,?,?,?,?,?,NULL) ON CONFLICT(website_id) DO UPDATE SET source=excluded.source,validation=excluded.validation,errors=excluded.errors,last_checked_at=excluded.last_checked_at").bind(entry.inboxId,JSON.stringify(websiteInboxSnapshot(entry.source)),entry.valid?'ready':'rejected',JSON.stringify(entry.errors),checkedAt,checkedAt)));
   const baselineInitialized=preflight?false:await establishWebsiteBaseline(env,entries.filter(entry=>entry.source&&/^[1-9]\d*$/.test(entry.id)&&Number.isSafeInteger(Number(entry.id))).map(entry=>entry.source));
   const baseline=preflight?null:(await settings(env)).websiteBaseline;

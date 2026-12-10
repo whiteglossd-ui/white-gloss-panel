@@ -148,6 +148,7 @@ function settingsContent(input){
     street:plain(input.street,160,'Straße'),
     postalCode:plain(input.postalCode,12,'Postleitzahl'),
     city:plain(input.city,80,'Ort'),
+    ...(input.serviceLocation?{serviceLocation:plain(input.serviceLocation,100,'Leistungsstandort')}:{}),
     country:plain(input.country,80,'Land'),
     website:media(input.website,'Website'),
     hoursLabel:plain(input.hoursLabel,160,'Öffnungszeiten'),

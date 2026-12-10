@@ -74,7 +74,9 @@ for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
     await f.env.DB.prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('numberAudit','true')").run();
     await page.goto(origin+'/book');await page.locator('#service').selectOption('svc:basis');
     await page.getByText('Weiter',{exact:true}).click();
-    await page.locator('#object').fill('Prüfobjekt');await page.locator('#photos').setInputFiles({name:'objekt.png',mimeType:'image/png',buffer:png});
+    await page.locator('#object').fill('Prüfobjekt');
+    const photo=await page.evaluate(()=>{const canvas=document.createElement('canvas');canvas.width=canvas.height=64;return canvas.toDataURL('image/png').split(',')[1];});
+    await page.locator('#photos').setInputFiles({name:'objekt.png',mimeType:'image/png',buffer:Buffer.from(photo,'base64')});
     await page.getByText('1 / 3 Fotos').waitFor();
     await page.getByText('Weiter',{exact:true}).click();await page.locator('#day').fill(new Date(Date.now()+4*86400000).toISOString().slice(0,10));
     await page.waitForFunction(()=>document.querySelector('#slot').options.length>0);
