@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {browserFixture,origin,customer} from './harness.mjs';
 import {createCustomerSetupLink} from '../server/customer-auth.mjs';
+import {protect,setting} from '../src/worker.mjs';
 import {digest} from '../server/auth.mjs';
 
 for(const browserName of ['chromium','firefox','webkit'])for(const width of [390,1440])test(`AUTH002 receipt setup ${browserName} ${width}`,async t=>{
@@ -48,6 +49,22 @@ for(const browserName of ['chromium','firefox','webkit'])for(const width of [390
  await page.reload();await page.locator('.portal-hello').waitFor();await capture('portal');
  await page.goto(url).catch(()=>{throw Error('Synthetische Einrichtungsseite konnte nicht geöffnet werden.');});await page.getByRole('status').filter({hasText:'bereits eingerichtet'}).waitFor();assert.equal(await page.getByLabel('E-Mail-Adresse',{exact:true}).inputValue(),customer);await capture('used-link');
  assert.equal((await env.DB.prepare('SELECT count(*) AS n FROM auth_sessions').first()).n,1,'reusing the consumed link creates no additional session');
+ if(browserName==='chromium'){
+  for(const [key,value] of Object.entries({sender:'test@example.invalid',emailVerified:true,sendApproved:true,resendKey:await protect(env,'synthetic-only')}))await setting(env,key,value);
+  let onMail;const mailReceived=new Promise(resolve=>{onMail=resolve;});
+  t.mock.method(globalThis,'fetch',async(address,options)=>{assert.equal(address,'https://api.resend.com/emails');onMail(JSON.parse(options.body));return Response.json({id:'synthetic-reset'});});
+  await page.getByRole('button',{name:'Passwort vergessen?',exact:true}).click();
+  await page.getByRole('button',{name:'Neuen Zugangslink anfordern'}).click();
+  const mail=await mailReceived;assert.deepEqual(mail.to,[customer]);
+  await page.goto(mail.text.match(/https:\/\/[^\s]+/)[0]);
+  await page.getByRole('button',{name:'Passwort einrichten',exact:true}).click();
+  await page.getByRole('button',{name:'Eigenes Passwort wählen'}).click();
+  const next=password+' neu';await page.getByLabel('Neues Passwort',{exact:true}).fill(next);await page.getByLabel('Passwort wiederholen').fill(next);
+  await page.getByRole('button',{name:'Passwort speichern und weiter'}).click();await page.locator('.portal-hello').waitFor();
+  await page.getByRole('button',{name:'Abmelden',exact:true}).click();await page.waitForURL(origin+'/auth/customer');
+  await page.getByLabel('E-Mail-Adresse',{exact:true}).fill(' '+customer.toUpperCase()+' ');await page.getByLabel('Passwort',{exact:true}).fill(next);
+  await page.getByRole('button',{name:'Anmelden',exact:true}).click();await page.locator('.portal-hello').waitFor();await page.reload();await page.locator('.portal-hello').waitFor();await capture('reset-login');
+ }
  assert.deepEqual(f.errors,[]);
 });
 
@@ -61,4 +78,13 @@ test('AUTH003 expired receipt link at 320px offers safe self-service recovery',a
  assert.equal((await env.DB.prepare('SELECT count(*) n FROM auth_customer_codes').first()).n,0,'opening recovery does not send an email');
  await f.screenshot('AUTH003-320-renewal');await page.getByLabel('E-Mail-Adresse',{exact:true}).fill(customer);await page.getByRole('button',{name:'Zugangsdaten anfordern',exact:true}).click();await page.getByRole('heading',{name:'Bitte E-Mail prüfen',exact:true}).waitFor();
  assert.equal((await env.DB.prepare('SELECT purpose,state FROM auth_customer_codes').first()).purpose,'new-link');assert.equal((await env.DB.prepare('SELECT purpose,state FROM auth_customer_codes').first()).state,'queued');assert.deepEqual(f.errors,[]);
+});
+
+test('Betreibervorschau erhält die angemeldete Betreibersitzung',async t=>{
+ const f=await browserFixture(t,{httpsTransport:true}),order=await f.seedOrder();
+ const session=async()=>(await f.context.cookies(f.origin)).find(c=>c.name==='__Host-wg-session')?.value;
+ const before=await session();assert.ok(before);
+ await f.page.goto(f.origin+'/kunde?vorschau='+order.id);await f.page.locator('.portal-preview').waitFor();
+ assert.ok(await session()===before);
+ const check=await f.page.request.get(f.origin+'/api/portal/me?vorschau='+order.id);assert.equal(check.status(),200);assert.equal((await check.json()).preview,true);
 });
