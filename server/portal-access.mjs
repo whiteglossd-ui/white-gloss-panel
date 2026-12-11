@@ -16,6 +16,7 @@ export async function issuePortalLink(env,order){
 export async function openPortalLink(env,request){
   const token=new URL(request.url).pathname.slice('/portal/'.length);
   need(/^[a-f0-9]{64}$/.test(token),'Ungültiger Portal-Link.',404);
+  if(request.method==='HEAD')return new Response(null,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
   if(request.method==='GET'){
     // Mail scanners may prefetch this page. Only the customer's explicit POST consumes the link.
     return new Response('<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kundenzugang</title><link rel="stylesheet" href="/kunde.css"><main class="portal-card"><h1>Ihr persönlicher Zugang</h1><form method="post"><button class="primary">Kundenportal öffnen</button></form></main></html>',{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
@@ -35,5 +36,5 @@ export async function openPortalLink(env,request){
     env.DB.prepare('INSERT INTO auth_customer_sessions SELECT ?,revision FROM auth_customer_credentials WHERE email=? AND EXISTS(SELECT 1 FROM auth_sessions WHERE hash=?)').bind(session,link.email,session)
   ]);
   need(created.meta.changes===1,'Portal-Link nicht mehr gültig.',410);
-  return sessionCookie(new Response(null,{status:303,headers:{Location:new URL(request.url).searchParams.get('ziel')==='folgetermin'?'/book?folgeauftrag='+order.id:'/kunde#'+order.id,'Cache-Control':'no-store'}}),raw);
+  return sessionCookie(new Response(null,{status:303,headers:{Location:new URL(request.url).searchParams.get('ziel')==='folgetermin'?'/book?folgeauftrag='+order.id:'/kunde#'+order.id,'Cache-Control':'no-store'}}),raw,false,request);
 }

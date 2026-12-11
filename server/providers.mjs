@@ -66,9 +66,12 @@ async function sendPortalInvite(env,order){
   let attempted=false;
   try{
     assertCurrentRecordOperation(env,order,'send',order.version);
-    const {issuePortalLink}=await import('./portal-access.mjs');
-    const access=await issuePortalLink(env,order),brand=await customerBrand(env);
-    const result=await providerJSON('https://api.resend.com/emails',{method:'POST',beforeSend:()=>{assertCurrentRecordOperation(env,order,'send',order.version);attempted=true;},headers:{Authorization:'Bearer '+config.resendKey,'Content-Type':'application/json','Idempotency-Key':'wg-'+order.id+'-'+kind},body:JSON.stringify({from:config.sender,to:[email],subject:'Ihr Kundenportal · '+brand.name,text:'Hallo '+order.source.name+',\n\nin Ihrem Kundenbereich finden Sie die Unterlagen, Termine und Nachrichten zu Ihrem Auftrag '+order.wg+'.\n\nHier geht es zu Ihrem persönlichen Zugang:\n'+access.url+'\n\n'+'Der persönliche Link ist einen Tag gültig und kann einmal geöffnet werden.\n\nViele Grüße\n'+brand.name})});
+    const {createCustomerSetupLink}=await import('./customer-auth.mjs');
+    const target='/kunde#'+order.id, brand=await customerBrand(env);
+    const setup=await createCustomerSetupLink(env,email,'portal-invite-'+job,Date.now(),target);
+    const access=customerAccountAccess(env,target);
+    if(setup){access.url=setup;access.hint='Dieser Link ist 24 Stunden gültig. Legen Sie Ihr Passwort fest, um Ihren Auftrag zu öffnen.';}
+    const result=await providerJSON('https://api.resend.com/emails',{method:'POST',beforeSend:()=>{assertCurrentRecordOperation(env,order,'send',order.version);attempted=true;},headers:{Authorization:'Bearer '+config.resendKey,'Content-Type':'application/json','Idempotency-Key':'wg-'+order.id+'-'+kind},body:JSON.stringify({from:config.sender,to:[email],subject:'Ihr Kundenportal · '+brand.name,text:'Hallo '+order.source.name+',\n\nin Ihrem Kundenbereich finden Sie die Unterlagen, Termine und Nachrichten zu Ihrem Auftrag '+order.wg+'.\n\nHier geht es zu Ihrem persönlichen Zugang:\n'+access.url+'\n\n'+access.hint+'\n\nViele Grüße\n'+brand.name})});
     need(typeof result.id==='string','Versand nicht eindeutig bestätigt.',502);await finishJob(env,job,'sent',result.id);return {...await orderDetail(env,order.id),message:'Einladung vom Versanddienst angenommen. Die Zustellung ist noch nicht bestätigt.'};
   }catch(error){if([401,403].includes(error.providerStatus)){const warning=error.message+' Der persönliche Portal-Link bleibt im Panel verfügbar. Bitte Absenderdomain und Versandrechte prüfen.';await finishJob(env,job,'failed',null,warning);return {...await orderDetail(env,order.id),deliveryWarning:warning};}await finishJob(env,job,attempted?'unknown':'failed',null,attempted?'Versandergebnis ungeklärt; kein Neuversuch.':'Vor dem Versand angehalten.');throw error;}
 }

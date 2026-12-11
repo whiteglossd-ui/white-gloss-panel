@@ -7,7 +7,7 @@ self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE+'-inst
 self.addEventListener('activate',event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim()));});
 self.addEventListener('fetch',event=>{
   const url=new URL(event.request.url);
-  if(event.request.method!=='GET'||url.origin!==self.location.origin||url.pathname.startsWith('/api/')||url.pathname.startsWith('/auth/'))return;
+  if(event.request.method!=='GET'||url.origin!==self.location.origin||url.pathname.startsWith('/kunde')||url.pathname.startsWith('/portal/')||url.pathname.startsWith('/api/')||url.pathname.startsWith('/auth/'))return;
   const shell=url.pathname==='/vor-ort'||SHELL.includes(url.pathname);if(!shell)return;
   event.respondWith(fetch(event.request).then(response=>{if(response.ok&&!response.redirected&&response.type==='basic'){const copy=response.clone();caches.open(CACHE).then(cache=>cache.put(url.pathname,copy));}return response;}).catch(async()=>(await caches.match(url.pathname))??new Response('<!doctype html><html lang="de" data-area="field"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline</title><link rel="stylesheet" href="/tokens.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/brand.css"><link rel="stylesheet" href="/surface.css"></head><body><main class="appoff card"><p>Keine Verbindung. Bitte später erneut öffnen.</p></main></body></html>',{headers:{'Content-Type':'text/html; charset=utf-8'}})));
 });

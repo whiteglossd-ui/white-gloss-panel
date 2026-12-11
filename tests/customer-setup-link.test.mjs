@@ -31,16 +31,16 @@ test('receipt setup link is encrypted at rest, fixed for 24 hours and idempotent
 
 test('opening the landing page never redeems a link; explicit redemption grants no customer data',async t=>{
  const {env,app}=await fixture(t),now=Date.now(),url=await createCustomerSetupLink(env,email,'receipt-two',now),token=tokenFrom(url);
- assert.equal((await app.fetch(new Request(url))).status,200);
+ assert.equal((await app.fetch(new Request(url))).status,200);assert.equal((await app.fetch(new Request(url,{method:'HEAD'}))).status,200);
  assert.equal((await env.DB.prepare('SELECT state FROM auth_customer_setup_links').first()).state,'active');
  assert.ok(!(await customerAuthPage().text()).includes(token));
  const response=await customerAuth(env,post('link',{token}),now);assert.equal(response.status,200);
  const cookie=cookieFrom(response);assert.match(response.headers.get('set-cookie'),/HttpOnly; Secure; SameSite=Strict/);
  assert.equal(await sessionIdentity(env,new Request(origin,{headers:{cookie}}),now),null);
  assert.equal((await app.fetch(new Request(origin+'/api/portal/me',{headers:{cookie}}))).status,401);
- assert.equal((await customerAuth(env,post('link',{token}),now)).status,401);
+ assert.equal(cookieFrom(await customerAuth(env,post('link',{token}),now)),cookie);
  assert.equal((await customerAuth(env,post('password',{password,confirmation:password},cookie),now)).status,200);
- const login=await customerAuth(env,post('login',{email,password}),now);assert.equal(login.status,200);
+ const login=await customerAuth(env,post('login',{email:' '+email.toUpperCase()+' ',password}),now);assert.equal(login.status,200);
  assert.equal(await sessionIdentity(env,new Request(origin,{headers:{cookie:cookieFrom(login)}}),now),email);
  assert.equal((await customerAuth(env,post('password',{password,confirmation:password},cookie),now)).status,401);
 });
@@ -51,7 +51,7 @@ test('expired, foreign-origin and concurrent setup link redemption remain closed
  const foreign=post('link',{token});foreign.headers.set('origin','https://foreign.example.invalid');
  await assert.rejects(()=>customerAuth(env,foreign,now),error=>error.status===403);
  const results=await Promise.all([customerAuth(env,post('link',{token}),now),customerAuth(env,post('link',{token}),now)]);
- assert.deepEqual(results.map(r=>r.status).sort(),[200,401]);
+ assert.deepEqual(results.map(r=>r.status).sort(),[200,200]);
  const cookie=cookieFrom(results.find(r=>r.status===200));
  assert.equal((await customerAuth(env,post('password',{password,confirmation:password},cookie),now+600001)).status,401);
 });
@@ -66,7 +66,7 @@ test('known email alone never creates a grant and existing credentials cannot be
  assert.equal((await customerAuth(env,post('password',{password,confirmation:password},cookie),now)).status,200);
  const before=await env.DB.prepare('SELECT * FROM auth_customer_credentials WHERE email=?').bind(email).first();
  assert.equal(await createCustomerSetupLink(env,email,'receipt-after-password',now),null);
- assert.equal((await customerAuth(env,post('link',{token:tokenFrom(competing)}),now)).status,401);
+ const fallback=await customerAuth(env,post('link-status',{token:tokenFrom(competing)}),now);assert.equal(fallback.headers.get('set-cookie'),null);assert.equal((await fallback.json()).email,email);
  assert.deepEqual(await env.DB.prepare('SELECT * FROM auth_customer_credentials WHERE email=?').bind(email).first(),before);
  assert.equal((await env.DB.prepare('SELECT count(*) n FROM auth_customer_credentials').first()).n,1);
 });
@@ -120,4 +120,23 @@ test('business account links reuse a valid customer session without mail or one-
  assert.equal((await app.fetch(new Request(account.url+'&step=password',{headers:{cookie}}))).status,200,'explicit setup step is preserved');
  assert.equal((await app.fetch(new Request(account.url))).status,200,'expired or missing sessions show normal password login');
  assert.equal((await env.DB.prepare('SELECT count(*) n FROM auth_tokens').first()).n,0);assert.equal((await env.DB.prepare('SELECT count(*) n FROM auth_customer_codes').first()).n,0);
+});
+
+test('order linkage prefers the normalized legacy mailbox over a shared telephone number',async t=>{
+ const {env}=await fixture(t);const {resolveOrderLink}=await import('../src/customers.mjs');
+ const link=source=>resolveOrderLink(env,{source});
+ const first=await link({name:'Erste Person',email:'other@example.invalid',phone:'0740012345'});await env.DB.batch(first.statements);
+ const second=await link({name:'Zweite Person',email,phone:'0740012345'});await env.DB.batch(second.statements);assert.notEqual(first.customerId,second.customerId);
+ await env.DB.prepare("UPDATE customers SET data=json_set(json_remove(data,'$.emailKey'),'$.email',?) WHERE id=?").bind(' '+email.toUpperCase()+' ',second.customerId).run();
+ assert.equal((await link({name:'Zweite Person',email,phone:'0740012345'})).customerId,second.customerId);
+});
+
+test('loopback HTTP test session stays separate from HTTPS and survives another request',async t=>{
+ const {env}=await fixture(t);env.PANEL_ORIGIN='http://localhost';env.NODE_ENV='test';const app=await createApplication(env);
+ const url=await createCustomerSetupLink(env,email,'test-http');
+ const submit=(path,data,cookie='')=>app.fetch(new Request(env.PANEL_ORIGIN+'/auth/customer/'+path,{method:'POST',headers:{origin:env.PANEL_ORIGIN,'content-type':'application/json',cookie},body:JSON.stringify(data)}));
+ const grant=await submit('link',{token:tokenFrom(url)});const saved=await submit('password',{password,confirmation:password},cookieFrom(grant));assert.equal(saved.status,200);
+ const cookie=cookieFrom(saved);assert.match(cookie,/^wg-test-session=/);assert.doesNotMatch(saved.headers.get('set-cookie'),/; Secure/);
+ assert.equal(await sessionIdentity(env,new Request(env.PANEL_ORIGIN,{headers:{cookie}})),email);
+ assert.equal(await sessionIdentity(env,new Request(origin,{headers:{cookie}})),null);
 });

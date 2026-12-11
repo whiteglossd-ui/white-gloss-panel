@@ -52,3 +52,24 @@ test('uncertain replacement-link email is retained and never automatically dupli
  assert.equal(sent,1);assert.equal((await env.DB.prepare('SELECT state FROM auth_customer_codes').first()).state,'unknown');
  assert.equal((await env.DB.prepare('SELECT count(*) n FROM auth_customer_credentials').first()).n,1,'the password exists; recovery uses „Passwort vergessen?“');
 });
+
+test('self-service reset link replaces the password only on save and then returns to login on reuse',async t=>{
+ const env=await fixture(t),now=Date.now();
+ const setup=await createCustomerSetupLink(env,email,'registration',now);
+ const redeem=async url=>(await customerAuth(env,post('link',{token:tokenFrom(url)}),now)).headers.get('set-cookie').split(';')[0];
+ const save=(value,cookie)=>customerAuth(env,post('password',{password:value,confirmation:value},cookie),now);
+ assert.equal((await save(password,await redeem(setup))).status,200);
+ let resolveMessage;
+ const sent=new Promise(resolve=>{resolveMessage=resolve;});
+ t.mock.method(globalThis,'fetch',async(_url,options)=>{resolveMessage(JSON.parse(options.body));return Response.json({id:'synthetic-reset'});});
+ const requested=await customerAuth(env,post('request',{email:' '+email.toUpperCase()+' ',purpose:'access-link'}),now);
+ assert.equal(requested.status,200);
+ const mail=await sent;assert.deepEqual(mail.to,[email]);const url=mail.text.match(/https:\/\/[^\s]+/)[0];
+ const next=password+' erneut',cookie=await redeem(url);
+ assert.equal((await customerAuth(env,post('login',{email,password}),now)).status,200);
+ assert.equal((await save(next,cookie)).status,200);
+ assert.equal((await customerAuth(env,post('login',{email,password}),now)).status,401);
+ assert.equal((await customerAuth(env,post('login',{email,password:next}),now)).status,200);
+ const used=await customerAuth(env,post('link-status',{token:tokenFrom(url)}),now);
+ assert.equal(used.headers.get('set-cookie'),null);assert.equal((await used.json()).login,true);
+});

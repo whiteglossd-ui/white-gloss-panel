@@ -711,7 +711,7 @@ document.addEventListener('click',async e=>{if(isOffer||isDocument||isInvoicePag
     }catch(error){share?.close();throw error;}
     return;
   }
-  if(k==='portalInvite'){const result=await action('portalInvite',{});toast(result.deliveryWarning||'Einladung zum Kundenportal versendet.');return;}
+  if(k==='portalInvite'){const result=await action('portalInvite',{});toast(result.deliveryWarning||result.message||'Einladung vom Versanddienst angenommen.');return;}
   if(k==='logout'){if(!confirmDiscard())return;const response=await fetch('/auth/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});if(!response.ok)throw Error('Abmeldung nicht bestätigt.');location.assign('/auth/login');return;}
   if(k==='tasks'){if(!confirmDiscard())return;mobileTasks=true;searchReturn=null;view='mailbox';selected=null;go('#mailbox');$('.sidebar')?.classList.remove('open');render();return;}if(k==='menu')setMenu(!$('.sidebar').classList.contains('open'),click);if(k==='menuClose')setMenu(false);if(k==='close')closeModal();if((k==='back'||k==='backSection')&&confirmDiscard()){
     const destination=backDestination();
