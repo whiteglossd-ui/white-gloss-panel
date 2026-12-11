@@ -47,6 +47,7 @@ export async function portalSchema(env){
     "CREATE TABLE IF NOT EXISTS portal_requests(id TEXT PRIMARY KEY,order_id TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('extras','termin')),data TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'offen' CHECK(status IN ('offen','übernommen','erledigt','abgelehnt')),created_at TEXT NOT NULL,decided_at TEXT)",
     'CREATE TABLE IF NOT EXISTS portal_rsvps(order_id TEXT NOT NULL,snapshot TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(order_id,snapshot))',
     'CREATE TABLE IF NOT EXISTS portal_links(hash TEXT PRIMARY KEY,order_id TEXT NOT NULL,email TEXT NOT NULL,expires INTEGER NOT NULL,opened INTEGER)',
+    'CREATE TABLE IF NOT EXISTS customer_portal_invites(request_id TEXT PRIMARY KEY,customer_id TEXT NOT NULL,email TEXT NOT NULL,hash TEXT NOT NULL UNIQUE,expires INTEGER NOT NULL,opened INTEGER,state TEXT NOT NULL,provider_id TEXT)',
     'CREATE INDEX IF NOT EXISTS portal_links_order ON portal_links(order_id,opened)',
     'CREATE TABLE IF NOT EXISTS portal_feedback(order_id TEXT PRIMARY KEY,task_id TEXT UNIQUE NOT NULL,stars INTEGER NOT NULL CHECK(stars BETWEEN 1 AND 3),at TEXT NOT NULL)',
     'CREATE INDEX IF NOT EXISTS portal_requests_order ON portal_requests(order_id,created_at)',
@@ -357,6 +358,13 @@ export async function handlePortal(env,request,identity,isOwner){
 export async function handlePortalAdmin(env,request,isOwner){
   const url=new URL(request.url);if(!url.pathname.startsWith('/api/portal-admin/'))return null;
   need(isOwner,'Nur für den Betreiber.',403);
+  if(request.method==='POST'&&url.pathname==='/api/portal-admin/invite'){
+    const {inputFor}=await import('./password-auth.mjs');
+    const input=await inputFor(env,request);
+    need(UUID.test(input.requestId??'')&&UUID.test(input.id??'')&&['order','customer'].includes(input.kind),'Versandauftrag ist ungültig.');
+    const {sendFreshPortalInvite}=await import('./providers.mjs');
+    return json(await sendFreshPortalInvite(env,input));
+  }
   if(request.method==='POST'&&url.pathname==='/api/portal-admin/link'){
     const input=await readJSON(request);need(UUID.test(input.orderId??''),'Ungültiger Auftrag.');
     const {issuePortalLink}=await import('./portal-access.mjs');

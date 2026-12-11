@@ -2,6 +2,7 @@ import {randomBytes} from 'node:crypto';
 import {need} from '../src/domain.mjs';
 import {assertRecordOperation} from '../src/record-compat.mjs';
 import {getOrder} from '../src/worker.mjs';
+import {eligible} from './customer-auth.mjs';
 import {digest,sessionCookie} from './auth.mjs';
 
 export async function issuePortalLink(env,order){
@@ -11,6 +12,26 @@ export async function issuePortalLink(env,order){
   const token=randomBytes(32).toString('hex'),expires=Date.now()+86400000;
   await env.DB.prepare('INSERT INTO portal_links(hash,order_id,email,expires) VALUES(?,?,?,?)').bind(digest(token),order.id,email,expires).run();
   return {url:new URL('/portal/'+token,env.PANEL_ORIGIN).href,expires};
+}
+
+export function inviteCustomer(env,id,expectedEmail){
+  const row=env.DB.sql.prepare('SELECT data FROM customers WHERE id=? AND synthetic=0').get(id);
+  const customer=row&&JSON.parse(row.data),email=String(customer?.email??'').trim().toLowerCase();
+  need(customer&&email===expectedEmail&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)&&eligible(env,email),'Kundenadresse oder Zugangsberechtigung wurde geändert.',409);
+  return customer;
+}
+
+async function openCustomerInvite(env,link,now,request){
+  inviteCustomer(env,link.customer_id,link.email);
+  const raw=randomBytes(32).toString('hex'),session=digest(raw);
+  const [created]=await env.DB.batch([
+    env.DB.prepare(`INSERT INTO auth_sessions SELECT ?,i.email,?,? FROM customer_portal_invites i JOIN customers c ON c.id=i.customer_id
+      WHERE i.hash=? AND i.opened IS NULL AND i.expires>? AND i.state IN ('pending','sent','unknown') AND c.synthetic=0 AND lower(trim(json_extract(c.data,'$.email')))=i.email`).bind(session,now+86400000,now,link.hash,now),
+    env.DB.prepare('UPDATE customer_portal_invites SET opened=? WHERE hash=? AND EXISTS(SELECT 1 FROM auth_sessions WHERE hash=?)').bind(now,link.hash,session),
+    env.DB.prepare('INSERT INTO auth_customer_sessions SELECT ?,revision FROM auth_customer_credentials WHERE email=? AND EXISTS(SELECT 1 FROM auth_sessions WHERE hash=?)').bind(session,link.email,session)
+  ]);
+  need(created.meta.changes===1,'Der Portal-Link ist abgelaufen oder bereits verwendet.',410);
+  return sessionCookie(new Response(null,{status:303,headers:{Location:'/kunde','Cache-Control':'no-store'}}),raw,false,request);
 }
 
 export async function openPortalLink(env,request){
@@ -24,6 +45,10 @@ export async function openPortalLink(env,request){
   need(request.method==='POST'&&request.headers.get('origin')===env.PANEL_ORIGIN,'Ungültiger Ursprung.',403);
   const hash=digest(token),now=Date.now();
   const link=await env.DB.prepare('SELECT * FROM portal_links WHERE hash=? AND opened IS NULL AND expires>?').bind(hash,now).first();
+  if(!link){
+    const customerLink=await env.DB.prepare('SELECT * FROM customer_portal_invites WHERE hash=? AND opened IS NULL AND expires>?').bind(hash,now).first();
+    if(customerLink)return openCustomerInvite(env,customerLink,now,request);
+  }
   need(link,'Der Portal-Link ist abgelaufen oder bereits verwendet.',410);
   const order=await getOrder(env,link.order_id);
   assertRecordOperation(order,'customer-document');

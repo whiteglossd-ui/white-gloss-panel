@@ -1,3 +1,4 @@
+import {randomBytes} from 'node:crypto';
 import {customerBrand} from './customer-brand.mjs';
 import {qontoSchema,qontoInventory,qontoCheck,qontoNumberCheck} from './qonto.mjs';
 import {qontoInvoice,saveInvoiceDraft,syncQontoInvoice,qontoMarkPaid,resendInvoiceMail,sendReminderNow,pendingInvoiceWork,invoiceInfo,invoiceDownload,invoicePDF,invoicePortalView,pdfResponse} from './qonto-billing.mjs';
@@ -57,6 +58,52 @@ async function sendOfferFollowUp(env,order){
     await finishJob(env,job,'sent',result.id,'Vom Versanddienst angenommen; Zustellung nicht bestätigt.');
     return current;
   }catch(error){if([401,403].includes(error.providerStatus)){await finishJob(env,job,'failed',null,error.message);throw error;}await finishJob(env,job,attempted?'unknown':'failed',null,attempted?'Versandergebnis ungeklärt. Kein automatischer Neuversuch.':'Vor dem Versand angehalten.');throw error;}
+}
+const inviteAccepted='Resend hat die E-Mail mit dem neuen Zugangslink angenommen.';
+export async function sendFreshPortalInvite(env,{kind,id,requestId,email:displayedEmail}){
+  const {issuePortalLink,inviteCustomer}=await import('./portal-access.mjs');
+  const config=await configuration(env,['resendKey']);
+  need(config.emailVerified&&config.sendApproved&&config.resendKey&&config.sender,'E-Mail-Versand zuerst prüfen und freigeben.',409);
+  const order=kind==='order'?await getOrder(env,id):null;
+  const email=String(displayedEmail??'').trim().toLowerCase();
+  if(order){
+    assertRecordOperation(order,'send');
+    need(!order.synthetic&&String(order.source.email??'').trim().toLowerCase()===email,'Kundenadresse wurde geändert. Bitte den Auftrag neu öffnen.',409);
+  }else inviteCustomer(env,id,email);
+  const sender=env.PANEL_ORIGIN==='https://panel.white-gloss.de'||/^(?:.*<)?anfrage@white-gloss\.de>?$/i.test(config.sender)
+    ?'White-Gloss Detailing <anfrage@white-gloss.de>':config.sender;
+  const brand=await customerBrand(env);
+  const key='portal-invite-'+requestId;
+  let job,url,attempted=false;
+  try{
+    if(order){
+      job=await claimJob(env,order,key);
+      need(job,'Dieser Versand wurde bereits angefordert.',409);
+      url=(await issuePortalLink(env,order)).url;
+    }else{
+      const token=randomBytes(32).toString('hex');
+      const claim=await env.DB.prepare("INSERT INTO customer_portal_invites(request_id,customer_id,email,hash,expires,state) VALUES(?,?,?,?,?,'pending') ON CONFLICT(request_id) DO NOTHING").bind(requestId,id,email,digest(token),Date.now()+86400000).run();
+      need(claim.meta.changes===1,'Dieser Versand wurde bereits angefordert.',409);
+      job=requestId;url=new URL('/portal/'+token,env.PANEL_ORIGIN).href;
+    }
+    const result=await providerJSON('https://api.resend.com/emails',{method:'POST',beforeSend:()=>{
+      if(order)assertCurrentRecordOperation(env,order,'send',order.version);else inviteCustomer(env,id,email);
+      attempted=true;
+    },headers:{Authorization:'Bearer '+config.resendKey,'Content-Type':'application/json','Idempotency-Key':key+'-'+id},
+    body:JSON.stringify({from:sender,to:[email],subject:'Ihr neuer Zugangslink · '+brand.name,text:'Ihr persönlicher Zugang '+(order?'zum Auftrag '+order.wg:'zur Portalübersicht')+':\n\n'+url+'\n\nDer Link gilt 24 Stunden. Öffnen Sie ihn und bestätigen Sie mit „Kundenportal öffnen“. Ihr Passwort bleibt gültig.'})});
+    need(typeof result.id==='string'&&result.id,'Resend hat die Annahme der E-Mail nicht bestätigt.',502);
+    if(order)await finishJob(env,job,'sent',result.id);
+    else await env.DB.prepare("UPDATE customer_portal_invites SET state='sent',provider_id=? WHERE request_id=?").bind(result.id,job).run();
+    return {message:inviteAccepted};
+  }catch(error){
+    if(job){
+      const state=attempted&&!error.providerStatus?'unknown':'failed';
+      if(order)await finishJob(env,job,state,null,error.providerStatus?'Resend: HTTP '+error.providerStatus:'Versand nicht bestätigt.');
+      else await env.DB.prepare('UPDATE customer_portal_invites SET state=? WHERE request_id=?').bind(state,job).run();
+    }
+    if(attempted&&!error.providerStatus)throw new AppError('Die Bestätigung von Resend fehlt. Bitte zuerst den Versandstatus prüfen.',502);
+    throw error;
+  }
 }
 async function sendPortalInvite(env,order){
   assertRecordOperation(order,'send');need(!order.synthetic,'Keine Einladungen für Testaufträge.',409);
