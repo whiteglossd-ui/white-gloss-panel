@@ -116,7 +116,12 @@ for(const viewport of [{width:390,height:844},{width:1440,height:900}])test('Por
   await page.goto(origin+'/kunde');
   const tabs=page.locator('.portal-tabs [role=tab]');
   await tabs.first().waitFor();assert.deepEqual(await tabs.locator('strong').allTextContents(),['Übersicht','Dokumente & Fotos','Nachrichten']);
-  await page.getByRole('button',{name:'5 Sterne'}).click();assert.equal(await page.getByRole('link',{name:'Auf Google bewerten'}).getAttribute('href'),'https://google.example.invalid/review');
+  const fifthStar=page.getByRole('button',{name:'5 Sterne'});
+  await fifthStar.hover();
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('[data-rating="5"]')).color==='rgb(255, 213, 79)');
+  await fifthStar.click();await page.mouse.move(0,0);
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('[data-rating="1"]')).color==='rgb(245, 179, 1)');
+  assert.equal(await page.getByRole('link',{name:'Auf Google bewerten'}).getAttribute('href'),'https://google.example.invalid/review');
   await page.getByRole('button',{name:'2 Sterne'}).click();assert.equal(await page.getByRole('link',{name:'Auf Google bewerten'}).count(),0);
   await page.getByLabel('Was können wir verbessern?').fill('Bitte um Rückruf');await page.getByRole('button',{name:'Privates Feedback senden'}).click();await page.getByText('Vielen Dank. Ihre Rückmeldung liegt dem Betrieb vor.').waitFor();
   await tabs.nth(1).click();const slider=page.getByRole('slider',{name:'Anteil des Vorher-Fotos'});await slider.focus();await slider.press('End');await slider.press('ArrowLeft');

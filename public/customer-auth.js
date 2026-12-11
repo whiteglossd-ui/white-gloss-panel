@@ -23,7 +23,7 @@ const steps={
  setup:['Ihr Kundenkonto einrichten','Bestätigen Sie zuerst die E-Mail-Adresse Ihrer Anfrage. Danach wählen Sie Ihr persönliches Passwort.',emailField,'Bestätigungscode anfordern'],
  reset:['Passwort vergessen?','Sie erhalten einen persönlichen Link und einen Wiederherstellungscode per E-Mail.',emailField,'Neuen Zugangslink anfordern'],
  verify:['E-Mail bestätigen','Geben Sie den sechsstelligen Code aus Ihrer E-Mail ein. Er gilt 10 Minuten.',emailField+'<label>Bestätigungscode<input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required></label>','E-Mail bestätigen'],
- password:['Ihr persönliches Passwort','Wählen Sie mindestens 15 Zeichen, zum Beispiel einen langen Satz. Danach gelangen Sie direkt in Ihren Kundenbereich.',passwordFields,'Passwort speichern und weiter'],
+ password:['Ihr persönliches Passwort','Wählen Sie 15 bis 128 Zeichen, zum Beispiel einen langen Satz. Danach gelangen Sie direkt in Ihren Kundenbereich.',passwordFields,'Passwort speichern und weiter'],
  suggested:['Ihr persönliches Passwort','Wir haben ein sicheres Passwort für Sie erstellt. Notieren Sie es oder speichern Sie es im Passwortmanager.','','Passwort übernehmen und weiter']
 };
 let suggestion='';

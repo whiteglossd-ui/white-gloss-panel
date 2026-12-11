@@ -67,6 +67,7 @@ html[data-area="operator"] .cockpit-shell #action-center>.card-title .context-ac
 .mira-overview article>div{flex-wrap:wrap;margin-top:4px}
 .mira-overview article strong,.mira-done span{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:.88rem}
 .mira-overview :is(p,textarea){overflow-wrap:anywhere;max-width:100%;margin-block:5px}
-.mira-overview button{min-height:36px;font-size:.8rem;margin:0;padding:5px 8px;flex:none}
+.mira-overview button{min-height:44px;font-size:.8rem;margin:0;padding:5px 8px;flex:none}
+.mira-overview article>div>button{display:inline-flex;align-items:center;justify-content:center;height:44px;font:500 .84rem var(--font-ui);padding:4px 8px}
 .mira-done{justify-content:space-between;min-height:32px}
 .mira-overview :is([data-mira-log-open],.mira-done button){background:transparent;border:none;color:var(--accent);padding-inline:0}

@@ -63,19 +63,6 @@ for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
       await page.locator('.workspace[data-screen="'+route+'"]').waitFor();
       await audit(route);
     }
-    const accounts=['privat@gmail.com','team@example.invalid'].map((email,i)=>({subject:'account-'+i,email}));
-    await page.route('**/api/calendar-sources',route=>route.fulfill({json:{connection:{accounts},sources:[]}}));
-    await page.route('**/api/calendar-sources/available',route=>{
-      assert.equal(route.request().postDataJSON().all,true);
-      return route.fulfill({json:{items:accounts.map(({subject,email})=>({account:email,subject,providerId:'team',name:'Team',writable:true}))}});
-    });
-    await page.goto(origin+'/#settings-kalender');
-    const list=page.locator('[data-calendar-add] select[name=providerId]');
-    await list.waitFor();
-    assert.deepEqual((await list.locator('option').allTextContents()).slice(1),accounts.map(a=>a.email+' · Team'));
-    await list.selectOption({index:2});
-    assert.ok(await page.locator('[data-calendar-work]').isEnabled());
-    await audit('Kalenderkonten');
     await page.goto(origin+'/#auftrag='+order.id);
     for(const key of ['source','price','intake','return','payment','notes']){
       if(key==='return')await page.locator('.protocol-switch [data-tab="return"]').click();
@@ -89,11 +76,46 @@ for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
       await audit('Auftrag '+key);
     }
   });
+  test('Parallele Google-Konten und Terminkalender '+viewport.width,async t=>{
+    const {page,audit}=await auditFixture(t,{viewport});
+    const accounts=['privat@gmail.com','team@example.invalid'].map((email,i)=>({subject:'account-'+i,email}));
+    await page.route('**/api/calendar-sources',route=>route.fulfill({json:{connection:{accounts},sources:[]}}));
+    await page.route('**/api/calendar-sources/available',route=>{
+      assert.equal(route.request().postDataJSON().all,true);
+      return route.fulfill({json:{items:accounts.map(({subject,email})=>({account:email,subject,providerId:'team',name:'Team',writable:true}))}});
+    });
+    await page.goto(origin+'/#settings-kalender');
+    const list=page.locator('[data-calendar-add] select[name=providerId]');
+    await list.waitFor();
+    assert.deepEqual((await list.locator('option').allTextContents()).slice(1),accounts.map(a=>a.email+' · Team'));
+    await list.selectOption({index:2});
+    assert.ok(await page.locator('[data-calendar-work]').isEnabled());
+    await audit('Kalenderkonten');
+    let saved;
+    await page.route('**/api/calendar-sources/work-calendar',route=>{
+      saved=route.request().postDataJSON();return route.fulfill({json:{ok:true}});
+    });
+    await page.locator('[data-calendar-work]').click();
+    await page.locator('[data-calendar-message]').filter({hasText:'Arbeitskalender gespeichert'}).waitFor();
+    assert.deepEqual(saved,{subject:'account-1',calendarId:'team'});
+    await audit('Terminkalender');
+  });
   test('Kundenportal und Wunschtag '+viewport.width,async t=>{
     const f=await auditFixture(t,{viewport,identity:customer}),{page,audit}=f;
     const order=await f.seedOrder();
     await page.goto(origin+'/kunde#'+order.id);
     await page.locator('.portal-hero').waitFor();
+    await page.locator('[data-portal-install]').waitFor();
+    await page.evaluate(()=>{
+      const event=new Event('beforeinstallprompt',{cancelable:true});
+      event.prompt=async()=>{window.promptCount=(window.promptCount||0)+1;};
+      event.userChoice=Promise.resolve({outcome:'accepted'});
+      window.dispatchEvent(event);
+    });
+    await page.locator('[data-install-portal]').click();
+    assert.equal(await page.evaluate(()=>window.promptCount),1);
+    await page.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));
+    assert.equal(await page.locator('[data-portal-install]').count(),0);
     const keys=await page.locator('[data-portal-tab]').evaluateAll(els=>els.map(el=>el.dataset.portalTab));
     assert.ok(keys.length>1);
     for(const key of keys){

@@ -99,6 +99,8 @@ for(const width of [320,390,1440])test(`START001 combined receipt opens exact ow
   const access=accessURL(mails[0],origin,false),mailed=mailedPassword(mails[0]);assert.equal(access.searchParams.get('returnTo'),target);
   await page.goto(access.href);await page.getByLabel('Passwort',{exact:true}).waitFor();await capture(f,width,'password');
   await loginFromMail(f,access,customer,mailed,target);await nativeSession(f,customer);
+  await page.getByRole('heading',{name:'Eigenes Passwort festlegen'}).waitFor();
+  assert.deepEqual(await page.locator('[data-form="initial-password"] input').evaluateAll(fields=>fields.map(field=>[field.minLength,field.maxLength])),[[15,128],[15,128]]);
   assert.equal(await page.locator('[data-order="'+order.id+'"]').getAttribute('aria-current'),'true');
   assert.match(await page.locator('.portal-hero').textContent(),/Testmarke Wunschmodell/);assert.match(await page.locator('[data-inquiry-summary]').textContent(),/Smart Repair/);
   assert.ok(!(await page.locator('body').textContent()).includes('FOREIGN PRIVATE'));

@@ -149,16 +149,18 @@ export async function decideProposal(env,scope,input,now=Date.now()){
   if(p.kind==='email')need(await permittedReply(env,p.source,scope),'Nachricht oder Postfachfreigabe geändert.',409);
   const claim=await env.DB.prepare("UPDATE mira_proposals SET state='sending',body=? WHERE id=? AND state='pending'").bind(body,p.id).run();need(claim.meta.changes,'Vorschlag bereits in Bearbeitung.',409);
   try{
+    let delivery;
     if(p.kind==='whatsapp'){
       const {sendMiraWhatsApp}=await import('../../whatsapp.mjs');
-      await sendMiraWhatsApp(env,{sourceMessageId:p.source,conversationKey:p.thread,requestId:p.id,body,confirmed:true},false);
+      delivery=await sendMiraWhatsApp(env,{sourceMessageId:p.source,conversationKey:p.thread,requestId:p.id,body,confirmed:true},false);
     }else{
       let outbound=body;
       if(['review','reminder','retention'].includes(p.kind)&&body.includes(proposalLink(env,order,p.kind))){
         const link=await issuePortalLink(env,order);outbound=body.replace(proposalLink(env,order,p.kind),link.url+(p.kind==='retention'?'?ziel=folgetermin':''));
       }
-      await sendMail(env,{requestId:p.id,orderId:p.order_id,replyTo:p.kind==='email'?p.source:null,to:p.recipient,subject:p.title,text:outbound,confirmed:true},null,{expectedOrderVersion:order?.version??null});
+      delivery=await sendMail(env,{requestId:p.id,orderId:p.order_id,replyTo:p.kind==='email'?p.source:null,to:p.recipient,subject:p.title,text:outbound,confirmed:true},null,{expectedOrderVersion:order?.version??null});
     }
+    need(delivery?.ok===true&&delivery.status!=='PARTIAL','Der Versand wurde nicht vollständig bestätigt. Bitte den Versandstatus prüfen.',409);
     await env.DB.batch([
       env.DB.prepare("UPDATE mira_proposals SET state='sent' WHERE id=?").bind(p.id),
       env.DB.prepare('INSERT INTO mira_read_log(skill,skill_group,synthetic,created_at,outcome) VALUES(?,?,?,?,?)')

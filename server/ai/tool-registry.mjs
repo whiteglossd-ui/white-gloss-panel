@@ -371,6 +371,6 @@ export async function runMiraTool(env,name,input,context){
   authorizeMiraTool(tool,context);
   await assertEnabled(env,context.synthetic,toolGroup(name));
   const result=await tool.invoke(env,input,context.synthetic===true);
-  need(result&&typeof result==='object'&&result.ok!==false&&!result.error,'Ausführung konnte nicht bestätigt werden. Bitte den Stand prüfen.',409);
+  need(result&&typeof result==='object'&&result.ok!==false&&result.status!=='PARTIAL'&&!result.error,'Ausführung konnte nicht bestätigt werden. Bitte den Stand prüfen.',409);
   return typeof result.reply==='string'?{...result,reply:shortSummary(result.reply)}:result;
 }

@@ -70,7 +70,7 @@ Eine in „Belege“ hochgeladene Datei ist **kein** Buchhaltungsbeleg; dafür b
 
 - Dateien liegen über `env.BUCKET` (heute `PrivateBucket` → `PANEL_DATA_DIR/uploads`).
   Ein S3-kompatibler Speicher braucht nur eine Klasse mit `put/get/stream/delete`.
-- Upload max. **50 MB** je Datei (Caddy 56 MB, Node-Puffer 64 MB gesamt).
+- Upload bis **100 MB** je Datei. Die Caddy-Vorlage erlaubt 100 MB. Der Node-Puffer umfasst insgesamt 120 MB. Die aktive Caddy-Konfiguration auf Hostinger wird separat verwaltet.
 - Upload wird abgelehnt, wenn danach weniger als 2 GB bzw. 5 % frei wären.
 - Die Cloud zeigt freien Serverplatz an und warnt ab 70 % Belegung.
 - Cloud-Dateien sind im Backup enthalten (Hardlinks, kein doppelter Platz).
