@@ -34,7 +34,15 @@ export function customerInsert(env,id,data,synthetic,at){return [env.DB.prepare(
 export function vehicleInsert(env,id,customerId,data,at){return env.DB.prepare('INSERT INTO vehicles(id,customer_id,data,search,created_at,updated_at) VALUES(?,?,?,?,?,?)').bind(id,customerId,JSON.stringify(data),vehicleSearch(data),at,at);}
 async function findCustomer(env,data,synthetic){
   if(!data.emailKey&&!data.phoneKey)return null;
-  return parseCustomer(await env.DB.prepare("SELECT * FROM customers WHERE synthetic=? AND ((?<>'' AND json_extract(data,'$.emailKey')=?) OR (?<>'' AND json_extract(data,'$.phoneKey')=?)) ORDER BY created_at LIMIT 1").bind(synthetic?1:0,data.emailKey,data.emailKey,data.phoneKey,data.phoneKey).first());
+  // Prefer the actual mailbox, including records that predate the derived emailKey.
+  const mailbox="lower(trim(coalesce(nullif(json_extract(data,'$.email'),''),json_extract(data,'$.emailKey'),'')))";
+  if(data.emailKey){
+    const row=await env.DB.prepare('SELECT * FROM customers WHERE synthetic=? AND '+mailbox+'=? ORDER BY created_at,id LIMIT 1').bind(synthetic?1:0,data.emailKey).first();
+    if(row)return parseCustomer(row);
+  }
+  if(!data.phoneKey)return null;
+  const query="SELECT * FROM customers WHERE synthetic=? AND json_extract(data,'$.phoneKey')=?"+(data.emailKey?" AND "+mailbox+"=''":"")+" ORDER BY created_at,id LIMIT 1";
+  return parseCustomer(await env.DB.prepare(query).bind(synthetic?1:0,data.phoneKey).first());
 }
 async function findVehicle(env,customerId,data){
   const byPlate=data.plateKey?await env.DB.prepare("SELECT * FROM vehicles WHERE customer_id=? AND json_extract(data,'$.plateKey')=? LIMIT 1").bind(customerId,data.plateKey).first():null;if(byPlate)return parseVehicle(byPlate);

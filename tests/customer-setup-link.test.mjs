@@ -121,3 +121,22 @@ test('business account links reuse a valid customer session without mail or one-
  assert.equal((await app.fetch(new Request(account.url))).status,200,'expired or missing sessions show normal password login');
  assert.equal((await env.DB.prepare('SELECT count(*) n FROM auth_tokens').first()).n,0);assert.equal((await env.DB.prepare('SELECT count(*) n FROM auth_customer_codes').first()).n,0);
 });
+
+test('order linkage prefers the normalized legacy mailbox over a shared telephone number',async t=>{
+ const {env}=await fixture(t);const {resolveOrderLink}=await import('../src/customers.mjs');
+ const link=source=>resolveOrderLink(env,{source});
+ const first=await link({name:'Erste Person',email:'other@example.invalid',phone:'0740012345'});await env.DB.batch(first.statements);
+ const second=await link({name:'Zweite Person',email,phone:'0740012345'});await env.DB.batch(second.statements);assert.notEqual(first.customerId,second.customerId);
+ await env.DB.prepare("UPDATE customers SET data=json_set(json_remove(data,'$.emailKey'),'$.email',?) WHERE id=?").bind(' '+email.toUpperCase()+' ',second.customerId).run();
+ assert.equal((await link({name:'Zweite Person',email,phone:'0740012345'})).customerId,second.customerId);
+});
+
+test('loopback HTTP test session stays separate from HTTPS and survives another request',async t=>{
+ const {env}=await fixture(t);env.PANEL_ORIGIN='http://localhost';env.NODE_ENV='test';const app=await createApplication(env);
+ const url=await createCustomerSetupLink(env,email,'test-http');
+ const submit=(path,data,cookie='')=>app.fetch(new Request(env.PANEL_ORIGIN+'/auth/customer/'+path,{method:'POST',headers:{origin:env.PANEL_ORIGIN,'content-type':'application/json',cookie},body:JSON.stringify(data)}));
+ const grant=await submit('link',{token:tokenFrom(url)});const saved=await submit('password',{password,confirmation:password},cookieFrom(grant));assert.equal(saved.status,200);
+ const cookie=cookieFrom(saved);assert.match(cookie,/^wg-test-session=/);assert.doesNotMatch(saved.headers.get('set-cookie'),/; Secure/);
+ assert.equal(await sessionIdentity(env,new Request(env.PANEL_ORIGIN,{headers:{cookie}})),email);
+ assert.equal(await sessionIdentity(env,new Request(origin,{headers:{cookie}})),null);
+});

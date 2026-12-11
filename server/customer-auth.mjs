@@ -81,7 +81,7 @@ async function redeemSetupLink(env,request,input,now,inspect=false){
  if(await limited(env,'customer-link-ip:'+ip,now,30))throw new AppError('Zu viele Versuche. Bitte später erneut versuchen.',429);
  if(typeof input.token!=='string'||!(/^[a-f0-9]{64}$/).test(input.token))return linkDenied();
  const hash=digest(input.token);
- const row=await env.DB.prepare('SELECT * FROM auth_customer_setup_links WHERE token_hash=? AND expires_at>?').bind(hash,now).first();
+ const row=await env.DB.prepare("SELECT * FROM auth_customer_setup_links WHERE token_hash=? AND (expires_at>? OR state='used')").bind(hash,now).first();
  if(!row||!eligible(env,row.email))return linkDenied();
  const credential=await env.DB.prepare('SELECT revision FROM auth_customer_credentials WHERE email=?').bind(row.email).first();
  if(credential&&(row.state==='used'||!row.credential_revision))return authResponse({login:true,email:row.email,customerReturnTo:await setupReturn(env,row),message:'Dein Zugang ist bereits eingerichtet – bitte melde dich mit deinem Passwort an.'});
