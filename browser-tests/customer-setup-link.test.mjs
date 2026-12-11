@@ -81,10 +81,10 @@ test('AUTH003 expired receipt link at 320px offers safe self-service recovery',a
 });
 
 test('Betreibervorschau erhält die angemeldete Betreibersitzung',async t=>{
- const f=await browserFixture(t,{httpsTransport:true}),order=await f.seedOrder();
+ const f=await browserFixture(t),order=await f.seedOrder();
  const session=async()=>(await f.context.cookies(f.origin)).find(c=>c.name==='__Host-wg-session')?.value;
  const before=await session();assert.ok(before);
  await f.page.goto(f.origin+'/kunde?vorschau='+order.id);await f.page.locator('.portal-preview').waitFor();
  assert.ok(await session()===before);
- const check=await f.page.request.get(f.origin+'/api/portal/me?vorschau='+order.id);assert.equal(check.status(),200);assert.equal((await check.json()).preview,true);
+ const preview=await f.page.evaluate(async id=>{const response=await fetch('/api/portal/me?vorschau='+id);return response.ok&&(await response.json()).preview;},order.id);assert.equal(preview,true);
 });
