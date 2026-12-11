@@ -5,7 +5,7 @@ import {createCustomerSetupLink} from '../server/customer-auth.mjs';
 import {digest} from '../server/auth.mjs';
 
 for(const browserName of ['chromium','firefox','webkit'])for(const width of [390,1440])test(`AUTH002 receipt setup ${browserName} ${width}`,async t=>{
- const f=await browserFixture(t,{viewport:{width,height:900},identity:null,browserName,httpsTransport:true}),{page,env,origin}=f;
+ const f=await browserFixture(t,{viewport:{width,height:width===390?844:900},identity:null,browserName,httpsTransport:true}),{page,env,origin}=f;
  assert.equal(f.transport,'native-https');
  const order=await f.seedOrder({status:'Preise prüfen',source:{email:customer,name:'Synthetic target customer',vehicle:'EXACT REQUEST VEHICLE'}});
  await f.seedOrder({source:{email:customer,name:'Synthetic second customer request',vehicle:'OTHER OWN VEHICLE'}});
@@ -45,8 +45,8 @@ for(const browserName of ['chromium','firefox','webkit'])for(const width of [390
  const boundSession=await env.DB.prepare('SELECT 1 FROM auth_sessions s JOIN auth_customer_sessions b ON b.session_hash=s.hash JOIN auth_customer_credentials c ON c.email=s.email AND c.revision=b.revision WHERE s.hash=? AND s.email=?').bind(digest(sessionCookie.value),customer).first();
  assert.ok(boundSession,'the real browser session is bound to the new credential revision');
  await capture('success');
- await capture('portal');
- await page.goto(url).catch(()=>{throw Error('Synthetische Einrichtungsseite konnte nicht geöffnet werden.');});await page.getByRole('button',{name:'Passwort einrichten',exact:true}).click();await page.getByRole('status').filter({hasText:'abgelaufen oder bereits verwendet'}).waitFor();await capture('used-link');
+ await page.reload();await page.locator('.portal-hello').waitFor();await capture('portal');
+ await page.goto(url).catch(()=>{throw Error('Synthetische Einrichtungsseite konnte nicht geöffnet werden.');});await page.getByRole('status').filter({hasText:'bereits eingerichtet'}).waitFor();assert.equal(await page.getByLabel('E-Mail-Adresse',{exact:true}).inputValue(),customer);await capture('used-link');
  assert.equal((await env.DB.prepare('SELECT count(*) AS n FROM auth_sessions').first()).n,1,'reusing the consumed link creates no additional session');
  assert.deepEqual(f.errors,[]);
 });
@@ -60,5 +60,5 @@ test('AUTH003 expired receipt link at 320px offers safe self-service recovery',a
  await page.getByRole('button',{name:'Zugangsdaten per E-Mail anfordern',exact:true}).click();await page.getByRole('button',{name:'Zugangsdaten anfordern',exact:true}).waitFor();
  assert.equal((await env.DB.prepare('SELECT count(*) n FROM auth_customer_codes').first()).n,0,'opening recovery does not send an email');
  await f.screenshot('AUTH003-320-renewal');await page.getByLabel('E-Mail-Adresse',{exact:true}).fill(customer);await page.getByRole('button',{name:'Zugangsdaten anfordern',exact:true}).click();await page.getByRole('heading',{name:'Bitte E-Mail prüfen',exact:true}).waitFor();
- assert.equal((await env.DB.prepare('SELECT purpose,state FROM auth_customer_codes').first()).purpose,'setup-link');assert.equal((await env.DB.prepare('SELECT purpose,state FROM auth_customer_codes').first()).state,'queued');assert.deepEqual(f.errors,[]);
+ assert.equal((await env.DB.prepare('SELECT purpose,state FROM auth_customer_codes').first()).purpose,'new-link');assert.equal((await env.DB.prepare('SELECT purpose,state FROM auth_customer_codes').first()).state,'queued');assert.deepEqual(f.errors,[]);
 });

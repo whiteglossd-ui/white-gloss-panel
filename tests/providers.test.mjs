@@ -97,7 +97,7 @@ test('cached media preserves authentication and order asset boundaries',async t=
 });
 test('explicit portal invitations are deduplicated per order and email',async t=>{
  const o=completed(),env=await fixture(t,o);for(const [key,value] of Object.entries({emailVerified:true,sendApproved:true,sender:'test@example.invalid'}))await setting(env,key,value);await setting(env,'resendKey',await protect(env,'synthetic-only'));
- let sent=0;t.mock.method(globalThis,'fetch',async(_url,options)=>{sent++;const text=JSON.parse(options.body).text;assert.doesNotMatch(text,/PIN|24 Stunden/);assert.match(text,/\/portal\/[a-f0-9]{64}/);assert.match(text,/einmal geöffnet/);return Response.json({id:'synthetic-invite'});});
+ let sent=0;t.mock.method(globalThis,'fetch',async(_url,options)=>{sent++;const text=JSON.parse(options.body).text;assert.match(text,/\/auth\/customer\?[^\s]+#setup=[a-f0-9]{64}/);assert.match(text,/24 Stunden/);return Response.json({id:'synthetic-invite'});});
  await providerOperations.action(env,o,'portalInvite',{});await assert.rejects(providerOperations.action(env,o,'portalInvite',{}),/bereits|ungeklärt/);assert.equal(sent,1);assert.equal((await env.DB.prepare('SELECT count(*) n FROM auth_tokens').first()).n,0);
 });
 

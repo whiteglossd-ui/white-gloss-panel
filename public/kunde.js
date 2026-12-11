@@ -40,7 +40,7 @@ function gate(message,login=false){
 async function load(preserveChat=false){
   const previousId=selectedId;
   try{data=await api('me'+(previewId?'?vorschau='+encodeURIComponent(previewId):''));}
-  catch(error){if(error.status===401){location.replace(loginUrl);return;}gate(error.message,error.status===403);return;}
+  catch(error){if(error.status===401){const target=!previewId&&/^#[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(location.hash)?'?returnTo='+encodeURIComponent('/kunde'+location.hash):'';location.replace(loginUrl+target);return;}gate(error.message,error.status===403);return;}
   try{businessData=await api('business/me'+(previewId?'?vorschau='+encodeURIComponent(previewId):''));}
   catch(error){businessData={accounts:[]};toast('Der Firmenbereich konnte nicht geladen werden: '+error.message);}
   const wanted=preserveChat?selectedId:location.hash.slice(1);

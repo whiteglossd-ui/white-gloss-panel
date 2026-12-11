@@ -1,5 +1,5 @@
 import {createHmac,randomBytes,randomInt,timingSafeEqual} from 'node:crypto';
-import {authResponse,digest,limited,sessionCookie,REMEMBER_DEVICE_MS,customerReturn,customerAccountAccess} from './auth.mjs';
+import {authResponse,digest,limited,isLoopbackHttp,sessionCookie,REMEMBER_DEVICE_MS,customerReturn,customerAccountAccess} from './auth.mjs';
 import {derive,inputFor} from './password-auth.mjs';
 import {configuration,protect,unprotect} from '../src/worker.mjs';
 import {AppError} from '../src/domain.mjs';
@@ -8,14 +8,14 @@ import {generateCustomerPassword,CUSTOMER_PASSWORD_LENGTH} from './customer-pass
 const lifetime=600000;
 const setupLinkLifetime=86400000;
 const neutral={message:'Wenn Ihre E-Mail-Adresse berechtigt ist, erhalten Sie einen Bestätigungscode. Prüfen Sie auch den Spamordner.'};
-const neutralLink={message:'Wenn Ihre E-Mail-Adresse berechtigt ist und noch kein Passwort hat, erhalten Sie Ihre Zugangsdaten per E-Mail. Prüfen Sie auch den Spamordner.'};
+const neutralLink={message:'Wenn Ihre E-Mail-Adresse berechtigt ist, erhalten Sie einen persönlichen Zugangslink per E-Mail. Prüfen Sie auch den Spamordner.'};
 const denied=()=>authResponse({error:'Der Code ist ungültig, abgelaufen oder bereits verwendet. Bitte einen neuen Code anfordern.'},401);
 const emailKey=value=>String(value??'').trim().toLowerCase();
 const validEmail=email=>email.length<=180&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-const cookieValue=request=>(request.headers.get('cookie')??'').split(';').map(x=>x.trim()).find(x=>x.startsWith('__Host-wg-setup='))?.slice(16)??'';
+const cookieValue=request=>(request.headers.get('cookie')??'').split(';').map(x=>x.trim()).find(x=>x.startsWith(isLoopbackHttp(request)?'wg-test-setup=':'__Host-wg-setup='))?.split('=')[1]??'';
 const mac=(env,id,code)=>createHmac('sha256',Buffer.from(env.CONFIG_KEY,'base64')).update('customer-account:'+id+':'+code).digest('hex');
 const suggestionMac=(env,setupHash,password)=>createHmac('sha256',Buffer.from(env.CONFIG_KEY,'base64')).update('customer-suggested:'+setupHash+':'+password).digest('hex');
-const setupCookie=(response,value,age=600)=>{response.headers.append('Set-Cookie','__Host-wg-setup='+value+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+age);return response;};
+const setupCookie=(response,value,age=600,request=null)=>{const local=isLoopbackHttp(request);response.headers.append('Set-Cookie',(local?'wg-test-setup=':'__Host-wg-setup=')+value+'; Path=/; HttpOnly; '+(local?'':'Secure; ')+'SameSite=Strict; Max-Age='+age);return response;};
 
 export async function customerAuthSchema(env){await env.DB.batch([
  env.DB.prepare(`CREATE TABLE IF NOT EXISTS auth_customer_codes(email TEXT PRIMARY KEY,id TEXT NOT NULL,purpose TEXT NOT NULL,credential_revision TEXT,code_digest TEXT NOT NULL,payload TEXT,state TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,setup_hash TEXT,provider_id TEXT)`),
@@ -30,11 +30,22 @@ export async function customerAuthSchema(env){await env.DB.batch([
   // Digest of the panel-generated 7-character password offered during setup.
   if(!columns.some(column=>column.name==='suggested_digest'))await env.DB.prepare('ALTER TABLE '+table+' ADD COLUMN suggested_digest TEXT').run();
  }
+ const linkColumns=(await env.DB.prepare('PRAGMA table_info(auth_customer_setup_links)').all()).results;
+ if(!linkColumns.some(c=>c.name==='credential_revision'))await env.DB.prepare('ALTER TABLE auth_customer_setup_links ADD COLUMN credential_revision TEXT').run();
+
 }
 
-async function eligible(env,email){
+// Use the same eligibility check before issuing credentials and immediately before dispatch.
+function eligible(env,email){
  if(digest(email)===env.OWNER_EMAIL_SHA256)return false;
- return Boolean(await env.DB.prepare(`SELECT 1 FROM orders WHERE synthetic=0 AND lower(trim(json_extract(data,'$.source.email')))=? AND json_extract(data,'$.trash.deletedAt') IS NULL AND COALESCE(json_extract(data,'$.recordsRestriction.status'),'') NOT IN ('blocked','anonymized') AND COALESCE(json_array_length(data,'$.documentCancellations'),0)=0 LIMIT 1`).bind(email).first()||await env.DB.prepare(`SELECT 1 FROM customers c WHERE c.synthetic=0 AND lower(trim(json_extract(c.data,'$.email')))=? AND NOT EXISTS(SELECT 1 FROM customer_orders l WHERE l.customer_id=c.id) LIMIT 1`).bind(email).first());
+ const sql=env.DB.sql;
+ if(sql.prepare(`SELECT 1 FROM orders WHERE synthetic=0 AND lower(trim(json_extract(data,'$.source.email')))=?
+    AND json_extract(data,'$.trash.deletedAt') IS NULL AND COALESCE(json_extract(data,'$.recordsRestriction.status'),'') NOT IN ('blocked','anonymized')
+    AND COALESCE(json_array_length(data,'$.documentCancellations'),0)=0 LIMIT 1`).get(email))return true;
+ if(sql.prepare(`SELECT 1 FROM customers c WHERE c.synthetic=0 AND lower(trim(json_extract(c.data,'$.email')))=?
+    AND NOT EXISTS(SELECT 1 FROM customer_orders l WHERE l.customer_id=c.id) LIMIT 1`).get(email))return true;
+ return Boolean(sql.prepare("SELECT 1 FROM sqlite_schema WHERE name='business_portal_access'").get()&&sql.prepare(`SELECT 1 FROM business_portal_access a JOIN customers c ON c.id=a.customer_id
+    WHERE a.active=1 AND c.synthetic=0 AND lower(trim(a.email))=? AND lower(trim(json_extract(c.data,'$.email')))=? LIMIT 1`).get(email,email));
 }
 async function rate(env,request,email,kind,now,max=10){
  const ip=(request.headers.get('x-forwarded-for')??'unknown').slice(0,80);
@@ -44,14 +55,16 @@ async function rate(env,request,email,kind,now,max=10){
 
 // Receipt links are generated only after a request has been stored. Their fragment never
 // reaches the web server. Replaying the same receipt reuses the original bounded grant.
-export async function createCustomerSetupLink(env,email,receiptId,now=Date.now(),returnTo='/kunde'){
+export async function createCustomerSetupLink(env,email,receiptId,now=Date.now(),returnTo='/kunde',revision=null){
  email=emailKey(email);
  if(typeof receiptId!=='string'||!receiptId||receiptId.length>256)throw new AppError('Versandreferenz fehlt.',400);
- if(!validEmail(email)||!await eligible(env,email)||await env.DB.prepare('SELECT 1 FROM auth_customer_credentials WHERE email=?').bind(email).first())return null;
+ if(!validEmail(email)||!eligible(env,email))return null;
+ const credential=await env.DB.prepare('SELECT revision FROM auth_customer_credentials WHERE email=?').bind(email).first();
+ if((credential?.revision??null)!==revision)return null;
  const token=randomBytes(32).toString('hex'),sealed=await protect(env,token);
- await env.DB.prepare("INSERT OR IGNORE INTO auth_customer_setup_links(receipt_id,email,token_hash,token_sealed,created_at,expires_at,return_to) VALUES(?,?,?,?,?,?,?)").bind(receiptId,email,digest(token),sealed,now,now+setupLinkLifetime,customerReturn(returnTo)).run();
+ await env.DB.prepare("INSERT OR IGNORE INTO auth_customer_setup_links(receipt_id,email,token_hash,token_sealed,created_at,expires_at,return_to,credential_revision) VALUES(?,?,?,?,?,?,?,?)").bind(receiptId,email,digest(token),sealed,now,now+setupLinkLifetime,customerReturn(returnTo),revision).run();
  const row=await env.DB.prepare('SELECT * FROM auth_customer_setup_links WHERE receipt_id=?').bind(receiptId).first();
- if(!row||row.email!==email||row.state!=='active'||row.expires_at<=now)return null;
+ if(!row||row.email!==email||row.credential_revision!==revision||row.state!=='active'||row.expires_at<=now)return null;
  const url=new URL('/auth/customer',env.PANEL_ORIGIN);url.searchParams.set('returnTo',await setupReturn(env,row));url.searchParams.set('step','link');url.hash='setup='+await unprotect(env,row.token_sealed);
  return url.href;
 }
@@ -63,19 +76,29 @@ async function setupReturn(env,row){
  return customerReturn(row.return_to);
 }
 const linkDenied=()=>authResponse({error:'Dieser Einrichtungslink ist abgelaufen oder bereits verwendet. Fordern Sie einen neuen Einrichtungslink an.'},401);
-async function redeemSetupLink(env,request,input,now){
+async function redeemSetupLink(env,request,input,now,inspect=false){
  const ip=(request.headers.get('x-forwarded-for')??'unknown').slice(0,80);
  if(await limited(env,'customer-link-ip:'+ip,now,30))throw new AppError('Zu viele Versuche. Bitte später erneut versuchen.',429);
  if(typeof input.token!=='string'||!(/^[a-f0-9]{64}$/).test(input.token))return linkDenied();
- const row=await env.DB.prepare("SELECT * FROM auth_customer_setup_links WHERE token_hash=? AND state='active' AND expires_at>?").bind(digest(input.token),now).first();
- if(!row||!await eligible(env,row.email))return linkDenied();
- const raw=randomBytes(32).toString('hex');
- const result=await env.DB.prepare("UPDATE auth_customer_setup_links SET state='verified',setup_hash=?,grant_expires_at=? WHERE receipt_id=? AND state='active' AND expires_at>? AND NOT EXISTS(SELECT 1 FROM auth_customer_credentials WHERE email=?)").bind(digest(raw),now+lifetime,row.receipt_id,now,row.email).run();
- if(!result.meta.changes)return linkDenied();
- return setupCookie(authResponse({returnTo:'/auth/customer?step=password',customerReturnTo:await setupReturn(env,row),message:'E-Mail bestätigt. Wählen Sie jetzt Ihr persönliches Passwort.'}),raw);
+ const hash=digest(input.token);
+ const row=await env.DB.prepare('SELECT * FROM auth_customer_setup_links WHERE token_hash=? AND expires_at>?').bind(hash,now).first();
+ if(!row||!eligible(env,row.email))return linkDenied();
+ const credential=await env.DB.prepare('SELECT revision FROM auth_customer_credentials WHERE email=?').bind(row.email).first();
+ if(credential&&(row.state==='used'||!row.credential_revision))return authResponse({login:true,email:row.email,customerReturnTo:await setupReturn(env,row),message:'Dein Zugang ist bereits eingerichtet – bitte melde dich mit deinem Passwort an.'});
+ if(row.state==='used'||(credential?.revision??null)!==row.credential_revision)return linkDenied();
+ if(inspect)return authResponse({login:false});
+ // Reopening an unfinished setup resumes its short-lived grant. Only saving the password consumes the link.
+ const until=Math.min(row.expires_at,now+lifetime);
+ await env.DB.prepare("UPDATE auth_customer_setup_links SET state='verified',grant_expires_at=?,setup_hash=NULL,suggested_digest=NULL WHERE token_hash=? AND state IN ('active','verified') AND (grant_expires_at IS NULL OR grant_expires_at<=? OR state='active')").bind(until,hash,now).run();
+ const current=await env.DB.prepare("SELECT grant_expires_at FROM auth_customer_setup_links WHERE token_hash=? AND state='verified' AND grant_expires_at>?").bind(hash,now).first();
+ if(!current)return linkDenied();
+ const raw=createHmac('sha256',Buffer.from(env.CONFIG_KEY,'base64')).update('setup-grant:'+input.token+':'+current.grant_expires_at).digest('hex');
+ const updated=await env.DB.prepare("UPDATE auth_customer_setup_links SET setup_hash=? WHERE token_hash=? AND state='verified' AND grant_expires_at=?").bind(digest(raw),hash,current.grant_expires_at).run();
+ if(!updated.meta.changes)return linkDenied();
+ return setupCookie(authResponse({returnTo:'/auth/customer?step=password',customerReturnTo:await setupReturn(env,row),message:'E-Mail bestätigt. Wählen Sie jetzt Ihr persönliches Passwort.'}),raw,Math.ceil((current.grant_expires_at-now)/1000),request);
 }
 export async function handleCustomerSetupLink(env,request,now=Date.now()){
- if(request.method==='GET')return customerAuthPage();
+ if(request.method==='GET'||request.method==='HEAD')return customerAuthPage();
  if(request.method!=='POST')return authResponse({error:'Methode nicht erlaubt.'},405);
  return redeemSetupLink(env,request,await inputFor(env,request),now);
 }
@@ -87,7 +110,7 @@ export async function handleCustomerSetupLink(env,request,now=Date.now()){
 // transaction as the encrypted mail that carries the password.
 export async function prepareCustomerPassword(env,email,now=Date.now()){
  email=emailKey(email);
- if(!validEmail(email)||!await eligible(env,email)||await env.DB.prepare('SELECT 1 FROM auth_customer_credentials WHERE email=?').bind(email).first())return null;
+ if(!validEmail(email)||!eligible(env,email)||await env.DB.prepare('SELECT 1 FROM auth_customer_credentials WHERE email=?').bind(email).first())return null;
  const password=generateCustomerPassword(),salt=randomBytes(32).toString('hex'),derived=(await derive(password,salt)).toString('hex'),revision=randomBytes(32).toString('hex');
  return {password,revision,statement:env.DB.prepare('INSERT INTO auth_customer_credentials(email,salt,derived,revision,changed_at) VALUES(?,?,?,?,?) ON CONFLICT(email) DO NOTHING').bind(email,salt,derived,revision,now)};
 }
@@ -102,33 +125,36 @@ export function customerPasswordText(env,email,password,returnTo='/kunde'){
 
 // Only explicit customer self-service queues a code or replacement link. No provider call here.
 export async function queueCustomerCode(env,email,purpose='setup',now=Date.now(),returnTo='/kunde'){
- email=emailKey(email);if(!validEmail(email)||!['setup','reset','setup-link'].includes(purpose)||!await eligible(env,email))return false;
+ email=emailKey(email);if(!validEmail(email)||!['setup','reset','setup-link','access-link'].includes(purpose)||!eligible(env,email))return false;
  const credential=await env.DB.prepare('SELECT revision FROM auth_customer_credentials WHERE email=?').bind(email).first();
+ if(purpose==='access-link')purpose=credential?'reset':'new-link';
  if(purpose!=='reset'&&credential||purpose==='reset'&&!credential)return false;
  const id=randomBytes(32).toString('hex'),code=String(randomInt(0,1000000)).padStart(6,'0');
  const payload=await protect(env,code);
- const result=await env.DB.prepare(`INSERT INTO auth_customer_codes(email,id,purpose,credential_revision,code_digest,payload,state,created_at,expires_at,return_to) VALUES(?,?,?,?,?,?,'queued',?,?,?) ON CONFLICT(email) DO UPDATE SET id=excluded.id,purpose=excluded.purpose,credential_revision=excluded.credential_revision,code_digest=excluded.code_digest,payload=excluded.payload,state='queued',attempts=0,created_at=excluded.created_at,expires_at=excluded.expires_at,return_to=excluded.return_to,setup_hash=NULL,suggested_digest=NULL,provider_id=NULL WHERE auth_customer_codes.created_at<=? AND (auth_customer_codes.state<>'sending' OR auth_customer_codes.expires_at<=?)`).bind(email,id,purpose,credential?.revision??null,mac(env,id,code),payload,now,now+lifetime,customerReturn(returnTo),now-60000,now).run();
+ const result=await env.DB.prepare(`INSERT INTO auth_customer_codes(email,id,purpose,credential_revision,code_digest,payload,state,created_at,expires_at,return_to) VALUES(?,?,?,?,?,?,'queued',?,?,?) ON CONFLICT(email) DO UPDATE SET id=excluded.id,purpose=excluded.purpose,credential_revision=excluded.credential_revision,code_digest=excluded.code_digest,payload=excluded.payload,state='queued',attempts=0,created_at=excluded.created_at,expires_at=excluded.expires_at,return_to=excluded.return_to,setup_hash=NULL,suggested_digest=NULL,provider_id=NULL WHERE auth_customer_codes.created_at<=? AND (auth_customer_codes.state<>'sending' OR auth_customer_codes.expires_at<=?)`).bind(email,id,purpose,credential?.revision??null,mac(env,id,code),payload,now,now+setupLinkLifetime,customerReturn(returnTo),now-60000,now).run();
  return result.meta.changes>0;
 }
 
-export async function deliverCustomerCodes(env,now=Date.now()){
+export async function deliverCustomerCodes(env,now=Date.now(),recipient=null){
  const config=await configuration(env,['resendKey']);
  if(!config.emailVerified||!config.sendApproved||!config.resendKey||!config.sender)return;
  // Legacy invitation rows remain as history, but never initiate another email.
  // Website receipts and explicitly sent offers already explain customer access.
- const rows=(await env.DB.prepare("SELECT * FROM auth_customer_codes WHERE state='queued' AND expires_at>? ORDER BY created_at LIMIT 10").bind(now).all()).results;
+ const rows=(await env.DB.prepare("SELECT * FROM auth_customer_codes WHERE state='queued' AND expires_at>? AND (? IS NULL OR email=?) ORDER BY created_at LIMIT 10").bind(now,recipient,recipient).all()).results;
  for(const row of rows){
-  if(!await eligible(env,row.email)){await env.DB.prepare("UPDATE auth_customer_codes SET state='cancelled',payload=NULL WHERE id=? AND state='queued'").bind(row.id).run();continue;}
+  if(!eligible(env,row.email)){await env.DB.prepare("UPDATE auth_customer_codes SET state='cancelled',payload=NULL WHERE id=? AND state='queued'").bind(row.id).run();continue;}
   const code=await unprotect(env,row.payload);
   const claimed=await env.DB.prepare("UPDATE auth_customer_codes SET state='sending',payload=NULL,expires_at=? WHERE id=? AND state='queued'").bind(now+lifetime,row.id).run();if(!claimed.meta.changes)continue;
   // A crash after this claim is deliberately not retried: provider outcome is unknown.
   try{
    const issued=row.purpose==='setup-link'?await issueCustomerPassword(env,row.email,now):null;
+   const link=['reset','new-link'].includes(row.purpose)?await createCustomerSetupLink(env,row.email,'self-service-'+row.id,now,row.return_to,row.credential_revision):null;
+   if(['reset','new-link'].includes(row.purpose)&&!link)throw Error('Zugang wurde geändert.');
    // No await between the current record/credential check and the provider call.
-   const active=env.DB.sql.prepare("SELECT 1 FROM orders WHERE synthetic=0 AND lower(trim(json_extract(data,'$.source.email')))=? AND json_extract(data,'$.trash.deletedAt') IS NULL AND COALESCE(json_extract(data,'$.recordsRestriction.status'),'') NOT IN ('blocked','anonymized') AND COALESCE(json_array_length(data,'$.documentCancellations'),0)=0 LIMIT 1").get(row.email)||env.DB.sql.prepare("SELECT 1 FROM customers c WHERE c.synthetic=0 AND lower(trim(json_extract(c.data,'$.email')))=? AND NOT EXISTS(SELECT 1 FROM customer_orders l WHERE l.customer_id=c.id) LIMIT 1").get(row.email);
+   const active=eligible(env,row.email);
    const credential=env.DB.sql.prepare('SELECT revision FROM auth_customer_credentials WHERE email=?').get(row.email);
    if(!active||(row.purpose==='setup-link'?!issued||credential?.revision!==issued.revision:row.purpose!=='reset'?Boolean(credential):credential?.revision!==row.credential_revision)){await env.DB.prepare("UPDATE auth_customer_codes SET state='cancelled' WHERE id=? AND state='sending'").bind(row.id).run();continue;}
-   const result=await fetch('https://api.resend.com/emails',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(20000),headers:{Authorization:'Bearer '+config.resendKey,'Content-Type':'application/json','Idempotency-Key':'wg-account-'+row.id},body:JSON.stringify({from:config.sender,to:[row.email],subject:issued?'Ihre Zugangsdaten für den White-Gloss-Kundenbereich':row.purpose==='reset'?'Ihr Code für ein neues White-Gloss-Passwort':'Ihr Code für den White-Gloss-Kundenbereich',text:issued?'Hallo,\n\n'+customerPasswordText(env,row.email,issued.password,row.return_to)+'\n\nDamit bestätigen Sie keinen Auftrag oder Termin. Falls Sie diese Zugangsdaten nicht angefordert haben, brauchen Sie nichts zu tun.\n\nViele Grüße\nLars Hägele\nWhite-Gloss Detailing':'Hallo,\n\n'+(row.purpose==='reset'?'mit diesem Code können Sie ein neues Passwort festlegen:':'schön, dass Sie Ihren Kundenbereich nutzen möchten. Hier ist Ihr Bestätigungscode:')+'\n\n'+code+'\n\nÖffnen Sie '+customerAccountAccess(env,row.return_to).url+' und wählen Sie „Code eingeben“. Danach legen Sie Ihr persönliches Passwort fest. Der Code ist 10 Minuten gültig und kann einmal verwendet werden.\n\nAnschließend können Sie sich jederzeit mit Ihrer E-Mail-Adresse und Ihrem Passwort anmelden.\n\nFalls Sie diesen Code nicht angefordert haben, brauchen Sie nichts zu tun.\n\nViele Grüße\nLars Hägele\nWhite-Gloss Detailing'})});
+   const result=await fetch('https://api.resend.com/emails',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(20000),headers:{Authorization:'Bearer '+config.resendKey,'Content-Type':'application/json','Idempotency-Key':'wg-account-'+row.id},body:JSON.stringify({from:config.sender,to:[row.email],subject:link?'Ihr persönlicher Zugangslink':issued?'Ihre Zugangsdaten für den White-Gloss-Kundenbereich':row.purpose==='reset'?'Ihr Code für ein neues White-Gloss-Passwort':'Ihr Code für den White-Gloss-Kundenbereich',text:link?'Öffnen Sie Ihren persönlichen Link und speichern Sie Ihr neues Passwort:\n\n'+link+'\n\nDer Link ist 24 Stunden gültig.'+(row.purpose==='reset'?' Alternativ können Sie für zehn Minuten diesen Wiederherstellungscode verwenden: '+code:''):issued?'Hallo,\n\n'+customerPasswordText(env,row.email,issued.password,row.return_to)+'\n\nDamit bestätigen Sie keinen Auftrag oder Termin. Falls Sie diese Zugangsdaten nicht angefordert haben, brauchen Sie nichts zu tun.\n\nViele Grüße\nLars Hägele\nWhite-Gloss Detailing':'Hallo,\n\n'+(row.purpose==='reset'?'mit diesem Code können Sie ein neues Passwort festlegen:':'schön, dass Sie Ihren Kundenbereich nutzen möchten. Hier ist Ihr Bestätigungscode:')+'\n\n'+code+'\n\nÖffnen Sie '+customerAccountAccess(env,row.return_to).url+' und wählen Sie „Code eingeben“. Danach legen Sie Ihr persönliches Passwort fest. Der Code ist 10 Minuten gültig und kann einmal verwendet werden.\n\nAnschließend können Sie sich jederzeit mit Ihrer E-Mail-Adresse und Ihrem Passwort anmelden.\n\nFalls Sie diesen Code nicht angefordert haben, brauchen Sie nichts zu tun.\n\nViele Grüße\nLars Hägele\nWhite-Gloss Detailing'})});
    const data=await result.json();if(!result.ok||typeof data.id!=='string'||!data.id)throw Error('Unconfirmed delivery');
    await env.DB.prepare("UPDATE auth_customer_codes SET state='sent',provider_id=? WHERE id=? AND state='sending'").bind(data.id,row.id).run();
   }catch{await env.DB.prepare("UPDATE auth_customer_codes SET state='unknown' WHERE id=? AND state='sending'").bind(row.id).run();}
@@ -144,14 +170,14 @@ async function verify(env,request,input,now){
  const raw=randomBytes(32).toString('hex');
  const result=await env.DB.prepare("UPDATE auth_customer_codes SET state='verified',setup_hash=?,expires_at=? WHERE id=? AND purpose IN ('setup','reset') AND state='sent' AND attempts<=5 AND expires_at>? AND code_digest=?").bind(digest(raw),now+lifetime,row.id,now,mac(env,row.id,input.code)).run();
  if(!result.meta.changes)return denied();
- return setupCookie(authResponse({returnTo:'/auth/customer?step=password',customerReturnTo:customerReturn(row.return_to),message:'E-Mail bestätigt. Wählen Sie jetzt Ihr Passwort.'}),raw);
+ return setupCookie(authResponse({returnTo:'/auth/customer?step=password',customerReturnTo:customerReturn(row.return_to),message:'E-Mail bestätigt. Wählen Sie jetzt Ihr Passwort.'}),raw,600,request);
 }
 
 async function setupGrant(env,request,now){
  const raw=cookieValue(request);if(!/^[a-f0-9]{64}$/.test(raw))return null;
  const setupHash=digest(raw),code=await env.DB.prepare("SELECT * FROM auth_customer_codes WHERE setup_hash=? AND state='verified' AND expires_at>?").bind(setupHash,now).first();
  const link=code?null:await env.DB.prepare("SELECT * FROM auth_customer_setup_links WHERE setup_hash=? AND state='verified' AND grant_expires_at>?").bind(setupHash,now).first();
- const row=code??(link?{...link,id:link.receipt_id,purpose:'setup'}:null);
+ const row=code??(link?{...link,id:link.receipt_id,purpose:link.credential_revision?'reset':'setup'}:null);
  return row?{row,link,setupHash}:null;
 }
 // Offers a fresh 7-character password for the verified setup grant. Only its HMAC is stored;
@@ -176,7 +202,7 @@ async function save(env,request,input,now){
  const {row,link,setupHash}=grant;
  await rate(env,request,row.email,'save',now);
  if(typeof input.password!=='string'||input.password!==input.confirmation||!acceptedPassword(env,row,setupHash,input.password))return authResponse({error:'Bitte das vorgeschlagene Passwort übernehmen oder zweimal dasselbe eigene Passwort mit 15 bis 128 Zeichen eingeben.'},400);
- if(!await eligible(env,row.email))return denied();
+ if(!eligible(env,row.email))return denied();
  const returnTo=await setupReturn(env,row);
  const salt=randomBytes(32).toString('hex'),derived=(await derive(input.password,salt)).toString('hex'),revision=randomBytes(32).toString('hex');
  const guard=link?"EXISTS(SELECT 1 FROM auth_customer_setup_links WHERE receipt_id=? AND setup_hash=? AND state='verified' AND grant_expires_at>?)":"EXISTS(SELECT 1 FROM auth_customer_codes WHERE id=? AND setup_hash=? AND state='verified' AND expires_at>?)";
@@ -196,7 +222,7 @@ async function save(env,request,input,now){
   ...(remember?[env.DB.prepare('INSERT INTO auth_customer_remembered SELECT ?,? WHERE EXISTS(SELECT 1 FROM auth_sessions WHERE hash=?)').bind(sessionHash,revision,sessionHash)]:[])
  ]);
  if(!result[0].meta.changes)return authResponse({error:'Der Zugang wurde inzwischen geändert. Bitte einen neuen Code anfordern.'},409);
- return setupCookie(sessionCookie(authResponse({returnTo,message:'Ihr Passwort ist gespeichert. Ihr Kundenbereich wird geöffnet.'}),sessionToken,remember),'',0);
+ return setupCookie(sessionCookie(authResponse({returnTo,message:'Ihr Passwort ist gespeichert. Ihr Kundenbereich wird geöffnet.'}),sessionToken,remember,request),'',0,request);
 }
 
 async function login(env,request,input,now){
@@ -213,18 +239,23 @@ async function login(env,request,input,now){
   ...(remember?[env.DB.prepare('INSERT INTO auth_customer_remembered SELECT ?,? WHERE EXISTS(SELECT 1 FROM auth_sessions WHERE hash=?)').bind(hash,row.revision,hash)]:[])
  ]);
  if(!result[0].meta.changes)return authResponse({error:'Bitte erneut anmelden.'},409);
- return sessionCookie(authResponse({returnTo:customerReturn(input.returnTo)}),raw,remember);
+ return sessionCookie(authResponse({returnTo:customerReturn(input.returnTo)}),raw,remember,request);
 }
 
 export async function customerAuth(env,request,now=Date.now()){
  const action=new URL(request.url).pathname.split('/').at(-1);
  if(action==='link')return handleCustomerSetupLink(env,request,now);
  const input=await inputFor(env,request);
+ if(action==='link-status')return redeemSetupLink(env,request,input,now,true);
  if(action==='request'){
   const email=emailKey(input.email);if(!validEmail(email))return authResponse({error:'Bitte eine gültige E-Mail-Adresse eingeben.'},400);
   await rate(env,request,email,'request',now,5);
+  if(input.purpose==='access-link'){
+   if(await queueCustomerCode(env,email,'access-link',now,input.returnTo))void deliverCustomerCodes(env,now,email).catch(()=>{});
+   return authResponse(neutralLink);
+  }
   const purpose=input.purpose==='setup-link'?'setup-link':input.purpose==='reset'?'reset':'setup';
-  await queueCustomerCode(env,email,purpose,now,input.returnTo);return authResponse(purpose==='setup-link'?neutralLink:neutral);
+  await queueCustomerCode(env,email,purpose,now,input.returnTo);return authResponse(purpose==='setup-link'?{message:'Wenn Ihre E-Mail-Adresse berechtigt ist, erhalten Sie Zugangsdaten per E-Mail.'}:neutral);
  }
  if(action==='verify')return verify(env,request,input,now);
  if(action==='password')return save(env,request,input,now);

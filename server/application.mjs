@@ -76,7 +76,7 @@ function endPreviousRole(env,request,response){
   }
 }
 export async function createApplication(env){
-  const origin=new URL(env.PANEL_ORIGIN);if(origin.protocol!=='https:'||origin.origin!==env.PANEL_ORIGIN||origin.username||origin.password)throw Error('PANEL_ORIGIN muss ein eindeutiger HTTPS-Ursprung sein.');
+  const origin=new URL(env.PANEL_ORIGIN);if((origin.protocol!=='https:'&&!(env.NODE_ENV==='test'&&origin.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(origin.hostname)))||origin.origin!==env.PANEL_ORIGIN||origin.username||origin.password)throw Error('PANEL_ORIGIN muss ein eindeutiger HTTPS-Ursprung sein.');
   if(!/^[a-f0-9]{64}$/.test(env.OWNER_EMAIL_SHA256??''))throw Error('Betreiberidentität fehlt.');
   await init(env);teamSchema(env);workflowMailSchema(env);await orderMediaSchema(env);await authSchema(env);await calendarOAuthSchema(env);await providerSchema(env);await orderInvoicesSchema(env);await paypalLinkSchema(env);await chatSchema(env);await portalSchema(env);await proactiveSchema(env);await businessPortalSchema(env);await accountingSchema(env);await receiptIntakeSchema(env);await bankAccountingSchema(env);await vendorRulesSchema(env);await financeTriageSchema(env);await qontoSupplierIntakeSchema(env);await advisorSchema(env);await bookkeepingSchema(env);await mailboxSchema(env);mailboxOAuthSchema(env);await assistantSchema(env);await requestReviewSchema(env);await documentOrganizationSchema(env);await cloudSchema(env);await agentSchema(env);await whatsappSchema(env);await pushSchema(env);await appointmentReminderSchema(env);
   if(mcpConfig(env))await mcpSchema(env);
@@ -96,6 +96,8 @@ export async function createApplication(env){
       if(url.pathname==='/healthz')return new Response('ok',{headers:{'Content-Type':'text/plain',...(releaseCommit?{'X-Panel-Commit':releaseCommit}:{}),...(env.agentSchemaError?{'X-Agent-Schema':env.agentSchemaError}:{})}});
       if(url.pathname.startsWith('/android/')){const release=await androidRelease(request,url,env.ASSETS);if(release)return release;}
       if(['/book','/api/book','/api/book/catalog','/api/book/slots'].includes(url.pathname))return await publicBooking(env,request);
+      if(['GET','HEAD'].includes(request.method)&&url.pathname==='/kunde.html')return Response.redirect(new URL('/kunde'+url.search,env.PANEL_ORIGIN),303);
+      if(request.method==='HEAD'&&url.pathname==='/auth/customer')return new Response(null,{headers:customerAuthPage().headers});
       if(url.pathname.startsWith('/portal/'))return await openPortalLink(env,request);
       if(url.pathname==='/api/website/intake')return await handleWebsiteIntake(env,request);
       const mcp=await handleMcp(env,request,r=>sessionIdentity(env,r));if(mcp)return mcp;
@@ -130,7 +132,7 @@ export async function createApplication(env){
       const identity=await sessionIdentity(env,request,Date.now(),!changes);
       if(request.method==='GET'&&url.pathname==='/vor-ort'&&(!identity||digest(identity)!==env.OWNER_EMAIL_SHA256)&&hasWorkshopSession(env,request))
         return Response.redirect(new URL('/mitarbeiter',env.PANEL_ORIGIN),303);
-      if(!identity&&request.method==='GET'&&(url.pathname===PORTAL_PATH||/^\/(?:angebot|dokument|rechnung|chat)\/[a-f0-9]{64}$/.test(url.pathname))){const login=new URL('/auth/customer',env.PANEL_ORIGIN);if(url.pathname!==PORTAL_PATH)login.searchParams.set('returnTo',url.pathname);return Response.redirect(login,303);}
+      if(!identity&&['GET','HEAD'].includes(request.method)&&(url.pathname===PORTAL_PATH||/^\/(?:angebot|dokument|rechnung|chat)\/[a-f0-9]{64}$/.test(url.pathname))){const login=new URL('/auth/customer',env.PANEL_ORIGIN);if(url.pathname!==PORTAL_PATH)login.searchParams.set('returnTo',url.pathname);return Response.redirect(login,303);}
       if(!identity){if(request.method==='GET'&&!url.pathname.startsWith('/api/')){const login=new URL('/auth/login',env.PANEL_ORIGIN);if(/^\/(?:angebot|dokument|rechnung|chat)\/[a-f0-9]{64}$/.test(url.pathname)||url.pathname==='/vor-ort'||url.pathname===PORTAL_PATH)login.searchParams.set('returnTo',url.pathname);if(url.pathname==='/auth/password')login.searchParams.set('setup','1');return Response.redirect(login,303);}return errorResponse('Bitte persönlich anmelden.',401);}
       const isOwner=digest(identity)===env.OWNER_EMAIL_SHA256;
       if(['/auth/mailbox/start','/auth/mailbox/callback','/api/mailbox/oauth-redirect-uri','/api/mailbox/oauth-client'].includes(url.pathname))return await mailboxOAuth(env,request,isOwner);
@@ -222,6 +224,7 @@ export async function createApplication(env){
       if(url.pathname==='/api/accounting/qonto-supplier-intake')return await handleQontoSupplierIntake(env,request,isOwner);
       if(url.pathname.startsWith('/api/finance/'))return await handleFinanceWorkspace(env,request,isOwner);
       if(url.pathname==='/api/accounting'||url.pathname.startsWith('/api/accounting/')){const accounting=await handleAccounting(env,request,isOwner);if(accounting)return accounting;}
+      if(url.pathname===PORTAL_PATH&&request.method==='HEAD')return new Response(null,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
       if(url.pathname===PORTAL_PATH&&request.method==='GET')return env.ASSETS.fetch(request);
       if(isOwner&&url.pathname==='/api/invoice/pdf'&&request.method==='GET')return await providerOperations.invoiceDownload(env,await (await import('../src/worker.mjs')).getOrder(env,url.searchParams.get('id')));
       if(isOwner&&url.pathname==='/api/protocol/pdf'&&request.method==='GET')return await providerOperations.protocolDownload(env,url.searchParams.get('id'),url.searchParams.get('kind'));
@@ -255,7 +258,7 @@ export async function createApplication(env){
     }
     return secured;}};
 }
-export async function configureFromEnvironment(env){await init(env);const old=await settings(env);const secrets={HUB_SYNC_TOKEN:'hubKey',RESEND_API_KEY:'resendKey'};for(const [key,settingKey] of Object.entries(secrets))if(env[key]&&!old[settingKey])await setting(env,settingKey,await protect(env,env[key]));for(const [key,settingKey] of Object.entries({EMAIL_SENDER:'sender',CALENDAR_ID:'calendarId',REVIEW_URL:'reviewUrl'}))if(env[key]&&old[settingKey]===undefined)await setting(env,settingKey,env[key]);await setting(env,'standaloneAuth',true);}
+export async function configureFromEnvironment(env){await init(env);const old=await settings(env);const secrets={HUB_SYNC_TOKEN:'hubKey',RESEND_API_KEY:'resendKey'};for(const [key,settingKey] of Object.entries(secrets))if(env[key]&&!old[settingKey])await setting(env,settingKey,await protect(env,env[key]));for(const [key,settingKey] of Object.entries({CALENDAR_ID:'calendarId',REVIEW_URL:'reviewUrl'}))if(env[key]&&old[settingKey]===undefined)await setting(env,settingKey,env[key]);if(old.sender===undefined&&(env.EMAIL_SENDER||env.MAIL_FROM))await setting(env,'sender',env.EMAIL_SENDER||env.MAIL_FROM);await setting(env,'standaloneAuth',true);}
 /** @returns {Promise<any>} */
 export async function applicationEnvironment(variables=process.env){const env={...variables,...await createStorage(variables.PANEL_DATA_DIR,variables.PANEL_ASSETS_DIR)};await configureFromEnvironment(env);return env;}
 export async function maintenance(env,now=Date.now()){
