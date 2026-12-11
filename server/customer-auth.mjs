@@ -36,7 +36,7 @@ export async function customerAuthSchema(env){await env.DB.batch([
 }
 
 // Use the same eligibility check before issuing credentials and immediately before dispatch.
-function eligible(env,email){
+export function eligible(env,email){
  if(digest(email)===env.OWNER_EMAIL_SHA256)return false;
  const sql=env.DB.sql;
  if(sql.prepare(`SELECT 1 FROM orders WHERE synthetic=0 AND lower(trim(json_extract(data,'$.source.email')))=?

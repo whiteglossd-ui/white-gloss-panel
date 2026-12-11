@@ -136,3 +136,36 @@ test('appointment preview reads only time data in the primary business calendar,
   assert.equal((await settings(env)).calendarVerified,true);
   assert.equal((await env.DB.prepare('SELECT COUNT(*) n FROM jobs').first()).n,0);
 });
+
+for(const kind of ['order','customer'])test('persönlicher Zugangslink aus '+kind+' ist erneut anforderbar und einmalig nutzbar',async t=>{
+ const order=completed(),env=await fixture(t,order),email=order.source.email;
+ const {sendFreshPortalInvite}=await import('../server/providers.mjs');
+ const {openPortalLink}=await import('../server/portal-access.mjs');
+ const {saveCustomer}=await import('../src/customers.mjs');
+ const {issueCustomerPassword,customerAuth}=await import('../server/customer-auth.mjs');
+ const {sessionIdentity}=await import('../server/auth.mjs');
+ const customer=await saveCustomer(env,{customer:{name:'Test',email}});
+ const credential=await issueCustomerPassword(env,email);
+ for(const [key,value] of Object.entries({emailVerified:true,sendApproved:true,sender:'anfrage@white-gloss.de',resendKey:await protect(env,'synthetic-only')}))await setting(env,key,value);
+ const mails=[];t.mock.method(globalThis,'fetch',async(address,options)=>{
+   assert.equal(address,'https://api.resend.com/emails');mails.push(JSON.parse(options.body));return Response.json({id:'synthetic-'+mails.length});
+ });
+ const input={id:kind==='order'?order.id:customer.id,kind,email,requestId:crypto.randomUUID()};
+ const send=request=>sendFreshPortalInvite(env,request);
+ const pair=await Promise.allSettled([send(input),send(input)]);
+ assert.equal(pair.filter(r=>r.status==='fulfilled').length,1);assert.equal(mails.length,1);
+ assert.match((await send({...input,requestId:crypto.randomUUID()})).message,/Resend.*angenommen/);
+ assert.equal(mails.length,2);const urls=mails.map(m=>m.text.match(/https:\/\/[^\s]+/)[0]);assert.notEqual(urls[0],urls[1]);
+ assert.equal(mails[1].from,'White-Gloss Detailing <anfrage@white-gloss.de>');assert.deepEqual(mails[1].to,[email]);
+ const table=kind==='order'?'portal_links':'customer_portal_invites',hash=digest(new URL(urls[1]).pathname.slice(8));
+ const stored=await env.DB.prepare('SELECT expires FROM '+table+' WHERE hash=?').bind(hash).first();assert.ok(Math.abs(stored.expires-Date.now()-86400000)<5000);
+ const open=(method,url=urls[1])=>openPortalLink(env,new Request(url,{method,headers:{origin:env.PANEL_ORIGIN}}));
+ for(const method of ['GET','HEAD'])assert.equal((await open(method)).headers.get('set-cookie'),null);
+ const entry=await open('POST');assert.equal(entry.status,303);assert.equal(entry.headers.get('location'),kind==='order'?'/kunde#'+order.id:'/kunde');
+ const cookie=entry.headers.get('set-cookie').split(';')[0];assert.equal(await sessionIdentity(env,new Request(env.PANEL_ORIGIN,{headers:{cookie}})),email);
+ await assert.rejects(open('POST'),e=>e.status===410);
+ await env.DB.prepare('UPDATE '+table+' SET expires=0 WHERE hash=?').bind(digest(new URL(urls[0]).pathname.slice(8))).run();
+ await assert.rejects(open('POST',urls[0]),e=>e.status===410);
+ const login=await customerAuth(env,new Request(env.PANEL_ORIGIN+'/auth/customer/login',{method:'POST',headers:{origin:env.PANEL_ORIGIN,'content-type':'application/json'},body:JSON.stringify({email,password:credential.password})}));assert.equal(login.status,200);
+ await assert.rejects(send({...input,email:'foreign@example.invalid',requestId:crypto.randomUUID()}),e=>e.status===409);assert.equal(mails.length,2);
+});

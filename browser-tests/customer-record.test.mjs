@@ -30,3 +30,21 @@ for(const width of [320,390,768,1440])for(const colorScheme of ['dark','light'])
  }
  assert.equal((await env.DB.prepare('SELECT owner_read_id FROM chat_threads').first()).owner_read_id,0);assert.deepEqual(f.errors,[]);
 });
+
+test('Kundenakte und Auftrag zeigen Zieladresse und erlauben einen bewussten erneuten Versand',async t=>{
+ const f=await browserFixture(t),{env,page}=f;
+ const {setting,protect}=await import('../src/worker.mjs');
+ for(const [key,value] of Object.entries({standaloneAuth:true,sender:'anfrage@white-gloss.de',emailVerified:true,sendApproved:true,resendKey:await protect(env,'synthetic-only')}))await setting(env,key,value);
+ const c=await saveCustomer(env,{customer:{name:'Testkunde',email:customer}}),o=await f.seedOrder();
+ await env.DB.prepare('INSERT INTO customer_orders(order_id,customer_id) VALUES(?,?)').bind(o.id,c.id).run();
+ const mails=[];t.mock.method(globalThis,'fetch',async(address,options)=>{assert.equal(address,'https://api.resend.com/emails');mails.push(JSON.parse(options.body));return Response.json({id:'synthetic-'+mails.length});});
+ await page.goto(origin+'/#customers');await page.locator('[data-customer="'+c.id+'"]').first().click();
+ const button=page.getByRole('button',{name:'Neuen Zugangslink senden',exact:true});await button.waitFor();
+ assert.ok((await button.locator('..').innerText()).includes(customer));
+ const wait=()=>page.waitForResponse(r=>new URL(r.url()).pathname==='/api/portal-admin/invite');
+ const first=wait();await button.evaluate(el=>{el.click();el.click();});assert.equal((await first).status(),200);
+ const next=wait();await button.click();assert.equal((await next).status(),200);assert.equal(mails.length,2);
+ await page.locator('.record-order [data-order-tab="source"]').first().click();
+ await page.locator('.portal-access summary').click();await button.waitFor();assert.ok((await button.locator('..').innerText()).includes(customer));
+ const orderMail=wait();await button.click();assert.equal((await orderMail).status(),200);assert.equal(mails.length,3);assert.ok(mails[2].text.includes(o.wg));
+});
