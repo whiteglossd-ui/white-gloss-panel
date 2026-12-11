@@ -42,6 +42,6 @@ Rollback eines später separat freizugebenden Releases: vorheriges Codeartefakt 
 - Keine Zusage physischer Safari/iOS-/Android-/Mac-/Windows-Tests oder vollständiger Screenreader-Abnahme. Nachgewiesen sind Chromium-Layouts und bestehende Regressionstests.
 - WhatsApp bleibt das vorhandene System. Freie, nicht ausdrücklich einem Auftrag zugeordnete Chats werden nicht nach Telefonnummer geraten. Archivierte E-Mails ohne feste Zuordnung sind kundenbezogen und ausdrücklich „Auftrag nicht zugeordnet“.
 - Die Akte ist eine begrenzte Übersicht (500 Aufträge, 100 Nachrichten je Quelle, 100 Verlaufseinträge). Originale bleiben in Auftrag/Postfach. Sie ersetzt kein vollständiges Kommunikationsarchiv und verändert beim Öffnen keine Lesestände.
-- Unverändert offen aus WG-QA-004: produktive 50-MiB-Proxygrenze und HEIC. Rechtliche Texte/Datenschutzerklärung zum dauerhaften Kundenkonto benötigen Fachprüfung; es wird keine Rechtsfreigabe behauptet.
+- Unverändert offen aus WG-QA-004: produktive 50-MB-Proxygrenze und HEIC. Rechtliche Texte/Datenschutzerklärung zum dauerhaften Kundenkonto benötigen Fachprüfung; es wird keine Rechtsfreigabe behauptet.
 
 Referenzen: [Plan und Sicherheitsanalyse](plans/2026-11-08-wg-auth-001-ux-005.md), [Kundenportal](Kundenportal.md), [Draft PR #68](https://github.com/White-Gloss/white-gloss-panel/pull/68).

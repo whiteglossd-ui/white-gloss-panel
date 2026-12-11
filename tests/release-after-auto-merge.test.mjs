@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {releaseAfterAutoMerge} from '../scripts/release-after-auto-merge.mjs';
 
-const repository='White-Gloss/white-gloss-panel',headSha='a1'.repeat(20),mergeSha='b2'.repeat(20),headBranch='codex/synthetic-change';
+const repository='whiteglossd-ui/white-gloss-panel',headSha='a1'.repeat(20),mergeSha='b2'.repeat(20),headBranch='codex/synthetic-change';
 const merged={state:'closed',merged:true,merged_by:{login:'github-actions[bot]'},merge_commit_sha:mergeSha,auto_merge:null};
 const waiting={state:'open',merged:false,merged_by:null,merge_commit_sha:null,auto_merge:{merge_method:'squash'}};
 function github({pulls=[{number:7,head:{sha:headSha}}],details=[merged],main=mergeSha,runs=[],dispatchStatus=204}={}){
@@ -29,7 +29,7 @@ test('a merge performed by the workflow token dispatches exactly one main releas
   const api=github(),result=await run(api);
   assert.deepEqual(result,{dispatched:true,reason:'dispatched',commit:mergeSha});
   const [dispatch]=api.dispatches();assert.equal(api.dispatches().length,1);assert.deepEqual(JSON.parse(dispatch.body),{ref:'main'});
-  const list=api.calls.find(call=>call.path.endsWith('/pulls'));assert.deepEqual(list.query,{state:'all',base:'main',head:'White-Gloss:'+headBranch,per_page:'30'});
+  const list=api.calls.find(call=>call.path.endsWith('/pulls'));assert.deepEqual(list.query,{state:'all',base:'main',head:'whiteglossd-ui:'+headBranch,per_page:'30'});
   assert.ok(api.calls.every(call=>call.authorization==='Bearer synthetic-token'));
 });
 test('the release waits until the pending automatic merge has completed',async()=>{

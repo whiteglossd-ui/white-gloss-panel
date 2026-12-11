@@ -43,7 +43,7 @@ trap 'rm -rf -- "$temporary"' EXIT
 printf '%s\n' "$PANEL_HOSTINGER_SSH_KEY" > "$temporary/key"
 printf '%s\n' "$PANEL_HOSTINGER_KNOWN_HOSTS" > "$temporary/known_hosts"
 unset PANEL_HOSTINGER_SSH_KEY PANEL_HOSTINGER_KNOWN_HOSTS
-ssh_options=(-i "$temporary/key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$temporary/known_hosts" -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o LogLevel=ERROR)
+ssh_options=(-i "$temporary/key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$temporary/known_hosts" -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=25 -o ConnectionAttempts=3 -o ServerAliveInterval=15 -o ServerAliveCountMax=8 -o LogLevel=ERROR)
 destination="white-gloss-ci@$PANEL_HOSTINGER_HOST"
 remote() { ssh -p "$PANEL_HOSTINGER_PORT" "${ssh_options[@]}" "$destination" "$@"; }
 if ! previous=$(remote panel-status); then
@@ -80,9 +80,16 @@ if [[ $previous != "$commit" ]]; then
     rollback_hash=${rollback_hash%% *}
     # A queued older workflow must not replace a newer main release.
     if latest_main; then :; else code=$?; [[ $code == 2 ]] && exit 0; exit "$code"; fi
+    echo 'Starte Installation mit Pflicht-Backup und Prüfung des aktiven Standes.'
     if ! remote panel-publish "$commit" "$archive_hash" "$previous" < "$archive"; then
-        if [[ $(remote panel-status) == "$previous" ]]; then node scripts/verify-live.mjs "$previous" || true; fi
-        exit 1
+        # Eine verlorene SSH-Antwort ist keine Freigabe zur zweiten Installation.
+        # Der Status wartet auf dieselbe Sperre wie der Installer.
+        recovered=$(remote panel-status) || { echo '::error::Installationsstatus nicht feststellbar.' >&2; exit 1; }
+        if [[ $recovered == "$previous" ]]; then
+            node scripts/verify-live.mjs "$previous" || echo '::error::Vorheriger Stand nicht bestätigt.' >&2
+            exit 1
+        fi
+        [[ $recovered == "$commit" ]] || { echo '::error::Unerwarteter aktiver Stand.' >&2; exit 1; }
     fi
 fi
 if ! active=$(remote panel-status) || [[ $active != "$commit" ]] || ! node scripts/verify-live.mjs "$commit" dist/client; then

@@ -1,0 +1,16 @@
+{
+  "id": "/kunde",
+  "name": "Mein Kundenportal",
+  "short_name": "Kundenportal",
+  "lang": "de",
+  "start_url": "/kunde",
+  "scope": "/kunde",
+  "display": "standalone",
+  "background_color": "#090a0e",
+  "theme_color": "#090a0e",
+  "icons": [
+    {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}

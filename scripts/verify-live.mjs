@@ -3,6 +3,7 @@ import {pathToFileURL} from 'node:url';
 
 const origin='https://panel.white-gloss.de';
 const assets=['app.js','mailbox.js','assistant.js','unified-inbox.js','order-communication.js','chat-ui.js',
+  'mira-panel.js','proactive-cards.js','chef-cockpit.css','ki-assistent.css','book.js','protocol-form.js','order-gallery.js','calendar-sources.js','sw.js',
   'customer-auth.js','kunde.js','kunde.css','chat.css','communication.css','style.css','enterprise.css','surface.css'];
 const protectedRoutes=['/api/ki-assistent','/api/ki-assistent/actions','/api/ki-assistent/tools'];
 const requireCondition=(ok,message)=>{if(!ok)throw Error(message);};

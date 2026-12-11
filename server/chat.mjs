@@ -6,6 +6,7 @@ import {communicationOrder,communicationPreferences,conversationStateSchema,setC
 // und ihr dauerhaftes Passwortkonto; der Betreiber im Panel.
 // Nachrichten werden nie verändert oder gelöscht. Dateien liegen privat im vorhandenen
 // Speicher und stehen in der Tabelle assets, damit die tägliche Sicherung sie erfasst.
+import {mediaBody,mediaExtension,validateDocument,MEDIA_BYTES} from './media-upload.mjs';
 import {servePrivateFile} from './private-file.mjs';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {AppError,need} from '../src/domain.mjs';
@@ -17,7 +18,7 @@ import {isTrashedOrder} from '../src/order-trash.mjs';
 import {notifyOwner} from './push.mjs';
 import {whatsappUnreadCount} from './whatsapp.mjs';
 
-export const CHAT_LIMITS=Object.freeze({text:4000,filesPerMessage:10,fileBytes:15*1024*1024,pendingFiles:20,filesPerThread:1000,history:1000,waitSeconds:25});
+export const CHAT_LIMITS=Object.freeze({text:4000,filesPerMessage:10,fileBytes:MEDIA_BYTES,pendingFiles:20,filesPerThread:1000,history:1000,waitSeconds:25});
 const LINK_DAYS=365,UNSENT_HOURS=24;
 const LIMIT_SQL="SELECT COALESCE(SUM(CASE WHEN sender=? AND message_id IS NULL AND created_at>? THEN 1 ELSE 0 END),0) AS pending,(SELECT COUNT(*) FROM chat_attachments WHERE thread_id=?) AS total FROM chat_attachments WHERE thread_id=?";
 const OWNER_NOTIFY_PAUSE=10*60000,CUSTOMER_NOTIFY_PAUSE=30*60000,PRESENCE=60000;
@@ -143,7 +144,7 @@ function fileName(value,mime){
   const ending={'image/jpeg':'.jpg','image/png':'.png','image/webp':'.webp','application/pdf':'.pdf','video/mp4':'.mp4','video/quicktime':'.mov'}[mime];
   let name=String(value??'').split(/[\\/]/).pop().normalize('NFC').replace(/[\\/:*?"<>|\u0000-\u001f\u007f]+/g,' ').replace(/\s+/g,' ').trim().slice(0,120);
   name=name.replace(/^\.+/,'').trim();
-  if(!name)name=MIME[mime]+ending;
+  if(!name)name=ending?MIME[mime]+ending:'Datei.'+mediaExtension(mime);
   return name;
 }
 function contentMatches(bytes,mime){
@@ -160,15 +161,15 @@ async function storeFile(env,thread,sender,request,now){
   sameOrigin(env,request);need(env.BUCKET,'Geschützter Dateispeicher ist nicht gebunden.',503);
   need(!thread.closed,'Dieser Chat ist beendet. Es können keine Dateien mehr gesendet werden.',409);
   const mime=(request.headers.get('content-type')??'').split(';')[0].trim().toLowerCase();
-  need(MIME[mime],'Erlaubt sind Fotos (JPEG, PNG, WebP), Videos (MP4, MOV) und PDF-Dateien.',415);
-  need(Number(request.headers.get('content-length')??0)<=CHAT_LIMITS.fileBytes,'Eine Datei darf höchstens 15 MB groß sein.',413);
+  need(Object.hasOwn(MIME,mime)||mediaExtension(mime),'Bitte ein Foto, Video, PDF, Word-, Excel- oder Textdokument auswählen.',415);
+  need(Number(request.headers.get('content-length')??0)<=CHAT_LIMITS.fileBytes,'Eine Datei darf höchstens 100 MB groß sein.',413);
   if(sender==='customer')need(!await limited(env,'chat-file:'+thread.id,now,80),'Zu viele Dateien in kurzer Zeit. Bitte später erneut versuchen.',429);
   const counts=await env.DB.prepare(LIMIT_SQL).bind(sender,iso(now-UNSENT_HOURS*3600000),thread.id,thread.id).first();
   need(Number(counts.pending??0)<CHAT_LIMITS.pendingFiles,'Zu viele vorbereitete Dateien. Bitte zuerst senden.',409);
   need(Number(counts.total??0)<CHAT_LIMITS.filesPerThread,'Für diesen Chat ist die Dateigrenze erreicht.',409);
-  const bytes=new Uint8Array(await request.arrayBuffer());
-  need(bytes.byteLength>50&&bytes.byteLength<=CHAT_LIMITS.fileBytes,'Die Datei muss zwischen 50 Byte und 15 MB groß sein.',413);
-  need(contentMatches(bytes,mime),'Dateiinhalt passt nicht zum Dateityp.',415);
+  const bytes=await mediaBody(request);
+  if(mime.startsWith('image/'))need(bytes.byteLength>50&&contentMatches(bytes,mime),'Dateiinhalt passt nicht zum Dateityp.',415);
+  else validateDocument(bytes,mime);
   const id=randomUUID(),at=iso(now),name=fileName(new URL(request.url).searchParams.get('name'),mime);
   await env.BUCKET.put(id,bytes,{httpMetadata:{contentType:mime}});
   try{
@@ -252,7 +253,7 @@ async function serveFile(env,thread,assetId,request,customer){
   need(UUID.test(assetId??''),'Datei nicht gefunden.',404);
   const row=await env.DB.prepare('SELECT c.sender,c.name,c.message_id,a.mime,a.size FROM chat_attachments c JOIN assets a ON a.id=c.asset_id WHERE c.asset_id=? AND c.thread_id=?').bind(assetId,thread.id).first();
   need(row&&Number(row.message_id??0)>=0&&(!customer||Number(row.message_id)>0||row.sender==='customer'),'Datei nicht gefunden.',404);
-  return servePrivateFile(env.BUCKET,request,{...row,id:assetId},row.mime==='application/pdf'?'attachment':'inline');
+  return servePrivateFile(env.BUCKET,request,{...row,id:assetId},/^(?:video|image)\//.test(row.mime)?'inline':'attachment');
 }
 
 // --- Customer link and email ---

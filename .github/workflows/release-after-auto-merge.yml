@@ -1,15 +1,33 @@
-name: Automatic merge disabled - manual approval required
+name: Veröffentlichung nach automatischem Merge
 
-# Intentionally manual-only. Pull requests must be reviewed and merged
-# explicitly by the repository owner. This workflow never merges a PR.
 on:
-  workflow_dispatch:
+  workflow_run:
+    workflows: ["Panel checks"]
+    types: [completed]
 
 permissions:
   contents: read
+  pull-requests: read
+  actions: write
 
 jobs:
-  notice:
+  dispatch:
+    if: >-
+      github.repository == 'whiteglossd-ui/white-gloss-panel' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - run: echo "Automatic merging is disabled. Approve and merge the reviewed PR manually."
+      # Ausschließlich das Skript des Hauptbranches ausführen, niemals Code aus dem Antrag.
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: scripts
+      - run: node scripts/release-after-auto-merge.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          PR_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}

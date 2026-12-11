@@ -45,10 +45,19 @@ test('receipt mail carries a generated 7-character password that opens exactly t
  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM auth_customer_setup_links').first()).n,0);
  const response=await mailedLogin(f,f.mails[0],'/kunde#'+second);assert.equal((await response.json()).returnTo,'/kunde#'+second);
  const newCookie=cookie(response);assert.equal(await sessionIdentity(f.env,new Request(origin,{headers:{cookie:newCookie}})),email);
- const view=await f.app.fetch(new Request(origin+'/api/portal/me',{headers:{cookie:newCookie}}));assert.equal(view.status,200);const portalOrders=(await view.json()).orders;assert.deepEqual(portalOrders.map(o=>o.id).sort(),[first,second].sort());
+ const view=await f.app.fetch(new Request(origin+'/api/portal/me',{headers:{cookie:newCookie}}));assert.equal(view.status,200);const portal=await view.json();assert.equal(portal.initialPassword,true);const portalOrders=portal.orders;assert.deepEqual(portalOrders.map(o=>o.id).sort(),[first,second].sort());
  for(const id of [first,second]){const canonical=await getOrder(f.env,id),projected=portalOrders.find(o=>o.id===id);assert.equal(projected.wg,canonical.wg);assert.equal(projected.status,canonical.status);assert.ok(projected.wg,'real website inquiries preserve their database-issued reference');}
  const forbidden=await f.app.fetch(post('/api/portal/o/'+foreign+'/chat',{},newCookie));assert.equal(forbidden.status,403);
  assert.equal((await f.app.fetch(auth('login',{email:'foreign@example.invalid',password:mailed}))).status,401);
+ const change=(value)=>f.app.fetch(post('/auth/customer/initial-password',{password:value,confirmation:value},newCookie));
+ assert.equal((await change('zu kurz')).status,400);
+ const own='Ein langer Testsatz 2026';
+ assert.equal((await change(own)).status,200);
+ assert.equal((await change(own)).status,401);
+ assert.equal((await f.app.fetch(auth('login',{email,password:mailed}))).status,401);
+ const login=await f.app.fetch(auth('login',{email:' '+email.toUpperCase()+' ',password:own}));assert.equal(login.status,200);
+ const after=await f.app.fetch(new Request(origin+'/api/portal/me',{headers:{cookie:cookie(login)}}));
+ assert.equal((await after.json()).initialPassword,false);
 });
 
 test('existing credentials get only a normal login link to the new inquiry and authenticated redirects retain the target',async t=>{

@@ -81,12 +81,15 @@ for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
     await page.locator('#photos').setInputFiles({name:'objekt.png',mimeType:'image/png',buffer:Buffer.from(photo,'base64')});
     await page.getByText('1 / 3 Fotos').waitFor();
     await page.getByText('Weiter',{exact:true}).click();await page.locator('#day').fill(new Date(Date.now()+4*86400000).toISOString().slice(0,10));
-    await page.waitForFunction(()=>document.querySelector('#slot').options.length>0);
+    assert.equal(await page.locator('#slot,input[type=time]').count(),0);
+    assert.equal(await page.locator('#day').getAttribute('min'),new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin'}).format(new Date()));
     await page.locator('#name').fill('Test Buchung');await page.locator('#email').fill(customer);await page.locator('#privacy').check();
     await noOverflow(page);await page.getByText('Unverbindlich anfragen',{exact:true}).click();await page.getByRole('heading',{name:'Anfrage eingegangen'}).waitFor();
     const row=await f.env.DB.prepare('SELECT id,data FROM orders').first(),order=JSON.parse(row.data),token='b'.repeat(64),expiresAt=new Date(Date.now()+86400000).toISOString();
     assert.equal((await f.env.DB.prepare("SELECT count(*) n FROM assets WHERE kind='booking' AND order_id=?").bind(row.id).first()).n,1);
-    // The operator has now reviewed this exact request and released an offer.
+    assert.ok(!order.appointment);assert.equal(order.source.timeWindow,'');
+    // Persönlich abgestimmter Vorschlag vor der Angebotsfreigabe.
+    order.appointment={start:order.source.desiredDate+'T08:00:00.000Z',end:order.source.desiredDate+'T09:00:00.000Z',duration:60,delivery:'Kunde bringt',location:''};
     order.offer={lines:[{id:'package',kind:'package',title:order.source.package,amountCents:order.source.amountCents}],services:order.source.package,totalCents:order.source.amountCents,pickupCents:0,createdAt:new Date().toISOString(),expiresAt};
     order.offerToken=token;order.status='Angebot offen';
     await f.env.DB.batch([f.env.DB.prepare('UPDATE orders SET status=?,data=?,version=version+1 WHERE id=?').bind(order.status,JSON.stringify(order),row.id),

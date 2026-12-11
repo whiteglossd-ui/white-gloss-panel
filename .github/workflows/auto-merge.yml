@@ -1,4 +1,4 @@
-name: Automatic merge disabled - manual approval required
+name: Manuelle Freigabe für Pull Requests
 
 # Intentionally manual-only. Pull requests must be reviewed and merged
 # explicitly by the repository owner. This workflow never merges a PR.
@@ -12,4 +12,4 @@ jobs:
   notice:
     runs-on: ubuntu-latest
     steps:
-      - run: echo "Automatic merging is disabled. Approve and merge the reviewed PR manually."
+      - run: echo "Pull Requests manuell prüfen und zusammenführen. Panel checks veröffentlicht den Hauptbranch automatisch."

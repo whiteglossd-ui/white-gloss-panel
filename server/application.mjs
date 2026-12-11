@@ -2,6 +2,8 @@ import {deliverInquiryNotifications,inquirySchema,inquiryRecipient} from './inqu
 import {collectProposals,proactiveSchema} from './mira/skills/proactive.mjs';
 import {offerPresentation} from './portal-options.mjs';
 import {openPortalLink} from './portal-access.mjs';
+import {MEDIA_BYTES} from './media-upload.mjs';
+export const requestBodyLimit=path=>/^\/api\/(?:(?:order-media|upload|cloud\/upload)\/[\w-]+|(?:chats\/t|kundenchat)\/[\w-]+\/file)(?:\?|$)/.test(path)?MEDIA_BYTES:16*1024*1024;
 import {publicBooking} from './public-booking.mjs';
 import {runMiraJob} from './ai/jobs.mjs';
 import {handleQontoSupplierIntake,qontoSupplierIntakeSchema} from './qonto-supplier-intake.mjs';
@@ -97,6 +99,7 @@ export async function createApplication(env){
       if(url.pathname.startsWith('/android/')){const release=await androidRelease(request,url,env.ASSETS);if(release)return release;}
       if(['/book','/api/book','/api/book/catalog','/api/book/slots'].includes(url.pathname))return await publicBooking(env,request);
       if(['GET','HEAD'].includes(request.method)&&url.pathname==='/kunde.html')return Response.redirect(new URL('/kunde'+url.search,env.PANEL_ORIGIN),303);
+      if(['GET','HEAD'].includes(request.method)&&url.pathname==='/auth/customer/link')return request.method==='HEAD'?new Response(null,{headers:customerAuthPage().headers}):customerAuthPage();
       if(request.method==='HEAD'&&url.pathname==='/auth/customer')return new Response(null,{headers:customerAuthPage().headers});
       if(url.pathname.startsWith('/portal/'))return await openPortalLink(env,request);
       if(url.pathname==='/api/website/intake')return await handleWebsiteIntake(env,request);

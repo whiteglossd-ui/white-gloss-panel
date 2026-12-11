@@ -120,6 +120,7 @@ pause_panel_jobs() {
         systemctl stop "${timer_units[@]}" || return "$?"
         systemctl stop white-gloss-panel-maintenance.service white-gloss-panel-backup.service || return "$?"
         systemctl start white-gloss-panel-backup.service || return "$?"
+        echo 'Pflicht-Backup vor der Umschaltung erfolgreich.' >&2
     else
         systemctl stop "${timer_units[@]}" 2>/dev/null || true
         systemctl stop white-gloss-panel-maintenance.service white-gloss-panel-backup.service 2>/dev/null || true
@@ -133,7 +134,15 @@ finish_install() {
         if [[ $activation_started == true ]]; then rollback || true; fi
         if [[ $timers_paused == true ]]; then restore_timer_state; fi
     fi
+    cleanup_staging
     exit "$result"
+}
+
+cleanup_staging() {
+    # Nur die für diesen Lauf angelegte private Datei entfernen.
+    if [[ -n ${staged:-} && $staged == /root/white-gloss-panel-staging/panel.* ]]; then
+        rm -f -- "$staged"
+    fi
 }
 
 install_panel() {
@@ -150,8 +159,8 @@ release=${3:?Git-Commit erforderlich}
 archive=$(realpath -e -- "$archive")
 [[ $archive == /home/white-gloss-ci/white-gloss-panel-*.tar.gz && -f $archive ]] || exit 1
 install -d -m 0700 -o root -g root /root/white-gloss-panel-staging
-staged=/root/white-gloss-panel-staging/white-gloss-panel-$release.tar.gz
-[[ ! -e $staged ]] || { echo 'Stagingdatei bereits vorhanden.' >&2; exit 1; }
+staged=$(mktemp /root/white-gloss-panel-staging/panel.XXXXXXXXXXXX)
+trap cleanup_staging EXIT
 install -m 0600 -o root -g root "$archive" "$staged"
 archive=$staged
 [[ $(sha256sum -- "$archive" | cut -d' ' -f1) == "$archive_hash" ]] || { echo 'Archiv-Prüfsumme stimmt nicht.' >&2; exit 1; }
@@ -171,9 +180,10 @@ id white-gloss-panel >/dev/null 2>&1 || useradd --system --home-dir /var/lib/whi
 install -d -m 0750 -o root -g white-gloss-panel /srv/white-gloss-panel /srv/white-gloss-panel/releases
 prepare_panel_data_directories /var/lib "$(id -u white-gloss-panel)" "$(id -g white-gloss-panel)"
 install -d -m 0700 -o root -g root /etc/white-gloss-panel
-target=/srv/white-gloss-panel/releases/$release
-[[ ! -e $target ]] || { echo 'Release bereits vorhanden; kein Überschreiben.' >&2; exit 1; }
-install -d -m 0750 -o root -g white-gloss-panel "$target"
+# Unter der Releasesperre zunächst vollständig neben dem bisherigen Stand entpacken.
+target=$(mktemp -d "/srv/white-gloss-panel/releases/.$release.XXXXXXXXXXXX")
+chown root:white-gloss-panel "$target"
+chmod 0750 "$target"
 tar --extract --gzip --file "$archive" --directory "$target" --no-same-owner --no-same-permissions
 chown -R root:white-gloss-panel "$target"
 find "$target" -type d -exec chmod 0750 {} +
@@ -188,6 +198,16 @@ if [[ ! -f /etc/white-gloss-panel/migration-private.pem ]]; then
     chmod 0600 /etc/white-gloss-panel/migration-private.pem
 fi
 previous=$(readlink -f /srv/white-gloss-panel/current 2>/dev/null || true)
+final=/srv/white-gloss-panel/releases/$release
+[[ $previous != "$final" && ! -L $final ]] || { echo 'Aktiven oder verlinkten Release nicht ersetzen.' >&2; exit 1; }
+if [[ -e $final ]]; then
+    # Inaktive, ältere Fassungen (auch abgebrochene Versuche) zum Abgleich aufbewahren.
+    [[ -d $final && $(stat -c '%u' -- "$final") == 0 ]] || { echo 'Unbekannter vorhandener Release.' >&2; exit 1; }
+    retained=$(mktemp -d "/srv/white-gloss-panel/releases/.vorher-$release.XXXXXXXXXXXX")
+    mv -T -- "$final" "$retained/stand"
+fi
+mv -T -- "$target" "$final"
+target=$final
 clear_release_link /srv/white-gloss-panel/current.next
 clear_release_link /srv/white-gloss-panel/current.rollback
 backup=
@@ -241,16 +261,17 @@ systemctl daemon-reload
 systemctl enable white-gloss-panel.service
 systemctl restart white-gloss-panel.service
 ready=false
-for attempt in {1..10}; do
+for attempt in {1..30}; do
     if curl --fail --silent --max-time 5 http://127.0.0.1:3101/healthz >/dev/null; then ready=true; break; fi
     sleep 1
 done
-[[ $ready == true ]]
+[[ $ready == true ]] || { echo 'Paneldienst hat die interne Gesundheitsprüfung nicht bestanden.' >&2; exit 1; }
 if ! hostinger_target; then systemctl reload caddy.service; fi
 systemctl start white-gloss-panel-backup.service
 systemctl enable --now white-gloss-panel-maintenance.timer white-gloss-panel-backup.timer
 systemctl is-active --quiet white-gloss.service
 edge_ready
+cleanup_staging
 trap - EXIT INT TERM
 echo 'Eigener Paneldienst und Timer aktiviert. HTTPS und Anbieterzugänge anschließend live prüfen.'
 }

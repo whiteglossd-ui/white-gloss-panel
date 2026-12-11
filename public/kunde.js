@@ -12,6 +12,31 @@ import {giroCodePayload} from './girocode-data.js';
 import {openReceiptPreview} from './receipt-preview.js';
 const app=document.querySelector('#app');
 const params=new URLSearchParams(location.search),previewId=params.get('vorschau');
+let installation=null,ratingQueue=Promise.resolve();
+function installButton(){const button=app.querySelector('[data-install-portal]');if(button)button.hidden=!installation;}
+window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();installation=event;installButton();});
+window.addEventListener('appinstalled',()=>{installation=null;app.querySelector('[data-portal-install]')?.remove();});
+if(!previewId&&navigator.serviceWorker)navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).catch(()=>{});
+function portalInstall(){
+ if(data.preview||window.matchMedia?.('(display-mode: standalone)').matches||navigator.standalone)return '';
+ return `<section class="portal-card" data-portal-install>
+  <h2>Kundenportal als App auf dem Handy speichern</h2>
+  <button type="button" class="primary" data-install-portal${installation?'':' hidden'}>App installieren</button>
+  <div class="portal-install-steps"><div><strong>iPhone</strong><ol><li>In Safari „Teilen“ wählen.</li><li>„Zum Home-Bildschirm“ antippen.</li></ol></div>
+  <div><strong>Android</strong><ol><li>In Chrome das Menü ⋮ öffnen.</li><li>„App installieren“ antippen.</li></ol></div></div></section>`;
+}
+app.addEventListener('click',async event=>{
+ if(!event.target.closest('[data-install-portal]')||!installation)return;
+ const prompt=installation;installation=null;installButton();
+ try{await prompt.prompt();await prompt.userChoice;}catch{toast('Bitte die Anleitung für Ihr Handy verwenden.');}
+});
+function passwordCard(){
+ if(!data.initialPassword||data.preview)return '';
+ return `<section class="portal-card"><h2>Eigenes Passwort festlegen</h2><p>Wählen Sie 15 bis 128 Zeichen, zum Beispiel einen langen Satz.</p>
+ <form data-form="initial-password"><label>Neues Passwort<input name="password" type="password" autocomplete="new-password" minlength="15" maxlength="128" required></label>
+ <label>Passwort wiederholen<input name="confirmation" type="password" autocomplete="new-password" minlength="15" maxlength="128" required></label>
+ <button type="submit" class="primary">Passwort speichern</button><p class="error" role="alert"></p></form></section>`;
+}
 const loginUrl='/auth/customer';
 const moneyFormat=new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'});
 const money=cents=>cents===null||cents===undefined?'—':moneyFormat.format(cents/100);
@@ -64,8 +89,10 @@ function render(preserveChat=false){
   ${data.preview?'<p class="portal-preview" role="status">Betreibervorschau: So sieht der Kunde sein Portal. Aktionen sind hier gesperrt.</p>':''}
   <main class="portal-main">
     <div class="portal-heading"><h1 class="portal-hello">${first?'Hallo '+esc(first):'Willkommen'}</h1></div>
+    ${passwordCard()}
     ${businessData.accounts.length?`<nav class="portal-sections" aria-label="Kundenbereiche"><button type="button" data-portal-section="orders" aria-current="${portalSection==='orders'?'page':'false'}">Meine Aufträge</button><button type="button" data-portal-section="business" aria-current="${portalSection==='business'?'page':'false'}">Firmenbereich</button></nav>`:''}
     ${portalSection==='business'&&businessData.accounts.length?businessView():`${data.orders.length>1?`<nav class="portal-orders" aria-label="Ihre Aufträge">${data.orders.map(x=>`<button data-order="${x.id}" aria-current="${x.id===selectedId?'true':'false'}"><strong>${esc(x.vehicle||x.wg)}</strong><span>${esc(x.wg)}, ${esc(x.status)}</span></button>`).join('')}</nav>`:''}${o?orderView(o):'<section class="portal-card"><h2>Noch kein Auftrag</h2><p>Unter dieser E-Mail-Adresse gibt es keinen aktiven Auftrag. Neue Anfragen stellen Sie auf <a href="/book">der Buchungsseite</a>.</p></section>'}`}
+    ${portalInstall()}
   </main>
   <footer class="portal-foot"><strong>${esc(data.company.name)}</strong><span>${esc(data.company.owner)}, ${esc(data.company.street)}, ${esc(data.company.city)}</span><span><a href="tel:${esc(tel(data.company.phone))}">${esc(data.company.phone)}</a> · <a href="mailto:${esc(data.company.email)}">${esc(data.company.email)}</a></span>${[['Datenschutz',data.company.privacy],['Impressum',data.company.imprint]].filter(([,url])=>url).map(([label,url])=>`<a href="${esc(url)}" rel="noopener" target="_blank">${label}</a>`).join('')}</footer></div>`;
   if(data.company.color)app.style.setProperty('--portal-brand-color',data.company.color);
@@ -349,6 +376,10 @@ document.addEventListener('click',async event=>{
       button.textContent=Number(button.dataset.rating)<=value?'★':'☆';
       button.setAttribute('aria-pressed',String(button===rating));
     }
+    if(!data.preview){
+      const id=selectedId;
+      ratingQueue=ratingQueue.then(()=>api('o/'+id+'/rating',{stars:value})).catch(()=>toast('Bewertung konnte nicht gespeichert werden.'));
+    }
     form.dataset.stars=String(value);form.hidden=value>3;card.querySelector('[data-thanks]').hidden=value<4;
     return;
   }
@@ -397,6 +428,10 @@ document.addEventListener('submit',async event=>{
   const button=form.querySelector('[type=submit]'),error=form.querySelector('.error');button.disabled=true;error.textContent='';
   try{
     let r;
+    if(form.dataset.form==='initial-password'){
+      const response=await fetch('/auth/customer/initial-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries(new FormData(form)))});
+      r=await response.json();if(!response.ok)throw Error(response.status===401?'Bitte erneut mit Ihrem Startpasswort anmelden.':r.error);
+    }
     if(form.dataset.form==='business-request'){form.dataset.requestKey??=crypto.randomUUID();r=await api('business/request',{accountId:form.dataset.account,requestKey:form.dataset.requestKey,count:Number(form.elements.count.value),desiredDate:form.elements.desiredDate.value,note:form.elements.note.value});}
     if(form.dataset.form==='teilnahme')r=await api('o/'+selectedId+'/teilnahme',{snapshotHash:form.dataset.hash});
     if(form.dataset.form==='feedback')r=await api('o/'+selectedId+'/feedback',{stars:Number(form.dataset.stars),note:form.elements.note.value});

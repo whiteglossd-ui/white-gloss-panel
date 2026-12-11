@@ -188,8 +188,9 @@ for(const viewport of [{width:390,height:844},{width:1440,height:900}])test('Pro
   await env.DB.prepare('INSERT INTO mira_proposals(id,identity,kind,source,thread,synthetic,recipient,title,body,details,created) VALUES(?,?,?,?,?,0,?,?,?,?,?)')
     .bind(id,id,'lead',id,id,'kontakt@example.invalid','Antwort auf Terminanfrage','Gerne vereinbaren wir einen Termin.','[]',Date.now()).run();
   await page.goto(origin+'/');
+  await page.locator('#today-proposals summary').click();
   const card=page.locator('#today-proposals article').filter({hasText:'Antwort auf Terminanfrage'});
-  await card.getByRole('button',{name:'Bearbeiten'}).click();
+  await card.getByRole('button',{name:'Öffnen →'}).click();
   await card.getByLabel('Nachrichtenentwurf').fill('Neuer Vorschlag');
   const fits=await card.evaluate(el=>{const r=el.getBoundingClientRect();return [...el.querySelectorAll('button,textarea')].every(item=>{const b=item.getBoundingClientRect();return b.left>=r.left-1&&b.right<=r.right+1;});});assert.ok(fits);
   await card.getByRole('button',{name:'Verwerfen'}).click();await card.waitFor({state:'detached'});

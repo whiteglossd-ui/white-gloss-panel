@@ -89,8 +89,8 @@ und Formulare. Details stehen in [Typografie-2026-11-11.md](Typografie-2026-11-1
 
 ## Umfang und getrennte Vorhaben
 
-Die gemeinsame Auftragsgalerie erfüllt bereits die **50-MiB-Grenze** für Kunden
-und Betrieb. Die **12-MiB-Grenze der Website-Anfrage** ist ein separater Vertrag;
+Die gemeinsame Auftragsgalerie erfüllt bereits die **50-MB-Grenze** für Kunden
+und Betrieb. Die **12-MB-Grenze der Website-Anfrage** ist ein separater Vertrag;
 sie wurde nicht pauschal geändert. Auch Beleg- und Nachrichtenlimits sind
 eigenständige Grenzen.
 

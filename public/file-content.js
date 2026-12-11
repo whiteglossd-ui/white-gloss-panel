@@ -6,7 +6,7 @@ const formats=new Map(Object.entries({
   odt:'application/vnd.oasis.opendocument.text',ods:'application/vnd.oasis.opendocument.spreadsheet',
   odp:'application/vnd.oasis.opendocument.presentation',doc:'application/msword',xls:'application/vnd.ms-excel',ppt:'application/vnd.ms-powerpoint',
   pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',gif:'image/gif',webp:'image/webp',
-  heic:'image/heic',heif:'image/heif',avif:'image/avif',mp4:'video/mp4',webm:'video/webm',mp3:'audio/mpeg',ogg:'audio/ogg',wav:'audio/wav'
+  heic:'image/heic',heif:'image/heif',avif:'image/avif',mp4:'video/mp4',mov:'video/quicktime','3gp':'video/3gpp',webm:'video/webm',mp3:'audio/mpeg',ogg:'audio/ogg',wav:'audio/wav'
 }));
 export function fileMime(name){return formats.get(String(name).split('.').pop().toLowerCase())||'application/octet-stream';}
 export const otherPreviewType=mime=>[...formats.values(),'application/octet-stream','audio/mp4','audio/aac','audio/amr','video/3gpp'].includes(mime);

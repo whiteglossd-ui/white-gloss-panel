@@ -83,7 +83,7 @@ test('adding Gmail always offers account selection without a hint and uses the c
 
 test('two targeted Google grants bind distinct identities and only enable verified inboxes',async t=>{
   const {call,env,db}=await fixture(t),first='first.example@gmail.com',second='team@example.invalid';
-  let profile=second;
+  let profile='frei@example.invalid';
   t.mock.method(globalThis,'fetch',async url=>url.endsWith('/profile')?Response.json({emailAddress:profile}):Response.json({access_token:'access-for-tests',refresh_token:'refresh-for-tests',scope:'https://mail.google.com/'}));
   env.MAILBOX_ADAPTERS={verifyImap:async()=>{},verifySmtp:async()=>{}};
   const consent=async email=>{
@@ -91,21 +91,23 @@ test('two targeted Google grants bind distinct identities and only enable verifi
     const link=new URL((await start.json()).authorizationUrl);assert.equal(link.searchParams.has('login_hint'),false);
     return call('/auth/mailbox/callback?code=fixture&state='+link.searchParams.get('state'));
   };
-  assert.equal((await consent(first)).status,409);assert.equal(db.prepare('SELECT COUNT(*) n FROM mailbox_accounts').get().n,0);
+  assert.equal((await consent(first)).status,303);
+  assert.equal(db.prepare('SELECT email FROM mailbox_accounts').get().email,profile);
+  assert.equal(db.prepare('SELECT private_mode FROM mailbox_automation_policy').get().private_mode,1);
   for(const email of [first,second]){
     profile=email;assert.equal((await consent(email)).status,303);
     const row=db.prepare('SELECT * FROM mailbox_accounts WHERE email=?').get(email);
     assert.ok(row.imap_verified_at&&row.smtp_verified_at);assert.equal(row.sync_approved,1);
   }
-  assert.equal((await call('/auth/mailbox/start',{email:first})).status,409);
-  assert.equal(db.prepare('SELECT COUNT(*) n FROM mailbox_accounts').get().n,2);
+  assert.equal((await call('/auth/mailbox/start',{email:first})).status,200);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM mailbox_accounts').get().n,3);
   const original=db.prepare('SELECT id,password FROM mailbox_accounts WHERE email=?').get(first);
   const reconnect=await call('/auth/mailbox/start',{reconnectAccountId:original.id});
   const choice=new URL((await reconnect.json()).authorizationUrl);
   assert.equal(choice.searchParams.get('prompt'),'select_account consent');assert.equal(choice.searchParams.has('login_hint'),false);
   profile='anders@example.invalid';assert.equal((await call('/auth/mailbox/callback?code=fixture&state='+choice.searchParams.get('state'))).status,303);
   assert.equal(db.prepare('SELECT password FROM mailbox_accounts WHERE id=?').get(original.id).password,original.password);
-  assert.equal(db.prepare('SELECT COUNT(*) n FROM mailbox_accounts').get().n,3);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM mailbox_accounts').get().n,4);
 
 });
 
@@ -197,9 +199,14 @@ test('public booking reserves the requested slot atomically, queues portal acces
   const catalog=await (await call('/api/book/catalog',undefined,'')).json();
   assert.ok(catalog.services.some(s=>s.id===service));assert.ok(!JSON.stringify(catalog).includes('internalPriceCents'));
   const slots=()=>call('/api/book/slots?service='+service+'&day='+day,undefined,'').then(r=>r.json()).then(r=>r.slots);
-  const [start]=await slots(),input={requestId:crypto.randomUUID(),service,day,start,name:'Test Person',email:'booking@example.invalid',object:'Testobjekt',privacy:true,addons:[],photos:[]};
-  const results=await Promise.all([call('/api/book',input,''),call('/api/book',{...input,requestId:crypto.randomUUID()},'')]);
-  assert.deepEqual(results.map(r=>r.status).sort(),[201,409]);assert.ok(!(await slots()).includes(start));
+  const [start]=await slots(),input={requestId:crypto.randomUUID(),service,day,name:'Test Person',email:'booking@example.invalid',object:'Testobjekt',privacy:true,addons:[],photos:[]};
+  for(const pickup of [true,false]){
+    const rejected=await call('/api/book',{...input,pickup,day:'2020-01-01'},'');
+    assert.equal(rejected.status,400);assert.equal((await rejected.json()).error,'Bitte wähle einen Wunschtag ab heute.');
+  }
+  assert.equal((await call('/api/book',input,'')).status,201);
+  assert.equal((await call('/api/book',input,'')).status,200);
+  assert.ok((await slots()).includes(start));assert.equal(db.prepare('SELECT count(*) n FROM appointments').get().n,0);
   assert.equal(db.prepare('SELECT count(*) n FROM customer_orders').get().n,1);
   assert.equal(db.prepare('SELECT count(*) n FROM website_receipts').get().n,1);
   const id=db.prepare('SELECT id FROM orders').get().id;
@@ -210,7 +217,7 @@ test('public booking reserves the requested slot atomically, queues portal acces
   assert.equal((await run('generate_customer_portal_link')).approval.state,'pending_approval');
   await assert.rejects(run('prepare_booking_confirmation'),/verbindlich bestätigen/);
   const row=db.prepare('SELECT data FROM orders WHERE id=?').get(id),order=JSON.parse(row.data);
-  order.acceptance={signature:'fixture'};order.appointment.confirmation={at:new Date().toISOString()};
+  assert.ok(!order.appointment);order.acceptance={signature:'fixture'};order.appointment={start,confirmation:{at:new Date().toISOString()}};
   db.prepare('UPDATE orders SET data=?,version=version+1 WHERE id=?').run(JSON.stringify(order),id);
   assert.equal((await run('prepare_booking_confirmation')).approval.state,'pending_approval');
   assert.equal(db.prepare('SELECT count(*) n FROM mail_deliveries').get().n,0);

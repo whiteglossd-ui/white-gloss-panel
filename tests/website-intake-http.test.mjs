@@ -234,6 +234,7 @@ test('Betreiber erhält die vollständige Anfrage separat mit sicherem Wiederhol
   const owner=calls.filter(c=>c.body.to.includes(recipient));
   assert.equal(owner.length,2);assert.deepEqual(owner[0],owner[1]);
   assert.match(owner[0].body.subject,/Neue Anfrage WG-\d+ – Synthetic request/);
-  for(const field of [input.note,'20.01.2027','09:00','Buchungsfotos: 1',origin+'/#auftrag='+job.order_id])assert.ok(owner[0].body.text.includes(field),field);
+  assert.ok(!owner[0].body.text.includes('09:00'));
+  for(const field of [input.note,'20.01.2027','Buchungsfotos: 1',origin+'/#auftrag='+job.order_id])assert.ok(owner[0].body.text.includes(field),field);
   assert.equal((await env.DB.prepare('SELECT state FROM jobs WHERE id=?').bind(job.id).first()).state,'sent');
 });

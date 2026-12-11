@@ -1,5 +1,5 @@
 import {createHmac,randomBytes,randomInt,timingSafeEqual} from 'node:crypto';
-import {authResponse,digest,limited,isLoopbackHttp,sessionCookie,REMEMBER_DEVICE_MS,customerReturn,customerAccountAccess} from './auth.mjs';
+import {authResponse,digest,sessionHash as currentSessionHash,sessionIdentity,limited,isLoopbackHttp,sessionCookie,REMEMBER_DEVICE_MS,customerReturn,customerAccountAccess} from './auth.mjs';
 import {derive,inputFor} from './password-auth.mjs';
 import {configuration,protect,unprotect} from '../src/worker.mjs';
 import {AppError} from '../src/domain.mjs';
@@ -20,6 +20,7 @@ const setupCookie=(response,value,age=600,request=null)=>{const local=isLoopback
 export async function customerAuthSchema(env){await env.DB.batch([
  env.DB.prepare(`CREATE TABLE IF NOT EXISTS auth_customer_codes(email TEXT PRIMARY KEY,id TEXT NOT NULL,purpose TEXT NOT NULL,credential_revision TEXT,code_digest TEXT NOT NULL,payload TEXT,state TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,setup_hash TEXT,provider_id TEXT)`),
  env.DB.prepare('CREATE UNIQUE INDEX IF NOT EXISTS auth_customer_setup_hash ON auth_customer_codes(setup_hash) WHERE setup_hash IS NOT NULL'),
+ env.DB.prepare('CREATE TABLE IF NOT EXISTS auth_customer_initial_sessions(session_hash TEXT PRIMARY KEY,expires_at INTEGER NOT NULL)'),
  env.DB.prepare('CREATE TABLE IF NOT EXISTS auth_customer_remembered(session_hash TEXT PRIMARY KEY,revision TEXT NOT NULL)'),
  env.DB.prepare("CREATE TABLE IF NOT EXISTS auth_customer_invites(email TEXT PRIMARY KEY,created_at INTEGER NOT NULL,state TEXT NOT NULL DEFAULT 'queued')"),
  env.DB.prepare("CREATE TABLE IF NOT EXISTS auth_customer_setup_links(receipt_id TEXT PRIMARY KEY,email TEXT NOT NULL,token_hash TEXT UNIQUE NOT NULL,token_sealed TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'active',created_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,setup_hash TEXT UNIQUE,grant_expires_at INTEGER)")
@@ -197,18 +198,29 @@ function acceptedPassword(env,row,setupHash,password){
  return timingSafeEqual(Buffer.from(row.suggested_digest,'hex'),Buffer.from(suggestionMac(env,setupHash,password),'hex'));
 }
 
-async function save(env,request,input,now){
- const grant=await setupGrant(env,request,now);if(!grant)return denied();
+export async function initialPasswordGrant(env,request,now=Date.now()){
+ const hash=currentSessionHash(request);
+ const row=await env.DB.prepare(`SELECT s.email, p.revision AS credential_revision, m.session_hash AS remembered
+  FROM auth_customer_initial_sessions i JOIN auth_sessions s ON s.hash=i.session_hash
+  JOIN auth_customer_sessions p ON p.session_hash=s.hash
+  JOIN auth_customer_credentials c ON c.email=s.email AND c.revision=p.revision
+  LEFT JOIN auth_customer_remembered m ON m.session_hash=s.hash AND m.revision=p.revision
+  WHERE i.session_hash=? AND i.expires_at>? AND s.expires_at>?`).bind(hash,now,now).first();
+ return row?{row:{...row,purpose:'reset'},setupHash:hash}:null;
+}
+async function save(env,request,input,now,initial=false){
+ const grant=initial?await initialPasswordGrant(env,request,now):await setupGrant(env,request,now);if(!grant)return denied();
  const {row,link,setupHash}=grant;
+ if(initial&&await sessionIdentity(env,request,now)!==row.email)return denied();
  await rate(env,request,row.email,'save',now);
  if(typeof input.password!=='string'||input.password!==input.confirmation||!acceptedPassword(env,row,setupHash,input.password))return authResponse({error:'Bitte das vorgeschlagene Passwort übernehmen oder zweimal dasselbe eigene Passwort mit 15 bis 128 Zeichen eingeben.'},400);
  if(!eligible(env,row.email))return denied();
  const returnTo=await setupReturn(env,row);
  const salt=randomBytes(32).toString('hex'),derived=(await derive(input.password,salt)).toString('hex'),revision=randomBytes(32).toString('hex');
- const guard=link?"EXISTS(SELECT 1 FROM auth_customer_setup_links WHERE receipt_id=? AND setup_hash=? AND state='verified' AND grant_expires_at>?)":"EXISTS(SELECT 1 FROM auth_customer_codes WHERE id=? AND setup_hash=? AND state='verified' AND expires_at>?)";
- const mutation=row.purpose==='setup'?env.DB.prepare('INSERT INTO auth_customer_credentials SELECT ?,?,?,?,? WHERE '+guard+' ON CONFLICT(email) DO NOTHING').bind(row.email,salt,derived,revision,now,row.id,setupHash,now):env.DB.prepare('UPDATE auth_customer_credentials SET salt=?,derived=?,revision=?,changed_at=? WHERE email=? AND revision=? AND '+guard).bind(salt,derived,revision,now,row.email,row.credential_revision,row.id,setupHash,now);
+ const guard=initial?"EXISTS(SELECT 1 FROM auth_customer_initial_sessions i JOIN auth_sessions s ON i.session_hash=s.hash WHERE s.email=? AND s.hash=? AND i.expires_at>?)":link?"EXISTS(SELECT 1 FROM auth_customer_setup_links WHERE receipt_id=? AND setup_hash=? AND state='verified' AND grant_expires_at>?)":"EXISTS(SELECT 1 FROM auth_customer_codes WHERE id=? AND setup_hash=? AND state='verified' AND expires_at>?)";
+ const mutation=row.purpose==='setup'?env.DB.prepare('INSERT INTO auth_customer_credentials SELECT ?,?,?,?,? WHERE '+guard+' ON CONFLICT(email) DO NOTHING').bind(row.email,salt,derived,revision,now,row.id,setupHash,now):env.DB.prepare('UPDATE auth_customer_credentials SET salt=?,derived=?,revision=?,changed_at=? WHERE email=? AND revision=? AND '+guard).bind(salt,derived,revision,now,row.email,row.credential_revision,initial?row.email:row.id,setupHash,now);
  const current='EXISTS(SELECT 1 FROM auth_customer_credentials WHERE email=? AND revision=?)';
- const sessionToken=randomBytes(32).toString('hex'),sessionHash=digest(sessionToken),remember=input.remember===true;
+ const sessionToken=randomBytes(32).toString('hex'),sessionHash=digest(sessionToken),remember=initial?Boolean(row.remembered):input.remember===true;
  const result=await env.DB.batch([
   mutation,
   env.DB.prepare("UPDATE auth_customer_codes SET state='used',setup_hash=NULL,suggested_digest=NULL,payload=NULL WHERE email=? AND "+current).bind(row.email,row.email,revision),
@@ -236,6 +248,8 @@ async function login(env,request,input,now){
  const result=await env.DB.batch([
   env.DB.prepare('INSERT INTO auth_sessions SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM auth_customer_credentials WHERE email=? AND revision=?)').bind(hash,email,now+(remember?REMEMBER_DEVICE_MS:86400000),now,email,row.revision),
   env.DB.prepare('INSERT INTO auth_customer_sessions SELECT ?,? WHERE EXISTS(SELECT 1 FROM auth_sessions WHERE hash=?)').bind(hash,row.revision,hash),
+  env.DB.prepare('DELETE FROM auth_customer_initial_sessions WHERE expires_at<=?').bind(now),
+  ...(password.length===CUSTOMER_PASSWORD_LENGTH?[env.DB.prepare('INSERT INTO auth_customer_initial_sessions SELECT ?,? WHERE EXISTS(SELECT 1 FROM auth_sessions WHERE hash=?)').bind(hash,now+lifetime,hash)]:[]),
   ...(remember?[env.DB.prepare('INSERT INTO auth_customer_remembered SELECT ?,? WHERE EXISTS(SELECT 1 FROM auth_sessions WHERE hash=?)').bind(hash,row.revision,hash)]:[])
  ]);
  if(!result[0].meta.changes)return authResponse({error:'Bitte erneut anmelden.'},409);
@@ -258,6 +272,7 @@ export async function customerAuth(env,request,now=Date.now()){
   await queueCustomerCode(env,email,purpose,now,input.returnTo);return authResponse(purpose==='setup-link'?{message:'Wenn Ihre E-Mail-Adresse berechtigt ist, erhalten Sie Zugangsdaten per E-Mail.'}:neutral);
  }
  if(action==='verify')return verify(env,request,input,now);
+ if(action==='initial-password')return save(env,request,input,now,true);
  if(action==='password')return save(env,request,input,now);
  if(action==='suggest')return suggest(env,request,now);
  if(action==='login')return login(env,request,input,now);

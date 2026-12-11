@@ -5,7 +5,7 @@ import {settings} from '../src/worker.mjs';
 import {calendarAccessToken,calendarOAuthSchema,disconnectCalendarAccount,selectWorkCalendar} from './calendar-oauth.mjs';
 
 const ROOT='/api/calendar-sources',UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
-const COLORS=['blue','green','orange','purple','red','teal'],MAX_SOURCES=8,MAX_EVENTS=5000;
+const COLORS=['blue','green','orange','purple','red','teal'],MAX_EVENTS=5000;
 const json=value=>Response.json(value,{headers:{'Cache-Control':'no-store'}});
 const day=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T12:00:00Z'))&&new Date(value+'T12:00:00Z').toISOString().slice(0,10)===value;
 const instant=value=>typeof value==='string'&&day(value.slice(0,10))&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)&&Number.isFinite(Date.parse(value));
@@ -20,6 +20,9 @@ export async function calendarSourcesSchema(env){
   ].map(sql=>env.DB.prepare(sql)));
   if(!(await env.DB.prepare("SELECT name FROM pragma_table_info('calendar_sources') WHERE name='account_subject'").first()))
     await env.DB.prepare('ALTER TABLE calendar_sources ADD COLUMN account_subject TEXT').run();
+  // Alte IDs und Cache-Verweise erhalten. Mehrere Konten können denselben Kalender freigeben.
+  if(!(await env.DB.prepare("SELECT name FROM pragma_table_info('calendar_sources') WHERE name='google_id'").first()))
+    await env.DB.prepare('ALTER TABLE calendar_sources ADD COLUMN google_id TEXT').run();
   const prior=await settings(env);
   if(prior.calendarSubject)await env.DB.prepare('UPDATE calendar_sources SET account_subject=? WHERE account_subject IS NULL').bind(prior.calendarSubject).run();
 }
@@ -45,7 +48,7 @@ async function google(env,path,params={},subject=null){
 }
 function calendarView(item){
   need(typeof item.id==='string'&&item.id.length>0&&item.id.length<=1000&&['reader','writer','owner'].includes(item.accessRole),'Dieser Kalender hat keine ausreichende Lesefreigabe.',409);
-  return {providerId:item.id,name:text(item.summaryOverride||item.summary||'Google-Kalender',180),primary:item.primary===true};
+  return {providerId:item.id,name:text(item.summaryOverride||item.summary||'Google-Kalender',180),primary:item.primary===true,writable:item.accessRole==='owner'};
 }
 async function available(env,subject){
   const items=[],seen=new Set();let pageToken='';
@@ -57,29 +60,32 @@ async function available(env,subject){
   }while(pageToken);
   return {items};
 }
-function sourceView(row){return {id:row.id,name:row.name,color:row.color,enabled:row.enabled===1,autoSync:row.auto_sync===1,lastAttemptAt:row.last_attempt_at,lastSuccessAt:row.last_success_at,error:row.last_error,syncing:Boolean(row.sync_lock),windowStart:row.window_start,windowEnd:row.window_end};}
+function sourceView(row){return {id:row.id,subject:row.account_subject,account:row.account_email,providerId:row.google_id??row.provider_id,name:row.name,color:row.color,enabled:row.enabled===1,autoSync:row.auto_sync===1,lastAttemptAt:row.last_attempt_at,lastSuccessAt:row.last_success_at,error:row.last_error,syncing:Boolean(row.sync_lock),windowStart:row.window_start,windowEnd:row.window_end};}
 async function snapshot(env,params){
-  const saved=await settings(env),sources=(await env.DB.prepare('SELECT * FROM calendar_sources ORDER BY created_at,id').all()).results;
+  const saved=await settings(env),sources=(await env.DB.prepare('SELECT s.*,g.email account_email FROM calendar_sources s LEFT JOIN calendar_google_accounts g ON g.subject=s.account_subject ORDER BY g.email,s.created_at,s.id').all()).results;
   const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),from=params.get('from')||today;need(day(from),'Das Startdatum ist ungültig.');const to=params.get('to')||new Date(Date.parse(from+'T12:00:00Z')+31*86400000).toISOString().slice(0,10);
   need(day(from)&&day(to)&&to>from&&Date.parse(to)-Date.parse(from)<=366*86400000,'Bitte einen Zeitraum von höchstens 366 Tagen auswählen.');
   const fromInstant=berlinISO(from+'T00:00'),toInstant=berlinISO(to+'T00:00');
   const rows=(await env.DB.prepare('SELECT e.*,f.files,s.name source_name,s.color source_color FROM calendar_cached_events e LEFT JOIN calendar_event_files f USING(source_id,event_id) JOIN calendar_sources s ON s.id=e.source_id WHERE s.enabled=1 AND ((e.all_day=1 AND e.start<? AND e.end>?) OR (e.all_day=0 AND e.start<? AND e.end>?)) ORDER BY e.start,e.event_id LIMIT 1001').bind(to,from,toInstant,fromInstant).all()).results;
-  return {sources:sources.map(sourceView),events:rows.slice(0,1000).map(row=>({id:row.source_id+':'+row.event_id,sourceId:row.source_id,sourceName:row.source_name,color:row.source_color,title:row.title,start:row.start,end:row.end,allDay:row.all_day===1,timeZone:row.event_timezone,...(row.files&&row.files!=='[]'?{files:JSON.parse(row.files)}:{})})),hasMore:rows.length>1000,range:{from,to},connection:{accounts:(await env.DB.prepare('SELECT subject,email FROM calendar_google_accounts ORDER BY email').all()).results,activeSubject:saved.calendarSubject??null,oauthConnected:saved.calendarOAuth===true,readApproved:saved.calendarReadApproved===true},timezone:'Europe/Berlin',cadenceMinutes:15,source:'stored-calendar-cache',retrievedAt:new Date().toISOString()};
+  const names=new Map(sources.map(s=>[s.id,s.account_email]));
+  return {sources:sources.map(sourceView),events:rows.slice(0,1000).map(row=>({id:row.source_id+':'+row.event_id,sourceId:row.source_id,sourceName:[names.get(row.source_id),row.source_name].filter(Boolean).join(' · '),color:row.source_color,title:row.title,start:row.start,end:row.end,allDay:row.all_day===1,timeZone:row.event_timezone,...(row.files&&row.files!=='[]'?{files:JSON.parse(row.files)}:{})})),hasMore:rows.length>1000,range:{from,to},connection:{accounts:(await env.DB.prepare('SELECT subject,email FROM calendar_google_accounts ORDER BY email').all()).results,activeSubject:saved.calendarSubject??null,activeCalendar:saved.calendarId??null,oauthConnected:saved.calendarOAuth===true,readApproved:saved.calendarReadApproved===true},timezone:'Europe/Berlin',cadenceMinutes:15,source:'stored-calendar-cache',retrievedAt:new Date().toISOString()};
 }
 async function saveSource(env,value){
   need(COLORS.includes(value.color),'Bitte eine Kalenderfarbe auswählen.');
   const old=value.id?await env.DB.prepare('SELECT * FROM calendar_sources WHERE id=?').bind(value.id).first():null;need(!value.id||old,'Kalenderquelle nicht gefunden.',404);
   const account=old?.account_subject||value.subject||(await settings(env)).calendarSubject||null;
-  let providerId=old?.provider_id;
+  let providerId=old?.google_id??old?.provider_id;
   if(!old){
-    need((await env.DB.prepare('SELECT COUNT(*) n FROM calendar_sources').first()).n<MAX_SOURCES,'Höchstens acht zusätzliche Kalender sind möglich.',409);
     providerId=text(value.providerId,1000);need(providerId,'Bitte einen Google-Kalender auswählen.');
     const selected=calendarView(await google(env,'users/me/calendarList/'+encodeURIComponent(providerId),{},account));need(selected.providerId===providerId,'Google hat einen anderen Kalender zurückgegeben.',502);
-    need(!await env.DB.prepare('SELECT id FROM calendar_sources WHERE provider_id=?').bind(providerId).first(),'Dieser Kalender ist bereits eingebunden.',409);
+    need(!await env.DB.prepare('SELECT id FROM calendar_sources WHERE COALESCE(google_id,provider_id)=? AND account_subject IS ?').bind(providerId,account).first(),'Dieser Kalender ist bereits eingebunden.',409);
   }
   const name=text(value.name,180);need(name,'Kalendername fehlt.');const id=old?.id??randomUUID(),at=new Date().toISOString();
-  const saved=await env.DB.prepare(`INSERT INTO calendar_sources(id,provider_id,name,color,enabled,auto_sync,created_at,updated_at,account_subject) SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM calendar_sources WHERE id=?) OR (SELECT COUNT(*) FROM calendar_sources)<8 ON CONFLICT(id) DO UPDATE SET name=excluded.name,color=excluded.color,enabled=excluded.enabled,auto_sync=excluded.auto_sync,revision=revision+1,updated_at=excluded.updated_at`)
-    .bind(id,providerId,name,value.color,value.enabled===undefined?old?.enabled??1:value.enabled===false?0:1,value.autoSync===undefined?old?.auto_sync??1:value.autoSync===false?0:1,at,at,account,id).run();need(saved.meta.changes,'Höchstens acht zusätzliche Kalender sind möglich.',409);return {ok:true,id};
+  const key=old?.provider_id??JSON.stringify([account,providerId]);
+  const saved=await env.DB.prepare(`INSERT INTO calendar_sources(id,provider_id,name,color,enabled,auto_sync,created_at,updated_at,account_subject,google_id)
+    VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,color=excluded.color,enabled=excluded.enabled,auto_sync=excluded.auto_sync,revision=revision+1,updated_at=excluded.updated_at ON CONFLICT(provider_id) DO NOTHING`)
+    .bind(id,key,name,value.color,value.enabled===undefined?old?.enabled??1:value.enabled===false?0:1,value.autoSync===undefined?old?.auto_sync??1:value.autoSync===false?0:1,at,at,account,providerId).run();
+  need(saved.meta.changes,'Dieser Kalender ist bereits eingebunden.',409);return {ok:true,id};
 }
 function driveAttachments(item){
   if(!Array.isArray(item.attachments))return [];
@@ -109,7 +115,7 @@ async function readEvents(env,source,full,now){
   do{
     need(!pages.has(pageToken)&&pages.size<10,'Kalenderbestand ist zu groß oder unvollständig. Der bisherige Stand bleibt erhalten.',502);pages.add(pageToken);
     const params={singleEvents:'true',showDeleted:'true',maxResults:500,...(full?{timeMin:start,timeMax:end}:{syncToken:source.sync_token}),...(pageToken?{pageToken}:{})};
-    const data=await google(env,'calendars/'+encodeURIComponent(source.provider_id)+'/events',params,source.account_subject);need(Array.isArray(data.items),'Google-Terminliste ist unvollständig.',502);
+    const data=await google(env,'calendars/'+encodeURIComponent(source.google_id??source.provider_id)+'/events',params,source.account_subject);need(Array.isArray(data.items),'Google-Terminliste ist unvollständig.',502);
     for(const item of data.items){const event=eventView(item,start,end);events.set(event.id,event);need(events.size<=MAX_EVENTS,'Kalenderbestand ist zu groß. Der bisherige Stand bleibt erhalten.',413);}
     pageToken=data.nextPageToken??'';need(typeof pageToken==='string'&&pageToken.length<10000,'Google-Paginierung ist ungültig.',502);
     if(!pageToken){nextSyncToken=data.nextSyncToken;need(typeof nextSyncToken==='string'&&nextSyncToken.length>0&&nextSyncToken.length<10000,'Google hat den vollständigen Synchronisationsstand nicht bestätigt.',502);}
@@ -151,6 +157,16 @@ export async function handleCalendarSources(env,request,isOwner){
   if(request.method==='GET'&&url.pathname===ROOT)return json(await snapshot(env,url.searchParams));
   if(request.method==='POST'){
     const value=await input(request);
+    if(url.pathname===ROOT+'/available'&&value.all===true){
+      const accounts=(await env.DB.prepare('SELECT subject,email FROM calendar_google_accounts ORDER BY email').all()).results;
+      const lists=await Promise.all(accounts.map(async account=>{
+        try{
+          const {items}=await available(env,account.subject);
+          return {items:items.map(item=>({...item,subject:account.subject,account:account.email}))};
+        }catch{return {items:[],unavailable:account.email};}
+      }));
+      return json({items:lists.flatMap(list=>list.items),unavailable:lists.map(list=>list.unavailable).filter(Boolean)});
+    }
     if(url.pathname===ROOT+'/available')return json(await available(env,value.subject));
     if(url.pathname===ROOT+'/disconnect'){
       need(typeof value.subject==='string'&&value.subject,'Google-Konto fehlt.');

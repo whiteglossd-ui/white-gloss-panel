@@ -6,10 +6,10 @@
   .top-actions .ki-header-button{width:44px;padding:0}
   .ki-header-button span{display:none}
 }
-.ki-dialog{width:min(580px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;border:1px solid var(--line);border-radius:var(--radius-l,18px);background:var(--surface);color:var(--fg);overflow:auto}
+.ki-dialog{width:min(380px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;border:1px solid var(--line);border-radius:var(--radius-l,18px);background:var(--surface);color:var(--fg);overflow:auto}
 .ki-dialog::backdrop{background:var(--scrim)}
 @media(max-width:760px){
-  .ki-dialog{width:100vw;max-width:100vw;margin:auto 0 0;border-radius:var(--radius-l,18px) var(--radius-l,18px) 0 0;max-height:92dvh;padding-bottom:env(safe-area-inset-bottom,0px)}
+  .ki-dialog{width:100vw;max-width:100vw;margin:auto 0 0;border-radius:var(--radius-l,18px) var(--radius-l,18px) 0 0;max-height:65dvh;padding-bottom:env(safe-area-inset-bottom,0px)}
 }
 .ki-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px 8px}
 .ki-head h2{margin:0;font-size:18px}
@@ -50,7 +50,7 @@
 .ki-card details button{min-height:44px}
 
 /* Professional Mira entry: one composer, one clear action, quieter setup. */
-.ki-dialog{width:min(664px,calc(100vw - 32px));max-height:calc(100dvh - 40px);background:var(--sheet-obsidian,var(--popover));-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);box-shadow:0 24px 70px color-mix(in srgb,var(--shadow-ink) 28%,transparent)}
+.ki-dialog{width:min(380px,calc(100vw - 32px));max-height:calc(100dvh - 40px);background:var(--sheet-obsidian,var(--popover));-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);box-shadow:0 24px 70px color-mix(in srgb,var(--shadow-ink) 28%,transparent)}
 .ki-head{gap:12px;padding:17px 22px 15px;border-bottom:1px solid var(--line);margin-bottom:17px;background-image:var(--luminous-glow)}
 .ki-head h2{font-size:clamp(23px,3vw,30px);line-height:1.04;letter-spacing:-.03em}
 .ki-head h2:focus{outline:none}
@@ -76,7 +76,7 @@
 .ki-close:focus-visible,.ki-action-log summary:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 .ki-transfer{margin:0 0 7px}
 @media(max-width:760px){
-  .ki-dialog{width:100vw;max-width:100vw;max-height:92dvh}
+  .ki-dialog{width:100vw;max-width:100vw;max-height:65dvh}
   .ki-head{padding:12px 13px 10px;gap:8px;margin-bottom:12px}
   .ki-body{padding-left:12px;padding-right:12px}
   .ki-context{font-size:11px}
@@ -91,10 +91,32 @@
 .ki-action-log ul{padding-inline-start:1.15rem}
 
 @media(min-width:1024px){
-  .ki-dialog[open]:not(:modal){position:fixed;inset:0 0 0 auto;margin:0;width:420px;max-width:100vw;height:100dvh;max-height:100dvh;box-sizing:border-box;z-index:100;border-radius:0}
-  body:has(.ki-dialog[open]:not(:modal)) #app{margin-inline-end:420px}
+  .ki-dialog[open]:not(:modal){position:fixed;inset:12px 0 auto auto;margin:0;width:380px;max-width:100vw;max-height:calc(100dvh - 24px);z-index:100;border-radius:16px 0 0 16px}
+  body:has(.ki-dialog[open]:not(:modal)) #app{margin-inline-end:380px}
   .ki-head{flex-wrap:wrap}
 }
 @media(max-width:1023px){
-  .ki-dialog[open]{margin:0;width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;box-sizing:border-box;border-radius:0}
+  .ki-dialog[open]{margin:auto auto 0;width:min(100vw,480px);max-width:100vw;max-height:min(65vh,65dvh);border-radius:18px 18px 0 0}
 }
+
+.ki-dialog[open]{display:flex;flex-direction:column;box-sizing:border-box;overflow:hidden}
+.ki-dialog .ki-head{flex:none;padding:4px 10px 4px 14px;gap:6px;margin:0;background-image:none}
+.ki-dialog .ki-identity{flex:1;display:flex;align-items:center;gap:5px;font-size:14px}
+.ki-dialog .ki-identity h2{font-size:16px;letter-spacing:normal}
+.ki-dialog .ki-body{display:flex;flex-direction:column;min-height:0;gap:8px;overflow:auto;overscroll-behavior:contain;padding:10px 12px}
+.ki-dialog .ki-body>*{flex:none;min-width:0;overflow-wrap:anywhere}
+.ki-history:empty{display:none}
+.ki-history p{font-size:.9rem;margin:4px 0}
+.ki-history .ki-turn{background:var(--elevated);border-radius:12px;padding:8px;margin-left:12%}
+.ki-tools{display:flex;gap:4px 8px;align-items:center;flex-wrap:wrap}
+.ki-tools :is(details,button){min-width:0;margin:0;font-size:13px}
+.ki-tools details[open]{flex-basis:100%}
+.ki-tools details summary{cursor:pointer;padding:5px 0}
+.ki-tools>button{padding:5px;min-height:32px}
+.ki-dialog .ki-quick button{padding:5px 8px;min-height:32px;max-width:100%;font-size:12px;white-space:normal}
+.ki-compose-form{padding:0 10px 10px;flex:none;margin:0}
+.ki-dialog .ki-composer{display:flex;align-items:center;padding:3px;gap:3px}
+.ki-dialog .ki-composer .ki-input{flex:1;min-width:0;min-height:42px;max-height:96px;resize:none;padding:10px 6px;line-height:22px;field-sizing:content}
+.ki-dialog .ki-composer button{flex:none;margin:0;min-height:42px;padding:6px 10px}
+.ki-dialog .ki-mic{font-size:19px}
+.ki-dialog :is(input,textarea,select,button){max-width:100%;min-width:0;box-sizing:border-box}

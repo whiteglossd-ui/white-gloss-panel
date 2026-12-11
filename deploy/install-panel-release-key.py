@@ -25,7 +25,7 @@ KEY_LIMIT = 1024 * 1024
 OLD_HELPER_SHA256 = "154d8b29c6768edb7c07facf46022a0b55eb9b53e6ba123218f84ffc0ecf001a"
 # The first template is preserved in b0dbc715, its successor in d71b4e68.
 OLD_CADDY_SHA256 = "6831db3ddf4c697f36690d9f1f4a5b19fe4e4d827e19e0860e188623a03f7dc4"
-RELEASE_CADDY_SHA256 = "811233b4eebbcb761c531eebe30b4d9363b1eec16c2b27d1320588d2f77fda3a"
+RELEASE_CADDY_SHA256 = "7dbe44c8310566dbe9364ceaf1fe5b7245cd91c5a4ec05ddb96dc625b69d0107"
 ASSETS = ("install-panel.sh", "prepare-environment.mjs", "white-gloss-panel.service",
           "white-gloss-panel-maintenance.service", "white-gloss-panel-maintenance.timer",
           "white-gloss-panel-backup.service", "white-gloss-panel-backup.timer", "white-gloss-panel.caddy")
@@ -146,9 +146,19 @@ def require_safe_target(path, data, mode):
         return False
     previous_sha = hashlib.sha256(previous).hexdigest()
     known_helper = path == HELPER and previous_sha == OLD_HELPER_SHA256
-    known_template = (path == LIB / "white-gloss-panel.caddy" and previous_sha == OLD_CADDY_SHA256
+    known_template = (path == LIB / "white-gloss-panel.caddy" and previous_sha in (OLD_CADDY_SHA256, "811233b4eebbcb761c531eebe30b4d9363b1eec16c2b27d1320588d2f77fda3a")
                       and hashlib.sha256(data).hexdigest() == RELEASE_CADDY_SHA256)
-    check(known_helper or known_template, f"Vorhandene Version nicht erkannt: {path}")
+    # Nur genau geprüfte Alt- und Neufassungen der privilegierten Helfer zulassen.
+    transitions = {
+        LIB / "install-panel.sh": ("cca9da8325f2e963530bd268ddc0ca62dfbfbe0415e8386376d02587cf09a75f",
+            "591a2d359d569db2d1f765a86419105da5d4df2424a772bfd98a601875e3222c"),
+        GATEWAY: ("4d3a36f3d4a78b3782123f3ae78f9228607c4b004c3faf2df99d3fb73d8ce688",
+            "a3599a91fa42cc03231dff747c63e9d1edcc071078ce5c11451e090c178246e3"),
+        HELPER: ("c86d5ffab4643bff7b522097db2424cae9d7baac73c6df18459e1d1fac4354db",
+            "ca343c0553145a4b4d582e79504f5c1e2cb5392e5ca185a6057ab5b98992159a"),
+    }
+    known_update = transitions.get(path) == (previous_sha, hashlib.sha256(data).hexdigest())
+    check(known_helper or known_template or known_update, f"Vorhandene Version nicht erkannt: {path}")
     return True
 
 

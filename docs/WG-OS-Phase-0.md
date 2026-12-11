@@ -108,7 +108,7 @@ ausdrücklicher Laufzeitaktivierung erreichbar. Diese Änderung aktiviert sie ni
 | Konto-/Workspace-Unterstützung | Die konkrete Möglichkeit, eine eigene MCP-Verbindung einzurichten, wurde im Benutzerkonto nicht nachgewiesen. Keine Tarifzusage aus allgemeinen Hilfeseiten ableiten. |
 | Datenfreigabe für externe KI | Bestehende Betreiberrechte sind keine pauschale Freigabe aller Daten an Modelle. Gesperrte/anonymisierte Akten, interne Felder, Fotos und Belege brauchen eine definierte Exportregel. |
 | Fachlich reine Lesezugriffe | Die REST-Bridge verwendet SELECT. Andere vorhandene GET-Routen können Wartung oder Sitzungsaktivität schreiben; nicht pauschal als nebenwirkungsfreie MCP-Adapter verwenden. |
-| Galerie / HEIC | Produktive 50-MiB-Proxygrenze, iPhone-HEIC und reale Kamera-/EXIF-Darstellung sind weiterhin nicht vollständig abgenommen. Keine Änderung in diesem Paket. |
+| Galerie / HEIC | Produktive 50-MB-Proxygrenze, iPhone-HEIC und reale Kamera-/EXIF-Darstellung sind weiterhin nicht vollständig abgenommen. Keine Änderung in diesem Paket. |
 | Sicherungen | Sicherungspunkte sind nachgewiesen, Wiederherstellbarkeit und Transaktionskonsistenz nicht. Keine Produktivmigration auf dieser Grundlage freigeben. |
 | Serverhärtung | Historische Aussagen über SSH/Root/Docker wurden hier nicht serverseitig neu bestätigt. Keine veraltete Konfiguration als aktuellen Defekt ausgeben. |
 | Screenshot-Artefakte | Lauf 42445729400 meldet Namenskollisionen bei zwölf `flow003-…png`-Dateien. Teststatus bleibt erfolgreich; Upload ist kein Beweis, dass jede Aufnahme eindeutig erhalten ist. |

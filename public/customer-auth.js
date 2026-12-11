@@ -45,7 +45,7 @@ function show(step,focus=true){
 }
 root.addEventListener('click',async event=>{const copy=event.target.closest('[data-copy-password]');if(copy){try{await navigator.clipboard.writeText(suggestion);copy.textContent='Kopiert';}catch{root.querySelector('[name="password"]')?.select();}return;}const step=event.target.closest('[data-step]')?.dataset.step;if(step&&!busy){email=root.querySelector('[name="email"]')?.value??email;show(step);}});
 root.addEventListener('submit',async event=>{
- event.preventDefault();if(busy)return;const form=event.target,step=form.dataset.action,data=Object.fromEntries(new FormData(form));email=data.email??email;
+ event.preventDefault();if(busy)return;const form=event.target,step=form.dataset.action,data=Object.fromEntries(new FormData(form));if(data.email)data.email=data.email.trim().toLowerCase();email=data.email??email;
  const action=['setup','reset','renew'].includes(step)?'request':step==='suggested'?'password':step;data.returnTo=returnTo;if(action==='request')data.purpose=['renew','reset'].includes(step)?'access-link':step;if(step==='login'||step==='password'||step==='suggested')data.remember=form.elements.remember.checked;if(step==='link')data.token=setupToken;
  busy=true;for(const button of root.querySelectorAll('button'))button.disabled=true;message.textContent='Bitte warten …';
  try{const response=await fetch('/auth/customer/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const result=await response.json();if(!response.ok)throw Object.assign(Error(result.error||'Bitte erneut versuchen.'),{confirmedFailure:true});

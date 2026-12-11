@@ -1162,3 +1162,29 @@ html[data-area="operator"] .tabs.order-tabs>button:is([aria-selected="true"],.ac
 .inquiry-photo-btn{display:block;padding:0;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:transparent;cursor:pointer}
 .inquiry-photo-btn img{display:block;width:72px;height:56px;object-fit:cover}
 
+
+html .chat .chat-composer .unified-inputrow{display:flex;align-items:center;gap:2px;min-width:0;max-width:100%;border:1px solid var(--line);border-radius:26px;padding:3px}
+html .chat .chat-composer .unified-inputrow textarea{display:block;flex:1 1 0;min-width:0;min-height:44px;line-height:22px;padding:11px 3px;border:0;box-shadow:none;background:transparent;margin:0}
+html .chat .chat-composer .unified-inputrow :is(button,[data-chat-emoji]){align-self:center;flex:none;margin:0}
+html .chat .chat-composer .unified-inputrow :is(.chat-attach,.chat-emoji-toggle,.chat-send,.chat-voice){display:grid;place-items:center;min-width:36px;width:clamp(36px,10vw,44px);height:44px;padding:0}
+.chat-picker:not([hidden]),.cloud-capture{display:flex;flex-wrap:wrap;align-items:center;gap:.45rem}
+.chat-picker label,.cloud-capture label{cursor:pointer;padding:.5rem;border-radius:.6rem;background:var(--elevated)}
+.gallery-photo :is(a,video){max-width:100%;overflow-wrap:anywhere}
+[data-rating][aria-pressed=true],[data-rating]:has(~ [aria-pressed=true]),.google-stars{color:var(--google-gold)}
+[data-rating]:is(:hover,:focus-visible),[data-rating]:has(~ [data-rating]:hover){color:var(--google-gold-hover)}
+
+.panel-notifications{flex:none}
+.panel-notifications summary{display:grid;place-items:center;position:relative;width:44px;height:44px;list-style:none;cursor:pointer}
+.panel-notifications summary::-webkit-details-marker{display:none}
+.panel-notifications [data-notification-count]{position:absolute;top:0;right:0;font:600 11px/18px var(--font-ui);text-align:center;min-width:18px;border-radius:20px;background:var(--accent);color:var(--on-accent);padding:0 3px}
+.panel-notifications section{position:fixed;z-index:120;inset:calc(65px + env(safe-area-inset-top,0px)) 10px auto auto;width:min(350px,100vw - 20px);padding:15px;max-height:70dvh;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:0 12px 40px #0003;white-space:normal}
+.panel-notifications section a{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;border-bottom:1px solid var(--line);color:var(--fg);font-size:.92rem}
+.panel-notifications button{margin-top:8px;white-space:normal;width:100%}
+@media(max-width:480px){html[data-area="operator"] .workspace .topbar :is(.mobile-task,.panel-tools>summary,.ki-header-button,.theme-toggle,.panel-notifications summary){width:36px;min-width:36px;flex-basis:36px}html[data-area="operator"] .workspace .topbar .top-actions{gap:2px}}
+
+.protocol-form>details{min-width:0;padding:0 10px 10px;border:1px solid var(--line);border-radius:12px;margin:10px 0}
+.protocol-form>details>summary{cursor:pointer;min-height:44px;padding-block:12px;font-weight:600;overflow-wrap:anywhere}
+.protocol-form>details:not([open]){padding-bottom:0}
+.protocol-form>details[open]>*+*{margin-top:10px}
+.protocol-form :is(input,textarea,select,progress){min-width:0;max-width:100%}
+.calendar-source-item strong{overflow-wrap:anywhere}

@@ -22,7 +22,7 @@ export const bookingSkills=[
     for(const row of rows){
       const o=JSON.parse(row.data);if(recordOperationIssue(o,'assistant'))continue;
       const slot=o.appointment,free=slot?!(await busyIntervals(env,scope,slot.start,slot.end,row.id)).length:null;
-      requests.push({number:row.wg,desired:o.source.desiredDate??null,available:free,estimateCents:o.source.amountCents??null});
+      requests.push({number:row.wg,desired:o.source.desiredDate||'Nicht angegeben',time:slot?.start?berlin(slot.start):'Nicht angegeben',available:free,estimateCents:o.source.amountCents??null});
     }
     return {count:requests.length,estimatedCents:requests.reduce((n,r)=>n+(r.estimateCents??0),0),requests:requests.slice(0,40)};
   })

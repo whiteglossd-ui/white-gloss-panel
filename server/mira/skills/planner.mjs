@@ -1,3 +1,4 @@
+import {shortSummary,unverifiedReply} from '../../ai/guardrails.mjs';
 import {skills,preferences,runSteps} from './index.mjs';
 import {berlinISO,need} from '../../../src/domain.mjs';
 import {assistantCredentials,completeAssistant} from '../../assistant.mjs';
@@ -30,7 +31,7 @@ function resultPlan(run){
     else if(value.items)items.push(...value.items.map(d=>({title:d.title??d.name,detail:d.detail??(d.amountCents!=null?currency(d.amountCents):'')})));
     else if(!summary)items.push(...Object.entries(value).flatMap(([key,data])=>Array.isArray(data)?data.slice(0,12).map(row=>({title:row.name??row.wg??row.subject??row.title??key,detail:row.body??row.status??row.text??''})):data==null?[]:[{title:key,detail:typeof data==='object'?data.text??data.subject??'':String(data)}]));
   }
-  return {ok:true,local:true,plan:{action:'tool_summary',reply:summaries.join('\n')||'Ergebnis der Abfrage',question:''},items,candidates:[],notice:''};
+  return {ok:true,local:true,plan:{action:'tool_summary',reply:shortSummary(summaries.join('\n')),question:''},items,candidates:[],notice:''};
 }
 export async function planSkills(env,input,synthetic,session){
   const cmd=input.text.trim(),page=input.page??{},today=date();
@@ -125,7 +126,7 @@ export async function modelSkillPlan(env,config,row,scope,session,prompt,page,se
     const value=JSON.parse(response.output.flatMap(o=>o.content??[]).filter(v=>v.type==='output_text').map(v=>v.text).join(''));
     if(value.tool==='finish'){
       const result=resultPlan({results:outcomes});
-      if(!outcomes.length)result.plan={action:'unclear',question:String(value.reply).slice(0,500),reply:''};
+      if(!outcomes.length)result.plan={action:'unclear',question:unverifiedReply(value.reply),reply:''};
       return result;
     }
     need(selected.some(s=>s.name===value.tool),'Skill nicht freigegeben.',403);

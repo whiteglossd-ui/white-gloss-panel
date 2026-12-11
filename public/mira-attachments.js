@@ -12,7 +12,7 @@ async function thumbnail(win,file){
   }finally{bitmap.close();}
 }
 export async function prepareMiraVisionImage(win,file){
-  if(!file?.size||file.size>30*1024*1024||!photos.has(file.type))throw Error('JPEG, PNG oder WebP bis 30 MiB erforderlich.');
+  if(!file?.size||file.size>30*1024*1024||!photos.has(file.type))throw Error('JPEG, PNG oder WebP bis 30 MB erforderlich.');
   const bitmap=await win.createImageBitmap(file);
   try{
     const canvas=win.document.createElement('canvas');
@@ -77,7 +77,7 @@ export function mountMiraAttachments(root,{win,fetchImpl,valid,orderId,synthetic
     for(const file of selected){
       if(!valid())break;
       const pdf=kind==='registration'&&file.type==='application/pdf';
-      if(pdf&&(!file.size||file.size>4*1024*1024))throw Error('Fahrzeugschein-PDF darf höchstens 4 MiB groß sein.');
+      if(pdf&&(!file.size||file.size>4*1024*1024))throw Error('Fahrzeugschein-PDF darf höchstens 4 MB groß sein.');
       const derivative=pdf?file:await prepareMiraVisionImage(win,file);
       if(!valid())break;
       const reply=await fetchImpl('/api/ki-assistent/image-analysis?kind='+encodeURIComponent(kind)+(synthetic?'&test=true':''),{
@@ -125,7 +125,7 @@ export function mountMiraAttachments(root,{win,fetchImpl,valid,orderId,synthetic
   root.querySelector('[data-mira-attach]')?.addEventListener('click',event=>void run(event.currentTarget,async()=>{
     const selected=[...root.querySelector('[data-mira-photos]').files,...root.querySelector('[data-mira-camera]').files];
     if(!selected.length||selected.length>20)throw Error('Bitte 1 bis 20 Fotos auswählen.');
-    if(selected.some(file=>!photos.has(file.type)||!file.size||file.size>30*1024*1024))throw Error('JPEG, PNG oder WebP bis 30 MiB je Foto erforderlich.');
+    if(selected.some(file=>!photos.has(file.type)||!file.size||file.size>30*1024*1024))throw Error('JPEG, PNG oder WebP bis 30 MB je Foto erforderlich.');
     let saved=0,previews=0;
     for(const file of selected){
       if(!valid())break;

@@ -16,8 +16,9 @@ for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
       const a=await acct.boundingBox(),b=await tabs.boundingBox();assert.ok(a.y+a.height<=b.y);
     }
     await page.getByRole('button',{name:'Mira-Chat öffnen'}).filter({visible:true}).first().click();
-    const context=page.locator('.ki-context'),audio=page.locator('.ki-head .ki-speak');
-    assert.equal(await context.innerText(),'E-Mail');
+    const context=page.locator('.ki-identity'),audio=page.locator('.ki-head .ki-speak');
+    assert.equal(await context.getAttribute('title'),'E-Mail');
+    assert.match(await context.innerText(),/Bereit/);
     const pill=await context.boundingBox(),toggle=await audio.boundingBox();
     assert.ok(pill.width>0&&pill.x+pill.width<=toggle.x+1);assert.ok(await context.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     await page.locator('[data-ki-close]').click();

@@ -5,7 +5,7 @@
 // baut und veröffentlicht selbst nichts und liest keinen Code aus dem Pull Request.
 import {pathToFileURL} from 'node:url';
 
-const REPOSITORY='White-Gloss/white-gloss-panel',WORKFLOW='checks.yml',BOT='github-actions[bot]',COMMIT=/^[a-f0-9]{40}$/;
+const REPOSITORY='whiteglossd-ui/white-gloss-panel',WORKFLOW='checks.yml',BOT='github-actions[bot]',COMMIT=/^[a-f0-9]{40}$/;
 
 export async function releaseAfterAutoMerge({repository,headSha,headBranch,token,fetch=globalThis.fetch,attempts=18,pauseMs=10000,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),log=console.log}){
   if(repository!==REPOSITORY)throw Error('Unerwartetes Repository.');

@@ -9,7 +9,7 @@ keine Zahlung. Fotos und separate XML-Dateien bleiben unverändert.
 Der [offizielle Qonto-Endpunkt](https://docs.qonto.com/api-reference/business-api/spend-management/supplier-invoices/create-supplier-invoices)
 unterstützt API-Schlüssel sowie OAuth (dafür `supplier_invoice.write`).
 Der tatsächlich hinterlegte Zugang ist für diesen Vorgang noch nicht live
-abgenommen. Das Original-PDF (höchstens 10 MiB) wird unverändert zur Prüfung
+abgenommen. Das Original-PDF (höchstens 10 MB) wird unverändert zur Prüfung
 eingereicht. Der separate Prüf-Weg startet keinen Bankanhang-Abgleich.
 Gleiche Datei-Hashes teilen je Qonto-Organisation einen Auftrag, auch bei
 verschiedenen Eingängen. Gleichzeitig vorgemerkte Bankanhänge sperren den

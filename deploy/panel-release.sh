@@ -92,7 +92,7 @@ PY
     [[ $? == 0 ]] || return 1
     [[ ! -L $directory/release.lock ]] || { echo 'Unsichere Releasedateisperre.' >&2; return 1; }
     exec 9>"$directory/release.lock" || return 1
-    flock -x -w 120 9 || { echo 'Andere Panelveröffentlichung ist noch aktiv.' >&2; return 1; }
+    flock -x -w 180 9 || { echo 'Andere Panelveröffentlichung ist noch aktiv.' >&2; return 1; }
 }
 
 panel_release() {
@@ -115,7 +115,7 @@ panel_release() {
     [[ -z $previous || $previous == "$active" ]] || { echo 'Aktiver Panel-Stand hat sich geändert.' >&2; return 1; }
     validate_release_assets "${installer%/*}" || return 1
     cd / || return 1
-    env -i PATH="$PATH" /bin/bash "$installer" "$@" >&2 || return 1
+    env -i PATH="$PATH" /bin/bash "$installer" "$@" 9>&- >&2 || return 1
     active=$(release_status) || return 1
     [[ $active == "$3" ]] || { echo 'Erwarteter Panelcommit wurde nicht aktiviert.' >&2; return 1; }
     printf '%s\n' "$active"

@@ -1,3 +1,4 @@
+import {shortSummary} from '../../ai/guardrails.mjs';
 import {randomUUID,createHash} from 'node:crypto';
 import {group,id,orderContext} from './shared.mjs';
 import {need,berlin} from '../../../src/domain.mjs';
@@ -131,7 +132,10 @@ export async function listProposals(env,scope,{thread='',kinds=[]}={}){
 export async function decideProposal(env,scope,input,now=Date.now()){
   const p=await env.DB.prepare("SELECT * FROM mira_proposals WHERE id=? AND synthetic=? AND state='pending'").bind(input.id,Number(scope)).first();
   need(p,'Vorschlag wurde bereits bearbeitet.',409);
-  if(input.discard){await env.DB.prepare("UPDATE mira_proposals SET state='discarded' WHERE id=? AND state='pending'").bind(p.id).run();return {ok:true};}
+  if(input.discard){
+    const changed=await env.DB.prepare("UPDATE mira_proposals SET state='discarded' WHERE id=? AND state='pending'").bind(p.id).run();
+    need(changed.meta.changes===1,'Vorschlag bereits in Bearbeitung.',409);return {ok:true};
+  }
   const prefs=await configOf(env,scope);
   need(prefs.enabled.communications,'Kommunikation ist deaktiviert.',409);
   const body=input.body??p.body;need(typeof body==='string'&&body.trim()&&body.length<=5000,'Nachrichtentext prüfen.');
@@ -192,7 +196,7 @@ export const proactiveSkills=[
       need(typeof result.summary==='string'&&result.summary.trim()&&Array.isArray(result.ids)&&result.ids.every(id=>items.some(s=>s.id===id)),'Unbekannte Empfehlung.',502);
       await env.DB.prepare('INSERT OR REPLACE INTO mira_vision_cache VALUES(?,?,?)').bind(key,Date.now(),JSON.stringify(result)).run();
     }
-    const note=[result.summary,...result.ids.map(id=>items.find(s=>s.id===id).name)].join('\n').slice(0,900);
+    const note=[shortSummary(result.summary),...result.ids.map(id=>items.find(s=>s.id===id).name)].join('\n').slice(0,900);
     return {tool:'workshop.protocol.update',input:{orderId:o.id,version:o.version,kind:'intake',note},summary:'Fotoanalyse in den Annahmeentwurf übernehmen',details:[o.wg,note]};
   })
 ];

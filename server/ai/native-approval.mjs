@@ -59,7 +59,7 @@ export function createNativeApprovals(env,{session,valid,notify,now=Date.now,pre
           return {reply:question||(planned.plan.action==='crm_answer'?planned.plan.reply:'Der Vorschlag steht im Panel. Es wurde nichts versendet.')};
         }
         const tool=result.tool??'invoice.supplement.issue';
-        const staged=await stageMiraApproval(env,session,context.synthetic,tool,result.input);
+        const staged=await stageMiraApproval(env,session,context.synthetic,tool,result.input,null,result.summary);
         if(closed||version!==generation){await cancelMiraApproval(env,session,context.synthetic,staged.id);return null;}
         const action={...staged,tool,orderId:context.orderId,synthetic:context.synthetic,ready:false,summary:result.summary,timer:null};
         pending=action;

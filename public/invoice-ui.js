@@ -401,11 +401,11 @@ export function invoiceResultHTML(order) {
     badge = status === "paid" ? "good" : status === "overdue" ? "bad" : status === "canceled" ? "bad" : "warn",
     pair = (label, value) => `<div class="fieldpair"><span>${label}</span><span>${value}</span></div>`;
   const actions = [
-    `<a class="button" href="/api/invoice/pdf?id=${encodeURIComponent(order.id)}">PDF herunterladen</a>`,
+    `<a class="button primary" href="/api/invoice/pdf?id=${encodeURIComponent(order.id)}">PDF herunterladen</a>`,
     inv.url ? `<a class="button" href="${invoiceEsc(inv.url)}" target="_blank" rel="noreferrer">In Qonto ansehen</a>` : "",
-    inv.status === "unpaid" ? '<button data-click="invoiceSync">Zahlstatus abgleichen</button>' : "",
-    order.source?.email ? `<button data-click="invoiceMail">${(info?.deliveries ?? []).some((row) => !row.kind.startsWith("reminder-")) ? "Rechnung erneut senden" : "Rechnung per E-Mail senden"}</button>` : "",
-    overdue && open > 0 && order.source?.email && (info?.next?.due || info?.pending)
+    inv.status === "unpaid" && open>0 ? '<button data-click="invoiceSync">Zahlstatus abgleichen</button>' : "",
+    order.source?.email ? `<button data-click="invoiceMail">${(info?.deliveries ?? []).some((row) => row.state==="sent"&&!row.kind.startsWith("reminder-")) ? "Rechnung erneut senden" : "Rechnung per E-Mail senden"}</button>` : "",
+    overdue && open > 0 && order.source?.email && info?.next?.due && !info?.pending
       ? `<button data-click="invoiceReminder">${invoiceEsc(info.pending?.label ?? info.next.label)} jetzt senden</button>`
       : "",
     inv.status === "unpaid" && open === 0 ? '<button data-click="invoiceMarkPaid">In Qonto als bezahlt markieren</button>' : "",
@@ -430,5 +430,5 @@ export function invoiceResultHTML(order) {
           : info?.next
             ? `<p class="hint">Nächste Stufe: <strong>${invoiceEsc(info.next.label)}</strong> ab ${invoiceGermanDay(info.next.on)} · ${info.dunningApproved ? "wird automatisch gesendet" : "automatischer Versand ist in den Einstellungen noch nicht freigegeben – du kannst sie hier manuell senden"}.</p>`
             : "";
-  return `<div class="sectiontitle">Qonto-Rechnung</div><p><strong>${invoiceEsc(inv.number)}</strong> <span class="badge ${badge}">${invoiceStatusLabel(status)}</span>${paidMode ? ' <span class="badge good">Quittung</span>' : ""}</p>${pair("Rechnungsdatum", invoiceGermanDay(inv.issueDate))}${paidMode ? pair("Bezahlt", invoiceEsc(inv.paymentMethod ?? "") + (inv.paidAt ? " am " + invoiceGermanDay(inv.paidAt) : "")) : pair("Zahlbar bis", invoiceGermanDay(inv.dueDate))}${pair("Betrag", invoiceMoney(inv.totalCents))}<p class="hint">Bereits in Qonto ausgestellt. Die Rechnung bleibt auch vor dem E-Mail-Versand unverändert. Korrekturen erfolgen über Storno und Neuausstellung in Qonto.</p>${paidMode ? "" : pair("Noch offen", invoiceMoney(open))}<div class="actions">${actions.join("")}</div>${paypal}${dunning}${deliveries ? '<div class="sectiontitle">Versand & Mahnwesen</div><ul class="timeline">' + deliveries + "</ul>" : ""}${reviewMailHTML(order)}`;
+  return `<div class="sectiontitle">Qonto-Rechnung</div><p><strong>${invoiceEsc(inv.number)}</strong> <span class="badge ${badge}">${invoiceStatusLabel(status)}</span>${paidMode ? ' <span class="badge good">Quittung</span>' : ""}</p>${pair("Rechnungsdatum", invoiceGermanDay(inv.issueDate))}${paidMode ? pair("Bezahlt", invoiceEsc(inv.paymentMethod ?? "") + (inv.paidAt ? " am " + invoiceGermanDay(inv.paidAt) : "")) : pair("Zahlbar bis", invoiceGermanDay(inv.dueDate))}${pair("Betrag", invoiceMoney(inv.totalCents))}<p class="hint">Für Korrekturen die Rechnung in Qonto stornieren und neu ausstellen.</p>${paidMode||status==="paid" ? "" : pair("Noch offen", invoiceMoney(open))}<div class="actions">${actions.join("")}</div>${paypal}${dunning}${deliveries ? '<div class="sectiontitle">Versand & Mahnwesen</div><ul class="timeline">' + deliveries + "</ul>" : ""}${reviewMailHTML(order)}`;
 }

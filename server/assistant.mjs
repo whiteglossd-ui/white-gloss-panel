@@ -1,3 +1,4 @@
+import {grounding} from './ai/guardrails.mjs';
 import {voiceOptions} from './ai/voice-options.mjs';
 // KI ausschließlich als nachvollziehbarer Prüfvorschlag. Keine automatische
 // Klassifikation, Auftragsänderung, Preisfreigabe oder Kundenkommunikation.
@@ -76,7 +77,7 @@ async function geminiGenerate(config,payload,timeoutMs){
   const system=(payload.input??[]).filter(message=>['developer','system'].includes(message.role));
   const messages=(payload.input??[]).filter(message=>!['developer','system'].includes(message.role));
   const contents=await Promise.all(messages.map(async message=>({role:message.role==='assistant'?'model':'user',parts:await geminiParts({input:[message]})})));
-  const instruction={systemInstruction:{parts:[...await geminiParts({input:system}),{text:'Antworte ausschließlich auf Deutsch. Behalte technische Schemawerte, Eigennamen und wörtliche Belege unverändert.'}]}};
+  const instruction={systemInstruction:{parts:[...await geminiParts({input:system}),{text:payload.instructions}]}};
 
   const result=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(config.model)+':generateContent',{
     method:'POST',redirect:'error',signal:AbortSignal.timeout(timeoutMs),headers:{'Content-Type':'application/json','x-goog-api-key':config.apiKey},
@@ -93,10 +94,11 @@ async function geminiGenerate(config,payload,timeoutMs){
   return {id:data.responseId,status:candidate.finishReason==='STOP'?'completed':'incomplete',model:config.model,output:[{type:'message',content:[{type:'output_text',text:value}]}]};
 }
 export async function completeAssistant(env,config,payload,{timeoutMs=90000}={}){
+  payload={...payload,instructions:[payload.instructions,grounding].filter(Boolean).join('\n')};
   if(env.ASSISTANT_ADAPTERS?.analyze)return env.ASSISTANT_ADAPTERS.analyze(config,payload);
   if(config.provider==='gemini')return geminiGenerate(config,payload,timeoutMs);
   need(env.ASSISTANT_ADAPTERS,'Nur Gemini ist für Analysen freigegeben.',409);
-  const responses=config.mode==='responses',result=await fetch(config.base+(responses?'/responses':'/chat/completions'),{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+config.apiKey},body:JSON.stringify(responses?payload:chatBody(payload)),redirect:'manual',signal:AbortSignal.timeout(timeoutMs)});
+  const responses=config.mode==='responses',result=await fetch(config.base+(responses?'/responses':'/chat/completions'),{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+config.apiKey},body:JSON.stringify(responses?payload:chatBody({...payload,input:[{role:'system',content:payload.instructions},...payload.input]})),redirect:'manual',signal:AbortSignal.timeout(timeoutMs)});
   need(![301,302,303,307,308].includes(result.status),'Weiterleitung der KI-Adresse ist nicht erlaubt.',502);need(result.ok,'KI-Analyse fehlgeschlagen: HTTP '+result.status,502);
   const raw=await result.text();need(raw.length<=2000000,'KI-Antwort ist zu groß.',502);let data;try{data=JSON.parse(raw);}catch{throw new AppError('KI-Antwort konnte nicht gelesen werden.',502);}return responses?data:asResponses(data);
 }

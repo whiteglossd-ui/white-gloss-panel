@@ -1,3 +1,4 @@
+import {uploadMedia,checkUpload,pickerTypes,uploadType} from './media-upload.js';
 import {chatInputRow} from './unified-chat-view.js';
 import {mountChatVoice,voiceButton} from './chat-voice.js';
 // Gemeinsame Chatansicht für die Kundenseite und das Panel.
@@ -10,8 +11,8 @@ import {watchPdfThumbs} from './pdf-thumb.js';
 const timeFormat=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',hour:'2-digit',minute:'2-digit'});
 const dayFormat=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',weekday:'short',day:'numeric',month:'short',year:'numeric'});
 const dayKey=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'});
-const ALLOWED=['image/jpeg','image/png','image/webp','video/mp4','video/quicktime','application/pdf'];
-const MAX_BYTES=15*1024*1024,MAX_EDGE=2048,MAX_FILES=10;
+const ALLOWED=['image/jpeg','image/png','image/webp','video/mp4','video/quicktime','video/3gpp','video/webm','application/pdf','text/plain','application/msword','application/vnd.ms-excel','application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'];
+const MAX_BYTES=100000000,MAX_EDGE=2048,MAX_FILES=10;
 const svg=(path,cls='')=>`<svg class="chat-icon ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
 export const chatIcons={
   attach:'M21 11.5 12.6 19.9a5.5 5.5 0 0 1-7.8-7.8l8.5-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8',
@@ -58,12 +59,12 @@ export function chatFileType(file){
   if(!type||type==='application/octet-stream'){
     const extension=file.name.split('.').at(-1).toLowerCase();
     const byExtension={pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',heic:'image/heic',heif:'image/heif',gif:'image/gif',avif:'image/avif',mp4:'video/mp4',mov:'video/quicktime'};
-    if(Object.hasOwn(byExtension,extension))type=byExtension[extension];
+    if(Object.hasOwn(byExtension,extension))type=byExtension[extension];else type=uploadType(file);
   }
   return type;
 }
 async function prepareFile(file){
-  const type=chatFileType(file);
+  checkUpload(file);const type=chatFileType(file);
   if(type.startsWith('image/')){
     try{
       const bitmap=await decodeImage(file),source=bitmap.source??bitmap;
@@ -82,7 +83,7 @@ async function prepareFile(file){
     }
   }
   if(ALLOWED.includes(type))return {blob:file,type,name:file.name||'Datei',thumb:null};
-  throw Error('„'+(file.name||'Datei')+'“: Erlaubt sind Fotos, Videos (MP4, MOV) und PDF-Dateien.');
+  throw Error('„'+(file.name||'Datei')+'“: Erlaubt sind Fotos, Videos, PDF-, Word-, Excel- und Textdateien.');
 }
 
 /**
@@ -99,13 +100,18 @@ export function mountConversation(root,options){
       <div class="chat-pending" hidden></div>
       <p class="chat-preparing" role="status" hidden>Dateien werden vorbereitet …</p>
       <p class="chat-error" role="alert"></p>
-      ${chatInputRow({attach:`<label class="chat-attach" title="Foto, Video oder PDF anhängen">${svg(chatIcons.attach)}<span class="sr-only">Foto, Video oder PDF anhängen</span><input class="sr-only" type="file" multiple accept="image/*,video/mp4,video/quicktime,application/pdf"></label>`,field:`<textarea rows="1" maxlength="4000" placeholder="Nachricht schreiben…" aria-label="Nachricht" enterkeyhint="send" autocomplete="off"></textarea>`,voice:options.role==='owner'&&!options.readonly?voiceButton:'',send:`<button type="submit" class="chat-send" aria-label="Senden">${svg(chatIcons.send)}</button>`})}
-      <span data-chat-emoji></span>
+      ${chatInputRow({attach:`<button type="button" class="chat-attach" aria-label="Datei oder Aufnahme anhängen" aria-expanded="false">${svg(chatIcons.attach)}</button>`,field:`<textarea rows="1" maxlength="4000" placeholder="Nachricht schreiben…" aria-label="Nachricht" enterkeyhint="send" autocomplete="off"></textarea>`,voice:'<span data-chat-emoji></span>'+(options.role==='owner'&&!options.readonly?voiceButton:''),send:`<button type="submit" class="chat-send" aria-label="Senden">${svg(chatIcons.send)}</button>`})}
+      <div class="chat-picker" hidden>
+        <label>Dateien oder Galerie<input class="sr-only" type="file" multiple accept="${pickerTypes}"></label>
+        <label>Foto aufnehmen<input class="sr-only" type="file" accept="image/*" capture="environment"></label>
+        <label>Video aufnehmen<input class="sr-only" type="file" accept="video/*" capture="environment"></label>
+        <small>Bis 100 MB je Datei</small></div>
+      <progress hidden max="100" aria-label="Datei hochladen"></progress>
     </form>
     <div class="chat-lightbox" role="dialog" aria-modal="true" aria-label="Bildansicht" hidden><button type="button" class="chat-lightbox-close" aria-label="Bildansicht schließen">${svg(chatIcons.close)}</button><img alt=""></div>
   </div>`;
   const $=selector=>root.querySelector(selector);
-  const scroll=$('.chat-scroll'),list=$('.chat-list'),emptyState=$('.chat-empty'),form=$('.chat-composer'),textarea=$('textarea'),fileInput=$('input[type=file]'),pendingBox=$('.chat-pending'),errorBox=$('.chat-error'),banner=$('.chat-banner'),lightbox=$('.chat-lightbox');
+  const scroll=$('.chat-scroll'),list=$('.chat-list'),emptyState=$('.chat-empty'),form=$('.chat-composer'),textarea=$('textarea'),pendingBox=$('.chat-pending'),errorBox=$('.chat-error'),banner=$('.chat-banner'),lightbox=$('.chat-lightbox');
   const stopVoice=mountChatVoice($('[data-chat-voice]'),textarea,{synthetic:options.synthetic,report:value=>{errorBox.textContent=value;}});
   mountEmojiPicker($('[data-chat-emoji]'),textarea);
   if(options.header)$('.chat-head-slot').replaceWith(options.header);else $('.chat-head-slot').remove();
@@ -148,7 +154,7 @@ export function mountConversation(root,options){
       const thumb=el('span','chat-pdf-thumb');thumb.dataset.pdfThumb=url;link.prepend(thumb);
       thumb.addEventListener('pdf-thumb-ready',()=>{if(stick())toBottom();});
     }
-    if(file.mime==='application/pdf')link.addEventListener('click',event=>{
+    link.addEventListener('click',event=>{
       if(event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
       try{openReceiptPreview({url:file.url,mime:file.mime,name:file.name,opener:link,sourceRoot:root,fullscreen:true});}
       catch{return;} // Browsers without dialog support retain the original download link.
@@ -208,7 +214,7 @@ export function mountConversation(root,options){
 
   async function request(path,init={}){
     const response=await fetch(path,{credentials:'same-origin',...init});
-    const data=await response.json().catch(()=>({error:response.status===413?'Datei ist zu groß (höchstens 15 MB).':'Verbindung nicht lesbar.'}));
+    const data=await response.json().catch(()=>({error:response.status===413?'Datei ist zu groß (höchstens 100 MB).':'Verbindung nicht lesbar.'}));
     if(!response.ok)throw Object.assign(Error(data.error??'Verbindung fehlgeschlagen.'),{status:response.status});
     return data;
   }
@@ -252,7 +258,7 @@ export function mountConversation(root,options){
         try{
           if(!alive)continue;
           if(pending.length>=MAX_FILES)throw Error('Höchstens 10 Dateien pro Nachricht.');
-          const prepared=await prepareFile(file);if(prepared.blob.size>MAX_BYTES)throw Error('„'+prepared.name+'“ ist größer als 15 MB.');
+          const prepared=await prepareFile(file);if(prepared.blob.size>MAX_BYTES)throw Error('„'+prepared.name+'“ ist größer als 100 MB.');
           if(alive)pending.push(prepared);
         }catch(error){if(alive)showError(error.message);}
         finally{preparing--;}
@@ -267,7 +273,9 @@ export function mountConversation(root,options){
     try{
       for(const item of local.items){
         if(item.id)continue;
-        const uploaded=await request(options.base+'/file?name='+encodeURIComponent(item.name),{method:'POST',headers:{'Content-Type':item.type},body:item.blob});
+        const progress=$('progress');progress.hidden=false;
+        const uploaded=await uploadMedia(options.base+'/file?name='+encodeURIComponent(item.name),item.blob,
+          value=>{progress.value=value;},{'Content-Type':item.type}).finally(()=>{progress.hidden=true;});
         item.id=uploaded.id;
         if(!alive)return;
       }
@@ -291,7 +299,11 @@ export function mountConversation(root,options){
   textarea.addEventListener('input',autosize);
   textarea.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&window.matchMedia?.('(pointer: fine)')?.matches){event.preventDefault();submit();}});
   textarea.addEventListener('paste',event=>{const files=event.clipboardData?.files;if(files?.length){event.preventDefault();addFiles(files);}});
-  fileInput.addEventListener('change',()=>{addFiles(fileInput.files);fileInput.value='';});
+  const picker=$('.chat-picker'),toggle=$('.chat-attach');
+  toggle.onclick=()=>{picker.hidden=!picker.hidden;toggle.setAttribute('aria-expanded',String(!picker.hidden));};
+  for(const input of picker.querySelectorAll('input'))input.addEventListener('change',()=>{
+    addFiles(input.files);input.value='';picker.hidden=true;toggle.setAttribute('aria-expanded','false');
+  });
   root.addEventListener('dragover',event=>{if(event.dataTransfer?.types?.includes('Files')){event.preventDefault();root.classList.add('chat-drop');}},bound);
   root.addEventListener('dragleave',event=>{if(event.target===root||!root.contains(/** @type {Node} */(event.relatedTarget)))root.classList.remove('chat-drop');},bound);
   root.addEventListener('drop',event=>{if(event.dataTransfer?.files?.length){event.preventDefault();root.classList.remove('chat-drop');if(!closed)addFiles(event.dataTransfer.files);}},bound);

@@ -106,15 +106,15 @@ class KeyInstallationTests(unittest.TestCase):
 
     def test_only_recorded_caddy_template_transition_can_replace_an_existing_file(self):
         current = (source.parent / "white-gloss-panel.caddy").read_bytes()
-        self.assertEqual(current.count(b"max_size 56MB"), 1)
-        prior = current.replace(b"max_size 56MB", b"max_size 16MB")
+        self.assertEqual(current.count(b"max_size 100MB"), 1)
+        prior = current.replace(b"max_size 100MB", b"max_size 56MB")
         target = self.directory / "white-gloss-panel.caddy"
         secured = Mock(st_mode=0o100644, st_uid=0, st_gid=0, st_nlink=1)
         with patch.object(keys, "LIB", self.directory), patch.object(Path, "lstat", return_value=secured):
             with patch.object(keys, "read_asset", return_value=prior):
                 self.assertTrue(keys.require_safe_target(target, current, 0o644))
                 for wrong_target, wrong_data in ((target.with_name("other.caddy"), current),
-                                                 (target, current.replace(b"56MB", b"57MB"))):
+                                                 (target, current.replace(b"100MB", b"57MB"))):
                     with self.subTest(target=wrong_target, change=wrong_data):
                         with self.assertRaises(ValueError):
                             keys.require_safe_target(wrong_target, wrong_data, 0o644)

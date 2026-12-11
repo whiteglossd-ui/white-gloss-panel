@@ -7,6 +7,7 @@
 @font-face{font-family:"WG Display";font-style:normal;font-weight:400;font-display:swap;src:url('/wg-display-light.woff2') format('woff2')}
 @font-face{font-family:"WG Display";font-style:normal;font-weight:500;font-display:swap;src:url('/wg-display-regular.woff2') format('woff2')}
 :root{
+  --google-gold:#F5B301;--google-gold-hover:#FFD54F;
   --accent-primary:#f4f5f7;--primary-fill:var(--accent-primary);--primary-text:#090b10;
   --calendar-blue:#7baaf7;--calendar-green:#6fc3a0;--calendar-orange:#e0b45c;--calendar-purple:#c6a6ef;--calendar-red:#ef8a84;--calendar-teal:#67c9ce;
   --font-ui:Barlow,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;

@@ -18,28 +18,34 @@ export function damageSketch(marked=[]){return `<svg class="damage-sketch" viewB
 export function protocolFormHTML({kind,protocol={},order,company,submitLabel='Speichern',signLabel='Anzeigen & unterschreiben',id='protocolform',replacement=false,remoteLabel='',staffDraft=false,assetUrl=id=>'/api/asset/'+encodeURIComponent(id)}){
   const p=protocol??{},h=order?.handover?.[kind]??{},checklist=p.checklist??{},photos=p.photos??[];
   return `<form id="${id}" class="protocol-form" data-kind="${kind}" data-replacement="${replacement}">
-  <div class="sectiontitle">Fahrzeug und Übergabe</div>
+  <details open><summary>1. Fahrzeug &amp; Übergabe</summary>
   <div class="grid2">${input('Kennzeichen','plate',p.plate??order?.source?.plate??'','autocapitalize="characters"')}${input('Datum / Uhrzeit · Europe/Berlin','at',berlinLocal(p.at),'type="datetime-local"')}${input('Übergabeort','location',p.location??order?.appointment?.location??order?.source?.address??'')}<label>Übergabeart<select name="delivery">${['','Kunde bringt','Abholung'].map(v=>`<option value="${v}" ${v===(p.delivery??order?.appointment?.delivery??'')?'selected':''}>${v||'—'}</option>`).join('')}</select></label>${input('Kilometerstand','mileage',p.mileage??'','type="number" min="0" step="1" inputmode="numeric"')}${input('Anzahl Schlüssel','keys',p.keys??'','type="number" min="0" max="20" step="1" inputmode="numeric"')}${input('Tank- bzw. Ladestand in %','fuel',p.fuel??'','type="number" min="0" max="100" step="5" inputmode="numeric"')}${input('Name des Kunden','customerName',p.customerName??order?.source?.name??'')}${input('Name des Betriebsvertreters','operatorName',p.operatorName??company?.owner??'')}</div>
-  <div class="sectiontitle">Zustand</div>
+  </details><details open><summary>2. Zustand &amp; Checkliste</summary>
   <div class="grid2"><label>Verschmutzung innen<select name="soilingInside">${soilingLevels.map((label,i)=>`<option value="${i||''}" ${String(p.soilingInside??'')===String(i||'')?'selected':''}>${label||'—'}</option>`).join('')}</select></label><label>Verschmutzung außen<select name="soilingOutside">${soilingLevels.map((label,i)=>`<option value="${i||''}" ${String(p.soilingOutside??'')===String(i||'')?'selected':''}>${label||'—'}</option>`).join('')}</select></label></div>
   <label>Fahrzeugzustand / Schäden<textarea name="condition">${esc(p.condition)}</textarea></label>
   <fieldset class="catalog-options quick-checklist"><legend>Checkliste</legend><div class="quick-checklist-head"><button type="button" class="smallbtn" data-check-all>Alle abhaken</button><small>Warnleuchten bitte einzeln prüfen.</small></div>${intakeChecks.map(([key,label])=>`<label class="check check-tile"><input type="checkbox" name="check-${key}" ${key===FINDING_CHECK?'data-check-finding':''} ${checklist[key]?'checked':''}>${esc(label)}</label>`).join('')}${input('Anmerkung zur Checkliste','checklistNote',p.checklistNote??'')}</fieldset>
   <div class="sectiontitle">Schäden und Vorschäden</div><p class="hint">Bereich in der Skizze antippen oder Schaden manuell hinzufügen.</p>
   <div class="damage-layout">${damageSketch((p.damages??[]).map(d=>d.area))}<div><div data-damages>${(p.damages??[]).map(damageRow).join('')}</div><button type="button" data-damage-add>Schaden hinzufügen</button></div></div>
-  <div class="sectiontitle">Lackschichtdicke messen</div><p class="hint">Bis zu 5 Messwerte pro Bauteil in µm. Werkslack liegt meist bei etwa 80–180 µm.</p>
+  </details><details open><summary>3. Lackschichtdicke</summary><p class="hint">Bis zu 5 Messwerte pro Bauteil in µm. Werkslack liegt meist bei etwa 80–180 µm.</p>
   ${input('Messgerät','paintDevice',p.paint?.device??'')}
   <div data-paint-rows>${(p.paint?.readings??[]).map(paintRow).join('')}</div>
   <div class="actions"><button type="button" data-paint-add>Messpunkt hinzufügen</button><button type="button" data-paint-standard>Alle Standardbauteile hinzufügen</button></div>
   <label>Hinweise zur Lackmessung<textarea name="paintNotes">${esc(p.paint?.notes)}</textarea></label>
   <label>Zusätzliche Hinweise<textarea name="notes">${esc(p.notes)}</textarea></label>
   ${kind==='return'?`<label>Ausgeführte Leistungen<textarea name="services">${esc(p.services??order?.offer?.services??'')}</textarea></label><label>Offene Punkte<textarea name="openPoints">${esc(p.openPoints)}</textarea></label><label class="check"><input type="checkbox" name="workComplete" ${p.workComplete?'checked':''}>Die vereinbarten Arbeiten sind abgeschlossen.</label>`:''}
-  ${staffDraft?'':`<fieldset class="catalog-options"><legend>Digitale Übergabeerlaubnis bei abwesendem Kunden</legend>${h.operatorOnlyProtocol?'':`<p class="notice"><strong>${h.signature?'Vorab-Unterschrift ohne die neue Bestätigung.':'Keine Vorab-Unterschrift des Kunden.'}</strong> Der Kunde hat im Kundenportal noch nicht bestätigt, wo der Schlüssel liegt und dass nur du das Protokoll ausfüllst. Bitte vor dem Termin einholen.</p>`}${h.signature?`<p class="notice blue">Der Kunde hat diese Übergabe bereits vorab im Kundenportal unterschrieben${h.at?' am '+esc(shownDate(h.at)):''}. Die konkrete Fahrzeugübergabe wird zusätzlich mit diesem Protokoll bestätigt.</p>${h.operatorOnlyProtocol?'<p class="notice blue">Der Kunde hat bestätigt, dass der Schlüssel wie angegeben bereitliegt und dass nur du das Übergabeprotokoll ausfüllst.</p>':''}`:'<p class="hint">Bei „Kunde nicht vor Ort“ sind die benannte übergabeberechtigte Person und die folgende Erklärung Pflicht. Der Kunde bestätigt das konkrete Protokoll zusätzlich mit seiner Unterschrift.</p>'}<div class="grid2"><label>Schlüsselübergabe<select name="keyMethod">${[['','—'],['person','Übergabe an eine benannte Person'],['deposit','Schlüssel an einem vereinbarten Ort hinterlegen'],['vehicle','Schlüssel im verschlossenen Fahrzeug belassen']].map(([value,label])=>`<option value="${value}" ${value===(p.keyMethod??h.keyMethod??'')?'selected':''}>${label}</option>`).join('')}</select></label>${input('Schlüsselübergabe- / Ablageort','keyLocation',p.keyLocation??h.keyLocation??'','maxlength="600"')}${input(kind==='return'?'Person, die das Fahrzeug entgegennimmt':'Person, die das Fahrzeug übergibt','recipientName',p.recipientName??h.recipientName??order?.source?.name??'','maxlength="180"')}${input('Telefon / Kontakt (optional)','recipientContact',p.recipientContact??h.recipientContact??'','maxlength="180"')}</div><label>Hinweis zur Übergabe<textarea name="handoverNote" maxlength="1000">${esc(p.handoverNote??h.handoverNote)}</textarea></label><input type="hidden" name="handoverAuthorizationHash" value="${esc(p.handoverAuthorizationHash??h.snapshotHash??'')}"><input type="hidden" name="handoverOperatorOnly" value="${(p.handoverOperatorOnly??h.operatorOnlyProtocol)===true?'true':''}"><label>Rechtlich relevante Erklärung · Version ${REMOTE_HANDOVER_VERSION}<textarea name="authorizationText" rows="5" readonly>${esc(remoteHandoverText(kind))}</textarea></label><input type="hidden" name="authorizationVersion" value="${REMOTE_HANDOVER_VERSION}"></fieldset>`}
-  <div class="sectiontitle">Fotos</div>
+  </details><details open><summary>4. Fotos &amp; Videos bis 100 MB</summary>
   ${photos.length?`<div class="photos keep-photos">${photos.map(photo=>`<label class="keep-photo"><img src="${esc(assetUrl(photo))}" alt="Gespeichertes Zustandsfoto"><span><input type="checkbox" name="keepPhoto" value="${esc(photo)}" checked> behalten</span></label>`).join('')}</div>`:''}
   <div class="grid2"><label>Foto aufnehmen<input type="file" data-photo-input accept="image/*" capture="environment" multiple></label><label>Aus Galerie wählen<input type="file" data-photo-input accept="image/jpeg,image/png,image/webp" multiple></label></div>
   <p class="hint">Fotos: <output data-photo-count>${photos.length}/20</output></p>
+  ${staffDraft||!order?.id?'':`<div class="grid2" data-protocol-files="${esc(order.id)}">
+    <label>Video aufnehmen<input type="file" accept="video/*" capture="environment"></label>
+    <label>Video oder Datei auswählen<input type="file" accept="video/*,.pdf,.doc,.docx,.xls,.xlsx,.txt" multiple></label>
+    <p class="hint">Videos und Dateien werden intern beim Auftrag gespeichert und stehen im Medienbereich zur Verfügung.</p>
+    <progress max="100" hidden aria-label="Datei hochladen"></progress><p role="status"></p></div>`}
+  </details><details open><summary>5. Unterschrift &amp; Abschluss</summary>
+  ${staffDraft?'':`<fieldset class="catalog-options"><legend>Digitale Übergabeerlaubnis bei abwesendem Kunden</legend>${h.operatorOnlyProtocol?'':`<p class="notice"><strong>${h.signature?'Vorab-Unterschrift ohne die neue Bestätigung.':'Keine Vorab-Unterschrift des Kunden.'}</strong> Der Kunde hat im Kundenportal noch nicht bestätigt, wo der Schlüssel liegt und dass nur du das Protokoll ausfüllst. Bitte vor dem Termin einholen.</p>`}${h.signature?`<p class="notice blue">Der Kunde hat diese Übergabe bereits vorab im Kundenportal unterschrieben${h.at?' am '+esc(shownDate(h.at)):''}. Die konkrete Fahrzeugübergabe wird zusätzlich mit diesem Protokoll bestätigt.</p>${h.operatorOnlyProtocol?'<p class="notice blue">Der Kunde hat bestätigt, dass der Schlüssel wie angegeben bereitliegt und dass nur du das Übergabeprotokoll ausfüllst.</p>':''}`:'<p class="hint">Bei „Kunde nicht vor Ort“ sind die benannte übergabeberechtigte Person und die folgende Erklärung Pflicht. Der Kunde bestätigt das konkrete Protokoll zusätzlich mit seiner Unterschrift.</p>'}<div class="grid2"><label>Schlüsselübergabe<select name="keyMethod">${[['','—'],['person','Übergabe an eine benannte Person'],['deposit','Schlüssel an einem vereinbarten Ort hinterlegen'],['vehicle','Schlüssel im verschlossenen Fahrzeug belassen']].map(([value,label])=>`<option value="${value}" ${value===(p.keyMethod??h.keyMethod??'')?'selected':''}>${label}</option>`).join('')}</select></label>${input('Schlüsselübergabe- / Ablageort','keyLocation',p.keyLocation??h.keyLocation??'','maxlength="600"')}${input(kind==='return'?'Person, die das Fahrzeug entgegennimmt':'Person, die das Fahrzeug übergibt','recipientName',p.recipientName??h.recipientName??order?.source?.name??'','maxlength="180"')}${input('Telefon / Kontakt (optional)','recipientContact',p.recipientContact??h.recipientContact??'','maxlength="180"')}</div><label>Hinweis zur Übergabe<textarea name="handoverNote" maxlength="1000">${esc(p.handoverNote??h.handoverNote)}</textarea></label><input type="hidden" name="handoverAuthorizationHash" value="${esc(p.handoverAuthorizationHash??h.snapshotHash??'')}"><input type="hidden" name="handoverOperatorOnly" value="${(p.handoverOperatorOnly??h.operatorOnlyProtocol)===true?'true':''}"><label>Rechtlich relevante Erklärung · Version ${REMOTE_HANDOVER_VERSION}<textarea name="authorizationText" rows="5" readonly>${esc(remoteHandoverText(kind))}</textarea></label><input type="hidden" name="authorizationVersion" value="${REMOTE_HANDOVER_VERSION}"></fieldset>`}
   <div class="actions sectiongap">${submitLabel?`<button class="primary" type="submit" data-submit="save">${submitLabel}</button>`:''}${signLabel?`<button type="submit" data-submit="sign">${signLabel}</button>`:''}${remoteLabel?`<button type="submit" data-submit="remote">${remoteLabel}</button>`:''}</div>
-  <div class="error" id="form-error"></div></form>`;
+  </details><div class="error" id="form-error"></div></form>`;
 }
 // „Alle abhaken“ setzt nur die Routinepunkte. Warnleuchten sind ein Befund und werden nie automatisch angehakt.
 const FINDING_CHECK='warningLights';
@@ -47,6 +53,24 @@ const routineBoxes=form=>[...form.querySelectorAll('input[type=checkbox][name^="
 function checkAll(form,button){const boxes=routineBoxes(form);const done=boxes.length>0&&boxes.every(box=>box.checked);for(const box of boxes){box.checked=!done;box.dispatchEvent(new box.ownerDocument.defaultView.Event('change',{bubbles:true}));}}
 export function mountProtocolForm(form){
   if(!form)return;const damages=form.querySelector('[data-damages]'),rows=form.querySelector('[data-paint-rows]');
+  const attachments=form.querySelector('[data-protocol-files]');
+  attachments?.addEventListener('change',async event=>{
+    const {uploadMedia}=await import('./media-upload.js');
+    const field=event.target,progress=attachments.querySelector('progress'),status=attachments.querySelector('[role=status]');
+    const files=[...field.files];
+    if(!files.length)return;
+    const controls=form.querySelectorAll('[type=submit],[data-protocol-files] input');
+    const enabled=[...controls].filter(control=>!control.disabled);
+    enabled.forEach(control=>control.disabled=true);progress.hidden=false;
+    try{
+      for(const file of files){
+        const params=new URLSearchParams({stage:form.dataset.kind,name:file.name,shared:'false'});
+        status.textContent=file.name+' wird hochgeladen …';
+        await uploadMedia('/api/order-media/'+encodeURIComponent(attachments.dataset.protocolFiles)+'?'+params,file,value=>{progress.value=value;});
+      }
+      field.value='';status.textContent='Im Medienbereich gespeichert.';
+    }catch(error){status.textContent=error.message;}finally{progress.hidden=true;enabled.forEach(control=>control.disabled=false);}
+  });
   const allButton=form.querySelector('[data-check-all]'),syncAll=()=>{if(allButton){const boxes=routineBoxes(form);allButton.textContent=boxes.length&&boxes.every(box=>box.checked)?'Alle zurücksetzen':'Alle abhaken';}};syncAll();form.addEventListener('change',e=>{if(e.target.matches?.('input[type=checkbox]'))syncAll();});
   const mark=()=>{const areas=[...damages.querySelectorAll('[data-damage-area]')].map(s=>s.value);for(const zone of form.querySelectorAll('[data-zone]'))zone.classList.toggle('marked',areas.includes(zone.dataset.zone));};
   const addDamage=area=>{damages.insertAdjacentHTML('beforeend',damageRow({area}));mark();damages.lastElementChild.querySelector('[data-damage-kind]').focus();};
@@ -68,7 +92,7 @@ export function mountProtocolForm(form){
 }
 function paintValues(row){return [...row.querySelectorAll('[data-paint-value]')].map(i=>i.value.trim()).filter(Boolean).map(Number).filter(Number.isFinite).map(Math.round);}
 async function shrink(file){
-  if(file.size>52428800)throw Error('Maximal 50 MiB je Bild. Das Original wird nicht verkleinert.');
+  if(file.size>100000000)throw Error('Maximal 100 MB je Bild. Das Original wird nicht verkleinert.');
   return file;
 }
 

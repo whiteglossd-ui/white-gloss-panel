@@ -20,7 +20,11 @@ function checkedInquiry(row){
  need(typeof row.pickup_requested==='boolean','Abholwunsch ist ungültig.');
  need(['booking','rundum-service','photo-inquiry','service-inquiry','dent','condition'].includes(source.requestKind),'Anfrageart ist ungültig.');
  if(source.requestKind==='rundum-service')need(source.package==='rundum-service'&&source.requestedServices.length>0&&source.vehicleMake.length>0&&source.vehicleModel.length>0&&source.note.length>0&&source.amountCents===0&&source.pickupCents===0,'Rundum-Service-Angaben sind unvollständig.');
- need(!source.desiredDate||/^\d{4}-\d{2}-\d{2}$/.test(source.desiredDate),'Wunschtermin ist ungültig.');
+ if(source.desiredDate){
+   const day=source.desiredDate;
+   need(/^\d{4}-\d{2}-\d{2}$/.test(day)&&day>=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin'}).format(new Date())&&Number.isFinite(Date.parse(day))&&new Date(day).toISOString().slice(0,10)===day,'Bitte wähle einen Wunschtag ab heute.');
+ }
+ source.timeWindow='';
  return entry;
 }
 export async function handleWebsiteIntake(env,request){

@@ -40,12 +40,12 @@ export function calendarSourcesHTML(data,{available=[],message='',error=false,se
   const connected=data.connection?.readApproved===true||Boolean(data.connection?.accounts?.length);
   return `<section class="calendar-sources card" data-calendar-sources aria-labelledby="calendar-sources-title"><header><div><h2 id="calendar-sources-title">Weitere Kalender</h2></div>${connected?'<div class="actions"><button type="button" data-calendar-available>Google-Kalender auswählen</button><button type="button" data-calendar-connect>Google-Konto verbinden oder erneuern</button></div>':'<button type="button" data-calendar-connect>Google mit Leserechten verbinden</button>'}</header>
   ${data.connection?.accounts?.length?`<label>Google-Konto<select data-calendar-account>${data.connection.accounts.map(account=>`<option value="${esc(account.subject)}" ${(subject||data.connection.activeSubject)===account.subject?'selected':''}>${esc(account.email)}</option>`).join('')}</select></label><button type="button" data-calendar-disconnect>Dieses Konto trennen</button>`:''}
-  ${available.length&&data.connection?.accounts?.length?'<button type="button" data-calendar-work>Auswahl als Arbeitskalender verwenden</button>':''}
+  ${available.length&&data.connection?.accounts?.length?'<button type="button" data-calendar-work disabled>Als Terminkalender verwenden</button>':''}
   <p class="hint">Lesender Abgleich alle 15 Minuten.</p>
   ${!connected?'<p class="notice">Für zusätzliche Kalender ist eine Google-Freigabe erforderlich. </p>':''}
   <p class="calendar-sources-message ${error?'error':''}" data-calendar-message role="status">${esc(message)}</p>
-  ${available.length?`<form data-calendar-add class="calendar-source-form"><label>Google-Kalender<select name="providerId" required><option value="">Bitte auswählen</option>${available.map(item=>`<option value="${esc(item.providerId)}">${esc(item.name)}</option>`).join('')}</select></label><label>Name<input name="name" required maxlength="180" placeholder="z. B. Familie"></label><label>Farbe<select name="color">${colorOptions('blue')}</select></label><button type="submit">Lesend hinzufügen</button></form>`:''}
-  <div class="calendar-source-list">${data.sources.length?data.sources.map(source=>`<article class="calendar-source-item calendar-source-color-${color(source.color)}"><form data-calendar-source="${esc(source.id)}" class="calendar-source-form"><label>Name<input name="name" required maxlength="180" value="${esc(source.name)}"></label><label>Farbe<select name="color">${colorOptions(source.color)}</select></label><label class="check"><input type="checkbox" name="enabled" ${source.enabled?'checked':''}>Anzeigen</label><label class="check"><input type="checkbox" name="autoSync" ${source.autoSync?'checked':''}>Automatisch abgleichen</label><button type="submit">Speichern</button>${source.enabled?`<button type="button" data-calendar-sync="${esc(source.id)}" ${source.syncing?'disabled':''}>${source.syncing?'Abgleich läuft …':'Jetzt abgleichen'}</button>`:''}</form><p class="hint">Letzter Abgleich: ${esc(date(source.lastSuccessAt))}${!source.autoSync?' · Automatik aus':''}${!source.enabled?' · Ausgeblendet':''}</p>${source.error?`<p class="error">${esc(source.error)} Der gespeicherte Stand kann veraltet sein.</p>`:''}</article>`).join(''):'<p class="hint">Noch keine zusätzlichen Kalender ausgewählt.</p>'}</div>
+  ${available.length?`<form data-calendar-add class="calendar-source-form"><label>Google-Kalender<select name="providerId" required><option value="">Bitte auswählen</option>${available.map(item=>`<option data-subject="${esc(item.subject)}" value="${esc(item.providerId)}">${esc([item.account,item.name].filter(Boolean).join(' · '))}</option>`).join('')}</select></label><label>Name<input name="name" required maxlength="180" placeholder="z. B. Familie"></label><label>Farbe<select name="color">${colorOptions('blue')}</select></label><button type="submit">Lesend hinzufügen</button></form>`:''}
+  <div class="calendar-source-list">${data.sources.length?data.sources.map(source=>`<article class="calendar-source-item calendar-source-color-${color(source.color)}">${source.account?`<strong>${esc(source.account)} · ${esc(source.name)}</strong>`:''}<form data-calendar-source="${esc(source.id)}" class="calendar-source-form"><label>Name<input name="name" required maxlength="180" value="${esc(source.name)}"></label><label>Farbe<select name="color">${colorOptions(source.color)}</select></label><label class="check"><input type="checkbox" name="enabled" ${source.enabled?'checked':''}>Anzeigen</label><label class="check"><input type="checkbox" name="autoSync" ${source.autoSync?'checked':''}>Automatisch abgleichen</label><button type="submit">Speichern</button>${source.enabled?`<button type="button" data-calendar-sync="${esc(source.id)}" ${source.syncing?'disabled':''}>${source.syncing?'Abgleich läuft …':'Jetzt abgleichen'}</button>`:''}</form><p class="hint">Letzter Abgleich: ${esc(date(source.lastSuccessAt))}${!source.autoSync?' · Automatik aus':''}${!source.enabled?' · Ausgeblendet':''}</p>${source.error?`<p class="error">${esc(source.error)} Der gespeicherte Stand kann veraltet sein.</p>`:''}</article>`).join(''):'<p class="hint">Noch keine zusätzlichen Kalender ausgewählt.</p>'}</div>
 
   <details class="calendar-familywall"><summary>Google-Familienkalender und FamilyWall verbinden</summary><p>Den Google-Familienkalender kannst du oben auswählen, sobald das verbundene Google-Konto Zugriff hat.</p><p>FamilyWall ist ein eigener Dienst: Erzeuge dort den iCal-Link und füge ihn in Google Kalender unter „Weitere Kalender → Per URL“ hinzu. Wähle den danach in Google sichtbaren Kalender hier aus. Die Aktualisierung wird auch durch Google und FamilyWall bestimmt; sie ist weder sofortig noch in beide Richtungen.</p><a href="https://support.familywall.com/en/support/solutions/articles/47001239518-display-familywall-events-in-google-calendar" target="_blank" rel="noopener noreferrer">Offizielle FamilyWall-Anleitung</a></details></section>`;
 }
@@ -56,6 +56,16 @@ export function mountCalendarSources(root,{synthetic=false,settings=false,loadFe
   let data=null,available=[],busy=false,range='',generation=0,subject='';
   async function api(path='',body){const response=await fetch('/api/calendar-sources'+path,{credentials:'same-origin',method:body===undefined?'GET':'POST',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const value=await response.json().catch(()=>({error:'Kalenderantwort konnte nicht gelesen werden.'}));if(!response.ok)throw Error(value.error||'Kalenderzugriff fehlgeschlagen.');return value;}
   function render(message='',error=false){if(root.isConnected&&data){root.innerHTML=calendarSourcesHTML(data,{available,message,error,settings,subject});root.setAttribute('aria-busy',String(busy));}}
+  async function showAvailable(){
+    const result=await api('/available',data.connection?.accounts?.length?{all:true}:{});
+    available=result.items;
+    const unavailable=result.unavailable??[];
+    render(unavailable.length?'Bitte erneut verbinden: '+unavailable.join(', '):available.length?'Kalender auswählen und einzeln aktivieren.':'Keine freigegebenen Kalender gefunden.',Boolean(unavailable.length));
+  }
+  function selectedCalendar(){
+    const select=root.querySelector('[name=providerId]');
+    return select?.value?available[select.selectedIndex-1]:null;
+  }
   async function fetchFeed(query){
     const params=new URLSearchParams(query),from=params.get('from')||new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin'}).format(new Date());
     const to=params.get('to')||shiftCalendarDay(from,7);
@@ -79,17 +89,27 @@ export function mountCalendarSources(root,{synthetic=false,settings=false,loadFe
     if(target.hasAttribute('data-calendar-disconnect')){void run(async()=>{
       const account=root.querySelector('[data-calendar-account]');if(!window.confirm(account.selectedOptions[0].textContent+' vom Kalender trennen?'))return;
       await api('/disconnect',{subject:account.value});
-      subject='';available=[];await load();render('Google-Konto getrennt.');
+      subject='';available=[];await load();if(data.connection.accounts.length)await showAvailable();else render('Google-Konto getrennt.');
     });return;}
     if(target.hasAttribute('data-calendar-work')){void run(async()=>{
-      await api('/work-calendar',{subject:root.querySelector('[data-calendar-account]').value,calendarId:root.querySelector('[name=providerId]').value});
+      const selected=selectedCalendar();if(!selected?.writable)throw Error('Bitte einen eigenen Kalender auswählen.');
+      await api('/work-calendar',{subject:selected.subject,calendarId:selected.providerId});
+      const field=document.querySelector('#settingsform [name=calendarId]');if(field)field.value=selected.providerId;
+      subject=selected.subject;
       await load();render('Arbeitskalender gespeichert. Schreibabgleich in den Verbindungen prüfen.');
     });return;}
-    if(target.hasAttribute('data-calendar-available')){event.stopPropagation();void run(async()=>{available=(await api('/available',root.querySelector('[data-calendar-account]')?{subject:root.querySelector('[data-calendar-account]').value}:{})).items;render(available.length?'Kalender auswählen und lesend hinzufügen.':'Keine freigegebenen Kalender gefunden.');root.querySelector('[name=providerId]')?.focus();});}
+    if(target.hasAttribute('data-calendar-available')){event.stopPropagation();void run(async()=>{await showAvailable();root.querySelector('[name=providerId]')?.focus();});}
     if(target.hasAttribute('data-calendar-sync')){event.stopPropagation();void run(async()=>{try{await api('/sync',{id:target.dataset.calendarSync});await load();render('Kalender erfolgreich lesend abgeglichen.');}catch(error){await load();render(error.message,true);}});}
     if(target.hasAttribute('data-calendar-connect')){event.stopPropagation();void run(async()=>{const response=await fetch('/auth/calendar/start',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:'{}'}),value=await response.json();if(!response.ok)throw Error(value.error||'Google-Verbindung konnte nicht gestartet werden.');const url=new URL(value.authorizationUrl);if(url.origin!=='https://accounts.google.com')throw Error('Google-Anmeldeadresse ist ungültig.');if(root.isConnected)location.assign(url.href);});}
   });
-  root.addEventListener('change',event=>{if(event.target.matches('[data-calendar-account]')){subject=event.target.value;available=[];render();root.querySelector('[data-calendar-available]')?.click();return;}if(event.target.name==='providerId'){const selected=available.find(item=>item.providerId===event.target.value);const field=root.querySelector('[data-calendar-add] [name=name]');if(field&&selected)field.value=selected.name;}});
+  root.addEventListener('change',event=>{if(event.target.matches('[data-calendar-account]')){subject=event.target.value;
+    const select=root.querySelector('[name=providerId]');
+    if(select){select.selectedIndex=available.findIndex(item=>item.subject===subject)+1;select.dispatchEvent(new window.Event('change',{bubbles:true}));}
+    return;}if(event.target.name==='providerId'){const selected=selectedCalendar();const work=root.querySelector('[data-calendar-work]');
+    if(work)work.disabled=!selected?.writable;
+    if(selected?.subject){subject=selected.subject;root.querySelector('[data-calendar-account]').value=subject;}
+    if(selected&&!selected.writable)root.querySelector('[data-calendar-message]').textContent='Nur lesend freigegeben. Für Termine bitte einen eigenen Kalender wählen.';
+    else root.querySelector('[data-calendar-message]').textContent='';const field=root.querySelector('[data-calendar-add] [name=name]');if(field&&selected)field.value=selected.name;}});
   root.addEventListener('submit',event=>{
     const form=event.target;if(!form.matches('[data-calendar-add],[data-calendar-source],[data-calendar-range]'))return;event.preventDefault();event.stopPropagation();
     void run(async()=>{
@@ -101,8 +121,8 @@ export function mountCalendarSources(root,{synthetic=false,settings=false,loadFe
         await load('?'+new URLSearchParams({from,to}));render();
         root.querySelector('.calendar-period summary')?.focus();return;
       }
-      const id=form.dataset.calendarSource,value={id,...(root.querySelector('[data-calendar-account]')?{subject:root.querySelector('[data-calendar-account]').value}:{}),providerId:fields.get('providerId'),name:fields.get('name'),color:fields.get('color'),enabled:id?fields.get('enabled')==='on':true,autoSync:id?fields.get('autoSync')==='on':true};
-      const result=await api('/source',value);available=[];await load();render('Kalenderquelle gespeichert.');if(!id){try{await api('/sync',{id:result.id});await load();render('Kalender gespeichert und lesend abgeglichen.');}catch(error){await load();render('Kalender gespeichert. '+error.message,true);}}
+      const id=form.dataset.calendarSource,value={id,...(root.querySelector('[data-calendar-account]')?{subject:selectedCalendar()?.subject||root.querySelector('[data-calendar-account]').value}:{}),providerId:fields.get('providerId'),name:fields.get('name'),color:fields.get('color'),enabled:id?fields.get('enabled')==='on':true,autoSync:id?fields.get('autoSync')==='on':true};
+      const result=await api('/source',value);await load();render('Kalenderquelle gespeichert.');if(!id){try{await api('/sync',{id:result.id});await load();render('Kalender gespeichert und lesend abgeglichen.');}catch(error){await load();render('Kalender gespeichert. '+error.message,true);}}
     });
   });
   root.innerHTML='<section class="card formsection" aria-busy="true"><h2>Weitere Kalender</h2><p>Gespeicherten Kalenderstand laden …</p></section>';void run(async()=>{
@@ -110,8 +130,7 @@ export function mountCalendarSources(root,{synthetic=false,settings=false,loadFe
     const here=new URL(window.location.href),selected=here.searchParams.get('kalenderkonto');
     if(settings&&selected&&data.connection?.accounts?.some(account=>account.subject===selected)){
       subject=selected;here.searchParams.delete('kalenderkonto');window.history.replaceState(window.history.state,'',here);
-      available=(await api('/available',{subject})).items;
     }
-    render();
+    render();if(settings&&data.connection?.accounts?.length)await showAvailable();
   });
 }

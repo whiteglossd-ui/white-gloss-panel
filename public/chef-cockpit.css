@@ -57,3 +57,16 @@ html[data-area="operator"] .cockpit-shell #action-center>.card-title .context-ac
 .proactive-proposal textarea{width:100%;resize:vertical}
 .proactive-proposal button{max-width:100%}
 .proactive-proposal [role=status]:empty{display:none}
+
+.mira-overview{grid-column:1/-1;min-width:0;border:1px solid var(--line);border-radius:14px;background:var(--surface);padding:0 12px}
+.mira-overview summary{cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:4px;min-height:44px;white-space:nowrap;list-style:none;font-size:clamp(.75rem,3.55vw,.95rem)}
+.mira-overview summary::-webkit-details-marker{display:none}
+.mira-overview h3{font-size:.94rem;margin:10px 0}
+.mira-overview article{padding:8px 0;border-block-start:1px solid var(--line)}
+.mira-overview article>div,.mira-done{display:flex;align-items:center;gap:6px;min-width:0}
+.mira-overview article>div{flex-wrap:wrap;margin-top:4px}
+.mira-overview article strong,.mira-done span{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:.88rem}
+.mira-overview :is(p,textarea){overflow-wrap:anywhere;max-width:100%;margin-block:5px}
+.mira-overview button{min-height:36px;font-size:.8rem;margin:0;padding:5px 8px;flex:none}
+.mira-done{justify-content:space-between;min-height:32px}
+.mira-overview :is([data-mira-log-open],.mira-done button){background:transparent;border:none;color:var(--accent);padding-inline:0}

@@ -288,3 +288,10 @@
 .portal-photo-btn{padding:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface);cursor:pointer}
 .portal-photo-btn img{display:block;width:80px;height:64px;object-fit:cover}
 .portal-extras-total{margin:8px 0 10px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+
+.portal-install-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:.75rem}
+.portal-install-steps>div{border:1px solid var(--line);padding:.8rem;border-radius:.85rem}
+.portal-install-steps ol{margin:.4rem 0 0;padding-left:1.35rem}
+[data-portal-install] [hidden]{display:none}
+.portal-review [data-rating][aria-pressed=true],.portal-review [data-rating]:has(~ [aria-pressed=true]){color:var(--google-gold)}
+.portal-review [data-rating]:is(:hover,:focus-visible),.portal-review [data-rating]:has(~ [data-rating]:hover){color:var(--google-gold-hover)}

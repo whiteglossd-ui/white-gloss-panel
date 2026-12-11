@@ -13,7 +13,7 @@ import {servePrivateFile} from './private-file.mjs';
 import {assistantCredentials, completeAssistant} from './assistant.mjs';
 
 export const CLOUD_LIMITS = {
-  fileBytes:50 * 1024 * 1024, folderDepth:12, pageSize:50, folderFiles:1000,
+  fileBytes:100_000_000, folderDepth:12, pageSize:50, folderFiles:1000,
   pdfTextBytes:25 * 1024 * 1024, previewPdfBytes:15 * 1024 * 1024, textChars:200_000, textPages:200, textTimeoutMs:20_000,
   reserveBytes:2 * 1024 * 1024 * 1024, reserveShare:0.05, trashDays:30,
   // Texterkennung in Fotos/Scans: bis 25 MP (24-MP-Handyfotos), eins nach dem anderen, nur im Hintergrundlauf.
@@ -226,14 +226,14 @@ function detectMime(bytes, declared, name) {
 }
 async function readUpload(request) {
   const max = CLOUD_LIMITS.fileBytes;
-  need(Number(request.headers.get('content-length') ?? 0) <= max, 'Eine Datei darf höchstens 50 MB groß sein.', 413);
+  need(Number(request.headers.get('content-length') ?? 0) <= max, 'Eine Datei darf höchstens 100 MB groß sein.', 413);
   const reader = request.body?.getReader(); need(reader, 'Datei fehlt.');
   const chunks = []; let size = 0;
   try {
     for (;;) {
       const {done, value} = await reader.read(); if (done) break;
       size += value.byteLength;
-      if (size > max) { await reader.cancel(); throw new AppError('Eine Datei darf höchstens 50 MB groß sein.', 413); }
+      if (size > max) { await reader.cancel(); throw new AppError('Eine Datei darf höchstens 100 MB groß sein.', 413); }
       chunks.push(value);
     }
   } finally { reader.releaseLock(); }

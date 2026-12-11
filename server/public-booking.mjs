@@ -60,18 +60,18 @@ export async function publicBooking(env,request){
   const fingerprint=createHash('sha256').update(JSON.stringify(input)).digest('hex');
   const previous=await env.DB.prepare('SELECT r.fingerprint,o.wg FROM public_booking_requests r JOIN orders o ON o.id=r.order_id WHERE r.id=?').bind(input.requestId).first();
   if(previous){need(previous.fingerprint===fingerprint,'Diese Buchungskennung wurde bereits verwendet.',409);return Response.json({reference:previous.wg});}
-  const s=service(input?.service),minutes=s.minutes??30,name=field(input.name,120),email=field(input.email,160).toLowerCase(),object=field(input.object,180);
+  const s=service(input?.service),name=field(input.name,120),email=field(input.email,160).toLowerCase(),object=field(input.object,180);
   need(name.length>=2&&object&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)&&input.privacy===true,'Bitte Kontaktdaten, Objekt und Datenschutz prüfen.');
   need(Array.isArray(input.addons)&&input.addons.length<=s.addons.length&&input.addons.every(v=>s.addons.includes(v)),'Zusatzleistung ungültig.');
-  const start=input.start;need((await available(env,input.day,minutes)).includes(start),'Dieser Wunschtermin ist inzwischen belegt.',409);
-  const end=new Date(Date.parse(start)+minutes*60000).toISOString();
-  const appointment={start,end,duration:minutes,location:field(input.address,400),delivery:catalog.profile==='automotive'&&input.pickup===true?'Abholung':'Kunde bringt'};
-  await env.operations?.validateAppointment?.(env,{appointment,synthetic:false});
-  const id=randomUUID(),extra=[env.DB.prepare('INSERT INTO appointments(order_id,start,end) VALUES(?,?,?)').bind(id,start,end)];
+  const day=input.day;
+  need(typeof day==='string'&&/^20\d\d-\d\d-\d\d$/.test(day)&&day>=dateKey.format(new Date())&&
+    Number.isFinite(Date.parse(day))&&new Date(day).toISOString().slice(0,10)===day,'Bitte wähle einen Wunschtag ab heute.');
+  // Ein Wunschtag reserviert weder einen Zeitraum noch einen Kalendereintrag.
+  const id=randomUUID(),extra=[];
   extra.push(env.DB.prepare('INSERT INTO public_booking_requests(id,fingerprint,order_id) VALUES(?,?,?)').bind(input.requestId,fingerprint,id));
-  const source={name,email,phone:field(input.phone,50),vehicle:object,vehicleClass:field(input.category,80),address:appointment.location,note:field(input.note,1800),
-    package:s.name,amountCents:s.price??0,pickupCents:0,extras:[...new Set(input.addons)],desiredDate:input.day,timeWindow:start,
-    bookingServiceId:s.id,reviewConsent:input.reviewConsent===true,retentionConsent:input.retentionConsent===true,requestKind:'booking',intakeVersion:1,pickupRequested:appointment.delivery==='Abholung',requestedServices:[s.name]};
+  const source={name,email,phone:field(input.phone,50),vehicle:object,vehicleClass:field(input.category,80),address:field(input.address,400),note:field(input.note,1800),
+    package:s.name,amountCents:s.price??0,pickupCents:0,extras:[...new Set(input.addons)],desiredDate:day,timeWindow:'',
+    bookingServiceId:s.id,reviewConsent:input.reviewConsent===true,retentionConsent:input.retentionConsent===true,requestKind:'booking',intakeVersion:1,pickupRequested:catalog.profile==='automotive'&&input.pickup===true,requestedServices:[s.name]};
   need(Array.isArray(input.photos)&&input.photos.length<=3,'Höchstens drei Fotos auswählen.');
   const staged=[];
   try{
@@ -84,7 +84,7 @@ export async function publicBooking(env,request){
       const key=randomUUID();await env.BUCKET.put(key,bytes,{httpMetadata:{contentType:'image/jpeg'}});staged.push(key);
       extra.push(env.DB.prepare('INSERT INTO assets VALUES(?,?,?,?,?,?,?)').bind(key,id,'booking','image/jpeg',createHash('sha256').update(bytes).digest('hex'),bytes.length,new Date().toISOString()));
     }
-    const order=await createOrder(env,source,false,{id,extra,notifyInquiry:true,action:'Online-Buchungsanfrage',prepare:o=>({...o,appointment,assessment:normalizeAssessment({lines:[{id:'service',kind:'custom',title:s.name,
+    const order=await createOrder(env,source,false,{id,extra,notifyInquiry:true,action:'Online-Buchungsanfrage',prepare:o=>({...o,assessment:normalizeAssessment({lines:[{id:'service',kind:'custom',title:s.name,
       description:s.from?'Preisindikation ab · endgültiger Preis nach Prüfung':'',amountCents:source.amountCents},
       ...source.extras.map((title,i)=>({id:'extra-'+i,kind:'custom',title,description:'Zusatzleistung angefragt · Preis prüfen',amountCents:0}))],pricesReviewed:false})})});
     staged.length=0;

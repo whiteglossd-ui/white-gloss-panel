@@ -19,7 +19,7 @@ HELPER = "/usr/local/sbin/white-gloss-panel-release"
 COMMIT = r"[0-9a-f]{40}"
 DIGEST = r"[0-9a-f]{64}"
 PENDING = ".github-panel-publish.partial"
-# The independent installer bounds the uncompressed archive at 100 MiB.
+# The independent installer bounds the uncompressed archive at 100 MB.
 MAX_ARCHIVE = 110 * 1024 * 1024
 
 

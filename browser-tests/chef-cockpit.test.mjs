@@ -43,6 +43,8 @@ for(const width of [320,1440])test(`cockpit has one Today hub, compact stage nav
   const fit=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,
     culprits:[...document.querySelectorAll('.cockpit-shell *')].filter(el=>el.getBoundingClientRect().right>innerWidth+1&&!el.closest('.cockpit-kpis,.cockpit-pipeline')).slice(0,8).map(el=>el.className)}));
   assert.ok(fit.scroll<=fit.width+1,JSON.stringify(fit));
+  assert.equal(await page.locator('#today-proposals[open]').count(),0);
+  await page.locator('#today-proposals summary').click();
   await page.locator('[data-mira-log-open]').last().click();
   await page.locator('dialog[open] [data-mira-log][open]').waitFor();
   await page.locator('[data-ki-close]').click();

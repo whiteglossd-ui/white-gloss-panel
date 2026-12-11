@@ -41,6 +41,7 @@ const formatDay = value => {
   return Number.isFinite(stamp) ? day.format(new Date(stamp)) : '';
 };
 
+import {uploadMedia} from './media-upload.js';
 export function mountCloud(root, {api, synthetic, toast = () => {}, upload = defaultUpload, initialFolder = 'root'}) {
   const suffix = synthetic ? 'test=true' : '';
   const q = path => path + (suffix ? (path.includes('?') ? '&' : '?') + suffix : '');
@@ -78,7 +79,7 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
         <div class="cloud-v3-ai-actions" data-cloud-toolbar>
           <button type="submit" class="cloud-icon-btn" aria-label="Suchen" title="Suchen">${svg('search')}</button>
           <button type="button" class="smallbtn" data-cloud-ai hidden>KI</button>
-          <label class="cloud-upload-round" title="Dateien oder Fotos hochladen" aria-label="Dateien oder Fotos hochladen">${svg('plus')}<input type="file" multiple data-cloud-file></label>
+          <label class="cloud-upload-round" title="Dateien oder Fotos hochladen" aria-label="Dateien oder Fotos hochladen">${svg('plus')}<input type="file" multiple data-cloud-file></label><div class="cloud-capture"><label>Foto<input class="sr-only" type="file" accept="image/*" capture="environment" data-cloud-capture></label><label>Video<input class="sr-only" type="file" accept="video/*" capture="environment" data-cloud-capture></label></div>
           <button type="button" class="cloud-icon-btn" data-cloud-new aria-label="Neuer Ordner" title="Neuer Ordner">${svg('folderPlus')}</button>
           <button type="button" class="cloud-icon-btn" aria-label="Papierkorb" title="Papierkorb" data-cloud-open="trash">${svg('trash')}<span class="cloud-trash-count" data-cloud-trash-count hidden></span></button>
         </div>
@@ -464,7 +465,7 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
     let done = 0;
     for (const file of files) {
       status.textContent = `Lade hoch: ${file.name} (${done + 1} von ${files.length}) …`;
-      try { await upload(q('/api/cloud/upload/' + encodeURIComponent(target)), file); done++; }
+      try { await upload(q('/api/cloud/upload/' + encodeURIComponent(target)), file,percent=>{status.textContent=`${file.name} · ${percent} % (${done+1} von ${files.length})`;}); done++; }
       catch (error) { toast(`${file.name}: ${error.message}`, {error:true}); }
     }
     status.textContent = done ? `${done} ${done === 1 ? 'Datei' : 'Dateien'} hochgeladen.` : '';
@@ -589,7 +590,7 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
     }
   });
   find('[data-cloud-search]').addEventListener('submit', event => { event.preventDefault(); void runSearch(false); });
-  find('[data-cloud-file]').addEventListener('change', event => { const input = event.target; void uploadFiles(input.files).finally(() => { input.value = ''; }); });
+  for(const field of root.querySelectorAll('[data-cloud-file],[data-cloud-capture]'))field.addEventListener('change', event => { const input = event.target; void uploadFiles(input.files).finally(() => { input.value = ''; }); });
   // Desktop: drop files anywhere on the cloud to upload into the open folder.
   root.addEventListener('dragover', event => { if (mode === 'folder' && !view?.folder?.trash && event.dataTransfer?.types?.includes('Files')) { event.preventDefault(); root.classList.add('cloud-drop'); } });
   root.addEventListener('dragleave', event => { if (!root.contains(event.relatedTarget)) root.classList.remove('cloud-drop'); });
@@ -609,10 +610,6 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
   };
 }
 
-async function defaultUpload(path, file) {
-  const response = await fetch(path, {method:'POST', credentials:'same-origin', body:file,
-    headers:{'Content-Type':file.type || 'application/octet-stream', 'X-File-Name':encodeURIComponent(file.name)}});
-  const data = await response.json().catch(() => ({error:response.status === 413 ? 'Datei ist zu groß (max. 50 MB).' : 'Hochladen fehlgeschlagen.'}));
-  if (!response.ok) throw Object.assign(Error(data.error ?? 'Hochladen fehlgeschlagen.'), {status:response.status});
-  return data;
+async function defaultUpload(path,file,progress){
+  return uploadMedia(path,file,progress,{'X-File-Name':encodeURIComponent(file.name)});
 }

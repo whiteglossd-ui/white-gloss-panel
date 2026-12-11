@@ -15,7 +15,7 @@ Aktualisierung 07.11.2026: PR #65 wurde nach gesonderter Betreiberfreigabe als `
 - Schlüsselablageorte werden nicht mehr in Benachrichtigungstexte übernommen.
 - Gemeinsame, paginierte Fahrzeuggalerie mit expliziter Kundenfreigabe, Abschnitten, Herkunft, Datum, Beschreibung und aktuellen Protokollbezügen. Alte private Fotos bleiben intern; fehlende Herkunft/Abschnitte werden als unbekannt ausgewiesen.
 - Mehrfachauswahl, Kameraeingang, Fortschritt, Abbruch und sicherer Wiederholungsupload. Unveränderte Originale, lokal berechnete Vorschaubilder, kein externer Bilddienst. Zulässige neue Galerieformate: JPEG, PNG, WebP.
-- Exakte Grenze 52.428.800 Byte (50 MiB) in Galerie/Protokoll-Upload und passender versionierter Proxyvorlage. Andere API-Anfragen behalten ihre bestehende Laufzeitgrenze; globales Pufferbudget wird wegen größerer Originale von 96 auf 64 MiB gesenkt.
+- Exakte Grenze 52.428.800 Byte (50 MB) in Galerie/Protokoll-Upload und passender versionierter Proxyvorlage. Andere API-Anfragen behalten ihre bestehende Laufzeitgrenze; globales Pufferbudget wird wegen größerer Originale von 96 auf 64 MB gesenkt.
 - Vorhandene optionalen Protokollfelder, unabhängigen Schritte, Rechte, Rechnungen und Anbieterfreigaben bleiben erhalten.
 
 ## Nachweise und noch laufende Prüfungen
@@ -32,7 +32,7 @@ Aktualisierung 07.11.2026: PR #65 wurde nach gesonderter Betreiberfreigabe als `
 1. HEIC ist nicht implementiert. Die UI weist auf lokale Konvertierung hin. Kein behaupteter universeller iPhone-Fotoupload.
 2. Chromium-Prüfungen ersetzen keine echten iOS/Safari-/Android-/Mac-/Windows- und Screenreader-Tests.
 3. Produktiver Hostinger-Proxy und produktive Uploadgröße sind nicht verändert oder live geprüft. Die Caddy-Vorlage allein belegt keine produktive Freigabe.
-4. Der bestehende Chat behält seine Metadatenbereinigung und 15-MB-Dateigrenze; 50-MiB-Originale gehören in die neue Galerie. Vorhandene Chat-Anhänge bleiben im bisherigen Chat erreichbar; die neue Galerie übernimmt keine privaten oder ungesendeten Chat-Anhänge automatisch.
+4. Der bestehende Chat behält seine Metadatenbereinigung und 15-MB-Dateigrenze; 50-MB-Originale gehören in die neue Galerie. Vorhandene Chat-Anhänge bleiben im bisherigen Chat erreichbar; die neue Galerie übernimmt keine privaten oder ungesendeten Chat-Anhänge automatisch.
 5. Bestehende Protokollbilder bleiben privat, bis ausdrücklich geteilt; neue Galeriezuordnung ändert keine bereits unterschriebenen Dokumente.
 6. Die bestehende Bewertungsmail bleibt einwilligungsgebunden 168 Stunden nach Abschluss. Sie wird nicht still auf „direkt nach Rechnung“ umgestellt.
 7. Keine tatsächliche Mailzustellung, Kundenbuchung, Rechnung oder reale Übergabe getestet. Alle Testdaten sind synthetisch.
@@ -54,4 +54,4 @@ Die zwölf FLOW003-Aufnahmen (Betreiber/Kunde × Hell/Dunkel × 390/768/1440) wu
 
 Die visuelle Nacharbeit wird über denselben Draft erneut geprüft; den konkreten Folge-Commit, CI-Lauf und die bewerteten Galerieaufnahmen dokumentiert die PR-Beschreibung. Keine Produktionsfreigabe aus einem grünen Lauf ableiten.
 
-Der zusätzliche 50-MiB-Grenztest verwendet eine synthetische gültige PNG mit privatem Padding-Chunk und prüft Upload über beide Rollen, Byteerhalt und Duplikatsperre. Nach erfolgreicher separater Ausführung ist er Bestandteil der Regressionstests. Der alte 15-MB-Hinweis am Buchungsfotoformular wurde an die neue Grenze angepasst.
+Der zusätzliche 50-MB-Grenztest verwendet eine synthetische gültige PNG mit privatem Padding-Chunk und prüft Upload über beide Rollen, Byteerhalt und Duplikatsperre. Nach erfolgreicher separater Ausführung ist er Bestandteil der Regressionstests. Der alte 15-MB-Hinweis am Buchungsfotoformular wurde an die neue Grenze angepasst.

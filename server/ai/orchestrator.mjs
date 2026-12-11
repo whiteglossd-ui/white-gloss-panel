@@ -1,3 +1,4 @@
+import {shortSummary} from './guardrails.mjs';
 import {getOrder} from '../../src/worker.mjs';
 import {need} from '../../src/domain.mjs';
 import {runMiraTool} from './tool-registry.mjs';
@@ -56,12 +57,12 @@ export async function localMiraPlan(env,command,orderId,synthetic){
   if(query||accounting){
     const type=accounting?'finance.month.status':({cloud:'cloud.search',whatsapp:'whatsapp.search',postfach:'mail.search'})[query[1].toLowerCase()];
     const result=await runMiraTool(env,type,accounting?{month:accounting[1]}:{query:query[2]}, {role:'owner',synthetic});
-    return {ok:true,local:true,plan:{action:'tool_summary',reply:result.reply,question:''},items:result.items??[],candidates:[],notice:''};
+    return {ok:true,local:true,plan:{action:'tool_summary',reply:shortSummary(result.reply),question:''},items:result.items??[],candidates:[],notice:''};
   }
   const calendar=/^Kalender prüfen: (20[0-9]{2}-[0-9]{2}-[0-9]{2})$/iu.exec(command);
   if(calendar){
     const result=await runMiraTool(env,'calendar.day.inspect',{day:calendar[1]}, {role:'owner',synthetic});
-    return {ok:true,local:true,plan:{action:'tool_summary',reply:result.reply,question:''},candidates:[],notice:''};
+    return {ok:true,local:true,plan:{action:'tool_summary',reply:shortSummary(result.reply),question:''},candidates:[],notice:''};
   }
   const line=appendInvoice.exec(command);
   if(line){
@@ -71,7 +72,7 @@ export async function localMiraPlan(env,command,orderId,synthetic){
   const explicit=explicitStatus.exec(command);
   if(!explicit&&!currentStatus.test(command))return null;
   const result=await runMiraTool(env,'order.status',explicit?{number:explicit[1].toUpperCase()}:{id:orderId}, {role:'owner',synthetic});
-  return {ok:true,local:true,plan:{action:'order_status',customer:'',subject:'',message:'',view:'',reply:result.reply,question:''},candidates:[],notice:'',...result};
+  return {ok:true,local:true,plan:{action:'order_status',customer:'',subject:'',message:'',view:'',reply:shortSummary(result.reply),question:''},candidates:[],notice:'',...result};
 }
 
 export async function previewMiraNativeAction(env,transcript,orderId,synthetic){

@@ -18,7 +18,7 @@ export function miraChips({route,entityType}){
   if(entityType==='order')return ['Angebot & Termin vorschlagen','Kunden-Update entwerfen','Rechnung vorbereiten'];
   if(['email','whatsapp'].includes(entityType)||/mail|nachricht|whatsapp|inbox/i.test(route))return ['Daten in Auftrag übernehmen','Antwort im Firmenstil','Termin prüfen'];
   if(route.startsWith('finance')||entityType==='receipt')return ['Monatsüberblick erklären','Offene Belege klären','Überfällige mahnen'];
-  if(entityType==='calendar')return ['Termin prüfen','Dringendste 3 Aufgaben','Tagesbriefing'];
+  if(entityType==='calendar'||/^(calendar|kalender)/.test(route))return ['Termin prüfen','Dringendste 3 Aufgaben','Tagesbriefing'];
   if(entityType==='customer')return ['Kundenverlauf zusammenfassen','Kunden-Update entwerfen','Termin prüfen'];
   return ['Tagesbriefing','Offene Angebote nachfassen','Dringendste 3 Aufgaben'];
 }

@@ -29,8 +29,6 @@ export function cockpitItems(model,orders,extras={}){
     result.push({id:'task:'+task.id,kind:'planner-task',level:task.day<model.today?'overdue':'today',label:task.start||'Aufgabe',
       title:task.title,detail:task.day<model.today?'Überfällig':'Heute fällig',sort:task.start??'99:99',control:'tasks'});
   }
-  const pending=(extras?.mira?.actions??[]).filter(row=>row.state==='pending'&&!row.undoneAt);
-  if(pending.length)result.push({id:'mira-pending',kind:'mira',level:'today',label:'Mira-Freigaben',title:pending.length+' zur Prüfung',detail:'Im Aktionslog öffnen',sort:'',control:'mira-log',weight:pending.length});
   const alerts=extras?.radar?.alerts??[];
   if(alerts.length)result.push({id:'bank-alert:'+alerts[0].id,kind:'bank-alert',level:'overdue',
     label:'Abgelehnte Zahlungen',title:'Qonto',sort:alerts[0].at,view:'finance-bank',alerts});
@@ -46,6 +44,5 @@ export function cockpitItems(model,orders,extras={}){
 export function radarMarkup(extras,mailCount,terms=cockpitTerms){
   const number=value=>Number.isSafeInteger(value)?String(value):'—';
   return `<button type="button" class="cockpit-radar-row" data-click="cockpitMail"><span>${esc(terms.mail)}</span><strong data-cockpit-mail>${number(mailCount)} · Aktion nötig</strong></button>
-    <a class="cockpit-radar-row" href="#finance-receipts" data-view="finance-receipts"><span>${esc(terms.receipts)}</span><strong>${number(extras?.radar?.review)} zu klären · ${number(extras?.radar?.missing)} fehlen</strong></a>
-    <button type="button" class="cockpit-radar-row" data-mira-log-open><span>${esc(terms.assistant)}</span><strong>${extras?.mira?number(extras.mira.actions?.filter(row=>!row.undoneAt).length)+' zuletzt':'Öffnen'}</strong></button>`;
+    <a class="cockpit-radar-row" href="#finance-receipts" data-view="finance-receipts"><span>${esc(terms.receipts)}</span><strong>${number(extras?.radar?.review)} zu klären · ${number(extras?.radar?.missing)} fehlen</strong></a>`;
 }

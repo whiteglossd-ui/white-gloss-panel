@@ -36,7 +36,13 @@ test('Kalenderkonten behalten unabhängige Freigaben, Kalenderlisten und Trennun
   t.mock.method(globalThis,'fetch',async(url,options)=>{
     if(String(url).includes('/token'))return Response.json({access_token:'access-'+account,refresh_token:'refresh-'+account,expires_in:3600,scope});
     if(String(url).includes('/userinfo'))return Response.json({email:account+'@example.invalid',email_verified:true,sub:'subject-'+account});
+    if(account==='all'){
+      const id=options.headers.Authorization.replace('Bearer access-','');
+      assert.match(id,/^[ab]$/);
+      return Response.json({items:[{id:'geteilt',summary:'Team '+id,accessRole:'reader'}]});
+    }
     assert.equal(options.headers.Authorization,'Bearer access-'+account);
+    if(String(url).endsWith('/geteilt'))return Response.json({id:'geteilt',accessRole:'reader'});
     if(String(url).endsWith('/cal-'+account))return Response.json({id:'cal-'+account,accessRole:'owner'});
     return Response.json({items:[{id:'cal-'+account,summary:'Privat '+account,accessRole:'owner'}]});
   });
@@ -51,6 +57,15 @@ test('Kalenderkonten behalten unabhängige Freigaben, Kalenderlisten und Trennun
     const result=await api('/api/calendar-sources/available',{subject:'subject-'+account});
     assert.equal((await result.json()).items[0].providerId,'cal-'+account);
   }
+  account='all';
+  const all=await (await api('/api/calendar-sources/available',{all:true})).json();
+  assert.deepEqual(all.items.map(c=>[c.account,c.name]),[['a@example.invalid','Team a'],['b@example.invalid','Team b']]);
+  for(account of ['a','b']){
+    const source={subject:'subject-'+account,providerId:'geteilt',name:'Team '+account,color:'blue'};
+    assert.equal((await api('/api/calendar-sources/source',source)).status,200);
+    assert.equal((await api('/api/calendar-sources/source',source)).status,409);
+  }
+  assert.equal((await e.DB.prepare("SELECT COUNT(*) n FROM calendar_sources WHERE google_id='geteilt'").first()).n,2);
   assert.equal((await api('/api/calendar-sources/work-calendar',{subject:'subject-b',calendarId:'cal-b'})).status,200);
   assert.equal(JSON.parse((await e.DB.prepare("SELECT value FROM settings WHERE key='calendarId'").first()).value),'cal-b');
   assert.equal((await api('/api/calendar-sources/disconnect',{subject:'subject-a'})).status,200);

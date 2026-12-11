@@ -102,7 +102,7 @@ test('new request permits own portal photo upload before offer or acceptance, de
  const stored=await env.DB.prepare('SELECT order_id,mime,size FROM assets WHERE id=?').bind(file.id).first();assert.equal(stored.order_id,ownId);assert.equal(stored.mime,'image/png');assert.equal(stored.size,png.length);
  const sent=await app.fetch(new Request(origin+chat.base+'/message',{method:'POST',headers:{origin,cookie,'content-type':'application/json'},body:JSON.stringify({text:'Foto zu meiner Anfrage',files:[file.id],clientId:'synthetic-first-photo'})}));assert.equal(sent.status,200);
  const bad=await app.fetch(new Request(origin+chat.base+'/file',{method:'POST',headers:{origin,cookie,'content-type':'image/png'},body:Buffer.alloc(70)}));assert.equal(bad.status,415);assert.match((await bad.json()).error,/Dateiinhalt/);
- const big=await app.fetch(new Request(origin+chat.base+'/file',{method:'POST',headers:{origin,cookie,'content-type':'image/png','content-length':String(15*1024*1024+1)},body:png}));assert.equal(big.status,413);assert.match((await big.json()).error,/15 MB/);
+ const big=await app.fetch(new Request(origin+chat.base+'/file',{method:'POST',headers:{origin,cookie,'content-type':'image/png','content-length':String(100000000+1)},body:png}));assert.equal(big.status,413);assert.match((await big.json()).error,/100 MB/);
  assert.equal((await app.fetch(new Request(origin+chat.base+'/file/'+file.id))).status,401);
 });
 

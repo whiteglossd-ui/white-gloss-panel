@@ -25,3 +25,36 @@ export function reviewCard(host,proposal,{perform,valid=()=>true}){
     controls.querySelector('button').focus();
   });
 }
+
+export function compactApproval(entry,{decide,proposal=false}){
+ const row=document.createElement('article'),title=document.createElement('strong'),controls=document.createElement('div');
+ const label=proposal?entry.title+' · an '+entry.recipient:entry.summary;
+ title.textContent=label||'Freigabe im Aktionslog prüfen';title.title=title.textContent;
+ row.append(title,controls);
+ const action=(text,handler)=>{
+  const button=document.createElement('button');button.type='button';button.textContent=text;button.onclick=handler;
+  controls.append(button);return button;
+ };
+ let draft;
+ const perform=async discard=>{
+  const buttons=controls.querySelectorAll('button');buttons.forEach(b=>b.disabled=true);
+  try{await decide(entry,{discard,proposal,body:draft?.value});}
+  finally{buttons.forEach(b=>b.disabled=false);}
+ };
+ if(label)action('✓ Bestätigen',()=>perform(false)).className='primary';
+ action('✕ Verwerfen',()=>perform(true));
+ if(proposal||label?.length>55){
+  const show=action('Öffnen →',()=>{
+   if(!draft){
+    draft=document.createElement(proposal?'textarea':'p');
+    if(proposal){
+     draft.value=entry.body;draft.rows=4;draft.setAttribute('aria-label','Nachrichtenentwurf');
+    }else draft.textContent=label;
+    row.append(draft);
+   }else draft.hidden=!draft.hidden;
+   show.setAttribute('aria-expanded',String(!draft.hidden));
+   show.textContent=draft.hidden?'Öffnen →':'Schließen';
+  });
+ }
+ return row;
+}

@@ -5,14 +5,14 @@ const types=new Set(['application/pdf','image/jpeg','image/png','image/webp','im
 export const canPreviewDocument=mime=>types.has(mime)||otherPreviewType(mime);
 const uuid='[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}';
 const uuidPattern=new RegExp('^'+uuid+'$','i');
-const filePath=new RegExp('^/api/(?:accounting/document|advisor/document|mailbox/attachment|cloud/file|asset|whatsapp/(?:media|outgoing-file)|portal/business/photo|chats/t/'+uuid+'/file|kundenchat/[a-f0-9]{64}/file)/'+uuid+'$','i');
+const filePath=new RegExp('^/api/(?:accounting/document|advisor/document|mailbox/attachment|cloud/file|order-media/'+uuid+'|asset|whatsapp/(?:media|outgoing-file)|portal/business/photo|chats/t/'+uuid+'/file|kundenchat/[a-f0-9]{64}/file)/'+uuid+'$','i');
 const maxPdfBytes=15*1024*1024;
 export async function renderPdfInPanel({url,content,status,signal,isClosed,fullscreen=false}){
  status.textContent='PDF-Ansicht wird vorbereitet …';
  const pdfjs=await import('/pdf.mjs');pdfjs.GlobalWorkerOptions.workerSrc='/pdf.worker.mjs';
  if(isClosed())return;
  let source;
- if(url.startsWith('/api/whatsapp/media/')){
+ if(/^\/api\/(?:whatsapp\/media|chats\/t|kundenchat|order-media|cloud\/file)\//.test(url)){
   // The private WhatsApp endpoint verifies and stores the original before serving byte ranges.
   // Fetch only the required PDF sections, including for large mobile documents.
   source={url,disableStream:true,disableAutoFetch:true,rangeChunkSize:256*1024};

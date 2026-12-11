@@ -50,3 +50,74 @@ export function mountPanelTaskAlarms(root,{api,enabled,notify}){
   const interval=setInterval(reload,60000);interval.unref?.();
   void reload();
 }
+
+export const notificationCenter=`<details class="panel-notifications"><summary aria-label="Benachrichtigungen">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 9a6 6 0 1 1 12 0c0 6 2 6 2 8H4c0-2 2-2 2-8M10 20a3 3 0 0 0 4 0"/></svg>
+<span hidden data-notification-count></span></summary><section aria-label="Benachrichtigungen"></section></details>`;
+
+export function panelNoticeRows(orders,events,now=Date.now()){
+ const confirmations=[],inquiries=[];
+ const recent=at=>Number.isFinite(Date.parse(at))&&Date.parse(at)>=now-30*86400000;
+ for(const o of orders){
+  if(o.trash?.deletedAt||['blocked','anonymized'].includes(o.recordsRestriction?.status))continue;
+  const href='#auftrag='+o.id;
+  if(o.status==='Preise prüfen')inquiries.push({label:'Anfrage · '+o.wg,href,at:o.createdAt});
+  const add=(at,label)=>{if(recent(at))confirmations.push({at,label:label+' · '+o.wg,href});};
+  if(o.acceptance&&!o.acceptance.release&&(!o.acceptance.mode||o.acceptance.mode==='online'))add(o.acceptance.at,o.offer?.amendment?'Nachtrag bestätigt':'Angebot bestätigt');
+  for(const kind of ['intake','return']){
+   const handover=o.handover?.[kind];
+   if(handover?.signature)add(handover.at,'Übergabe erlaubt');
+  }
+  add(o.appointment?.confirmation?.at,'Termin bestätigt');
+ }
+ for(const item of events.ratings??[])confirmations.push({at:item.at,stars:item.stars,label:'Bewertung · '+item.wg,href:'#auftrag='+item.id});
+ const payments=(events.payments??[]).map(row=>({at:row.at,label:'Geldeingang · '+(row.amount/100).toLocaleString('de-DE',{minimumFractionDigits:2})+' '+row.currency,href:'#finance-bank'}));
+ return {inquiries,confirmations,payments};
+}
+
+export function panelNotices({api,model}){
+ let events={},failed=false,request=0,readAt=0;
+ const key='wg-notifications-seen';
+ try{readAt=Number(window.localStorage.getItem(key))||0;}catch{/* Gerätespeicher optional */}
+ function draw(){
+  const target=document.querySelector('.panel-notifications');if(!target)return;
+  const {synthetic,orders,messages,mail}=model();
+  const {inquiries,confirmations,payments}=panelNoticeRows(orders,synthetic?{}:events);
+  const unread=rows=>rows.filter(item=>Date.parse(item.at)>readAt).length;
+  const section=target.querySelector('section'),counter=target.querySelector('[data-notification-count]');
+  const total=messages+mail+inquiries.length+unread(confirmations)+unread(payments);
+  counter.hidden=!total;counter.textContent=total>99?'99+':String(total);
+  const heading=document.createElement('strong');heading.textContent='Benachrichtigungen';section.replaceChildren(heading);
+  const link=(text,href,count,stars=0)=>{
+   const a=document.createElement('a');a.textContent=text;a.href=href;a.onclick=()=>{target.open=false;};
+   if(count!==undefined){const n=document.createElement('strong');n.textContent=String(count);a.append(n);}
+   if(stars){const rating=document.createElement('span');rating.className='google-stars';rating.textContent='★'.repeat(stars);a.append(rating);}
+   section.append(a);
+  };
+  link('Nachrichten','#inbox',messages);
+  link('Anfragen',inquiries[0]?.href||'#requests',inquiries.length);
+  link('E-Mails','#mailbox',mail);
+  link('Geldeingänge · Qonto','#finance-bank',unread(payments));
+  link('Kundenbestätigungen',confirmations[0]?.href||'#orders',unread(confirmations));
+  if(failed&&!synthetic){const notice=document.createElement('p');notice.textContent='Zahlungen und Bewertungen werden erneut geprüft.';section.append(notice);}
+  const recent=[...payments,...confirmations,...inquiries].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
+  for(const row of recent.slice(0,20))link(row.label,row.href,undefined,row.stars);
+  if(!synthetic&&unread([...payments,...confirmations])){
+   const seen=document.createElement('button');seen.type='button';seen.textContent='Zahlungen und Bestätigungen als gelesen markieren';
+   seen.onclick=()=>{readAt=Date.now();try{window.localStorage.setItem(key,String(readAt));}catch{/* optional */}draw();};section.append(seen);
+  }
+ }
+ async function refresh(){
+  const token=++request;
+  if(model().synthetic){draw();return;}
+  try{const data=await api('portal-admin/notifications');if(token===request){events=data;failed=false;}}
+  catch{if(token===request)failed=true;}
+  if(token===request)draw();
+ }
+ window.addEventListener('focus',refresh);
+ window.addEventListener('wg-panel-change',event=>{if(event.detail?.groups?.some(g=>['portal','finance','state'].includes(g)))void refresh();});
+ document.addEventListener('click',e=>{if(!e.target.closest?.('.panel-notifications'))document.querySelector('.panel-notifications[open]')?.removeAttribute('open');});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelector('.panel-notifications[open]')?.removeAttribute('open');});
+ const timer=setInterval(()=>{if(!document.hidden)void refresh();},60000);timer.unref?.();
+ draw();void refresh();return {draw,refresh};
+}

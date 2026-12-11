@@ -64,7 +64,6 @@ export async function mailboxOAuth(env,request,isOwner){
     need(request.method==='POST','Methode nicht erlaubt.',405);const input=await inputFor(env,request);
     const email=String(input.email??'').trim().toLowerCase();
     need(!email||(email.length<=320&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)),'Gmail-Adresse ungültig.');
-    if(email)need(!db.prepare('SELECT 1 FROM mailbox_accounts WHERE lower(email)=?').get(email),'Dieses Postfach besteht bereits. Verbindungen im Postfach prüfen.',409);
     let reconnect='';
     if(input.reconnectAccountId!==undefined){
       need(!email&&Number.isSafeInteger(input.reconnectAccountId)&&input.reconnectAccountId>0,'Postfach für die erneute Freigabe ist ungültig.');
@@ -90,20 +89,20 @@ export async function mailboxOAuth(env,request,isOwner){
   const profile=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/profile',{redirect:'error',signal:AbortSignal.timeout(15000),headers:{Authorization:'Bearer '+data.access_token}});
   const email=String((await profile.json().catch(()=>null))?.emailAddress||'').trim().toLowerCase();
   need(profile.ok&&email.length<=320&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),'Google-Postfachadresse konnte nicht bestätigt werden.',502);
-  need(!grant.email||email===grant.email,'Das ausgewählte Google-Konto stimmt nicht mit dem angeforderten Postfach überein.',409);
+  const targeted=Boolean(grant.email&&email===grant.email);
   const credential=prefix+await protect(env,JSON.stringify({email,refresh:data.refresh_token,client:grant.client}));
   const existing=db.prepare(`SELECT a.id,h.account_id AS history_enabled FROM mailbox_accounts a
     LEFT JOIN mailbox_gmail_history h ON h.account_id=a.id WHERE a.email=?`).get(email);
   need(!grant.gmailHistory||!existing||existing.history_enabled,'Dieses Postfach ist bereits angebunden. Ein bestehender IMAP-Import wird nicht durch Gmail-API ersetzt.',409);
   const saved=db.prepare(`INSERT INTO mailbox_accounts(email,display_name,imap_host,imap_port,imap_secure,smtp_host,smtp_port,smtp_secure,username,password,updated_at)
     VALUES(?,?,'imap.gmail.com',993,1,'smtp.gmail.com',465,1,?,?,?)
-    ON CONFLICT(email) DO UPDATE SET password=excluded.password,updated_at=excluded.updated_at WHERE mailbox_accounts.password LIKE 'google-oauth:%' AND ?=0`).run(email,email,email,credential,new Date().toISOString(),Number(Boolean(grant.email)));
+    ON CONFLICT(email) DO UPDATE SET password=excluded.password,updated_at=excluded.updated_at WHERE mailbox_accounts.password LIKE 'google-oauth:%'`).run(email,email,email,credential,new Date().toISOString());
   need(saved.changes,'Diese Adresse ist bereits per Passwort angebunden.',409);
-  if(grant.gmailHistory||(grant.reconnect&&email!==grant.reconnect&&!existing)){
+  if(grant.gmailHistory||((grant.email||grant.reconnect)&&!targeted&&email!==grant.reconnect&&!existing)){
     db.prepare(`INSERT OR IGNORE INTO mailbox_gmail_history(account_id) SELECT id FROM mailbox_accounts WHERE email=?`).run(email);
     db.prepare(`INSERT OR IGNORE INTO mailbox_automation_policy(account_id,ai_sort,receipt_scan,private_mode) SELECT id,0,0,1 FROM mailbox_accounts WHERE email=?`).run(email);
   }
-  if(grant.email){
+  if(targeted){
     const row=db.prepare('SELECT id FROM mailbox_accounts WHERE email=?').get(email);
     const {checkMailbox}=await import('./mailbox.mjs');
     // Each check persists its own status. Serialize because verification uses an account revision.

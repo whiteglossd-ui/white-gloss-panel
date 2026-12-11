@@ -42,4 +42,9 @@ with tempfile.TemporaryDirectory() as temporary:
             seen.add(entry.name)
         if seen != expected:
             raise ValueError(f"Files missing from package: {sorted(expected - seen)}")
+        # Import aus dem tatsächlich ausgelieferten Paket, ohne lokale Abhängigkeiten oder Serverstart.
+        target = Path(temporary) / "stand"
+        archive.extractall(target, filter="data")
+        subprocess.run(["node", "--input-type=module", "--eval", "await import('./server/start.mjs')"],
+                       cwd=target, check=True, timeout=30)
 print(f"All {len(expected)} packaged files match the build for {commit}.")

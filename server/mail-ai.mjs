@@ -1,3 +1,4 @@
+import {shortSummary} from './ai/guardrails.mjs';
 import {assistantCredentials,completeAssistant} from './assistant.mjs';
 import {MAIL_CATEGORIES,MAIL_MARKETING_SQL,MAIL_INFORMATIONAL_SQL} from './mail-categories.mjs';
 import {permitsMailSort} from './mailbox-policy.mjs';
@@ -9,7 +10,7 @@ export function parseMailCategory(response){
   const raw=response.output?.flatMap(item=>item?.content??[]).filter(item=>item?.type==='output_text').map(item=>item.text).join('');
   let value;try{value=JSON.parse(raw);}catch{throw Error('KI-Antwort ist kein gültiges JSON.');}
   if(!ids.has(value?.category)||typeof value?.confidence!=='number'||value.confidence<0||value.confidence>1||typeof value.reason!=='string')throw Error('KI-Antwort enthält keine gültige Kategorie.');
-  return {category:value.category,confidence:value.confidence,reason:value.reason.slice(0,500)};
+  return {category:value.category,confidence:value.confidence,reason:shortSummary(value.reason)};
 }
 export async function classifyPendingMail(env,{limit=5}={}){
   let credentials;

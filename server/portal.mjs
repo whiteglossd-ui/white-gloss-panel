@@ -49,6 +49,7 @@ export async function portalSchema(env){
     'CREATE TABLE IF NOT EXISTS portal_links(hash TEXT PRIMARY KEY,order_id TEXT NOT NULL,email TEXT NOT NULL,expires INTEGER NOT NULL,opened INTEGER)',
     'CREATE TABLE IF NOT EXISTS customer_portal_invites(request_id TEXT PRIMARY KEY,customer_id TEXT NOT NULL,email TEXT NOT NULL,hash TEXT NOT NULL UNIQUE,expires INTEGER NOT NULL,opened INTEGER,state TEXT NOT NULL,provider_id TEXT)',
     'CREATE INDEX IF NOT EXISTS portal_links_order ON portal_links(order_id,opened)',
+    'CREATE TABLE IF NOT EXISTS portal_ratings(order_id TEXT PRIMARY KEY,stars INTEGER NOT NULL CHECK(stars BETWEEN 1 AND 5),at TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS portal_feedback(order_id TEXT PRIMARY KEY,task_id TEXT UNIQUE NOT NULL,stars INTEGER NOT NULL CHECK(stars BETWEEN 1 AND 3),at TEXT NOT NULL)',
     'CREATE INDEX IF NOT EXISTS portal_requests_order ON portal_requests(order_id,created_at)',
     "CREATE TRIGGER IF NOT EXISTS no_portal_request_delete BEFORE DELETE ON portal_requests BEGIN SELECT RAISE(ABORT,'Kundenwünsche werden nicht gelöscht'); END",
@@ -194,7 +195,8 @@ export async function handlePortal(env,request,identity,isOwner){
     const config=await settings(env);
     const views=[];for(const o of orders)views.push(await portalOrder(env,o,config,preview));
     const name=orders.find(o=>o.source?.name)?.source.name??'';
-    return json({customer:{name,email:customerEmail},preview,company:await customerBrand(env),orders:views});
+    const initialPassword=!preview&&Boolean(await (await import('./customer-auth.mjs')).initialPasswordGrant(env,request,now));
+    return json({customer:{name,email:customerEmail},preview,initialPassword,company:await customerBrand(env),orders:views});
   }
   need(rest[0]==='o'&&rest.length>=3,'Funktion nicht gefunden.',404);
   const o=await owned(env,email,rest[1],isOwner),op=rest.slice(2).join('/');
@@ -289,6 +291,14 @@ export async function handlePortal(env,request,identity,isOwner){
     need(await env.DB.prepare('SELECT 1 FROM portal_rsvps WHERE order_id=? AND snapshot=?').bind(o.id,snapshot).first(),'Termin wurde inzwischen geändert.',409);
     return json({ok:true,message:'Danke, Ihre Teilnahme ist bestätigt.'});
   }
+  if(op==='rating'){
+    need(['Erledigt','Bezahlt'].includes(o.status),'Bewertungen sind nach Abschluss möglich.',409);
+    need(Number.isInteger(input.stars)&&input.stars>=1&&input.stars<=5,'Bitte einen bis fünf Sterne auswählen.');
+    await env.DB.prepare(`INSERT INTO portal_ratings(order_id,stars,at) VALUES(?,?,?)
+      ON CONFLICT(order_id) DO UPDATE SET stars=excluded.stars,at=excluded.at WHERE stars<>excluded.stars`)
+      .bind(o.id,input.stars,new Date(now).toISOString()).run();
+    return json({ok:true});
+  }
   if(op==='feedback'){
     need(['Erledigt','Bezahlt'].includes(o.status),'Feedback ist nach Abschluss möglich.',409);
     const note=text(input.note,2000),stars=input.stars;
@@ -358,6 +368,20 @@ export async function handlePortal(env,request,identity,isOwner){
 export async function handlePortalAdmin(env,request,isOwner){
   const url=new URL(request.url);if(!url.pathname.startsWith('/api/portal-admin/'))return null;
   need(isOwner,'Nur für den Betreiber.',403);
+  if(request.method==='GET'&&url.pathname==='/api/portal-admin/notifications'){
+    const config=await settings(env),since=new Date(Date.now()-30*86400000).toISOString();
+    const accounts=(config.qontoAccounts??[]).map(a=>a.iban);
+    const payments=config.qontoOrganizationId&&accounts.length?(await env.DB.prepare(`SELECT r.revision_id id,r.received_at at,r.amount_minor amount,r.currency
+      FROM accounting_bank_revisions r WHERE r.organization_id=? AND r.account_iban IN (SELECT value FROM json_each(?))
+       AND r.side='credit' AND r.status='completed' AND r.received_at>=?
+       AND r.revision_id=(SELECT MAX(revision_id) FROM accounting_bank_revisions WHERE organization_id=r.organization_id AND account_iban=r.account_iban AND provider_id=r.provider_id)
+      ORDER BY r.received_at DESC`).bind(config.qontoOrganizationId,JSON.stringify(accounts),since).all()).results:[];
+    const ratings=(await env.DB.prepare(`SELECT o.id,o.wg,COALESCE(r.at,f.at) at,COALESCE(r.stars,f.stars) stars FROM orders o
+      LEFT JOIN portal_ratings r ON r.order_id=o.id LEFT JOIN portal_feedback f ON f.order_id=o.id
+      WHERE o.synthetic=0 AND COALESCE(r.at,f.at)>=? AND json_extract(o.data,'$.trash.deletedAt') IS NULL
+      AND COALESCE(json_extract(o.data,'$.recordsRestriction.status'),'') NOT IN ('anonymized','blocked')`).bind(since).all()).results;
+    return json({payments,ratings});
+  }
   if(request.method==='POST'&&url.pathname==='/api/portal-admin/invite'){
     const {inputFor}=await import('./password-auth.mjs');
     const input=await inputFor(env,request);

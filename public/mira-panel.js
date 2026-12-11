@@ -62,6 +62,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     const response=await fetchImpl('/api/'+path,{method:body===undefined?'GET':'POST',signal,credentials:'same-origin',headers:body===undefined?{}:{'Content-Type':type},body:body===undefined?undefined:raw?body:JSON.stringify(body)});
     const data=await response.json().catch(()=>({error:'Antwort nicht lesbar.'}));
     if(!response.ok)throw Object.assign(Error(data.error||'Anfrage fehlgeschlagen.'),{status:response.status,data});
+    if(body!==undefined&&path.startsWith('ki-assistent/'))doc.querySelector('#today-proposals')?.dispatchEvent(new win.Event('mira-refresh'));
     if(data.state==='pending_approval'&&data.approval){
       const drawer=dialog,initial=pageContext(),initialScope=getSynthetic();
       return reviewCard(drawer.querySelector('[data-ki-result]'),data,{valid:()=>dialog===drawer&&getSynthetic()===initialScope&&JSON.stringify(initial)===JSON.stringify(pageContext()),perform:(action,args)=>call('ki-assistent/'+action+query(),args)});
@@ -123,7 +124,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
   }
   let source={},history=[],scope=false,transcribing=false,lastOrderId=null,lastSpoken=null;
   let clarification='',spokenApproval=null;
-  function resetContext(){history=[];lastOrderId=null;lastSpoken=null;clarification='';spokenApproval=null;}
+  function resetContext(){history=[];dialog?.querySelector('[data-ki-history]')?.replaceChildren();lastOrderId=null;lastSpoken=null;clarification='';spokenApproval=null;}
   let listeningDuringSpeech=null,interruptedTurn=null;
   function cancelSpeech(){
     listeningDuringSpeech?.cancel();listeningDuringSpeech=null;
@@ -208,29 +209,30 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     dialog=doc.createElement('dialog');dialog.className='ki-dialog';dialog.setAttribute('aria-labelledby','ki-title');
     const activeOrder=getHandoffOrder();
     dialog.innerHTML=`<header class="ki-head">
-  <div class="ki-identity"><span class="ki-emblem" aria-hidden="true">${SPARK}</span><div><p class="ki-eyebrow">KI-Assistent</p><h2 id="ki-title" tabindex="-1">Mira</h2></div></div>
-  <div class="ki-context">${scope?'Testbereich':activeOrder?.wg?'Auftrag '+esc(activeOrder.wg) :esc(miraContextLabel(pageContext()))}</div>
+  <div class="ki-identity" title="${esc(miraContextLabel(pageContext()))}">✨ <h2 id="ki-title" tabindex="-1">Mira</h2> · ${scope?'Testbereich':'Bereit'}</div>
   <label class="ki-speak"><input type="checkbox" data-ki-speak data-mira-speak-panel ${readSpeak()?'checked':''}><span aria-hidden="true">🔊</span><span class="sr-only">Antworten vorlesen</span></label>
   <button type="button" class="ki-close" data-ki-close aria-label="Schließen">×</button>
 </header>
-<form class="ki-body" data-ki-form>
-  <label class="ki-input-label" for="ki-input">Was soll Mira für dich tun?</label>
-  <div class="ki-composer">
-    <textarea id="ki-input" class="ki-input" data-ki-input maxlength="2000" placeholder="Zum Beispiel: Entwirf eine Antwort zur Abholung" enterkeyhint="send"></textarea>
-    <div class="ki-row ki-compose-actions">
-      <button type="button" class="smallbtn ki-mic" data-ki-mic aria-pressed="false">${MIC}<span>Diktieren</span></button>
-      <button type="button" class="smallbtn" data-ki-talk aria-pressed="false">Gespräch starten</button>
-      <button type="submit" class="primary ki-submit" data-ki-run>An Mira</button>
-    </div>
+<div class="ki-body">
+  <div class="ki-history" data-ki-history></div>
+  <p class="ki-status" data-ki-status role="status" aria-live="polite"></p>
+  <div class="ki-output"><p class="ki-caption" data-ki-caption aria-live="polite" aria-atomic="true"></p><div data-ki-result></div></div>
+  <div class="ki-tools">${miraAttachmentsMarkup(activeOrder)}
+    <details class="ki-action-log" data-mira-log><summary>Mira-Aktionslog</summary><div data-mira-actions></div></details>
+    <button type="button" class="smallbtn" data-ki-talk aria-pressed="false">Gespräch starten</button>
   </div>
   <div class="ki-row ki-quick" aria-label="Beispielbefehle">
     ${miraChips(pageContext()).map(label=>'<button type="button" class="smallbtn" data-ki-example="'+esc(label)+'">'+esc(label)+'</button>').join('')}
   </div>
-  <p class="ki-status" data-ki-status role="status" aria-live="polite"></p>
-  <div class="ki-output"><p class="ki-caption" data-ki-caption aria-live="polite" aria-atomic="true"></p><div data-ki-result></div></div>
-</form>
-${miraAttachmentsMarkup(activeOrder)}
-<details class="ki-action-log" data-mira-log><summary>Mira-Aktionslog</summary><div data-mira-actions></div></details>`;
+</div>
+<form data-ki-form class="ki-compose-form">
+  <label class="sr-only" for="ki-input">Was soll Mira für dich tun?</label>
+  <div class="ki-composer">
+    <textarea id="ki-input" rows="1" class="ki-input" data-ki-input maxlength="2000" placeholder="Nachricht an Mira" enterkeyhint="send"></textarea>
+    <button type="button" class="smallbtn ki-mic" data-ki-mic aria-pressed="false">🎙<span class="sr-only">Diktieren</span></button>
+    <button type="submit" class="primary ki-submit" data-ki-run aria-label="An Mira">Senden</button>
+  </div>
+</form>`;
     const dock=win.matchMedia?.('(min-width:1024px)').matches;
     const parent=dock?doc.querySelector('dialog:modal'):null;
     (parent??doc.body).append(dialog);
@@ -449,6 +451,13 @@ ${miraAttachmentsMarkup(activeOrder)}
     const local=preparedPlan?null:localKiAction(command);
     if(local)clarification='';
     const mine=session,synthetic=getSynthetic();
+    const transcript=dialog.querySelector('[data-ki-history]');
+    if(status.textContent&&!status.classList.contains('error')&&transcript.childElementCount){
+      const answer=doc.createElement('p');answer.textContent=status.textContent;transcript.append(answer);
+    }
+    const turn=doc.createElement('p');turn.className='ki-turn';turn.textContent=command;transcript.append(turn);
+    while(transcript.childElementCount>7)transcript.firstElementChild.remove();
+    dialog.querySelector('.ki-body').scrollTop=transcript.scrollHeight;
     busy=true;dialog.querySelector('[data-ki-run]').disabled=true;setStatus(local?.kind==='offer'?'Passende Anfragen werden gesucht …':'KI denkt nach …');dialog.querySelector('[data-ki-result]').innerHTML='';
     try{
       if(local?.kind==='task'){
