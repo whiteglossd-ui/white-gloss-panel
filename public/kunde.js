@@ -16,7 +16,7 @@ let installation=null,ratingQueue=Promise.resolve();
 function installButton(){const button=app.querySelector('[data-install-portal]');if(button)button.hidden=!installation;}
 window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();installation=event;installButton();});
 window.addEventListener('appinstalled',()=>{installation=null;app.querySelector('[data-portal-install]')?.remove();});
-if(!previewId&&navigator.serviceWorker)navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).catch(()=>{});
+if(!previewId&&navigator.serviceWorker)navigator.serviceWorker.register('/sw.js',{scope:'/kunde',updateViaCache:'none'}).catch(()=>{});
 function portalInstall(){
  if(data.preview||window.matchMedia?.('(display-mode: standalone)').matches||navigator.standalone)return '';
  return `<section class="portal-card" data-portal-install>

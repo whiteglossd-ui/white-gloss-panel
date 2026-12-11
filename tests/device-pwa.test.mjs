@@ -167,3 +167,23 @@ test('callback notifications open their exact source and reject foreign destinat
     await waiting;assert.equal(opened.at(-1),origin+destination);
   }
 });
+
+test('Kunden-App übernimmt sofort und lädt weder Werkstatt noch private Daten in einen Cache',async()=>{
+  const manifest=JSON.parse(readFileSync(new URL('../public/kunde.webmanifest',import.meta.url),'utf8'));
+  assert.equal(manifest.start_url,'/kunde');assert.equal(manifest.scope,'/kunde');
+  for(const scope of ['/kunde','/']){
+    const listeners=new Map(),events=[];
+    const self={location:{origin},registration:{scope:origin+scope},addEventListener:(name,fn)=>listeners.set(name,fn),
+      skipWaiting:async()=>events.push('aktivieren'),clients:{claim:async()=>events.push('übernehmen')}};
+    vm.runInNewContext(readFileSync(new URL('../public/sw.js',import.meta.url),'utf8'),{self,URL});
+    if(scope==='/kunde'){
+      for(const type of ['install','activate']){
+        let waiting;listeners.get(type)({waitUntil:value=>{waiting=value;}});await waiting;
+      }
+      assert.deepEqual(events,['aktivieren','übernehmen']);
+    }
+    for(const path of ['/kunde','/api/chats','/auth/calendar/callback?code=x','/auth/mailbox/callback','/api/portal/me']){
+      listeners.get('fetch')({request:new Request(origin+path),respondWith:()=>assert.fail('Privater Abruf im Cache')});
+    }
+  }
+});

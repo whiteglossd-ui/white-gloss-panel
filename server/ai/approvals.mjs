@@ -44,7 +44,6 @@ export async function confirmMiraApproval(env,session,synthetic,id){
       need((await preferences(env,synthetic)).enabled[miraSkill.group],'Skill ist deaktiviert.',403);
     }
     const result=await runMiraTool(env,row.tool,['receipt.hunt','supplier.prepare'].includes(row.tool)?{}:args,{role:'owner',synthetic,approval:true});
-    need(result&&result.ok!==false&&!result.error,'Ausführung konnte nicht bestätigt werden. Bitte den Stand prüfen.',409);
     await env.DB.prepare("UPDATE mira_approvals SET state='done',result=? WHERE id=? AND state='running'").bind(JSON.stringify(result),id).run();
     return result;
   }catch(error){

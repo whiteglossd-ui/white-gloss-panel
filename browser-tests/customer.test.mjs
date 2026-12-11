@@ -77,6 +77,9 @@ for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
     await page.goto(origin+'/book');await page.locator('#service').selectOption('svc:basis');
     await page.getByText('Weiter',{exact:true}).click();
     await page.locator('#object').fill('Prüfobjekt');
+    assert.ok(await page.locator('#self-delivery').isChecked());
+    if(viewport.width===390)await page.locator('#pickup').check();
+    assert.equal(await page.locator('input[type=time]').count(),0);
     const photo=await page.evaluate(()=>{const canvas=document.createElement('canvas');canvas.width=canvas.height=64;return canvas.toDataURL('image/png').split(',')[1];});
     await page.locator('#photos').setInputFiles({name:'objekt.png',mimeType:'image/png',buffer:Buffer.from(photo,'base64')});
     await page.getByText('1 / 3 Fotos').waitFor();

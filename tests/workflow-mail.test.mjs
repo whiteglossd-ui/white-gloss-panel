@@ -191,7 +191,7 @@ test('the shared Google client is encrypted and each existing Gmail grant stays 
   assert.equal((await oauthCredentials(env,db.prepare('SELECT * FROM mailbox_accounts').get())).accessToken,'access');
 });
 
-test('public booking reserves the requested slot atomically, queues portal access and stages scoped Mira actions',async t=>{
+test('Wunschtag lässt alle Uhrzeiten frei, stellt den Portalzugang bereit und schützt Mira-Aktionen',async t=>{
   const {env,call,db}=await fixture(t);await setting(env,'numberAudit',true);
   const operatorMails=[];for(const [k,v] of Object.entries({emailVerified:true,sendApproved:true,resendKey:await protect(env,'test-key'),sender:'verified@example.invalid',inquiryRecipient:'anfrage@white-gloss.de'}))await setting(env,k,v);
   t.mock.method(globalThis,'fetch',async(url,params)=>{assert.equal(url,'https://api.resend.com/emails');operatorMails.push(JSON.parse(params.body));return Response.json({id:'synthetic-mail'});});

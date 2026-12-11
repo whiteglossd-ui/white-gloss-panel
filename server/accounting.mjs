@@ -2,6 +2,7 @@
 // Steuerfestsetzung, Zahlung oder DATEV-Ausgabe wird durch diese Endpunkte ausgelöst.
 import {createHash,randomUUID} from 'node:crypto';
 import {AppError,need,text} from '../src/domain.mjs';
+import {mediaBody} from './media-upload.mjs';
 import {receiptFolder} from './receipt-intake.mjs';
 import {receiptBankExceptions} from './bank-accounting.mjs';
 
@@ -73,10 +74,7 @@ export const validDay=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test
 async function fileBytes(request){
   need(request.headers.get('origin')===new URL(request.url).origin,'Ungültiger Ursprung.',403);
   const mime=request.headers.get('content-type');need(MIMES[mime],'PDF, JPEG, PNG oder WebP erforderlich.',415);
-  const maximum=12*1024*1024;need(Number(request.headers.get('content-length')??0)<=maximum,'Beleg ist zu groß.',413);
-  const reader=request.body?.getReader();need(reader,'Belegdatei fehlt.');let size=0;const chunks=[];
-  try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>maximum){await reader.cancel();throw new AppError('Beleg darf höchstens 12 MB groß sein.',413);}chunks.push(Buffer.from(value));}}finally{reader.releaseLock();}
-  const bytes=Buffer.concat(chunks);need(bytes.length>30,'Beleg ist leer oder beschädigt.');
+  const bytes=await mediaBody(request);need(bytes.length>30,'Beleg ist leer oder beschädigt.');
   const valid=mime==='application/pdf'?bytes.subarray(0,5).toString()==='%PDF-':mime==='image/jpeg'?bytes[0]===0xff&&bytes[1]===0xd8&&bytes.at(-2)===0xff&&bytes.at(-1)===0xd9:mime==='image/png'?bytes.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex')):bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP';
   need(valid,'Dateiinhalt passt nicht zum Dateityp.',415);return {bytes,mime};
 }

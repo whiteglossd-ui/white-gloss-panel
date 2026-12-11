@@ -79,11 +79,12 @@ export function mountCloud(root, {api, synthetic, toast = () => {}, upload = def
         <div class="cloud-v3-ai-actions" data-cloud-toolbar>
           <button type="submit" class="cloud-icon-btn" aria-label="Suchen" title="Suchen">${svg('search')}</button>
           <button type="button" class="smallbtn" data-cloud-ai hidden>KI</button>
-          <label class="cloud-upload-round" title="Dateien oder Fotos hochladen" aria-label="Dateien oder Fotos hochladen">${svg('plus')}<input type="file" multiple data-cloud-file></label><div class="cloud-capture"><label>Foto<input class="sr-only" type="file" accept="image/*" capture="environment" data-cloud-capture></label><label>Video<input class="sr-only" type="file" accept="video/*" capture="environment" data-cloud-capture></label></div>
+          <label class="cloud-upload-round" title="Dateien oder Fotos hochladen" aria-label="Dateien oder Fotos hochladen">${svg('plus')}<input type="file" multiple data-cloud-file></label>
           <button type="button" class="cloud-icon-btn" data-cloud-new aria-label="Neuer Ordner" title="Neuer Ordner">${svg('folderPlus')}</button>
           <button type="button" class="cloud-icon-btn" aria-label="Papierkorb" title="Papierkorb" data-cloud-open="trash">${svg('trash')}<span class="cloud-trash-count" data-cloud-trash-count hidden></span></button>
         </div>
       </form>
+      <div class="cloud-capture"><label>Foto aufnehmen<input type="file" accept="image/*" capture="environment" data-cloud-capture></label><label>Video aufnehmen<input type="file" accept="video/*" capture="environment" data-cloud-capture></label></div>
       <nav class="cloud-path" data-cloud-path aria-label="Ordnerpfad"></nav>
       <p data-cloud-status class="hint" role="status"></p>
       <div data-cloud-body class="cloud-body"></div>

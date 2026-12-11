@@ -1,9 +1,9 @@
 // Native camera/file chooser; no camera stream, OCR provider or persistent device cache.
-export const RECEIPT_MAX_BYTES=12*1024*1024;
+export const RECEIPT_MAX_BYTES=100_000_000;
 export async function uploadReceiptFile(file,{synthetic=false}={}){
   if(!file||!['application/pdf','image/jpeg','image/png','image/webp'].includes(file.type))throw Error('Bitte PDF, JPEG, PNG oder WebP auswählen.');
   if(!file.size)throw Error('Die Belegdatei ist leer.');
-  if(file.size>RECEIPT_MAX_BYTES)throw Error('Beleg darf höchstens 12 MB groß sein.');
+  if(file.size>RECEIPT_MAX_BYTES)throw Error('Beleg darf höchstens 100 MB groß sein.');
   const response=await fetch('/api/accounting/document?name='+encodeURIComponent(file.name)+(synthetic?'&test=true':''),{method:'POST',headers:{'Content-Type':file.type},body:file,credentials:'same-origin'});
   const data=await response.json().catch(()=>({error:'Upload konnte nicht bestätigt werden. Bitte zuerst die Belegablage prüfen.'}));
   if(!response.ok)throw Error(data.error??'Beleg konnte nicht gespeichert werden.');

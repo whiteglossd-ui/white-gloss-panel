@@ -3,7 +3,7 @@ import {collectProposals,proactiveSchema} from './mira/skills/proactive.mjs';
 import {offerPresentation} from './portal-options.mjs';
 import {openPortalLink} from './portal-access.mjs';
 import {MEDIA_BYTES} from './media-upload.mjs';
-export const requestBodyLimit=path=>/^\/api\/(?:(?:order-media|upload|cloud\/upload)\/[\w-]+|(?:chats\/t|kundenchat)\/[\w-]+\/file)(?:\?|$)/.test(path)?MEDIA_BYTES:16*1024*1024;
+export const requestBodyLimit=path=>/^\/api\/(?:accounting\/document|(?:order-media|upload|cloud\/upload)\/[\w-]+|(?:chats\/t|kundenchat)\/[\w-]+\/file)(?:\?|$)/.test(path)?MEDIA_BYTES:16*1024*1024;
 import {publicBooking} from './public-booking.mjs';
 import {runMiraJob} from './ai/jobs.mjs';
 import {handleQontoSupplierIntake,qontoSupplierIntakeSchema} from './qonto-supplier-intake.mjs';

@@ -7,6 +7,10 @@ import {isPanelGitHubBrowserJob} from './github-browser-ci.mjs';
 
 if(!isPanelGitHubBrowserJob())throw Error('Bildnachweise ausschließlich aus dem echten Panel-Linux-GitHub-Prüflauf ausgeben.');
 const files=[
+ 'mira-freigaben-390.jpg',
+ 'mira-freigaben-1440.jpg',
+ 'mira-kompakt-390.jpg',
+ 'mira-kompakt-1440.jpg',
  'review-rundum-320-password.jpg',
  'review-rundum-1440-password.jpg',
  'review-rundum-320-protected-photo.jpg',

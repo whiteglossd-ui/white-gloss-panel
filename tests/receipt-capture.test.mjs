@@ -24,7 +24,7 @@ test('camera cancellation sends nothing and allows another capture',async t=>{
 test('bad or oversized files are rejected locally, failed upload releases the shortcut',async t=>{
   const f=fixture(t,()=>Response.json({error:'Dateiinhalt passt nicht zum Dateityp.'},{status:415}));
   await assert.rejects(uploadReceiptFile(new File(['text'],'bad.txt',{type:'text/plain'})),/PDF/);
-  await assert.rejects(uploadReceiptFile({name:'large.jpg',type:'image/jpeg',size:RECEIPT_MAX_BYTES+1}),/12 MB/);assert.equal(f.calls.length,0);
+  await assert.rejects(uploadReceiptFile({name:'large.jpg',type:'image/jpeg',size:RECEIPT_MAX_BYTES+1}),/100 MB/);assert.equal(f.calls.length,0);
   const first=openReceiptCapture();f.choose(new File([Buffer.alloc(60)],'bad.jpg',{type:'image/jpeg'}));await assert.rejects(first,/Dateiinhalt/);
   const next=openReceiptCapture();f.choose(null);assert.equal(await next,null);
 });

@@ -5,7 +5,7 @@ import {getOrder,createOrder} from '../../src/worker.mjs';
 import {hash} from '../qonto.mjs';
 import {saveInvoiceDraft} from '../qonto-billing.mjs';
 import {recordOperationIssue} from '../../src/record-compat.mjs';
-import {TOOL_RISK,authorizeMiraTool} from './guardrails.mjs';
+import {TOOL_RISK,authorizeMiraTool,shortSummary} from './guardrails.mjs';
 
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const wg=/^WG-\d{6,12}$/;
@@ -370,5 +370,7 @@ export async function runMiraTool(env,name,input,context){
   need(tool,'Diese Aktion ist nicht im Mira-Toolregister verfügbar.',404);
   authorizeMiraTool(tool,context);
   await assertEnabled(env,context.synthetic,toolGroup(name));
-  return tool.invoke(env,input,context.synthetic===true);
+  const result=await tool.invoke(env,input,context.synthetic===true);
+  need(result&&typeof result==='object'&&result.ok!==false&&!result.error,'Ausführung konnte nicht bestätigt werden. Bitte den Stand prüfen.',409);
+  return typeof result.reply==='string'?{...result,reply:shortSummary(result.reply)}:result;
 }

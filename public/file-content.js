@@ -10,15 +10,15 @@ const formats=new Map(Object.entries({
 }));
 export function fileMime(name){return formats.get(String(name).split('.').pop().toLowerCase())||'application/octet-stream';}
 export const otherPreviewType=mime=>[...formats.values(),'application/octet-stream','audio/mp4','audio/aac','audio/amr','video/3gpp'].includes(mime);
-const limit=20*1024*1024,outputLimit=5*1024*1024;
+const limit=100_000_000,outputLimit=5*1024*1024;
 async function readFile(url,signal){
   const res=await fetch(url,{credentials:'same-origin',cache:'no-store',signal,redirect:'error'});
   if(!res.ok)throw Error('Datei ist nicht verfügbar.');
-  if(Number(res.headers.get('content-length'))>limit)throw Error('Datei ist zu groß für die Inhaltsvorschau (20 MB).');
+  if(Number(res.headers.get('content-length'))>limit)throw Error('Datei ist zu groß für die Inhaltsvorschau (100 MB).');
   const reader=res.body.getReader(),chunks=[];let size=0;
   try{
     for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;
-      if(size>limit){await reader.cancel();throw Error('Datei ist zu groß für die Inhaltsvorschau (20 MB).');}chunks.push(value);}
+      if(size>limit){await reader.cancel();throw Error('Datei ist zu groß für die Inhaltsvorschau (100 MB).');}chunks.push(value);}
   }finally{reader.releaseLock();}
   const bytes=new Uint8Array(size);let offset=0;
   for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
@@ -84,7 +84,7 @@ export async function renderFileContent({url,mime,name,content,status,signal}){
   if(mime==='application/octet-stream')mime=fileMime(name);
   let result;
   if(mime.startsWith('text/')||mime==='application/json'){
-    result=new TextDecoder(charset).decode(bytes);
+    result=new TextDecoder(charset).decode(bytes.subarray(0,2_000_004));
     if(mime==='text/calendar')result=result.replace(/\r?\n[ \t]/g,'').split(/\r?\n/).filter(l=>/^(SUMMARY|DTSTART|DTEND|LOCATION|DESCRIPTION)(?:;[^:]*)?:/.test(l)).map(l=>l.replace(/\\n/gi,'\n').replace(/\\([,;\\])/g,'$1')).join('\n')||result;
   }else if(mime===formats.get('zip')||mime.startsWith(office)||mime.startsWith('application/vnd.oasis.')){
     result=await archiveText(bytes,mime,signal);

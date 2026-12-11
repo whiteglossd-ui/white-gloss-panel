@@ -38,7 +38,7 @@ for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
     assert.equal(await mira.getAttribute('open'),null);
     await mira.locator('summary').click();
     await audit('Start mit Mira');
-    await f.screenshot('mira-freigaben-'+viewport.width,{fullPage:false});
+    await page.screenshot({path:'test-results/mira-freigaben-'+viewport.width+'.jpg',quality:78});
     await mira.getByText('✓ Bestätigen',{exact:true}).first().click();
     await mira.getByText(/✓ Bestätigt/).waitFor();
     await mira.locator('summary').filter({hasText:'1 zu bestätigen · 1 erledigt'}).waitFor();
@@ -56,7 +56,7 @@ for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
     assert.ok(viewport.width===390?box.height<=viewport.height*.65+.1:box.width<=380,JSON.stringify(box));
     assert.ok(await drawer.locator('[data-ki-example]').count()<=3);
     await audit('Mira');
-    await f.screenshot('mira-kompakt-'+viewport.width,{fullPage:false});
+    await page.screenshot({path:'test-results/mira-kompakt-'+viewport.width+'.jpg',quality:78});
     await drawer.locator('[data-ki-close]').click();
     for(const route of ['inbox','mailbox','orders','customers','calendar','finance','documents','settings']){
       await page.goto(origin+'/#'+route);

@@ -172,7 +172,7 @@ export function mountFinanceWorkspace(root,{view,api,synthetic,standalone=true,o
   }
   function showScan(revisionId=0){
     capture.innerHTML=`<header class="fz-detail-head"><h2>Beleg scannen</h2><button type="button" class="fz-icon" data-finance-capture-close aria-label="Scan schließen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
-      <div class="fz-detail-fields"><p>PDF oder Foto auswählen. Pro Datei sind bis zu 12 MB möglich.</p><div class="fz-detail-actions">
+      <div class="fz-detail-fields"><p>PDF oder Foto auswählen. Pro Datei sind bis zu 100 MB möglich.</p><div class="fz-detail-actions">
       <label class="fz-file">Datei auswählen<input type="file" data-finance-file="${revisionId}" accept="application/pdf,image/jpeg,image/png,image/webp" ${revisionId?'':'multiple'}></label>
       <label class="fz-file">Beleg fotografieren<input type="file" data-finance-file="${revisionId}" accept="image/jpeg,image/png,image/webp" capture="environment"></label></div><p data-capture-status role="status"></p></div>`;
     capture.showModal();capture.querySelector('[data-finance-capture-close]').focus();

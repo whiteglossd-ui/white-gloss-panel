@@ -14,7 +14,7 @@ import {assistantCredentials, completeAssistant} from './assistant.mjs';
 
 export const CLOUD_LIMITS = {
   fileBytes:100_000_000, folderDepth:12, pageSize:50, folderFiles:1000,
-  pdfTextBytes:25 * 1024 * 1024, previewPdfBytes:15 * 1024 * 1024, textChars:200_000, textPages:200, textTimeoutMs:20_000,
+  pdfTextBytes:25 * 1024 * 1024, previewPdfBytes:100_000_000, textChars:200_000, textPages:200, textTimeoutMs:20_000,
   reserveBytes:2 * 1024 * 1024 * 1024, reserveShare:0.05, trashDays:30,
   // Texterkennung in Fotos/Scans: bis 25 MP (24-MP-Handyfotos), eins nach dem anderen, nur im Hintergrundlauf.
   ocrBytes:25 * 1024 * 1024, ocrPixels:25_000_000, ocrTimeoutMs:60_000, ocrPerRun:8, ocrBudgetMs:240_000,
@@ -39,7 +39,7 @@ const AUTO = {
 const CATALOG_FROM = `FROM (${DOCUMENT_CATALOG_SQL}) d LEFT JOIN document_organization a ON a.document_key=d.id AND a.synthetic=d.synthetic`;
 const CATALOG_FIELDS = 'd.id,d.name,d.source,d.kind,d.mime,d.size,d.at,d.wg,d.orderId,d.url,d.contextUrl,a.category';
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
-const PREVIEW = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+const PREVIEW = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'video/webm', 'video/quicktime', 'video/3gpp']);
 // Active content is always stored as an opaque download.
 const UNSAFE = /^(?:text\/html|application\/xhtml\+xml|image\/svg\+xml|text\/xml|application\/xml|text\/javascript|application\/javascript)$/;
 const EXTENSIONS = {

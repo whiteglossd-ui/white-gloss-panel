@@ -6,7 +6,7 @@ export const canPreviewDocument=mime=>types.has(mime)||otherPreviewType(mime);
 const uuid='[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}';
 const uuidPattern=new RegExp('^'+uuid+'$','i');
 const filePath=new RegExp('^/api/(?:accounting/document|advisor/document|mailbox/attachment|cloud/file|order-media/'+uuid+'|asset|whatsapp/(?:media|outgoing-file)|portal/business/photo|chats/t/'+uuid+'/file|kundenchat/[a-f0-9]{64}/file)/'+uuid+'$','i');
-const maxPdfBytes=15*1024*1024;
+const maxPdfBytes=100_000_000;
 export async function renderPdfInPanel({url,content,status,signal,isClosed,fullscreen=false}){
  status.textContent='PDF-Ansicht wird vorbereitet …';
  const pdfjs=await import('/pdf.mjs');pdfjs.GlobalWorkerOptions.workerSrc='/pdf.worker.mjs';
