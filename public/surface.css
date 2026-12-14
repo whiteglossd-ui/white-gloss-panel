@@ -1238,7 +1238,7 @@ button:disabled{opacity:.4}
 input:not([type=checkbox]):not([type=radio]),select,textarea{background:var(--input-obsidian);border-color:var(--line);border-radius:var(--radius-s);transition:border-color .3s var(--ease),background-color .3s var(--ease)}
 input:not([type=checkbox]):not([type=radio]):hover,select:hover,textarea:hover{border-color:var(--line-strong)}
 input:not([type=checkbox]):not([type=radio]):focus,select:focus,textarea:focus{border-color:var(--fg);box-shadow:none;outline:none}
-label{font-size:12px;font-weight:500;letter-spacing:.04em;color:var(--muted)}
+label{letter-spacing:.04em}
 
 /* Flächen: flach, Haarlinie, keine Schatten */
 .card,.portal-card,.signaturebox,.protocolreview,.offer-document,.offer-appointment,.portal-confirm{
