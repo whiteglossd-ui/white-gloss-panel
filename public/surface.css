@@ -1213,12 +1213,11 @@ h1,h2,h3,.heading h1,.card-title h2,.formsection h2,.detail-header h2,.modalhead
 .heading h1{font-size:clamp(30px,4vw,44px);line-height:1.08;letter-spacing:-.025em;margin:6px 0 8px}
 .card-title h2,.formsection h2{font-size:clamp(20px,2vw,24px);line-height:1.15}
 .detail-header h2{font-size:clamp(24px,3vw,32px)}
-.eyebrow,.navgroup,th,.stat .top,.sectiontitle,.agenda-kind,.cockpit-kpi>span:first-child,.operations-summary span{
+.eyebrow,.navgroup,.stat .top,.sectiontitle,.operations-summary span{
   font-family:var(--font-ui);font-size:11px;font-weight:500;letter-spacing:var(--label-track);text-transform:uppercase;color:var(--muted)
 }
-.stat .value,.cockpit-kpi strong,.operations-summary strong{font-family:var(--font-display);font-weight:400;letter-spacing:-.02em}
+.stat .value,.operations-summary strong{font-family:var(--font-display);font-weight:400;letter-spacing:-.02em}
 .stat .value{font-size:clamp(30px,3vw,40px)}
-html[data-area="operator"] .overview-shell .action-center h2{font-family:var(--font-display);font-size:clamp(30px,3.6vw,44px);font-weight:400;letter-spacing:-.025em}
 
 /* Schaltflächen: eckig, Haarlinie, Füllung wechselt weich (wie .btn der Website) */
 button,a.button{border-radius:var(--radius-s);border-color:var(--line-strong);background:transparent;color:var(--fg);font-weight:500;letter-spacing:.01em;transition:background-color .45s var(--ease),color .45s var(--ease),border-color .45s var(--ease),transform 100ms ease-out}
@@ -1272,11 +1271,11 @@ html[data-area="operator"] .sidebar{background:var(--bg);border-right:1px solid 
 .search input{border-radius:var(--radius-s)}
 html[data-area="operator"] .mobile-dock button[aria-current=page],html[data-area="operator"] .mobile-dock button.active,
 html[data-area="field"] .vo-dock a[aria-current=page],html[data-area="field"] .vo-dock a.active{background:transparent;color:var(--fg);box-shadow:inset 0 1px 0 var(--accent)}
-.mobile-dock button,.vo-dock a{border:0;border-radius:0;color:var(--muted);font-size:11px;letter-spacing:.08em;text-transform:uppercase;background:transparent}
+.mobile-dock button,.vo-dock a{border:0;border-radius:0;color:var(--muted);background:transparent}
 .mobile-dock button:hover{background:transparent;color:var(--fg)}
 
 /* Reiter und Filter */
-.tabs button{border:0;border-radius:0;font-size:12px;letter-spacing:.1em;text-transform:uppercase;background:none}
+.tabs button{border:0;border-radius:0;background:none}
 .tabs button:hover{background:none;color:var(--fg)}
 .tabs button.active{border-bottom:1px solid var(--accent);color:var(--fg)}
 .toolbar button{border-radius:var(--radius-s)}
