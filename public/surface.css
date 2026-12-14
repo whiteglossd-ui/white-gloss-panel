@@ -1199,3 +1199,110 @@ html .chat .chat-composer .unified-inputrow :is(.chat-attach,.chat-emoji-toggle,
 .protocol-form>details[open]>*+*{margin-top:10px}
 .protocol-form :is(input,textarea,select,progress){min-width:0;max-width:100%}
 .calendar-source-item strong{overflow-wrap:anywhere}
+
+/* ===== Dark Edition (Panel): Optik von white-gloss.de =====
+   Warmes Weiß auf Schwarz, Haarlinien statt Schatten, WG Display für Überschriften, Barlow in Großbuchstaben für Etiketten.
+   Nur Optik: Markup, Abläufe und Funktionen bleiben unverändert. Farben ausschließlich über Tokens. */
+:root{--label-track:.16em}
+body{font-weight:400;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+::selection{background:var(--accent);color:var(--on-accent)}
+:focus-visible{outline:1px solid var(--accent);outline-offset:3px}
+
+/* Typografie */
+h1,h2,h3,.heading h1,.card-title h2,.formsection h2,.detail-header h2,.modalhead h2,.monthtitle h2{font-family:var(--font-display);font-weight:400;letter-spacing:-.02em}
+.heading h1{font-size:clamp(30px,4vw,44px);line-height:1.08;letter-spacing:-.025em;margin:6px 0 8px}
+.card-title h2,.formsection h2{font-size:clamp(20px,2vw,24px);line-height:1.15}
+.detail-header h2{font-size:clamp(24px,3vw,32px)}
+.eyebrow,.navgroup,th,.stat .top,.sectiontitle,.agenda-kind,.cockpit-kpi>span:first-child,.operations-summary span{
+  font-family:var(--font-ui);font-size:11px;font-weight:500;letter-spacing:var(--label-track);text-transform:uppercase;color:var(--muted)
+}
+.stat .value,.cockpit-kpi strong,.operations-summary strong{font-family:var(--font-display);font-weight:400;letter-spacing:-.02em}
+.stat .value{font-size:clamp(30px,3vw,40px)}
+html[data-area="operator"] .overview-shell .action-center h2{font-family:var(--font-display);font-size:clamp(30px,3.6vw,44px);font-weight:400;letter-spacing:-.025em}
+
+/* Schaltflächen: eckig, Haarlinie, Füllung wechselt weich (wie .btn der Website) */
+button,a.button{border-radius:var(--radius-s);border-color:var(--line-strong);background:transparent;color:var(--fg);font-weight:500;letter-spacing:.01em;transition:background-color .45s var(--ease),color .45s var(--ease),border-color .45s var(--ease),transform 100ms ease-out}
+button:hover,a.button:hover{background:var(--elevated);border-color:var(--fg)}
+button.primary,a.button.primary,.chat-gate a.button.primary,.portal-page a.button.primary,.vo-intro a.button.primary{
+  background:var(--accent);color:var(--on-accent);border:1px solid var(--accent);border-radius:var(--radius-s);box-shadow:none
+}
+button.primary:hover,a.button.primary:hover{background:transparent;color:var(--fg);border-color:var(--fg)}
+button.primary:active,a.button.primary:active{background:var(--elevated)}
+button[data-secondary-action].primary{background:transparent;color:var(--fg);border-color:var(--line-strong)}
+button[data-secondary-action].primary:hover{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+button.danger,.danger{border-color:color-mix(in srgb,var(--danger) 55%,transparent)}
+button.danger:hover{background:var(--danger-bg);border-color:var(--danger)}
+.smallbtn{letter-spacing:.04em}
+button:disabled{opacity:.4}
+
+/* Felder */
+input:not([type=checkbox]):not([type=radio]),select,textarea{background:var(--input-obsidian);border-color:var(--line);border-radius:var(--radius-s);transition:border-color .3s var(--ease),background-color .3s var(--ease)}
+input:not([type=checkbox]):not([type=radio]):hover,select:hover,textarea:hover{border-color:var(--line-strong)}
+input:not([type=checkbox]):not([type=radio]):focus,select:focus,textarea:focus{border-color:var(--fg);box-shadow:none;outline:none}
+label{font-size:12px;font-weight:500;letter-spacing:.04em;color:var(--muted)}
+
+/* Flächen: flach, Haarlinie, keine Schatten */
+.card,.portal-card,.signaturebox,.protocolreview,.offer-document,.offer-appointment,.portal-confirm{
+  background-color:var(--surface);background-image:none;border-color:var(--line);border-radius:var(--radius-m);box-shadow:none;
+  transition:border-color .6s var(--ease)
+}
+a.card:hover,button.card:hover,.card[data-order]:hover,.cockpit-kpi:hover,.agenda-item:hover,.action-item:hover{border-color:var(--line-strong)}
+.card-title{border-bottom-color:var(--line)}
+.notice{border-radius:var(--radius-m);border-color:var(--line)}
+.badge{border-radius:var(--radius-s);font-size:10px;font-weight:500;letter-spacing:.12em;text-transform:uppercase;padding:5px 8px}
+tbody tr{transition:background-color .35s var(--ease)}
+tbody tr:hover{background:var(--elevated)}
+html[data-area="operator"] .action-center,html[data-area="operator"] .operations-panel{background:var(--surface)}
+html[data-area="operator"] .action-item,.overview-shell .action-item,.overview-shell .agenda-item{background-color:var(--surface);background-image:none;border-radius:var(--radius-m)}
+
+/* Seitenleiste: ruhig, aktiver Eintrag über feine Linie und volles Weiß */
+html[data-area="operator"] .sidebar{background:var(--bg);border-right:1px solid var(--line)}
+.sidebar .brandmark{width:40px;height:40px;border-radius:var(--radius-s);border-color:var(--line-strong);background:transparent;font-family:var(--font-display);color:var(--fg);box-shadow:none}
+.sidebar .brand strong{font-family:var(--font-display);font-weight:400;font-size:20px;letter-spacing:-.01em}
+.sidebar .navgroup{margin:22px 12px 6px;font-size:10px}
+.sidebar .nav button,.sidebar .nav .navlink,.sidebar .nav-primary-item{border-radius:var(--radius-s);border:0;color:var(--muted);font-weight:400;transition:color .4s var(--ease),background-color .4s var(--ease),padding .5s var(--ease)}
+.sidebar .nav button:hover,.sidebar .nav .navlink:hover{background:transparent;color:var(--fg);padding-left:16px}
+.sidebar .nav button.active,.sidebar .nav button[aria-current=page]{background:var(--elevated);color:var(--fg);box-shadow:inset 1px 0 var(--accent)}
+.sidebar .nav .navlink{border-top-color:var(--line)}
+
+/* Kopfleiste und Handy-Leiste */
+.workspace .topbar,html[data-area="operator"] .workspace .topbar{border-bottom:1px solid var(--line)}
+.crumb strong{font-family:var(--font-display);font-size:18px;font-weight:400}
+.top-create{border-radius:var(--radius-s)}
+.search input{border-radius:var(--radius-s)}
+html[data-area="operator"] .mobile-dock button[aria-current=page],html[data-area="operator"] .mobile-dock button.active,
+html[data-area="field"] .vo-dock a[aria-current=page],html[data-area="field"] .vo-dock a.active{background:transparent;color:var(--fg);box-shadow:inset 0 1px 0 var(--accent)}
+.mobile-dock button,.vo-dock a{border:0;border-radius:0;color:var(--muted);font-size:11px;letter-spacing:.08em;text-transform:uppercase;background:transparent}
+.mobile-dock button:hover{background:transparent;color:var(--fg)}
+
+/* Reiter und Filter */
+.tabs button{border:0;border-radius:0;font-size:12px;letter-spacing:.1em;text-transform:uppercase;background:none}
+.tabs button:hover{background:none;color:var(--fg)}
+.tabs button.active{border-bottom:1px solid var(--accent);color:var(--fg)}
+.toolbar button{border-radius:var(--radius-s)}
+.toolbar button.active{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+
+/* Dialoge, Meldungen, Fortschritt */
+dialog{border-radius:var(--radius-l);box-shadow:var(--shadow-2)}
+dialog[open]{animation:wg-pop .45s var(--ease)}
+dialog[open]::backdrop{animation:wg-fade .45s var(--ease)}
+@keyframes wg-pop{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes wg-fade{from{opacity:0}to{opacity:1}}
+#toast{border-radius:var(--radius-s);background:var(--accent);color:var(--on-accent);font-weight:500;box-shadow:var(--shadow-2)}
+#toast.visible{animation:wg-pop .45s var(--ease)}
+.progress span,.vo-steps span{border-radius:0;height:2px}
+
+/* Mira / KI: gleiche Haarlinien-Optik statt farbiger Verläufe */
+.ki-eyebrow{font-weight:500;letter-spacing:var(--label-track)}
+.ki-head{background-image:none}
+.ki-emblem{border-radius:var(--radius-s)}
+
+/* Mobil: größere, ruhigere Titel, volle Breite für Aktionen */
+@media (max-width:760px){
+  .heading{flex-direction:column;align-items:stretch;gap:14px}
+  .heading .actions>button,.heading .actions>a.button{flex:1 1 auto;justify-content:center}
+  .card-title{padding:16px}
+}
+
+/* Druck bleibt hell, ohne Haarlinien-Effekte */
+@media print{dialog[open],#toast.visible{animation:none}}
