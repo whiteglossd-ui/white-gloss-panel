@@ -1283,7 +1283,7 @@ html[data-area="field"] .vo-dock a[aria-current=page],html[data-area="field"] .v
 
 /* Dialoge, Meldungen, Fortschritt */
 dialog{border-radius:var(--radius-l);box-shadow:var(--shadow-2)}
-dialog[open]{animation:wg-pop .45s var(--ease)}
+dialog[open]{animation:wg-fade .35s var(--ease)}
 dialog[open]::backdrop{animation:wg-fade .45s var(--ease)}
 @keyframes wg-pop{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
 @keyframes wg-fade{from{opacity:0}to{opacity:1}}
