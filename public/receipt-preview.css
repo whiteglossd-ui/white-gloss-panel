@@ -40,7 +40,7 @@
 [data-calendar-file] iframe{display:block;width:100%;height:min(65dvh,46rem);border:0}
 
 .receipt-preview-title{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
-.receipt-preview-counter{flex:none;padding:2px 8px;border-radius:999px;background:var(--elevated);color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.receipt-preview-counter{flex:none;padding:2px 8px;border-radius:var(--radius-s);background:var(--elevated);color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
 .receipt-preview-head-actions{display:flex;align-items:center;gap:6px;flex:none}
 .receipt-preview-head-actions [hidden],.receipt-preview-actions [hidden]{display:none}
 .receipt-image-stage{display:grid;place-items:center;overflow:auto;min-height:0;flex:1;padding:12px;background:var(--bg)}

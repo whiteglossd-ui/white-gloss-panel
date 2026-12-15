@@ -29,3 +29,21 @@ test('the overview card keeps inner spacing and the phone header stays compact',
   assert.match(surface, /\.overview-shell \.action-center\{padding:20px 24px;border:1px solid var\(--line\)/);
   assert.ok(!surface.includes('[data-screen="overview"] .topbar'), 'the compact header is pinned by browser-tests/navigation.test.mjs');
 });
+
+test('the real logo replaces the WG text mark while the text stays for screen readers', async () => {
+  const {existsSync, readFileSync: read2} = await import('node:fs');
+  for (const file of ['wg-logo-wordmark.png', 'wg-logo-mark.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'])
+    assert.equal(read2(new URL('../public/' + file, import.meta.url)).subarray(1, 4).toString(), 'PNG', file);
+  assert.ok(existsSync(new URL('../public/wg-logo-mark.png', import.meta.url)));
+  assert.match(surface, /\.brandmark\{font-size:0[^}]*wg-logo-mark\.png/);
+  assert.match(surface, /\.sidebar \.brand \.brandmark\{[^}]*wg-logo-wordmark\.png/);
+  assert.ok(read('sw.js').includes("'/wg-logo-mark.png'"), 'offline shell of the field app caches the logo');
+});
+
+test('hard-coded corner radii of the sub pages follow the three design tokens', () => {
+  for (const file of ['kunde.css', 'bookkeeping.css', 'chat.css', 'communication.css', 'enterprise.css', 'business.css', 'style.css']) {
+    const css = read(file);
+    const loose = [...css.matchAll(/(?<![\w-])border-radius:\s*(\d+)px(?![^;}]*\s\d)/g)].map(m => Number(m[1])).filter(n => n > 0 && n < 900);
+    assert.deepEqual(loose, [], `${file} still uses fixed radii`);
+  }
+});
