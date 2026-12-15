@@ -156,6 +156,19 @@ Nach Verbindung und lesender Prüfung werden bestehende Google-Belegungen vor de
 
 Grundlage: [Google Ereignisse lesen](https://developers.google.com/workspace/calendar/api/v3/reference/events/list) und [Google Ereignisse anlegen](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert).
 
+## Google-Konten verbinden: häufige Fehler (Stand 15.12.2026)
+
+Beide Rückrufe müssen im selben OAuth-Webclient eingetragen sein (Google Cloud Console, Clients, Autorisierte Weiterleitungs-URIs, exakt, ohne Leerzeichen und Schrägstrich am Ende):
+
+- `https://panel.white-gloss.de/auth/mailbox/callback` (Postfach)
+- `https://panel.white-gloss.de/auth/calendar/callback` (Kalender)
+
+Das Panel zeigt die exakt gesendeten Adressen unter `/api/mailbox/oauth-redirect-uri`.
+
+- **Fehler 400 `redirect_uri_mismatch`:** mindestens einer der beiden Rückrufe fehlt im Client, der im Panel hinterlegt ist.
+- **Fehler 403 `org_internal`:** Der Zustimmungsbildschirm (Google Auth Platform, Zielgruppe) steht auf „Intern“. Dann dürfen nur Konten der eigenen Google-Workspace-Organisation anmelden. Für Gmail-Konten und Konten anderer Domains auf „Extern“ stellen. Im Testmodus müssen alle Konten als Testnutzer stehen; der Testmodus lässt Tokens nach sieben Tagen verfallen, darum auf „In Produktion“ veröffentlichen.
+- Die Kontoleiste in der E-Mail-Ansicht zeigt jedes verbundene Konto mit Anzahl Nachrichten (ohne Papierkorb und Spam) und ungelesenen.
+
 ## Qonto und WG-Nummern
 
 Qonto ist das einzige Rechnungssystem des Panels (Betreiberentscheidung 13.10.2026). Login und Secret Key bleiben verschlüsselt, die Organisation wird lesend geprüft. Abrechnung erst nach Arbeitsabschluss und Rückgabe mit ausdrücklicher Prüfung von Kunde, Anschrift, Steuer, Leistungen und Bruttofestpreis. Rechnungsnummer = WG-Nummer; Qonto lehnt doppelte Nummern ab.
