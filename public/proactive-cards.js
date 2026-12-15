@@ -80,7 +80,7 @@ export async function mountMiraOverview(root,{api,synthetic,mira}){
     const confirmed={label:'✓ Bestätigt · '+entry.label,createdAt:new Date(entry.time).toISOString(),accepted:true};
     if(row)Object.assign(row,confirmed);else rows.push(confirmed);
    }
-   summary.textContent='✨ Mira · '+(count?count+' zu bestätigen · '+rows.length+' erledigt':'Alles erledigt ('+rows.length+' im Hintergrund)');
+   summary.textContent='Mira · '+(count?count+' zu bestätigen · '+rows.length+' erledigt':'Alles erledigt ('+rows.length+' im Hintergrund)');
    body.replaceChildren();
    if(count)body.append(node('h3','Was ich bestätigen muss'));
    for(const a of pending)body.append(compactApproval(a,{decide}));
@@ -99,7 +99,7 @@ export async function mountMiraOverview(root,{api,synthetic,mira}){
    if(Number.isFinite(until))expiry=window.setTimeout(()=>refresh(),Math.max(500,until-Date.now()+100));
   }catch{
    if(token!==sequence)return;
-   summary.textContent='✨ Mira · Stand nicht verfügbar';
+   summary.textContent='Mira · Stand nicht verfügbar';
    const retry=node('button','Erneut laden');retry.type='button';retry.onclick=()=>refresh();
    body.replaceChildren(retry,status,log);
   }

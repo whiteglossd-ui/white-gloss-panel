@@ -241,6 +241,15 @@ document.addEventListener('click',event=>{
     if(!menu.contains(event.target)||event.target.closest('button,a'))menu.open=false;
   }
 });
+// Komfort: „/“ springt in die Suche (nicht beim Tippen, nicht mit Sondertasten); Verbindungswechsel wird gemeldet.
+document.addEventListener('keydown',event=>{
+  if(event.key!=='/'||event.ctrlKey||event.metaKey||event.altKey||event.defaultPrevented)return;
+  const target=event.target;if(target?.closest?.('input,textarea,select,[contenteditable="true"],dialog[open]'))return;
+  const search=$('#search');if(!search||search.offsetParent===null)return;
+  event.preventDefault();search.focus();search.select();
+});
+window.addEventListener('offline',()=>toast('Keine Verbindung. Eingaben bleiben im Formular, Speichern ist erst mit Verbindung möglich.',{error:true}));
+window.addEventListener('online',()=>toast('Wieder verbunden.'));
 document.addEventListener('keydown',event=>{
   const menu=event.target.closest?.('.context-actions[open],.panel-tools[open]');
   if(event.key==='Escape'&&menu){event.preventDefault();menu.open=false;menu.querySelector('summary').focus();}
@@ -344,7 +353,7 @@ function overview(){
   return `<div class="overview-shell cockpit-shell">
     <header class="cockpit-head"><div><p>${esc(cockpitDay())}</p><h1>${terms.overview}</h1></div>
       <button type="button" class="primary" data-click="create">${icon('plus')} ${synthetic?terms.sandboxRequest:terms.request}</button></header>
-    ${state.settings.standaloneAuth?'<details id="today-proposals" class="mira-overview"><summary><span aria-live="polite">✨ Mira · Wird geladen …</span> ▾</summary><div data-mira-overview></div></details>':''}
+    ${state.settings.standaloneAuth?'<details id="today-proposals" class="mira-overview"><summary><span aria-live="polite">Mira · Wird geladen …</span> ▾</summary><div data-mira-overview></div></details>':''}
     <div class="cockpit-kpis" aria-label="Kennzahlen">
       <a class="card cockpit-kpi" href="#action-center" data-click="cockpitToday"><span>${terms.open}</span><strong id="cockpit-open-count">${counts.today+counts.overdue}</strong></a>
       <a class="card cockpit-kpi" href="#active" data-view="active"><span>${terms.running}</span><strong>${runningWork(orders)}</strong></a>
