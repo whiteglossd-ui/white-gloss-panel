@@ -653,7 +653,7 @@ Step through animations frame by frame in Chrome DevTools (Animations panel). Th
 
 ### Test on real devices
 
-For touch interactions (drawers, swipe gestures), test on physical devices. Connect your phone via USB, visit your local dev server by IP address, and use Safari's remote devtools. The Xcode Simulator is an alternative but real hardware is better for gesture testing.
+For touch interactions (drawers, swipe gestures), test on physical devices. Connect your phone via USB, open the published deployment (White Gloss: no local server, see AGENTS.md; other projects: local dev server by IP), and use Safari's remote devtools. The Xcode Simulator is an alternative but real hardware is better for gesture testing.
 
 ## Review Checklist
 

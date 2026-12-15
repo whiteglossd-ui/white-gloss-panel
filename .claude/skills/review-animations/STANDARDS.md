@@ -179,7 +179,7 @@ Reduced motion means fewer and gentler animations, not zero — keep transitions
 
 - **Slow motion**: bump duration 2–5× or use DevTools animation inspector. Check colors crossfade cleanly, easing doesn't stop abruptly, `transform-origin` is right, coordinated properties stay in sync.
 - **Frame-by-frame**: Chrome DevTools Animations panel reveals timing drift between coordinated properties.
-- **Real devices** for gestures (drawers, swipe) — connect a phone, hit the dev server by IP, use Safari remote devtools.
+- **Real devices** for gestures (drawers, swipe) — connect a phone, open the published deployment (White Gloss: no local server, see AGENTS.md; other projects: dev server by IP), use Safari remote devtools.
 - **Fresh eyes next day** — imperfections invisible during development surface later.
 
 ## Cohesion

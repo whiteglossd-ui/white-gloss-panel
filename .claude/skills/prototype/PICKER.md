@@ -191,7 +191,8 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'r' || e.key === 'R') mount(current);
 });
 
-setActive((parseInt(new URLSearchParams(location.search).get('v'), 10) || 1) - 1);
+const saved = (parseInt(new URLSearchParams(location.search).get('v'), 10) || 1) - 1;
+setActive(saved >= 0 && saved < variants.length ? saved : 0); // invalid ?v= falls back to variant 1
 // Enable the slide only after first paint, so load doesn't animate.
 requestAnimationFrame(() => requestAnimationFrame(() => picker.setAttribute('data-ready', '')));
 ```
