@@ -552,3 +552,11 @@ button.cc-bubble-preview{display:grid;gap:6px;width:100%;text-align:start;backgr
 
 .order-communication-conversation .chat-composer .chat-inputrow{border:1px solid var(--line);border-radius:var(--radius-l);padding:3px;box-sizing:border-box}
 .order-communication-conversation .chat-inputrow:focus-within{border-color:var(--accent)}
+/* Kontoleiste: jedes Google-Konto mit Anzahl Nachrichten (und ungelesenen). */
+.cc-accounts{display:flex;flex-flow:row nowrap;gap:5px;padding:0 16px 10px;min-width:0;max-width:100%;overflow-x:auto;scrollbar-width:none}
+.cc-accounts::-webkit-scrollbar{display:none}
+.cc-account{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:44px;white-space:nowrap}
+.cc-account-name{max-width:180px;overflow:hidden;text-overflow:ellipsis}
+.cc-account-count{opacity:.7;font-variant-numeric:tabular-nums}
+.cc-account-unread{min-width:20px;padding:1px 6px;border-radius:999px;background:var(--accent);color:var(--on-accent);font-size:11px;text-align:center;font-variant-numeric:tabular-nums}
+@media (max-width:720px){.cc-accounts{padding-inline:14px}}

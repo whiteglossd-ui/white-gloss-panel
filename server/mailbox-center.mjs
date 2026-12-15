@@ -149,6 +149,14 @@ export async function folderCounts(env,synthetic,accountId=null){
   for(const item of grouped)counts[item.name]={total:Number(item.total),unread:Number(item.unread??0)};
   return counts;
 }
+// Nachrichten je Postfach (ohne Papierkorb und Spam) für die Kontoleiste.
+export async function accountCounts(env,synthetic){
+  const rows=(await env.DB.prepare(`SELECT m.account_id id,COUNT(*) total,
+    SUM(CASE WHEN m.direction='INBOUND' AND s.read_at IS NULL THEN 1 ELSE 0 END) unread
+    FROM mail_messages m LEFT JOIN mail_message_state s ON s.message_id=m.id
+    WHERE m.synthetic=? AND ${EFFECTIVE} NOT IN ('Trash','Spam') GROUP BY m.account_id`).bind(synthetic).all()).results;
+  return Object.fromEntries(rows.map(row=>[String(row.id),{total:Number(row.total),unread:Number(row.unread??0)}]));
+}
 // Eindeutige CRM-Hinweise für die sichtbare Seite: nur exakt gespeicherte Adressen.
 export async function crmHints(env,synthetic,addresses){
   const list=[...new Set(addresses.filter(Boolean))];const hints=new Map();if(!list.length)return hints;const payload=JSON.stringify(list);
