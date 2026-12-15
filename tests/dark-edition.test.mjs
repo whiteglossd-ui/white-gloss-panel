@@ -47,3 +47,11 @@ test('hard-coded corner radii of the sub pages follow the three design tokens', 
     assert.deepEqual(loose, [], `${file} still uses fixed radii`);
   }
 });
+
+test('E-Mail comes before Nachrichten in the menu and the dock, and the tab title counts mail too', () => {
+  const nav = app.slice(app.indexOf('function primaryNavigation'), app.indexOf('function setMenuLayer') > 0 ? undefined : undefined);
+  assert.ok(nav.indexOf('<strong>E-Mail</strong>') < nav.indexOf('<strong>Nachrichten</strong>'), 'menu order');
+  const dock = app.slice(app.indexOf('function mobileNavigation'), app.indexOf('let menuOpener'));
+  assert.ok(dock.indexOf("'E-Mail'") < dock.indexOf("'Nachrichten'"), 'dock order');
+  assert.match(app, /const tabTotal=unread\+mailUnread;document\.title=\(tabTotal\?/);
+});
