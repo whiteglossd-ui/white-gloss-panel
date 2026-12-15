@@ -98,7 +98,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
   if(!root)return;
   const ui=remembered(synthetic);
   if(startSmart&&!ui.smartStarted&&!root.dataset.openTasks&&(!root.dataset.openSection||root.dataset.openSection==='mail')){
-    ui.smartStarted=true;ui.section='mail';ui.smart='action';ui.folder='all';ui.category=null;ui.query='';ui.filter='all';ui.openId=null;
+    ui.smartStarted=true;ui.section='mail';ui.smart=null;ui.folder='all';ui.category=null;ui.query='';ui.filter='all';ui.openId=null;
   }
   if(openMessageId){ui.accountId=null;ui.category=null;ui.smart=null;ui.section='mail';ui.folder='all';ui.query='';ui.filter='all';ui.openId=openMessageId;}
   if(openAction){ui.accountId=null;ui.category=null;ui.smart='action';ui.section='mail';ui.folder='all';ui.query='';ui.filter='all';ui.openId=null;}

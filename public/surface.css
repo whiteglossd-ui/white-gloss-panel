@@ -1347,3 +1347,9 @@ html[data-area="operator"] .workspace .topbar :is(.mobile-task,.panel-tools>summ
 .sidebar .brand .brandmark{flex:none;width:100%;max-width:190px;height:48px;background:#000 url("/wg-logo-wordmark.png") center/contain no-repeat;border:0;border-radius:var(--radius-s)} /* keep: das Logo ist ein schwarzes Bild und braucht in beiden Modi dunklen Grund */
 .sidebar .brand>div{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .vo-quicklinks .button{text-wrap:balance;text-align:center;justify-content:center}
+
+/* Postfach: Smart-Tabs passen auf Desktop komplett in die Listenspalte (vorher war „Alle E-Mails“ abgeschnitten). */
+@media (min-width:761px){
+  html[data-area="operator"] .cc .cc-smart .cc-chip{padding-inline:9px!important}
+  html[data-area="operator"] .cc .cc-smart-register{gap:3px}
+}

@@ -55,3 +55,12 @@ test('E-Mail comes before Nachrichten in the menu and the dock, and the tab titl
   assert.ok(dock.indexOf("'E-Mail'") < dock.indexOf("'Nachrichten'"), 'dock order');
   assert.match(app, /const tabTotal=unread\+mailUnread;document\.title=\(tabTotal\?/);
 });
+
+test('Postfach öffnet zuerst alle E-Mails (nicht den Tab Aktion nötig)',()=>{
+  const mailbox=read('mailbox.js');
+  assert.match(mailbox,/ui\.smartStarted=true;ui\.section='mail';ui\.smart=null;ui\.folder='all'/);
+});
+
+test('Postfach-Tabs sitzen auf Desktop kompakt, damit „Alle E-Mails“ nicht abgeschnitten wird', () => {
+  assert.match(surface, /@media \(min-width:761px\)\{\s*html\[data-area="operator"\] \.cc \.cc-smart \.cc-chip\{padding-inline:9px!important\}/);
+});
