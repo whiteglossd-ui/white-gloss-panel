@@ -43,7 +43,12 @@ export function attachSheet(dialog, {onClose, reduceMotion = false, handle = '.m
   const request = raf ?? (cb => window.requestAnimationFrame(cb)), cancel = caf ?? (id => window.cancelAnimationFrame(id));
   let pos = 0, drag = null, animation = null;
   const height = () => dialog.getBoundingClientRect().height || 1;
-  const apply = () => { dialog.style.transform = pos === 0 ? '' : `translateY(${pos}px)`; };
+  // Der Hintergrund blendet mit dem Wegwischen aus (--sheet-fade, Rückfall 1 in surface.css).
+  const apply = () => {
+    dialog.style.transform = pos === 0 ? '' : `translateY(${pos}px)`;
+    if (pos <= 0) dialog.style.removeProperty('--sheet-fade');
+    else dialog.style.setProperty('--sheet-fade', String(Math.max(0, 1 - pos / height()).toFixed(3)));
+  };
   const stop = () => { if (animation !== null) { cancel(animation.id); animation = null; } };
   const reset = () => { stop(); drag = null; pos = 0; apply(); };
 

@@ -45,7 +45,7 @@
 .portal-todo{border-color:var(--line);background:var(--bg)}
 .portal-todo ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .portal-action{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:12px 16px;border-radius:var(--radius-m);background:var(--lacquer);color:var(--on-accent);border:0;text-decoration:none;font-size:15px;font-weight:600;text-align:left}
-.portal-action:hover{background:var(--accent)}
+@media (hover:hover){.portal-action:hover{background:var(--accent)}}
 .portal-note{font-size:13px;color:var(--muted);background:var(--pearl);border-radius:var(--radius-m);padding:10px 12px}
 /* Termin */
 .portal-when{display:flex;gap:12px;align-items:flex-start;font-size:15px}
@@ -82,7 +82,7 @@
 /* Dokumente */
 .portal-docs{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .portal-docs a{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px;border:1px solid var(--line);border-radius:var(--radius-m);color:var(--lacquer);text-decoration:none;min-height:56px}
-.portal-docs a:hover{background:var(--pearl)}
+@media (hover:hover){.portal-docs a:hover{background:var(--pearl)}}
 .portal-docs strong{display:block;font-size:14px;font-weight:600}
 .portal-docs small{display:block;font-size:12px;color:var(--steel)}
 /* Rechnung, Bewertung */
@@ -170,14 +170,14 @@
 .portal-action>span,.portal-secondary-action>span{flex:1}
 .portal-action[aria-disabled="true"],.portal-secondary-action[aria-disabled="true"]{opacity:.55}
 .portal-action{border:1px solid var(--wg-accent);background:var(--wg-accent);color:var(--wg-bg)}
-.portal-action:hover{border-color:var(--accent);background:var(--accent);color:var(--on-accent);filter:brightness(1.08)}
+@media (hover:hover){.portal-action:hover{border-color:var(--accent);background:var(--accent);color:var(--on-accent);filter:brightness(1.08)}}
 .portal-secondary-action{border:1px solid var(--wg-rule-strong);background:var(--wg-paper);color:var(--wg-ink)}
-.portal-secondary-action:hover{background:var(--bg);border-color:var(--line)}
+@media (hover:hover){.portal-secondary-action:hover{background:var(--bg);border-color:var(--line)}}
 .portal-next .portal-note{margin:0;background:transparent;padding:2px 0 6px;color:var(--wg-copy);line-height:1.6}
 .portal-next-clear{background:var(--wg-paper);border-color:var(--wg-rule)}
 .portal-next-clear>p:not(.eyebrow){margin:0 0 4px;color:var(--wg-copy);font-size:13px;line-height:1.65}
 .portal-text-action{display:inline-flex;align-items:center;gap:8px;min-height:42px;margin:10px 0 -7px;padding:8px 0;border:0;background:transparent;color:var(--wg-copy);font-size:12px;font-weight:600;text-align:left}
-.portal-text-action:hover{background:transparent;color:var(--fg);text-decoration:underline;text-underline-offset:4px}
+@media (hover:hover){.portal-text-action:hover{background:transparent;color:var(--fg);text-decoration:underline;text-underline-offset:4px}}
 .portal-section,.portal-inquiry,.portal-chatcard,.portal-card[id^="dokumente-"],.portal-card[id^="uebergabe-"]{scroll-margin-top:var(--portal-scroll-offset,122px)}
 .portal-card-heading{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:12px}
 .portal-card-heading h2{margin:0}
@@ -230,7 +230,7 @@
 #vehicle-gallery{scroll-margin-top:var(--portal-scroll-offset,210px)}
 .portal-withdrawal{display:flex;justify-content:center;padding:20px 16px 32px;background:var(--bg)}
 .portal-withdrawal a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 18px;border:1px solid var(--accent);border-radius:var(--radius-s);color:var(--fg);font-weight:700;text-decoration:underline;text-underline-offset:3px}
-.portal-withdrawal a:hover{background:var(--elevated)}
+@media (hover:hover){.portal-withdrawal a:hover{background:var(--elevated)}}
 .portal-withdrawal a:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
 
 /* Bereiche als Tabs, wie die Auftragsbereiche im Admin-Panel: Titel plus kurzer Stand, 2×2 auf dem Handy. */
@@ -240,7 +240,7 @@
 .portal-tabs button>*{min-width:0;max-width:100%;overflow-wrap:anywhere;-webkit-hyphens:auto;hyphens:auto}
 .portal-tabs button strong{font-size:14px;font-weight:600;line-height:1.3;color:var(--fg)}
 .portal-tabs button small{font-size:12px;line-height:1.35;color:var(--muted)}
-.portal-tabs button:hover{background:var(--elevated)}
+@media (hover:hover){.portal-tabs button:hover{background:var(--elevated)}}
 .portal-tabs button[aria-selected="true"]{background:var(--elevated);border-bottom-color:var(--gold)}
 .portal-tabs button[data-pending] small{color:var(--warn);font-weight:600}
 .portal-tabs button[data-pending] strong::after{content:" •";color:var(--warn)}

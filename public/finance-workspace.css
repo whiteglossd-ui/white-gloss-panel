@@ -43,7 +43,7 @@
 .fz-date{font:500 .9rem/1.25 var(--font-ui);padding:9px 14px;color:var(--muted);background:var(--elevated);margin:0}
 .finance-workspace .fz-row{display:flex;text-align:start;inline-size:100%;align-items:center;gap:12px;min-inline-size:0;min-block-size:56px;padding:10px 14px;border:0;border-radius:0;background:transparent;box-shadow:none;justify-content:space-between}
 .finance-workspace .fz-row:not(:last-child),.fz-receipt+.fz-receipt{border-block-end:1px solid var(--line)}
-.finance-workspace .fz-row:hover,.finance-workspace .fz-row[aria-expanded="true"]{background:var(--elevated)}
+.finance-workspace .fz-row[aria-expanded="true"]{background:var(--elevated)}@media (hover:hover){.finance-workspace .fz-row:hover{background:var(--elevated)}}
 .fz-row-main,.fz-row-end{min-inline-size:0;display:grid;gap:3px;overflow-wrap:anywhere}.fz-row-main{flex:1}.fz-row-end{text-align:end;justify-items:end}
 .fz-chip{font-size:.8rem;font-weight:600;border-radius:var(--radius-l);padding:3px 7px;background:var(--elevated);color:var(--muted);line-height:1.2}
 .fz-chip[data-tone="good"]{background:var(--good-bg);color:var(--good)}
@@ -88,7 +88,7 @@
 .fz-kpis [data-tone="danger"]{color:var(--danger)}
 .fz-trend{block-size:auto;align-items:stretch}
 .finance-workspace .fz-trend-month{background:transparent;box-shadow:none;border:0;border-radius:var(--radius-s);display:grid;align-content:center;gap:3px;flex:1;min-inline-size:0;min-block-size:44px;padding:2px;color:var(--muted);font-size:.77rem}
-.finance-workspace .fz-trend-month:hover,.finance-workspace .fz-trend-month:focus-visible{background:var(--elevated)}
+.finance-workspace .fz-trend-month:focus-visible{background:var(--elevated)}@media (hover:hover){.finance-workspace .fz-trend-month:hover{background:var(--elevated)}}
 .fz-trend-value{display:block;min-block-size:1.2em;color:var(--muted);font-size:.88rem;font-variant-numeric:tabular-nums}
 .fz-row-actions>.primary{flex:0 0 100%;inline-size:100%;margin-inline:0;text-align:center}
 .finance-workspace .fz-cleanup{border-color:var(--line);border-radius:var(--radius-l)}

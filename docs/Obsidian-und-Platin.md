@@ -64,3 +64,14 @@ Kundenchat, Steuerberaterzugang und die Anmeldeseiten. Spec:
 - **Schaltflächen:** Standard als Haarlinie, Hauptaktion gefüllt in warmem Weiß; beim Überfahren wechselt die Füllung weich (`--ease`). Pro Fläche bleibt nur eine Hauptaktion gefüllt (`data-secondary-action`).
 - **Navigation:** aktiver Eintrag über feine Linie, Handy-Leiste mit Linie oben statt Kasten, Reiter mit Unterstrich.
 - **Funktionen:** unverändert. Geändert sind nur Tokens (`tokens.css`), der Block „Dark Edition“ am Ende von `surface.css` und `ki-assistent.css` (Emblem).
+
+## Stand 15.12.2026: Apple-Design Etappe 1 (Bewegung und Gesten)
+
+- **Umfang:** nur Verhalten, die Optik der Dark Edition bleibt. Etappen: 1 Bewegung, danach Handy-Shell, Vor-Ort-App, Kundenportal.
+- `touch-action: manipulation` und kein graues Tipp-Aufblitzen auf allen bedienbaren Elementen (Ende von `surface.css`).
+- Bewegungsreduktion: Dialoge, Hintergrund und Meldungen blenden in 150 ms nur über Deckkraft ein, ohne Verschiebung.
+- **Hover nur mit Maus:** alle reinen `:hover`-Regeln stehen in `@media (hover:hover)`, damit auf dem Handy nichts hängen bleibt. Ausnahme: die Sternebewertung (`[data-rating]`, `surface.css` und `kunde.css`).
+- **Sheet-Geste:** der dunkle Hintergrund blendet beim Wegwischen mit aus (`--sheet-fade`; wo `::backdrop` die Variable nicht erbt, bleibt er voll sichtbar).
+- Service-Worker-Cache `wg-vor-ort-v15`.
+- Gilt über `surface.css` und `motion.js` auch in Vor-Ort-App und Kundenportal.
+- Offen: das Handy-Menü (untere Leiste „Mehr“) lässt sich noch nicht wegwischen.
