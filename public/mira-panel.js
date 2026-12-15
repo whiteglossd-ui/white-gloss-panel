@@ -9,10 +9,11 @@ import {parseQuickEntry,validateQuickEntry} from './quick-entry-model.js';
 import {localKiAction} from './ki-assistent-actions.js';
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const MIC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+const SPEAKER='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>';
 const SPARK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>';
 const mountedPanels=new WeakSet();
-export const miraHeaderButtons='<button type="button" class="ki-header-button" data-ki-mobile aria-label="Mira-Chat öffnen" aria-haspopup="dialog">'+SPARK+'<span>Mira</span></button>'+
-  '<button type="button" class="ki-header-button" data-ki-live-button aria-label="Mira-Live-Gespräch starten" aria-haspopup="dialog">'+MIC+'</button>';
+export const miraHeaderButtons='<button type="button" class="ki-header-button" data-ki-mobile aria-label="Mira-Chat öffnen" title="Mira-Chat" aria-haspopup="dialog">'+SPARK+'<span>Mira</span></button>'+
+  '<button type="button" class="ki-header-button" data-ki-live-button aria-label="Mira-Live-Gespräch starten" title="Mira-Live-Gespräch" aria-haspopup="dialog">'+MIC+'</button>';
 const CHANNEL_LABELS={whatsapp:'WhatsApp',email:'E-Mail',portal:'Portal-Chat'};
 const MAX_RECORDING_MS=60000;
 const SPEAK_KEY='wg-mira-provider-speech-consent-v1';
@@ -209,8 +210,8 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     dialog=doc.createElement('dialog');dialog.className='ki-dialog';dialog.setAttribute('aria-labelledby','ki-title');
     const activeOrder=getHandoffOrder();
     dialog.innerHTML=`<header class="ki-head">
-  <div class="ki-identity" title="${esc(miraContextLabel(pageContext()))}">✨ <h2 id="ki-title" tabindex="-1">Mira</h2> · ${scope?'Testbereich':'Bereit'}</div>
-  <label class="ki-speak"><input type="checkbox" data-ki-speak data-mira-speak-panel ${readSpeak()?'checked':''}><span aria-hidden="true">🔊</span><span class="sr-only">Antworten vorlesen</span></label>
+  <div class="ki-identity" title="${esc(miraContextLabel(pageContext()))}"><span class="ki-identity-icon" aria-hidden="true">${SPARK}</span><h2 id="ki-title" tabindex="-1">Mira</h2> · ${scope?'Testbereich':'Bereit'}</div>
+  <label class="ki-speak"><input type="checkbox" data-ki-speak data-mira-speak-panel ${readSpeak()?'checked':''}><span class="ki-speak-icon" aria-hidden="true">${SPEAKER}</span><span class="sr-only">Antworten vorlesen</span></label>
   <button type="button" class="ki-close" data-ki-close aria-label="Schließen">×</button>
 </header>
 <div class="ki-body">
@@ -229,7 +230,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
   <label class="sr-only" for="ki-input">Was soll Mira für dich tun?</label>
   <div class="ki-composer">
     <textarea id="ki-input" rows="1" class="ki-input" data-ki-input maxlength="2000" placeholder="Nachricht an Mira" enterkeyhint="send"></textarea>
-    <button type="button" class="smallbtn ki-mic" data-ki-mic aria-pressed="false">🎙<span class="sr-only">Diktieren</span></button>
+    <button type="button" class="smallbtn ki-mic" data-ki-mic aria-pressed="false"><span class="ki-mic-icon" aria-hidden="true">${MIC}</span><span class="sr-only">Diktieren</span></button>
     <button type="submit" class="primary ki-submit" data-ki-run aria-label="An Mira">Senden</button>
   </div>
 </form>`;

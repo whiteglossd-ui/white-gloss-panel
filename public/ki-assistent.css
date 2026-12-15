@@ -120,3 +120,5 @@
 .ki-dialog .ki-composer button{flex:none;margin:0;min-height:42px;padding:6px 10px}
 .ki-dialog .ki-mic{font-size:19px}
 .ki-dialog :is(input,textarea,select,button){max-width:100%;min-width:0;box-sizing:border-box}
+.ki-identity-icon,.ki-speak-icon,.ki-mic-icon{display:inline-grid;place-items:center;flex:none}
+.ki-identity-icon svg,.ki-speak-icon svg,.ki-mic-icon svg{width:18px;height:18px}
