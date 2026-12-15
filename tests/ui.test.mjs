@@ -725,11 +725,11 @@ test('panel: accordion navigation preserves manual choices and opens the active 
 test('panel: navigation groups daily work, customers, finance subpages and administration without dead routes',async t=>{
   const env=environment();env.STANDALONE_AUTH='true';const ui=await boot(t,{page:'index.html',script:'app.js',env});
   const ids=[...ui.w.document.querySelectorAll('.sidebar [data-view]')].map(button=>button.dataset.view);
-  assert.deepEqual(ids.slice(0,10),['overview','inbox','mailbox','calendar','orders','customers','prices','dilution','finance','documents']);
+  assert.deepEqual(ids.slice(0,10),['overview','mailbox','inbox','calendar','orders','customers','prices','dilution','finance','documents']);
   assert.deepEqual([...ui.w.document.querySelectorAll('.sidebar [data-navigation-section]')].map(element=>element.dataset.navigationSection),['ZENTRALE','WERKSTATT','FINANZEN','BETRIEB']);
   assert.ok(!ids.includes('care')&&!ids.includes('protocols')&&!ids.some(id=>id.startsWith('finance-')));
   assert.equal(ids.at(-1),'settings');assert.equal(ui.$('.sidebar [data-view="inbox"] strong').textContent,'Nachrichten');assert.ok(ui.$('.sidebar .nav-primary [data-view="mailbox"]'));
-  const mobileIds=[...ui.w.document.querySelectorAll('.mobile-dock [data-view]')].map(button=>button.dataset.view);assert.deepEqual(mobileIds,['overview','inbox','mailbox','orders']);assert.match(ui.$('.mobile-dock [data-view="inbox"]').textContent,/Nachrichten/);assert.equal(ui.w.document.querySelectorAll('.mobile-dock > button').length,5);
+  const mobileIds=[...ui.w.document.querySelectorAll('.mobile-dock [data-view]')].map(button=>button.dataset.view);assert.deepEqual(mobileIds,['overview','mailbox','inbox','orders']);assert.match(ui.$('.mobile-dock [data-view="inbox"]').textContent,/Nachrichten/);assert.equal(ui.w.document.querySelectorAll('.mobile-dock > button').length,5);
   const agenda=ui.$('.overview-shell .action-center'),stats=ui.$('.overview-payment');
   assert.ok(stats.compareDocumentPosition(agenda)&ui.w.Node.DOCUMENT_POSITION_FOLLOWING,'Kennzahlen stehen vor der gemeinsamen Heute-Zentrale');
   for(const [view,title] of [['finance','Finanzen'],['finance-income','Finanzen'],['finance-expenses','Finanzen'],['finance-invoices','Finanzen'],['finance-receipts','Finanzen'],['finance-cash','Barkasse'],['finance-private','Private Vorgänge'],['finance-bank','Finanzen'],['finance-ai','Finanzen'],['finance-review','Finanzen'],['finance-advisor','Finanzen']]){
