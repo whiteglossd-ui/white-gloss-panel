@@ -1383,7 +1383,7 @@ html[data-area="operator"] .workspace .topbar :is(.mobile-task,.panel-tools>summ
 }
 /* Sehr schmale Handys (≤360 px): Suche als Lupe, öffnet beim Antippen über die ganze Kopfzeile */
 @media (max-width:360px){
-  html[data-area="operator"] .workspace .topbar .search:not(:has(.search-return)){position:relative;flex:0 0 44px;max-width:44px}
+  html[data-area="operator"] .workspace .topbar .search:not(:has(.search-return)){position:relative;flex:0 1 44px;min-width:0;max-width:44px}
   html[data-area="operator"] .workspace .topbar .search:not(:has(.search-return))::before{content:"";position:absolute;inset:0;margin:auto;width:20px;height:20px;background:var(--fg);pointer-events:none;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") center/contain no-repeat}
   html[data-area="operator"] .workspace .topbar .search:not(:has(.search-return)):not(:focus-within) input{padding:0;color:transparent;cursor:pointer}
   html[data-area="operator"] .workspace .topbar .search:not(:has(.search-return)):not(:focus-within) input::placeholder{color:transparent}
