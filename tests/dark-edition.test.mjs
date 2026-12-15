@@ -17,7 +17,7 @@ test('losing and regaining the connection is reported without blocking input', (
 });
 
 test('Mira summary no longer depends on an emoji', () => {
-  for (const file of ['app.js', 'proactive-cards.js']) assert.ok(!read(file).includes('✨'), file);
+  for (const file of ['app.js', 'proactive-cards.js', 'mira-panel.js']) for (const emoji of ['✨', '🔊', '🎙']) assert.ok(!read(file).includes(emoji), file + emoji);
   assert.match(surface, /\.mira-overview summary>span::before/);
 });
 

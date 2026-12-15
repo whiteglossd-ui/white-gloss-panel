@@ -1390,3 +1390,8 @@ html[data-area="operator"] .workspace .topbar :is(.mobile-task,.panel-tools>summ
   html[data-area="operator"] .workspace .topbar .search:not(:has(.search-return)):focus-within{position:absolute;inset:8px 8px auto 8px;max-width:none;z-index:5}
   html[data-area="operator"] .workspace .topbar .search:not(:has(.search-return)):focus-within::before{display:none}
 }
+
+/* Cloud: gleiche Eckigkeit wie überall, Werkzeugleiste mit Luft */
+.cloud-v3-controls{margin-bottom:14px}
+.cloud-v3-ai-bar :is(.cloud-icon-btn,.cloud-upload-round){border-radius:var(--radius-s)}
+.cloud-capture label{border:1px solid var(--line-strong);border-radius:var(--radius-s);background:transparent;padding:.5rem .9rem;font-size:13px}
