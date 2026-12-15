@@ -1393,3 +1393,12 @@ html[data-area="operator"] .workspace .topbar :is(.mobile-task,.panel-tools>summ
 .cloud-v3-controls{margin-bottom:14px}
 .cloud-v3-ai-bar :is(.cloud-icon-btn,.cloud-upload-round){border-radius:var(--radius-s)}
 .cloud-capture label{border:1px solid var(--line-strong);border-radius:var(--radius-s);background:transparent;padding:.5rem .9rem;font-size:13px}
+
+/* ===== Apple-Design, Etappe 1: Bewegung und Gesten ===== */
+/* Kein 300-ms-Doppeltipp-Warten und kein graues Tipp-Aufblitzen: Rückmeldung kommt nur aus :active. */
+a,button,summary,label,select,input,textarea,[role="button"],[data-view]{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+/* Bewegungsreduktion: weiche Überblendung statt Wegfall. Keine Verschiebung, nur Deckkraft. */
+@media (prefers-reduced-motion: reduce){
+  dialog[open],dialog[open]::backdrop{animation-name:wg-fade;animation-duration:150ms!important;animation-timing-function:linear}
+  #toast.visible{animation-name:wg-fade;animation-duration:150ms!important;animation-timing-function:linear}
+}

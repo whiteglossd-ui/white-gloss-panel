@@ -64,3 +64,11 @@ Kundenchat, Steuerberaterzugang und die Anmeldeseiten. Spec:
 - **Schaltflächen:** Standard als Haarlinie, Hauptaktion gefüllt in warmem Weiß; beim Überfahren wechselt die Füllung weich (`--ease`). Pro Fläche bleibt nur eine Hauptaktion gefüllt (`data-secondary-action`).
 - **Navigation:** aktiver Eintrag über feine Linie, Handy-Leiste mit Linie oben statt Kasten, Reiter mit Unterstrich.
 - **Funktionen:** unverändert. Geändert sind nur Tokens (`tokens.css`), der Block „Dark Edition“ am Ende von `surface.css` und `ki-assistent.css` (Emblem).
+
+## Stand 15.12.2026: Apple-Design Etappe 1 (Bewegung und Gesten)
+
+- **Umfang:** nur Verhalten, die Optik der Dark Edition bleibt. Etappen: 1 Bewegung, danach Handy-Shell, Vor-Ort-App, Kundenportal.
+- `touch-action: manipulation` und kein graues Tipp-Aufblitzen auf allen bedienbaren Elementen (Ende von `surface.css`).
+- Bewegungsreduktion: Dialoge, Hintergrund und Meldungen blenden in 150 ms nur über Deckkraft ein, ohne Verschiebung.
+- Service-Worker-Cache `wg-vor-ort-v14`.
+- Offen: `:hover`-Regeln greifen auf Touch-Geräten noch hängend (kein `@media (hover:hover)`); Scrim folgt der Sheet-Geste noch nicht.
