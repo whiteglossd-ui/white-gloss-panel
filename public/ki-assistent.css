@@ -107,7 +107,7 @@
 .ki-dialog .ki-body>*{flex:none;min-width:0;overflow-wrap:anywhere}
 .ki-history:empty{display:none}
 .ki-history p{font-size:.9rem;margin:4px 0}
-.ki-history .ki-turn{background:var(--elevated);border-radius:12px;padding:8px;margin-left:12%}
+.ki-history .ki-turn{background:var(--elevated);border-radius:var(--radius-m);padding:8px;margin-left:12%}
 .ki-tools{display:flex;gap:4px 8px;align-items:center;flex-wrap:wrap}
 .ki-tools :is(details,button){min-width:0;margin:0;font-size:13px}
 .ki-tools details[open]{flex-basis:100%}
