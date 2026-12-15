@@ -1372,8 +1372,6 @@ html[data-area="operator"] .workspace .topbar :is(.mobile-task,.panel-tools>summ
 .gmail-uri{margin-bottom:14px}
 .gmail-uri+label,.formsection label[for="gmail-redirect-uri"]{display:block;margin-top:14px;margin-bottom:6px}
 /* Postfach: Statuszeile und Anhang-Buttons */
-.cc-rail-status{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 0}
-.cc-rail-status>[data-connection-slot]:empty{display:none}
 .cc-attach-row .cc-attach-add{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:6px 12px;border:1px solid var(--line-strong);border-radius:var(--radius-s);cursor:pointer}
 .cc-compose-tools{padding-top:12px}
 .cc-editor+.cc-compose-tools,.cc-compose-tools{margin-top:8px}
