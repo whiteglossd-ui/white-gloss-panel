@@ -1353,3 +1353,40 @@ html[data-area="operator"] .workspace .topbar :is(.mobile-task,.panel-tools>summ
   html[data-area="operator"] .cc .cc-smart .cc-chip{padding-inline:9px!important}
   html[data-area="operator"] .cc .cc-smart-register{gap:3px}
 }
+
+/* Feinschliff 2: Abstände, Buttons, Postfach-Leiste, schmale Handys */
+/* Auftragsdetail: Arbeitsschritt übersichtlich, Dokumente mit Abstand */
+.workflow-quick-head{display:grid;gap:8px;align-items:start}
+.workflow-quick-head label{display:grid;gap:6px;max-width:360px}
+.workflow-quick-head select{width:100%}
+.workflow-quick-actions>button{min-width:120px}
+.order-evidence{margin-block-start:1.25rem}
+.order-communication{row-gap:2px}
+.order-communication :is(.order-communication-heading,.order-communication-summary,.order-communication-notification){margin:0}
+.order-communication .order-communication-notification{font-size:13px}
+/* Finanzen: Kopf-Aktionen als echte Buttons */
+.finance-workspace .fz-header-actions .fz-subtle{border-color:var(--line-strong);background:transparent}
+.finance-workspace .fz-header-actions [data-finance-scan]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+/* Einstellungen: gleichmäßiger Abstandsrhythmus */
+.formsection>h2+.actions{margin-top:12px}
+.gmail-uri{margin-bottom:14px}
+.gmail-uri+label,.formsection label[for="gmail-redirect-uri"]{display:block;margin-top:14px;margin-bottom:6px}
+/* Postfach: Statuszeile und Anhang-Buttons */
+.cc-rail-status{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 0}
+.cc-rail-status>[data-connection-slot]:empty{display:none}
+.cc-attach-row .cc-attach-add{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:6px 12px;border:1px solid var(--line-strong);border-radius:var(--radius-s);cursor:pointer}
+.cc-compose-tools{padding-top:12px}
+.cc-editor+.cc-compose-tools,.cc-compose-tools{margin-top:8px}
+/* Handy: Heute-Karte ohne doppelten Rand */
+@media (max-width:760px){
+  html[data-area="operator"] .overview-shell .action-center .agenda-empty{border:0;background:transparent}
+}
+/* Sehr schmale Handys (≤360 px): Suche als Lupe, öffnet beim Antippen über die ganze Kopfzeile */
+@media (max-width:360px){
+  html[data-area="operator"] .workspace .topbar .search:not(:has(.search-return)){position:relative;flex:0 0 44px;max-width:44px}
+  html[data-area="operator"] .workspace .topbar .search:not(:has(.search-return))::before{content:"";position:absolute;inset:0;margin:auto;width:20px;height:20px;background:var(--fg);pointer-events:none;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") center/contain no-repeat}
+  html[data-area="operator"] .workspace .topbar .search:not(:has(.search-return)):not(:focus-within) input{padding:0;color:transparent;cursor:pointer}
+  html[data-area="operator"] .workspace .topbar .search:not(:has(.search-return)):not(:focus-within) input::placeholder{color:transparent}
+  html[data-area="operator"] .workspace .topbar .search:not(:has(.search-return)):focus-within{position:absolute;inset:8px 8px auto 8px;max-width:none;z-index:5}
+  html[data-area="operator"] .workspace .topbar .search:not(:has(.search-return)):focus-within::before{display:none}
+}

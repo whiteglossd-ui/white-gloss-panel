@@ -11,8 +11,8 @@ const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&
 const MIC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
 const SPARK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>';
 const mountedPanels=new WeakSet();
-export const miraHeaderButtons='<button type="button" class="ki-header-button" data-ki-mobile aria-label="Mira-Chat öffnen" aria-haspopup="dialog">'+SPARK+'<span>Mira</span></button>'+
-  '<button type="button" class="ki-header-button" data-ki-live-button aria-label="Mira-Live-Gespräch starten" aria-haspopup="dialog">'+MIC+'</button>';
+export const miraHeaderButtons='<button type="button" class="ki-header-button" data-ki-mobile aria-label="Mira-Chat öffnen" title="Mira-Chat" aria-haspopup="dialog">'+SPARK+'<span>Mira</span></button>'+
+  '<button type="button" class="ki-header-button" data-ki-live-button aria-label="Mira-Live-Gespräch starten" title="Mira-Live-Gespräch" aria-haspopup="dialog">'+MIC+'</button>';
 const CHANNEL_LABELS={whatsapp:'WhatsApp',email:'E-Mail',portal:'Portal-Chat'};
 const MAX_RECORDING_MS=60000;
 const SPEAK_KEY='wg-mira-provider-speech-consent-v1';

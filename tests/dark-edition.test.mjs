@@ -64,3 +64,17 @@ test('Postfach öffnet zuerst alle E-Mails (nicht den Tab Aktion nötig)',()=>{
 test('Postfach-Tabs sitzen auf Desktop kompakt, damit „Alle E-Mails“ nicht abgeschnitten wird', () => {
   assert.match(surface, /@media \(min-width:761px\)\{\s*html\[data-area="operator"\] \.cc \.cc-smart \.cc-chip\{padding-inline:9px!important\}/);
 });
+
+test('Feinschliff 2: E-Mails stehen in der Glocke vorn, Posteingang ist sofort sichtbar, Kopf-Symbole haben Tooltips', () => {
+  const notices = read('task-alarms.js'), mailbox = read('mailbox.js');
+  assert.ok(notices.indexOf("link('E-Mails','#mailbox',mail)") < notices.indexOf("link('Nachrichten','#inbox',messages)"));
+  assert.match(mailbox, /data-cc-group="email" open><summary>Ordner<\/summary>.*mailNav\(\['INBOX','Unread','Sent','Drafts'\]\)/);
+  assert.match(mailbox, /mailNav\(\['Flagged','Archive','Spam','Trash'\]\)/);
+  for (const text of ['title="Aufgaben"', 'title="Tag/Nacht"', 'title="Schnellzugriff"']) assert.ok(app.includes(text), text);
+  assert.ok(notices.includes('title="Benachrichtigungen"'));
+  assert.ok(read('mira-panel.js').includes('title="Mira-Chat"'));
+});
+
+test('Feinschliff 2: Abstände, Finanz-Buttons und Lupe auf sehr schmalen Handys sind im CSS verdrahtet', () => {
+  for (const part of ['.workflow-quick-head{display:grid', '.order-evidence{margin-block-start:1.25rem}', '.finance-workspace .fz-header-actions .fz-subtle', '.cc-rail-status{display:flex', '@media (max-width:360px)', ':not(:focus-within)']) assert.ok(surface.includes(part), part);
+});

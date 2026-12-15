@@ -51,7 +51,7 @@ export function mountPanelTaskAlarms(root,{api,enabled,notify}){
   void reload();
 }
 
-export const notificationCenter=`<details class="panel-notifications"><summary aria-label="Benachrichtigungen">
+export const notificationCenter=`<details class="panel-notifications"><summary aria-label="Benachrichtigungen" title="Benachrichtigungen">
 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 9a6 6 0 1 1 12 0c0 6 2 6 2 8H4c0-2 2-2 2-8M10 20a3 3 0 0 0 4 0"/></svg>
 <span hidden data-notification-count></span></summary><section aria-label="Benachrichtigungen"></section></details>`;
 
@@ -94,9 +94,9 @@ export function panelNotices({api,model}){
    if(stars){const rating=document.createElement('span');rating.className='google-stars';rating.textContent='★'.repeat(stars);a.append(rating);}
    section.append(a);
   };
+  link('E-Mails','#mailbox',mail);
   link('Nachrichten','#inbox',messages);
   link('Anfragen',inquiries[0]?.href||'#requests',inquiries.length);
-  link('E-Mails','#mailbox',mail);
   link('Geldeingänge · Qonto','#finance-bank',unread(payments));
   link('Kundenbestätigungen',confirmations[0]?.href||'#orders',unread(confirmations));
   if(failed&&!synthetic){const notice=document.createElement('p');notice.textContent='Zahlungen und Bewertungen werden erneut geprüft.';section.append(notice);}
