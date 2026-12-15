@@ -25,7 +25,7 @@ test('primary navigation items match the other menu entries on the desktop', () 
   assert.match(surface, /@media \(min-width:761px\)\{\s*html\[data-area="operator"\] \.sidebar \.nav \.nav-primary-item\{[^}]*border:0/);
 });
 
-test('the overview card keeps inner spacing and the phone search gets its own row', () => {
+test('the overview card keeps inner spacing and the phone header stays compact', () => {
   assert.match(surface, /\.overview-shell \.action-center\{padding:20px 24px;border:1px solid var\(--line\)/);
-  assert.match(surface, /\[data-screen="overview"\] \.topbar \.search\{order:1;flex:1 0 100%\}/);
+  assert.ok(!surface.includes('[data-screen="overview"] .topbar'), 'the compact header is pinned by browser-tests/navigation.test.mjs');
 });

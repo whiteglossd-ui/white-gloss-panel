@@ -1339,10 +1339,3 @@ html[data-area="operator"] .workspace .topbar :is(.mobile-task,.panel-tools>summ
 /* Kennzahlen: auf dem Desktop größer, Handy-Maße bleiben */
 @media (min-width:761px){.cockpit-kpi strong{font-size:24px}}
 .cockpit-kpi{transition:border-color .6s var(--ease)}
-
-/* Handy-Übersicht: Suche in eigener Zeile unter den Symbolen */
-@media (max-width:500px){
-  html[data-area="operator"] .workspace[data-screen="overview"] .topbar{height:auto;min-height:calc(60px + env(safe-area-inset-top,0px))}
-  html[data-area="operator"] .workspace[data-screen="overview"] .topbar .top-actions{flex-wrap:wrap;justify-content:flex-end}
-  html[data-area="operator"] .workspace[data-screen="overview"] .topbar .search{order:1;flex:1 0 100%}
-}
