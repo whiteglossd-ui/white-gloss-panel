@@ -54,3 +54,13 @@ Kundenchat, Steuerberaterzugang und die Anmeldeseiten. Spec:
 - **Schrift:** Titel 28–32 px fett, Lesetext 15–17 px, keine Firmenzeile über dem Titel (`heading-brand`).
 - Die Regeln stehen am Ende von `public/surface.css` und gelten nur bis 760 px im Bereich `operator`.
 
+
+## Stand 14.12.2026: Dark Edition wie white-gloss.de (Sandbox)
+
+- **Sandbox:** Pull Request, kein Merge ohne ausdrückliche Freigabe des Betreibers. Ein Merge auf `main` veröffentlicht automatisch auf Hostinger.
+- **Palette** (`public/tokens.css`): Hintergrund `#090a0e`, Flächen `#101114` / `#17181c`, warmes Weiß `#f3f0e8` als Text und Akzent, Textstufe `#a6a198`. Die blauen „Luminous“-Verläufe sind neutral (warmes Weiß).
+- **Form:** Radien 4 / 6 / 8 px, Haarlinien statt Schatten, flache Karten. Etiketten (Gruppen, Tabellenköpfe, Kennzahlen) in Barlow, Großbuchstaben, 0,16 em Abstand.
+- **Schrift:** Überschriften und Kennzahlen in WG Display (400), Fließtext Barlow.
+- **Schaltflächen:** Standard als Haarlinie, Hauptaktion gefüllt in warmem Weiß; beim Überfahren wechselt die Füllung weich (`--ease`). Pro Fläche bleibt nur eine Hauptaktion gefüllt (`data-secondary-action`).
+- **Navigation:** aktiver Eintrag über feine Linie, Handy-Leiste mit Linie oben statt Kasten, Reiter mit Unterstrich.
+- **Funktionen:** unverändert. Geändert sind nur Tokens (`tokens.css`), der Block „Dark Edition“ am Ende von `surface.css` und `ki-assistent.css` (Emblem).

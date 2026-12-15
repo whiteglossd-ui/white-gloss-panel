@@ -55,7 +55,7 @@
 .ki-head h2{font-size:clamp(23px,3vw,30px);line-height:1.04;letter-spacing:-.03em}
 .ki-head h2:focus{outline:none}
 .ki-identity{display:flex;align-items:center;gap:12px;min-width:0}
-.ki-emblem{display:grid;place-items:center;width:42px;height:42px;flex:none;border-radius:var(--radius-m,12px);background:var(--luminous-grad,var(--accent));color:#ffffff;box-shadow:0 6px 20px rgba(59,130,246,.28)}
+.ki-emblem{display:grid;place-items:center;width:42px;height:42px;flex:none;border-radius:var(--radius-m,12px);background:var(--luminous-grad,var(--accent));color:var(--on-accent);box-shadow:var(--shadow-1)}
 .ki-emblem svg{width:23px;height:23px}
 .ki-eyebrow{margin:0 0 4px;color:var(--luminous-cobalt-bright,var(--muted));font-size:11px;font-weight:650;letter-spacing:.11em;text-transform:uppercase}
 .ki-context{margin-left:auto;color:var(--muted);font-size:12px;text-align:right;overflow-wrap:anywhere}

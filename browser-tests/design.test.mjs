@@ -65,9 +65,9 @@ for (const scheme of ['dark', 'light']) for (const viewport of viewports) for (c
       const {dashboard} = result;
       assert.match(dashboard.headingFont, /^['"]?WG Display['"]?,/);
       assert.ok(typography.loaded.includes('WG Display'), 'the local display face loads for the dashboard heading');
-      assert.deepEqual([dashboard.cardRadius, dashboard.buttonRadius], ['14px', '14px']);
-      assert.equal(dashboard.buttonInk, scheme === 'dark' ? 'rgb(9, 11, 16)' : 'rgb(246, 247, 249)');
-      assert.equal(dashboard.fill, scheme === 'dark' ? 'rgb(244, 245, 247)' : 'rgb(20, 23, 27)');assert.equal(dashboard.image,'none');
+      assert.deepEqual([dashboard.cardRadius, dashboard.buttonRadius], ['6px', '4px']);
+      assert.equal(dashboard.buttonInk, scheme === 'dark' ? 'rgb(8, 8, 8)' : 'rgb(246, 247, 249)');
+      assert.equal(dashboard.fill, scheme === 'dark' ? 'rgb(243, 240, 232)' : 'rgb(20, 23, 27)');assert.equal(dashboard.image,'none');
       assert.ok(dashboard.contrast>=4.5,'the matte primary action remains readable');
     }
     await f.screenshot(`design-${spec.name}-${scheme}-${viewport.width}`);
