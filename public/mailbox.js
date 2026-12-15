@@ -148,9 +148,14 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     const chip=(id,label,count)=>`<button type="button" class="cc-chip cc-account ${(ui.accountId===null?'':String(ui.accountId))===id?'active':''}" data-mail-account-chip="${esc(id)}" aria-pressed="${(ui.accountId===null?'':String(ui.accountId))===id}" title="${esc(label)}: ${count.total} Nachrichten, ${count.unread} ungelesen"><span class="cc-account-name">${esc(label)}</span> <span class="cc-account-count">${count.total}</span>${count.unread?` <span class="cc-account-unread" aria-label="${count.unread} ungelesen">${count.unread}</span>`:''}</button>`;
     return `<div class="cc-accounts" role="group" aria-label="Google-Konten">${chip('','Alle',sum)}${list.map(item=>chip(String(item.id),item.email,stats[item.id]??{total:0,unread:0})).join('')}</div>`;
   };
+  // Leiste und Kopf-Auswahl ohne Neuaufbau der Liste nachziehen (Zahlen, aktives Konto).
+  function drawAccountBar(){
+    const bar=$('.cc-accounts');if(bar){const scroll=bar.scrollLeft;bar.outerHTML=accountBar();const next=$('.cc-accounts');if(next)next.scrollLeft=scroll;}
+    const select=$('[data-mail-account]');if(select)select.value=ui.accountId===null?'':String(ui.accountId);
+  }
   async function switchAccount(value,focusSelector){
     ui.accountId=value;ui.openId=null;detail=null;selection.clear();list=[];listState='loading';drawMain();
-    await load();drawStatus();drawRail();drawMain();$(focusSelector)?.focus();
+    await load();drawStatus();drawRail();drawMain();drawAccountBar();$(focusSelector)?.focus();
   }
   const accountSelect=()=>accounts().length>0?`<select data-mail-account aria-label="Postfach"><option value="">Alle</option>${accountOptions(ui.accountId)}</select>`:'';
   const category=()=>ui.folder==='all'?(data?.categories??[]).find(item=>item.id===ui.category):null;
@@ -174,7 +179,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     const leavesFlag=patch.flagged===false&&(ui.folder==='Flagged'||ui.filter==='flagged'),backFlag=patch.flagged===true&&(ui.folder==='Flagged'||ui.filter==='flagged');
     if(leavesUnread||leavesFlag)stale.add(id);if(backUnread||backFlag)stale.delete(id);
   }
-  async function refreshMeta(){const result=await api('',undefined,{folder:'INBOX',limit:'1',...accountFilter(),categories:'true'}).catch(()=>null);if(result){const keep={messages:data?.messages,total:data?.total};data={...result,...keep};drawRail();drawStatus();const count=$('[data-mail-smart="action"]');if(count){const badge=count.querySelector('span');if(badge){const open=Number(data.smartCounts?.action??0);badge.hidden=!open;badge.textContent=String(open);badge.setAttribute('aria-label',open+' offen');}}announce();}}
+  async function refreshMeta(){const result=await api('',undefined,{folder:'INBOX',limit:'1',...accountFilter(),categories:'true'}).catch(()=>null);if(result){const keep={messages:data?.messages,total:data?.total};data={...result,...keep};drawRail();drawStatus();drawAccountBar();const count=$('[data-mail-smart="action"]');if(count){const badge=count.querySelector('span');if(badge){const open=Number(data.smartCounts?.action??0);badge.hidden=!open;badge.textContent=String(open);badge.setAttribute('aria-label',open+' offen');}}announce();}}
   function announce(){const actionRequired=data?.actionRequired;if(Number.isFinite(actionRequired))window.dispatchEvent(new window.CustomEvent('wg-mail-count',{detail:{actionRequired}}));}
 
   // ---------- Gerüst ----------
