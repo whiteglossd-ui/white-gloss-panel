@@ -70,5 +70,8 @@ Kundenchat, Steuerberaterzugang und die Anmeldeseiten. Spec:
 - **Umfang:** nur Verhalten, die Optik der Dark Edition bleibt. Etappen: 1 Bewegung, danach Handy-Shell, Vor-Ort-App, Kundenportal.
 - `touch-action: manipulation` und kein graues Tipp-Aufblitzen auf allen bedienbaren Elementen (Ende von `surface.css`).
 - Bewegungsreduktion: Dialoge, Hintergrund und Meldungen blenden in 150 ms nur über Deckkraft ein, ohne Verschiebung.
-- Service-Worker-Cache `wg-vor-ort-v14`.
-- Offen: `:hover`-Regeln greifen auf Touch-Geräten noch hängend (kein `@media (hover:hover)`); Scrim folgt der Sheet-Geste noch nicht.
+- **Hover nur mit Maus:** alle reinen `:hover`-Regeln stehen in `@media (hover:hover)`, damit auf dem Handy nichts hängen bleibt. Ausnahme: die Sternebewertung (`[data-rating]`, `surface.css` und `kunde.css`).
+- **Sheet-Geste:** der dunkle Hintergrund blendet beim Wegwischen mit aus (`--sheet-fade`; wo `::backdrop` die Variable nicht erbt, bleibt er voll sichtbar).
+- Service-Worker-Cache `wg-vor-ort-v15`.
+- Gilt über `surface.css` und `motion.js` auch in Vor-Ort-App und Kundenportal.
+- Offen: das Handy-Menü (untere Leiste „Mehr“) lässt sich noch nicht wegwischen.

@@ -38,7 +38,7 @@ button.primary,a.button.primary,.chat-gate a.button.primary,.portal-page a.butto
   background:var(--primary-fill);color:var(--primary-text);border:1px solid #c8c8ce;border-radius:var(--radius-m);
   transition:background-color 140ms,border-color 140ms
 }
-button.primary:hover,a.button.primary:hover{background:#e8e8ed;color:var(--primary-text)}
+@media (hover:hover){button.primary:hover,a.button.primary:hover{background:#e8e8ed;color:var(--primary-text)}}
 button.primary:active,a.button.primary:active{background:#dcdce2}
 .card,.portal-card,.signaturebox,.protocolreview,.offer-document,.offer-appointment,.portal-confirm{
   border-radius:var(--radius-m);background-color:var(--surface);background-image:var(--card-sheen);border-color:var(--line);box-shadow:var(--shadow-1)
@@ -172,9 +172,9 @@ body{font-family:var(--font-ui);letter-spacing:.005em}
 .workflow-stages a{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:8px 16px;color:var(--fg);text-decoration:none}
 .workflow-stages li+li,.customer-rows li+li{border-top:1px solid var(--line)}
 .workflow-stages strong,.customer-count{color:var(--muted);font-variant-numeric:tabular-nums}
-.workflow-stages a:hover,.customer-rows .customer-identity:hover,.context-options :is(a,button):hover{background:var(--elevated)}
+@media (hover:hover){.workflow-stages a:hover,.customer-rows .customer-identity:hover,.context-options :is(a,button):hover{background:var(--elevated)}}
 .overview-side .overview-payment{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:16px;color:var(--fg);text-decoration:none}
-.overview-payment:hover{border-color:var(--accent)}
+@media (hover:hover){.overview-payment:hover{border-color:var(--accent)}}
 .overview-shell .overview-payment .top{min-height:0}
 .overview-shell .overview-payment .value{margin:0}
 .overview-side .planner-briefing{align-items:flex-start;flex-direction:column;padding:16px}
@@ -187,7 +187,7 @@ body{font-family:var(--font-ui);letter-spacing:.005em}
 .context-actions{position:relative;flex:none;margin:0;padding:0;border:0}
 .context-actions>summary{display:grid;place-items:center;min-width:44px;min-height:44px;padding:0;border:1px solid var(--line);border-radius:var(--radius-m);color:var(--fg);background:var(--surface);font-size:20px;line-height:1;cursor:pointer;list-style:none}
 .context-actions>summary::-webkit-details-marker{display:none}
-.context-actions>summary:hover,.context-actions[open]>summary{background:var(--elevated)}
+.context-actions[open]>summary{background:var(--elevated)}@media (hover:hover){.context-actions>summary:hover{background:var(--elevated)}}
 .context-options{position:absolute;inset-inline-end:0;top:100%;z-index:20;display:grid;min-width:176px;margin-top:4px;padding:4px;border:1px solid var(--line);border-radius:var(--radius-m);background:var(--surface);box-shadow:var(--shadow-2)}
 .context-options :is(a.button,button){justify-content:flex-start;min-height:44px;width:100%;margin:0;padding:8px 12px;border:0;background:transparent;color:var(--fg);box-shadow:none;text-align:start}
 .context-actions summary:focus-visible,.workflow-stages a:focus-visible,.customer-identity:focus-visible,.overview-payment:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
@@ -689,7 +689,7 @@ html[data-area="operator"] .content:has(.settings-screen,.unified-inbox,.cc-shel
 .connection-row:has(.connection-detail){flex-wrap:wrap}
 .connection-row .connection-detail{flex-basis:100%;margin:0;overflow-wrap:anywhere}
 .settings-list a::after{content:'';width:8px;height:8px;margin-right:5px;border-right:1px solid var(--muted);border-top:1px solid var(--muted);transform:rotate(45deg)}
-.settings-list a:hover,.settings-list a:focus-visible{background:var(--surface)}
+.settings-list a:focus-visible{background:var(--surface)}@media (hover:hover){.settings-list a:hover{background:var(--surface)}}
 .settings-back{display:inline-flex;align-items:center;min-height:44px;color:var(--muted)}
 .settings-screen :is(input,textarea,select){max-width:100%}
 .inbox-tools{position:relative;margin-left:auto}
@@ -1061,7 +1061,7 @@ html[data-area="operator"] .fz-list,
 html[data-area="operator"] .fz-side{background-color:var(--card-obsidian,var(--surface))}
 html[data-area="operator"] .workspace .topbar .search input:focus{border-color:var(--luminous-cobalt-bright,var(--accent));box-shadow:var(--luminous-ring,none);outline:none}
 html[data-area="operator"] .workspace .topbar .ki-header-button{border-color:var(--luminous-border,var(--line));background-image:var(--luminous-glow);color:var(--luminous-cobalt-bright,var(--fg))}
-html[data-area="operator"] .workspace .topbar .ki-header-button:hover{border-color:var(--luminous-cobalt-bright,var(--accent));box-shadow:var(--luminous-ring,none)}
+@media (hover:hover){html[data-area="operator"] .workspace .topbar .ki-header-button:hover{border-color:var(--luminous-cobalt-bright,var(--accent));box-shadow:var(--luminous-ring,none)}}
 html[data-area="operator"] :is(.finance-workspace .fz-tabs,.tabs.order-tabs,.cc-smart-register,.customer-directory-nav,.communication-segments,.order-groups,.cloud-dual-pill){
   display:flex;align-items:center;gap:3px;box-sizing:border-box;width:100%;max-width:100%;min-width:0;mask-image:none;padding:3px;
   border:1px solid var(--line);border-radius:var(--radius-m);background:var(--input-obsidian,var(--elevated));overflow-x:auto;scrollbar-width:none
@@ -1117,7 +1117,7 @@ html[data-area="operator"] .tabs.order-tabs>button:is([aria-selected="true"],.ac
 .cloud-albums-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 @media(min-width:900px){.cloud-albums-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}}
 .cloud-album-card{display:grid;gap:6px;padding:0;border:1px solid var(--line);border-radius:var(--radius-m);background:var(--card-obsidian,var(--surface));overflow:hidden;text-align:left;cursor:pointer;min-width:0;transition:border-color 140ms}
-.cloud-album-card:hover{border-color:var(--luminous-border,var(--accent))}
+@media (hover:hover){.cloud-album-card:hover{border-color:var(--luminous-border,var(--accent))}}
 .cloud-album-cover{position:relative;aspect-ratio:4/3;background:var(--input-obsidian,var(--elevated));display:grid;place-items:center;overflow:hidden}
 .cloud-album-cover img{width:100%;height:100%;object-fit:cover;display:block}
 .cloud-album-cover .cloud-album-count{position:absolute;right:8px;bottom:8px;padding:2px 8px;border-radius:999px;background:rgba(8,9,13,.76);color:#f4f5f7;font-size:11px;font-weight:600;font-variant-numeric:tabular-nums}
@@ -1141,7 +1141,7 @@ html[data-area="operator"] .tabs.order-tabs>button:is([aria-selected="true"],.ac
 .cloud-file-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line);min-width:0}
 .cloud-file-row:last-child{border-bottom:0}
 .cloud-file-main{display:flex;align-items:center;gap:12px;min-width:0;padding:4px;border:0;background:transparent;color:var(--fg);text-align:left;cursor:pointer;border-radius:var(--radius-s)}
-.cloud-file-main:hover{background:var(--input-obsidian,var(--elevated))}
+@media (hover:hover){.cloud-file-main:hover{background:var(--input-obsidian,var(--elevated))}}
 .cloud-file-thumb{width:46px;height:46px;flex:none;border-radius:var(--radius-m);overflow:hidden;display:grid;place-items:center;background:var(--input-obsidian,var(--elevated));border:1px solid var(--line);font-size:.72rem;font-weight:700;letter-spacing:.03em;color:var(--fg)}
 .cloud-file-thumb img{width:100%;height:100%;object-fit:cover;display:block}
 .cloud-file-thumb[data-kind="pdf"]{color:#ef8a84;background:rgba(239,138,132,.14);border-color:rgba(239,138,132,.25)}
@@ -1154,10 +1154,10 @@ html[data-area="operator"] .tabs.order-tabs>button:is([aria-selected="true"],.ac
 .cloud-row-menu{position:relative;flex:none}
 .cloud-row-menu>summary{display:grid;place-items:center;width:40px;height:40px;min-width:40px;min-height:40px;border-radius:var(--radius-s);border:1px solid transparent;background:transparent;color:var(--muted);font-size:20px;line-height:1;cursor:pointer;list-style:none}
 .cloud-row-menu>summary::-webkit-details-marker,.cloud-row-menu>summary::after{display:none!important;content:none!important}
-.cloud-row-menu>summary:hover,.cloud-row-menu[open]>summary{background:var(--input-obsidian,var(--elevated));color:var(--fg);border-color:var(--line)}
+.cloud-row-menu[open]>summary{background:var(--input-obsidian,var(--elevated));color:var(--fg);border-color:var(--line)}@media (hover:hover){.cloud-row-menu>summary:hover{background:var(--input-obsidian,var(--elevated));color:var(--fg);border-color:var(--line)}}
 .cloud-row-menu[open]>.cloud-menu{position:absolute;right:0;top:calc(100% + 4px);z-index:25;display:grid;gap:2px;min-width:190px;padding:6px;border:1px solid var(--line);border-radius:var(--radius-m);box-shadow:var(--shadow-2)}
 .cloud-row-menu .cloud-menu :is(button,a.button){display:flex;align-items:center;justify-content:flex-start;width:100%;min-height:40px;padding:0 10px;border:0;border-radius:var(--radius-m);background:transparent;color:var(--fg);text-decoration:none;font-size:.88rem;font-weight:500;box-shadow:none}
-.cloud-row-menu .cloud-menu :is(button,a.button):hover{background:var(--input-obsidian,var(--elevated))}
+@media (hover:hover){.cloud-row-menu .cloud-menu :is(button,a.button):hover{background:var(--input-obsidian,var(--elevated))}}
 .cloud-row-menu .cloud-menu .danger-item{color:var(--danger)}
 .inquiry-photo-btn{display:block;padding:0;border:1px solid var(--line);border-radius:var(--radius-m);overflow:hidden;background:transparent;cursor:pointer}
 .inquiry-photo-btn img{display:block;width:72px;height:56px;object-fit:cover}
@@ -1221,22 +1221,22 @@ h1,h2,h3,.heading h1,.card-title h2,.formsection h2,.detail-header h2,.modalhead
 
 /* Schaltflächen: eckig, Haarlinie, Füllung wechselt weich (wie .btn der Website) */
 button,a.button{border-radius:var(--radius-s);border-color:var(--line-strong);background:transparent;color:var(--fg);font-weight:500;letter-spacing:.01em;transition:background-color .45s var(--ease),color .45s var(--ease),border-color .45s var(--ease),transform 100ms ease-out}
-button:hover,a.button:hover{background:var(--elevated);border-color:var(--fg)}
+@media (hover:hover){button:hover,a.button:hover{background:var(--elevated);border-color:var(--fg)}}
 button.primary,a.button.primary,.chat-gate a.button.primary,.portal-page a.button.primary,.vo-intro a.button.primary{
   background:var(--accent);color:var(--on-accent);border:1px solid var(--accent);border-radius:var(--radius-s);box-shadow:none
 }
-button.primary:hover,a.button.primary:hover{background:transparent;color:var(--fg);border-color:var(--fg)}
+@media (hover:hover){button.primary:hover,a.button.primary:hover{background:transparent;color:var(--fg);border-color:var(--fg)}}
 button.primary:active,a.button.primary:active{background:var(--elevated)}
 button[data-secondary-action].primary{background:transparent;color:var(--fg);border-color:var(--line-strong)}
-button[data-secondary-action].primary:hover{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+@media (hover:hover){button[data-secondary-action].primary:hover{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}}
 button.danger,.danger{border-color:color-mix(in srgb,var(--danger) 55%,transparent)}
-button.danger:hover{background:var(--danger-bg);border-color:var(--danger)}
+@media (hover:hover){button.danger:hover{background:var(--danger-bg);border-color:var(--danger)}}
 .smallbtn{letter-spacing:.04em}
 button:disabled{opacity:.4}
 
 /* Felder */
 input:not([type=checkbox]):not([type=radio]),select,textarea{background:var(--input-obsidian);border-color:var(--line);border-radius:var(--radius-s);transition:border-color .3s var(--ease),background-color .3s var(--ease)}
-input:not([type=checkbox]):not([type=radio]):hover,select:hover,textarea:hover{border-color:var(--line-strong)}
+@media (hover:hover){input:not([type=checkbox]):not([type=radio]):hover,select:hover,textarea:hover{border-color:var(--line-strong)}}
 input:not([type=checkbox]):not([type=radio]):focus,select:focus,textarea:focus{border-color:var(--fg);box-shadow:none;outline:none}
 label{letter-spacing:.04em}
 
@@ -1245,12 +1245,12 @@ label{letter-spacing:.04em}
   background-color:var(--surface);background-image:none;border-color:var(--line);border-radius:var(--radius-m);box-shadow:none;
   transition:border-color .6s var(--ease)
 }
-a.card:hover,button.card:hover,.card[data-order]:hover,.cockpit-kpi:hover,.agenda-item:hover,.action-item:hover{border-color:var(--line-strong)}
+@media (hover:hover){a.card:hover,button.card:hover,.card[data-order]:hover,.cockpit-kpi:hover,.agenda-item:hover,.action-item:hover{border-color:var(--line-strong)}}
 .card-title{border-bottom-color:var(--line)}
 .notice{border-radius:var(--radius-m);border-color:var(--line)}
 .badge{border-radius:var(--radius-s);font-size:10px;font-weight:500;letter-spacing:.12em;text-transform:uppercase;padding:5px 8px}
 tbody tr{transition:background-color .35s var(--ease)}
-tbody tr:hover{background:var(--elevated)}
+@media (hover:hover){tbody tr:hover{background:var(--elevated)}}
 html[data-area="operator"] .action-center,html[data-area="operator"] .operations-panel{background:var(--surface)}
 html[data-area="operator"] .action-item,.overview-shell .action-item,.overview-shell .agenda-item{background-color:var(--surface);background-image:none;border-radius:var(--radius-m)}
 
@@ -1260,7 +1260,7 @@ html[data-area="operator"] .sidebar{background:var(--bg);border-right:1px solid 
 .sidebar .brand strong{font-family:var(--font-display);font-weight:400;font-size:20px;letter-spacing:-.01em}
 .sidebar .navgroup{margin:22px 12px 6px;font-size:10px}
 .sidebar .nav button,.sidebar .nav .navlink,.sidebar .nav-primary-item{border-radius:var(--radius-s);border:0;color:var(--muted);font-weight:400;transition:color .4s var(--ease),background-color .4s var(--ease),padding .5s var(--ease)}
-.sidebar .nav button:hover,.sidebar .nav .navlink:hover{background:transparent;color:var(--fg);padding-left:16px}
+@media (hover:hover){.sidebar .nav button:hover,.sidebar .nav .navlink:hover{background:transparent;color:var(--fg);padding-left:16px}}
 .sidebar .nav button.active,.sidebar .nav button[aria-current=page]{background:var(--elevated);color:var(--fg);box-shadow:inset 1px 0 var(--accent)}
 .sidebar .nav .navlink{border-top-color:var(--line)}
 
@@ -1272,11 +1272,11 @@ html[data-area="operator"] .sidebar{background:var(--bg);border-right:1px solid 
 html[data-area="operator"] .mobile-dock button[aria-current=page],html[data-area="operator"] .mobile-dock button.active,
 html[data-area="field"] .vo-dock a[aria-current=page],html[data-area="field"] .vo-dock a.active{background:transparent;color:var(--fg);box-shadow:inset 0 1px 0 var(--accent)}
 .mobile-dock button,.vo-dock a{border:0;border-radius:0;color:var(--muted);background:transparent}
-.mobile-dock button:hover{background:transparent;color:var(--fg)}
+@media (hover:hover){.mobile-dock button:hover{background:transparent;color:var(--fg)}}
 
 /* Reiter und Filter */
 .tabs button{border:0;border-radius:0;background:none}
-.tabs button:hover{background:none;color:var(--fg)}
+@media (hover:hover){.tabs button:hover{background:none;color:var(--fg)}}
 .tabs button.active{border-bottom:1px solid var(--accent);color:var(--fg)}
 .toolbar button{border-radius:var(--radius-s)}
 .toolbar button.active{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
@@ -1310,7 +1310,7 @@ dialog[open]::backdrop{animation:wg-fade .45s var(--ease)}
 /* Menü: „Nachrichten“ und „E-Mail“ wie alle anderen Einträge, nicht als Kästen */
 @media (min-width:761px){
   html[data-area="operator"] .sidebar .nav .nav-primary-item{min-height:44px;gap:12px;padding:10px 12px;border:0;border-radius:var(--radius-s);background:transparent;color:var(--muted);font-weight:400}
-  html[data-area="operator"] .sidebar .nav .nav-primary-item:hover{background:transparent;color:var(--fg);padding-left:16px}
+  @media (hover:hover){html[data-area="operator"] .sidebar .nav .nav-primary-item:hover{background:transparent;color:var(--fg);padding-left:16px}}
   html[data-area="operator"] .sidebar .nav .nav-primary-item.active,html[data-area="operator"] .sidebar .nav .nav-primary-item[aria-current=page]{background:var(--elevated);color:var(--fg);box-shadow:inset 1px 0 var(--accent)}
   html[data-area="operator"] .sidebar .nav .nav-primary-item .icon{width:18px;height:18px;color:inherit}
   html[data-area="operator"] .sidebar .nav .nav-primary-item .nav-primary-label strong{font-size:15px;font-weight:400;color:inherit}
@@ -1402,3 +1402,5 @@ a,button,summary,label,select,input,textarea,[role="button"],[data-view]{touch-a
   dialog[open],dialog[open]::backdrop{animation-name:wg-fade;animation-duration:150ms!important;animation-timing-function:linear}
   #toast.visible{animation-name:wg-fade;animation-duration:150ms!important;animation-timing-function:linear}
 }
+/* Hintergrund folgt der Sheet-Geste; wo ::backdrop die Variable nicht erbt, bleibt er voll sichtbar. */
+dialog::backdrop{opacity:var(--sheet-fade,1)}

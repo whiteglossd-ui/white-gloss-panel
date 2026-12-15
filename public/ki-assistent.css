@@ -70,7 +70,7 @@
 .ki-compose-actions .ki-submit{margin-left:auto}
 .ki-quick{gap:6px}
 .ki-quick .smallbtn{font-size:13px;margin:0;border-color:var(--luminous-border,var(--line));background:var(--luminous-pill-bg,var(--elevated));color:var(--fg)}
-.ki-quick .smallbtn:hover{border-color:var(--luminous-cobalt-bright,var(--accent))}
+@media (hover:hover){.ki-quick .smallbtn:hover{border-color:var(--luminous-cobalt-bright,var(--accent))}}
 .ki-quick .ki-speak{margin-left:auto;min-height:44px}
 .ki-status:empty,.ki-caption:empty,.ki-output:has(.ki-caption:empty):has([data-ki-result]:empty){display:none}
 .ki-close:focus-visible,.ki-action-log summary:focus-visible{outline:2px solid var(--gold);outline-offset:2px}

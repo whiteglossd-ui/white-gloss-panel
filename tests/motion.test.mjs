@@ -149,3 +149,12 @@ test('a drag that is held still before release springs back (stale velocity expi
   assert.equal(s.closed(), 0);
   assert.ok(Math.abs(s.y()) < 0.5, 'back at rest: ' + s.y());
 });
+
+test('backdrop fade follows the drag and resets on release below the top', () => {
+  const s = setup();
+  s.ev('pointerdown', 0, 0); s.ev('pointermove', 200, 500);
+  assert.equal(s.dialog.style.getPropertyValue('--sheet-fade'), '0.500');
+  s.ev('pointerup', 200, 4000);
+  s.run();
+  assert.equal(s.dialog.style.getPropertyValue('--sheet-fade'), '', 'spring back clears the fade');
+});

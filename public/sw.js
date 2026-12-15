@@ -1,6 +1,6 @@
 // Service worker of the Vor-Ort app: keeps only the program files for poor reception.
 // Customer data, API answers and sign-in pages are never stored.
-const CACHE='wg-vor-ort-v14';
+const CACHE='wg-vor-ort-v15';
 const SHELL=['/vor-ort','/theme.js','/tokens.css','/style.css','/brand.css','/surface.css','/motion.js','/barlow-latin.woff2','/barlow-latin-medium.woff2','/barlow-latin-semibold.woff2','/wg-display-light.woff2','/wg-display-regular.woff2','/vor-ort.js','/order-billing.mjs','/device.js','/dilution.js','/protocol-form.js','/protocol-photos.js','/media-upload.js','/file-content.js','/signature.js','/pricing.js','/catalog.mjs','/assessment.mjs','/handover.mjs','/terms.js','/manifest.webmanifest','/icon-192.png','/wg-logo-mark.png'];
 // Die Kunden-App darf weder die geschützte Werkstattseite abrufen noch deren Cache verwalten.
 const portalWorker=self.registration?.scope?.endsWith('/kunde');
