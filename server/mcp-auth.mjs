@@ -6,12 +6,20 @@ const random=()=>randomBytes(32).toString('base64url');
 export const mcpJson=(value,status=200,headers={})=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Referrer-Policy':'no-referrer',...headers}});
 export class McpError extends Error {constructor(code,status=400){super(code);this.status=status;}}
 const requireValue=(ok,code='invalid_request',status=400)=>{if(!ok)throw new McpError(code,status);};
+// Claude uses one fixed callback. Only the client ID is configurable, so this
+// connection can never hand an authorization code to another address.
+const CLAUDE_REDIRECT='https://claude.ai/api/mcp/auth_callback';
+function mcpClients(env,redirect){
+  const clients=[{id:env.PANEL_MCP_CLIENT_ID,redirect,app:'chatgpt',label:'ChatGPT'}],claude=env.PANEL_MCP_CLAUDE_CLIENT_ID;
+  if(typeof claude==='string'&&/^[A-Za-z0-9._-]{16,128}$/.test(claude)&&claude!==env.PANEL_MCP_CLIENT_ID)clients.push({id:claude,redirect:CLAUDE_REDIRECT,app:'claude',label:'Claude'});
+  return clients;
+}
 export function mcpConfig(env){
   if(env.PANEL_MCP_ENABLED!=='true')return null;
   try{
     const origin=new URL(env.PANEL_ORIGIN),redirect=new URL(env.PANEL_MCP_REDIRECT_URI);
     if(origin.protocol!=='https:'||origin.origin!==env.PANEL_ORIGIN||redirect.protocol!=='https:'||redirect.username||redirect.password||redirect.hash||!env.PANEL_MCP_CLIENT_ID||! /^[a-f0-9]{64}$/.test(env.OWNER_EMAIL_SHA256??'')||Buffer.from(env.CONFIG_KEY??'','base64').length!==32)return null;
-    return {origin:origin.origin,resource:origin.origin+'/mcp',client:env.PANEL_MCP_CLIENT_ID,redirect:redirect.href,owner:env.OWNER_EMAIL_SHA256};
+    return {origin:origin.origin,resource:origin.origin+'/mcp',clients:mcpClients(env,redirect.href),owner:env.OWNER_EMAIL_SHA256};
   }catch{return null;}
 }
 export async function mcpSchema(env){
@@ -37,12 +45,13 @@ export async function mcpBody(request,max=16384){
   try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>max){void reader.cancel();throw new McpError('request_too_large',413);}chunks.push(value);}return Buffer.concat(chunks).toString('utf8');}finally{reader.releaseLock();}
 }
 function unique(params){for(const key of params.keys())requireValue(params.getAll(key).length===1);return Object.fromEntries(params);}
+const clientById=(config,id)=>config.clients.find(client=>client.id===id)??null;
 function authorizeParams(config,params){
-  const p=unique(params);
-  requireValue(p.client_id===config.client&&p.redirect_uri===config.redirect&&p.resource===config.resource);
+  const p=unique(params),client=clientById(config,p.client_id);
+  requireValue(client&&p.redirect_uri===client.redirect&&p.resource===config.resource);
   requireValue(p.response_type==='code'&&p.scope===MCP_SCOPE&&p.code_challenge_method==='S256'&&/^[A-Za-z0-9_-]{43}$/.test(p.code_challenge??''));
   requireValue(typeof p.state==='string'&&p.state.length>0&&p.state.length<=1024);
-  return p;
+  return {params:p,client};
 }
 function signed(env,value){const body=Buffer.from(JSON.stringify(value)).toString('base64url');return body+'.'+createHmac('sha256',Buffer.from(env.CONFIG_KEY,'base64')).update(body).digest('base64url');}
 function verified(env,value){
@@ -52,7 +61,7 @@ function verified(env,value){
   const supplied=Buffer.from(signature,'base64url');requireValue(supplied.length===expected.length&&timingSafeEqual(expected,supplied),'invalid_consent',403);
   try{return JSON.parse(Buffer.from(body,'base64url').toString());}catch{throw new McpError('invalid_consent',403);}
 }
-const html=(config,body)=>new Response('<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>White-Gloss · ChatGPT-Verbindung</title><body><main>'+body+'</main></body></html>',{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'origin','Content-Security-Policy':`default-src 'none'; form-action 'self' ${new URL(config.redirect).origin}; frame-ancestors 'none'; base-uri 'none'`}});
+const html=(client,body)=>new Response('<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>White-Gloss · '+client.label+'-Verbindung</title><body><main>'+body+'</main></body></html>',{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'origin','Content-Security-Policy':`default-src 'none'; form-action 'self' ${new URL(client.redirect).origin}; frame-ancestors 'none'; base-uri 'none'`}});
 async function ownerIdentity(env,request,resolveIdentity){
   const identity=await resolveIdentity(request);if(!identity)return null;
   requireValue(mcpHash(identity)===env.OWNER_EMAIL_SHA256,'owner_required',403);return identity;
@@ -62,8 +71,9 @@ export async function mcpAuthenticate(env,request,config){
   const raw=/^Bearer ([A-Za-z0-9_-]{43})$/.exec(request.headers.get('authorization')??'')?.[1];
   if(!raw)return challenge(config);
   const row=await env.DB.prepare('SELECT g.*,t.expires token_expires FROM mcp_tokens t JOIN mcp_grants g ON g.id=t.grant_id WHERE t.hash=? AND t.kind=\'access\'').bind(mcpHash(raw)).first();
-  if(!row||row.revoked||row.owner!==config.owner||row.client!==config.client||row.resource!==config.resource||row.scope!==MCP_SCOPE||row.expires<=Date.now()||row.token_expires<=Date.now())return challenge(config);
-  return row;
+  const client=row&&clientById(config,row.client);
+  if(!row||row.revoked||row.owner!==config.owner||!client||row.resource!==config.resource||row.scope!==MCP_SCOPE||row.expires<=Date.now()||row.token_expires<=Date.now())return challenge(config);
+  return {...row,app:client.app};
 }
 async function issueTokens(env,grant,claim){
   const access=random(),refresh=random(),now=Date.now();
@@ -86,11 +96,11 @@ export async function handleMcpOAuth(env,request,config,resolveIdentity){
     return mcpJson({error:'not_found'},404);
   }
   if(path==='/auth/mcp/authorize'&&request.method==='GET'){
-    const params=authorizeParams(config,url.searchParams),identity=await ownerIdentity(env,request,resolveIdentity);
-    if(!identity)return html(config,'<h1>Betreiberanmeldung erforderlich</h1><p><a href="/auth/login" target="_blank" rel="noopener noreferrer">Im Panel anmelden</a>. Anschließend diesen Tab neu laden. Kundenkonten können keine ChatGPT-Verbindung freigeben.</p>');
+    const {params,client}=authorizeParams(config,url.searchParams),identity=await ownerIdentity(env,request,resolveIdentity);
+    if(!identity)return html(client,'<h1>Betreiberanmeldung erforderlich</h1><p><a href="/auth/login" target="_blank" rel="noopener noreferrer">Im Panel anmelden</a>. Anschließend diesen Tab neu laden. Kundenkonten können keine '+client.label+'-Verbindung freigeben.</p>');
     await mcpLimit(env,'consent:'+config.owner,60);
     const consent=signed(env,{params,session:mcpHash(request.headers.get('cookie')??''),expires:Date.now()+300000,nonce:random()});
-    return html(config,'<h1>White-Gloss Panel mit ChatGPT verbinden</h1><p>ChatGPT darf Aufträge, Kunden, Fahrzeuge, bestätigte Termine, Nachrichten und Finanzdaten lesen. Dazu gehören Verbindungsstatus ohne Zugangsdaten und der gezielte lesende Zustellabgleich bereits versendeter E-Mails beim Versanddienst. Keine Änderungen oder Nachrichtenversände. Nur freigeben, wenn du diese Verbindung selbst in ChatGPT gestartet hast.</p><form method="post" action="/auth/mcp/authorize"><input type="hidden" name="consent" value="'+consent+'"><button name="decision" value="allow">Lesezugriff erlauben</button> <button name="decision" value="deny">Ablehnen</button></form>');
+    return html(client,'<h1>White-Gloss Panel mit '+client.label+' verbinden</h1><p>'+client.label+' darf Aufträge, Kunden, Fahrzeuge, bestätigte Termine, Nachrichten und Finanzdaten lesen. Dazu gehören Verbindungsstatus ohne Zugangsdaten und der gezielte lesende Zustellabgleich bereits versendeter E-Mails beim Versanddienst. '+(client.app==='claude'?'Für das Startbildschirm-Widget kommen hinzu: Absender und Betreff ungelesener E-Mails sowie Name und Textanfang ungelesener WhatsApp-Nachrichten, auch ohne Auftrag. ':'')+'Keine Änderungen oder Nachrichtenversände. Nur freigeben, wenn du diese Verbindung selbst in '+client.label+' gestartet hast.</p><form method="post" action="/auth/mcp/authorize"><input type="hidden" name="consent" value="'+consent+'"><button name="decision" value="allow">Lesezugriff erlauben</button> <button name="decision" value="deny">Ablehnen</button></form>');
   }
   if(!['/auth/mcp/authorize','/auth/mcp/token','/auth/mcp/revoke'].includes(path))return mcpJson({error:'not_found'},404);
   if(request.method!=='POST')return mcpJson({error:'method_not_allowed'},405,{Allow:'POST'});
@@ -100,34 +110,34 @@ export async function handleMcpOAuth(env,request,config,resolveIdentity){
     requireValue(request.headers.get('origin')===config.origin,'invalid_origin',403);
     requireValue(await ownerIdentity(env,request,resolveIdentity),'owner_required',403);
     const saved=verified(env,p.consent);requireValue(saved.expires>Date.now()&&saved.session===mcpHash(request.headers.get('cookie')??''),'invalid_consent',403);
-    const params=authorizeParams(config,new URLSearchParams(saved.params));
+    const {params,client}=authorizeParams(config,new URLSearchParams(saved.params));
     requireValue(['allow','deny'].includes(p.decision));
     const used=await env.DB.prepare('INSERT OR IGNORE INTO mcp_consents VALUES(?,?)').bind(mcpHash(p.consent),saved.expires).run();requireValue(used.meta.changes===1,'invalid_consent',403);
-    const target=new URL(config.redirect);target.searchParams.set('state',params.state);target.searchParams.set('iss',config.origin);
+    const target=new URL(client.redirect);target.searchParams.set('state',params.state);target.searchParams.set('iss',config.origin);
     if(p.decision==='deny')target.searchParams.set('error','access_denied');
-    else{const code=random();await env.DB.prepare('INSERT INTO mcp_codes(hash,client,redirect,resource,owner,challenge,expires) VALUES(?,?,?,?,?,?,?)').bind(mcpHash(code),config.client,config.redirect,config.resource,config.owner,params.code_challenge,Date.now()+60000).run();target.searchParams.set('code',code);}
+    else{const code=random();await env.DB.prepare('INSERT INTO mcp_codes(hash,client,redirect,resource,owner,challenge,expires) VALUES(?,?,?,?,?,?,?)').bind(mcpHash(code),client.id,client.redirect,config.resource,config.owner,params.code_challenge,Date.now()+60000).run();target.searchParams.set('code',code);}
     return new Response(null,{status:303,headers:{Location:target.href,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
   }
-  requireValue(p.client_id===config.client,'invalid_client');
+  const client=clientById(config,p.client_id);requireValue(client,'invalid_client');
   if(path==='/auth/mcp/revoke'){
     requireValue(typeof p.token==='string'&&p.token.length<=512);
-    await env.DB.prepare('UPDATE mcp_grants SET revoked=1 WHERE client=? AND id IN (SELECT grant_id FROM mcp_tokens WHERE hash=?)').bind(config.client,mcpHash(p.token)).run();return mcpJson({});
+    await env.DB.prepare('UPDATE mcp_grants SET revoked=1 WHERE client=? AND id IN (SELECT grant_id FROM mcp_tokens WHERE hash=?)').bind(client.id,mcpHash(p.token)).run();return mcpJson({});
   }
   requireValue(p.resource===config.resource,'invalid_target');requireValue(!p.scope||p.scope===MCP_SCOPE,'invalid_scope');
   if(p.grant_type==='authorization_code'){
-    requireValue(typeof p.code==='string'&&p.redirect_uri===config.redirect&&/^[A-Za-z0-9._~-]{43,128}$/.test(p.code_verifier??''),'invalid_grant');
+    requireValue(typeof p.code==='string'&&p.redirect_uri===client.redirect&&/^[A-Za-z0-9._~-]{43,128}$/.test(p.code_verifier??''),'invalid_grant');
     const row=await env.DB.prepare('SELECT * FROM mcp_codes WHERE hash=?').bind(mcpHash(p.code)).first();
-    requireValue(row&&!row.used&&row.expires>Date.now()&&row.owner===config.owner&&row.client===config.client&&row.redirect===config.redirect&&row.resource===config.resource&&row.challenge===createHash('sha256').update(p.code_verifier).digest('base64url'),'invalid_grant');
+    requireValue(row&&!row.used&&row.expires>Date.now()&&row.owner===config.owner&&row.client===client.id&&row.redirect===client.redirect&&row.resource===config.resource&&row.challenge===createHash('sha256').update(p.code_verifier).digest('base64url'),'invalid_grant');
     await mcpLimit(env,'exchange:'+config.owner,60);
     const grant=random();
     // Create the empty grant before the guarded exchange; concurrent losers have no tokens.
-    await env.DB.prepare('INSERT INTO mcp_grants VALUES(?,?,?,?,?,?,0)').bind(grant,config.owner,config.client,config.resource,MCP_SCOPE,Date.now()+30*86400000).run();
+    await env.DB.prepare('INSERT INTO mcp_grants VALUES(?,?,?,?,?,?,0)').bind(grant,config.owner,client.id,config.resource,MCP_SCOPE,Date.now()+30*86400000).run();
     return issueTokens(env,grant,env.DB.prepare('UPDATE mcp_codes SET used=1 WHERE hash=? AND used=0 AND expires>?').bind(row.hash,Date.now()));
   }
   if(p.grant_type==='refresh_token'){
     requireValue(typeof p.refresh_token==='string'&&p.refresh_token.length<=512,'invalid_grant');
     const row=await env.DB.prepare('SELECT t.*,g.revoked,g.owner,g.client,g.resource,g.scope,g.expires grant_expires FROM mcp_tokens t JOIN mcp_grants g ON g.id=t.grant_id WHERE t.hash=? AND t.kind=\'refresh\'').bind(mcpHash(p.refresh_token)).first();
-    requireValue(row&&row.owner===config.owner&&row.client===config.client&&row.resource===config.resource&&row.scope===MCP_SCOPE,'invalid_grant');
+    requireValue(row&&row.owner===config.owner&&row.client===client.id&&row.resource===config.resource&&row.scope===MCP_SCOPE,'invalid_grant');
     if(row.used){await env.DB.prepare('UPDATE mcp_grants SET revoked=1 WHERE id=?').bind(row.grant_id).run();throw new McpError('invalid_grant');}
     requireValue(!row.revoked&&row.expires>Date.now()&&row.grant_expires>Date.now(),'invalid_grant');
     await mcpLimit(env,'refresh:'+row.grant_id,60);

@@ -52,6 +52,7 @@ parametrisierte SELECT-Abfragen und vorhandene Domänenfunktionen.
 | panel_invoices | Gespeicherter Rechnungs-/Zahlungsstand; kein Anbieterabgleich |
 | panel_accounting | Letzte Belegzuordnung und fehlende Angaben |
 
+Claude-Zugang und Widget-Abfrage: [Widget-Claude-Zugang](Widget-Claude-Zugang.md).
 Integrationsstand: [WG-OS-INTEGRATION-001](WG-OS-INTEGRATION-001.md).
 Listen verwenden limit/offset und nextOffset sowie signierte nextCursor (15 Minuten,
 an Werkzeug, Filter und Grant gebunden). Die Antworten kennzeichnen Live-Pagination
