@@ -1,3 +1,4 @@
+import {nativeSchema,nativeDelivery,nativeRequest} from './native-push.mjs';
 // Betreiber-Web-Push ohne Kundendaten im Sperrbildschirm. Abos und privater VAPID-Schlüssel
 // bleiben geschützt; nur der angemeldete Betreiber kann sein eigenes Gerät registrieren.
 import {createHash,createHmac} from 'node:crypto';
@@ -52,6 +53,7 @@ const endpointHash=value=>createHash('sha256').update(value).digest('hex');
 const at=()=>new Date().toISOString();
 
 export async function pushSchema(env){
+  await nativeSchema(env);
   await env.DB.batch([
     'CREATE TABLE IF NOT EXISTS push_settings(id INTEGER PRIMARY KEY CHECK(id=1),public_key TEXT NOT NULL,private_key TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,last_error TEXT)',
     'CREATE TABLE IF NOT EXISTS push_subscriptions(endpoint_hash TEXT PRIMARY KEY,subscription_sealed TEXT NOT NULL,session_hash TEXT NOT NULL,created_at TEXT NOT NULL,last_used_at TEXT,last_status TEXT,last_error TEXT)',
@@ -109,6 +111,15 @@ export async function prunePush(env){
 
 /** Appointment and task details are limited to the operator's own schedule. */
 export async function notifyOwner(env,kind,details=null){
+  const message=specificMessage(env,kind,details)??MESSAGES[kind];
+  if(!message)return {sent:0,failed:0,removed:0};
+  const [android,web]=await Promise.all([
+    nativeDelivery(env,kind,message.threadUrl??message.url).catch(()=>({sent:0,failed:1,removed:0})),
+    notifyWebOwner(env,kind,details)
+  ]);
+  return {sent:web.sent+android.sent,failed:web.failed+android.failed,removed:web.removed+android.removed};
+}
+async function notifyWebOwner(env,kind,details=null){
   const specific=specificMessage(env,kind,details),message=specific??MESSAGES[kind];if(!message)return {sent:0,failed:0,removed:0};
   const rows=(await env.DB.prepare('SELECT * FROM push_subscriptions ORDER BY created_at LIMIT 20').all()).results;
   if(!rows.length)return {sent:0,failed:0,removed:0};
@@ -142,6 +153,8 @@ export async function handlePush(env,request,isOwner,sessionHash){
   const url=new URL(request.url),path=url.pathname;if(path!==ROOT&&!path.startsWith(ROOT+'/'))return null;
   need(isOwner,'Nur der Betreiber kann Push-Benachrichtigungen verwalten.',403);
   need(/^[a-f0-9]{64}$/.test(sessionHash??''),'Bitte erneut persönlich anmelden.',401);
+  if(request.method==='POST'&&path.startsWith(ROOT+'/android/'))
+    return nativeRequest(env,path.slice((ROOT+'/android/').length),await input(request,5200),sessionHash);
   if(request.method==='GET'&&path===ROOT)return json(await status(env,sessionHash));
   if(request.method==='POST'&&path===ROOT+'/setup'){
     const body=await input(request,200),result=await setup(env,body.renew===true);

@@ -119,3 +119,28 @@ test('a scheduled callback notification carries the source ID for its channel',a
     assert.equal(JSON.parse(f.sends.at(-1).payload).threadUrl,'/#'+route+'='+id);
   }
 });
+
+test('native push targets only active operator registrations, even without browser subscriptions',async t=>{
+  const f=await fixture(t), deliveries=[];
+  f.env.NATIVE_PUSH_SEND=async (token,data)=>{deliveries.push({token,data});return 'accepted';};
+  const body={token:'dummy_native_token_'.repeat(4)};
+  const api='/api/push/android/';
+  assert.equal((await f.call(api+'register',body,'anonymous')).status,401);
+  assert.equal((await f.call(api+'register',body,'customer')).status,403);
+  assert.equal((await f.call(api+'register',body)).status,200);
+  assert.equal((await f.call(api+'register',{token:body.token+'2'})).status,200);
+  const orderId=randomUUID();
+  assert.equal((await notifyOwner(f.env,'website',{orderId})).sent,2);
+  assert.equal(deliveries[0].data.route,'/#auftrag='+orderId);
+  assert.equal(deliveries[0].data.event,deliveries[1].data.event);
+  deliveries.length=0;
+  assert.equal((await f.call(api+'test',body)).status,200);
+  assert.equal(deliveries.length,1);
+  assert.equal(deliveries[0].token,body.token);
+  assert.equal(deliveries[0].data.kind,'test');
+  assert.equal((await f.call(api+'test',body)).status,409);
+  assert.equal((await f.call(api+'delete',body)).status,200);
+  assert.equal((await notifyOwner(f.env,'chat',{threadId:randomUUID()})).sent,1);
+  await f.env.DB.prepare('UPDATE auth_sessions SET expires_at=0').run();
+  assert.equal((await notifyOwner(f.env,'mail')).sent,0);
+});
