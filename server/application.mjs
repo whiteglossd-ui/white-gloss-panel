@@ -246,7 +246,8 @@ export async function createApplication(env){
     const consentPage=request.method==='GET'&&new URL(request.url).pathname==='/auth/mcp/authorize'&&result.status===200&&result.headers.get('content-type')?.startsWith('text/html')&&result.headers.get('referrer-policy')==='origin';
     // Only the operator panel itself may ask for the microphone (KI-Assistent). Customer pages keep it blocked.
     const operatorPage=request.method==='GET'&&url.pathname==='/'&&result.status===200&&result.headers.get('content-type')?.startsWith('text/html');
-    for(const [key,value] of Object.entries(lockedHeaders))if(!(sandboxed&&key==='Content-Security-Policy')&&!(frameable&&key==='X-Frame-Options')&&!(consentPage&&['Referrer-Policy','Content-Security-Policy'].includes(key)))secured.headers.set(key,value);
+    const revalidated=result.headers.get('cache-control')==='no-cache'&&result.headers.has('etag');
+    for(const [key,value] of Object.entries(lockedHeaders))if(!(revalidated&&key==='Cache-Control')&&!(sandboxed&&key==='Content-Security-Policy')&&!(frameable&&key==='X-Frame-Options')&&!(consentPage&&['Referrer-Policy','Content-Security-Policy'].includes(key)))secured.headers.set(key,value);
     if(url.pathname==='/book'&&request.method==='GET'&&result.status===200){
       secured.headers.delete('X-Frame-Options');
       secured.headers.set('Content-Security-Policy',lockedHeaders['Content-Security-Policy'].replace("frame-ancestors 'none'","frame-ancestors 'self' https:"));
