@@ -27,7 +27,7 @@ const configurationValues=row=>[row.phone_number_id,row.graph_version,row.access
 const reviewPolicies=new WeakMap();
 const reviewKeys=['MODE','ORIGIN','PHONE_NUMBER_ID','RECIPIENT','GRAPH_VERSION','ACCESS_TOKEN'].map(key=>'WHATSAPP_REVIEW_'+key);
 const reviewError='Die serverseitige WhatsApp-Prüfkonfiguration ist ungültig. Kein Anbieterzugriff wurde freigegeben.';
-function reviewPolicy(env){
+export function reviewPolicy(env){
   if(reviewPolicies.has(env))return reviewPolicies.get(env);
   need(!reviewKeys.some(key=>env[key]!==undefined),reviewError,503);return null;
 }
