@@ -77,3 +77,16 @@ test('Feinschliff 2: E-Mails stehen in der Glocke vorn, Kopf-Symbole haben Toolt
 test('Feinschliff 2: Abstände, Finanz-Buttons und Lupe auf sehr schmalen Handys sind im CSS verdrahtet', () => {
   for (const part of ['.workflow-quick-head{display:grid', '.order-evidence{margin-block-start:1.25rem}', '.finance-workspace .fz-header-actions .fz-subtle', '@media (max-width:360px)', ':not(:focus-within)']) assert.ok(surface.includes(part), part);
 });
+
+test('Übersicht-Radar und Geräte-Karte teilen Schrift und Abstände mit dem Rest', () => {
+  for (const part of ['.cockpit-radar h2{font-family:var(--font-display)', '.cockpit-radar .cockpit-radar-row{font:inherit', '.device-center>summary{padding:0;min-height:44px']) assert.ok(surface.includes(part), part);
+});
+
+test('Auftrag: Änderungsvermerk und Kundenstamm-Zeile haben Abstand', () => {
+  assert.match(surface, /\.change-summary\{margin-bottom:12px\}/);
+  assert.match(surface, /\.record-links \.notice \.record-name\{margin-inline-end:10px\}/);
+});
+
+test('Buchhaltung: Statusanzeige sitzt mittig neben dem Aktualisieren-Knopf', () => {
+  assert.match(surface, /\.books-controls>\.badge\{align-self:center/);
+});
