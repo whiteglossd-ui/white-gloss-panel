@@ -250,7 +250,8 @@ test('back gesture returns to the previous screen and closes the menu sheet', as
   log('after delete', await where());
 
   await page.locator('.mobile-dock [data-click="menu"]').click();await page.locator('.sidebar.open').waitFor();
-  assert.equal(await page.locator('.sidebar [data-click="test"]:visible').count(),0);
+  assert.equal(await page.locator('.sidebar [data-click="test"]:visible').count(),1, 'the sandbox switch is visible in the menu');
+  assert.equal(await page.locator('.sidebar [data-click="test"]:visible').textContent(), 'Sandbox');
   await page.keyboard.press('Escape');
   assert.deepEqual(f.errors, []);
 });
