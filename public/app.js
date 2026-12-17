@@ -123,7 +123,9 @@ function setViewLayer(root,open,close,id){if(open&&location.hash.toLowerCase()!=
 window.addEventListener('popstate',()=>{if(historyBusy){historySettled();return;}const before=historyIndex;historyIndex=entryIndex()??historyIndex;historyDelta=before-historyIndex;historyTraversed=true;setTimeout(()=>{historyDelta=0;historyTraversed=false;},0);syncMenuLayer();syncViewLayer(true);});
 const ORDER_TABS=['source','price','intake','return','payment','notes'];
 async function openOrder(id,targetTab,customerId){
-  selected=await api('order/'+encodeURIComponent(id));
+  const order=await api('order/'+encodeURIComponent(id));
+  setPanelArea(order.synthetic===true);
+  selected=order;
   tab=ORDER_TABS.includes(targetTab)?targetTab:'source';replacing=null;
   // Keep the dossier on both history entries for the panel button and the browser back gesture.
   const record=customerId&&view==='customers'&&location.hash==='#customers'?{customerId,orderId:id}:null;
