@@ -54,7 +54,8 @@ export function protocolValid(p,kind,assetIds) {
   }
   out.at=optionalTime(p.at);
   out.mileage=count(p.mileage,0,9999999,'Kilometerstand');out.keys=count(p.keys,0,20,'Schlüsselanzahl');out.fuel=count(p.fuel,0,100,'Tank- bzw. Ladestand');
-  out.soilingInside=count(p.soilingInside,1,4,'Verschmutzungsgrad innen');out.soilingOutside=count(p.soilingOutside,1,4,'Verschmutzungsgrad außen');
+  const minimumSoiling=kind==='return'?0:1;
+  out.soilingInside=count(p.soilingInside,minimumSoiling,4,'Verschmutzungsgrad innen');out.soilingOutside=count(p.soilingOutside,minimumSoiling,4,'Verschmutzungsgrad außen');
   out.delivery=field(p.delivery,40,'Übergabeart');need(['','Abholung','Kunde bringt'].includes(out.delivery),'Übergabeart ist ungültig.');
   const checks=p.checklist&&typeof p.checklist==='object'?p.checklist:{};out.checklist=Object.fromEntries(PROTOCOL_CHECKS.map(key=>[key,checks[key]===true]));
   const photos=p.photos??[];need(Array.isArray(photos)&&photos.length<=40,'Höchstens 40 Zustandsfotos pro Protokoll.');out.photos=[...new Set(photos.map(own))];

@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import {JSDOM} from 'jsdom';
-import {protocolFormHTML, mountProtocolForm} from '../dist/client/protocol-form.js';
+import {collectProtocol, protocolFormHTML, mountProtocolForm, protocolSummaryHTML} from '../dist/client/protocol-form.js';
+import {protocolValid} from '../src/domain.mjs';
 
 const read = name => readFileSync(new URL('../public/' + name, import.meta.url), 'utf8');
 const style = read('style.css'), surface = read('surface.css');
@@ -65,6 +66,35 @@ test('photo counter shows new and kept photos out of 20', () => {
   form.querySelector('[name=keepPhoto]').checked = false;
   form.querySelector('[name=keepPhoto]').dispatchEvent(new dom.window.Event('change', {bubbles: true}));
   assert.equal(out.textContent, '4/20');
+});
+
+test('new return protocols preselect no interior or exterior soiling and keep both choices editable', async () => {
+  const dom = new JSDOM();
+  try {
+    function render(kind, protocol) {
+      dom.window.document.body.innerHTML = protocolFormHTML({kind, protocol});
+      return dom.window.document.querySelector('form');
+    }
+    const newReturn = render('return');
+    assert.equal(newReturn.elements.soilingInside.selectedOptions[0].textContent, 'Keine');
+    assert.equal(newReturn.elements.soilingOutside.value, '0');
+    newReturn.elements.soilingOutside.value = '2';
+    const collected = await collectProtocol(newReturn);
+    const stored = protocolValid(collected, 'return', new Set());
+    assert.equal(stored.soilingInside, 0);
+    assert.equal(stored.soilingOutside, 2);
+    assert.match(protocolSummaryHTML(stored, {kind: 'return'}), /Verschmutzung innen<\/span><span>Keine/);
+    assert.match(protocolSummaryHTML(stored, {kind: 'return'}), /Verschmutzung außen<\/span><span>2/);
+    const previousReturn = render('return', {soilingInside: null, soilingOutside: 4});
+    assert.equal(previousReturn.elements.soilingInside.value, '');
+    assert.equal(previousReturn.elements.soilingOutside.value, '4');
+    const newIntake = render('intake');
+    assert.equal(newIntake.elements.soilingInside.value, '');
+    assert.equal(newIntake.elements.soilingOutside.value, '');
+    assert.throws(() => protocolValid({soilingInside: '0'}, 'intake', new Set()), /Verschmutzungsgrad innen/);
+  } finally {
+    dom.window.close();
+  }
 });
 
 test('both dialog helpers enable the sheet gesture', () => {
