@@ -298,15 +298,15 @@
 
 /* Website-Farben im Nachtmodus, mit eigenen Oberflächen für den Kundenbereich. */
 html[data-area="customer"][data-theme="dark"] body.portal-page{
-  --bg:#07080a;
-  --surface:#0d0f12;
-  --elevated:#181b20;
-  --fg:#f2f1ee;
-  --muted:#a9acb2;
-  --line:#ffffff1f;
-  --line-strong:#ffffff42;
-  --portal-primary:linear-gradient(180deg,#fbfbfc,#cfd2d8);
-  --portal-primary-text:#0a0b0d;
+  --bg:var(--website-canvas);
+  --surface:var(--website-card);
+  --elevated:var(--website-elevated);
+  --fg:var(--website-text);
+  --muted:var(--website-muted);
+  --line:var(--website-line);
+  --line-strong:var(--website-line-strong);
+  --portal-primary:var(--website-silver);
+  --portal-primary-text:var(--website-on-silver);
 }
 .portal-page{--portal-corner:14px;background:var(--bg)}
 .portal-page .portal-top{

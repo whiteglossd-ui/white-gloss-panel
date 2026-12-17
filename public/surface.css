@@ -21,14 +21,14 @@
 /* Website-Farben im Nachtmodus der Arbeitsoberfläche. */
 @media screen{
   :root[data-area="operator"][data-theme="dark"]{
-    --canvas-obsidian:#090a0d;
-    --surface:#0d0f12;
+    --canvas-obsidian:var(--website-canvas);
+    --surface:var(--website-card);
     --card-obsidian:var(--surface);
-    --elevated:#181b20;
-    --fg:#f2f1ee;
-    --muted:#bdc3cc;
-    --gold:#d2ccc0;
-    --glass:rgba(9,10,13,.92);
+    --elevated:var(--website-elevated);
+    --fg:var(--website-text);
+    --muted:var(--website-muted-cool);
+    --gold:var(--website-champagne);
+    --glass:var(--website-glass);
   }
 }
 body{background:var(--bg);color:var(--fg);line-height:1.5}

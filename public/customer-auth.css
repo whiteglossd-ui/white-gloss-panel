@@ -91,14 +91,14 @@
 }
 
 :root[data-theme="dark"] .customer-access button.primary:not([data-secondary-action]) {
-  background: linear-gradient(180deg, #fbfbfc, #cfd2d8);
-  border-color: #cfd2d8;
-  color: #0a0b0d;
+  background: var(--website-silver);
+  border-color: var(--website-silver-dark);
+  color: var(--website-on-silver);
 }
 
 @media (hover: hover) {
   :root[data-theme="dark"] .customer-access button.primary:not([data-secondary-action]):hover {
-    background: #fbfbfc;
+    background: var(--website-silver-light);
   }
 }
 
