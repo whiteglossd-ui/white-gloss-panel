@@ -296,17 +296,19 @@
 .portal-review [data-rating][aria-pressed=true],.portal-review [data-rating]:has(~ [aria-pressed=true]){color:var(--google-gold)}
 .portal-review [data-rating]:is(:hover,:focus-visible),.portal-review [data-rating]:has(~ [data-rating]:hover){color:var(--google-gold-hover)}
 
-/* Website-Farben im Nachtmodus, mit eigenen Oberflächen für den Kundenbereich. */
-html[data-area="customer"][data-theme="dark"] body.portal-page{
-  --bg:var(--website-canvas);
-  --surface:var(--website-card);
-  --elevated:var(--website-elevated);
-  --fg:var(--website-text);
-  --muted:var(--website-muted);
-  --line:var(--website-line);
-  --line-strong:var(--website-line-strong);
-  --portal-primary:var(--website-silver);
-  --portal-primary-text:var(--website-on-silver);
+/* Website-Farben für den Bildschirm. Im Druck greifen die hellen Druckfarben. */
+@media screen{
+  html[data-area="customer"][data-theme="dark"] body.portal-page{
+    --bg:var(--website-canvas);
+    --surface:var(--website-card);
+    --elevated:var(--website-elevated);
+    --fg:var(--website-text);
+    --muted:var(--website-muted);
+    --line:var(--website-line);
+    --line-strong:var(--website-line-strong);
+    --portal-primary:var(--website-silver);
+    --portal-primary-text:var(--website-on-silver);
+  }
 }
 .portal-page{--portal-corner:14px;background:var(--bg)}
 .portal-page .portal-top{
