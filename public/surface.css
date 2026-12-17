@@ -17,6 +17,20 @@
 @supports (color:color-mix(in srgb,red,blue)){
   :root{--wg-rule-strong:color-mix(in srgb,var(--fg) 26%,transparent)}
 }
+
+/* Website-Farben im Nachtmodus der Arbeitsoberfläche. */
+@media screen{
+  :root[data-area="operator"][data-theme="dark"]{
+    --canvas-obsidian:var(--website-canvas);
+    --surface:var(--website-card);
+    --card-obsidian:var(--surface);
+    --elevated:var(--website-elevated);
+    --fg:var(--website-text);
+    --muted:var(--website-muted-cool);
+    --gold:var(--website-champagne);
+    --glass:var(--website-glass);
+  }
+}
 body{background:var(--bg);color:var(--fg);line-height:1.5}
 html{scroll-padding-bottom:env(safe-area-inset-bottom,0px)}
 

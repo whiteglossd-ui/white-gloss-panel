@@ -302,8 +302,8 @@ async function openChat(attach=false,scroll=true){
   // Ist der Chat schon offen, öffnet „Fotos senden“ die Auswahl direkt (noch innerhalb des Tippens).
   if(chat&&attach){box.querySelector('input[type=file]')?.click();return;}
   if(!chat){
-    if(chatOpening?.generation===generation&&chatOpening.box===box)return;
-    const opening={generation,box};chatOpening=opening;
+    if(chatOpening?.generation===generation&&chatOpening.box===box){chatOpening.attach||=attach;return;}
+    const opening={generation,box,attach};chatOpening=opening;
     try{
       const result=await api('o/'+o.id+'/chat',{});
       if(!current()||chatOpening!==opening)return;
@@ -311,13 +311,18 @@ async function openChat(attach=false,scroll=true){
       box.hidden=false;
       chat=mountConversation(box,{base:result.base,role:'customer',header:null,emptyText:'Ihre erste Nachricht.',onData(d){if(!current())return;if(d?.error)toast(d.error);else if(d?.messages?.length)refreshChatSummary();}});
       const button=document.querySelector('[data-act="chat"]');button.textContent='Chat ist geöffnet';button.setAttribute('aria-expanded','true');
+      attach=opening.attach;
     }catch(error){if(current())throw error;return;}
     finally{if(chatOpening===opening)chatOpening=null;}
   }
   if(!current())return;
   if(scroll)box.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
-  if(attach)toast('Tippen Sie unten im Chat auf die Büroklammer, um Fotos aus der Kamera oder Galerie zu senden.');
-  else chat?.focus();
+  if(attach){
+    // Nach dem Laden die Auswahl im Chat öffnen. Der nächste echte Tipp startet Kamera oder Galerie.
+    const picker=box.querySelector('.chat-attach');
+    picker?.click();
+    picker?.focus({preventScroll:true});
+  }else chat?.focus();
 }
 
 // Nur die Zusammenfassung abfragen: Eine geschlossene Unterhaltung wird dabei weder angelegt noch als gelesen markiert.
@@ -385,7 +390,17 @@ document.addEventListener('click',async event=>{
   }
   const tab=event.target.closest('[data-portal-tab]');if(tab&&data){selectPortalTab(tab.dataset.portalTab,{scroll:true});return;}
   const link=event.target.closest('a[href^="#"]');
-  if(link&&data&&app.contains(link)){const id=decodeURIComponent(link.getAttribute('href').slice(1)),destination=id&&document.getElementById(id);if(destination&&app.contains(destination)){event.preventDefault();revealPortalTarget(destination);destination.scrollIntoView({behavior:motion(),block:'start'});return;}}
+  if(link&&data&&app.contains(link)){
+    const id=decodeURIComponent(link.hash.slice(1)),destination=id&&document.getElementById(id);
+    if(destination&&app.contains(destination)){
+      event.preventDefault();
+      revealPortalTarget(destination);
+      if(!destination.hasAttribute('tabindex'))destination.tabIndex=-1;
+      destination.focus({preventScroll:true});
+      destination.scrollIntoView({behavior:motion(),block:'start'});
+      return;
+    }
+  }
   const target=event.target.closest('[data-order],[data-act],[data-portal-section]');if(!target||!data)return;
   if(target.dataset.portalSection){if(target.dataset.portalSection===portalSection||!confirmDiscardChat())return;portalSection=target.dataset.portalSection;render();return;}
   if(target.dataset.order){if(target.dataset.order===selectedId||!confirmDiscardChat())return;selectedId=target.dataset.order;portalTab='termin';history.replaceState(null,'','#'+selectedId);render();return;}

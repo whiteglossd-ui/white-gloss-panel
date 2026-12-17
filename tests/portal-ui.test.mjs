@@ -202,6 +202,20 @@ test('repeated taps while the customer chat opens send one request and mount one
   await ui.click('[data-act="chat"]');await ui.click('[data-act="chat"]');release();await ui.settle();assert.equal(calls,1,'a pending chat opening is shared instead of requested twice');assert.equal(ui.w.document.querySelectorAll('#portal-chat .chat').length,1);assert.deepEqual(ui.errors,[]);
 });
 
+test('opening a new chat through photos shows the camera and gallery choices on the first tap',async t=>{
+  const f=await setup(t),ui=await boot(t,{app:f.app,path:'/kunde',cookie:f.customerCookie});
+  assert.equal(ui.$('#portal-chat .chat-picker'),null);
+  await ui.click('[data-act="photo"]');
+  const picker=ui.$('#portal-chat .chat-picker'),toggle=ui.$('#portal-chat .chat-attach');
+  assert.equal(picker.hidden,false);
+  assert.ok(picker.querySelector('input[type="file"][capture]'));
+  assert.ok(picker.querySelector('input[type="file"]:not([capture])'));
+  assert.equal(toggle.getAttribute('aria-expanded'),'true');
+  assert.equal(ui.w.document.activeElement,toggle);
+  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) AS n FROM chat_messages').first()).n,0);
+  assert.deepEqual(ui.errors,[]);
+});
+
 test('a stale appointment form displays the conflict without confirming the newly changed date',async t=>{
   const f=await setup(t);await f.env.DB.prepare("UPDATE orders SET status='Angenommen',version=version+1,data=json_set(data,'$.status','Angenommen') WHERE id=?").bind(f.order.id).run();
   const ui=await boot(t,{app:f.app,path:'/kunde',cookie:f.customerCookie}),form=ui.$('[data-form="confirm"]'),canvas=form.querySelector('canvas');
@@ -290,6 +304,9 @@ test('inquiry start shows relevant facts and opens the existing nonbinding amend
  const ui=await boot(t,{app:f.app,path:'/kunde#'+order.id,cookie:f.customerCookie});
  assert.equal(ui.$('.portal-hero.is-inquiry h2').textContent,'Ihre Anfrage ist eingegangen');assert.match(ui.$('[data-inquiry-summary]').textContent,/Smart Repair · Felgenreparatur/);assert.match(ui.$('[data-inquiry-summary]').textContent,/14\.10\.2030 · noch nicht bestätigt/);assert.match(ui.$('[data-inquiry-summary]').textContent,/Gewünscht · Kosten vorher abstimmen/);
  assert.ok(ui.$('.portal-chatcard [data-act="photo"]'));assert.equal(ui.w.document.querySelectorAll('[data-form=angaben]').length,1);
+ await ui.click('.portal-inquiry-link');
+ assert.equal(ui.$('[data-portal-panel="profil"]').hidden,false);
+ assert.equal(ui.w.document.activeElement,ui.$('.portal-inquiry'));
  await ui.click('[data-act=amend]');const form=ui.$('[data-form=angaben]');assert.equal(form.closest('details').open,true);assert.equal(ui.w.document.activeElement,form.elements.wish);assert.equal(ui.$('#portal-chat .chat'),null,'amending does not open a second communication flow');
  form.elements.wish.value='Bitte zusätzlich die Ledersitze prüfen; Fleck auf dem Beifahrersitz.';form.requestSubmit();await ui.settle();
  assert.equal((await f.env.DB.prepare('SELECT order_id FROM portal_change_requests').first()).order_id,order.id);

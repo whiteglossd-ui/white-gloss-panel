@@ -54,7 +54,8 @@ export function protocolValid(p,kind,assetIds) {
   }
   out.at=optionalTime(p.at);
   out.mileage=count(p.mileage,0,9999999,'Kilometerstand');out.keys=count(p.keys,0,20,'Schlüsselanzahl');out.fuel=count(p.fuel,0,100,'Tank- bzw. Ladestand');
-  out.soilingInside=count(p.soilingInside,1,4,'Verschmutzungsgrad innen');out.soilingOutside=count(p.soilingOutside,1,4,'Verschmutzungsgrad außen');
+  const minimumSoiling=kind==='return'?0:1;
+  out.soilingInside=count(p.soilingInside,minimumSoiling,4,'Verschmutzungsgrad innen');out.soilingOutside=count(p.soilingOutside,minimumSoiling,4,'Verschmutzungsgrad außen');
   out.delivery=field(p.delivery,40,'Übergabeart');need(['','Abholung','Kunde bringt'].includes(out.delivery),'Übergabeart ist ungültig.');
   const checks=p.checklist&&typeof p.checklist==='object'?p.checklist:{};out.checklist=Object.fromEntries(PROTOCOL_CHECKS.map(key=>[key,checks[key]===true]));
   const photos=p.photos??[];need(Array.isArray(photos)&&photos.length<=40,'Höchstens 40 Zustandsfotos pro Protokoll.');out.photos=[...new Set(photos.map(own))];
@@ -226,6 +227,9 @@ export function transition(order,action,input,now=new Date().toISOString(),role=
     const old=payments[index],{history:previous=[],...snapshot}=old,next={...old,history:[...previous,{...snapshot,changedAt:now}]};
     if(input.cancelled===true)next.cancelledAt=now;
     else{if(input.amountCents!==undefined){next.amountCents=cents(input.amountCents);need(next.amountCents>0,'Zahlungsbetrag muss positiv sein.');}if(input.at){next.at=optionalTime(input.at);need(Date.parse(next.at)<=Date.parse(now)+86400000,'Zahlungszeitpunkt liegt in der Zukunft.');}if(input.method!==undefined){next.method=text(input.method,40);need(['Überweisung','Karte','Bar','PayPal'].includes(next.method),'Zahlungsart ist ungültig.');}if(input.note!==undefined)next.note=text(input.note,500);if(input.reactivate===true)delete next.cancelledAt;}
+    if(!next.cancelledAt&&(input.cashConfirmed!==undefined||old.method!==next.method)){
+      next.cashConfirmed=next.method==='Bar'&&input.cashConfirmed===true;
+    }
     o.payments=payments.map((p,i)=>i===index?next:p);
     const separate=Boolean(o.supplementaryInvoices?.length||o.invoice?.creditNote||o.invoiceHistory?.some(invoice=>invoice.creditNote));
     const invoice=separate&&activeInvoices(o).find(inv=>old.invoiceId?inv.id===old.invoiceId:inv===o.invoice);

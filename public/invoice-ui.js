@@ -8,6 +8,12 @@ const invoiceEsc = (value) =>
   );
 const invoiceMoney = (cents) =>
   new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(cents / 100);
+export function cashReceiptLink(order, payment) {
+  if (!payment.id || payment.method !== "Bar" || payment.cashConfirmed !== true || payment.cancelledAt ||
+      !Number.isSafeInteger(payment.amountCents) || payment.amountCents <= 0 || !Number.isFinite(Date.parse(payment.at))) return "";
+  const href = `/api/payment/receipt.pdf?id=${encodeURIComponent(order.id)}&amp;payment=${encodeURIComponent(payment.id)}`;
+  return `<a class="button smallbtn" href="${href}" target="_blank" rel="noopener">Barquittung als PDF</a>`;
+}
 export const invoiceToday = () =>
   new Intl.DateTimeFormat("sv-SE", {
     timeZone: "Europe/Berlin",

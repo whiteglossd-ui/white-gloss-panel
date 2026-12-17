@@ -93,3 +93,38 @@ test('switching to an own password keeps the 15-character form and can return to
  ui.$('[data-step=password]').click();assert.equal(ui.$('[name=password]').minLength,15);assert.equal(ui.$('[name=password]').type,'password');
  ui.$('[data-step=suggested]').click();assert.equal(ui.$('[name=password]').value,'Ab3cdEf');
 });
+
+for(const status of [200,401])test(`a delayed password suggestion (${status}) keeps the login form and its input`,async t=>{
+ const pending=Promise.withResolvers();
+ const ui=await boot(t,'https://panel.example.invalid/auth/customer?step=password',async()=>Response.json({}),()=>pending.promise);
+ ui.$('[data-step=login]').click();
+ const email='customer@example.invalid',password='A synthetic login password';
+ ui.$('[name=email]').value=email;
+ ui.$('[name=password]').value=password;
+ const body=status===200?{password:'Ab3cdEf'}:{error:'Der Einrichtungslink ist abgelaufen.'};
+ pending.resolve(Response.json(body,{status}));
+ await ui.settle();
+ assert.equal(ui.$('form').dataset.action,'login');
+ assert.equal(ui.$('[name=email]').value,email);
+ assert.equal(ui.$('[name=password]').value,password);
+ assert.equal(ui.calls.length,0);
+});
+
+test('a verified customer can start entering an own password while the suggestion is loading',async t=>{
+ const pending=Promise.withResolvers();
+ const ui=await boot(t,'https://panel.example.invalid/auth/customer?step=verify',async()=>Response.json({customerReturnTo:'/kunde'}),()=>pending.promise);
+ ui.$('[name=email]').value='customer@example.invalid';
+ ui.$('[name=code]').value='123456';
+ ui.submit();
+ await ui.settle();
+ assert.equal(ui.$('form').dataset.action,'password');
+ const password='A synthetic own password';
+ ui.$('[name=password]').value=password;
+ ui.$('[name=remember]').checked=true;
+ pending.resolve(Response.json({password:'Ab3cdEf'}));
+ await ui.settle();
+ assert.equal(ui.$('form').dataset.action,'password');
+ assert.equal(ui.$('[name=password]').value,password);
+ assert.equal(ui.$('[name=remember]').checked,true);
+ assert.ok(ui.$('[data-step=suggested]'),'the customer may still choose the suggestion');
+});

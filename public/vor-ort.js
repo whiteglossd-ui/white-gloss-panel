@@ -1,6 +1,7 @@
 import {activeInvoices, invoiceBalance, orderBalance} from './order-billing.mjs';
 import {packages,vehicleClasses,extras,catalogQuote,priceNote,packageMinutes,extraIncluded,immediateStartNotice,applyServicePrices} from './catalog.mjs';
 import {euroCents} from './pricing.js';
+import {cashReceiptLink} from './invoice-ui.js';
 import {cancellationHTML} from './terms.js';
 import {protocolFormHTML,mountProtocolForm,collectProtocol,protocolSummaryHTML,berlinLocal} from './protocol-form.js';
 import {signatureBox,mountSignatures} from './signature.js';
@@ -166,11 +167,27 @@ async function showProtocol(id,kind,usingWorkshop=false){
 }
 const pdfNames={intake:'Annahmeprotokoll',return:'Rueckgabeprotokoll',acceptance:'Auftragsbestaetigung'};
 function mountShare(o,kind,share=$('#p-share')){if(!share)return;share.onclick=async()=>{try{const r=await fetch('/api/protocol/pdf?id='+encodeURIComponent(o.id)+'&kind='+kind);if(!r.ok)throw Error('PDF konnte nicht erstellt werden.');const file=new File([await r.blob()],o.wg+'-'+pdfNames[kind]+'.pdf',{type:'application/pdf'});if(navigator.canShare?.({files:[file]}))await navigator.share({files:[file],title:file.name});else{const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;a.click();}}catch(error){if(error?.name!=='AbortError')toast(error.message);}};}
-async function showPayment(id){
-  order=await api('order/'+encodeURIComponent(id));if(order.trash?.deletedAt){location.assign('/#auftrag='+encodeURIComponent(order.id));return;}const o=order,{open=0}=orderBalance(o),invoices=activeInvoices(o);
+async function showPayment(id,savedOrder){
+  order=savedOrder??await api('order/'+encodeURIComponent(id));if(order.trash?.deletedAt){location.assign('/#auftrag='+encodeURIComponent(order.id));return;}const o=order,{open=0}=orderBalance(o),invoices=activeInvoices(o);
   const target=invoices.length>1?`<label>Rechnung<select name="invoiceId" required><option value="">Bitte wählen</option>${invoices.map(inv=>`<option value="${esc(inv.id)}">${esc(inv.number)} · offen ${money(invoiceBalance(o,inv).open)}</option>`).join('')}</select></label>`:'';
-  root.innerHTML=top('Zahlung · '+esc(o.wg),'#auftrag='+o.id)+`<div class="card"><div class="vo-total"><span>Offen</span><span>${money(open)}</span></div>${(o.payments??[]).map(p=>`<div class="fieldpair"><span>${date(p.at)} · ${esc(p.method)}${p.cancelledAt?' · storniert':''}</span><span>${money(p.amountCents)}</span></div>`).join('')}</div><form id="pay-form">${target}<label>Betrag in €<input name="amount" inputmode="decimal" value="${open&&invoices.length<2?euro(open):''}"></label><div class="vo-choice">${['Bar','Karte','Überweisung','PayPal'].map((m,i)=>`<label><input type="radio" name="method" value="${m}" ${i===0?'checked':''}>${m}</label>`).join('')}</div><label>Beleg fotografieren (optional)<input name="receipt" type="file" accept="image/*" capture="environment"></label><label>Notiz<input name="note"></label><label class="check"><input type="checkbox" name="allowOverpayment">Überzahlung / Trinkgeld zulassen</label><div class="error" id="pay-error"></div><button class="primary big" type="submit">Zahlung speichern</button></form>`;
-  $('#pay-form').onsubmit=async e=>{e.preventDefault();const f=e.target,button=f.querySelector('[type=submit]');button.disabled=true;try{const amountCents=euroCents(f.elements.amount.value);if(!amountCents)throw Error('Bitte den Betrag in Euro angeben.');const receipt=f.elements.receipt.files[0]?await upload(f.elements.receipt.files[0],'receipt'):null;const saved=await api('action',{id:o.id,version:o.version,action:'payment',input:{amountCents,...(f.elements.invoiceId?.value?{invoiceId:f.elements.invoiceId.value}:{}),method:f.elements.method.value,receipt,note:f.elements.note.value,cashConfirmed:f.elements.method.value==='Bar',allowOverpayment:f.elements.allowOverpayment.checked}});toast(money(amountCents)+' gespeichert · Status: '+saved.status);location.hash='#auftrag='+o.id;}catch(error){$('#pay-error').textContent=error.message;button.disabled=false;}};
+  const rows=(o.payments??[]).map(p=>`<div class="sectiongap"><div class="fieldpair"><span>${date(p.at)} · ${esc(p.method)}${p.cancelledAt?' · storniert':''}</span><span>${money(p.amountCents)}</span></div>${cashReceiptLink(o,p)}</div>`).join('');
+  root.innerHTML=top('Zahlung · '+esc(o.wg),'#auftrag='+o.id)+`<div class="card"><div class="vo-total"><span>Offen</span><span>${money(open)}</span></div>${rows}</div><form id="pay-form">${target}<label>Betrag in €<input name="amount" inputmode="decimal" value="${open&&invoices.length<2?euro(open):''}"></label><div class="vo-choice">${['Bar','Karte','Überweisung','PayPal'].map((m,i)=>`<label><input type="radio" name="method" value="${m}" ${i===0?'checked':''}>${m}</label>`).join('')}</div><label>Beleg fotografieren (optional)<input name="receipt" type="file" accept="image/*" capture="environment"></label><label>Notiz<input name="note"></label><label class="check"><input type="checkbox" name="allowOverpayment">Überzahlung / Trinkgeld zulassen</label><div class="error" id="pay-error"></div><button class="primary big" type="submit">Zahlung speichern</button></form>`;
+  $('#pay-form').onsubmit=async e=>{
+    e.preventDefault();
+    const form=e.target,button=form.querySelector('[type=submit]'),fields=form.elements;
+    button.disabled=true;
+    try{
+      const amountCents=euroCents(fields.amount.value),method=fields.method.value;
+      if(!amountCents)throw Error('Bitte den Betrag in Euro angeben.');
+      const receipt=fields.receipt.files[0]?await upload(fields.receipt.files[0],'receipt'):null;
+      const saved=await api('action',{id:o.id,version:o.version,action:'payment',input:{amountCents,...(fields.invoiceId?.value?{invoiceId:fields.invoiceId.value}:{}),method,receipt,note:fields.note.value,cashConfirmed:method==='Bar',allowOverpayment:fields.allowOverpayment.checked}});
+      if(form.isConnected){
+        if(method==='Bar')await showPayment(o.id,saved);
+        else location.hash='#auftrag='+o.id;
+      }
+      toast(money(amountCents)+' gespeichert · Status: '+saved.status);
+    }catch(error){form.querySelector('#pay-error').textContent=error.message;button.disabled=false;}
+  };
 }
 function showDilution(){root.innerHTML=top('Mischverhältnisrechner','#')+'<section class="card">'+dilutionCalculatorHTML()+'</section>';mountDilutionCalculator(root);}
 function updateDock(hash){const dock=document.querySelector('.vo-dock');if(dock)dock.hidden=/^buchung(?:\/|$)|^auftrag=[^/]+\/(?:annahme|rueckgabe|zahlung)$/.test(hash);for(const link of document.querySelectorAll('.vo-dock a')){const active=link.hash==='#mischrechner'?hash==='mischrechner':link.hash==='#buchung'?hash.startsWith('buchung'):link.getAttribute('href')==='#'?!hash:false;if(active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');}}

@@ -243,7 +243,7 @@
 @media (hover:hover){.portal-tabs button:hover{background:var(--elevated)}}
 .portal-tabs button[aria-selected="true"]{background:var(--elevated);border-bottom-color:var(--gold)}
 .portal-tabs button[data-pending] small{color:var(--warn);font-weight:600}
-.portal-tabs button[data-pending] strong::after{content:" •";color:var(--warn)}
+.portal-tabs button[data-pending] strong::after{content:"";display:inline-block;inline-size:.4em;block-size:.4em;margin-inline-start:.35em;border-radius:50%;background:var(--warn);vertical-align:middle}
 .portal-tabs button:focus-visible{outline:3px solid var(--gold);outline-offset:-3px}
 .portal-progress{position:sticky;top:var(--portal-top-height,62px);z-index:4;margin:0 0 10px;padding:8px 10px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-m)}
 .portal-progress .portal-rail{margin:0;padding:0;border:0}
@@ -261,9 +261,6 @@
 @media(max-width:700px){
   .portal-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}
   .portal-tabs button{min-height:60px;padding:11px 12px;border-bottom-width:2px}
-  .portal-tabs button:nth-child(2n){border-right:0}
-  .portal-tabs button:nth-child(-n+2){box-shadow:inset 0 -1px 0 var(--wg-rule)}
-  .portal-tabs button[aria-selected="true"]{box-shadow:none}
 }
 .portal-main .portal-heading{margin-block:12px}
 .portal-main .portal-hero,.portal-main .portal-card{min-width:0}
@@ -275,7 +272,7 @@
   .portal-main .portal-chatactions{gap:8px}
   .portal-main .portal-hero{padding:16px}
   .portal-main .portal-orders{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));overflow:visible}
-  .portal-main .portal-orders button{min-width:0;white-space:normal;overflow-wrap:anywhere}
+  .portal-main .portal-orders button{min-width:0;max-width:none;white-space:normal;overflow-wrap:anywhere}
 }
 .portal-brand{border-inline-start:3px solid var(--portal-brand-color,transparent);padding-inline-start:8px}
 .portal-brand-logo{max-width:84px;max-height:42px;object-fit:contain}
@@ -283,7 +280,10 @@
 .portal-review [data-rating]{min-width:44px;min-height:44px;font-size:1.4rem;color:var(--gold)}
 .portal-review [hidden]{display:none}
 
-.gallery-comparison{margin:0 0 1rem}.gallery-comparison>div{display:grid;aspect-ratio:4/3;overflow:hidden;background:var(--surface)}.gallery-comparison img{grid-area:1/1;width:100%;height:100%;min-height:0;object-fit:contain}.gallery-comparison [data-before]{clip-path:inset(0 50% 0 0);background:var(--surface)}.gallery-comparison input{width:100%;min-height:44px}
+.portal-page .gallery-comparison{width:100%;max-width:56rem;max-width:min(56rem,90svh);margin:0 auto 1rem}
+.portal-page .gallery-comparison>div{grid-template:minmax(0,1fr)/minmax(0,1fr);border:1px solid var(--line);border-radius:var(--radius-l)}
+.portal-page .gallery-comparison img{min-width:0}
+.portal-page .gallery-comparison figcaption{margin-block-start:.5rem}
 .portal-photo-strip{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
 .portal-photo-btn{padding:0;border:1px solid var(--line);border-radius:var(--radius-m);overflow:hidden;background:var(--surface);cursor:pointer}
 .portal-photo-btn img{display:block;width:80px;height:64px;object-fit:cover}
@@ -295,3 +295,71 @@
 [data-portal-install] [hidden]{display:none}
 .portal-review [data-rating][aria-pressed=true],.portal-review [data-rating]:has(~ [aria-pressed=true]){color:var(--google-gold)}
 .portal-review [data-rating]:is(:hover,:focus-visible),.portal-review [data-rating]:has(~ [data-rating]:hover){color:var(--google-gold-hover)}
+
+/* Website-Farben für den Bildschirm. Im Druck greifen die hellen Druckfarben. */
+@media screen{
+  html[data-area="customer"][data-theme="dark"] body.portal-page{
+    --bg:var(--website-canvas);
+    --surface:var(--website-card);
+    --elevated:var(--website-elevated);
+    --fg:var(--website-text);
+    --muted:var(--website-muted);
+    --line:var(--website-line);
+    --line-strong:var(--website-line-strong);
+    --portal-primary:var(--website-silver);
+    --portal-primary-text:var(--website-on-silver);
+  }
+}
+.portal-page{--portal-corner:14px;background:var(--bg)}
+.portal-page .portal-top{
+  padding-inline:max(16px,calc((100% - 1148px) / 2));
+  background:var(--bg);
+}
+.portal-page .portal-brand,.portal-page .portal-brand>span{min-inline-size:0;overflow-wrap:anywhere}
+.portal-page .portal-brand-logo{flex:0 1 auto;min-inline-size:0}
+.portal-page .portal-logout{flex:none;min-height:44px;padding-inline:12px;border-radius:var(--portal-corner)}
+.portal-page .portal-main{
+  padding-inline:max(clamp(12px,3vw,24px),env(safe-area-inset-left,0px)) max(clamp(12px,3vw,24px),env(safe-area-inset-right,0px));
+}
+.portal-page .portal-heading .portal-hello{
+  font-size:clamp(2rem,4vw,3rem);
+  line-height:1.08;
+  font-weight:400;
+  overflow-wrap:anywhere;
+}
+.portal-page :is(.portal-hero,.portal-card,.portal-tabs,.portal-progress,.order-gallery){
+  border:1px solid var(--line);
+  border-radius:var(--portal-corner);
+  background:var(--surface);
+}
+.portal-page .portal-main .portal-card{border-radius:var(--portal-corner)}
+.portal-page .portal-hero h2{
+  color:var(--fg);
+  font-size:clamp(1.75rem,3vw,2.5rem);
+  line-height:1.12;
+  font-weight:400;
+  overflow-wrap:anywhere;
+}
+.portal-page .portal-hero.is-closed{background:var(--elevated)}
+.portal-page .portal-todo{border-inline-start:3px solid var(--gold)}
+.portal-page .portal-card h2{font-size:clamp(1.25rem,2vw,1.5rem);line-height:1.2;overflow-wrap:anywhere}
+.portal-page .portal-meta,.portal-page .portal-vehicle,.portal-page .portal-docs a{overflow-wrap:anywhere}
+.portal-page .portal-docs a,.portal-page .portal-orders button,.portal-page .portal-withdrawal a{border-radius:var(--portal-corner)}
+.portal-page .portal-tabs button{padding-inline:clamp(7px,2vw,16px)}
+.portal-page .portal-tabs button[aria-selected="true"]{border-bottom-color:var(--accent)}
+.portal-page .portal-rail .portal-dot{background:var(--surface);color:var(--fg);border-color:var(--line-strong)}
+.portal-page .portal-rail .is-done .portal-dot{background:var(--elevated)}
+.portal-page .portal-rail .is-now .portal-dot{background:var(--accent);border-color:var(--accent)}
+.portal-page .portal-more summary{min-height:44px;padding-block:12px;line-height:1.4}
+.portal-page .portal-action,.portal-page .portal-secondary-action{
+  border-radius:var(--portal-corner);
+  overflow-wrap:anywhere;
+}
+.portal-page .portal-action{
+  background:var(--portal-primary,var(--accent));
+  border-color:var(--accent);
+  color:var(--portal-primary-text,var(--on-accent));
+}
+.portal-page :is(.portal-hero,.portal-card,.order-gallery):focus{outline:2px solid var(--accent);outline-offset:3px}
+@media (hover:hover){.portal-page .portal-action:hover{filter:brightness(.92)}}
+@media (max-width:360px){.portal-page .portal-chatactions{grid-template-columns:minmax(0,1fr)}}

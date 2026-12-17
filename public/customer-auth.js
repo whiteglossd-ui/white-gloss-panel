@@ -27,18 +27,29 @@ const steps={
  suggested:['Ihr persönliches Passwort','Wir haben ein sicheres Passwort für Sie erstellt. Notieren Sie es oder speichern Sie es im Passwortmanager.','','Passwort übernehmen und weiter']
 };
 let suggestion='';
+const suggestionButton='<button type="button" data-step="suggested">Vorgeschlagenes Passwort verwenden</button>';
 const suggestedFields=()=>'<div class="customer-password-suggestion"><input name="password" type="text" readonly autocomplete="new-password" autocapitalize="off" spellcheck="false" aria-label="Vorgeschlagenes Passwort" value="'+suggestion+'"><input name="confirmation" type="hidden" value="'+suggestion+'"><button type="button" class="smallbtn" data-copy-password>Kopieren</button></div><p class="customer-password-hint">7 Zeichen, nur Buchstaben und Zahlen. Groß- und Kleinschreibung beachten.</p>'+rememberField;
 async function offerPassword(){
- // The server creates the password; only its fingerprint is stored with the setup grant.
- try{const response=await fetch('/auth/customer/suggest',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const result=await response.json();if(!response.ok||!/^[A-Za-z2-9]{7}$/.test(result.password??''))throw Error();suggestion=result.password;if(root.querySelector('form[data-action="password"] [name="password"]')?.value)return;show('suggested');}
- catch{if(!root.querySelector('form[data-action="password"]'))show('password');}
+ const form=root.querySelector('form[data-action="password"]');
+ try{
+  const response=await fetch('/auth/customer/suggest',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+  const result=await response.json();
+  if(!response.ok||!/^[A-Za-z2-9]{7}$/.test(result.password??''))return;
+  if(!form?.isConnected||busy)return;
+  suggestion=result.password;
+  if(form.elements.password.value||form.elements.confirmation.value||form.elements.remember.checked){
+   form.nextElementSibling.insertAdjacentHTML('afterbegin',suggestionButton);
+   return;
+  }
+  show('suggested');
+ }catch{/* The customer can still set their own password. */}
 }
 function show(step,focus=true){
  message.textContent='';busy=false;
  if(step==='link-sent'){title.textContent='Bitte E-Mail prüfen';description.textContent='Wenn die Adresse zu einem Kundenkonto gehört, erhalten Sie einen persönlichen Zugangslink.';root.innerHTML='<button class="primary" type="button" data-step="login">Zur Anmeldung</button>';}
  else{
   if(!steps[step])step='login';const [heading,text,stepFields,button]=steps[step],fields=step==='suggested'?suggestedFields():stepFields;title.textContent=heading;description.textContent=text;
-  root.innerHTML='<form data-action="'+step+'">'+fields+'<button class="primary" type="submit">'+button+'</button></form><nav class="customer-access-nav" aria-label="Kundenkonto">'+(step==='login'?'<button type="button" data-step="setup">Erstmals einrichten</button><button type="button" data-step="reset">Passwort vergessen?</button><button type="button" data-step="verify">Code eingeben</button>':(step==='suggested'?'<button type="button" data-step="password">Eigenes Passwort wählen</button>':step==='password'&&suggestion?'<button type="button" data-step="suggested">Vorgeschlagenes Passwort verwenden</button>':'')+'<button type="button" data-step="login">Zur Anmeldung</button>'+(['verify','link','password','suggested','setup'].includes(step)?'<button type="button" data-step="renew">Zugangsdaten per E-Mail anfordern</button>':'')+(['verify','link'].includes(step)?'<button type="button" data-step="setup">Neuen Einrichtungscode anfordern</button><button type="button" data-step="reset">Neuen Wiederherstellungscode anfordern</button>':''))+'</nav>';
+  root.innerHTML='<form data-action="'+step+'">'+fields+'<button class="primary" type="submit">'+button+'</button></form><nav class="customer-access-nav" aria-label="Kundenkonto">'+(step==='login'?'<button type="button" data-step="setup">Erstmals einrichten</button><button type="button" data-step="reset">Passwort vergessen?</button><button type="button" data-step="verify">Code eingeben</button>':(step==='suggested'?'<button type="button" data-step="password">Eigenes Passwort wählen</button>':step==='password'&&suggestion?suggestionButton:'')+'<button type="button" data-step="login">Zur Anmeldung</button>'+(['verify','link','password','suggested','setup'].includes(step)?'<button type="button" data-step="renew">Zugangsdaten per E-Mail anfordern</button>':'')+(['verify','link'].includes(step)?'<button type="button" data-step="setup">Neuen Einrichtungscode anfordern</button><button type="button" data-step="reset">Neuen Wiederherstellungscode anfordern</button>':''))+'</nav>';
   const field=root.querySelector('[name="email"]');if(field)field.value=email;
  }
  if(focus)title.focus();
@@ -52,7 +63,17 @@ root.addEventListener('submit',async event=>{
   if(result.login){existingAccount(result);return;}
   if(action==='login'||action==='password'){location.replace(result.returnTo??'/kunde');return;}
   if(action==='request'){show(step==='renew'?'link-sent':'verify');message.textContent=result.message;}
-  else if(action==='verify'||action==='link'){forgetToken();if(typeof result.customerReturnTo==='string')returnTo=result.customerReturnTo;const url=new URL(location.href);url.searchParams.set('returnTo',returnTo);url.searchParams.set('step','password');history.replaceState(null,'',url.pathname+url.search);await offerPassword();}
+  else if(action==='verify'||action==='link'){
+   forgetToken();
+   if(typeof result.customerReturnTo==='string')returnTo=result.customerReturnTo;
+   const url=new URL(location.href);
+   url.searchParams.set('returnTo',returnTo);
+   url.searchParams.set('step','password');
+   history.replaceState(null,'',url.pathname+url.search);
+   suggestion='';
+   show('password');
+   void offerPassword();
+  }
  }catch(error){message.textContent=action==='password'&&!error.confirmedFailure?'Die Rückmeldung zur Passwortspeicherung fehlt. Das Passwort kann bereits gespeichert sein. Wählen Sie „Zur Anmeldung“ und melden Sie sich mit dem gerade gewählten Passwort an.':error.confirmedFailure?error.message:'Verbindung fehlgeschlagen. Bitte erneut versuchen.';}finally{busy=false;for(const button of root.querySelectorAll('button'))button.disabled=false;}
 });
 const initialStep=setupToken!==null?'link':new URL(location.href).searchParams.get('step')??'login';
