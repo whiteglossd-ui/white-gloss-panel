@@ -227,6 +227,9 @@ export function transition(order,action,input,now=new Date().toISOString(),role=
     const old=payments[index],{history:previous=[],...snapshot}=old,next={...old,history:[...previous,{...snapshot,changedAt:now}]};
     if(input.cancelled===true)next.cancelledAt=now;
     else{if(input.amountCents!==undefined){next.amountCents=cents(input.amountCents);need(next.amountCents>0,'Zahlungsbetrag muss positiv sein.');}if(input.at){next.at=optionalTime(input.at);need(Date.parse(next.at)<=Date.parse(now)+86400000,'Zahlungszeitpunkt liegt in der Zukunft.');}if(input.method!==undefined){next.method=text(input.method,40);need(['Überweisung','Karte','Bar','PayPal'].includes(next.method),'Zahlungsart ist ungültig.');}if(input.note!==undefined)next.note=text(input.note,500);if(input.reactivate===true)delete next.cancelledAt;}
+    if(!next.cancelledAt&&(input.cashConfirmed!==undefined||old.method!==next.method)){
+      next.cashConfirmed=next.method==='Bar'&&input.cashConfirmed===true;
+    }
     o.payments=payments.map((p,i)=>i===index?next:p);
     const separate=Boolean(o.supplementaryInvoices?.length||o.invoice?.creditNote||o.invoiceHistory?.some(invoice=>invoice.creditNote));
     const invoice=separate&&activeInvoices(o).find(inv=>old.invoiceId?inv.id===old.invoiceId:inv===o.invoice);

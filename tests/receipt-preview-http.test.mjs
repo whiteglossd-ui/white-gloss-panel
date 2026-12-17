@@ -5,6 +5,7 @@ import {PanelDatabase} from '../server/storage.mjs';
 import {createApplication} from '../server/application.mjs';
 import {digest} from '../server/auth.mjs';
 import {ingestMessage} from '../server/mailbox.mjs';
+import {inspectReceiptPdf} from '../server/ai/multimodal.mjs';
 
 const origin='https://panel.example.invalid';
 const pdf=Buffer.from('%PDF-1.7\nsynthetic preview document\n%%EOF');
@@ -35,4 +36,40 @@ test('mail PDF attachments use the same narrow preview policy without making oth
   const path='/api/mailbox/attachment/'+row.id,preview=await f.call(path+'?test=true&preview=1');assert.equal(preview.status,200);assert.equal(preview.headers.get('x-frame-options'),'SAMEORIGIN');assert.deepEqual(Buffer.from(await preview.arrayBuffer()),pdf);
   const wrongArea=await f.call(path+'?preview=1');assert.equal(wrongArea.status,404);assert.equal(wrongArea.headers.get('x-frame-options'),'DENY');
   const download=await f.call(path+'?test=true&preview=1&download=1');assert.equal(download.headers.get('x-frame-options'),'DENY');assert.match(download.headers.get('content-disposition'),/^attachment/);
+});
+
+test('only the operator can reprint an active, confirmed cash payment as a separate PDF',async t=>{
+  const f=await fixture(t),id=randomUUID(),paymentId=randomUUID(),invoiceId=randomUUID(),at='2026-10-12T10:15:00.000Z';
+  const payment={id:paymentId,method:'Bar',cashConfirmed:true,amountCents:4450,at,invoiceId};
+  const rejected=[{...payment,id:randomUUID(),cashConfirmed:false},
+    {...payment,id:randomUUID(),cancelledAt:at},{...payment,id:randomUUID(),method:'Karte'}];
+  const order={id,wg:'TEST-CASH',status:'Erledigt',synthetic:true,source:{name:'Musterkunde'},
+    invoice:{id:invoiceId,number:'TEST-INVOICE',status:'unpaid',totalCents:10000},payments:[payment,...rejected]};
+  const raw=JSON.stringify(order);
+  await f.env.DB.prepare('INSERT INTO orders(id,wg,status,data,updated_at,actor,action,synthetic) VALUES(?,?,?,?,?,?,?,1)')
+    .bind(id,order.wg,order.status,raw,at,'test','fixture').run();
+  const url=(payment=paymentId,orderId=id)=>'/api/payment/receipt.pdf?id='+orderId+'&payment='+payment;
+  const response=await f.call(url());
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('content-type'),'application/pdf');
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  assert.equal(response.headers.get('content-disposition'),`attachment; filename="TEST-CASH-Barquittung-${paymentId}.pdf"`);
+  const bytes=new Uint8Array(await response.arrayBuffer());
+  const result=await inspectReceiptPdf(bytes,10000);
+  assert.ok(result?.text);
+  for(const field of ['Quittung über Barzahlung','Musterkunde','TEST-INVOICE',paymentId,'12.10.2026','12:15','44,50','Kein echter Zahlungsbeleg']){
+    assert.ok(result.text.includes(field),field);
+  }
+  assert.equal((await f.call(url(),{role:'customer'})).status,403);
+  assert.equal((await f.call(url(),{role:'none'})).status,401);
+  for(const item of rejected)assert.equal((await f.call(url(item.id))).status,404);
+  assert.equal((await f.call(url(randomUUID()))).status,404);
+  assert.equal((await f.call(url(paymentId,randomUUID()))).status,404);
+  assert.equal((await f.call(url())).status,200,'the same receipt can be reprinted');
+  assert.equal((await f.env.DB.prepare('SELECT data FROM orders WHERE id=?').bind(id).first()).data,raw);
+
+  await f.env.DB.prepare('UPDATE orders SET data=?,version=version+1 WHERE id=?').bind(JSON.stringify({...order,recordsRestriction:{status:'blocked'}}),id).run();
+  assert.equal((await f.call(url())).status,409);
+  await f.env.DB.prepare('UPDATE orders SET data=?,version=version+1 WHERE id=?').bind(JSON.stringify({...order,trash:{deletedAt:at}}),id).run();
+  assert.equal((await f.call(url())).status,409);
 });

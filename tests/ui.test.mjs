@@ -90,9 +90,13 @@ test('panel: create, edit every step, sign on site, protocol with paint thicknes
   current=await getOrder(ui.env,o.id);assert.equal(current.status,'Erledigt');
   await ui.click('[data-tab="payment"]');ui.fill(ui.$('#paymentform'),{amount:'50,00',method:'Bar'});await ui.submit('#paymentform');
   current=await getOrder(ui.env,o.id);assert.equal(current.payments[0].amountCents,5000);
-  await ui.click('[data-payment-edit="0"]');ui.fill(ui.$('#paymenteditform'),{amount:'45,50'});await ui.submit('#paymenteditform');
+  assert.equal(ui.$('a[href^="/api/payment/receipt.pdf"]'),null);
+  await ui.click('[data-payment-edit="0"]');ui.fill(ui.$('#paymenteditform'),{amount:'45,50',cashConfirmed:true});await ui.submit('#paymenteditform');
   current=await getOrder(ui.env,o.id);assert.equal(current.payments[0].amountCents,4550);assert.equal(current.payments[0].history[0].amountCents,5000);
+  assert.equal(current.payments[0].cashConfirmed,true);
+  assert.equal(new URL(ui.$('a[href^="/api/payment/receipt.pdf"]').href).searchParams.get('payment'),current.payments[0].id);
   await ui.click('[data-payment-cancel="0"]');current=await getOrder(ui.env,o.id);assert.ok(current.payments[0].cancelledAt);
+  assert.equal(ui.$('a[href^="/api/payment/receipt.pdf"]'),null);
   await ui.click('[data-payment-reactivate="0"]');current=await getOrder(ui.env,o.id);assert.equal(current.payments[0].cancelledAt,undefined);
   // Admin status change.
   await ui.click('[data-tab="notes"]');await ui.click('[data-click="editOrderStatus"]');ui.fill(ui.$('#statusform'),{status:'Bezahlt',reason:'Rest bar erhalten'});await ui.submit('#statusform');
@@ -132,6 +136,7 @@ test('Vor-Ort app: on-site booking from new customer to protocol and payment',as
   await ui.submit(paint,'[data-submit="save"]');await ui.settle();o=await getOrder(ui.env,row.id);assert.equal(o.status,'In Arbeit');assert.equal(o.intake.paint.readings[0].values[0],95);
   await ui.go('#auftrag='+row.id+'/zahlung');ui.fill(ui.$('#pay-form'),{amount:'585,00'});await ui.submit('#pay-form');await ui.settle();
   o=await getOrder(ui.env,row.id);assert.equal(o.payments[0].amountCents,58500);assert.equal(o.payments[0].method,'Bar');
+  assert.equal(new URL(ui.$('a[href^="/api/payment/receipt.pdf"]').href).searchParams.get('payment'),o.payments[0].id);
   const customers=(await ui.env.DB.prepare('SELECT COUNT(*) n FROM customers').first()).n;assert.equal(customers,1);
   assert.deepEqual(ui.errors,[]);
 });
