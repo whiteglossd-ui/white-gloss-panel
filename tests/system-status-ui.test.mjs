@@ -172,10 +172,15 @@ test('system status separates measured probes, website bookings and the mail tra
   assert.doesNotMatch(mailLog,/calendar-abc/);
   assert.doesNotMatch(mailLog,/Zugestellt/);
   assert.equal(ui.$('.system-test [data-click="create"]'),null);
-  assert.equal(ui.$('.system-test [data-click="test"]').textContent,'Testbereich aktivieren');
+  assert.equal(ui.$('.sidebar .testswitch').hidden,false);
+  assert.equal(ui.$('.sidebar .testswitch').textContent,'Sandbox');
+  assert.equal(ui.$('.topbar .testswitch').textContent,'Sandbox');
+  assert.equal(ui.$('.system-test [data-click="test"]').textContent,'Sandbox öffnen');
   await ui.click('.system-test [data-click="test"]');
   assert.ok(ui.$('.system-test [data-click="create"]'));
-  assert.equal(ui.$('.system-test [data-click="test"]').textContent,'Testbereich verlassen');
+  assert.match(ui.$('.testbanner').textContent,/dieselbe Oberfläche/);
+  assert.equal(ui.$('.system-test [data-click="test"]').textContent,'Sandbox verlassen');
+  assert.equal(ui.$('.sidebar .testswitch').textContent,'Sandbox verlassen');
   assert.deepEqual(ui.errors,[]);
 });
 
