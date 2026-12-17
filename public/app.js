@@ -1038,7 +1038,7 @@ async function refreshPanelChanges(groups){
 async function start(){
   mountFileLinks(document);
   installMobileKeyboard();
-  if(rememberSandbox())synthetic=true;
+  if(rememberSandbox()||window.__WG_SANDBOX)synthetic=true;
   state=await api('state');applyServicePrices(state.servicePrices?.prices);await openLocation();
   if(state.settings.standaloneAuth)mountKiAssistent({getSynthetic:()=>synthetic,getCurrentOrder:()=>selected?.id??'',getHandoffOrder:()=>selected?{id:selected.id,version:selected.version,wg:selected.wg}:null,registerForms:markFormsSaved,openTask:showQuickEntry,
     openMailDraft:(draft,close)=>{if(!confirmDiscard())return;close();pendingMailDraft=draft;go('#mailbox');void openLocation();},
