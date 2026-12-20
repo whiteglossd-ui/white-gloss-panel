@@ -23,6 +23,8 @@ test('Seitenleiste zeigt dieses Logo, ohne festes #000 und ohne alte Wortmarke',
   assert.doesNotMatch(rule,/#000/,'kein hart codiertes Schwarz');
   assert.match(rule,/(?:^|[;{])height:\d+px/,'ganze Pixelhöhe: Eine Bruchteil-Höhe (aspect-ratio ergibt 90,79 px) verschiebt alles darunter auf halbe Pixel');
   assert.doesNotMatch(rule,/aspect-ratio/,'kein aspect-ratio am Logo-Kasten');
+  assert.match(rule,/padding:\d+px/,'innen Luft: Das Original ist randlos beschnitten, die Schrift stieße sonst an den Rand der Kachel');
+  assert.match(rule,/background-origin:content-box/,'das Logo liegt im Innenraum, der Grund füllt die ganze Kachel');
   assert.ok(!existsSync(asset('wg-logo-wordmark.png')),'die alte Wortmarke wird nicht mehr ausgeliefert');
 });
 
@@ -72,6 +74,8 @@ test('Anmelde-, Fehler- und Chat-Seiten zeigen das volle Logo, nicht nur die kle
   assert.match(rule,/var\(--logo-ground\)/,'Grund aus dem Token');
   assert.doesNotMatch(rule,/#[0-9a-f]{3,8}\b|!important|aspect-ratio/i,'keine festen Farben, kein !important, kein aspect-ratio');
   assert.match(rule,/(?:^|[;{])height:\d+px/,'ganze Pixelhöhe');
+  assert.match(rule,/padding:\d+px/,'innen Luft, die Schrift des Originals stößt sonst an den Rand der Kachel');
+  assert.match(rule,/background-origin:content-box/,'das Logo liegt im Innenraum, der Grund füllt die ganze Kachel');
   const markup=readFileSync(root('server/auth.mjs'),'utf8')+readFileSync(root('public/kunde-chat.js'),'utf8')+readFileSync(root('public/app.js'),'utf8');
   assert.ok((markup.match(/<main class="appoff card"><span class="brandmark">WG<\/span>|<div class="appoff card"><span class="brandmark">WG<\/span>|<main class="appoff card chat-gate"><span class="brandmark">WG<\/span>/g)??[]).length>=3,'Login, Fehlerseite und Chat-Sperre nutzen die Marke als direktes Kind');
 });

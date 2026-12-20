@@ -22,7 +22,7 @@ for(const scenario of scenarios)test(`Bildbeleg Logo · Anmeldeseite · ${scenar
   const logo=await box(page,'.appoff>.brandmark');
   assert.match(logo.image,/wg-logo-auto\.png/,'volles Logo auf der Anmeldeseite');
   assert.equal(logo.ground,'rgb(8, 9, 13)','Grund aus dem Token --logo-ground');
-  assert.ok(Math.abs(logo.height-115)<0.5&&logo.width<=240.5&&logo.width>=200,`Logo-Kasten ${logo.width}×${logo.height}`);
+  assert.ok(Math.abs(logo.height-123)<0.5&&logo.width<=240.5&&logo.width>=200,`Logo-Kasten ${logo.width}×${logo.height}`);
   assert.equal(logo.overflow,false,'kein seitliches Scrollen');
   assert.deepEqual(await decoded(page,'/wg-logo-auto.png'),[1000,478],'Logo-Datei lädt und ist 1000 × 478');
   assert.deepEqual(f.errors,[],'keine Konsolenfehler');
@@ -60,8 +60,19 @@ test('Bildbeleg Logo · App-Symbole laden in der in den Manifesten genannten Gr�
   for(const [src,declared] of sizes)assert.deepEqual((await decoded(page,src))?.join('x'),declared,src+' lädt in der Größe '+declared);
   // Übersichtsblatt: dieselben Dateien, wie sie auf dem Startbildschirm erscheinen (die Browser runden die Ecken selbst).
   await page.evaluate(list=>{
-    document.body.innerHTML='<main style="font:14px sans-serif;color:#ddd;background:#2a2b30;min-height:100vh;padding:24px;display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start">'+list.map(([src,note])=>`<figure style="margin:0"><img src="${src}" style="display:block;width:${src.includes('192')?192:src.includes('180')?180:256}px;border-radius:${src.includes('maskable')?'50%':'0'}"><figcaption style="margin-top:8px">${src}<br>${note}</figcaption></figure>`).join('')+'</main>';
-  },[['/icon-512.png','Standard'],['/icon-maskable-512.png','maskierbar, hier als Kreis'],['/apple-touch-icon.png','iPhone und iPad'],['/icon-192.png','Favicon und Android'],['/wg-logo-mark.png','kleine Marke']]);
+    // Die Seite sendet eine strenge CSP: Inline-Style-Attribute und <style> werden blockiert, das Setzen über das CSSOM nicht.
+    const set=(node,rules)=>{for(const [key,value] of Object.entries(rules))node.style[key]=value;return node;};
+    document.body.replaceChildren();
+    const main=set(document.createElement('main'),{font:'14px sans-serif',color:'#ddd',background:'#2a2b30',minHeight:'100vh',padding:'24px',display:'flex',gap:'24px',flexWrap:'wrap',alignItems:'flex-start',boxSizing:'border-box'});
+    for(const [src,note,size,round] of list){
+      const figure=set(document.createElement('figure'),{margin:'0'}),image=set(document.createElement('img'),{display:'block',width:size+'px',height:size+'px',borderRadius:round?'50%':'0'});
+      image.src=src;image.alt=src;
+      figure.append(image,set(document.createElement('figcaption'),{marginTop:'8px'}));
+      figure.lastChild.append(src,document.createElement('br'),note);
+      main.append(figure);
+    }
+    document.body.append(main);
+  },[['/icon-512.png','Standard',256,false],['/icon-maskable-512.png','maskierbar, hier als Kreis',256,true],['/apple-touch-icon.png','iPhone und iPad',180,false],['/icon-192.png','Favicon und Android',192,false],['/wg-logo-mark.png','kleine Marke',192,false]]);
   await page.waitForFunction(()=>[...document.images].every(image=>image.complete&&image.naturalWidth>0));
   await f.screenshot('logo-app-symbole',{fullPage:false});
 });
