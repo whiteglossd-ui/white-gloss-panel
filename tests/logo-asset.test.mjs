@@ -21,6 +21,7 @@ test('Seitenleiste zeigt dieses Logo, ohne festes #000 und ohne alte Wortmarke',
   const rule=surface.match(/\.sidebar \.brand \.brandmark\{[^}]*\}/)?.[0]??'';
   assert.match(rule,/wg-logo-auto\.png/,'Seitenleiste nutzt das gelieferte Logo');
   assert.doesNotMatch(rule,/#000/,'kein hart codiertes Schwarz');
-  assert.doesNotMatch(rule,/aspect-ratio:\s*(?!2258\s*\/\s*1079)/,'Seitenverhältnis des Logos wird nicht verbogen');
+  assert.match(rule,/(?:^|[;{])height:\d+px/,'ganze Pixelhöhe: Eine Bruchteil-Höhe (aspect-ratio ergibt 90,79 px) verschiebt alles darunter auf halbe Pixel');
+  assert.doesNotMatch(rule,/aspect-ratio/,'kein aspect-ratio am Logo-Kasten');
   assert.ok(!existsSync(asset('wg-logo-wordmark.png')),'die alte Wortmarke wird nicht mehr ausgeliefert');
 });
