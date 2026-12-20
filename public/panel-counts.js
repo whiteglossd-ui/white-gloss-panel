@@ -6,7 +6,8 @@ export const COUNT_GROUPS=Object.freeze([
   {id:'mail',label:'E-Mails · Aktion nötig',view:'mailbox'},
   {id:'chat',label:'Chat-Nachrichten',view:'inbox'},
   {id:'whatsapp',label:'WhatsApp-Nachrichten',view:'inbox'},
-  {id:'payments',label:'Offene Zahlungen',view:'finance-invoices'}
+  {id:'payments',label:'Offene Zahlungen',view:'finance-invoices'},
+  {id:'planner',label:'Aufgaben, Termine, Bank-Warnung',view:'calendar'}
 ]);
 const LOADING='…',UNKNOWN='—';
 const number=value=>Number.isSafeInteger(value)&&value>=0?value:null;
