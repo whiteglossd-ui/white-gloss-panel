@@ -6,8 +6,9 @@ ist nur die Quelle für alle anderen Dateien.
 
 SHA-256: `474459a996ef1b5aba1d8eed7d5907275c6eda3867e7b07e01fd22cacdddfe48`
 
-Die Datei kam in der Sitzung als `image.png` an und wurde von Lars als diese Logo-Datei bestätigt. Ein Test
-(`tests/logo-asset.test.mjs`) prüft Hash, Größe und Transparenz.
+Die Datei kam in der Sitzung als `image.png` an, nicht unter dem Namen `White-Gloss-Logo-Auto-korrigiert-transparent.png`. Die Maße und
+die Transparenz passen zur Beschreibung. Auf die Frage, ob genau diese Datei verwendet werden soll, antwortete Lars: „Kannst du das Logo nicht anpassen
+wie du es brauchst“. Eine ausdrückliche Bestätigung des Dateinamens gibt es nicht. Ein Test (`tests/logo-asset.test.mjs`) prüft Hash, Größe und Transparenz.
 
 ## Abgeleitete Dateien
 
