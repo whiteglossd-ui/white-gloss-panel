@@ -1,5 +1,6 @@
 ---
 name: onpage-optimierung
+disable-model-invocation: true
 description: >-
   OnPage-Optimierung bestehender Seiten nach der Methode von Collective Brain.
   Auditiert eine vorhandene URL chirurgisch und liefert fertige Rewrites für
