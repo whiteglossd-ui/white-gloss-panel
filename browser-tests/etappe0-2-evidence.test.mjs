@@ -24,7 +24,7 @@ for(const scenario of scenarios)test(`Bildbeleg Etappe 0 bis 2 · ${scenario.nam
   await seedMixed(f.env,f.seedOrder);
   await f.seedOrder({status:'Angebot offen',trash:{deletedAt:'2026-12-18T09:30:00.000Z',reason:'Doppelt angelegt'}});
 
-  // Start mit allen fünf Quellen
+  // Start mit allen sechs Quellen
   await page.goto(f.origin+'/');await page.locator('#today-groups [data-today-count]').first().waitFor();
   await page.waitForFunction(()=>[...document.querySelectorAll('#today-groups [data-today-count]')].every(node=>/^\d+$/.test(node.textContent.trim())));
   await settle(page);await tall(page,'#today-groups .today-group','Heute-Gruppe');

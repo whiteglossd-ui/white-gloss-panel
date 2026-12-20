@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createPanelCounts,COUNT_GROUPS} from '../public/panel-counts.js';
 import {groupNoticeRows} from '../public/task-alarms.js';
 
-const reply=(overrides={})=>({orders:1,mail:1,chat:2,whatsapp:3,payments:1,total:8,readAt:0,...overrides});
+const reply=(overrides={})=>({orders:1,mail:1,chat:2,whatsapp:3,payments:1,planner:5,total:13,readAt:0,...overrides});
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};};
 
 test('Zähler zeigen vor dem Laden „…“ und nie „0“',async()=>{
@@ -13,17 +13,17 @@ test('Zähler zeigen vor dem Laden „…“ und nie „0“',async()=>{
   assert.equal(store.visible('mail'),true,'Abzeichen sind beim Laden sichtbar, damit „…“ erscheint');
   const loading=store.refresh();gate.resolve(reply());await loading;
   assert.equal(store.get().status,'ready');
-  assert.equal(store.text('total'),'8');
+  assert.equal(store.text('total'),'13');
   assert.equal(store.text('messages'),'5','Nachrichten = Kundenchat + WhatsApp');
 });
 
-test('Summe ist exakt die Summe der fünf Gruppen, auch wenn der Server eine andere Summe nennt',async()=>{
+test('Summe ist exakt die Summe der sechs Gruppen, auch wenn der Server eine andere Summe nennt',async()=>{
   const store=createPanelCounts({api:async()=>reply({total:999})});await store.refresh();
-  assert.equal(store.get().values.total,8,'die Summe wird aus den Gruppen berechnet, nicht übernommen');
+  assert.equal(store.get().values.total,13,'die Summe wird aus den Gruppen berechnet, nicht übernommen');
 });
 
 test('Abzeichen verschwinden erst, wenn der Server 0 meldet',async()=>{
-  const store=createPanelCounts({api:async()=>reply({orders:0,mail:0,chat:0,whatsapp:0,payments:0,total:0})});
+  const store=createPanelCounts({api:async()=>reply({orders:0,mail:0,chat:0,whatsapp:0,payments:0,planner:0,total:0})});
   assert.equal(store.visible('mail'),true);await store.refresh();
   assert.equal(store.text('mail'),'0');assert.equal(store.visible('mail'),false);assert.equal(store.visible('total'),false);
 });
@@ -40,7 +40,7 @@ test('Fehler bleiben sichtbar und „Erneut versuchen“ stellt den Zustand wied
 test('Nach einem Fehler bleiben die letzten bekannten Zahlen stehen',async()=>{
   let fail=false;const store=createPanelCounts({api:async()=>{if(fail)throw Error('Zeitüberschreitung.');return reply();}});
   await store.refresh();fail=true;await store.refresh();
-  assert.equal(store.get().status,'error');assert.equal(store.text('total'),'8');
+  assert.equal(store.get().status,'error');assert.equal(store.text('total'),'13');
 });
 
 test('Unvollständige oder ungültige Antworten gelten als Fehler',async()=>{
@@ -56,7 +56,7 @@ test('Gleichzeitige Aktualisierungen werden gesammelt',async()=>{
   assert.equal(calls,1,'es läuft genau eine Anfrage');
   gates[0].resolve(reply());await new Promise(resolve=>setImmediate(resolve));
   assert.equal(calls,2,'danach folgt genau eine weitere');
-  gates[1].resolve(reply({mail:4,total:11}));await Promise.all([first,second,third]);
+  gates[1].resolve(reply({mail:4,total:16}));await Promise.all([first,second,third]);
   assert.equal(store.text('mail'),'4');
 });
 
@@ -66,10 +66,10 @@ test('Bereichswechsel verwirft Antworten des alten Bereichs',async()=>{
   const live=store.refresh();
   area=true;const test=store.refresh();
   assert.equal(store.get().status,'loading','Wechsel setzt auf „…“ zurück');
-  gates[0].resolve(reply({mail:7,total:14}));await new Promise(resolve=>setImmediate(resolve));
+  gates[0].resolve(reply({mail:7,total:19}));await new Promise(resolve=>setImmediate(resolve));
   assert.equal(store.get().values,null,'späte Antwort des Echtbereichs wird verworfen');
   assert.equal(store.get().status,'loading');
-  gates[1].resolve(reply({orders:0,mail:0,chat:0,whatsapp:2,payments:0,total:2}));await Promise.all([live,test]);
+  gates[1].resolve(reply({orders:0,mail:0,chat:0,whatsapp:2,payments:0,planner:0,total:2}));await Promise.all([live,test]);
   assert.equal(store.text('total'),'2');assert.ok(urls[1].includes('test=true'));assert.ok(!urls[0].includes('test=true'));
 });
 

@@ -10,9 +10,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {browserFixture} from './harness.mjs';
-import {EXPECTED,seedMail,seedWhatsApp,seedMixed} from '../tests/panel-counts-seed.mjs';
+import {EXPECTED,EXPECTED_TOTAL,seedMail,seedWhatsApp,seedMixed,seedPlanner} from '../tests/panel-counts-seed.mjs';
 
-const GROUPS=['orders','mail','chat','whatsapp','payments'];
+const GROUPS=['orders','mail','chat','whatsapp','payments','planner'];
 const seedAll=f=>seedMixed(f.env,f.seedOrder);
 
 const number=text=>{const match=/\d+/.exec(String(text??''));return match?Number(match[0]):null;};
@@ -49,9 +49,9 @@ for(const scenario of scenarios)test(`Glocke, Heute, Leistenabzeichen und Tab-Ti
   await page.locator('#action-center-title').waitFor();
   const counts=await settled(page);
   t.diagnostic('Gemessen: '+JSON.stringify(counts));
-  const total=Object.values(EXPECTED).reduce((a,b)=>a+b,0);
+  const total=EXPECTED_TOTAL;
   // 1. Heute zeigt jede Quelle als eigene Gruppe mit der bekannten Zahl.
-  assert.deepEqual(Object.keys(counts.groups).sort(),[...GROUPS].sort(),'Heute zeigt alle fünf Quellen als Gruppen');
+  assert.deepEqual(Object.keys(counts.groups).sort(),[...GROUPS].sort(),'Heute zeigt alle sechs Quellen als Gruppen');
   for(const group of GROUPS)assert.equal(number(counts.groups[group]),EXPECTED[group],`Heute-Gruppe „${group}“`);
   const sum=GROUPS.reduce((acc,group)=>acc+number(counts.groups[group]),0);
   assert.equal(sum,total,'Summe der Heute-Gruppen');
@@ -80,6 +80,21 @@ test('„Alles erledigt“ erscheint nicht, wenn nur E-Mail und WhatsApp offen s
   assert.equal(counts.allDone,false,'Heute darf „Alles erledigt“ nicht zeigen, solange E-Mail und WhatsApp offen sind');
   assert.equal(number(counts.groups.mail),1,'E-Mail-Gruppe');
   assert.equal(number(counts.groups.whatsapp),2,'WhatsApp-Gruppe');
+  assert.deepEqual(errors,[]);
+});
+
+test('Aufgaben, Termine und Bank-Warnung zählen in Heute, Glocke und Tab-Titel mit',async t=>{
+  const f=await browserFixture(t,{viewport:{width:390,height:844},mobile:true}),{page,errors}=f;
+  await seedPlanner(f.env);
+  await page.goto(f.origin+'/');
+  await page.locator('#action-center-title').waitFor();
+  const counts=await settled(page);
+  t.diagnostic('Gemessen: '+JSON.stringify(counts));
+  assert.equal(number(counts.groups.planner),EXPECTED.planner,'Heute-Gruppe „Aufgaben, Termine, Bank-Warnung“');
+  for(const group of GROUPS.filter(group=>group!=='planner'))assert.equal(number(counts.groups[group]),0,`Heute-Gruppe „${group}“ bleibt 0`);
+  assert.equal(number(counts.bell),EXPECTED.planner,'Glocke = Summe');
+  assert.equal(counts.title,EXPECTED.planner,'Tab-Titel = Summe');
+  assert.equal(counts.allDone,false,'„Alles erledigt“ erscheint nicht, solange Aufgaben, Termine oder die Bank-Warnung offen sind');
   assert.deepEqual(errors,[]);
 });
 

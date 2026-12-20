@@ -4,7 +4,7 @@ import {randomBytes,randomUUID} from 'node:crypto';
 import {PanelDatabase} from '../server/storage.mjs';
 import {createApplication} from '../server/application.mjs';
 import {digest} from '../server/auth.mjs';
-import {seedMail,seedChat,seedWhatsApp,seedMixed} from './panel-counts-seed.mjs';
+import {seedMail,seedChat,seedWhatsApp,seedMixed,seedPlanner,berlinDay} from './panel-counts-seed.mjs';
 
 const origin='https://panel.example.invalid',owner='owner@example.invalid',customer='customer@example.invalid';
 
@@ -31,17 +31,17 @@ const mixed=f=>seedMixed(f.env,f.order);
 
 test('Zählerquelle liefert Aufträge, E-Mail, Kundenchat, WhatsApp und Zahlungen als eine Summe',async t=>{
   const f=await fixture(t);
-  assert.deepEqual(await f.counts(),{orders:0,mail:0,chat:0,whatsapp:0,payments:0,total:0,readAt:0},'leeres Panel zählt überall 0, nicht fehlend');
+  assert.deepEqual(await f.counts(),{orders:0,mail:0,chat:0,whatsapp:0,payments:0,planner:0,total:0,readAt:0},'leeres Panel zählt überall 0, nicht fehlend');
   await mixed(f);
   const counts=await f.counts();
-  assert.deepEqual(counts,{orders:1,mail:1,chat:2,whatsapp:3,payments:1,total:8,readAt:0});
-  assert.equal(counts.total,counts.orders+counts.mail+counts.chat+counts.whatsapp+counts.payments,'Summe ist exakt die Summe der Gruppen');
+  assert.deepEqual(counts,{orders:1,mail:1,chat:2,whatsapp:3,payments:1,planner:5,total:13,readAt:0});
+  assert.equal(counts.total,counts.orders+counts.mail+counts.chat+counts.whatsapp+counts.payments+counts.planner,'Summe ist exakt die Summe der Gruppen');
 });
 
 test('Zählerquelle enthält ausschließlich Zahlen, keine Kundendaten',async t=>{
   const f=await fixture(t);await mixed(f);
   const counts=await f.counts();
-  assert.deepEqual(Object.keys(counts).sort(),['chat','mail','orders','payments','readAt','total','whatsapp']);
+  assert.deepEqual(Object.keys(counts).sort(),['chat','mail','orders','payments','planner','readAt','total','whatsapp']);
   for(const [key,value] of Object.entries(counts))assert.ok(Number.isSafeInteger(value)&&value>=0,key+' ist eine nichtnegative Ganzzahl');
   const text=JSON.stringify(counts);
   for(const secret of ['Erika','Muster','example.invalid','WG-','Politur'])assert.ok(!text.includes(secret),secret+' darf nicht in der Antwort stehen');
@@ -50,8 +50,8 @@ test('Zählerquelle enthält ausschließlich Zahlen, keine Kundendaten',async t=
 test('Testbereich und Echtbereich zählen getrennt',async t=>{
   const f=await fixture(t);await mixed(f);
   await f.order({status:'Preise prüfen'},true);await f.whatsapp(2,1);
-  assert.equal((await f.counts()).total,8,'Testdaten verändern die Zahlen des Echtbereichs nicht');
-  assert.deepEqual(await f.counts('?test=true'),{orders:1,mail:0,chat:0,whatsapp:2,payments:0,total:3,readAt:0});
+  assert.equal((await f.counts()).total,13,'Testdaten verändern die Zahlen des Echtbereichs nicht');
+  assert.deepEqual(await f.counts('?test=true'),{orders:1,mail:0,chat:0,whatsapp:2,payments:0,planner:0,total:3,readAt:0});
 });
 
 test('Wartet nur der Kunde, ist das keine eigene Arbeit und zählt nicht',async t=>{
@@ -95,4 +95,37 @@ test('Gelesen-Status liegt auf dem Server und gilt für jedes Gerät',async t=>{
   assert.equal((await f.call('/api/panel/notifications-read',{method:'POST',headers:{origin:'https://fremd.example.invalid'}})).status,403,'fremder Ursprung wird abgewiesen');
   assert.equal((await f.call('/api/panel/notifications-read')).status,405);
   assert.equal((await f.counts()).readAt,readAt,'abgewiesene Aufrufe ändern nichts');
+});
+
+test('Sechste Quelle: offene Aufgaben, Termine heute und Bank-Warnung zählen, alles andere nicht',async t=>{
+  const f=await fixture(t);await seedPlanner(f.env);
+  const counts=await f.counts();
+  assert.deepEqual(counts,{orders:0,mail:0,chat:0,whatsapp:0,payments:0,planner:5,total:5,readAt:0},
+    '2 Aufgaben (gestern, heute) + 2 Termine (heute, mehrtägig) + 1 Bank-Warnung; erledigte, künftige und undatierte Aufgaben, Notiz, Termin morgen und alte Ablehnung zählen nicht');
+});
+
+test('Bank-Warnung zählt einmal, solange eine Ablehnung ungeprüft ist, und verschwindet nach der Prüfung',async t=>{
+  const f=await fixture(t);await seedPlanner(f.env);
+  const revisions=(await f.env.DB.prepare("SELECT revision_id id FROM accounting_bank_revisions WHERE provider_id LIKE 'synthetisch-abgelehnt-%' ORDER BY revision_id").all()).results;
+  assert.equal(revisions.length,2);
+  const review=id=>f.env.DB.prepare("INSERT INTO accounting_bank_events(bank_revision_id,at,actor,action,payload) VALUES(?,?,?,'DECLINE_REVIEWED','{}')").bind(id,new Date().toISOString(),owner).run();
+  await review(revisions[0].id);
+  assert.equal((await f.counts()).planner,5,'eine geprüfte, eine ungeprüfte Ablehnung: die Warnung bleibt, einmal gezählt');
+  await review(revisions[1].id);
+  assert.equal((await f.counts()).planner,4,'alle geprüft: die Warnung entfällt');
+});
+
+test('Termin eines Auftrags zählt nicht doppelt und nicht, wenn der Auftrag abgeschlossen ist',async t=>{
+  const f=await fixture(t);
+  const open=await f.order({status:'Angenommen'}),done=await f.order({status:'Erledigt'});
+  const entry=(orderId,title)=>f.env.DB.prepare("INSERT INTO day_planner_entries(id,synthetic,day,end_day,category,kind,title,start,end,note,order_id) VALUES(?,0,?,?,'work','event',?,NULL,NULL,'',?)").bind(randomUUID(),berlinDay(0),berlinDay(0),title,orderId).run();
+  await entry(null,'Freier Termin');await entry(open.id,'Auftragsblock offen');await entry(done.id,'Auftragsblock abgeschlossen');
+  assert.equal((await f.counts()).planner,2,'freier Termin und Block eines offenen Auftrags; der abgeschlossene Auftrag zählt nicht');
+});
+
+test('Testbereich zählt Aufgaben und Termine, aber keine Bank-Warnung',async t=>{
+  const f=await fixture(t);
+  await seedPlanner(f.env,1);
+  assert.equal((await f.counts('?test=true')).planner,4,'2 Aufgaben + 2 Termine im Testbereich');
+  assert.equal((await f.counts()).planner,0,'Echtbereich bleibt unberührt');
 });
