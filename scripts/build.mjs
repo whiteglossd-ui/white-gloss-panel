@@ -17,7 +17,9 @@ for(const f of readdirSync('public'))copyFileSync('public/'+f,'dist/client/'+f);
 writeFileSync('dist/client/cockpit-brand.mjs','export const cockpitBrand=Object.freeze('+JSON.stringify({name:COMPANY.name})+');');
 copyFileSync('node_modules/pdfjs-dist/build/pdf.mjs','dist/client/pdf.mjs');
 copyFileSync('node_modules/pdfjs-dist/build/pdf.worker.mjs','dist/client/pdf.worker.mjs');
-copyFileSync('src/catalog.mjs','dist/client/catalog.mjs');copyFileSync('src/assessment.mjs','dist/client/assessment.mjs');copyFileSync('src/handover.mjs','dist/client/handover.mjs');
+copyFileSync('src/catalog.mjs','dist/client/catalog.mjs');copyFileSync('src/domain.mjs','dist/client/domain.mjs');copyFileSync('src/assessment.mjs','dist/client/assessment.mjs');copyFileSync('src/handover.mjs','dist/client/handover.mjs');
 copyFileSync('src/order-billing.mjs','dist/client/order-billing.mjs');
+// Geteilte Arbeitsliste: Server (Zähler) und Client (Übersicht) rechnen mit derselben Funktion.
+copyFileSync('src/action-center.mjs','dist/client/action-center.mjs');
 copyFileSync('src/ki-assistent-actions.mjs','dist/client/ki-assistent-actions.js');
 copyFileSync('.openai/hosting.json','dist/.openai/hosting.json');console.log('Build abgeschlossen. Kein Server gestartet.');

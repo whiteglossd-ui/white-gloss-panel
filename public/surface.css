@@ -1186,7 +1186,9 @@ html .chat .chat-composer .unified-inputrow :is(.chat-attach,.chat-emoji-toggle,
 .panel-notifications [data-notification-count]{position:absolute;top:0;right:0;font:600 11px/18px var(--font-ui);text-align:center;min-width:18px;border-radius:20px;background:var(--accent);color:var(--on-accent);padding:0 3px}
 .panel-notifications section{position:fixed;z-index:120;inset:calc(65px + env(safe-area-inset-top,0px)) 10px auto auto;width:min(350px,100vw - 20px);padding:15px;max-height:70dvh;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-l);box-shadow:0 12px 40px #0003;white-space:normal}
 .panel-notifications section a{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;border-bottom:1px solid var(--line);color:var(--fg);font-size:.92rem}
-.panel-notifications button{margin-top:8px;white-space:normal;width:100%}
+.panel-notifications button{margin-top:8px;white-space:normal;width:100%;min-height:44px}
+.panel-notifications .notice-day{display:block;margin-top:12px;font-size:12px;color:var(--muted)}
+.panel-notifications section a small{margin-left:auto;font-size:12px;color:var(--accent)}
 @media(max-width:480px){html[data-area="operator"] .workspace .topbar .top-actions{gap:2px}}
 @media(max-width:350px){
  html[data-area="operator"] .workspace .topbar{padding-inline:4px}
@@ -1344,7 +1346,7 @@ html[data-area="operator"] .workspace .topbar :is(.mobile-task,.panel-tools>summ
    Das Markup bleibt (Text „WG“ für Screenreader), die Schrift wird ausgeblendet. */
 .brandmark{font-size:0;line-height:0;color:transparent;overflow:hidden;background:var(--canvas-obsidian) url("/wg-logo-mark.png") center/cover no-repeat;border:1px solid var(--line-strong);border-radius:var(--radius-s)}
 .sidebar .brand{margin:0 8px 28px}
-.sidebar .brand .brandmark{flex:none;width:100%;max-width:190px;height:48px;background:#000 url("/wg-logo-wordmark.png") center/contain no-repeat;border:0;border-radius:var(--radius-s)} /* keep: das Logo ist ein schwarzes Bild und braucht in beiden Modi dunklen Grund */
+.sidebar .brand .brandmark{flex:none;display:block;width:100%;max-width:190px;height:91px;background:var(--logo-ground) url("/wg-logo-auto.png") center/contain no-repeat;border:0;border-radius:var(--radius-s)} /* Das gelieferte Logo ist transparent und für dunklen Grund gemacht (weiße Schrift); der Grund kommt aus dem Token, in beiden Modi gleich. */
 .sidebar .brand>div{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .vo-quicklinks .button{text-wrap:balance;text-align:center;justify-content:center}
 

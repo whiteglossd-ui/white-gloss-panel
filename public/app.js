@@ -1,4 +1,5 @@
 import {needsPickup} from './assessment.mjs';
+import {STATES,CLOSED_STATES} from './domain.mjs';
 import {mountMiraOverview} from './proactive-cards.js';
 import {taxFields,taxLabel} from './tax-profile.js';
 import {mountMiraSkillSettings} from './mira-skill-settings.js';
@@ -8,6 +9,7 @@ import {mountFileLinks} from './receipt-preview.js';
 import {mountConnectionCheck} from './connection-check.js';
 import {mountWorkflowMail} from './workflow-mail.js';
 import {startPanelRefresh} from './panel-refresh.js';
+import {createPanelCounts,COUNT_GROUPS} from './panel-counts.js';
 import {installMobileKeyboard} from './mobile-keyboard.js';
 import {rundumRequestHTML} from './rundum-request.js';
 import {orderCommunicationHTML,mountOrderCommunication} from './order-communication.js';
@@ -36,7 +38,7 @@ import {protocolFormHTML,mountProtocolForm,collectProtocol,protocolSummaryHTML,b
 import {cancellationHTML} from './terms.js';
 import {signatureBox,mountSignatures} from './signature.js';
 import {findPackage,extras,vehicleClasses,packageMinutes,immediateStartNotice,applyServicePrices} from './catalog.mjs';
-import {openChatForOrder,setBadge} from './chat-inbox.js';
+import {openChatForOrder} from './chat-inbox.js';
 import {mountBusinessAdmin} from './business.js';
 import {mountAccounting} from './accounting.js';
 import {financeMarkup,financeSection,mountFinanceWorkspace,focusFinanceReceipt} from './finance-workspace.js';
@@ -63,6 +65,8 @@ import {mountRequestReview} from './request-review.js';
 import {mountDayPlanner} from './day-planner.js';
 import {cockpitTerms,cockpitDay,cockpitItems,runningWork,radarMarkup} from './chef-cockpit.mjs';
 const packageName=value=>value==='rundum-service'?'Rundum-Service':findPackage(value)?.name??value;
+// Paket eines Auftrags: erst die Paketzeile im Angebot, dann die Anfrage des Kunden.
+const orderPackage=o=>o.offer?.lines?.find(line=>line.kind==='package'&&line.title)?.title||packageName(o.source.package)||'';
 const extrasNames=values=>Array.isArray(values)?values.map(value=>extras.find(item=>item.id===value)?.name??value).join(', '):values;
 const className=value=>vehicleClasses.find(item=>item.id===value)?.label??value;
 const $=(s)=>document.querySelector(s);
@@ -72,8 +76,8 @@ const money=(c)=>moneyFormat.format((c??0)/100);
 const euro=(c)=>((c??0)/100).toFixed(2).replace('.',',');
 const longDate=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',dateStyle:'medium',timeStyle:'short'}),shortDate=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',day:'2-digit',month:'2-digit'}),dayKey=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'});
 const date=(s,short=false)=>s?(short?shortDate:longDate).format(new Date(s)):'—';
-const OPEN_STATES=['Preise prüfen','Angebot offen','Angenommen','Termin verbindlich','In Arbeit','Erledigt'];
-const STATES=[...OPEN_STATES,'Bezahlt','Abgelehnt','Storniert','Abgelaufen'];
+// Die Status-Liste kommt aus src/domain.mjs (Build kopiert sie nach dist/client), damit Server und Oberfläche nie auseinanderlaufen.
+const OPEN_STATES=STATES.filter(status=>status!=='Bezahlt'&&!CLOSED_STATES.includes(status));
 let state={orders:[],jobs:[],integrations:{},settings:{}},view='overview',selected=null,tab='source',synthetic=false,filter='Alle',orderGroup='all',query='',calendarOffset=0,calendarDay='',calendarMode='month',protocolDraft=null,replacing=null,customerQuery='',customerTimer=null,chatThread=null,mailMessage=null,whatsappThread=null,whatsappFocus=null,searchReturn=null,quickBooking=false,locationHash=location.hash,mobileTasks=false;
 const icons={phone:'M7 3H4c-2 8 8 18 16 17v-4l-5-2-2 2c-3-1-5-3-6-6l2-2z',map:'M19 9c0 5-7 12-7 12S5 14 5 9a7 7 0 1 1 14 0zM12 7v4',sun:'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',moon:'M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z',home:'M3 10 12 3l9 7M5 9v11h14V9M9 20v-7h6v7',orders:'M5 5h14v16H5zM9 3h6v4H9zM8 11h8M8 15h5',people:'M16 21v-3a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v3M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-3a4 4 0 0 0-3-4M16 2a4 4 0 0 1 0 8',calendar:'M4 5h16v16H4zM8 3v4M16 3v4M4 10h16M8 14h1M13 14h1',docs:'M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h6',money:'M3 6h18v12H3zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6M6 10v4M18 10v4',care:'M4 4h16v12H9l-5 4zM8 8h8M8 12h5',chat:'M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12zM8 12h.01M12 12h.01M16 12h.01',settings:'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2',lock:'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4M12 15v2',plus:'M12 5v14M5 12h14',arrow:'M4 12h16M14 6l6 6-6 6',clock:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2',warn:'M12 3 2 21h20zM12 9v5M12 17v1',check:'M4 12l5 5L20 6',car:'M4 15h16l-2-7H6zM3 15v5M21 15v5M6 17h1M17 17h1M7 8l1-4h8l1 4',mail:'M3 5h18v14H3zM3 5l9 7 9-7',menu:'M4 6h16M4 12h16M4 18h16',back:'M20 12H4M10 6l-6 6 6 6'};
 const icon=(n)=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[n]??icons.docs}"/></svg>`;
@@ -157,7 +161,7 @@ function orderListStep(order){
   const paymentDate=at&&Number.isFinite(Date.parse(at))?new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',day:'2-digit',month:'2-digit',year:'numeric'}).format(new Date(at)):'';
   return [payment?.method||invoice?.paymentMethod,paymentDate].filter(Boolean).join(' · ')||'Zahlung erfasst';
 }
-function table(orders){return orders.length?`<div class="tablewrap"><table class="order-table" role="table"><thead><tr><th scope="col">Auftrag / Kunde</th><th>${esc(state.company?.terms?.object??'Objekt')}</th><th>Status</th><th>Nächster Schritt</th><th>Betrag</th><th></th></tr></thead><tbody>${orders.map(o=>`<tr data-order="${o.id}"><td><strong class="sub order-name">${esc(o.source.name||'Ohne Namen')}</strong></td><td class="order-subject">${esc([o.wg,o.source.vehicle,packageName(o.source.package)].filter(Boolean).join(' · '))}</td><td>${badge(o.status)}${o.pending&&Object.keys(o.pending).length?' <span class="badge warn">Unterschrift offen</span>':''}</td><td>${esc(['Preise prüfen','Angebot offen'].includes(o.status)?requestAge(o):orderListStep(o))}</td><td class="money">${orderAmountCell(o)}</td><td><button class="smallbtn" data-order="${o.id}">Öffnen</button></td></tr>`).join('')}</tbody></table></div>`:empty('Noch keine Aufträge',synthetic?'Erstelle einen eindeutig markierten Testauftrag. Es werden keine Kundennachrichten, Rechnungen oder Zahlungen ausgelöst.':'Website-Anfragen werden nach geprüfter Verbindung übernommen. Neue Aufträge legst du hier oder in der Vor-Ort-App an.',`<button data-click="create">${icon('plus')} ${synthetic?'Testauftrag':'Anfrage'} anlegen</button>`);}
+function table(orders){return orders.length?`<div class="tablewrap"><table class="order-table" role="table"><thead><tr><th scope="col">Auftrag / Kunde</th><th>${esc(state.company?.terms?.object??'Objekt')}</th><th>Status</th><th>Nächster Schritt</th><th>Betrag</th><th></th></tr></thead><tbody>${orders.map(o=>`<tr data-order="${o.id}"><td><strong class="sub order-name">${esc(o.source.name||'Ohne Namen')}</strong></td><td class="order-subject">${esc([o.wg,o.source.vehicle,orderPackage(o)].filter(Boolean).join(' · '))}</td><td>${badge(o.status)}${o.pending&&Object.keys(o.pending).length?' <span class="badge warn">Unterschrift offen</span>':''}</td><td>${esc(['Preise prüfen','Angebot offen'].includes(o.status)?requestAge(o):orderListStep(o))}</td><td class="money">${orderAmountCell(o)}</td><td><button class="smallbtn" data-order="${o.id}">Öffnen</button></td></tr>`).join('')}</tbody></table></div>`:areaOrders().length?empty(query?'Keine Treffer für „'+query+'“':'Keine Aufträge in dieser Ansicht',query?'Prüfe die Schreibweise oder suche nach Nummer, Name, Fahrzeug oder Kennzeichen.':'Wähle eine andere Gruppe oder einen anderen Statusfilter.',query?'<button type="button" data-click="clearSearch">Suche löschen</button>':''):empty('Noch keine Aufträge',synthetic?'Erstelle einen eindeutig markierten Testauftrag. Es werden keine Kundennachrichten, Rechnungen oder Zahlungen ausgelöst.':'Website-Anfragen werden nach geprüfter Verbindung übernommen. Neue Aufträge legst du hier oder in der Vor-Ort-App an.',`<button data-click="create">${icon('plus')} ${synthetic?'Testauftrag':'Anfrage'} anlegen</button>`);}
 const navigationSections=[
   [0,'ARBEIT & PLANUNG',['calendar','overview','orders']],
   [1,'Arbeitsbereiche',['customers','documents','finance']],
@@ -187,13 +191,42 @@ function syncNavigationGroup(){
 // Communication Center steht als eigener Hauptzugang über allen Gruppen.
 function primaryNavigation(includePrices=true){const active=view==='mailbox'&&!selected;return `<nav class="nav nav-primary" id="nav-primary" aria-label="Kommunikation"><button data-view="mailbox" class="nav-primary-item ${active?'active':''}" ${active?'aria-current="page"':''}>${icon('mail')}<span class="nav-primary-label"><strong>E-Mail</strong></span><span class="navcount" data-mail-count hidden></span></button><button data-view="inbox" class="nav-primary-item ${view==='inbox'&&!selected?'active':''}" ${view==='inbox'&&!selected?'aria-current="page"':''}>${icon('chat')}<span class="nav-primary-label"><strong>Nachrichten</strong></span><span class="navcount" data-unified-count hidden></span></button>${includePrices?`<button data-view="prices" class="nav-primary-sub ${view==='prices'&&!selected?'active':''}" ${view==='prices'&&!selected?'aria-current="page"':''}>${icon('money')}<span>Preisrechner</span></button>`:''}</nav>`;}
 let notices;
-let mailUnread=0,chatUnread=0,whatsappUnread=0;
-function setUnifiedBadge(){notices?.draw();const unread=whatsappUnread+chatUnread;const tabTotal=unread+mailUnread;document.title=(tabTotal?'('+tabTotal+') ':'')+document.title.replace(/^\(\d+\+?\) /,'');for(const node of document.querySelectorAll('[data-unified-count]')){node.textContent=unread>99?'99+':String(unread);node.hidden=!unread;}}
-function setMailBadge(unread=mailUnread){mailUnread=Number(unread)||0;for(const node of document.querySelectorAll('[data-mail-count]')){node.textContent=mailUnread?String(mailUnread):'';node.hidden=!mailUnread;
-    node.setAttribute('aria-label',mailUnread+' E-Mails mit Handlungsbedarf');}
-  for(const node of document.querySelectorAll('[data-cockpit-mail]'))node.textContent=String(mailUnread)+' · Aktion nötig';
-  setUnifiedBadge();}
-window.addEventListener('wg-mail-count',event=>setMailBadge(event.detail?.actionRequired));
+// Alle Zähler kommen aus einem Speicher (Server: /api/panel/counts). Anzeigen lesen nur hieraus, vor dem Laden steht „…“.
+const panelCounts=createPanelCounts({api,getArea:()=>synthetic});
+const cappedCount=key=>{const {values}=panelCounts.get();const value=values?(key==='messages'?values.chat+values.whatsapp:values[key]):0;return value>99?'99+':panelCounts.text(key);};
+const countsLive=()=>Boolean(state?.settings?.standaloneAuth);
+function todayGroupsHTML(){
+  if(!countsLive())return '<div id="today-status"></div>';
+  const target=group=>group.id==='orders'?'data-click="cockpitToday"':`data-view="${group.view}"`;
+  return `<ul id="today-groups" class="today-groups" aria-label="Heute offen nach Quelle">${COUNT_GROUPS.map(group=>
+    `<li><button type="button" class="today-group" data-today-group="${group.id}" ${target(group)}><span>${esc(group.label)}</span><strong data-today-count>${esc(panelCounts.text(group.id))}</strong></button></li>`).join('')}</ul><div id="today-status"></div>`;
+}
+// „Alles erledigt“ erscheint nur, wenn alle fünf Quellen 0 melden und keine Arbeitsliste mehr offen ist.
+function todayStatusHTML(){
+  const listed=Boolean($('#overview-work .action-item,#overview-work .cockpit-bank-alerts')),complete=Boolean(actionExtras)&&!actionExtras.failed.length;
+  // Der historische Sites-Worker kennt keine Zähler; dort gilt weiter nur die Arbeitsliste.
+  if(!countsLive())return !listed?'<div class="agenda-empty"><strong>Alles erledigt</strong></div>':'';
+  const {status,values}=panelCounts.get();
+  if(status==='error'&&!values)return `<p class="operations-note attention" role="status">Zähler konnten nicht geladen werden. <button type="button" class="smallbtn" data-click="refreshCounts">Erneut versuchen</button></p>`;
+  if(!values)return loadingRows('Zähler werden geladen');
+  return `${status==='error'?`<p class="operations-note attention" role="status">Zähler konnten nicht aktualisiert werden. <button type="button" class="smallbtn" data-click="refreshCounts">Erneut versuchen</button></p>`:''}${values.total===0&&!listed&&complete?'<div class="agenda-empty"><strong>Alles erledigt</strong></div>':''}`;
+}
+function paintCounts(){
+  const status=$('#today-status');if(status)status.innerHTML=todayStatusHTML();
+  if(!countsLive())return;
+  const {values}=panelCounts.get(),total=values?.total;
+  document.title=(total?'('+total+') ':'')+document.title.replace(/^\(\d+\+?\) /,'');
+  for(const node of document.querySelectorAll('[data-mail-count]')){node.textContent=cappedCount('mail');node.hidden=!panelCounts.visible('mail');node.setAttribute('aria-label',(values?values.mail:'Wird geladen')+' E-Mails mit Handlungsbedarf');}
+  // „…“ und „—“ sind nur Platzhalter. Sie gehören nicht in den Namen des Knopfs, die geladene Zahl schon.
+  for(const node of document.querySelectorAll('[data-unified-count]')){node.textContent=cappedCount('messages');node.hidden=!panelCounts.visible('messages');if(values)node.removeAttribute('aria-hidden');else node.setAttribute('aria-hidden','true');}
+  for(const node of document.querySelectorAll('[data-cockpit-mail]'))node.textContent=panelCounts.text('mail')+' · Aktion nötig';
+  for(const node of document.querySelectorAll('[data-today-total]'))node.textContent=panelCounts.text('total');
+  for(const node of document.querySelectorAll('[data-today-group]')){node.querySelector('[data-today-count]').textContent=panelCounts.text(node.dataset.todayGroup);node.dataset.open=String(Boolean(values?.[node.dataset.todayGroup]));}
+  notices?.draw();
+}
+panelCounts.subscribe(paintCounts);
+// Öffnen oder Lesen in den Postfächern ändert Zahlen auf dem Server. Der Speicher lädt höchstens eine Anfrage gleichzeitig.
+for(const name of ['wg-mail-count','wg-whatsapp-count','wg-chat-count'])window.addEventListener(name,()=>{if(countsLive())void panelCounts.refresh();});
 // Wechselt die Breite über die Handy-Grenze (Drehen, Fenstergröße), folgen die Terminpunkte im Kalender sofort.
 const mobileLayout=globalThis.matchMedia?.('(max-width:760px)');
 mobileLayout?.addEventListener?.('change',event=>{
@@ -203,8 +236,6 @@ mobileLayout?.addEventListener?.('change',event=>{
     $('.sidebar [aria-current="page"]')?.focus();
   }else syncMenuLayer();
 });
-window.addEventListener('wg-whatsapp-count',event=>{whatsappUnread=Number(event.detail?.unread)||0;setUnifiedBadge();});
-window.addEventListener('wg-chat-count',event=>{chatUnread=Number(event.detail?.unread)||0;setUnifiedBadge();});
 function navigationGroups(){
   return currentNavigationSections().map(([group,label,ids])=>{
     const operator=state.settings.standaloneAuth,direct=group===1||group===2, panelId='nav-group-'+group;
@@ -232,7 +263,7 @@ if($('#finance-workspace'))refreshSection=mountFinanceWorkspace($('#finance-work
 if($('#finance-tax-profile'))loadFinanceTaxProfile($('#finance-tax-profile'));
 if($('#order-status-select'))$('#order-status-select').onchange=e=>{filter=e.target.value;render();};
 if($('#gmail-redirect-uri'))loadGmailRedirectUri($('#gmail-redirect-uri'));
-if(view==='customers'&&!selected)mountCustomers();if(view==='settings'&&!selected&&state.settings.standaloneAuth&&$('#team-settings'))mountAccessSettings($('#team-settings'));if(view==='settings'&&!selected&&state.settings.standaloneAuth&&$('#workflow-mail'))mountWorkflowMail($('#workflow-mail'),markFormsSaved);if(view==='settings'&&!selected&&state.settings.standaloneAuth){mountCalendarSources($('#calendar-settings-sources'),{synthetic,settings:true});Promise.allSettled([mountOrganizationSettings($('#organization-settings'),{api,synthetic,toast}),mountConnectionCheck($('#connection-check'),{synthetic}),mountAssistantSettings($('#assistant-settings'),{synthetic}),mountMiraSkillSettings($('#mira-skill-settings'),{synthetic}),mountVoiceSettings($('#ki-voice-settings')),mountWhatsAppSettings($('#whatsapp-settings'),{synthetic}),mountDeviceCenter($('#device-center'),{open:true})]).then(()=>{if(view==='settings'&&!selected&&$('#content')&&!hasUnsavedForms($('#content')))markFormsSaved($('#content'));});}if(view==='inbox'&&!selected&&state.settings.standaloneAuth)messagesView=mountUnifiedInbox($('#unified-inbox-root'),{synthetic,toast,threadId:chatThread,conversationKey:whatsappThread,focusId:whatsappFocus});if(view==='calendar'&&!selected&&state.settings.standaloneAuth)mountCalendarSources($('#calendar-sources-root'),{synthetic,loadFeed:previewCalendarRange});if(view==='prices'&&!selected)mountPriceQuick($('#content'));if(view==='services'&&!selected)mountServices($('#content'),{api,synthetic,onSaved:saved=>{state.servicePrices=saved;applyServicePrices(saved.prices);render();toast('Dienstleistungspreise gespeichert.');}});if((view==='services'||view==='website')&&!selected)mountWebsite($('#website-catalog'),{api,synthetic,section:view==='website'?'studio':'leistungen',registerRefresh:callback=>{if(view==='website')refreshSection=callback;},toast,markSaved:()=>markFormsSaved($('#content')),onPrices:prices=>{state.servicePrices=prices;applyServicePrices(prices.prices);const form=$('#services-form');if(form)form.dataset.version=String(prices.version);}});if(view==='mailbox'&&!selected&&state.settings.standaloneAuth)disposeMailbox=mountMailbox($('#mailbox-root'),{startSmart:true,synthetic,toast,orders:()=>state.orders.filter(o=>o.synthetic===synthetic),markSaved:markFormsSaved,initialDraft:pendingMailDraft,openMessageId:mailMessage,openAction:location.hash==='#postfach-aktion',openSettings:location.hash.split('?')[0]==='#postfach-einstellungen',gmailAddress:new URLSearchParams(location.hash.split('?')[1]||'').get('gmail')||'',layer:setViewLayer})??(()=>{});mailMessage=null;pendingMailDraft=null;mailboxSection=null;if(view==='business'&&!selected&&state.settings.standaloneAuth)refreshSection=mountBusinessAdmin($('#business-root'),{synthetic});if(['finance-cash','finance-private'].includes(view)&&!selected&&state.settings.standaloneAuth)refreshSection=mountAccounting($('#accounting-root'),{synthetic,section:view.slice(8)});if(view==='overview'&&!selected&&state.settings.standaloneAuth)loadActionExtras();setMailBadge();setUnifiedBadge();historyStep(()=>{if(historyRestoring)return;if(history.state?.wgLayer==='menu'&&!$('.sidebar.open'))historyBack();else syncViewLayer(false);});}
+if(view==='customers'&&!selected)mountCustomers();if(view==='settings'&&!selected&&state.settings.standaloneAuth&&$('#team-settings'))mountAccessSettings($('#team-settings'));if(view==='settings'&&!selected&&state.settings.standaloneAuth&&$('#workflow-mail'))mountWorkflowMail($('#workflow-mail'),markFormsSaved);if(view==='settings'&&!selected&&state.settings.standaloneAuth){mountCalendarSources($('#calendar-settings-sources'),{synthetic,settings:true});Promise.allSettled([mountOrganizationSettings($('#organization-settings'),{api,synthetic,toast}),mountConnectionCheck($('#connection-check'),{synthetic}),mountAssistantSettings($('#assistant-settings'),{synthetic}),mountMiraSkillSettings($('#mira-skill-settings'),{synthetic}),mountVoiceSettings($('#ki-voice-settings')),mountWhatsAppSettings($('#whatsapp-settings'),{synthetic}),mountDeviceCenter($('#device-center'),{open:true})]).then(()=>{if(view==='settings'&&!selected&&$('#content')&&!hasUnsavedForms($('#content')))markFormsSaved($('#content'));});}if(view==='inbox'&&!selected&&state.settings.standaloneAuth)messagesView=mountUnifiedInbox($('#unified-inbox-root'),{synthetic,toast,threadId:chatThread,conversationKey:whatsappThread,focusId:whatsappFocus});if(view==='calendar'&&!selected&&state.settings.standaloneAuth)mountCalendarSources($('#calendar-sources-root'),{synthetic,loadFeed:previewCalendarRange});if(view==='prices'&&!selected)mountPriceQuick($('#content'));if(view==='services'&&!selected)mountServices($('#content'),{api,synthetic,onSaved:saved=>{state.servicePrices=saved;applyServicePrices(saved.prices);render();toast('Dienstleistungspreise gespeichert.');}});if((view==='services'||view==='website')&&!selected)mountWebsite($('#website-catalog'),{api,synthetic,section:view==='website'?'studio':'leistungen',registerRefresh:callback=>{if(view==='website')refreshSection=callback;},toast,markSaved:()=>markFormsSaved($('#content')),onPrices:prices=>{state.servicePrices=prices;applyServicePrices(prices.prices);const form=$('#services-form');if(form)form.dataset.version=String(prices.version);}});if(view==='mailbox'&&!selected&&state.settings.standaloneAuth)disposeMailbox=mountMailbox($('#mailbox-root'),{startSmart:true,synthetic,toast,orders:()=>state.orders.filter(o=>o.synthetic===synthetic),markSaved:markFormsSaved,initialDraft:pendingMailDraft,openMessageId:mailMessage,openAction:location.hash==='#postfach-aktion',openSettings:location.hash.split('?')[0]==='#postfach-einstellungen',gmailAddress:new URLSearchParams(location.hash.split('?')[1]||'').get('gmail')||'',layer:setViewLayer})??(()=>{});mailMessage=null;pendingMailDraft=null;mailboxSection=null;if(view==='business'&&!selected&&state.settings.standaloneAuth)refreshSection=mountBusinessAdmin($('#business-root'),{synthetic});if(['finance-cash','finance-private'].includes(view)&&!selected&&state.settings.standaloneAuth)refreshSection=mountAccounting($('#accounting-root'),{synthetic,section:view.slice(8)});if(view==='overview'&&!selected&&state.settings.standaloneAuth)loadActionExtras();paintCounts();historyStep(()=>{if(historyRestoring)return;if(history.state?.wgLayer==='menu'&&!$('.sidebar.open'))historyBack();else syncViewLayer(false);});}
 function mobileNavigation(){const items=[['overview','home','Start'],...(state.settings.standaloneAuth?[['mailbox','mail','E-Mail']]:[]),['inbox','chat','Nachrichten'],['orders','orders','Aufträge']];return `<nav class="mobile-dock" aria-label="Mobile Hauptnavigation">${items.map(([id,ic,label])=>`<button data-view="${id}" ${!selected&&(view===id||(id==='finance'&&view.startsWith('finance')))?'aria-current="page"':''}>${icon(ic)}<span>${label}</span>${id==='inbox'?'<span class="dock-count" data-unified-count hidden></span>':''}${id==='mailbox'?'<span class="dock-count" data-mail-count hidden></span>':''}</button>`).join('')}<button data-click="menu" aria-label="Alle Bereiche öffnen" aria-expanded="false" aria-controls="panelNavigation">${icon('menu')}<span>Mehr</span></button></nav>`;}
 let menuOpener=null;
 function setMenu(open,opener=null,record=true){if(open)menuOpener=opener??document.activeElement;const sidebar=$('.sidebar');sidebar?.classList.toggle('open',open);const backdrop=$('.sidebar-backdrop');if(backdrop)backdrop.hidden=!open;for(const button of document.querySelectorAll('[data-click="menu"]'))button.setAttribute('aria-expanded',String(open));if(open)sidebar?.querySelector('.sidebar-close')?.focus();else (menuOpener?.isConnected?menuOpener:[...document.querySelectorAll('[data-click="menu"]')].find(button=>button.offsetParent!==null)??$('.mobile-menu'))?.focus();if(!record)return;historyStep(()=>{const layer=history.state?.wgLayer==='menu';if(open&&!layer)pushEntry({wgLayer:'menu'});else if(!open&&layer)historyBack();});}
@@ -299,9 +330,8 @@ async function loadActionExtras(){
   if(expanded&&work.querySelector('.action-more'))work.querySelector('.action-more').open=true;
   if(attributes.length)[...work.querySelectorAll('button')].find(button=>attributes.every(attr=>button.getAttribute(attr.name)===attr.value))?.focus();
   if(focus?.matches('summary'))work.querySelector('.action-more summary')?.focus();
-  radarRoot.innerHTML=radarMarkup(actionExtras,mailUnread);
-  const counts=cockpitModel(areaOrders(),actionExtras).counts;
-  $('#cockpit-open-count').textContent=String(counts.today+counts.overdue);
+  radarRoot.innerHTML=radarMarkup(actionExtras,panelCounts.get().values?.mail);
+  const status=$('#today-status');if(status)status.innerHTML=todayStatusHTML();
 }
 const ACTION_LEVELS={overdue:'Überfällig',today:'Heute',waiting:'Wartet auf Kunden'};
 function actionItemHTML(item){
@@ -331,7 +361,7 @@ function overviewWorkHTML(orders,extras){
   return `${summary?`<div class="action-summary" aria-label="Anzahl nach Dringlichkeit">${summary}</div>`:''}${rows}
     ${more.length?`<details class="action-more"><summary>Weitere ${more.length} anzeigen</summary>${more.map(actionItemHTML).join('')}</details>`:''}
     ${pending?loadingRows('Offene Schritte werden geladen'):''}
-    ${!rows&&!pending&&!status?'<div class="agenda-empty"><strong>Alles erledigt</strong></div>':''}${status}
+    ${status}
     ${extras?.finance?.dunningTruncated?notice('Weitere Mahnstufen','Die Übersicht zeigt die ersten 100 fälligen Rechnungen. <a href="#finance-invoices">Rechnungen öffnen</a>'):''}`;
 }
 const portalStatus={offen:'offen',übernommen:'übernommen',erledigt:'erledigt',abgelehnt:'abgelehnt'};
@@ -346,7 +376,7 @@ function screen(){
 }
 function sectionHTML(){if(view.startsWith('finance'))return financePage();switch(view){case'requests':return requestsPage();case'active':return activePage();case'orders':return ordersPage();case'trash':return trashPage();case'customers':return customersPage();case'business':return state.settings.standaloneAuth?heading('Firmenkunden')+'<div id="business-root"></div>':overview();case'calendar':return calendarPage();case'protocols':return protocolsPage();case'documents':return state.settings.standaloneAuth?'<section id="document-library" class="cloud" aria-labelledby="cloud-title"></section>':overview();case'finance':return financePage();case'care':return carePage();case'inbox':return state.settings.standaloneAuth?'<div id="unified-inbox-root"></div>':overview();case'mailbox':return state.settings.standaloneAuth?`<div id="mailbox-root" class="mailbox-root" ${mobileTasks?'data-open-tasks="1"':''} ${mailboxSection?'data-open-section="'+mailboxSection+'"':''}></div>`:overview();case'website':return heading('Website')+'<div id="website-catalog" data-section="studio"></div>';case'services':return heading('Dienstleistungen')+servicesHTML(state.servicePrices,synthetic);case'prices':return heading('Preisrechner')+priceQuickHTML();case'system':return systemStatusHTML(state,synthetic);case'dilution':return heading('Mischverhältnisrechner')+'<section class="card formsection">'+dilutionCalculatorHTML()+'</section>';default:return overview();}}
 function overview(){
-  const orders=areaOrders(),extras=overviewExtras(),month=monthPayments(orders),counts=cockpitModel(orders,extras).counts;
+  const orders=areaOrders(),extras=overviewExtras(),month=monthPayments(orders);
   const terms=cockpitTerms,stages=new Map();
   for(const order of orders)stages.set(order.status,(stages.get(order.status)??0)+1);
   const pipeline=OPEN_STATES.map(status=>`<li><a href="${orderStatusHash(status)}" data-view="orders" data-stage="${esc(status)}" data-populated="${stages.has(status)}"><span>${esc(status)}</span><strong>${stages.get(status)??0}</strong></a></li>`);
@@ -355,21 +385,23 @@ function overview(){
       <button type="button" class="primary" data-click="create">${icon('plus')} ${synthetic?terms.sandboxRequest:terms.request}</button></header>
     ${state.settings.standaloneAuth?'<details id="today-proposals" class="mira-overview"><summary><span aria-live="polite">Mira · Wird geladen …</span> ▾</summary><div data-mira-overview></div></details>':''}
     <div class="cockpit-kpis" aria-label="Kennzahlen">
-      <a class="card cockpit-kpi" href="#action-center" data-click="cockpitToday"><span>${terms.open}</span><strong id="cockpit-open-count">${counts.today+counts.overdue}</strong></a>
+      <a class="card cockpit-kpi" href="#action-center" data-click="cockpitToday"><span>${terms.open}</span><strong id="cockpit-open-count" data-today-total>${esc(panelCounts.text('total'))}</strong></a>
       <a class="card cockpit-kpi" href="#active" data-view="active"><span>${terms.running}</span><strong>${runningWork(orders)}</strong></a>
       <a class="card cockpit-kpi overview-payment" href="#finance" data-view="finance" title="Erfasste Zahlungseingänge im laufenden Monat · ${esc(month.label)}"><span>${terms.revenue}</span><strong class="money">${money(month.cents)}</strong></a></div>
     <nav class="cockpit-pipeline" aria-label="${terms.orderPipeline}"><ol class="workflow-stages">${pipeline.join('')}</ol></nav>
     <section class="card operations-panel compact action-center" id="action-center" aria-labelledby="action-center-title" tabindex="-1">
       <div class="card-title"><h2 id="action-center-title">${terms.today}</h2>
       ${actionsMenu('Weitere Aktionen für heute','<button type="button" data-click="today">Planung öffnen</button><button type="button" data-click="refresh">Aktualisieren</button><button type="button" data-view="system">System &amp; Status</button>')}</div>
+      ${todayGroupsHTML()}
       <div id="overview-work">${overviewWorkHTML(orders,extras)}</div>
     </section>
     <aside class="card cockpit-radar" aria-labelledby="cockpit-radar-title"><h2 id="cockpit-radar-title">${terms.radar}</h2>
-      <div id="cockpit-radar-rows">${radarMarkup(extras,mailUnread)}</div>
+      <div id="cockpit-radar-rows">${radarMarkup(extras,panelCounts.get().values?.mail)}</div>
       ${!state.settings.numberAudit&&!synthetic?'<a class="cockpit-radar-foot" href="#settings-nummern">Nummernstand abgleichen</a>':''}
     </aside></div>`;
 }
-function trashPage(){const q=query.toLowerCase();const os=(state.trash??[]).filter(o=>o.synthetic===synthetic).filter(o=>(o.wg+' '+o.source.name+' '+o.source.vehicle).toLowerCase().includes(q));return heading('Papierkorb')+notice('Kundenlinks und automatische Abläufe pausieren','Bisherige Kundenlinks bleiben gesperrt; vorbereiteter Versand wird nicht automatisch wiederholt. Neue fällige Abläufe folgen deinen bestehenden Freigaben.',true)+(os.length?table(os):empty('Papierkorb ist leer','Gelöschte Aufträge erscheinen hier.'));}
+function trashTable(orders){return `<div class="tablewrap"><table class="order-table trash-table"><thead><tr><th scope="col">Auftrag / Kunde</th><th>${esc(state.company?.terms?.object??'Objekt')}</th><th>Gelöscht</th><th>Grund</th><th>Status davor</th><th></th></tr></thead><tbody>${orders.map(o=>`<tr><td><strong class="sub order-name">${esc(o.source.name||'Ohne Namen')}</strong></td><td class="order-subject">${esc([o.wg,o.source.vehicle].filter(Boolean).join(' · '))}</td><td>${esc(date(o.trash.deletedAt))}</td><td>${esc(o.trash.reason||'Kein Grund angegeben')}</td><td><span class="was-status">${esc(o.status)}</span></td><td class="trash-actions"><button type="button" class="smallbtn" data-order="${o.id}">Ansehen</button><button type="button" class="smallbtn primary" data-click="restoreRow" data-id="${o.id}">Wiederherstellen</button></td></tr>`).join('')}</tbody></table></div>`;}
+function trashPage(){const q=query.toLowerCase();const os=(state.trash??[]).filter(o=>o.synthetic===synthetic).filter(o=>(o.wg+' '+o.source.name+' '+o.source.vehicle).toLowerCase().includes(q));return heading('Papierkorb')+notice('Kundenlinks und automatische Abläufe pausieren','Bisherige Kundenlinks bleiben gesperrt; vorbereiteter Versand wird nicht automatisch wiederholt. Neue fällige Abläufe folgen deinen bestehenden Freigaben.',true)+(os.length?trashTable(os):empty('Papierkorb ist leer','Gelöschte Aufträge erscheinen hier.'));}
 function trashDetail(o){return heading(esc(o.wg)+' · Papierkorb',esc(o.source.name||'Ohne Namen'),'<button data-click="back">Zurück</button><button class="primary" data-click="restoreOrder">Auftrag wiederherstellen</button>')+notice('Auftrag gelöscht',date(o.trash.deletedAt)+(o.trash.reason?' · '+esc(o.trash.reason):'')+'. Zum Bearbeiten zuerst wiederherstellen.')+'<section class="card formsection">'+pairs({'Kunde':o.source.name,'Fahrzeug':o.source.vehicle,'Status':o.status})+['intake','return'].filter(k=>o[k]).map(k=>'<details class="protocolreview"><summary>'+ (k==='intake'?'Annahmeprotokoll':'Übergabeprotokoll')+'</summary>'+protocolSummaryHTML(o[k],{kind:k})+signatureImage(o[k].customerSignature)+(state.settings.standaloneAuth?'<a class="button" data-file-preview="application/pdf" href="/api/protocol/pdf?id='+encodeURIComponent(o.id)+'&kind='+k+'">PDF</a>':'')+historyHTML(o,k)+'</details>').join('')+(o.invoice?invoiceResultHTML(o).replace(/<button\b[^>]*>[\s\S]*?<\/button>/g,''):'')+'<button data-click="audit">Änderungsprotokoll ansehen</button></section>';}
 function requestsPage(){return ordersPage('requests');}
 function activePage(){return ordersPage('active');}
@@ -565,7 +597,7 @@ function orderContact(o){
     digits(s.phone)?`<a href="tel:${esc(digits(s.phone))}" aria-label="Anrufen">${icon('phone')}</a>`:''].filter(Boolean);
   return actions.length?`<nav class="order-contact" aria-label="Kunde kontaktieren">${actions.join('')}</nav>`:'';
 }
-function detail(){const o=selected;if(o.trash?.deletedAt)return trashDetail(o);return `<div class="order-commandbar"><button class="button" data-click="back">${icon('back')} Zurück${backDestination().startsWith('#orders')?'<span class="back-long"> zu Aufträgen</span>':''}</button><details class="order-more"><summary>Weitere Aktionen</summary><div class="actions"><button data-click="editOrderStatus">Status bearbeiten</button><button data-click="audit">Änderungsprotokoll</button>${state.settings.standaloneAuth?`<button data-click="orderChat">${icon('chat')} Kundenchat</button>${tab==='source'?'':`<a class="button" href="/kunde?vorschau=${esc(o.id)}" target="_blank" rel="noopener">Kundenportal-Vorschau</a>`}`:''}<a class="button" href="/vor-ort#auftrag=${esc(o.id)}">Vor-Ort-Rückfall öffnen</a><button class="danger" data-click="deleteOrder">Auftrag löschen</button></div></details></div><section class="card"><div class="detail-header"><div class="heading" data-layout="no-bottom"><div><div class="eyebrow">${esc(o.wg)} ${o.synthetic?'· Synthetischer Testauftrag':''}</div><h2>${esc(o.source.name||'Ohne Namen')}</h2><p>${esc([o.source.vehicle,o.source.plate].filter(Boolean).join(' · ')||(state.company?.terms?.object??'Objekt')+' offen')} · ${esc(packageName(o.source.package)||'Paket noch offen')}</p></div><div class="order-status-contact">${badge(o.status)}${orderContact(o)}</div></div></div>${o.calendarWarning?'<p role="status" class="notice">'+esc(o.calendarWarning)+'</p>':''}${orderOverview(o)}${['source','price'].includes(tab)?inquiryCard(o)+inquiryReview(o):''}${state.settings.standaloneAuth?orderCommunicationHTML(o):''}${orderNavigation(o)}<div class="detail" role="tabpanel" id="order-panel-${tab}" aria-labelledby="order-tab-${tab}" tabindex="0">${state.settings.standaloneAuth?'<div id="portalrequests"></div>':''}${['intake','return'].includes(tab)?`<nav class="protocol-switch" aria-label="Protokoll wählen"><button data-tab="intake" aria-pressed="${tab==='intake'}">Annahme</button><button data-tab="return" aria-pressed="${tab==='return'}">Rückgabe</button></nav>`:''}${workflowControl(o)}${detailContent(o)}</div></section>`;}
+function detail(){const o=selected;if(o.trash?.deletedAt)return trashDetail(o);return `<div class="order-commandbar"><button class="button" data-click="back">${icon('back')} Zurück${backDestination().startsWith('#orders')?'<span class="back-long"> zu Aufträgen</span>':''}</button><details class="order-more"><summary>Weitere Aktionen</summary><div class="actions"><button data-click="editOrderStatus">Status bearbeiten</button><button data-click="audit">Änderungsprotokoll</button>${state.settings.standaloneAuth?`<button data-click="orderChat">${icon('chat')} Kundenchat</button>${tab==='source'?'':`<a class="button" href="/kunde?vorschau=${esc(o.id)}" target="_blank" rel="noopener">Kundenportal-Vorschau</a>`}`:''}<a class="button" href="/vor-ort#auftrag=${esc(o.id)}">Vor-Ort-Rückfall öffnen</a><button class="danger" data-click="deleteOrder">Auftrag löschen</button></div></details></div><section class="card"><div class="detail-header"><div class="heading" data-layout="no-bottom"><div><div class="eyebrow">${esc(o.wg)} ${o.synthetic?'· Synthetischer Testauftrag':''}</div><h2>${esc(o.source.name||'Ohne Namen')}</h2><p>${esc([o.source.vehicle,o.source.plate].filter(Boolean).join(' · ')||(state.company?.terms?.object??'Objekt')+' offen')} · ${esc(orderPackage(o)||'Paket noch offen')}</p></div><div class="order-status-contact">${badge(o.status)}${orderContact(o)}</div></div></div>${o.calendarWarning?'<p role="status" class="notice">'+esc(o.calendarWarning)+'</p>':''}${orderOverview(o)}${['source','price'].includes(tab)?inquiryCard(o)+inquiryReview(o):''}${state.settings.standaloneAuth?orderCommunicationHTML(o):''}${orderNavigation(o)}<div class="detail" role="tabpanel" id="order-panel-${tab}" aria-labelledby="order-tab-${tab}" tabindex="0">${state.settings.standaloneAuth?'<div id="portalrequests"></div>':''}${['intake','return'].includes(tab)?`<nav class="protocol-switch" aria-label="Protokoll wählen"><button data-tab="intake" aria-pressed="${tab==='intake'}">Annahme</button><button data-tab="return" aria-pressed="${tab==='return'}">Rückgabe</button></nav>`:''}${workflowControl(o)}${detailContent(o)}</div></section>`;}
 function pairs(obj){return Object.entries(obj).map(([k,v])=>`<div class="fieldpair"><span>${k}</span><span>${esc(typeof v==='object'&&v!==null?JSON.stringify(v):v??'—')}</span></div>`).join('');}
 function detailContent(o){switch(tab){case'source':return sourceDetail(o);case'price':return priceDetail(o);case'appointment':return appointmentDetail(o);case'intake':return protocolDetail(o,'intake');case'return':return protocolDetail(o,'return');case'payment':return paymentDetail(o);case'notes':return notesDetail(o);}return '';}
 function changeSummary(o){const entry=o.changeLog?.[0];if(!entry)return '';const labels={name:'Name',company:'Firma',phone:'Telefon',email:'E-Mail',vehicle:'Fahrzeug',plate:'Kennzeichen',address:'Adresse',city:'Ort',desiredDate:'Wunschdatum',timeWindow:'Zeitfenster',note:'Hinweis / Wünsche',reviewConsent:'Bewertungseinwilligung'};const history=entry.action==='editSource'?o.sourceHistory?.at(-1):null;const fields=history?Object.keys(history.before??{}).filter(key=>JSON.stringify(history.before[key]??null)!==JSON.stringify(o.source?.[key]??null)).map(key=>labels[key]??key):[];const actors={owner:'Betreiber',customer:'Kunde',background:'System',qonto:'Qonto'};const actions={editSource:'Kunde & Anfrage',workflowStep:'Arbeitsschritt geändert'};return `<section class="change-summary sectiongap" aria-label="Letzte Änderung"><strong>Letzte Änderung</strong><p>${date(entry.at)} · ${esc(actors[entry.actor]??entry.actor)} · ${esc(actions[entry.action]??entry.action)}</p>${fields.length?`<p class="hint">Geändert: ${esc(fields.join(' · '))}</p>`:''}</section>`;}
@@ -653,7 +685,7 @@ async function uploadFile(file,kind='photo',orderId=selected.id){const r=await p
 function signModal(title,summary,extra=''){const m=modal(title,`${summary}<form id="signform">${signatureBox('customerSign','Unterschrift Kunde')}${extra}<div class="error" id="modal-error"></div><button class="primary" type="submit">Unterschrift speichern</button></form>`);const pads=mountSignatures(m);return pads.customerSign;}
 let activePad=null,signContext=null;
 async function sharePdf(kind){const r=await fetch('/api/protocol/pdf?id='+encodeURIComponent(selected.id)+'&kind='+kind);if(!r.ok)throw Error('PDF konnte nicht erstellt werden.');const file=new File([await r.blob()],selected.wg+'-'+({intake:'Annahmeprotokoll',return:'Rueckgabeprotokoll',acceptance:'Auftragsbestaetigung'})[kind]+'.pdf',{type:'application/pdf'});if(navigator.canShare?.({files:[file]})){await navigator.share({files:[file],title:file.name});return;}const link=document.createElement('a');link.href=URL.createObjectURL(file);link.download=file.name;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),10000);}
-document.addEventListener('click',async e=>{if(isOffer||isDocument||isInvoicePage)return;const v=e.target.closest('[data-view]'),order=e.target.closest('[data-order]'),tb=e.target.closest('[data-tab]'),f=e.target.closest('[data-filter]'),orderGroupButton=e.target.closest('[data-order-group]'),systemCheck=e.target.closest('[data-system-check]'),check=e.target.closest('[data-check]'),click=e.target.closest('[data-click]'),customer=e.target.closest('[data-customer]'),newOrder=e.target.closest('[data-new-order]'),payEdit=e.target.closest('[data-payment-edit]'),payCancel=e.target.closest('[data-payment-cancel]'),payReactivate=e.target.closest('[data-payment-reactivate]'),followDone=e.target.closest('[data-followup-done]'),withdrawalReviewed=e.target.closest('[data-withdrawal-reviewed]');try{
+document.addEventListener('click',async e=>{if(isOffer||isDocument||isInvoicePage)return;const v=e.target.closest('[data-view]'),order=e.target.closest('[data-order]'),tb=selected?e.target.closest('[data-tab]'):null,f=e.target.closest('[data-filter]'),orderGroupButton=e.target.closest('[data-order-group]'),systemCheck=e.target.closest('[data-system-check]'),check=e.target.closest('[data-check]'),click=e.target.closest('[data-click]'),customer=e.target.closest('[data-customer]'),newOrder=e.target.closest('[data-new-order]'),payEdit=e.target.closest('[data-payment-edit]'),payCancel=e.target.closest('[data-payment-cancel]'),payReactivate=e.target.closest('[data-payment-reactivate]'),followDone=e.target.closest('[data-followup-done]'),withdrawalReviewed=e.target.closest('[data-withdrawal-reviewed]');try{
   const invite=e.target.closest('[data-portal-invite]');
   if(invite){
     if(invite.disabled||e.detail>1)return;
@@ -693,7 +725,7 @@ document.addEventListener('click',async e=>{if(isOffer||isDocument||isInvoicePag
   if(customer){e.preventDefault();await customerModal(customer.dataset.customer);return;}
   if(newOrder){e.preventDefault();await newOrderFor(newOrder.dataset.newOrder);return;}
   if(order){e.preventDefault();if(!confirmDiscard())return;searchReturn=null;const customerId=order.closest('.customer-record')?$('#modal #customerform')?.dataset.id:null;await openOrder(order.dataset.order,order.dataset.orderTab,customerId);if($('#modal').open)$('#modal').close();return;}
-  if(tb){if(tb.dataset.tab===tab)return;if(!confirmDiscard(document.getElementById('order-panel-'+tab)??document))return;tab=tb.dataset.tab;replacing=null;render();document.getElementById('order-tab-'+tab)?.focus();return;}if(f){
+  if(tb){if(tb.dataset.tab===tab)return;if(!confirmDiscard(document.getElementById('order-panel-'+tab)??document))return;tab=tb.dataset.tab;replacing=null;render();document.getElementById('order-tab-'+tab)?.focus();document.getElementById('order-panel-'+tab)?.scrollIntoView({block:'start'});return;}if(f){
     filter=filter===f.dataset.filter?'Alle':f.dataset.filter;
     if(orderGroup==='all'){locationHash=orderStatusHash(filter);history.replaceState(history.state,'',locationHash);}
     render();return;
@@ -811,6 +843,11 @@ document.addEventListener('click',async e=>{if(isOffer||isDocument||isInvoicePag
     await loadActionExtras();
   }finally{if(click.isConnected)click.disabled=false;}return;}
   if(k==='cockpitToday'){e.preventDefault();$('#action-center')?.focus();return;}
+  if(k==='refreshCounts'){void panelCounts.refresh();return;}
+  if(k==='clearSearch'){query='';render();$('#search')?.focus();return;}
+  if(k==='restoreRow'){const row=(state.trash??[]).find(o=>o.id===click.dataset.id);if(!row)return;click.disabled=true;
+    try{await api('action',{id:row.id,version:row.version,action:'restoreOrder',input:{}});state=await api('state');applyServicePrices(state.servicePrices?.prices);render();void panelCounts.refresh();toast('Auftrag wiederhergestellt. Bisherige Kundenlinks bei Bedarf neu erstellen.');}
+    catch(error){click.disabled=false;toast(error.message,{error:true});}return;}
   if(k==='cockpitMail'){
     if(!confirmDiscard())return;selected=null;mobileTasks=false;mailboxSection=null;view='mailbox';go('#postfach-aktion');render();return;
   }
@@ -929,7 +966,7 @@ document.addEventListener('submit',async e=>{if(isOffer||isDocument||isInvoicePa
 }catch(err){const el=f.querySelector('.error')??$('#modal-error');if(el)el.textContent=err.message;else toast(err.message,{error:true});}finally{if(submit)submit.disabled=false;if(f.id==='amendOfferForm')for(const button of f.querySelectorAll('button[type=submit]'))button.disabled=false;}});
 function setPanelArea(next){
   if(synthetic===next)return;
-  synthetic=next;chatUnread=0;whatsappUnread=0;setMailBadge(0);actionExtras=null;
+  synthetic=next;actionExtras=null;
   messagesView?.destroy();messagesView=null;panelRefresh?.areaChanged();
 }
 async function openLocation(destination=location.hash){
@@ -983,11 +1020,10 @@ function canRefreshScreen(){
     !document.activeElement?.matches('input,textarea,select,[contenteditable="true"]')&&!hasUnsavedForms($('#content')??document);
 }
 async function refreshPanelChanges(groups){
-  const area=synthetic,params=area?'?test=true':'',retry=[];
-  const counts=groups.includes('counts'),mail=counts||groups.includes('mail'),chat=counts||groups.some(key=>['chat','whatsapp','state'].includes(key));
+  const area=synthetic,retry=[];
+  const recount=groups.some(key=>['counts','mail','chat','whatsapp','state','portal','finance'].includes(key));
   const updates=[];
-  if(mail)updates.push(api('mailbox/summary'+params).then(result=>{if(synthetic===area)setMailBadge(result.actionRequired);}).catch(()=>retry.push('counts')));
-  if(chat)updates.push(api('chats/summary'+params).then(result=>{if(synthetic===area){setBadge(result.unread);window.dispatchEvent(new window.CustomEvent('wg-whatsapp-count',{detail:{unread:result.whatsappUnread}}));}}).catch(()=>retry.push('counts')));
+  if(recount)updates.push(panelCounts.refresh().then(()=>{if(panelCounts.get().status==='error')retry.push('counts');}));
   const content=$('#content'),before=state,order=selected;
   const refreshState=groups.includes('state');
   const fresh=refreshState?await api('state'):state;
@@ -1032,7 +1068,7 @@ async function start(){
     openMailDraft:(draft,close)=>{if(!confirmDiscard())return;close();pendingMailDraft=draft;go('#mailbox');void openLocation();},
     openOffer:(id,close)=>{if(!confirmDiscard())return;close();void openOrder(id,'price').catch(error=>toast(error.message,{error:true}));},
     toast,navigate:hash=>{if(location.hash===hash)openLocation();else location.hash=hash;}});
-  if(state.settings.standaloneAuth)notices=panelNotices({api,model:()=>({synthetic,orders:areaOrders(),messages:chatUnread+whatsappUnread,mail:mailUnread})});
+  if(state.settings.standaloneAuth)notices=panelNotices({api,counts:panelCounts,model:()=>({synthetic,orders:areaOrders()})});
   if(state.settings.standaloneAuth)mountPanelTaskAlarms($('#app'),{api,enabled:()=>!synthetic,notify:toast});
   if(state.settings.standaloneAuth)panelRefresh=startPanelRefresh({initial:state.revisions,read:()=>api('panel/changes'),apply:refreshPanelChanges});
 }

@@ -23,3 +23,13 @@ description: Gestaltet und prüft edle High-End-Weboberflächen für White-Gloss
 4. Kontrast und Lesbarkeit auf dunklem Grund.
 
 Repo-Regeln aus `CLAUDE.md`/`AGENTS.md` gelten: Website nie lokal starten, Prüfung nur auf der veröffentlichten Seite.
+
+## Marke (feste Regeln, Stand 20.12.2026)
+- **Slogan:** exakt „No Compromise. Only Results.“ (Singular). Keine andere Schreibweise, auch nicht „Compromises“ und nicht abgewandelt.
+- **Logo:** nur Lars' Datei `White-Gloss-Logo-Auto-korrigiert-transparent.png`. Nichts nachzeichnen, kein Ersatzlogo, keine Platzhalter. Liegt die Datei nicht im Repo, gilt der Logo-Schritt als „blockiert, Datei fehlt“.
+- **Chrome (neutral)** nur für Seitentitel, große Zahlen/Preise und Fokus:
+  - Text: `linear-gradient(180deg,#fff 0%,#e9ecf0 38%,#b9c2cd 62%,#f1f3f6 100%)` mit `background-clip:text`; ohne Unterstützung einfarbig `#f3f0e8`.
+  - Fokusring: `2px solid #f3f0e8`, Abstand 2px.
+- **Dunkel:** warme Dark Edition (`#090a0e`, Text `#f3f0e8`). **Hell:** Platin/Graphit, kein Blau, kein Violett.
+- **Tokens:** Farben, Radien, Schatten nur aus `public/tokens.css`. Keine Schrift unter 12 px, Tippziele mindestens 44 px.
+- **Bewegung:** nur `transform`/`opacity`, immer mit `prefers-reduced-motion`-Variante.

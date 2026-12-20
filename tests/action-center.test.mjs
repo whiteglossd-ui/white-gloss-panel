@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildActionCenter,monthPayments,sortByUrgency} from '../public/action-center.mjs';
+import {buildActionCenter,monthPayments,sortByUrgency} from '../src/action-center.mjs';
 import {reminderPlan} from '../server/qonto-billing.mjs';
 
 // 03.11.2026, 10:00 in Europe/Berlin.
