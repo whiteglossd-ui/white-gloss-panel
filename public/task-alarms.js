@@ -1,4 +1,5 @@
 import {taskSourcePath} from './task-source.js';
+import {COUNT_GROUPS} from './panel-counts.js';
 const memory=new Set();let disposeActive=()=>{};
 const clock=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 export const taskAlarmKey=task=>[task.id,task.due,task.time].join('|');
@@ -71,40 +72,79 @@ export function panelNoticeRows(orders,events,now=Date.now()){
   add(o.appointment?.confirmation?.at,'Termin bestätigt');
  }
  for(const item of events.ratings??[])confirmations.push({at:item.at,stars:item.stars,label:'Bewertung · '+item.wg,href:'#auftrag='+item.id});
- const payments=(events.payments??[]).map(row=>({at:row.at,label:'Geldeingang · '+(row.amount/100).toLocaleString('de-DE',{minimumFractionDigits:2})+' '+row.currency,href:'#finance-bank'}));
+ const payments=(events.payments??[]).map(row=>({at:row.at,amount:row.amount,currency:row.currency,label:'Geldeingang · '+(row.amount/100).toLocaleString('de-DE',{minimumFractionDigits:2})+' '+row.currency,href:'#finance-bank'}));
  return {inquiries,confirmations,payments};
 }
 
-export function panelNotices({api,model}){
- let events={},failed=false,request=0,readAt=0;
- const key='wg-notifications-seen';
- try{readAt=Number(window.localStorage.getItem(key))||0;}catch{/* Gerätespeicher optional */}
+const berlinDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'});
+const dayNumber=value=>Math.floor(Date.parse(value+'T12:00:00Z')/86400000);
+const germanDate=value=>value.slice(8,10)+'.'+value.slice(5,7)+'.'+value.slice(0,4);
+const BUCKETS=[['today','Heute'],['yesterday','Gestern'],['week','Diese Woche'],['older','Älter']];
+
+/**
+ * Sortiert den Verlauf nach Tag (Heute, Gestern, Diese Woche, Älter). Geldeingänge desselben Tages und derselben
+ * Währung werden zu einer Sammelzeile mit Anzahl und Gesamtbetrag zusammengefasst.
+ */
+export function groupNoticeRows(rows,now=Date.now()){
+  const today=dayNumber(berlinDay.format(new Date(now)));
+  const merged=new Map(),single=[];
+  for(const row of rows){
+    const time=Date.parse(row.at);if(!Number.isFinite(time))continue;
+    const day=berlinDay.format(new Date(time));
+    if(!Number.isSafeInteger(row.amount)||typeof row.currency!=='string'){single.push({...row,day});continue;}
+    const key=day+'|'+row.currency,entry=merged.get(key)??{day,at:row.at,href:row.href,currency:row.currency,count:0,amount:0};
+    entry.count++;entry.amount+=row.amount;if(Date.parse(row.at)>Date.parse(entry.at))entry.at=row.at;merged.set(key,entry);
+  }
+  const collapsed=[...merged.values()].map(entry=>({at:entry.at,day:entry.day,href:entry.href,
+    label:'Geldeingänge · '+entry.count+(entry.count===1?' Zahlung · ':' Zahlungen · ')+(entry.amount/100).toLocaleString('de-DE',{minimumFractionDigits:2})+' '+entry.currency+' · '+germanDate(entry.day)}));
+  const result=new Map(BUCKETS.map(([id,label])=>[id,{id,label,rows:[]}]));
+  for(const row of [...collapsed,...single].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at))){
+    const age=today-dayNumber(row.day);
+    result.get(age<=0?'today':age===1?'yesterday':age<=7?'week':'older').rows.push(row);
+  }
+  return BUCKETS.map(([id])=>result.get(id)).filter(bucket=>bucket.rows.length);
+}
+
+
+/**
+ * Glocke. Alle Zahlen stammen aus dem gemeinsamen Zählerspeicher (counts), derselben Quelle wie Startseite,
+ * Leiste und Tab-Titel. Der Verlauf darunter ist Information und fließt nicht in die Zahl ein.
+ */
+export function panelNotices({api,model,counts}){
+ let events={},failed=false,request=0;
  function draw(){
   const target=document.querySelector('.panel-notifications');if(!target)return;
-  const {synthetic,orders,messages,mail}=model();
+  const {synthetic,orders}=model();
   const {inquiries,confirmations,payments}=panelNoticeRows(orders,synthetic?{}:events);
-  const unread=rows=>rows.filter(item=>Date.parse(item.at)>readAt).length;
+  const snapshot=counts.get(),readAt=snapshot.readAt;
   const section=target.querySelector('section'),counter=target.querySelector('[data-notification-count]');
-  const total=messages+mail+inquiries.length+unread(confirmations)+unread(payments);
-  counter.hidden=!total;counter.textContent=total>99?'99+':String(total);
+  counter.hidden=!counts.visible('total');
+  counter.textContent=snapshot.values&&snapshot.values.total>99?'99+':counts.text('total');
   const heading=document.createElement('strong');heading.textContent='Benachrichtigungen';section.replaceChildren(heading);
-  const link=(text,href,count,stars=0)=>{
+  const link=(text,href,count,{stars=0,unread=false,group=''}={})=>{
    const a=document.createElement('a');a.textContent=text;a.href=href;a.onclick=()=>{target.open=false;};
+   if(group)a.dataset.notificationGroup=group;
+   if(unread){a.dataset.unread='true';const mark=document.createElement('small');mark.textContent='neu';a.append(mark);}
    if(count!==undefined){const n=document.createElement('strong');n.textContent=String(count);a.append(n);}
    if(stars){const rating=document.createElement('span');rating.className='google-stars';rating.textContent='★'.repeat(stars);a.append(rating);}
    section.append(a);
   };
-  link('E-Mails','#mailbox',mail);
-  link('Nachrichten','#inbox',messages);
-  link('Anfragen',inquiries[0]?.href||'#requests',inquiries.length);
-  link('Geldeingänge · Qonto','#finance-bank',unread(payments));
-  link('Kundenbestätigungen',confirmations[0]?.href||'#orders',unread(confirmations));
+  if(snapshot.status==='error'){
+   const notice=document.createElement('p');notice.setAttribute('role','status');notice.textContent='Zähler konnten nicht geladen werden. ';
+   const retry=document.createElement('button');retry.type='button';retry.textContent='Erneut versuchen';retry.onclick=()=>void counts.refresh();
+   notice.append(retry);section.append(notice);
+  }
+  for(const {id,label,view} of COUNT_GROUPS)link(label,'#'+view,counts.text(id),{group:id});
   if(failed&&!synthetic){const notice=document.createElement('p');notice.textContent='Zahlungen und Bewertungen werden erneut geprüft.';section.append(notice);}
-  const recent=[...payments,...confirmations,...inquiries].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
-  for(const row of recent.slice(0,20))link(row.label,row.href,undefined,row.stars);
-  if(!synthetic&&unread([...payments,...confirmations])){
-   const seen=document.createElement('button');seen.type='button';seen.textContent='Zahlungen und Bestätigungen als gelesen markieren';
-   seen.onclick=()=>{readAt=Date.now();try{window.localStorage.setItem(key,String(readAt));}catch{/* optional */}draw();};section.append(seen);
+  const history=groupNoticeRows([...payments,...confirmations,...inquiries]);
+  let unread=0;
+  for(const bucket of history){
+   const title=document.createElement('strong');title.className='notice-day';title.dataset.noticeDay=bucket.id;title.textContent=bucket.label;section.append(title);
+   for(const row of bucket.rows.slice(0,20)){const isNew=Date.parse(row.at)>readAt;if(isNew)unread++;link(row.label,row.href,undefined,{stars:row.stars,unread:isNew});}
+  }
+  if(!synthetic&&unread){
+   const seen=document.createElement('button');seen.type='button';seen.textContent='Verlauf als gelesen markieren';
+   seen.onclick=()=>{seen.disabled=true;counts.markRead().catch(()=>{seen.disabled=false;});};section.append(seen);
   }
  }
  async function refresh(){

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {requestReviewHTML} from '../public/request-review.js';
-import {buildActionCenter} from '../public/action-center.mjs';
+import {buildActionCenter} from '../src/action-center.mjs';
 import {receiptExceptionReasons} from '../public/accounting.js';
 import {bankMatchExceptions} from '../server/bank-accounting.mjs';
 

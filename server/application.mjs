@@ -60,6 +60,7 @@ import {websiteReceiptSchema,ensureWebsiteReceipt,deliverWebsiteReceipts,retryWe
 import {withdrawalSchema,handleWithdrawal,deliverWithdrawalReceipts} from './withdrawal.mjs';
 import {dayPlannerSchema,handleDayPlanner} from './day-planner.mjs';
 import {overviewWork,reviewWithdrawal} from './overview-work.mjs';
+import {handlePanelCounts} from './panel-counts.mjs';
 import {readMailDelivery} from './mail-delivery-status.mjs';
 import {cloudSchema,handleCloud,cloudBackground} from './cloud.mjs';
 import {kiAssistentSchema,handleKiAssistent} from './ki-assistent.mjs';
@@ -148,6 +149,7 @@ export async function createApplication(env){
         if(request.method!=='GET')return errorResponse('Nur GET erlaubt.',405);
         return Response.json(env.panelRevisions());
       }
+      if(url.pathname==='/api/panel/counts'||url.pathname==='/api/panel/notifications-read')return await handlePanelCounts(env,request,isOwner);
       if(url.pathname==='/api/system/website-receipt/retry'){
         if(!isOwner)return errorResponse('Nur für den Betreiber vorgesehen.',403);
         if(request.method!=='POST')return errorResponse('Nur POST erlaubt.',405);

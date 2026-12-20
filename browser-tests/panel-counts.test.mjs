@@ -9,37 +9,11 @@
 // Ein Zähler, der noch lädt, zeigt „…“, nie „0“.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
-import {browserFixture,owner} from './harness.mjs';
-import {ingestMessage} from '../server/mailbox.mjs';
+import {browserFixture} from './harness.mjs';
+import {EXPECTED,seedMail,seedWhatsApp,seedMixed} from '../tests/panel-counts-seed.mjs';
 
 const GROUPS=['orders','mail','chat','whatsapp','payments'];
-// Bekannte Beispieldaten: 1 offener Auftragsschritt, 1 E-Mail „Aktion nötig“, 2 ungelesene Kundenchats,
-// 3 ungelesene WhatsApp-Nachrichten, 1 überfällige Rechnung. Summe 8.
-const EXPECTED={orders:1,mail:1,chat:2,whatsapp:3,payments:1};
-
-async function seedMail(env,subject){
-  const raw='From: Beispiel Kunde <kunde@example.invalid>\r\nTo: '+owner+'\r\nSubject: '+subject+'\r\nMessage-ID: <'+randomUUID()+'@example.invalid>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nNachricht';
-  return ingestMessage(env,Buffer.from(raw),{folder:'INBOX',uid:1,uidValidity:'counts'},{synthetic:false,accountId:1,notify:false});
-}
-async function seedChat(env,orderId,messages){
-  const at=new Date().toISOString(),thread=randomUUID();
-  await env.DB.prepare('INSERT INTO chat_threads(id,order_id,created_at,last_at) VALUES(?,?,?,?)').bind(thread,orderId,at,at).run();
-  for(let index=0;index<messages;index++)await env.DB.prepare("INSERT INTO chat_messages(thread_id,sender,body,client_id,created_at) VALUES(?,'customer',?,?,?)").bind(thread,'Synthetische Frage '+index,'zaehler-'+index,at).run();
-}
-async function seedWhatsApp(env,messages){
-  const at=new Date().toISOString(),key='491700000001';
-  for(let index=0;index<messages;index++)await env.DB.prepare(`INSERT INTO whatsapp_messages(id,provider_message_id,synthetic,conversation_key,sender_phone,sender_key,profile_name,message_type,body,sent_at,received_at,phone_number_id)
-    VALUES(?,?,0,?,?,?,?,'text',?,?,?,?)`).bind(randomUUID(),'wamid.zaehler.'+index,key,'+'+key,key,'Beispielprofil','Synthetische Nachricht '+index,at,at,'synthetic-phone-number').run();
-}
-async function seedAll(f){
-  await f.seedOrder({status:'Preise prüfen'});
-  await f.seedOrder({status:'Erledigt',invoice:{provider:'qonto',status:'unpaid',number:'WG-ZAEHLER',dueDate:'2020-01-01',totalCents:34900}});
-  const chatOrder=await f.seedOrder();
-  await seedMail(f.env,'Anfrage zur Politur');
-  await seedChat(f.env,chatOrder.id,EXPECTED.chat);
-  await seedWhatsApp(f.env,EXPECTED.whatsapp);
-}
+const seedAll=f=>seedMixed(f.env,f.seedOrder);
 
 const number=text=>{const match=/\d+/.exec(String(text??''));return match?Number(match[0]):null;};
 async function readCounts(page){
@@ -49,7 +23,7 @@ async function readCounts(page){
     for(const node of document.querySelectorAll('#today-groups [data-today-group]'))groups[node.dataset.todayGroup]=node.querySelector('[data-today-count]')?.textContent.trim()??null;
     const title=/^\((\d+)\)\s/.exec(document.title);
     const visible=selector=>[...document.querySelectorAll(selector)].filter(node=>!node.hidden&&node.getClientRects().length).map(node=>node.textContent.trim());
-    return {groups,bell:text('.panel-notifications [data-notification-count]'),title:title?Number(title[1]):null,mailBadges:visible('[data-mail-count]'),messageBadges:visible('[data-unified-count]'),allDone:/Alles erledigt/.test(document.querySelector('#overview-work')?.textContent??'')};
+    return {groups,bell:text('.panel-notifications [data-notification-count]'),title:title?Number(title[1]):null,mailBadges:visible('[data-mail-count]'),messageBadges:visible('[data-unified-count]'),allDone:/Alles erledigt/.test(document.querySelector('#action-center')?.textContent??'')};
   });
 }
 // Wartet, bis zwei Messungen im Abstand von 500 ms gleich sind. Beim roten Stand liefert das trotzdem Werte zum Vergleichen.
@@ -124,4 +98,26 @@ test('Vor dem Laden zeigen Zähler „…“ und nie „0“',async t=>{
   assert.equal(before.bell,'…','Glocke zeigt vor dem Laden „…“');
   assert.doesNotMatch(before.title,/^\(0\)/,'Tab-Titel zeigt nie (0)');
   release();
+});
+
+test('Gelesen-Status liegt auf dem Server: ein zweites Gerät sieht den Verlauf als gelesen',async t=>{
+  const f=await browserFixture(t,{viewport:{width:1366,height:800}}),{page,errors}=f;
+  await f.seedOrder();// bestätigtes Angebot von heute erscheint im Verlauf der Glocke
+  const bell=async target=>{
+    await target.goto(f.origin+'/');
+    await target.locator('.panel-notifications summary').click();
+    await target.locator('.panel-notifications section a',{hasText:'Angebot bestätigt'}).first().waitFor();
+  };
+  await bell(page);
+  assert.ok(await page.locator('.panel-notifications section a[data-unread="true"]').count()>0,'Gerät A: Verlaufszeile ist neu');
+  await page.getByRole('button',{name:'Verlauf als gelesen markieren'}).click();
+  await page.waitForFunction(()=>!document.querySelector('.panel-notifications section a[data-unread="true"]'));
+  assert.equal(await page.getByRole('button',{name:'Verlauf als gelesen markieren'}).count(),0,'Gerät A: Knopf verschwindet');
+  // Zweites Gerät: eigener Browser-Speicher, nur der Server kennt den Zeitpunkt.
+  const second=await f.openIsolatedPage();
+  await bell(second);
+  assert.equal(await second.locator('.panel-notifications section a[data-unread="true"]').count(),0,'Gerät B: dieselbe Zeile ist schon gelesen');
+  assert.equal(await second.getByRole('button',{name:'Verlauf als gelesen markieren'}).count(),0,'Gerät B: kein Lesen-Knopf');
+  assert.equal(await second.evaluate(()=>localStorage.getItem('wg-notifications-seen')),null,'Gerät B: kein Gerätespeicher im Spiel');
+  assert.deepEqual(errors,[]);
 });

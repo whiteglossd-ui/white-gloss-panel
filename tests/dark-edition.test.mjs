@@ -53,7 +53,9 @@ test('E-Mail comes before Nachrichten in the menu and the dock, and the tab titl
   assert.ok(nav.indexOf('<strong>E-Mail</strong>') < nav.indexOf('<strong>Nachrichten</strong>'), 'menu order');
   const dock = app.slice(app.indexOf('function mobileNavigation'), app.indexOf('let menuOpener'));
   assert.ok(dock.indexOf("'E-Mail'") < dock.indexOf("'Nachrichten'"), 'dock order');
-  assert.match(app, /const tabTotal=unread\+mailUnread;document\.title=\(tabTotal\?/);
+  // Der Tab-Titel nennt die Summe aller Quellen aus dem gemeinsamen Zählerspeicher; E-Mail ist ein Teil davon.
+  assert.match(app, /const \{values\}=panelCounts\.get\(\),total=values\?\.total;\s*document\.title=\(total\?/);
+  assert.match(read('panel-counts.js'), /id:'mail'/);
 });
 
 test('Postfach öffnet zuerst alle E-Mails (nicht den Tab Aktion nötig)',()=>{
@@ -67,7 +69,9 @@ test('Postfach-Tabs sitzen auf Desktop kompakt, damit „Alle E-Mails“ nicht a
 
 test('Feinschliff 2: E-Mails stehen in der Glocke vorn, Kopf-Symbole haben Tooltips', () => {
   const notices = read('task-alarms.js'), mailbox = read('mailbox.js');
-  assert.ok(notices.indexOf("link('E-Mails','#mailbox',mail)") < notices.indexOf("link('Nachrichten','#inbox',messages)"));
+  const groups = read('panel-counts.js');
+  assert.ok(groups.indexOf("id:'mail'") < groups.indexOf("id:'chat'"), 'E-Mails stehen vor den Nachrichten');
+  assert.ok(notices.includes('COUNT_GROUPS'), 'Die Glocke zeigt dieselben Gruppen wie Heute');
   assert.match(mailbox, /placeholder="Suchen"/);
   for (const text of ['title="Aufgaben"', 'title="Tag/Nacht"', 'title="Schnellzugriff"']) assert.ok(app.includes(text), text);
   assert.ok(notices.includes('title="Benachrichtigungen"'));

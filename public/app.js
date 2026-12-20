@@ -8,6 +8,7 @@ import {mountFileLinks} from './receipt-preview.js';
 import {mountConnectionCheck} from './connection-check.js';
 import {mountWorkflowMail} from './workflow-mail.js';
 import {startPanelRefresh} from './panel-refresh.js';
+import {createPanelCounts,COUNT_GROUPS} from './panel-counts.js';
 import {installMobileKeyboard} from './mobile-keyboard.js';
 import {rundumRequestHTML} from './rundum-request.js';
 import {orderCommunicationHTML,mountOrderCommunication} from './order-communication.js';
@@ -187,13 +188,43 @@ function syncNavigationGroup(){
 // Communication Center steht als eigener Hauptzugang über allen Gruppen.
 function primaryNavigation(includePrices=true){const active=view==='mailbox'&&!selected;return `<nav class="nav nav-primary" id="nav-primary" aria-label="Kommunikation"><button data-view="mailbox" class="nav-primary-item ${active?'active':''}" ${active?'aria-current="page"':''}>${icon('mail')}<span class="nav-primary-label"><strong>E-Mail</strong></span><span class="navcount" data-mail-count hidden></span></button><button data-view="inbox" class="nav-primary-item ${view==='inbox'&&!selected?'active':''}" ${view==='inbox'&&!selected?'aria-current="page"':''}>${icon('chat')}<span class="nav-primary-label"><strong>Nachrichten</strong></span><span class="navcount" data-unified-count hidden></span></button>${includePrices?`<button data-view="prices" class="nav-primary-sub ${view==='prices'&&!selected?'active':''}" ${view==='prices'&&!selected?'aria-current="page"':''}>${icon('money')}<span>Preisrechner</span></button>`:''}</nav>`;}
 let notices;
-let mailUnread=0,chatUnread=0,whatsappUnread=0;
-function setUnifiedBadge(){notices?.draw();const unread=whatsappUnread+chatUnread;const tabTotal=unread+mailUnread;document.title=(tabTotal?'('+tabTotal+') ':'')+document.title.replace(/^\(\d+\+?\) /,'');for(const node of document.querySelectorAll('[data-unified-count]')){node.textContent=unread>99?'99+':String(unread);node.hidden=!unread;}}
-function setMailBadge(unread=mailUnread){mailUnread=Number(unread)||0;for(const node of document.querySelectorAll('[data-mail-count]')){node.textContent=mailUnread?String(mailUnread):'';node.hidden=!mailUnread;
-    node.setAttribute('aria-label',mailUnread+' E-Mails mit Handlungsbedarf');}
-  for(const node of document.querySelectorAll('[data-cockpit-mail]'))node.textContent=String(mailUnread)+' · Aktion nötig';
-  setUnifiedBadge();}
-window.addEventListener('wg-mail-count',event=>setMailBadge(event.detail?.actionRequired));
+// Alle Zähler kommen aus einem Speicher (Server: /api/panel/counts). Anzeigen lesen nur hieraus, vor dem Laden steht „…“.
+const panelCounts=createPanelCounts({api,getArea:()=>synthetic});
+const cappedCount=key=>{const {values}=panelCounts.get();const value=values?(key==='messages'?values.chat+values.whatsapp:values[key]):0;return value>99?'99+':panelCounts.text(key);};
+const countsLive=()=>Boolean(state?.settings?.standaloneAuth);
+function todayGroupsHTML(){
+  if(!countsLive())return '<div id="today-status"></div>';
+  const target=group=>group.id==='orders'?'data-click="cockpitToday"':`data-view="${group.view}"`;
+  return `<ul id="today-groups" class="today-groups" aria-label="Heute offen nach Quelle">${COUNT_GROUPS.map(group=>
+    `<li><button type="button" class="today-group" data-today-group="${group.id}" ${target(group)}><span>${esc(group.label)}</span><strong data-today-count>${esc(panelCounts.text(group.id))}</strong></button></li>`).join('')}</ul><div id="today-status"></div>`;
+}
+// „Alles erledigt“ erscheint nur, wenn alle fünf Quellen 0 melden und keine Arbeitsliste mehr offen ist.
+function todayStatusHTML(){
+  const listed=Boolean($('#overview-work .action-item,#overview-work .cockpit-bank-alerts')),complete=Boolean(actionExtras)&&!actionExtras.failed.length;
+  // Der historische Sites-Worker kennt keine Zähler; dort gilt weiter nur die Arbeitsliste.
+  if(!countsLive())return !listed?'<div class="agenda-empty"><strong>Alles erledigt</strong></div>':'';
+  const {status,values}=panelCounts.get();
+  if(status==='error'&&!values)return `<p class="operations-note attention" role="status">Zähler konnten nicht geladen werden. <button type="button" class="smallbtn" data-click="refreshCounts">Erneut versuchen</button></p>`;
+  if(!values)return loadingRows('Zähler werden geladen');
+  return `${status==='error'?`<p class="operations-note attention" role="status">Zähler konnten nicht aktualisiert werden. <button type="button" class="smallbtn" data-click="refreshCounts">Erneut versuchen</button></p>`:''}${values.total===0&&!listed&&complete?'<div class="agenda-empty"><strong>Alles erledigt</strong></div>':''}`;
+}
+function paintCounts(){
+  const status=$('#today-status');if(status)status.innerHTML=todayStatusHTML();
+  if(!countsLive())return;
+  const {values}=panelCounts.get(),total=values?.total;
+  document.title=(total?'('+total+') ':'')+document.title.replace(/^\(\d+\+?\) /,'');
+  for(const node of document.querySelectorAll('[data-mail-count]')){node.textContent=cappedCount('mail');node.hidden=!panelCounts.visible('mail');node.setAttribute('aria-label',(values?values.mail:'Wird geladen')+' E-Mails mit Handlungsbedarf');}
+  for(const node of document.querySelectorAll('[data-unified-count]')){node.textContent=cappedCount('messages');node.hidden=!panelCounts.visible('messages');}
+  for(const node of document.querySelectorAll('[data-cockpit-mail]'))node.textContent=panelCounts.text('mail')+' · Aktion nötig';
+  for(const node of document.querySelectorAll('[data-today-total]'))node.textContent=panelCounts.text('total');
+  for(const node of document.querySelectorAll('[data-today-group]')){node.querySelector('[data-today-count]').textContent=panelCounts.text(node.dataset.todayGroup);node.dataset.open=String(Boolean(values?.[node.dataset.todayGroup]));}
+  notices?.draw();
+}
+panelCounts.subscribe(paintCounts);
+// Öffnen oder Lesen in den Postfächern ändert Zahlen auf dem Server. Kurz sammeln, dann einmal neu laden.
+let countsTimer=null;
+function refreshCountsSoon(){clearTimeout(countsTimer);countsTimer=setTimeout(()=>void panelCounts.refresh(),800);}
+for(const name of ['wg-mail-count','wg-whatsapp-count','wg-chat-count'])window.addEventListener(name,refreshCountsSoon);
 // Wechselt die Breite über die Handy-Grenze (Drehen, Fenstergröße), folgen die Terminpunkte im Kalender sofort.
 const mobileLayout=globalThis.matchMedia?.('(max-width:760px)');
 mobileLayout?.addEventListener?.('change',event=>{
@@ -203,8 +234,6 @@ mobileLayout?.addEventListener?.('change',event=>{
     $('.sidebar [aria-current="page"]')?.focus();
   }else syncMenuLayer();
 });
-window.addEventListener('wg-whatsapp-count',event=>{whatsappUnread=Number(event.detail?.unread)||0;setUnifiedBadge();});
-window.addEventListener('wg-chat-count',event=>{chatUnread=Number(event.detail?.unread)||0;setUnifiedBadge();});
 function navigationGroups(){
   return currentNavigationSections().map(([group,label,ids])=>{
     const operator=state.settings.standaloneAuth,direct=group===1||group===2, panelId='nav-group-'+group;
@@ -232,7 +261,7 @@ if($('#finance-workspace'))refreshSection=mountFinanceWorkspace($('#finance-work
 if($('#finance-tax-profile'))loadFinanceTaxProfile($('#finance-tax-profile'));
 if($('#order-status-select'))$('#order-status-select').onchange=e=>{filter=e.target.value;render();};
 if($('#gmail-redirect-uri'))loadGmailRedirectUri($('#gmail-redirect-uri'));
-if(view==='customers'&&!selected)mountCustomers();if(view==='settings'&&!selected&&state.settings.standaloneAuth&&$('#team-settings'))mountAccessSettings($('#team-settings'));if(view==='settings'&&!selected&&state.settings.standaloneAuth&&$('#workflow-mail'))mountWorkflowMail($('#workflow-mail'),markFormsSaved);if(view==='settings'&&!selected&&state.settings.standaloneAuth){mountCalendarSources($('#calendar-settings-sources'),{synthetic,settings:true});Promise.allSettled([mountOrganizationSettings($('#organization-settings'),{api,synthetic,toast}),mountConnectionCheck($('#connection-check'),{synthetic}),mountAssistantSettings($('#assistant-settings'),{synthetic}),mountMiraSkillSettings($('#mira-skill-settings'),{synthetic}),mountVoiceSettings($('#ki-voice-settings')),mountWhatsAppSettings($('#whatsapp-settings'),{synthetic}),mountDeviceCenter($('#device-center'),{open:true})]).then(()=>{if(view==='settings'&&!selected&&$('#content')&&!hasUnsavedForms($('#content')))markFormsSaved($('#content'));});}if(view==='inbox'&&!selected&&state.settings.standaloneAuth)messagesView=mountUnifiedInbox($('#unified-inbox-root'),{synthetic,toast,threadId:chatThread,conversationKey:whatsappThread,focusId:whatsappFocus});if(view==='calendar'&&!selected&&state.settings.standaloneAuth)mountCalendarSources($('#calendar-sources-root'),{synthetic,loadFeed:previewCalendarRange});if(view==='prices'&&!selected)mountPriceQuick($('#content'));if(view==='services'&&!selected)mountServices($('#content'),{api,synthetic,onSaved:saved=>{state.servicePrices=saved;applyServicePrices(saved.prices);render();toast('Dienstleistungspreise gespeichert.');}});if((view==='services'||view==='website')&&!selected)mountWebsite($('#website-catalog'),{api,synthetic,section:view==='website'?'studio':'leistungen',registerRefresh:callback=>{if(view==='website')refreshSection=callback;},toast,markSaved:()=>markFormsSaved($('#content')),onPrices:prices=>{state.servicePrices=prices;applyServicePrices(prices.prices);const form=$('#services-form');if(form)form.dataset.version=String(prices.version);}});if(view==='mailbox'&&!selected&&state.settings.standaloneAuth)disposeMailbox=mountMailbox($('#mailbox-root'),{startSmart:true,synthetic,toast,orders:()=>state.orders.filter(o=>o.synthetic===synthetic),markSaved:markFormsSaved,initialDraft:pendingMailDraft,openMessageId:mailMessage,openAction:location.hash==='#postfach-aktion',openSettings:location.hash.split('?')[0]==='#postfach-einstellungen',gmailAddress:new URLSearchParams(location.hash.split('?')[1]||'').get('gmail')||'',layer:setViewLayer})??(()=>{});mailMessage=null;pendingMailDraft=null;mailboxSection=null;if(view==='business'&&!selected&&state.settings.standaloneAuth)refreshSection=mountBusinessAdmin($('#business-root'),{synthetic});if(['finance-cash','finance-private'].includes(view)&&!selected&&state.settings.standaloneAuth)refreshSection=mountAccounting($('#accounting-root'),{synthetic,section:view.slice(8)});if(view==='overview'&&!selected&&state.settings.standaloneAuth)loadActionExtras();setMailBadge();setUnifiedBadge();historyStep(()=>{if(historyRestoring)return;if(history.state?.wgLayer==='menu'&&!$('.sidebar.open'))historyBack();else syncViewLayer(false);});}
+if(view==='customers'&&!selected)mountCustomers();if(view==='settings'&&!selected&&state.settings.standaloneAuth&&$('#team-settings'))mountAccessSettings($('#team-settings'));if(view==='settings'&&!selected&&state.settings.standaloneAuth&&$('#workflow-mail'))mountWorkflowMail($('#workflow-mail'),markFormsSaved);if(view==='settings'&&!selected&&state.settings.standaloneAuth){mountCalendarSources($('#calendar-settings-sources'),{synthetic,settings:true});Promise.allSettled([mountOrganizationSettings($('#organization-settings'),{api,synthetic,toast}),mountConnectionCheck($('#connection-check'),{synthetic}),mountAssistantSettings($('#assistant-settings'),{synthetic}),mountMiraSkillSettings($('#mira-skill-settings'),{synthetic}),mountVoiceSettings($('#ki-voice-settings')),mountWhatsAppSettings($('#whatsapp-settings'),{synthetic}),mountDeviceCenter($('#device-center'),{open:true})]).then(()=>{if(view==='settings'&&!selected&&$('#content')&&!hasUnsavedForms($('#content')))markFormsSaved($('#content'));});}if(view==='inbox'&&!selected&&state.settings.standaloneAuth)messagesView=mountUnifiedInbox($('#unified-inbox-root'),{synthetic,toast,threadId:chatThread,conversationKey:whatsappThread,focusId:whatsappFocus});if(view==='calendar'&&!selected&&state.settings.standaloneAuth)mountCalendarSources($('#calendar-sources-root'),{synthetic,loadFeed:previewCalendarRange});if(view==='prices'&&!selected)mountPriceQuick($('#content'));if(view==='services'&&!selected)mountServices($('#content'),{api,synthetic,onSaved:saved=>{state.servicePrices=saved;applyServicePrices(saved.prices);render();toast('Dienstleistungspreise gespeichert.');}});if((view==='services'||view==='website')&&!selected)mountWebsite($('#website-catalog'),{api,synthetic,section:view==='website'?'studio':'leistungen',registerRefresh:callback=>{if(view==='website')refreshSection=callback;},toast,markSaved:()=>markFormsSaved($('#content')),onPrices:prices=>{state.servicePrices=prices;applyServicePrices(prices.prices);const form=$('#services-form');if(form)form.dataset.version=String(prices.version);}});if(view==='mailbox'&&!selected&&state.settings.standaloneAuth)disposeMailbox=mountMailbox($('#mailbox-root'),{startSmart:true,synthetic,toast,orders:()=>state.orders.filter(o=>o.synthetic===synthetic),markSaved:markFormsSaved,initialDraft:pendingMailDraft,openMessageId:mailMessage,openAction:location.hash==='#postfach-aktion',openSettings:location.hash.split('?')[0]==='#postfach-einstellungen',gmailAddress:new URLSearchParams(location.hash.split('?')[1]||'').get('gmail')||'',layer:setViewLayer})??(()=>{});mailMessage=null;pendingMailDraft=null;mailboxSection=null;if(view==='business'&&!selected&&state.settings.standaloneAuth)refreshSection=mountBusinessAdmin($('#business-root'),{synthetic});if(['finance-cash','finance-private'].includes(view)&&!selected&&state.settings.standaloneAuth)refreshSection=mountAccounting($('#accounting-root'),{synthetic,section:view.slice(8)});if(view==='overview'&&!selected&&state.settings.standaloneAuth)loadActionExtras();paintCounts();historyStep(()=>{if(historyRestoring)return;if(history.state?.wgLayer==='menu'&&!$('.sidebar.open'))historyBack();else syncViewLayer(false);});}
 function mobileNavigation(){const items=[['overview','home','Start'],...(state.settings.standaloneAuth?[['mailbox','mail','E-Mail']]:[]),['inbox','chat','Nachrichten'],['orders','orders','Aufträge']];return `<nav class="mobile-dock" aria-label="Mobile Hauptnavigation">${items.map(([id,ic,label])=>`<button data-view="${id}" ${!selected&&(view===id||(id==='finance'&&view.startsWith('finance')))?'aria-current="page"':''}>${icon(ic)}<span>${label}</span>${id==='inbox'?'<span class="dock-count" data-unified-count hidden></span>':''}${id==='mailbox'?'<span class="dock-count" data-mail-count hidden></span>':''}</button>`).join('')}<button data-click="menu" aria-label="Alle Bereiche öffnen" aria-expanded="false" aria-controls="panelNavigation">${icon('menu')}<span>Mehr</span></button></nav>`;}
 let menuOpener=null;
 function setMenu(open,opener=null,record=true){if(open)menuOpener=opener??document.activeElement;const sidebar=$('.sidebar');sidebar?.classList.toggle('open',open);const backdrop=$('.sidebar-backdrop');if(backdrop)backdrop.hidden=!open;for(const button of document.querySelectorAll('[data-click="menu"]'))button.setAttribute('aria-expanded',String(open));if(open)sidebar?.querySelector('.sidebar-close')?.focus();else (menuOpener?.isConnected?menuOpener:[...document.querySelectorAll('[data-click="menu"]')].find(button=>button.offsetParent!==null)??$('.mobile-menu'))?.focus();if(!record)return;historyStep(()=>{const layer=history.state?.wgLayer==='menu';if(open&&!layer)pushEntry({wgLayer:'menu'});else if(!open&&layer)historyBack();});}
@@ -299,9 +328,8 @@ async function loadActionExtras(){
   if(expanded&&work.querySelector('.action-more'))work.querySelector('.action-more').open=true;
   if(attributes.length)[...work.querySelectorAll('button')].find(button=>attributes.every(attr=>button.getAttribute(attr.name)===attr.value))?.focus();
   if(focus?.matches('summary'))work.querySelector('.action-more summary')?.focus();
-  radarRoot.innerHTML=radarMarkup(actionExtras,mailUnread);
-  const counts=cockpitModel(areaOrders(),actionExtras).counts;
-  $('#cockpit-open-count').textContent=String(counts.today+counts.overdue);
+  radarRoot.innerHTML=radarMarkup(actionExtras,panelCounts.get().values?.mail);
+  const status=$('#today-status');if(status)status.innerHTML=todayStatusHTML();
 }
 const ACTION_LEVELS={overdue:'Überfällig',today:'Heute',waiting:'Wartet auf Kunden'};
 function actionItemHTML(item){
@@ -331,7 +359,7 @@ function overviewWorkHTML(orders,extras){
   return `${summary?`<div class="action-summary" aria-label="Anzahl nach Dringlichkeit">${summary}</div>`:''}${rows}
     ${more.length?`<details class="action-more"><summary>Weitere ${more.length} anzeigen</summary>${more.map(actionItemHTML).join('')}</details>`:''}
     ${pending?loadingRows('Offene Schritte werden geladen'):''}
-    ${!rows&&!pending&&!status?'<div class="agenda-empty"><strong>Alles erledigt</strong></div>':''}${status}
+    ${status}
     ${extras?.finance?.dunningTruncated?notice('Weitere Mahnstufen','Die Übersicht zeigt die ersten 100 fälligen Rechnungen. <a href="#finance-invoices">Rechnungen öffnen</a>'):''}`;
 }
 const portalStatus={offen:'offen',übernommen:'übernommen',erledigt:'erledigt',abgelehnt:'abgelehnt'};
@@ -346,7 +374,7 @@ function screen(){
 }
 function sectionHTML(){if(view.startsWith('finance'))return financePage();switch(view){case'requests':return requestsPage();case'active':return activePage();case'orders':return ordersPage();case'trash':return trashPage();case'customers':return customersPage();case'business':return state.settings.standaloneAuth?heading('Firmenkunden')+'<div id="business-root"></div>':overview();case'calendar':return calendarPage();case'protocols':return protocolsPage();case'documents':return state.settings.standaloneAuth?'<section id="document-library" class="cloud" aria-labelledby="cloud-title"></section>':overview();case'finance':return financePage();case'care':return carePage();case'inbox':return state.settings.standaloneAuth?'<div id="unified-inbox-root"></div>':overview();case'mailbox':return state.settings.standaloneAuth?`<div id="mailbox-root" class="mailbox-root" ${mobileTasks?'data-open-tasks="1"':''} ${mailboxSection?'data-open-section="'+mailboxSection+'"':''}></div>`:overview();case'website':return heading('Website')+'<div id="website-catalog" data-section="studio"></div>';case'services':return heading('Dienstleistungen')+servicesHTML(state.servicePrices,synthetic);case'prices':return heading('Preisrechner')+priceQuickHTML();case'system':return systemStatusHTML(state,synthetic);case'dilution':return heading('Mischverhältnisrechner')+'<section class="card formsection">'+dilutionCalculatorHTML()+'</section>';default:return overview();}}
 function overview(){
-  const orders=areaOrders(),extras=overviewExtras(),month=monthPayments(orders),counts=cockpitModel(orders,extras).counts;
+  const orders=areaOrders(),extras=overviewExtras(),month=monthPayments(orders);
   const terms=cockpitTerms,stages=new Map();
   for(const order of orders)stages.set(order.status,(stages.get(order.status)??0)+1);
   const pipeline=OPEN_STATES.map(status=>`<li><a href="${orderStatusHash(status)}" data-view="orders" data-stage="${esc(status)}" data-populated="${stages.has(status)}"><span>${esc(status)}</span><strong>${stages.get(status)??0}</strong></a></li>`);
@@ -355,17 +383,18 @@ function overview(){
       <button type="button" class="primary" data-click="create">${icon('plus')} ${synthetic?terms.sandboxRequest:terms.request}</button></header>
     ${state.settings.standaloneAuth?'<details id="today-proposals" class="mira-overview"><summary><span aria-live="polite">Mira · Wird geladen …</span> ▾</summary><div data-mira-overview></div></details>':''}
     <div class="cockpit-kpis" aria-label="Kennzahlen">
-      <a class="card cockpit-kpi" href="#action-center" data-click="cockpitToday"><span>${terms.open}</span><strong id="cockpit-open-count">${counts.today+counts.overdue}</strong></a>
+      <a class="card cockpit-kpi" href="#action-center" data-click="cockpitToday"><span>${terms.open}</span><strong id="cockpit-open-count" data-today-total>${esc(panelCounts.text('total'))}</strong></a>
       <a class="card cockpit-kpi" href="#active" data-view="active"><span>${terms.running}</span><strong>${runningWork(orders)}</strong></a>
       <a class="card cockpit-kpi overview-payment" href="#finance" data-view="finance" title="Erfasste Zahlungseingänge im laufenden Monat · ${esc(month.label)}"><span>${terms.revenue}</span><strong class="money">${money(month.cents)}</strong></a></div>
     <nav class="cockpit-pipeline" aria-label="${terms.orderPipeline}"><ol class="workflow-stages">${pipeline.join('')}</ol></nav>
     <section class="card operations-panel compact action-center" id="action-center" aria-labelledby="action-center-title" tabindex="-1">
       <div class="card-title"><h2 id="action-center-title">${terms.today}</h2>
       ${actionsMenu('Weitere Aktionen für heute','<button type="button" data-click="today">Planung öffnen</button><button type="button" data-click="refresh">Aktualisieren</button><button type="button" data-view="system">System &amp; Status</button>')}</div>
+      ${todayGroupsHTML()}
       <div id="overview-work">${overviewWorkHTML(orders,extras)}</div>
     </section>
     <aside class="card cockpit-radar" aria-labelledby="cockpit-radar-title"><h2 id="cockpit-radar-title">${terms.radar}</h2>
-      <div id="cockpit-radar-rows">${radarMarkup(extras,mailUnread)}</div>
+      <div id="cockpit-radar-rows">${radarMarkup(extras,panelCounts.get().values?.mail)}</div>
       ${!state.settings.numberAudit&&!synthetic?'<a class="cockpit-radar-foot" href="#settings-nummern">Nummernstand abgleichen</a>':''}
     </aside></div>`;
 }
@@ -811,6 +840,7 @@ document.addEventListener('click',async e=>{if(isOffer||isDocument||isInvoicePag
     await loadActionExtras();
   }finally{if(click.isConnected)click.disabled=false;}return;}
   if(k==='cockpitToday'){e.preventDefault();$('#action-center')?.focus();return;}
+  if(k==='refreshCounts'){void panelCounts.refresh();return;}
   if(k==='cockpitMail'){
     if(!confirmDiscard())return;selected=null;mobileTasks=false;mailboxSection=null;view='mailbox';go('#postfach-aktion');render();return;
   }
@@ -929,7 +959,7 @@ document.addEventListener('submit',async e=>{if(isOffer||isDocument||isInvoicePa
 }catch(err){const el=f.querySelector('.error')??$('#modal-error');if(el)el.textContent=err.message;else toast(err.message,{error:true});}finally{if(submit)submit.disabled=false;if(f.id==='amendOfferForm')for(const button of f.querySelectorAll('button[type=submit]'))button.disabled=false;}});
 function setPanelArea(next){
   if(synthetic===next)return;
-  synthetic=next;chatUnread=0;whatsappUnread=0;setMailBadge(0);actionExtras=null;
+  synthetic=next;actionExtras=null;
   messagesView?.destroy();messagesView=null;panelRefresh?.areaChanged();
 }
 async function openLocation(destination=location.hash){
@@ -983,11 +1013,10 @@ function canRefreshScreen(){
     !document.activeElement?.matches('input,textarea,select,[contenteditable="true"]')&&!hasUnsavedForms($('#content')??document);
 }
 async function refreshPanelChanges(groups){
-  const area=synthetic,params=area?'?test=true':'',retry=[];
-  const counts=groups.includes('counts'),mail=counts||groups.includes('mail'),chat=counts||groups.some(key=>['chat','whatsapp','state'].includes(key));
+  const area=synthetic,retry=[];
+  const recount=groups.some(key=>['counts','mail','chat','whatsapp','state','portal','finance'].includes(key));
   const updates=[];
-  if(mail)updates.push(api('mailbox/summary'+params).then(result=>{if(synthetic===area)setMailBadge(result.actionRequired);}).catch(()=>retry.push('counts')));
-  if(chat)updates.push(api('chats/summary'+params).then(result=>{if(synthetic===area){setBadge(result.unread);window.dispatchEvent(new window.CustomEvent('wg-whatsapp-count',{detail:{unread:result.whatsappUnread}}));}}).catch(()=>retry.push('counts')));
+  if(recount)updates.push(panelCounts.refresh().then(()=>{if(panelCounts.get().status==='error')retry.push('counts');}));
   const content=$('#content'),before=state,order=selected;
   const refreshState=groups.includes('state');
   const fresh=refreshState?await api('state'):state;
@@ -1032,7 +1061,7 @@ async function start(){
     openMailDraft:(draft,close)=>{if(!confirmDiscard())return;close();pendingMailDraft=draft;go('#mailbox');void openLocation();},
     openOffer:(id,close)=>{if(!confirmDiscard())return;close();void openOrder(id,'price').catch(error=>toast(error.message,{error:true}));},
     toast,navigate:hash=>{if(location.hash===hash)openLocation();else location.hash=hash;}});
-  if(state.settings.standaloneAuth)notices=panelNotices({api,model:()=>({synthetic,orders:areaOrders(),messages:chatUnread+whatsappUnread,mail:mailUnread})});
+  if(state.settings.standaloneAuth)notices=panelNotices({api,counts:panelCounts,model:()=>({synthetic,orders:areaOrders()})});
   if(state.settings.standaloneAuth)mountPanelTaskAlarms($('#app'),{api,enabled:()=>!synthetic,notify:toast});
   if(state.settings.standaloneAuth)panelRefresh=startPanelRefresh({initial:state.revisions,read:()=>api('panel/changes'),apply:refreshPanelChanges});
 }
