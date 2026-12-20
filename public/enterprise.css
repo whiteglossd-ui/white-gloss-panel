@@ -476,6 +476,8 @@ dialog{box-shadow:0 20px 60px color-mix(in srgb,var(--shadow-ink) 17%,transparen
 .action-center .today-group strong{font-size:20px;color:var(--wg-ink)}
 .action-center .today-group[data-open="true"]{border-color:var(--warn);background:var(--wg-warning-bg)}
 .action-center #today-status:empty{display:none}
+.trash-table .was-status{color:var(--muted)}
+.trash-table .trash-actions{display:flex;flex-wrap:wrap;gap:var(--space-xs)}
 .action-center #today-status{padding:0 20px}
 .action-center .action-summary [data-level="overdue"]{border-color:var(--line);background:var(--wg-error-bg)}
 .action-center .action-summary [data-level="today"]{border-color:var(--warn);background:var(--wg-warning-bg)}
