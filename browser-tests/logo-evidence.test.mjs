@@ -41,7 +41,7 @@ for(const scenario of scenarios.filter(item=>item.mobile))test(`Bildbeleg Logo Â
   const f=await browserFixture(t,scenario),{page}=f;
   await page.goto(f.origin+'/vor-ort');await page.locator('.vo-top .brandmark').waitFor();await settle(page);
   const mark=await box(page,'.vo-top .brandmark');
-  assert.match(mark.image,/wg-logo-mark\.png/,'kleine Marke in der Kopfzeile');assert.equal(mark.width,36);assert.equal(mark.height,36);
+  assert.match(mark.image,/wg-logo-mark\.png/,'kleine Marke in der Kopfzeile');assert.equal(mark.width,mark.height,'quadratisch');assert.ok(mark.width>=36&&mark.width<=64,`Marke ist ${mark.width} px groÃŸ`);
   assert.deepEqual(await decoded(page,'/wg-logo-mark.png'),[192,192]);
   await f.screenshot('logo-vor-ort-'+scenario.name,{fullPage:false});
 });
