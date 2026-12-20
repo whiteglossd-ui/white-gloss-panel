@@ -22,7 +22,7 @@ Geprüftes ist als offen markiert. Die Reihenfolge der Aufgaben steht in der [Ro
 ## Bereiche
 
 ### Dashboard („Übersicht“)
-- **Stand:** Handlungszentrale „Heute zu erledigen“ (`public/action-center.mjs`, PR #39),
+- **Stand:** Handlungszentrale „Heute zu erledigen“ (`src/action-center.mjs`, PR #39),
   Kennzahl „Zahlungen · Monat“, Arbeitsvorrat nach Dringlichkeit, Systemleiste.
 - **Stärken:** Liest nur, ein Klick öffnet den passenden Auftragsbereich.
 - **Schwächen:** Wiedervorlagen ließen sich nicht abhaken; behoben mit „Wiedervorlage erledigen“

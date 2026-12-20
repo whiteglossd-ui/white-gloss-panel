@@ -38,7 +38,7 @@ import {protocolFormHTML,mountProtocolForm,collectProtocol,protocolSummaryHTML,b
 import {cancellationHTML} from './terms.js';
 import {signatureBox,mountSignatures} from './signature.js';
 import {findPackage,extras,vehicleClasses,packageMinutes,immediateStartNotice,applyServicePrices} from './catalog.mjs';
-import {openChatForOrder,setBadge} from './chat-inbox.js';
+import {openChatForOrder} from './chat-inbox.js';
 import {mountBusinessAdmin} from './business.js';
 import {mountAccounting} from './accounting.js';
 import {financeMarkup,financeSection,mountFinanceWorkspace,focusFinanceReceipt} from './finance-workspace.js';
@@ -845,7 +845,7 @@ document.addEventListener('click',async e=>{if(isOffer||isDocument||isInvoicePag
   if(k==='refreshCounts'){void panelCounts.refresh();return;}
   if(k==='clearSearch'){query='';render();$('#search')?.focus();return;}
   if(k==='restoreRow'){const row=(state.trash??[]).find(o=>o.id===click.dataset.id);if(!row)return;click.disabled=true;
-    try{await api('action',{id:row.id,version:row.version,action:'restoreOrder',input:{}});state=await api('state');applyServicePrices(state.servicePrices?.prices);render();toast('Auftrag wiederhergestellt. Bisherige Kundenlinks bei Bedarf neu erstellen.');}
+    try{await api('action',{id:row.id,version:row.version,action:'restoreOrder',input:{}});state=await api('state');applyServicePrices(state.servicePrices?.prices);render();void panelCounts.refresh();toast('Auftrag wiederhergestellt. Bisherige Kundenlinks bei Bedarf neu erstellen.');}
     catch(error){click.disabled=false;toast(error.message,{error:true});}return;}
   if(k==='cockpitMail'){
     if(!confirmDiscard())return;selected=null;mobileTasks=false;mailboxSection=null;view='mailbox';go('#postfach-aktion');render();return;

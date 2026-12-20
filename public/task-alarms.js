@@ -116,7 +116,7 @@ export function panelNotices({api,model,counts}){
   const target=document.querySelector('.panel-notifications');if(!target)return;
   const {synthetic,orders}=model();
   const {inquiries,confirmations,payments}=panelNoticeRows(orders,synthetic?{}:events);
-  const snapshot=counts.get(),readAt=snapshot.readAt;
+  const snapshot=counts.get(),readAt=snapshot.readAt,known=snapshot.values!==null;
   const section=target.querySelector('section'),counter=target.querySelector('[data-notification-count]');
   counter.hidden=!counts.visible('total');
   counter.textContent=snapshot.values&&snapshot.values.total>99?'99+':counts.text('total');
@@ -140,11 +140,11 @@ export function panelNotices({api,model,counts}){
   let unread=0;
   for(const bucket of history){
    const title=document.createElement('strong');title.className='notice-day';title.dataset.noticeDay=bucket.id;title.textContent=bucket.label;section.append(title);
-   for(const row of bucket.rows.slice(0,20)){const isNew=Date.parse(row.at)>readAt;if(isNew)unread++;link(row.label,row.href,undefined,{stars:row.stars,unread:isNew});}
+   for(const row of bucket.rows.slice(0,20)){const isNew=known&&Date.parse(row.at)>readAt;if(isNew)unread++;link(row.label,row.href,undefined,{stars:row.stars,unread:isNew});}
   }
   if(!synthetic&&unread){
    const seen=document.createElement('button');seen.type='button';seen.textContent='Verlauf als gelesen markieren';
-   seen.onclick=()=>{seen.disabled=true;counts.markRead().catch(()=>{seen.disabled=false;});};section.append(seen);
+   seen.onclick=()=>{seen.disabled=true;counts.markRead().catch(()=>{seen.disabled=false;seen.textContent='Markieren fehlgeschlagen – erneut versuchen';});};section.append(seen);
   }
  }
  async function refresh(){

@@ -79,7 +79,7 @@ Seit 03.11.2026 lässt sich jede fällige Wiedervorlage abhaken. Vorher blieb si
 
 ## Technik und Tests
 
-- Logik: `public/action-center.mjs` (reine Funktionen, keine Schreibvorgänge)
+- Logik: `src/action-center.mjs` (reine Funktionen, keine Schreibvorgänge)
 - Oberfläche: `public/app.js` (`overview()`, `overviewWorkHTML()`, `loadActionExtras()`),
   Darstellung in `public/enterprise.css`
 - Tests: `tests/action-center.test.mjs` (Regeln, Sortierung, Berliner Tagesgrenze,

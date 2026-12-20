@@ -79,6 +79,15 @@ test('Scheitern die Zähler, bleibt der Fehler sichtbar und „Erneut versuchen�
   assert.equal(ui.$('#today-status').textContent.trim(),'','Hinweis verschwindet nach dem Erfolg');
 });
 
+test('Glocke markiert nichts als neu, solange der Gelesen-Zeitpunkt unbekannt ist',async t=>{
+  const f=await fixture(t);
+  await f.order({acceptance:{at:new Date().toISOString()},offer:{lines:[],totalCents:0}});
+  const ui=await boot(f,{intercept:async request=>new URL(request.url).pathname==='/api/panel/counts'?new Response(JSON.stringify({error:'Synthetischer Ausfall.'}),{status:500,headers:{'Content-Type':'application/json'}}):null});
+  assert.ok(ui.$('.panel-notifications section a'),'der Verlauf ist trotzdem sichtbar');
+  assert.equal(ui.$$('.panel-notifications section a[data-unread="true"]').length,0,'ohne bekannten Zeitpunkt ist nichts „neu“');
+  assert.equal([...ui.$$('.panel-notifications section button')].filter(button=>/als gelesen markieren/.test(button.textContent)).length,0,'und es gibt nichts zu markieren');
+});
+
 test('Glocke: Verlauf nach Tag, Gelesen-Status liegt auf dem Server',async t=>{
   const f=await fixture(t);
   await f.order({acceptance:{at:new Date().toISOString()},offer:{lines:[],totalCents:0}});

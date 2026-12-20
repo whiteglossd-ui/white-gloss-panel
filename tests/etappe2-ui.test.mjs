@@ -56,8 +56,11 @@ test('Papierkorb: Löschdatum, Grund, früherer Status und Wiederherstellen je Z
   assert.match(row.querySelector('.was-status').textContent,/Angebot offen/,'Status vor dem Löschen');
   assert.ok(row.querySelector('[data-click="restoreRow"]'),'Wiederherstellen-Knopf je Zeile');
   assert.equal(ui.$$('#content [data-click*="delete"],#content [data-click*="purge"]').length,0,'kein endgültiges Löschen');
+  const countCalls=()=>ui.requests.filter(url=>url.includes('/api/panel/counts')).length,before=countCalls();
   await ui.click(row.querySelector('[data-click="restoreRow"]'));
   assert.match(ui.$('#content').textContent,/Papierkorb ist leer/);
+  await new Promise(resolve=>setTimeout(resolve,50));
+  assert.ok(countCalls()>before,'nach dem Wiederherstellen werden die Zähler neu geladen');
   const stored=JSON.parse((await f.env.DB.prepare('SELECT data FROM orders WHERE id=?').bind(gone.id).first()).data);
   assert.equal(stored.trash?.deletedAt,undefined,'Auftrag ist wiederhergestellt');
   assert.equal(stored.status,'Angebot offen','der Status bleibt erhalten');
