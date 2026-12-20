@@ -217,7 +217,8 @@ function paintCounts(){
   const {values}=panelCounts.get(),total=values?.total;
   document.title=(total?'('+total+') ':'')+document.title.replace(/^\(\d+\+?\) /,'');
   for(const node of document.querySelectorAll('[data-mail-count]')){node.textContent=cappedCount('mail');node.hidden=!panelCounts.visible('mail');node.setAttribute('aria-label',(values?values.mail:'Wird geladen')+' E-Mails mit Handlungsbedarf');}
-  for(const node of document.querySelectorAll('[data-unified-count]')){node.textContent=cappedCount('messages');node.hidden=!panelCounts.visible('messages');}
+  // „…“ und „—“ sind nur Platzhalter. Sie gehören nicht in den Namen des Knopfs, die geladene Zahl schon.
+  for(const node of document.querySelectorAll('[data-unified-count]')){node.textContent=cappedCount('messages');node.hidden=!panelCounts.visible('messages');if(values)node.removeAttribute('aria-hidden');else node.setAttribute('aria-hidden','true');}
   for(const node of document.querySelectorAll('[data-cockpit-mail]'))node.textContent=panelCounts.text('mail')+' · Aktion nötig';
   for(const node of document.querySelectorAll('[data-today-total]'))node.textContent=panelCounts.text('total');
   for(const node of document.querySelectorAll('[data-today-group]')){node.querySelector('[data-today-count]').textContent=panelCounts.text(node.dataset.todayGroup);node.dataset.open=String(Boolean(values?.[node.dataset.todayGroup]));}
