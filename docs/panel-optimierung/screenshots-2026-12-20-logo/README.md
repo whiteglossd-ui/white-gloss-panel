@@ -18,7 +18,7 @@ Alle Bilder zeigen nur synthetische Beispieldaten. Es wurde kein lokaler Server 
 | `logo-app-symbole` | Alle App-Symbole: 512, maskierbar (hier als Kreis), Apple-Touch 180, 192 und die kleine Marke |
 | `logo-pdf-auftragsbestaetigung-seite1` | PDF-Kopf mit dem neuen Logo im schwarzen Band, Slogan vollständig |
 | `vorher-icon-512` | Altes App-Symbol mit dem Slogan **„NO COMPROMISES. ONLY RESULTS.“** (falsche Schreibweise, mit S) |
-| `vorher-pdf-logo` | Altes PDF-Logo, der Slogan ist unten abgeschnitten und trägt ebenfalls „COMPROMISES“ |
+| `vorher-pdf-logo` | Altes PDF-Logo, der Slogan trägt ebenfalls „COMPROMISES“ und liegt bündig am unteren Bildrand |
 
 ## Was der erste Lauf gezeigt hat
 
