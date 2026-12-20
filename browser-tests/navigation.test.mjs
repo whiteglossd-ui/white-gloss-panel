@@ -55,6 +55,8 @@ for(const viewport of [{width:1366,height:600},{width:1024,height:360}])test(`de
   assert.ok(await sidebar.evaluate(el=>el.scrollHeight>el.clientHeight),'short viewport reproduces overflowing navigation');
   await sidebar.hover();await page.mouse.wheel(0,1800);
   await page.waitForFunction(()=>document.querySelector('.sidebar').scrollTop>0);
+  // Erst messen, wenn die Scroll-Bewegung zur Ruhe gekommen ist (zwei Bilder in Folge dieselbe Position).
+  await page.waitForFunction(()=>{const top=document.querySelector('.sidebar').scrollTop,before=window.__sidebarTop;window.__sidebarTop=top;return before===top;},null,{polling:'raf'});
   const lastLink=sidebar.locator('a[href="/vor-ort"]');await lastLink.scrollIntoViewIfNeeded();
   const end=await lastLink.boundingBox();assert.ok(end.y>=0&&end.y+end.height<=viewport.height,'last entry is inside the visible viewport after scrolling');
   const destinations=await sidebar.locator('[data-view]').evaluateAll(els=>els.map(el=>({id:el.dataset.view,label:el.textContent.trim(),group:el.closest('.nav').id})));
