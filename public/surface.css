@@ -1186,7 +1186,7 @@ html .chat .chat-composer .unified-inputrow :is(.chat-attach,.chat-emoji-toggle,
 .panel-notifications [data-notification-count]{position:absolute;top:0;right:0;font:600 11px/18px var(--font-ui);text-align:center;min-width:18px;border-radius:20px;background:var(--accent);color:var(--on-accent);padding:0 3px}
 .panel-notifications section{position:fixed;z-index:120;inset:calc(65px + env(safe-area-inset-top,0px)) 10px auto auto;width:min(350px,100vw - 20px);padding:15px;max-height:70dvh;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-l);box-shadow:0 12px 40px #0003;white-space:normal}
 .panel-notifications section a{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;border-bottom:1px solid var(--line);color:var(--fg);font-size:.92rem}
-.panel-notifications button{margin-top:8px;white-space:normal;width:100%}
+.panel-notifications button{margin-top:8px;white-space:normal;width:100%;min-height:44px}
 .panel-notifications .notice-day{display:block;margin-top:12px;font-size:12px;color:var(--muted)}
 .panel-notifications section a small{margin-left:auto;font-size:12px;color:var(--accent)}
 @media(max-width:480px){html[data-area="operator"] .workspace .topbar .top-actions{gap:2px}}
