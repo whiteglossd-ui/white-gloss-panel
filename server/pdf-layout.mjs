@@ -7,7 +7,7 @@
 import {readFile} from 'node:fs/promises';
 import {COMPANY} from '../src/company.mjs';
 
-export const BRAND=Object.freeze({wordmark:'WHITE GLOSS',sub:'DETAILING',slogan:'No compromise, only Resultat',location:'Loßburg'});
+export const BRAND=Object.freeze({wordmark:'WHITE GLOSS',sub:'DETAILING',slogan:'No Compromise. Only Results.',location:'Loßburg'});
 const W=595.28,H=841.89,L=42,R=554,TEXT=510,BOTTOM=104;
 
 let logoBytes;
