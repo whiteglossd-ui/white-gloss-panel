@@ -32,11 +32,11 @@ test('the overview card keeps inner spacing and the phone header stays compact',
 
 test('the real logo replaces the WG text mark while the text stays for screen readers', async () => {
   const {existsSync, readFileSync: read2} = await import('node:fs');
-  for (const file of ['wg-logo-wordmark.png', 'wg-logo-mark.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'])
+  for (const file of ['wg-logo-auto.png', 'wg-logo-mark.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'])
     assert.equal(read2(new URL('../public/' + file, import.meta.url)).subarray(1, 4).toString(), 'PNG', file);
   assert.ok(existsSync(new URL('../public/wg-logo-mark.png', import.meta.url)));
   assert.match(surface, /\.brandmark\{font-size:0[^}]*wg-logo-mark\.png/);
-  assert.match(surface, /\.sidebar \.brand \.brandmark\{[^}]*wg-logo-wordmark\.png/);
+  assert.match(surface, /\.sidebar \.brand \.brandmark\{[^}]*wg-logo-auto\.png/);
   assert.ok(read('sw.js').includes("'/wg-logo-mark.png'"), 'offline shell of the field app caches the logo');
 });
 
