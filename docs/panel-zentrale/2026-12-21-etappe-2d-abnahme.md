@@ -69,6 +69,12 @@ Auftrag Muse 2D und Kriterien aus [Bericht 2C, Abschnitt 12](2026-12-21-etappe-2
 - Tippflächen mindestens 44 px. Eingabefelder 16 px Schrift (kein Zoom auf dem iPhone). Auf dem Handy erscheint die Bestätigung als Blatt von unten.
 - Texte aus der Datenbank werden immer als Text gesetzt, nie als HTML. Keine `style`-Attribute (passt zur Content-Security-Policy `style-src 'self'`).
 - Befund beim Bau: Die Reiter hatten zuerst keine Pfeiltasten. Mit der Tab-Taste war dann nur der aktive Reiter erreichbar. Ein Test lief rot, danach wurde es gebaut (zweiter Commit).
+- Befunde aus dem ersten Bildbeleg (Lauf auf `2cec65e`), behoben im CSS. Der Browser-Test prüft die ersten drei jetzt mit:
+  - Formular in einer Listenzeile saß auf dem Desktop nur in der linken Spalte. Jetzt volle Kartenbreite.
+  - Große Lücken zwischen Feldern: Das Panel gibt jedem `label` 16 px Abstand. Im Bereich jetzt 0, das Raster regelt den Abstand.
+  - „Speichern“ wirkte auf dem Desktop nicht wie ein Hauptknopf. Hauptknöpfe sind im Bereich jetzt immer gefüllt.
+  - Desktop: Die Karte „Letzte Freigabe“ wurde auf die Höhe der Nachbarkarte gestreckt. Die Zahl „4 Einträge“ stand mitten im Kartenkopf. Der Gate-Kasten hatte unten zu viel Abstand.
+  - Nicht geändert: „Choose File“ ist der Text, den Chromium für die Dateiauswahl selbst vorgibt (englische Spracheinstellung im Prüflauf). In einem deutschen Browser steht dort Deutsch.
 
 ## 5. Gegenproben (Schutz einzeln abschalten → Tests müssen rot werden)
 

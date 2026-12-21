@@ -4,12 +4,15 @@
 .dk-ui{display:grid;gap:16px;min-width:0;max-width:1180px;margin-inline:auto;color:var(--fg);font-family:var(--font-ui)}
 .dk-ui *,.dk-ui *::before,.dk-ui *::after{box-sizing:border-box}
 .dk-ui [hidden]{display:none!important}
+/* Das Panel gibt jedem label 16 px Abstand nach unten; hier regelt das Raster den Abstand. */
+.dk-ui label{margin-bottom:0}
 .dk-ui h2,.dk-ui h3,.dk-ui h4{margin:0;overflow-wrap:anywhere}
 .dk-head{display:grid;gap:4px}
 .dk-head h2{font-family:var(--font-display);font-weight:400;font-size:clamp(24px,6vw,32px);letter-spacing:-.01em;line-height:1.15}
 .dk-head p{margin:0;color:var(--muted);line-height:1.5}
 .dk-gate{margin:0;padding:12px 14px;border:1px solid var(--line-strong);border-radius:var(--radius-m);background:var(--elevated);line-height:1.55;overflow-wrap:anywhere}
 .dk-gate strong{color:var(--fg)}
+.dk-gate p{margin:6px 0 0}
 
 /* Bereiche: waagerecht wischbar statt umbrechen, aktive Lasche mit Unterstrich wie im Panel. */
 .dk-tabs{display:flex;gap:4px;margin:0;padding:0;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;border-bottom:1px solid var(--line);-webkit-overflow-scrolling:touch}
@@ -24,8 +27,9 @@
 .dk-ui .dk-card{margin:0;padding:0;min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-m);overflow:hidden}
 .dk-ui .dk-card>.card-title{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;min-height:0;padding:14px 16px;border-bottom:1px solid var(--line)}
 .dk-ui .dk-card>.card-title h3{font-size:16px;font-weight:600}
+.dk-ui .dk-card>.card-title .dk-count{margin-right:auto;color:var(--muted);font-size:13px}
 .dk-ui .dk-card>:not(.card-title):not(.dk-list):not(.dk-form){margin:14px 16px}
-.dk-grid{display:grid;gap:16px;min-width:0}
+.dk-grid{display:grid;gap:16px;min-width:0;align-items:start}
 .dk-list{list-style:none;margin:0;padding:0}
 .dk-row{display:grid;gap:10px;padding:12px 16px;border-top:1px solid var(--line);min-width:0}
 .dk-list>.dk-row:first-child{border-top:0}
@@ -33,6 +37,9 @@
 .dk-row-main strong{overflow-wrap:anywhere}
 .dk-meta{display:block;flex-basis:100%;color:var(--muted);font-size:13px;line-height:1.5;overflow-wrap:anywhere}
 .dk-row-actions{display:flex;flex-wrap:wrap;gap:8px}
+/* Formular und Verlauf in einer Zeile nutzen die volle Kartenbreite, auch im zweispaltigen Desktop-Raster. */
+.dk-row>.dk-form,.dk-row>.dk-history{grid-column:1/-1}
+.dk-row>.dk-form{margin:4px -16px -12px}
 .dk-empty{padding:16px;color:var(--muted)}
 .dk-note{color:var(--muted);line-height:1.55}
 .dk-count{font-variant-numeric:tabular-nums}
@@ -42,6 +49,10 @@
 /* Knöpfe: Panel-Klassen behalten, aber Tippfläche 44 px. */
 .dk-ui button,.dk-ui .smallbtn,.dk-ui .primary{min-height:44px;touch-action:manipulation}
 .dk-ui .smallbtn{padding:9px 14px;font-size:13px}
+/* Hauptknöpfe immer gefüllt, unabhängig von Bereichsregeln des Panels. */
+.dk-ui button.primary{background:var(--primary-fill,var(--accent));color:var(--primary-text,var(--on-accent));border-color:var(--primary-fill,var(--accent))}
+.dk-ui button.primary:hover{filter:brightness(.94)}
+.dk-ui button:disabled{opacity:.5;cursor:not-allowed}
 .dk-ui .smallbtn.active,.dk-ui .smallbtn[aria-pressed="true"]{border-color:var(--fg);color:var(--fg);font-weight:600}
 .dk-ui .danger{color:var(--danger)}
 .dk-ui .actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:4px}
@@ -67,7 +78,7 @@
 .dk-field input:disabled,.dk-field select:disabled{color:var(--muted);background:transparent;opacity:1}
 .dk-field input[type="file"]{padding:8px}
 .dk-field :focus-visible,.dk-check-field input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-.dk-check-field{display:flex;align-items:flex-start;gap:10px;min-height:44px;padding-top:10px;line-height:1.45}
+.dk-ui .dk-check-field{display:flex;align-items:center;gap:10px;min-height:44px;color:var(--fg);font-size:14px;font-weight:400;line-height:1.45}
 .dk-check-field input{flex:none;width:22px;height:22px;margin:0}
 .dk-check{margin:0;font-size:14px;line-height:1.5}
 .dk-check:empty{display:none}
