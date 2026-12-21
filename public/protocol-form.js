@@ -175,6 +175,7 @@ function refreshGaps(form){
 // Entwurf im Browser: übersteht Neuladen und Netzabbruch. Dateien (neue Fotos) lassen sich nicht zwischenspeichern.
 // Unterschriftstext und Vorab-Nachweis kommen immer frisch vom Server und stehen nicht im Entwurf.
 const DRAFT_SKIP=new Set(['file','hidden','submit','button']);
+const DRAFT_MAX_AGE=7*24*60*60*1000;
 const draftStore=form=>{try{return form.ownerDocument.defaultView?.localStorage??null;}catch(error){return null;}};
 function saveDraft(form){
   const key=form.dataset.draftKey,store=draftStore(form);if(!key||!store)return;
@@ -191,7 +192,10 @@ function readDraft(form){
   const key=form.dataset.draftKey,store=draftStore(form);if(!key||!store)return null;
   try{
     const draft=JSON.parse(store.getItem(key)??'null');
-    return draft&&draft.v===1&&draft.fields&&typeof draft.fields==='object'&&draft.checks&&typeof draft.checks==='object'?draft:null;
+    if(!(draft&&draft.v===1&&draft.fields&&typeof draft.fields==='object'&&draft.checks&&typeof draft.checks==='object'))return null;
+    // Ein alter Entwurf könnte neuere Angaben vom Server überdecken: nach sieben Tagen verfällt er.
+    if(!(Date.now()-Date.parse(draft.savedAt)<DRAFT_MAX_AGE)){store.removeItem(key);return null;}
+    return draft;
   }catch(error){return null;}
 }
 function applyDraft(form,draft){

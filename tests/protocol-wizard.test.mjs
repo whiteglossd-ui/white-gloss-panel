@@ -168,3 +168,10 @@ test('kaputter Entwurf im Speicher stört das Formular nicht',()=>{
   const bad=mount({store:{'wg-protocol-draft:v1:panel:intake:neu:order-1':'{kein json'}});
   assert.equal(bad.form.elements.mileage.value,'');assert.deepEqual(bad.visible(),['1']);
 });
+
+test('ein Entwurf nach sieben Tagen verfällt und wird entfernt',()=>{
+  const key='wg-protocol-draft:v1:panel:intake:neu:order-1',draft=days=>JSON.stringify({v:1,savedAt:new Date(Date.now()-days*86400000).toISOString(),step:3,fields:{mileage:'777'},checks:{},damages:[],paint:[]});
+  const fresh=mount({store:{[key]:draft(6)}});assert.equal(fresh.form.elements.mileage.value,'777');assert.deepEqual(fresh.visible(),['3']);
+  const old=mount({store:{[key]:draft(8)}});assert.equal(old.form.elements.mileage.value,'');assert.deepEqual(old.visible(),['1']);
+  assert.equal(old.w.localStorage.getItem(key),null,'verfallener Entwurf wird gelöscht');
+});

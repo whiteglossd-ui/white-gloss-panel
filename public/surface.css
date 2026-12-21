@@ -1216,6 +1216,10 @@ html .chat .chat-composer .unified-inputrow :is(.chat-attach,.chat-emoji-toggle,
 .protocol-nav>button[hidden]{display:none}
 .protocol-draft-notice{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
 .protocol-draft-notice[hidden]{display:none}
+/* Vor-Ort-Annahme: bewusste Preisprüfung des Betriebs, nie vorbelegt. */
+.vo-prices-check{display:flex;align-items:center;gap:12px;min-height:48px;margin:16px 0 0;padding:8px 12px;border:1px solid var(--line);border-radius:var(--radius-m)}
+.vo-prices-check input{flex:0 0 22px;width:22px;height:22px;margin:0}
+.vo-prices-check:has(input:checked){border-color:var(--good)}
 .protocol-form :is(input,textarea,select,progress){min-width:0;max-width:100%}
 .calendar-source-item strong{overflow-wrap:anywhere}
 
