@@ -106,7 +106,9 @@ test('phone layout: equal header buttons, content clear of the tasks button, com
   assert.equal(await page.locator('.mobile-dock [data-click="menu"]').evaluate(el => el === document.activeElement), true, 'focus returns to the Mehr tab');
   // Synthetische Kundennachricht für die mobile Unterhaltungsansicht.
   assert.equal(await portalNotice(f.env,order.id,'Wann kann ich mein Fahrzeug abholen?'),true);
-  await page.locator('.mobile-dock [data-view="inbox"]').click(); await page.locator('.unified-inbox-item').first().waitFor();
+  // 2E-6 (O13): Nachrichten liegt unter „Mehr“.
+  await page.locator('.mobile-dock [data-click="menu"]').click(); await page.locator('.sidebar.open').waitFor();
+  await page.locator('.sidebar [data-view="inbox"]').click(); await page.locator('.unified-inbox-item').first().waitFor();
   const inbox = await page.evaluate(() => {
     const px = sel => parseFloat(getComputedStyle(document.querySelector(sel)).fontSize), item = document.querySelector('.unified-inbox-item').getBoundingClientRect();
     return {title: px('.unified-inbox-header h1'), name: px('.unified-inbox-head strong'), preview: px('.unified-inbox-preview'), time: px('.unified-inbox-head time'), channel: document.querySelector('.unified-inbox-item .unified-avatar svg').getBoundingClientRect().width, itemH: Math.round(item.height), inside: item.left >= 0 && item.right <= innerWidth + .5, noOverflow: document.documentElement.scrollWidth <= innerWidth, search: Math.round(document.querySelector('[data-unified-search]').getBoundingClientRect().height), controlGap: Math.round(document.querySelector('[data-unified-filter]').getBoundingClientRect().top - document.querySelector('[data-unified-search]').getBoundingClientRect().bottom)};

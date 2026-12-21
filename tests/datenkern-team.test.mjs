@@ -317,6 +317,9 @@ test('2E-5 Quelltext: Einstellungen laden nur den Schalter; der Einstieg lädt d
   assert.match(client,/import\('\/api\/team-work\/datenkern-ui\.mjs'\)/,'Modul erst beim Öffnen');
   assert.match(client,/base:'\/api\/team-work\/datenkern'/,'Client spricht nur den Mitarbeiter-Weg');
   assert.ok(!client.includes("'/api/datenkern"),'nie der Betreiber-Weg');
-  for(const file of ['public/team.html','public/app.js','public/index.html','public/sw.js'])
+  for(const file of ['public/team.html','public/index.html','public/sw.js'])
     assert.ok(!readFileSync(file,'utf8').includes('datenkern'),file+' unverändert ohne Datenkern');
+  // 2E-6: app.js (nur Betreiber) zeigt den Menüpunkt bei state.datenkern, spricht aber nie den Mitarbeiter- oder Betreiber-Weg an.
+  const app=readFileSync('public/app.js','utf8');
+  for(const word of ['/api/team-work/datenkern','/api/datenkern','datenkern-ui','datenkern.entwurf'])assert.ok(!app.includes(word),'public/app.js: '+word);
 });
