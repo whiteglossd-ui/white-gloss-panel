@@ -67,7 +67,7 @@ import {cloudSchema,handleCloud,cloudBackground} from './cloud.mjs';
 import {kiAssistentSchema,handleKiAssistent} from './ki-assistent.mjs';
 import {syncMailDeliveries,acknowledgeMailProblem} from './mail-delivery-sync.mjs';
 import {androidRelease} from './android-release.mjs';
-import {startDatenkern,isDatenkernPath,isDatenkernPagePath,datenkernRoute,datenkernPage,isDatenkernUploadPath,DATENKERN_UPLOAD_BYTES} from './datenkern-schalter.mjs';
+import {startDatenkern,isDatenkernPath,isDatenkernPagePath,datenkernRoute,datenkernPage,isDatenkernUploadPath,DATENKERN_UPLOAD_BYTES,datenkernMenuVisible} from './datenkern-schalter.mjs';
 const lockedHeaders={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Strict-Transport-Security':'max-age=31536000','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com"};
 function errorResponse(message,status=500){return new Response(JSON.stringify({error:message}),{status,headers:{'Content-Type':'application/json'}});}
 // A role change on a shared device revokes only the other sessions presented by that browser.
@@ -97,6 +97,8 @@ export async function createApplication(env){
   env.CUSTOMER_ACCESS_APPROVED='true';env.STANDALONE_AUTH='true';env.operations=Object.create(providerOperations);env.operations.ownerActivity=notifyOwner;
   // Datenkern (2E-1): nur mit PANEL_DATENKERN_ENABLED=true. Ein Fehler hier hält das Panel nicht an.
   env.datenkernStatus=await startDatenkern(env);
+  // 2E-6: Menüpunkt „Webseite & Preise“ nur bei Schalter an. Bei Schalter aus bleibt /api/state unverändert (kein Feld).
+  env.panelStateExtras=()=>datenkernMenuVisible(env)?{datenkern:true}:{};
   const handle=async request=>{
     try{
       const url=new URL(request.url);if(url.origin!==env.PANEL_ORIGIN)return errorResponse('Ungültiger Host.',400);

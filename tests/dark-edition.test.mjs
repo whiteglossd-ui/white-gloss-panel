@@ -48,11 +48,13 @@ test('hard-coded corner radii of the sub pages follow the three design tokens', 
   }
 });
 
-test('E-Mail comes before Nachrichten in the menu and the dock, and the tab title counts mail too', () => {
+test('E-Mail comes before Nachrichten in the menu, the dock leads with Postfach (2E-6), and the tab title counts mail too', () => {
   const nav = app.slice(app.indexOf('function primaryNavigation'), app.indexOf('function setMenuLayer') > 0 ? undefined : undefined);
   assert.ok(nav.indexOf('<strong>E-Mail</strong>') < nav.indexOf('<strong>Nachrichten</strong>'), 'menu order');
   const dock = app.slice(app.indexOf('function mobileNavigation'), app.indexOf('let menuOpener'));
-  assert.ok(dock.indexOf("'E-Mail'") < dock.indexOf("'Nachrichten'"), 'dock order');
+  // 2E-6 (O13, Lars 20.12.2026): Die Leiste führt das Postfach (E-Mail) direkt; Nachrichten liegt unter „Mehr“ und zeigt dort seine Zahl.
+  assert.ok(dock.includes("['mailbox','mail','Postfach']") && !dock.includes("'Nachrichten'"), 'dock: Postfach direkt, Nachrichten unter Mehr');
+  assert.match(dock, /<span>Mehr<\/span><span class="dock-count" data-unified-count hidden><\/span>/, 'dock: Nachrichten-Zahl am Knopf Mehr');
   // Der Tab-Titel nennt die Summe aller Quellen aus dem gemeinsamen Zählerspeicher; E-Mail ist ein Teil davon.
   assert.match(app, /const \{values\}=panelCounts\.get\(\),total=values\?\.total;\s*document\.title=\(total\?/);
   assert.match(read('panel-counts.js'), /id:'mail'/);

@@ -103,13 +103,21 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 - `/webseite-preise` (`public/webseite-preise.html` + Startskript `public/webseite-preise.js`). Build kopiert `src/datenkern-ui.mjs`/`.css` nach `dist/client`.
 - Eine Sperre (`datenkernPage` in `server/datenkern-schalter.mjs`) für Seite, Startskript, Modul, Stile: Schalter aus → 404, Kunde → 404, ohne Anmeldung → Anmeldung. Nie öffentlich ausliefern.
 - Rolle nur vom Server: `GET /api/datenkern/rolle` → `{rolle}` (nur Anzeige, D43). Kein Inline-Skript, kein Inline-Stil (CSP).
-- Kein Menüpunkt in `public/app.js` vor 2E-6 (Lars-Gate). Browser-Test über die echte Seite, Schalter per Harness-Option `datenkern:true`.
+- Browser-Test über die echte Seite, Schalter per Harness-Option `datenkern:true`.
+
+## Menüpunkt und Handy-Leiste (Etappe 2E-6)
+
+- Menüpunkt „Webseite & Preise“: Verweis `/webseite-preise` am Ende von BETRIEB (Handy: „Mehr“), nur bei `state.datenkern===true`. Das Feld setzt `application.mjs` über `env.panelStateExtras` mit `datenkernMenuVisible(env)` (Schalter `'true'` und Start nicht `aus`). Schalter aus → kein Feld, kein Eintrag, keine Anfrage.
+- `app.js` lädt nie `datenkern-ui` und ruft nie `/api/datenkern` auf (D65). `src/worker.mjs` bleibt ohne das Wort „datenkern“ (Server-Bündel, T4.1).
+- Handy-Leiste (O13): Start · Kalender · Aufträge · Postfach (`mailbox`, nur mit eigener Anmeldung) · Mehr. Nachrichten unter „Mehr“, Zahl `data-unified-count` am Knopf „Mehr“. Nicht am Schalter (D144).
+- Blatt „Mehr“ (Handy, `public/surface.css`): blendet genau die Leisten-Ziele aus (Start, Kalender, Aufträge, Postfach). „Nachrichten“ muss im Blatt sichtbar bleiben (D145) und hat dort die Schrift der übrigen Zeilen (D146, Browser `visual-phone`).
+- `canRefreshScreen`: zusätzlich sichtbares `[role="dialog"]` (nicht `hidden`, auch nicht im versteckten Rahmen) und `.dk-ui form` mit Eingabe (Wert ≠ Ausgangswert).
 
 ## Mitarbeiter (Etappe 2E-5)
 
 - Recht `datenkern.entwurf` steht in `grants` (`server/team.mjs`), Name aus dem Schalter (`DATENKERN_TEAM_GRANT`). Angeboten nur mit Schalter an; aus → wie vor 2E-5 (unbekannt, Weg 404). Nie mit `workshop.operate`. `team.manage` gibt es nur weiter, wenn er es selbst hat.
 - Weg `/api/team-work/datenkern/*` (`datenkernTeamRoute`): nach der Mitarbeiter-Anmeldung, `teamAuth(who)`, intern auf `/api/datenkern/*`. Nie `ownerAuth()`. Ohne Bildablage. Dateien für Mitarbeiter: `/api/team-work/datenkern-ui.mjs|.css` (nur mit Recht).
-- Einstieg nur auf `/mitarbeiter` (`public/team.js`, Bereich „Webseite & Preise“). Kein Menüpunkt im Panel, keine Handy-Leiste (2E-6/O13 = Lars-Gate).
+- Einstieg nur auf `/mitarbeiter` (`public/team.js`, Bereich „Webseite & Preise“). Der Menüpunkt im Panel (2E-6) ist nur für den Betreiber.
 - 2E-5K: Pfade nur über `datenkernPathSegments` (roh prüfen, vor jeder Dekodierung; `%`, `\`, Punkt-Abschnitte = 400). Seite und Dateien nur GET (HEAD 405). Schalter wieder an: gespeichertes Recht wirkt sofort, Dienstprotokoll `staff_grants_active` zählt es (nur Anzahl).
 
 ## Grenzen

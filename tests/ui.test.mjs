@@ -353,7 +353,8 @@ test('panel: mobile navigation combines orders while preserving the mixer and di
   assert.equal(ui.$('.sidebar.open'),null);assert.equal(ui.$('.sidebar-backdrop').hidden,true);
   await ui.click('.mobile-dock [data-view="orders"]');assert.match(ui.$('h1').textContent,/Aufträge/);
   assert.ok(ui.$('[data-order-group="requests"]'));assert.ok(ui.$('[data-order-group="active"]'));
-  // Finanzen und Kalender liegen im Menü („Mehr“), die untere Leiste hat fünf Einträge.
+  // 2E-6 (O13): Kalender steht in der Leiste, Finanzen im Menü („Mehr“). Ohne eigene Panel-Anmeldung gibt es kein Postfach.
+  assert.deepEqual([...ui.w.document.querySelectorAll('.mobile-dock [data-view]')].map(button=>button.dataset.view),['overview','calendar','orders']);
   await ui.click('.mobile-dock [data-click="menu"]');await ui.click('.sidebar [data-view="finance"]');assert.match(ui.$('h1').textContent,/Finanz/);
   await ui.click('.mobile-dock [data-click="menu"]');await ui.click('.sidebar [data-view="orders"]');assert.match(ui.$('h1').textContent,/Aufträge/);
   assert.equal((await ui.env.DB.prepare('SELECT COUNT(*) n FROM orders').first()).n,0);
@@ -729,7 +730,8 @@ test('panel: navigation groups daily work, customers, finance subpages and admin
   assert.deepEqual([...ui.w.document.querySelectorAll('.sidebar [data-navigation-section]')].map(element=>element.dataset.navigationSection),['ZENTRALE','WERKSTATT','FINANZEN','BETRIEB']);
   assert.ok(!ids.includes('care')&&!ids.includes('protocols')&&!ids.some(id=>id.startsWith('finance-')));
   assert.equal(ids.at(-1),'settings');assert.equal(ui.$('.sidebar [data-view="inbox"] strong').textContent,'Nachrichten');assert.ok(ui.$('.sidebar .nav-primary [data-view="mailbox"]'));
-  const mobileIds=[...ui.w.document.querySelectorAll('.mobile-dock [data-view]')].map(button=>button.dataset.view);assert.deepEqual(mobileIds,['overview','mailbox','inbox','orders']);assert.match(ui.$('.mobile-dock [data-view="inbox"]').textContent,/Nachrichten/);assert.equal(ui.w.document.querySelectorAll('.mobile-dock > button').length,5);
+  // 2E-6 (O13, Lars 20.12.2026): Start · Kalender · Aufträge · Postfach · Mehr; Nachrichten liegt unter „Mehr“.
+  const mobileIds=[...ui.w.document.querySelectorAll('.mobile-dock [data-view]')].map(button=>button.dataset.view);assert.deepEqual(mobileIds,['overview','calendar','orders','mailbox']);assert.match(ui.$('.mobile-dock [data-view="mailbox"]').textContent,/Postfach/);assert.equal(ui.$('.mobile-dock [data-view="inbox"]'),null);assert.equal(ui.w.document.querySelectorAll('.mobile-dock > button').length,5);
   const agenda=ui.$('.overview-shell .action-center'),stats=ui.$('.overview-payment');
   assert.ok(stats.compareDocumentPosition(agenda)&ui.w.Node.DOCUMENT_POSITION_FOLLOWING,'Kennzahlen stehen vor der gemeinsamen Heute-Zentrale');
   for(const [view,title] of [['finance','Finanzen'],['finance-income','Finanzen'],['finance-expenses','Finanzen'],['finance-invoices','Finanzen'],['finance-receipts','Finanzen'],['finance-cash','Barkasse'],['finance-private','Private Vorgänge'],['finance-bank','Finanzen'],['finance-ai','Finanzen'],['finance-review','Finanzen'],['finance-advisor','Finanzen']]){

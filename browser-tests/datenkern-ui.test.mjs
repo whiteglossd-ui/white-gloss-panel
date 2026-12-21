@@ -1,5 +1,5 @@
 // Genuine Linux GitHub browser job only; browserFixture enforces that boundary.
-// Etappe 2E-4 (T4.4, T4.5): Bereich „Webseite & Preise“ über die echte Anwendung und die eigene Seite /webseite-preise.
+// Etappe 2E-4 (T4.4) und 2E-6 (T6.1/T6.2/T6.4): Bereich „Webseite & Preise“ über die echte Anwendung und die eigene Seite /webseite-preise.
 // Schalter nur in dieser Prüfung an (browserFixture datenkern:true), echte Route, echte Dateien aus dist/client,
 // echte Datenkern-Schnittstelle im Prozess. Handy 390 und Desktop 1366, dunkel und hell. Keine CSP-Fehler.
 // Etappe 2E-5: Mitarbeiter öffnen den Bereich über die echte Mitarbeiterseite /mitarbeiter (Recht datenkern.entwurf,
@@ -242,23 +242,60 @@ test('T5.1 /mitarbeiter ohne Recht oder mit Schalter aus: kein Einstieg „Webse
 /** Menü und Handy-Leiste der Panel-Startseite als vergleichbare Liste (Zahlen neutralisiert). */
 async function startPage(t,viewport,datenkern){
   const f=await browserFixture(t,{viewport,mobile:viewport.width<=760,colorScheme:'dark',datenkern}),{page}=f;
+  const consoleErrors=[];page.on('console',message=>{if(message.type()==='error')consoleErrors.push(message.text());});
   await page.goto(f.origin+'/');await page.locator('#content').waitFor();await page.waitForLoadState('networkidle');
   const items=await page.evaluate(()=>[...document.querySelectorAll('.sidebar [data-view], .sidebar a[href], .mobile-dock [data-view], .mobile-dock [data-click], .mobile-dock a[href]')]
     .map(node=>[node.closest('.mobile-dock')?'leiste':'menue',node.dataset.view??node.dataset.click??node.getAttribute('href'),node.textContent.replace(/\s+/g,' ').replace(/\d+/g,'#').trim()]));
+  const dock=await page.evaluate(()=>[...document.querySelectorAll('.mobile-dock > button')].map(button=>button.querySelector('span:not(.dock-count)')?.textContent.trim()));
   const html=await page.content(),text=await page.locator('body').textContent();
-  return {f,items,html,text};
+  return {f,page,items,dock,html,text,consoleErrors};
 }
 
-for(const viewport of [{width:1366,height:800},{width:390,height:844}])test(`T4.5 Panel-Startseite mit Schalter an unverändert · ${viewport.width}`,async t=>{
+// 2E-6 (Lars-Freigabe 21.12.2026 23:10, nur Entwurf): ersetzt T4.5 „Startseite mit Schalter an unverändert“.
+// T6.1 Betreiber + Schalter an → genau ein Eintrag „Webseite & Preise“ unter BETRIEB (Handy: über „Mehr“).
+// T6.2 Schalter aus → kein Eintrag, kein Verweis. T6.4 Handy-Leiste nach O13, mit und ohne Schalter gleich.
+const LEISTE=['Start','Kalender','Aufträge','Postfach','Mehr'];
+for(const viewport of [{width:1366,height:800},{width:390,height:844}])test(`T6.1/T6.2/T6.4 Menüpunkt „Webseite & Preise“ und Handy-Leiste · ${viewport.width}`,async t=>{
+  const phone=viewport.width<=760;
   // Je Schalterstellung eine eigene Unterprüfung: eigener Browser, eigene Datenbank, eigenes Aufräumen.
   let off,on;
-  await t.test('Schalter aus',async sub=>{off=await startPage(sub,viewport,false);assert.deepEqual(off.f.errors,[]);});
-  await t.test('Schalter an',async sub=>{on=await startPage(sub,viewport,true);await on.f.screenshot('datenkern-2e4-startseite-'+viewport.width,{fullPage:false});assert.deepEqual(on.f.errors,[]);});
+  await t.test('Schalter aus',async sub=>{
+    off=await startPage(sub,viewport,false);
+    await off.f.screenshot('datenkern-2e6-startseite-schalter-aus-'+viewport.width,{fullPage:false});
+    assert.deepEqual(off.f.errors,[]);assert.deepEqual(off.consoleErrors,[]);
+  });
+  await t.test('Schalter an',async sub=>{
+    on=await startPage(sub,viewport,true);const {page}=on;
+    await on.f.screenshot('datenkern-2e6-startseite-'+viewport.width,{fullPage:false});
+    // Auf dem Handy über „Mehr“, am Desktop direkt in der Seitenleiste: BETRIEB aufklappen, Eintrag zeigen.
+    if(phone){await page.locator('.mobile-dock [data-click="menu"]').click();await page.locator('.sidebar.open').waitFor();}
+    const group=page.locator('[data-click="navGroup"][data-nav-group="3"]');
+    if(await group.getAttribute('aria-expanded')!=='true')await group.click();
+    const link=page.locator('#nav-group-3 a[href="/webseite-preise"]');
+    await link.scrollIntoViewIfNeeded();await link.waitFor({state:'visible'});
+    const box=await link.boundingBox();
+    assert.ok(box&&box.height>=(phone?44:40),phone?'Tippfläche mindestens 44 px hoch':'so hoch wie die übrigen Menüeinträge (mind. 40 px)');
+    assert.ok(box.x>=0&&box.x+box.width<=viewport.width+.5,'Eintrag ganz im Bild');
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'keine waagerechte Verschiebung');
+    // Bild ohne Hover-Zustand: Maus aus der Seitenleiste nehmen. Der Eintrag steht bündig mit den übrigen Einträgen von BETRIEB.
+    if(!phone)await page.mouse.move(viewport.width-4,viewport.height-4);
+    const indent=await link.evaluate(a=>{const b=a.parentElement.querySelector('button[data-view]'),x=el=>el.querySelector('.icon').getBoundingClientRect().left;return Math.round(x(a)-x(b));});
+    assert.equal(indent,0,'Symbol bündig mit den übrigen Einträgen');
+    await page.screenshot({path:`test-results/datenkern-2e6-menue-${phone?'mehr-':''}${viewport.width}.png`});
+    // Der Eintrag führt auf die eigene Seite (D65); dort lädt der Bereich wie in 2E-4.
+    await link.click();await page.waitForURL(url=>url.pathname==='/webseite-preise');
+    await page.locator('#datenkern .dk-ui').waitFor();
+    await page.screenshot({path:`test-results/datenkern-2e6-seite-ueber-menue-${viewport.width}.png`});
+    assert.deepEqual(on.f.errors,[]);assert.deepEqual(on.consoleErrors,[]);
+  });
   assert.ok(off.items.length>0,'Menü gefunden');
-  if(viewport.width<=760)assert.ok(off.items.some(item=>item[0]==='leiste'),'Handy-Leiste gefunden');
-  assert.deepEqual(on.items,off.items,'Menü und Handy-Leiste wie ohne Schalter');
-  for(const {html,text} of [off,on]){
-    assert.ok(!html.includes('webseite-preise')&&!html.includes('datenkern'),'kein Verweis auf die Seite');
-    assert.ok(!text.includes('Webseite & Preise'),'kein Menüpunkt „Webseite & Preise“');
-  }
+  // T6.4: Handy-Leiste nach O13, der Schalter ändert sie nicht.
+  if(phone){assert.deepEqual(off.dock,LEISTE,'Handy-Leiste Schalter aus');assert.deepEqual(on.dock,LEISTE,'Handy-Leiste Schalter an');}
+  assert.deepEqual(on.items.filter(item=>item[0]==='leiste'),off.items.filter(item=>item[0]==='leiste'),'Handy-Leiste mit und ohne Schalter gleich');
+  // T6.1/T6.2: Mit Schalter genau ein zusätzlicher Eintrag, sonst alles wie ohne Schalter.
+  const extra=on.items.filter(item=>!off.items.some(other=>JSON.stringify(other)===JSON.stringify(item)));
+  assert.deepEqual(extra,[['menue','/webseite-preise','Webseite & Preise']],'genau ein neuer Menüeintrag');
+  assert.deepEqual(on.items.filter(item=>item[1]!=='/webseite-preise'),off.items,'alle übrigen Einträge unverändert');
+  assert.ok(!off.html.includes('webseite-preise')&&!off.text.includes('Webseite & Preise'),'Schalter aus: kein Verweis, kein Menüpunkt');
+  assert.ok(!on.html.includes('datenkern-ui'),'Panel lädt die Oberfläche nicht selbst');
 });

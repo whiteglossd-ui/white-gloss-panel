@@ -141,6 +141,17 @@ function reply(body,status,headers={}){
 }
 
 /**
+ * 2E-6: Zeigt das Panel-Menü den Eintrag „Webseite & Preise“? Nur bei Schalter genau 'true' und gestartetem Datenkern.
+ * Im Fehlerzustand ja: Die Seite lädt und nennt dort den Grund (503), wie datenkernPage. Den Betreiber prüft die Route:
+ * /api/state bekommt nur er (application.mjs sperrt alle anderen Sitzungen vorher mit 403).
+ * @param {any} env
+ */
+export function datenkernMenuVisible(env){
+  /** @type {DatenkernStatus} */ const status=env?.datenkernStatus??{state:'aus'};
+  return datenkernEnabled(env)&&status.state!=='aus';
+}
+
+/**
  * Seite /webseite-preise und ihre Dateien (2E-4). Wird in application.mjs nach der Anmeldung aufgerufen; ohne Sitzung greift
  * vorher die übliche Anmeldung. Schalter aus → 404 für alle. Kunde oder andere Sitzung → 404 ohne Inhalt. Betreiber → Datei.
  * Im Fehlerzustand lädt die Seite trotzdem: Die Schnittstelle nennt dort den Grund (503), damit Lars ihn sieht.

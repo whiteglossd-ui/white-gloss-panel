@@ -427,7 +427,7 @@ test('Korrektur 7: Fotos ändert nur Lars, auch Entwürfe',async t=>{
 });
 
 // 2E-4: Der Build liefert Modul und Stile an den Browser (dist/client), die Seite /webseite-preise bindet sie ein.
-// Die Navigation (public/app.js, Startseite) bleibt bis 2E-6 (Lars-Gate) ohne Eintrag; der Server nennt die Dateien nur in der Sperre.
+// Ab 2E-6 verweist das Panel-Menü (public/app.js) auf /webseite-preise, lädt das Modul aber nie selbst; der Server nennt die Dateien nur in der Sperre.
 test('Nicht in der Navigation verdrahtet: kein Eintrag in Menü, Startseite oder Server außer der Sperre',()=>{
   for(const file of ['public/app.js','public/index.html',...readdirSync('server').filter(name=>name.endsWith('.mjs')&&name!=='datenkern-schalter.mjs').map(name=>'server/'+name)])
     assert.ok(!readFileSync(file,'utf8').includes('datenkern-ui'),file);
