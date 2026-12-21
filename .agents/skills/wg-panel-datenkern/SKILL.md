@@ -1,13 +1,14 @@
 ---
 name: wg-panel-datenkern
-description: Datenkern im Panel (dk_*: Preise, Orte, Leistungen, Inhalte, FAQ, Öffnungszeiten, Mediathek; Entwurf/Freigabe, Papierkorb, Protokoll, KI nur Entwürfe). Nutze bei jeder Änderung an Panel-Daten.
+description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Mediathek, Rechte, API, KI-Werkzeuge. Entwurf/Freigabe, Papierkorb, KI nur Entwürfe. Nutze bei Änderungen an Panel-Daten.
 ---
 
 # Panel-Datenkern
 
 **Code:** `src/datenkern.mjs` (Funktionen), `src/datenkern-schema.mjs` (SQL Preise/Orte), `src/datenkern-inhalte-schema.mjs` (SQL Inhalte),
 `src/datenkern-inhalte.mjs` (Inhalte prüfen), `src/mediathek.mjs` (Bilder), `src/datenkern-sql.mjs` (SQL-Helfer).
-**Tests:** `tests/datenkern.test.mjs`, `tests/datenkern-inhalte.test.mjs`, `tests/mediathek.test.mjs`.
+**Zugriff (2C):** `server/datenkern-rechte.mjs` (Rollen), `server/datenkern-api.mjs` (HTTP `/api/datenkern`), `server/datenkern-mcp.mjs` (KI-Werkzeuge).
+**Tests:** `tests/datenkern.test.mjs`, `tests/datenkern-inhalte.test.mjs`, `tests/mediathek.test.mjs`, `tests/datenkern-api.test.mjs`, `tests/datenkern-mcp.test.mjs`.
 
 ## Zwei Schichten
 
@@ -35,6 +36,18 @@ description: Datenkern im Panel (dk_*: Preise, Orte, Leistungen, Inhalte, FAQ, �
 - Mediathek: nur eigene Bilder (`origin` = `eigen`), Alt-Text Pflicht, `prepareMediaEntry` entfernt EXIF/GPS/XMP/IPTC vor dem Speichern.
   Nur JPEG und PNG. Datei-Identität (Prüfsumme, Maße) unveränderlich.
 - Keine Texte erfinden: Startwerte nur Öffnungszeiten, Feiertage und Slogan.
+
+## Rechte, API, KI-Werkzeuge (Etappe 2C)
+
+- Rolle **nur** aus `ownerAuth()`, `teamAuth(account)`, `mcpAuth(grant)`, `kiAssistantAuth()` (gekennzeichnet). Nie aus Text, Abfrage oder Kopfzeilen.
+  Rollen-Felder in der Eingabe → 400. Nachgebautes Objekt → 401. Angemeldet ohne Recht → 403.
+- Matrix `DATENKERN_ACTIONS`: lesen und entwurf für alle Rollen. Veröffentlichen, Rückgängig, Papierkorb, Wiederherstellen, Zurücksetzen,
+  Reihenfolge, Protokoll, Freigaben-Liste und Bild-Upload nur `betreiber`. Neue Aktion = neuer Eintrag plus Test.
+- Mitarbeiter brauchen das Recht `datenkern.entwurf` (zentrale Einstellungen, ab 2E). Werkstattzugänge nie.
+- KI über MCP schreibt nur mit Scope `panel:datenkern.entwurf` (O12 offen). `panel:read` liest nur.
+- `dk_media` nur über `POST /api/datenkern/medien` (Betreiber, `prepareMediaEntry` Pflicht, erst Ablage, dann Eintrag).
+- Protokoll ohne E-Mail: `betreiber`, `mitarbeiter:<id>`, `ki:mcp:<8 Zeichen>`, `ki:assistent`.
+- Noch **nicht verdrahtet**. Nicht in `server/mcp*.mjs` oder `server/team.mjs` einbauen ohne Lars-Gate (Tests prüfen das).
 
 ## Grenzen
 

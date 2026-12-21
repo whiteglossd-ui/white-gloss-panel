@@ -176,5 +176,6 @@ derselben Fläche nur einmal. Verbindlicher Preis nach Prüfung, Hinweis sichtba
 | O9 | Gilt die kostenlose Abholung in **allen** Teilorten der 9 Gemeinden? | Hauptort und auf der Webseite genannte Teilorte: kostenlos. Übrige amtliche Teilorte (z. B. Horb, Loßburg): **nach Prüfung**, nie automatisch kostenlos. |
 | O10 | Fotos von Kundenfahrzeugen: Kennzeichen und Personen unkenntlich machen? Einwilligung nötig? | Mediathek nimmt nur eigene Bilder mit Alt-Text und entfernt EXIF/GPS. Kennzeichen und Gesichter erkennt sie **nicht**. Bis zur Klärung: Lars prüft jedes Bild vor der Freigabe. |
 | O11 | Sollen Inhalte (Texte, FAQ, Bilder) vor dem V10-Preis-Livegang live gehen dürfen? | Nein. Eine Freigabe enthält Preise, Abholung und Inhalte; es gibt ein Gate (V10). Ein eigenes Inhalte-Gate nur auf Lars' Wunsch. |
+| O12 | Darf die ChatGPT-Verbindung (MCP) Entwürfe im Datenkern anlegen und ändern? | Nein. Die heutige Verbindung hat nur `panel:read`. Die Datenkern-Werkzeuge (Etappe 2C) sind nicht in `/mcp` eingebunden. Schreiben bräuchte den eigenen Scope `panel:datenkern.entwurf` und eine neue Zustimmung. Veröffentlichen und Löschen gibt es in den KI-Werkzeugen nicht; sie geben keine Kundendaten aus. |
 
 Fragen und Antworten: [Bericht Etappe 0, Abschnitt 11](2026-12-21-etappe-0-bericht.md#11-offene-fragen-an-lars).
