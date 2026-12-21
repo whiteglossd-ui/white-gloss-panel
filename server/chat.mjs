@@ -487,7 +487,7 @@ async function threadList(env,synthetic){
     FROM chat_threads t JOIN orders o ON o.id=t.order_id WHERE o.synthetic=? AND json_extract(o.data,'$.trash.deletedAt') IS NULL ORDER BY t.last_at DESC LIMIT 500`).bind(iso(Date.now()),synthetic?1:0).all()).results;
   return rows.map(row=>{const data=JSON.parse(row.data);return {id:row.id,...orderSummary({...data,id:row.order_id,wg:row.wg}),closed:Boolean(row.closed),done:Boolean(row.done),linked:Boolean(row.linked),lastAt:row.last_at,unread:Number(row.unread),last:row.last?JSON.parse(row.last):null};});
 }
-async function unreadCount(env,synthetic){
+export async function unreadCount(env,synthetic){
   const row=await env.DB.prepare("SELECT COUNT(*) AS n FROM chat_messages m JOIN chat_threads t ON t.id=m.thread_id JOIN orders o ON o.id=t.order_id WHERE m.sender='customer' AND m.id>t.owner_read_id AND o.synthetic=? AND json_extract(o.data,'$.trash.deletedAt') IS NULL").bind(synthetic?1:0).first();
   return Number(row.n);
 }

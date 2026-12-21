@@ -1,5 +1,6 @@
 ---
 name: multi-ai-check
+disable-model-invocation: true
 description: Holt bei Bedarf aktuelle Web-Fakten mit Quellen über Perplexity oder eine zweite Meinung zu Code und Architektur über Gemini oder ChatGPT ein.
 ---
 

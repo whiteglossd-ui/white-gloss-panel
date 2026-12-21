@@ -7,7 +7,7 @@ import {chatNotificationsSettled} from '../server/chat.mjs';
 import {protect,setting} from '../src/worker.mjs';
 import {syncMailDeliveries,mailDeliveryProblems,acknowledgeMailProblem,nextMailCheck} from '../server/mail-delivery-sync.mjs';
 import {overviewWork} from '../server/overview-work.mjs';
-import {buildActionCenter} from '../public/action-center.mjs';
+import {buildActionCenter} from '../src/action-center.mjs';
 
 const origin='https://panel.example.invalid',email='customer@example.invalid',MIN=60000,HOUR=60*MIN,DAY=24*HOUR;
 async function fixture(t,{verified=true}={}){

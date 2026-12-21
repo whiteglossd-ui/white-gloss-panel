@@ -470,6 +470,16 @@ dialog{box-shadow:0 20px 60px color-mix(in srgb,var(--shadow-ink) 17%,transparen
 .action-center .action-summary{display:flex;flex-wrap:wrap;gap:var(--space-xs);padding:var(--space-sm) 20px;border-bottom:1px solid var(--wg-rule);background:var(--bg)}
 .action-center .action-summary span{display:inline-flex;align-items:baseline;gap:6px;padding:4px 10px;border:1px solid var(--wg-rule);border-radius:var(--radius-s);font-size:12px;color:var(--wg-copy);background:var(--wg-paper)}
 .action-center .action-summary strong{font-size:15px;color:var(--wg-ink)}
+/* Heute nach Quelle: fünf Gruppen mit einer Zahl aus dem gemeinsamen Zählerspeicher */
+.action-center .today-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:var(--space-xs);margin:0;padding:var(--space-sm) 20px;list-style:none;border-bottom:1px solid var(--wg-rule)}
+.action-center .today-group{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-xs);width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--wg-rule);border-radius:var(--radius-s);background:var(--wg-paper);color:var(--wg-copy);font:inherit;font-size:13px;text-align:left;cursor:pointer}
+.action-center .today-group strong{font-size:20px;color:var(--wg-ink)}
+.action-center .today-group[data-open="true"]{border-color:var(--warn);background:var(--wg-warning-bg)}
+.action-center #today-status:empty{display:none}
+.trash-table .was-status{color:var(--muted)}
+.trash-table .trash-actions{display:flex;flex-wrap:wrap;gap:var(--space-xs)}
+.trash-table .smallbtn{min-height:44px}
+.action-center #today-status{padding:0 20px}
 .action-center .action-summary [data-level="overdue"]{border-color:var(--line);background:var(--wg-error-bg)}
 .action-center .action-summary [data-level="today"]{border-color:var(--warn);background:var(--wg-warning-bg)}
 .action-item{text-align:left;font-family:inherit;cursor:pointer}
@@ -482,7 +492,7 @@ dialog{box-shadow:0 20px 60px color-mix(in srgb,var(--shadow-ink) 17%,transparen
 .action-more[open]>summary{border-bottom:1px solid var(--wg-rule)}
 .operations-note.attention{color:var(--wg-error);background:var(--wg-error-bg)}
 .operations-note.attention .smallbtn{margin-left:8px}
-@media(max-width:760px){.action-center .action-summary{padding:var(--space-sm) 15px}.action-more>summary{padding:12px 15px}.action-item{min-height:64px}}
+@media(max-width:760px){.action-center .today-groups{padding:var(--space-sm) 15px}.action-center #today-status{padding:0 15px}.action-center .action-summary{padding:var(--space-sm) 15px}.action-more>summary{padding:12px 15px}.action-item{min-height:64px}}
 /* Wiedervorlagen abhaken: eigener Knopf neben dem Eintrag, keine verschachtelten Buttons. */
 .action-row{display:flex;align-items:center;gap:12px;padding-right:16px;border-bottom:1px solid var(--wg-rule)}
 .action-row>.action-item{flex:1 1 auto;min-width:0;border-bottom:0}

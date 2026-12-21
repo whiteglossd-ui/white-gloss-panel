@@ -1,5 +1,6 @@
 ---
 name: awesome-design-md
+disable-model-invocation: true
 description: Holt eine DESIGN.md (Farben, Typografie, Komponenten) einer bekannten Marke aus VoltAgent/awesome-design-md als Stilvorlage. Nutze bei Designwünschen wie "im Stil von Apple/Linear/BMW".
 ---
 
