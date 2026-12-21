@@ -34,7 +34,7 @@ Nummerierung gilt nur für dieses Vorhaben. Nicht verwechseln mit „Panel-Optim
 | Etappe | Stand | PR | Datum |
 | --- | --- | --- | --- |
 | 0 Audit und Bauplan | **fertig**, Entscheidungen F1–F12 eingetragen, Audits im Nachtrag (Bericht Abschnitt 13) | #104 (Draft) | 21.12.2026 |
-| 1 Fundament (Preis-Engine V10, Datenmodell, Skills, Design-Datei) | **in Arbeit** (freigegeben 21.12.2026) | #104 (Draft, gleicher Branch) | 21.12.2026 |
+| 1 Fundament (Preis-Engine V10, Datenmodell, Skills, Design-Datei) | **fertig, wartet auf Prüfung** ([Abnahmebericht](2026-12-21-etappe-1-abnahme.md)). Datenkern noch nicht live eingebunden. | #104 (Draft, gleicher Branch) | 21.12.2026 |
 | 2 Panel „Webseite & Preise“ | offen | – | – |
 | 3 Webseite liest Fassung, neuer Konfigurator | offen | – | – |
 | 4 Inhalte und Fotos | offen | – | – |
