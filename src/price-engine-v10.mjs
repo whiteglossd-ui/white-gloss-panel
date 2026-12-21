@@ -53,22 +53,89 @@ export const PRICE_MODEL_V10=deepFreeze({
 });
 
 function need(ok,message){if(!ok)throw new Error(message);}
-const wholeEuro=(value,name)=>need(Number.isInteger(value)&&value>=0,name+': Pflichtwert, nur ganze Euro ab 0.');
+const wholeEuro=(value,name)=>need(Number.isInteger(value)&&value>=0&&value<=MAX_AMOUNT_EUR,name+': Pflichtwert, nur ganze Euro ab 0.');
 
-/** Prüft ein Preismodell (z. B. aus der Panel-Datenbank) und gibt es unverändert zurück. */
+/** Plausibilitätsgrenze für den Größenfaktor in Prozent. Schutz gegen Tippfehler, kein Geschäftswert; Änderung nur per Code-PR. */
+export const FACTOR_PERCENT_RANGE=Object.freeze([50,300]);
+/** Obergrenze für jeden Einzelbetrag in Euro. Schutz gegen Tippfehler, kein Geschäftswert. */
+export const MAX_AMOUNT_EUR=100000;
+const KEY=/^[a-z0-9][a-z0-9_-]{0,39}$/;
+const SURCHARGE_STAGES=['mittel','stark'];
+const isObject=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
+const label=(value,name)=>need(typeof value==='string'&&value.trim().length>0&&value.length<=120,name+': Bezeichnung fehlt.');
+const flag=(value,name)=>need(typeof value==='boolean',name+': nur ja oder nein.');
+function onlyKeys(object,keys,name){for(const key of Object.keys(object))need(keys.includes(key),name+': unbekanntes Feld „'+key+'“.');}
+function references(list,known,name){
+  need(Array.isArray(list)&&list.length>0,name+': Liste fehlt.');
+  for(const key of list)need(known.includes(key),name+': unbekannter Verweis „'+key+'“.');
+  need(new Set(list).size===list.length,name+': doppelter Verweis.');
+}
+
+/**
+ * Prüft ein Preismodell (z. B. aus dem Datenkern) vollständig und gibt es unverändert zurück.
+ * Lehnt unbekannte Felder, Stufen, Regelarten und Verweise ab, damit ein Tippfehler nie still wirkt.
+ */
 export function validatePriceModel(model){
-  need(model&&typeof model==='object','Preismodell fehlt.');
-  for(const [key,pkg] of Object.entries(model.packages||{}))wholeEuro(pkg.basePriceEur,'Grundpreis '+key);
-  need(Object.keys(model.packages||{}).length>0,'Preismodell ohne Pakete.');
-  for(const area of ['innen','aussen','lack'])for(const stage of ['mittel','stark'])wholeEuro(model.surcharges?.[area]?.[stage],'Aufschlag '+area+' '+stage);
-  for(const [key,vehicle] of Object.entries(model.vehicleClasses||{})){
+  need(isObject(model),'Preismodell fehlt.');
+  onlyKeys(model,['version','packages','surcharges','vehicleClasses','extras','noPriceRules','maxAmountGroups'],'Preismodell');
+  label(model.version,'Preismodell-Version');
+  need(isObject(model.packages)&&Object.keys(model.packages).length>0,'Preismodell ohne Pakete.');
+  for(const [key,pkg] of Object.entries(model.packages)){
+    const name='Paket '+key;
+    need(KEY.test(key)&&isObject(pkg),name+': Kennung oder Angaben ungültig.');
+    onlyKeys(pkg,['label','basePriceEur','lackSurcharge','listedAsFrom','durations'],name);
+    label(pkg.label,name);wholeEuro(pkg.basePriceEur,'Grundpreis '+key);flag(pkg.lackSurcharge,'Lackaufschlag '+key);flag(pkg.listedAsFrom,'Ab-Preis '+key);
+    need(pkg.durations===null||isObject(pkg.durations),'Dauer '+key+': fehlt oder ungültig.');
+    for(const [stage,value] of Object.entries(pkg.durations||{})){need(STAGES.includes(stage),'Dauer '+key+': unbekannte Stufe „'+stage+'“.');label(value,'Dauer '+key+' '+stage);}
+  }
+  const packageKeys=Object.keys(model.packages);
+  need(isObject(model.surcharges),'Aufschläge fehlen.');
+  onlyKeys(model.surcharges,['innen','aussen','lack'],'Aufschläge');
+  for(const area of ['innen','aussen','lack']){
+    need(isObject(model.surcharges[area]),'Aufschlag '+area+' fehlt.');
+    onlyKeys(model.surcharges[area],SURCHARGE_STAGES,'Aufschlag '+area);
+    for(const stage of SURCHARGE_STAGES)wholeEuro(model.surcharges[area][stage],'Aufschlag '+area+' '+stage);
+  }
+  need(isObject(model.vehicleClasses)&&Object.keys(model.vehicleClasses).length>0,'Preismodell ohne Fahrzeugklassen.');
+  const [minFactor,maxFactor]=FACTOR_PERCENT_RANGE;
+  for(const [key,vehicle] of Object.entries(model.vehicleClasses)){
+    need(KEY.test(key)&&isObject(vehicle),'Fahrzeugklasse '+key+': Kennung oder Angaben ungültig.');
+    onlyKeys(vehicle,['label','factorPercent','priceMode'],'Fahrzeugklasse '+key);
+    label(vehicle.label,'Fahrzeugklasse '+key);
     need(['price','inspection'].includes(vehicle.priceMode),'Preismodus '+key+' ist unbekannt.');
-    if(vehicle.priceMode==='price')need(Number.isInteger(vehicle.factorPercent)&&vehicle.factorPercent>0,'Faktor '+key+' muss eine ganze Prozentzahl sein.');
+    if(vehicle.priceMode==='price')need(Number.isInteger(vehicle.factorPercent)&&vehicle.factorPercent>=minFactor&&vehicle.factorPercent<=maxFactor,'Faktor '+key+' muss eine ganze Prozentzahl von '+minFactor+' bis '+maxFactor+' sein.');
+    else need(vehicle.factorPercent===null,'Fahrzeugklasse '+key+': Bei „nach Prüfung“ gibt es keinen Faktor.');
   }
-  for(const [key,extra] of Object.entries(model.extras||{})){
-    if(extra.stages)for(const [stage,value] of Object.entries(extra.stages))wholeEuro(value,'Extra '+key+' '+stage);
-    else wholeEuro(extra.priceEur,'Extra '+key);
+  need(isObject(model.extras),'Extras fehlen.');
+  for(const [key,extra] of Object.entries(model.extras)){
+    const name='Extra '+key;
+    need(KEY.test(key)&&isObject(extra),name+': Kennung oder Angaben ungültig.');
+    onlyKeys(extra,['label','stages','guideStages','fromStages','priceEur','from','onlyFor','includedIn','kind'],name);
+    label(extra.label,name);
+    need(extra.kind===undefined||extra.kind==='extra'||extra.kind==='schutzwechsel',name+': unbekannte Regelart „'+extra.kind+'“.');
+    if(extra.stages!==undefined){
+      need(isObject(extra.stages)&&Object.keys(extra.stages).length>0,name+': Stufen fehlen.');
+      need(extra.priceEur===undefined&&extra.from===undefined,name+': Stufen und Einzelpreis zugleich.');
+      for(const [stage,value] of Object.entries(extra.stages)){need(KEY.test(stage),name+': Stufe „'+stage+'“ ungültig.');wholeEuro(value,name+' '+stage);}
+      for(const field of ['guideStages','fromStages'])if(extra[field]!==undefined)references(extra[field],Object.keys(extra.stages),name+' '+field);
+    }else{
+      wholeEuro(extra.priceEur,name);
+      need(extra.guideStages===undefined&&extra.fromStages===undefined,name+': Richtwert- und Ab-Stufen nur bei Stufen.');
+      if(extra.from!==undefined)flag(extra.from,name+' Ab-Preis');
+    }
+    if(extra.onlyFor!==undefined)references(extra.onlyFor,packageKeys,name+' nur für');
+    if(extra.includedIn!==undefined)references(extra.includedIn,packageKeys,name+' enthalten in');
   }
+  need(Array.isArray(model.noPriceRules),'Kein-Preis-Regeln fehlen.');
+  for(const rule of model.noPriceRules){
+    need(isObject(rule),'Kein-Preis-Regel ungültig.');
+    onlyKeys(rule,['vehicleClass','package','conditionStage'],'Kein-Preis-Regel');
+    need(Object.hasOwn(model.vehicleClasses,rule.vehicleClass),'Kein-Preis-Regel: unbekannte Fahrzeugklasse „'+rule.vehicleClass+'“.');
+    need(Object.hasOwn(model.packages,rule.package),'Kein-Preis-Regel: unbekanntes Paket „'+rule.package+'“.');
+    need(SURCHARGE_STAGES.includes(rule.conditionStage),'Kein-Preis-Regel: unbekannte Stufe „'+rule.conditionStage+'“.');
+  }
+  need(Array.isArray(model.maxAmountGroups),'Höchstbetrag-Gruppen fehlen.');
+  for(const group of model.maxAmountGroups){references(group,Object.keys(model.extras),'Höchstbetrag-Gruppe');need(group.length>=2,'Höchstbetrag-Gruppe braucht mindestens zwei Extras.');}
   return model;
 }
 
@@ -145,7 +212,8 @@ export function quoteV10(input,model=PRICE_MODEL_V10){
   let flat=0;
   if(aussen!=='leicht'){const value=model.surcharges.aussen[aussen];flat+=value;lines.push({key:'aussen',label:'Außen '+aussen,amountCents:value*100,withFactor:false});}
   if(lack!=='leicht'){const value=model.surcharges.lack[lack];flat+=value;lines.push({key:'lack',label:'Lack '+lack,amountCents:value*100,withFactor:false});}
-  let fromPrice=false;
+  // Paket als „ab“-Preis gelistet (Leasing, F7): Der Kundenpreis bleibt ein Ab-Preis.
+  let fromPrice=pkg.listedAsFrom===true;
   for(const {key,extra,stage} of selected){
     const included=(extra.includedIn||[]).includes(input.package);
     const value=included?0:(stage?extra.stages[stage]:extra.priceEur);

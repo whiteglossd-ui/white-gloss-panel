@@ -1,86 +1,66 @@
-// Datenkern „Panel als Zentrale“, Etappe 1: Pakete, Preisregeln, Fahrzeugklassen, Orte,
-// Papierkorb und Änderungsprotokoll. Rein additiv (Präfix dk_). Noch NICHT in src/schema.mjs
-// eingebunden: Die Live-Datenbank bleibt unverändert, bis Etappe 2 einen Bildschirm dafür hat.
-// Regeln: nie endgültig löschen (nur Papierkorb), jede Änderung landet automatisch im Protokoll,
-// Änderungen nur mit passender Version (kein stilles Überschreiben).
-import {PRICE_MODEL_V10,validatePriceModel} from './price-engine-v10.mjs';
+// Datenkern „Panel als Zentrale“ (Etappe 2A): Arbeitsstand (Entwurf) und unveränderliche Freigaben.
+// Zwei Schichten: Alle Änderungen landen nur im Arbeitsstand. Live wirkt ausschließlich eine Freigabe
+// (dk_releases), die nur der Betreiber anlegt – und auch die erst, wenn das V10-Gate offen ist (F1 A).
+// Regeln: nie löschen (Papierkorb), jede Änderung im Protokoll (Trigger mit Wächter), Version Pflicht,
+// Probe-Laden vor jedem Schreiben, KI und Mitarbeiter nur Entwürfe.
+// Noch NICHT in src/schema.mjs eingebunden (Build-Falle, siehe src/datenkern-schema.mjs).
+import {PRICE_MODEL_V10,MAX_AMOUNT_EUR,validatePriceModel} from './price-engine-v10.mjs';
+import {ACTOR_KINDS,DATENKERN_SCHEMA,DATENKERN_TABLES,ENTRY_STATUSES,ID_PATTERN,ISO_TIME} from './datenkern-schema.mjs';
+export {DATENKERN_SCHEMA,DATENKERN_TABLES} from './datenkern-schema.mjs';
 
-const ACTOR_KINDS=['betreiber','mitarbeiter','ki','system'];
-const COMMON=`sort_order INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'entwurf' CHECK(status IN ('entwurf','aktiv','inaktiv')),deleted_at TEXT,deleted_by TEXT,version INTEGER NOT NULL DEFAULT 1 CHECK(version>0),updated_at TEXT NOT NULL,updated_by TEXT NOT NULL,updated_by_kind TEXT NOT NULL CHECK(updated_by_kind IN ('betreiber','mitarbeiter','ki','system'))`;
-const COMMON_COLUMNS=['sort_order','status','deleted_at','deleted_by','version'];
+/** V10-Gate: Solange geschlossen, liefert loadLiveRelease nichts, auch nach einer Freigabe. Öffnen nur Lars per eigenem PR. */
+export const V10_LIVE_GATE=Object.freeze({open:false,reason:'V10 geht nur als Ganzes live (F1 A). Bis dahin gelten live Classic 149 € und Signature 349 €.'});
 
-/** Tabellen mit ihren fachlichen Spalten. Nur diese Spalten dürfen über updateEntry geändert werden. */
-export const DATENKERN_TABLES=Object.freeze({
-  dk_packages:{label:'label',columns:['label','base_price_eur','lack_surcharge','listed_as_from','durations'],
-    sql:`id TEXT PRIMARY KEY,label TEXT NOT NULL,base_price_eur INTEGER NOT NULL CHECK(base_price_eur>=0),lack_surcharge INTEGER NOT NULL CHECK(lack_surcharge IN (0,1)),listed_as_from INTEGER NOT NULL DEFAULT 0 CHECK(listed_as_from IN (0,1)),durations TEXT CHECK(durations IS NULL OR json_valid(durations))`},
-  dk_vehicle_classes:{label:'label',columns:['label','factor_percent','price_mode'],
-    sql:`id TEXT PRIMARY KEY,label TEXT NOT NULL,factor_percent INTEGER CHECK(factor_percent IS NULL OR factor_percent>0),price_mode TEXT NOT NULL CHECK(price_mode IN ('price','inspection'))`,
-    constraints:`CHECK((price_mode='price' AND factor_percent IS NOT NULL) OR (price_mode='inspection' AND factor_percent IS NULL))`},
-  dk_price_rules:{label:'label',columns:['label','amount_eur','before_factor','from_price','guide_value','only_for','included_in','rule_kind'],
-    sql:`id TEXT PRIMARY KEY,kind TEXT NOT NULL CHECK(kind IN ('aufschlag','extra')),rule_key TEXT NOT NULL,stage TEXT NOT NULL DEFAULT '',label TEXT NOT NULL,amount_eur INTEGER NOT NULL CHECK(amount_eur>=0),before_factor INTEGER NOT NULL DEFAULT 0 CHECK(before_factor IN (0,1)),from_price INTEGER NOT NULL DEFAULT 0 CHECK(from_price IN (0,1)),guide_value INTEGER NOT NULL DEFAULT 0 CHECK(guide_value IN (0,1)),only_for TEXT CHECK(only_for IS NULL OR json_valid(only_for)),included_in TEXT CHECK(included_in IS NULL OR json_valid(included_in)),rule_kind TEXT NOT NULL DEFAULT 'extra' CHECK(rule_kind IN ('aufschlag','extra','schutzwechsel'))`},
-  dk_no_price_rules:{label:'id',columns:['vehicle_class_id','package_id','condition_stage','note'],
-    sql:`id TEXT PRIMARY KEY,vehicle_class_id TEXT NOT NULL,package_id TEXT NOT NULL,condition_stage TEXT NOT NULL CHECK(condition_stage IN ('mittel','stark')),note TEXT`},
-  dk_places:{label:'name',columns:['name','pickup_mode','note'],
-    sql:`id TEXT PRIMARY KEY,name TEXT NOT NULL,pickup_mode TEXT NOT NULL CHECK(pickup_mode IN ('kostenlos','nach_pruefung')),note TEXT`},
-  dk_settings:{label:'label',columns:['label','value'],
-    sql:`id TEXT PRIMARY KEY,label TEXT NOT NULL,value TEXT NOT NULL CHECK(json_valid(value))`}
+/**
+ * Orte mit kostenlosem Hol- und Bringservice (Faktenblatt 3).
+ * PLZ: öffentliche PLZ-Verzeichnisse, geprüft 21.12.2026. aliases: Schreibweisen und Teilorte, die die Webseite
+ * für den Ort ausdrücklich nennt (site.ts, city-area-pages.ts). unconfirmedAliases: amtliche Teilorte laut
+ * Gemeinde (horb.de/Stadtteile, Hauptsatzung Loßburg § 6), für die die Webseite nichts zusagt: nach Prüfung (O9).
+ */
+export const PICKUP_PLACES=Object.freeze([
+  {id:'horb-am-neckar',name:'Horb am Neckar',postalCodes:['72160'],aliases:['Horb'],
+    unconfirmedAliases:['Ahldorf','Altheim','Betra','Bildechingen','Bittelbronn','Dettensee','Dettingen','Dettlingen','Dießen','Grünmettstetten','Ihlingen','Isenburg','Mühlen','Mühringen','Nordstetten','Rexingen','Talheim']},
+  {id:'voehringen',name:'Vöhringen',postalCodes:['72189'],aliases:['Vöhringen (Württemberg)','Vöhringen Württ','Wittershausen'],unconfirmedAliases:[]},
+  {id:'sulz-am-neckar',name:'Sulz am Neckar',postalCodes:['72172'],aliases:['Sulz','Fischingen','Glatt','Holzhausen'],unconfirmedAliases:[]},
+  {id:'schopfloch',name:'Schopfloch',postalCodes:['72296'],aliases:['Schopfloch (Schwarzwald)','Schopfloch Kr Freudenstadt','Oberiflingen','Unteriflingen'],unconfirmedAliases:[]},
+  {id:'dornstetten',name:'Dornstetten',postalCodes:['72280'],aliases:['Aach','Hallwangen'],unconfirmedAliases:[]},
+  {id:'empfingen',name:'Empfingen',postalCodes:['72186'],aliases:['Wiesenstetten','Dommelsberg'],unconfirmedAliases:[]},
+  {id:'freudenstadt',name:'Freudenstadt',postalCodes:['72250'],aliases:['Wittlensweiler','Musbach','Grüntal','Kniebis'],unconfirmedAliases:[]},
+  {id:'lossburg',name:'Loßburg',postalCodes:['72290'],aliases:[],
+    unconfirmedAliases:['Betzweiler','Wälde','Betzweiler-Wälde','Lombach','Schömberg','Sterneck','24-Höfe','Vierundzwanzig Höfe','Wittendorf']},
+  {id:'alpirsbach',name:'Alpirsbach',postalCodes:['72275'],aliases:['Peterzell','Reinerzau','Römlinsdorf'],unconfirmedAliases:[]}
+].map(place=>Object.freeze(place)));
+export const FREE_PICKUP_PLACES=Object.freeze(PICKUP_PLACES.map(place=>[place.id,place.name]));
+
+/** Einstellungen, die der Datenkern kennt. Andere Kennungen werden abgelehnt. */
+const SETTINGS=Object.freeze({
+  preismodell_version:value=>typeof value==='string'&&value.trim().length>0,
+  hoechstbetrag_gruppen:value=>Array.isArray(value),
+  abholung_mindestwert_innen_eur:value=>Number.isInteger(value)&&value>=0&&value<=MAX_AMOUNT_EUR,
+  abholung_sonst:value=>value==='nach_pruefung'
 });
-
-const fixedColumns=table=>['id',...(table==='dk_price_rules'?['kind','rule_key','stage']:[])];
-const rowJson=(alias,table)=>`json_object(${[...fixedColumns(table),...DATENKERN_TABLES[table].columns,...COMMON_COLUMNS].map(column=>`'${column}',${alias}.${column}`).join(',')})`;
-
-function tableStatements(table){
-  const {sql,constraints}=DATENKERN_TABLES[table];
-  const action=`CASE WHEN OLD.deleted_at IS NULL AND NEW.deleted_at IS NOT NULL THEN 'papierkorb' WHEN OLD.deleted_at IS NOT NULL AND NEW.deleted_at IS NULL THEN 'wiederherstellen' ELSE 'aendern' END`;
-  return [
-    `CREATE TABLE IF NOT EXISTS ${table}(${sql},${COMMON}${constraints?','+constraints:''})`,
-    `CREATE TRIGGER IF NOT EXISTS ${table}_no_delete BEFORE DELETE ON ${table} BEGIN SELECT RAISE(ABORT,'Datenkern-Einträge werden nicht gelöscht. Bitte in den Papierkorb legen.'); END`,
-    `CREATE TRIGGER IF NOT EXISTS ${table}_version BEFORE UPDATE ON ${table} WHEN NEW.version IS NOT OLD.version+1 BEGIN SELECT RAISE(ABORT,'Version veraltet. Bitte neu laden.'); END`,
-    `CREATE TRIGGER IF NOT EXISTS ${table}_id_fixed BEFORE UPDATE OF id ON ${table} WHEN NEW.id IS NOT OLD.id BEGIN SELECT RAISE(ABORT,'Die Kennung eines Eintrags ist unveränderlich.'); END`,
-    `CREATE TRIGGER IF NOT EXISTS ${table}_log_insert AFTER INSERT ON ${table} BEGIN INSERT INTO dk_change_log(at,actor,actor_kind,entity,entity_id,action,before_json,after_json) VALUES(NEW.updated_at,NEW.updated_by,NEW.updated_by_kind,'${table}',NEW.id,'anlegen',NULL,${rowJson('NEW',table)}); END`,
-    `CREATE TRIGGER IF NOT EXISTS ${table}_log_update AFTER UPDATE ON ${table} BEGIN INSERT INTO dk_change_log(at,actor,actor_kind,entity,entity_id,action,before_json,after_json) VALUES(NEW.updated_at,NEW.updated_by,NEW.updated_by_kind,'${table}',NEW.id,${action},${rowJson('OLD',table)},${rowJson('NEW',table)}); END`
-  ];
-}
-
-/** SQL des Datenkerns. Idempotent (IF NOT EXISTS), rein additiv. */
-export const DATENKERN_SCHEMA=Object.freeze([
-  `CREATE TABLE IF NOT EXISTS dk_change_log(id INTEGER PRIMARY KEY AUTOINCREMENT,at TEXT NOT NULL,actor TEXT NOT NULL,actor_kind TEXT NOT NULL CHECK(actor_kind IN ('betreiber','mitarbeiter','ki','system')),entity TEXT NOT NULL,entity_id TEXT NOT NULL,action TEXT NOT NULL CHECK(action IN ('anlegen','aendern','papierkorb','wiederherstellen')),before_json TEXT,after_json TEXT)`,
-  `CREATE INDEX IF NOT EXISTS dk_change_log_entity ON dk_change_log(entity,entity_id,id)`,
-  `CREATE TRIGGER IF NOT EXISTS dk_change_log_no_update BEFORE UPDATE ON dk_change_log BEGIN SELECT RAISE(ABORT,'Das Änderungsprotokoll ist unveränderlich.'); END`,
-  `CREATE TRIGGER IF NOT EXISTS dk_change_log_no_delete BEFORE DELETE ON dk_change_log BEGIN SELECT RAISE(ABORT,'Das Änderungsprotokoll ist unveränderlich.'); END`,
-  ...Object.keys(DATENKERN_TABLES).flatMap(tableStatements),
-  `CREATE UNIQUE INDEX IF NOT EXISTS dk_price_rules_active ON dk_price_rules(kind,rule_key,stage) WHERE deleted_at IS NULL`,
-  `CREATE VIEW IF NOT EXISTS dk_trash AS ${Object.entries(DATENKERN_TABLES).map(([table,{label}])=>`SELECT '${table}' AS entity,id,${label} AS label,deleted_at,deleted_by,version FROM ${table} WHERE deleted_at IS NOT NULL`).join(' UNION ALL ')}`
-]);
-
-/** Orte mit kostenlosem Hol- und Bringservice (Faktenblatt 3). */
-export const FREE_PICKUP_PLACES=Object.freeze([
-  ['horb-am-neckar','Horb am Neckar'],['voehringen','Vöhringen'],['sulz-am-neckar','Sulz am Neckar'],
-  ['schopfloch','Schopfloch'],['dornstetten','Dornstetten'],['empfingen','Empfingen'],
-  ['freudenstadt','Freudenstadt'],['lossburg','Loßburg'],['alpirsbach','Alpirsbach']
-]);
 
 const SEED_ACTOR='system:faktenblatt-v10';
 const bit=value=>value?1:0;
 const json=value=>value===undefined||value===null?null:JSON.stringify(value);
 
-/** Startwerte aus dem Faktenblatt V10 als Entwurf. Vorhandene Kennungen bleiben unberührt (ON CONFLICT DO NOTHING). */
+/** Startwerte aus dem Faktenblatt V10 für den Arbeitsstand. Live wirkt davon nichts ohne Freigabe. */
 export function datenkernSeedRows(model=PRICE_MODEL_V10){
   const rows=[];
   const push=(table,values)=>rows.push({table,values});
-  Object.entries(model.packages).forEach(([id,pkg],index)=>push('dk_packages',{id,label:pkg.label,base_price_eur:pkg.basePriceEur,lack_surcharge:bit(pkg.lackSurcharge),listed_as_from:bit(pkg.listedAsFrom),durations:json(pkg.durations),sort_order:index}));
-  Object.entries(model.vehicleClasses).forEach(([id,vehicle],index)=>push('dk_vehicle_classes',{id,label:vehicle.label,factor_percent:vehicle.factorPercent,price_mode:vehicle.priceMode,sort_order:index}));
+  Object.entries(model.packages).forEach(([id,pkg],index)=>push('dk_packages',{id,label:pkg.label,base_price_eur:pkg.basePriceEur,lack_surcharge:bit(pkg.lackSurcharge),listed_as_from:bit(pkg.listedAsFrom),durations:json(pkg.durations),sort_order:index*10}));
+  Object.entries(model.vehicleClasses).forEach(([id,vehicle],index)=>push('dk_vehicle_classes',{id,label:vehicle.label,factor_percent:vehicle.factorPercent,price_mode:vehicle.priceMode,sort_order:index*10}));
   let order=0;
   for(const [area,stages] of Object.entries(model.surcharges))for(const [stage,amount] of Object.entries(stages))
-    push('dk_price_rules',{id:`aufschlag:${area}:${stage}`,kind:'aufschlag',rule_key:area,stage,label:`Aufschlag ${area} ${stage}`,amount_eur:amount,before_factor:bit(area==='innen'),only_for:area==='lack'?json(Object.keys(model.packages).filter(key=>model.packages[key].lackSurcharge)):null,rule_kind:'aufschlag',sort_order:order++});
+    push('dk_price_rules',{id:`aufschlag:${area}:${stage}`,kind:'aufschlag',rule_key:area,stage,label:`Aufschlag ${area} ${stage}`,amount_eur:amount,before_factor:bit(area==='innen'),rule_kind:'aufschlag',sort_order:(order++)*10});
   for(const [key,extra] of Object.entries(model.extras)){
     const base={kind:'extra',rule_key:key,only_for:json(extra.onlyFor),included_in:json(extra.includedIn),rule_kind:extra.kind||'extra'};
     if(extra.stages)for(const [stage,amount] of Object.entries(extra.stages))
-      push('dk_price_rules',{...base,id:`extra:${key}:${stage}`,stage,label:extra.label,amount_eur:amount,from_price:bit((extra.fromStages||[]).includes(stage)),guide_value:bit((extra.guideStages||[]).includes(stage)),sort_order:order++});
-    else push('dk_price_rules',{...base,id:`extra:${key}`,stage:'',label:extra.label,amount_eur:extra.priceEur,from_price:bit(extra.from),sort_order:order++});
+      push('dk_price_rules',{...base,id:`extra:${key}:${stage}`,stage,label:extra.label,amount_eur:amount,from_price:bit((extra.fromStages||[]).includes(stage)),guide_value:bit((extra.guideStages||[]).includes(stage)),sort_order:(order++)*10});
+    else push('dk_price_rules',{...base,id:`extra:${key}`,stage:'',label:extra.label,amount_eur:extra.priceEur,from_price:bit(extra.from),sort_order:(order++)*10});
   }
-  for(const rule of model.noPriceRules)push('dk_no_price_rules',{id:`${rule.vehicleClass}:${rule.package}:${rule.conditionStage}`,vehicle_class_id:rule.vehicleClass,package_id:rule.package,condition_stage:rule.conditionStage,note:'Kein Online-Preis (Faktenblatt 2.7)'});
-  FREE_PICKUP_PLACES.forEach(([id,name],index)=>push('dk_places',{id,name,pickup_mode:'kostenlos',note:null,sort_order:index}));
+  for(const rule of model.noPriceRules)push('dk_no_price_rules',{id:`${rule.vehicleClass}:${rule.package}:${rule.conditionStage}`,vehicle_class_id:rule.vehicleClass,package_id:rule.package,condition_stage:rule.conditionStage,protected:1,note:'Kein Online-Preis (Faktenblatt 2.7)'});
+  PICKUP_PLACES.forEach((place,index)=>push('dk_places',{id:place.id,name:place.name,pickup_mode:'kostenlos',postal_codes:json(place.postalCodes),aliases:json(place.aliases),unconfirmed_aliases:json(place.unconfirmedAliases),note:null,sort_order:index*10}));
   push('dk_settings',{id:'preismodell_version',label:'Preismodell',value:json(model.version)});
   push('dk_settings',{id:'hoechstbetrag_gruppen',label:'Extras mit Höchstbetrag bei gemeinsamer Wahl',value:json(model.maxAmountGroups)});
   push('dk_settings',{id:'abholung_mindestwert_innen_eur',label:'Mindestauftragswert für kostenlose Abholung bei reinen Innenarbeiten',value:json(200)});
@@ -88,89 +68,419 @@ export function datenkernSeedRows(model=PRICE_MODEL_V10){
   return rows;
 }
 
-function need(ok,message,status=400){if(!ok)throw Object.assign(new Error(message),{status});}
+function fail(message,status){throw Object.assign(new Error(message),{status});}
+function need(ok,message,status=400){if(!ok)fail(message,status);}
 const nowIso=()=>new Date().toISOString();
+/** Zeit für die nächste Änderung: nie gleich oder älter als die letzte (der Trigger verlangt eine neue Zeit). */
+const nextTime=(now,previous)=>!previous||now>previous?now:new Date(Date.parse(previous)+1).toISOString();
+
+/** Übersetzt Datenbank-Sperren in klare Meldungen mit HTTP-Status. */
+function mapDbError(error){
+  const message=String(error?.message||error);
+  /** @type {[RegExp,number,string?][]} */
+  const rules=[[/Version veraltet/,409],[/UNIQUE constraint failed/,409,'Kennung oder Regel existiert schon (auch im Papierkorb).'],[/Nur der Betreiber|nur Entwürfe|nur der Betreiber/,403],
+    [/Geschützte|unveränderlich|neue Zeit|lückenlos|neuer sein/,409],[/CHECK constraint failed/,422,'Ungültiger Wert: Die Datenbank hat ihn abgelehnt.']];
+  for(const [pattern,status,text] of rules)if(pattern.test(message))return Object.assign(new Error(text||message),{status,cause:error});
+  return error;
+}
+async function write(promise){try{return await promise;}catch(error){throw mapDbError(error);}}
+
+function tableSpec(table){need(Object.hasOwn(DATENKERN_TABLES,table),'Unbekannte Datenkern-Tabelle.');return DATENKERN_TABLES[table];}
+function checkActor(actor,actorKind,now){
+  need(typeof actor==='string'&&actor.trim().length>0&&actor.length<=120,'Wer ändert, muss angegeben sein.');
+  need(ACTOR_KINDS.includes(actorKind),'Unbekannte Rolle.');
+  need(typeof now==='string'&&ISO_TIME.test(now),'Zeit bitte als ISO-Zeit mit Millisekunden (…T…Z).');
+}
+const ownerOnly=(actorKind,what)=>need(actorKind==='betreiber',what+' darf nur der Betreiber.',403);
+const checkNote=note=>need(note===null||(typeof note==='string'&&note.length<=500),'Notiz: höchstens 500 Zeichen.');
+
+/** Wandelt einen Eingabewert in den gespeicherten Wert um. Ungültiges wird abgelehnt, bevor es die Datenbank erreicht. */
+function toDb(type,value,column){
+  const bad=hint=>fail('Feld „'+column+'“: '+hint,422);
+  const optional=type.endsWith('?');
+  if(optional&&value===null)return null;
+  switch(type.replace('?','')){
+    case 'text':if(typeof value!=='string')bad('Text erwartet.');return value;
+    case 'int':if(!Number.isInteger(value))bad('nur ganze Zahl.');return value;
+    case 'bool':if(value===true||value===1)return 1;if(value===false||value===0)return 0;return bad('nur ja oder nein.');
+    case 'json':if(!value||typeof value!=='object')bad('Liste oder Objekt erwartet.');return JSON.stringify(value);
+    case 'value':if(value===undefined)bad('Wert fehlt.');return JSON.stringify(value);
+    default:return bad('unbekannte Feldart.');
+  }
+}
 
 /** Legt die Datenkern-Tabellen an (idempotent). */
 export async function applyDatenkernSchema(db){
   await db.batch(DATENKERN_SCHEMA.map(sql=>db.prepare(sql)));
 }
 
-/** Schreibt die Startwerte als Entwurf. Vorhandene Einträge bleiben unverändert. */
+/** Schreibt die Startwerte in den Arbeitsstand. Vorhandene Einträge bleiben unverändert. Live wirkt nichts. */
 export async function seedDatenkern(db,{now=nowIso()}={}){
   const statements=datenkernSeedRows().map(({table,values})=>{
-    const row={...values,updated_at:now,updated_by:SEED_ACTOR,updated_by_kind:'system'};
+    const row={...values,status:'aktiv',updated_at:now,updated_by:SEED_ACTOR,updated_by_kind:'system'};
     const columns=Object.keys(row);
     return db.prepare(`INSERT INTO ${table}(${columns.join(',')}) VALUES(${columns.map(()=>'?').join(',')}) ON CONFLICT(id) DO NOTHING`).bind(...columns.map(column=>row[column]));
   });
   await db.batch(statements);
 }
 
-function checkTable(table){need(Object.hasOwn(DATENKERN_TABLES,table),'Unbekannte Datenkern-Tabelle.');return table;}
-function checkActor({actor,actorKind}){
-  need(typeof actor==='string'&&actor.trim().length>0,'Wer ändert, muss angegeben sein.');
-  need(ACTOR_KINDS.includes(actorKind),'Unbekannte Rolle.');
+async function loadRows(db){
+  /** @type {Record<string,any[]>} */
+  const rows={};
+  for(const table of Object.keys(DATENKERN_TABLES))rows[table]=(await db.prepare(`SELECT * FROM ${table} ORDER BY sort_order,id`).all()).results;
+  return rows;
+}
+const parseJson=value=>value===null||value===undefined?null:JSON.parse(value);
+
+/** Normalisiert Ortsnamen: Groß/klein, ß, Umlaute (ä und ae gleich), „a. N.“, Satzzeichen. */
+export function normalizePlaceName(value){
+  return String(value??'').toLowerCase().replace(/ß/g,'ss').normalize('NFKD').replace(/[\u0300-\u036f]/g,'')
+    .replace(/ae/g,'a').replace(/oe/g,'o').replace(/ue/g,'u')
+    .replace(/\ba\.\s*n\b\.?/g,'am neckar').replace(/[^a-z0-9]+/g,' ').trim();
 }
 
-/** Ändert fachliche Felder eines Eintrags. Nur mit aktueller Version; Protokoll schreibt der Trigger. */
+/** Prüft die Abhol-Daten einer Freigabe (Orte, PLZ, Schreibweisen ohne Doppelungen). */
+export function validatePickup(pickup){
+  need(pickup&&Array.isArray(pickup.places),'Abholorte fehlen.');
+  const owners=new Map();
+  for(const place of pickup.places){
+    need(typeof place.name==='string'&&place.name.trim().length>0,'Abholort ohne Namen.');
+    need(['kostenlos','nach_pruefung'].includes(place.pickupMode),'Ort '+place.name+': unbekannte Abholregel.');
+    need(Array.isArray(place.postalCodes)&&place.postalCodes.every(code=>typeof code==='string'&&/^\d{5}$/.test(code)),'Ort '+place.name+': PLZ nur fünfstellig.');
+    for(const names of [place.aliases,place.unconfirmedAliases])need(Array.isArray(names)&&names.every(name=>typeof name==='string'&&normalizePlaceName(name).length>0),'Ort '+place.name+': Schreibweisen ungültig.');
+    for(const name of [place.name,...place.aliases,...place.unconfirmedAliases]){
+      const key=normalizePlaceName(name);
+      need(!owners.has(key)||owners.get(key)===place.id,'Schreibweise „'+name+'“ gehört schon zu '+owners.get(key)+'.');
+      owners.set(key,place.id);
+    }
+  }
+  need(Number.isInteger(pickup.minInteriorOrderEur)&&pickup.minInteriorOrderEur>=0,'Mindestwert für kostenlose Abholung fehlt.');
+  need(pickup.otherwise==='nach_pruefung','Abholung außerhalb: nur „nach Prüfung“.');
+  return pickup;
+}
+
+/**
+ * Erkennt einen Abholort aus Ort und PLZ. Im Zweifel immer „nach_pruefung“, nie still kostenlos:
+ * PLZ allein reicht nicht (72250 und 72160 teilen sich Orte außerhalb), PLZ muss zum Ort passen,
+ * Teilorte ohne Zusage der Webseite gehen in die Prüfung (O9). Der Mindestwert prüft die Buchung.
+ * @param {{places:any[],otherwise:string}} pickup @param {{ort?:string,plz?:string}} [address]
+ */
+export function matchPickupPlace(pickup,{ort,plz}={}){
+  const code=String(plz??'').trim();
+  need(code===''||/^\d{5}$/.test(code),'PLZ muss fünfstellig sein.');
+  const result=(mode,reason,place=null)=>({mode,reason,placeId:place?place.id:null});
+  const name=normalizePlaceName(ort);
+  if(!name)return result(pickup.otherwise,code?'nur_plz':'ohne_ort');
+  const rank={bestaetigt:3,teilort_offen:2,teilort_unbekannt:1};
+  for(const place of pickup.places){
+    const confirmed=[place.name,...place.aliases].map(normalizePlaceName);
+    const open=place.unconfirmedAliases.map(normalizePlaceName);
+    const classify=value=>confirmed.includes(value)?'bestaetigt':open.includes(value)?'teilort_offen':null;
+    let hit=classify(name);
+    for(const prefix of confirmed)if(name.startsWith(prefix+' ')){
+      const found=classify(name.slice(prefix.length+1))||'teilort_unbekannt';
+      if(!hit||rank[found]>rank[hit])hit=found;
+    }
+    if(!hit)continue;
+    if(code&&place.postalCodes.length>0&&!place.postalCodes.includes(code))return result(pickup.otherwise,'plz_passt_nicht',place);
+    return hit==='bestaetigt'?result(place.pickupMode,'ort',place):result(pickup.otherwise,hit,place);
+  }
+  return result(pickup.otherwise,'unbekannt');
+}
+
+/**
+ * Baut aus dem Arbeitsstand eine Freigabe (Preismodell + Abholung) und prüft sie vollständig.
+ * scope „freigabe“: nur Status aktiv (das, was Veröffentlichen übernimmt). „vorschau“: aktiv und entwurf.
+ */
+function buildRelease(rows,scope){
+  need(scope==='freigabe'||scope==='vorschau','Unbekannter Stand.');
+  const take=table=>rows[table].filter(row=>row.deleted_at===null&&(row.status==='aktiv'||(scope==='vorschau'&&row.status==='entwurf')));
+  /** @type {Record<string,any>} */ const packages={};
+  /** @type {Record<string,any>} */ const vehicleClasses={};
+  /** @type {Record<string,any>} */ const extras={};
+  /** @type {Record<string,Record<string,number>>} */ const surcharges={innen:{},aussen:{},lack:{}};
+  /** @type {Record<string,string>} */ const shape={};
+  for(const row of take('dk_packages'))packages[row.id]={label:row.label,basePriceEur:row.base_price_eur,lackSurcharge:row.lack_surcharge===1,listedAsFrom:row.listed_as_from===1,durations:parseJson(row.durations)};
+  for(const row of take('dk_vehicle_classes'))vehicleClasses[row.id]={label:row.label,factorPercent:row.factor_percent,priceMode:row.price_mode};
+  for(const row of take('dk_price_rules')){
+    if(row.kind==='aufschlag'){
+      need(Object.hasOwn(surcharges,row.rule_key)&&['mittel','stark'].includes(row.stage)&&row.rule_kind==='aufschlag','Unbekannter Aufschlag „'+row.rule_key+' '+row.stage+'“.');
+      surcharges[row.rule_key][row.stage]=row.amount_eur;continue;
+    }
+    need(row.kind==='extra'&&['extra','schutzwechsel'].includes(row.rule_kind),'Unbekannte Regelart „'+row.kind+'/'+row.rule_kind+'“.');
+    const common=JSON.stringify([row.label,row.only_for,row.included_in,row.rule_kind]);
+    need(shape[row.rule_key]===undefined||shape[row.rule_key]===common,'Extra „'+row.rule_key+'“: Alle Stufen brauchen dieselbe Bezeichnung und dieselben Paket-Angaben.');
+    shape[row.rule_key]=common;
+    const extra=extras[row.rule_key]??={label:row.label};
+    const onlyFor=parseJson(row.only_for),includedIn=parseJson(row.included_in);
+    if(onlyFor)extra.onlyFor=onlyFor;
+    if(includedIn)extra.includedIn=includedIn;
+    if(row.rule_kind==='schutzwechsel')extra.kind='schutzwechsel';
+    if(row.stage===''){
+      need(row.guide_value===0,'Extra „'+row.rule_key+'“: Richtwert gibt es nur bei Stufen.');
+      extra.priceEur=row.amount_eur;if(row.from_price)extra.from=true;continue;
+    }
+    (extra.stages??={})[row.stage]=row.amount_eur;
+    if(row.guide_value)(extra.guideStages??=[]).push(row.stage);
+    if(row.from_price)(extra.fromStages??=[]).push(row.stage);
+  }
+  const noPriceRules=take('dk_no_price_rules').map(row=>({vehicleClass:row.vehicle_class_id,package:row.package_id,conditionStage:row.condition_stage}));
+  /** @type {Record<string,any>} */ const settings={};
+  for(const row of take('dk_settings')){
+    need(Object.hasOwn(SETTINGS,row.id),'Unbekannte Einstellung „'+row.id+'“.');
+    settings[row.id]=JSON.parse(row.value);
+  }
+  for(const [id,valid] of Object.entries(SETTINGS)){need(Object.hasOwn(settings,id),'Einstellung „'+id+'“ fehlt.');need(valid(settings[id]),'Einstellung „'+id+'“ ist ungültig.');}
+  const priceModel=validatePriceModel({version:settings.preismodell_version,packages,surcharges,vehicleClasses,extras,noPriceRules,maxAmountGroups:settings.hoechstbetrag_gruppen});
+  const places=take('dk_places').map(row=>({id:row.id,name:row.name,pickupMode:row.pickup_mode,postalCodes:parseJson(row.postal_codes),aliases:parseJson(row.aliases),unconfirmedAliases:parseJson(row.unconfirmed_aliases)}));
+  const pickup=validatePickup({places,minInteriorOrderEur:settings.abholung_mindestwert_innen_eur,otherwise:settings.abholung_sonst});
+  return {priceModel,pickup};
+}
+
+function validateRelease(payload){
+  need(payload&&typeof payload==='object'&&Object.keys(payload).sort().join()==='pickup,priceModel','Freigabe hat ein unbekanntes Format.');
+  validatePriceModel(payload.priceModel);validatePickup(payload.pickup);
+  return payload;
+}
+
+/** Probe-Laden: Änderung erst im Speicher anwenden und beide Stände prüfen. Ungültig = nichts wird geschrieben. */
+async function probe(db,mutate){
+  const rows=await loadRows(db);
+  mutate(rows);
+  for(const scope of ['freigabe','vorschau']){
+    try{buildRelease(rows,scope);}
+    catch(error){
+      if(error.status&&![400,422].includes(error.status))throw error;
+      fail('Abgelehnt, nichts gespeichert: '+(scope==='freigabe'?'Der freigabefähige Stand':'Die Vorschau')+' wäre ungültig. '+error.message,422);
+    }
+  }
+}
+
+/** Arbeitsstand als Preismodell + Abholung. Nur Vorschau im Panel, wirkt nie live. @param {any} db @param {{scope?:'vorschau'|'freigabe'}} [options] */
+export async function loadDraftRelease(db,{scope='vorschau'}={}){
+  return buildRelease(await loadRows(db),scope);
+}
+
+/**
+ * Legt einen neuen Eintrag an (Version 1, Protokoll „anlegen“). Standard-Status: entwurf.
+ * Nur der Betreiber darf direkt „aktiv“ oder „inaktiv“ anlegen.
+ * @param {any} db @param {{table:string,values:Record<string,any>,actor:string,actorKind:string,now?:string}} input
+ */
+export async function createEntry(db,{table,values,actor,actorKind,now=nowIso()}){
+  const spec=tableSpec(table);checkActor(actor,actorKind,now);
+  need(values&&typeof values==='object','Werte fehlen.');
+  const fixed=['id',...spec.fixed];
+  for(const key of Object.keys(values))need(fixed.includes(key)||Object.hasOwn(spec.columns,key)||key==='status'||key==='sort_order','Feld „'+key+'“ gibt es hier nicht.');
+  need(typeof values.id==='string'&&ID_PATTERN.test(values.id),'Kennung: nur a–z, 0–9, „:“, „_“, „-“, höchstens 80 Zeichen.');
+  const status=values.status??'entwurf';
+  need(ENTRY_STATUSES.includes(status),'Unbekannter Status.');
+  need(actorKind==='betreiber'||status==='entwurf','KI, Mitarbeiter und System legen nur Entwürfe an.',403);
+  if(table==='dk_settings')need(Object.hasOwn(SETTINGS,values.id),'Unbekannte Einstellung.');
+  /** @type {Record<string,any>} */
+  const row={...spec.defaults,id:values.id};
+  for(const column of spec.fixed)if(values[column]!==undefined)row[column]=toDb('text',values[column],column);
+  for(const [column,type] of Object.entries(spec.columns))if(Object.hasOwn(values,column))row[column]=toDb(type,values[column],column);
+  for(const column of [...spec.fixed,...Object.keys(spec.columns)])need(row[column]!==undefined,'Pflichtfeld „'+column+'“ fehlt.');
+  Object.assign(row,{sort_order:values.sort_order===undefined?0:toDb('int',values.sort_order,'sort_order'),status,version:1,updated_at:now,updated_by:actor,updated_by_kind:actorKind});
+  await probe(db,rows=>{
+    need(!rows[table].some(entry=>entry.id===row.id),'Kennung „'+row.id+'“ existiert schon (auch im Papierkorb).',409);
+    rows[table].push({...row,deleted_at:null,deleted_by:null});
+  });
+  const columns=Object.keys(row);
+  const created=await write(db.prepare(`INSERT INTO ${table}(${columns.join(',')}) VALUES(${columns.map(()=>'?').join(',')}) RETURNING version`).bind(...columns.map(column=>row[column])).first());
+  need(created?.version===1,'Anlegen fehlgeschlagen.',500);
+  return 1;
+}
+
+async function applyUpdate(db,{table,id,version,values,actor,actorKind,now}){
+  need(Number.isInteger(version),'Version fehlt.');
+  let previousTime='';
+  await probe(db,rows=>{
+    const row=rows[table].find(entry=>entry.id===id);
+    need(row,'Eintrag nicht gefunden.',404);
+    need(row.deleted_at===null,'Eintrag liegt im Papierkorb. Erst wiederherstellen.',409);
+    need(row.version===version,'Version veraltet. Bitte neu laden.',409);
+    if(actorKind!=='betreiber')need(row.status==='entwurf'&&(values.status===undefined||values.status==='entwurf'),'KI und Mitarbeiter ändern nur Entwürfe, nie Status oder freigegebene Einträge.',403);
+    if(table==='dk_no_price_rules'&&row.protected===1){
+      const keyChange=['vehicle_class_id','package_id','condition_stage'].some(column=>values[column]!==undefined&&values[column]!==row[column]);
+      need(!keyChange&&!(row.status==='aktiv'&&values.status!==undefined&&values.status!=='aktiv'),'Geschützte Kein-Preis-Regel: erst den Schutz aufheben (eigener Schritt, nur Betreiber).',409);
+    }
+    previousTime=row.updated_at;
+    Object.assign(row,values);
+  });
+  const keys=Object.keys(values);
+  const updated=await write(db.prepare(`UPDATE ${table} SET ${keys.map(key=>key+'=?').join(',')},version=?,updated_at=?,updated_by=?,updated_by_kind=? WHERE id=? AND version=? AND deleted_at IS NULL RETURNING version`)
+    .bind(...keys.map(key=>values[key]),version+1,nextTime(now,previousTime),actor,actorKind,id,version).first());
+  need(updated?.version===version+1,'Eintrag nicht gefunden, im Papierkorb oder Version veraltet.',409);
+  return updated.version;
+}
+
+/**
+ * Ändert fachliche Felder, Status oder Reihenfolge eines Eintrags im Arbeitsstand. Wirkt nicht live.
+ * Nur mit aktueller Version; Protokoll schreibt der Trigger. KI und Mitarbeiter: nur Entwürfe.
+ * @param {any} db @param {{table:string,id:string,version:number,changes:Record<string,any>,actor:string,actorKind:string,now?:string}} input
+ */
 export async function updateEntry(db,{table,id,version,changes,actor,actorKind,now=nowIso()}){
-  checkTable(table);checkActor({actor,actorKind});
-  const allowed=DATENKERN_TABLES[table].columns;
+  const spec=tableSpec(table);checkActor(actor,actorKind,now);
   const keys=Object.keys(changes||{});
   need(keys.length>0,'Keine Änderung angegeben.');
-  for(const key of keys)need(allowed.includes(key),'Feld „'+key+'“ ist hier nicht änderbar.');
-  // RETURNING statt changes-Zähler: Der Protokoll-Trigger zählt sonst als zweite Änderung mit.
-  const row=await db.prepare(`UPDATE ${table} SET ${keys.map(key=>key+'=?').join(',')},version=version+1,updated_at=?,updated_by=?,updated_by_kind=? WHERE id=? AND version=? AND deleted_at IS NULL RETURNING version`)
-    .bind(...keys.map(key=>changes[key]),now,actor,actorKind,id,version).first();
-  need(row?.version===version+1,'Eintrag nicht gefunden, im Papierkorb oder Version veraltet.',409);
-  return row.version;
+  /** @type {Record<string,any>} */
+  const values={};
+  for(const key of keys){
+    if(key==='status'){need(ENTRY_STATUSES.includes(changes.status),'Unbekannter Status.');values.status=changes.status;}
+    else if(key==='sort_order')values.sort_order=toDb('int',changes.sort_order,'sort_order');
+    else{need(Object.hasOwn(spec.columns,key),'Feld „'+key+'“ ist hier nicht änderbar.');values[key]=toDb(spec.columns[key],changes[key],key);}
+  }
+  return applyUpdate(db,{table,id,version,values,actor,actorKind,now});
 }
 
 async function setTrash(db,{table,id,version,actor,actorKind,now=nowIso()},toTrash){
-  checkTable(table);checkActor({actor,actorKind});
-  const row=await db.prepare(`UPDATE ${table} SET deleted_at=?,deleted_by=?,version=version+1,updated_at=?,updated_by=?,updated_by_kind=? WHERE id=? AND version=? AND deleted_at IS ${toTrash?'NULL':'NOT NULL'} RETURNING version`)
-    .bind(toTrash?now:null,toTrash?actor:null,now,actor,actorKind,id,version).first();
-  need(row?.version===version+1,toTrash?'Eintrag nicht gefunden, schon im Papierkorb oder Version veraltet.':'Eintrag nicht im Papierkorb oder Version veraltet.',409);
-  return row.version;
+  tableSpec(table);checkActor(actor,actorKind,now);
+  need(Number.isInteger(version),'Version fehlt.');
+  ownerOnly(actorKind,toTrash?'In den Papierkorb legen':'Wiederherstellen');
+  let previousTime='';
+  await probe(db,rows=>{
+    const row=rows[table].find(entry=>entry.id===id);
+    need(row,'Eintrag nicht gefunden.',404);
+    need(toTrash?row.deleted_at===null:row.deleted_at!==null,toTrash?'Eintrag liegt schon im Papierkorb.':'Eintrag liegt nicht im Papierkorb.',409);
+    need(row.version===version,'Version veraltet. Bitte neu laden.',409);
+    if(toTrash&&table==='dk_no_price_rules')need(row.protected!==1,'Geschützte Kein-Preis-Regel: erst den Schutz aufheben (eigener Schritt, nur Betreiber).',409);
+    previousTime=row.updated_at;row.deleted_at=toTrash?now:null;row.deleted_by=toTrash?actor:null;
+  });
+  const at=nextTime(now,previousTime);
+  const updated=await write(db.prepare(`UPDATE ${table} SET deleted_at=?,deleted_by=?,version=?,updated_at=?,updated_by=?,updated_by_kind=? WHERE id=? AND version=? AND deleted_at IS ${toTrash?'NULL':'NOT NULL'} RETURNING version`)
+    .bind(toTrash?at:null,toTrash?actor:null,version+1,at,actor,actorKind,id,version).first());
+  need(updated?.version===version+1,'Eintrag nicht gefunden oder Version veraltet.',409);
+  return updated.version;
 }
 
-/** Legt einen Eintrag in den Papierkorb. Er bleibt vollständig erhalten. */
+/** Legt einen Eintrag in den Papierkorb (nur Betreiber). Er bleibt vollständig erhalten. */
 export const moveToTrash=(db,input)=>setTrash(db,input,true);
-/** Holt einen Eintrag aus dem Papierkorb zurück. */
+/** Holt einen Eintrag aus dem Papierkorb zurück (nur Betreiber). */
 export const restoreFromTrash=(db,input)=>setTrash(db,input,false);
 
+/**
+ * Setzt die Reihenfolge (sort_order 10, 20, …) in einem Schritt. Eine veraltete Version stoppt alles (Trigger).
+ * @param {any} db @param {{table:string,order:{id:string,version:number}[],actor:string,actorKind:string,now?:string}} input
+ */
+export async function reorderEntries(db,{table,order,actor,actorKind,now=nowIso()}){
+  tableSpec(table);checkActor(actor,actorKind,now);ownerOnly(actorKind,'Reihenfolge ändern');
+  need(Array.isArray(order)&&order.length>0,'Reihenfolge fehlt.');
+  need(new Set(order.map(item=>item?.id)).size===order.length,'Eintrag doppelt in der Reihenfolge.');
+  const rows=(await loadRows(db))[table];
+  let latest='';
+  for(const item of order){
+    const row=rows.find(entry=>entry.id===item.id);
+    need(row&&row.deleted_at===null,'Eintrag „'+item.id+'“ nicht gefunden oder im Papierkorb.',404);
+    need(row.version===item.version,'Version veraltet: „'+item.id+'“. Bitte neu laden.',409);
+    if(row.updated_at>latest)latest=row.updated_at;
+  }
+  const at=nextTime(now,latest);
+  // Versionsprüfung im Trigger: Weicht eine Version ab, bricht der ganze Stapel ab (nichts halb geändert).
+  await write(db.batch(order.map((item,index)=>db.prepare(`UPDATE ${table} SET sort_order=?,version=?,updated_at=?,updated_by=?,updated_by_kind=? WHERE id=? AND deleted_at IS NULL`)
+    .bind((index+1)*10,item.version+1,at,actor,actorKind,item.id))));
+  return Object.fromEntries(order.map(item=>[item.id,item.version+1]));
+}
+
+/**
+ * Rückgängig für einen Eintrag: holt einen früheren Stand aus dem Protokoll als neue Version (nur Betreiber).
+ * @param {any} db @param {{table:string,id:string,version:number,toVersion:number,actor:string,actorKind:string,now?:string}} input
+ */
+export async function revertEntry(db,{table,id,version,toVersion,actor,actorKind,now=nowIso()}){
+  const spec=tableSpec(table);checkActor(actor,actorKind,now);ownerOnly(actorKind,'Zurücksetzen');
+  need(Number.isInteger(toVersion)&&toVersion>=1,'Ziel-Version fehlt.');
+  const entry=await db.prepare('SELECT after_json FROM dk_change_log WHERE entity=? AND entity_id=? AND entity_version=?').bind(table,id,toVersion).first();
+  need(entry,'Diesen Stand gibt es im Protokoll nicht.',404);
+  const target=JSON.parse(entry.after_json);
+  need(target.deleted_at===null,'Dieser Stand lag im Papierkorb. Bitte „Wiederherstellen“ nutzen.',409);
+  const current=await db.prepare(`SELECT * FROM ${table} WHERE id=?`).bind(id).first();
+  /** @type {Record<string,any>} */
+  const values={};
+  for(const column of [...Object.keys(spec.columns),'status','sort_order'])values[column]=target[column];
+  need(current&&Object.keys(values).some(column=>values[column]!==current[column]),'Der Eintrag hat diesen Stand bereits.',409);
+  return applyUpdate(db,{table,id,version,values,actor,actorKind,now});
+}
+
+async function sha256(text){
+  const digest=await globalThis.crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
+}
+const lastLogId=async db=>(await db.prepare('SELECT coalesce(max(id),0) AS n FROM dk_change_log').first()).n;
+
+/** Liest eine Freigabe (ohne Nummer: die neueste) und prüft die Prüfsumme. @param {any} db @param {number|null} [revision] */
+async function readRelease(db,revision=null){
+  const row=await db.prepare('SELECT * FROM dk_releases WHERE revision=coalesce(?,(SELECT max(revision) FROM dk_releases))').bind(revision).first();
+  if(!row)return null;
+  need(await sha256(row.payload_json)===row.payload_hash,'Freigabe '+row.revision+' ist beschädigt (Prüfsumme passt nicht).',500);
+  return {revision:row.revision,payloadHash:row.payload_hash,publishedAt:row.published_at,publishedBy:row.published_by,revertsTo:row.reverts_to,note:row.note,payload:JSON.parse(row.payload_json)};
+}
+
+async function insertRelease(db,{payload,actor,actorKind,expectedRevision,note,now,logId,revertsTo}){
+  const text=JSON.stringify(payload);
+  const hash=await sha256(text);
+  const latest=await db.prepare('SELECT revision,payload_hash,published_at FROM dk_releases ORDER BY revision DESC LIMIT 1').first();
+  const current=latest?latest.revision:0;
+  need(expectedRevision===current,'Freigabe-Stand hat sich geändert (jetzt '+current+'). Bitte neu laden.',409);
+  need(!latest||latest.payload_hash!==hash,revertsTo?'Dieser Stand ist bereits live.':'Keine Änderung seit Freigabe '+current+'.',409);
+  const row=await write(db.prepare('INSERT INTO dk_releases(revision,payload_json,payload_hash,based_on_log_id,reverts_to,note,published_at,published_by,published_by_kind) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT coalesce(max(id),0) FROM dk_change_log)=? RETURNING revision')
+    .bind(current+1,text,hash,logId,revertsTo,note,nextTime(now,latest?latest.published_at:''),actor,actorKind,logId).first());
+  need(row?.revision===current+1,'Der Arbeitsstand wurde währenddessen geändert. Bitte neu prüfen und erneut veröffentlichen.',409);
+  return {revision:row.revision,payloadHash:hash};
+}
+
+/**
+ * Veröffentlicht den Arbeitsstand (nur Status aktiv) als neue, unveränderliche Freigabe. Nur der Betreiber.
+ * Live wirkt sie erst, wenn das V10-Gate offen ist.
+ * @param {any} db @param {{actor:string,actorKind:string,expectedRevision:number,note?:string|null,now?:string}} input
+ */
+export async function publishRelease(db,{actor,actorKind,expectedRevision,note=null,now=nowIso()}){
+  checkActor(actor,actorKind,now);ownerOnly(actorKind,'Veröffentlichen');checkNote(note);
+  need(Number.isInteger(expectedRevision)&&expectedRevision>=0,'Erwartete Freigabe-Nummer fehlt.');
+  const logId=await lastLogId(db);
+  const rows=await loadRows(db);
+  let payload;
+  try{payload=buildRelease(rows,'freigabe');}catch(error){fail('Veröffentlichen abgelehnt, der Stand ist ungültig: '+error.message,422);}
+  return insertRelease(db,{payload,actor,actorKind,expectedRevision,note,now,logId,revertsTo:null});
+}
+
+/**
+ * Rückgängig für den Live-Stand: legt eine frühere Freigabe als neue Freigabe an (nur Betreiber).
+ * Der Arbeitsstand bleibt unverändert.
+ * @param {any} db @param {{toRevision:number,actor:string,actorKind:string,expectedRevision:number,note?:string|null,now?:string}} input
+ */
+export async function rollbackRelease(db,{toRevision,actor,actorKind,expectedRevision,note=null,now=nowIso()}){
+  checkActor(actor,actorKind,now);ownerOnly(actorKind,'Rückgängig');checkNote(note);
+  need(Number.isInteger(toRevision)&&toRevision>=1,'Ziel-Freigabe fehlt.');
+  need(Number.isInteger(expectedRevision)&&expectedRevision>=0,'Erwartete Freigabe-Nummer fehlt.');
+  const logId=await lastLogId(db);
+  const target=await readRelease(db,toRevision);
+  need(target,'Freigabe '+toRevision+' gibt es nicht.',404);
+  let payload;
+  try{payload=validateRelease(target.payload);}catch(error){fail('Freigabe '+toRevision+' ist nach heutigen Regeln ungültig: '+error.message,422);}
+  return insertRelease(db,{payload,actor,actorKind,expectedRevision,note,now,logId,revertsTo:toRevision});
+}
+
+/** Neueste Freigabe (Panel-Ansicht). null, wenn noch nichts veröffentlicht ist. */
+export async function loadPublishedRelease(db){
+  const release=await readRelease(db);
+  if(!release)return null;
+  try{validateRelease(release.payload);}catch(error){fail('Freigabe '+release.revision+' ist ungültig: '+error.message,500);}
+  const {payload,...meta}=release;
+  return {...meta,priceModel:payload.priceModel,pickup:payload.pickup};
+}
+
+/** Stand für Webseite und Kunden. Solange das V10-Gate zu ist: immer null (es gelten die Live-Preise). */
+export async function loadLiveRelease(db){
+  if(!V10_LIVE_GATE.open)return null;
+  return loadPublishedRelease(db);
+}
+
+export async function listReleases(db){
+  return (await db.prepare('SELECT revision,payload_hash,published_at,published_by,reverts_to,note FROM dk_releases ORDER BY revision DESC').all()).results;
+}
 export async function listTrash(db){return (await db.prepare('SELECT entity,id,label,deleted_at,deleted_by,version FROM dk_trash ORDER BY deleted_at DESC,entity,id').all()).results;}
 /** @param {any} db @param {{entity?:string,entityId?:string}} [filter] */
 export async function listChanges(db,{entity,entityId}={}){
   if(entity)return (await db.prepare('SELECT * FROM dk_change_log WHERE entity=? AND entity_id=? ORDER BY id').bind(entity,entityId).all()).results;
   return (await db.prepare('SELECT * FROM dk_change_log ORDER BY id').all()).results;
-}
-
-const parse=value=>value===null||value===undefined?undefined:JSON.parse(value);
-const live=`deleted_at IS NULL AND status!='inaktiv'`;
-
-/** Baut aus dem Datenkern ein Preismodell für quoteV10. Papierkorb und inaktive Einträge zählen nicht. */
-export async function loadPriceModel(db){
-  const all=async sql=>(await db.prepare(sql).all()).results;
-  const packages={},vehicleClasses={},surcharges={innen:{},aussen:{},lack:{}},extras={};
-  for(const row of await all(`SELECT * FROM dk_packages WHERE ${live} ORDER BY sort_order,id`))
-    packages[row.id]={label:row.label,basePriceEur:row.base_price_eur,lackSurcharge:row.lack_surcharge===1,listedAsFrom:row.listed_as_from===1,durations:parse(row.durations)??null};
-  for(const row of await all(`SELECT * FROM dk_vehicle_classes WHERE ${live} ORDER BY sort_order,id`))
-    vehicleClasses[row.id]={label:row.label,factorPercent:row.factor_percent,priceMode:row.price_mode};
-  for(const row of await all(`SELECT * FROM dk_price_rules WHERE ${live} ORDER BY sort_order,id`)){
-    if(row.kind==='aufschlag'){need(Object.hasOwn(surcharges,row.rule_key),'Unbekannter Aufschlag im Datenkern.',500);surcharges[row.rule_key][row.stage]=row.amount_eur;continue;}
-    const extra=extras[row.rule_key]??={label:row.label};
-    extra.label=row.label;
-    const onlyFor=parse(row.only_for),includedIn=parse(row.included_in);
-    if(onlyFor)extra.onlyFor=onlyFor;
-    if(includedIn)extra.includedIn=includedIn;
-    if(row.rule_kind==='schutzwechsel')extra.kind='schutzwechsel';
-    if(row.stage===''){extra.priceEur=row.amount_eur;if(row.from_price)extra.from=true;continue;}
-    (extra.stages??={})[row.stage]=row.amount_eur;
-    if(row.guide_value)(extra.guideStages??=[]).push(row.stage);
-    if(row.from_price)(extra.fromStages??=[]).push(row.stage);
-  }
-  const noPriceRules=(await all(`SELECT * FROM dk_no_price_rules WHERE ${live} ORDER BY sort_order,id`)).map(row=>({vehicleClass:row.vehicle_class_id,package:row.package_id,conditionStage:row.condition_stage}));
-  const settings=Object.fromEntries((await all(`SELECT id,value FROM dk_settings WHERE ${live}`)).map(row=>[row.id,JSON.parse(row.value)]));
-  return validatePriceModel({version:settings.preismodell_version??'unbekannt',packages,surcharges,vehicleClasses,extras,noPriceRules,maxAmountGroups:settings.hoechstbetrag_gruppen??[]});
 }

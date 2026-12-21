@@ -1,7 +1,7 @@
 // Preis-Engine V10: Kontrollbeispiele, Rundung und Sonderfälle aus docs/panel-zentrale/faktenblatt.md.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {PRICE_MODEL_V10,quoteV10,roundToNine,validatePriceModel} from '../src/price-engine-v10.mjs';
+import {FACTOR_PERCENT_RANGE,PRICE_MODEL_V10,quoteV10,roundToNine,validatePriceModel} from '../src/price-engine-v10.mjs';
 
 const quote=(input,model)=>quoteV10(input,model);
 const euro=input=>quote(input).totalEur;
@@ -158,4 +158,38 @@ test('Preismodell ist geprüft, unveränderlich und ohne Dauer-Auswahlregel',()=
   assert.throws(()=>validatePriceModel(negative),/ganze Euro/);
   assert.equal(PRICE_MODEL_V10.packages.leasing.durations,null,'Dauer Leasing offen (O1)');
   assert.equal(quote({package:'classic',vehicleClass:'kompakt'}).duration,undefined,'keine Dauer-Auswahl ohne Lars (O2)');
+});
+
+test('Leasing ist als „ab“-Preis gelistet und der Kundenpreis trägt das „ab“ (F7)',()=>{
+  const leasing=quote({package:'leasing',vehicleClass:'kompakt'});
+  assert.equal(leasing.totalEur,349);
+  assert.equal(leasing.fromPrice,true);
+  assert.ok(leasing.notes.includes('Ab-Preis – genauer Betrag nach Prüfung.'));
+  assert.equal(quote({package:'ceramic',vehicleClass:'kompakt'}).fromPrice,false,'Ceramic ohne „ab“ bis zur Klärung (O8)');
+});
+
+test('Validierung: Verweise, Stufen, Regelarten, Faktor-Grenzen und unbekannte Felder',()=>{
+  const cases=[
+    [model=>{model.extras.felgen_ceramic.onlyFor=['gold'];},/unbekannter Verweis „gold“/],
+    [model=>{model.extras.lederpflege.includedIn=['ceramic','ceramic'];},/doppelter Verweis/],
+    [model=>{model.noPriceRules[0].package='gold';},/unbekanntes Paket/],
+    [model=>{model.noPriceRules[0].vehicleClass='bus';},/unbekannte Fahrzeugklasse/],
+    [model=>{model.noPriceRules[0].conditionStage='leicht';},/unbekannte Stufe/],
+    [model=>{model.surcharges.innen.extrem=200;},/unbekanntes Feld „extrem“/],
+    [model=>{model.surcharges.dach={mittel:1,stark:2};},/unbekanntes Feld „dach“/],
+    [model=>{model.extras.tierhaare.guideStages=['extrem'];},/unbekannter Verweis/],
+    [model=>{model.extras.polymer.kind='rabatt';},/unbekannte Regelart/],
+    [model=>{model.extras.alcantara.stages={leicht:1};},/Stufen und Einzelpreis/],
+    [model=>{model.vehicleClasses.kompakt.factorPercent=49;},/von 50 bis 300/],
+    [model=>{model.vehicleClasses.van_transporter.factorPercent=301;},/von 50 bis 300/],
+    [model=>{model.vehicleClasses.luxus.factorPercent=200;},/keinen Faktor/],
+    [model=>{model.packages.classic.durations.extrem='ca. 9 Std.';},/unbekannte Stufe/],
+    [model=>{model.packages.classic.listedAsFrom='ja';},/ja oder nein/],
+    [model=>{model.packages.classic.rabatt=10;},/unbekanntes Feld „rabatt“/],
+    [model=>{model.maxAmountGroups=[['alcantara']];},/mindestens zwei/],
+    [model=>{model.maxAmountGroups=[['alcantara','glitzer']];},/unbekannter Verweis/],
+    [model=>{model.packages.classic.basePriceEur=100001;},/ganze Euro/]
+  ];
+  for(const [change,pattern] of cases){const model=copy();change(model);assert.throws(()=>validatePriceModel(model),pattern,String(change));}
+  assert.equal(FACTOR_PERCENT_RANGE[0],50);assert.equal(FACTOR_PERCENT_RANGE[1],300);
 });

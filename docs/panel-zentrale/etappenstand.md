@@ -26,6 +26,10 @@ Gemeinsamer Stand für Claude, Codex und Muse. Neueste Einträge oben.
 | 21.12.2026 | Studio-Bestand nur exportieren und sichern, nichts ändern | Antwort F12 (über Muse) |
 | 21.12.2026 | Hosting-Audit nur lesend, keine Serveränderung, keine Kosten | über Muse |
 | 21.12.2026 | Etappe 1 freigegeben: Fundament ohne Sichtwirkung, Draft-PR, kein Merge | über Muse |
+| 21.12.2026 | QA PR #104: Öffnungszeiten ohne „außerhalb“, 149/349 € bis V10-Livegang, Entwurf wirkt nie live | QA Muse |
+| 21.12.2026 | Gegenprüfung bestätigt: KI nur Entwürfe, Veröffentlichen nur Betreiber, Protokoll fälschungsgeschützt | Antigravity über Muse |
+| 21.12.2026 | Etappe 2A autonom als Draft; danach 2B–2E je Draft mit Gegenprüfung. Kleine Entscheidungen selbst dokumentieren, Lars nur Gate | über Muse |
+| 21.12.2026 | Rollen: Claude baut, Antigravity prüft gegen, Grok Build parallele Teilaufgaben, Muse steuert. Nie zwei Bauer an denselben Dateien | über Muse |
 
 ## Etappen
 
@@ -35,7 +39,11 @@ Nummerierung gilt nur für dieses Vorhaben. Nicht verwechseln mit „Panel-Optim
 | --- | --- | --- | --- |
 | 0 Audit und Bauplan | **fertig**, Entscheidungen F1–F12 eingetragen, Audits im Nachtrag (Bericht Abschnitt 13) | #104 (Draft) | 21.12.2026 |
 | 1 Fundament (Preis-Engine V10, Datenmodell, Skills, Design-Datei) | **fertig, wartet auf Prüfung** ([Abnahmebericht](2026-12-21-etappe-1-abnahme.md)). Datenkern noch nicht live eingebunden. | #104 (Draft, gleicher Branch) | 21.12.2026 |
-| 2 Panel „Webseite & Preise“ | offen | – | – |
+| 2A Datenkern härten (Entwurf/Freigabe, KI-Schutz, Protokoll, Orte) | **fertig, wartet auf Gegenprüfung** ([Abnahmebericht 2A](2026-12-21-etappe-2a-abnahme.md)). V10-Gate zu. | #104 (Draft, gleicher Branch) | 21.12.2026 |
+| 2B Entitäten, Fotos, SEO | offen | – | – |
+| 2C API, MCP, Rechte | offen | – | – |
+| 2D Oberfläche „Webseite & Preise“ | offen | – | – |
+| 2E Verdrahtung | offen | – | – |
 | 3 Webseite liest Fassung, neuer Konfigurator | offen | – | – |
 | 4 Inhalte und Fotos | offen | – | – |
 | 5 Kundenweg | offen | – | – |
@@ -46,7 +54,7 @@ Nummerierung gilt nur für dieses Vorhaben. Nicht verwechseln mit „Panel-Optim
 
 ## Offene Punkte
 
-Siehe [Faktenblatt Abschnitt 6](faktenblatt.md#6-offene-punkte) (O1–O6).
+Siehe [Faktenblatt Abschnitt 6](faktenblatt.md#6-offene-punkte) (O1–O9) und Entscheidungen D1–D10 im [Abnahmebericht 2A](2026-12-21-etappe-2a-abnahme.md#5-kleine-entscheidungen-selbst-getroffen-bitte-bei-bedarf-widersprechen).
 Außerdem: Studio-Datenbank-Export braucht Serverzugang ([Bericht 13.4](2026-12-21-etappe-0-bericht.md#134-studio-export-f12)).
 
 ## Nicht anfassen ohne Lars

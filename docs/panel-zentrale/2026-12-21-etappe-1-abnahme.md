@@ -57,6 +57,8 @@ Wo das Faktenblatt zwei Deutungen zulässt, ist die vorsichtigere gebaut. Jede i
 
 ## 5. Datenmodell: Regeln
 
+> **Überholt durch Etappe 2A** ([Abnahmebericht 2A](2026-12-21-etappe-2a-abnahme.md)): Entwurf und Freigabe getrennt, Startwerte im Arbeitsstand `aktiv`, `loadPriceModel` ersetzt.
+
 - Tabellen nur mit `CREATE … IF NOT EXISTS`. Kein `DROP`, kein `ALTER`. Test prüft das.
 - Endgültiges Löschen ist per Trigger gesperrt. Nur Papierkorb (`deleted_at`). Zurückholen geht.
 - Jede Änderung, auch direkt per SQL, schreibt ein Trigger ins Protokoll: wer, wann, Rolle, vorher, nachher.
