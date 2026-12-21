@@ -67,7 +67,7 @@ import {cloudSchema,handleCloud,cloudBackground} from './cloud.mjs';
 import {kiAssistentSchema,handleKiAssistent} from './ki-assistent.mjs';
 import {syncMailDeliveries,acknowledgeMailProblem} from './mail-delivery-sync.mjs';
 import {androidRelease} from './android-release.mjs';
-import {startDatenkern,isDatenkernPath,datenkernRoute,isDatenkernUploadPath,DATENKERN_UPLOAD_BYTES} from './datenkern-schalter.mjs';
+import {startDatenkern,isDatenkernPath,isDatenkernPagePath,datenkernRoute,datenkernPage,isDatenkernUploadPath,DATENKERN_UPLOAD_BYTES} from './datenkern-schalter.mjs';
 const lockedHeaders={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Strict-Transport-Security':'max-age=31536000','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com"};
 function errorResponse(message,status=500){return new Response(JSON.stringify({error:message}),{status,headers:{'Content-Type':'application/json'}});}
 // A role change on a shared device revokes only the other sessions presented by that browser.
@@ -110,7 +110,8 @@ export async function createApplication(env){
       if(url.pathname==='/api/website/intake')return await handleWebsiteIntake(env,request);
       const mcp=await handleMcp(env,request,r=>sessionIdentity(env,r));if(mcp)return mcp;
       // Scripts, styles, the web app manifest and icons are public; customer data never is.
-      if(request.method==='GET'&&(url.pathname==='/pdf.worker.mjs'||/^\/[a-zA-Z0-9_-]+\.(css|js|mjs|webmanifest|png|svg|woff2)$/.test(url.pathname)))return env.ASSETS.fetch(request);
+      // Ausnahme (2E-4): Die Dateien der Seite „Webseite & Preise“ laufen durch die Datenkern-Sperre weiter unten.
+      if(request.method==='GET'&&!isDatenkernPagePath(url.pathname)&&(url.pathname==='/pdf.worker.mjs'||/^\/[a-zA-Z0-9_-]+\.(css|js|mjs|webmanifest|png|svg|woff2)$/.test(url.pathname)))return env.ASSETS.fetch(request);
       if(request.method==='GET'&&['/auth/login','/auth/verify'].includes(url.pathname))return loginPage();
       if(request.method==='GET'&&url.pathname==='/auth/customer'){
         if(url.searchParams.has('returnTo')&&!url.searchParams.has('step')){
@@ -144,6 +145,7 @@ export async function createApplication(env){
       if(!identity){if(request.method==='GET'&&!url.pathname.startsWith('/api/')){const login=new URL('/auth/login',env.PANEL_ORIGIN);if(/^\/(?:angebot|dokument|rechnung|chat)\/[a-f0-9]{64}$/.test(url.pathname)||url.pathname==='/vor-ort'||url.pathname===PORTAL_PATH)login.searchParams.set('returnTo',url.pathname);if(url.pathname==='/auth/password')login.searchParams.set('setup','1');return Response.redirect(login,303);}return errorResponse('Bitte persönlich anmelden.',401);}
       const isOwner=digest(identity)===env.OWNER_EMAIL_SHA256;
       if(isDatenkernPath(url.pathname))return await datenkernRoute(env,request,{isOwner});
+      if(isDatenkernPagePath(url.pathname))return await datenkernPage(env,request,{isOwner});
       if(['/auth/mailbox/start','/auth/mailbox/callback','/api/mailbox/oauth-redirect-uri','/api/mailbox/oauth-client'].includes(url.pathname))return await mailboxOAuth(env,request,isOwner);
       if(url.pathname==='/api/workflow-mail')return await workflowMailSettings(env,request,identity);
       if(url.pathname==='/api/team')return await administerTeam(env,request,isOwner);

@@ -51,7 +51,10 @@ test('Inhalte-Tabellen: additiv, eigene Module, nicht im Live-Build (Build-Falle
   for(const sql of SCHEMA)assert.ok(!sql.includes(' dk_'),'Live-Schema unverändert');
   const schemaSource=readFileSync('src/schema.mjs','utf8'),build=readFileSync('scripts/build.mjs','utf8');
   assert.ok(!/^\s*import\s/m.test(schemaSource),'Build-Falle: keine import-Zeile in src/schema.mjs');
-  for(const name of ['datenkern','mediathek'])assert.ok(!build.includes(name)&&!schemaSource.includes(name),name+' ist nicht im Server-Bündel');
+  // Ab 2E-4 kopiert der Build die Oberfläche nach dist/client (nur Browser). Sonst nennt er den Datenkern nirgends.
+  assert.deepEqual(build.split('\n').filter(line=>line.includes('datenkern')),['copyFileSync(\'src/datenkern-ui.mjs\',\'dist/client/datenkern-ui.mjs\');','copyFileSync(\'src/datenkern-ui.css\',\'dist/client/datenkern-ui.css\');'],'Datenkern im Build nur als Browser-Datei');
+  for(const name of ['datenkern','mediathek'])assert.ok(!schemaSource.includes(name),name+' ist nicht im Server-Bündel');
+  assert.ok(!build.includes('mediathek'));
   if(existsSync('dist/server/index.js'))assert.ok(!readFileSync('dist/server/index.js','utf8').includes('dk_'),'gebautes Bündel enthält keinen Datenkern');
 });
 

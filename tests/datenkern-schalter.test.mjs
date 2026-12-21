@@ -75,7 +75,9 @@ test('T1.1 ohne Schalter: keine dk_-Tabelle, Route 404, keine Seite',async t=>{
   const post=await call(app,'/api/datenkern/veroeffentlichen',{cookie:owner,body:{expectedRevision:0,note:null,bestaetigt:[]}});
   assert.equal(post.status,404);
   assert.deepEqual(dkObjects(env),[],'auch nach Anfragen keine dk_-Objekte');
-  assert.equal(await (await call(app,'/webseite-preise',{cookie:owner})).text(),'asset','keine eigene Seite (2E-4)');
+  const page=await call(app,'/webseite-preise',{cookie:owner});
+  assert.equal(page.status,404,'ohne Schalter keine Seite (ab 2E-4 eigene Seite nur mit Schalter)');
+  noDatenkernContent(await json(page),'/webseite-preise');
   assert.equal((await call(app,'/healthz')).status,200);
 });
 
@@ -128,7 +130,8 @@ test('T1.4 Betreiber liest live: 200, live null, Gate zu (149/349/899 € bleibe
   const after=await json(await call(app,'/api/datenkern/live',{cookie:owner}));
   assert.equal(after.live,null,'Gate zu: live bleibt leer, auch nach einer Freigabe');
   assert.equal(after.gate.open,false);
-  assert.equal(await (await call(app,'/webseite-preise',{cookie:owner})).text(),'asset','keine eigene Seite in 2E-1');
+  // Ab 2E-4 liefert die Route die eigene Seite aus der Ablage (hier ein Platzhalter), unabhängig vom Gate.
+  assert.equal(await (await call(app,'/webseite-preise',{cookie:owner})).text(),'asset','Seite aus der Ablage (2E-4)');
 });
 
 test('T1.5 Kunden-Sitzung: 403 ohne Datenkern-Inhalt, auch mit Rollenangabe',async t=>{
@@ -344,6 +347,9 @@ test('2E-1 Quelltext: application.mjs lädt nur den Schalter; der Schalter lädt
   assert.deepEqual(imports,['./datenkern-schalter.mjs']);
   assert.ok(!/^import /m.test(schalter),'keine statischen Importe im Schalter (dunkel = nichts geladen)');
   assert.match(schalter,/\[DATENKERN_FLAG\]==='true'|PANEL_DATENKERN_ENABLED==='true'/);
-  assert.ok(!schalter.includes('datenkern-ui')&&!application.includes('datenkern-ui'),'Oberfläche erst 2E-4');
-  assert.ok(!readFileSync('scripts/build.mjs','utf8').includes('datenkern'),'nicht im Server-Bündel');
+  // Ab 2E-4: Die Oberfläche ist eine Browser-Datei. Der Schalter nennt sie nur in seiner Sperre (Pfadliste), lädt sie nie.
+  assert.ok(!application.includes('datenkern-ui'),'application.mjs kennt die Oberfläche nicht');
+  assert.ok(!/import\([^)]*datenkern-ui/.test(schalter),'der Server lädt die Oberfläche nie');
+  assert.deepEqual(readFileSync('scripts/build.mjs','utf8').split('\n').filter(line=>line.includes('datenkern')),
+    ["copyFileSync('src/datenkern-ui.mjs','dist/client/datenkern-ui.mjs');","copyFileSync('src/datenkern-ui.css','dist/client/datenkern-ui.css');"],'nur Browser-Dateien, nicht im Server-Bündel');
 });

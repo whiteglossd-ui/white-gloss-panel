@@ -11,7 +11,7 @@ import {chatNotificationsSettled} from '../server/chat.mjs';
 import {startCiHttpsTransport} from './https-transport.mjs';
 
 export const origin='https://panel.example.invalid',owner='owner@example.invalid',customer='customer@example.invalid';
-export async function browserFixture(t,{viewport={width:1280,height:720},identity=owner,colorScheme,browserName='chromium',httpsTransport=false,mobile=false}={}){
+export async function browserFixture(t,{viewport={width:1280,height:720},identity=owner,colorScheme,browserName='chromium',httpsTransport=false,mobile=false,datenkern=false}={}){
   if(process.platform!=='linux'||process.env.GITHUB_ACTIONS!=='true'||process.env.RUNNER_OS!=='Linux')throw Error('Browserregressionen ausschließlich auf dem echten Linux-GitHub-Runner ausführen. Lokal nur veröffentlichte IONOS-Seiten prüfen.');
   if(httpsTransport&&identity!==null)throw Error('HTTPS-Kontoprüfungen müssen ohne vorbereitete Anmeldung beginnen.');
   t.mock.method(globalThis,'fetch',async()=>{throw Error('External provider requests are forbidden in browser fixtures.');});
@@ -47,6 +47,8 @@ export async function browserFixture(t,{viewport={width:1280,height:720},identit
     requests.push({path:url.pathname,method:request.method,status:response.status,...(authTransport?{authTransport,authResult}:{})});return response;
   };
   if(httpsTransport){transport=await startCiHttpsTransport(dispatch);env.PANEL_ORIGIN=transport.origin;t.diagnostic('Synthetic loopback HTTPS; runtime self-signed certificate trusted only by this browser fixture.');}
+  // Etappe 2E-4: Datenkern-Schalter nur für Prüfungen, die ihn ausdrücklich anfordern (sonst wie in Produktion: aus).
+  if(datenkern)env.PANEL_DATENKERN_ENABLED='true';
   const fixtureOrigin=env.PANEL_ORIGIN;app=await createApplication(env);const raw=randomBytes(32).toString('hex');
   if(identity!==null)await env.DB.prepare('INSERT INTO auth_sessions VALUES(?,?,?,?)').bind(digest(raw),identity,Date.now()+3600000,Date.now()).run();
   const engine={chromium,firefox,webkit}[browserName];if(!engine)throw Error('Unbekannte Browser-Engine.');

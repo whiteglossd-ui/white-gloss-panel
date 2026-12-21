@@ -46,7 +46,8 @@ test('Datenkern ist additiv, idempotent, eigene Datei und nicht im Live-Build (B
   for(const sql of DATENKERN_SCHEMA)assert.ok(!/\bDROP\b|\bALTER\b|\bDELETE\s+FROM\b/i.test(sql),'nur anlegen, nichts entfernen: '+sql.slice(0,60));
   for(const sql of SCHEMA)assert.ok(!sql.includes(' dk_'),'noch nicht ins Live-Schema eingebunden');
   assert.ok(!/^\s*import\s/m.test(readFileSync('src/schema.mjs','utf8')),'Build-Falle: scripts/build.mjs entfernt in schema.mjs keine import-Zeilen');
-  assert.ok(!readFileSync('scripts/build.mjs','utf8').includes('datenkern'),'Datenkern ist nicht im Server-Bündel');
+  // Ab 2E-4 kopiert der Build die Oberfläche nach dist/client (nur Browser), nie ins Server-Bündel.
+  assert.deepEqual(readFileSync('scripts/build.mjs','utf8').split('\n').filter(line=>line.includes('datenkern')),['copyFileSync(\'src/datenkern-ui.mjs\',\'dist/client/datenkern-ui.mjs\');','copyFileSync(\'src/datenkern-ui.css\',\'dist/client/datenkern-ui.css\');'],'Datenkern ist nicht im Server-Bündel');
   if(existsSync('dist/server/index.js'))assert.ok(!readFileSync('dist/server/index.js','utf8').includes('dk_'),'gebautes Bündel enthält keinen Datenkern');
 });
 

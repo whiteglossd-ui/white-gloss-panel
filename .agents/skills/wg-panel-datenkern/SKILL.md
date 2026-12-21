@@ -98,6 +98,13 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 - `requestBodyLimit`: genau 26 MB nur für `/api/datenkern/medien`, sonst unverändert.
 - Je Stunde: Schreiben Betreiber 600, Mitarbeiter/KI 120, Bild-Upload 60, Texte prüfen 300 → 429, nichts gespeichert. Lesen frei.
 
+## Eigene Seite „Webseite & Preise“ (Etappe 2E-4)
+
+- `/webseite-preise` (`public/webseite-preise.html` + Startskript `public/webseite-preise.js`). Build kopiert `src/datenkern-ui.mjs`/`.css` nach `dist/client`.
+- Eine Sperre (`datenkernPage` in `server/datenkern-schalter.mjs`) für Seite, Startskript, Modul, Stile: Schalter aus → 404, Kunde → 404, ohne Anmeldung → Anmeldung. Nie öffentlich ausliefern.
+- Rolle nur vom Server: `GET /api/datenkern/rolle` → `{rolle}` (nur Anzeige, D43). Kein Inline-Skript, kein Inline-Stil (CSP).
+- Kein Menüpunkt in `public/app.js` vor 2E-6 (Lars-Gate). Browser-Test über die echte Seite, Schalter per Harness-Option `datenkern:true`.
+
 ## Grenzen
 
 - Geschützte Kein-Preis-Regel: erst Schutz aufheben (eigener Schritt), dann Papierkorb.

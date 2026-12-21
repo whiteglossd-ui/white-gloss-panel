@@ -426,10 +426,12 @@ test('Korrektur 7: Fotos ändert nur Lars, auch Entwürfe',async t=>{
   assert.match(photo.textContent,/Fotos ändert nur Lars/);
 });
 
-test('Nicht verdrahtet: kein Eintrag in Navigation, Build, öffentlichen Dateien oder Server',()=>{
-  for(const file of ['public/app.js','public/index.html','scripts/build.mjs',...readdirSync('server').filter(name=>name.endsWith('.mjs')).map(name=>'server/'+name)])
+// 2E-4: Der Build liefert Modul und Stile an den Browser (dist/client), die Seite /webseite-preise bindet sie ein.
+// Die Navigation (public/app.js, Startseite) bleibt bis 2E-6 (Lars-Gate) ohne Eintrag; der Server nennt die Dateien nur in der Sperre.
+test('Nicht in der Navigation verdrahtet: kein Eintrag in Menü, Startseite oder Server außer der Sperre',()=>{
+  for(const file of ['public/app.js','public/index.html',...readdirSync('server').filter(name=>name.endsWith('.mjs')&&name!=='datenkern-schalter.mjs').map(name=>'server/'+name)])
     assert.ok(!readFileSync(file,'utf8').includes('datenkern-ui'),file);
-  assert.ok(!existsSync('public/datenkern-ui.mjs')&&!existsSync('public/datenkern-ui.css'));
+  assert.ok(!existsSync('public/datenkern-ui.mjs')&&!existsSync('public/datenkern-ui.css'),'eine Quelle: src/, der Build kopiert');
   assert.ok(existsSync('src/datenkern-ui.css'));
   const source=readFileSync('src/datenkern-ui.mjs','utf8');
   assert.ok(!/^import /m.test(source),'eigenständiges Modul (ab 2E direkt auslieferbar)');
