@@ -23,3 +23,9 @@ Quellenhierarchie: Lars' Entscheidung > Faktenblatt > Live > Code > alte Dokumen
 - Schema nur mit echten Werten (LocalBusiness, Service, Offer, FAQPage, BreadcrumbList).
 - Schema, `llms.txt`, Sitemap später aus dem Panel-Datenkern erzeugen, nicht von Hand pflegen.
 - Repositories sind öffentlich: keine internen Geschäftsdaten in Commits.
+
+## Im Panel-Datenkern (Etappe 2B)
+
+- SEO-Felder je Seite: Pfad, Titel, Beschreibung, Canonical, Schema-Typ, Fokus-Suchbegriff, llms-Zusammenfassung. Prüfung in `src/datenkern-inhalte.mjs`.
+- Freitext prüft `checkPublicText`. Preise stehen nie im Text, nur im Preis-Datenkern.
+- Webseite sagt live „nach Absprache auch am Wochenende“ (21.12.2026, O7). Widerspricht „keine Wochenendtermine“. Nicht übernehmen, Lars entscheidet.

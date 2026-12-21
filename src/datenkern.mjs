@@ -1,11 +1,13 @@
-// Datenkern „Panel als Zentrale“ (Etappe 2A): Arbeitsstand (Entwurf) und unveränderliche Freigaben.
+// Datenkern „Panel als Zentrale“ (Etappe 2A, Inhalte ab 2B): Arbeitsstand (Entwurf) und unveränderliche Freigaben.
 // Zwei Schichten: Alle Änderungen landen nur im Arbeitsstand. Live wirkt ausschließlich eine Freigabe
 // (dk_releases), die nur der Betreiber anlegt – und auch die erst, wenn das V10-Gate offen ist (F1 A).
 // Regeln: nie löschen (Papierkorb), jede Änderung im Protokoll (Trigger mit Wächter), Version Pflicht,
 // Probe-Laden vor jedem Schreiben, KI und Mitarbeiter nur Entwürfe.
+// Eine Freigabe enthält Preismodell, Abholung und Inhalte (src/datenkern-inhalte.mjs) als einen geprüften Stand.
 // Noch NICHT in src/schema.mjs eingebunden (Build-Falle, siehe src/datenkern-schema.mjs).
 import {PRICE_MODEL_V10,MAX_AMOUNT_EUR,validatePriceModel} from './price-engine-v10.mjs';
 import {ACTOR_KINDS,DATENKERN_SCHEMA,DATENKERN_TABLES,ENTRY_STATUSES,ID_PATTERN,ISO_TIME} from './datenkern-schema.mjs';
+import {buildContent,contentSeedRows,validateContent} from './datenkern-inhalte.mjs';
 export {DATENKERN_SCHEMA,DATENKERN_TABLES} from './datenkern-schema.mjs';
 
 /** V10-Gate: Solange geschlossen, liefert loadLiveRelease nichts, auch nach einer Freigabe. Öffnen nur Lars per eigenem PR. */
@@ -114,9 +116,9 @@ export async function applyDatenkernSchema(db){
   await db.batch(DATENKERN_SCHEMA.map(sql=>db.prepare(sql)));
 }
 
-/** Schreibt die Startwerte in den Arbeitsstand. Vorhandene Einträge bleiben unverändert. Live wirkt nichts. */
+/** Schreibt die Startwerte (Preise, Orte, Öffnungszeiten, Slogan) in den Arbeitsstand. Vorhandenes bleibt unverändert. Live wirkt nichts. */
 export async function seedDatenkern(db,{now=nowIso()}={}){
-  const statements=datenkernSeedRows().map(({table,values})=>{
+  const statements=[...datenkernSeedRows(),...contentSeedRows()].map(({table,values})=>{
     const row={...values,status:'aktiv',updated_at:now,updated_by:SEED_ACTOR,updated_by_kind:'system'};
     const columns=Object.keys(row);
     return db.prepare(`INSERT INTO ${table}(${columns.join(',')}) VALUES(${columns.map(()=>'?').join(',')}) ON CONFLICT(id) DO NOTHING`).bind(...columns.map(column=>row[column]));
@@ -189,7 +191,7 @@ export function matchPickupPlace(pickup,{ort,plz}={}){
 }
 
 /**
- * Baut aus dem Arbeitsstand eine Freigabe (Preismodell + Abholung) und prüft sie vollständig.
+ * Baut aus dem Arbeitsstand eine Freigabe (Preismodell, Abholung, Inhalte) und prüft sie vollständig.
  * scope „freigabe“: nur Status aktiv (das, was Veröffentlichen übernimmt). „vorschau“: aktiv und entwurf.
  */
 function buildRelease(rows,scope){
@@ -234,12 +236,13 @@ function buildRelease(rows,scope){
   const priceModel=validatePriceModel({version:settings.preismodell_version,packages,surcharges,vehicleClasses,extras,noPriceRules,maxAmountGroups:settings.hoechstbetrag_gruppen});
   const places=take('dk_places').map(row=>({id:row.id,name:row.name,pickupMode:row.pickup_mode,postalCodes:parseJson(row.postal_codes),aliases:parseJson(row.aliases),unconfirmedAliases:parseJson(row.unconfirmed_aliases)}));
   const pickup=validatePickup({places,minInteriorOrderEur:settings.abholung_mindestwert_innen_eur,otherwise:settings.abholung_sonst});
-  return {priceModel,pickup};
+  const content=buildContent(take,{priceModel,pickup});
+  return {priceModel,pickup,content};
 }
 
 function validateRelease(payload){
-  need(payload&&typeof payload==='object'&&Object.keys(payload).sort().join()==='pickup,priceModel','Freigabe hat ein unbekanntes Format.');
-  validatePriceModel(payload.priceModel);validatePickup(payload.pickup);
+  need(payload&&typeof payload==='object'&&Object.keys(payload).sort().join()==='content,pickup,priceModel','Freigabe hat ein unbekanntes Format.');
+  validatePriceModel(payload.priceModel);validatePickup(payload.pickup);validateContent(payload.content,payload);
   return payload;
 }
 
@@ -256,7 +259,7 @@ async function probe(db,mutate){
   }
 }
 
-/** Arbeitsstand als Preismodell + Abholung. Nur Vorschau im Panel, wirkt nie live. @param {any} db @param {{scope?:'vorschau'|'freigabe'}} [options] */
+/** Arbeitsstand als Preismodell, Abholung und Inhalte. Nur Vorschau im Panel, wirkt nie live. @param {any} db @param {{scope?:'vorschau'|'freigabe'}} [options] */
 export async function loadDraftRelease(db,{scope='vorschau'}={}){
   return buildRelease(await loadRows(db),scope);
 }
@@ -278,7 +281,7 @@ export async function createEntry(db,{table,values,actor,actorKind,now=nowIso()}
   if(table==='dk_settings')need(Object.hasOwn(SETTINGS,values.id),'Unbekannte Einstellung.');
   /** @type {Record<string,any>} */
   const row={...spec.defaults,id:values.id};
-  for(const column of spec.fixed)if(values[column]!==undefined)row[column]=toDb('text',values[column],column);
+  for(const column of spec.fixed)if(values[column]!==undefined)row[column]=toDb(spec.fixedTypes?.[column]??'text',values[column],column);
   for(const [column,type] of Object.entries(spec.columns))if(Object.hasOwn(values,column))row[column]=toDb(type,values[column],column);
   for(const column of [...spec.fixed,...Object.keys(spec.columns)])need(row[column]!==undefined,'Pflichtfeld „'+column+'“ fehlt.');
   Object.assign(row,{sort_order:values.sort_order===undefined?0:toDb('int',values.sort_order,'sort_order'),status,version:1,updated_at:now,updated_by:actor,updated_by_kind:actorKind});
@@ -466,7 +469,7 @@ export async function loadPublishedRelease(db){
   if(!release)return null;
   try{validateRelease(release.payload);}catch(error){fail('Freigabe '+release.revision+' ist ungültig: '+error.message,500);}
   const {payload,...meta}=release;
-  return {...meta,priceModel:payload.priceModel,pickup:payload.pickup};
+  return {...meta,priceModel:payload.priceModel,pickup:payload.pickup,content:payload.content};
 }
 
 /** Stand für Webseite und Kunden. Solange das V10-Gate zu ist: immer null (es gelten die Live-Preise). */

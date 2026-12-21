@@ -1,24 +1,17 @@
-// Datenkern-Schema (Etappe 2A): Tabellen, Prüfregeln und Trigger als reines SQL.
+// Datenkern-Schema (Etappe 2A, erweitert in 2B): Tabellen, Prüfregeln und Trigger als reines SQL.
 // Build-Falle: scripts/build.mjs fügt src/schema.mjs als Text zusammen und entfernt dort keine
 // import-Zeilen. Deshalb steht der Datenkern in eigenen Dateien und ist NICHT in src/schema.mjs
 // eingebunden. Die Verdrahtung kommt erst in Etappe 2E mit eigenem Test.
 // Noch nie auf eine Live-Datenbank angewendet: Änderungen am Schema brauchen deshalb keine Migration.
 import {FACTOR_PERCENT_RANGE,MAX_AMOUNT_EUR} from './price-engine-v10.mjs';
+import {TIME_GLOB,bool,idCheck,int,jsonOf,label,list,note,optional} from './datenkern-sql.mjs';
+import {CONTENT_INDEXES,CONTENT_TABLES} from './datenkern-inhalte-schema.mjs';
 
 export const ACTOR_KINDS=Object.freeze(['betreiber','mitarbeiter','ki','system']);
 export const ENTRY_STATUSES=Object.freeze(['entwurf','aktiv','inaktiv']);
 export const ID_PATTERN=/^[a-z0-9][a-z0-9:_-]{0,79}$/;
 export const ISO_TIME=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
-const list=values=>values.map(value=>`'${value}'`).join(',');
-const TIME_GLOB=`'[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'`;
-const idCheck=column=>`typeof(${column})='text' AND length(${column}) BETWEEN 1 AND 80 AND substr(${column},1,1) GLOB '[a-z0-9]' AND ${column} NOT GLOB '*[^a-z0-9:_-]*'`;
-const int=(column,min,max)=>`typeof(${column})='integer' AND ${column} BETWEEN ${min} AND ${max}`;
-const bool=column=>`typeof(${column})='integer' AND ${column} IN (0,1)`;
-const label=column=>`typeof(${column})='text' AND length(trim(${column})) BETWEEN 1 AND 120`;
-const jsonOf=(column,type)=>`typeof(${column})='text' AND json_valid(${column}) AND json_type(${column})='${type}'`;
-const optional=(column,check)=>`${column} IS NULL OR (${check})`;
-const note=column=>optional(column,`typeof(${column})='text' AND length(${column})<=500`);
 const [FACTOR_MIN,FACTOR_MAX]=FACTOR_PERCENT_RANGE;
 
 /** Gemeinsame Spalten jeder Datenkern-Tabelle. */
@@ -37,8 +30,10 @@ const COMMON=[
 
 /**
  * Tabellen mit ihren fachlichen Spalten und Feldarten.
- * fixed: nach dem Anlegen unveränderlich. columns: über updateEntry änderbar (dazu status und sort_order).
- * Feldarten: text, text?, int, int?, bool, json (Liste, Pflicht), json? (optional), value (beliebiger JSON-Wert).
+ * fixed: nach dem Anlegen unveränderlich (Feldart text, abweichend in fixedTypes). columns: über updateEntry änderbar
+ * (dazu status und sort_order).
+ * Feldarten: text, text?, int, int?, bool, bool?, json (Liste, Pflicht), json? (optional), value (beliebiger JSON-Wert).
+ * Inhalte (Leistungen, Seiten, FAQ, Öffnungszeiten, Ortsseiten, Mediathek) stehen in src/datenkern-inhalte-schema.mjs.
  */
 export const DATENKERN_TABLES=Object.freeze({
   dk_packages:{label:'label',fixed:[],
@@ -83,7 +78,8 @@ export const DATENKERN_TABLES=Object.freeze({
   dk_settings:{label:'label',fixed:[],
     columns:{label:'text',value:'value'},
     defaults:{},
-    sql:[`label TEXT NOT NULL CHECK(${label('label')})`,`value TEXT NOT NULL CHECK(typeof(value)='text' AND json_valid(value))`]}
+    sql:[`label TEXT NOT NULL CHECK(${label('label')})`,`value TEXT NOT NULL CHECK(typeof(value)='text' AND json_valid(value))`]},
+  ...CONTENT_TABLES
 });
 
 /** Alle Spalten, die das Protokoll je Eintrag festhält (ohne Zeit/Person, die stehen in eigenen Spalten). */
@@ -144,6 +140,7 @@ export const DATENKERN_SCHEMA=Object.freeze([
   trigger('dk_change_log_no_delete','BEFORE DELETE ON dk_change_log',raise('Das Änderungsprotokoll ist unveränderlich.','1')),
   ...Object.keys(DATENKERN_TABLES).flatMap(tableStatements),
   `CREATE UNIQUE INDEX IF NOT EXISTS dk_price_rules_active ON dk_price_rules(kind,rule_key,stage) WHERE deleted_at IS NULL`,
+  ...CONTENT_INDEXES,
   ...RELEASES,
   `CREATE TRIGGER IF NOT EXISTS dk_change_log_guard BEFORE INSERT ON dk_change_log WHEN NOT EXISTS(${LOG_GUARD_SOURCES.join(' UNION ALL ')}) BEGIN SELECT RAISE(ABORT,'Protokolleintrag passt zu keiner echten Änderung.'); END`,
   `CREATE VIEW IF NOT EXISTS dk_trash AS ${Object.entries(DATENKERN_TABLES).map(([table,{label:column}])=>`SELECT '${table}' AS entity,id,${column} AS label,deleted_at,deleted_by,version FROM ${table} WHERE deleted_at IS NOT NULL`).join(' UNION ALL ')}`
