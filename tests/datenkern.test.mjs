@@ -5,8 +5,10 @@ import {existsSync,readFileSync} from 'node:fs';
 import {PanelDatabase} from '../server/storage.mjs';
 import {SCHEMA} from '../src/schema.mjs';
 import {PRICE_MODEL_V10,quoteV10} from '../src/price-engine-v10.mjs';
-import {DATENKERN_SCHEMA,DATENKERN_TABLES,FREE_PICKUP_PLACES,V10_LIVE_GATE,applyDatenkernSchema,seedDatenkern,loadDraftRelease,loadPublishedRelease,loadLiveRelease,
+import {loadReleaseCheck,DATENKERN_SCHEMA,DATENKERN_TABLES,FREE_PICKUP_PLACES,V10_LIVE_GATE,applyDatenkernSchema,seedDatenkern,loadDraftRelease,loadPublishedRelease,loadLiveRelease,
   publishRelease,rollbackRelease,listReleases,createEntry,updateEntry,reorderEntries,revertEntry,moveToTrash,restoreFromTrash,listTrash,listChanges,matchPickupPlace} from '../src/datenkern.mjs';
+/** 2E-2K: Prüfsumme ist auch beim Direktaufruf Pflicht (wie der Dialog: frisch geladen). */
+const pruefsumme=async(db,toRevision=null)=>(await loadReleaseCheck(db,{toRevision})).pruefsumme;
 
 const owner={actor:'betreiber@example.invalid',actorKind:'betreiber'};
 const ki={actor:'ki-assistent',actorKind:'ki'};
@@ -65,16 +67,16 @@ test('Startwerte = Faktenblatt, nichts veröffentlicht, V10-Gate zu',async t=>{
 
 test('Entwurf wirkt nicht live: nur Freigaben zählen, Rückgängig legt eine neue Freigabe an',async t=>{
   const db=await fixture(t);
-  assert.equal((await publishRelease(db,{...owner,expectedRevision:0,now:T(2)})).revision,1);
+  assert.equal((await publishRelease(db,{...owner,expectedHash:await pruefsumme(db),expectedRevision:0,now:T(2)})).revision,1);
   await updateEntry(db,{table:'dk_packages',id:'signature',version:1,changes:{base_price_eur:399},...owner,now:T(3)});
   const published=await loadPublishedRelease(db);
   assert.equal(quoteV10({package:'signature',vehicleClass:'kompakt'},published.priceModel).totalEur,379,'Entwurf 399 wirkt nicht');
   assert.equal(quoteV10({package:'signature',vehicleClass:'kompakt'},await draftModel(db)).totalEur,399,'Vorschau zeigt den Entwurf');
-  await publishRelease(db,{...owner,expectedRevision:1,now:T(4)});
+  await publishRelease(db,{...owner,expectedHash:await pruefsumme(db),expectedRevision:1,now:T(4)});
   assert.equal((await loadPublishedRelease(db)).priceModel.packages.signature.basePriceEur,399);
-  await assert.rejects(publishRelease(db,{...owner,expectedRevision:2,now:T(5)}),status(409),'nichts Neues zu veröffentlichen');
-  await assert.rejects(publishRelease(db,{...owner,expectedRevision:1,now:T(5)}),status(409),'veralteter Freigabe-Stand');
-  const undo=await rollbackRelease(db,{...owner,toRevision:1,expectedRevision:2,now:T(6)});
+  await assert.rejects(publishRelease(db,{...owner,expectedHash:await pruefsumme(db),expectedRevision:2,now:T(5)}),status(409),'nichts Neues zu veröffentlichen');
+  await assert.rejects(publishRelease(db,{...owner,expectedHash:await pruefsumme(db),expectedRevision:1,now:T(5)}),status(409),'veralteter Freigabe-Stand');
+  const undo=await rollbackRelease(db,{...owner,toRevision:1,expectedHash:await pruefsumme(db,1),expectedRevision:2,now:T(6)});
   assert.equal(undo.revision,3);
   const back=await loadPublishedRelease(db);
   assert.equal(back.priceModel.packages.signature.basePriceEur,379);assert.equal(back.revertsTo,1);
@@ -101,7 +103,7 @@ test('KI und Mitarbeiter nur Entwürfe: 403 in Code und Trigger, nie Freigabe',a
   await assert.rejects(updateEntry(db,{table:'dk_packages',id:'gold',version:2,changes:{status:'aktiv'},...ki}),status(403),'KI aktiviert nicht');
   assert.equal((await draftModel(db)).packages.gold.basePriceEur,479,'KI-Vorschlag in der Vorschau');
   assert.equal((await loadDraftRelease(db,{scope:'freigabe'})).priceModel.packages.gold,undefined,'nicht im freigabefähigen Stand');
-  await publishRelease(db,{...owner,expectedRevision:0,now:T(4)});
+  await publishRelease(db,{...owner,expectedHash:await pruefsumme(db),expectedRevision:0,now:T(4)});
   assert.equal((await loadPublishedRelease(db)).priceModel.packages.gold,undefined,'KI-Entwurf nicht veröffentlicht');
   await assert.rejects(db.prepare(`UPDATE dk_packages SET base_price_eur=1,version=2,updated_at=?,updated_by='ki',updated_by_kind='ki' WHERE id='classic'`).bind(T(5)).run(),/Nur der Betreiber/);
   await assert.rejects(db.prepare(`INSERT INTO dk_packages(id,label,base_price_eur,lack_surcharge,status,updated_at,updated_by,updated_by_kind) VALUES('x','X',1,0,'aktiv',?,'ki','ki')`).bind(T(5)).run(),/nur Entwürfe/);

@@ -149,23 +149,69 @@ export function validatePriceModel(model){
 }
 
 /**
- * Starke Änderungen an Paket-Grundpreisen gegenüber einem Vergleichsstand (letzte Freigabe, sonst Faktenblatt-Werte V10).
- * Ergebnis: Abweichungen, die Lars beim Veröffentlichen einzeln bestätigen muss. Neue Pakete haben keinen Vergleichswert.
+ * Starke Preisänderungen gegenüber einem Vergleichsstand (letzte Freigabe, sonst Faktenblatt-Werte V10).
+ * Ergebnis: Abweichungen, die Lars beim Veröffentlichen einzeln bestätigen muss.
+ * - Pakete: neu (kein Vergleichswert), entfernt (immer) oder Grundpreis über 20 % geändert.
+ * - Extras (Einzelpreis und jede Stufe), Aufschläge und Größenfaktoren (2E-2K): über 20 % geändert, von 0 bzw. ohne Preis
+ *   auf mehr als 0, auf 0 bzw. entfernt, oder Wechsel zwischen Preis und „nach Prüfung“. Kleine Änderungen brauchen kein Häkchen.
+ * Kennungen: preis:<paket>, preis:extra:<extra>[:<stufe>], preis:aufschlag:<bereich>:<stufe>, preis:faktor:<klasse>.
  * @param {any} model @param {any} [reference]
  * @returns {{code:string,area:'preise',text:string}[]}
  */
 export function priceDeviations(model,reference=PRICE_MODEL_V10){
   /** @type {{code:string,area:'preise',text:string}[]} */ const result=[];
-  const before=reference?.packages??{};
-  for(const [key,pkg] of Object.entries(model?.packages??{})){
+  const before=reference?.packages??{},after=model?.packages??{};
+  for(const [key,pkg] of Object.entries(after)){
     const old=before[key];
     if(!old){result.push({code:'preis:'+key,area:'preise',text:'Neues Paket „'+pkg.label+'“ mit Grundpreis '+pkg.basePriceEur+' € (kein Vergleichswert).'});continue;}
     if(old.basePriceEur===pkg.basePriceEur)continue;
-    const percent=Math.round((pkg.basePriceEur-old.basePriceEur)/old.basePriceEur*1000)/10;
+    const percent=jumpPercent(old.basePriceEur,pkg.basePriceEur);
     if(Math.abs(percent)<=PRICE_JUMP_PERCENT)continue;
-    result.push({code:'preis:'+key,area:'preise',text:'Paket „'+pkg.label+'“: Grundpreis '+old.basePriceEur+' € → '+pkg.basePriceEur+' € ('+(percent>0?'+':'−')+Math.abs(percent).toLocaleString('de-DE')+' %), starke Änderung (über '+PRICE_JUMP_PERCENT+' %).'});
+    result.push({code:'preis:'+key,area:'preise',text:'Paket „'+pkg.label+'“: Grundpreis '+old.basePriceEur+' € → '+pkg.basePriceEur+' € ('+percentText(percent)+'), starke Änderung (über '+PRICE_JUMP_PERCENT+' %).'});
+  }
+  for(const [key,old] of Object.entries(before))
+    if(!Object.hasOwn(after,key))result.push({code:'preis:'+key,area:'preise',text:'Paket „'+old.label+'“ (Grundpreis '+old.basePriceEur+' €) wird entfernt.'});
+  const oldPoints=pricePoints(reference),newPoints=pricePoints(model);
+  for(const code of new Set([...newPoints.keys(),...oldPoints.keys()])){
+    const old=oldPoints.get(code),now=newPoints.get(code);
+    const reason=strongChange(old?.value??null,now?.value??null);
+    if(!reason)continue;
+    const point=/** @type {{name:string,unit:string,value:number|null}} */(now??old);
+    result.push({code,area:'preise',text:point.name+': '+pointText(old,point.unit)+' → '+pointText(now,point.unit)+' ('+reason+').'});
   }
   return result;
+}
+
+const jumpPercent=(/** @type {number} */old,/** @type {number} */now)=>Math.round((now-old)/old*1000)/10;
+const percentText=(/** @type {number} */percent)=>(percent>0?'+':'−')+Math.abs(percent).toLocaleString('de-DE')+' %';
+/** Anzeige eines Preis-Punkts: fehlt → „—“, kein Faktor → „nach Prüfung“. @param {{value:number|null}|undefined} point @param {string} unit */
+const pointText=(point,unit)=>!point?'—':point.value===null?'nach Prüfung':point.value+' '+unit;
+
+/** Grund für ein Häkchen oder null. null bzw. fehlend = kein Preis. @param {number|null} old @param {number|null} now */
+function strongChange(old,now){
+  if(old===now)return null;
+  if(old===null||old===0)return now!==null&&now>0?(old===0?'von 0 auf mehr als 0':'neu mit Preis'):null;
+  if(now===null)return 'Preis entfällt';
+  if(now===0)return 'auf 0';
+  const percent=jumpPercent(old,now);
+  return Math.abs(percent)>PRICE_JUMP_PERCENT?percentText(percent)+', starke Änderung (über '+PRICE_JUMP_PERCENT+' %)':null;
+}
+
+/**
+ * Alle Preis-Punkte außer Paket-Grundpreisen: Extras (Einzelpreis oder je Stufe), Aufschläge, Größenfaktoren.
+ * @param {any} model @returns {Map<string,{name:string,unit:string,value:number|null}>}
+ */
+function pricePoints(model){
+  /** @type {Map<string,{name:string,unit:string,value:number|null}>} */ const points=new Map();
+  for(const [key,extra] of Object.entries(model?.extras??{})){
+    if(extra.stages)for(const [stage,amount] of Object.entries(extra.stages))points.set('preis:extra:'+key+':'+stage,{name:'Extra „'+extra.label+'“ '+stage,unit:'€',value:amount});
+    else points.set('preis:extra:'+key,{name:'Extra „'+extra.label+'“',unit:'€',value:extra.priceEur});
+  }
+  for(const [area,stages] of Object.entries(model?.surcharges??{}))
+    for(const [stage,amount] of Object.entries(stages??{}))points.set('preis:aufschlag:'+area+':'+stage,{name:'Aufschlag '+area+' '+stage,unit:'€',value:amount});
+  for(const [key,vehicle] of Object.entries(model?.vehicleClasses??{}))
+    points.set('preis:faktor:'+key,{name:'Größenfaktor „'+vehicle.label+'“',unit:'%',value:vehicle.priceMode==='price'?vehicle.factorPercent:null});
+  return points;
 }
 
 /**

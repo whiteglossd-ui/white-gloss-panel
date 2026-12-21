@@ -121,7 +121,9 @@ export async function seedDatenkern(db,{now=nowIso()}={}){
   const statements=[...datenkernSeedRows(),...contentSeedRows()].map(({table,values})=>{
     const row={...values,status:'aktiv',updated_at:now,updated_by:SEED_ACTOR,updated_by_kind:'system'};
     const columns=Object.keys(row);
-    return db.prepare(`INSERT INTO ${table}(${columns.join(',')}) VALUES(${columns.map(()=>'?').join(',')}) ON CONFLICT(id) DO NOTHING`).bind(...columns.map(column=>row[column]));
+    // 2E-2K: DO NOTHING für jede Eindeutigkeit (nicht nur id): Belegt ein eigener Eintrag schon den Schlüssel eines später
+    // hinzugekommenen Startwerts, gewinnt der eigene Eintrag und der Start bricht nicht ab.
+    return db.prepare(`INSERT INTO ${table}(${columns.join(',')}) VALUES(${columns.map(()=>'?').join(',')}) ON CONFLICT DO NOTHING`).bind(...columns.map(column=>row[column]));
   });
   await db.batch(statements);
 }
@@ -495,20 +497,18 @@ async function insertRelease(db,{payload,actor,actorKind,expectedRevision,note,n
  * Veröffentlicht den Arbeitsstand (nur Status aktiv) als neue, unveränderliche Freigabe. Nur der Betreiber.
  * Live wirkt sie erst, wenn das V10-Gate offen ist. Abweichungen vom Faktenblatt (releaseDeviations) nur mit
  * ausdrücklicher Bestätigung je Abweichung (confirmed: Liste der Kennungen); sie stehen danach in der Freigabe.
- * @param {any} db @param {{actor:string,actorKind:string,expectedRevision:number,expectedHash?:string,note?:string|null,confirmed?:string[],now?:string}} input
+ * @param {any} db @param {{actor:string,actorKind:string,expectedRevision:number,expectedHash:string,note?:string|null,confirmed?:string[],now?:string}} input
  */
 export async function publishRelease(db,{actor,actorKind,expectedRevision,expectedHash,note=null,confirmed=[],now=nowIso()}){
   checkActor(actor,actorKind,now);ownerOnly(actorKind,'Veröffentlichen');checkNote(note);
   need(Number.isInteger(expectedRevision)&&expectedRevision>=0,'Erwartete Freigabe-Nummer fehlt.');
+  checkHash(expectedHash);
   const logId=await lastLogId(db);
   const rows=await loadRows(db);
   let payload;
   try{payload=buildRelease(rows,'freigabe');}catch(error){fail('Veröffentlichen abgelehnt, der Stand ist ungültig: '+error.message,422);}
-  // 2E-2: Nur der Stand, den der Dialog gezeigt hat (Prüfsumme aus GET /freigabe-pruefung). Sonst nichts speichern.
-  if(expectedHash!==undefined){
-    checkHash(expectedHash);
-    need(await sha256(JSON.stringify(payload))===expectedHash,'Der Stand hat sich seit dem Öffnen geändert. Bitte neu prüfen.',409);
-  }
+  // 2E-2/2E-2K: Nur der Stand, den der Dialog gezeigt hat (Prüfsumme aus GET /freigabe-pruefung). Pflicht, auch beim Direktaufruf.
+  need(await sha256(JSON.stringify(payload))===expectedHash,'Der Stand hat sich seit dem Öffnen geändert. Bitte neu prüfen.',409);
   const deviations=checkConfirmed(releaseDeviations(payload,(await readRelease(db))?.payload??null),confirmed);
   return insertRelease(db,{payload,actor,actorKind,expectedRevision,note,now,logId,revertsTo:null,confirmed:deviations});
 }
@@ -517,17 +517,18 @@ export async function publishRelease(db,{actor,actorKind,expectedRevision,expect
  * Rückgängig für den Live-Stand: legt eine frühere Freigabe als neue Freigabe an (nur Betreiber).
  * Der Arbeitsstand bleibt unverändert.
  * Abweichungen gegenüber dem aktuellen Stand (z. B. starker Preissprung) ebenfalls nur mit Bestätigung.
- * @param {any} db @param {{toRevision:number,actor:string,actorKind:string,expectedRevision:number,expectedHash?:string,note?:string|null,confirmed?:string[],now?:string}} input
+ * @param {any} db @param {{toRevision:number,actor:string,actorKind:string,expectedRevision:number,expectedHash:string,note?:string|null,confirmed?:string[],now?:string}} input
  */
 export async function rollbackRelease(db,{toRevision,actor,actorKind,expectedRevision,expectedHash,note=null,confirmed=[],now=nowIso()}){
   checkActor(actor,actorKind,now);ownerOnly(actorKind,'Rückgängig');checkNote(note);
   need(Number.isInteger(toRevision)&&toRevision>=1,'Ziel-Freigabe fehlt.');
   need(Number.isInteger(expectedRevision)&&expectedRevision>=0,'Erwartete Freigabe-Nummer fehlt.');
+  checkHash(expectedHash);
   const logId=await lastLogId(db);
   const target=await readRelease(db,toRevision);
   need(target,'Freigabe '+toRevision+' gibt es nicht.',404);
-  // 2E-2: Die Ziel-Freigabe muss genau die sein, die der Dialog gezeigt hat.
-  if(expectedHash!==undefined){checkHash(expectedHash);need(target.payloadHash===expectedHash,'Die Ziel-Freigabe passt nicht zur geprüften Prüfsumme. Bitte neu prüfen.',409);}
+  // 2E-2/2E-2K: Die Ziel-Freigabe muss genau die sein, die der Dialog gezeigt hat. Pflicht, auch beim Direktaufruf.
+  need(target.payloadHash===expectedHash,'Die Ziel-Freigabe passt nicht zur geprüften Prüfsumme. Bitte neu prüfen.',409);
   let payload;
   try{payload=validateRelease(target.payload);}catch(error){fail('Freigabe '+toRevision+' ist nach heutigen Regeln ungültig: '+error.message,422);}
   const deviations=checkConfirmed(releaseDeviations(payload,(await readRelease(db))?.payload??null),confirmed);
@@ -545,16 +546,29 @@ function checkHash(value){
  * Mit toRevision: Inhalt dieser Freigabe für „Rückgängig“ (Prüfsumme = ihre gespeicherte payload_hash).
  * basisStand ist die neueste Freigabe (Alt im Alt→Neu-Vergleich), basisFreigabe ihre Nummer (0 = noch keine).
  * Ändert sich danach etwas, lehnt das Veröffentlichen mit 409 ab (die Prüfsumme passt nicht mehr).
+ * 2E-2K: Alt und Neu stammen aus demselben Zeitpunkt. Jede Änderung an Datenkern-Tabellen und Freigaben schreibt per
+ * Trigger einen Protokolleintrag; ändert sich die letzte Protokoll-Nummer während des Lesens, wird einmal neu gelesen,
+ * danach 409. So zeigt der Dialog nie einen halb alten, halb neuen Stand.
  * @param {any} db @param {{toRevision?:number|null}} [options]
  */
 export async function loadReleaseCheck(db,{toRevision=null}={}){
+  if(toRevision!==null)need(Number.isInteger(toRevision)&&toRevision>=1,'Ziel-Freigabe fehlt.');
+  for(let attempt=0;attempt<2;attempt++){
+    const before=await lastLogId(db);
+    const check=await readReleaseCheck(db,toRevision);
+    if(await lastLogId(db)===before)return check;
+  }
+  return fail('Der Stand ändert sich gerade (anderes Gerät). Bitte in einem Moment neu prüfen.',409);
+}
+
+/** Ein Lesevorgang der Freigabe-Prüfung (ohne Stabilitätsprüfung). @param {any} db @param {number|null} toRevision */
+async function readReleaseCheck(db,toRevision){
   const latest=await readRelease(db);
   let stand,pruefsumme;
   if(toRevision===null){
     try{stand=buildRelease(await loadRows(db),'freigabe');}catch(error){fail('Der Stand ist ungültig: '+error.message,422);}
     pruefsumme=await sha256(JSON.stringify(stand));
   }else{
-    need(Number.isInteger(toRevision)&&toRevision>=1,'Ziel-Freigabe fehlt.');
     const target=await readRelease(db,toRevision);
     need(target,'Freigabe '+toRevision+' gibt es nicht.',404);
     stand=target.payload;pruefsumme=target.payloadHash;

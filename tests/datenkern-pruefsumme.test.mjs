@@ -80,8 +80,10 @@ test('T2.1 Abweichungen stammen aus demselben Lesevorgang (Änderung während de
   assert.ok(changed,'Änderung lief während des Lesens');
   assert.deepEqual(result.abweichungen,releaseDeviations(result.stand,null),'Abweichungen passen zum gezeigten Stand');
   assert.equal(result.pruefsumme,sha256(JSON.stringify(result.stand)));
+  // 2E-2K (vorher D91: veralteter Stand, Veröffentlichen 409): Die Prüfung liest bei einer Änderung neu und zeigt den aktuellen Stand.
   const now=await loadReleaseCheck(p.db);
-  assert.notEqual(now.pruefsumme,result.pruefsumme,'der neue Stand hat eine andere Prüfsumme (Veröffentlichen würde 409)');
+  assert.equal(now.pruefsumme,result.pruefsumme,'neu gelesen: Prüfsumme = aktueller Stand');
+  assert.equal(result.stand.content.openingHours.week.find(day=>day.day==='sa').closed,false,'Samstag aus dem neuen Stand');
 });
 
 test('T2.2 Veröffentlichen mit passender Prüfsumme und Bestätigung: 201, payload_hash = gesendete Prüfsumme',async t=>{

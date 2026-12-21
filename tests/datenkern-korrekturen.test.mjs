@@ -5,7 +5,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PanelDatabase} from '../server/storage.mjs';
-import {applyDatenkernSchema,seedDatenkern,createEntry,updateEntry,publishRelease,rollbackRelease,loadDeviations,loadPublishedRelease,listChanges} from '../src/datenkern.mjs';
+import {loadReleaseCheck,applyDatenkernSchema,seedDatenkern,createEntry,updateEntry,publishRelease,rollbackRelease,loadDeviations,loadPublishedRelease,listChanges} from '../src/datenkern.mjs';
+/** 2E-2K: Prüfsumme ist auch beim Direktaufruf Pflicht (wie der Dialog: frisch geladen). */
+const pruefsumme=async(db,toRevision=null)=>(await loadReleaseCheck(db,{toRevision})).pruefsumme;
 import {checkPublicText,openingHoursDeviations,WORKSHOP_HOURS} from '../src/datenkern-inhalte.mjs';
 import {PRICE_MODEL_V10,PACKAGE_MIN_PRICE_EUR,PRICE_JUMP_PERCENT,validatePriceModel,quoteV10,priceDeviations} from '../src/price-engine-v10.mjs';
 import {inspectImage,stripImageMetadata,prepareMediaEntry} from '../src/mediathek.mjs';
@@ -34,10 +36,10 @@ test('1 Öffnungszeiten: Sa/So und Feiertage geschlossen, Mo–Fr nur 09:00–17
   await updateEntry(db,{table:'dk_opening_hours',id:'sa',version:1,changes:{closed:false,opens:'09:00',closes:'13:00'},...owner,now:T(2)});
   assert.deepEqual(codes(await loadDeviations(db)),['oeffnungszeiten:sa']);
   assert.match((await loadDeviations(db))[0].text,/Samstag.*geöffnet/);
-  await assert.rejects(publishRelease(db,{...owner,expectedRevision:0,now:T(3)}),status(409,/Bestätigung fehlt.*Samstag/),'nie still');
-  await assert.rejects(publishRelease(db,{...owner,expectedRevision:0,confirmed:['oeffnungszeiten:sa','oeffnungszeiten:so'],now:T(3)}),status(409,/passt nicht/),'keine Pauschal-Bestätigung');
-  await assert.rejects(publishRelease(db,{...owner,expectedRevision:0,confirmed:'oeffnungszeiten:sa',now:T(3)}),status(422));
-  const release=await publishRelease(db,{...owner,expectedRevision:0,confirmed:['oeffnungszeiten:sa'],now:T(3)});
+  await assert.rejects(publishRelease(db,{...owner,expectedHash:await pruefsumme(db),expectedRevision:0,now:T(3)}),status(409,/Bestätigung fehlt.*Samstag/),'nie still');
+  await assert.rejects(publishRelease(db,{...owner,expectedHash:await pruefsumme(db),expectedRevision:0,confirmed:['oeffnungszeiten:sa','oeffnungszeiten:so'],now:T(3)}),status(409,/passt nicht/),'keine Pauschal-Bestätigung');
+  await assert.rejects(publishRelease(db,{...owner,expectedHash:await pruefsumme(db),expectedRevision:0,confirmed:'oeffnungszeiten:sa',now:T(3)}),status(422));
+  const release=await publishRelease(db,{...owner,expectedHash:await pruefsumme(db),expectedRevision:0,confirmed:['oeffnungszeiten:sa'],now:T(3)});
   assert.equal(release.revision,1);
   const published=await loadPublishedRelease(db);
   assert.deepEqual(codes(published.confirmed),['oeffnungszeiten:sa'],'Bestätigung steht in der Freigabe');
@@ -97,16 +99,16 @@ test('3 Paketpreis: Untergrenze statt 9-€-Kundenpreis; starke Änderung nur mi
   await assert.rejects(updateEntry(db,{table:'dk_packages',id:'classic',version:1,changes:{base_price_eur:1},...owner,now:T(2)}),status(422,/mindestens 50/));
   await updateEntry(db,{table:'dk_packages',id:'classic',version:1,changes:{base_price_eur:99},...owner,now:T(2)});
   assert.deepEqual(codes(await loadDeviations(db)),['preis:classic']);
-  await assert.rejects(publishRelease(db,{...owner,expectedRevision:0,now:T(3)}),status(409,/Bestätigung fehlt.*Classic/));
-  await publishRelease(db,{...owner,expectedRevision:0,confirmed:['preis:classic'],now:T(3)});
+  await assert.rejects(publishRelease(db,{...owner,expectedHash:await pruefsumme(db),expectedRevision:0,now:T(3)}),status(409,/Bestätigung fehlt.*Classic/));
+  await publishRelease(db,{...owner,expectedHash:await pruefsumme(db),expectedRevision:0,confirmed:['preis:classic'],now:T(3)});
   assert.deepEqual(await loadDeviations(db),[],'Vergleich mit der letzten Freigabe: 99 € ist jetzt Stand');
   await updateEntry(db,{table:'dk_packages',id:'classic',version:2,changes:{base_price_eur:169},...owner,now:T(4)});
   assert.deepEqual(codes(await loadDeviations(db)),['preis:classic'],'Sprung zurück auf 169 € (+71 %) ebenfalls bestätigen');
   // Rückgängig auf eine Freigabe mit starkem Preisunterschied: ebenfalls nur mit Bestätigung.
-  await publishRelease(db,{...owner,expectedRevision:1,confirmed:['preis:classic'],now:T(5)});
+  await publishRelease(db,{...owner,expectedHash:await pruefsumme(db),expectedRevision:1,confirmed:['preis:classic'],now:T(5)});
   assert.deepEqual(codes(await loadDeviations(db,{toRevision:1})),['preis:classic']);
-  await assert.rejects(rollbackRelease(db,{...owner,toRevision:1,expectedRevision:2,now:T(6)}),status(409,/Bestätigung fehlt/));
-  assert.equal((await rollbackRelease(db,{...owner,toRevision:1,expectedRevision:2,confirmed:['preis:classic'],now:T(6)})).revision,3);
+  await assert.rejects(rollbackRelease(db,{...owner,toRevision:1,expectedHash:await pruefsumme(db,1),expectedRevision:2,now:T(6)}),status(409,/Bestätigung fehlt/));
+  assert.equal((await rollbackRelease(db,{...owner,toRevision:1,expectedHash:await pruefsumme(db,1),expectedRevision:2,confirmed:['preis:classic'],now:T(6)})).revision,3);
 });
 
 // ---------- 4 (MITTEL, #104): kostenlose Abholung nur in den 9 Orten ----------
@@ -118,12 +120,12 @@ test('4 Abholung: „Stuttgart, kostenlos“ nur mit Bestätigung; KI/Mitarbeite
   await updateEntry(db,{table:'dk_places',id:'stuttgart',version:1,changes:{pickup_mode:'kostenlos',status:'aktiv'},...owner,now:T(3)});
   assert.deepEqual(codes(await loadDeviations(db)),['abholung:stuttgart']);
   assert.match((await loadDeviations(db))[0].text,/Stuttgart.*kostenlos.*9/);
-  await assert.rejects(publishRelease(db,{...owner,expectedRevision:0,now:T(4)}),status(409,/Bestätigung fehlt.*Stuttgart/));
+  await assert.rejects(publishRelease(db,{...owner,expectedHash:await pruefsumme(db),expectedRevision:0,now:T(4)}),status(409,/Bestätigung fehlt.*Stuttgart/));
   // Teilort ohne Zusage der Webseite (O9) als bestätigte Schreibweise, fremde PLZ: ebenfalls Abweichung.
   const horb=await row(db,'dk_places','horb-am-neckar');
   await updateEntry(db,{table:'dk_places',id:'horb-am-neckar',version:horb.version,changes:{aliases:['Horb','Altheim'],unconfirmed_aliases:JSON.parse(horb.unconfirmed_aliases).filter(name=>name!=='Altheim'),postal_codes:['72160','72175']},...owner,now:T(5)});
   assert.deepEqual(codes(await loadDeviations(db)),['abholung:horb-am-neckar:orte','abholung:horb-am-neckar:plz','abholung:stuttgart']);
-  await publishRelease(db,{...owner,expectedRevision:0,confirmed:['abholung:horb-am-neckar:orte','abholung:horb-am-neckar:plz','abholung:stuttgart'],now:T(6)});
+  await publishRelease(db,{...owner,expectedHash:await pruefsumme(db),expectedRevision:0,confirmed:['abholung:horb-am-neckar:orte','abholung:horb-am-neckar:plz','abholung:stuttgart'],now:T(6)});
   assert.equal((await loadPublishedRelease(db)).confirmed.length,3);
 });
 

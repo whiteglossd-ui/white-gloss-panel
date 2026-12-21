@@ -27,24 +27,41 @@ export function isDatenkernPath(pathname){
 export async function startDatenkern(env){
   if(!datenkernEnabled(env))return Object.freeze({state:'aus'});
   /** @type {any} */ let reference=null;
+  // 2E-2K: Die Meldung sagt nur „nichts geändert“, wenn wirklich nichts geschrieben wurde (Fehler vor oder in der Migration,
+  // die in einer Transaktion läuft). Danach nennt sie ehrlich, was schon angelegt ist.
+  /** @type {'migration'|'pruefung'|'startwerte'} */ let phase='migration';
+  /** @type {{result:string,version:number}|null} */ let migration=null;
   try{
     const now=new Date().toISOString();
     const [{applyDatenkernMigrations,checkDatenkernSchema},{seedDatenkern},{PanelDatabase}]=await Promise.all([
       import('../src/datenkern-migration.mjs'),import('../src/datenkern.mjs'),import('./storage.mjs')]);
-    await applyDatenkernMigrations(env.DB,{now});
+    migration=await applyDatenkernMigrations(env.DB,{now});
+    phase='pruefung';
     reference=new PanelDatabase(':memory:');
     await applyDatenkernMigrations(reference,{now});
     const problems=await checkDatenkernSchema(env.DB,reference);
-    if(problems.length>0)return failed('self_check_failed','Selbstkontrolle: '+problems.slice(0,5).join(', ')+'.');
+    if(problems.length>0)return failed('self_check_failed','Selbstkontrolle: '+problems.slice(0,5).join(', ')+'.'+schemaNote(migration,' '));
+    phase='startwerte';
     await seedDatenkern(env.DB,{now});
     return Object.freeze({state:'an'});
   }catch(error){
     const message=String(/** @type {any} */(error)?.message??error);
-    if(/** @type {any} */(error)?.code==='DATENKERN_VERSION')return failed('version_unknown',message);
-    return failed('start_failed','Start abgebrochen, nichts geändert.',message);
+    const code=/** @type {any} */(error)?.code;
+    if(code==='DATENKERN_VERSION')return failed('version_unknown',message);
+    if(code==='DATENKERN_UNBEKANNT')return failed('unknown_objects',message);
+    if(phase==='migration')return failed('start_failed','Start abgebrochen, nichts geändert.',message);
+    return failed('start_failed',`Start abgebrochen bei ${phase==='pruefung'?'der Selbstkontrolle':'den Startwerten'}.${schemaNote(migration,' ')} Startwerte nicht angelegt (ein Schritt, nichts halb).`,message);
   }finally{
     reference?.close();
   }
+}
+
+/** Was die Migration geschrieben hat, in Worten (leer, wenn nichts). @param {{result:string,version:number}|null} migration @param {string} prefix */
+function schemaNote(migration,prefix){
+  if(migration?.result==='neu')return prefix+`Schema ist angelegt (Version ${migration.version}).`;
+  if(migration?.result==='nachgeruestet')return prefix+`Schema ist nachgerüstet (Version ${migration.version}).`;
+  if(migration)return prefix+`Schema war schon aktuell (Version ${migration.version}).`;
+  return '';
 }
 
 /** @param {string} event @param {string} reason @param {string} [detail] @returns {DatenkernStatus} */
