@@ -330,7 +330,7 @@ export function mountDatenkernUi(root,{client,role}){
     const rows=state.rows[table]??[];
     const creatable=table!=='dk_media';
     return `<section class="card dk-card" data-table-card="${table}"><div class="card-title"><h3>${esc(tableTitle(table))}</h3><span class="dk-count">${rows.length} ${rows.length===1?'Eintrag':'Einträge'}</span>
-      ${creatable&&state.creating!==table?`<button type="button" class="smallbtn primary" data-action="neu" data-table="${table}">Neuer Entwurf</button>`:''}</div>
+      ${creatable&&state.creating!==table?`<button type="button" class="smallbtn" data-action="neu" data-table="${table}">Neuer Entwurf</button>`:''}</div>
       ${state.creating===table?formHTML(table,'neu'):''}
       <ul class="dk-list">${rows.length?rows.map(row=>rowHTML(table,row)).join(''):'<li class="dk-empty">Noch keine Einträge.</li>'}</ul></section>`;
   }

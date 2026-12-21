@@ -94,16 +94,21 @@ for(const scenario of scenarios)test(`Bildbeleg Etappe 2D Webseite & Preise · B
     await click('[data-row^="dk_packages:"] [data-action="bearbeiten"]');
     await page.locator('#dk-2d form[data-form="bearbeiten"]').waitFor();
     await page.locator('#dk-2d form[data-form="bearbeiten"]').scrollIntoViewIfNeeded();
+    // theme.js markiert je Fläche alle Hauptknöpfe außer dem ersten sichtbaren als Nebenaktion (nach zwei Bildern).
+    await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
     const layout=await page.evaluate(()=>{
       const form=document.querySelector('#dk-2d form[data-form="bearbeiten"]'),card=form.closest('.dk-card');
       const checks=[...form.querySelectorAll('.dk-check-field')].map(node=>node.getBoundingClientRect().top);
+      const submit=form.querySelector('[type="submit"]');
       return {form:form.getBoundingClientRect().width,card:card.getBoundingClientRect().width,checkStep:checks.length>1?checks[1]-checks[0]:0,
-        submit:getComputedStyle(form.querySelector('[type="submit"]')).backgroundColor,primary:getComputedStyle(card.querySelector('[data-action="neu"]')).backgroundColor};
+        submitPrimary:submit.classList.contains('primary')&&!submit.hasAttribute('data-secondary-action'),
+        otherPrimary:[...document.querySelectorAll('#dk-2d button.primary:not([data-secondary-action])')].filter(node=>node!==submit&&node.getClientRects().length).map(node=>node.textContent.trim())};
     });
     t.diagnostic('Formular-Lage: '+JSON.stringify(layout));
     assert.ok(layout.form>=layout.card*0.9,'Formular nutzt die Kartenbreite');
     assert.ok(layout.checkStep>0&&layout.checkStep<=72,'Häkchen-Felder ohne große Lücken');
-    assert.equal(layout.submit,layout.primary,'„Speichern“ ist ein gefüllter Hauptknopf wie „Neuer Entwurf“');
+    assert.ok(layout.submitPrimary,'„Speichern“ ist im offenen Formular die hervorgehobene Aktion');
+    assert.deepEqual(layout.otherPrimary,[],'Keine zweite hervorgehobene Aktion in der Fläche');
     await fits('Paket bearbeiten');await page.screenshot({path:`test-results/datenkern-2d-paket-bearbeiten-${scenario.name}.png`});
     await click('[data-action="abbrechen"]');
     await click('[data-section="faq"]');await fits('FAQ');await shot('faq-'+scenario.name,scenario.mobile?{fullPage:false}:undefined);

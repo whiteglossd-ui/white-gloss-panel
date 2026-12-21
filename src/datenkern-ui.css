@@ -49,9 +49,7 @@
 /* Knöpfe: Panel-Klassen behalten, aber Tippfläche 44 px. */
 .dk-ui button,.dk-ui .smallbtn,.dk-ui .primary{min-height:44px;touch-action:manipulation}
 .dk-ui .smallbtn{padding:9px 14px;font-size:13px}
-/* Hauptknöpfe immer gefüllt, unabhängig von Bereichsregeln des Panels. */
-.dk-ui button.primary{background:var(--primary-fill,var(--accent));color:var(--primary-text,var(--on-accent));border-color:var(--primary-fill,var(--accent))}
-.dk-ui button.primary:hover{filter:brightness(.94)}
+/* Hervorhebung: public/theme.js füllt je sichtbarer Fläche nur die erste .primary-Aktion. Deshalb ist „Neuer Entwurf“ ein Nebenknopf. */
 .dk-ui button:disabled{opacity:.5;cursor:not-allowed}
 .dk-ui .smallbtn.active,.dk-ui .smallbtn[aria-pressed="true"]{border-color:var(--fg);color:var(--fg);font-weight:600}
 .dk-ui .danger{color:var(--danger)}
