@@ -15,7 +15,7 @@ Gemeinsamer Stand für Claude, Codex und Muse. Neueste Einträge oben.
 
 ## Etappen
 
-Nummerierung gilt nur für dieses Vorhaben. Nicht verwechseln mit „Panel-Optimierung Etappe 0–5“ (PR #100–#103).
+Nummerierung gilt nur für dieses Vorhaben. Nicht verwechseln mit „Panel-Optimierung Etappe 0–9“ (`docs/panel-optimierung/`, PR #100–#103).
 
 | Etappe | Stand | PR | Datum |
 | --- | --- | --- | --- |

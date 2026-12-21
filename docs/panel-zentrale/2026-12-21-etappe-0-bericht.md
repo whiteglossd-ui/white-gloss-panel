@@ -290,7 +290,7 @@ Bestehende Aufträge, Angebote und Rechnungen behalten ihre gespeicherten Preise
 
 ### 9.3 Etappen
 
-Nummerierung nur für dieses Vorhaben, getrennt von „Panel-Optimierung Etappe 0–5“ (PR #100–#103).
+Nummerierung nur für dieses Vorhaben, getrennt von „Panel-Optimierung Etappe 0–9“ (`docs/panel-optimierung/`, PR #100–#103).
 
 Jede Etappe: eigener Draft-PR, Tests vorher rot, nachher grün, Bilder 390/1366, **nicht mergen**.
 
