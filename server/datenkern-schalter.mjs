@@ -82,6 +82,7 @@ export async function startDatenkern(env){
     if(problems.length>0)return failed('self_check_failed','Selbstkontrolle: '+problems.slice(0,5).join(', ')+'.'+schemaNote(migration,' '));
     phase='startwerte';
     await seedDatenkern(env.DB,{now});
+    await countStaffGrants(env);
     return Object.freeze({state:'an'});
   }catch(error){
     const message=String(/** @type {any} */(error)?.message??error);
@@ -92,6 +93,30 @@ export async function startDatenkern(env){
     return failed('start_failed',`Start abgebrochen bei ${phase==='pruefung'?'der Selbstkontrolle':'den Startwerten'}.${schemaNote(migration,' ')} Startwerte nicht angelegt (ein Schritt, nichts halb).`,message);
   }finally{
     reference?.close();
+  }
+}
+
+/**
+ * 2E-5K: Beim Einschalten zählt das Dienstprotokoll, wie viele Mitarbeiterzugänge das Recht datenkern.entwurf ab jetzt nutzen
+ * können. Ein bei Schalter aus gespeichertes Recht (D120) wirkt nach dem Wiedereinschalten sofort, ohne dass Lars etwas tut.
+ * Die Zahl macht das sichtbar, bevor jemand es merkt. Nur die Anzahl, keine Adresse, keine Kennung. Dieselbe Regel wie die
+ * Route (teamAuth/datenkernActor): aktiv, mit Recht, ohne Werkstatt. Ein Fehler hier stoppt den Start nie.
+ * @param {any} env
+ */
+async function countStaffGrants(env){
+  try{
+    const {teamAuth,datenkernActor}=await import('./datenkern-rechte.mjs');
+    const rows=env.DB.sql.prepare('SELECT id,enabled,permissions FROM team_accounts').all();
+    let count=0;
+    for(const row of rows){
+      /** @type {unknown} */ let permissions=null;
+      try{permissions=JSON.parse(row.permissions);}catch{continue;}
+      if(datenkernActor(teamAuth({id:row.id,enabled:row.enabled===1,permissions})))count+=1;
+    }
+    console.info(JSON.stringify({component:'datenkern',event:'staff_grants_active',count,
+      note:'Mitarbeiterzugänge mit Recht datenkern.entwurf wirken ab jetzt. Prüfen und bei Bedarf in den Einstellungen abwählen.'}));
+  }catch(error){
+    console.warn(JSON.stringify({component:'datenkern',event:'staff_grants_unknown',detail:String(/** @type {any} */(error)?.message??error).slice(0,200)}));
   }
 }
 
@@ -119,16 +144,16 @@ function reply(body,status,headers={}){
  * Seite /webseite-preise und ihre Dateien (2E-4). Wird in application.mjs nach der Anmeldung aufgerufen; ohne Sitzung greift
  * vorher die übliche Anmeldung. Schalter aus → 404 für alle. Kunde oder andere Sitzung → 404 ohne Inhalt. Betreiber → Datei.
  * Im Fehlerzustand lädt die Seite trotzdem: Die Schnittstelle nennt dort den Grund (503), damit Lars ihn sieht.
+ * 2E-5K: Nur GET. HEAD gibt 405 wie auf dem Mitarbeiter-Weg (vorher wie GET); erst nach der Sperre, also kein Hinweis für andere.
  * @param {any} env @param {Request} request @param {{isOwner:boolean}} options
  */
 export async function datenkernPage(env,request,{isOwner}){
   /** @type {DatenkernStatus} */ const status=env.datenkernStatus??{state:'aus'};
   const target=new URL(request.url),file=PAGE_FILES.get(target.pathname);
   if(!file||!datenkernEnabled(env)||status.state==='aus'||isOwner!==true)return reply({error:'Nicht gefunden.'},404);
-  if(request.method!=='GET'&&request.method!=='HEAD')return reply({error:'Nur GET erlaubt.'},405,{Allow:'GET, HEAD'});
+  if(request.method!=='GET')return reply({error:'Nur GET erlaubt.'},405,{Allow:'GET'});
   target.pathname=file;target.search='';
-  const response=await env.ASSETS.fetch(new Request(target));
-  return request.method==='HEAD'?new Response(null,{status:response.status,headers:response.headers}):response;
+  return env.ASSETS.fetch(new Request(target));
 }
 
 /**
@@ -170,8 +195,11 @@ export async function datenkernTeamRoute(env,request,who){
     return env.ASSETS.fetch(new Request(new URL(file,url)));
   }
   if(status.state!=='an')return reply({error:'Datenkern ist gerade nicht verfügbar. '+(status.state==='fehler'?status.reason:'')+' Bitte Lars informieren.'},503);
-  const [{handleDatenkernApi},{limited}]=await Promise.all([import('./datenkern-api.mjs'),import('./auth.mjs')]);
-  url.pathname='/api/datenkern'+url.pathname.slice(TEAM_PREFIX.length);
+  const [{handleDatenkernApi,datenkernPathSegments},{limited}]=await Promise.all([import('./datenkern-api.mjs'),import('./auth.mjs')]);
+  // 2E-5K: Der interne Pfad entsteht nur aus geprüften Abschnitten (roh, vor jeder Dekodierung), nie durch erneutes Parsen.
+  /** @type {string[]} */ let segments;
+  try{segments=datenkernPathSegments(url.pathname.slice(TEAM_PREFIX.length));}catch{return reply({error:'Ungültiger Pfad.'},400);}
+  url.pathname='/api/datenkern'+segments.map(part=>'/'+part).join('');
   const body=['GET','HEAD'].includes(request.method)?undefined:request.body;
   /** @type {RequestInit & {duplex?:'half'}} */ const init={method:request.method,headers:request.headers,body,...(body?{duplex:'half'}:{})};
   const response=await handleDatenkernApi(new Request(url,init),{db:env.DB,auth,origin:env.PANEL_ORIGIN,

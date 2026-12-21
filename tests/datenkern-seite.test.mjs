@@ -93,7 +93,8 @@ test('T4.2 Betreiber, Schalter an: Seite 200, nur Modul-Skript, kein Inline-Skri
   assert.equal(role.status,200);
   assert.deepEqual(await role.json(),{rolle:'betreiber'},'Rolle kommt vom Server (nur Anzeige, D43)');
   const post=await call(app,PAGE,{cookie:owner,method:'POST'});
-  assert.equal(post.status,405);assert.equal(post.headers.get('allow'),'GET, HEAD');
+  // 2E-5K (D133): nur GET, auch HEAD gibt 405 (vorher „GET, HEAD“). Belegt in tests/datenkern-haertung-5k.test.mjs.
+  assert.equal(post.status,405);assert.equal(post.headers.get('allow'),'GET');
 });
 
 test('T4.2 Startskript: holt die Rolle vom Server und bindet mountDatenkernUi ein, ohne Inline-Stil',()=>{
