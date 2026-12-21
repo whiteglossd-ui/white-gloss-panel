@@ -3,9 +3,10 @@
 // import-Zeilen. Deshalb steht der Datenkern in eigenen Dateien und ist NICHT in src/schema.mjs
 // eingebunden. Die Verdrahtung kommt erst in Etappe 2E mit eigenem Test.
 // Noch nie auf eine Live-Datenbank angewendet: Änderungen am Schema brauchen deshalb keine Migration.
+// Ab 2E-1 versioniert: Jede Schemaänderung erhöht DATENKERN_SCHEMA_VERSION und braucht einen Schritt in src/datenkern-migration.mjs.
 import {FACTOR_PERCENT_RANGE,MAX_AMOUNT_EUR} from './price-engine-v10.mjs';
 import {TIME_GLOB,bool,idCheck,int,jsonOf,label,list,note,optional} from './datenkern-sql.mjs';
-import {CONTENT_INDEXES,CONTENT_TABLES} from './datenkern-inhalte-schema.mjs';
+import {CONTENT_INDEXES,CONTENT_TABLES,MEDIA_MAX_BYTES} from './datenkern-inhalte-schema.mjs';
 
 export const ACTOR_KINDS=Object.freeze(['betreiber','mitarbeiter','ki','system']);
 export const ENTRY_STATUSES=Object.freeze(['entwurf','aktiv','inaktiv']);
@@ -133,6 +134,17 @@ const LOG_GUARD_SOURCES=[
   `SELECT 1 FROM dk_releases r WHERE NEW.entity='dk_releases' AND NEW.entity_id=CAST(r.revision AS TEXT) AND NEW.entity_version=1 AND r.published_at=NEW.at AND r.published_by=NEW.actor AND r.published_by_kind=NEW.actor_kind AND NEW.after_json=${releaseJson('r')}`
 ];
 
+/**
+ * 2E-3 (Schema-Version 2): Zuordnung Bild-Prüfsumme → eigene Datei-ID im privaten Speicher (env.BUCKET verlangt 36-Zeichen-IDs).
+ * Interne Ablage-Tabelle, kein Eintrag der Oberfläche: kein Entwurf, kein Protokoll. Eine Zeile wird nie geändert und nie gelöscht,
+ * damit Sicherung und Anzeige immer die abgelegte Datei finden.
+ */
+const MEDIA_FILES=[
+  `CREATE TABLE IF NOT EXISTS dk_media_files(sha256 TEXT PRIMARY KEY CHECK(typeof(sha256)='text' AND length(sha256)=64 AND sha256 NOT GLOB '*[^0-9a-f]*'),file_id TEXT NOT NULL UNIQUE CHECK(typeof(file_id)='text' AND length(file_id)=36 AND file_id GLOB '????????-????-????-????-????????????' AND file_id NOT GLOB '*[^0-9a-f-]*'),mime TEXT NOT NULL CHECK(mime IN ('image/jpeg','image/png')),byte_size INTEGER NOT NULL CHECK(typeof(byte_size)='integer' AND byte_size BETWEEN 1 AND ${MEDIA_MAX_BYTES}),created_at TEXT NOT NULL CHECK(created_at GLOB ${TIME_GLOB}))`,
+  trigger('dk_media_files_no_update','BEFORE UPDATE ON dk_media_files',raise('Die Bild-Zuordnung wird nie geändert.','1')),
+  trigger('dk_media_files_no_delete','BEFORE DELETE ON dk_media_files',raise('Die Bild-Zuordnung wird nie gelöscht.','1')),
+];
+
 /** SQL des Datenkerns. Idempotent (IF NOT EXISTS), rein additiv. */
 export const DATENKERN_SCHEMA=Object.freeze([
   `CREATE TABLE IF NOT EXISTS dk_change_log(id INTEGER PRIMARY KEY AUTOINCREMENT,at TEXT NOT NULL CHECK(at GLOB ${TIME_GLOB}),actor TEXT NOT NULL,actor_kind TEXT NOT NULL CHECK(actor_kind IN (${list(ACTOR_KINDS)})),entity TEXT NOT NULL,entity_id TEXT NOT NULL,entity_version INTEGER NOT NULL CHECK(${int('entity_version',1,1000000000)}),action TEXT NOT NULL CHECK(action IN ('anlegen','aendern','papierkorb','wiederherstellen','veroeffentlichen','rueckgaengig')),before_json TEXT,after_json TEXT NOT NULL,UNIQUE(entity,entity_id,entity_version))`,
@@ -143,5 +155,6 @@ export const DATENKERN_SCHEMA=Object.freeze([
   ...CONTENT_INDEXES,
   ...RELEASES,
   `CREATE TRIGGER IF NOT EXISTS dk_change_log_guard BEFORE INSERT ON dk_change_log WHEN NOT EXISTS(${LOG_GUARD_SOURCES.join(' UNION ALL ')}) BEGIN SELECT RAISE(ABORT,'Protokolleintrag passt zu keiner echten Änderung.'); END`,
+  ...MEDIA_FILES,
   `CREATE VIEW IF NOT EXISTS dk_trash AS ${Object.entries(DATENKERN_TABLES).map(([table,{label:column}])=>`SELECT '${table}' AS entity,id,${column} AS label,deleted_at,deleted_by,version FROM ${table} WHERE deleted_at IS NOT NULL`).join(' UNION ALL ')}`
 ]);

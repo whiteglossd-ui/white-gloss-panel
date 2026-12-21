@@ -3,7 +3,8 @@ import {collectProposals,proactiveSchema} from './mira/skills/proactive.mjs';
 import {offerPresentation} from './portal-options.mjs';
 import {openPortalLink} from './portal-access.mjs';
 import {MEDIA_BYTES} from './media-upload.mjs';
-export const requestBodyLimit=path=>/^\/api\/(?:accounting\/document|(?:order-media|upload|cloud\/upload)\/[\w-]+|(?:chats\/t|kundenchat)\/[\w-]+\/file)(?:\?|$)/.test(path)?MEDIA_BYTES:16*1024*1024;
+// 2E-3: /api/datenkern/medien genau 26 MB (25 MB Bild plus Formular-Rahmen), alle anderen Datenkern-Pfade 16 MB.
+export const requestBodyLimit=path=>isDatenkernUploadPath(path)?DATENKERN_UPLOAD_BYTES:/^\/api\/(?:accounting\/document|(?:order-media|upload|cloud\/upload)\/[\w-]+|(?:chats\/t|kundenchat)\/[\w-]+\/file)(?:\?|$)/.test(path)?MEDIA_BYTES:16*1024*1024;
 import {publicBooking} from './public-booking.mjs';
 import {runMiraJob} from './ai/jobs.mjs';
 import {handleQontoSupplierIntake,qontoSupplierIntakeSchema} from './qonto-supplier-intake.mjs';
@@ -66,7 +67,7 @@ import {cloudSchema,handleCloud,cloudBackground} from './cloud.mjs';
 import {kiAssistentSchema,handleKiAssistent} from './ki-assistent.mjs';
 import {syncMailDeliveries,acknowledgeMailProblem} from './mail-delivery-sync.mjs';
 import {androidRelease} from './android-release.mjs';
-import {startDatenkern,isDatenkernPath,datenkernRoute} from './datenkern-schalter.mjs';
+import {startDatenkern,isDatenkernPath,datenkernRoute,isDatenkernUploadPath,DATENKERN_UPLOAD_BYTES} from './datenkern-schalter.mjs';
 const lockedHeaders={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Strict-Transport-Security':'max-age=31536000','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com"};
 function errorResponse(message,status=500){return new Response(JSON.stringify({error:message}),{status,headers:{'Content-Type':'application/json'}});}
 // A role change on a shared device revokes only the other sessions presented by that browser.

@@ -10,6 +10,7 @@ import {startDatenkern} from '../server/datenkern-schalter.mjs';
 import {PRICE_MODEL_V10,priceDeviations} from '../src/price-engine-v10.mjs';
 import {DATENKERN_TABLES,applyDatenkernSchema,seedDatenkern,datenkernSeedRows,publishRelease,rollbackRelease,loadReleaseCheck,
   updateEntry,createEntry,reorderEntries,moveToTrash,releaseDeviations,V10_LIVE_GATE} from '../src/datenkern.mjs';
+import {DATENKERN_SCHEMA_VERSION} from '../src/datenkern-migration.mjs';
 
 const owner={actor:'betreiber@example.invalid',actorKind:'betreiber'};
 const ki={actor:'ki-assistent',actorKind:'ki'};
@@ -280,7 +281,7 @@ test('H5 Altstand ohne fremde Objekte wird weiter nachgerüstet (bekannte Objekt
   for(const statement of ALTSTAND.statements)db.sql.exec(statement);
   const result=await startDatenkern({DB:db,PANEL_DATENKERN_ENABLED:'true'});
   assert.equal(result.state,'an',JSON.stringify(result));
-  assert.equal(db.sql.prepare('SELECT version FROM dk_schema_version').get().version,1);
+  assert.equal(db.sql.prepare('SELECT version FROM dk_schema_version').get().version,DATENKERN_SCHEMA_VERSION);
 });
 
 // ---------- H6: ehrliche Startmeldung, wiederholbare Startwerte ----------
@@ -309,7 +310,7 @@ test('H6 Fehler bei den Startwerten nach der Migration: Meldung sagt ehrlich, da
   assert.doesNotMatch(result.reason,/nichts geändert/i);
   assert.match(result.reason,/Startwerte/);
   assert.match(result.reason,/Schema.*(angelegt|nachgerüstet)/);
-  assert.equal(db.sql.prepare('SELECT version FROM dk_schema_version').get().version,1,'Schema ist wirklich angelegt');
+  assert.equal(db.sql.prepare('SELECT version FROM dk_schema_version').get().version,DATENKERN_SCHEMA_VERSION,'Schema ist wirklich angelegt');
   assert.equal(count(db,'dk_packages'),0,'Startwerte nicht halb angelegt');
 });
 

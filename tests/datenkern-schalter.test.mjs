@@ -14,8 +14,8 @@ import {createEntry} from '../src/datenkern.mjs';
 
 const origin='https://panel.example.invalid',owner='owner@example.invalid',customer='kunde@example.invalid';
 const FLAG='PANEL_DATENKERN_ENABLED';
-/** Erste Fassung des Datenkern-Schemas im Panel (2E-1). Steigt mit jeder Schema-Änderung (ab 2E-3). */
-const VERSION=1;
+/** Aktuelle Fassung des Datenkern-Schemas im Panel (2E-1: 1, 2E-3: 2). Steigt mit jeder Schema-Änderung. */
+const VERSION=2;
 const ALTSTAND=JSON.parse(readFileSync(new URL('./fixtures/datenkern-altstand-2d.json',import.meta.url),'utf8'));
 const ALTSTAND_HASH='e67a2e81b0edab5450055947db22216c91a78d47111b074929ae23a62fcf8513';
 

@@ -75,7 +75,7 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 - Route `/api/datenkern/*` nur Betreiber (`isOwner` → `ownerAuth()`), nach der Anmeldung, vor der Kunden-Sperre.
 - Start: `applyDatenkernMigrations` (`src/datenkern-migration.mjs`), Selbstkontrolle gegen frische Referenz, dann Startwerte.
   Neuere Version, Abweichung oder Fehler → nur Datenkern 503, Panel läuft weiter.
-- Schema-Änderung = `DATENKERN_SCHEMA_VERSION` +1 mit Nachrüst-Schritt und Test (Altstand-Fixture `tests/fixtures/datenkern-altstand-2d.json`).
+- Schema-Änderung = `DATENKERN_SCHEMA_VERSION` +1 mit Nachrüst-Schritt und Test (Fixtures `tests/fixtures/datenkern-altstand-2d.json`, `datenkern-v1-2e2k.json`).
 - Rückweg: Schalter aus + Dienstneustart. Tabellen bleiben, nie löschen.
 - Nachrüsten löscht nur Trigger, Sichten, Indizes aus dem eigenen Schema. Fremdes `dk_`-Objekt → 503, nichts geändert (2E-2K).
 - Startwerte: `ON CONFLICT DO NOTHING`, zweimal = einmal. Startmeldung sagt „nichts geändert“ nur vor bzw. in der Migration.
@@ -89,6 +89,14 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 - `expectedHash` ist in Engine und API Pflicht (2E-2K). V10-Gate bleibt zu, live 149/349/899 €.
 - Freigabe-Prüfung liest stabil: Protokoll-Nummer vor und nach dem Lesen gleich, sonst einmal neu, dann 409 (2E-2K).
 - Umsortieren ändert die Anzeige-Reihenfolge, also auch die Prüfsumme. Nie kanonisch sortieren.
+
+## Bildablage, Sicherung, Ratenbegrenzung (Etappe 2E-3)
+
+- Schema-Version 2: `dk_media_files` (Prüfsumme → Datei-ID, UUID), nie ändern, nie löschen. Älterer Code sieht Version 2 → nur Datenkern 503.
+- Ablage `server/datenkern-ablage.mjs` auf `env.BUCKET`: erst Datei, dann Zuordnung, dann `dk_media`-Eintrag. Nie Prüfsumme als Datei-ID.
+- Gleiches Bild (auch im Papierkorb) → 409, keine zweite Datei. `server/backup.mjs` sichert jede Datei aus `dk_media_files`.
+- `requestBodyLimit`: genau 26 MB nur für `/api/datenkern/medien`, sonst unverändert.
+- Je Stunde: Schreiben Betreiber 600, Mitarbeiter/KI 120, Bild-Upload 60, Texte prüfen 300 → 429, nichts gespeichert. Lesen frei.
 
 ## Grenzen
 

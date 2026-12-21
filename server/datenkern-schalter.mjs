@@ -6,6 +6,17 @@
 
 export const DATENKERN_FLAG='PANEL_DATENKERN_ENABLED';
 const PREFIX='/api/datenkern';
+/**
+ * 2E-3: Server-Grenze für den Bild-Upload (server/application.mjs requestBodyLimit): 25 MB Bild plus Formular-Rahmen.
+ * Nur dieser eine Pfad, alle anderen Datenkern-Pfade bleiben bei 16 MB.
+ */
+export const DATENKERN_UPLOAD_BYTES=26*1024*1024;
+const UPLOAD_PATH=/^\/api\/datenkern\/medien(?:\?|$)/;
+
+/** @param {string} path Pfad mit Abfrage (wie incoming.url) */
+export function isDatenkernUploadPath(path){
+  return UPLOAD_PATH.test(path);
+}
 
 /** Nur die Zeichenkette 'true' schaltet ein. 'TRUE', '1', 'yes', true (Wahrheitswert) bleiben aus. @param {any} env */
 export function datenkernEnabled(env){
@@ -60,6 +71,7 @@ export async function startDatenkern(env){
 function schemaNote(migration,prefix){
   if(migration?.result==='neu')return prefix+`Schema ist angelegt (Version ${migration.version}).`;
   if(migration?.result==='nachgeruestet')return prefix+`Schema ist nachgerüstet (Version ${migration.version}).`;
+  if(migration?.result==='aktualisiert')return prefix+`Schema ist aktualisiert (Version ${migration.version}).`;
   if(migration)return prefix+`Schema war schon aktuell (Version ${migration.version}).`;
   return '';
 }
@@ -85,7 +97,10 @@ export async function datenkernRoute(env,request,{isOwner}){
   if(!datenkernEnabled(env)||status.state==='aus')return reply({error:'Nicht gefunden.'},404);
   if(isOwner!==true)return reply({error:'Nur für den Betreiber.'},403);
   if(status.state!=='an')return reply({error:'Datenkern ist gerade nicht verfügbar. '+(status.state==='fehler'?status.reason:'')+' Bitte Lars bzw. die Entwicklung informieren.'},503);
-  const [{handleDatenkernApi},{ownerAuth}]=await Promise.all([import('./datenkern-api.mjs'),import('./datenkern-rechte.mjs')]);
-  const response=await handleDatenkernApi(request,{db:env.DB,auth:ownerAuth(),origin:env.PANEL_ORIGIN});
+  const [{handleDatenkernApi},{ownerAuth},{createMediaStore},{limited}]=await Promise.all([
+    import('./datenkern-api.mjs'),import('./datenkern-rechte.mjs'),import('./datenkern-ablage.mjs'),import('./auth.mjs')]);
+  // 2E-3: Bildablage im privaten Speicher und Ratenbegrenzung je Stunde (Zähler in auth_rates, wie bei den Anmeldungen).
+  const response=await handleDatenkernApi(request,{db:env.DB,auth:ownerAuth(),origin:env.PANEL_ORIGIN,
+    mediaStore:createMediaStore(env.DB,env.BUCKET),limit:(subject,max)=>limited(env,subject,Date.now(),max)});
   return response??reply({error:'Nicht gefunden.'},404);
 }
