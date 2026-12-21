@@ -105,12 +105,13 @@ Schalter an → Bereich mit Rolle `betreiber` eingehängt, Ladehinweis weg, Gate
 - `npm test`: 1806 Tests, 1805 grün (2E-3: 1798, +8 neue). Rot ist nur `deploy-installer` „directory descriptors“ (lokal als root,
   bekannt und unabhängig, in der CI grün).
 - `npm run build` ✓, `dist/server/index.js`: 0 × `dk_`, 0 × `datenkern`
-- `npm run test:browser` bleibt dem GitHub-Runner vorbehalten (AGENTS.md). Ergebnis und Bilder im PR.
+- `npm run test:browser` nur auf dem GitHub-Runner (AGENTS.md). Lauf 50835345882 (Commit `74202c7`): `check` ✓, `browser` ✓.
+  Der erste Lauf (`b240b8c`) war rot: falscher Testwert 179 € (unter 20 %, D118), behoben.
 - Kein Server gestartet, keine Website lokal gestartet.
 
 ## 8. Offen und nächste Schritte
 
-- **Bilder:** aus dem CI-Lauf (Artefakt `panel-browser-evidence`), Auswahl folgt nach dem CI-Lauf im Ordner `bilder-2e4/`.
+- **Bilder:** 13 Bilder aus dem grünen CI-Lauf 50835345882 (Commit `74202c7`) in [`bilder-2e4/`](bilder-2e4/README.md).
 - **2E-5** (Mitarbeiter, Recht `datenkern.entwurf`, Route `/api/team-work/datenkern/*`) erst nach grüner CI dieses PRs, eigener Draft darauf.
   Dann braucht auch der Mitarbeiter Modul und Stile. Die Sperre aus D112 wird dafür gezielt um Mitarbeiter mit Recht erweitert.
 - **O10, Sicherung und Schalter, D97-Lücke** wie in 2E-3 offen.
