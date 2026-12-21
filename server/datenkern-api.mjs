@@ -18,6 +18,24 @@ const ROLE_KEYS=new Set(['actor','actorkind','rolle','role','via','updatedby','u
 const isRoleKey=(/** @type {string} */key)=>ROLE_KEYS.has(key.toLowerCase().replace(/[_-]/g,''));
 const SEGMENT=/^[A-Za-z0-9:_-]{1,80}$/;
 
+/**
+ * 2E-3: Grenzen je Stunde (Plan 2E §2.4). Gezählt wird jeder erlaubte Versuch vor dem Lesen des Körpers; Lesen (GET) ist frei.
+ * Schreiben = anlegen, ändern, Papierkorb, wiederherstellen, zurücksetzen, Reihenfolge, veröffentlichen, Rückgängig.
+ * Mitarbeiter und KI teilen die kleinere Schreibgrenze. Bild-Upload und Texte prüfen haben je eine eigene Grenze.
+ */
+export const DATENKERN_RATE_LIMITS=Object.freeze({schreibenBetreiber:600,schreiben:120,upload:60,textPruefen:300});
+/** @param {string} method @param {string[]} segments @param {any} input @param {{actor:string,actorKind:string}} who */
+function rateRule(method,segments,input,who){
+  if(method==='GET')return null;
+  const subject=(/** @type {string} */kind)=>`datenkern-${kind}:${who.actorKind}:${who.actor}`;
+  if(input==='upload')return {subject:subject('upload'),max:DATENKERN_RATE_LIMITS.upload,
+    message:`Zu viele Bild-Uploads in kurzer Zeit (höchstens ${DATENKERN_RATE_LIMITS.upload} je Stunde). Nichts gespeichert. Bitte später erneut versuchen.`};
+  if(segments[0]==='text-pruefen')return {subject:subject('text'),max:DATENKERN_RATE_LIMITS.textPruefen,
+    message:`Zu viele Textprüfungen in kurzer Zeit (höchstens ${DATENKERN_RATE_LIMITS.textPruefen} je Stunde). Bitte später erneut versuchen.`};
+  const max=who.actorKind==='betreiber'?DATENKERN_RATE_LIMITS.schreibenBetreiber:DATENKERN_RATE_LIMITS.schreiben;
+  return {subject:subject('schreiben'),max,message:`Zu viele Änderungen in kurzer Zeit (höchstens ${max} je Stunde). Nichts gespeichert. Bitte später erneut versuchen.`};
+}
+
 function fail(message,status){throw Object.assign(new Error(message),{status});}
 function need(ok,message,status=400){if(!ok)fail(message,status);}
 const HEADERS={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
@@ -168,6 +186,11 @@ const ROUTES=[
     // prepareMediaEntry ist Pflicht: nur eigene Bilder, Metadaten (EXIF mit GPS, XMP …) weg, Alt-Text geprüft.
     const prepared=await prepareMediaEntry(upload.bytes,{id:text.kennung??undefined,fileName:text.dateiname??undefined,altText:text.alt_text??undefined,
       caption:text.bildunterschrift||null,origin:text.herkunft??undefined});
+    // 2E-3: Gleiches Bild (gleiche Prüfsumme nach dem Bereinigen) nur einmal. Auch ein Eintrag im Papierkorb zählt.
+    const same=await db.prepare('SELECT id,deleted_at FROM dk_media WHERE sha256=? ORDER BY deleted_at IS NOT NULL,id LIMIT 1').bind(prepared.values.sha256).first();
+    if(same)fail(same.deleted_at===null
+      ?'Dieses Bild ist schon in der Mediathek (Kennung „'+same.id+'“). Nichts gespeichert.'
+      :'Dieses Bild liegt im Papierkorb (Kennung „'+same.id+'“). Bitte dort wiederherstellen. Nichts gespeichert.',409);
     // Erst die bereinigte Datei ablegen (Name = Prüfsumme, außerhalb des Repos), dann den Eintrag anlegen.
     // Scheitert der Eintrag, bleibt höchstens eine unbenutzte bereinigte Datei liegen, nie ein Eintrag ohne Datei.
     await mediaStore.put(prepared.values.sha256,prepared.bytes,prepared.values.mime);
@@ -198,12 +221,13 @@ function match(segments){
 /**
  * Bearbeitet Anfragen unter /api/datenkern. Andere Pfade: null (gehören nicht hierher).
  * @param {Request} request
- * @param {{db:any,auth:any,origin?:string,mediaStore?:{put:(sha256:string,bytes:Uint8Array,mime:string)=>Promise<void>},now?:string}} options
+ * @param {{db:any,auth:any,origin?:string,mediaStore?:{put:(sha256:string,bytes:Uint8Array,mime:string)=>Promise<unknown>},limit?:(subject:string,max:number)=>Promise<boolean>,now?:string}} options
  * auth: nur aus ownerAuth/teamAuth/mcpAuth/kiAssistantAuth (serverseitige Anmeldung). origin: eigener Panel-Ursprung.
  * mediaStore: Ablage außerhalb des Repos (ab 2E). Fehlt sie, wird kein Bild angenommen.
+ * limit: Zähler je Stunde (true = Grenze überschritten). Die Panel-Route gibt ihn immer mit (2E-3); ohne ihn keine Begrenzung.
  * @returns {Promise<Response|null>}
  */
-export async function handleDatenkernApi(request,{db,auth,origin,mediaStore,now}){
+export async function handleDatenkernApi(request,{db,auth,origin,mediaStore,limit,now}){
   const url=new URL(request.url);
   if(url.pathname!==DATENKERN_API_PREFIX&&!url.pathname.startsWith(DATENKERN_API_PREFIX+'/'))return null;
   try{
@@ -222,6 +246,8 @@ export async function handleDatenkernApi(request,{db,auth,origin,mediaStore,now}
     const [,,action,input,run]=hit.route;
     if(!datenkernAllowed(who,action))return reply({error:deniedMessage(who,action)},403);
     checkOrigin(request,who,origin);
+    const rule=limit?rateRule(request.method,segments,input,who):null;
+    if(rule&&await limit(rule.subject,rule.max))return reply({error:rule.message},429);
     const context={db,url,who,params:hit.params,now:now??new Date().toISOString(),mediaStore,body:null,upload:null};
     if(input==='upload'){
       if(!mediaStore||typeof mediaStore.put!=='function')return reply({error:'Bildablage ist noch nicht eingerichtet. Nichts gespeichert.'},503);

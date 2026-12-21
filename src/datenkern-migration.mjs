@@ -2,11 +2,13 @@
 // Nur additiv: Tabellen und Zeilen werden nie gelöscht. Bekannte Trigger, Sichten und Indizes eines älteren Stands werden
 // gelöscht und neu angelegt, weil CREATE … IF NOT EXISTS einen alten Inhalt (z. B. die Fotos-Sperre aus 2K) still stehen ließe.
 // 2E-2K: Unbekannte dk_-Trigger, -Sichten oder -Indizes werden nie gelöscht; der Start bricht dann ab (nichts geändert).
+// 2E-3: Version 2 bringt dk_media_files (Bild-Prüfsumme → Datei-ID). Schritt 1→2 legt wie das Nachrüsten alle bekannten Trigger,
+// Sichten und Indizes neu an. Älterer Code (Version 1) sieht Version 2 als unbekannt: nur der Datenkern antwortet 503, das Panel läuft.
 // Geladen wird dieses Modul nur, wenn PANEL_DATENKERN_ENABLED genau 'true' ist (server/datenkern-schalter.mjs).
 import {DATENKERN_SCHEMA} from './datenkern-schema.mjs';
 
 /** Aktuelle Fassung des Datenkern-Schemas. Steigt mit jeder Schema-Änderung; jeder Schritt v→v+1 legt seine Trigger neu an. */
-export const DATENKERN_SCHEMA_VERSION=1;
+export const DATENKERN_SCHEMA_VERSION=2;
 
 /** Genau eine Zeile. Sie wird nie gelöscht und geht nie zurück (älterer Code schreibt nie in ein neueres Schema). */
 export const DATENKERN_VERSION_SCHEMA=Object.freeze([
@@ -32,7 +34,10 @@ const KNOWN_OBJECTS=new Set([...DATENKERN_SCHEMA,...DATENKERN_VERSION_SCHEMA].fl
   return match?[match[1].toLowerCase()+':'+match[2]]:[];
 }));
 
-const VERSION_ROW=`INSERT INTO dk_schema_version(id,version,updated_at) VALUES(1,?,?) ON CONFLICT(id) DO NOTHING`;
+/** Legt die Version an oder hebt sie an (nie zurück: Trigger dk_schema_version_no_downgrade). */
+const VERSION_ROW=`INSERT INTO dk_schema_version(id,version,updated_at) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET version=excluded.version,updated_at=excluded.updated_at WHERE dk_schema_version.version<excluded.version`;
+/** Versionen mit einem Schritt auf DATENKERN_SCHEMA_VERSION. null = Altstand ohne Version (vor 2E-1). */
+const STEPS=new Set([null,1]);
 const KIND={table:'Tabelle',trigger:'Trigger',view:'Sicht',index:'Index'};
 
 /** @param {any} db */
@@ -70,6 +75,7 @@ function versionError(version){
  * - keine dk_-Objekte: aktuelles Schema und Version anlegen
  * - dk_-Objekte ohne Version (Altstand, z. B. aus einer früheren Prüfung): bekannte Trigger, Sichten, Indizes neu; fehlende Spalten
  *   nachrüsten. Ein unbekanntes dk_-Objekt: Fehler DATENKERN_UNBEKANNT, nichts wird gelöscht oder geschrieben
+ * - Version 1 (2E-1 bis 2E-2K): wie beim Altstand, neue Tabellen kommen über CREATE TABLE IF NOT EXISTS dazu, Version wird 2
  * - neuere Version: Fehler, nichts wird geschrieben
  * Startet ein zweiter Prozess gleichzeitig (Panel und Wartungsdienst), gewinnt einer; der andere sieht danach die aktuelle Version.
  * @param {any} db @param {{now?:string}} [options]
@@ -77,7 +83,7 @@ function versionError(version){
 export async function applyDatenkernMigrations(db,{now=new Date().toISOString()}={}){
   const version=await readDatenkernVersion(db);
   if(version===DATENKERN_SCHEMA_VERSION)return {result:'aktuell',version};
-  if(version!==null)throw versionError(version);
+  if(!STEPS.has(version))throw versionError(/** @type {number} */(version));
   const objects=await readObjects(db);
   /** @type {string[]} */ const statements=[];
   if(objects.length>0){
@@ -97,7 +103,7 @@ export async function applyDatenkernMigrations(db,{now=new Date().toISOString()}
     if(await readDatenkernVersion(db)===DATENKERN_SCHEMA_VERSION)return {result:'parallel',version:DATENKERN_SCHEMA_VERSION};
     throw error;
   }
-  return {result:objects.length>0?'nachgeruestet':'neu',version:DATENKERN_SCHEMA_VERSION};
+  return {result:version!==null?'aktualisiert':objects.length>0?'nachgeruestet':'neu',version:DATENKERN_SCHEMA_VERSION};
 }
 
 /** Gleiche Schreibweise für Tabellen: SQLite setzt bei ADD COLUMN ", " statt ",". */
