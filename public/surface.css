@@ -598,6 +598,8 @@ html[data-area="operator"] form .grid2{
   html[data-area="operator"] .sidebar>.navgroup{min-height:44px;margin:14px 4px 4px;padding:0 8px;font-size:13px}
   html[data-area="operator"] .sidebar>.nav:not(.nav-primary){gap:0;overflow:hidden;border:1px solid var(--line);border-radius:var(--radius-l);background:var(--surface)}
   html[data-area="operator"] .sidebar>.nav:not(.nav-primary) button,html[data-area="operator"] .sidebar>.nav:not(.nav-primary) .navlink{min-height:50px;padding:0 14px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;box-shadow:none;color:var(--fg);font-size:17px;font-weight:400;letter-spacing:-.015em}
+  /* 2E-6 (D146): „Nachrichten“ steht im Blatt wie die übrigen Zeilen (17 px), nicht in der kleinen fetten Beschriftung des Desktop-Blocks. */
+  html[data-area="operator"] .sidebar>.nav:not(.nav-primary) .nav-primary-label strong{font-size:inherit;font-weight:inherit;color:inherit}
   html[data-area="operator"] .sidebar>.nav:not(.nav-primary)>:last-child{border-bottom:0}
   html[data-area="operator"] .sidebar>.nav:not(.nav-primary) button::after,html[data-area="operator"] .sidebar>.nav:not(.nav-primary) .navlink::after{content:"";flex:none;width:8px;height:8px;margin-left:auto;border-top:2px solid var(--muted);border-right:2px solid var(--muted);transform:rotate(45deg)}
   html[data-area="operator"] .sidebar>.nav:not(.nav-primary) button:has(.navcount:not([hidden]))::after{margin-left:10px}

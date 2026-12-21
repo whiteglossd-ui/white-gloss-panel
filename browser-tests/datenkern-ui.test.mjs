@@ -277,6 +277,10 @@ for(const viewport of [{width:1366,height:800},{width:390,height:844}])test(`T6.
     assert.ok(box&&box.height>=(phone?44:40),phone?'Tippfläche mindestens 44 px hoch':'so hoch wie die übrigen Menüeinträge (mind. 40 px)');
     assert.ok(box.x>=0&&box.x+box.width<=viewport.width+.5,'Eintrag ganz im Bild');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'keine waagerechte Verschiebung');
+    // Bild ohne Hover-Zustand: Maus aus der Seitenleiste nehmen. Der Eintrag steht bündig mit den übrigen Einträgen von BETRIEB.
+    if(!phone)await page.mouse.move(viewport.width-4,viewport.height-4);
+    const indent=await link.evaluate(a=>{const b=a.parentElement.querySelector('button[data-view]'),x=el=>el.querySelector('.icon').getBoundingClientRect().left;return Math.round(x(a)-x(b));});
+    assert.equal(indent,0,'Symbol bündig mit den übrigen Einträgen');
     await page.screenshot({path:`test-results/datenkern-2e6-menue-${phone?'mehr-':''}${viewport.width}.png`});
     // Der Eintrag führt auf die eigene Seite (D65); dort lädt der Bereich wie in 2E-4.
     await link.click();await page.waitForURL(url=>url.pathname==='/webseite-preise');

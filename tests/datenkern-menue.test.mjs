@@ -188,4 +188,7 @@ test('T6.4 Blatt „Mehr“ (Handy): Leisten-Einträge ausgeblendet, Nachrichten
   const hidden=rule[1].split(',').map(item=>item.trim()).sort();
   assert.deepEqual(hidden,['.nav-primary [data-view="mailbox"]','[data-view="calendar"]','[data-view="orders"]','[data-view="overview"]'].sort(),'genau die vier Ziele der Leiste');
   assert.ok(!hidden.includes('.nav-primary'),'der Block mit Nachrichten bleibt sichtbar');
+  // Die Beschriftung „Nachrichten“ hat sonst 13,5 px fett (communication.css) statt der 17 px der übrigen Zeilen im Blatt.
+  const phone=css.slice(css.indexOf('html[data-area="operator"] .sidebar>.nav:not(.nav-primary) button,'));
+  assert.match(phone.slice(0,phone.indexOf('\n}')),/html\[data-area="operator"\] \.sidebar>\.nav:not\(\.nav-primary\) \.nav-primary-label strong\{font-size:inherit;font-weight:inherit;color:inherit\}/,'„Nachrichten“ im Blatt wie die übrigen Zeilen');
 });

@@ -110,7 +110,7 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 - Menüpunkt „Webseite & Preise“: Verweis `/webseite-preise` am Ende von BETRIEB (Handy: „Mehr“), nur bei `state.datenkern===true`. Das Feld setzt `application.mjs` über `env.panelStateExtras` mit `datenkernMenuVisible(env)` (Schalter `'true'` und Start nicht `aus`). Schalter aus → kein Feld, kein Eintrag, keine Anfrage.
 - `app.js` lädt nie `datenkern-ui` und ruft nie `/api/datenkern` auf (D65). `src/worker.mjs` bleibt ohne das Wort „datenkern“ (Server-Bündel, T4.1).
 - Handy-Leiste (O13): Start · Kalender · Aufträge · Postfach (`mailbox`, nur mit eigener Anmeldung) · Mehr. Nachrichten unter „Mehr“, Zahl `data-unified-count` am Knopf „Mehr“. Nicht am Schalter (D144).
-- Blatt „Mehr“ (Handy, `public/surface.css`): blendet genau die Leisten-Ziele aus (Start, Kalender, Aufträge, Postfach). „Nachrichten“ muss im Blatt sichtbar bleiben (D145, Browser `visual-phone`).
+- Blatt „Mehr“ (Handy, `public/surface.css`): blendet genau die Leisten-Ziele aus (Start, Kalender, Aufträge, Postfach). „Nachrichten“ muss im Blatt sichtbar bleiben (D145) und hat dort die Schrift der übrigen Zeilen (D146, Browser `visual-phone`).
 - `canRefreshScreen`: zusätzlich sichtbares `[role="dialog"]` (nicht `hidden`, auch nicht im versteckten Rahmen) und `.dk-ui form` mit Eingabe (Wert ≠ Ausgangswert).
 
 ## Mitarbeiter (Etappe 2E-5)
