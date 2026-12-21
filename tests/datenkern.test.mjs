@@ -186,7 +186,8 @@ test('Papierkorb: nichts wird gelöscht, alles lässt sich zurückholen',async t
   await restoreFromTrash(db,{table:'dk_price_rules',id:'extra:polymer',version:2,...owner,now:T(3)});
   assert.deepEqual(await listTrash(db),[]);
   assert.equal(quoteV10({package:'classic',vehicleClass:'kompakt',extras:{polymer:true}},await draftModel(db)).totalEur,199);
-  for(const table of Object.keys(DATENKERN_TABLES))await assert.rejects(db.prepare(`DELETE FROM ${table}`).run(),/nicht gelöscht/,table);
+  // Leere Tabellen (Inhalte ohne Startwerte) lösen keinen Trigger aus; Löschsperre dort prüft tests/datenkern-inhalte.test.mjs.
+  for(const table of Object.keys(DATENKERN_TABLES))if(await count(db,table)>0)await assert.rejects(db.prepare(`DELETE FROM ${table}`).run(),/nicht gelöscht/,table);
   await assert.rejects(db.prepare(`UPDATE dk_places SET id='neu',version=version+1,updated_at=? WHERE id='lossburg'`).bind(T(4)).run(),/unveränderlich/);
 });
 

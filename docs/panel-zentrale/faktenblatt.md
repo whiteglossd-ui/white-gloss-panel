@@ -171,8 +171,10 @@ derselben Fläche nur einmal. Verbindlicher Preis nach Prüfung, Hinweis sichtba
 | O4 | Polymer bei Leasing | nicht anbieten |
 | O5 | Chrome-Schrift: Plan „Maximaloptimierung“ sagt Chrome bei Schrift **und** Buttons, Antwort F9 sagt Live-Stand (Schrift ohne Chrome) | F9 gilt (jüngere, ausdrückliche Antwort). Lars bestätigt. |
 | O6 | Weitere Schutz-Arten außer Polymer für den Schutzwechsel | nur Polymer abbilden |
-| O7 | Termine oder Hol-/Bringservice außerhalb der Öffnungszeiten (abends, Wochenende) | **Nicht behaupten.** Die frühere Zeile „nach Absprache auch außerhalb“ war unbestätigt (QA Muse) und ist gestrichen. |
+| O7 | Termine oder Hol-/Bringservice außerhalb der Öffnungszeiten (abends, Wochenende) | **Nicht behaupten.** Die frühere Zeile „nach Absprache auch außerhalb“ war unbestätigt (QA Muse) und ist gestrichen. **Widerspruch live:** white-gloss.de und /abholservice sagen am 21.12.2026 04:59 UTC „nach vorheriger Absprache … auch außerhalb der Werkstattzeiten und am Wochenende möglich“ (Code `glanz-buchung-meister/src/data/workshop-hours.ts`). Webseite unverändert, Lars entscheidet. Der Panel-Faktenwächter lehnt solche Sätze ab. |
 | O8 | Welche Pakete als „ab“-Preis erscheinen. Plan „Gesamtplan“ nennt Ceramic „ab 899 €“, Faktenblatt nennt 899 € fest. | Nur Leasing „ab 349 €“ (Daten `listed_as_from`). Ceramic 899 € ohne „ab“. Vor dem Konfigurator klären. |
 | O9 | Gilt die kostenlose Abholung in **allen** Teilorten der 9 Gemeinden? | Hauptort und auf der Webseite genannte Teilorte: kostenlos. Übrige amtliche Teilorte (z. B. Horb, Loßburg): **nach Prüfung**, nie automatisch kostenlos. |
+| O10 | Fotos von Kundenfahrzeugen: Kennzeichen und Personen unkenntlich machen? Einwilligung nötig? | Mediathek nimmt nur eigene Bilder mit Alt-Text und entfernt EXIF/GPS. Kennzeichen und Gesichter erkennt sie **nicht**. Bis zur Klärung: Lars prüft jedes Bild vor der Freigabe. |
+| O11 | Sollen Inhalte (Texte, FAQ, Bilder) vor dem V10-Preis-Livegang live gehen dürfen? | Nein. Eine Freigabe enthält Preise, Abholung und Inhalte; es gibt ein Gate (V10). Ein eigenes Inhalte-Gate nur auf Lars' Wunsch. |
 
 Fragen und Antworten: [Bericht Etappe 0, Abschnitt 11](2026-12-21-etappe-0-bericht.md#11-offene-fragen-an-lars).

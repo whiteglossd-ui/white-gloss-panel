@@ -30,6 +30,7 @@ Gemeinsamer Stand für Claude, Codex und Muse. Neueste Einträge oben.
 | 21.12.2026 | Gegenprüfung bestätigt: KI nur Entwürfe, Veröffentlichen nur Betreiber, Protokoll fälschungsgeschützt | Antigravity über Muse |
 | 21.12.2026 | Etappe 2A autonom als Draft; danach 2B–2E je Draft mit Gegenprüfung. Kleine Entscheidungen selbst dokumentieren, Lars nur Gate | über Muse |
 | 21.12.2026 | Rollen: Claude baut, Antigravity prüft gegen, Grok Build parallele Teilaufgaben, Muse steuert. Nie zwei Bauer an denselben Dateien | über Muse |
+| 21.12.2026 | D1–D10 (2A) akzeptiert. Etappe 2B als eigener Draft-PR, gestapelt auf #104. Befunde der Gegenprüfung 2A kommen als Korrektur in denselben Stapel | Muse |
 
 ## Etappen
 
@@ -40,7 +41,7 @@ Nummerierung gilt nur für dieses Vorhaben. Nicht verwechseln mit „Panel-Optim
 | 0 Audit und Bauplan | **fertig**, Entscheidungen F1–F12 eingetragen, Audits im Nachtrag (Bericht Abschnitt 13) | #104 (Draft) | 21.12.2026 |
 | 1 Fundament (Preis-Engine V10, Datenmodell, Skills, Design-Datei) | **fertig, wartet auf Prüfung** ([Abnahmebericht](2026-12-21-etappe-1-abnahme.md)). Datenkern noch nicht live eingebunden. | #104 (Draft, gleicher Branch) | 21.12.2026 |
 | 2A Datenkern härten (Entwurf/Freigabe, KI-Schutz, Protokoll, Orte) | **fertig, wartet auf Gegenprüfung** ([Abnahmebericht 2A](2026-12-21-etappe-2a-abnahme.md)). V10-Gate zu. | #104 (Draft, gleicher Branch) | 21.12.2026 |
-| 2B Entitäten, Fotos, SEO | offen | – | – |
+| 2B Entitäten, Fotos, SEO (Leistungen, Inhalte, FAQ, Öffnungszeiten, Ortsseiten, Mediathek) | **fertig, wartet auf Gegenprüfung** ([Abnahmebericht 2B](2026-12-21-etappe-2b-abnahme.md)). Keine Live-Wirkung, V10-Gate zu. | eigener Draft-PR, Basis #104 (Branch `claude/etappe-2b-entitaeten-fotos-seo`) | 21.12.2026 |
 | 2C API, MCP, Rechte | offen | – | – |
 | 2D Oberfläche „Webseite & Preise“ | offen | – | – |
 | 2E Verdrahtung | offen | – | – |
@@ -54,7 +55,8 @@ Nummerierung gilt nur für dieses Vorhaben. Nicht verwechseln mit „Panel-Optim
 
 ## Offene Punkte
 
-Siehe [Faktenblatt Abschnitt 6](faktenblatt.md#6-offene-punkte) (O1–O9) und Entscheidungen D1–D10 im [Abnahmebericht 2A](2026-12-21-etappe-2a-abnahme.md#5-kleine-entscheidungen-selbst-getroffen-bitte-bei-bedarf-widersprechen).
+Siehe [Faktenblatt Abschnitt 6](faktenblatt.md#6-offene-punkte) (O1–O11), Entscheidungen D1–D10 im [Abnahmebericht 2A](2026-12-21-etappe-2a-abnahme.md#5-kleine-entscheidungen-selbst-getroffen-bitte-bei-bedarf-widersprechen)
+und D11–D24 im [Abnahmebericht 2B](2026-12-21-etappe-2b-abnahme.md#6-kleine-entscheidungen-selbst-getroffen-bitte-bei-bedarf-widersprechen).
 Außerdem: Studio-Datenbank-Export braucht Serverzugang ([Bericht 13.4](2026-12-21-etappe-0-bericht.md#134-studio-export-f12)).
 
 ## Nicht anfassen ohne Lars
