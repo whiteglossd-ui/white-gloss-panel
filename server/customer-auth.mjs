@@ -69,6 +69,18 @@ export async function createCustomerSetupLink(env,email,receiptId,now=Date.now()
  const url=new URL('/auth/customer',env.PANEL_ORIGIN);url.searchParams.set('returnTo',await setupReturn(env,row));url.searchParams.set('step','link');url.hash='setup='+await unprotect(env,row.token_sealed);
  return url.href;
 }
+// Etappe 5 (Kundenweg, nur mit Schalter): Einladung statt vorab angelegtem Passwort. Nur der Hash wird gespeichert
+// (token_sealed leer, keine entschlüsselbare Kopie); der Klartext steht einmal in der verschlüsselten Eingangsmail.
+// Wie prepareCustomerPassword nur vorbereitet: Der Aufrufer schreibt Link und Mail in derselben Transaktion.
+// Bestandskunden (Zugang vorhanden) oder nicht berechtigte Adressen bekommen null, also nur den Login-Link.
+export async function prepareCustomerInvite(env,email,receiptId,now=Date.now(),returnTo='/kunde'){
+ email=emailKey(email);
+ if(typeof receiptId!=='string'||!receiptId||receiptId.length>256)throw new AppError('Versandreferenz fehlt.',400);
+ if(!validEmail(email)||!eligible(env,email)||await env.DB.prepare('SELECT 1 FROM auth_customer_credentials WHERE email=?').bind(email).first())return null;
+ const token=randomBytes(32).toString('hex'),tokenHash=digest(token),target=customerReturn(returnTo);
+ const url=new URL('/auth/customer',env.PANEL_ORIGIN);url.searchParams.set('returnTo',target);url.searchParams.set('step','link');url.hash='setup='+token;
+ return {url:url.href,tokenHash,statement:env.DB.prepare("INSERT OR IGNORE INTO auth_customer_setup_links(receipt_id,email,token_hash,token_sealed,created_at,expires_at,return_to,credential_revision) VALUES(?,?,?,'',?,?,?,NULL)").bind(receiptId,email,tokenHash,now,now+setupLinkLifetime,target)};
+}
 async function setupReturn(env,row){
  // Existing receipt links predate return_to. Their server-created receipt reference
  // identifies the inquiry without replacing the original token or encrypted email.
