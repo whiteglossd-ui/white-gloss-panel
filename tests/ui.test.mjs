@@ -136,6 +136,45 @@ test('Vor-Ort app: on-site booking from new customer to protocol and payment',as
   assert.deepEqual(ui.errors,[]);
 });
 
+test('Vor-Ort app: Preise gelten nur nach bewusstem Haken als geprüft',async t=>{
+  const ui=await boot(t,{page:'vor-ort.html',script:'vor-ort.js',storage:{'wg-vo-test':'1'}});
+  await ui.go('#buchung');ui.fill(ui.$('#c-new'),{name:'Max Vorort',phone:'0170 1234567'});await ui.submit('#c-new');await ui.settle();
+  ui.fill(ui.$('#v-new'),{plate:'TÜ-MX 9',label:'Audi A4',classId:'suv'});await ui.submit('#v-new');await ui.settle();
+  const services=ui.$('#s-form');services.querySelector('[value="premium"]').checked=true;services.dispatchEvent(new ui.w.Event('input',{bubbles:true}));await ui.submit(services);await ui.settle();
+  const accept=ui.$('#a-form');assert.ok(accept.elements.pricesReviewed,'Haken „Leistungen und Preise geprüft“ fehlt');assert.equal(accept.elements.pricesReviewed.checked,false,'nicht vorbelegt');
+  ui.draw(ui.$('#a-sign'));ui.fill(accept,{paymentObligation:true});await ui.submit(accept);await ui.settle();
+  assert.match(ui.$('#a-error').textContent,/Preise/);
+  assert.equal((await ui.env.DB.prepare('SELECT COUNT(*) n FROM orders').first()).n,0,'ohne Haken wird kein Auftrag angelegt');
+  ui.fill(ui.$('#a-form'),{pricesReviewed:true,paymentObligation:true});await ui.submit('#a-form');await ui.settle();
+  const row=await ui.env.DB.prepare('SELECT id FROM orders').first();assert.ok(row,'mit Haken wird der Auftrag angelegt');
+  assert.equal((await getOrder(ui.env,row.id)).assessment.pricesReviewed,true);assert.deepEqual(ui.errors,[]);
+});
+
+test('panel: eine Preisänderung nimmt den Haken „Preise geprüft“ wieder weg',async t=>{
+  const ui=await boot(t,{page:'index.html',script:'app.js'});
+  await ui.click('[data-click="test"]');await ui.click('[data-click="create"]');ui.fill(ui.$('#createform'),{name:'Preis Haken'});await ui.submit('#createform');
+  await ui.click('[data-tab="price"]');const form=ui.$('#priceform');ui.fill(form,{pricesReviewed:true});assert.equal(form.elements.pricesReviewed.checked,true);
+  const line=form.querySelector('[data-line-price]');line.value='123,00';line.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
+  assert.equal(form.elements.pricesReviewed.checked,false);assert.deepEqual(ui.errors,[]);
+});
+
+test('panel: Unterschreiben und „Kunde nicht vor Ort“ bleiben gesperrt, bis die Pflichtpunkte bewusst gesetzt sind; Speichern geht immer',async t=>{
+  const ui=await boot(t,{page:'index.html',script:'app.js'});
+  await ui.click('[data-click="test"]');await ui.click('[data-click="create"]');ui.fill(ui.$('#createform'),{name:'Pflicht Test'});await ui.submit('#createform');
+  const {id}=await ui.env.DB.prepare('SELECT id FROM orders').first(),drafts=async()=>(await ui.env.DB.prepare('SELECT COUNT(*) n FROM protocol_drafts').first()).n;
+  await ui.click('[data-tab="intake"]');let form=ui.$('#protocolform');
+  await ui.submit(form,'[data-submit="sign"]');
+  assert.equal(ui.$('#signatureform'),null,'kein Unterschriftsdialog');assert.equal(await drafts(),0);
+  const alert=form.querySelector('[data-step="2"] [data-step-alert]');assert.ok(alert,'Meldung im Schritt 2 fehlt');assert.equal(form.querySelector('[data-step="2"]').hidden,false);
+  assert.match(alert.textContent,/Verschmutzung innen/);assert.match(alert.textContent,/Vorschäden/);
+  ui.fill(form,{recipientName:'TEST · Übergabeperson'});await ui.submit(form,'[data-submit="remote"]');
+  assert.equal(ui.$('#signatureform'),null);assert.equal(await drafts(),0);assert.doesNotMatch(form.querySelector('[data-step="2"] [data-step-alert]').textContent,/Vorschäden/);
+  ui.fill(form,{soilingInside:'2',soilingOutside:'2','check-valuablesRemoved':true,'check-damageKnown':true});
+  await ui.submit(form,'[data-submit="sign"]');assert.ok(ui.$('#customerSign'),'Unterschriftsdialog öffnet nach den Pflichtpunkten');assert.equal(await drafts(),1);
+  await ui.click('#modal [data-click="close"]');form=ui.$('#protocolform');ui.fill(form,{mileage:'777'});await ui.submit(form,'[data-submit="save"]');
+  assert.equal((await getOrder(ui.env,id)).intake.mileage,777);assert.deepEqual(ui.errors,[]);
+});
+
 test('panel: customer master with vehicles and a new order prefilled from the customer',async t=>{
   const ui=await boot(t,{page:'index.html',script:'app.js'});await ui.click('[data-click="test"]');await ui.click('[data-view="customers"]');
   await ui.click('[data-click="newCustomer"]');ui.fill(ui.$('#customerform'),{name:'Stamm Kunde',phone:'0711 123456',email:'stamm@example.invalid',address:'Hauptstraße 1, Horb'});await ui.submit('#customerform');
