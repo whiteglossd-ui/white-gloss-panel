@@ -33,7 +33,8 @@ Harte Gates:
 | `server/datenkern-schalter.mjs` | Neu `datenkernMenuVisible(env)`: Schalter genau `'true'` und Start nicht `aus`. Auch im Fehlerzustand gibt sie wahr zurück, damit die Seite den Grund zeigt. |
 | `server/application.mjs` | `env.panelStateExtras=()=>datenkernMenuVisible(env)?{datenkern:true}:{}` direkt nach `startDatenkern`. |
 | `src/worker.mjs` | `state()` übernimmt `env.panelStateExtras?.()`. Der Zusatz steht vorn und überschreibt kein Kernfeld. Das Wort „datenkern“ kommt in `worker.mjs` nicht vor (Server-Bündel bleibt ohne, T4.1). |
-| `tests/datenkern-menue.test.mjs` | Neu: 10 Tests, 20 Prüfungen mit Unterprüfungen (jsdom, echte Anwendung). |
+| `public/surface.css` | Handy-Regel für das Blatt „Mehr“: Es blendet aus, was die Leiste trägt (Start, Kalender, Aufträge, Postfach). „Nachrichten“ bleibt im Blatt sichtbar (D145). |
+| `tests/datenkern-menue.test.mjs` | Neu: 11 Tests, 21 Prüfungen mit Unterprüfungen (jsdom, echte Anwendung, dazu eine Quelltext-Prüfung der Handy-Regel). |
 | `tests/panel-ui-support.mjs` | `fixture(t,extra)`: zusätzliche Umgebung vor dem Start (additiv). |
 | `browser-tests/datenkern-ui.test.mjs` | T4.5 ersetzt durch T6.1/T6.2/T6.4 bei 390 und 1366 px mit Bildern (§9). |
 | Bestehende Tests mit der alten Leiste | Bewusst angepasst, siehe §4. |
@@ -41,13 +42,14 @@ Harte Gates:
 Nicht geändert:
 - Oberfläche „Webseite & Preise“ (`src/datenkern-ui.*`, `public/webseite-preise.*`).
 - Mitarbeiterseite (`public/team.*`, `server/team.mjs`).
-- Startseite (`public/index.html`), Service Worker, Manifeste, CSS.
+- Startseite (`public/index.html`), Service Worker, Manifeste.
+- CSS außer der einen Handy-Regel in `public/surface.css` (D145).
 - Rechte, Schema, Engine.
 - Webseiten-Repo, Server.
 
 ## 3. Neue Tests (vorher → nachher)
 
-`tests/datenkern-menue.test.mjs`. Rot-zuerst-Lauf gegen `3c0368c`: **11 rot, 9 grün**. Die grünen sind Kontrollen und T6.2. T6.2 war vorher schon wahr (kein Menüpunkt), jetzt ist es dauerhaft gesichert.
+`tests/datenkern-menue.test.mjs`. Rot-zuerst-Lauf gegen `3c0368c`: **11 rot, 9 grün**. Die grünen sind Kontrollen und T6.2. T6.2 war vorher schon wahr (kein Menüpunkt), jetzt ist es dauerhaft gesichert. Die Prüfung „Blatt „Mehr““ kam nach dem ersten CI-Lauf dazu (§9, D145). Sie war gegen den alten CSS-Stand rot.
 
 | Test | Was er belegt | `3c0368c` | Neu |
 | --- | --- | --- | --- |
@@ -61,6 +63,7 @@ Nicht geändert:
 | T6.3 Formular mit Eingabe | Textfeld, Textbereich, Häkchen oder Auswahl geändert, ohne Fokus: kein Neuzeichnen. | rot (4) | grün |
 | T6.3 Formular ohne Eingabe | Ein unberührtes Formular sperrt nicht. Das gilt auch für eine Auswahl ohne Vorauswahl und für eine gesperrte erste Option. | grün | grün |
 | T6.4 Handy-Leiste | Mit und ohne Schalter: `overview·calendar·orders·mailbox·menu` mit Start · Kalender · Aufträge · Postfach · Mehr. Postfach hat die E-Mail-Zahl, „Mehr“ die Nachrichten-Zahl. Kalender und Postfach öffnen ihren Bereich (`aria-current`), Nachrichten geht über „Mehr“. | rot | grün |
+| T6.4 Blatt „Mehr“ (nach CI-Lauf 1) | Die Handy-Regel in `surface.css` blendet genau Start, Kalender, Aufträge und Postfach aus, nicht den Block mit „Nachrichten“. jsdom kennt kein CSS, darum liest der Test die Regel; sichtbar belegt es der Browser-Test `visual-phone`. | rot | grün |
 
 ## 4. Bestehende Tests: bewusst angepasst (D142)
 
@@ -78,7 +81,7 @@ Alle angepassten Tests prüften die alte Leiste oder „kein Datenkern in `app.j
 | `tests/datenkern-ui.test.mjs` „nicht verdrahtet“ | Kommentar „bis 2E-6 ohne Eintrag“ | Nur der Kommentar ist neu. Die Prüfung (kein `datenkern-ui` in `app.js`) gilt weiter. |
 | Browser `datenkern-ui` T4.5 | Menü und Leiste mit und ohne Schalter gleich | T6.1/T6.2/T6.4: Mit Schalter gibt es **genau einen** Eintrag mehr, sonst ist alles gleich. Die Leiste ist gleich und entspricht O13. |
 | Browser `typography` | Kurze Beschriftungen `Start, E-Mail, Mehr`, Name „Nachrichten“ | `Start, Kalender, Postfach, Mehr` in einer Zeile, Namen „Kalender“ und „Aufträge“ exakt, „Postfach“ am Anfang (die Zahl darf folgen) |
-| Browser `visual-phone` | Nachrichten über die Leiste | Nachrichten über „Mehr“ → Seitenleiste. Die Messungen danach sind unverändert. |
+| Browser `visual-phone` | Nachrichten über die Leiste. Blatt „Mehr“ ohne Start, Aufträge, Nachrichten, E-Mail. Zurück-Geste über „Mehr“ → Kalender. | Nachrichten über „Mehr“ → Seitenleiste. Blatt „Mehr“ ohne Start, Kalender, Aufträge, Postfach, und „Nachrichten“ ist dort **sichtbar** (neu geprüft). Zurück-Geste über „Mehr“ → Finanzen, weil Kalender jetzt in der Leiste steht. Die übrigen Messungen sind unverändert. |
 
 Unverändert grün, ohne Anpassung:
 - Browser `panel-counts`: verlangt bei 390 px ein sichtbares Nachrichten-Abzeichen. Das trägt jetzt der Knopf „Mehr“ (D140).
@@ -131,13 +134,14 @@ Hinweis zum Ablauf: G28 war im ersten Lauf grün. Die Ersetzung `()=>{datenkern:
 | D141 | Die Neuzeichnen-Sperre greift bei einem sichtbaren `[role="dialog"]` (nicht `hidden`, auch nicht in einem versteckten Rahmen) und bei Formularen in `.dk-ui`, deren Werte vom Ausgangswert abweichen (Text, Häkchen, Auswahl, Datei), auch ohne Fokus. Ein unberührtes Formular sperrt nicht, eine Auswahl ohne Vorauswahl ist keine Eingabe. | So steht es in T6.3. Ohne die Prüfung auf `hidden` hielte z. B. die versteckte Bildansicht im Chat jedes Neuzeichnen an. Ohne den Vergleich mit dem Ausgangswert würde ein nur geöffnetes Formular für immer sperren. |
 | D142 | Die bestehenden Tests zur alten Leiste sind bewusst angepasst (§4). Keiner ist gelöscht, übersprungen oder abgeschwächt. Wo möglich ist die Prüfung strenger als vorher, z. B. vier Kurzbeschriftungen statt drei. | Lars' Entscheidung zu O13 ändert genau das, was diese Tests festhielten. Alle anderen Navigations-Tests bleiben unverändert grün. |
 | D143 | T4.5 (jsdom und Browser) und Gegenprobe G21 sind durch die 2E-6-Fassung ersetzt: Mit Schalter gibt es genau ein Element mehr, sonst ist alles gleich. | Der Satz „Startseite unverändert“ galt bis 2E-6. Jetzt ist genau eine Abweichung gewollt, die Prüfung wird dadurch enger. |
+| D145 | Das Blatt „Mehr“ blendet auf dem Handy genau die vier Leisten-Ziele aus: Start, Kalender, Aufträge, Postfach. „Nachrichten“ bleibt im Blatt sichtbar. | Vorher blendete die Regel den ganzen Kommunikationsblock aus, also auch „Nachrichten“. Nach O13 wäre „Nachrichten“ auf dem Handy dann nirgends erreichbar gewesen. Der erste CI-Lauf hat das gefunden (§9). Doppelte Ziele in Leiste und Blatt bleiben wie bisher ausgeschlossen. |
 | D144 | Handy-Leiste und Neuzeichnen-Sperre hängen **nicht** am Schalter. | O13 ist eine Navigationsentscheidung von Lars, unabhängig vom Datenkern. Die Sperre schützt auch bestehende Dialoge. Ein Schalter für beides würde zwei Entscheidungen vermischen. Live geht ohnehin nur, was Lars mit „Live gehen“ und Merge freigibt. **Bitte beim Livegang bewusst bestätigen**, dass die neue Leiste mit live geht. |
 
 ## 8. Prüfläufe
 
 - `npm run lint` ✓
 - `npm run typecheck` ✓
-- `npm test`: 1844 Tests, 1843 grün (2E-5K: 1824, dazu 20 neue Prüfungen). Rot ist nur der bekannte root-Test `deploy-installer` „directory descriptors“. Er tritt lokal als root auf, ist unabhängig davon und in der CI grün.
+- `npm test`: 1845 Tests, 1844 grün (2E-5K: 1824, dazu 21 neue Prüfungen). Rot ist nur der bekannte root-Test `deploy-installer` „directory descriptors“. Er tritt lokal als root auf, ist unabhängig davon und in der CI grün.
 - `npm run build` ✓. `dist/server/index.js` hat 0 × `dk_` und 0 × `datenkern`.
 - Gegenproben: 10 rot, 2 Kontrollen grün (§5).
 - `npm run test:browser` läuft nur auf dem GitHub-Runner (AGENTS.md). Ergebnis: siehe §9 und PR.
@@ -145,6 +149,11 @@ Hinweis zum Ablauf: G28 war im ersten Lauf grün. Die Ersetzung `()=>{datenkern:
 
 ## 9. Bilder (synthetische Daten, GitHub-Prüflauf)
 
+- **CI-Lauf 1** (`6091308`, Lauf 50916406631): `check` grün. `browser` rot, 278 von 279 grün.
+  - Rot war `visual-phone` „phone layout …“: „Nachrichten“ war im Blatt „Mehr“ nicht sichtbar.
+  - Ursache: Die Handy-Regel in `surface.css` blendete den ganzen Kommunikationsblock aus. Nach O13 war „Nachrichten“ auf dem Handy damit nirgends erreichbar.
+  - Behoben mit D145, dazu eine neue Quelltext-Prüfung (§3) und eine sichtbare Prüfung in `visual-phone` (§4).
+  - Die 2E-6-Browser-Tests T6.1/T6.2/T6.4 waren schon in Lauf 1 bei 390 und 1366 px grün.
 - **CI:** läuft, Ergebnis folgt hier.
 
 Geplante Bilder aus dem Browser-Test, je 390 und 1366 px, dunkel:

@@ -97,9 +97,11 @@ test('phone layout: equal header buttons, content clear of the tasks button, com
   assert.ok(sheet.top >= 40, 'the page stays visible above the sheet: ' + sheet.top);
   assert.equal(sheet.radius, '22px');
   assert.ok(sheet.rows >= 3 && sheet.rowH >= 44 && sheet.rowFont >= 16, 'menu rows are readable 44px targets');
-  for (const view of ['overview','orders','inbox','mailbox']) {
+  // 2E-6 (O13): Die Leiste trägt Start, Kalender, Aufträge und Postfach; Nachrichten liegt unter „Mehr“ und ist dort sichtbar.
+  for (const view of ['overview','calendar','orders','mailbox']) {
     assert.equal(await page.locator('.sidebar.open [data-view="' + view + '"]:visible').count(), 0, 'shortcuts from the fixed dock are not repeated in Mehr');
   }
+  assert.equal(await page.locator('.sidebar.open [data-view="inbox"]:visible').count(), 1, 'Nachrichten is reachable in Mehr');
   assert.ok(sheet.close >= 44, 'close is a 44px target'); assert.equal(sheet.burger, 'none', 'no second menu button in the top bar'); assert.ok(sheet.noOverflow);
   await f.screenshot('ios-menu-390-dark', {fullPage: false});
   await page.keyboard.press('Escape');
@@ -208,12 +210,13 @@ test('back gesture returns to the previous screen and closes the menu sheet', as
   // Ziel im Blatt gewählt: ein Schritt zurück führt zum Bildschirm davor.
   await page.locator('.mobile-dock [data-view="orders"]').click(); await page.locator('.order-table tbody tr').first().waitFor();
   await page.locator('.mobile-dock [data-click="menu"]').click(); await page.locator('.sidebar.open').waitFor();
-  await page.locator('.sidebar [data-view="calendar"]').click(); await page.locator('.schedule-calendar').waitFor();
-  assert.equal((await where()).hash, '#calendar');
+  // 2E-6 (O13): Kalender steht jetzt in der Leiste; Finanzen bleibt ein Ziel im Blatt.
+  await page.locator('.sidebar [data-view="finance"]').click(); await page.locator('#finance-workspace').waitFor();
+  assert.equal((await where()).hash, '#finance');
   await page.goBack(); await until(() => location.hash === '#orders');
   await page.locator('.order-table tbody tr').first().waitFor();
   log('menu target->back', await where());
-  assert.equal(await page.locator('.schedule-calendar').count(), 0, 'one back step leaves the chosen screen');
+  assert.equal(await page.locator('#finance-workspace').count(), 0, 'one back step leaves the chosen screen');
 
   // Vorwärts nach Zurück öffnet das Blatt wieder; das nächste Zurück schließt es sichtbar.
   await page.locator('.mobile-dock [data-click="menu"]').click(); await page.locator('.sidebar.open').waitFor();

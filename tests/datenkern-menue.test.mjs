@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 import {fixture,boot,origin,pause} from './panel-ui-support.mjs';
 import {digest} from '../server/auth.mjs';
 
@@ -176,4 +177,15 @@ test('T6.4 Handy-Leiste nach Lars\' Entscheidung (O13): Start · Kalender · Auf
     });
   }
   assert.deepEqual(seen.an,seen.aus,'der Schalter ändert die Handy-Leiste nicht');
+});
+
+// jsdom kennt kein CSS. Das Blatt „Mehr“ blendet auf dem Handy aus, was schon in der Leiste steht (public/surface.css).
+// Nach O13 sind das Start, Kalender, Aufträge und Postfach; „Nachrichten“ muss im Blatt sichtbar bleiben (Browser: visual-phone).
+test('T6.4 Blatt „Mehr“ (Handy): Leisten-Einträge ausgeblendet, Nachrichten sichtbar',()=>{
+  const css=readFileSync('public/surface.css','utf8');
+  const rule=/\.sidebar \[data-navigation-section\] :is\(([^)]*(?:\([^)]*\)[^)]*)*)\)\{display:none\}/.exec(css);
+  assert.ok(rule,'Regel für das Blatt gefunden');
+  const hidden=rule[1].split(',').map(item=>item.trim()).sort();
+  assert.deepEqual(hidden,['.nav-primary [data-view="mailbox"]','[data-view="calendar"]','[data-view="orders"]','[data-view="overview"]'].sort(),'genau die vier Ziele der Leiste');
+  assert.ok(!hidden.includes('.nav-primary'),'der Block mit Nachrichten bleibt sichtbar');
 });
