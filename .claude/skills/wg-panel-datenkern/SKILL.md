@@ -77,6 +77,14 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 - Schema-Änderung = `DATENKERN_SCHEMA_VERSION` +1 mit Nachrüst-Schritt und Test (Altstand-Fixture `tests/fixtures/datenkern-altstand-2d.json`).
 - Rückweg: Schalter aus + Dienstneustart. Tabellen bleiben, nie löschen.
 
+## Prüfsumme beim Veröffentlichen (Etappe 2E-2)
+
+- `GET /api/datenkern/freigabe-pruefung` (`loadReleaseCheck` in `src/datenkern.mjs`): `stand` nur aus aktiven Zeilen, nie Entwürfe.
+  Dazu `pruefsumme` (sha256), `basisFreigabe`, `basisStand` (Alt), `abweichungen`. `?freigabe=N` prüft das Rückgängig-Ziel.
+- `POST /veroeffentlichen` und `/rueckgaengig` nur mit `pruefsumme` (64 Zeichen 0–9, a–f, sonst 422). Stand geändert → 409, nichts gespeichert.
+- Dialog holt beim Öffnen frisch und zeigt Alt → Neu aus derselben Antwort. Bei 409: neu laden, Häkchen leer.
+- Engine: `expectedHash` optional, API Pflicht. V10-Gate bleibt zu, live 149/349/899 €.
+
 ## Grenzen
 
 - Geschützte Kein-Preis-Regel: erst Schutz aufheben (eigener Schritt), dann Papierkorb.

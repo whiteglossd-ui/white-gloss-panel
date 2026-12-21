@@ -38,6 +38,13 @@ async function fixture(t,{mediaStore}={}){
 const P=DATENKERN_API_PREFIX;
 const logCount=async db=>(await listChanges(db)).length;
 
+/** 2E-2: Prüfsumme wie der Dialog (Betreiber, frisch). Ohne Ziel: Arbeitsstand; mit Ziel: diese Freigabe. */
+async function pruefsumme(call,toRevision=null){
+  const result=await call(ownerAuth(),'GET',P+'/freigabe-pruefung'+(toRevision===null?'':'?freigabe='+toRevision));
+  assert.equal(result.status,200,JSON.stringify(result.data));
+  return result.data.pruefsumme;
+}
+
 test('Rolle nur aus der Anmeldung: Eingabe, Kopfzeilen und Abfrage ändern sie nie',async t=>{
   assert.deepEqual(datenkernActor(ownerAuth()),{actor:'betreiber',actorKind:'betreiber',via:'owner_session',canDraft:true});
   assert.equal(datenkernActor(/** @type {any} */({via:'owner_session'})),null,'nachgebautes Objekt ist keine Anmeldung');
@@ -93,7 +100,7 @@ test('KI kann nicht veröffentlichen, zurücknehmen, löschen, zurücksetzen, so
     ['POST','/eintraege/dk_faq/dauer/zuruecksetzen',{version:1,toVersion:1}],['POST','/reihenfolge/dk_faq',{order:[{id:'dauer',version:1}]}],
     ['PATCH','/eintraege/dk_faq/dauer',{version:1,changes:{answer:'KI ändert einen aktiven Eintrag.'}}],
     ['PATCH','/eintraege/dk_opening_hours/mo',{version:1,changes:{note:'Vorschlag'}}],
-    ['GET','/protokoll'],['GET','/papierkorb'],['GET','/freigaben']];
+    ['GET','/protokoll'],['GET','/papierkorb'],['GET','/freigaben'],['GET','/freigabe-pruefung']];
   for(const auth of [kiToken(),kiAssistantAuth(),staffGranted()])for(const [method,path,body] of forbidden){
     const result=await call(auth,method,P+path,body);
     assert.equal(result.status,403,datenkernActor(auth).actor+' '+method+' '+path);
@@ -102,7 +109,7 @@ test('KI kann nicht veröffentlichen, zurücknehmen, löschen, zurücksetzen, so
   assert.equal((await call(kiToken(),'POST',P+'/medien',undefined,{form})).status,403,'KI lädt keine Bilder hoch');
   assert.deepEqual(await listReleases(db),[],'nichts veröffentlicht');
   // Gegenprobe: dieselben Wege funktionieren für den Betreiber.
-  const published=await call(ownerAuth(),'POST',P+'/veroeffentlichen',{expectedRevision:0,note:'Erste Freigabe'});
+  const published=await call(ownerAuth(),'POST',P+'/veroeffentlichen',{expectedRevision:0,note:'Erste Freigabe',pruefsumme:await pruefsumme(call)});
   assert.deepEqual([published.status,published.data.revision],[201,1]);
   assert.equal((await call(ownerAuth(),'GET',P+'/freigaben')).data.length,1);
   assert.equal((await call(ownerAuth(),'POST',P+'/eintraege/dk_faq/dauer/papierkorb',{version:1})).status,200);
@@ -133,12 +140,12 @@ test('Betreiber: Entwurf → Freigabe → Rückgängig über die API; veraltete 
   assert.equal((await call(ownerAuth(),'POST',P+'/eintraege/dk_faq',{values:{...faq('dauer'),status:'aktiv'}})).status,201);
   assert.equal((await call(ownerAuth(),'GET',P+'/vorschau')).data.content.faq.length,1);
   assert.equal((await call(ownerAuth(),'GET',P+'/vorschau?stand=freigabe')).data.content.faq.length,1);
-  assert.equal((await call(ownerAuth(),'POST',P+'/veroeffentlichen',{expectedRevision:0})).data.revision,1);
+  assert.equal((await call(ownerAuth(),'POST',P+'/veroeffentlichen',{expectedRevision:0,pruefsumme:await pruefsumme(call)})).data.revision,1);
   assert.equal((await call(ownerAuth(),'PATCH',P+'/eintraege/dk_faq/dauer',{version:1,changes:{answer:'Geänderte Antwort im Arbeitsstand.'}})).data.version,2);
   assert.equal((await call(ownerAuth(),'PATCH',P+'/eintraege/dk_faq/dauer',{version:1,changes:{answer:'Veraltet.'}})).status,409);
-  assert.equal((await call(ownerAuth(),'POST',P+'/veroeffentlichen',{expectedRevision:1})).data.revision,2);
-  assert.equal((await call(ownerAuth(),'POST',P+'/veroeffentlichen',{expectedRevision:1})).status,409,'Freigabe-Stand veraltet');
-  assert.equal((await call(ownerAuth(),'POST',P+'/rueckgaengig',{toRevision:1,expectedRevision:2})).data.revision,3);
+  assert.equal((await call(ownerAuth(),'POST',P+'/veroeffentlichen',{expectedRevision:1,pruefsumme:await pruefsumme(call)})).data.revision,2);
+  assert.equal((await call(ownerAuth(),'POST',P+'/veroeffentlichen',{expectedRevision:1,pruefsumme:await pruefsumme(call)})).status,409,'Freigabe-Stand veraltet');
+  assert.equal((await call(ownerAuth(),'POST',P+'/rueckgaengig',{toRevision:1,expectedRevision:2,pruefsumme:await pruefsumme(call,1)})).data.revision,3);
   assert.equal((await call(ownerAuth(),'GET',P+'/freigabe')).data.content.faq[0].answer,faq('dauer').answer);
   assert.equal((await call(ownerAuth(),'POST',P+'/eintraege/dk_faq/dauer/zuruecksetzen',{version:2,toVersion:1})).data.version,3);
   assert.deepEqual((await call(ownerAuth(),'POST',P+'/reihenfolge/dk_faq',{order:[{id:'dauer',version:3}]})).data,{versions:{dauer:4}});
@@ -238,10 +245,11 @@ test('Korrektur-Etappe: Abweichungen nur für Lars lesbar; Veröffentlichen und 
   for(const auth of [staffGranted(),kiToken()])assert.equal((await call(auth,'GET',P+'/abweichungen')).status,403,'nur Betreiber');
   assert.equal((await call(ownerAuth(),'GET',P+'/abweichungen?freigabe=abc')).status,400);
   assert.equal((await call(ownerAuth(),'GET',P+'/abweichungen?freigabe=9')).status,404);
-  const blocked=await call(ownerAuth(),'POST',P+'/veroeffentlichen',{expectedRevision:0,note:null});
+  const hash=await pruefsumme(call);
+  const blocked=await call(ownerAuth(),'POST',P+'/veroeffentlichen',{expectedRevision:0,note:null,pruefsumme:hash});
   assert.equal(blocked.status,409);assert.match(blocked.data.error,/Bestätigung fehlt.*Samstag/);
-  assert.equal((await call(ownerAuth(),'POST',P+'/veroeffentlichen',{expectedRevision:0,note:null,bestaetigt:'oeffnungszeiten:sa'})).status,422);
-  const ok=await call(ownerAuth(),'POST',P+'/veroeffentlichen',{expectedRevision:0,note:'Samstag bestätigt',bestaetigt:['oeffnungszeiten:sa']});
+  assert.equal((await call(ownerAuth(),'POST',P+'/veroeffentlichen',{expectedRevision:0,note:null,pruefsumme:hash,bestaetigt:'oeffnungszeiten:sa'})).status,422);
+  const ok=await call(ownerAuth(),'POST',P+'/veroeffentlichen',{expectedRevision:0,note:'Samstag bestätigt',pruefsumme:hash,bestaetigt:['oeffnungszeiten:sa']});
   assert.equal(ok.status,201);
   const released=await call(ownerAuth(),'GET',P+'/freigabe');
   assert.deepEqual(released.data.confirmed.map(item=>item.code),['oeffnungszeiten:sa']);

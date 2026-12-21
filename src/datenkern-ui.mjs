@@ -518,9 +518,42 @@ export function mountDatenkernUi(root,{client,role}){
     const boxes=[...dialog.querySelectorAll('input[name="bestaetigung"]')];
     /** @type {HTMLButtonElement} */(button).disabled=Boolean(state.dialog.blocked)||!boxes.every(box=>/** @type {HTMLInputElement} */(box).checked);
   }
-  async function confirmDialog(run){
+  /**
+   * Bestätigen. Bei 409 (Stand oder Freigabe hat sich geändert) lädt der Dialog frisch neu: neuer Alt→Neu-Vergleich,
+   * neue Prüfsumme, alle Bestätigungen wieder leer. Nichts gilt als bestätigt.
+   * @param {()=>Promise<void>} run @param {(()=>Promise<any>)|null} [refresh]
+   */
+  async function confirmDialog(run,refresh=null){
     try{await run();state.dialog=null;await reload();}
-    catch(failure){state.dialog={...state.dialog,error:failure.message};renderDialog();}
+    catch(failure){
+      let content=state.dialog;
+      if(failure.status===409&&refresh){try{content=await refresh();}catch(again){failure=again;}}
+      state.dialog={...content,error:failure.message};renderDialog();
+    }
+  }
+  const noteField='<label class="dk-field"><span>Notiz (optional)</span><textarea name="note" rows="2" maxlength="500"></textarea></label>';
+  /**
+   * Veröffentlichen-Dialog nur aus GET /freigabe-pruefung (nie aus dem Stand vom letzten Laden der Übersicht).
+   * Alt = neueste Freigabe, Neu = geprüfter Stand. Gesendet wird genau dessen Prüfsumme.
+   * @param {{stand:any,pruefsumme:string,basisFreigabe:number,basisStand:any,abweichungen:any[]}} check
+   */
+  function publishDialog(check){
+    const changes=releaseDiff(check.basisStand,check.stand),current=check.basisFreigabe;
+    return {title:'Veröffentlichen',confirm:'veroeffentlichen',confirmLabel:'Jetzt veröffentlichen',blocked:changes.length===0,disabled:changes.length===0||check.abweichungen.length>0,
+      payload:{expectedRevision:current,pruefsumme:check.pruefsumme},
+      html:`<p>Neue Freigabe ${current+1} aus allen aktiven Einträgen. Bitte alte und neue Werte prüfen.</p><ul class="dk-diff">${changes.length?diffHTML(changes):`<li>Keine Änderung seit Freigabe ${current}.</li>`}</ul>
+          ${deviationsHTML(check.abweichungen,{confirm:true})}${gateText()}${noteField}`};
+  }
+  /**
+   * Rückgängig-Dialog: Alt = neueste Freigabe, Neu = Inhalt der Ziel-Freigabe. Gesendet wird deren Prüfsumme.
+   * @param {{stand:any,pruefsumme:string,basisFreigabe:number,basisStand:any,abweichungen:any[]}} check @param {number} revision
+   */
+  function rollbackDialog(check,revision){
+    const changes=releaseDiff(check.basisStand,check.stand),current=check.basisFreigabe;
+    return {title:'Rückgängig',confirm:'rueckgaengig',confirmLabel:`Auf Freigabe ${revision} zurück`,blocked:changes.length===0,disabled:changes.length===0||check.abweichungen.length>0,
+      payload:{toRevision:revision,expectedRevision:current,pruefsumme:check.pruefsumme},
+      html:`<p>Es entsteht Freigabe ${current+1} mit dem Inhalt von Freigabe ${revision}. Der Arbeitsstand bleibt unverändert.</p><ul class="dk-diff">${changes.length?diffHTML(changes):`<li>Freigabe ${revision} entspricht der aktuellen Freigabe ${current}.</li>`}</ul>
+          ${deviationsHTML(check.abweichungen,{confirm:true})}${gateText()}${noteField}`};
   }
   async function act(action,data,target){
     const table=data.table,id=data.id;
@@ -557,31 +590,27 @@ export function mountDatenkernUi(root,{client,role}){
         try{await client.send('POST',`/eintraege/${table}/${encodeURIComponent(id)}/wiederherstellen`,{version:Number(data.version)});setStatus('Wiederhergestellt.');}
         catch(failure){setStatus(failure.message);}
         await reload();break;
-      case 'veroeffentlichen-vorbereiten':{
-        const changes=releaseDiff(state.release,state.ready),current=state.release?.revision??0;
-        const {abweichungen}=await client.get('/abweichungen');
-        openDialog({title:'Veröffentlichen',confirm:'veroeffentlichen',confirmLabel:'Jetzt veröffentlichen',blocked:changes.length===0,disabled:changes.length===0||abweichungen.length>0,payload:{expectedRevision:current},
-          html:`<p>Neue Freigabe ${current+1} aus allen aktiven Einträgen. Bitte alte und neue Werte prüfen.</p><ul class="dk-diff">${changes.length?diffHTML(changes):`<li>Keine Änderung seit Freigabe ${current}.</li>`}</ul>
-          ${deviationsHTML(abweichungen,{confirm:true})}${gateText()}
-          <label class="dk-field"><span>Notiz (optional)</span><textarea name="note" rows="2" maxlength="500"></textarea></label>`});break;
-      }
+      case 'veroeffentlichen-vorbereiten':
+        try{openDialog(publishDialog(await client.get('/freigabe-pruefung')));}catch(failure){setStatus(failure.message);}
+        break;
       case 'veroeffentlichen':{
         const note=String($('[data-dialog] textarea[name="note"]')?.value??'').trim()||null;
         const confirmed=confirmedCodes();
-        await confirmDialog(async()=>{const result=await client.send('POST','/veroeffentlichen',{expectedRevision:state.dialog.payload.expectedRevision,note,...(confirmed.length?{bestaetigt:confirmed}:{})});setStatus(`Freigabe ${result.revision} gespeichert.${state.gate&&!state.gate.open?' Live wirkt sie erst, wenn das V10-Gate offen ist.':''}`);});break;
+        const {expectedRevision,pruefsumme}=state.dialog.payload;
+        await confirmDialog(async()=>{const result=await client.send('POST','/veroeffentlichen',{expectedRevision,pruefsumme,note,...(confirmed.length?{bestaetigt:confirmed}:{})});setStatus(`Freigabe ${result.revision} gespeichert.${state.gate&&!state.gate.open?' Live wirkt sie erst, wenn das V10-Gate offen ist.':''}`);},
+          async()=>publishDialog(await client.get('/freigabe-pruefung')));break;
       }
       case 'rueckgaengig-vorbereiten':{
-        const revision=Number(data.revision),current=state.release?.revision??0;
-        const {abweichungen}=await client.get('/abweichungen?freigabe='+revision);
-        openDialog({title:'Rückgängig',confirm:'rueckgaengig',confirmLabel:`Auf Freigabe ${revision} zurück`,blocked:false,disabled:abweichungen.length>0,payload:{toRevision:revision,expectedRevision:current},
-          html:`<p>Es entsteht Freigabe ${current+1} mit dem Inhalt von Freigabe ${revision}. Der Arbeitsstand bleibt unverändert.</p>${deviationsHTML(abweichungen,{confirm:true})}${gateText()}
-          <label class="dk-field"><span>Notiz (optional)</span><textarea name="note" rows="2" maxlength="500"></textarea></label>`});break;
+        const revision=Number(data.revision);
+        try{openDialog(rollbackDialog(await client.get('/freigabe-pruefung?freigabe='+revision),revision));}catch(failure){setStatus(failure.message);}
+        break;
       }
       case 'rueckgaengig':{
         const note=String($('[data-dialog] textarea[name="note"]')?.value??'').trim()||null;
-        const {toRevision,expectedRevision}=state.dialog.payload;
+        const {toRevision,expectedRevision,pruefsumme}=state.dialog.payload;
         const confirmed=confirmedCodes();
-        await confirmDialog(async()=>{const result=await client.send('POST','/rueckgaengig',{toRevision,expectedRevision,note,...(confirmed.length?{bestaetigt:confirmed}:{})});setStatus(`Freigabe ${result.revision} stellt Freigabe ${toRevision} wieder her.`);});break;
+        await confirmDialog(async()=>{const result=await client.send('POST','/rueckgaengig',{toRevision,expectedRevision,pruefsumme,note,...(confirmed.length?{bestaetigt:confirmed}:{})});setStatus(`Freigabe ${result.revision} stellt Freigabe ${toRevision} wieder her.`);},
+          async()=>rollbackDialog(await client.get('/freigabe-pruefung?freigabe='+toRevision),toRevision));break;
       }
       case 'dialog-schliessen':closeDialog();break;
     }
