@@ -78,6 +78,7 @@ Stand 21.12.2026. Draft in PR #104 (Branch `claude/gifted-bell-j4ycfd`). Kein Me
 | `node --test tests/wg-skills.test.mjs` | 3/3 ✓ |
 | `npm test` (mit Build) | 1680 Tests, 1679 ✓. Fehler: `deploy-installer` „Eigener unprivilegierter Panelbenutzer erforderlich.“ Gleich auf sauberem `main`, nur in der Root-Sandbox. Auf GitHub grün. |
 | GitHub CI für Etappe 1 (`7d40aac`) | check ✓, browser ✓, Hostinger-Release übersprungen (Draft) |
+| GitHub CI für Etappe 2A (`5776f00`) | check ✓, browser ✓, Hostinger-Release übersprungen (Draft) |
 
 ## 8. Abnahmekriterien für 2B bis 2E
 
