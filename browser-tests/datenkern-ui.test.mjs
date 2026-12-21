@@ -94,14 +94,14 @@ for(const scenario of scenarios)test(`T4.4 Webseite & Preise über /webseite-pre
   assert.ok(f.requests.some(entry=>entry.method==='POST'&&entry.path==='/api/datenkern/veroeffentlichen'&&entry.status===201),'Freigabe 1 über die echte Route');
   assert.match(await area.textContent(),/Freigabe 1/);
 
-  // Wertediff und Häkchen: eine Preisabweichung (Testwert) und eine Textänderung, beide im Arbeitsstand.
-  await updateEntry(f.env.DB,{table:'dk_packages',id:'classic',version:1,changes:{base_price_eur:179},...lars});
+  // Wertediff und Häkchen: eine starke Preisänderung (Testwert, über 20 % → Pflicht-Häkchen) und eine Textänderung.
+  await updateEntry(f.env.DB,{table:'dk_packages',id:'classic',version:1,changes:{base_price_eur:219},...lars});
   await updateEntry(f.env.DB,{table:'dk_faq',id:'beispiel-aktiv',version:1,changes:{answer:'Geänderte Beispiel-Antwort, nur für den Bildbeleg.'},...lars});
   await load();
   await click('[data-action="veroeffentlichen-vorbereiten"]');
   const dialog=page.locator('#datenkern [data-dialog]');await dialog.locator('.dk-sheet').waitFor();
   const classic=dialog.locator('[data-diff-item="Pakete:classic"]');
-  assert.match((await classic.textContent()).replace(/\s+/g,' '),/Grundpreis \(€\): 169 → 179/,'alter und neuer Wert');
+  assert.match((await classic.textContent()).replace(/\s+/g,' '),/Grundpreis \(€\): 169 → 219/,'alter und neuer Wert');
   assert.equal(await classic.locator('xpath=ancestor::li[contains(@class,"dk-critical")]').count(),1,'Preisänderung hervorgehoben');
   assert.match((await dialog.locator('[data-diff-item="FAQ:beispiel-aktiv"]').textContent()).replace(/\s+/g,' '),/→ Geänderte Beispiel-Antwort/);
   const boxes=dialog.locator('input[name="bestaetigung"]');
