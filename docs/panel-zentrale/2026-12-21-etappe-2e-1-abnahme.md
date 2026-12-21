@@ -1,6 +1,6 @@
 # Abnahmebericht Etappe 2E-1: Schalter, Schema beim Start, Route (nur Betreiber)
 
-Stand 21.12.2026. Branch `claude/etappe-2e-1-schalter`, Draft-PR gestapelt auf #109 (Stapel nicht umgeschrieben).
+Stand 21.12.2026. Branch `claude/etappe-2e-1-schalter`, Draft-PR #110 gestapelt auf #109 (Stapel nicht umgeschrieben).
 Grundlage: [Verdrahtungsplan §2–3](2026-12-21-etappe-2e-plan.md) und [Testspezifikation 2E-1](2026-12-21-etappe-2e-testspezifikation.md).
 Kein Merge, kein Livegang, nichts gelöscht, keine Serveränderung, keine Kosten. Handy-Leiste (O13) und `public/app.js` nicht angefasst.
 
