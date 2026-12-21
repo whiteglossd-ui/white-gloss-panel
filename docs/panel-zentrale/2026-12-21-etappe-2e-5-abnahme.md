@@ -28,7 +28,7 @@ Nach 2E-5 Stopp: wartet auf die Abnahme durch Muse.
 | `server/team.mjs` | `datenkern.entwurf` in `grants`. Neue Funktion `offered(env)`: Schalter aus → wie vorher. `managerAccess`: Das Recht gibt nur weiter, wer es hat (wie beim Kontorecht). Ein gespeichertes, gerade verborgenes Recht bleibt beim Speichern erhalten (D120). Neuer Weg nach `session()`. Die Sitzung nennt das Recht nur mit Schalter an. Importiert nur den Schalter. |
 | `server/datenkern-schalter.mjs` | `DATENKERN_TEAM_GRANT`, `DATENKERN_TEAM_LABEL`, `isDatenkernTeamPath` und `datenkernTeamRoute` (Mitarbeiter-Weg und die zwei Dateien). Lädt Datenkern-Module weiter nur per `import()` und nur mit Schalter an. |
 | `public/team.js` | Bereich „Webseite & Preise“ (nur mit Recht). Fragt zuerst die Rolle ab, dann lädt er Modul und Stile über den Mitarbeiter-Weg. Der Client spricht nur `/api/team-work/datenkern`. Beim Wechsel wird der Bereich abgebaut. Formulare im Bereich lösen nie die Anmeldung aus. |
-| `src/datenkern-ui.css` | Drei Zeilen (D126). Auf der Mitarbeiterseite sehen Felder und Reiter so aus wie auf `/webseite-preise`. Dort ändern sie nichts. |
+| `src/datenkern-ui.css` | Vier Zeilen (D126). Auf der Mitarbeiterseite sehen Felder und Reiter so aus wie auf `/webseite-preise`. Dort ändern sie nichts. |
 | `browser-tests/datenkern-ui.test.mjs` | Mitarbeiter über die echte Seite `/mitarbeiter` und den echten Weg. Das ersetzt die abgefangene Antwort aus 2E-4 (D116). Dazu der Fall ohne Recht bzw. mit Schalter aus. |
 | Tests | Neu: `tests/datenkern-team.test.mjs` (12 Tests). Eine ältere Prüfung ist bewusst angepasst (D130). |
 
@@ -49,7 +49,7 @@ Nicht geändert: Datenkern-Schema (Version 2), Rechte-Modul, Engine, Schnittstel
 | Dateien | `/api/team-work/datenkern-ui.mjs` und `.css`: mit Recht 200, richtiger Typ, `no-store`, CSP, dieselbe Datei wie für Lars. Ohne Recht oder als Werkstatt → 403, ohne Anmeldung oder als Kunde → 401, jeweils ohne Inhalt. POST → 405. `/webseite-preise` und die Betreiber-Dateien bleiben für Mitarbeiter bei der Anmeldung (303). Fehlerzustand: mit Recht 503 mit Grund, ohne Recht 403. | rot | grün |
 | Einstellungen | Abschnitt 5 | rot | grün |
 | Quelltext | `team.mjs` importiert nur den Schalter und lädt nichts nach. `team.js` lädt die Oberfläche nur per `import()` beim Öffnen und spricht nie `/api/datenkern`. `team.html`, `app.js`, `index.html` und `sw.js` sind ohne Datenkern. | rot | grün |
-| Browser T5.2/T5.3 (CI) | `/mitarbeiter` 390 und 1366 px, dunkel. Einstieg da, Oberfläche erst beim Öffnen, Rolle vom Server. Kein Veröffentlichen, kein Papierkorb, kein Protokoll. Entwurf über das Formular → 201 über den Mitarbeiter-Weg, Zeile `mitarbeiter:<id>`. Keine CSP-Verstöße, 44-px-Ziele, kein waagerechtes Scrollen. Nie der Betreiber-Weg. Bilder. | – | CI |
+| Browser T5.2/T5.3 (CI) | `/mitarbeiter` 390 und 1366 px, dunkel. Einstieg da, Oberfläche erst beim Öffnen, Rolle vom Server. Kein Veröffentlichen, kein Papierkorb, kein Protokoll. Entwurf über das Formular → 201 über den Mitarbeiter-Weg, Zeile `mitarbeiter:<id>`. Keine CSP-Verstöße, 44-px-Ziele, kein waagerechtes Scrollen, Reiter in einer Zeile. Nie der Betreiber-Weg. Bilder. | – | CI |
 | Browser T5.1 (CI) | `/mitarbeiter` 390: ohne Recht und mit Schalter aus kein Einstieg, keine Datenkern-Anfrage. | – | CI |
 
 Rot-zuerst-Lauf: Die neue Testdatei gegen den Stand `0512e34`: 12 von 12 rot. Es fehlten Export, Weg und Recht.
@@ -112,7 +112,7 @@ Probelauf ohne Browser (jsdom, keine Website gestartet): `/mitarbeiter` über di
 | D123 | Der Mitarbeiter-Weg bekommt keine Bildablage. | Bild-Upload ist Betreiber-Recht. Fehlt die Ablage, ist das eine zweite Sperre (503 statt Speichern). |
 | D124 | Reihenfolge: zuerst das Recht, dann der Zustand. Ohne Recht kommt immer 403, auch im Fehlerzustand. Mit Recht kommt im Fehlerzustand 503 mit Grund („Bitte Lars informieren.“). | Kein Hinweis auf den Zustand für Unberechtigte. Berechtigte sehen den Grund (wie D113). |
 | D125 | Der Einstieg ist ein Bereichsknopf „Webseite & Preise“ in der Leiste der Mitarbeiterseite `/mitarbeiter`. Er erscheint nur mit Recht und Schalter an. Das ist **kein** Menüpunkt im Panel (`public/app.js`). Die Mitarbeiterseite hat keine Handy-Leiste. Zuerst holt `team.js` die Rolle (401 → Anmeldung, 403/503 → Grund), danach lädt es Modul und Stile. | So steht es in der Freigabe („Einstieg auf der Mitarbeiterseite“). 2E-6 (Menüpunkt Panel) und O13 bleiben Lars-Gate. Fehler zeigen eine klare deutsche Meldung statt eines Ladefehlers. **Bitte bestätigen**, dass dieser Bereichsknopf als „Einstieg“ gemeint war. |
-| D126 | Drei Zeilen in `src/datenkern-ui.css` (`label.dk-field`, `label.dk-check-field`, `.dk-tabs button`) heben auf `/mitarbeiter` die Regeln von `.advisor-shell` für `label` und `nav button` auf. `team.js` reicht Formulare aus dem Bereich nie an die Anmeldung weiter. | Ohne diese Zeilen hätten Felder dort Blockabstände und die Reiter wären gestaucht. Auf `/webseite-preise` gelten dieselben Werte schon (keine Änderung). |
+| D126 | Vier Zeilen in `src/datenkern-ui.css` (`label.dk-field`, `label.dk-check-field`, `.dk-tabs`, `.dk-tabs button`) heben auf `/mitarbeiter` die Regeln von `.advisor-shell` für `label`, `nav` und `nav button` auf. Die Zeile für `.dk-tabs` kam nach dem ersten CI-Lauf dazu: Dessen Bilder zeigten bei 390 px die Reiter in drei Zeilen (`.advisor-shell nav{flex-wrap:wrap}`). Der Browser-Test prüft jetzt, dass die Reiter in einer Zeile stehen. `team.js` reicht Formulare aus dem Bereich nie an die Anmeldung weiter. | Ohne diese Zeilen hätten Felder dort Blockabstände und die Reiter wären gestaucht. Auf `/webseite-preise` gelten dieselben Werte schon (keine Änderung). |
 | D127 | Delegation wie beim Kontorecht: `team.manage` vergibt das Recht nur, wenn er es hat. Ein Konto mit dem Recht ist für Verwalter ohne Recht „vom Betreiber verwaltet“. Kein Rollenprofil enthält das Recht. | Bestehende Regel `allowed` (T5.6). Das Recht wird nur bewusst vergeben, nie über eine Vorlage. |
 | D128 | Browser-Test: Die Mitarbeiter-Ansicht läuft jetzt über `/mitarbeiter` und den echten Weg. Sie ersetzt das Abfangen der Schnittstelle aus D116. Bilder `datenkern-2e5-*`. Der Entwurf wird über das Formular angelegt. | Belegt den ganzen Weg: Sitzung, Recht, Weg, Engine, Protokoll. |
 | D129 | Bezeichnung des Häkchens: „Webseite & Preise · Entwürfe anlegen und ändern, veröffentlichen nur der Betreiber“. | Es sagt in einer Zeile, was das Recht erlaubt und was nicht. Es steht in derselben Form wie „Adminrecht · …“ und „Kontorecht · …“. |
@@ -124,12 +124,14 @@ Probelauf ohne Browser (jsdom, keine Website gestartet): `/mitarbeiter` über di
 - `npm run typecheck` ✓
 - `npm test`: 1818 Tests, 1817 grün (2E-4: 1806, +12 neue). Rot ist nur `deploy-installer` „directory descriptors“. Das ist lokal als root bekannt und unabhängig, in der CI grün.
 - `npm run build` ✓, `dist/server/index.js`: 0 × `dk_`, 0 × `datenkern`.
-- `npm run test:browser` läuft nur auf dem GitHub-Runner (AGENTS.md). Ergebnis: siehe PR.
+- `npm run test:browser` läuft nur auf dem GitHub-Runner (AGENTS.md).
+- CI erster Lauf (Head `7dbb23d`, Lauf 50842387651): `check` ✓, `browser` ✓, `Hostinger panel release` übersprungen. Die Bilder zeigten bei 390 px die Reiter auf `/mitarbeiter` in drei Zeilen statt in einer wie auf `/webseite-preise`. Behoben (D126), der Test prüft das jetzt. Ergebnis des zweiten Laufs: siehe PR.
 - Kein Server gestartet, keine Website lokal gestartet.
 
 ## 9. Offen und nächste Schritte
 
-- **Bilder** aus dem CI-Lauf folgen in `bilder-2e5/`, sobald `browser` grün ist.
+- **Bilder** aus dem CI-Lauf folgen in `bilder-2e5/`, sobald `browser` mit dem Reiter-Fix grün ist.
+- **Befund aus den Bildern, nicht von 2E-5:** In der Vorschau (Bausteine, 1366 px) bricht die Bezeichnung „Slogan“ als „Sloga / n“ um. Das ist schon auf `/webseite-preise` so (Bild `bilder-2e4/datenkern-2e4-uebersicht-1366-dunkel.png`), stammt also aus 2D. Hier nicht behoben, weil es nicht zum Auftrag 2E-5 gehört. Kleine Stil-Korrektur für eine spätere Etappe, wenn Muse zustimmt.
 - **Reihenfolge beim Freischalten** (Plan §7, „Live gehen“ 2E): Mitarbeiter erst nach einer Woche ohne Befund mit Lars allein. Das Recht vergibt nur Lars.
 - **2E-6** (Menüpunkt im Panel) nicht gebaut, nur mit Lars' Freigabe. O13 (Handy-Leiste) unverändert.
 - O10, Sicherung und Schalter, D97-Lücke wie in 2E-3 offen. Lars-Entscheidungen O1, O2, O7–O13, D41 unverändert offen.

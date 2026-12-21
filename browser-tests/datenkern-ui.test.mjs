@@ -169,6 +169,9 @@ async function openStaff(t,scenario,{permissions,datenkern=true}){
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`${label}: kein waagerechtes Scrollen der Seite`);
     for(const box of await page.locator('#datenkern .dk-ui button, #datenkern .dk-ui .dk-field input:not([type="file"]), #datenkern .dk-ui select').evaluateAll(nodes=>nodes.filter(node=>node.getClientRects().length).map(node=>{const rect=node.getBoundingClientRect();return {h:rect.height,text:(node.textContent||node.getAttribute('name')||'').trim().slice(0,30)};})))
       assert.ok(box.h>=43.5,`${label}: „${box.text}“ ist mindestens 44 px hoch (gemessen ${box.h})`);
+    // Reiter in einer waagerecht scrollbaren Zeile wie auf /webseite-preise (D126, .advisor-shell nav bricht sonst um).
+    const rows=await page.locator('#datenkern .dk-tabs [role="tab"]').evaluateAll(nodes=>new Set(nodes.map(node=>Math.round(node.getBoundingClientRect().top))).size);
+    if(rows)assert.equal(rows,1,`${label}: Reiter in einer Zeile wie auf /webseite-preise`);
   };
   const clean=async()=>{
     assert.deepEqual(await page.evaluate(()=>window.__csp),[],'keine CSP-Verstöße');
