@@ -8,6 +8,7 @@ import {protect,setting,getOrder} from '../src/worker.mjs';
 import {COMPANY} from '../src/company.mjs';
 import {protocolDocument} from '../server/protocol-document.mjs';
 import {deliverProtocol,pendingProtocolMails} from '../server/protocol-mail.mjs';
+import {readyProtocol} from './protocol-ready-support.mjs';
 const origin='https://panel.example.invalid',owner=COMPANY.email;
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6ypcAAAAASUVORK5CYII=','base64');
 async function fixture(t,synthetic=false){
@@ -19,7 +20,7 @@ async function fixture(t,synthetic=false){
   const upload=async(orderId,kind,params='')=>{const result=await app.fetch(new Request(origin+'/api/upload/'+orderId+'?kind='+kind+params,{method:'POST',headers:{origin,cookie,'Content-Type':'image/png'},body:png}));assert.equal(result.status,200);return (await result.json()).id;};
   await setting(env,'resendKey',await protect(env,'synthetic-key'));await setting(env,'emailVerified',true);await setting(env,'sendApproved',true);await setting(env,'sender','test@example.invalid');
   async function signed(kind,orderId=order.id){const current=await getOrder(env,orderId),photo=await upload(orderId,'photo');const protocol={kind,plate:'TEST',at:'2026-10-03T14:00',location:'TEST · Übergabeort',condition:'TEST · Kratzer an Tür links',customerName:current.source.name,operatorName:COMPANY.owner,mileage:100,keys:1,delivery:'Kunde bringt',photos:[photo],...(kind==='return'?{services:'TEST · Innenreinigung abgeschlossen',openPoints:'Keine',workComplete:true}:{})};
-    const prepared=await request('/api/protocol/prepare',{id:orderId,version:current.version,kind,protocol});assert.equal(prepared.status,200);const draft=await prepared.json();assert.deepEqual(draft.protocol.business,COMPANY);
+    const prepared=await request('/api/protocol/prepare',{id:orderId,version:current.version,kind,protocol:{...readyProtocol,...protocol,checklist:{...readyProtocol.checklist,...protocol.checklist}}});assert.equal(prepared.status,200);const draft=await prepared.json();assert.deepEqual(draft.protocol.business,COMPANY);
     const params='&draft='+draft.id+'&hash='+draft.hash,a=await upload(orderId,'signature',params),b=await upload(orderId,'signature',params);
     return {version:current.version,input:{draftId:draft.id,snapshotHash:draft.hash,customerSignature:a,operatorSignature:b,signaturesConfirmed:true}};
   }

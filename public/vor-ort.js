@@ -2,7 +2,7 @@ import {activeInvoices, invoiceBalance, orderBalance} from './order-billing.mjs'
 import {packages,vehicleClasses,extras,catalogQuote,priceNote,packageMinutes,extraIncluded,immediateStartNotice,applyServicePrices} from './catalog.mjs';
 import {euroCents} from './pricing.js';
 import {cancellationHTML} from './terms.js';
-import {protocolFormHTML,mountProtocolForm,collectProtocol,protocolSummaryHTML,berlinLocal} from './protocol-form.js';
+import {protocolFormHTML,mountProtocolForm,collectProtocol,protocolGuard,clearProtocolDraft,protocolSummaryHTML,berlinLocal} from './protocol-form.js';
 import {signatureBox,mountSignatures} from './signature.js';
 import {dilutionCalculatorHTML,mountDilutionCalculator} from './dilution.js';
 import {mountDeviceCenter} from './device.js';
@@ -146,12 +146,13 @@ async function showProtocol(id,kind,usingWorkshop=false){
   root.innerHTML=top(label,'#auftrag='+o.id)+pdf+(shopDraft?(usingWorkshop?'<p class="notice">Werkstattentwurf geladen. Bitte prüfen und wie gewohnt freigeben.</p>':'<button type="button" class="smallbtn" data-workshop-draft>Werkstattentwurf laden</button>'):'')+protocolFormHTML({kind,protocol:formProtocol,order:o,company:state?.company,id:'p-form',submitLabel:p?'Änderungen speichern':'Speichern ohne Unterschrift',signLabel:'Anzeigen & unterschreiben',remoteLabel:'Kunde nicht vor Ort · selbst unterschreiben'});
   mountShare(o,kind);const form=$('#p-form');mountProtocolForm(form);
   const loadShop=root.querySelector('[data-workshop-draft]');
-  if(loadShop)loadShop.onclick=()=>{if(!form.matches('[data-dirty="true"]')||window.confirm('Eingaben durch den Werkstattentwurf ersetzen?'))showProtocol(id,kind,true).catch(error=>toast(error.message));};
+  if(loadShop)loadShop.onclick=()=>{if(!form.matches('[data-dirty="true"]')||window.confirm('Eingaben durch den Werkstattentwurf ersetzen?')){clearProtocolDraft(form);showProtocol(id,kind,true).catch(error=>toast(error.message));}};
   form.addEventListener('input',()=>{form.dataset.dirty='true';});
   form.onsubmit=async e=>{e.preventDefault();const button=e.submitter;button.disabled=true;try{
     const protocol=await collectProtocol(form,file=>upload(file),formProtocol??{});
     const remote=button.dataset.submit==='remote';
-    if(!remote&&button.dataset.submit!=='sign'){const saved=await api('action',{id:o.id,version:o.version,action:kind,input:{protocol}});toast(saved.protocolDelivery?.message??label+' gespeichert.');location.hash='#auftrag='+o.id;return;}
+    if(!remote&&button.dataset.submit!=='sign'){const saved=await api('action',{id:o.id,version:o.version,action:kind,input:{protocol}});clearProtocolDraft(form);toast(saved.protocolDelivery?.message??label+' gespeichert.');location.hash='#auftrag='+o.id;return;}
+    if(!protocolGuard(form,protocol,{remote}))return;
     protocolDraft=await api('protocol/prepare',{id:o.id,version:o.version,kind,protocol:{...protocol,customerAbsent:remote}});
     const m=modal(remote?'Kunde nicht vor Ort · Betrieb unterschreibt':'Protokoll prüfen & unterschreiben',`<div class="protocolreview">${protocolSummaryHTML(protocolDraft.protocol,{kind})}</div>${remote?'<p class="hint">Du unterschreibst zuerst. Danach kannst du diese Fassung im Kundenpanel bereitstellen oder per E-Mail zur Unterschrift senden.</p>':''}<form id="sig-form">${remote?'':signatureBox('sig-customer','Unterschrift Kunde')}${signatureBox('sig-operator','Unterschrift Betrieb')}<label class="check"><input type="checkbox" name="confirmed">${remote?'Der Kunde ist nicht vor Ort. Ich habe das angezeigte Protokoll geprüft.':'Das angezeigte Protokoll wurde persönlich geprüft.'}</label><div class="error" id="sig-error"></div><button class="primary big" type="submit">${remote?'Eigene Unterschrift speichern':'Protokoll speichern'}</button></form>`);const pads=mountSignatures(m);
     m.querySelector('#sig-form').onsubmit=async ev=>{ev.preventDefault();const b=ev.target.querySelector('[type=submit]');b.disabled=true;try{
@@ -159,7 +160,7 @@ async function showProtocol(id,kind,usingWorkshop=false){
       const c=await pads['sig-customer']?.file('Kunde'),op=await pads['sig-operator'].file('Betrieb');if(remote&&!op)throw Error('Bitte zuerst als Betrieb unterschreiben.');
       const customerSignature=c?await upload(c,'signature'):null,operatorSignature=op?await upload(op,'signature'):null;
       const saved=await api('action',{id:o.id,version:o.version,action:remote?'protocolRequest':kind,input:{kind,customerAbsent:remote,draftId:protocolDraft.id,snapshotHash:protocolDraft.hash,customerSignature,operatorSignature,signaturesConfirmed:ev.target.elements.confirmed.checked}});
-      m.close();protocolDraft=null;if(remote){toast('Vom Betrieb unterschrieben. Jetzt im Panel bereitstellen oder senden.');location.assign('/#auftrag='+encodeURIComponent(o.id));return;}
+      clearProtocolDraft(form);m.close();protocolDraft=null;if(remote){toast('Vom Betrieb unterschrieben. Jetzt im Panel bereitstellen oder senden.');location.assign('/#auftrag='+encodeURIComponent(o.id));return;}
       toast(saved.protocolDelivery?.message??label+' gespeichert.');location.hash='#auftrag='+o.id;
     }catch(error){m.querySelector('#sig-error').textContent=error.message;b.disabled=false;}};
   }catch(error){$('#form-error').textContent=error.message;}finally{button.disabled=false;}};

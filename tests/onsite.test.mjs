@@ -10,6 +10,7 @@ import {protocolDocument} from '../server/protocol-document.mjs';
 import {COMPANY} from '../src/company.mjs';
 import {priceNote} from '../src/catalog.mjs';
 import {appointmentSnapshot} from '../src/domain.mjs';
+import {readyProtocol} from './protocol-ready-support.mjs';
 
 const origin='https://panel.example.invalid',ownerEmail='test-owner@example.invalid';
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6ypcAAAAASUVORK5CYII=','base64');
@@ -119,7 +120,7 @@ test('signed protocols are replaced only by a document the customer signs, in pe
   o=await ok(e,'action',{id:o.id,version:o.version,action:'intake',input:{protocol:{plate:'X-1',paint:{readings:[{panel:'Dach',values:[110,115]}]}}}});assert.equal(o.status,'In Arbeit');assert.equal(o.intake.plate,'X-1');assert.equal(o.intake.business.name,COMPANY.name);
   o=await ok(e,'action',{id:o.id,version:o.version,action:'intake',input:{protocol:{plate:'X-2'}}});assert.equal(o.intakeHistory.length,1);
   // Signing through the displayed draft.
-  const draft=await ok(e,'protocol/prepare',{id:o.id,version:o.version,kind:'intake',protocol:{plate:'X-2',condition:'Kratzer'}});
+  const draft=await ok(e,'protocol/prepare',{id:o.id,version:o.version,kind:'intake',protocol:{...readyProtocol,plate:'X-2',condition:'Kratzer'}});
   const upload=async()=>{const r=await worker.fetch(new Request(origin+'/api/upload/'+o.id+'?kind=signature&draft='+draft.id+'&hash='+draft.hash,{method:'POST',headers:{'oai-authenticated-user-email':ownerEmail,Origin:origin,'Content-Type':'image/png'},body:png}),e);return (await r.json()).id;};
   const customer=await upload(),operator=await upload();
   o=await ok(e,'action',{id:o.id,version:o.version,action:'intake',input:{draftId:draft.id,snapshotHash:draft.hash,customerSignature:customer,operatorSignature:operator,signaturesConfirmed:true}});assert.equal(o.intake.customerSignature,customer);

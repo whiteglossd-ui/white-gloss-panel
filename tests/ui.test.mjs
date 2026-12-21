@@ -8,6 +8,7 @@ import {JSDOM} from 'jsdom';
 import worker,{getOrder,saveOrder} from '../src/worker.mjs';
 import {PanelDatabase} from '../server/storage.mjs';
 import {REMOTE_HANDOVER_VERSION,remoteHandoverText} from '../src/handover.mjs';
+import {readyProtocol,readyFields} from './protocol-ready-support.mjs';
 
 const origin='https://panel.example.invalid',owner='test-owner@example.invalid';
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6ypcAAAAASUVORK5CYII=','base64');
@@ -78,7 +79,7 @@ test('panel: create, edit every step, sign on site, protocol with paint thicknes
   ui.fill(ui.$('#appointmentform'),{start:'2030-01-04T10:00',release:true,releaseReason:'länger gebraucht'});await ui.submit('#appointmentform');
   current=await getOrder(ui.env,o.id);assert.equal(current.status,'In Arbeit');assert.equal(current.appointment.confirmation.release.reason,'länger gebraucht');await ui.click('[data-tab="intake"]');
   // Sign the protocol with both pads.
-  await ui.submit(ui.$('#protocolform'),'[data-submit="sign"]');assert.ok(ui.$('#signatureform'));ui.draw(ui.$('#customerSign'));ui.draw(ui.$('#operatorSign'));ui.fill(ui.$('#signatureform'),{confirmed:true});await ui.submit('#signatureform');
+  ui.fill(ui.$('#protocolform'),readyFields);await ui.submit(ui.$('#protocolform'),'[data-submit="sign"]');assert.ok(ui.$('#signatureform'));ui.draw(ui.$('#customerSign'));ui.draw(ui.$('#operatorSign'));ui.fill(ui.$('#signatureform'),{confirmed:true});await ui.submit('#signatureform');
   current=await getOrder(ui.env,o.id);assert.ok(current.intake.customerSignature);assert.notEqual(current.intake.customerAbsent,true);assert.equal(current.pending?.intake,undefined);assert.match(ui.text(),/Unterschriebenes Annahmeprotokoll/);
   // Replacement protocol signed in person replaces the signed one.
   await ui.click('[data-click="replaceProtocol"]');ui.fill(ui.$('#replacementform'),{mileage:'45100'});await ui.submit('#replacementform');
@@ -200,7 +201,7 @@ test('panel: customer master with vehicles and a new order prefilled from the cu
 async function signedOrderWithPendingIntake(env){
   const call=async(path,body)=>{const r=await worker.fetch(new Request(origin+'/api/'+path,{method:'POST',headers:{'oai-authenticated-user-email':owner,Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(body)}),env);const d=await r.json();assert.equal(r.status,200,JSON.stringify(d));return d;};
   let o=await call('onsite',{synthetic:true,source:{name:'Link Kunde'},assessment:{lines:[{id:'p',kind:'package',title:'Paket',amountCents:10000}]},acceptance:{signature:signatureURL}});
-  const draft=await call('protocol/prepare',{id:o.id,version:o.version,kind:'intake',protocol:{plate:'ALT-1'}});
+  const draft=await call('protocol/prepare',{id:o.id,version:o.version,kind:'intake',protocol:{...readyProtocol,plate:'ALT-1'}});
   const upload=async()=>{const r=await worker.fetch(new Request(origin+'/api/upload/'+o.id+'?kind=signature&draft='+draft.id+'&hash='+draft.hash,{method:'POST',headers:{'oai-authenticated-user-email':owner,Origin:origin,'Content-Type':'image/png'},body:png}),env);return (await r.json()).id;};
   o=await call('action',{id:o.id,version:o.version,action:'intake',input:{draftId:draft.id,snapshotHash:draft.hash,customerSignature:await upload(),signaturesConfirmed:true}});
   o=await call('action',{id:o.id,version:o.version,action:'replacement',input:{kind:'intake',protocol:{plate:'NEU-1',paint:{readings:[{panel:'Dach',values:[120]}]}}}});
@@ -275,7 +276,7 @@ test('panel: absent customer protocol and recoverable order deletion preserve do
   await ui.click('[data-click="test"]');await ui.click('[data-click="create"]');
   ui.fill(ui.$('#createform'),{name:'Remote Test',vehicle:'Testauto'});await ui.submit('#createform');
   const row=await ui.env.DB.prepare('SELECT * FROM orders').first();
-  await ui.click('[data-tab="intake"]');ui.fill(ui.$('#protocolform'),{mileage:'54321',notes:'Schlüssel im Briefkasten',recipientName:'TEST · Übergabeperson'});await ui.submit('#protocolform','[data-submit="save"]');assert.ok(ui.$('[data-click="sharePdf"]'));
+  await ui.click('[data-tab="intake"]');ui.fill(ui.$('#protocolform'),{...readyFields,mileage:'54321',notes:'Schlüssel im Briefkasten',recipientName:'TEST · Übergabeperson'});await ui.submit('#protocolform','[data-submit="save"]');assert.ok(ui.$('[data-click="sharePdf"]'));
   await ui.submit('#protocolform','[data-submit="remote"]');
   assert.ok(ui.$('#operatorSign'));assert.equal(ui.$('#customerSign'),null);assert.equal(ui.$('#signatureform').elements.confirmed.checked,false);
   assert.equal((await getOrder(ui.env,row.id)).pending?.intake,undefined);
@@ -305,7 +306,7 @@ test('Vor-Ort app retains an absent customer draft and shows extra work in the o
   assert.equal(ui.$('#pay-form').elements.amount.value,'110,00');
   await ui.go('#auftrag='+original.id+'/annahme');assert.equal(ui.$('#p-form').elements.mileage.value,'54321');assert.equal(ui.$('#p-form').elements.notes.value,'Schlüssel im Briefkasten');
   const destinations=[];Object.defineProperty(globalThis,'location',{value:{get hash(){return ui.w.location.hash;},set hash(value){ui.w.location.hash=value;},assign(value){destinations.push(value);}},configurable:true});
-  ui.fill(ui.$('#p-form'),{notes:'Abholung dokumentiert',recipientName:'TEST · Übergabeperson'});await ui.submit('#p-form','[data-submit="remote"]');
+  ui.fill(ui.$('#p-form'),{...readyFields,notes:'Abholung dokumentiert',recipientName:'TEST · Übergabeperson'});await ui.submit('#p-form','[data-submit="remote"]');
   assert.equal(ui.$('#sig-customer'),null);assert.ok(ui.$('#sig-operator'));assert.equal(ui.$('#sig-form').elements.confirmed.checked,false);assert.deepEqual(destinations,[]);
   ui.draw(ui.$('#sig-operator'));ui.fill(ui.$('#sig-form'),{confirmed:true});await ui.submit('#sig-form');
   assert.deepEqual(destinations,['/#auftrag='+encodeURIComponent(original.id)]);
@@ -617,7 +618,7 @@ test('Vor-Ort app: scheduling later saves only the signed offer without an appoi
 for(const kind of ['intake','return'])test(`panel: absent ${kind} needs a fresh operator signature for each revised version`,async t=>{
   const ui=await boot(t,{page:'index.html',script:'app.js'});
   await ui.click('[data-click="test"]');await ui.click('[data-click="create"]');ui.fill(ui.$('#createform'),{name:'Fassungen Test'});await ui.submit('#createform');
-  const {id}=await ui.env.DB.prepare('SELECT id FROM orders').first();if(kind==='return')await ui.click('#order-tab-intake');await ui.click('[data-tab="'+kind+'"]');ui.fill(ui.$('#protocolform'),{recipientName:'TEST · Übergabeperson'});
+  const {id}=await ui.env.DB.prepare('SELECT id FROM orders').first();if(kind==='return')await ui.click('#order-tab-intake');await ui.click('[data-tab="'+kind+'"]');ui.fill(ui.$('#protocolform'),{...readyFields,recipientName:'TEST · Übergabeperson'});
   // Opening and cancelling the absent-customer dialog must not change the order.
   await ui.submit('#protocolform','[data-submit="remote"]');await ui.click('#modal [data-click="close"]');assert.equal((await getOrder(ui.env,id)).pending?.[kind],undefined);
   await ui.submit('#protocolform','[data-submit="sign"]');assert.ok(ui.$('#customerSign'));assert.ok(ui.$('#operatorSign'));await ui.click('#modal [data-click="close"]');
@@ -635,7 +636,7 @@ for(const kind of ['intake','return'])test(`customer page: absent ${kind} displa
   const env=environment();env.CUSTOMER_ACCESS_APPROVED='true';
   const call=async(path,body)=>{const r=await worker.fetch(new Request(origin+'/api/'+path,{method:'POST',headers:{origin,'oai-authenticated-user-email':owner,'Content-Type':'application/json'},body:JSON.stringify(body)}),env);const result=await r.json();assert.equal(r.status,200,JSON.stringify(result));return result;};
   let o=await call('create',{synthetic:true,source:{name:'Abwesend Kunde',vehicle:'Testfahrzeug'}});
-  const draft=await call('protocol/prepare',{id:o.id,version:o.version,kind,protocol:{customerAbsent:true,customerName:'Abwesend Kunde',operatorName:'Betrieb Test',notes:'Vorab geprüft',recipientName:'TEST · Übergabeperson',authorizationVersion:REMOTE_HANDOVER_VERSION,authorizationText:remoteHandoverText(kind)}});
+  const draft=await call('protocol/prepare',{id:o.id,version:o.version,kind,protocol:{...readyProtocol,customerAbsent:true,customerName:'Abwesend Kunde',operatorName:'Betrieb Test',notes:'Vorab geprüft',recipientName:'TEST · Übergabeperson',authorizationVersion:REMOTE_HANDOVER_VERSION,authorizationText:remoteHandoverText(kind)}});
   const response=await worker.fetch(new Request(origin+'/api/upload/'+o.id+'?kind=signature&draft='+draft.id+'&hash='+draft.hash,{method:'POST',headers:{origin,'oai-authenticated-user-email':owner,'Content-Type':'image/png'},body:png}),env);assert.equal(response.status,200);const operator=(await response.json()).id;
   o=await call('action',{id:o.id,version:o.version,action:'protocolRequest',input:{kind,customerAbsent:true,draftId:draft.id,snapshotHash:draft.hash,operatorSignature:operator,signaturesConfirmed:true}});
   o=await call('action',{id:o.id,version:o.version,action:'documentLink',input:{kind}});

@@ -28,9 +28,12 @@ for(const width of [390,1440])test(`workshop day opens assigned protocols and st
   await p.getByRole('button',{name:'Checkliste',exact:true}).click();
   await p.locator('.quick-checklist').waitFor();
   await p.locator('[name="check-damageKnown"]').check();
+  await p.locator('[data-step-goto="5"]').click();
   await p.getByRole('button',{name:'Internen Entwurf speichern'}).click();await p.getByText('Entwurf gespeichert.',{exact:true}).waitFor();
   await p.getByRole('button',{name:'Rückgabeprotokoll',exact:true}).click();
+  await p.locator('[data-step-goto="3"]').click();
   await p.locator('[name="openPoints"]').fill('Endkontrolle');
+  await p.locator('[data-step-goto="5"]').click();
   await p.getByRole('button',{name:'Internen Entwurf speichern'}).click();await p.getByText('Entwurf gespeichert.',{exact:true}).waitFor();
   await p.getByRole('button',{name:'Schadensfotos',exact:true}).click();
   await p.locator('[name="photos"]').setInputFiles({name:'Test.png',mimeType:'image/png',buffer:png});

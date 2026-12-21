@@ -1195,10 +1195,27 @@ html .chat .chat-composer .unified-inputrow :is(.chat-attach,.chat-emoji-toggle,
  html[data-area="operator"] .workspace .topbar .top-actions{gap:0}
 }
 
-.protocol-form>details{min-width:0;padding:0 10px 10px;border:1px solid var(--line);border-radius:var(--radius-m);margin:10px 0}
-.protocol-form>details>summary{cursor:pointer;min-height:44px;padding-block:12px;font-weight:600;overflow-wrap:anywhere}
-.protocol-form>details:not([open]){padding-bottom:0}
-.protocol-form>details[open]>*+*{margin-top:10px}
+/* Übergabeprotokoll als Schritt-Assistent: Fortschritt oben, nur der aktuelle Schritt ist sichtbar. */
+.protocol-progress{margin:0 0 12px}
+.protocol-progress-label{margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+.protocol-progress-list{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:0;padding:0;list-style:none}
+.protocol-progress-list button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:100%;min-height:48px;margin:0;padding:6px 2px;border:1px solid var(--line);border-radius:var(--radius-m);background:transparent;color:var(--muted);font-size:12px;line-height:1.2;overflow-wrap:anywhere}
+.protocol-progress-no{font-size:14px;font-weight:700}
+.protocol-progress-list li.is-done button{border-color:var(--line-strong);color:var(--fg)}
+.protocol-progress-list li[aria-current="step"] button{border-color:var(--accent);background:var(--elevated);color:var(--fg)}
+.protocol-progress-list li[data-incomplete="true"] button{border-color:var(--danger);color:var(--danger)}
+.protocol-step{min-width:0;padding:0 10px 10px;border:1px solid var(--line);border-radius:var(--radius-m);margin:10px 0}
+.protocol-step[hidden]{display:none}
+.protocol-step>*+*{margin-top:10px}
+.protocol-step-title{margin:0;padding-block:12px;font-size:16px;font-weight:600;overflow-wrap:anywhere}
+.protocol-step-alert{margin:0;padding:10px 12px;border:1px solid var(--danger);border-radius:var(--radius-m);background:var(--danger-bg);color:var(--danger);font-size:14px;line-height:1.4;overflow-wrap:anywhere}
+.protocol-step-alert[hidden]{display:none}
+.protocol-form [aria-invalid="true"]{border-color:var(--danger)}
+.protocol-nav{display:flex;gap:10px;justify-content:space-between;margin:10px 0}
+.protocol-nav>button{min-height:48px;min-width:40%;margin:0}
+.protocol-nav>button[hidden]{display:none}
+.protocol-draft-notice{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.protocol-draft-notice[hidden]{display:none}
 .protocol-form :is(input,textarea,select,progress){min-width:0;max-width:100%}
 .calendar-source-item strong{overflow-wrap:anywhere}
 
