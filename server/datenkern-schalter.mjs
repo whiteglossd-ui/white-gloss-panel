@@ -40,6 +40,22 @@ export function isDatenkernPagePath(pathname){
   return PAGE_FILES.has(pathname);
 }
 
+/**
+ * 2E-5: Mitarbeiterrecht für „Webseite & Preise“. Gleicher Name wie DATENKERN_STAFF_GRANT in server/datenkern-rechte.mjs
+ * (Test prüft Gleichheit). Es steht hier, damit server/team.mjs es kennt, ohne ein Datenkern-Modul zu laden (dunkel).
+ */
+export const DATENKERN_TEAM_GRANT='datenkern.entwurf';
+/** Bezeichnung des Häkchens in den Einstellungen (Lars und Mitarbeiter mit team.manage). */
+export const DATENKERN_TEAM_LABEL='Webseite & Preise · Entwürfe anlegen und ändern, veröffentlichen nur der Betreiber';
+const TEAM_PREFIX='/api/team-work/datenkern';
+/** 2E-5: Oberfläche und Stile für Mitarbeiter (Pfad → Datei in dist/client), dieselben Dateien wie für Lars. */
+const TEAM_FILES=new Map([['/api/team-work/datenkern-ui.mjs','/datenkern-ui.mjs'],['/api/team-work/datenkern-ui.css','/datenkern-ui.css']]);
+
+/** Mitarbeiter-Weg (2E-5): Schnittstelle unter /api/team-work/datenkern und die zwei Dateien. @param {string} pathname */
+export function isDatenkernTeamPath(pathname){
+  return pathname===TEAM_PREFIX||pathname.startsWith(TEAM_PREFIX+'/')||TEAM_FILES.has(pathname);
+}
+
 /** @typedef {{state:'aus'}|{state:'an'}|{state:'fehler',reason:string}} DatenkernStatus */
 
 /**
@@ -130,5 +146,35 @@ export async function datenkernRoute(env,request,{isOwner}){
   // 2E-3: Bildablage im privaten Speicher und Ratenbegrenzung je Stunde (Zähler in auth_rates, wie bei den Anmeldungen).
   const response=await handleDatenkernApi(request,{db:env.DB,auth:ownerAuth(),origin:env.PANEL_ORIGIN,
     mediaStore:createMediaStore(env.DB,env.BUCKET),limit:(subject,max)=>limited(env,subject,Date.now(),max)});
+  return response??reply({error:'Nicht gefunden.'},404);
+}
+
+/**
+ * Mitarbeiter-Weg /api/team-work/datenkern/* (2E-5). Wird in server/team.mjs nach der Mitarbeiter-Anmeldung aufgerufen
+ * (ohne gültige Sitzung vorher 401). Die Rolle kommt nur aus dem Konto: teamAuth(who), nie ownerAuth(). Ohne Recht
+ * datenkern.entwurf, mit Werkstattrecht oder gesperrt: 403. Der Pfad wird intern auf /api/datenkern/* abgebildet; dort gelten
+ * dieselben Regeln wie für Lars (Ursprung, Stundengrenze, nur Entwürfe). Keine Bildablage: Bilder lädt nur Lars hoch.
+ * @param {any} env @param {Request} request @param {{id?:unknown,enabled?:unknown,permissions?:unknown}} who Konto aus team.mjs
+ */
+export async function datenkernTeamRoute(env,request,who){
+  /** @type {DatenkernStatus} */ const status=env.datenkernStatus??{state:'aus'};
+  const url=new URL(request.url);
+  if(!datenkernEnabled(env)||status.state==='aus'||!isDatenkernTeamPath(url.pathname))return reply({error:'Bereich nicht gefunden.'},404);
+  const {teamAuth,datenkernActor}=await import('./datenkern-rechte.mjs');
+  const auth=teamAuth({id:who?.id,enabled:who?.enabled,permissions:who?.permissions});
+  if(!datenkernActor(auth))return reply({error:'Webseite & Preise ist für diesen Zugang nicht freigegeben. Das Recht vergibt Lars in den Einstellungen.'},403);
+  const file=TEAM_FILES.get(url.pathname);
+  if(file){
+    // Auch im Fehlerzustand: Die Oberfläche lädt und zeigt den Grund aus der Schnittstelle (503).
+    if(request.method!=='GET')return reply({error:'Nur GET erlaubt.'},405,{Allow:'GET'});
+    return env.ASSETS.fetch(new Request(new URL(file,url)));
+  }
+  if(status.state!=='an')return reply({error:'Datenkern ist gerade nicht verfügbar. '+(status.state==='fehler'?status.reason:'')+' Bitte Lars informieren.'},503);
+  const [{handleDatenkernApi},{limited}]=await Promise.all([import('./datenkern-api.mjs'),import('./auth.mjs')]);
+  url.pathname='/api/datenkern'+url.pathname.slice(TEAM_PREFIX.length);
+  const body=['GET','HEAD'].includes(request.method)?undefined:request.body;
+  /** @type {RequestInit & {duplex?:'half'}} */ const init={method:request.method,headers:request.headers,body,...(body?{duplex:'half'}:{})};
+  const response=await handleDatenkernApi(new Request(url,init),{db:env.DB,auth,origin:env.PANEL_ORIGIN,
+    limit:(subject,max)=>limited(env,subject,Date.now(),max)});
   return response??reply({error:'Nicht gefunden.'},404);
 }

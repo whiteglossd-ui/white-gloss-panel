@@ -123,7 +123,9 @@ test('KI kann nicht veröffentlichen, zurücknehmen, löschen, zurücksetzen, so
 test('Mitarbeiterrecht aus den zentralen Einstellungen: ohne Recht kein Zugriff, mit Recht nur Entwürfe',async t=>{
   assert.equal(DATENKERN_STAFF_GRANT,'datenkern.entwurf');
   assert.match(readFileSync('server/workshop.mjs','utf8'),new RegExp(`WORKSHOP_GRANT='${WORKSHOP_GRANT.replace('.','\\.')}'`),'gleiches Werkstattrecht wie im Team');
-  assert.ok(!readFileSync('server/team.mjs','utf8').includes('datenkern'),'Recht noch nicht in den Einstellungen verdrahtet (Etappe 2E)');
+  // Ab 2E-5 steht das Recht in den Einstellungen (server/team.mjs, nur mit Schalter an). Name aus dem Schalter, gleich wie hier.
+  assert.match(readFileSync('server/team.mjs','utf8'),/\[DATENKERN_TEAM_GRANT\]:DATENKERN_TEAM_LABEL/,'Recht in den Einstellungen verdrahtet (Etappe 2E-5)');
+  assert.match(readFileSync('server/datenkern-schalter.mjs','utf8'),new RegExp(`DATENKERN_TEAM_GRANT='${DATENKERN_STAFF_GRANT.replace('.','\\.')}'`),'gleiches Recht im Schalter');
   const {call}=await fixture(t);
   assert.equal((await call(staffPlain(),'GET',P+'/vorschau')).status,403);
   assert.equal((await call(staffPlain(),'POST',P+'/eintraege/dk_faq',{values:faq('a')})).status,403);

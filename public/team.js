@@ -35,13 +35,27 @@ export async function mountAccessSettings(root,endpoint='/api/team'){
 const work=document.querySelector('#team-work');
 if(work){
   const status=document.querySelector('#team-status'),modules={orders:'Aufträge',appointments:'Termine',customers:'Kundenkontakte'};
-  const special={team:['team.manage','Mitarbeiterverwaltung'],bank:['bank.assign','Bankkonto']};
+  const special={team:['team.manage','Mitarbeiterverwaltung'],bank:['bank.assign','Bankkonto'],datenkern:['datenkern.entwurf','Webseite & Preise']};
   const isWorkshop=()=>who?.permissions.includes(workshopGrant);
   const openWorkshop=async(id,pane)=>{
     const seq=++sequence,container=work.querySelector('[data-list]');if(!container)return;
     active='today';await mountWorkshop(container,id,pane,{api,back:()=>show('today'),active:()=>seq===sequence});
   };
-  let token=new URLSearchParams(location.hash.slice(1)).get('einrichten'),who,active='',next=null,sequence=0;
+  let token=new URLSearchParams(location.hash.slice(1)).get('einrichten'),who,active='',next=null,sequence=0,datenkern=null;
+  // 2E-5: „Webseite & Preise“ nur mit Recht (der Server bietet es nur mit Schalter an). Oberfläche und Stile kommen erst
+  // beim Öffnen und nur über den Mitarbeiter-Weg; die Rolle nennt der Server. Veröffentlichen bleibt beim Betreiber.
+  async function mountDatenkern(panel,seq){
+    // Erst die Rolle: Anmeldung und Recht prüft der Server (401 → Anmeldung, 403/503 nennen den Grund), dann Datei und Stile.
+    const {rolle}=await api('/api/team-work/datenkern/rolle');
+    if(seq!==sequence||!panel.isConnected)return;
+    if(!document.querySelector('link[data-datenkern-ui]')){
+      const link=document.createElement('link');link.rel='stylesheet';link.href='/api/team-work/datenkern-ui.css';link.dataset.datenkernUi='';document.head.append(link);
+    }
+    const {createDatenkernClient,mountDatenkernUi}=await import('/api/team-work/datenkern-ui.mjs');
+    if(seq!==sequence||!panel.isConnected)return;
+    const client=createDatenkernClient(window.fetch.bind(window),{base:'/api/team-work/datenkern'});
+    datenkern=mountDatenkernUi(panel,{client,role:rolle==='betreiber'?'betreiber':'mitarbeiter'});
+  }
   if(token)history.replaceState(null,'',location.pathname);
   function login(){
     document.querySelector('#team-title').textContent='Mitarbeiterzugang';
@@ -50,6 +64,7 @@ if(work){
   }
   async function show(module,append=false){
     active=module;const seq=++sequence;
+    datenkern?.destroy();datenkern=null;
     const container=work.querySelector('[data-list]');
     if(!container)return;
     if(!append){container.replaceChildren();work.querySelector('[data-more]').hidden=true;}
@@ -67,6 +82,11 @@ if(work){
       const panel=document.createElement('section');container.append(panel);
       work.querySelectorAll('[data-module]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.module===module)));
       await mountAccessSettings(panel,'/api/team-work/team');if(panel.isConnected)panel.querySelector('details')?.setAttribute('open','');return;
+    }
+    if(module==='datenkern'){
+      const panel=document.createElement('section');panel.id='datenkern';container.append(panel);
+      work.querySelectorAll('[data-module]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.module===module)));
+      await mountDatenkern(panel,seq);return;
     }
     const data=await api('/api/team-work/'+module+'?offset='+(append?next:0));
     if(seq!==sequence||!work.querySelector('[data-list]'))return;
@@ -97,7 +117,7 @@ if(work){
     else if(allowed.length)await show(allowed[0]);else status.textContent='Noch keine Bereiche freigegeben.';
   }
   function failed(error){status.textContent=error.message;if(error.status===401){sequence++;who=null;login();}}
-  work.onsubmit=async e=>{if(e.defaultPrevented)return;e.preventDefault();const form=e.target,data=Object.fromEntries(new FormData(form));
+  work.onsubmit=async e=>{if(e.defaultPrevented||e.target.closest('#datenkern'))return;e.preventDefault();const form=e.target,data=Object.fromEntries(new FormData(form));
     try{if(form.hasAttribute('data-bank-classify')){
         await api('/api/team-work/bank/classify',{revisionId:Number(form.dataset.bankClassify),version:Number(form.dataset.version),category:data.category,documentId:data.documentId||null,note:data.note});
         if(active==='bank')await show('bank');status.textContent='Zuordnung gespeichert.';
