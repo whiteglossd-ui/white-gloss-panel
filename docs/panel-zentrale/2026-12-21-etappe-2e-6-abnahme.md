@@ -162,13 +162,10 @@ Hinweis zum Ablauf: G28 war im ersten Lauf grün. Die Ersetzung `()=>{datenkern:
 - **CI-Lauf 2** (`31e03f3`, Lauf 50918720645): `check` und `browser` grün. Bildprüfung danach, zwei Befunde:
   - Im Blatt „Mehr“ stand „Nachrichten“ kleiner und fett (13,5 px statt 17 px). Behoben mit D146, Test zuerst rot.
   - Bei 1366 px stand „Webseite & Preise“ 5 px weiter rechts als die übrigen Einträge. Vermutete Ursache: der Mauszeiger vom Aufklappen (Hover-Regel `padding-left:16px`). Der Test nimmt die Maus jetzt vor dem Bild weg und prüft, dass das Symbol bündig steht. Lauf 3 zeigt, ob das stimmt.
-- **CI:** läuft, Ergebnis folgt hier.
+- **CI-Lauf 3** (`a60923b`, Lauf 50920883472): `check` und `browser` grün. Bildprüfung: „Nachrichten“ steht im Blatt in 17 px wie die übrigen Zeilen. „Webseite & Preise“ steht bei 1366 px bündig, die Ursache war der Hover-Zustand (bestätigt).
+- **CI:** grün (Lauf 50920883472).
 
-Geplante Bilder aus dem Browser-Test, je 390 und 1366 px, dunkel:
-- `datenkern-2e6-startseite-schalter-aus-*`
-- `datenkern-2e6-startseite-*`: Schalter an, Menü zu.
-- `datenkern-2e6-menue-mehr-390` und `datenkern-2e6-menue-1366`: BETRIEB offen, Eintrag sichtbar.
-- `datenkern-2e6-seite-ueber-menue-*`: Seite nach dem Klick.
+Bilder in [`bilder-2e6/`](bilder-2e6/README.md), je 390 und 1366 px, dunkel, synthetische Daten. Liste und Inhalt im README.
 
 ## 10. Offen und nächste Schritte
 
