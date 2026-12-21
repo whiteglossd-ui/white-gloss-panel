@@ -45,6 +45,21 @@
 .dk-count{font-variant-numeric:tabular-nums}
 .dk-diff{margin:0;padding-left:18px;line-height:1.7}
 .dk-drafts{color:var(--muted)}
+/* Korrektur 5 (QA Muse): alte und neue Werte je Eintrag; Preise, Abholung und Öffnungszeiten hervorgehoben.
+   Abweichungen vom Faktenblatt muss Lars einzeln anhaken (44-px-Ziele), sonst bleibt „Veröffentlichen“ gesperrt. */
+.dk-diff-part{margin:0 0 10px}
+.dk-diff-part>p{margin:0}
+.dk-critical{list-style:none;margin-left:-18px;padding:8px 10px;border-left:3px solid var(--warn);background:var(--warn-bg);border-radius:var(--radius-m)}
+.dk-diff-items,.dk-diff-fields{margin:4px 0 0;padding-left:18px}
+.dk-diff-name{font-weight:600;overflow-wrap:anywhere}
+.dk-old{color:var(--muted);text-decoration:line-through;overflow-wrap:anywhere}
+.dk-new{font-weight:600;overflow-wrap:anywhere}
+.dk-deviations{padding:12px;border:1px solid var(--warn);border-radius:var(--radius-m);background:var(--warn-bg)}
+.dk-deviations p{margin:0}
+.dk-deviations ul{margin:6px 0 0;padding-left:0;list-style:none}
+.dk-ui .dk-confirm{display:flex;align-items:flex-start;gap:10px;min-height:44px;margin:0;padding:6px 0;color:var(--fg);font-size:14px;font-weight:400;line-height:1.45}
+.dk-confirm input{flex:none;width:22px;height:22px;margin:1px 0 0}
+.dk-confirm input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 
 /* Knöpfe: Panel-Klassen behalten, aber Tippfläche 44 px. */
 .dk-ui button,.dk-ui .smallbtn,.dk-ui .primary{min-height:44px;touch-action:manipulation}

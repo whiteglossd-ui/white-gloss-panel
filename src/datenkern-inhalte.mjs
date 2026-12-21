@@ -11,28 +11,58 @@ function fail(message,status){throw Object.assign(new Error(message),{status});}
 function need(ok,message,status=422){if(!ok)fail(message,status);}
 
 const sentences=text=>text.split(/(?<=[.!?])\s+|\n+/);
-const NEGATION=/geschlossen|\bnicht\b|\bkein/i;
+// Teilsatz: Satzzeichen, Gedankenstrich und Bindewörter beginnen einen neuen Teilsatz. Eine Verneinung zählt nur
+// im selben Teilsatz wie der Verstoß („Termine am Samstag möglich, keine Frage“ bleibt ein Verstoß).
+const clauses=sentence=>sentence.split(/,(?!\d)|:(?!\d)|[;()]|\s[-–—]\s|\b(?:und|oder|aber|sondern|jedoch|doch|sowie|außerdem|ausserdem|zudem)\b/i);
+// Floskeln, die nichts verneinen.
+const NOT_A_NEGATION=/\bkeine?\s+(?:frage|problem|sorge|thema|wunder)\b|\bnicht\s+nur\b|\bohne\s+frage\b/gi;
+const NEGATION=/\bnicht\b|\bkein(?:e[nmrs]?)?\b|\bnie(?:mals)?\b|\bweder\b|geschlossen/i;
+const negated=clause=>NEGATION.test(clause.replace(NOT_A_NEGATION,' '));
+// Zahlwörter (eins … zwölf, -zehn, -zig, -hundert, -tausend), z. B. „hundertneunundsechzig“, „fünf“, „sechzig“.
+const NUMBER_WORD='\\b[a-zäöüß]*(?:eins|zwei|drei|vier|fünf|fuenf|sechs|sieben|acht|neun|zehn|elf|zwölf|zwoelf|zig|ßig|ssig|hundert|tausend)\\b';
+const PRICE=/\d[\d.,]*\s*(?:€|euro\b|eur\b)|(?:€|\beur(?:o)?)\s*\d|\d\s*[,.]\s*[-–—](?!\s*\d)/i;
+const PRICE_WORD=new RegExp(NUMBER_WORD+'\\s*(?:€|euro\\b|eur\\b)','i');
+const DISTANCE=new RegExp('(?:\\d+(?:[,.]\\d+)?|'+NUMBER_WORD+')\\s*-?\\s*(?:km|kilometern?)\\b','i');
+const RATING=new RegExp('(?:\\d+|'+NUMBER_WORD+'|\\bein)\\s*-?\\s*(?:google[- ]?)?(?:sternen?|bewertungen|rezensionen)\\b','i');
+const GUARANTEE=/garantie|garantier|zusicher|zugesichert/gi;
+const DURATION=new RegExp('(?:\\d+|'+NUMBER_WORD+')\\s*-?\\s*(?:jahre?n?|monate?n?)\\b','i');
+const DURABLE=/haltbar|\bhält\b|\bhalten\b|schutz|schützt|standzeit|lebensdauer/i;
+// Wochentage: Abkürzungen und „täglich“ werden vor dem Prüfen ausgeschrieben („Sa & So“, „Mo–Sa“, „7 Tage“).
+/** @type {[RegExp,string][]} */
+const DAY_WORDS=[
+  [/\bsa\.?\s*(?:[-–—/&+]|und|bis)\s*so\b\.?/gi,' Wochenende '],
+  [/\b(?:mo|di|mi|do|fr)\.?\s*(?:[-–—/]|bis)\s*so\b\.?/gi,' Wochenende '],
+  [/\b(?:mo|di|mi|do|fr)\.?\s*(?:[-–—/]|bis)\s*sa\b\.?/gi,' Samstag '],
+  [/\bsa\b\.?/gi,' Samstag '],
+  [/\bt(?:ä|ae)glich\b|\bjeden\s+tag\b|\ban\s+allen\s+tagen\b|\balle\s+tage\b|\b(?:sieben|7)\s+tage\b|\b(?:24|7)\s*\/\s*7\b|\brund\s+um\s+die\s+uhr\b|\b365\s+tage\b/gi,' Wochenende ']
+];
+const spellOutDays=text=>DAY_WORDS.reduce((value,[pattern,replacement])=>value.replace(pattern,replacement),text);
+const OFF_DAY=/wochenend|samstag|sonntag|feiertag|\bsonn-|\babends\b|feierabend/i;
+const OFFER=/termin|geöffnet|geoeffnet|\boffen\b|möglich|moeglich|abhol|absprache|bring|rückgabe|rueckgabe|übergabe|uebergabe|annahme|buchbar|buchen|arbeite|für\s+(?:sie|dich|euch)\s+da\b|\d{1,2}[:.]\d{2}|\buhr\b/i;
 
 /**
  * Regeln für öffentlichen Freitext: [Kennung, Prüfung (true = Verstoß), Meldung].
  * Preise stehen nie im Text, damit es nur eine Quelle gibt (Preis-Datenkern) und alte Preise nicht stehen bleiben.
+ * Korrektur-Etappe (QA Muse): Schreibweisen ohne Ziffern (Zahlwörter, „169,-“, „EUR169“), Synonyme
+ * („zugesichert“, Haltbarkeit in Jahren), Abkürzungen („Sa & So“, „täglich“) und Verneinung nur im selben Teilsatz.
  */
 /** @type {[string,(text:string)=>boolean,string][]} */
 const RULES=[
-  ['preis',text=>/\d[\d.,]*\s*(?:€|euro\b|eur\b)|(?:€|\beuro?\b)\s*\d/i.test(text),
-    'Preise nicht im Freitext. Preise kommen nur aus dem Preis-Datenkern (live gelten bis zum V10-Gesamtlivegang die bisherigen Preise).'],
-  ['garantie',text=>[...text.matchAll(/garantie|garantier/gi)].some(match=>!/(?:keine|kein|nicht)\s+$/i.test(text.slice(0,match.index))),
+  ['preis',text=>PRICE.test(text)||PRICE_WORD.test(text),'Preise nicht im Freitext. Preise kommen nur aus dem Preis-Datenkern (live gelten bis zum V10-Gesamtlivegang die bisherigen Preise).'],
+  ['garantie',text=>[...text.matchAll(GUARANTEE)].some(match=>!/(?:keine|kein|nicht|ohne)\s+$/i.test(text.slice(0,match.index)))||
+    sentences(text).some(sentence=>clauses(sentence).some(clause=>DURATION.test(clause)&&DURABLE.test(clause)&&!negated(clause))),
     'Keine Garantien oder Garantiezeiten behaupten (Faktenblatt 2.7).'],
-  ['nachzahlung',text=>sentences(text).some(sentence=>/\b(?:ohne|null|keine)\s+nachzahlung/i.test(sentence)&&!/keine\s+garantie|nicht\s+garantier/i.test(sentence)),
+  ['nachzahlung',text=>sentences(text).some(sentence=>/nachzahlung|nachforderung|nachberechnung/i.test(sentence)&&
+    /\bohne\b|\bkein(?:e[nmrs]?)?\b|\bnull\b|\bnichts\b|\b0\s*(?:€|euro|eur)|ausgeschlossen|garantiert/i.test(sentence)&&
+    !/kein(?:e[nmrs]?)?\s+garantie|nicht\s+garantier|ohne\s+garantie|nicht\s+ausgeschlossen|nicht\s+aus(?:zu)?schlie(?:ß|ss)en/i.test(sentence)),
     'Keine Zusage „ohne Nachzahlung“ bei Leasing (Faktenblatt 2.7).'],
-  ['bewertung',text=>/\d+[,.]\d\s*(?:\/\s*5|von\s*5|sterne)|\d+\s*(?:google[- ]?)?(?:bewertungen|rezensionen|sterne)/i.test(text),
-    'Bewertungen nicht im Text festschreiben, nur aus der Live-Quelle anzeigen.'],
-  ['entfernung',text=>/\d+\s*km\b/i.test(text),'Keine Entfernungsangaben. Die Abholung richtet sich nach der Ortsliste (alte km-Regel gilt nicht).'],
-  ['termine',text=>sentences(text).some(sentence=>!NEGATION.test(sentence)&&(
-    (/wochenend|samstag|sonntag|feiertag/i.test(sentence)&&/termin|geöffnet|geoeffnet|\boffen\b|möglich|moeglich|abhol|absprache/i.test(sentence))||
-    (/au(?:ß|ss)erhalb/i.test(sentence)&&/öffnungszeit|oeffnungszeit|werkstattzeit|zeiten/i.test(sentence)))),
+  ['bewertung',text=>/\d+[,.]\d\s*(?:\/\s*5|von\s*(?:5|fünf|fuenf))/i.test(text)||RATING.test(text),'Bewertungen nicht im Text festschreiben, nur aus der Live-Quelle anzeigen.'],
+  ['entfernung',text=>DISTANCE.test(text),'Keine Entfernungsangaben. Die Abholung richtet sich nach der Ortsliste (alte km-Regel gilt nicht).'],
+  ['termine',text=>sentences(spellOutDays(text)).some(sentence=>clauses(sentence).some(clause=>!negated(clause)&&(
+    (OFF_DAY.test(clause)&&OFFER.test(clause))||
+    (/au(?:ß|ss)erhalb/i.test(clause)&&/öffnungszeit|oeffnungszeit|werkstattzeit|zeiten/i.test(clause))))),
     'Keine Termine außerhalb der Öffnungszeiten oder am Wochenende behaupten (offener Punkt O7).'],
-  ['slogan',text=>/no\s*compromise|only\s*results?\b/i.test(text.split(SLOGAN).join(' ')),'Slogan nur exakt „No Compromise. Only Results.“ (Singular, Faktenblatt 1).']
+  ['slogan',text=>/no[\s\-–—_.]*compromise|only[\s\-–—_.]*results?\b/i.test(text.split(SLOGAN).join(' ')),'Slogan nur exakt „No Compromise. Only Results.“ (Singular, Faktenblatt 1).']
 ];
 export const PUBLIC_TEXT_RULES=Object.freeze(RULES.map(rule=>Object.freeze(rule)));
 
@@ -40,6 +70,36 @@ export const PUBLIC_TEXT_RULES=Object.freeze(RULES.map(rule=>Object.freeze(rule)
 export function checkPublicText(text){
   const value=String(text??'');
   return PUBLIC_TEXT_RULES.filter(([,broken])=>broken(value)).map(([,,message])=>message);
+}
+
+/** Öffnungszeiten laut Faktenblatt (Mo–Fr 09:00–17:00; Sa/So und Feiertage geschlossen). Änderung nur per Code-PR mit Faktenblatt. */
+export const WORKSHOP_HOURS=Object.freeze({openDays:Object.freeze(['mo','di','mi','do','fr']),opens:'09:00',closes:'17:00'});
+const DAY_NAMES=Object.freeze({mo:'Montag',di:'Dienstag',mi:'Mittwoch',do:'Donnerstag',fr:'Freitag',sa:'Samstag',so:'Sonntag'});
+const germanDate=(/** @type {string} */value)=>value.split('-').reverse().join('.');
+
+/**
+ * Abweichungen der Öffnungszeiten vom Faktenblatt: Wochenende oder Feiertag geöffnet, Mo–Fr vor 09:00 oder nach 17:00.
+ * Weniger (geschlossen, kürzer) ist keine Abweichung. KI und Mitarbeiter legen solche Abweichungen nie an; Lars nur mit
+ * ausdrücklicher Bestätigung je Abweichung beim Veröffentlichen.
+ * @param {{week?:any[],specialDays?:any[]}} openingHours
+ * @returns {{code:string,area:'oeffnungszeiten',text:string}[]}
+ */
+export function openingHoursDeviations(openingHours){
+  /** @type {{code:string,area:'oeffnungszeiten',text:string}[]} */ const result=[];
+  for(const entry of openingHours?.week??[]){
+    if(entry.closed)continue;
+    const name=DAY_NAMES[entry.day]??entry.day,times=entry.opens+'–'+entry.closes;
+    if(!WORKSHOP_HOURS.openDays.includes(entry.day))
+      result.push({code:'oeffnungszeiten:'+entry.day,area:'oeffnungszeiten',text:name+' steht auf geöffnet ('+times+'). Faktenblatt: Sa/So geschlossen, keine Wochenendtermine (O7 offen).'});
+    else if(entry.opens<WORKSHOP_HOURS.opens||entry.closes>WORKSHOP_HOURS.closes)
+      result.push({code:'oeffnungszeiten:'+entry.day,area:'oeffnungszeiten',text:name+' '+times+' liegt außerhalb von 09:00–17:00 (Faktenblatt, O7 offen).'});
+  }
+  for(const entry of openingHours?.specialDays??[]){
+    if(entry.closed)continue;
+    result.push({code:'oeffnungszeiten:'+entry.date,area:'oeffnungszeiten',
+      text:'Feiertag '+germanDate(entry.date)+(entry.label?' ('+entry.label+')':'')+' steht auf geöffnet ('+entry.opens+'–'+entry.closes+'). Faktenblatt: an Feiertagen geschlossen.'});
+  }
+  return result;
 }
 
 /** Textfeld prüfen: Länge (ohne Leerzeichen am Rand) und Faktenwächter. */

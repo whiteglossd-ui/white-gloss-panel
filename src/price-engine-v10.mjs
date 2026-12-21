@@ -59,6 +59,13 @@ const wholeEuro=(value,name)=>need(Number.isInteger(value)&&value>=0&&value<=MAX
 export const FACTOR_PERCENT_RANGE=Object.freeze([50,300]);
 /** Obergrenze für jeden Einzelbetrag in Euro. Schutz gegen Tippfehler, kein Geschäftswert. */
 export const MAX_AMOUNT_EUR=100000;
+/**
+ * Untergrenze für Paket-Grundpreise in Euro (QA Muse: 0 oder 1 € ergab 9 € Kundenpreis). Schutz gegen Tippfehler,
+ * kein Geschäftswert; Änderung nur per Code-PR. Extras und Aufschläge dürfen 0 € sein (z. B. Geruch leicht).
+ */
+export const PACKAGE_MIN_PRICE_EUR=50;
+/** Ab dieser Änderung (in Prozent, nach oben oder unten) muss Lars einen Paket-Grundpreis beim Veröffentlichen ausdrücklich bestätigen. */
+export const PRICE_JUMP_PERCENT=20;
 const KEY=/^[a-z0-9][a-z0-9_-]{0,39}$/;
 const SURCHARGE_STAGES=['mittel','stark'];
 const isObject=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
@@ -84,7 +91,9 @@ export function validatePriceModel(model){
     const name='Paket '+key;
     need(KEY.test(key)&&isObject(pkg),name+': Kennung oder Angaben ungültig.');
     onlyKeys(pkg,['label','basePriceEur','lackSurcharge','listedAsFrom','durations'],name);
-    label(pkg.label,name);wholeEuro(pkg.basePriceEur,'Grundpreis '+key);flag(pkg.lackSurcharge,'Lackaufschlag '+key);flag(pkg.listedAsFrom,'Ab-Preis '+key);
+    label(pkg.label,name);wholeEuro(pkg.basePriceEur,'Grundpreis '+key);
+    need(pkg.basePriceEur>=PACKAGE_MIN_PRICE_EUR,'Grundpreis '+key+': mindestens '+PACKAGE_MIN_PRICE_EUR+' € (Schutz gegen Tippfehler).');
+    flag(pkg.lackSurcharge,'Lackaufschlag '+key);flag(pkg.listedAsFrom,'Ab-Preis '+key);
     need(pkg.durations===null||isObject(pkg.durations),'Dauer '+key+': fehlt oder ungültig.');
     for(const [stage,value] of Object.entries(pkg.durations||{})){need(STAGES.includes(stage),'Dauer '+key+': unbekannte Stufe „'+stage+'“.');label(value,'Dauer '+key+' '+stage);}
   }
@@ -140,6 +149,26 @@ export function validatePriceModel(model){
 }
 
 /**
+ * Starke Änderungen an Paket-Grundpreisen gegenüber einem Vergleichsstand (letzte Freigabe, sonst Faktenblatt-Werte V10).
+ * Ergebnis: Abweichungen, die Lars beim Veröffentlichen einzeln bestätigen muss. Neue Pakete haben keinen Vergleichswert.
+ * @param {any} model @param {any} [reference]
+ * @returns {{code:string,area:'preise',text:string}[]}
+ */
+export function priceDeviations(model,reference=PRICE_MODEL_V10){
+  /** @type {{code:string,area:'preise',text:string}[]} */ const result=[];
+  const before=reference?.packages??{};
+  for(const [key,pkg] of Object.entries(model?.packages??{})){
+    const old=before[key];
+    if(!old){result.push({code:'preis:'+key,area:'preise',text:'Neues Paket „'+pkg.label+'“ mit Grundpreis '+pkg.basePriceEur+' € (kein Vergleichswert).'});continue;}
+    if(old.basePriceEur===pkg.basePriceEur)continue;
+    const percent=Math.round((pkg.basePriceEur-old.basePriceEur)/old.basePriceEur*1000)/10;
+    if(Math.abs(percent)<=PRICE_JUMP_PERCENT)continue;
+    result.push({code:'preis:'+key,area:'preise',text:'Paket „'+pkg.label+'“: Grundpreis '+old.basePriceEur+' € → '+pkg.basePriceEur+' € ('+(percent>0?'+':'−')+Math.abs(percent).toLocaleString('de-DE')+' %), starke Änderung (über '+PRICE_JUMP_PERCENT+' %).'});
+  }
+  return result;
+}
+
+/**
  * Rundet einen Betrag in Cent auf die nächstgelegene ganze Euro-Zahl mit Endziffer 9.
  * Gleichstand geht nach oben (Faktenblatt 2.6).
  * @param {number} cents
@@ -173,6 +202,8 @@ export function quoteV10(input,model=PRICE_MODEL_V10){
   need(input&&typeof input==='object','Eingabe fehlt.');
   const pkg=model.packages[input.package];
   need(pkg,'Unbekanntes Paket „'+input.package+'“.');
+  // Auch ohne vorherige Modellprüfung nie ein Paketpreis unter der Untergrenze (sonst 9 € Kundenpreis).
+  need(Number.isInteger(pkg.basePriceEur)&&pkg.basePriceEur>=PACKAGE_MIN_PRICE_EUR,'Grundpreis '+input.package+': mindestens '+PACKAGE_MIN_PRICE_EUR+' € (Schutz gegen Tippfehler).');
   const vehicle=model.vehicleClasses[input.vehicleClass];
   need(vehicle,'Unbekannte Fahrzeugklasse „'+input.vehicleClass+'“.');
   const innenRaw=conditionStage(input.innen,'Innen');

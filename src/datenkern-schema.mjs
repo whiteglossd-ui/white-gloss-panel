@@ -85,7 +85,7 @@ export const DATENKERN_TABLES=Object.freeze({
 /** Alle Spalten, die das Protokoll je Eintrag festhält (ohne Zeit/Person, die stehen in eigenen Spalten). */
 export const loggedColumns=table=>['id',...DATENKERN_TABLES[table].fixed,...Object.keys(DATENKERN_TABLES[table].columns),...COMMON_COLUMNS];
 const rowJson=(alias,table)=>`json_object(${loggedColumns(table).map(column=>`'${column}',${alias}.${column}`).join(',')})`;
-const releaseJson=alias=>`json_object('revision',${alias}.revision,'payload_hash',${alias}.payload_hash,'reverts_to',${alias}.reverts_to,'note',${alias}.note)`;
+const releaseJson=alias=>`json_object('revision',${alias}.revision,'payload_hash',${alias}.payload_hash,'reverts_to',${alias}.reverts_to,'note',${alias}.note,'confirmed',json(${alias}.confirmed_json))`;
 const raise=(message,condition)=>`SELECT RAISE(ABORT,'${message}') WHERE ${condition};`;
 const trigger=(name,on,body)=>`CREATE TRIGGER IF NOT EXISTS ${name} ${on} BEGIN ${body} END`;
 
@@ -115,7 +115,7 @@ function tableStatements(table){
 }
 
 const RELEASES=[
-  `CREATE TABLE IF NOT EXISTS dk_releases(revision INTEGER PRIMARY KEY CHECK(${int('revision',1,1000000000)}),payload_json TEXT NOT NULL CHECK(${jsonOf('payload_json','object')}),payload_hash TEXT NOT NULL CHECK(length(payload_hash)=64 AND payload_hash NOT GLOB '*[^0-9a-f]*'),based_on_log_id INTEGER NOT NULL CHECK(${int('based_on_log_id',0,1000000000000)}),reverts_to INTEGER CHECK(${optional('reverts_to',`typeof(reverts_to)='integer' AND reverts_to>=1 AND reverts_to<revision`)}),note TEXT CHECK(${note('note')}),published_at TEXT NOT NULL CHECK(published_at GLOB ${TIME_GLOB}),published_by TEXT NOT NULL CHECK(${label('published_by')}),published_by_kind TEXT NOT NULL CHECK(published_by_kind='betreiber'))`,
+  `CREATE TABLE IF NOT EXISTS dk_releases(revision INTEGER PRIMARY KEY CHECK(${int('revision',1,1000000000)}),payload_json TEXT NOT NULL CHECK(${jsonOf('payload_json','object')}),payload_hash TEXT NOT NULL CHECK(length(payload_hash)=64 AND payload_hash NOT GLOB '*[^0-9a-f]*'),based_on_log_id INTEGER NOT NULL CHECK(${int('based_on_log_id',0,1000000000000)}),reverts_to INTEGER CHECK(${optional('reverts_to',`typeof(reverts_to)='integer' AND reverts_to>=1 AND reverts_to<revision`)}),note TEXT CHECK(${note('note')}),published_at TEXT NOT NULL CHECK(published_at GLOB ${TIME_GLOB}),published_by TEXT NOT NULL CHECK(${label('published_by')}),published_by_kind TEXT NOT NULL CHECK(published_by_kind='betreiber'),confirmed_json TEXT NOT NULL DEFAULT '[]' CHECK(${jsonOf('confirmed_json','array')}))`,
   trigger('dk_releases_insert_guard','BEFORE INSERT ON dk_releases',
     raise('Veröffentlichen darf nur der Betreiber.',`NEW.published_by_kind IS NOT 'betreiber'`)+
     raise('Freigabe-Nummer muss lückenlos steigen.','NEW.revision IS NOT (SELECT coalesce(max(revision),0)+1 FROM dk_releases)')+

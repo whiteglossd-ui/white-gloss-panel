@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {readFileSync,readdirSync,existsSync} from 'node:fs';
 import {JSDOM} from 'jsdom';
 import {PanelDatabase} from '../server/storage.mjs';
-import {applyDatenkernSchema,seedDatenkern,createEntry,DATENKERN_TABLES} from '../src/datenkern.mjs';
+import {applyDatenkernSchema,seedDatenkern,createEntry,updateEntry,DATENKERN_TABLES} from '../src/datenkern.mjs';
 import {handleDatenkernApi} from '../server/datenkern-api.mjs';
 import {ownerAuth,teamAuth,DATENKERN_STAFF_GRANT} from '../server/datenkern-rechte.mjs';
 import {DATENKERN_UI_SECTIONS,DATENKERN_UI_FIELDS,createDatenkernClient,mountDatenkernUi,releaseDiff} from '../src/datenkern-ui.mjs';
@@ -348,6 +348,75 @@ test('releaseDiff zählt neu, geändert und entfernt je Bereich',()=>{
   assert.ok(lines.includes('FAQ: 1 neu, 1 geändert'),lines.join(' | '));
   assert.deepEqual(releaseDiff(next,next),[]);
   assert.ok(releaseDiff(null,next).length>0,'ohne Freigabe: alles neu');
+  // Korrektur 5 (QA Muse): je Eintrag alte und neue Werte, Preise/Zeiten/Orte als kritisch markiert.
+  const packages=releaseDiff(base,next).find(item=>item.label==='Pakete');
+  assert.equal(packages.critical,true);
+  assert.deepEqual(packages.items.find(item=>item.key==='classic'),{key:'classic',name:'classic',kind:'geändert',fields:[{field:'basePriceEur',label:'Grundpreis (€)',before:'149',after:'169'}]});
+  assert.equal(packages.items.find(item=>item.key==='signature').kind,'neu');
+  assert.equal(releaseDiff(base,next).find(item=>item.label==='Orte').critical,true);
+  assert.equal(releaseDiff(base,next).find(item=>item.label==='FAQ').critical,false);
+  const hours=releaseDiff({content:{openingHours:{week:[{day:'sa',label:'Samstag',closed:true,opens:null,closes:null}],specialDays:[]}}},
+    {content:{openingHours:{week:[{day:'sa',label:'Samstag',closed:false,opens:'09:00',closes:'13:00'}],specialDays:[]}}}).find(item=>item.label==='Öffnungszeiten');
+  assert.equal(hours.critical,true);
+  assert.deepEqual(hours.items[0].fields.map(({label,before,after})=>[label,before,after]),[['Geschlossen','ja','nein'],['Öffnet','—','09:00'],['Schließt','—','13:00']]);
+  assert.equal(hours.items[0].name,'Samstag');
+});
+
+const lars={actor:'betreiber@example.invalid',actorKind:'betreiber'};
+test('Korrektur 5: Veröffentlichen zeigt Alt und Neu je Eintrag, Kritisches hervorgehoben, Abweichungen einzeln bestätigen',async t=>{
+  const f=await fixture(t);
+  await f.click('[data-action="veroeffentlichen-vorbereiten"]');
+  await f.click(f.$('[data-dialog] [data-action="veroeffentlichen"]'));
+  assert.match(f.text(),/Freigabe 1/);
+  await updateEntry(f.db,{table:'dk_packages',id:'classic',version:1,changes:{base_price_eur:99},...lars});
+  await updateEntry(f.db,{table:'dk_opening_hours',id:'sa',version:1,changes:{closed:false,opens:'09:00',closes:'13:00'},...lars});
+  await f.open('faq');await f.open('uebersicht');
+  const deviations=f.$('[data-deviations]');
+  assert.ok(deviations,'Übersicht nennt Abweichungen schon vor dem Veröffentlichen (nie still)');
+  assert.match(deviations.textContent,/Samstag/);assert.match(deviations.textContent,/Classic/);
+  await f.click('[data-action="veroeffentlichen-vorbereiten"]');
+  const dialog=f.$('[data-dialog]');
+  const classic=dialog.querySelector('[data-diff-item="Pakete:classic"]');
+  assert.ok(classic,'Eintrag mit Werten statt nur Zähler');
+  assert.match(classic.textContent.replace(/\s+/g,' '),/Grundpreis \(€\): 169 → 99/);
+  assert.ok(classic.closest('.dk-critical'),'Preisänderung hervorgehoben');
+  const saturday=dialog.querySelector('[data-diff-item="Öffnungszeiten:sa"]');
+  assert.match(saturday.textContent.replace(/\s+/g,' '),/Geschlossen: ja → nein/);
+  assert.ok(saturday.closest('.dk-critical'),'Öffnungszeiten hervorgehoben');
+  const boxes=[...dialog.querySelectorAll('input[name="bestaetigung"]')];
+  assert.deepEqual(boxes.map(box=>box.value).sort(),['oeffnungszeiten:sa','preis:classic']);
+  const publish=()=>f.$('[data-dialog] [data-action="veroeffentlichen"]');
+  assert.equal(publish().disabled,true,'erst jede Abweichung einzeln bestätigen');
+  const tick=box=>{box.checked=true;box.dispatchEvent(new f.dom.window.Event('change',{bubbles:true}));};
+  tick(boxes[0]);
+  assert.equal(publish().disabled,true);
+  tick(boxes[1]);
+  assert.equal(publish().disabled,false);
+  await f.click(publish());
+  const sent=f.requests.filter(request=>request.path==='/api/datenkern/veroeffentlichen').at(-1);
+  assert.deepEqual(JSON.parse(sent.body).bestaetigt.sort(),['oeffnungszeiten:sa','preis:classic']);
+  assert.match(f.text(),/Freigabe 2/);
+  // Rückgängig auf Freigabe 1: Preis springt 99 → 169, ebenfalls einzeln bestätigen.
+  await f.click('[data-action="rueckgaengig-vorbereiten"][data-revision="1"]');
+  const rollbackBoxes=[...f.$$('[data-dialog] input[name="bestaetigung"]')];
+  assert.deepEqual(rollbackBoxes.map(box=>box.value),['preis:classic']);
+  assert.equal(f.$('[data-dialog] [data-action="rueckgaengig"]').disabled,true);
+  tick(rollbackBoxes[0]);
+  await f.click(f.$('[data-dialog] [data-action="rueckgaengig"]'));
+  const rollback=f.requests.filter(request=>request.path==='/api/datenkern/rueckgaengig').at(-1);
+  assert.deepEqual(JSON.parse(rollback.body),{toRevision:1,expectedRevision:2,note:null,bestaetigt:['preis:classic']});
+  assert.match(f.text(),/Freigabe 3/);
+});
+
+test('Korrektur 7: Fotos ändert nur Lars, auch Entwürfe',async t=>{
+  const f=await fixture(t,{role:'mitarbeiter'});
+  await createEntry(f.db,{table:'dk_media',values:{id:'werkstatt',file_name:'werkstatt.jpg',mime:'image/jpeg',width:640,height:480,byte_size:1234,sha256:'a'.repeat(64),
+    alt_text:'Schwarzer Kombi nach der Aufbereitung in der Werkstatt',caption:null,origin:'eigen',metadata_removed:1},...lars});
+  await f.open('fotos');
+  const photo=f.$('[data-row="dk_media:werkstatt"]');
+  assert.match(photo.textContent,/Entwurf/);
+  assert.equal(photo.querySelector('[data-action="bearbeiten"]'),null,'kein Bearbeiten für Mitarbeiter');
+  assert.match(photo.textContent,/Fotos ändert nur Lars/);
 });
 
 test('Nicht verdrahtet: kein Eintrag in Navigation, Build, öffentlichen Dateien oder Server',()=>{

@@ -205,7 +205,9 @@ test('Mediathek: nur eigene Bilder, Alt-Text Pflicht, Metadaten entfernt, Datei 
   await assert.rejects(updateEntry(db,{table:'dk_media',id:'werkstatt-01',version:1,changes:{sha256:'c'.repeat(64)},...owner,now:T(4)}),status(400,/nicht änderbar/));
   await assert.rejects(db.prepare("UPDATE dk_media SET sha256=?,version=2,updated_at=?,updated_by='x',updated_by_kind='betreiber' WHERE id='werkstatt-01'").bind('c'.repeat(64),T(4)).run(),/unveränderlich/);
   await assert.rejects(createEntry(db,{table:'dk_media',values:{...media('werkstatt-02'),sha256:media('werkstatt-01').sha256},...owner,now:T(5)}),status(409,/doppelt|schon/));
-  assert.equal(await updateEntry(db,{table:'dk_media',id:'werkstatt-01',version:1,changes:{alt_text:'Innenraum eines Kombis nach der Reinigung'},...ki,now:T(6)}),2,'KI darf Alt-Text im Entwurf verbessern');
+  // Korrektur 7 (QA Muse, O12 KI-Schreiben aus): Fotos ändert nur Lars, auch den Alt-Text im Entwurf.
+  await assert.rejects(updateEntry(db,{table:'dk_media',id:'werkstatt-01',version:1,changes:{alt_text:'Innenraum eines Kombis nach der Reinigung'},...ki,now:T(6)}),status(403,/Fotos ändert nur Lars/));
+  assert.equal(await updateEntry(db,{table:'dk_media',id:'werkstatt-01',version:1,changes:{alt_text:'Innenraum eines Kombis nach der Reinigung'},...owner,now:T(6)}),2,'Lars verbessert den Alt-Text');
 });
 
 test('Anlegen, Reihenfolge, Zurücksetzen und Papierkorb auch für Inhalte',async t=>{

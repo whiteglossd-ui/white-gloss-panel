@@ -3,7 +3,7 @@
 // KI und Mitarbeiter nur Entwürfe. Veröffentlichen, Rückgängig, Papierkorb, Zurücksetzen, Reihenfolge, Protokoll und
 // Bild-Upload nur der Betreiber. Endgültiges Löschen gibt es nicht. Live wirkt nichts, solange das V10-Gate zu ist.
 import {DATENKERN_TABLES,V10_LIVE_GATE,createEntry,updateEntry,moveToTrash,restoreFromTrash,reorderEntries,revertEntry,
-  publishRelease,rollbackRelease,loadDraftRelease,loadPublishedRelease,loadLiveRelease,listReleases,listTrash,listChanges} from '../src/datenkern.mjs';
+  publishRelease,rollbackRelease,loadDraftRelease,loadPublishedRelease,loadLiveRelease,loadDeviations,listReleases,listTrash,listChanges} from '../src/datenkern.mjs';
 import {checkPublicText} from '../src/datenkern-inhalte.mjs';
 import {MEDIA_LIMITS,prepareMediaEntry} from '../src/mediathek.mjs';
 import {datenkernActor,datenkernAllowed,deniedMessage,isIssuedAuth} from './datenkern-rechte.mjs';
@@ -103,6 +103,12 @@ const ROUTES=[
   ['GET',['freigabe'],'lesen',null,async({db})=>reply(await loadPublishedRelease(db))],
   ['GET',['live'],'lesen',null,async({db})=>reply({live:await loadLiveRelease(db),gate:V10_LIVE_GATE})],
   ['GET',['freigaben'],'freigaben',null,async({db})=>reply(await listReleases(db))],
+  // Abweichungen vom Faktenblatt, die Lars vor dem Veröffentlichen (oder Rückgängig auf ?freigabe=N) einzeln bestätigt.
+  ['GET',['abweichungen'],'freigaben',null,async({db,url})=>{
+    const raw=url.searchParams.get('freigabe');
+    need(raw===null||/^[1-9]\d{0,8}$/.test(raw),'Freigabe-Nummer ungültig.');
+    return reply({abweichungen:await loadDeviations(db,{toRevision:raw===null?null:Number(raw)})});
+  }],
   ['GET',['papierkorb'],'papierkorb',null,async({db})=>reply(await listTrash(db))],
   ['GET',['protokoll'],'protokoll',null,async({db,url})=>{
     const entity=url.searchParams.get('entity'),id=url.searchParams.get('id');
@@ -135,10 +141,10 @@ const ROUTES=[
     reply({version:await revertEntry(db,{table:tableOf(params.table),id:params.id,version:body.version,toVersion:body.toVersion,actor:who.actor,actorKind:who.actorKind,now})})],
   ['POST',['reihenfolge',':table'],'reihenfolge',['order'],async({db,params,body,who,now})=>
     reply({versions:await reorderEntries(db,{table:tableOf(params.table),order:body.order,actor:who.actor,actorKind:who.actorKind,now})})],
-  ['POST',['veroeffentlichen'],'veroeffentlichen',['expectedRevision','note'],async({db,body,who,now})=>
-    reply(await publishRelease(db,{expectedRevision:body.expectedRevision,note:body.note??null,actor:who.actor,actorKind:who.actorKind,now}),201)],
-  ['POST',['rueckgaengig'],'rueckgaengig',['toRevision','expectedRevision','note'],async({db,body,who,now})=>
-    reply(await rollbackRelease(db,{toRevision:body.toRevision,expectedRevision:body.expectedRevision,note:body.note??null,actor:who.actor,actorKind:who.actorKind,now}),201)],
+  ['POST',['veroeffentlichen'],'veroeffentlichen',['expectedRevision','note','bestaetigt'],async({db,body,who,now})=>
+    reply(await publishRelease(db,{expectedRevision:body.expectedRevision,note:body.note??null,confirmed:body.bestaetigt??[],actor:who.actor,actorKind:who.actorKind,now}),201)],
+  ['POST',['rueckgaengig'],'rueckgaengig',['toRevision','expectedRevision','note','bestaetigt'],async({db,body,who,now})=>
+    reply(await rollbackRelease(db,{toRevision:body.toRevision,expectedRevision:body.expectedRevision,note:body.note??null,confirmed:body.bestaetigt??[],actor:who.actor,actorKind:who.actorKind,now}),201)],
   ['POST',['medien'],'bild_hochladen','upload',async({db,upload,who,now,mediaStore})=>{
     const {text}=upload;
     // prepareMediaEntry ist Pflicht: nur eigene Bilder, Metadaten (EXIF mit GPS, XMP …) weg, Alt-Text geprüft.
@@ -149,7 +155,7 @@ const ROUTES=[
     await mediaStore.put(prepared.values.sha256,prepared.bytes,prepared.values.mime);
     const version=await createEntry(db,{table:'dk_media',values:prepared.values,actor:who.actor,actorKind:who.actorKind,now});
     const removed=[...new Set(prepared.removed.map(item=>item.kind))];
-    return reply({kennung:prepared.values.id,sha256:prepared.values.sha256,version,status:'entwurf',removed,gpsRemoved:prepared.removed.some(item=>item.gps===true)},201);
+    return reply({kennung:prepared.values.id,sha256:prepared.values.sha256,version,status:'entwurf',removed,gpsRemoved:prepared.removed.some(item=>item.gps===true),kept:prepared.kept},201);
   }]
 ];
 
