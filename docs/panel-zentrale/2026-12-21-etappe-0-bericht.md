@@ -357,6 +357,21 @@ Getrennt von Lars' Entscheidungen. Aufwand: S = Stunden, M = 1–2 Tage, L = meh
 
 ---
 
+### Antworten von Lars (21.12.2026)
+
+| Frage | Antwort | Folge |
+| --- | --- | --- |
+| F1 PR #123 | „ja“ | **Unklar**, die Frage hatte zwei Möglichkeiten. Rückfrage. |
+| F2 Kleinwagen | ja, 1,00 | Faktenblatt 2.3 |
+| F3 Geruch | 3 Preise | 3 Stufen: leicht 0 €, deutlich 50 €, stark 99 € |
+| F4 Dachhimmel | Claude legt fest, im Panel änderbar | leicht 39 €, einzelne Flecken 79 €, stark ab 139 € nach Prüfung |
+| F5 Mindestwert | gilt für kostenlose Abholung | Faktenblatt 3 |
+| F6 Innenreinigung einzeln | weglassen, Preis nur nach Zustand und Wunsch | Kontrollbeispiele 6 und 7 ausgesetzt |
+| F7 Leasing | noch offen: Paket behalten oder Leasing-Tipp bei den Leistungen | offen |
+| F8 Polymer/Schutzwechsel | „?“ | Erklärung und Rückfrage |
+| F9 Chrome-Schrift | Live-Stand gilt | Schrift ohne Chrome |
+| F10–F12 | keine Antwort | offen |
+
 ## 12. Empfehlung für Etappe 1
 
 **„Fundament ohne Sichtwirkung“.** Begründung: Alles andere hängt am Preis-Rechner und am Datenmodell. Diese Etappe ändert nichts live und ist deshalb risikoarm.

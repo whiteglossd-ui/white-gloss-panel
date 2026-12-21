@@ -1,6 +1,6 @@
 # White-Gloss Faktenblatt (kanonisch)
 
-Status: **Entwurf vom 21.12.2026.** Wird nach Lars' Antworten auf die offenen Fragen
+Status: **Entwurf vom 21.12.2026, Antworten von Lars eingearbeitet.** Wird nach Lars' Antworten auf die offenen Fragen
 festgeschrieben. Gilt für Claude, Codex und Muse gleichermaßen.
 
 **Quellenhierarchie:** Lars' Entscheidung > dieses Faktenblatt > Live-System > Code >
@@ -44,7 +44,7 @@ Live gilt noch: Classic 149 €, Signature 349 €.
 | Classic | 169 € | ca. 3 Std. / 4 Std. / 5 Std. |
 | Signature | 379 € | ca. 6 Std. / 7–8 Std. / nach Prüfung |
 | Ceramic | 899 € | ca. 2 Tage / 2–3 Tage / nach Prüfung |
-| Leasingrückgabe | 349 € | **Offen** |
+| Leasingrückgabe | 349 € | **Offen:** eigenes Paket behalten oder nur Leasing-Tipp bei den Leistungen (Lars entscheidet noch) |
 
 **Verbot:** Classic 149 € und Signature 349 € nirgends mehr als aktueller Preis.
 
@@ -65,21 +65,23 @@ Live gilt noch: Classic 149 €, Signature 349 €.
 | Kompakt | 1,00 |
 | Mittelklasse, Limousine, SUV, Cabrio | 1,25 |
 | Van, Transporter | 1,55 |
-| Kleinwagen | **Offen** |
+| Kleinwagen | 1,00 (Entscheidung Lars, 21.12.2026) |
 | Luxus, Oldtimer | kein Preis, keine Dauer, nur persönliche Prüfung |
 
-### 2.4 Innenreinigung einzeln (Kompakt)
+### 2.4 Innenreinigung einzeln
 
-leicht 89 € · mittel 149 € · stark 229 €. Höhere Stufe aus Innenraum und Sitzflecken zählt nur einmal.
-**Offen:** Größenfaktor ja/nein.
+**Entfällt vorerst** (Entscheidung Lars, 21.12.2026). Kein eigenes Angebot „nur innen“.
+Der Preis ergibt sich aus Paket, Zustand und gewählten Extras.
+Die früheren Werte 89 / 149 / 229 € werden nicht verwendet.
+Höhere Stufe aus Innenraum und Sitzflecken zählt weiterhin nur einmal.
 
 ### 2.5 Extras (je Auto, ohne Faktor)
 
 | Extra | Preise | Hinweis |
 | --- | --- | --- |
 | Tierhaare | 30 / 60 / 99 € | |
-| Geruch | 0 / 50 / 99 € | **Offen:** Zuordnung zu 4 Stufen |
-| Dachhimmel | 39 / 79 / ab 139 € | nach Prüfung; **Offen:** welche Stufe 39 € |
+| Geruch | leicht 0 € · deutlich 50 € · stark 99 € | 3 Stufen (Entscheidung Lars, 21.12.2026). „Keiner“ = nicht gewählt. |
+| Dachhimmel | leicht 39 € · einzelne Flecken 79 € · stark ab 139 € | „Stark“ nach Prüfung. „Sauber“ = nicht gewählt. Zuordnung von Claude festgelegt, von Lars zur Anpassung im Panel freigegeben (21.12.2026). |
 | Lederpflege | 149 € | in Ceramic enthalten |
 | Alcantara | ab 99 € | |
 | Felgen bei Ceramic | ab 119 € | nur Demontage/Tiefenreinigung |
@@ -113,8 +115,8 @@ derselben Fläche nur einmal. Verbindlicher Preis nach Prüfung, Hinweis sichtba
 | Außen mittel Classic | 199 € |
 | SUV mittel (innen + außen) Signature, Lack mittel | 649 € |
 | Kompakt leicht Ceramic | 899 € |
-| Innen mittel + Tierhaare mittel + Geruch deutlich | 259 € |
-| Innen stark | 229 € mit Richtwert |
+| ~~Innen mittel + Tierhaare mittel + Geruch deutlich~~ | ~~259 €~~ **ausgesetzt**: beruhte auf Innenreinigung einzeln (entfällt). Ersatzbeispiel offen. |
+| ~~Innen stark~~ | ~~229 €~~ **ausgesetzt**: beruhte auf Innenreinigung einzeln (entfällt). |
 | Transporter Ceramic stark | kein Preis |
 | Leasing Kompakt mittel | 439 € |
 | Luxus / Oldtimer | kein Preis |
@@ -127,12 +129,18 @@ derselben Fläche nur einmal. Verbindlicher Preis nach Prüfung, Hinweis sichtba
 | --- | --- | --- |
 | Kostenlos in | Horb am Neckar, Vöhringen, Sulz am Neckar, Schopfloch, Dornstetten, Empfingen, Freudenstadt, Loßburg, Alpirsbach | Entscheidung; Live und Webseiten-Code identisch (`site.ts:496–499`) |
 | Weiter weg | nach Adressprüfung, kein Festpreis | Entscheidung; Live identisch |
-| Mindestwert | 200 € nur bei reinen Innenarbeiten | Entscheidung; **Offen:** Geltungsbereich |
+| Mindestwert | 200 € Auftragswert für die **kostenlose Abholung** bei reinen Innenarbeiten | Entscheidung Lars, 21.12.2026 |
 | Panel-Code | km-Staffel und 30-€-Ausnahmen | **Widerspricht.** Nicht verwenden (`catalog.mjs:319`, `workshop-pricing.mjs:5`). |
 
 ---
 
-## 4. Verbote
+## 4. Design-Entscheidungen
+
+| Fakt | Wert | Status |
+| --- | --- | --- |
+| Chrome-Effekt auf Schrift | Live-Stand gilt: Schrift ohne Chrome, Chrome nur auf Buttons | Entscheidung Lars, 21.12.2026 |
+
+## 5. Verbote
 
 - Keine erfundenen Preise, Zeiten, Bewertungen, Garantien, Kundendaten oder Rechtsangaben.
 - Keine Centbeträge und keine internen Faktoren in Kundenansichten.
@@ -148,6 +156,6 @@ derselben Fläche nur einmal. Verbindlicher Preis nach Prüfung, Hinweis sichtba
 
 ---
 
-## 5. Offene Fragen
+## 6. Offene Fragen
 
 Siehe [Bericht Etappe 0, Abschnitt 11](2026-12-21-etappe-0-bericht.md#11-offene-fragen-an-lars).
