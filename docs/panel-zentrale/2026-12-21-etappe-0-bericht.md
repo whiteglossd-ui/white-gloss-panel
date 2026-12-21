@@ -361,18 +361,22 @@ Getrennt von Lars' Entscheidungen. Aufwand: S = Stunden, M = 1–2 Tage, L = meh
 
 | Frage | Antwort | Folge |
 | --- | --- | --- |
-| F1 PR #123 | „ja“ | **Unklar**, die Frage hatte zwei Möglichkeiten. Rückfrage. |
+| F1 PR #123 | A: bleibt bei 149/349 €, bis V10 als Ganzes live geht (Nachtrag über Muse) | #123 nicht auf V10 umstellen |
 | F2 Kleinwagen | ja, 1,00 | Faktenblatt 2.3 |
 | F3 Geruch | 3 Preise | 3 Stufen: leicht 0 €, deutlich 50 €, stark 99 € |
 | F4 Dachhimmel | Claude legt fest, im Panel änderbar | leicht 39 €, einzelne Flecken 79 €, stark ab 139 € nach Prüfung |
 | F5 Mindestwert | gilt für kostenlose Abholung | Faktenblatt 3 |
 | F6 Innenreinigung einzeln | weglassen, Preis nur nach Zustand und Wunsch | Kontrollbeispiele 6 und 7 ausgesetzt |
-| F7 Leasing | noch offen: Paket behalten oder Leasing-Tipp bei den Leistungen | offen |
-| F8 Polymer/Schutzwechsel | „?“ | Erklärung und Rückfrage |
+| F7 Leasing | Paket „ab 349 €“ bleibt, später im Panel bearbeitbar. Technisch von Signature entkoppeln. Kein Entfernen, kein reiner Tipp. (Nachtrag) | Etappe 1: eigener Datenwert + Test |
+| F8 Polymer/Schutzwechsel | Polymer +30 € nur Classic und Signature, nicht Ceramic. Schutzwechsel: nur Differenz, nie beides. Beträge im Panel änderbar. (Nachtrag) | Etappe 1: Regeln in der Engine + Tests |
 | F9 Chrome-Schrift | Live-Stand gilt | Schrift ohne Chrome |
-| F10–F12 | keine Antwort | offen |
+| F10 Pläne | Dateien kamen nach (Nachtrag) | eingearbeitet, Abschnitt 13.2 |
+| F11 Logo | PNG aus PR #102 verbindlich | geprüft, Abschnitt 13.3 |
+| F12 Export | nur exportieren und sichern, nichts ändern | Ergebnis Abschnitt 13.4 |
 
 ## 12. Empfehlung für Etappe 1
+
+**Stand Nachtrag:** Lars hat Etappe 1 am 21.12.2026 freigegeben. Umsetzung und Abnahme: [Etappe-1-Abnahmebericht](2026-12-21-etappe-1-abnahme.md).
 
 **„Fundament ohne Sichtwirkung“.** Begründung: Alles andere hängt am Preis-Rechner und am Datenmodell. Diese Etappe ändert nichts live und ist deshalb risikoarm.
 
@@ -386,3 +390,111 @@ Getrennt von Lars' Entscheidungen. Aufwand: S = Stunden, M = 1–2 Tage, L = meh
 6. Panel-Doku `Website-Verwaltung.md` korrigieren (W11).
 
 Nicht in Etappe 1: keine Preisänderung live, kein Entfernen, keine Skill-Löschung ohne Lars' OK.
+
+---
+
+## 13. Nachtrag 21.12.2026: Entscheidungen, Pläne, Prüfungen
+
+Stand 01:00 UTC. Nur gelesen und dokumentiert. Nichts am Server geändert, keine Kosten ausgelöst, nichts gelöscht.
+
+### 13.1 Was neu ist
+
+- Lars' Antworten F1, F7, F8, F10, F11, F12 stehen in Tabelle 11, im [Faktenblatt](faktenblatt.md) und im [Etappenstand](etappenstand.md).
+- Lars hat Etappe 1 freigegeben („Fundament ohne Sichtwirkung“).
+- **Beide Repositories sind öffentlich** (`visibility: public`, geprüft 21.12.2026). Folge für diesen Bericht: Server-Details (Zugangsschlüssel, Dienste, Ports) und interne Plan-Inhalte stehen **nicht** hier, nur im Chat-Bericht an Lars.
+
+### 13.2 Plan-Dateien (F10)
+
+| Datei (im Chat erhalten) | Größe | SHA-256 |
+| --- | --- | --- |
+| `Umsetzungsplan_Maximaloptimierung.md` | 11.016 B | `47d6bad489ecd1642b7ee19b7899f47be93c0c6ad097b619d665c0b8db327149` |
+| `Gesamtplan_Startseite_bis_Panel.md` | 9.830 B | `ccfa7af340e4212b84985735e5af035943b9272079d512cfe65d9ddc579bc4c4` |
+
+**Nicht ins Repository kopiert.** Grund: Repository öffentlich, die Pläne enthalten interne Geschäftsdaten (Zahlungsmittel, Werbebudget, Messwerte). Eingearbeitet sind nur die Regeln für den Bau.
+
+**Stimmt mit dem Faktenblatt überein:** Classic 169 €, Signature 379 €, Ceramic ab 899 € (Politur inklusive, ca. 2 Tage), Leasing ab 349 €, 9 Orte kostenlos, Mindestwert 200 € nur Innenarbeiten, „stark“ = Richtwert, kein Preis bei Transporter/Ceramic/stark und Luxus/Oldtimer, keine Doppelberechnung (Schutzwechsel mit Gutschrift, Alcantara/Dachhimmel Höchstbetrag), keine Garantiejahre, keine Null-Nachzahlung, Slogan Singular, Panel-Design (warme Dark Edition, Handy-Leiste).
+
+**Etappen-Zählung im Vergleich:**
+
+| Plan „Maximaloptimierung“ | Bauplan 9.3 | Bemerkung |
+| --- | --- | --- |
+| 0 Audit und Bauplan | 0 | gleich |
+| 1 Datenkern im Panel (inkl. Fotos, Texte, Entwurf → Vorschau → Veröffentlichen, Gate Propagationstest) | 1 Fundament + 2 Panel + 4 Inhalte/Fotos | Lars' Freigabe legt Etappe 1 als „Fundament ohne Sichtwirkung“ fest. Propagationstest folgt mit Etappe 3. |
+| 2 Panel-Admin und KI-Zugriff | 2 + 6 | |
+| 3 Webseite auf Datenkern | 3 | |
+| 4 Preis-Konfigurator | 3 | Konfigurator gehört im Bauplan zu 3 |
+| 5 Kundenweg | 5 | |
+| 6 SEO, KI, Sitelinks | 7 | |
+| 7 Google, Karten, Verzeichnisse | – | Muse/Lars, kein Code |
+| 8 Reichweite | – | Muse/Lars, kein Code |
+| 9 Loßburg und Schleife | – | laufend |
+| – | 8 Design-System, 9 Altbereich entfernen | im Plan „oberste Regel“ bzw. nicht genannt |
+
+**Vorschlag:** Ab Etappe 2 nur noch die Plan-Nummern verwenden. Eine Zählung für alle. Lars entscheidet.
+
+**Neue Widersprüche:**
+
+| Nr. | Widerspruch | Gilt bis zur Klärung |
+| --- | --- | --- |
+| W16 | Plan: „Chrome-Effekt bei Schrift und Buttons“. Antwort F9: Live-Stand gilt, Schrift ohne Chrome. | F9 (jüngere, ausdrückliche Antwort). Faktenblatt O5. |
+| W17 | Plan: doppelte/irrelevante Skills entfernen. Stoppregel: nichts löschen. | Nichts entfernt. Vorschlagsliste in Abschnitt 7. Löschen nur mit Lars' OK. |
+| W18 | Plan-Etappe 1 umfasst Fotos, Texte, Vorschau und Propagationstest. Freigabe-Text umfasst Engine, Datenmodell, Skills, Design-Datei. | Freigabe-Text (jünger). Rest in Etappe 2–4. |
+
+**Für spätere Etappen vorgemerkt (nicht Etappe 1):**
+- **Sitemap:** Live liefert 74 Adressen (Beleg `belege-2026-12-21/studio-export/live-sitemap.xml`). Die statische Sitemap im Webseiten-Code (`src/data/sitemap-static.xml`, main `47fb04a`) enthält zusätzlich Rechtsseiten und 190 Ort-×-Leistung-Seiten. Ursache nicht geprüft. → SEO-Etappe.
+- **whitegloss.de** (ohne Bindestrich) ist nicht im Hostinger-Konto. Wo registriert: nicht verifiziert. → SEO-Etappe, Lars klärt.
+- Konfigurator-Muss-Liste aus dem Plan (3 Kernfragen, Live-Preis angeheftet, Empfehlung statt Druck, Kontakt am Ende, mobil zuerst, Messung) → Etappe 3.
+
+### 13.3 Logo (F11)
+
+| Prüfung | Ergebnis |
+| --- | --- |
+| Datei | `brand/White-Gloss-Logo-Auto-korrigiert-transparent.png`, Branch `panel/logo-ueberall` (PR #102) |
+| SHA-256 | `474459a9…fe48`, gleich wie in `brand/README.md` |
+| Format | PNG 2258 × 1079, RGBA |
+| Slogan | „NO COMPROMISE. ONLY RESULTS.“ in Versalien. Wortlaut = „No Compromise. Only Results.“, **Singular**. ✓ |
+| Transparenz | Alle 4 Ecken Alpha 0. 40,6 % der Pixel voll transparent, 0,6 % voll deckend, Rest halbtransparent (gebürstete Metallfläche, Lichtkanten). ✓ |
+| Hinweis | Logo ist hell. Auf hellem Grund kaum sichtbar. Nur auf dunklem Grund einsetzen. |
+
+**Ergebnis: stimmt. Kein Nachbau.**
+
+### 13.4 Studio-Export (F12)
+
+Auftrag: alten Studio-Bestand nur exportieren und sichern. Nichts ändern, nichts löschen.
+
+| Schritt | Ergebnis |
+| --- | --- |
+| Live-Sitemap gelesen | 74 Adressen. `/ueber-uns` (einzige Studio-Seite) fehlt → nicht veröffentlicht oder Studio aus. |
+| 21 Ratgeber-Artikel live | Alle 21 liegen im Code (`src/data/editorial-guides.json`, `src/data/ratgeber.ts`). Gesichert durch Git. Kein Datenbank-Inhalt. |
+| Öffentlich sichtbarer Studio-Inhalt | **keiner** |
+| Entwürfe, unveröffentlichte Einträge, Studio-Fotos (`cms_items`, `cms_revisions`, `cms_media`, Ordner `CMS_MEDIA_DIR`) | **Nicht exportiert.** Nur per Admin-Login oder Serverzugang lesbar. Diese Sitzung hat keins von beiden. Zugang einrichten wäre eine Serveränderung. |
+| Vorhandene Sicherung | Hostinger-Wochensicherung des ganzen Servers vom 18.12.2026. Enthält die Datenbank, ist aber kein gezielter Export. |
+
+**Backup-Ort dieses Laufs:** `belege-2026-12-21/studio-export/live-sitemap.xml` (öffentliche Daten). Kein Datenbank-Export erstellt.
+
+**Was noch fehlt (braucht Serverzugang, Lars oder Codex mit Lars' Freigabe):**
+1. Webseiten-Skript `scripts/backup-production.mjs` erzeugt einen Datenbank-Abzug mit Prüfsumme und überschreibt nichts.
+2. Studio-Fotos: Ordner `CMS_MEDIA_DIR` als Archiv kopieren.
+3. Beides **außerhalb** der Repositories ablegen (öffentlich).
+
+Laut letzter Doku (08.11.2026) waren Studio-Schalter und Studio-Tabellen nicht vorhanden. Dann gibt es nichts zu sichern. Live-Stand: nicht verifiziert.
+
+### 13.5 Hosting-Audit (nur lesend)
+
+| Bereich | Ergebnis | Einstufung |
+| --- | --- | --- |
+| Server | 1 VPS, Plan KVM 4, Düsseldorf, läuft, keine Aktion hängt | gesund |
+| Letzte Aktionen | 15 neueste gelesen, alle erfolgreich | gesund |
+| Auslastung 24 h | CPU ≈ 2 %, Arbeitsspeicher ≈ 19 %, Platte ≈ 40 %, keine Drosselung | gesund |
+| Datenverkehr | ≈ 0,9 GB pro Tag (Schätzung aus 24 h), weit unter Kontingent | gesund |
+| Firewall | Gruppe aktiv und synchron. Offen nur SSH, HTTP, HTTPS. Keine Datenbank-Ports. | gesund |
+| Sicherungen | wöchentlich, letzte 18.12.2026 | gesund |
+| Malware-Scanner | installiert, Scan lief bei Prüfung, bisher 0 Funde | beobachten |
+| SSH-Zugänge | mehrere Schlüssel für `root`, teils von früheren Werkzeugen | **bald prüfen** (Details nur im Chat) |
+| Zusatzdienste | mehrere Docker-Projekte neben Webseite und Panel, eines gestoppt (passende Stopp-Aktion vom 16.12.2026) | wissenswert (Details nur im Chat) |
+| Vertrag | automatische Verlängerung an | gesund |
+| Ports von außen | aus dieser Sandbox nicht prüfbar (ausgehende TCP-Verbindungen gesperrt, Gegenprobe ebenso abgelehnt). HTTP Port 80 antwortet mit 301. | nicht geprüft |
+
+**Nichts Kritisches.** Keine Änderung am Server, keine Kosten.
+
+Nicht über die API sichtbar: Dienste im Server, Sicherungsplan, Malware-Dateiliste, ob SSH-Passwort-Login aktiv ist.

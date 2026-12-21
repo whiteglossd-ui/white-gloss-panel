@@ -1,7 +1,7 @@
 # White-Gloss Faktenblatt (kanonisch)
 
-Status: **Entwurf vom 21.12.2026, Antworten von Lars eingearbeitet.** Wird nach Lars' Antworten auf die offenen Fragen
-festgeschrieben. Gilt für Claude, Codex und Muse gleichermaßen.
+Status: **Stand 21.12.2026, Antworten von Lars zu F1–F12 eingearbeitet.** Offene Punkte stehen in Abschnitt 6.
+Gilt für Claude, Codex und Muse gleichermaßen. Alle Beträge sind später im Panel änderbar (Entscheidung Lars).
 
 **Quellenhierarchie:** Lars' Entscheidung > dieses Faktenblatt > Live-System > Code >
 alte Dokumente > eigenes Wissen. Widerspruch gefunden? Melden, nicht still entscheiden.
@@ -28,7 +28,7 @@ Spalte „Status“:
 | Öffnungszeiten | Mo–Fr 09:00–17:00, Sa/So geschlossen; Termine und Hol-/Bring nach Absprache auch außerhalb | Code `src/data/workshop-hours.ts` |
 | Feiertage | 24., 25., 26., 31.12.2026 und 01.01.2027 geschlossen, telefonisch erreichbar | Code `workshop-hours.ts` |
 | Google-Bewertung | 4,9 von 5 · 22 Bewertungen | Live, 21.12.2026 00:19 UTC. Wert ändert sich, nur aus Live-Quelle anzeigen. |
-| Logo | `White-Gloss-Logo-Auto-korrigiert-transparent.png`, 2258 × 1079, RGBA, SHA-256 `474459a996ef1b5aba1d8eed7d5907275c6eda3867e7b07e01fd22cacdddfe48` | Panel-PR #102 (nicht gemergt). **Offen:** Lars' Bestätigung. |
+| Logo | `White-Gloss-Logo-Auto-korrigiert-transparent.png`, 2258 × 1079, RGBA, SHA-256 `474459a996ef1b5aba1d8eed7d5907275c6eda3867e7b07e01fd22cacdddfe48` | **Verbindlich** (Lars, F11, 21.12.2026). Panel-PR #102, nicht gemergt. Geprüft 21.12.2026: Slogan „NO COMPROMISE. ONLY RESULTS.“ (Singular), Hintergrund transparent (Ecken Alpha 0). Halbtransparente Metallfläche hinter der Schrift: nur auf dunklem Grund verwenden. |
 
 ---
 
@@ -36,6 +36,7 @@ Spalte „Status“:
 
 Alle Preise in Euro inkl. 19 % MwSt. Status aller Werte dieses Abschnitts: **Entscheidung, nicht live.**
 Live gilt noch: Classic 149 €, Signature 349 €.
+V10 geht nur **als Ganzes** live. Bis dahin bleibt Webseiten-PR #123 bei 149/349 € (Lars, F1 A).
 
 ### 2.1 Grundpreise (Kompaktklasse, Zustand leicht)
 
@@ -44,7 +45,7 @@ Live gilt noch: Classic 149 €, Signature 349 €.
 | Classic | 169 € | ca. 3 Std. / 4 Std. / 5 Std. |
 | Signature | 379 € | ca. 6 Std. / 7–8 Std. / nach Prüfung |
 | Ceramic | 899 € | ca. 2 Tage / 2–3 Tage / nach Prüfung |
-| Leasingrückgabe | 349 € | **Offen:** eigenes Paket behalten oder nur Leasing-Tipp bei den Leistungen (Lars entscheidet noch) |
+| Leasingrückgabe | ab 349 € | Eigenes Paket bleibt (Lars, F7). **Eigener Datenwert, nicht an Signature gekoppelt.** Dauer: offen. |
 
 **Verbot:** Classic 149 € und Signature 349 € nirgends mehr als aktueller Preis.
 
@@ -86,7 +87,7 @@ Höhere Stufe aus Innenraum und Sitzflecken zählt weiterhin nur einmal.
 | Alcantara | ab 99 € | |
 | Felgen bei Ceramic | ab 119 € | nur Demontage/Tiefenreinigung |
 | Dreistufige Politur bei Ceramic | +250 € | |
-| Polymer-Upgrade im Paket | +30 € | **Offen:** welche Pakete |
+| Polymer-Upgrade im Paket | +30 € | Nur **Classic und Signature** (enthalten Sprühschutz bzw. Wachs). Nicht Ceramic. Leasing: nicht genannt, vorerst nicht angeboten. (Lars, F8) |
 
 Alcantara + Dachhimmel beide wählbar. Online-Summe = Höchstbetrag. Derselbe Arbeitsgang an
 derselben Fläche nur einmal. Verbindlicher Preis nach Prüfung, Hinweis sichtbar.
@@ -104,7 +105,9 @@ derselben Fläche nur einmal. Verbindlicher Preis nach Prüfung, Hinweis sichtba
 - Transporter + Ceramic + stark: kein Preis.
 - Ceramic: mehrstufige Politur vor der Versiegelung inklusive. Lederpflege, Glas- und Felgenversiegelung enthalten. **Keine Garantiezeiten.**
 - Leasing: **keine Garantie auf null Nachzahlung.**
-- Keine Doppelberechnung. Schutzwechsel mit Gutschrift (**Offen:** Höhe).
+- Keine Doppelberechnung.
+- **Schutzwechsel mit Gutschrift:** Kunde zahlt nur die Differenz zum enthaltenen Schutz, nie beides. Das Polymer-Upgrade +30 € ist bereits dieser Differenzbetrag. (Lars, F8)
+- Leasing hat keinen Lackaufschlag (Lack nur Signature/Ceramic, Kontrollbeispiel 9).
 
 ### 2.8 Kontrollbeispiele (müssen exakt stimmen)
 
@@ -156,6 +159,15 @@ derselben Fläche nur einmal. Verbindlicher Preis nach Prüfung, Hinweis sichtba
 
 ---
 
-## 6. Offene Fragen
+## 6. Offene Punkte
 
-Siehe [Bericht Etappe 0, Abschnitt 11](2026-12-21-etappe-0-bericht.md#11-offene-fragen-an-lars).
+| Nr. | Punkt | Bis zur Klärung |
+| --- | --- | --- |
+| O1 | Dauer Leasingrückgabe | keine Dauer anzeigen |
+| O2 | Welche Zustandsstufe bestimmt die Dauer (höchste gewählte Stufe?) | Dauer-Werte nur als Daten, keine Auswahlregel |
+| O3 | Ersatz für die ausgesetzten Kontrollbeispiele 6 und 7 | 8 Beispiele aktiv |
+| O4 | Polymer bei Leasing | nicht anbieten |
+| O5 | Chrome-Schrift: Plan „Maximaloptimierung“ sagt Chrome bei Schrift **und** Buttons, Antwort F9 sagt Live-Stand (Schrift ohne Chrome) | F9 gilt (jüngere, ausdrückliche Antwort). Lars bestätigt. |
+| O6 | Weitere Schutz-Arten außer Polymer für den Schutzwechsel | nur Polymer abbilden |
+
+Fragen und Antworten: [Bericht Etappe 0, Abschnitt 11](2026-12-21-etappe-0-bericht.md#11-offene-fragen-an-lars).

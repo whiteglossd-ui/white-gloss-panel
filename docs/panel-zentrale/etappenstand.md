@@ -18,6 +18,14 @@ Gemeinsamer Stand für Claude, Codex und Muse. Neueste Einträge oben.
 | 21.12.2026 | Mindestwert 200 € gilt für kostenlose Abholung | Antwort F5 |
 | 21.12.2026 | Innenreinigung einzeln entfällt vorerst; Preis nur nach Zustand und Wunsch | Antwort F6 |
 | 21.12.2026 | Chrome-Schrift: Live-Stand gilt (aus) | Antwort F9 |
+| 21.12.2026 | PR #123 bleibt bei 149/349 €, bis V10 als Ganzes live geht | Antwort F1 A (über Muse) |
+| 21.12.2026 | Leasing-Paket „ab 349 €“ bleibt, technisch von Signature entkoppelt, später im Panel bearbeitbar | Antwort F7 (über Muse) |
+| 21.12.2026 | Polymer +30 € nur Classic und Signature; Schutzwechsel = nur Differenz; Beträge im Panel änderbar | Antwort F8 (über Muse) |
+| 21.12.2026 | Plan-Dateien nachgereicht, eingearbeitet (nicht ins öffentliche Repo kopiert) | F10 (über Muse) |
+| 21.12.2026 | Logo-PNG aus Panel-PR #102 verbindlich; geprüft: Singular, transparent | Antwort F11 (über Muse) |
+| 21.12.2026 | Studio-Bestand nur exportieren und sichern, nichts ändern | Antwort F12 (über Muse) |
+| 21.12.2026 | Hosting-Audit nur lesend, keine Serveränderung, keine Kosten | über Muse |
+| 21.12.2026 | Etappe 1 freigegeben: Fundament ohne Sichtwirkung, Draft-PR, kein Merge | über Muse |
 
 ## Etappen
 
@@ -25,8 +33,8 @@ Nummerierung gilt nur für dieses Vorhaben. Nicht verwechseln mit „Panel-Optim
 
 | Etappe | Stand | PR | Datum |
 | --- | --- | --- | --- |
-| 0 Audit und Bauplan | **Bericht fertig, wartet auf Lars** | dieser Draft-PR | 21.12.2026 |
-| 1 Fundament (Preis-Engine V10, Datenmodell, Skills, Tokens) | wartet auf Antworten F1, F7, F8 | – | – |
+| 0 Audit und Bauplan | **fertig**, Entscheidungen F1–F12 eingetragen, Audits im Nachtrag (Bericht Abschnitt 13) | #104 (Draft) | 21.12.2026 |
+| 1 Fundament (Preis-Engine V10, Datenmodell, Skills, Design-Datei) | **in Arbeit** (freigegeben 21.12.2026) | #104 (Draft, gleicher Branch) | 21.12.2026 |
 | 2 Panel „Webseite & Preise“ | offen | – | – |
 | 3 Webseite liest Fassung, neuer Konfigurator | offen | – | – |
 | 4 Inhalte und Fotos | offen | – | – |
@@ -35,6 +43,11 @@ Nummerierung gilt nur für dieses Vorhaben. Nicht verwechseln mit „Panel-Optim
 | 7 SEO und Messung | offen | – | – |
 | 8 Design-System überall | offen | – | – |
 | 9 Altbereich entfernen | offen | – | – |
+
+## Offene Punkte
+
+Siehe [Faktenblatt Abschnitt 6](faktenblatt.md#6-offene-punkte) (O1–O6).
+Außerdem: Studio-Datenbank-Export braucht Serverzugang ([Bericht 13.4](2026-12-21-etappe-0-bericht.md#134-studio-export-f12)).
 
 ## Nicht anfassen ohne Lars
 
