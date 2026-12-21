@@ -28,6 +28,18 @@ export function isDatenkernPath(pathname){
   return pathname===PREFIX||pathname.startsWith(PREFIX+'/');
 }
 
+/**
+ * 2E-4: Die eigene Seite /webseite-preise und ihre Dateien (Pfad → Datei in dist/client). Alle laufen durch dieselbe Sperre
+ * (datenkernPage), nie durch die öffentliche Auslieferung von Skripten und Stilen.
+ */
+const PAGE_FILES=new Map([['/webseite-preise','/webseite-preise.html'],['/webseite-preise.html','/webseite-preise.html'],
+  ['/webseite-preise.js','/webseite-preise.js'],['/datenkern-ui.mjs','/datenkern-ui.mjs'],['/datenkern-ui.css','/datenkern-ui.css']]);
+
+/** @param {string} pathname */
+export function isDatenkernPagePath(pathname){
+  return PAGE_FILES.has(pathname);
+}
+
 /** @typedef {{state:'aus'}|{state:'an'}|{state:'fehler',reason:string}} DatenkernStatus */
 
 /**
@@ -82,9 +94,25 @@ function failed(event,reason,detail){
   return Object.freeze({state:'fehler',reason});
 }
 
-/** @param {any} body @param {number} status */
-function reply(body,status){
-  return new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
+/** @param {any} body @param {number} status @param {Record<string,string>} [headers] */
+function reply(body,status,headers={}){
+  return new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...headers}});
+}
+
+/**
+ * Seite /webseite-preise und ihre Dateien (2E-4). Wird in application.mjs nach der Anmeldung aufgerufen; ohne Sitzung greift
+ * vorher die übliche Anmeldung. Schalter aus → 404 für alle. Kunde oder andere Sitzung → 404 ohne Inhalt. Betreiber → Datei.
+ * Im Fehlerzustand lädt die Seite trotzdem: Die Schnittstelle nennt dort den Grund (503), damit Lars ihn sieht.
+ * @param {any} env @param {Request} request @param {{isOwner:boolean}} options
+ */
+export async function datenkernPage(env,request,{isOwner}){
+  /** @type {DatenkernStatus} */ const status=env.datenkernStatus??{state:'aus'};
+  const target=new URL(request.url),file=PAGE_FILES.get(target.pathname);
+  if(!file||!datenkernEnabled(env)||status.state==='aus'||isOwner!==true)return reply({error:'Nicht gefunden.'},404);
+  if(request.method!=='GET'&&request.method!=='HEAD')return reply({error:'Nur GET erlaubt.'},405,{Allow:'GET, HEAD'});
+  target.pathname=file;target.search='';
+  const response=await env.ASSETS.fetch(new Request(target));
+  return request.method==='HEAD'?new Response(null,{status:response.status,headers:response.headers}):response;
 }
 
 /**

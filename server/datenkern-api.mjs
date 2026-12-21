@@ -129,6 +129,8 @@ const ROUTES=[
     need(stand==='vorschau'||stand==='freigabe','Stand nur „vorschau“ oder „freigabe“.');
     return reply({stand,...await loadDraftRelease(db,{scope:stand})});
   }],
+  // 2E-4: Rolle der Sitzung für die Anzeige (D43). Sie kommt nur aus der Anmeldung; Rechte prüft jede Route selbst.
+  ['GET',['rolle'],'lesen',null,async({who})=>reply({rolle:who.actorKind})],
   ['GET',['freigabe'],'lesen',null,async({db})=>reply(await loadPublishedRelease(db))],
   ['GET',['live'],'lesen',null,async({db})=>reply({live:await loadLiveRelease(db),gate:V10_LIVE_GATE})],
   ['GET',['freigaben'],'freigaben',null,async({db})=>reply(await listReleases(db))],
