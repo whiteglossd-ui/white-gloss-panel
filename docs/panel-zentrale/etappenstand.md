@@ -53,7 +53,7 @@ Nummerierung gilt nur für dieses Vorhaben. Nicht verwechseln mit „Panel-Optim
 | 2K Korrekturen aus QA Muse (Öffnungszeiten, Faktenwächter, Paketpreis, Abholort, Wertediff, Bildparser, Fotos) | **abgenommen (Muse)** ([Abnahmebericht 2K](2026-12-21-korrektur-abnahme.md)). Nicht verdrahtet (2E). | #108 (Draft, Basis #107, Branch `claude/etappe-2k-korrekturen`) | 21.12.2026 |
 | 2E Verdrahtung | **Plan abgenommen (Muse)** ([Verdrahtungsplan](2026-12-21-etappe-2e-plan.md), [Testspezifikation](2026-12-21-etappe-2e-testspezifikation.md)). Schritte 2E-1 bis 2E-6. | #109 (Draft, Basis #108, Branch `claude/etappe-2e-plan`) | 21.12.2026 |
 | 2E-1 Schalter, Schema, Route (Betreiber) | **fertig (Muse)**, CI grün ([Abnahmebericht 2E-1](2026-12-21-etappe-2e-1-abnahme.md)). Dunkel hinter `PANEL_DATENKERN_ENABLED` (Schalter nicht gesetzt). V10-Gate zu. D74–D84. | #110 (Draft, Basis #109, Branch `claude/etappe-2e-1-schalter`) | 21.12.2026 |
-| 2E-2 Prüfsumme (Veröffentlichen-Flow) | **fertig, wartet auf Muse** ([Abnahmebericht 2E-2](2026-12-21-etappe-2e-2-abnahme.md)). Veröffentlichen und Rückgängig nur mit Alt→Neu-Dialog und Prüfsumme. Dunkel hinter dem Schalter. V10-Gate zu. D85–D93. | #PRNR (Draft, Basis #110, Branch `claude/etappe-2e-2-pruefsumme`) | 21.12.2026 |
+| 2E-2 Prüfsumme (Veröffentlichen-Flow) | **fertig, wartet auf Muse** ([Abnahmebericht 2E-2](2026-12-21-etappe-2e-2-abnahme.md)). Veröffentlichen und Rückgängig nur mit Alt→Neu-Dialog und Prüfsumme. Dunkel hinter dem Schalter. V10-Gate zu. D85–D93. | #111 (Draft, Basis #110, Branch `claude/etappe-2e-2-pruefsumme`) | 21.12.2026 |
 | 3 Webseite liest Fassung, neuer Konfigurator | offen | – | – |
 | 4 Inhalte und Fotos | offen | – | – |
 | 5 Kundenweg | offen | – | – |

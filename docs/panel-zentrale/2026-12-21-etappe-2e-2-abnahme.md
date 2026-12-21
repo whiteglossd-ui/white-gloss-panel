@@ -1,6 +1,6 @@
 # Abnahmebericht Etappe 2E-2: Prüfsumme beim Veröffentlichen (Veröffentlichen-Flow im Panel)
 
-Stand 21.12.2026. Branch `claude/etappe-2e-2-pruefsumme`, Draft-PR #PRNR gestapelt auf #110 (Stapel nicht umgeschrieben).
+Stand 21.12.2026. Branch `claude/etappe-2e-2-pruefsumme`, Draft-PR #111 gestapelt auf #110 (Stapel nicht umgeschrieben).
 Grundlage: [Verdrahtungsplan §4](2026-12-21-etappe-2e-plan.md#4-prüfsumme-des-gezeigten-stands-grenze-2k-5-schließen) und
 [Testspezifikation 2E-2](2026-12-21-etappe-2e-testspezifikation.md#2e-2-prüfsumme).
 Kein Merge, kein Livegang, nichts gelöscht, keine Serveränderung, keine Kosten. Handy-Leiste (O13) und `public/app.js` nicht angefasst.
