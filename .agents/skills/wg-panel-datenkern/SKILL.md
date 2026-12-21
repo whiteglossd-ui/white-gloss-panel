@@ -1,6 +1,6 @@
 ---
 name: wg-panel-datenkern
-description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Mediathek, Rechte, API, KI-Werkzeuge. Entwurf/Freigabe, Papierkorb, KI nur Entwürfe. Nutze bei Änderungen an Panel-Daten.
+description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, Rechte, API, KI-Werkzeuge, Oberfläche. Entwurf/Freigabe, Papierkorb, KI nur Entwürfe. Nutze bei Änderungen an Panel-Daten.
 ---
 
 # Panel-Datenkern
@@ -8,7 +8,8 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Mediath
 **Code:** `src/datenkern.mjs` (Funktionen), `src/datenkern-schema.mjs` (SQL Preise/Orte), `src/datenkern-inhalte-schema.mjs` (SQL Inhalte),
 `src/datenkern-inhalte.mjs` (Inhalte prüfen), `src/mediathek.mjs` (Bilder), `src/datenkern-sql.mjs` (SQL-Helfer).
 **Zugriff (2C):** `server/datenkern-rechte.mjs` (Rollen), `server/datenkern-api.mjs` (HTTP `/api/datenkern`), `server/datenkern-mcp.mjs` (KI-Werkzeuge).
-**Tests:** `tests/datenkern.test.mjs`, `tests/datenkern-inhalte.test.mjs`, `tests/mediathek.test.mjs`, `tests/datenkern-api.test.mjs`, `tests/datenkern-mcp.test.mjs`.
+**Oberfläche (2D):** `src/datenkern-ui.mjs`, `src/datenkern-ui.css` (Bereich „Webseite & Preise“, noch nicht eingebunden).
+**Tests:** `tests/datenkern.test.mjs`, `tests/datenkern-inhalte.test.mjs`, `tests/mediathek.test.mjs`, `tests/datenkern-api.test.mjs`, `tests/datenkern-mcp.test.mjs`, `tests/datenkern-ui.test.mjs`, `browser-tests/datenkern-ui.test.mjs` (nur CI).
 
 ## Zwei Schichten
 
@@ -48,6 +49,14 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Mediath
 - `dk_media` nur über `POST /api/datenkern/medien` (Betreiber, `prepareMediaEntry` Pflicht, erst Ablage, dann Eintrag).
 - Protokoll ohne E-Mail: `betreiber`, `mitarbeiter:<id>`, `ki:mcp:<8 Zeichen>`, `ki:assistent`.
 - Noch **nicht verdrahtet**. Nicht in `server/mcp*.mjs` oder `server/team.mjs` einbauen ohne Lars-Gate (Tests prüfen das).
+
+## Oberfläche (Etappe 2D)
+
+- Spricht nur mit `/api/datenkern` über `createDatenkernClient`. Schickt nie eine Rolle. `role` steuert nur die Anzeige.
+- Veröffentlichen, Rückgängig, Papierkorb, Zurücksetzen nur mit Bestätigungsdialog (Unterschied `releaseDiff`, Gate-Text). Fokus startet auf „Abbrechen“.
+- Kein „Löschen“, kein DELETE. Fotos nur JPEG/PNG, Alt-Text 10–200 und Häkchen „eigenes Foto“ Pflicht.
+- Neue Spalte im Datenkern = Feld in `DATENKERN_UI_FIELDS` (Test gleicht mit `DATENKERN_TABLES` ab).
+- Texte nur über `esc()`. Keine `style`-Attribute (CSP). Tippflächen 44 px. Handy-Leiste nicht anfassen (O13).
 
 ## Grenzen
 

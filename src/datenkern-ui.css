@@ -64,7 +64,7 @@
 .dk-field>span{color:var(--muted);font-size:13px;line-height:1.4}
 .dk-field input,.dk-field select,.dk-field textarea{width:100%;min-width:0;min-height:44px;padding:10px 12px;border:1px solid var(--line-strong);border-radius:var(--radius-s);background:var(--input-obsidian,var(--surface));color:var(--fg);font:inherit;font-size:16px}
 .dk-field textarea{min-height:88px;resize:vertical;line-height:1.5}
-.dk-field input[readonly]{color:var(--muted);background:transparent}
+.dk-field input:disabled,.dk-field select:disabled{color:var(--muted);background:transparent;opacity:1}
 .dk-field input[type="file"]{padding:8px}
 .dk-field :focus-visible,.dk-check-field input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .dk-check-field{display:flex;align-items:flex-start;gap:10px;min-height:44px;padding-top:10px;line-height:1.45}
