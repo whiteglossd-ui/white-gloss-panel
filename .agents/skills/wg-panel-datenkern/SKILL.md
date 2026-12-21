@@ -54,7 +54,8 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 ## Abweichungen und Bestätigung (Korrektur-Etappe 2K)
 
 - `releaseDeviations`: Öffnungszeiten (Sa/So, Feiertag offen, Mo–Fr außerhalb 09–17) und kostenlose Abholung außerhalb der 9 Orte
-  gegen das Faktenblatt; Paket-Grundpreis über 20 % gegen die letzte Freigabe. Geschlossen oder kürzer ist keine Abweichung.
+  gegen das Faktenblatt; Preise gegen die letzte Freigabe (`priceDeviations`): Paket neu, entfernt oder Grundpreis über 20 %;
+  Extras (je Stufe), Aufschläge, Größenfaktoren über 20 %, von 0/ohne Preis auf mehr, auf 0/entfernt (2E-2K). Geschlossen oder kürzer ist keine Abweichung.
 - KI und Mitarbeiter: Abweichung bei Zeiten oder Abholung = 403, auch als Entwurf. Preisvorschläge als Entwurf erlaubt.
 - Veröffentlichen und Rückgängig nur mit `confirmed` = genau die Kennungen (`GET /abweichungen`). Steht in der Freigabe.
 - Paket-Grundpreis mindestens 50 € (Tippfehlerschutz). Extras und Aufschläge dürfen 0 € sein.
@@ -76,6 +77,8 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
   Neuere Version, Abweichung oder Fehler → nur Datenkern 503, Panel läuft weiter.
 - Schema-Änderung = `DATENKERN_SCHEMA_VERSION` +1 mit Nachrüst-Schritt und Test (Altstand-Fixture `tests/fixtures/datenkern-altstand-2d.json`).
 - Rückweg: Schalter aus + Dienstneustart. Tabellen bleiben, nie löschen.
+- Nachrüsten löscht nur Trigger, Sichten, Indizes aus dem eigenen Schema. Fremdes `dk_`-Objekt → 503, nichts geändert (2E-2K).
+- Startwerte: `ON CONFLICT DO NOTHING`, zweimal = einmal. Startmeldung sagt „nichts geändert“ nur vor bzw. in der Migration.
 
 ## Prüfsumme beim Veröffentlichen (Etappe 2E-2)
 
@@ -83,7 +86,9 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
   Dazu `pruefsumme` (sha256), `basisFreigabe`, `basisStand` (Alt), `abweichungen`. `?freigabe=N` prüft das Rückgängig-Ziel.
 - `POST /veroeffentlichen` und `/rueckgaengig` nur mit `pruefsumme` (64 Zeichen 0–9, a–f, sonst 422). Stand geändert → 409, nichts gespeichert.
 - Dialog holt beim Öffnen frisch und zeigt Alt → Neu aus derselben Antwort. Bei 409: neu laden, Häkchen leer.
-- Engine: `expectedHash` optional, API Pflicht. V10-Gate bleibt zu, live 149/349/899 €.
+- `expectedHash` ist in Engine und API Pflicht (2E-2K). V10-Gate bleibt zu, live 149/349/899 €.
+- Freigabe-Prüfung liest stabil: Protokoll-Nummer vor und nach dem Lesen gleich, sonst einmal neu, dann 409 (2E-2K).
+- Umsortieren ändert die Anzeige-Reihenfolge, also auch die Prüfsumme. Nie kanonisch sortieren.
 
 ## Grenzen
 

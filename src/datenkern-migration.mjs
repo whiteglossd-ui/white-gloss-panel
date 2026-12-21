@@ -1,6 +1,7 @@
 // Datenkern Etappe 2E-1: Schema-Version, Nachrüsten älterer Stände und Selbstkontrolle beim Start.
-// Nur additiv: Tabellen und Zeilen werden nie gelöscht. Trigger, Sichten und Indizes eines älteren Stands werden gelöscht
-// und neu angelegt, weil CREATE … IF NOT EXISTS einen alten Inhalt (z. B. die Fotos-Sperre aus 2K) still stehen ließe.
+// Nur additiv: Tabellen und Zeilen werden nie gelöscht. Bekannte Trigger, Sichten und Indizes eines älteren Stands werden
+// gelöscht und neu angelegt, weil CREATE … IF NOT EXISTS einen alten Inhalt (z. B. die Fotos-Sperre aus 2K) still stehen ließe.
+// 2E-2K: Unbekannte dk_-Trigger, -Sichten oder -Indizes werden nie gelöscht; der Start bricht dann ab (nichts geändert).
 // Geladen wird dieses Modul nur, wenn PANEL_DATENKERN_ENABLED genau 'true' ist (server/datenkern-schalter.mjs).
 import {DATENKERN_SCHEMA} from './datenkern-schema.mjs';
 
@@ -25,6 +26,12 @@ for(const {table,column,definition} of ADDED_COLUMNS)
   if(!DATENKERN_SCHEMA.some(sql=>sql.startsWith(`CREATE TABLE IF NOT EXISTS ${table}(`)&&sql.includes(`,${column} ${definition}`)))
     throw Error(`Nachrüst-Spalte ${table}.${column} passt nicht zum Schema.`);
 
+/** Namen aller Trigger, Sichten und Indizes, die dieser Stand selbst anlegt (Form „typ:name“). Nur diese darf das Nachrüsten löschen. */
+const KNOWN_OBJECTS=new Set([...DATENKERN_SCHEMA,...DATENKERN_VERSION_SCHEMA].flatMap(sql=>{
+  const match=/^CREATE (?:UNIQUE )?(TRIGGER|VIEW|INDEX) IF NOT EXISTS (dk_\w+)/.exec(sql);
+  return match?[match[1].toLowerCase()+':'+match[2]]:[];
+}));
+
 const VERSION_ROW=`INSERT INTO dk_schema_version(id,version,updated_at) VALUES(1,?,?) ON CONFLICT(id) DO NOTHING`;
 const KIND={table:'Tabelle',trigger:'Trigger',view:'Sicht',index:'Index'};
 
@@ -48,6 +55,9 @@ async function columnNames(db,table){
   return new Set((await db.prepare('SELECT name FROM pragma_table_xinfo(?)').bind(table).all()).results.map((/** @type {any} */row)=>row.name));
 }
 
+/** @param {{type:string,name:string}} item */
+const objectLabel=item=>`${KIND[/** @type {keyof typeof KIND} */(item.type)]??item.type} ${item.name}`;
+
 function versionError(version){
   const error=Error(version>DATENKERN_SCHEMA_VERSION
     ?`Unbekannte Datenkern-Version ${version} (dieser Stand kennt bis ${DATENKERN_SCHEMA_VERSION}). Nichts geändert.`
@@ -58,7 +68,8 @@ function versionError(version){
 /**
  * Bringt das Datenkern-Schema auf DATENKERN_SCHEMA_VERSION. Alles in einer Transaktion (batch).
  * - keine dk_-Objekte: aktuelles Schema und Version anlegen
- * - dk_-Objekte ohne Version (Altstand, z. B. aus einer früheren Prüfung): Trigger, Sichten, Indizes neu; fehlende Spalten nachrüsten
+ * - dk_-Objekte ohne Version (Altstand, z. B. aus einer früheren Prüfung): bekannte Trigger, Sichten, Indizes neu; fehlende Spalten
+ *   nachrüsten. Ein unbekanntes dk_-Objekt: Fehler DATENKERN_UNBEKANNT, nichts wird gelöscht oder geschrieben
  * - neuere Version: Fehler, nichts wird geschrieben
  * Startet ein zweiter Prozess gleichzeitig (Panel und Wartungsdienst), gewinnt einer; der andere sieht danach die aktuelle Version.
  * @param {any} db @param {{now?:string}} [options]
@@ -70,6 +81,9 @@ export async function applyDatenkernMigrations(db,{now=new Date().toISOString()}
   const objects=await readObjects(db);
   /** @type {string[]} */ const statements=[];
   if(objects.length>0){
+    // 2E-2K: Nur bekannte Objekte löschen. Ein fremdes dk_-Objekt bleibt stehen, der Start bricht ab (Lars bzw. Entwicklung prüft).
+    const unknown=objects.filter(item=>item.type!=='table'&&item.sql!==null&&!KNOWN_OBJECTS.has(item.type+':'+item.name));
+    if(unknown.length>0)throw Object.assign(Error(`Unbekannte Datenkern-Objekte: ${unknown.map(objectLabel).join(', ')}. Nicht gelöscht, nichts geändert. Bitte prüfen.`),{code:'DATENKERN_UNBEKANNT'});
     for(const type of ['trigger','view','index'])
       for(const item of objects)if(item.type===type&&item.sql!==null)statements.push(`DROP ${type.toUpperCase()} IF EXISTS ${item.name}`);
     for(const {table,column,definition} of ADDED_COLUMNS)
@@ -102,12 +116,12 @@ export async function checkDatenkernSchema(db,reference){
   const actual=await readObjects(db),expected=await readObjects(reference);
   for(const item of expected){
     const found=actual.find(other=>other.type===item.type&&other.name===item.name);
-    const label=`${KIND[/** @type {keyof typeof KIND} */(item.type)]??item.type} ${item.name}`;
+    const label=objectLabel(item);
     if(!found)problems.push(label+' fehlt');
     else if(item.type==='table'?normalize(found.sql)!==normalize(item.sql):found.sql!==item.sql)problems.push(label+' weicht ab');
   }
   for(const item of actual)
     if(item.type!=='table'&&!expected.some(other=>other.type===item.type&&other.name===item.name))
-      problems.push(`${KIND[/** @type {keyof typeof KIND} */(item.type)]??item.type} ${item.name} ist unbekannt`);
+      problems.push(objectLabel(item)+' ist unbekannt');
   return problems;
 }

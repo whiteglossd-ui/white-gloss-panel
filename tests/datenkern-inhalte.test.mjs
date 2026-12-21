@@ -6,8 +6,10 @@ import assert from 'node:assert/strict';
 import {existsSync,readFileSync} from 'node:fs';
 import {PanelDatabase} from '../server/storage.mjs';
 import {SCHEMA} from '../src/schema.mjs';
-import {DATENKERN_TABLES,V10_LIVE_GATE,applyDatenkernSchema,seedDatenkern,loadDraftRelease,loadPublishedRelease,loadLiveRelease,publishRelease,rollbackRelease,
+import {loadReleaseCheck,DATENKERN_TABLES,V10_LIVE_GATE,applyDatenkernSchema,seedDatenkern,loadDraftRelease,loadPublishedRelease,loadLiveRelease,publishRelease,rollbackRelease,
   createEntry,updateEntry,reorderEntries,revertEntry,moveToTrash,restoreFromTrash,listTrash,listChanges} from '../src/datenkern.mjs';
+/** 2E-2K: Prüfsumme ist auch beim Direktaufruf Pflicht (wie der Dialog: frisch geladen). */
+const pruefsumme=async(db,toRevision=null)=>(await loadReleaseCheck(db,{toRevision})).pruefsumme;
 import {CONTENT_TABLES} from '../src/datenkern-inhalte-schema.mjs';
 import {SLOGAN,SITE_ORIGIN,checkPublicText} from '../src/datenkern-inhalte.mjs';
 
@@ -75,17 +77,17 @@ test('Entwurf → Freigabe: Inhalte wirken nur über eine Freigabe, Gate bleibt 
   assert.equal((await row(db,'dk_services','keramik')).status,'entwurf');
   assert.equal((await loadDraftRelease(db)).content.services.length,1,'Vorschau zeigt den Entwurf');
   assert.equal((await loadDraftRelease(db,{scope:'freigabe'})).content.services.length,0,'Freigabe übernimmt keinen Entwurf');
-  await publishRelease(db,{...owner,expectedRevision:0,now:T(3)});
+  await publishRelease(db,{...owner,expectedHash:await pruefsumme(db),expectedRevision:0,now:T(3)});
   assert.deepEqual((await loadPublishedRelease(db)).content.services,[]);
   await updateEntry(db,{table:'dk_services',id:'keramik',version:1,changes:{status:'aktiv'},...owner,now:T(4)});
-  await publishRelease(db,{...owner,expectedRevision:1,now:T(5)});
+  await publishRelease(db,{...owner,expectedHash:await pruefsumme(db),expectedRevision:1,now:T(5)});
   const published=(await loadPublishedRelease(db)).content.services;
   assert.equal(published.length,1);
   assert.equal(published[0].seo.canonical,SITE_ORIGIN+'/leistungen/keramik');
   assert.equal(SITE_ORIGIN,'https://white-gloss.de');
   await updateEntry(db,{table:'dk_services',id:'keramik',version:2,changes:{summary:'Geänderter Entwurf im Arbeitsstand ohne Freigabe.'},...owner,now:T(6)});
   assert.equal((await loadPublishedRelease(db)).content.services[0].summary,service('keramik').summary,'Änderung im Arbeitsstand wirkt nicht auf die Freigabe');
-  await rollbackRelease(db,{toRevision:1,...owner,expectedRevision:2,now:T(7)});
+  await rollbackRelease(db,{toRevision:1,...owner,expectedHash:await pruefsumme(db,1),expectedRevision:2,now:T(7)});
   assert.deepEqual((await loadPublishedRelease(db)).content.services,[],'Rückgängig stellt den alten Inhalt her');
   assert.equal(await loadLiveRelease(db),null,'V10-Gate zu: nichts wirkt live');
 });
