@@ -49,8 +49,8 @@ Nicht geändert: Datenkern-Schema (Version 2), Rechte-Modul, Engine, Schnittstel
 | Dateien | `/api/team-work/datenkern-ui.mjs` und `.css`: mit Recht 200, richtiger Typ, `no-store`, CSP, dieselbe Datei wie für Lars. Ohne Recht oder als Werkstatt → 403, ohne Anmeldung oder als Kunde → 401, jeweils ohne Inhalt. POST → 405. `/webseite-preise` und die Betreiber-Dateien bleiben für Mitarbeiter bei der Anmeldung (303). Fehlerzustand: mit Recht 503 mit Grund, ohne Recht 403. | rot | grün |
 | Einstellungen | Abschnitt 5 | rot | grün |
 | Quelltext | `team.mjs` importiert nur den Schalter und lädt nichts nach. `team.js` lädt die Oberfläche nur per `import()` beim Öffnen und spricht nie `/api/datenkern`. `team.html`, `app.js`, `index.html` und `sw.js` sind ohne Datenkern. | rot | grün |
-| Browser T5.2/T5.3 (CI) | `/mitarbeiter` 390 und 1366 px, dunkel. Einstieg da, Oberfläche erst beim Öffnen, Rolle vom Server. Kein Veröffentlichen, kein Papierkorb, kein Protokoll. Entwurf über das Formular → 201 über den Mitarbeiter-Weg, Zeile `mitarbeiter:<id>`. Keine CSP-Verstöße, 44-px-Ziele, kein waagerechtes Scrollen, Reiter in einer Zeile. Nie der Betreiber-Weg. Bilder. | – | CI |
-| Browser T5.1 (CI) | `/mitarbeiter` 390: ohne Recht und mit Schalter aus kein Einstieg, keine Datenkern-Anfrage. | – | CI |
+| Browser T5.2/T5.3 (CI) | `/mitarbeiter` 390 und 1366 px, dunkel. Einstieg da, Oberfläche erst beim Öffnen, Rolle vom Server. Kein Veröffentlichen, kein Papierkorb, kein Protokoll. Entwurf über das Formular → 201 über den Mitarbeiter-Weg, Zeile `mitarbeiter:<id>`. Keine CSP-Verstöße, 44-px-Ziele, kein waagerechtes Scrollen, Reiter in einer Zeile. Nie der Betreiber-Weg. Bilder. | – | grün (CI) |
+| Browser T5.1 (CI) | `/mitarbeiter` 390: ohne Recht und mit Schalter aus kein Einstieg, keine Datenkern-Anfrage. | – | grün (CI) |
 
 Rot-zuerst-Lauf: Die neue Testdatei gegen den Stand `0512e34`: 12 von 12 rot. Es fehlten Export, Weg und Recht.
 
@@ -125,12 +125,13 @@ Probelauf ohne Browser (jsdom, keine Website gestartet): `/mitarbeiter` über di
 - `npm test`: 1818 Tests, 1817 grün (2E-4: 1806, +12 neue). Rot ist nur `deploy-installer` „directory descriptors“. Das ist lokal als root bekannt und unabhängig, in der CI grün.
 - `npm run build` ✓, `dist/server/index.js`: 0 × `dk_`, 0 × `datenkern`.
 - `npm run test:browser` läuft nur auf dem GitHub-Runner (AGENTS.md).
-- CI erster Lauf (Head `7dbb23d`, Lauf 50842387651): `check` ✓, `browser` ✓, `Hostinger panel release` übersprungen. Die Bilder zeigten bei 390 px die Reiter auf `/mitarbeiter` in drei Zeilen statt in einer wie auf `/webseite-preise`. Behoben (D126), der Test prüft das jetzt. Ergebnis des zweiten Laufs: siehe PR.
+- CI erster Lauf (Head `7dbb23d`, Lauf 50842387651): `check` ✓, `browser` ✓, `Hostinger panel release` übersprungen. Die Bilder zeigten bei 390 px die Reiter auf `/mitarbeiter` in drei Zeilen statt in einer wie auf `/webseite-preise`. Behoben (D126), der Test prüft das jetzt.
+- CI zweiter Lauf (Head `e35ccd6`, Lauf 50876554199): `check` ✓, `browser` ✓, `Hostinger panel release` übersprungen. Die Reiter stehen bei 390 px in einer Zeile.
+- **Bilder:** 7 aus diesem Lauf liegen in [`bilder-2e5/`](bilder-2e5/README.md).
 - Kein Server gestartet, keine Website lokal gestartet.
 
 ## 9. Offen und nächste Schritte
 
-- **Bilder** aus dem CI-Lauf folgen in `bilder-2e5/`, sobald `browser` mit dem Reiter-Fix grün ist.
 - **Befund aus den Bildern, nicht von 2E-5:** In der Vorschau (Bausteine, 1366 px) bricht die Bezeichnung „Slogan“ als „Sloga / n“ um. Das ist schon auf `/webseite-preise` so (Bild `bilder-2e4/datenkern-2e4-uebersicht-1366-dunkel.png`), stammt also aus 2D. Hier nicht behoben, weil es nicht zum Auftrag 2E-5 gehört. Kleine Stil-Korrektur für eine spätere Etappe, wenn Muse zustimmt.
 - **Reihenfolge beim Freischalten** (Plan §7, „Live gehen“ 2E): Mitarbeiter erst nach einer Woche ohne Befund mit Lars allein. Das Recht vergibt nur Lars.
 - **2E-6** (Menüpunkt im Panel) nicht gebaut, nur mit Lars' Freigabe. O13 (Handy-Leiste) unverändert.
