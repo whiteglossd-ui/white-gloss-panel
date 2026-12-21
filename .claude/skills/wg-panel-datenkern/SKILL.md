@@ -49,7 +49,7 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 - KI über MCP schreibt nur mit Scope `panel:datenkern.entwurf` (O12 offen). `panel:read` liest nur.
 - `dk_media` nur über `POST /api/datenkern/medien` (Betreiber, `prepareMediaEntry` Pflicht, erst Ablage, dann Eintrag).
 - Protokoll ohne E-Mail: `betreiber`, `mitarbeiter:<id>`, `ki:mcp:<8 Zeichen>`, `ki:assistent`.
-- Noch **nicht verdrahtet**. Nicht in `server/mcp*.mjs` oder `server/team.mjs` einbauen ohne Lars-Gate (Tests prüfen das).
+- MCP und Mitarbeiter noch **nicht verdrahtet**. Nicht in `server/mcp*.mjs` oder `server/team.mjs` einbauen ohne Lars-Gate (Tests prüfen das).
 
 ## Abweichungen und Bestätigung (Korrektur-Etappe 2K)
 
@@ -68,9 +68,18 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 - Neue Spalte im Datenkern = Feld in `DATENKERN_UI_FIELDS` (Test gleicht mit `DATENKERN_TABLES` ab).
 - Texte nur über `esc()`. Keine `style`-Attribute (CSP). Tippflächen 44 px. Handy-Leiste nicht anfassen (O13).
 
+## Schalter und Start (Etappe 2E-1)
+
+- `PANEL_DATENKERN_ENABLED` genau `true` schaltet ein (`server/datenkern-schalter.mjs`). Sonst: keine `dk_`-Tabelle, Route 404, nichts geladen.
+- Route `/api/datenkern/*` nur Betreiber (`isOwner` → `ownerAuth()`), nach der Anmeldung, vor der Kunden-Sperre.
+- Start: `applyDatenkernMigrations` (`src/datenkern-migration.mjs`), Selbstkontrolle gegen frische Referenz, dann Startwerte.
+  Neuere Version, Abweichung oder Fehler → nur Datenkern 503, Panel läuft weiter.
+- Schema-Änderung = `DATENKERN_SCHEMA_VERSION` +1 mit Nachrüst-Schritt und Test (Altstand-Fixture `tests/fixtures/datenkern-altstand-2d.json`).
+- Rückweg: Schalter aus + Dienstneustart. Tabellen bleiben, nie löschen.
+
 ## Grenzen
 
 - Geschützte Kein-Preis-Regel: erst Schutz aufheben (eigener Schritt), dann Papierkorb.
 - Abholung: `matchPickupPlace`. PLZ allein reicht nie. Im Zweifel `nach_pruefung`.
-- Build-Falle: nie in `src/schema.mjs` importieren (`scripts/build.mjs`). Verdrahtung erst Etappe 2E.
+- Build-Falle: nie in `src/schema.mjs` importieren (`scripts/build.mjs`). `server/application.mjs` importiert nur den Schalter.
 - Merge auf `main` = Livegang. Nur Draft-PRs, nie mergen ohne Lars.

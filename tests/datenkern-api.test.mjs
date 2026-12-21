@@ -61,10 +61,15 @@ test('Rolle nur aus der Anmeldung: Eingabe, Kopfzeilen und Abfrage ändern sie n
     assert.deepEqual([(await call(kiToken(),'POST',P+'/eintraege/dk_faq',{values:faq('f-'+key.toLowerCase()),[key]:'betreiber'})).status],[400],key);
   assert.match((await call(kiToken(),'POST',P+'/eintraege/dk_faq',{values:faq('f1'),actorKind:'betreiber'})).data.error,/Rolle kommt aus der Anmeldung/);
   assert.equal(await logCount(db),before,'nichts gespeichert');
-  const created=await call(kiToken(),'POST',P+'/eintraege/dk_faq?actorKind=betreiber&rolle=betreiber',{values:faq('f2')},{headers:{'x-rolle':'betreiber','x-actor-kind':'betreiber'}});
+  // 2E-1 (T1.9): Rollen-Schlüssel in der Abfrage werden abgelehnt, nicht still ignoriert.
+  for(const query of ['?actorKind=betreiber','?rolle=betreiber','?Role=betreiber','?actor_kind=betreiber'])
+    assert.equal((await call(kiToken(),'POST',P+'/eintraege/dk_faq'+query,{values:faq('f2')})).status,400,query);
+  assert.equal((await call(kiToken(),'GET',P+'/vorschau?rolle=betreiber')).status,400,'auch beim Lesen');
+  assert.equal(await logCount(db),before,'nichts gespeichert');
+  const created=await call(kiToken(),'POST',P+'/eintraege/dk_faq',{values:faq('f2')},{headers:{'x-rolle':'betreiber','x-actor-kind':'betreiber'}});
   assert.equal(created.status,201);
   const [entry]=await listChanges(db,{entity:'dk_faq',entityId:'f2'});
-  assert.deepEqual([entry.actor_kind,entry.actor],['ki','ki:mcp:g1'],'Abfrage und Kopfzeilen ändern die Rolle nicht');
+  assert.deepEqual([entry.actor_kind,entry.actor],['ki','ki:mcp:g1'],'Kopfzeilen ändern die Rolle nicht');
   assert.equal((await db.prepare("SELECT status FROM dk_faq WHERE id='f2'").first()).status,'entwurf');
   assert.equal((await call(kiToken(),'POST',P+'/eintraege/dk_faq',{values:{...faq('f3'),status:'aktiv'}})).status,403,'KI legt nie aktiv an');
   const readOnly=await call(kiReadOnly(),'POST',P+'/eintraege/dk_faq',{values:faq('f4')});

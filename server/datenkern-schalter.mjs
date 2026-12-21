@@ -1,0 +1,74 @@
+// Datenkern Etappe 2E-1: Schalter, Schema beim Start, Route /api/datenkern/* nur für den Betreiber.
+// Dunkel: Ist PANEL_DATENKERN_ENABLED nicht genau 'true', wird kein Datenkern-Modul geladen, keine Tabelle angelegt
+// und die Route antwortet 404. Deshalb hier keine statischen Importe, nur import() nach der Schalter-Prüfung.
+// Ein Fehler im Datenkern-Start hält das Panel nicht an: nur der Datenkern antwortet dann 503.
+// Rückweg: Schalter auf 'false' (oder Zeile entfernen) und Dienstneustart. Die dk_-Tabellen bleiben (additiv, nichts löschen).
+
+export const DATENKERN_FLAG='PANEL_DATENKERN_ENABLED';
+const PREFIX='/api/datenkern';
+
+/** Nur die Zeichenkette 'true' schaltet ein. 'TRUE', '1', 'yes', true (Wahrheitswert) bleiben aus. @param {any} env */
+export function datenkernEnabled(env){
+  return env?.[DATENKERN_FLAG]==='true';
+}
+
+/** @param {string} pathname */
+export function isDatenkernPath(pathname){
+  return pathname===PREFIX||pathname.startsWith(PREFIX+'/');
+}
+
+/** @typedef {{state:'aus'}|{state:'an'}|{state:'fehler',reason:string}} DatenkernStatus */
+
+/**
+ * Beim Panel-Start: Migration, Selbstkontrolle, Startwerte. Nie ein Wurf nach außen.
+ * @param {any} env
+ * @returns {Promise<DatenkernStatus>}
+ */
+export async function startDatenkern(env){
+  if(!datenkernEnabled(env))return Object.freeze({state:'aus'});
+  /** @type {any} */ let reference=null;
+  try{
+    const now=new Date().toISOString();
+    const [{applyDatenkernMigrations,checkDatenkernSchema},{seedDatenkern},{PanelDatabase}]=await Promise.all([
+      import('../src/datenkern-migration.mjs'),import('../src/datenkern.mjs'),import('./storage.mjs')]);
+    await applyDatenkernMigrations(env.DB,{now});
+    reference=new PanelDatabase(':memory:');
+    await applyDatenkernMigrations(reference,{now});
+    const problems=await checkDatenkernSchema(env.DB,reference);
+    if(problems.length>0)return failed('self_check_failed','Selbstkontrolle: '+problems.slice(0,5).join(', ')+'.');
+    await seedDatenkern(env.DB,{now});
+    return Object.freeze({state:'an'});
+  }catch(error){
+    const message=String(/** @type {any} */(error)?.message??error);
+    if(/** @type {any} */(error)?.code==='DATENKERN_VERSION')return failed('version_unknown',message);
+    return failed('start_failed','Start abgebrochen, nichts geändert.',message);
+  }finally{
+    reference?.close();
+  }
+}
+
+/** @param {string} event @param {string} reason @param {string} [detail] @returns {DatenkernStatus} */
+function failed(event,reason,detail){
+  console.warn(JSON.stringify({component:'datenkern',event,reason,...(detail?{detail:detail.slice(0,300)}:{})}));
+  return Object.freeze({state:'fehler',reason});
+}
+
+/** @param {any} body @param {number} status */
+function reply(body,status){
+  return new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
+}
+
+/**
+ * Route /api/datenkern/*. Wird in application.mjs nach der Anmeldung (401 ohne Sitzung) und vor der Kunden-Sperre aufgerufen.
+ * Die Rolle kommt nur aus der Anmeldung: isOwner → ownerAuth(). Mitarbeiter und KI haben hier keinen Weg (ab 2E-5 eigener Pfad).
+ * @param {any} env @param {Request} request @param {{isOwner:boolean}} options
+ */
+export async function datenkernRoute(env,request,{isOwner}){
+  /** @type {DatenkernStatus} */ const status=env.datenkernStatus??{state:'aus'};
+  if(!datenkernEnabled(env)||status.state==='aus')return reply({error:'Nicht gefunden.'},404);
+  if(isOwner!==true)return reply({error:'Nur für den Betreiber.'},403);
+  if(status.state!=='an')return reply({error:'Datenkern ist gerade nicht verfügbar. '+(status.state==='fehler'?status.reason:'')+' Bitte Lars bzw. die Entwicklung informieren.'},503);
+  const [{handleDatenkernApi},{ownerAuth}]=await Promise.all([import('./datenkern-api.mjs'),import('./datenkern-rechte.mjs')]);
+  const response=await handleDatenkernApi(request,{db:env.DB,auth:ownerAuth(),origin:env.PANEL_ORIGIN});
+  return response??reply({error:'Nicht gefunden.'},404);
+}
