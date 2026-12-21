@@ -117,7 +117,7 @@ test('absent protocols require owner release even when a stored token exists',as
 
 test('replacement preserves the signed original and never inherits either prior signature',async t=>{
   const f=await fixture(t),route=await f.pending('intake',{plate:'ORIGINAL'});await f.ok(route,await f.signing(route),customer);const original=structuredClone((await getOrder(f.env,f.id)).intake);
-  await f.action('replacement',{kind:'intake',protocol:{plate:'KORREKTUR',operatorSignature:original.customerSignature}});let current=await getOrder(f.env,f.id);assert.deepEqual(current.intake,original);assert.equal(current.pending.intake.content.operatorSignature,null);
+  await f.action('replacement',{kind:'intake',protocol:{...readyProtocol,plate:'KORREKTUR',operatorSignature:original.customerSignature}});let current=await getOrder(f.env,f.id);assert.deepEqual(current.intake,original);assert.equal(current.pending.intake.content.operatorSignature,null);
   const linked=await f.action('documentLink',{kind:'intake'}),correction='document/'+linked.pending.intake.token;const shown=await f.ok(correction,undefined,customer);assert.ok(shown.replaces.signedAt);await f.ok(correction,await f.signing(correction),customer);current=await getOrder(f.env,f.id);const {replacedAt,...retained}=current.intakeHistory.at(-1);assert.ok(replacedAt);assert.deepEqual(retained,original);assert.equal(current.intake.plate,'KORREKTUR');assert.notEqual(current.intake.customerSignature,original.customerSignature);assert.equal(current.intake.operatorSignature,null);
 });
 

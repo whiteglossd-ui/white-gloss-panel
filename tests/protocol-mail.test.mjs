@@ -91,7 +91,7 @@ test('a queue insertion failure rolls back the signed order and its audit atomic
 test('a replacement protocol signed by the customer is sent again and states which protocol it replaces',async t=>{
   const f=await fixture(t),sent=[];t.mock.method(globalThis,'fetch',async(_url,options)=>{sent.push(JSON.parse(options.body));return new Response(JSON.stringify({id:'mail-'+sent.length}));});
   const draft=await f.signed('intake');let order=await (await f.request('/api/action',{id:f.order.id,version:draft.version,action:'intake',input:draft.input})).json();assert.equal(sent.length,1);
-  order=await (await f.request('/api/action',{id:order.id,version:order.version,action:'replacement',input:{kind:'intake',protocol:{plate:'TEST-NEU',condition:'Nachgetragener Kratzer'}}})).json();assert.equal(sent.length,1);
+  order=await (await f.request('/api/action',{id:order.id,version:order.version,action:'replacement',input:{kind:'intake',protocol:{...readyProtocol,plate:'TEST-NEU',condition:'Nachgetragener Kratzer'}}})).json();assert.equal(sent.length,1);
   const signature='data:image/png;base64,'+Buffer.concat([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6ypcAAAAASUVORK5CYII=','base64'),Buffer.alloc(300)]).toString('base64');
   const result=await f.request('/api/action',{id:order.id,version:order.version,action:'signReplacement',input:{kind:'intake',signature,inPerson:true}});assert.equal(result.status,200);order=await result.json();
   assert.equal(order.protocolDelivery.state,'sent');assert.equal(sent.length,2);assert.match(sent[1].subject,/Ersatz/);assert.match(sent[1].text,/ersetzt ausdrücklich/);

@@ -126,11 +126,11 @@ test('signed protocols are replaced only by a document the customer signs, in pe
   o=await ok(e,'action',{id:o.id,version:o.version,action:'intake',input:{draftId:draft.id,snapshotHash:draft.hash,customerSignature:customer,operatorSignature:operator,signaturesConfirmed:true}});assert.equal(o.intake.customerSignature,customer);
   assert.equal((await req(e,'action',{id:o.id,version:o.version,action:'intake',input:{protocol:{plate:'X-3'}}})).status,409);
   // Replacement in person on the operator's device.
-  o=await ok(e,'action',{id:o.id,version:o.version,action:'replacement',input:{kind:'intake',protocol:{plate:'X-3'}}});assert.equal(o.intake.plate,'X-2');assert.equal(o.pending.intake.content.plate,'X-3');
+  o=await ok(e,'action',{id:o.id,version:o.version,action:'replacement',input:{kind:'intake',protocol:{...readyProtocol,plate:'X-3'}}});assert.equal(o.intake.plate,'X-2');assert.equal(o.pending.intake.content.plate,'X-3');
   assert.equal((await req(e,'action',{id:o.id,version:o.version,action:'signReplacement',input:{kind:'intake',signature}})).status,403);
   o=await ok(e,'action',{id:o.id,version:o.version,action:'signReplacement',input:{kind:'intake',signature,inPerson:true}});assert.equal(o.intake.plate,'X-3');assert.ok(o.intake.replaces.signedAt);assert.equal(o.pending.intake,undefined);
   // Replacement through the customer's personal link.
-  o=await ok(e,'action',{id:o.id,version:o.version,action:'replacement',input:{kind:'intake',protocol:{plate:'X-4'}}});
+  o=await ok(e,'action',{id:o.id,version:o.version,action:'replacement',input:{kind:'intake',protocol:{...readyProtocol,plate:'X-4'}}});
   o=await ok(e,'action',{id:o.id,version:o.version,action:'documentLink',input:{kind:'intake'}});const token=o.pending.intake.token;assert.match(token,/^[a-f0-9]{64}$/);
   const route='document/'+token,customerEmail='synthetisch@example.invalid';
   assert.equal((await req(e,route,undefined,'fremd@example.invalid')).status,403);

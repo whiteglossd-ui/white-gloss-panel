@@ -26,7 +26,7 @@ const progressHTML=()=>`<div class="protocol-progress" data-progress><p class="p
 export const protocolDraftKey=({kind,order,replacement=false,staffDraft=false})=>order?.id?`wg-protocol-draft:v1:${staffDraft?'werkstatt':'panel'}:${kind}:${replacement?'ersatz':'neu'}:${order.id}`:'';
 export function protocolFormHTML({kind,protocol={},order,company,submitLabel='Speichern',signLabel='Anzeigen & unterschreiben',id='protocolform',replacement=false,remoteLabel='',staffDraft=false,assetUrl=id=>'/api/asset/'+encodeURIComponent(id)}){
   const p=protocol??{},h=order?.handover?.[kind]??{},checklist=p.checklist??{},photos=p.photos??[];
-  return `<form id="${id}" class="protocol-form" data-kind="${kind}" data-replacement="${replacement}" data-current-step="1" data-draft-key="${esc(protocolDraftKey({kind,order,replacement,staffDraft}))}">
+  return `<form id="${id}" class="protocol-form" data-kind="${kind}" data-replacement="${replacement}" data-current-step="1" data-draft-key="${esc(protocolDraftKey({kind,order,replacement,staffDraft}))}" data-order-version="${esc(order?.version??'')}">
   ${progressHTML()}<p class="notice protocol-draft-notice" data-draft-notice role="status" hidden><span data-draft-text></span> <button type="button" class="smallbtn" data-draft-discard>Entwurf verwerfen</button></p>
   ${stepOpen(1)}
   <div class="grid2">${input('Kennzeichen','plate',p.plate??order?.source?.plate??'','autocapitalize="characters"')}${input('Datum / Uhrzeit · Europe/Berlin','at',berlinLocal(p.at),'type="datetime-local"')}${input('Übergabeort','location',p.location??order?.appointment?.location??order?.source?.address??'')}<label>Übergabeart<select name="delivery">${['','Kunde bringt','Abholung'].map(v=>`<option value="${v}" ${v===(p.delivery??order?.appointment?.delivery??'')?'selected':''}>${v||'—'}</option>`).join('')}</select></label>${input('Kilometerstand','mileage',p.mileage??'','type="number" min="0" step="1" inputmode="numeric"')}${input('Anzahl Schlüssel','keys',p.keys??'','type="number" min="0" max="20" step="1" inputmode="numeric"')}${input('Tank- bzw. Ladestand in %','fuel',p.fuel??'','type="number" min="0" max="100" step="5" inputmode="numeric"')}${input('Name des Kunden','customerName',p.customerName??order?.source?.name??'')}${input('Name des Betriebsvertreters','operatorName',p.operatorName??company?.owner??'')}</div>
@@ -103,11 +103,13 @@ export function mountProtocolForm(form){
   const countPhotos=()=>{if(!counter)return;let total=form.querySelectorAll('[name=keepPhoto]:checked').length;for(const input of form.querySelectorAll('[data-photo-input]'))total+=input.files?.length??0;counter.textContent=total+'/20';};
   form.addEventListener('change',e=>{if(e.target.matches('[data-damage-area]'))mark();if(e.target.matches('[data-photo-input],[name=keepPhoto]'))countPhotos();});
   // Schritt-Assistent und Entwurf. Alle Felder bleiben im Formular; nur der aktuelle Schritt ist sichtbar.
+  const store=draftStore(form);if(store)sweepDrafts(store);
   const draft=readDraft(form);
   if(draft){
     applyDraft(form,draft);syncAll();mark();countPhotos();
     const notice=form.querySelector('[data-draft-notice]');
-    if(notice){notice.querySelector('[data-draft-text]').textContent='Entwurf vom '+shownDate(draft.savedAt)+' wiederhergestellt. Er ist noch nicht gespeichert. Neu aufgenommene Fotos bitte erneut auswählen.';notice.hidden=false;}
+    const changed=draft.version!=null&&form.dataset.orderVersion&&String(draft.version)!==form.dataset.orderVersion;
+    if(notice){notice.querySelector('[data-draft-text]').textContent='Entwurf vom '+shownDate(draft.savedAt)+' wiederhergestellt. Er ist noch nicht gespeichert. Neu aufgenommene Fotos bitte erneut auswählen.'+(changed?' Der Auftrag wurde seit diesem Entwurf geändert. Bitte alle Angaben prüfen, bevor du speicherst.':'');notice.hidden=false;}
   }
   showProtocolStep(form,draft?.step??1,{scroll:false});
   form.addEventListener('click',e=>{
@@ -123,6 +125,8 @@ export function mountProtocolForm(form){
     if(e.key!=='Enter'||!e.target.matches?.('input:not([type=button]):not([type=submit]):not([type=file])'))return;
     e.preventDefault();if(currentStep(form)<STEP_COUNT)showProtocolStep(form,currentStep(form)+1);
   });
+  // Die Browserprüfung (z. B. Tankstand in 5er-Schritten) kann ein Feld in einem versteckten Schritt nicht anzeigen: dann den Schritt öffnen.
+  form.addEventListener('invalid',e=>{const section=e.target.closest?.('[data-step]');if(section?.hidden)showProtocolStep(form,Number(section.dataset.step),{scroll:false});},true);
   form.addEventListener('input',()=>saveDraft(form));
   form.addEventListener('change',()=>{saveDraft(form);refreshGaps(form);});
 }
@@ -156,10 +160,15 @@ function showGaps(form,gaps){
     const item=form.querySelector(`[data-progress-step="${step}"]`);if(item)item.dataset.incomplete='true';
   }
 }
-// Sperre vor „Anzeigen & unterschreiben“ und „Kunde nicht vor Ort“. Gibt false zurück und springt zum fehlenden Schritt.
-// „Speichern“ (Entwurf ohne Unterschrift) ruft sie bewusst nicht auf.
-export function protocolGuard(form,protocol,{remote=false}={}){
-  const gaps=protocolGaps({...protocol,customerAbsent:remote});
+// Liest die Pflichtpunkte direkt aus dem Formular. Das geht vor dem Hochladen neuer Fotos und ergibt dieselben Werte wie collectProtocol.
+function formGaps(form,remote){
+  const f=form.elements;
+  return protocolGaps({customerAbsent:remote,soilingInside:f.soilingInside?.value,soilingOutside:f.soilingOutside?.value,checklist:{valuablesRemoved:f['check-valuablesRemoved']?.checked===true,damageKnown:f['check-damageKnown']?.checked===true}});
+}
+// Sperre vor „Anzeigen & unterschreiben“, „Kunde nicht vor Ort“ und dem Ersatzprotokoll. Gibt false zurück und springt zum fehlenden Schritt.
+// „Speichern“ (Entwurf ohne Unterschrift) ruft sie bewusst nicht auf. Aufruf vor collectProtocol, damit bei einer Lücke nichts hochgeladen wird.
+export function protocolGuard(form,{remote=false}={}){
+  const gaps=formGaps(form,remote);
   form.dataset.guard=gaps.length?(remote?'remote':'sign'):'';
   showGaps(form,gaps);
   if(!gaps.length)return true;
@@ -169,13 +178,23 @@ export function protocolGuard(form,protocol,{remote=false}={}){
 // Nach einer Sperre verschwinden Meldungen, sobald der Nutzer die Lücke schließt.
 function refreshGaps(form){
   if(!form.dataset.guard)return;
-  const f=form.elements,gaps=protocolGaps({customerAbsent:form.dataset.guard==='remote',soilingInside:f.soilingInside?.value,soilingOutside:f.soilingOutside?.value,checklist:{valuablesRemoved:f['check-valuablesRemoved']?.checked===true,damageKnown:f['check-damageKnown']?.checked===true}});
+  const gaps=formGaps(form,form.dataset.guard==='remote');
   showGaps(form,gaps);if(!gaps.length)form.dataset.guard='';
 }
 // Entwurf im Browser: übersteht Neuladen und Netzabbruch. Dateien (neue Fotos) lassen sich nicht zwischenspeichern.
 // Unterschriftstext und Vorab-Nachweis kommen immer frisch vom Server und stehen nicht im Entwurf.
 const DRAFT_SKIP=new Set(['file','hidden','submit','button']);
-const DRAFT_MAX_AGE=7*24*60*60*1000;
+const DRAFT_MAX_AGE=7*24*60*60*1000,DRAFT_PREFIX='wg-protocol-draft:';
+const draftExpired=draft=>!(Date.now()-Date.parse(draft?.savedAt)<DRAFT_MAX_AGE);
+// Räumt beim Öffnen eines Protokolls verfallene oder kaputte Entwürfe aller Aufträge weg, damit Kundendaten nicht liegen bleiben.
+function sweepDrafts(store){
+  const stale=[];
+  for(let index=0;index<store.length;index++){
+    const key=store.key(index);if(!key?.startsWith(DRAFT_PREFIX))continue;
+    try{if(draftExpired(JSON.parse(store.getItem(key))))stale.push(key);}catch(error){stale.push(key);}
+  }
+  for(const key of stale)store.removeItem(key);
+}
 const draftStore=form=>{try{return form.ownerDocument.defaultView?.localStorage??null;}catch(error){return null;}};
 function saveDraft(form){
   const key=form.dataset.draftKey,store=draftStore(form);if(!key||!store)return;
@@ -186,7 +205,7 @@ function saveDraft(form){
   }
   const damages=[...form.querySelectorAll('[data-damage-row]')].map(row=>({area:row.querySelector('[data-damage-area]').value,kind:row.querySelector('[data-damage-kind]').value,size:row.querySelector('[data-damage-size]').value,note:row.querySelector('[data-damage-note]').value,photo:row.dataset.photo||''}));
   const paint=[...form.querySelectorAll('[data-paint-row]')].map(row=>({panel:row.querySelector('[data-paint-panel]').value,values:[...row.querySelectorAll('[data-paint-value]')].map(input=>input.value)}));
-  try{store.setItem(key,JSON.stringify({v:1,savedAt:new Date().toISOString(),step:currentStep(form),fields,checks,damages,paint}));}catch(error){void error;}
+  try{store.setItem(key,JSON.stringify({v:1,savedAt:new Date().toISOString(),version:form.dataset.orderVersion||null,step:currentStep(form),fields,checks,damages,paint}));}catch(error){void error;}
 }
 function readDraft(form){
   const key=form.dataset.draftKey,store=draftStore(form);if(!key||!store)return null;
@@ -194,12 +213,12 @@ function readDraft(form){
     const draft=JSON.parse(store.getItem(key)??'null');
     if(!(draft&&draft.v===1&&draft.fields&&typeof draft.fields==='object'&&draft.checks&&typeof draft.checks==='object'))return null;
     // Ein alter Entwurf könnte neuere Angaben vom Server überdecken: nach sieben Tagen verfällt er.
-    if(!(Date.now()-Date.parse(draft.savedAt)<DRAFT_MAX_AGE)){store.removeItem(key);return null;}
+    if(draftExpired(draft)){store.removeItem(key);return null;}
     return draft;
   }catch(error){return null;}
 }
 function applyDraft(form,draft){
-  const text=value=>typeof value==='string'?value.slice(0,2000):'';
+  const text=value=>typeof value==='string'?value.slice(0,20000):'';
   for(const [name,value] of Object.entries(draft.fields)){const element=form.elements[name];if(element&&!DRAFT_SKIP.has(element.type)&&!element.readOnly&&element.type!=='checkbox')element.value=text(value);}
   for(const [name,checked] of Object.entries(draft.checks)){const element=form.elements[name];if(element?.type==='checkbox'&&name!=='keepPhoto')element.checked=checked===true;}
   const damages=form.querySelector('[data-damages]'),rows=form.querySelector('[data-paint-rows]');

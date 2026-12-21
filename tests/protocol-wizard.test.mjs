@@ -107,8 +107,7 @@ test('Abschluss ist gesperrt: Meldung am fehlenden Schritt, Sprung dorthin, Feld
   const {form,visible,click}=mount();
   for(let i=0;i<4;i++)click(form.querySelector('[data-step-next]'));
   assert.deepEqual(visible(),['5']);
-  const protocol=await pf.collectProtocol(form,async()=>{throw Error('kein Upload erwartet');});
-  assert.equal(pf.protocolGuard(form,protocol,{remote:false}),false);
+  assert.equal(pf.protocolGuard(form,{remote:false}),false);
   assert.deepEqual(visible(),['2'],'springt zum Schritt mit der Lücke');
   const alert=form.querySelector('[data-step="2"] [data-step-alert]');
   assert.ok(alert&&!alert.hidden,'Meldung fehlt im Schritt 2');
@@ -117,7 +116,7 @@ test('Abschluss ist gesperrt: Meldung am fehlenden Schritt, Sprung dorthin, Feld
   assert.equal(form.querySelector('[data-progress-step="2"]').dataset.incomplete,'true');
   form.elements.soilingInside.value='2';form.elements.soilingOutside.value='3';
   form.elements['check-valuablesRemoved'].checked=true;form.elements['check-damageKnown'].checked=true;
-  assert.equal(pf.protocolGuard(form,await pf.collectProtocol(form,async()=>{}),{remote:false}),true);
+  assert.equal(pf.protocolGuard(form,{remote:false}),true);
   assert.ok(alert.hidden,'Meldung verschwindet, sobald alles erledigt ist');
   assert.equal(form.elements.soilingInside.getAttribute('aria-invalid'),null);
 });
@@ -148,7 +147,7 @@ test('Entwurf übersteht Neuladen: Eingaben, Haken, Schäden, Lackwerte und Schr
   assert.equal(again.querySelector('[data-paint-panel]').value,'Dach');assert.equal(again.querySelectorAll('[data-paint-value]')[0].value,'112');
   assert.deepEqual(second.visible(),['3'],'derselbe Schritt wie vor dem Neuladen');
   const notice=again.querySelector('[data-draft-notice]');assert.ok(notice&&!notice.hidden,'Hinweis auf wiederhergestellten Entwurf fehlt');
-  assert.match(notice.textContent,/Entwurf/);assert.match(notice.textContent,/Fotos/);
+  assert.match(notice.textContent,/Entwurf/);assert.match(notice.textContent,/Fotos/);assert.doesNotMatch(notice.textContent,/geändert/,'gleicher Auftragsstand: keine Warnung');
 });
 
 test('Entwurf wird nach Speichern entfernt und gilt nur für denselben Auftrag und dieselbe Protokollart',()=>{
@@ -174,4 +173,35 @@ test('ein Entwurf nach sieben Tagen verfällt und wird entfernt',()=>{
   const fresh=mount({store:{[key]:draft(6)}});assert.equal(fresh.form.elements.mileage.value,'777');assert.deepEqual(fresh.visible(),['3']);
   const old=mount({store:{[key]:draft(8)}});assert.equal(old.form.elements.mileage.value,'');assert.deepEqual(old.visible(),['1']);
   assert.equal(old.w.localStorage.getItem(key),null,'verfallener Entwurf wird gelöscht');
+});
+
+test('langer Text im Entwurf wird beim Wiederherstellen nicht gekürzt',()=>{
+  const first=mount(),text='Kratzer '.repeat(500);
+  first.form.elements.condition.value=text;first.fire(first.form.elements.condition);
+  assert.equal(text.length,4000);
+  assert.equal(mount({store:first.stored()}).form.elements.condition.value,text);
+});
+
+test('ungültiges Feld in einem versteckten Schritt öffnet diesen Schritt statt still zu blockieren',()=>{
+  const {form,visible,click}=mount();
+  form.elements.fuel.value='33';
+  for(let i=0;i<4;i++)click(form.querySelector('[data-step-next]'));
+  assert.deepEqual(visible(),['5']);
+  form.requestSubmit(form.querySelector('[data-submit="save"]'));
+  assert.deepEqual(visible(),['1'],'Schritt mit dem ungültigen Feld wird geöffnet');
+});
+
+test('Entwurf eines älteren Auftragsstands warnt, dass der Auftrag seitdem geändert wurde',()=>{
+  const key='wg-protocol-draft:v1:panel:intake:neu:order-1';
+  const draft=version=>JSON.stringify({v:1,savedAt:new Date().toISOString(),version,step:1,fields:{mileage:'555'},checks:{},damages:[],paint:[]});
+  const older=mount({store:{[key]:draft('2')}});
+  assert.equal(older.form.elements.mileage.value,'555');assert.match(older.form.querySelector('[data-draft-notice]').textContent,/Auftrag wurde seit diesem Entwurf geändert/);
+  const same=mount({store:{[key]:draft('3')}});assert.doesNotMatch(same.form.querySelector('[data-draft-notice]').textContent,/geändert/);
+});
+
+test('beim Öffnen werden verfallene Entwürfe anderer Aufträge aufgeräumt',()=>{
+  const old=days=>JSON.stringify({v:1,savedAt:new Date(Date.now()-days*86400000).toISOString(),step:1,fields:{},checks:{},damages:[],paint:[]});
+  const other='wg-protocol-draft:v1:panel:return:neu:order-9',fresh='wg-protocol-draft:v1:panel:return:neu:order-8',broken='wg-protocol-draft:v1:panel:intake:neu:order-7';
+  const m=mount({store:{[other]:old(30),[fresh]:old(1),[broken]:'{kaputt'}});
+  assert.equal(m.w.localStorage.getItem(other),null);assert.equal(m.w.localStorage.getItem(broken),null);assert.notEqual(m.w.localStorage.getItem(fresh),null,'frischer Entwurf bleibt');
 });

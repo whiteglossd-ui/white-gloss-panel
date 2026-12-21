@@ -204,7 +204,7 @@ async function signedOrderWithPendingIntake(env){
   const draft=await call('protocol/prepare',{id:o.id,version:o.version,kind:'intake',protocol:{...readyProtocol,plate:'ALT-1'}});
   const upload=async()=>{const r=await worker.fetch(new Request(origin+'/api/upload/'+o.id+'?kind=signature&draft='+draft.id+'&hash='+draft.hash,{method:'POST',headers:{'oai-authenticated-user-email':owner,Origin:origin,'Content-Type':'image/png'},body:png}),env);return (await r.json()).id;};
   o=await call('action',{id:o.id,version:o.version,action:'intake',input:{draftId:draft.id,snapshotHash:draft.hash,customerSignature:await upload(),signaturesConfirmed:true}});
-  o=await call('action',{id:o.id,version:o.version,action:'replacement',input:{kind:'intake',protocol:{plate:'NEU-1',paint:{readings:[{panel:'Dach',values:[120]}]}}}});
+  o=await call('action',{id:o.id,version:o.version,action:'replacement',input:{kind:'intake',protocol:{...readyProtocol,plate:'NEU-1',paint:{readings:[{panel:'Dach',values:[120]}]}}}});
   return call('action',{id:o.id,version:o.version,action:'documentLink',input:{kind:'intake'}});
 }
 test('customer document page: the customer signs the replacement protocol through the personal link',async t=>{
