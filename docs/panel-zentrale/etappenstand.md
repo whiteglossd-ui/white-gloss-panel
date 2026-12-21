@@ -49,7 +49,7 @@ Nummerierung gilt nur für dieses Vorhaben. Nicht verwechseln mit „Panel-Optim
 | 2C API, MCP, Rechte | **fertig, wartet auf Gegenprüfung** ([Abnahmebericht 2C](2026-12-21-etappe-2c-abnahme.md)). Module noch nicht verdrahtet (2E), MCP-Schreiben nur nach O12. | eigener Draft-PR, Basis #105 (Branch `claude/etappe-2c-api-mcp-rechte`) | 21.12.2026 |
 | 2D Oberfläche „Webseite & Preise“ | **fertig, wartet auf Gegenprüfung** ([Abnahmebericht 2D](2026-12-21-etappe-2d-abnahme.md)). Nicht verdrahtet (2E). Handy-Leiste unverändert (O13). | #107 (Draft), Basis #106 (Branch `claude/etappe-2d-oberflaeche`) | 21.12.2026 |
 | 2K Korrekturen aus QA Muse (Öffnungszeiten, Faktenwächter, Paketpreis, Abholort, Wertediff, Bildparser, Fotos) | **abgenommen (Muse)** ([Abnahmebericht 2K](2026-12-21-korrektur-abnahme.md)). Nicht verdrahtet (2E). | #108 (Draft, Basis #107, Branch `claude/etappe-2k-korrekturen`) | 21.12.2026 |
-| 2E Verdrahtung | **Plan fertig, wartet auf Muse** ([Verdrahtungsplan](2026-12-21-etappe-2e-plan.md), [Testspezifikation](2026-12-21-etappe-2e-testspezifikation.md)). Noch nichts verdrahtet. Schritte 2E-1 bis 2E-6. | eigener Draft-PR, Basis #108 (Branch `claude/etappe-2e-plan`) | 21.12.2026 |
+| 2E Verdrahtung | **Plan fertig, wartet auf Muse** ([Verdrahtungsplan](2026-12-21-etappe-2e-plan.md), [Testspezifikation](2026-12-21-etappe-2e-testspezifikation.md)). Noch nichts verdrahtet. Schritte 2E-1 bis 2E-6. | #109 (Draft, Basis #108, Branch `claude/etappe-2e-plan`) | 21.12.2026 |
 | 3 Webseite liest Fassung, neuer Konfigurator | offen | – | – |
 | 4 Inhalte und Fotos | offen | – | – |
 | 5 Kundenweg | offen | – | – |

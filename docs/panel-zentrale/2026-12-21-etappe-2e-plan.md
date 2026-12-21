@@ -1,6 +1,6 @@
 # Etappe 2E: Verdrahtungsplan (nur Planung)
 
-Stand 21.12.2026. Draft-PR gestapelt auf #108 (2K). **Dieser PR verdrahtet nichts.** Er enthält nur dieses Dokument
+Stand 21.12.2026. Draft-PR #109, gestapelt auf #108 (2K). **Dieser PR verdrahtet nichts.** Er enthält nur dieses Dokument
 und die [Testspezifikation](2026-12-21-etappe-2e-testspezifikation.md). Es gibt keinen Code, keinen Merge, keinen Livegang,
 keine Serveränderung, keine Kosten und keine Kundendaten. Die Handy-Leiste (O13) bleibt unberührt.
 
