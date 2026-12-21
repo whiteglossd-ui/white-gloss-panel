@@ -11,7 +11,7 @@ import {buildContent,contentSeedRows,validateContent,openingHoursDeviations} fro
 export {DATENKERN_SCHEMA,DATENKERN_TABLES} from './datenkern-schema.mjs';
 
 /** V10-Gate: Solange geschlossen, liefert loadLiveRelease nichts, auch nach einer Freigabe. Öffnen nur Lars per eigenem PR. */
-export const V10_LIVE_GATE=Object.freeze({open:false,reason:'V10 geht nur als Ganzes live (F1 A). Bis dahin gelten live Classic 149 € und Signature 349 €.'});
+export const V10_LIVE_GATE=Object.freeze({open:false,reason:'V10 geht nur als Ganzes live (F1 A). Bis dahin gelten live Classic 149 €, Signature 349 € und Ceramic 899 €.'});
 
 /**
  * Orte mit kostenlosem Hol- und Bringservice (Faktenblatt 3).
@@ -495,15 +495,20 @@ async function insertRelease(db,{payload,actor,actorKind,expectedRevision,note,n
  * Veröffentlicht den Arbeitsstand (nur Status aktiv) als neue, unveränderliche Freigabe. Nur der Betreiber.
  * Live wirkt sie erst, wenn das V10-Gate offen ist. Abweichungen vom Faktenblatt (releaseDeviations) nur mit
  * ausdrücklicher Bestätigung je Abweichung (confirmed: Liste der Kennungen); sie stehen danach in der Freigabe.
- * @param {any} db @param {{actor:string,actorKind:string,expectedRevision:number,note?:string|null,confirmed?:string[],now?:string}} input
+ * @param {any} db @param {{actor:string,actorKind:string,expectedRevision:number,expectedHash?:string,note?:string|null,confirmed?:string[],now?:string}} input
  */
-export async function publishRelease(db,{actor,actorKind,expectedRevision,note=null,confirmed=[],now=nowIso()}){
+export async function publishRelease(db,{actor,actorKind,expectedRevision,expectedHash,note=null,confirmed=[],now=nowIso()}){
   checkActor(actor,actorKind,now);ownerOnly(actorKind,'Veröffentlichen');checkNote(note);
   need(Number.isInteger(expectedRevision)&&expectedRevision>=0,'Erwartete Freigabe-Nummer fehlt.');
   const logId=await lastLogId(db);
   const rows=await loadRows(db);
   let payload;
   try{payload=buildRelease(rows,'freigabe');}catch(error){fail('Veröffentlichen abgelehnt, der Stand ist ungültig: '+error.message,422);}
+  // 2E-2: Nur der Stand, den der Dialog gezeigt hat (Prüfsumme aus GET /freigabe-pruefung). Sonst nichts speichern.
+  if(expectedHash!==undefined){
+    checkHash(expectedHash);
+    need(await sha256(JSON.stringify(payload))===expectedHash,'Der Stand hat sich seit dem Öffnen geändert. Bitte neu prüfen.',409);
+  }
   const deviations=checkConfirmed(releaseDeviations(payload,(await readRelease(db))?.payload??null),confirmed);
   return insertRelease(db,{payload,actor,actorKind,expectedRevision,note,now,logId,revertsTo:null,confirmed:deviations});
 }
@@ -512,19 +517,50 @@ export async function publishRelease(db,{actor,actorKind,expectedRevision,note=n
  * Rückgängig für den Live-Stand: legt eine frühere Freigabe als neue Freigabe an (nur Betreiber).
  * Der Arbeitsstand bleibt unverändert.
  * Abweichungen gegenüber dem aktuellen Stand (z. B. starker Preissprung) ebenfalls nur mit Bestätigung.
- * @param {any} db @param {{toRevision:number,actor:string,actorKind:string,expectedRevision:number,note?:string|null,confirmed?:string[],now?:string}} input
+ * @param {any} db @param {{toRevision:number,actor:string,actorKind:string,expectedRevision:number,expectedHash?:string,note?:string|null,confirmed?:string[],now?:string}} input
  */
-export async function rollbackRelease(db,{toRevision,actor,actorKind,expectedRevision,note=null,confirmed=[],now=nowIso()}){
+export async function rollbackRelease(db,{toRevision,actor,actorKind,expectedRevision,expectedHash,note=null,confirmed=[],now=nowIso()}){
   checkActor(actor,actorKind,now);ownerOnly(actorKind,'Rückgängig');checkNote(note);
   need(Number.isInteger(toRevision)&&toRevision>=1,'Ziel-Freigabe fehlt.');
   need(Number.isInteger(expectedRevision)&&expectedRevision>=0,'Erwartete Freigabe-Nummer fehlt.');
   const logId=await lastLogId(db);
   const target=await readRelease(db,toRevision);
   need(target,'Freigabe '+toRevision+' gibt es nicht.',404);
+  // 2E-2: Die Ziel-Freigabe muss genau die sein, die der Dialog gezeigt hat.
+  if(expectedHash!==undefined){checkHash(expectedHash);need(target.payloadHash===expectedHash,'Die Ziel-Freigabe passt nicht zur geprüften Prüfsumme. Bitte neu prüfen.',409);}
   let payload;
   try{payload=validateRelease(target.payload);}catch(error){fail('Freigabe '+toRevision+' ist nach heutigen Regeln ungültig: '+error.message,422);}
   const deviations=checkConfirmed(releaseDeviations(payload,(await readRelease(db))?.payload??null),confirmed);
   return insertRelease(db,{payload,actor,actorKind,expectedRevision,note,now,logId,revertsTo:toRevision,confirmed:deviations});
+}
+
+/** Prüfsumme: genau 64 Zeichen 0–9, a–f. @param {unknown} value */
+function checkHash(value){
+  need(typeof value==='string'&&/^[a-f0-9]{64}$/.test(value),'Prüfsumme fehlt oder ist ungültig (64 Zeichen 0–9, a–f). Bitte neu prüfen.',422);
+}
+
+/**
+ * Freigabe-Prüfung für den Bestätigungsdialog (2E-2). Der Stand wird genau einmal gebaut; Prüfsumme und Abweichungen
+ * kommen aus genau diesem Stand. Ohne toRevision: Arbeitsstand (nur aktiv, nie Entwürfe) für „Veröffentlichen“.
+ * Mit toRevision: Inhalt dieser Freigabe für „Rückgängig“ (Prüfsumme = ihre gespeicherte payload_hash).
+ * basisStand ist die neueste Freigabe (Alt im Alt→Neu-Vergleich), basisFreigabe ihre Nummer (0 = noch keine).
+ * Ändert sich danach etwas, lehnt das Veröffentlichen mit 409 ab (die Prüfsumme passt nicht mehr).
+ * @param {any} db @param {{toRevision?:number|null}} [options]
+ */
+export async function loadReleaseCheck(db,{toRevision=null}={}){
+  const latest=await readRelease(db);
+  let stand,pruefsumme;
+  if(toRevision===null){
+    try{stand=buildRelease(await loadRows(db),'freigabe');}catch(error){fail('Der Stand ist ungültig: '+error.message,422);}
+    pruefsumme=await sha256(JSON.stringify(stand));
+  }else{
+    need(Number.isInteger(toRevision)&&toRevision>=1,'Ziel-Freigabe fehlt.');
+    const target=await readRelease(db,toRevision);
+    need(target,'Freigabe '+toRevision+' gibt es nicht.',404);
+    stand=target.payload;pruefsumme=target.payloadHash;
+  }
+  const basisStand=latest?.payload??null;
+  return {stand,pruefsumme,basisFreigabe:latest?.revision??0,basisStand,abweichungen:releaseDeviations(stand,basisStand)};
 }
 
 /**

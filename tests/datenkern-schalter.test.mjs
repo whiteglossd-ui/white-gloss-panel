@@ -112,17 +112,17 @@ test('T1.3 mit Schalter: Tabellen, Startwerte, Version; zweiter Start ändert ni
   assert.throws(()=>env.DB.sql.exec('UPDATE dk_schema_version SET version=0'),/CHECK|nie zurück/);
 });
 
-test('T1.4 Betreiber liest live: 200, live null, Gate zu (149/349 € bleiben live); Veröffentlichen ändert daran nichts',async t=>{
+test('T1.4 Betreiber liest live: 200, live null, Gate zu (149/349/899 € bleiben live); Veröffentlichen ändert daran nichts',async t=>{
   const {env,app,owner}=await start(t,{flag:'true'});
   const live=await call(app,'/api/datenkern/live',{cookie:owner});
   assert.equal(live.status,200);
   const body=await json(live);
   assert.equal(body.live,null);assert.equal(body.gate.open,false);
   assert.match(body.gate.reason,/149/);
-  const deviations=await json(await call(app,'/api/datenkern/abweichungen',{cookie:owner}));
-  assert.ok(Array.isArray(deviations.abweichungen));
-  const confirmed=deviations.abweichungen.map(item=>item.code);
-  const published=await call(app,'/api/datenkern/veroeffentlichen',{cookie:owner,body:{expectedRevision:0,note:'Erste Freigabe im Test',bestaetigt:confirmed}});
+  const check=await json(await call(app,'/api/datenkern/freigabe-pruefung',{cookie:owner}));
+  assert.ok(Array.isArray(check.abweichungen));
+  const confirmed=check.abweichungen.map(item=>item.code);
+  const published=await call(app,'/api/datenkern/veroeffentlichen',{cookie:owner,body:{expectedRevision:0,pruefsumme:check.pruefsumme,note:'Erste Freigabe im Test',bestaetigt:confirmed}});
   assert.equal(published.status,201,JSON.stringify(await json(published.clone())));
   assert.equal((await json(published)).revision,1);
   const after=await json(await call(app,'/api/datenkern/live',{cookie:owner}));
@@ -302,8 +302,8 @@ test('T1.14 Rückweg: Schalter aus und Neustart, Route 404, Daten bleiben; wiede
   const on=makeEnv({flag:'true',db});
   let app=await createApplication(on);
   let owner=login(on,'owner@example.invalid');
-  const deviations=(await json(await call(app,'/api/datenkern/abweichungen',{cookie:owner}))).abweichungen.map(item=>item.code);
-  assert.equal((await call(app,'/api/datenkern/veroeffentlichen',{cookie:owner,body:{expectedRevision:0,note:'Vor dem Abschalten',bestaetigt:deviations}})).status,201);
+  const check=await json(await call(app,'/api/datenkern/freigabe-pruefung',{cookie:owner}));
+  assert.equal((await call(app,'/api/datenkern/veroeffentlichen',{cookie:owner,body:{expectedRevision:0,pruefsumme:check.pruefsumme,note:'Vor dem Abschalten',bestaetigt:check.abweichungen.map(item=>item.code)}})).status,201);
   const snapshot=()=>({objects:dkObjects(on),log:count(on,'dk_change_log'),releases:db.sql.prepare('SELECT * FROM dk_releases').all(),version:version(on)});
   const before=snapshot();
   for(const flag of ['false',undefined]){

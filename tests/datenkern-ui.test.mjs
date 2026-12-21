@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {readFileSync,readdirSync,existsSync} from 'node:fs';
 import {JSDOM} from 'jsdom';
 import {PanelDatabase} from '../server/storage.mjs';
-import {applyDatenkernSchema,seedDatenkern,createEntry,updateEntry,DATENKERN_TABLES} from '../src/datenkern.mjs';
+import {applyDatenkernSchema,seedDatenkern,createEntry,updateEntry,loadReleaseCheck,listReleases,DATENKERN_TABLES} from '../src/datenkern.mjs';
 import {handleDatenkernApi} from '../server/datenkern-api.mjs';
 import {ownerAuth,teamAuth,DATENKERN_STAFF_GRANT} from '../server/datenkern-rechte.mjs';
 import {DATENKERN_UI_SECTIONS,DATENKERN_UI_FIELDS,createDatenkernClient,mountDatenkernUi,releaseDiff} from '../src/datenkern-ui.mjs';
@@ -125,7 +125,9 @@ test('Betreiber: Veröffentlichen zeigt vorher Unterschied und Gate, danach Rüc
   dialog.querySelector('textarea[name="note"]').value='Erste FAQ';
   await f.click(dialog.querySelector('[data-action="veroeffentlichen"]'));
   const publish=f.requests.find(request=>request.path==='/api/datenkern/veroeffentlichen');
-  assert.deepEqual(JSON.parse(publish.body),{expectedRevision:0,note:'Erste FAQ'});
+  const {pruefsumme,...publishBody}=JSON.parse(publish.body);
+  assert.match(pruefsumme,/^[a-f0-9]{64}$/,'2E-2: Prüfsumme des gezeigten Stands');
+  assert.deepEqual(publishBody,{expectedRevision:0,note:'Erste FAQ'});
   assert.match(f.text(),/Freigabe 1/);
   assert.match(f.$('[data-diff]').textContent,/Keine Änderung seit Freigabe 1/);
   assert.match(f.$('[data-gate]').textContent,/V10/,'Gate bleibt zu');
@@ -143,7 +145,9 @@ test('Betreiber: Veröffentlichen zeigt vorher Unterschied und Gate, danach Rüc
   assert.match(f.$('[data-dialog]').textContent,/Freigabe 1/);
   await f.click(f.$('[data-dialog] [data-action="rueckgaengig"]'));
   const rollback=f.requests.find(request=>request.path==='/api/datenkern/rueckgaengig');
-  assert.deepEqual(JSON.parse(rollback.body),{toRevision:1,expectedRevision:2,note:null});
+  const {pruefsumme:target,...rollbackBody}=JSON.parse(rollback.body);
+  assert.equal(target,(await listReleases(f.db)).find(item=>item.revision===1).payload_hash,'2E-2: Prüfsumme der Ziel-Freigabe');
+  assert.deepEqual(rollbackBody,{toRevision:1,expectedRevision:2,note:null});
   assert.match(f.text(),/Freigabe 3/);
 });
 
@@ -288,9 +292,10 @@ test('Fehler vom Server sind sichtbar und nichts gilt als bestätigt',async t=>{
   f.fill(f.$('form[data-form="neu"][data-table="dk_faq"]'),{...faqValues,status:'aktiv'});
   await f.submit('form[data-form="neu"][data-table="dk_faq"]');
   await f.open('uebersicht');
-  // Zwischendurch veröffentlicht jemand anders (zweites Gerät): Stand in der Oberfläche ist veraltet.
-  await handleDatenkernApi(new Request(ORIGIN+'/api/datenkern/veroeffentlichen',{method:'POST',headers:{'content-type':'application/json',origin:ORIGIN},body:JSON.stringify({expectedRevision:0})}),{db:f.db,auth:ownerAuth(),origin:ORIGIN});
   await f.click('[data-action="veroeffentlichen-vorbereiten"]');
+  // 2E-2: Der Dialog lädt beim Öffnen frisch. Während er offen ist, veröffentlicht ein zweites Gerät denselben Stand.
+  const check=await loadReleaseCheck(f.db);
+  await handleDatenkernApi(new Request(ORIGIN+'/api/datenkern/veroeffentlichen',{method:'POST',headers:{'content-type':'application/json',origin:ORIGIN},body:JSON.stringify({expectedRevision:0,pruefsumme:check.pruefsumme})}),{db:f.db,auth:ownerAuth(),origin:ORIGIN});
   await f.click(f.$('[data-dialog] [data-action="veroeffentlichen"]'));
   assert.match(f.$('[data-dialog] [role="alert"]').textContent,/Freigabe-Stand hat sich geändert/);
   assert.ok(!/veröffentlicht ✓|Freigabe 2 veröffentlicht/.test(f.text()));
@@ -404,7 +409,9 @@ test('Korrektur 5: Veröffentlichen zeigt Alt und Neu je Eintrag, Kritisches her
   tick(rollbackBoxes[0]);
   await f.click(f.$('[data-dialog] [data-action="rueckgaengig"]'));
   const rollback=f.requests.filter(request=>request.path==='/api/datenkern/rueckgaengig').at(-1);
-  assert.deepEqual(JSON.parse(rollback.body),{toRevision:1,expectedRevision:2,note:null,bestaetigt:['preis:classic']});
+  const {pruefsumme,...rollbackBody}=JSON.parse(rollback.body);
+  assert.equal(pruefsumme,(await listReleases(f.db)).find(item=>item.revision===1).payload_hash,'2E-2: Prüfsumme der Ziel-Freigabe');
+  assert.deepEqual(rollbackBody,{toRevision:1,expectedRevision:2,note:null,bestaetigt:['preis:classic']});
   assert.match(f.text(),/Freigabe 3/);
 });
 

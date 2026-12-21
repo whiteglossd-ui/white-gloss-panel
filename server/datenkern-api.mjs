@@ -3,7 +3,7 @@
 // KI und Mitarbeiter nur Entwürfe. Veröffentlichen, Rückgängig, Papierkorb, Zurücksetzen, Reihenfolge, Protokoll und
 // Bild-Upload nur der Betreiber. Endgültiges Löschen gibt es nicht. Live wirkt nichts, solange das V10-Gate zu ist.
 import {DATENKERN_TABLES,V10_LIVE_GATE,createEntry,updateEntry,moveToTrash,restoreFromTrash,reorderEntries,revertEntry,
-  publishRelease,rollbackRelease,loadDraftRelease,loadPublishedRelease,loadLiveRelease,loadDeviations,listReleases,listTrash,listChanges} from '../src/datenkern.mjs';
+  publishRelease,rollbackRelease,loadDraftRelease,loadPublishedRelease,loadLiveRelease,loadDeviations,loadReleaseCheck,listReleases,listTrash,listChanges} from '../src/datenkern.mjs';
 import {checkPublicText} from '../src/datenkern-inhalte.mjs';
 import {MEDIA_LIMITS,prepareMediaEntry} from '../src/mediathek.mjs';
 import {datenkernActor,datenkernAllowed,deniedMessage,isIssuedAuth} from './datenkern-rechte.mjs';
@@ -47,6 +47,12 @@ function checkKeys(keys,allowed){
     need(!isRoleKey(key),'Die Rolle kommt aus der Anmeldung, nicht aus der Eingabe.');
     need(allowed.includes(key),'Unbekannte Angabe „'+key.slice(0,40)+'“.');
   }
+}
+
+/** Prüfsumme ist Pflicht: 64 Zeichen 0–9, a–f (sonst 422, nichts gespeichert). @param {unknown} value @returns {string} */
+function requireHash(value){
+  need(typeof value==='string'&&/^[a-f0-9]{64}$/.test(value),'Prüfsumme fehlt oder ist ungültig (64 Zeichen 0–9, a–f). Bitte neu prüfen.',422);
+  return /** @type {string} */(value);
 }
 
 /** Abfrage: nur Rollen-Schlüssel ablehnen (die erlaubten Abfrage-Angaben prüft jede Route selbst). @param {Iterable<string>} keys */
@@ -114,6 +120,12 @@ const ROUTES=[
     need(raw===null||/^[1-9]\d{0,8}$/.test(raw),'Freigabe-Nummer ungültig.');
     return reply({abweichungen:await loadDeviations(db,{toRevision:raw===null?null:Number(raw)})});
   }],
+  // 2E-2: Stand, Prüfsumme, Basis und Abweichungen aus einem Abruf. Der Dialog lädt das beim Öffnen und sendet die Prüfsumme zurück.
+  ['GET',['freigabe-pruefung'],'freigaben',null,async({db,url})=>{
+    const raw=url.searchParams.get('freigabe');
+    need(raw===null||/^[1-9]\d{0,8}$/.test(raw),'Freigabe-Nummer ungültig.');
+    return reply(await loadReleaseCheck(db,{toRevision:raw===null?null:Number(raw)}));
+  }],
   ['GET',['papierkorb'],'papierkorb',null,async({db})=>reply(await listTrash(db))],
   ['GET',['protokoll'],'protokoll',null,async({db,url})=>{
     const entity=url.searchParams.get('entity'),id=url.searchParams.get('id');
@@ -146,10 +158,11 @@ const ROUTES=[
     reply({version:await revertEntry(db,{table:tableOf(params.table),id:params.id,version:body.version,toVersion:body.toVersion,actor:who.actor,actorKind:who.actorKind,now})})],
   ['POST',['reihenfolge',':table'],'reihenfolge',['order'],async({db,params,body,who,now})=>
     reply({versions:await reorderEntries(db,{table:tableOf(params.table),order:body.order,actor:who.actor,actorKind:who.actorKind,now})})],
-  ['POST',['veroeffentlichen'],'veroeffentlichen',['expectedRevision','note','bestaetigt'],async({db,body,who,now})=>
-    reply(await publishRelease(db,{expectedRevision:body.expectedRevision,note:body.note??null,confirmed:body.bestaetigt??[],actor:who.actor,actorKind:who.actorKind,now}),201)],
-  ['POST',['rueckgaengig'],'rueckgaengig',['toRevision','expectedRevision','note','bestaetigt'],async({db,body,who,now})=>
-    reply(await rollbackRelease(db,{toRevision:body.toRevision,expectedRevision:body.expectedRevision,note:body.note??null,confirmed:body.bestaetigt??[],actor:who.actor,actorKind:who.actorKind,now}),201)],
+  // Veröffentlichen und Rückgängig nur mit der Prüfsumme aus GET /freigabe-pruefung (2E-2): gespeichert wird genau der gezeigte Stand.
+  ['POST',['veroeffentlichen'],'veroeffentlichen',['expectedRevision','pruefsumme','note','bestaetigt'],async({db,body,who,now})=>
+    reply(await publishRelease(db,{expectedRevision:body.expectedRevision,expectedHash:requireHash(body.pruefsumme),note:body.note??null,confirmed:body.bestaetigt??[],actor:who.actor,actorKind:who.actorKind,now}),201)],
+  ['POST',['rueckgaengig'],'rueckgaengig',['toRevision','expectedRevision','pruefsumme','note','bestaetigt'],async({db,body,who,now})=>
+    reply(await rollbackRelease(db,{toRevision:body.toRevision,expectedRevision:body.expectedRevision,expectedHash:requireHash(body.pruefsumme),note:body.note??null,confirmed:body.bestaetigt??[],actor:who.actor,actorKind:who.actorKind,now}),201)],
   ['POST',['medien'],'bild_hochladen','upload',async({db,upload,who,now,mediaStore})=>{
     const {text}=upload;
     // prepareMediaEntry ist Pflicht: nur eigene Bilder, Metadaten (EXIF mit GPS, XMP …) weg, Alt-Text geprüft.
