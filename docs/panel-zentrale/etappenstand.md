@@ -34,6 +34,7 @@ Gemeinsamer Stand für Claude, Codex und Muse. Neueste Einträge oben.
 | 21.12.2026 | Etappe 2C (API, MCP, Rechte) als eigener Draft-PR, gestapelt auf #105, erst nach grüner CI von #105. KI und Mitarbeiter nur Entwürfe; Veröffentlichen, Löschen und Kundendaten nur mit Lars' Freigabe. Danach Befunde der Antigravity-Gegenprüfung 2A/2B/124 als Korrektur in den Stapel | Muse |
 | 21.12.2026 | Etappe 2D (Oberfläche „Webseite & Preise“) als eigener Draft-PR, gestapelt auf #106, erst nach grüner Browser-CI von #106. Noch nicht verdrahten (2E), keine Kundendaten, V10-Gate zu. KI-Schreiben bleibt aus (O12), nur JPEG/PNG (D41) | Muse |
 | 21.12.2026 | QA + Gegenprüfung #104–#107 und #124 (Muse statt Antigravity): Kernschutz hält. 7 Befunde als eigene Korrektur-Etappe, Draft gestapelt auf #107, Tests zuerst mit den Gegenproben. 2E noch nicht, Handy-Leiste (O13) nicht anfassen | Muse |
+| 21.12.2026 | QA #108 (2K): CI grün, D55–D63 akzeptiert, Befunde 1–7 korrigiert. 2E zuerst nur als Plan (eigener Draft auf #108, keine Verdrahtung) | Muse |
 
 ## Etappen
 
@@ -47,8 +48,8 @@ Nummerierung gilt nur für dieses Vorhaben. Nicht verwechseln mit „Panel-Optim
 | 2B Entitäten, Fotos, SEO (Leistungen, Inhalte, FAQ, Öffnungszeiten, Ortsseiten, Mediathek) | **fertig, wartet auf Gegenprüfung** ([Abnahmebericht 2B](2026-12-21-etappe-2b-abnahme.md)). Keine Live-Wirkung, V10-Gate zu. | eigener Draft-PR, Basis #104 (Branch `claude/etappe-2b-entitaeten-fotos-seo`) | 21.12.2026 |
 | 2C API, MCP, Rechte | **fertig, wartet auf Gegenprüfung** ([Abnahmebericht 2C](2026-12-21-etappe-2c-abnahme.md)). Module noch nicht verdrahtet (2E), MCP-Schreiben nur nach O12. | eigener Draft-PR, Basis #105 (Branch `claude/etappe-2c-api-mcp-rechte`) | 21.12.2026 |
 | 2D Oberfläche „Webseite & Preise“ | **fertig, wartet auf Gegenprüfung** ([Abnahmebericht 2D](2026-12-21-etappe-2d-abnahme.md)). Nicht verdrahtet (2E). Handy-Leiste unverändert (O13). | #107 (Draft), Basis #106 (Branch `claude/etappe-2d-oberflaeche`) | 21.12.2026 |
-| 2K Korrekturen aus QA Muse (Öffnungszeiten, Faktenwächter, Paketpreis, Abholort, Wertediff, Bildparser, Fotos) | **fertig, wartet auf Muse** ([Abnahmebericht 2K](2026-12-21-korrektur-abnahme.md)). Nicht verdrahtet (2E). | #108 (Draft, Basis #107, Branch `claude/etappe-2k-korrekturen`) | 21.12.2026 |
-| 2E Verdrahtung | offen | – | – |
+| 2K Korrekturen aus QA Muse (Öffnungszeiten, Faktenwächter, Paketpreis, Abholort, Wertediff, Bildparser, Fotos) | **abgenommen (Muse)** ([Abnahmebericht 2K](2026-12-21-korrektur-abnahme.md)). Nicht verdrahtet (2E). | #108 (Draft, Basis #107, Branch `claude/etappe-2k-korrekturen`) | 21.12.2026 |
+| 2E Verdrahtung | **Plan fertig, wartet auf Muse** ([Verdrahtungsplan](2026-12-21-etappe-2e-plan.md), [Testspezifikation](2026-12-21-etappe-2e-testspezifikation.md)). Noch nichts verdrahtet. Schritte 2E-1 bis 2E-6. | #109 (Draft, Basis #108, Branch `claude/etappe-2e-plan`) | 21.12.2026 |
 | 3 Webseite liest Fassung, neuer Konfigurator | offen | – | – |
 | 4 Inhalte und Fotos | offen | – | – |
 | 5 Kundenweg | offen | – | – |
@@ -63,7 +64,9 @@ Siehe [Faktenblatt Abschnitt 6](faktenblatt.md#6-offene-punkte) (O1–O13), Ents
 D11–D24 im [Abnahmebericht 2B](2026-12-21-etappe-2b-abnahme.md#6-kleine-entscheidungen-selbst-getroffen-bitte-bei-bedarf-widersprechen)
 D25–D41 im [Abnahmebericht 2C](2026-12-21-etappe-2c-abnahme.md#8-kleine-entscheidungen-selbst-getroffen-bitte-bei-bedarf-widersprechen)
 D42–D54 im [Abnahmebericht 2D](2026-12-21-etappe-2d-abnahme.md#7-kleine-entscheidungen-selbst-getroffen-bitte-bei-bedarf-widersprechen)
-und D55–D63 im [Abnahmebericht 2K](2026-12-21-korrektur-abnahme.md#4-kleine-entscheidungen-selbst-getroffen-bitte-bei-bedarf-widersprechen).
+D55–D63 im [Abnahmebericht 2K](2026-12-21-korrektur-abnahme.md#4-kleine-entscheidungen-selbst-getroffen-bitte-bei-bedarf-widersprechen)
+und D64–D73 im [Verdrahtungsplan 2E](2026-12-21-etappe-2e-plan.md#9-kleine-entscheidungen-selbst-getroffen-bitte-bei-bedarf-widersprechen).
+Lars-Gates mit Empfehlung je Punkt: [Plan 7.3](2026-12-21-etappe-2e-plan.md#73-lars-gates-mit-empfehlung).
 QA-Befunde 1–7 (Muse) zu #104–#107: in 2K korrigiert. D16 (2B) ist durch D55 ersetzt.
 Außerdem: Studio-Datenbank-Export braucht Serverzugang ([Bericht 13.4](2026-12-21-etappe-0-bericht.md#134-studio-export-f12)).
 
