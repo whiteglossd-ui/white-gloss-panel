@@ -25,7 +25,7 @@ Spalte „Status“:
 | Telefon | 0152 33540284 | Code `site.ts` |
 | E-Mail öffentlich | info@white-gloss.de | Code `site.ts` |
 | E-Mail Benachrichtigungen | Anfrage@white-gloss.de | `CLAUDE.md` (Webseite); PR #93 offen |
-| Öffnungszeiten | Mo–Fr 09:00–17:00, Sa/So geschlossen; Termine und Hol-/Bring nach Absprache auch außerhalb | Code `src/data/workshop-hours.ts` |
+| Öffnungszeiten | Mo–Fr 09:00–17:00. Sa/So und an Feiertagen geschlossen. Telefonisch erreichbar. | Lars (über Muse, QA 21.12.2026); Mo–Fr auch im Code `src/data/workshop-hours.ts`. Termine außerhalb: **offen (O7), nicht behaupten.** |
 | Feiertage | 24., 25., 26., 31.12.2026 und 01.01.2027 geschlossen, telefonisch erreichbar | Code `workshop-hours.ts` |
 | Google-Bewertung | 4,9 von 5 · 22 Bewertungen | Live, 21.12.2026 00:19 UTC. Wert ändert sich, nur aus Live-Quelle anzeigen. |
 | Logo | `White-Gloss-Logo-Auto-korrigiert-transparent.png`, 2258 × 1079, RGBA, SHA-256 `474459a996ef1b5aba1d8eed7d5907275c6eda3867e7b07e01fd22cacdddfe48` | **Verbindlich** (Lars, F11, 21.12.2026). Panel-PR #102, nicht gemergt. Geprüft 21.12.2026: Slogan „NO COMPROMISE. ONLY RESULTS.“ (Singular), Hintergrund transparent (Ecken Alpha 0). Halbtransparente Metallfläche hinter der Schrift: nur auf dunklem Grund verwenden. |
@@ -47,7 +47,7 @@ V10 geht nur **als Ganzes** live. Bis dahin bleibt Webseiten-PR #123 bei 149/349
 | Ceramic | 899 € | ca. 2 Tage / 2–3 Tage / nach Prüfung |
 | Leasingrückgabe | ab 349 € | Eigenes Paket bleibt (Lars, F7). **Eigener Datenwert, nicht an Signature gekoppelt.** Dauer: offen. |
 
-**Verbot:** Classic 149 € und Signature 349 € nirgends mehr als aktueller Preis.
+**Zeitlich gebunden (F1 A):** Classic 149 € und Signature 349 € gelten live **bis zum V10-Gesamtlivegang** und bleiben bis dahin stehen. **Erst ab dem Livegang** dürfen sie nirgends mehr als aktueller Preis erscheinen.
 
 ### 2.2 Zustands-Aufschläge
 
@@ -132,6 +132,8 @@ derselben Fläche nur einmal. Verbindlicher Preis nach Prüfung, Hinweis sichtba
 | --- | --- | --- |
 | Kostenlos in | Horb am Neckar, Vöhringen, Sulz am Neckar, Schopfloch, Dornstetten, Empfingen, Freudenstadt, Loßburg, Alpirsbach | Entscheidung; Live und Webseiten-Code identisch (`site.ts:496–499`) |
 | Weiter weg | nach Adressprüfung, kein Festpreis | Entscheidung; Live identisch |
+| PLZ der 9 Orte | Horb 72160, Vöhringen 72189, Sulz 72172, Schopfloch 72296, Dornstetten 72280, Empfingen 72186, Freudenstadt 72250, Loßburg 72290, Alpirsbach 72275 | Öffentliche PLZ-Verzeichnisse (dastelefonbuch.de, suche-postleitzahl.org, statistikportal.de), geprüft 21.12.2026. **PLZ allein reicht nicht:** 72250 gilt laut Verzeichnis auch für Zuflucht (Bad Peterstal-Griesbach), 72160 laut meinestadt.de auch für einen Teil von Eutingen im Gäu. Der Ortsname muss passen. |
+| Teilorte | Webseite nennt ausdrücklich: Sulz „Kernstadt und Teilorte“ (Fischingen, Glatt, Holzhausen), Freudenstadt „auch in den Stadtteilen“ (Wittlensweiler, Musbach, Grüntal, Kniebis). Weitere Teilorte nennt sie bei Empfingen, Vöhringen, Dornstetten, Schopfloch, Alpirsbach. | Webseiten-Code `site.ts`, `city-area-pages.ts`. Übrige Teilorte: **offen (O9).** |
 | Mindestwert | 200 € Auftragswert für die **kostenlose Abholung** bei reinen Innenarbeiten | Entscheidung Lars, 21.12.2026 |
 | Panel-Code | km-Staffel und 30-€-Ausnahmen | **Widerspricht.** Nicht verwenden (`catalog.mjs:319`, `workshop-pricing.mjs:5`). |
 
@@ -163,11 +165,14 @@ derselben Fläche nur einmal. Verbindlicher Preis nach Prüfung, Hinweis sichtba
 
 | Nr. | Punkt | Bis zur Klärung |
 | --- | --- | --- |
-| O1 | Dauer Leasingrückgabe | keine Dauer anzeigen |
-| O2 | Welche Zustandsstufe bestimmt die Dauer (höchste gewählte Stufe?) | Dauer-Werte nur als Daten, keine Auswahlregel |
+| O1 | Dauer Leasingrückgabe | keine Dauer anzeigen. **Vor dem Konfigurator mit Lars klären.** |
+| O2 | Welche Zustandsstufe bestimmt die Dauer (höchste gewählte Stufe?) | Dauer-Werte nur als Daten. Die Preis-Engine gibt **keine** Dauer zurück. **Vor dem Konfigurator mit Lars klären.** |
 | O3 | Ersatz für die ausgesetzten Kontrollbeispiele 6 und 7 | 8 Beispiele aktiv |
 | O4 | Polymer bei Leasing | nicht anbieten |
 | O5 | Chrome-Schrift: Plan „Maximaloptimierung“ sagt Chrome bei Schrift **und** Buttons, Antwort F9 sagt Live-Stand (Schrift ohne Chrome) | F9 gilt (jüngere, ausdrückliche Antwort). Lars bestätigt. |
 | O6 | Weitere Schutz-Arten außer Polymer für den Schutzwechsel | nur Polymer abbilden |
+| O7 | Termine oder Hol-/Bringservice außerhalb der Öffnungszeiten (abends, Wochenende) | **Nicht behaupten.** Die frühere Zeile „nach Absprache auch außerhalb“ war unbestätigt (QA Muse) und ist gestrichen. |
+| O8 | Welche Pakete als „ab“-Preis erscheinen. Plan „Gesamtplan“ nennt Ceramic „ab 899 €“, Faktenblatt nennt 899 € fest. | Nur Leasing „ab 349 €“ (Daten `listed_as_from`). Ceramic 899 € ohne „ab“. Vor dem Konfigurator klären. |
+| O9 | Gilt die kostenlose Abholung in **allen** Teilorten der 9 Gemeinden? | Hauptort und auf der Webseite genannte Teilorte: kostenlos. Übrige amtliche Teilorte (z. B. Horb, Loßburg): **nach Prüfung**, nie automatisch kostenlos. |
 
 Fragen und Antworten: [Bericht Etappe 0, Abschnitt 11](2026-12-21-etappe-0-bericht.md#11-offene-fragen-an-lars).
