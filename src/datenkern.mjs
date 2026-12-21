@@ -5,9 +5,9 @@
 // Probe-Laden vor jedem Schreiben, KI und Mitarbeiter nur Entwürfe.
 // Eine Freigabe enthält Preismodell, Abholung und Inhalte (src/datenkern-inhalte.mjs) als einen geprüften Stand.
 // Noch NICHT in src/schema.mjs eingebunden (Build-Falle, siehe src/datenkern-schema.mjs).
-import {PRICE_MODEL_V10,MAX_AMOUNT_EUR,validatePriceModel} from './price-engine-v10.mjs';
+import {PRICE_MODEL_V10,MAX_AMOUNT_EUR,validatePriceModel,priceDeviations} from './price-engine-v10.mjs';
 import {ACTOR_KINDS,DATENKERN_SCHEMA,DATENKERN_TABLES,ENTRY_STATUSES,ID_PATTERN,ISO_TIME} from './datenkern-schema.mjs';
-import {buildContent,contentSeedRows,validateContent} from './datenkern-inhalte.mjs';
+import {buildContent,contentSeedRows,validateContent,openingHoursDeviations} from './datenkern-inhalte.mjs';
 export {DATENKERN_SCHEMA,DATENKERN_TABLES} from './datenkern-schema.mjs';
 
 /** V10-Gate: Solange geschlossen, liefert loadLiveRelease nichts, auch nach einer Freigabe. Öffnen nur Lars per eigenem PR. */
@@ -162,6 +162,48 @@ export function validatePickup(pickup){
 }
 
 /**
+ * Kostenlose Abholung außerhalb des Faktenblatts (Korrektur 4, QA Muse): Ort nicht unter den 9 kostenlosen Orten,
+ * zusätzliche bestätigte Schreibweisen/Teilorte (O9) oder zusätzliche PLZ bei einem der 9 Orte.
+ * @param {{places:any[]}} pickup @returns {{code:string,area:'abholung',text:string}[]}
+ */
+export function pickupDeviations(pickup){
+  /** @type {{code:string,area:'abholung',text:string}[]} */ const result=[];
+  const known=new Map(PICKUP_PLACES.map(place=>[normalizePlaceName(place.name),place]));
+  for(const place of pickup?.places??[]){
+    if(place.pickupMode!=='kostenlos')continue;
+    const reference=known.get(normalizePlaceName(place.name));
+    if(!reference){
+      result.push({code:'abholung:'+place.id,area:'abholung',text:'„'+place.name+'“ steht auf kostenlos, gehört aber nicht zu den 9 kostenlosen Orten (Faktenblatt 3).'});continue;
+    }
+    const confirmed=new Set([reference.name,...reference.aliases].map(normalizePlaceName));
+    const added=place.aliases.filter(name=>!confirmed.has(normalizePlaceName(name)));
+    if(added.length)result.push({code:'abholung:'+place.id+':orte',area:'abholung',text:place.name+': kostenlos auch für „'+added.join('“, „')+'“ (nicht im Faktenblatt bestätigt, O9).'});
+    const codes=place.postalCodes.filter(code=>!reference.postalCodes.includes(code));
+    if(codes.length)result.push({code:'abholung:'+place.id+':plz',area:'abholung',text:place.name+': zusätzliche PLZ '+codes.join(', ')+' (nicht im Faktenblatt).'});
+  }
+  return result;
+}
+
+/**
+ * Alle Abweichungen einer Freigabe, die Lars ausdrücklich bestätigen muss (nie still, KI/Mitarbeiter nie).
+ * Öffnungszeiten und Abholung: Vergleich mit dem Faktenblatt. Preise: mit der Vergleichs-Freigabe, sonst den V10-Werten.
+ * @param {{priceModel:any,pickup:any,content:any}} payload @param {any} [reference]
+ */
+export function releaseDeviations(payload,reference=null){
+  return [...openingHoursDeviations(payload.content?.openingHours),...priceDeviations(payload.priceModel,reference?.priceModel??PRICE_MODEL_V10),...pickupDeviations(payload.pickup)];
+}
+
+/** Bestätigung muss genau zu den Abweichungen passen: keine fehlende, keine pauschale oder veraltete. */
+function checkConfirmed(deviations,confirmed){
+  need(Array.isArray(confirmed)&&confirmed.every(code=>typeof code==='string'&&code.length<=120)&&new Set(confirmed).size===confirmed.length,'Bestätigung: Liste der bestätigten Abweichungen erwartet.',422);
+  const required=deviations.map(item=>item.code);
+  const missing=deviations.filter(item=>!confirmed.includes(item.code));
+  if(missing.length)fail('Bestätigung fehlt: '+missing.map(item=>item.text).join(' ')+' Bitte jede Abweichung einzeln bestätigen.',409);
+  need(confirmed.every(code=>required.includes(code)),'Bestätigung passt nicht zum Stand. Bitte neu prüfen.',409);
+  return deviations;
+}
+
+/**
  * Erkennt einen Abholort aus Ort und PLZ. Im Zweifel immer „nach_pruefung“, nie still kostenlos:
  * PLZ allein reicht nicht (72250 und 72160 teilen sich Orte außerhalb), PLZ muss zum Ort passen,
  * Teilorte ohne Zusage der Webseite gehen in die Prüfung (O9). Der Mindestwert prüft die Buchung.
@@ -246,17 +288,32 @@ function validateRelease(payload){
   return payload;
 }
 
-/** Probe-Laden: Änderung erst im Speicher anwenden und beide Stände prüfen. Ungültig = nichts wird geschrieben. */
-async function probe(db,mutate){
+/**
+ * Probe-Laden: Änderung erst im Speicher anwenden und beide Stände prüfen. Ungültig = nichts wird geschrieben.
+ * KI und Mitarbeiter: Eine neue Abweichung bei Öffnungszeiten (Wochenende/Feiertag offen, außerhalb 09–17 Uhr) oder
+ * Abholung (kostenlos außerhalb der 9 Orte) wird abgelehnt, auch als Entwurf. Preis-Abweichungen dürfen sie als Entwurf
+ * vorschlagen. Lars darf alles speichern; veröffentlicht wird jede Abweichung nur mit seiner Bestätigung.
+ */
+async function probe(db,mutate,actorKind='betreiber'){
   const rows=await loadRows(db);
+  const guarded=actorKind!=='betreiber';
+  const reference=guarded?(await readRelease(db))?.payload??null:null;
+  const hard=release=>releaseDeviations(release,reference).filter(item=>item.area!=='preise');
+  const codesOf=release=>new Set(hard(release).map(item=>item.code));
+  let before=new Set();
+  if(guarded)try{before=codesOf(buildRelease(rows,'vorschau'));}catch{before=new Set();}
   mutate(rows);
+  let preview=null;
   for(const scope of ['freigabe','vorschau']){
-    try{buildRelease(rows,scope);}
+    try{const built=buildRelease(rows,scope);if(scope==='vorschau')preview=built;}
     catch(error){
       if(error.status&&![400,422].includes(error.status))throw error;
       fail('Abgelehnt, nichts gespeichert: '+(scope==='freigabe'?'Der freigabefähige Stand':'Die Vorschau')+' wäre ungültig. '+error.message,422);
     }
   }
+  if(!guarded)return;
+  const added=hard(preview).filter(item=>!before.has(item.code));
+  if(added.length)fail('Abgelehnt, nichts gespeichert: '+added.map(item=>item.text).join(' ')+' Abweichungen vom Faktenblatt entscheidet nur Lars (mit Bestätigung beim Veröffentlichen).',403);
 }
 
 /** Arbeitsstand als Preismodell, Abholung und Inhalte. Nur Vorschau im Panel, wirkt nie live. @param {any} db @param {{scope?:'vorschau'|'freigabe'}} [options] */
@@ -288,7 +345,7 @@ export async function createEntry(db,{table,values,actor,actorKind,now=nowIso()}
   await probe(db,rows=>{
     need(!rows[table].some(entry=>entry.id===row.id),'Kennung „'+row.id+'“ existiert schon (auch im Papierkorb).',409);
     rows[table].push({...row,deleted_at:null,deleted_by:null});
-  });
+  },actorKind);
   const columns=Object.keys(row);
   const created=await write(db.prepare(`INSERT INTO ${table}(${columns.join(',')}) VALUES(${columns.map(()=>'?').join(',')}) RETURNING version`).bind(...columns.map(column=>row[column])).first());
   need(created?.version===1,'Anlegen fehlgeschlagen.',500);
@@ -304,13 +361,15 @@ async function applyUpdate(db,{table,id,version,values,actor,actorKind,now}){
     need(row.deleted_at===null,'Eintrag liegt im Papierkorb. Erst wiederherstellen.',409);
     need(row.version===version,'Version veraltet. Bitte neu laden.',409);
     if(actorKind!=='betreiber')need(row.status==='entwurf'&&(values.status===undefined||values.status==='entwurf'),'KI und Mitarbeiter ändern nur Entwürfe, nie Status oder freigegebene Einträge.',403);
+    // Korrektur 7: Fotos lädt nur Lars hoch, Alt-Text, Bildunterschrift und Dateiname ändert auch nur er.
+    if(actorKind!=='betreiber')need(table!=='dk_media','Fotos ändert nur Lars (Betreiber).',403);
     if(table==='dk_no_price_rules'&&row.protected===1){
       const keyChange=['vehicle_class_id','package_id','condition_stage'].some(column=>values[column]!==undefined&&values[column]!==row[column]);
       need(!keyChange&&!(row.status==='aktiv'&&values.status!==undefined&&values.status!=='aktiv'),'Geschützte Kein-Preis-Regel: erst den Schutz aufheben (eigener Schritt, nur Betreiber).',409);
     }
     previousTime=row.updated_at;
     Object.assign(row,values);
-  });
+  },actorKind);
   const keys=Object.keys(values);
   const updated=await write(db.prepare(`UPDATE ${table} SET ${keys.map(key=>key+'=?').join(',')},version=?,updated_at=?,updated_by=?,updated_by_kind=? WHERE id=? AND version=? AND deleted_at IS NULL RETURNING version`)
     .bind(...keys.map(key=>values[key]),version+1,nextTime(now,previousTime),actor,actorKind,id,version).first());
@@ -415,43 +474,47 @@ async function readRelease(db,revision=null){
   const row=await db.prepare('SELECT * FROM dk_releases WHERE revision=coalesce(?,(SELECT max(revision) FROM dk_releases))').bind(revision).first();
   if(!row)return null;
   need(await sha256(row.payload_json)===row.payload_hash,'Freigabe '+row.revision+' ist beschädigt (Prüfsumme passt nicht).',500);
-  return {revision:row.revision,payloadHash:row.payload_hash,publishedAt:row.published_at,publishedBy:row.published_by,revertsTo:row.reverts_to,note:row.note,payload:JSON.parse(row.payload_json)};
+  return {revision:row.revision,payloadHash:row.payload_hash,publishedAt:row.published_at,publishedBy:row.published_by,revertsTo:row.reverts_to,note:row.note,
+    confirmed:JSON.parse(row.confirmed_json),payload:JSON.parse(row.payload_json)};
 }
 
-async function insertRelease(db,{payload,actor,actorKind,expectedRevision,note,now,logId,revertsTo}){
+async function insertRelease(db,{payload,actor,actorKind,expectedRevision,note,now,logId,revertsTo,confirmed}){
   const text=JSON.stringify(payload);
   const hash=await sha256(text);
   const latest=await db.prepare('SELECT revision,payload_hash,published_at FROM dk_releases ORDER BY revision DESC LIMIT 1').first();
   const current=latest?latest.revision:0;
   need(expectedRevision===current,'Freigabe-Stand hat sich geändert (jetzt '+current+'). Bitte neu laden.',409);
   need(!latest||latest.payload_hash!==hash,revertsTo?'Dieser Stand ist bereits live.':'Keine Änderung seit Freigabe '+current+'.',409);
-  const row=await write(db.prepare('INSERT INTO dk_releases(revision,payload_json,payload_hash,based_on_log_id,reverts_to,note,published_at,published_by,published_by_kind) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT coalesce(max(id),0) FROM dk_change_log)=? RETURNING revision')
-    .bind(current+1,text,hash,logId,revertsTo,note,nextTime(now,latest?latest.published_at:''),actor,actorKind,logId).first());
+  const row=await write(db.prepare('INSERT INTO dk_releases(revision,payload_json,payload_hash,based_on_log_id,reverts_to,note,published_at,published_by,published_by_kind,confirmed_json) SELECT ?,?,?,?,?,?,?,?,?,? WHERE (SELECT coalesce(max(id),0) FROM dk_change_log)=? RETURNING revision')
+    .bind(current+1,text,hash,logId,revertsTo,note,nextTime(now,latest?latest.published_at:''),actor,actorKind,JSON.stringify(confirmed),logId).first());
   need(row?.revision===current+1,'Der Arbeitsstand wurde währenddessen geändert. Bitte neu prüfen und erneut veröffentlichen.',409);
   return {revision:row.revision,payloadHash:hash};
 }
 
 /**
  * Veröffentlicht den Arbeitsstand (nur Status aktiv) als neue, unveränderliche Freigabe. Nur der Betreiber.
- * Live wirkt sie erst, wenn das V10-Gate offen ist.
- * @param {any} db @param {{actor:string,actorKind:string,expectedRevision:number,note?:string|null,now?:string}} input
+ * Live wirkt sie erst, wenn das V10-Gate offen ist. Abweichungen vom Faktenblatt (releaseDeviations) nur mit
+ * ausdrücklicher Bestätigung je Abweichung (confirmed: Liste der Kennungen); sie stehen danach in der Freigabe.
+ * @param {any} db @param {{actor:string,actorKind:string,expectedRevision:number,note?:string|null,confirmed?:string[],now?:string}} input
  */
-export async function publishRelease(db,{actor,actorKind,expectedRevision,note=null,now=nowIso()}){
+export async function publishRelease(db,{actor,actorKind,expectedRevision,note=null,confirmed=[],now=nowIso()}){
   checkActor(actor,actorKind,now);ownerOnly(actorKind,'Veröffentlichen');checkNote(note);
   need(Number.isInteger(expectedRevision)&&expectedRevision>=0,'Erwartete Freigabe-Nummer fehlt.');
   const logId=await lastLogId(db);
   const rows=await loadRows(db);
   let payload;
   try{payload=buildRelease(rows,'freigabe');}catch(error){fail('Veröffentlichen abgelehnt, der Stand ist ungültig: '+error.message,422);}
-  return insertRelease(db,{payload,actor,actorKind,expectedRevision,note,now,logId,revertsTo:null});
+  const deviations=checkConfirmed(releaseDeviations(payload,(await readRelease(db))?.payload??null),confirmed);
+  return insertRelease(db,{payload,actor,actorKind,expectedRevision,note,now,logId,revertsTo:null,confirmed:deviations});
 }
 
 /**
  * Rückgängig für den Live-Stand: legt eine frühere Freigabe als neue Freigabe an (nur Betreiber).
  * Der Arbeitsstand bleibt unverändert.
- * @param {any} db @param {{toRevision:number,actor:string,actorKind:string,expectedRevision:number,note?:string|null,now?:string}} input
+ * Abweichungen gegenüber dem aktuellen Stand (z. B. starker Preissprung) ebenfalls nur mit Bestätigung.
+ * @param {any} db @param {{toRevision:number,actor:string,actorKind:string,expectedRevision:number,note?:string|null,confirmed?:string[],now?:string}} input
  */
-export async function rollbackRelease(db,{toRevision,actor,actorKind,expectedRevision,note=null,now=nowIso()}){
+export async function rollbackRelease(db,{toRevision,actor,actorKind,expectedRevision,note=null,confirmed=[],now=nowIso()}){
   checkActor(actor,actorKind,now);ownerOnly(actorKind,'Rückgängig');checkNote(note);
   need(Number.isInteger(toRevision)&&toRevision>=1,'Ziel-Freigabe fehlt.');
   need(Number.isInteger(expectedRevision)&&expectedRevision>=0,'Erwartete Freigabe-Nummer fehlt.');
@@ -460,7 +523,22 @@ export async function rollbackRelease(db,{toRevision,actor,actorKind,expectedRev
   need(target,'Freigabe '+toRevision+' gibt es nicht.',404);
   let payload;
   try{payload=validateRelease(target.payload);}catch(error){fail('Freigabe '+toRevision+' ist nach heutigen Regeln ungültig: '+error.message,422);}
-  return insertRelease(db,{payload,actor,actorKind,expectedRevision,note,now,logId,revertsTo:toRevision});
+  const deviations=checkConfirmed(releaseDeviations(payload,(await readRelease(db))?.payload??null),confirmed);
+  return insertRelease(db,{payload,actor,actorKind,expectedRevision,note,now,logId,revertsTo:toRevision,confirmed:deviations});
+}
+
+/**
+ * Abweichungen, die Lars bestätigen müsste: ohne toRevision für „Veröffentlichen“ (Arbeitsstand, nur aktiv),
+ * mit toRevision für „Rückgängig“ auf diese Freigabe. Vergleich jeweils mit der neuesten Freigabe.
+ * @param {any} db @param {{toRevision?:number|null}} [options]
+ */
+export async function loadDeviations(db,{toRevision=null}={}){
+  const latest=(await readRelease(db))?.payload??null;
+  if(toRevision===null)return releaseDeviations(buildRelease(await loadRows(db),'freigabe'),latest);
+  need(Number.isInteger(toRevision)&&toRevision>=1,'Ziel-Freigabe fehlt.');
+  const target=await readRelease(db,toRevision);
+  need(target,'Freigabe '+toRevision+' gibt es nicht.',404);
+  return releaseDeviations(target.payload,latest);
 }
 
 /** Neueste Freigabe (Panel-Ansicht). null, wenn noch nichts veröffentlicht ist. */

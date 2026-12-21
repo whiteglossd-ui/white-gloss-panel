@@ -8,6 +8,7 @@ import {DATENKERN_MCP_SCOPE,datenkernActor,datenkernAllowed,deniedMessage} from 
 
 const TABLES=Object.keys(DATENKERN_TABLES);
 // Bilder entstehen nur über den Upload des Betreibers (Metadaten entfernen ist Pflicht), nie als KI-Eintrag.
+// Ändern ebenso nur Lars (Korrektur 7, QA Muse): KI bekommt dk_media weder zum Anlegen noch zum Ändern angeboten.
 const DRAFT_TABLES=TABLES.filter(table=>table!=='dk_media');
 const RESULT_MAX=60000;
 const TEXT_MAX=20000;
@@ -23,7 +24,7 @@ const SPECS=[
   ['datenkern_entwurf_anlegen','Legt einen neuen Eintrag als Entwurf an. Freigeben und Veröffentlichen macht nur Lars im Panel.',
     {tabelle:{type:'string',enum:DRAFT_TABLES},werte:{type:'object',description:'Felder der Tabelle inkl. id. Status bleibt Entwurf.'}},['tabelle','werte'],true],
   ['datenkern_entwurf_aendern','Ändert einen eigenen Entwurf (aktuelle Version nötig). Aktive Einträge und Status ändert nur Lars.',
-    {tabelle:{type:'string',enum:TABLES},kennung:{type:'string',maxLength:80},version:{type:'integer',minimum:1},aenderungen:{type:'object'}},['tabelle','kennung','version','aenderungen'],true]
+    {tabelle:{type:'string',enum:DRAFT_TABLES},kennung:{type:'string',maxLength:80},version:{type:'integer',minimum:1},aenderungen:{type:'object'}},['tabelle','kennung','version','aenderungen'],true]
 ];
 
 export const DATENKERN_MCP_TOOLS=Object.freeze(SPECS.map(([name,description,properties,required,writes])=>Object.freeze({

@@ -78,6 +78,8 @@ export const CONTENT_TABLES=Object.freeze({
     fixedTypes:{width:'int',height:'int',byte_size:'int',metadata_removed:'bool'},
     columns:{file_name:'text',alt_text:'text',caption:'text?'},
     defaults:{caption:null},
+    // Korrektur 7 (QA Muse): Bilder lädt nur Lars hoch, also ändert auch nur Lars ihre Angaben (auch Entwürfe).
+    guards:[['Fotos ändert nur Lars (Betreiber).',`NEW.updated_by_kind!='betreiber'`]],
     sql:[`sha256 TEXT NOT NULL CHECK(typeof(sha256)='text' AND length(sha256)=64 AND sha256 NOT GLOB '*[^0-9a-f]*')`,
       `mime TEXT NOT NULL CHECK(mime IN (${list(Object.keys(MEDIA_TYPES))}))`,
       `width INTEGER NOT NULL CHECK(${int('width',1,MEDIA_MAX_SIDE)})`,`height INTEGER NOT NULL CHECK(${int('height',1,MEDIA_MAX_SIDE)})`,

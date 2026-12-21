@@ -67,7 +67,7 @@ export const DATENKERN_UI_FIELDS=Object.freeze({
 
 const STATUS={entwurf:['Entwurf','warn'],aktiv:['Aktiv','good'],inaktiv:['Inaktiv','']};
 const ACTIONS={anlegen:'angelegt',aendern:'geändert',papierkorb:'in den Papierkorb gelegt',wiederherstellen:'wiederhergestellt',veroeffentlichen:'veröffentlicht',rueckgaengig:'rückgängig gemacht'};
-const METADATA={exif:'EXIF',xmp:'XMP',iptc:'IPTC',kommentar:'Kommentar',appN:'Herstellerdaten',anhang:'Anhang nach dem Bild'};
+const METADATA={exif:'EXIF',xmp:'XMP',iptc:'IPTC',kommentar:'Kommentar',appN:'Herstellerdaten',anhang:'Anhang nach dem Bild','jfif-vorschaubild':'Vorschaubild','jfxx-vorschaubild':'Vorschaubild'};
 const tableTitle=table=>DATENKERN_UI_FIELDS[table]?.title??(table==='dk_releases'?'Freigaben':table);
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]);
 const when=value=>{const date=new Date(value);return Number.isNaN(date.getTime())?'':new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',dateStyle:'medium',timeStyle:'short'}).format(date);};
@@ -102,38 +102,64 @@ export function createDatenkernClient(fetchImpl,{base='/api/datenkern'}={}){
   });
 }
 
-// Unterschied zwischen zwei Freigabe-Ständen je Bereich (neu, geändert, entfernt).
-/** @type {[string,(p:any)=>any][]} */
+// Unterschied zwischen zwei Freigabe-Ständen je Bereich (neu, geändert, entfernt), je Eintrag mit alten und neuen Werten.
+// Kritisch (hervorgehoben): Preise, Abholung, Öffnungszeiten (Korrektur 5, QA Muse: nie blind bestätigen).
+/** @type {[string,(p:any)=>any,boolean][]} */
 const DIFF_PARTS=[
-  ['Pakete',p=>p?.priceModel?.packages],['Fahrzeugklassen',p=>p?.priceModel?.vehicleClasses],['Aufschläge',p=>p?.priceModel?.surcharges],
-  ['Extras',p=>p?.priceModel?.extras],['Kein Online-Preis',p=>p?.priceModel?.noPriceRules],
-  ['Preis-Einstellungen',p=>p?.priceModel&&{version:p.priceModel.version,maxAmountGroups:p.priceModel.maxAmountGroups}],
-  ['Orte',p=>p?.pickup?.places],['Abholregeln',p=>p?.pickup&&{minInteriorOrderEur:p.pickup.minInteriorOrderEur,otherwise:p.pickup.otherwise}],
-  ['Leistungen',p=>p?.content?.services],['Inhalte',p=>p?.content?.contents],['FAQ',p=>p?.content?.faq],
-  ['Öffnungszeiten',p=>p?.content?.openingHours&&[...(p.content.openingHours.week??[]),...(p.content.openingHours.specialDays??[])]],
-  ['Ortsseiten',p=>p?.content?.locationPages],['Fotos',p=>p?.content?.media]
+  ['Pakete',p=>p?.priceModel?.packages,true],['Fahrzeugklassen',p=>p?.priceModel?.vehicleClasses,true],['Aufschläge',p=>p?.priceModel?.surcharges,true],
+  ['Extras',p=>p?.priceModel?.extras,true],['Kein Online-Preis',p=>p?.priceModel?.noPriceRules,true],
+  ['Preis-Einstellungen',p=>p?.priceModel&&{version:p.priceModel.version,maxAmountGroups:p.priceModel.maxAmountGroups},true],
+  ['Orte',p=>p?.pickup?.places,true],['Abholregeln',p=>p?.pickup&&{minInteriorOrderEur:p.pickup.minInteriorOrderEur,otherwise:p.pickup.otherwise},true],
+  ['Leistungen',p=>p?.content?.services,false],['Inhalte',p=>p?.content?.contents,false],['FAQ',p=>p?.content?.faq,false],
+  ['Öffnungszeiten',p=>p?.content?.openingHours&&[...(p.content.openingHours.week??[]),...(p.content.openingHours.specialDays??[])],true],
+  ['Ortsseiten',p=>p?.content?.locationPages,false],['Fotos',p=>p?.content?.media,false]
 ];
+const FIELD_LABELS={label:'Bezeichnung',name:'Name',basePriceEur:'Grundpreis (€)',lackSurcharge:'Lackaufschlag',listedAsFrom:'Ab-Preis',durations:'Dauer',
+  factorPercent:'Faktor (%)',priceMode:'Preisart',mittel:'mittel (€)',stark:'stark (€)',stages:'Stufen (€)',guideStages:'Richtwert-Stufen',fromStages:'Ab-Stufen',
+  priceEur:'Preis (€)',from:'Ab-Preis',onlyFor:'nur für',includedIn:'enthalten in',kind:'Art',vehicleClass:'Fahrzeugklasse',package:'Paket',conditionStage:'Zustand',
+  version:'Version',maxAmountGroups:'Höchstbetrag-Gruppen',pickupMode:'Abholung',postalCodes:'PLZ',aliases:'Schreibweisen (kostenlos)',unconfirmedAliases:'Teilorte (nach Prüfung)',
+  minInteriorOrderEur:'Mindestwert innen (€)',otherwise:'sonst',closed:'Geschlossen',opens:'Öffnet',closes:'Schließt',phoneReachable:'Telefonisch erreichbar',note:'Hinweis',
+  question:'Frage',answer:'Antwort',title:'Titel',body:'Text',summary:'Kurztext',altText:'Alt-Text',caption:'Bildunterschrift'};
+const HIDDEN_FIELDS=new Set(['id','day','date']);
 const keyOf=item=>item?.id??item?.day??item?.date??(item?.vehicleClass?[item.vehicleClass,item.package,item.conditionStage].join(':'):JSON.stringify(item));
-/** @returns {Map<string,string>} */
+const nameOf=(item,key)=>String(item?.label??item?.name??item?.question??item?.title??item?.fileName??(item?.vehicleClass?[item.vehicleClass,item.package,item.conditionStage].join(' · '):key));
+/** Wert lesbar: ja/nein, — für leer, Listen mit Komma, Objekte als „Schlüssel: Wert“. @returns {string} */
+const show=value=>value===null||value===undefined?'—':value===true?'ja':value===false?'nein':Array.isArray(value)?(value.length?value.map(show).join(', '):'—')
+  :typeof value==='object'?(Object.entries(value).map(([key,item])=>key+': '+show(item)).join(', ')||'—'):short(value,120);
+/** @returns {Map<string,any>} */
 function entries(value){
-  if(Array.isArray(value))return new Map(value.map(item=>[String(keyOf(item)),JSON.stringify(item)]));
-  if(value&&typeof value==='object')return new Map(Object.entries(value).filter(([,item])=>item!==undefined).map(([key,item])=>[key,JSON.stringify(item)]));
+  if(Array.isArray(value))return new Map(value.map(item=>[String(keyOf(item)),item]));
+  if(value&&typeof value==='object')return new Map(Object.entries(value).filter(([,item])=>item!==undefined));
   return new Map();
+}
+/** Feldweise alt → neu. all=true: auch unveränderte Felder (bei neuen/entfernten kritischen Einträgen). */
+function fieldChanges(before,after,all=false){
+  const isRecord=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
+  if(!isRecord(before)&&!isRecord(after))return [{field:'wert',label:'Wert',before:show(before),after:show(after)}].filter(change=>all||change.before!==change.after);
+  const a=isRecord(before)?before:{},b=isRecord(after)?after:{};
+  const keys=[...new Set([...Object.keys(b),...Object.keys(a)])].filter(key=>!HIDDEN_FIELDS.has(key));
+  return keys.filter(key=>all?(a[key]!==undefined||b[key]!==undefined):JSON.stringify(a[key])!==JSON.stringify(b[key]))
+    .map(key=>({field:key,label:FIELD_LABELS[key]??key,before:show(a[key]),after:show(b[key])}));
 }
 /**
  * Unterschied je Bereich. before null = noch keine Freigabe (alles neu).
- * @returns {{label:string,added:number,changed:number,removed:number,text:string}[]}
+ * @returns {{label:string,critical:boolean,added:number,changed:number,removed:number,text:string,items:{key:string,name:string,kind:string,fields:{field:string,label:string,before:string,after:string}[]}[]}[]}
  */
 export function releaseDiff(before,after){
   const result=[];
-  for(const [label,pick] of DIFF_PARTS){
+  for(const [label,pick,critical] of DIFF_PARTS){
     const a=entries(pick(before)),b=entries(pick(after));
-    let added=0,changed=0,removed=0;
-    for(const [key,value] of b)if(!a.has(key))added++;else if(a.get(key)!==value)changed++;
-    for(const key of a.keys())if(!b.has(key))removed++;
-    if(added+changed+removed===0)continue;
+    const items=[];
+    for(const [key,value] of b){
+      if(!a.has(key))items.push({key,name:nameOf(value,key),kind:'neu',fields:critical?fieldChanges(null,value,true).map(change=>({...change,before:'—'})):[]});
+      else if(JSON.stringify(a.get(key))!==JSON.stringify(value))items.push({key,name:nameOf(value,key),kind:'geändert',fields:fieldChanges(a.get(key),value)});
+    }
+    for(const [key,value] of a)if(!b.has(key))items.push({key,name:nameOf(value,key),kind:'entfernt',fields:critical?fieldChanges(value,null,true).map(change=>({...change,after:'—'})):[]});
+    const count=kind=>items.filter(item=>item.kind===kind).length;
+    const added=count('neu'),changed=count('geändert'),removed=count('entfernt');
+    if(items.length===0)continue;
     const parts=[added&&added+' neu',changed&&changed+' geändert',removed&&removed+' entfernt'].filter(Boolean);
-    result.push({label,added,changed,removed,text:label+': '+parts.join(', ')});
+    result.push({label,critical,added,changed,removed,text:label+': '+parts.join(', '),items});
   }
   return result;
 }
@@ -229,7 +255,7 @@ export function mountDatenkernUi(root,{client,role}){
   const owner=role==='betreiber';
   const sections=DATENKERN_UI_SECTIONS.filter(section=>owner||!section.owner);
   /** @type {Set<Promise<any>>} */ const pending=new Set();
-  const state={section:'uebersicht',gate:null,release:null,releases:[],ready:null,draft:null,preview:'vorschau',rows:{},creating:null,editing:null,history:null,trash:[],log:[],dialog:null,status:'',destroyed:false};
+  const state={section:'uebersicht',gate:null,release:null,releases:[],deviations:[],ready:null,draft:null,preview:'vorschau',rows:{},creating:null,editing:null,history:null,trash:[],log:[],dialog:null,status:'',destroyed:false};
   root.innerHTML=`<section class="dk-ui" data-role="${owner?'betreiber':'mitarbeiter'}" aria-labelledby="dk-title">
     <header class="dk-head"><p class="eyebrow">Panel-Zentrale</p><h2 id="dk-title">Webseite &amp; Preise</h2>
       <p class="hint">Entwurf → Vorschau → Veröffentlichen. Änderungen landen zuerst im Arbeitsstand.${owner?'':' Veröffentlichen und Rückgängig macht nur Lars.'}</p></header>
@@ -259,6 +285,20 @@ export function mountDatenkernUi(root,{client,role}){
   }
 
   // ---------- Übersicht ----------
+  /** Unterschied mit alten und neuen Werten je Eintrag; Preise, Abholung und Öffnungszeiten hervorgehoben. */
+  function diffHTML(changes){
+    return changes.map(part=>`<li class="dk-diff-part${part.critical?' dk-critical':''}"><p><strong>${esc(part.text)}</strong>${part.critical?' <span class="badge warn">Wichtig</span>':''}</p>
+      <ul class="dk-diff-items">${part.items.map(item=>`<li data-diff-item="${esc(part.label+':'+item.key)}"><span class="dk-diff-name">${esc(item.name)}</span> <span class="dk-meta">(${esc(item.kind)})</span>${item.fields.length
+        ?`<ul class="dk-diff-fields">${item.fields.map(field=>`<li>${esc(field.label)}: <span class="dk-old">${esc(field.before)}</span> → <span class="dk-new">${esc(field.after)}</span></li>`).join('')}</ul>`:''}</li>`).join('')}</ul></li>`).join('');
+  }
+  /** Abweichungen vom Faktenblatt: in der Übersicht als Hinweis, im Dialog je eine Pflicht-Bestätigung. */
+  function deviationsHTML(list,{confirm=false}={}){
+    if(!list.length)return '';
+    return `<div class="dk-deviations" data-deviations><p><strong>Abweichungen vom Faktenblatt</strong> – ${confirm?'jede einzeln bestätigen:':'beim Veröffentlichen einzeln bestätigen.'}</p>
+      <ul>${list.map(item=>confirm
+        ?`<li><label class="dk-confirm"><input type="checkbox" name="bestaetigung" value="${esc(item.code)}"><span>${esc(item.text)}</span></label></li>`
+        :`<li>${esc(item.text)}</li>`).join('')}</ul></div>`;
+  }
   function overviewHTML(){
     const latest=state.release;
     const changes=releaseDiff(latest,state.ready);
@@ -269,6 +309,7 @@ export function mountDatenkernUi(root,{client,role}){
     const diffCard=`<section class="card dk-card"><div class="card-title"><h3>Unterschied zur letzten Freigabe</h3></div>
       <ul class="dk-diff" data-diff>${changes.length?changes.map(item=>`<li>${esc(item.text)}</li>`).join(''):`<li>${latest?`Keine Änderung seit Freigabe ${latest.revision}.`:'Noch nichts freigabefähig.'}</li>`}</ul>
       <p class="hint">Veröffentlicht wird nur, was auf „Aktiv“ steht.</p>
+      ${owner?deviationsHTML(state.deviations):''}
       ${drafts.length?`<p class="dk-drafts"><strong>Entwürfe (werden nicht veröffentlicht):</strong> ${esc(drafts.map(item=>item.text).join(' · '))}</p>`:''}
       ${owner?`<div class="actions"><button type="button" class="primary" data-action="veroeffentlichen-vorbereiten">Veröffentlichen …</button></div>`:'<p class="hint">Veröffentlichen und Rückgängig macht nur Lars.</p>'}</section>`;
     const releases=owner&&state.releases.length?`<section class="card dk-card"><div class="card-title"><h3>Freigaben</h3></div><ol class="dk-list" data-releases>${state.releases.map((item,index)=>`<li class="dk-row"><div class="dk-row-main"><strong>Freigabe ${item.revision}</strong><span class="dk-meta">${esc(when(item.published_at))}${item.reverts_to?` · stellt Freigabe ${item.reverts_to} wieder her`:''}${item.note?' · '+esc(item.note):''}</span></div>${index>0?`<div class="dk-row-actions"><button type="button" class="smallbtn" data-action="rueckgaengig-vorbereiten" data-revision="${item.revision}">Auf diesen Stand zurück …</button></div>`:''}</li>`).join('')}</ol></section>`:'';
@@ -292,18 +333,19 @@ export function mountDatenkernUi(root,{client,role}){
   }
 
   // ---------- Tabellen ----------
-  function canEdit(row){return owner||row.status==='entwurf';}
+  // Fotos ändert nur Lars (Korrektur 7): Upload ist Betreiber-Sache, also auch Alt-Text, Bildunterschrift, Dateiname.
+  function canEdit(row,table){return owner||(row.status==='entwurf'&&table!=='dk_media');}
   function rowHTML(table,row){
     const key=table+':'+row.id;
     const [statusText,tone]=STATUS[row.status]??[row.status,''];
     const editing=state.editing===key;
-    const actions=[canEdit(row)&&!editing?`<button type="button" class="smallbtn" data-action="bearbeiten" data-table="${table}" data-id="${esc(row.id)}">Bearbeiten</button>`:'',
+    const actions=[canEdit(row,table)&&!editing?`<button type="button" class="smallbtn" data-action="bearbeiten" data-table="${table}" data-id="${esc(row.id)}">Bearbeiten</button>`:'',
       owner?`<button type="button" class="smallbtn" data-action="verlauf" data-table="${table}" data-id="${esc(row.id)}">Verlauf</button>`:'',
       owner?`<button type="button" class="smallbtn" data-action="papierkorb" data-table="${table}" data-id="${esc(row.id)}">In den Papierkorb</button>`:''].join('');
     return `<li class="dk-row" data-row="${esc(key)}"><div class="dk-row-main"><strong>${esc(rowLabel(table,row))}</strong><span class="badge ${tone}">${statusText}</span>
       <span class="dk-meta">${esc(rowSummary(table,row))}${rowSummary(table,row)?' · ':''}Version ${row.version}</span></div>
       ${actions?`<div class="dk-row-actions">${actions}</div>`:''}
-      ${canEdit(row)?'':'<p class="hint">Nur Lars ändert freigegebene Einträge.</p>'}
+      ${canEdit(row,table)?'':`<p class="hint">${table==='dk_media'?'Fotos ändert nur Lars.':'Nur Lars ändert freigegebene Einträge.'}</p>`}
       ${editing?formHTML(table,'bearbeiten',row):''}${state.history?.key===key?historyHTML(table,row):''}</li>`;
   }
   function formHTML(table,mode,row=null){
@@ -387,8 +429,9 @@ export function mountDatenkernUi(root,{client,role}){
     const section=DATENKERN_UI_SECTIONS.find(item=>item.id===state.section);
     const live=await client.get('/live');state.gate=live.gate;
     if(section.id==='uebersicht'){
-      const [release,ready,draft,releases]=await Promise.all([client.get('/freigabe'),client.get('/vorschau?stand=freigabe'),client.get('/vorschau?stand=vorschau'),owner?client.get('/freigaben'):Promise.resolve([])]);
-      Object.assign(state,{release,ready,draft,releases});
+      const [release,ready,draft,releases,deviations]=await Promise.all([client.get('/freigabe'),client.get('/vorschau?stand=freigabe'),client.get('/vorschau?stand=vorschau'),
+        owner?client.get('/freigaben'):Promise.resolve([]),owner?client.get('/abweichungen'):Promise.resolve({abweichungen:[]})]);
+      Object.assign(state,{release,ready,draft,releases,deviations:deviations.abweichungen});
     }else if(section.id==='papierkorb')state.trash=await client.get('/papierkorb');
     else if(section.id==='protokoll')state.log=await client.get('/protokoll');
     else for(const table of section.tables)state.rows[table]=await client.get('/eintraege/'+table);
@@ -456,7 +499,8 @@ export function mountDatenkernUi(root,{client,role}){
     try{
       const result=await client.upload({datei:file,kennung:id,dateiname:name,alt_text:alt,bildunterschrift:caption||null,herkunft:'eigen'});
       const removed=result.removed.map(kind=>kind==='exif'&&result.gpsRemoved?'EXIF (mit GPS)':METADATA[kind]??kind);
-      setStatus(`Foto „${result.kennung}“ als Entwurf gespeichert. ${removed.length?'Metadaten entfernt: '+removed.join(', ')+'.':'Keine Metadaten gefunden.'}`);
+      const kept=(result.kept??[]).includes('farbprofil')?' Erhalten: Farbprofil (für richtige Farben).':'';
+      setStatus(`Foto „${result.kennung}“ als Entwurf gespeichert. ${removed.length?'Metadaten entfernt: '+[...new Set(removed)].join(', ')+'.':'Keine Metadaten gefunden.'}${kept}`);
       await reload();
     }catch(failure){fail(failure.message);}
   }
@@ -465,6 +509,15 @@ export function mountDatenkernUi(root,{client,role}){
   function openDialog(content){returnFocus=trigger;state.dialog={error:'',...content};renderDialog();}
   function closeDialog(){state.dialog=null;renderDialog();if(returnFocus?.isConnected)returnFocus.focus();returnFocus=null;}
   function selectSection(id){state.section=id;state.creating=null;state.editing=null;state.history=null;state.dialog=null;setStatus('');track(reload());}
+  /** Kennungen der angehakten Abweichungen im offenen Dialog. @returns {string[]} */
+  function confirmedCodes(){return [...root.querySelectorAll('[data-dialog] input[name="bestaetigung"]:checked')].map(box=>/** @type {HTMLInputElement} */(box).value);}
+  /** Bestätigen erst, wenn jede Abweichung angehakt ist (und es überhaupt eine Änderung gibt). */
+  function updateConfirmButton(){
+    const dialog=root.querySelector('[data-dialog]'),button=dialog?.querySelector(`[data-action="${state.dialog?.confirm}"]`);
+    if(!button||!state.dialog)return;
+    const boxes=[...dialog.querySelectorAll('input[name="bestaetigung"]')];
+    /** @type {HTMLButtonElement} */(button).disabled=Boolean(state.dialog.blocked)||!boxes.every(box=>/** @type {HTMLInputElement} */(box).checked);
+  }
   async function confirmDialog(run){
     try{await run();state.dialog=null;await reload();}
     catch(failure){state.dialog={...state.dialog,error:failure.message};renderDialog();}
@@ -506,24 +559,29 @@ export function mountDatenkernUi(root,{client,role}){
         await reload();break;
       case 'veroeffentlichen-vorbereiten':{
         const changes=releaseDiff(state.release,state.ready),current=state.release?.revision??0;
-        openDialog({title:'Veröffentlichen',confirm:'veroeffentlichen',confirmLabel:'Jetzt veröffentlichen',disabled:changes.length===0,payload:{expectedRevision:current},
-          html:`<p>Neue Freigabe ${current+1} aus allen aktiven Einträgen.</p><ul class="dk-diff">${changes.length?changes.map(item=>`<li>${esc(item.text)}</li>`).join(''):`<li>Keine Änderung seit Freigabe ${current}.</li>`}</ul>${gateText()}
+        const {abweichungen}=await client.get('/abweichungen');
+        openDialog({title:'Veröffentlichen',confirm:'veroeffentlichen',confirmLabel:'Jetzt veröffentlichen',blocked:changes.length===0,disabled:changes.length===0||abweichungen.length>0,payload:{expectedRevision:current},
+          html:`<p>Neue Freigabe ${current+1} aus allen aktiven Einträgen. Bitte alte und neue Werte prüfen.</p><ul class="dk-diff">${changes.length?diffHTML(changes):`<li>Keine Änderung seit Freigabe ${current}.</li>`}</ul>
+          ${deviationsHTML(abweichungen,{confirm:true})}${gateText()}
           <label class="dk-field"><span>Notiz (optional)</span><textarea name="note" rows="2" maxlength="500"></textarea></label>`});break;
       }
       case 'veroeffentlichen':{
         const note=String($('[data-dialog] textarea[name="note"]')?.value??'').trim()||null;
-        await confirmDialog(async()=>{const result=await client.send('POST','/veroeffentlichen',{expectedRevision:state.dialog.payload.expectedRevision,note});setStatus(`Freigabe ${result.revision} gespeichert.${state.gate&&!state.gate.open?' Live wirkt sie erst, wenn das V10-Gate offen ist.':''}`);});break;
+        const confirmed=confirmedCodes();
+        await confirmDialog(async()=>{const result=await client.send('POST','/veroeffentlichen',{expectedRevision:state.dialog.payload.expectedRevision,note,...(confirmed.length?{bestaetigt:confirmed}:{})});setStatus(`Freigabe ${result.revision} gespeichert.${state.gate&&!state.gate.open?' Live wirkt sie erst, wenn das V10-Gate offen ist.':''}`);});break;
       }
       case 'rueckgaengig-vorbereiten':{
         const revision=Number(data.revision),current=state.release?.revision??0;
-        openDialog({title:'Rückgängig',confirm:'rueckgaengig',confirmLabel:`Auf Freigabe ${revision} zurück`,payload:{toRevision:revision,expectedRevision:current},
-          html:`<p>Es entsteht Freigabe ${current+1} mit dem Inhalt von Freigabe ${revision}. Der Arbeitsstand bleibt unverändert.</p>${gateText()}
+        const {abweichungen}=await client.get('/abweichungen?freigabe='+revision);
+        openDialog({title:'Rückgängig',confirm:'rueckgaengig',confirmLabel:`Auf Freigabe ${revision} zurück`,blocked:false,disabled:abweichungen.length>0,payload:{toRevision:revision,expectedRevision:current},
+          html:`<p>Es entsteht Freigabe ${current+1} mit dem Inhalt von Freigabe ${revision}. Der Arbeitsstand bleibt unverändert.</p>${deviationsHTML(abweichungen,{confirm:true})}${gateText()}
           <label class="dk-field"><span>Notiz (optional)</span><textarea name="note" rows="2" maxlength="500"></textarea></label>`});break;
       }
       case 'rueckgaengig':{
         const note=String($('[data-dialog] textarea[name="note"]')?.value??'').trim()||null;
         const {toRevision,expectedRevision}=state.dialog.payload;
-        await confirmDialog(async()=>{const result=await client.send('POST','/rueckgaengig',{toRevision,expectedRevision,note});setStatus(`Freigabe ${result.revision} stellt Freigabe ${toRevision} wieder her.`);});break;
+        const confirmed=confirmedCodes();
+        await confirmDialog(async()=>{const result=await client.send('POST','/rueckgaengig',{toRevision,expectedRevision,note,...(confirmed.length?{bestaetigt:confirmed}:{})});setStatus(`Freigabe ${result.revision} stellt Freigabe ${toRevision} wieder her.`);});break;
       }
       case 'dialog-schliessen':closeDialog();break;
     }
@@ -547,7 +605,9 @@ export function mountDatenkernUi(root,{client,role}){
     event.preventDefault();
     track(form.dataset.form==='upload'?upload(form):save(form));
   };
+  const onChange=event=>{if(/** @type {HTMLInputElement} */(event.target).name==='bestaetigung')updateConfirmButton();};
   root.addEventListener('click',onClick);
+  root.addEventListener('change',onChange);
   // Tastatur: Pfeiltasten, Pos1 und Ende wechseln Bereiche (ein Reiter in der Tab-Reihenfolge).
   // In der Bestätigung bleibt Tab im Dialog, Escape schließt ohne zu senden.
   const onKeydown=event=>{
@@ -579,6 +639,6 @@ export function mountDatenkernUi(root,{client,role}){
     /** Wartet, bis alle laufenden Aktionen fertig sind. */
     async idle(){while(pending.size)await Promise.allSettled([...pending]);},
     open(id){state.section=id;return track(reload());},
-    destroy(){state.destroyed=true;root.removeEventListener('click',onClick);root.removeEventListener('submit',onSubmit);root.removeEventListener('keydown',onKeydown);root.innerHTML='';}
+    destroy(){state.destroyed=true;root.removeEventListener('click',onClick);root.removeEventListener('change',onChange);root.removeEventListener('submit',onSubmit);root.removeEventListener('keydown',onKeydown);root.innerHTML='';}
   };
 }

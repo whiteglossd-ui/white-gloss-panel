@@ -33,6 +33,7 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 - Tabellen: `dk_services`, `dk_contents` (Seite oder Baustein), `dk_faq`, `dk_opening_hours` (mo–so + Sondertage), `dk_location_pages`, `dk_media`.
 - Faktenwächter `checkPublicText`: keine Preise im Freitext (nur aus dem Preis-Datenkern), keine Garantien, keine Bewertungszahlen,
   keine km-Angaben, keine Termine außerhalb der Öffnungszeiten, Slogan exakt „No Compromise. Only Results.“.
+  Auch Zahlwörter, „169,-“, „EUR169“, „Sa & So“, „täglich“, „zugesichert“, Haltbarkeit in Jahren. Verneinung zählt nur im selben Teilsatz.
 - SEO-Felder: Pfad, Titel 15–65, Beschreibung 50–160, Canonical nur auf vorhandene Seite, Schema-Typ je Seite, Fokus-Suchbegriff eindeutig, llms ≤ 300.
 - Mediathek: nur eigene Bilder (`origin` = `eigen`), Alt-Text Pflicht, `prepareMediaEntry` entfernt EXIF/GPS/XMP/IPTC vor dem Speichern.
   Nur JPEG und PNG. Datei-Identität (Prüfsumme, Maße) unveränderlich.
@@ -49,6 +50,15 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 - `dk_media` nur über `POST /api/datenkern/medien` (Betreiber, `prepareMediaEntry` Pflicht, erst Ablage, dann Eintrag).
 - Protokoll ohne E-Mail: `betreiber`, `mitarbeiter:<id>`, `ki:mcp:<8 Zeichen>`, `ki:assistent`.
 - Noch **nicht verdrahtet**. Nicht in `server/mcp*.mjs` oder `server/team.mjs` einbauen ohne Lars-Gate (Tests prüfen das).
+
+## Abweichungen und Bestätigung (Korrektur-Etappe 2K)
+
+- `releaseDeviations`: Öffnungszeiten (Sa/So, Feiertag offen, Mo–Fr außerhalb 09–17) und kostenlose Abholung außerhalb der 9 Orte
+  gegen das Faktenblatt; Paket-Grundpreis über 20 % gegen die letzte Freigabe. Geschlossen oder kürzer ist keine Abweichung.
+- KI und Mitarbeiter: Abweichung bei Zeiten oder Abholung = 403, auch als Entwurf. Preisvorschläge als Entwurf erlaubt.
+- Veröffentlichen und Rückgängig nur mit `confirmed` = genau die Kennungen (`GET /abweichungen`). Steht in der Freigabe.
+- Paket-Grundpreis mindestens 50 € (Tippfehlerschutz). Extras und Aufschläge dürfen 0 € sein.
+- Fotos (`dk_media`) ändert nur Lars. Bildparser: PNG mit IDAT und CRC, Vorschaubilder weg, Farbprofil bleibt.
 
 ## Oberfläche (Etappe 2D)
 

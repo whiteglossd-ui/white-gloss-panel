@@ -37,7 +37,10 @@ function jpeg({exif=true,xmp=true,comment=true,icc=true,iptc=false,tail=empty}={
     segment(0xDA,Buffer.from([3,1,0,2,0x11,3,0x11,0,0x3F,0])),
     SCAN,tail,Buffer.from([0xFF,0xD9])]);
 }
-const chunk=(type,data)=>{const length=Buffer.alloc(4);length.writeUInt32BE(data.length);return Buffer.concat([length,latin(type),data,Buffer.alloc(4)]);};
+// Echte PNG-Prüfsummen (CRC-32): Seit der Korrektur-Etappe lehnt die Mediathek CRC 0 als beschädigt ab.
+const CRC_TABLE=Array.from({length:256},(_,n)=>{let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;return c>>>0;});
+const crc32=bytes=>{let c=0xFFFFFFFF;for(const byte of bytes)c=CRC_TABLE[(c^byte)&255]^(c>>>8);return (c^0xFFFFFFFF)>>>0;};
+const chunk=(type,data)=>{const length=Buffer.alloc(4);length.writeUInt32BE(data.length);const sum=Buffer.alloc(4);sum.writeUInt32BE(crc32(Buffer.concat([latin(type),data])));return Buffer.concat([length,latin(type),data,sum]);};
 function png({metadata=true,end=true}={}){
   const header=Buffer.alloc(13);header.writeUInt32BE(800,0);header.writeUInt32BE(600,4);header[8]=8;header[9]=6;
   return Buffer.concat([Buffer.from([0x89,0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A]),chunk('IHDR',header),chunk('iCCP',latin('Farbprofil\0\0x')),

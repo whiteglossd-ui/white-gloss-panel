@@ -222,3 +222,26 @@ test('Interne Fehler verraten keine Details',async()=>{
   assert.ok(!JSON.stringify(data).includes('geheim'));
   assert.match(data.error,/Interner Fehler/);
 });
+
+test('Korrektur-Etappe: Abweichungen nur für Lars lesbar; Veröffentlichen und Rückgängig nehmen „bestaetigt“ an',async t=>{
+  const {db,call}=await fixture(t);
+  const sat=await call(ownerAuth(),'PATCH',P+'/eintraege/dk_opening_hours/sa',{version:1,changes:{closed:false,opens:'09:00',closes:'13:00'}});
+  assert.equal(sat.status,200);
+  const list=await call(ownerAuth(),'GET',P+'/abweichungen');
+  assert.equal(list.status,200);
+  assert.deepEqual(list.data.abweichungen.map(item=>item.code),['oeffnungszeiten:sa']);
+  for(const auth of [staffGranted(),kiToken()])assert.equal((await call(auth,'GET',P+'/abweichungen')).status,403,'nur Betreiber');
+  assert.equal((await call(ownerAuth(),'GET',P+'/abweichungen?freigabe=abc')).status,400);
+  assert.equal((await call(ownerAuth(),'GET',P+'/abweichungen?freigabe=9')).status,404);
+  const blocked=await call(ownerAuth(),'POST',P+'/veroeffentlichen',{expectedRevision:0,note:null});
+  assert.equal(blocked.status,409);assert.match(blocked.data.error,/Bestätigung fehlt.*Samstag/);
+  assert.equal((await call(ownerAuth(),'POST',P+'/veroeffentlichen',{expectedRevision:0,note:null,bestaetigt:'oeffnungszeiten:sa'})).status,422);
+  const ok=await call(ownerAuth(),'POST',P+'/veroeffentlichen',{expectedRevision:0,note:'Samstag bestätigt',bestaetigt:['oeffnungszeiten:sa']});
+  assert.equal(ok.status,201);
+  const released=await call(ownerAuth(),'GET',P+'/freigabe');
+  assert.deepEqual(released.data.confirmed.map(item=>item.code),['oeffnungszeiten:sa']);
+  // KI/Mitarbeiter: Sonntag öffnen geht nicht, auch nicht über einen Entwurf.
+  const sunday=await call(staffGranted(),'POST',P+'/eintraege/dk_opening_hours',{values:{id:'2027-04-05',label:'Ostermontag',closed:false,opens:'09:00',closes:'12:00'}});
+  assert.equal(sunday.status,403);assert.match(sunday.data.error,/nur Lars/);
+  assert.equal((await listReleases(db)).length,1);
+});
