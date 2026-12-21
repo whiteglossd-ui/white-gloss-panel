@@ -61,6 +61,8 @@ for(const colorScheme of ['dark','light'])for(const {width,height,mobile} of vie
     await page.reload();await page.locator('#order-tab-intake').click();await form.waitFor();
     assert.equal(await form.locator('[name=mileage]').inputValue(),'45123');assert.equal(await form.locator('[name=soilingInside]').inputValue(),'2');
     await form.locator('[data-draft-notice]').waitFor();assert.match(await form.locator('[data-draft-notice]').textContent(),/Entwurf/);
+    const notice=await form.locator('[data-draft-notice],[data-draft-notice] button').evaluateAll(items=>items.map(item=>({height:item.getBoundingClientRect().height,font:parseFloat(getComputedStyle(item).fontSize),button:item.tagName==='BUTTON'})));
+    assert.ok(notice.every(item=>item.font>=12),'Entwurfshinweis: Schrift mindestens 12 px');assert.ok(notice.filter(item=>item.button).every(item=>item.height>=44),'Entwurfshinweis: Knopf mindestens 44 px');
     await shot('protocol-wizard-entwurf');
     for(let step=1;step<=5;step++){await form.locator(`[data-step-goto="${step}"]`).click();assert.ok(await overflow(page)<=0,'Schritt '+step+' ohne waagerechten Überlauf');}
     assert.deepEqual(f.errors,[]);
