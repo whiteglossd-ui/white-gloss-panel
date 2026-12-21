@@ -248,3 +248,10 @@ test('newsletter, Auto-Submitted and already classified messages do not consume 
   assert.match(calls[0].input[0].content,/ausschließlich auf Deutsch/);
   assert.equal((await (await f.call('/api/mailbox/summary')).json()).actionRequired,2);
 });
+
+test('mailbox view reports message counts per account for the account bar',async t=>{
+  const f=await fixture(t);await mail(f,{synthetic:true});await mail(f,{synthetic:true});
+  const view=await (await f.call('/api/mailbox?test=true')).json(),entries=Object.values(view.accountStats);
+  assert.equal(entries.length,1);assert.equal(entries[0].total,2);assert.equal(entries[0].unread,2);
+  assert.deepEqual((await (await f.call('/api/mailbox')).json()).accountStats,{});
+});

@@ -143,6 +143,20 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
   const accountOptions=selected=>accounts().map(account=>`<option value="${account.id}" ${String(account.id)===String(selected)?'selected':''}>${esc(account.email)}</option>`).join('');
   const accountFilter=()=>ui.accountId===null?{}:{accountId:ui.accountId};
   const showSmart=()=>ui.section==='mail'&&(['INBOX','all'].includes(ui.folder)&&!ui.category);
+  // Kontoleiste: jedes angebundene Postfach mit Anzahl Nachrichten und ungelesenen.
+  const accountBar=()=>{const list=accounts();if(list.length<1)return '';const stats=data?.accountStats??{},sum=list.reduce((all,item)=>({total:all.total+(stats[item.id]?.total??0),unread:all.unread+(stats[item.id]?.unread??0)}),{total:0,unread:0});
+    const chip=(id,label,count)=>`<button type="button" class="cc-chip cc-account ${(ui.accountId===null?'':String(ui.accountId))===id?'active':''}" data-mail-account-chip="${esc(id)}" aria-pressed="${(ui.accountId===null?'':String(ui.accountId))===id}" title="${esc(label)}: ${count.total} Nachrichten, ${count.unread} ungelesen"><span class="cc-account-name">${esc(label)}</span> <span class="cc-account-count">${count.total}</span>${count.unread?` <span class="cc-account-unread" aria-label="${count.unread} ungelesen">${count.unread}</span>`:''}</button>`;
+    return `<div class="cc-accounts" role="group" aria-label="Google-Konten">${chip('','Alle',sum)}${list.map(item=>chip(String(item.id),item.email,stats[item.id]??{total:0,unread:0})).join('')}</div>`;
+  };
+  // Leiste und Kopf-Auswahl ohne Neuaufbau der Liste nachziehen (Zahlen, aktives Konto).
+  function drawAccountBar(){
+    const bar=$('.cc-accounts');if(bar){const scroll=bar.scrollLeft;bar.outerHTML=accountBar();const next=$('.cc-accounts');if(next)next.scrollLeft=scroll;}
+    const select=$('[data-mail-account]');if(select)select.value=ui.accountId===null?'':String(ui.accountId);
+  }
+  async function switchAccount(value,focusSelector){
+    ui.accountId=value;ui.openId=null;detail=null;selection.clear();list=[];listState='loading';drawMain();
+    await load();drawStatus();drawRail();drawMain();drawAccountBar();$(focusSelector)?.focus();
+  }
   const accountSelect=()=>accounts().length>0?`<select data-mail-account aria-label="Postfach"><option value="">Alle</option>${accountOptions(ui.accountId)}</select>`:'';
   const category=()=>ui.folder==='all'?(data?.categories??[]).find(item=>item.id===ui.category):null;
   const counts=name=>name==='all'&&category()?data?.categoryCounts?.[ui.category]??{total:0,unread:0}:data?.counts?.[name]??{total:0,unread:0};
@@ -165,7 +179,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     const leavesFlag=patch.flagged===false&&(ui.folder==='Flagged'||ui.filter==='flagged'),backFlag=patch.flagged===true&&(ui.folder==='Flagged'||ui.filter==='flagged');
     if(leavesUnread||leavesFlag)stale.add(id);if(backUnread||backFlag)stale.delete(id);
   }
-  async function refreshMeta(){const result=await api('',undefined,{folder:'INBOX',limit:'1',...accountFilter(),categories:'true'}).catch(()=>null);if(result){const keep={messages:data?.messages,total:data?.total};data={...result,...keep};drawRail();drawStatus();const count=$('[data-mail-smart="action"]');if(count){const badge=count.querySelector('span');if(badge){const open=Number(data.smartCounts?.action??0);badge.hidden=!open;badge.textContent=String(open);badge.setAttribute('aria-label',open+' offen');}}announce();}}
+  async function refreshMeta(){const result=await api('',undefined,{folder:'INBOX',limit:'1',...accountFilter(),categories:'true'}).catch(()=>null);if(result){const keep={messages:data?.messages,total:data?.total};data={...result,...keep};drawRail();drawStatus();drawAccountBar();const count=$('[data-mail-smart="action"]');if(count){const badge=count.querySelector('span');if(badge){const open=Number(data.smartCounts?.action??0);badge.hidden=!open;badge.textContent=String(open);badge.setAttribute('aria-label',open+' offen');}}announce();}}
   function announce(){const actionRequired=data?.actionRequired;if(Number.isFinite(actionRequired))window.dispatchEvent(new window.CustomEvent('wg-mail-count',{detail:{actionRequired}}));}
 
   // ---------- Gerüst ----------
@@ -224,7 +238,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
   function drawList(){
     const element=region('list');if(!element)return;
     if(ui.folder==='Drafts'){element.innerHTML=`<div class="cc-list-head"><div><small>${plural(data?.drafts?.length??0,'Entwurf','Entwürfe')}</small></div></div><div class="cc-items" data-region="items">${(data?.drafts??[]).length?data.drafts.map(draft=>`<div class="cc-row" role="button" tabindex="0" data-mail-draft="${draft.id}">${avatar('',draft.to||'?')}<div class="cc-row-body"><div class="cc-row-top"><strong class="cc-sender">${esc(draft.to||'Ohne Empfänger')}</strong><time>${esc(when(draft.updatedAt))}</time></div><div class="cc-row-subject">${esc(draft.subject||'(Ohne Betreff)')}</div><div class="cc-row-preview">${esc(draft.text.slice(0,160)||'Noch kein Nachrichtentext')}</div><div class="cc-row-tags"><span class="cc-tag warn">Entwurf</span>${draft.attachments.length?`<span class="cc-tag">${icon('clip')}${draft.attachments.length}</span>`:''}</div></div></div>`).join(''):empty('Keine Entwürfe','Begonnene E-Mails lassen sich im Editor als Entwurf speichern.','draft')}</div>`;return;}
-    element.innerHTML=`      ${(data?.smartTabs??[]).length?`<div class="cc-smart"><div class="cc-smart-register" role="group" aria-label="Smart-Tabs">${data.smartTabs.map(tab=>tab.id==='other'?{id:'all',label:'Alle E-Mails'}:tab).map(tab=>`<button type="button" class="cc-chip ${(ui.smart??'all')===tab.id?'active':''}" data-mail-smart="${esc(tab.id)}" aria-pressed="${(ui.smart??'all')===tab.id}">${esc(({action:'Aktion nötig',finance:'Belege',all:'Alle E-Mails'})[tab.id]??tab.label)}${tab.id==='action'?` <span ${data.smartCounts?.action?'':'hidden'} aria-label="${Number(data.smartCounts?.action??0)} offen">${Number(data.smartCounts?.action??0)}</span>`:''}</button>`).join('')}</div></div>`:''}
+    element.innerHTML=`      ${accountBar()}${(data?.smartTabs??[]).length?`<div class="cc-smart"><div class="cc-smart-register" role="group" aria-label="Smart-Tabs">${data.smartTabs.map(tab=>tab.id==='other'?{id:'all',label:'Alle E-Mails'}:tab).map(tab=>`<button type="button" class="cc-chip ${(ui.smart??'all')===tab.id?'active':''}" data-mail-smart="${esc(tab.id)}" aria-pressed="${(ui.smart??'all')===tab.id}">${esc(({action:'Aktion nötig',finance:'Belege',all:'Alle E-Mails'})[tab.id]??tab.label)}${tab.id==='action'?` <span ${data.smartCounts?.action?'':'hidden'} aria-label="${Number(data.smartCounts?.action??0)} offen">${Number(data.smartCounts?.action??0)}</span>`:''}</button>`).join('')}</div></div>`:''}
       <div class="cc-search">${icon('search','cc-search-icon')}<input type="search" value="${esc(ui.query)}" placeholder="Suchen" aria-label="E-Mails nach Absender, Betreff oder Inhalt durchsuchen" data-mail-search enterkeyhint="search" autocomplete="off"><select aria-label="Sortierung" data-mail-sort><option value="newest" ${ui.sort==='newest'?'selected':''}>Neueste zuerst</option><option value="oldest" ${ui.sort==='oldest'?'selected':''}>Älteste zuerst</option><option value="unread" ${ui.sort==='unread'?'selected':''}>Ungelesen zuerst</option><option value="sender" ${ui.sort==='sender'?'selected':''}>Nach Absender</option></select></div>
       <div class="cc-chips" role="group" aria-label="Filter" ${showSmart()?'hidden':''}>${FILTERS.map(([id,text])=>`<button type="button" class="cc-chip ${ui.filter===id?'active':''}" data-mail-filter="${id}" aria-pressed="${ui.filter===id}">${esc(text)}</button>`).join('')}</div>
       <div class="cc-bulk" data-region="bulk" ${selection.size?'':'hidden'}></div>
@@ -669,6 +683,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     if(target.closest('[data-mail-close]')){closeDetail();return;}
     if(target.closest('[data-mail-retry]')&&ui.openId)return run(()=>openMessage(ui.openId));
     const folder=target.closest('[data-mail-folder]');if(folder){run(()=>openFolder(folder.dataset.mailFolder));return;}
+    const accountChip=target.closest('[data-mail-account-chip]');if(accountChip){const value=accountChip.dataset.mailAccountChip||null;run(()=>switchAccount(value,'[data-mail-account-chip="'+(value??'')+'"]'));return;}
     const smartButton=target.closest('[data-mail-smart]');if(smartButton){run(async()=>{
       const next=smartButton.dataset.mailSmart;ui.smart=next==='all'?null:next;ui.category=null;ui.folder='all';
       ui.filter='all';ui.openId=null;detail=null;selection.clear();selectMode=false;
@@ -797,10 +812,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
   root.addEventListener('change',event=>{
     const target=event.target;
     if(target.matches('[data-mail-settings-account]')){settingsAccountId=target.value||null;drawSettings();$('[data-mail-settings-account]')?.focus();return;}
-    if(target.matches('[data-mail-account]'))return run(async()=>{
-      ui.accountId=target.value||null;ui.openId=null;detail=null;selection.clear();list=[];listState='loading';drawMain();
-      await load();drawStatus();drawRail();drawMain();$('[data-mail-account]')?.focus();
-    });
+    if(target.matches('[data-mail-account]'))return run(()=>switchAccount(target.value||null,'[data-mail-account]'));
     if(target.matches('[data-quick-sender]')){replySenders.set(target.dataset.quickSender,target.value);return;}
     if(target.matches('select[name="accountId"]')&&compose){compose.accountId=target.value;const label=$('[data-compose-from]');if(label)label.textContent=composeAccount()?.email??'';markComposeDirty();drawComposeFoot();return;}
     if(target.matches('[data-mail-select]')){toggleSelect(target.dataset.mailSelect);return;}
