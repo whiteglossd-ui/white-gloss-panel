@@ -1,6 +1,6 @@
 # Abnahmebericht Korrektur-Etappe 2K (QA Muse zu #104–#107)
 
-Stand 21.12.2026. Branch `claude/etappe-2k-korrekturen`, Draft-PR gestapelt auf #107 (Stapel nicht umgeschrieben).
+Stand 21.12.2026. Branch `claude/etappe-2k-korrekturen`, Draft-PR #108 gestapelt auf #107 (Stapel nicht umgeschrieben).
 Auftrag: die 7 Befunde aus der QA und der Gegenprüfung (Muse statt Antigravity) beheben. Zuerst Tests mit genau
 den Gegenproben (rot), dann die Fixes. Kein Merge, kein Livegang, 2E nicht begonnen, Handy-Leiste (O13) nicht angefasst.
 

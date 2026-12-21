@@ -47,7 +47,7 @@ Nummerierung gilt nur für dieses Vorhaben. Nicht verwechseln mit „Panel-Optim
 | 2B Entitäten, Fotos, SEO (Leistungen, Inhalte, FAQ, Öffnungszeiten, Ortsseiten, Mediathek) | **fertig, wartet auf Gegenprüfung** ([Abnahmebericht 2B](2026-12-21-etappe-2b-abnahme.md)). Keine Live-Wirkung, V10-Gate zu. | eigener Draft-PR, Basis #104 (Branch `claude/etappe-2b-entitaeten-fotos-seo`) | 21.12.2026 |
 | 2C API, MCP, Rechte | **fertig, wartet auf Gegenprüfung** ([Abnahmebericht 2C](2026-12-21-etappe-2c-abnahme.md)). Module noch nicht verdrahtet (2E), MCP-Schreiben nur nach O12. | eigener Draft-PR, Basis #105 (Branch `claude/etappe-2c-api-mcp-rechte`) | 21.12.2026 |
 | 2D Oberfläche „Webseite & Preise“ | **fertig, wartet auf Gegenprüfung** ([Abnahmebericht 2D](2026-12-21-etappe-2d-abnahme.md)). Nicht verdrahtet (2E). Handy-Leiste unverändert (O13). | #107 (Draft), Basis #106 (Branch `claude/etappe-2d-oberflaeche`) | 21.12.2026 |
-| 2K Korrekturen aus QA Muse (Öffnungszeiten, Faktenwächter, Paketpreis, Abholort, Wertediff, Bildparser, Fotos) | **fertig, wartet auf Muse** ([Abnahmebericht 2K](2026-12-21-korrektur-abnahme.md)). Nicht verdrahtet (2E). | eigener Draft-PR, Basis #107 (Branch `claude/etappe-2k-korrekturen`) | 21.12.2026 |
+| 2K Korrekturen aus QA Muse (Öffnungszeiten, Faktenwächter, Paketpreis, Abholort, Wertediff, Bildparser, Fotos) | **fertig, wartet auf Muse** ([Abnahmebericht 2K](2026-12-21-korrektur-abnahme.md)). Nicht verdrahtet (2E). | #108 (Draft, Basis #107, Branch `claude/etappe-2k-korrekturen`) | 21.12.2026 |
 | 2E Verdrahtung | offen | – | – |
 | 3 Webseite liest Fassung, neuer Konfigurator | offen | – | – |
 | 4 Inhalte und Fotos | offen | – | – |
