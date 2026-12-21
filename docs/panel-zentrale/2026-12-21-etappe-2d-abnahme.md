@@ -134,7 +134,22 @@ Nach jeder Probe wurde das Original zurückgeschrieben. Danach liefen wieder all
 
 ## 9. Bilder (synthetische Daten, GitHub-Prüflauf)
 
-Bilder folgen nach dem grünen Prüflauf in `bilder-2d/`.
+20 Bilder aus GitHub-Lauf 50742609001 (Commit `90fb58f`, `check` und `browser` grün). Alle Bilder und das Namensschema: [`bilder-2d/`](bilder-2d/README.md).
+Der Browser-Test prüft dabei: keine waagerechte Verschiebung, Tippflächen ≥ 44 px, Dialog ganz im Bild, vor der Bestätigung keine Anfrage,
+Formular in voller Kartenbreite, eine hervorgehobene Aktion je Fläche, keine Rolle in Anfragen, kein DELETE, Mitarbeiter ohne Betreiber-Listen.
+
+| Handy 390 px, dunkel | Desktop 1366 px, dunkel |
+| --- | --- |
+| ![Übersicht Handy](bilder-2d/datenkern-2d-uebersicht-390-dunkel.png) | ![Übersicht Desktop](bilder-2d/datenkern-2d-uebersicht-1366-dunkel.png) |
+| ![Veröffentlichen Handy](bilder-2d/datenkern-2d-veroeffentlichen-390-dunkel.png) | ![Veröffentlichen Desktop](bilder-2d/datenkern-2d-veroeffentlichen-1366-dunkel.png) |
+| ![Paket bearbeiten Handy](bilder-2d/datenkern-2d-paket-bearbeiten-390-dunkel.png) | ![Paket bearbeiten Desktop](bilder-2d/datenkern-2d-paket-bearbeiten-1366-dunkel.png) |
+| ![Mitarbeiter Handy](bilder-2d/datenkern-2d-mitarbeiter-uebersicht-390-dunkel.png) | ![Protokoll Desktop](bilder-2d/datenkern-2d-protokoll-1366-dunkel.png) |
+
+| Handy 390 px, hell | Desktop 1366 px, hell |
+| --- | --- |
+| ![Übersicht Handy hell](bilder-2d/datenkern-2d-uebersicht-390-hell.png) | ![Veröffentlichen Desktop hell](bilder-2d/datenkern-2d-veroeffentlichen-1366-hell.png) |
+
+Auf den Handy-Bildern ist die heutige Handy-Leiste zu sehen (Start · E-Mail · Nachrichten · Aufträge · Mehr), siehe O13.
 
 ## 10. Prüfläufe
 
@@ -142,7 +157,7 @@ Bilder folgen nach dem grünen Prüflauf in `bilder-2d/`.
 - `npm run lint` ✓, `npm run typecheck` ✓.
 - `npm test`: 1722 Tests, 1721 bestanden. Der eine bekannte Fehler ist der Root-Test des Installers („panel data directories …“). Er scheitert nur als root in der Sandbox und ist auf GitHub grün.
 - `dist/server/index.js`: 0 × `dk_`, 0 × `datenkern-ui`. `dist/client`: keine Datenkern-Datei.
-- GitHub-Prüflauf: siehe PR #107.
+- GitHub-Prüflauf: `check` und `browser` grün auf `2cec65e`, `645495e` und `90fb58f` (Release-Job übersprungen, nur auf `main`). Der erste Lauf auf `9c3c362` wurde durch den nächsten Push abgelöst.
 
 ## 11. Offen für Lars
 
