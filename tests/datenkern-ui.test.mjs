@@ -296,6 +296,49 @@ test('Fehler vom Server sind sichtbar und nichts gilt als bestätigt',async t=>{
   assert.ok(!/veröffentlicht ✓|Freigabe 2 veröffentlicht/.test(f.text()));
 });
 
+test('Tastatur: Pfeiltasten wechseln Bereiche, Escape schließt die Bestätigung, Fokus bleibt im Dialog',async t=>{
+  const f=await fixture(t);
+  const doc=f.dom.window.document;
+  const key=async(target,name,extra={})=>{target.dispatchEvent(new f.dom.window.KeyboardEvent('keydown',{key:name,bubbles:true,cancelable:true,...extra}));await f.ui.idle();};
+  assert.equal(f.$$('[role="tab"]').filter(tab=>tab.getAttribute('tabindex')==='0').length,1,'genau ein Reiter in der Tab-Reihenfolge');
+  assert.ok(f.$$('[role="tab"]').every(tab=>tab.getAttribute('aria-controls')===f.$('[role="tabpanel"]').id),'Reiter zeigen auf den Inhaltsbereich');
+  f.$('[data-section="uebersicht"]').focus();
+  await key(doc.activeElement,'ArrowRight');
+  assert.equal(doc.activeElement?.dataset.section,'preise');
+  assert.equal(f.$('[data-section="preise"]').getAttribute('aria-selected'),'true');
+  assert.match(f.$('[data-body]').textContent,/Pakete/);
+  await key(doc.activeElement,'End');
+  assert.equal(doc.activeElement?.dataset.section,'protokoll');
+  await key(doc.activeElement,'ArrowRight');
+  assert.equal(doc.activeElement?.dataset.section,'uebersicht','am Ende zurück zum Anfang');
+  await key(doc.activeElement,'ArrowLeft');
+  assert.equal(doc.activeElement?.dataset.section,'protokoll');
+  await key(doc.activeElement,'Home');
+  assert.equal(doc.activeElement?.dataset.section,'uebersicht');
+  // Bestätigung: Fokus auf „Abbrechen“, Tab bleibt im Dialog, Escape schließt und gibt den Fokus zurück.
+  const opener=f.$('[data-action="veroeffentlichen-vorbereiten"]');opener.focus();
+  await f.click(opener);
+  const dialog=f.$('[data-dialog]');
+  assert.equal(dialog.hidden,false);
+  assert.equal(doc.activeElement?.dataset.action,'dialog-schliessen');
+  const items=[...dialog.querySelectorAll('button:not([disabled]),textarea,input,select')];
+  assert.ok(items.length>=2);
+  items.at(-1).focus();
+  await key(items.at(-1),'Tab');
+  assert.equal(doc.activeElement,items[0],'Tab springt vom letzten zum ersten Element im Dialog');
+  await key(items[0],'Tab',{shiftKey:true});
+  assert.equal(doc.activeElement,items.at(-1),'Umschalt+Tab springt vom ersten zum letzten Element');
+  await key(doc.activeElement,'Escape');
+  assert.equal(f.$('[data-dialog]').hidden,true);
+  assert.equal(doc.activeElement,opener,'Fokus zurück auf den auslösenden Knopf');
+  // „Abbrechen“ gibt den Fokus ebenso zurück.
+  await f.click(opener);
+  await f.click('[data-dialog] [data-action="dialog-schliessen"]');
+  assert.equal(f.$('[data-dialog]').hidden,true);
+  assert.equal(doc.activeElement,opener);
+  assert.equal(f.requests.filter(entry=>entry.method!=='GET').length,0,'Escape und Abbrechen senden nichts');
+});
+
 test('releaseDiff zählt neu, geändert und entfernt je Bereich',()=>{
   const base={priceModel:{packages:{classic:{basePriceEur:149}}},pickup:{places:[{id:'horb'}]},content:{faq:[{id:'a',answer:'x'}],services:[]}};
   const next={priceModel:{packages:{classic:{basePriceEur:169},signature:{basePriceEur:379}}},pickup:{places:[]},content:{faq:[{id:'a',answer:'y'},{id:'b'}],services:[]}};

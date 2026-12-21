@@ -234,9 +234,9 @@ export function mountDatenkernUi(root,{client,role}){
     <header class="dk-head"><p class="eyebrow">Panel-Zentrale</p><h2 id="dk-title">Webseite &amp; Preise</h2>
       <p class="hint">Entwurf → Vorschau → Veröffentlichen. Änderungen landen zuerst im Arbeitsstand.${owner?'':' Veröffentlichen und Rückgängig macht nur Lars.'}</p></header>
     <div class="notice blue dk-gate" data-gate role="note"></div>
-    <nav class="tabs dk-tabs" role="tablist" aria-label="Bereiche Webseite &amp; Preise">${sections.map(section=>`<button type="button" role="tab" data-section="${section.id}" aria-selected="false" tabindex="-1">${esc(section.label)}</button>`).join('')}</nav>
+    <nav class="tabs dk-tabs" role="tablist" aria-label="Bereiche Webseite &amp; Preise">${sections.map(section=>`<button type="button" role="tab" data-section="${section.id}" aria-controls="dk-panel" aria-selected="false" tabindex="-1">${esc(section.label)}</button>`).join('')}</nav>
     <p class="dk-status" data-status role="status" aria-live="polite"></p>
-    <div class="dk-body" data-body role="tabpanel" aria-live="polite"></div>
+    <div class="dk-body" id="dk-panel" data-body role="tabpanel" aria-live="polite"></div>
     <div class="dk-dialog" data-dialog hidden role="dialog" aria-modal="true" aria-labelledby="dk-dialog-title"></div>
   </section>`;
   const $=selector=>root.querySelector(selector);
@@ -460,7 +460,11 @@ export function mountDatenkernUi(root,{client,role}){
       await reload();
     }catch(failure){fail(failure.message);}
   }
-  function openDialog(content){state.dialog={error:'',...content};renderDialog();}
+  // Der Knopf, der die Bestätigung geöffnet hat, bekommt den Fokus zurück (Escape, Abbrechen).
+  let trigger=null,returnFocus=null;
+  function openDialog(content){returnFocus=trigger;state.dialog={error:'',...content};renderDialog();}
+  function closeDialog(){state.dialog=null;renderDialog();if(returnFocus?.isConnected)returnFocus.focus();returnFocus=null;}
+  function selectSection(id){state.section=id;state.creating=null;state.editing=null;state.history=null;state.dialog=null;setStatus('');track(reload());}
   async function confirmDialog(run){
     try{await run();state.dialog=null;await reload();}
     catch(failure){state.dialog={...state.dialog,error:failure.message};renderDialog();}
@@ -521,7 +525,7 @@ export function mountDatenkernUi(root,{client,role}){
         const {toRevision,expectedRevision}=state.dialog.payload;
         await confirmDialog(async()=>{const result=await client.send('POST','/rueckgaengig',{toRevision,expectedRevision,note});setStatus(`Freigabe ${result.revision} stellt Freigabe ${toRevision} wieder her.`);});break;
       }
-      case 'dialog-schliessen':state.dialog=null;renderDialog();break;
+      case 'dialog-schliessen':closeDialog();break;
     }
   }
 
@@ -529,12 +533,12 @@ export function mountDatenkernUi(root,{client,role}){
     const target=/** @type {HTMLElement} */(event.target);
     const tab=/** @type {HTMLElement|null} */(target.closest?.('[data-section]'));
     if(tab&&root.contains(tab)){
-      state.section=tab.dataset.section;state.creating=null;state.editing=null;state.history=null;state.dialog=null;setStatus('');
-      track(reload());return;
+      selectSection(tab.dataset.section);return;
     }
     const button=/** @type {HTMLElement|null} */(target.closest?.('[data-action]'));
     if(!button||!root.contains(button)||button.hasAttribute('disabled'))return;
     event.preventDefault();
+    trigger=button;
     track(act(button.dataset.action,{...button.dataset},button).catch(failure=>setStatus(failure.message)));
   };
   const onSubmit=event=>{
@@ -544,13 +548,37 @@ export function mountDatenkernUi(root,{client,role}){
     track(form.dataset.form==='upload'?upload(form):save(form));
   };
   root.addEventListener('click',onClick);
+  // Tastatur: Pfeiltasten, Pos1 und Ende wechseln Bereiche (ein Reiter in der Tab-Reihenfolge).
+  // In der Bestätigung bleibt Tab im Dialog, Escape schließt ohne zu senden.
+  const onKeydown=event=>{
+    const target=/** @type {HTMLElement} */(event.target);
+    const dialog=$('[data-dialog]');
+    if(state.dialog&&dialog.contains(target)){
+      if(event.key==='Escape'){event.preventDefault();closeDialog();return;}
+      if(event.key!=='Tab')return;
+      const items=/** @type {HTMLElement[]} */([...dialog.querySelectorAll('button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled])')]);
+      if(!items.length)return;
+      const first=items[0],last=items[items.length-1];
+      if(event.shiftKey&&target===first){event.preventDefault();last.focus();}
+      else if(!event.shiftKey&&target===last){event.preventDefault();first.focus();}
+      return;
+    }
+    if(target.getAttribute?.('role')!=='tab'||!root.contains(target))return;
+    const tabs=/** @type {HTMLElement[]} */([...root.querySelectorAll('[role="tab"]')]),index=tabs.indexOf(target);
+    const next={ArrowRight:index+1,ArrowLeft:index-1,Home:0,End:tabs.length-1}[event.key];
+    if(next===undefined)return;
+    event.preventDefault();
+    const tab=tabs[(next+tabs.length)%tabs.length];
+    tab.focus();selectSection(tab.dataset.section);
+  };
   root.addEventListener('submit',onSubmit);
+  root.addEventListener('keydown',onKeydown);
   render();
   track(reload());
   return {
     /** Wartet, bis alle laufenden Aktionen fertig sind. */
     async idle(){while(pending.size)await Promise.allSettled([...pending]);},
     open(id){state.section=id;return track(reload());},
-    destroy(){state.destroyed=true;root.removeEventListener('click',onClick);root.removeEventListener('submit',onSubmit);root.innerHTML='';}
+    destroy(){state.destroyed=true;root.removeEventListener('click',onClick);root.removeEventListener('submit',onSubmit);root.removeEventListener('keydown',onKeydown);root.innerHTML='';}
   };
 }
