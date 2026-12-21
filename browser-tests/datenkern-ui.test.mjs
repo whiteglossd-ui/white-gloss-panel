@@ -2,15 +2,16 @@
 // Etappe 2E-4 (T4.4, T4.5): Bereich „Webseite & Preise“ über die echte Anwendung und die eigene Seite /webseite-preise.
 // Schalter nur in dieser Prüfung an (browserFixture datenkern:true), echte Route, echte Dateien aus dist/client,
 // echte Datenkern-Schnittstelle im Prozess. Handy 390 und Desktop 1366, dunkel und hell. Keine CSP-Fehler.
-// Bis 2E-5 erreicht ein Mitarbeiter die Seite nicht; der Mitarbeiter-Bildbeleg tauscht deshalb nur die Antwort der
-// Schnittstelle (Mitarbeiter-Recht, im Prozess) und nutzt sonst dieselbe Seite. Keine Kundendaten, keine Veröffentlichung
-// nach außen (V10-Gate zu). Bilder landen im Artefakt panel-browser-evidence.
+// Etappe 2E-5: Mitarbeiter öffnen den Bereich über die echte Mitarbeiterseite /mitarbeiter (Recht datenkern.entwurf,
+// Weg /api/team-work/datenkern/*). Das ersetzt den 2E-4-Bildbeleg mit getauschter Schnittstellen-Antwort (D116).
+// Keine Kundendaten, keine Veröffentlichung nach außen (V10-Gate zu). Bilder landen im Artefakt panel-browser-evidence.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {randomBytes,randomUUID} from 'node:crypto';
 import {browserFixture} from './harness.mjs';
+import {digest} from '../server/auth.mjs';
 import {createEntry,updateEntry} from '../src/datenkern.mjs';
-import {handleDatenkernApi} from '../server/datenkern-api.mjs';
-import {teamAuth,DATENKERN_STAFF_GRANT} from '../server/datenkern-rechte.mjs';
+import {DATENKERN_STAFF_GRANT} from '../server/datenkern-rechte.mjs';
 
 const lars={actor:'betreiber',actorKind:'betreiber'};
 const scenarios=[
@@ -20,8 +21,8 @@ const scenarios=[
   {name:'1366-hell',viewport:{width:1366,height:800},colorScheme:'light'}
 ];
 
-/** Öffnet /webseite-preise in der echten Anwendung. role 'mitarbeiter': nur die Schnittstelle antwortet mit Mitarbeiter-Recht. */
-async function openPage(t,scenario,role='betreiber'){
+/** Öffnet /webseite-preise in der echten Anwendung (Betreiber). */
+async function openPage(t,scenario){
   const f=await browserFixture(t,{...scenario,datenkern:true}),{page}=f;
   const consoleErrors=[],seen=[];
   page.on('console',message=>{if(message.type()==='error')consoleErrors.push(message.text());});
@@ -34,18 +35,6 @@ async function openPage(t,scenario,role='betreiber'){
   // Ein KI-Entwurf und ein aktiver Eintrag, damit Unterschied und Protokoll etwas zeigen. Reine Beispieltexte.
   await createEntry(f.env.DB,{table:'dk_faq',values:{id:'beispiel-ki',question:'Beispiel-Frage aus dem KI-Entwurf (Testdaten)?',answer:'Beispiel-Antwort, nur für den Bildbeleg. Keine Aussage für die Webseite.',shown_on:[]},actor:'ki:mcp:bildbeleg',actorKind:'ki',now:'2026-12-21T02:00:00.000Z'});
   await createEntry(f.env.DB,{table:'dk_faq',values:{id:'beispiel-aktiv',question:'Beispiel-Frage, aktiv (Testdaten)?',answer:'Beispiel-Antwort, nur für den Bildbeleg.',shown_on:[],status:'aktiv'},...lars,now:'2026-12-21T02:05:00.000Z'});
-  if(role==='mitarbeiter'){
-    const auth=teamAuth({id:'m1',enabled:true,permissions:[DATENKERN_STAFF_GRANT]});
-    await page.route(url=>url.pathname.startsWith('/api/datenkern'),async route=>{
-      try{
-        const request=route.request(),headers=new Headers(await request.allHeaders());
-        if(!['GET','HEAD'].includes(request.method()))headers.set('origin',f.origin);
-        const response=await handleDatenkernApi(new Request(request.url(),{method:request.method(),headers,body:request.postDataBuffer()??undefined}),{db:f.env.DB,auth,origin:f.origin,mediaStore:{async put(){}}})
-          ??new Response(JSON.stringify({error:'Nicht gefunden.'}),{status:404,headers:{'content-type':'application/json'}});
-        await route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:Buffer.from(await response.arrayBuffer())});
-      }catch(error){f.errors.push(String(error));await route.abort().catch(()=>{});}
-    });
-  }
   const idle=async()=>{await page.waitForLoadState('networkidle');await page.evaluate(()=>document.fonts.ready);await page.waitForTimeout(250);};
   const load=async()=>{
     const response=await page.goto(f.origin+'/webseite-preise');
@@ -154,21 +143,97 @@ for(const scenario of scenarios)test(`T4.4 Webseite & Preise über /webseite-pre
   await clean();
 });
 
-test('T4.4 Webseite & Preise über /webseite-preise · Mitarbeiter-Ansicht · 390-dunkel',async t=>{
-  const {page,click,shot,fits,clean,seen}=await openPage(t,scenarios[0],'mitarbeiter');
+/**
+ * 2E-5: Mitarbeiterkonto mit Sitzung (direkt in der Datenbank, wie lauf1-workflows) und die echte Seite /mitarbeiter.
+ * Schalter nur in dieser Prüfung an (datenkern). Gleiche Beispieltexte wie beim Betreiber.
+ */
+async function openStaff(t,scenario,{permissions,datenkern=true}){
+  const f=await browserFixture(t,{...scenario,identity:null,datenkern}),{page}=f;
+  const consoleErrors=[],seen=[];
+  page.on('console',message=>{if(message.type()==='error')consoleErrors.push(message.text());});
+  page.on('request',request=>{
+    const url=new URL(request.url());
+    if(url.pathname.includes('datenkern'))seen.push({method:request.method(),path:url.pathname,body:request.postData()??''});
+  });
+  await page.addInitScript(()=>{window.__csp=[];document.addEventListener('securitypolicyviolation',event=>window.__csp.push(event.violatedDirective+' '+event.blockedURI));});
+  if(datenkern)await createEntry(f.env.DB,{table:'dk_faq',values:{id:'beispiel-aktiv',question:'Beispiel-Frage, aktiv (Testdaten)?',answer:'Beispiel-Antwort, nur für den Bildbeleg.',shown_on:[],status:'aktiv'},...lars,now:'2026-12-21T02:05:00.000Z'});
+  const member=randomUUID(),token=randomBytes(32).toString('hex');
+  await f.env.DB.prepare('INSERT INTO team_accounts(id,email,enabled,permissions) VALUES(?,?,1,?)').bind(member,'staff@example.invalid',JSON.stringify(permissions)).run();
+  await f.env.DB.prepare('INSERT INTO team_sessions VALUES(?,?,1,?)').bind(digest(token),member,Date.now()+3600000).run();
+  await f.context.addCookies([{name:'__Host-wg-team',value:token,url:f.origin,secure:true,httpOnly:true,sameSite:'Strict'}]);
+  const idle=async()=>{await page.waitForLoadState('networkidle');await page.evaluate(()=>document.fonts.ready);await page.waitForTimeout(250);};
+  const response=await page.goto(f.origin+'/mitarbeiter');
+  assert.equal(response.status(),200,'Mitarbeiterseite lädt');
+  await page.getByRole('heading',{name:'Arbeitsbereich'}).waitFor();await idle();
+  const fits=async label=>{
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`${label}: kein waagerechtes Scrollen der Seite`);
+    for(const box of await page.locator('#datenkern .dk-ui button, #datenkern .dk-ui .dk-field input:not([type="file"]), #datenkern .dk-ui select').evaluateAll(nodes=>nodes.filter(node=>node.getClientRects().length).map(node=>{const rect=node.getBoundingClientRect();return {h:rect.height,text:(node.textContent||node.getAttribute('name')||'').trim().slice(0,30)};})))
+      assert.ok(box.h>=43.5,`${label}: „${box.text}“ ist mindestens 44 px hoch (gemessen ${box.h})`);
+  };
+  const clean=async()=>{
+    assert.deepEqual(await page.evaluate(()=>window.__csp),[],'keine CSP-Verstöße');
+    assert.deepEqual(consoleErrors.filter(text=>/Content Security Policy|Refused to (load|execute|apply|connect)/i.test(text)),[],'keine CSP-Fehler in der Konsole');
+    if(consoleErrors.length)t.diagnostic('Weitere Konsolenmeldungen: '+JSON.stringify(consoleErrors.slice(0,5)));
+    assert.deepEqual(f.errors,[]);
+  };
+  return {f,page,member,idle,fits,clean,seen};
+}
+
+for(const scenario of scenarios.filter(item=>item.full))test(`T5.2/T5.3 Webseite & Preise über /mitarbeiter · Mitarbeiter mit Recht · ${scenario.name}`,async t=>{
+  const {f,page,member,idle,fits,clean,seen}=await openStaff(t,scenario,{permissions:['appointments.read',DATENKERN_STAFF_GRANT]});
+  const entry=page.getByRole('button',{name:'Webseite & Preise',exact:true});
+  assert.equal(await entry.count(),1,'Einstieg auf der Mitarbeiterseite');
+  assert.equal(seen.length,0,'Oberfläche erst beim Öffnen geladen');
+  await entry.click();
   const area=page.locator('#datenkern .dk-ui');
+  await area.locator('[data-gate]').filter({hasText:'V10'}).waitFor();await idle();
+  assert.equal(await entry.getAttribute('aria-pressed'),'true');
   assert.equal(await area.getAttribute('data-role'),'mitarbeiter','Rolle vom Server, nicht aus dem Browser');
-  assert.equal(await area.locator('[data-action="veroeffentlichen-vorbereiten"]').count(),0);
+  assert.equal(await area.locator('[data-action="veroeffentlichen-vorbereiten"]').count(),0,'kein Veröffentlichen');
   assert.match(await area.textContent(),/Veröffentlichen und Rückgängig macht nur Lars/);
   assert.equal(await area.locator('[data-section="papierkorb"],[data-section="protokoll"]').count(),0);
-  await fits('Übersicht Mitarbeiter');await shot('mitarbeiter-uebersicht-390-dunkel');
-  await click('[data-section="faq"]');await click('[data-action="neu"][data-table="dk_faq"]');
+  assert.equal(await page.locator('link[data-datenkern-ui]').getAttribute('href'),'/api/team-work/datenkern-ui.css');
+  assert.equal(await page.locator('.sidebar, .mobile-dock').count(),0,'Mitarbeiterseite ohne Panel-Menü und ohne Handy-Leiste');
+  await fits('Übersicht Mitarbeiter');await f.screenshot('datenkern-2e5-mitarbeiter-uebersicht-'+scenario.name);
+
+  // Entwurf über die Oberfläche anlegen: echter Mitarbeiter-Weg, Status entwurf, Protokoll mitarbeiter.
+  await area.locator('[data-section="faq"]').first().click();await idle();
+  await area.locator('[data-action="neu"][data-table="dk_faq"]').first().click();await idle();
   const form=page.locator('#datenkern form[data-form="neu"][data-table="dk_faq"]');await form.waitFor();
   assert.equal(await form.locator('[name="status"]').count(),0,'Mitarbeiter wählen keinen Status');
+  await form.locator('[name="id"]').fill('mitarbeiter-entwurf');
+  await form.locator('[name="question"]').fill('Beispiel-Frage aus dem Mitarbeiter-Entwurf (Testdaten)?');
+  await form.locator('[name="answer"]').fill('Beispiel-Antwort, nur für den Bildbeleg. Keine Aussage für die Webseite.');
   await form.scrollIntoViewIfNeeded();await fits('FAQ-Entwurf Mitarbeiter');
-  await page.screenshot({path:'test-results/datenkern-2e4-mitarbeiter-faq-neu-390-dunkel.png'});
-  assert.ok(seen.every(entry=>!['/api/datenkern/freigaben','/api/datenkern/papierkorb','/api/datenkern/protokoll'].includes(entry.path)),'Mitarbeiter laden keine Betreiber-Listen');
+  await page.screenshot({path:`test-results/datenkern-2e5-mitarbeiter-faq-neu-${scenario.name}.png`});
+  await form.locator('[type="submit"]').click();
+  await area.locator('[data-status]').filter({hasText:'als Entwurf gespeichert'}).waitFor();await idle();
+  assert.ok(f.requests.some(item=>item.method==='POST'&&item.path==='/api/team-work/datenkern/eintraege/dk_faq'&&item.status===201),'Entwurf über den Mitarbeiter-Weg (201)');
+  const row=await f.env.DB.prepare("SELECT status,updated_by,updated_by_kind FROM dk_faq WHERE id='mitarbeiter-entwurf'").first();
+  assert.deepEqual({...row},{status:'entwurf',updated_by:'mitarbeiter:'+member,updated_by_kind:'mitarbeiter'});
+  await page.screenshot({path:`test-results/datenkern-2e5-mitarbeiter-gespeichert-${scenario.name}.png`});
+
+  assert.ok(seen.some(item=>item.path==='/api/team-work/datenkern/rolle'),'Rolle vom Server');
+  assert.ok(seen.every(item=>!item.path.startsWith('/api/datenkern')&&!['/datenkern-ui.mjs','/datenkern-ui.css'].includes(item.path)),'nie der Betreiber-Weg');
+  assert.ok(seen.every(item=>!/"(rolle|role|actor)"/i.test(item.body)),'Keine Rolle in Anfragen');
+  assert.ok(seen.every(item=>!['/freigaben','/papierkorb','/protokoll'].some(end=>item.path.endsWith(end))),'Mitarbeiter laden keine Betreiber-Listen');
+  assert.ok(seen.every(item=>item.method!=='DELETE'),'Kein Löschen');
   await clean();
+});
+
+test('T5.1 /mitarbeiter ohne Recht oder mit Schalter aus: kein Einstieg „Webseite & Preise“ · 390-dunkel',async t=>{
+  for(const [label,options] of [['ohne Recht, Schalter an',{permissions:['appointments.read'],datenkern:true}],
+    ['mit Recht, Schalter aus',{permissions:['appointments.read',DATENKERN_STAFF_GRANT],datenkern:false}]]){
+    await t.test(label,async sub=>{
+      const {f,page,clean,seen}=await openStaff(sub,scenarios[0],options);
+      await page.getByRole('heading',{name:'Mein Tag'}).waitFor();
+      assert.equal(await page.getByRole('button',{name:'Webseite & Preise',exact:true}).count(),0,'kein Einstieg');
+      assert.ok(!(await page.locator('body').textContent()).includes('Webseite & Preise'));
+      assert.deepEqual(seen,[],'keine Datenkern-Datei, keine Datenkern-Anfrage');
+      if(!options.datenkern)await f.screenshot('datenkern-2e5-mitarbeiter-schalter-aus-390',{fullPage:false});
+      await clean();
+    });
+  }
 });
 
 /** Menü und Handy-Leiste der Panel-Startseite als vergleichbare Liste (Zahlen neutralisiert). */

@@ -105,9 +105,15 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 - Rolle nur vom Server: `GET /api/datenkern/rolle` → `{rolle}` (nur Anzeige, D43). Kein Inline-Skript, kein Inline-Stil (CSP).
 - Kein Menüpunkt in `public/app.js` vor 2E-6 (Lars-Gate). Browser-Test über die echte Seite, Schalter per Harness-Option `datenkern:true`.
 
+## Mitarbeiter (Etappe 2E-5)
+
+- Recht `datenkern.entwurf` steht in `grants` (`server/team.mjs`), Name aus dem Schalter (`DATENKERN_TEAM_GRANT`). Angeboten nur mit Schalter an; aus → wie vor 2E-5 (unbekannt, Weg 404). Nie mit `workshop.operate`. `team.manage` gibt es nur weiter, wenn er es selbst hat.
+- Weg `/api/team-work/datenkern/*` (`datenkernTeamRoute`): nach der Mitarbeiter-Anmeldung, `teamAuth(who)`, intern auf `/api/datenkern/*`. Nie `ownerAuth()`. Ohne Bildablage. Dateien für Mitarbeiter: `/api/team-work/datenkern-ui.mjs|.css` (nur mit Recht).
+- Einstieg nur auf `/mitarbeiter` (`public/team.js`, Bereich „Webseite & Preise“). Kein Menüpunkt im Panel, keine Handy-Leiste (2E-6/O13 = Lars-Gate).
+
 ## Grenzen
 
 - Geschützte Kein-Preis-Regel: erst Schutz aufheben (eigener Schritt), dann Papierkorb.
 - Abholung: `matchPickupPlace`. PLZ allein reicht nie. Im Zweifel `nach_pruefung`.
-- Build-Falle: nie in `src/schema.mjs` importieren (`scripts/build.mjs`). `server/application.mjs` importiert nur den Schalter.
+- Build-Falle: nie in `src/schema.mjs` importieren (`scripts/build.mjs`). `server/application.mjs` und `server/team.mjs` importieren nur den Schalter.
 - Merge auf `main` = Livegang. Nur Draft-PRs, nie mergen ohne Lars.
