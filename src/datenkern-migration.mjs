@@ -1,0 +1,113 @@
+// Datenkern Etappe 2E-1: Schema-Version, Nachrüsten älterer Stände und Selbstkontrolle beim Start.
+// Nur additiv: Tabellen und Zeilen werden nie gelöscht. Trigger, Sichten und Indizes eines älteren Stands werden gelöscht
+// und neu angelegt, weil CREATE … IF NOT EXISTS einen alten Inhalt (z. B. die Fotos-Sperre aus 2K) still stehen ließe.
+// Geladen wird dieses Modul nur, wenn PANEL_DATENKERN_ENABLED genau 'true' ist (server/datenkern-schalter.mjs).
+import {DATENKERN_SCHEMA} from './datenkern-schema.mjs';
+
+/** Aktuelle Fassung des Datenkern-Schemas. Steigt mit jeder Schema-Änderung; jeder Schritt v→v+1 legt seine Trigger neu an. */
+export const DATENKERN_SCHEMA_VERSION=1;
+
+/** Genau eine Zeile. Sie wird nie gelöscht und geht nie zurück (älterer Code schreibt nie in ein neueres Schema). */
+export const DATENKERN_VERSION_SCHEMA=Object.freeze([
+  `CREATE TABLE IF NOT EXISTS dk_schema_version(id INTEGER PRIMARY KEY CHECK(id=1),version INTEGER NOT NULL CHECK(typeof(version)='integer' AND version>=1),updated_at TEXT NOT NULL CHECK(length(updated_at) BETWEEN 20 AND 30))`,
+  `CREATE TRIGGER IF NOT EXISTS dk_schema_version_no_delete BEFORE DELETE ON dk_schema_version BEGIN SELECT RAISE(ABORT,'Die Datenkern-Version wird nie gelöscht.'); END`,
+  `CREATE TRIGGER IF NOT EXISTS dk_schema_version_no_downgrade BEFORE UPDATE ON dk_schema_version WHEN NEW.id IS NOT OLD.id OR NEW.version<OLD.version BEGIN SELECT RAISE(ABORT,'Die Datenkern-Version geht nie zurück.'); END`,
+]);
+
+/**
+ * Spalten, die ein älterer Stand nachgerüstet bekommt. Nur ADD COLUMN mit Standardwert: alte Zeilen bleiben gültig.
+ * Die Definition muss genau so im Schema stehen (geprüft beim Laden).
+ */
+const ADDED_COLUMNS=Object.freeze([
+  Object.freeze({table:'dk_releases',column:'confirmed_json',definition:`TEXT NOT NULL DEFAULT '[]' CHECK(typeof(confirmed_json)='text' AND json_valid(confirmed_json) AND json_type(confirmed_json)='array')`}),
+]);
+for(const {table,column,definition} of ADDED_COLUMNS)
+  if(!DATENKERN_SCHEMA.some(sql=>sql.startsWith(`CREATE TABLE IF NOT EXISTS ${table}(`)&&sql.includes(`,${column} ${definition}`)))
+    throw Error(`Nachrüst-Spalte ${table}.${column} passt nicht zum Schema.`);
+
+const VERSION_ROW=`INSERT INTO dk_schema_version(id,version,updated_at) VALUES(1,?,?) ON CONFLICT(id) DO NOTHING`;
+const KIND={table:'Tabelle',trigger:'Trigger',view:'Sicht',index:'Index'};
+
+/** @param {any} db */
+async function readObjects(db){
+  /** @type {{type:string,name:string,sql:string|null}[]} */
+  const rows=(await db.prepare("SELECT type,name,sql FROM sqlite_master WHERE name GLOB 'dk_*' ORDER BY type,name").all()).results;
+  return rows.map(row=>({type:row.type,name:row.name,sql:row.sql}));
+}
+
+/** Gespeicherte Version oder null (keine Versionstabelle bzw. keine Zeile). @param {any} db */
+export async function readDatenkernVersion(db){
+  const table=await db.prepare("SELECT 1 AS found FROM sqlite_master WHERE type='table' AND name='dk_schema_version'").first();
+  if(!table)return null;
+  const row=await db.prepare('SELECT version FROM dk_schema_version WHERE id=1').first();
+  return row?row.version:null;
+}
+
+/** @param {any} db @param {string} table */
+async function columnNames(db,table){
+  return new Set((await db.prepare('SELECT name FROM pragma_table_xinfo(?)').bind(table).all()).results.map((/** @type {any} */row)=>row.name));
+}
+
+function versionError(version){
+  const error=Error(version>DATENKERN_SCHEMA_VERSION
+    ?`Unbekannte Datenkern-Version ${version} (dieser Stand kennt bis ${DATENKERN_SCHEMA_VERSION}). Nichts geändert.`
+    :`Datenkern-Version ${version} hat keinen Nachrüst-Schritt. Nichts geändert.`);
+  return Object.assign(error,{code:'DATENKERN_VERSION'});
+}
+
+/**
+ * Bringt das Datenkern-Schema auf DATENKERN_SCHEMA_VERSION. Alles in einer Transaktion (batch).
+ * - keine dk_-Objekte: aktuelles Schema und Version anlegen
+ * - dk_-Objekte ohne Version (Altstand, z. B. aus einer früheren Prüfung): Trigger, Sichten, Indizes neu; fehlende Spalten nachrüsten
+ * - neuere Version: Fehler, nichts wird geschrieben
+ * Startet ein zweiter Prozess gleichzeitig (Panel und Wartungsdienst), gewinnt einer; der andere sieht danach die aktuelle Version.
+ * @param {any} db @param {{now?:string}} [options]
+ */
+export async function applyDatenkernMigrations(db,{now=new Date().toISOString()}={}){
+  const version=await readDatenkernVersion(db);
+  if(version===DATENKERN_SCHEMA_VERSION)return {result:'aktuell',version};
+  if(version!==null)throw versionError(version);
+  const objects=await readObjects(db);
+  /** @type {string[]} */ const statements=[];
+  if(objects.length>0){
+    for(const type of ['trigger','view','index'])
+      for(const item of objects)if(item.type===type&&item.sql!==null)statements.push(`DROP ${type.toUpperCase()} IF EXISTS ${item.name}`);
+    for(const {table,column,definition} of ADDED_COLUMNS)
+      if(objects.some(item=>item.type==='table'&&item.name===table)&&!(await columnNames(db,table)).has(column))
+        statements.push(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+  statements.push(...DATENKERN_SCHEMA,...DATENKERN_VERSION_SCHEMA);
+  try{
+    await db.batch([...statements.map(sql=>db.prepare(sql)),db.prepare(VERSION_ROW).bind(DATENKERN_SCHEMA_VERSION,now)]);
+  }catch(error){
+    if(await readDatenkernVersion(db)===DATENKERN_SCHEMA_VERSION)return {result:'parallel',version:DATENKERN_SCHEMA_VERSION};
+    throw error;
+  }
+  return {result:objects.length>0?'nachgeruestet':'neu',version:DATENKERN_SCHEMA_VERSION};
+}
+
+/** Gleiche Schreibweise für Tabellen: SQLite setzt bei ADD COLUMN ", " statt ",". */
+const normalize=(/** @type {string|null} */sql)=>(sql??'').replace(/\s+/g,' ').replace(/ ?, ?/g,',').trim();
+
+/**
+ * Selbstkontrolle nach dem Start: Jedes Datenkern-Objekt der Referenz (frisch angelegt) ist vorhanden und gleich.
+ * Trigger, Sichten und Indizes zeichengenau, Tabellen bis auf Leerzeichen. Fremde Trigger, Sichten oder Indizes zählen als Abweichung.
+ * @param {any} db @param {any} reference frische Datenbank, auf der applyDatenkernMigrations lief
+ * @returns {Promise<string[]>} leere Liste = in Ordnung
+ */
+export async function checkDatenkernSchema(db,reference){
+  /** @type {string[]} */ const problems=[];
+  const version=await readDatenkernVersion(db);
+  if(version!==DATENKERN_SCHEMA_VERSION)problems.push(`Version ${version??'fehlt'} statt ${DATENKERN_SCHEMA_VERSION}`);
+  const actual=await readObjects(db),expected=await readObjects(reference);
+  for(const item of expected){
+    const found=actual.find(other=>other.type===item.type&&other.name===item.name);
+    const label=`${KIND[/** @type {keyof typeof KIND} */(item.type)]??item.type} ${item.name}`;
+    if(!found)problems.push(label+' fehlt');
+    else if(item.type==='table'?normalize(found.sql)!==normalize(item.sql):found.sql!==item.sql)problems.push(label+' weicht ab');
+  }
+  for(const item of actual)
+    if(item.type!=='table'&&!expected.some(other=>other.type===item.type&&other.name===item.name))
+      problems.push(`${KIND[/** @type {keyof typeof KIND} */(item.type)]??item.type} ${item.name} ist unbekannt`);
+  return problems;
+}

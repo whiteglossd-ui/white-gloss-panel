@@ -49,6 +49,11 @@ function checkKeys(keys,allowed){
   }
 }
 
+/** Abfrage: nur Rollen-Schlüssel ablehnen (die erlaubten Abfrage-Angaben prüft jede Route selbst). @param {Iterable<string>} keys */
+function checkQueryKeys(keys){
+  for(const key of keys)need(!isRoleKey(key),'Die Rolle kommt aus der Anmeldung, nicht aus der Eingabe.');
+}
+
 /** JSON-Eingabe: nur application/json, Größe begrenzt, ein Objekt, nur erlaubte Schlüssel. */
 async function readJson(request,allowed){
   need(/^application\/json(?:;|$)/i.test(request.headers.get('content-type')??''),'JSON-Eingabe erforderlich.',415);
@@ -194,6 +199,8 @@ export async function handleDatenkernApi(request,{db,auth,origin,mediaStore,now}
     if(!who)return isIssuedAuth(auth)?reply({error:deniedMessage(null,'lesen')},403):reply({error:'Bitte anmelden.'},401);
     const segments=url.pathname.slice(DATENKERN_API_PREFIX.length).split('/').filter(Boolean);
     need(segments.every(part=>SEGMENT.test(part)),'Ungültiger Pfad.');
+    // Auch in der Abfrage: Rollen-Schlüssel werden abgelehnt, nicht still ignoriert (2E-1, T1.9). Kopfzeilen liest die API nie.
+    checkQueryKeys(url.searchParams.keys());
     if(request.method==='DELETE')return reply({error:'Endgültig löschen gibt es nicht. Einträge kommen in den Papierkorb (nur Betreiber).'},405,{Allow:'GET, POST, PATCH'});
     const found=match(segments);
     if(found.length===0)return reply({error:'Unbekannter Datenkern-Pfad.'},404);
