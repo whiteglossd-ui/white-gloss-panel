@@ -1,0 +1,318 @@
+// Datenkern Etappe 2D: Oberfläche „Webseite & Preise“ (jsdom, Serverlogik im Prozess, kein Server).
+// Entwurf ansehen/bearbeiten, Vorschau mit Unterschied, Veröffentlichen/Rückgängig nur Betreiber, Papierkorb statt Löschen,
+// Protokoll, Fotos mit Pflicht-Alt-Text. Noch nicht verdrahtet (2E): kein Eintrag in Navigation, Build oder Server.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync,readdirSync,existsSync} from 'node:fs';
+import {JSDOM} from 'jsdom';
+import {PanelDatabase} from '../server/storage.mjs';
+import {applyDatenkernSchema,seedDatenkern,createEntry,DATENKERN_TABLES} from '../src/datenkern.mjs';
+import {handleDatenkernApi} from '../server/datenkern-api.mjs';
+import {ownerAuth,teamAuth,DATENKERN_STAFF_GRANT} from '../server/datenkern-rechte.mjs';
+import {DATENKERN_UI_SECTIONS,DATENKERN_UI_FIELDS,createDatenkernClient,mountDatenkernUi,releaseDiff} from '../src/datenkern-ui.mjs';
+
+const ORIGIN='https://panel.example.invalid';
+const SEED='2026-12-21T01:00:00.000Z';
+const staff=()=>teamAuth({id:'m1',enabled:true,permissions:[DATENKERN_STAFF_GRANT]});
+
+async function fixture(t,{role='betreiber',auth=role==='betreiber'?ownerAuth():staff(),mediaStore}={}){
+  const db=new PanelDatabase(':memory:');t.after(()=>db.close());
+  await applyDatenkernSchema(db);await seedDatenkern(db,{now:SEED});
+  /** @type {{method:string,path:string,contentType:string|null,body:string,headers:Record<string,string>}[]} */ const requests=[];
+  const stored=new Map();
+  const store=mediaStore===null?undefined:{async put(hash,bytes,mime){stored.set(hash,{bytes:Buffer.from(bytes),mime});}};
+  const fetchImpl=async(url,init={})=>{
+    const request=new Request(new URL(url,ORIGIN),init);
+    const copy=request.clone();
+    const headers=Object.fromEntries(request.headers);
+    requests.push({method:request.method,path:new URL(request.url).pathname+new URL(request.url).search,contentType:request.headers.get('content-type'),
+      body:request.method==='GET'?'':headers['content-type']?.startsWith('multipart/')?'[multipart]':await copy.text(),headers});
+    // Der Browser setzt den Ursprung selbst; hier wie im echten Panel derselbe Ursprung.
+    const withOrigin=new Request(request,{headers:{...headers,origin:ORIGIN}});
+    return await handleDatenkernApi(withOrigin,{db,auth,origin:ORIGIN,mediaStore:store})??new Response('{"error":"nicht gefunden"}',{status:404});
+  };
+  const dom=new JSDOM('<!doctype html><html lang="de"><body><div id="root"></div></body></html>');
+  const root=dom.window.document.getElementById('root');
+  const ui=mountDatenkernUi(root,{client:createDatenkernClient(fetchImpl),role});
+  t.after(()=>ui.destroy());
+  await ui.idle();
+  const $=selector=>root.querySelector(selector);
+  const $$=selector=>[...root.querySelectorAll(selector)];
+  const click=async(target)=>{const node=typeof target==='string'?$(target):target;assert.ok(node,'Element fehlt: '+target);node.dispatchEvent(new dom.window.MouseEvent('click',{bubbles:true,cancelable:true}));await ui.idle();};
+  const submit=async(form)=>{const node=typeof form==='string'?$(form):form;assert.ok(node,'Formular fehlt: '+form);node.dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));await ui.idle();};
+  const fill=(form,values)=>{for(const [name,value] of Object.entries(values)){const field=form.elements.namedItem(name);assert.ok(field,'Feld fehlt: '+name);if(field.type==='checkbox')field.checked=Boolean(value);else field.value=value;}};
+  const open=async id=>click(`[data-section="${id}"]`);
+  return {db,dom,root,ui,requests,stored,$,$$,click,submit,fill,open,text:()=>root.textContent.replace(/\s+/g,' ')};
+}
+const faqValues={id:'dauer',question:'Wie lange dauert eine Keramikversiegelung?',answer:'Das hängt vom Zustand ab. Wir sagen es dir nach der Prüfung.',shown_on:''};
+
+test('Bereiche und Felder decken den Datenkern vollständig ab',()=>{
+  assert.deepEqual(DATENKERN_UI_SECTIONS.map(section=>section.id),['uebersicht','preise','leistungen','faq','oeffnungszeiten','orte','inhalte','fotos','papierkorb','protokoll']);
+  const covered=DATENKERN_UI_SECTIONS.flatMap(section=>section.tables??[]);
+  assert.deepEqual([...covered].sort(),Object.keys(DATENKERN_TABLES).sort(),'jede Tabelle genau in einem Bereich');
+  const compatible={text:['text','textarea','select','time'],int:['int','euro'],bool:['bool'],json:['list','json'],value:['value']};
+  for(const [table,spec] of Object.entries(DATENKERN_TABLES)){
+    const fields=DATENKERN_UI_FIELDS[table];
+    assert.ok(fields,table);
+    assert.deepEqual(Object.keys(fields.columns).sort(),Object.keys(spec.columns).sort(),table+': alle Spalten mit Beschriftung');
+    assert.deepEqual(Object.keys(fields.fixed??{}).sort(),[...spec.fixed].sort(),table+': feste Felder');
+    for(const [column,type] of Object.entries({...spec.columns,...Object.fromEntries(spec.fixed.map(column=>[column,spec.fixedTypes?.[column]??'text']))})){
+      const field=fields.columns[column]??fields.fixed[column];
+      assert.ok(typeof field.label==='string'&&field.label.length>1,table+'.'+column);
+      assert.equal(field.kind.endsWith('?'),type.endsWith('?'),table+'.'+column+': Pflicht/optional wie im Datenkern');
+      assert.ok(compatible[type.replace('?','')].includes(field.kind.replace('?','')),table+'.'+column+': '+field.kind+' passt zu '+type);
+    }
+  }
+});
+
+test('Übersicht: V10-Gate-Hinweis, Arbeitsstand und Veröffentlichen nur für den Betreiber',async t=>{
+  const owner=await fixture(t);
+  assert.match(owner.text(),/Webseite & Preise/);
+  assert.match(owner.$('[data-gate]').textContent,/V10/);
+  assert.match(owner.$('[data-gate]').textContent,/149 €/);
+  assert.match(owner.$('[data-gate]').textContent,/349 €/);
+  assert.match(owner.text(),/Noch keine Freigabe/);
+  assert.ok(owner.$('[data-action="veroeffentlichen-vorbereiten"]'),'Betreiber sieht Veröffentlichen');
+  const team=await fixture(t,{role:'mitarbeiter'});
+  assert.equal(team.$('[data-action="veroeffentlichen-vorbereiten"]'),null);
+  assert.match(team.text(),/Veröffentlichen und Rückgängig macht nur Lars/);
+  assert.deepEqual(team.$$('[data-section]').map(node=>node.dataset.section),['uebersicht','preise','leistungen','faq','oeffnungszeiten','orte','inhalte','fotos'],'kein Papierkorb, kein Protokoll');
+  assert.ok(!team.requests.some(request=>/freigaben|protokoll|papierkorb/.test(request.path)),'Mitarbeiter fragt Betreiber-Listen nicht ab');
+});
+
+test('Mitarbeiter: Entwurf anlegen und eigenen Entwurf ändern, Aktives nur ansehen',async t=>{
+  const f=await fixture(t,{role:'mitarbeiter'});
+  await f.open('faq');
+  await f.click('[data-action="neu"][data-table="dk_faq"]');
+  const form=f.$('form[data-form="neu"][data-table="dk_faq"]');
+  assert.equal(form.elements.namedItem('status'),null,'Mitarbeiter wählt keinen Status');
+  f.fill(form,faqValues);
+  await f.submit(form);
+  const create=f.requests.find(request=>request.method==='POST'&&request.path==='/api/datenkern/eintraege/dk_faq');
+  assert.ok(create,'Entwurf gesendet');
+  assert.deepEqual(JSON.parse(create.body),{values:{id:'dauer',question:faqValues.question,answer:faqValues.answer,shown_on:[]}});
+  const row=f.$('[data-row="dk_faq:dauer"]');
+  assert.match(row.textContent,/Entwurf/);
+  await f.click(row.querySelector('[data-action="bearbeiten"]'));
+  const edit=f.$('form[data-form="bearbeiten"][data-table="dk_faq"]');
+  edit.elements.namedItem('answer').value='Je nach Zustand. Wir sagen es dir nach der Prüfung.';
+  await f.submit(edit);
+  const patch=f.requests.find(request=>request.method==='PATCH');
+  assert.deepEqual(JSON.parse(patch.body),{version:1,changes:{answer:'Je nach Zustand. Wir sagen es dir nach der Prüfung.'}},'nur Geändertes, mit Version');
+  assert.match(f.$('[data-row="dk_faq:dauer"]').textContent,/Version 2/);
+  await f.open('oeffnungszeiten');
+  const monday=f.$('[data-row="dk_opening_hours:mo"]');
+  assert.equal(monday.querySelector('[data-action="bearbeiten"]'),null,'aktive Einträge ändert nur Lars');
+  assert.match(monday.textContent,/Nur Lars ändert freigegebene Einträge/);
+  assert.equal(f.$('[data-action="papierkorb"]'),null);
+});
+
+test('Betreiber: Veröffentlichen zeigt vorher Unterschied und Gate, danach Rückgängig',async t=>{
+  const f=await fixture(t);
+  await f.open('faq');
+  await f.click('[data-action="neu"][data-table="dk_faq"]');
+  const form=f.$('form[data-form="neu"][data-table="dk_faq"]');
+  f.fill(form,{...faqValues,status:'aktiv'});
+  await f.submit(form);
+  await f.open('uebersicht');
+  assert.match(f.$('[data-diff]').textContent,/FAQ: 1 neu/);
+  await f.click('[data-action="veroeffentlichen-vorbereiten"]');
+  const dialog=f.$('[data-dialog]');
+  assert.equal(dialog.hidden,false);
+  assert.match(dialog.textContent,/FAQ: 1 neu/);
+  assert.match(dialog.textContent,/V10/,'Dialog nennt das Gate');
+  assert.ok(!f.requests.some(request=>request.path.endsWith('/veroeffentlichen')),'erst nach Bestätigung');
+  dialog.querySelector('textarea[name="note"]').value='Erste FAQ';
+  await f.click(dialog.querySelector('[data-action="veroeffentlichen"]'));
+  const publish=f.requests.find(request=>request.path==='/api/datenkern/veroeffentlichen');
+  assert.deepEqual(JSON.parse(publish.body),{expectedRevision:0,note:'Erste FAQ'});
+  assert.match(f.text(),/Freigabe 1/);
+  assert.match(f.$('[data-diff]').textContent,/Keine Änderung seit Freigabe 1/);
+  assert.match(f.$('[data-gate]').textContent,/V10/,'Gate bleibt zu');
+  // Zweite Freigabe, dann zurück auf 1.
+  await f.open('faq');
+  await f.click(f.$('[data-row="dk_faq:dauer"] [data-action="bearbeiten"]'));
+  const edit=f.$('form[data-form="bearbeiten"][data-table="dk_faq"]');
+  edit.elements.namedItem('answer').value='Geänderte Antwort für die zweite Freigabe.';
+  await f.submit(edit);
+  await f.open('uebersicht');
+  assert.match(f.$('[data-diff]').textContent,/FAQ: 1 geändert/);
+  await f.click('[data-action="veroeffentlichen-vorbereiten"]');
+  await f.click(f.$('[data-dialog] [data-action="veroeffentlichen"]'));
+  await f.click('[data-action="rueckgaengig-vorbereiten"][data-revision="1"]');
+  assert.match(f.$('[data-dialog]').textContent,/Freigabe 1/);
+  await f.click(f.$('[data-dialog] [data-action="rueckgaengig"]'));
+  const rollback=f.requests.find(request=>request.path==='/api/datenkern/rueckgaengig');
+  assert.deepEqual(JSON.parse(rollback.body),{toRevision:1,expectedRevision:2,note:null});
+  assert.match(f.text(),/Freigabe 3/);
+});
+
+test('Papierkorb statt Löschen; Wiederherstellen; nirgends „Löschen“',async t=>{
+  const f=await fixture(t);
+  await f.open('faq');
+  await f.click('[data-action="neu"][data-table="dk_faq"]');
+  f.fill(f.$('form[data-form="neu"][data-table="dk_faq"]'),faqValues);
+  await f.submit('form[data-form="neu"][data-table="dk_faq"]');
+  await f.click('[data-row="dk_faq:dauer"] [data-action="papierkorb"]');
+  assert.match(f.$('[data-dialog]').textContent,/Papierkorb/);
+  await f.click(f.$('[data-dialog] [data-action="papierkorb-bestaetigen"]'));
+  assert.deepEqual(JSON.parse(f.requests.find(request=>request.path.endsWith('/dk_faq/dauer/papierkorb')).body),{version:1});
+  assert.equal(f.$('[data-row="dk_faq:dauer"]'),null);
+  await f.open('papierkorb');
+  const trashed=f.$('[data-trash="dk_faq:dauer"]');
+  assert.ok(trashed);
+  await f.click(trashed.querySelector('[data-action="wiederherstellen"]'));
+  assert.deepEqual(JSON.parse(f.requests.find(request=>request.path.endsWith('/wiederherstellen')).body),{version:2});
+  for(const id of DATENKERN_UI_SECTIONS.map(section=>section.id)){
+    await f.open(id);
+    assert.ok(!/löschen|Löschen|DELETE/.test(f.root.innerHTML),id+': kein Löschen');
+  }
+  assert.ok(!f.requests.some(request=>request.method==='DELETE'));
+});
+
+test('Protokoll: Wer, was, wann; Verlauf und Zurücksetzen auf einen alten Stand',async t=>{
+  const f=await fixture(t);
+  await createEntry(f.db,{table:'dk_faq',values:{...faqValues,shown_on:[]},actor:'ki:mcp:g1',actorKind:'ki',now:'2026-12-21T02:00:00.000Z'});
+  await f.open('faq');
+  await f.click(f.$('[data-row="dk_faq:dauer"] [data-action="bearbeiten"]'));
+  const edit=f.$('form[data-form="bearbeiten"][data-table="dk_faq"]');
+  edit.elements.namedItem('answer').value='Lars verbessert die Antwort der KI.';
+  await f.submit(edit);
+  await f.open('protokoll');
+  const log=f.$('[data-log]').textContent;
+  assert.match(log,/KI/);
+  assert.match(log,/Lars \(Betreiber\)/);
+  assert.match(log,/System \(Startwerte\)/);
+  assert.match(log,/angelegt/);
+  assert.match(log,/geändert/);
+  assert.ok(!/ki:mcp:g1|mitarbeiter:/.test(log),'keine internen Kennungen');
+  await f.open('faq');
+  await f.click(f.$('[data-row="dk_faq:dauer"] [data-action="verlauf"]'));
+  await f.click(f.$('[data-history] [data-action="zuruecksetzen"][data-to="1"]'));
+  await f.click(f.$('[data-dialog] [data-action="zuruecksetzen-bestaetigen"]'));
+  assert.deepEqual(JSON.parse(f.requests.find(request=>request.path.endsWith('/zuruecksetzen')).body),{version:2,toVersion:1});
+  assert.match(f.$('[data-row="dk_faq:dauer"]').textContent,/Version 3/);
+});
+
+// Künstliches JPEG mit EXIF (keine echten Fotos).
+function jpegWithExif(){
+  const segment=(marker,payload)=>Buffer.concat([Buffer.from([0xFF,marker,(payload.length+2)>>8,(payload.length+2)&255]),payload]);
+  const ifd=Buffer.alloc(18);ifd.writeUInt16BE(1,0);ifd.writeUInt16BE(0x8825,2);ifd.writeUInt16BE(4,4);ifd.writeUInt32BE(1,6);
+  return Buffer.concat([Buffer.from([0xFF,0xD8]),segment(0xE0,Buffer.from('JFIF\0\x01\x01\0\0\x01\0\x01\0\0','latin1')),
+    segment(0xE1,Buffer.concat([Buffer.from('Exif\0\0MM\0*\0\0\0\x08','latin1'),ifd])),
+    segment(0xC0,Buffer.from([8,0,48,0,64,3,1,0x22,0,2,0x11,1,3,0x11,1])),segment(0xDA,Buffer.from([3,1,0,2,0x11,3,0x11,0,0x3F,0])),
+    Buffer.from([0x12,0x34,0xFF,0xD9])]);
+}
+
+test('Fotos: nur Betreiber, nur JPEG/PNG, Alt-Text und eigenes Bild Pflicht, Metadaten-Ergebnis sichtbar',async t=>{
+  const f=await fixture(t);
+  await f.open('fotos');
+  const form=f.$('form[data-form="upload"]');
+  const file=form.elements.namedItem('datei');
+  assert.equal(file.getAttribute('accept'),'image/jpeg,image/png','HEIC/WebP bleiben offen (D41)');
+  assert.equal(form.elements.namedItem('alt_text').required,true);
+  assert.equal(form.elements.namedItem('herkunft').required,true);
+  Object.defineProperty(file,'files',{value:[new File([jpegWithExif()],'werkstatt.jpg',{type:'image/jpeg'})],configurable:true});
+  f.fill(form,{kennung:'werkstatt-01',alt_text:'',herkunft:true});
+  await f.submit(form);
+  assert.match(form.querySelector('[role="alert"]').textContent,/Alt-Text/);
+  f.fill(form,{alt_text:'Schwarzer Kombi nach der Aufbereitung',herkunft:false});
+  await f.submit(form);
+  assert.match(form.querySelector('[role="alert"]').textContent,/eigenes Foto/);
+  Object.defineProperty(file,'files',{value:[new File([Buffer.from('GIF89a')],'bild.gif',{type:'image/gif'})],configurable:true});
+  f.fill(form,{herkunft:true});
+  await f.submit(form);
+  assert.match(form.querySelector('[role="alert"]').textContent,/JPEG oder PNG/);
+  assert.ok(!f.requests.some(request=>request.path.endsWith('/medien')),'ungültig: nichts gesendet');
+  Object.defineProperty(file,'files',{value:[new File([jpegWithExif()],'werkstatt.jpg',{type:'image/jpeg'})],configurable:true});
+  await f.submit(form);
+  const upload=f.requests.find(request=>request.path==='/api/datenkern/medien');
+  assert.match(upload.contentType,/^multipart\/form-data/);
+  assert.equal(f.stored.size,1);
+  assert.match(f.text(),/Metadaten entfernt: EXIF \(mit GPS\)/);
+  assert.match(f.$('[data-row="dk_media:werkstatt-01"]').textContent,/Entwurf/);
+  const team=await fixture(t,{role:'mitarbeiter'});
+  await team.open('fotos');
+  assert.equal(team.$('form[data-form="upload"]'),null);
+  assert.match(team.text(),/Fotos lädt nur Lars hoch/);
+  const noStore=await fixture(t,{mediaStore:null});
+  await noStore.open('fotos');
+  const blocked=noStore.$('form[data-form="upload"]');
+  Object.defineProperty(blocked.elements.namedItem('datei'),'files',{value:[new File([jpegWithExif()],'a.jpg',{type:'image/jpeg'})],configurable:true});
+  noStore.fill(blocked,{kennung:'a-1',alt_text:'Schwarzer Kombi nach der Aufbereitung',herkunft:true});
+  await noStore.submit(blocked);
+  assert.match(blocked.querySelector('[role="alert"]').textContent,/Bildablage ist noch nicht eingerichtet/);
+});
+
+test('Faktenwächter, Slogan exakt, Öffnungszeiten ohne Wochenendtermine',async t=>{
+  const f=await fixture(t);
+  await f.open('faq');
+  await f.click('[data-action="neu"][data-table="dk_faq"]');
+  const form=f.$('form[data-form="neu"][data-table="dk_faq"]');
+  f.fill(form,{...faqValues,answer:'Classic ab 149 €.'});
+  await f.click(form.querySelector('[data-action="text-pruefen"]'));
+  assert.match(form.querySelector('[data-check]').textContent,/Preise nicht im Freitext/);
+  await f.submit(form);
+  assert.match(form.querySelector('[role="alert"]').textContent,/Preise nicht im Freitext/);
+  assert.equal(f.$('[data-row="dk_faq:dauer"]'),null,'nichts gespeichert');
+  await f.open('inhalte');
+  assert.match(f.$('[data-row="dk_contents:slogan"]').textContent,/No Compromise\. Only Results\./);
+  await f.open('oeffnungszeiten');
+  for(const day of ['sa','so'])assert.match(f.$(`[data-row="dk_opening_hours:${day}"]`).textContent,/geschlossen/);
+  assert.match(f.$('[data-row="dk_opening_hours:mo"]').textContent,/09:00–17:00/);
+  assert.ok(!/Wochenende möglich|nach Absprache|außerhalb der/i.test(f.text()),'keine Wochenendtermine');
+});
+
+test('Sicherheit: Texte werden nie als HTML ausgeführt; Rolle wird nie gesendet; nur Datenkern-Pfade',async t=>{
+  const f=await fixture(t);
+  await createEntry(f.db,{table:'dk_faq',values:{id:'boese',question:'<img src=x onerror="globalThis.hacked=1">Wirklich?',answer:'<script>globalThis.hacked=1</script>Antwort mit Text.',shown_on:[]},actor:'ki:assistent',actorKind:'ki',now:'2026-12-21T02:00:00.000Z'});
+  await f.open('faq');
+  const row=f.$('[data-row="dk_faq:boese"]');
+  assert.equal(row.querySelector('img,script'),null);
+  assert.match(row.textContent,/<img src=x/);
+  await f.click(row.querySelector('[data-action="bearbeiten"]'));
+  assert.equal(f.$('form[data-form="bearbeiten"] img, form[data-form="bearbeiten"] script'),null);
+  assert.ok(f.requests.length>3);
+  for(const request of f.requests){
+    assert.ok(request.path.startsWith('/api/datenkern/'),request.path);
+    assert.ok(!/"(?:actor|actorKind|actor_kind|rolle|role|updated_by|updated_by_kind|via)"\s*:/.test(request.body),request.path+' '+request.body);
+    assert.ok(!Object.keys(request.headers).some(key=>/rolle|role|actor/i.test(key)),request.path);
+    if(request.method!=='GET'&&request.body!=='[multipart]')assert.equal(request.contentType,'application/json');
+  }
+});
+
+test('Fehler vom Server sind sichtbar und nichts gilt als bestätigt',async t=>{
+  const f=await fixture(t);
+  await f.open('faq');
+  await f.click('[data-action="neu"][data-table="dk_faq"]');
+  f.fill(f.$('form[data-form="neu"][data-table="dk_faq"]'),{...faqValues,status:'aktiv'});
+  await f.submit('form[data-form="neu"][data-table="dk_faq"]');
+  await f.open('uebersicht');
+  // Zwischendurch veröffentlicht jemand anders (zweites Gerät): Stand in der Oberfläche ist veraltet.
+  await handleDatenkernApi(new Request(ORIGIN+'/api/datenkern/veroeffentlichen',{method:'POST',headers:{'content-type':'application/json',origin:ORIGIN},body:JSON.stringify({expectedRevision:0})}),{db:f.db,auth:ownerAuth(),origin:ORIGIN});
+  await f.click('[data-action="veroeffentlichen-vorbereiten"]');
+  await f.click(f.$('[data-dialog] [data-action="veroeffentlichen"]'));
+  assert.match(f.$('[data-dialog] [role="alert"]').textContent,/Freigabe-Stand hat sich geändert/);
+  assert.ok(!/veröffentlicht ✓|Freigabe 2 veröffentlicht/.test(f.text()));
+});
+
+test('releaseDiff zählt neu, geändert und entfernt je Bereich',()=>{
+  const base={priceModel:{packages:{classic:{basePriceEur:149}}},pickup:{places:[{id:'horb'}]},content:{faq:[{id:'a',answer:'x'}],services:[]}};
+  const next={priceModel:{packages:{classic:{basePriceEur:169},signature:{basePriceEur:379}}},pickup:{places:[]},content:{faq:[{id:'a',answer:'y'},{id:'b'}],services:[]}};
+  const lines=releaseDiff(base,next).map(item=>item.text);
+  assert.ok(lines.includes('Pakete: 1 neu, 1 geändert'),lines.join(' | '));
+  assert.ok(lines.includes('Orte: 1 entfernt'),lines.join(' | '));
+  assert.ok(lines.includes('FAQ: 1 neu, 1 geändert'),lines.join(' | '));
+  assert.deepEqual(releaseDiff(next,next),[]);
+  assert.ok(releaseDiff(null,next).length>0,'ohne Freigabe: alles neu');
+});
+
+test('Nicht verdrahtet: kein Eintrag in Navigation, Build, öffentlichen Dateien oder Server',()=>{
+  for(const file of ['public/app.js','public/index.html','scripts/build.mjs',...readdirSync('server').filter(name=>name.endsWith('.mjs')).map(name=>'server/'+name)])
+    assert.ok(!readFileSync(file,'utf8').includes('datenkern-ui'),file);
+  assert.ok(!existsSync('public/datenkern-ui.mjs')&&!existsSync('public/datenkern-ui.css'));
+  assert.ok(existsSync('src/datenkern-ui.css'));
+  const source=readFileSync('src/datenkern-ui.mjs','utf8');
+  assert.ok(!/^import /m.test(source),'eigenständiges Modul (ab 2E direkt auslieferbar)');
+  assert.ok(!/\bfetch\(/.test(source.replace(/fetchImpl\(/g,'')),'nur über den übergebenen Client');
+});

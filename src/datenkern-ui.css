@@ -1,0 +1,101 @@
+/* Etappe 2D: Bereich „Webseite & Preise“ (Datenkern). Noch nicht verdrahtet, Einbau erst in 2E.
+   Nur Panel-Tokens aus public/tokens.css, alles unter .dk-ui, damit nichts im übrigen Panel verrutscht.
+   Mobil zuerst (390 px), Tippflächen mindestens 44 px, keine waagerechte Verschiebung der Seite. */
+.dk-ui{display:grid;gap:16px;min-width:0;max-width:1180px;margin-inline:auto;color:var(--fg);font-family:var(--font-ui)}
+.dk-ui *,.dk-ui *::before,.dk-ui *::after{box-sizing:border-box}
+.dk-ui [hidden]{display:none!important}
+.dk-ui h2,.dk-ui h3,.dk-ui h4{margin:0;overflow-wrap:anywhere}
+.dk-head{display:grid;gap:4px}
+.dk-head h2{font-family:var(--font-display);font-weight:400;font-size:clamp(24px,6vw,32px);letter-spacing:-.01em;line-height:1.15}
+.dk-head p{margin:0;color:var(--muted);line-height:1.5}
+.dk-gate{margin:0;padding:12px 14px;border:1px solid var(--line-strong);border-radius:var(--radius-m);background:var(--elevated);line-height:1.55;overflow-wrap:anywhere}
+.dk-gate strong{color:var(--fg)}
+
+/* Bereiche: waagerecht wischbar statt umbrechen, aktive Lasche mit Unterstrich wie im Panel. */
+.dk-tabs{display:flex;gap:4px;margin:0;padding:0;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;border-bottom:1px solid var(--line);-webkit-overflow-scrolling:touch}
+.dk-tabs button{flex:none;min-height:44px;padding:10px 12px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted);font:inherit;font-size:14px;font-weight:500;white-space:nowrap;cursor:pointer}
+.dk-tabs button[aria-selected="true"]{color:var(--fg);border-bottom-color:var(--fg)}
+.dk-tabs button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.dk-status{margin:0;min-height:1.5em;color:var(--muted);font-size:14px}
+.dk-status:empty{min-height:0}
+.dk-body{display:grid;gap:16px;min-width:0}
+
+/* Karten und Listen */
+.dk-ui .dk-card{margin:0;padding:0;min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-m);overflow:hidden}
+.dk-ui .dk-card>.card-title{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;min-height:0;padding:14px 16px;border-bottom:1px solid var(--line)}
+.dk-ui .dk-card>.card-title h3{font-size:16px;font-weight:600}
+.dk-ui .dk-card>:not(.card-title):not(.dk-list):not(.dk-form){margin:14px 16px}
+.dk-grid{display:grid;gap:16px;min-width:0}
+.dk-list{list-style:none;margin:0;padding:0}
+.dk-row{display:grid;gap:10px;padding:12px 16px;border-top:1px solid var(--line);min-width:0}
+.dk-list>.dk-row:first-child{border-top:0}
+.dk-row-main{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 10px;min-width:0}
+.dk-row-main strong{overflow-wrap:anywhere}
+.dk-meta{display:block;flex-basis:100%;color:var(--muted);font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.dk-row-actions{display:flex;flex-wrap:wrap;gap:8px}
+.dk-empty{padding:16px;color:var(--muted)}
+.dk-note{color:var(--muted);line-height:1.55}
+.dk-count{font-variant-numeric:tabular-nums}
+.dk-diff{margin:0;padding-left:18px;line-height:1.7}
+.dk-drafts{color:var(--muted)}
+
+/* Knöpfe: Panel-Klassen behalten, aber Tippfläche 44 px. */
+.dk-ui button,.dk-ui .smallbtn,.dk-ui .primary{min-height:44px;touch-action:manipulation}
+.dk-ui .smallbtn{padding:9px 14px;font-size:13px}
+.dk-ui .smallbtn.active,.dk-ui .smallbtn[aria-pressed="true"]{border-color:var(--fg);color:var(--fg);font-weight:600}
+.dk-ui .danger{color:var(--danger)}
+.dk-ui .actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:4px}
+.dk-ui .badge{white-space:nowrap}
+
+/* Vorschau */
+.dk-toggle{display:flex;flex-wrap:wrap;gap:8px}
+.dk-preview-grid{display:grid;gap:16px}
+.dk-preview-grid h4{margin-bottom:6px;font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.dk-pairs{list-style:none;margin:0;padding:0;display:grid;gap:4px;line-height:1.5}
+.dk-pairs li{display:flex;justify-content:space-between;gap:12px;min-width:0;overflow-wrap:anywhere}
+.dk-faqs{display:grid;gap:8px}
+.dk-faq{padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius-s);background:var(--bg)}
+.dk-faq summary{min-height:24px;cursor:pointer;font-weight:500}
+
+/* Formulare: Schrift 16 px, damit iOS beim Antippen nicht zoomt. */
+.dk-form{display:grid;gap:14px;padding:14px 16px;border-top:1px solid var(--line);background:var(--bg)}
+.dk-fields{display:grid;gap:12px;min-width:0}
+.dk-field{display:grid;gap:6px;min-width:0}
+.dk-field>span{color:var(--muted);font-size:13px;line-height:1.4}
+.dk-field input,.dk-field select,.dk-field textarea{width:100%;min-width:0;min-height:44px;padding:10px 12px;border:1px solid var(--line-strong);border-radius:var(--radius-s);background:var(--input-obsidian,var(--surface));color:var(--fg);font:inherit;font-size:16px}
+.dk-field textarea{min-height:88px;resize:vertical;line-height:1.5}
+.dk-field input[readonly]{color:var(--muted);background:transparent}
+.dk-field input[type="file"]{padding:8px}
+.dk-field :focus-visible,.dk-check-field input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.dk-check-field{display:flex;align-items:flex-start;gap:10px;min-height:44px;padding-top:10px;line-height:1.45}
+.dk-check-field input{flex:none;width:22px;height:22px;margin:0}
+.dk-check{margin:0;font-size:14px;line-height:1.5}
+.dk-check:empty{display:none}
+.dk-ui .error{margin:0;color:var(--danger);line-height:1.5}
+.dk-ui .error:empty{display:none}
+.dk-history{display:grid;gap:8px}
+
+/* Bestätigung: unten als Blatt auf dem Handy, mittig ab Tablet. Der Hintergrund bleibt sichtbar abgedunkelt. */
+.dk-dialog{position:fixed;inset:0;z-index:300;display:flex;align-items:flex-end;justify-content:center;padding:0;background:var(--scrim)}
+.dk-sheet{display:grid;gap:14px;width:100%;max-height:88vh;max-height:88dvh;overflow-y:auto;overscroll-behavior:contain;padding:20px 16px calc(20px + env(safe-area-inset-bottom,0px));background:var(--popover);border:1px solid var(--line-strong);border-bottom:0;border-radius:var(--radius-l) var(--radius-l) 0 0;box-shadow:var(--shadow-2)}
+.dk-sheet h3{font-size:18px;font-weight:600}
+.dk-sheet p{margin:0;line-height:1.55}
+.dk-sheet .actions{position:sticky;bottom:0;padding-top:8px;background:var(--popover)}
+
+@media (min-width:700px){
+  .dk-row{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+  .dk-row-actions{justify-content:flex-end}
+  .dk-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dk-fields>.dk-check-field,.dk-fields>.dk-field:has(textarea){grid-column:1/-1}
+  .dk-preview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dk-dialog{align-items:center;padding:24px}
+  .dk-sheet{max-width:560px;border-bottom:1px solid var(--line-strong);border-radius:var(--radius-l);padding:24px}
+}
+@media (min-width:1100px){
+  .dk-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dk-preview-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media (prefers-reduced-motion:no-preference){
+  .dk-sheet{animation:dk-sheet-in .22s var(--ease,ease-out)}
+  @keyframes dk-sheet-in{from{transform:translateY(12px);opacity:0}to{transform:none;opacity:1}}
+}
