@@ -49,7 +49,10 @@ for(const colorScheme of ['dark','light'])for(const {width,height,mobile} of vie
     await form.locator('[name="check-valuablesRemoved"]').check();await form.locator('[name="check-damageKnown"]').check();
     await alert.waitFor({state:'hidden'});
     await form.locator('[data-step-goto="5"]').click();await form.locator('[data-submit="sign"]').click();
-    await page.locator('#signatureform').waitFor();assert.equal(prepared.length,1);await page.locator('#modal [data-click="close"]').click();
+    await page.locator('#signatureform').waitFor();assert.equal(prepared.length,1);
+    // Das Schließen des Unterschriftsdialogs fragt nach („ungespeicherte Änderungen“); der Test bestätigt das ausdrücklich und wartet, bis der Dialog zu ist.
+    const confirmations=[];page.on('dialog',async dialog=>{confirmations.push(dialog.message());await dialog.accept();});
+    await page.locator('#modal [data-click="close"]').click();await page.locator('#modal').waitFor({state:'hidden'});
 
     // Entwurf übersteht Neuladen.
     await form.locator('[data-step-goto="1"]').click();await form.locator('[name=mileage]').fill('45123');
