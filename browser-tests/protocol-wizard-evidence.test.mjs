@@ -26,6 +26,8 @@ for(const colorScheme of ['dark','light'])for(const {width,height,mobile} of vie
     t.diagnostic('wizard targets '+colorScheme+' '+width+' '+JSON.stringify(targets));
     assert.ok(targets.every(target=>target.height>=44&&target.width>=44),'Tippziele mindestens 44 px');
     assert.ok(targets.every(target=>target.font>=12),'Schrift mindestens 12 px');assert.ok(targets.every(target=>!target.clipped),'Beschriftungen werden nicht abgeschnitten');
+    const wrapped=await form.locator('.protocol-progress-name').evaluateAll(names=>names.filter(name=>{const range=document.createRange();range.selectNodeContents(name);return range.getClientRects().length>1;}).map(name=>name.textContent));
+    assert.deepEqual(wrapped,[],'Beschriftungen der Fortschrittsleiste brechen nicht mitten im Wort um');
     await shot('protocol-wizard-schritt1');
 
     // Schritt 2: „Routine abhaken“ berührt nur Wasser und Strom; nichts anderes ist vorausgewählt.
@@ -75,6 +77,9 @@ for(const colorScheme of ['dark','light'])for(const {width,height,mobile} of vie
     await f.screenshot(`vor-ort-preispruefung-${colorScheme}-${width}`);
     await page.locator('#a-form [type="submit"]').click();
     await page.locator('#a-error').waitFor();assert.match(await page.locator('#a-error').textContent(),/Preise/);
+    assert.equal(await page.locator('.vo-prices-check').getAttribute('data-invalid'),'true','der fehlende Haken wird markiert');
+    assert.ok(await box.evaluate(element=>{const rect=element.getBoundingClientRect();return rect.top>=0&&rect.bottom<=innerHeight;}),'der fehlende Haken liegt nach der Meldung im sichtbaren Bereich');
+    assert.equal(await box.evaluate(element=>document.activeElement===element),true,'der fehlende Haken hat den Fokus');
     assert.equal(await page.locator('#a-form').count(),1,'ohne Haken wird nichts gespeichert');
     await f.screenshot(`vor-ort-preispruefung-fehlt-${colorScheme}-${width}`);
     assert.deepEqual(f.errors,[]);

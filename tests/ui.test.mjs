@@ -145,6 +145,7 @@ test('Vor-Ort app: Preise gelten nur nach bewusstem Haken als geprüft',async t=
   const accept=ui.$('#a-form');assert.ok(accept.elements.pricesReviewed,'Haken „Leistungen und Preise geprüft“ fehlt');assert.equal(accept.elements.pricesReviewed.checked,false,'nicht vorbelegt');
   ui.draw(ui.$('#a-sign'));ui.fill(accept,{paymentObligation:true});await ui.submit(accept);await ui.settle();
   assert.match(ui.$('#a-error').textContent,/Preise/);
+  assert.equal(ui.$('.vo-prices-check').dataset.invalid,'true','der fehlende Haken wird markiert');
   assert.equal((await ui.env.DB.prepare('SELECT COUNT(*) n FROM orders').first()).n,0,'ohne Haken wird kein Auftrag angelegt');
   ui.fill(ui.$('#a-form'),{pricesReviewed:true,paymentObligation:true});await ui.submit('#a-form');await ui.settle();
   const row=await ui.env.DB.prepare('SELECT id FROM orders').first();assert.ok(row,'mit Haken wird der Auftrag angelegt');

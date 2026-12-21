@@ -1199,7 +1199,7 @@ html .chat .chat-composer .unified-inputrow :is(.chat-attach,.chat-emoji-toggle,
 .protocol-progress{margin:0 0 12px}
 .protocol-progress-label{margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
 .protocol-progress-list{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:0;padding:0;list-style:none}
-.protocol-progress-list button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:100%;min-height:48px;margin:0;padding:6px 2px;border:1px solid var(--line);border-radius:var(--radius-m);background:transparent;color:var(--muted);font-size:12px;line-height:1.2;overflow-wrap:anywhere}
+.protocol-progress-list button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:100%;min-height:48px;margin:0;padding:6px 1px;border:1px solid var(--line);border-radius:var(--radius-m);background:transparent;color:var(--muted);font-size:12px;line-height:1.2;letter-spacing:0;overflow-wrap:break-word}
 .protocol-progress-no{font-size:14px;font-weight:700}
 .protocol-progress-list li.is-done button{border-color:var(--line-strong);color:var(--fg)}
 .protocol-progress-list li[aria-current="step"] button{border-color:var(--accent);background:var(--elevated);color:var(--fg)}
@@ -1220,6 +1220,7 @@ html .chat .chat-composer .unified-inputrow :is(.chat-attach,.chat-emoji-toggle,
 .vo-prices-check{display:flex;align-items:center;gap:12px;min-height:48px;margin:16px 0 0;padding:8px 12px;border:1px solid var(--line);border-radius:var(--radius-m)}
 .vo-prices-check input{flex:0 0 22px;width:22px;height:22px;margin:0}
 .vo-prices-check:has(input:checked){border-color:var(--good)}
+.vo-prices-check[data-invalid="true"]{border-color:var(--danger)}
 .protocol-form :is(input,textarea,select,progress){min-width:0;max-width:100%}
 .calendar-source-item strong{overflow-wrap:anywhere}
 

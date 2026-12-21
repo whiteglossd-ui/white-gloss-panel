@@ -108,12 +108,17 @@ function stepAccept(){
     form.querySelector('[data-onsite-obligation]').textContent='Ich nehme die angezeigten Leistungen, den Festpreis und die angezeigten Bedingungen zahlungspflichtig an'+(current.mode==='later'?'.':' und bestätige den oben angezeigten Termin mit derselben Unterschrift.');
   };
   form.addEventListener('input',event=>{if(['bookingMode','appointmentStart','appointmentDuration','appointmentLocation'].includes(event.target.name))updateSchedule(true);});
-  form.addEventListener('change',event=>{if(event.target.name==='bookingMode')updateSchedule(true);});
+  form.addEventListener('change',event=>{if(event.target.name==='bookingMode')updateSchedule(true);if(event.target.name==='pricesReviewed')event.target.closest('label')?.removeAttribute('data-invalid');});
   updateSchedule();
   form.onsubmit=async event=>{event.preventDefault();const button=form.querySelector('[type=submit]');button.disabled=true;try{
     const current=currentSchedule();if(JSON.stringify(current)!==shownSchedule){updateSchedule(true);throw Error('Bitte die geänderten Terminangaben erneut prüfen und unterschreiben.');}
     // Die Preisprüfung ist eine bewusste Entscheidung des Betriebs und wird nie automatisch gesetzt.
-    if(!form.elements.pricesReviewed.checked)throw Error('Bitte zuerst bestätigen, dass Leistungen und Preise geprüft sind.');
+    const pricesCheck=form.elements.pricesReviewed;
+    if(!pricesCheck.checked){
+      // Der Haken liegt weit oberhalb der Meldung: markieren, in Sicht holen und fokussieren, damit er nicht übersehen wird.
+      pricesCheck.closest('label')?.setAttribute('data-invalid','true');pricesCheck.scrollIntoView?.({block:'center'});pricesCheck.focus?.({preventScroll:true});
+      throw Error('Bitte zuerst bestätigen, dass Leistungen und Preise geprüft sind.');
+    }
     if(!pads['a-sign'].dataURL()&&!form.elements.release.checked)throw Error('Bitte den Kunden unterschreiben lassen – oder „Ohne Kundenunterschrift freigeben“ mit Grund wählen.');
     const customerInput=draft.customer?{}:draft.customerInput,vehicleInput=draft.vehicle?{}:draft.vehicleInput,hasAppointment=current.mode!=='later';
     const created=await api('onsite',{synthetic:test,customerId:draft.customer?.id??null,vehicleId:draft.vehicle?.id??null,source:{...customerInput,vehicle:vehicleInput.label??'',plate:vehicleInput.plate??'',classId:draft.classId,delivery:draft.delivery},selection:{packageId:draft.packageId,classId:draft.classId,extraIds:draft.extraIds,delivery:draft.delivery,pickupKm:draft.pickupKm,...(draft.pickupPrice?{customPickupCents:euroCents(draft.pickupPrice)}:{})},assessment:{lines,condition:draft.surchargeReason??'',pricesReviewed:form.elements.pricesReviewed.checked},acceptance:{release:!pads['a-sign'].dataURL()&&form.elements.release.checked,releaseReason:form.elements.releaseReason.value,displayedWithdrawalText:withdrawal,displayedCancellationText:cancellation,signature:pads['a-sign'].dataURL(),customerName:form.elements.customerName.value,paymentObligation:form.elements.paymentObligation.checked,immediateStart:current.mode==='now'&&form.elements.immediateStart.checked,withdrawalNotice:form.elements.withdrawalNotice?.checked===true,confirmAppointment:hasAppointment,displayedAppointment:current.displayed},appointment:current.appointment??{skip:true}});
