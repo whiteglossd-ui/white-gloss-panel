@@ -1,6 +1,6 @@
 # Abnahmebericht Etappe 2E-3: Bildablage, Sicherung, Ratenbegrenzung
 
-Stand 21.12.2026. Branch `claude/etappe-2e-3-ablage`, Draft-PR #PRNR gestapelt auf #112 (2E-2K, Head `7f47edb`, CI grün).
+Stand 21.12.2026. Branch `claude/etappe-2e-3-ablage`, Draft-PR #113 gestapelt auf #112 (2E-2K, Head `7f47edb`, CI grün).
 Grundlage: [Verdrahtungsplan 2E](2026-12-21-etappe-2e-plan.md) §2.2 (Schritt 2E-3) und §2.4 sowie die
 [Testspezifikation](2026-12-21-etappe-2e-testspezifikation.md) (T3.1–T3.8, Gegenproben G14–G18).
 Kein Merge, kein Livegang, nichts gelöscht, keine Serveränderung, keine Kosten, keine Kundendaten, keine externe KI.
