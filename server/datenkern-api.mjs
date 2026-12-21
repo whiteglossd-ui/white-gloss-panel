@@ -209,6 +209,21 @@ function checkOrigin(request,who,origin){
   need(typeof origin==='string'&&origin.length>0&&request.headers.get('origin')===origin,'Ungültiger Ursprung.',403);
 }
 
+/**
+ * 2E-5K: Pfad hinter /api/datenkern → Abschnitte. Geprüft wird roh, vor jeder Dekodierung: Pfadteile sind nie prozentkodiert.
+ * „%“ (also %2f, %2e%2e, doppelt kodiert, kaputte Folgen), „\“ und Punkt-Abschnitte geben 400, statt dekodiert zu werden.
+ * Jeder Abschnitt, der durchkommt, ist dekodiert gleich roh. Auch eine spätere manuelle Dekodierung öffnet so keinen Weg.
+ * Leere Abschnitte („//“) fallen wie bisher weg.
+ * @param {string} rest Pfad hinter dem Präfix, roh aus new URL(...).pathname
+ * @returns {string[]}
+ */
+export function datenkernPathSegments(rest){
+  need(typeof rest==='string'&&!/[%\\]/.test(rest),'Ungültiger Pfad.');
+  const segments=rest.split('/').filter(Boolean);
+  need(segments.every(part=>part!=='.'&&part!=='..'&&SEGMENT.test(part)),'Ungültiger Pfad.');
+  return segments;
+}
+
 function match(segments){
   /** @type {{route:typeof ROUTES[number],params:Record<string,string>}[]} */ const found=[];
   for(const route of ROUTES){
@@ -236,8 +251,7 @@ export async function handleDatenkernApi(request,{db,auth,origin,mediaStore,limi
     const who=datenkernActor(auth);
     // Angemeldet, aber ohne Datenkern-Recht (Kunde, Werkstatt, Mitarbeiter ohne Freigabe): 403. Gar nicht angemeldet: 401.
     if(!who)return isIssuedAuth(auth)?reply({error:deniedMessage(null,'lesen')},403):reply({error:'Bitte anmelden.'},401);
-    const segments=url.pathname.slice(DATENKERN_API_PREFIX.length).split('/').filter(Boolean);
-    need(segments.every(part=>SEGMENT.test(part)),'Ungültiger Pfad.');
+    const segments=datenkernPathSegments(url.pathname.slice(DATENKERN_API_PREFIX.length));
     // Auch in der Abfrage: Rollen-Schlüssel werden abgelehnt, nicht still ignoriert (2E-1, T1.9). Kopfzeilen liest die API nie.
     checkQueryKeys(url.searchParams.keys());
     if(request.method==='DELETE')return reply({error:'Endgültig löschen gibt es nicht. Einträge kommen in den Papierkorb (nur Betreiber).'},405,{Allow:'GET, POST, PATCH'});

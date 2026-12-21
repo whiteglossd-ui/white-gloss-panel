@@ -110,6 +110,7 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 - Recht `datenkern.entwurf` steht in `grants` (`server/team.mjs`), Name aus dem Schalter (`DATENKERN_TEAM_GRANT`). Angeboten nur mit Schalter an; aus → wie vor 2E-5 (unbekannt, Weg 404). Nie mit `workshop.operate`. `team.manage` gibt es nur weiter, wenn er es selbst hat.
 - Weg `/api/team-work/datenkern/*` (`datenkernTeamRoute`): nach der Mitarbeiter-Anmeldung, `teamAuth(who)`, intern auf `/api/datenkern/*`. Nie `ownerAuth()`. Ohne Bildablage. Dateien für Mitarbeiter: `/api/team-work/datenkern-ui.mjs|.css` (nur mit Recht).
 - Einstieg nur auf `/mitarbeiter` (`public/team.js`, Bereich „Webseite & Preise“). Kein Menüpunkt im Panel, keine Handy-Leiste (2E-6/O13 = Lars-Gate).
+- 2E-5K: Pfade nur über `datenkernPathSegments` (roh prüfen, vor jeder Dekodierung; `%`, `\`, Punkt-Abschnitte = 400). Seite und Dateien nur GET (HEAD 405). Schalter wieder an: gespeichertes Recht wirkt sofort, Dienstprotokoll `staff_grants_active` zählt es (nur Anzahl).
 
 ## Grenzen
 
