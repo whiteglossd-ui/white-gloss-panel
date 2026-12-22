@@ -136,6 +136,7 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 
 ## Grenzen
 
+- Pakete, Fahrzeugklassen und Stufen aus V10 lassen sich ändern, aber nicht entfernen (`validateWebsiteModel`). Der Konfigurator fragt sie fest ab. Extras ohne Stufen dürfen weg. Neue Extras brauchen einen festen Preis (keine Stufen).
 - Geschützte Kein-Preis-Regel: erst Schutz aufheben (eigener Schritt), dann Papierkorb.
 - Abholung: `matchPickupPlace`. PLZ allein reicht nie. Im Zweifel `nach_pruefung`.
 - Build-Falle: nie in `src/schema.mjs` importieren (`scripts/build.mjs`). `server/application.mjs` und `server/team.mjs` importieren nur den Schalter.

@@ -264,6 +264,25 @@ export function matchPickupPlace(pickup,{ort,plz}={}){
 }
 
 /**
+ * Feste Bausteine der Webseite: Jedes Paket, jede Fahrzeugklasse und jede Stufe aus V10 fragt der Preis-Konfigurator fest ab.
+ * Preis, Text und Reihenfolge sind frei, entfernen geht nicht: Die Seite könnte sonst nicht rechnen (Codex-Befund zu
+ * Webseite PR #128). Extras ohne Stufen dürfen weg, neue Einträge dürfen dazu, neue Extras aber nur mit festem Preis:
+ * Für neue Stufen hat die Seite keine Frage. Die Webseite prüft dieselbe Liste
+ * (`fehltImKonfigurator` in `src/lib/konfigurator.model.ts`).
+ */
+function validateWebsiteModel(model){
+  validatePriceModel(model);
+  const missing=[];
+  for(const [key,pkg] of Object.entries(PRICE_MODEL_V10.packages))if(!Object.hasOwn(model.packages,key))missing.push('Paket „'+pkg.label+'“');
+  for(const [key,vehicle] of Object.entries(PRICE_MODEL_V10.vehicleClasses))if(!Object.hasOwn(model.vehicleClasses,key))missing.push('Fahrzeugklasse „'+vehicle.label+'“');
+  for(const [key,extra] of Object.entries(PRICE_MODEL_V10.extras))for(const stage of Object.keys(/** @type {{stages?:object}} */(extra).stages??{}))
+    if(!Object.hasOwn(model.extras[key]?.stages??{},stage))missing.push('„'+extra.label+'“ Stufe '+stage);
+  need(missing.length===0,'Die Webseite braucht: '+missing.join(', ')+'. Preis und Text kannst du ändern, entfernen geht nicht.');
+  for(const [key,extra] of Object.entries(model.extras))need(!extra.stages||PRICE_MODEL_V10.extras[key]?.stages,'Neues Extra „'+extra.label+'“ braucht einen festen Preis. Stufen kann der Preis-Konfigurator dafür nicht abfragen.');
+  return model;
+}
+
+/**
  * Baut aus dem Arbeitsstand eine Freigabe (Preismodell, Abholung, Inhalte) und prüft sie vollständig.
  * scope „freigabe“: nur Status aktiv (das, was Veröffentlichen übernimmt). „vorschau“: aktiv und entwurf.
  */
@@ -306,7 +325,7 @@ function buildRelease(rows,scope){
     settings[row.id]=JSON.parse(row.value);
   }
   for(const [id,valid] of Object.entries(SETTINGS)){need(Object.hasOwn(settings,id),'Einstellung „'+id+'“ fehlt.');need(valid(settings[id]),'Einstellung „'+id+'“ ist ungültig.');}
-  const priceModel=validatePriceModel({version:settings.preismodell_version,packages,surcharges,vehicleClasses,extras,noPriceRules,maxAmountGroups:settings.hoechstbetrag_gruppen});
+  const priceModel=validateWebsiteModel({version:settings.preismodell_version,packages,surcharges,vehicleClasses,extras,noPriceRules,maxAmountGroups:settings.hoechstbetrag_gruppen});
   const places=take('dk_places').map(row=>({id:row.id,name:row.name,pickupMode:row.pickup_mode,postalCodes:parseJson(row.postal_codes),aliases:parseJson(row.aliases),unconfirmedAliases:parseJson(row.unconfirmed_aliases)}));
   const pickup=validatePickup({places,minInteriorOrderEur:settings.abholung_mindestwert_innen_eur,otherwise:settings.abholung_sonst});
   const content=buildContent(take,{priceModel,pickup});
@@ -315,7 +334,7 @@ function buildRelease(rows,scope){
 
 function validateRelease(payload){
   need(payload&&typeof payload==='object'&&Object.keys(payload).sort().join()==='content,pickup,priceModel','Freigabe hat ein unbekanntes Format.');
-  validatePriceModel(payload.priceModel);validatePickup(payload.pickup);validateContent(payload.content,payload);
+  validateWebsiteModel(payload.priceModel);validatePickup(payload.pickup);validateContent(payload.content,payload);
   return payload;
 }
 
