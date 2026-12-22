@@ -209,7 +209,7 @@ export async function handlePortal(env,request,identity,isOwner){
       const asset=await env.DB.prepare("SELECT mime FROM assets WHERE id=? AND order_id=? AND kind='photo'").bind(id,o.id).first();
       const file=asset&&await env.BUCKET.get(id);need(file,'Foto nicht verfügbar.',404);
       // B-5: Befundfotos ohne Standort- und Kameradaten an Kunden.
-      return new Response(stripCustomerPhoto(file.body,asset.mime),{headers:{...headers,'Content-Type':asset.mime}});
+      return new Response(new Uint8Array(stripCustomerPhoto(file.body,asset.mime)),{headers:{...headers,'Content-Type':asset.mime}});
     }
     if(op==='folgetermin')return json({name:o.source.name,email:o.source.email,phone:o.source.phone,object:o.source.vehicle,address:o.source.address});
     if(op==='termin.ics'){

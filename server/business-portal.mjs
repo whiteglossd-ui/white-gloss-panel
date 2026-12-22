@@ -87,7 +87,7 @@ async function photoResponse(env,id,identity,isOwner){
   const file=await env.BUCKET.get(row.id);need(file,'Foto nicht verfügbar.',503);
   need(createHash('sha256').update(file.body).digest('hex')===row.sha256,'Foto-Prüfung fehlgeschlagen.',503);
   // B-5: auch Altbestand ohne Standort- und Kameradaten ausliefern; die gespeicherte Datei bleibt unverändert.
-  return new Response(stripCustomerPhoto(file.body,row.mime),{headers:{...security,'Content-Type':row.mime,'Content-Disposition':'inline'}});
+  return new Response(new Uint8Array(stripCustomerPhoto(file.body,row.mime)),{headers:{...security,'Content-Type':row.mime,'Content-Disposition':'inline'}});
 }
 
 export async function handleBusinessPortal(env,request,identity,isOwner){

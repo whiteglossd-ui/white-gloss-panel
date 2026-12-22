@@ -78,8 +78,8 @@ test('B-5: alle Foto-Auslieferungen an Kunden und im Panel laufen über die Bere
   assert.match(src('order-media.mjs'),/if\(!preview\)return serveCleanImage\(/,'Auftragsfotos (Buchung, Galerie, Kundenportal)');
   assert.doesNotMatch(src('order-media.mjs'),/servePrivateFile/);
   assert.match(src('chat.mjs'),/return serveCleanImage\(env\.BUCKET,request,\{\.\.\.row,id:assetId\}/,'Chat');
-  assert.match(src('business-portal.mjs'),/new Response\(stripCustomerPhoto\(file\.body,row\.mime\)/,'Geschäftskundenportal');
-  assert.match(src('portal.mjs'),/new Response\(stripCustomerPhoto\(file\.body,asset\.mime\)/,'Befundfotos im Kundenportal');
+  assert.match(src('business-portal.mjs'),/new Response\(new Uint8Array\(stripCustomerPhoto\(file\.body,row\.mime\)\)/,'Geschäftskundenportal');
+  assert.match(src('portal.mjs'),/new Response\(new Uint8Array\(stripCustomerPhoto\(file\.body,asset\.mime\)\)/,'Befundfotos im Kundenportal');
   // Buchhaltung liest weiter das unveränderte Original mit Prüfsumme.
   assert.match(src('whatsapp-media.mjs'),/export async function readStoredWhatsAppOriginal/);
 });
