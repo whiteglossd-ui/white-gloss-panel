@@ -44,15 +44,9 @@ function accessURL(mail,origin,setup){
   assert.ok(url,'the actual combined receipt contains the expected access route');return url;
 }
 
-// Since 2026-11-28 the receipt carries the generated 7-character password instead of a setup link.
-function mailedPassword(mail){const value=/^Passwort: ([A-Za-z2-9]{7})$/m.exec(mail.text)?.[1];assert.ok(value,'the receipt carries readable access data');assert.ok(!mail.text.includes('#setup='));return value;}
-async function loginFromMail(f,url,email,value,target){
-  const {page}=f;await page.goto(url.href??url);
-  await page.getByLabel('E-Mail-Adresse',{exact:true}).fill(email);await page.getByLabel('Passwort',{exact:true}).fill(value);
-  await page.getByRole('button',{name:'Anmelden',exact:true}).click();
-  if(target){await page.waitForURL(f.origin+target);}else await page.waitForURL(url=>url.pathname==='/kunde');
-  await page.locator('.portal-hero').waitFor();
-}
+// B-1 (Lars 22.12.2026): Die Eingangsbestätigung trägt nur einen 24-Stunden-Einladungslink, nie ein Passwort.
+// Erst mit dem Link bestätigt der Kunde seine E-Mail und wählt sein eigenes Passwort; vorher gibt es kein Konto.
+function noPassword(mail){assert.doesNotMatch(mail.text,/^Passwort: /m,'the receipt never carries a password');assert.match(mail.text,/24 Stunden gültig, nur einmal nutzbar/);}
 
 async function nativeSession(f,email){
   const cookies=await f.context.cookies(f.origin),session=cookies.find(cookie=>cookie.name==='__Host-wg-session');
@@ -96,11 +90,10 @@ for(const width of [320,390,1440])test(`START001 combined receipt opens exact ow
   await f.seedOrder({source:{email:customer,name:'Synthetische zweite Anfrage',vehicle:'ANDERES EIGENES FAHRZEUG'}});
   const foreign=await f.seedOrder({source:{email:'foreign@example.invalid',name:'FOREIGN PRIVATE CUSTOMER',vehicle:'FOREIGN PRIVATE VEHICLE'}});
   await intake(f,input);assert.equal(mails.length,1,'replaying the stored inquiry sends no second receipt');
-  const access=accessURL(mails[0],origin,false),mailed=mailedPassword(mails[0]);assert.equal(access.searchParams.get('returnTo'),target);
-  await page.goto(access.href);await page.getByLabel('Passwort',{exact:true}).waitFor();await capture(f,width,'password');
-  await loginFromMail(f,access,customer,mailed,target);await nativeSession(f,customer);
-  await page.getByRole('heading',{name:'Eigenes Passwort festlegen'}).waitFor();
-  assert.deepEqual(await page.locator('[data-form="initial-password"] input').evaluateAll(fields=>fields.map(field=>[field.minLength,field.maxLength])),[[15,128],[15,128]]);
+  const access=accessURL(mails[0],origin,true);noPassword(mails[0]);assert.equal(access.searchParams.get('returnTo'),target);
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) n FROM auth_customer_credentials WHERE email=?').bind(customer).first()).n,0,'no account before the customer confirms via the link');
+  await choosePassword(f,access,target,password,()=>capture(f,width,'password'));await nativeSession(f,customer);
+  assert.equal(await page.locator('[data-form="initial-password"]').count(),0,'the customer chose the own password: no forced change');
   assert.equal(await page.locator('[data-order="'+order.id+'"]').getAttribute('aria-current'),'true');
   assert.match(await page.locator('.portal-hero').textContent(),/Testmarke Wunschmodell/);assert.match(await page.locator('[data-inquiry-summary]').textContent(),/Smart Repair/);
   assert.ok(!(await page.locator('body').textContent()).includes('FOREIGN PRIVATE'));
@@ -142,9 +135,9 @@ for(const width of [320,390,1440])test(`START001 combined receipt opens exact ow
   const existing=accessURL(mails[1],origin,false),nextTarget='/kunde#'+next.id;assert.equal(existing.searchParams.get('returnTo'),nextTarget);assert.ok(!mails[1].text.includes('#setup='));assert.doesNotMatch(mails[1].text,/^Passwort: /m,'an existing account gets no new password');
   assert.ok((await env.DB.prepare('SELECT revision FROM auth_customer_credentials WHERE email=?').bind(customer).first()).revision===credential.revision,'a new request never resets an existing password');
   await page.getByRole('button',{name:'Abmelden',exact:true}).click();await page.waitForURL(origin+'/auth/customer');await page.goto(existing.href);
-  await page.getByLabel('E-Mail-Adresse',{exact:true}).fill(customer);await page.getByLabel('Passwort',{exact:true}).fill(mailed);await page.getByRole('button',{name:'Anmelden',exact:true}).click();
+  await page.getByLabel('E-Mail-Adresse',{exact:true}).fill(customer);await page.getByLabel('Passwort',{exact:true}).fill(password);await page.getByRole('button',{name:'Anmelden',exact:true}).click();
   await page.waitForURL(origin+nextTarget);await page.locator('.portal-hero').waitFor();assert.match(await page.locator('.portal-hero').textContent(),/Testmarke Bestandsanfrage/);await nativeSession(f,customer);
-  assert.equal(f.requests.filter(request=>request.path==='/auth/customer/password').length,0,'no password form is needed');assert.deepEqual(f.errors,[]);
+  assert.equal(f.requests.filter(request=>request.path==='/auth/customer/password').length,1,'only the invite link used the password form; the existing account logs in normally');assert.deepEqual(f.errors,[]);
 });
 
 test('START002 a foreign existing session and manipulated receipt target cannot replace ownership',async t=>{
@@ -155,14 +148,15 @@ test('START002 a foreign existing session and manipulated receipt target cannot 
   const prior=await env.DB.prepare('SELECT revision FROM auth_customer_credentials WHERE email=?').bind(foreignEmail).first();
   // Another person's browser: the foreign session stays valid on the server.
   await f.context.clearCookies();
-  const order=await intake(f,inquiry(90390)),url=accessURL(mails[0],origin,false),mailed=mailedPassword(mails[0]);assert.equal(url.searchParams.get('returnTo'),'/kunde#'+order.id);
+  const order=await intake(f,inquiry(90390)),url=accessURL(mails[0],origin,true);noPassword(mails[0]);assert.equal(url.searchParams.get('returnTo'),'/kunde#'+order.id);
   url.searchParams.set('returnTo','/kunde#'+foreign.id);
-  await loginFromMail(f,url,customer,mailed);await nativeSession(f,customer);assert.ok(!(await page.locator('body').textContent()).includes('FOREIGN PRIVATE'),'a manipulated target never reveals another account');
+  // The invite link keeps its own server-bound inquiry target; the manipulated query is ignored.
+  await choosePassword(f,url,'/kunde#'+order.id);await nativeSession(f,customer);assert.ok(!(await page.locator('body').textContent()).includes('FOREIGN PRIVATE'),'a manipulated target never reveals another account');
   assert.ok((await env.DB.prepare('SELECT revision FROM auth_customer_credentials WHERE email=?').bind(foreignEmail).first()).revision===prior.revision,'the verified new customer never overwrites the previously signed-in account');
   assert.equal((await env.DB.prepare('SELECT count(*) n FROM auth_sessions WHERE email=?').bind(foreignEmail).first()).n,1,'another customer\'s session remains associated with that customer');
   await page.getByRole('button',{name:'Abmelden',exact:true}).click();await page.waitForURL(origin+'/auth/customer');
   await page.goto(origin+'/auth/customer?returnTo='+encodeURIComponent('https://external.example.invalid/'));
-  await page.getByLabel('E-Mail-Adresse',{exact:true}).fill(customer);await page.getByLabel('Passwort',{exact:true}).fill(mailed);await page.getByRole('button',{name:'Anmelden',exact:true}).click();
+  await page.getByLabel('E-Mail-Adresse',{exact:true}).fill(customer);await page.getByLabel('Passwort',{exact:true}).fill(password);await page.getByRole('button',{name:'Anmelden',exact:true}).click();
   await page.waitForURL(origin+'/kunde');await page.locator('.portal-hero').waitFor();await nativeSession(f,customer);
   assert.deepEqual(f.errors,[],'untrusted return targets never cause an external browser request');
 });
