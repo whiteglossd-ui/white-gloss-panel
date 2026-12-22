@@ -25,6 +25,18 @@ Stand 22.12.2026. **Entwurf, nicht gemergt, nichts live.** Gestapelt auf #118. V
 - K5.1 Einladung statt Passwort, Hash-only, GET verbraucht nicht, Konto erst nach Passwort, Link danach nur Login, Mandantentrennung (nur eigene Anfrage, fremde 403), Bestandskunde nur Login-Link.
 - K5.2 Ablauf nach 24 h, falscher Token 401.
 - K5.3 Schalter aus unverändert.
+- K5.4 Konfigurator-Testanfrage: Testauftrag (TEST-Nummer) als neue Anfrage „Preise prüfen“ im Testbereich (dort „Heute“), Wunschtag als Terminwunsch (`desiredDate`), kein Termin ohne Freigabe, keine Mail, kein Konto, keine echte Adresse (auch nicht in den Rohdaten). Kundenansicht (Betreiber-Vorschau) zeigt Konfiguration und Status nur dieses Testauftrags.
+
+## Kundenweg Schritt für Schritt (Stand Draft)
+
+| Schritt | Stand |
+|---|---|
+| Anfrage aus Konfigurator | nur Test (Webseite #126 sendet `test: true`) → Testauftrag im Testbereich (K5.4) |
+| Heute | Testauftrag erscheint als neue Anfrage im Testbereich. Postfach (E-Mail) bleibt leer: Testanfragen schicken keine Mail. |
+| Termin | Wunschtag Mo–Fr kommt als Terminwunsch an; Termin setzt nur der Betreiber, verbindlich erst mit Kundenunterschrift (Bestand) |
+| Kundenkonto | nur über Einladungslink, kein Vorab-Passwort (K5.1–K5.3) |
+| Kundenlogin | Konfiguration (Paket, Notiz mit Zustand und Richtwert) und Status im Kundenbereich (K5.1, K5.4) |
+| Webseite | keine Änderung nötig: Konfigurator und Hinweis „Konto erst nach E-Mail-Bestätigung“ stehen in #126 |
 
 ## Offen (gesammelt)
 

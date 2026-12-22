@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PanelDatabase} from '../server/storage.mjs';
 import {createApplication} from '../server/application.mjs';
+import {randomBytes} from 'node:crypto';
 import {digest,sessionIdentity} from '../server/auth.mjs';
 import {customerAuth} from '../server/customer-auth.mjs';
 import {setting,protect} from '../src/worker.mjs';
@@ -71,4 +72,24 @@ test('K5.3 Schalter aus: Eingangsbestätigung unverändert (Passwort wie bisher,
  const f=await fixture(t,false);await f.send(521);
  assert.match(mailPassword(f.mails[0])??'',/^[A-Za-z2-9]{7}$/);assert.equal(new URL(mailURL(f.mails[0])).hash,'');
  assert.equal((await links(f.env)).length,0);assert.ok(await credential(f.env));
+});
+
+test('K5.4 Konfigurator-Testanfrage: Anfrage im Testbereich, Wunschtag, Kundenansicht nur dieser Auftrag, kein Konto',async t=>{
+ const f=await fixture(t,true);
+ const konfig=(id,wunschtag)=>({...inquiry(id,'echt@example.invalid'),test:true,request_kind:'konfigurator',package_id:'signature',class_id:'mittelklasse',extra_ids:[],requested_services:[],pickup_requested:false,preferred_date:wunschtag,note:'TEST · Konfigurator (Vorschau, kein echter Auftrag)\nZustand innen mittel, außen mittel, Lack mittel · Richtwert 649 €'});
+ const send=async body=>{const r=await f.app.fetch(new Request(origin+'/api/website/intake',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+hub},body:JSON.stringify({inquiry:body})}));assert.equal(r.status,200,await r.clone().text());return r.json();};
+ const one=await send(konfig(531,'2027-01-05')),two=await send(konfig(532,'2027-01-06'));
+ assert.match(one.reference,/^TEST-[0-9a-f]{8}$/);
+ const rows=(await f.env.DB.prepare("SELECT id,status,synthetic,data FROM orders WHERE wg=?").bind(one.reference).all()).results;assert.equal(rows.length,1);
+ const order=JSON.parse(rows[0].data);
+ assert.equal(rows[0].synthetic,1,'nur im Testbereich');assert.equal(rows[0].status,'Preise prüfen','erscheint als neue Anfrage');
+ assert.equal(order.source.desiredDate,'2027-01-05','Wunschtag kommt als Terminwunsch an');assert.ok(!order.appointment,'kein Termin ohne Freigabe');
+ assert.equal(f.mails.length,0);assert.equal((await links(f.env)).length,0);assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM auth_customer_credentials').first()).n,0,'Testanfrage legt kein Konto an');
+ assert.ok(!JSON.stringify(order).includes('echt@example.invalid'),'keine echte Adresse gespeichert');
+ // Kundenansicht (Betreiber-Vorschau): Konfiguration und Status, nur dieser Testauftrag.
+ const raw=randomBytes(32).toString('hex');await f.env.DB.prepare('INSERT INTO auth_sessions VALUES(?,?,?,?)').bind(digest(raw),'owner@example.invalid',Date.now()+3600000,Date.now()).run();
+ const view=await f.app.fetch(new Request(origin+'/api/portal/me?vorschau='+rows[0].id,{headers:{cookie:'__Host-wg-session='+raw}}));assert.equal(view.status,200,await view.clone().text());
+ const portal=await view.json();assert.equal(portal.preview,true);assert.deepEqual(portal.orders.map(o=>o.wg),[one.reference],'Mandantentrennung auch zwischen Testanfragen');
+ const shown=portal.orders[0];assert.equal(shown.status,'Preise prüfen');assert.match(JSON.stringify(shown),/Zustand innen mittel/);assert.match(JSON.stringify(shown),/Konfigurator/);
+ assert.notEqual(two.reference,one.reference);
 });
