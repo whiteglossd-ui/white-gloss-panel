@@ -95,7 +95,8 @@ test('K1 Konfigurator-Testanfrage: Testauftrag mit TEST-Nummer, keine Mails, kei
   assert.equal(rows.length,1);
   assert.equal(rows[0].synthetic,1);assert.equal(rows[0].website_id,null,'echte Website-Nummern bleiben frei');
   const order=JSON.parse(rows[0].data);
-  assert.match(order.source.name,/^TEST · /);
+  assert.equal(order.source.name,'TEST · Konfigurator-Anfrage','fester Testname, nie der eingegebene Name');
+  assert.ok(!JSON.stringify(rows[0].data).includes('Synthetische Anfrage'),'der eingegebene Name steht nirgends im Testauftrag');
   assert.equal(order.source.email,'test-1766318400000123@example.invalid','eigene synthetische Adresse je Testanfrage');
   assert.equal(order.source.phone,'');
   assert.ok(!JSON.stringify(order).includes('test@example.invalid')&&!JSON.stringify(order).includes('07451 000000'),'auch die Rohdaten ohne echte Kontaktdaten');
@@ -107,13 +108,100 @@ test('K1 Konfigurator-Testanfrage: Testauftrag mit TEST-Nummer, keine Mails, kei
   assert.equal((await env.DB.prepare('SELECT count(*) n FROM customers WHERE synthetic=0').first()).n,0,'kein echter Kunde, kein Kundenkonto');
 });
 
-test('K2 Testmarker nur zusammen: „konfigurator“ ohne test und test ohne „konfigurator“ werden abgelehnt',async t=>{
+test('K1b Zwei gleiche Testanfragen zur selben Zeit: ein Testauftrag, dieselbe Nummer',async t=>{
   const {env,intake}=await fixture(t);
   t.mock.method(globalThis,'fetch',async()=>Response.json({id:'x'}));
-  const {test:_omit,...withoutTest}=konfigurator();
-  for(const data of [withoutTest,konfigurator({test:false}),konfigurator({request_kind:'booking'}),konfigurator({test:'true'})]){
+  // Alle drei lesen die Zuordnung, bevor einer schreibt (schlimmster Fall einer gleichzeitigen Wiederholung).
+  const prepare=env.DB.prepare.bind(env.DB);let waiting=0,release;const gate=new Promise(resolve=>{release=resolve;});
+  t.mock.method(env.DB,'prepare',query=>{
+    const statement=prepare(query);
+    if(query.startsWith('SELECT order_id,fingerprint FROM website_intakes')){
+      const first=statement.first.bind(statement);
+      statement.first=async()=>{const row=await first();waiting+=1;if(waiting>=3)release();await gate;return row;};
+    }
+    return statement;
+  });
+  const replies=await Promise.all([1,2,3].map(()=>intake(konfigurator())));
+  const bodies=await Promise.all(replies.map(reply=>reply.json()));
+  assert.deepEqual(replies.map(reply=>reply.status),[200,200,200]);
+  assert.equal(new Set(bodies.map(body=>body.reference)).size,1,'alle bekommen dieselbe Nummer');
+  assert.equal((await env.DB.prepare('SELECT count(*) n FROM orders').first()).n,1,'nur ein Testauftrag');
+  assert.equal((await env.DB.prepare("SELECT count(*) n FROM website_intakes WHERE website_id LIKE 'test:%'").first()).n,1);
+});
+
+test('K2 Testmarker: test nur mit „konfigurator“ und nur genau true',async t=>{
+  const {env,intake}=await fixture(t);
+  t.mock.method(globalThis,'fetch',async()=>Response.json({id:'x'}));
+  for(const data of [konfigurator({test:false}),konfigurator({request_kind:'booking'}),konfigurator({test:'true'})]){
     const response=await intake(data);
     assert.ok(response.status>=400&&response.status<500,JSON.stringify(data).slice(0,80)+' → '+response.status);
   }
   assert.equal((await env.DB.prepare('SELECT count(*) n FROM orders').first()).n,0);
+});
+
+// Livegang (Lars 22.12.2026): „Anfrage aus Konfigurator landet im Panel in Postfach und „Heute““. Aufbau wie toHubInquiry der Webseite.
+const echt=(changes={})=>{const {test:_test,...rest}=konfigurator({id:412,note:'Paket: Signature\nZustand: innen mittel, außen mittel, Lack mittel\nTierhaare mittel: +60 €\nPreis laut Konfigurator: 709 €, Dauer ca. 7–8 Std.',extra_ids:['tierhaare'],total_cents:70900,preferred_date:'2027-01-20',...changes});return rest;};
+
+test('K3 Echte Konfigurator-Anfrage: WG-Nummer, Postfach, Betreiber- und Kundenmail, Kontaktdaten und Namen lesbar',async t=>{
+  const {env,intake}=await fixture(t);
+  await setting(env,'numberAudit',true);
+  await setting(env,'resendKey',await protect(env,'synthetic-provider-key'));await setting(env,'emailVerified',true);await setting(env,'sendApproved',true);
+  await setting(env,'sender','synthetic@example.invalid');await setting(env,'inquiryRecipient','disposition@example.invalid');
+  const mails=[];t.mock.method(globalThis,'fetch',async(url,options)=>{if(String(url).endsWith('/api/hub'))return Response.json({photos:[]});mails.push(JSON.parse(options.body));return Response.json({id:'synthetic-'+mails.length});});
+  const response=await intake(echt());
+  const body=await response.json();
+  assert.equal(response.status,200,JSON.stringify(body));
+  assert.equal(body.saved,true);assert.match(body.reference,/^WG-\d{6}$/);assert.equal(body.test,undefined);assert.equal(body.emailStatus,'accepted');
+  const rows=(await env.DB.prepare('SELECT id,wg,synthetic,website_id,status,data FROM orders').all()).results;
+  assert.equal(rows.length,1);assert.equal(rows[0].synthetic,0);assert.equal(rows[0].website_id,'412');assert.equal(rows[0].status,'Preise prüfen','steht in „Heute“ als neue Anfrage');
+  const {source}=JSON.parse(rows[0].data);
+  assert.equal(source.name,'Synthetische Anfrage');assert.equal(source.email,'test@example.invalid');assert.equal(source.phone,'07451 000000');
+  assert.equal(source.requestKind,'konfigurator');assert.equal(source.amountCents,70900);assert.equal(source.pickupRequested,true);
+  assert.equal(source.package,'White-Gloss Signature');assert.equal(source.vehicleClass,'Mittelklasse, Limousine, SUV, Cabrio');assert.deepEqual(source.extras,['Tierhaare']);
+  const inbox=(await env.DB.prepare('SELECT website_id,validation,order_id FROM website_inbox').all()).results;
+  assert.deepEqual(inbox.map(row=>({...row})),[{website_id:'412',validation:'ready',order_id:rows[0].id}],'steht im Website-Postfach');
+  const owner=mails.find(mail=>mail.to.includes('disposition@example.invalid')),customer=mails.find(mail=>mail.to.includes('test@example.invalid'));
+  assert.ok(owner&&customer,'Betreiber und Kunde bekommen je eine Mail');
+  for(const part of ['White-Gloss Signature','Mittelklasse, Limousine, SUV, Cabrio','Tierhaare','07451 000000','709 €'])assert.ok(owner.text.includes(part),'Betreiber-Mail nennt '+part);
+  assert.match(customer.text,/#setup=[a-f0-9]{64}/,'Kunde bekommt den 24-Stunden-Einladungslink');assert.doesNotMatch(customer.text,/Passwort: /);
+  // Wiederholung der Webseite (verlorene Antwort): derselbe Auftrag, keine zweite Mail.
+  const again=await (await intake(echt())).json();
+  assert.equal(again.reference,body.reference);assert.equal(mails.length,2);
+  assert.equal((await intake(echt({note:'Andere Angaben'}))).status,409);
+});
+
+test('K4 Echte Konfigurator-Anfrage lässt sich im Panel bepreisen: Gesamtpreis bleibt, keine unbekannte Katalogposition',async()=>{
+  const {normalizeSource}=await import('../src/domain.mjs');
+  const {assessmentSeed,normalizeAssessment}=await import('../src/assessment.mjs');
+  const {workshopPriceProposal}=await import('../src/workshop-pricing.mjs');
+  const {localRequestReview}=await import('../server/request-review.mjs');
+  const source=normalizeSource(echt());
+  const seed=assessmentSeed(source),checked=normalizeAssessment({...seed,pricesReviewed:true});
+  assert.equal(checked.totalCents,70900,'Preis laut Konfigurator bleibt');
+  assert.deepEqual(checked.lines.map(line=>[line.kind,line.title,line.amountCents]),[['package','White-Gloss Signature',70900],['extra','Tierhaare',0],['pickup','Abholung und Rückbringung',0]]);
+  assert.match(checked.lines[1].description,/Gesamtpreis/);
+  const proposal=workshopPriceProposal(source,{prices:{}});
+  assert.equal(proposal.lines[0].title,'White-Gloss Signature');assert.equal(proposal.lines[0].amountCents,70900);assert.match(proposal.lines[0].reason,/Konfigurator/);
+  assert.equal(proposal.totalCents,70900,'nie mit alten Katalogpreisen neu gerechnet');assert.equal(proposal.planning.baseMinutes,360);
+  assert.equal(localRequestReview(source,1).requestedPackage,'premium');
+  // „Preis nach Prüfung“ (Luxus, Oldtimer, Transporter + Ceramic + stark): kein erfundener Preis.
+  const inspection=normalizeSource(echt({package_id:'ceramic',class_id:'luxus',extra_ids:[],total_cents:0,city_slug:''}));
+  assert.equal(inspection.vehicleClass,'Luxus');
+  const open=workshopPriceProposal(inspection,{prices:{}});
+  assert.equal(open.totalCents,null);assert.equal(open.lines[0].amountCents,null);assert.match(open.lines[0].reason,/Prüfung/);
+  assert.ok(open.lines.some(line=>line.title==='Hol- und Bringservice'&&line.amountCents===null),'Abholung ohne bekannten Ort: Preis klären');
+  assert.equal(normalizeAssessment({...assessmentSeed(inspection),pricesReviewed:true}).totalCents,0);
+  // Leasing ist kein altes Katalogpaket.
+  const leasing=normalizeSource(echt({package_id:'leasing',extra_ids:[],total_cents:34900,pickup_requested:false,city_slug:''}));
+  assert.equal(leasing.package,'Leasingrückgabe');
+  assert.equal(normalizeAssessment({...assessmentSeed(leasing),pricesReviewed:true}).totalCents,34900);
+  // Unbekannte Kennung (später im Editor angelegt): bleibt stehen, nichts bricht.
+  assert.deepEqual(normalizeSource(echt({extra_ids:['neues_extra']})).extras,['neues_extra']);
+});
+
+test('K5 Namen der V10-Kennungen im Panel gleich dem Preismodell (keine zweite Wahrheit)',async()=>{
+  const {konfiguratorName}=await import('../src/catalog.mjs');
+  for(const [id,item] of Object.entries(PRICE_MODEL_V10.packages))assert.equal(konfiguratorName('packages',id).replace(/^White-Gloss /,''),item.label,id);
+  for(const [id,item] of Object.entries(PRICE_MODEL_V10.vehicleClasses))assert.equal(konfiguratorName('classes',id),item.label,id);
+  for(const [id,item] of Object.entries(PRICE_MODEL_V10.extras))assert.equal(konfiguratorName('extras',id),item.label,id);
 });

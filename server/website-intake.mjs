@@ -1,4 +1,4 @@
-import {createHash,timingSafeEqual} from 'node:crypto';
+import {createHash,randomUUID,timingSafeEqual} from 'node:crypto';
 import {AppError,need} from '../src/domain.mjs';
 import {configuration,createOrder,getOrder} from '../src/worker.mjs';
 import {inspectWebsiteSource,websiteInboxSnapshot} from '../src/website-intake.mjs';
@@ -18,10 +18,11 @@ function checkedInquiry(row){
  need(!source.phone||source.phone.length>=6&&/^\+?[\d ()/.-]+$/.test(source.phone),'Telefonnummer ist ungültig.');
  need(Array.isArray(row.requested_services)&&row.requested_services.length<=7&&row.requested_services.every(value=>SERVICES.includes(value))&&new Set(row.requested_services).size===row.requested_services.length,'Leistungsauswahl ist ungültig.');
  need(typeof row.pickup_requested==='boolean','Abholwunsch ist ungültig.');
- // Etappe 4: Testanfragen gibt es nur aus dem Konfigurator, und der Konfigurator sendet nur Testanfragen.
+ // Etappe 4: Testanfragen gibt es nur aus dem Konfigurator. Ohne test ist es eine echte Anfrage (Livegang 22.12.2026):
+ // gleicher Weg wie jede Webseiten-Anfrage mit WG-Nummer, Postfach, Betreiber-Mail und Eingangsbestätigung.
  const test=Object.hasOwn(row,'test');
  if(test)need(row.test===true&&source.requestKind==='konfigurator','Testanfragen gibt es nur aus dem Konfigurator.');
- need(['booking','rundum-service','photo-inquiry','service-inquiry','dent','condition',...(test?['konfigurator']:[])].includes(source.requestKind),'Anfrageart ist ungültig.');
+ need(['booking','rundum-service','photo-inquiry','service-inquiry','dent','condition','konfigurator'].includes(source.requestKind),'Anfrageart ist ungültig.');
  if(source.requestKind==='rundum-service')need(source.package==='rundum-service'&&source.requestedServices.length>0&&source.vehicleMake.length>0&&source.vehicleModel.length>0&&source.note.length>0&&source.amountCents===0&&source.pickupCents===0,'Rundum-Service-Angaben sind unvollständig.');
  if(source.desiredDate){
    const day=source.desiredDate;
@@ -37,16 +38,24 @@ function testSource(source){
  // Kundenansicht im Testbereich nur diesen Testauftrag zeigt.
  const raw={...(source.raw&&typeof source.raw==='object'?source.raw:{})};
  for(const key of ['email','phone','telefon','address','pickup_address','customer_name','name'])delete raw[key];
- return {...source,name:'TEST · '+source.name.replace(/^TEST · /,''),email:'test-'+String(source.id).replace(/[^0-9A-Za-z]/g,'').slice(0,40)+'@example.invalid',phone:'',address:'',reviewConsent:false,raw};
+ // Fester Name: Der eingegebene Name kann echt sein und gehört nicht in einen Testauftrag.
+ return {...source,name:'TEST · Konfigurator-Anfrage',email:'test-'+String(source.id).replace(/[^0-9A-Za-z]/g,'').slice(0,40)+'@example.invalid',phone:'',address:'',reviewConsent:false,raw};
 }
 async function handleTestIntake(env,source){
  const fingerprint=digest(JSON.stringify(websiteInboxSnapshot(source))).toString('hex'),key='test:'+source.id;
  const reply=order=>json({saved:true,test:true,reference:order.wg,emailStatus:'not_configured'});
- const previous=await env.DB.prepare('SELECT order_id,fingerprint FROM website_intakes WHERE website_id=?').bind(key).first();
- if(previous){need(previous.fingerprint===fingerprint,'Diese Test-ID wurde mit anderen Angaben verwendet.',409);return reply(await getOrder(env,previous.order_id));}
- const order=await createOrder(env,testSource(source),true,{action:'Testanfrage aus dem Konfigurator'});
- await env.DB.prepare('INSERT OR IGNORE INTO website_intakes(website_id,order_id,fingerprint,created_at) VALUES(?,?,?,?)').bind(key,order.id,fingerprint,new Date().toISOString()).run();
- return reply(order);
+ const known=async()=>{
+  const previous=await env.DB.prepare('SELECT order_id,fingerprint FROM website_intakes WHERE website_id=?').bind(key).first();
+  if(!previous)return null;
+  need(previous.fingerprint===fingerprint,'Diese Test-ID wurde mit anderen Angaben verwendet.',409);
+  return reply(await getOrder(env,previous.order_id));
+ };
+ const saved=await known();if(saved)return saved;
+ const id=randomUUID();
+ // Zuordnung im selben Schritt wie der Auftrag: Eine gleichzeitige Wiederholung scheitert hier ganz, statt einen zweiten Testauftrag anzulegen.
+ const link=env.DB.prepare('INSERT INTO website_intakes(website_id,order_id,fingerprint,created_at) VALUES(?,?,?,?)').bind(key,id,fingerprint,new Date().toISOString());
+ try{return reply(await createOrder(env,testSource(source),true,{id,action:'Testanfrage aus dem Konfigurator',extra:[link]}));}
+ catch(error){const winner=await known();if(winner)return winner;throw error;}
 }
 export async function handleWebsiteIntake(env,request){
  if(request.method!=='POST')return json({error:'Nur POST erlaubt.'},405);

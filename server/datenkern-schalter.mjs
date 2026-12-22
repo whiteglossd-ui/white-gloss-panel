@@ -92,6 +92,7 @@ export async function startDatenkern(env){
     const code=/** @type {any} */(error)?.code;
     if(code==='DATENKERN_VERSION')return failed('version_unknown',message);
     if(code==='DATENKERN_UNBEKANNT')return failed('unknown_objects',message);
+    if(code==='DATENKERN_TABELLE')return failed('incompatible_tables',message);
     if(phase==='migration')return failed('start_failed','Start abgebrochen, nichts geändert.',message);
     return failed('start_failed',`Start abgebrochen bei ${phase==='pruefung'?'der Selbstkontrolle':'den Startwerten'}.${schemaNote(migration,' ')} Startwerte nicht angelegt (ein Schritt, nichts halb).`,message);
   }finally{

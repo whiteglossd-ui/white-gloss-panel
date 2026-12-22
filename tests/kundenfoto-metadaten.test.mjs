@@ -57,6 +57,28 @@ test('Videos und PDFs bleiben unverändert; unlesbare Bilder mit Standortdaten w
   assert.deepEqual(stripCustomerPhoto(brokenPlain,'image/jpeg'),brokenPlain);
 });
 
+/** Fortschreitendes JPEG: mehrere Durchgänge, dazwischen Tabellen und (selten) Metadaten. */
+function progressive(){
+  const scan=data=>Buffer.concat([segment(0xDA,Buffer.from([1,1,0,0,0x3F,0])),Buffer.from(data)]);
+  return Buffer.concat([Buffer.from([0xFF,0xD8]),segment(0xC2,Buffer.from([8,0,48,0,64,1,1,0x11,0])),
+    scan([0x11,0xFF,0x00,0x22,0xFF,0xD0,0x33]),
+    segment(0xE1,Buffer.from('Exif\0\0GPS-Zwischenlage','latin1')),segment(0xFE,Buffer.from('Kommentar mit Ort')),segment(0xC4,Buffer.from([0x10,1,2,3])),
+    scan([0x44,0xFF,0xFF,0x00,0x55]),segment(0xED,Buffer.from('Photoshop IPTC Ort')),scan([0x66]),Buffer.from([0xFF,0xD9]),Buffer.from('Anhang Exif')]);
+}
+
+test('JPEG mit mehreren Durchgängen: auch Metadaten zwischen den Bilddaten fallen weg, alle Durchgänge bleiben',()=>{
+  const output=stripCustomerPhoto(progressive(),'image/jpeg');
+  for(const text of ['GPS-Zwischenlage','Kommentar','IPTC','Anhang'])assert.ok(!output.includes(Buffer.from(text)),text+' entfernt');
+  assert.equal(output.filter((byte,index)=>byte===0xFF&&output[index+1]===0xDA).length,3,'alle drei Durchgänge erhalten');
+  assert.ok(output.includes(Buffer.from([0x11,0xFF,0x00,0x22,0xFF,0xD0,0x33])),'Datenbyte FF 00 und Neustart-Marke gehören zum Bild');
+  assert.ok(output.includes(Buffer.from([0x44,0xFF,0xFF,0x00,0x55])),'Füllbytes bleiben');
+  assert.ok(output.includes(segment(0xC4,Buffer.from([0x10,1,2,3]))),'Tabellen zwischen den Durchgängen bleiben');
+  assert.deepEqual([...output.subarray(-3)],[0x66,0xFF,0xD9]);
+  assert.deepEqual(stripCustomerPhoto(output,'image/jpeg'),output,'zweimal bereinigen ändert nichts');
+  // Abgeschnitten nach dem ersten Durchgang und mit Standortdaten: Ablehnung statt Auslieferung.
+  assert.throws(()=>stripCustomerPhoto(progressive().subarray(0,60),'image/jpeg'),/Standort/);
+});
+
 test('Alle drei Kunden-Eingänge bereinigen vor dem Speichern',()=>{
   for(const file of ['server/chat.mjs','server/business-portal.mjs','server/booking-photos.mjs']){
     const source=readFileSync(file,'utf8');

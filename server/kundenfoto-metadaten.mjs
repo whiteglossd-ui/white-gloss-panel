@@ -73,6 +73,9 @@ export function stripWebpMetadata(bytes){
 
 const concat=parts=>{const output=new Uint8Array(parts.reduce((sum,part)=>sum+part.length,0));let at=0;for(const part of parts){output.set(part,at);at+=part.length;}return output;};
 const KEEP_APP=new Set([0xE0,0xE2,0xEE]);
+// Marken, die nach einem Durchgang kommen dürfen: Tabellen, nächster Durchgang, Bildende, APP0–15, Kommentar. Alles andere (FF 00,
+// Neustart-Marken, Füllbytes, Lesefehler) gehört zu den Bilddaten und bleibt unverändert.
+const AFTER_SCAN=new Set([0xC4,0xCC,0xD9,0xDA,0xDB,0xDC,0xDD,0xFE,...Array.from({length:16},(_,index)=>0xE0+index)]);
 
 /** JPEG: Metadaten-Segmente weg. null = Aufbau nicht lesbar. */
 export function stripJpegMetadata(bytes){
@@ -88,10 +91,11 @@ export function stripJpegMetadata(bytes){
     const length=(bytes[offset+2]<<8)|bytes[offset+3],end=offset+2+length;
     if(length<2||end>bytes.length)return null;
     if(marker===0xDA){
-      // Ab dem ersten Scan: Bilddaten bis zum ersten Bildende. 0xFF 0xD9 kommt in den Bilddaten sonst nicht vor.
-      let eoi=end;while(eoi+1<bytes.length&&!(bytes[eoi]===0xFF&&bytes[eoi+1]===0xD9))eoi++;
-      if(eoi+1>=bytes.length)return null;
-      parts.push(bytes.subarray(offset,eoi+2));return concat(parts);
+      // Bilddaten eines Durchgangs. Fortschreitende JPEGs haben mehrere; zwischen ihnen können wieder Metadaten stehen (Codex #123).
+      let next=bytes.indexOf(0xFF,end);
+      while(next!==-1&&next+1<bytes.length&&!AFTER_SCAN.has(bytes[next+1]))next=bytes.indexOf(0xFF,next+1);
+      if(next===-1||next+1>=bytes.length)return null;
+      parts.push(bytes.subarray(offset,next));offset=next;continue;
     }
     const metadata=marker===0xFE||marker>=0xE1&&marker<=0xEF&&!KEEP_APP.has(marker);
     if(!metadata)parts.push(bytes.subarray(offset,end));

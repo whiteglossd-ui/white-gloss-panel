@@ -296,8 +296,27 @@ test('T1.13 Fehler im Datenkern-Start: Panel startet trotzdem, nur der Datenkern
   assert.equal(response.status,503);
   assert.match((await json(response)).error,/Datenkern/);
   assert.deepEqual(dkObjects(env).map(item=>item.name),['dk_media'],'nichts halb angelegt (eine Transaktion)');
-  assert.ok(warnings.some(line=>line.includes('"component":"datenkern"')&&line.includes('start_failed')),'Start-Fehler wird gemeldet');
+  assert.ok(warnings.some(line=>line.includes('"component":"datenkern"')&&line.includes('incompatible_tables')&&line.includes('dk_media')),'Start-Fehler wird mit Tabellenname gemeldet');
   assert.ok(!warnings.join('\n').includes(owner.split('=')[1]),'keine Sitzung im Protokoll');
+});
+
+test('Codex #123: vorhandene dk_-Tabelle mit anderem Aufbau → klare Meldung, keine Version, nach dem Aufräumen startet der Datenkern',async t=>{
+  t.mock.method(console,'warn',()=>{});
+  const db=new PanelDatabase(':memory:');t.after(()=>db.close());
+  const ref=await reference();
+  // Alle Spalten sind da, nur die Prüfregeln fehlen. Vorher: Version wurde geschrieben, danach scheiterte die Selbstkontrolle bei jedem Start.
+  db.sql.exec('CREATE TABLE dk_faq('+ref.columns.dk_faq.map(column=>column.name+' '+column.type+(column.pk?' PRIMARY KEY':'')).join(',')+')');
+  const first=makeEnv({flag:'true',db});
+  await createApplication(first);
+  assert.equal(first.datenkernStatus.state,'fehler');
+  assert.match(first.datenkernStatus.reason,/Tabelle dk_faq/);
+  assert.match(first.datenkernStatus.reason,/nichts geändert/i);
+  assert.deepEqual(dkObjects(first).map(item=>item.name),['dk_faq'],'nichts angelegt, keine Version geschrieben');
+  db.sql.exec('ALTER TABLE dk_faq RENAME TO alt_faq');
+  const second=makeEnv({flag:'true',db});
+  await createApplication(second);
+  assert.equal(second.datenkernStatus.state,'an','nach dem Aufräumen startet der Datenkern normal');
+  assert.deepEqual(version(second).map(row=>row.version),[VERSION]);
 });
 
 test('T1.14 Rückweg: Schalter aus und Neustart, Route 404, Daten bleiben; wieder an, alles wie vorher',async t=>{
