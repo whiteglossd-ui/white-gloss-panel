@@ -29,7 +29,7 @@ test('server-only intake persists every Rundum field and one combined receipt ac
  assert.equal((await env.DB.prepare('SELECT count(*) n FROM customers').first()).n,1);
  const order=JSON.parse((await env.DB.prepare('SELECT data FROM orders').first()).data);
  assert.equal(order.source.requestKind,'rundum-service');assert.deepEqual(order.source.requestedServices,['Smart Repair','Felgenreparatur']);assert.equal(order.source.pickupRequested,true);assert.equal(order.source.vehicleMake,'Testmarke');assert.equal(order.source.note,inquiry().note);assert.equal(order.source.desiredDate,'2027-01-20');
- assert.equal(mails.length,1);assert.match(mails[0].body.text,/Anfrage/);assert.match(mails[0].body.text,/nicht.*(?:Auftrag|Termin)|keine.*(?:Auftrag|Termin)/i);assert.match(mails[0].body.text,/^Passwort: [A-Za-z2-9]{7}$/m);assert.doesNotMatch(mails[0].body.text,/#setup=/);assert.equal(mails[0].body.attachments,undefined);
+ assert.equal(mails.length,1);assert.match(mails[0].body.text,/Anfrage/);assert.match(mails[0].body.text,/nicht.*(?:Auftrag|Termin)|keine.*(?:Auftrag|Termin)/i);assert.doesNotMatch(mails[0].body.text,/Passwort: /);assert.match(mails[0].body.text,/#setup=[a-f0-9]{64}/,'B-1: nur 24-Stunden-Einladungslink');assert.equal(mails[0].body.attachments,undefined);
  const conflict=await send(inquiry(81,{note:'Andere Anfrage'}));assert.equal(conflict.status,409);assert.equal(mails.length,1);
  assert.equal((await env.DB.prepare("SELECT state FROM jobs WHERE kind='website-receipt'").first()).state,'sent');
 });
@@ -183,18 +183,22 @@ test('a concurrent replay reports pending provider work honestly without sending
  const completed=await (await send(inquiry())).json();assert.equal(completed.emailStatus,'accepted');assert.equal(mails.length,1);
 });
 
-test('the mailed password and its account are stored together, so a failed save never loses the password',async t=>{
+// B-1 (Lars 22.12.2026): kein Passwort per Mail. Der Einladungslink und seine Mail werden gemeinsam gespeichert.
+test('the invite link and its mail are stored together, so a failed save never loses the link (B-1)',async t=>{
  const {env,send}=await fixture(t),sent=[];
  t.mock.method(globalThis,'fetch',async(_url,options)=>{sent.push(JSON.parse(options.body));return Response.json({id:'synthetic-atomic-'+sent.length});});
  const prepare=env.DB.prepare.bind(env.DB);let block=true;
  env.DB.prepare=query=>{const statement=prepare(query);if(block&&query.startsWith('UPDATE website_receipts SET payload=?')){statement._run=()=>{block=false;throw Error('synthetic payload write failure');};}return statement;};
  assert.equal((await send(inquiry())).status,200);assert.equal(sent.length,0);
- assert.equal((await prepare('SELECT count(*) n FROM auth_customer_credentials').first()).n,0,'no account without its stored mail');
+ assert.equal((await prepare('SELECT count(*) n FROM auth_customer_setup_links').first()).n,0,'no link without its stored mail');
+ assert.equal((await prepare('SELECT count(*) n FROM auth_customer_credentials').first()).n,0,'never an account in advance');
  env.DB.prepare=prepare;await deliverWebsiteReceipts(env,Date.now()+120000);
- assert.equal(sent.length,1);const password=/^Passwort: ([A-Za-z2-9]{7})$/m.exec(sent[0].text)?.[1];assert.ok(password,'retry still carries access data');
+ assert.equal(sent.length,1);assert.doesNotMatch(sent[0].text,/Passwort: /);
+ const link=/https:\/\/\S+#setup=([a-f0-9]{64})/.exec(sent[0].text);assert.ok(link,'retry still carries the invite link');
+ assert.equal((await prepare('SELECT count(*) n FROM auth_customer_credentials').first()).n,0,'the account appears only when the customer sets a password');
  const {customerAuth}=await import('../server/customer-auth.mjs');
- const login=await customerAuth(env,new Request(origin+'/auth/customer/login',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({email:'request@example.invalid',password})}));
- assert.equal(login.status,200);
+ const grant=await customerAuth(env,new Request(origin+'/auth/customer/link',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({token:link[1]})}));
+ assert.equal(grant.status,200);
 });
 
 test('incremental website poll recovers a preflight row and performs no writes while idle',async t=>{
