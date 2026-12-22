@@ -33,7 +33,11 @@ function checkedInquiry(row){
 // Etappe 4: Testanfrage als synthetischer Auftrag (TEST-Nummer): keine Mail, kein Website-Postfach, keine echten Kontaktdaten.
 // Eigener Schlüsselraum „test:<id>“ in website_intakes, damit echte Website-Nummern nie belegt werden.
 function testSource(source){
- return {...source,name:'TEST · '+source.name.replace(/^TEST · /,''),email:'synthetisch@example.invalid',phone:'',address:'',reviewConsent:false};
+ // Auch die Rohdaten (source.raw) ohne Kontaktdaten. Eigene synthetische Adresse je Testanfrage, damit die
+ // Kundenansicht im Testbereich nur diesen Testauftrag zeigt.
+ const raw={...(source.raw&&typeof source.raw==='object'?source.raw:{})};
+ for(const key of ['email','phone','telefon','address','pickup_address','customer_name','name'])delete raw[key];
+ return {...source,name:'TEST · '+source.name.replace(/^TEST · /,''),email:'test-'+String(source.id).replace(/[^0-9A-Za-z]/g,'').slice(0,40)+'@example.invalid',phone:'',address:'',reviewConsent:false,raw};
 }
 async function handleTestIntake(env,source){
  const fingerprint=digest(JSON.stringify(websiteInboxSnapshot(source))).toString('hex'),key='test:'+source.id;
