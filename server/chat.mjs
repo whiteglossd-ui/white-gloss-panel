@@ -8,7 +8,7 @@ import {communicationOrder,communicationPreferences,conversationStateSchema,setC
 // Nachrichten werden nie verändert oder gelöscht. Dateien liegen privat im vorhandenen
 // Speicher und stehen in der Tabelle assets, damit die tägliche Sicherung sie erfasst.
 import {mediaBody,mediaExtension,validateDocument,MEDIA_BYTES} from './media-upload.mjs';
-import {servePrivateFile} from './private-file.mjs';
+import {serveCleanImage} from './private-file.mjs';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {AppError,need} from '../src/domain.mjs';
 import {COMPANY} from '../src/company.mjs';
@@ -256,7 +256,8 @@ async function serveFile(env,thread,assetId,request,customer){
   need(UUID.test(assetId??''),'Datei nicht gefunden.',404);
   const row=await env.DB.prepare('SELECT c.sender,c.name,c.message_id,a.mime,a.size FROM chat_attachments c JOIN assets a ON a.id=c.asset_id WHERE c.asset_id=? AND c.thread_id=?').bind(assetId,thread.id).first();
   need(row&&Number(row.message_id??0)>=0&&(!customer||Number(row.message_id)>0||row.sender==='customer'),'Datei nicht gefunden.',404);
-  return servePrivateFile(env.BUCKET,request,{...row,id:assetId},/^(?:video|image)\//.test(row.mime)?'inline':'attachment');
+  // B-5: Fotos ohne Standort- und Kameradaten, auch Altbestand.
+  return serveCleanImage(env.BUCKET,request,{...row,id:assetId},/^(?:video|image)\//.test(row.mime)?'inline':'attachment');
 }
 
 // --- Customer link and email ---

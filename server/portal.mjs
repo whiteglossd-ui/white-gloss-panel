@@ -1,3 +1,4 @@
+import {stripCustomerPhoto} from './kundenfoto-metadaten.mjs';
 import {orderBalance} from '../src/order-billing.mjs';
 // Kundenportal „Mein White Gloss“: Der Kunde meldet sich mit E-Mail-Adresse und Passwort an
 // (bestehende Link-/PIN-Zugänge bleiben erhalten) und sieht eigene Aufträge: Status, Termin, Leistungen,
@@ -207,7 +208,8 @@ export async function handlePortal(env,request,identity,isOwner){
       need([o.offer?.amendment,o.pending?.offer?.content?.amendment].some(a=>a?.photos.includes(id)),'Foto nicht gefunden.',404);
       const asset=await env.DB.prepare("SELECT mime FROM assets WHERE id=? AND order_id=? AND kind='photo'").bind(id,o.id).first();
       const file=asset&&await env.BUCKET.get(id);need(file,'Foto nicht verfügbar.',404);
-      return new Response(file.body,{headers:{...headers,'Content-Type':asset.mime}});
+      // B-5: Befundfotos ohne Standort- und Kameradaten an Kunden.
+      return new Response(new Uint8Array(stripCustomerPhoto(file.body,asset.mime)),{headers:{...headers,'Content-Type':asset.mime}});
     }
     if(op==='folgetermin')return json({name:o.source.name,email:o.source.email,phone:o.source.phone,object:o.source.vehicle,address:o.source.address});
     if(op==='termin.ics'){

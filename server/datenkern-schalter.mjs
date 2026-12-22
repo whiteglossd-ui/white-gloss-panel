@@ -46,7 +46,8 @@ export function isDatenkernPagePath(pathname){
  */
 export const DATENKERN_TEAM_GRANT='datenkern.entwurf';
 /** Bezeichnung des Häkchens in den Einstellungen (Lars und Mitarbeiter mit team.manage). */
-export const DATENKERN_TEAM_LABEL='Webseite & Preise · Entwürfe anlegen und ändern, veröffentlichen nur der Betreiber';
+// B-6 (Lars 22.12.2026): Mitarbeiter sehen nur. Ändern und Veröffentlichen macht nur Lars.
+export const DATENKERN_TEAM_LABEL='Webseite & Preise · nur ansehen, ändern und veröffentlichen nur der Betreiber';
 const TEAM_PREFIX='/api/team-work/datenkern';
 /** 2E-5: Oberfläche und Stile für Mitarbeiter (Pfad → Datei in dist/client), dieselben Dateien wie für Lars. */
 const TEAM_FILES=new Map([['/api/team-work/datenkern-ui.mjs','/datenkern-ui.mjs'],['/api/team-work/datenkern-ui.css','/datenkern-ui.css']]);

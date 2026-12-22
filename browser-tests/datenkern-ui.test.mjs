@@ -200,22 +200,16 @@ for(const scenario of scenarios.filter(item=>item.full))test(`T5.2/T5.3 Webseite
   assert.equal(await page.locator('.sidebar, .mobile-dock').count(),0,'Mitarbeiterseite ohne Panel-Menü und ohne Handy-Leiste');
   await fits('Übersicht Mitarbeiter');await f.screenshot('datenkern-2e5-mitarbeiter-uebersicht-'+scenario.name);
 
-  // Entwurf über die Oberfläche anlegen: echter Mitarbeiter-Weg, Status entwurf, Protokoll mitarbeiter.
+  // B-6 (Antigravity, Lars 22.12.2026): Mitarbeiter sehen nur. Kein „Neuer Entwurf“, kein „Bearbeiten“; der Server lehnt Schreiben ab.
   await area.locator('[data-section="faq"]').first().click();await idle();
-  await area.locator('[data-action="neu"][data-table="dk_faq"]').first().click();await idle();
-  const form=page.locator('#datenkern form[data-form="neu"][data-table="dk_faq"]');await form.waitFor();
-  assert.equal(await form.locator('[name="status"]').count(),0,'Mitarbeiter wählen keinen Status');
-  await form.locator('[name="id"]').fill('mitarbeiter-entwurf');
-  await form.locator('[name="question"]').fill('Beispiel-Frage aus dem Mitarbeiter-Entwurf (Testdaten)?');
-  await form.locator('[name="answer"]').fill('Beispiel-Antwort, nur für den Bildbeleg. Keine Aussage für die Webseite.');
-  await form.scrollIntoViewIfNeeded();await fits('FAQ-Entwurf Mitarbeiter');
-  await page.screenshot({path:`test-results/datenkern-2e5-mitarbeiter-faq-neu-${scenario.name}.png`});
-  await form.locator('[type="submit"]').click();
-  await area.locator('[data-status]').filter({hasText:'als Entwurf gespeichert'}).waitFor();await idle();
-  assert.ok(f.requests.some(item=>item.method==='POST'&&item.path==='/api/team-work/datenkern/eintraege/dk_faq'&&item.status===201),'Entwurf über den Mitarbeiter-Weg (201)');
-  const row=await f.env.DB.prepare("SELECT status,updated_by,updated_by_kind FROM dk_faq WHERE id='mitarbeiter-entwurf'").first();
-  assert.deepEqual({...row},{status:'entwurf',updated_by:'mitarbeiter:'+member,updated_by_kind:'mitarbeiter'});
-  await page.screenshot({path:`test-results/datenkern-2e5-mitarbeiter-gespeichert-${scenario.name}.png`});
+  assert.equal(await area.locator('[data-action="neu"]').count(),0,'kein Anlegen');
+  assert.equal(await area.locator('[data-action="bearbeiten"]').count(),0,'kein Bearbeiten');
+  await fits('FAQ nur ansehen Mitarbeiter');
+  await page.screenshot({path:`test-results/datenkern-b6-mitarbeiter-nur-ansehen-${scenario.name}.png`});
+  const direct=await page.evaluate(async()=>(await fetch('/api/team-work/datenkern/eintraege/dk_faq',{method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({values:{id:'mitarbeiter-entwurf',question:'Beispiel-Frage (Testdaten)?',answer:'Beispiel-Antwort (Testdaten).',shown_on:[]}})})).status);
+  assert.equal(direct,403,'Server lehnt Mitarbeiter-Entwurf ab');
+  assert.equal((await f.env.DB.prepare("SELECT COUNT(*) AS n FROM dk_faq WHERE id='mitarbeiter-entwurf'").first()).n,0,'nichts gespeichert');
 
   assert.ok(seen.some(item=>item.path==='/api/team-work/datenkern/rolle'),'Rolle vom Server');
   assert.ok(seen.every(item=>!item.path.startsWith('/api/datenkern')&&!['/datenkern-ui.mjs','/datenkern-ui.css'].includes(item.path)),'nie der Betreiber-Weg');

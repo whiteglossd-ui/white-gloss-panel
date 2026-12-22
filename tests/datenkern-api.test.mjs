@@ -84,9 +84,10 @@ test('Rolle nur aus der Anmeldung: Eingabe, Kopfzeilen und Abfrage ändern sie n
   assert.equal((await call(kiReadOnly(),'GET',P+'/vorschau')).status,200,'lesen bleibt erlaubt');
 });
 
-test('Rechte-Matrix: KI und Mitarbeiter nur lesen und Entwurf, alles andere nur Betreiber',()=>{
+test('Rechte-Matrix: KI lesen und Entwurf, Mitarbeiter nur lesen (B-6), alles andere nur Betreiber',()=>{
   const forOthers=Object.entries(DATENKERN_ACTIONS).filter(([,roles])=>roles.some(role=>role!=='betreiber')).map(([action])=>action);
   assert.deepEqual(forOthers,['lesen','entwurf']);
+  assert.deepEqual(DATENKERN_ACTIONS.entwurf,['betreiber','ki'],'B-6: kein Entwurf vom Mitarbeiter');
   for(const action of ['veroeffentlichen','rueckgaengig','papierkorb','wiederherstellen','zuruecksetzen','reihenfolge','protokoll','freigaben','bild_hochladen'])
     assert.deepEqual(DATENKERN_ACTIONS[action],['betreiber'],action);
   assert.ok(Object.isFrozen(DATENKERN_ACTIONS)&&Object.isFrozen(DATENKERN_ACTIONS.lesen));
@@ -120,7 +121,7 @@ test('KI kann nicht veröffentlichen, zurücknehmen, löschen, zurücksetzen, so
   assert.deepEqual([live.status,live.data.live,live.data.gate.open],[200,null,false],'V10-Gate zu: nichts wirkt live');
 });
 
-test('Mitarbeiterrecht aus den zentralen Einstellungen: ohne Recht kein Zugriff, mit Recht nur Entwürfe',async t=>{
+test('Mitarbeiterrecht aus den zentralen Einstellungen: ohne Recht kein Zugriff, mit Recht nur ansehen (B-6)',async t=>{
   assert.equal(DATENKERN_STAFF_GRANT,'datenkern.entwurf');
   assert.match(readFileSync('server/workshop.mjs','utf8'),new RegExp(`WORKSHOP_GRANT='${WORKSHOP_GRANT.replace('.','\\.')}'`),'gleiches Werkstattrecht wie im Team');
   // Ab 2E-5 steht das Recht in den Einstellungen (server/team.mjs, nur mit Schalter an). Name aus dem Schalter, gleich wie hier.
@@ -130,9 +131,11 @@ test('Mitarbeiterrecht aus den zentralen Einstellungen: ohne Recht kein Zugriff,
   assert.equal((await call(staffPlain(),'GET',P+'/vorschau')).status,403);
   assert.equal((await call(staffPlain(),'POST',P+'/eintraege/dk_faq',{values:faq('a')})).status,403);
   assert.equal((await call(staffGranted(),'GET',P+'/vorschau')).status,200);
-  assert.equal((await call(staffGranted(),'POST',P+'/eintraege/dk_faq',{values:faq('a')})).status,201);
-  assert.deepEqual((await call(staffGranted(),'PATCH',P+'/eintraege/dk_faq/a',{version:1,changes:{answer:'Eine bessere Antwort für die Kundschaft.'}})).data,{version:2});
-  assert.equal((await call(staffGranted(),'PATCH',P+'/eintraege/dk_faq/a',{version:2,changes:{status:'aktiv'}})).status,403,'Mitarbeiter gibt nicht frei');
+  // B-6 (Lars 22.12.2026): Editor strikt nur Lars. Mitarbeiter mit Recht sehen den Arbeitsstand, ändern aber nichts.
+  assert.equal((await call(staffGranted(),'POST',P+'/eintraege/dk_faq',{values:faq('a')})).status,403,'kein Entwurf vom Mitarbeiter');
+  assert.equal((await call(ownerAuth(),'POST',P+'/eintraege/dk_faq',{values:faq('a')})).status,201);
+  assert.equal((await call(staffGranted(),'PATCH',P+'/eintraege/dk_faq/a',{version:1,changes:{answer:'Eine bessere Antwort für die Kundschaft.'}})).status,403,'auch keinen Entwurf von Lars ändern');
+  assert.equal((await call(staffGranted(),'PATCH',P+'/eintraege/dk_faq/a',{version:1,changes:{status:'aktiv'}})).status,403,'Mitarbeiter gibt nicht frei');
   assert.equal((await call(staffGranted(),'PATCH',P+'/eintraege/dk_opening_hours/mo',{version:1,changes:{note:'Vorschlag'}})).status,403,'aktive Einträge nur Betreiber');
   assert.equal((await call(staffGranted(),'POST',P+'/eintraege/dk_faq',{values:faq('b')},{noOrigin:true})).status,403,'Sitzung braucht eigenen Ursprung');
 });

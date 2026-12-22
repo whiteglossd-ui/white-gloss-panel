@@ -70,3 +70,21 @@ Geprüft sind die neuen Angriffsflächen aus dem Stapel (Panel #118 bis #123, We
 - Fotos, die einem Auftrag zugeordnet werden: ohne Metadaten (siehe oben).
 - Das Archiv im Chatverlauf bleibt bewusst das **unveränderte Original**: Dieselbe Datei kann als Buchhaltungsbeleg übernommen werden (`eligibleWhatsAppDocument` erlaubt Bilder), und die Prüfsumme wird gegen WhatsApp geprüft. Ein Bereinigen würde den Beleg verändern. Zugriff nur Betreiber.
 - Ob WhatsApp selbst Standortdaten aus Fotos entfernt: **Nicht verifiziert.**
+
+## Nachtrag: Antigravity B-5 bis B-9 (Gegenprüfung 22.12.2026)
+Die Gegenprüfung nannte die Punkte ohne festen Wortlaut für B-5 bis B-9. Festgelegt und geprüft wie folgt. Alles nur im Draft, nichts live.
+
+| Nr. | Befund | Ergebnis | Beleg |
+|---|---|---|---|
+| B-5 | EXIF bei WhatsApp, Kundenportal und Buchung bereinigen, ohne das Buchhaltungsoriginal zu zerstören | **Behoben.** Neuer Helfer `serveCleanImage` (`server/private-file.mjs`): JPEG/PNG/WebP werden **beim Ausliefern** bereinigt, auch Altbestand. Die gespeicherte Datei bleibt Byte für Byte (Prüfsumme, Belegimport über `readStoredWhatsAppOriginal`). Gilt für WhatsApp-Archiv, Auftragsfotos (Buchung, Galerie, Kundenportal), Chat, Geschäftskundenportal und Befundfotos. Beim Hochladen wurde schon vorher bereinigt (Buchung, Portal, Chat, WhatsApp→Auftrag). | `tests/sicherheit-b5-b9.test.mjs`, `tests/whatsapp-documents.test.mjs` (B-5); Gegenprobe ohne Fix rot |
+| B-6 | Editor nur Lars, auch Nicht-Preis-Inhalte | **Behoben.** Mitarbeiter legen keine Entwürfe mehr an und ändern nichts, auch nicht FAQ, Texte, Orte, Zeiten. Drei Schichten: Engine (`noStaffWrites`), Rechte-Matrix (`entwurf` nur Betreiber und KI), Oberfläche (nur ansehen, kein „Neuer Entwurf“, kein „Bearbeiten“). Häkchen heißt jetzt „Webseite & Preise · nur ansehen, ändern und veröffentlichen nur der Betreiber“. | `tests/sicherheit-b5-b9.test.mjs`, angepasste 2E-5-Tests (T5.2, T3.7, 5K.2), Browsertest `datenkern-b6-mitarbeiter-nur-ansehen` |
+| B-7 | KI überschreibt fremde Entwürfe nicht | **Behoben.** KI ändert nur Entwürfe, die zuletzt **dieselbe** KI-Verbindung bearbeitet hat. Entwürfe von Lars, vom System (z. B. Textpaket #125) oder einer anderen KI bleiben unberührt (403). | `tests/sicherheit-b5-b9.test.mjs` |
+| B-8 | Kundenweg-Umgehung über `/auth/request` + `/auth/redeem` | **Geprüft, keine Lücke. Entscheidung Lars.** Der Weg ist die bestehende Kundenportal-Anmeldung (live): Link **und** 6-stellige PIN in derselben Mail an die Adresse eines echten Auftrags oder eines freigegebenen Geschäftskunden-Zugangs. Er legt **kein Konto und kein Passwort** an, nur eine Sitzung (24 h). Schutz: Link 256 Bit, 10 Minuten, einmalig; PIN höchstens 5 Versuche; Ratenbegrenzung je Adresse (5/h) und IP (20/h); neutrale Antwort (verrät nicht, ob es einen Auftrag gibt); Testaufträge und Papierkorb sind ausgeschlossen. Wer die Mail nicht hat, kommt nicht hinein. Schließen würde bestehende Kunden ohne Einladung aus dem Portal aussperren. | `tests/password-pin.test.mjs` („customer needs both link and PIN …“, „five incorrect PINs …“, „customer access refuses foreign, synthetic and revoked offers“), `tests/auth-compat.test.mjs` |
+| B-9 | Restprüfung neue Angriffsflächen | **E-1 bis E-5 in Ordnung, E-6 behoben, E-7 Hinweis** (Tabelle oben). | siehe Abschnitt E-1 bis E-7 |
+
+**Entscheidung Lars zu B-8 (Empfehlung zuerst):**
+1. **So lassen (empfohlen).** Grund: gleich stark wie die 24-h-Einladung (beides beweist nur den Zugriff auf das Postfach), bestehende Kunden behalten den Zugang.
+2. Nur noch für Kunden mit eingerichtetem Zugang (Einladung angenommen). Folge: Altkunden müssen eine neue Einladung bekommen.
+3. Ganz schließen. Folge: Kundenportal nur noch mit Passwort; „Passwort vergessen“ schickt eine neue 24-h-Einladung.
+
+**WhatsApp-Archiv (ersetzt die Aussage oben):** Das Original bleibt gespeichert und für die Buchhaltung prüfbar. Angezeigt und heruntergeladen wird es seit B-5 nur noch bereinigt.
