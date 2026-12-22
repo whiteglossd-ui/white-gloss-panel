@@ -1,4 +1,5 @@
 import {need} from '../src/domain.mjs';
+import {stripCustomerPhoto} from './kundenfoto-metadaten.mjs';
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
 
 // Called after authorization. Mobile Safari uses byte ranges for playback.
@@ -26,4 +27,19 @@ export async function servePrivateFile(bucket,request,row,disposition){
   }
   need(body,'Datei nicht gefunden.',404);
   return new Response(body,{status,headers:{...base,'Content-Length':String(end-start+1),...(status===206?{'Content-Range':`bytes ${start}-${end}/${size}`}:{})}});
+}
+
+const CLEAN_IMAGES=new Set(['image/jpeg','image/png','image/webp']);
+/**
+ * B-5 (Antigravity, Lars 22.12.2026): Fotos ohne Standort- und Kameradaten ausliefern, auch Altbestand.
+ * Die gespeicherte Datei bleibt unverändert (Belegoriginal mit Prüfsumme). Andere Typen wie servePrivateFile.
+ * Lässt sich ein Foto nicht sicher bereinigen, wird es nicht ausgeliefert (422) statt mit Standortdaten.
+ */
+export async function serveCleanImage(bucket,request,row,disposition){
+  if(!CLEAN_IMAGES.has(row.mime))return servePrivateFile(bucket,request,row,disposition);
+  const object=await bucket.get(row.id);
+  need(object?.body,'Datei nicht gefunden.',404);
+  const raw=object.body instanceof Uint8Array?object.body:new Uint8Array(await new Response(object.body).arrayBuffer());
+  const clean=stripCustomerPhoto(raw,row.mime);
+  return servePrivateFile({get:async()=>({body:clean})},request,{...row,size:clean.byteLength},disposition);
 }

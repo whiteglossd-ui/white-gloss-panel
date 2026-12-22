@@ -48,3 +48,38 @@ test('B-7: KI überschreibt keine vom System angelegten Entwürfe (Textpaket #12
   const systemEntwurf=await createEntry(db,{table:'dk_faq',values:faq('system-entwurf'),actor:'system:vorlage',actorKind:'system',now:T(2)});
   await assert.rejects(updateEntry(db,{table:'dk_faq',id:'system-entwurf',version:systemEntwurf,changes:{answer:'KI überschreibt die Vorlage.'},...ki,now:T(3)}),status(403,/eigene Entwürfe/));
 });
+
+// B-5 (Antigravity, Lars 22.12.2026): Fotos werden beim Ausliefern bereinigt, auch Altbestand. Gespeicherte Datei bleibt unverändert.
+import {readFileSync} from 'node:fs';
+import {serveCleanImage} from '../server/private-file.mjs';
+const segment=(marker,body)=>Buffer.concat([Buffer.from([0xFF,marker,(body.length+2)>>8,(body.length+2)&255]),body]);
+const exifJpeg=Buffer.concat([Buffer.from([0xFF,0xD8]),segment(0xE1,Buffer.from('Exif\0\0MM\0*\0\0\0\x08GPS-Kamera-Probe','latin1')),
+  segment(0xC0,Buffer.from([8,0,8,0,8,1,1,0x11,0])),segment(0xDA,Buffer.from([1,1,0,0,0x3F,0])),Buffer.alloc(40,7),Buffer.from([0xFF,0xD9])]);
+
+test('B-5: serveCleanImage liefert Fotos ohne EXIF, Bereich (Range) passt, Datei im Speicher bleibt unverändert, PDF unverändert',async()=>{
+  const files=new Map([['foto',{body:Buffer.from(exifJpeg)}],['beleg',{body:Buffer.from('%PDF-1.7\nsynthetisch\n%%EOF')}]]);
+  const bucket={get:async id=>files.get(id)};
+  const request=(range)=>new Request('https://panel.example.invalid/x',range?{headers:{range}}:{});
+  const full=await serveCleanImage(bucket,request(),{id:'foto',mime:'image/jpeg',size:exifJpeg.length,name:'Foto.jpg'},'inline');
+  const bytes=Buffer.from(await full.arrayBuffer());
+  assert.equal(full.status,200);assert.ok(!bytes.includes('Exif')&&!bytes.includes('GPS-Kamera'),'keine Metadaten');
+  assert.ok(bytes.includes(Buffer.alloc(40,7)),'Bilddaten bleiben');
+  assert.equal(full.headers.get('content-length'),String(bytes.length));assert.equal(full.headers.get('cache-control'),'no-store');
+  const part=await serveCleanImage(bucket,request('bytes=2-5'),{id:'foto',mime:'image/jpeg',size:exifJpeg.length,name:'Foto.jpg'},'inline');
+  assert.equal(part.status,206);assert.deepEqual(Buffer.from(await part.arrayBuffer()),bytes.subarray(2,6));
+  assert.deepEqual(files.get('foto').body,exifJpeg,'Original im Speicher unverändert (Beleg, Prüfsumme)');
+  const pdf=await serveCleanImage(bucket,request(),{id:'beleg',mime:'application/pdf',size:files.get('beleg').body.length,name:'Beleg.pdf'},'attachment');
+  assert.deepEqual(Buffer.from(await pdf.arrayBuffer()),files.get('beleg').body,'PDF Byte für Byte');
+});
+
+test('B-5: alle Foto-Auslieferungen an Kunden und im Panel laufen über die Bereinigung',()=>{
+  const src=file=>readFileSync(new URL('../server/'+file,import.meta.url),'utf8');
+  assert.match(src('whatsapp-media.mjs'),/return serveCleanImage\(env\.BUCKET,request,\{\.\.\.file,name\},disposition\)/,'WhatsApp-Archiv');
+  assert.match(src('order-media.mjs'),/if\(!preview\)return serveCleanImage\(/,'Auftragsfotos (Buchung, Galerie, Kundenportal)');
+  assert.doesNotMatch(src('order-media.mjs'),/servePrivateFile/);
+  assert.match(src('chat.mjs'),/return serveCleanImage\(env\.BUCKET,request,\{\.\.\.row,id:assetId\}/,'Chat');
+  assert.match(src('business-portal.mjs'),/new Response\(stripCustomerPhoto\(file\.body,row\.mime\)/,'Geschäftskundenportal');
+  assert.match(src('portal.mjs'),/new Response\(stripCustomerPhoto\(file\.body,asset\.mime\)/,'Befundfotos im Kundenportal');
+  // Buchhaltung liest weiter das unveränderte Original mit Prüfsumme.
+  assert.match(src('whatsapp-media.mjs'),/export async function readStoredWhatsAppOriginal/);
+});
