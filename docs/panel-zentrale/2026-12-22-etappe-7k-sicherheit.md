@@ -26,7 +26,7 @@ Draft auf #121. Nichts live, kein Merge, Schalter aus, V10-Gate zu. Wirkt erst n
 
 ## Offene Punkte
 - **O-7K-1:** B-5 bis B-9 – Bericht nachreichen.
-- **O-7K-2:** B-1 ist auch auf main live. Option: eigener Hotfix-PR nur für B-1 direkt von main, damit es nicht am ganzen Stapel hängt. Nur mit Lars' Freigabe.
+- **O-7K-2 (erledigt 22.12.2026):** B-1 allein als Hotfix #124 gegen `main`, nach Lars' Freigabe gemergt (`4aebb2e`) und veröffentlicht. Beleg unten.
 - **O-7K-3:** WhatsApp-Anhänge (`whatsapp-media`) werden gestreamt gespeichert und noch nicht bereinigt. Mitarbeiter-Fotos (`order-media`, Übergabe) sind keine Kundenfotos und bleiben unverändert. Beides bei Bedarf als eigener Schritt.
 - **O-7K-4:** Nicht mehr genutzte Passwort-Hilfen in `customer-auth.mjs` (`issueCustomerPassword`, `prepareCustomerPassword`, `customerPasswordText`) können später weg.
 
@@ -40,3 +40,11 @@ Draft auf #121. Nichts live, kein Merge, Schalter aus, V10-Gate zu. Wirkt erst n
 - **Befund (CI `aabe568`, Job browser):** 4 rot. START001 (320/390/1440) und START002 erwarteten noch das Passwort in der Eingangsbestätigung.
 - **Korrektur:** Beide Tests prüfen jetzt den neuen Weg: Mail nur mit 24-Stunden-Link, kein Konto vorher, Kunde wählt sein Passwort selbst, Link behält sein eigenes Anfrage-Ziel (manipuliertes `returnTo` wirkungslos), Bestandskonto meldet sich normal an.
 - Keine Schwelle abgeschwächt: fremde Konten, fremde Anfragen, Rücksprung nach außen und Sitzungsschutz bleiben geprüft.
+
+## Nachtrag: Hotfix B-1 live (`4aebb2e`)
+- Lars' Freigabe „Hotfix live gehen“, nur #124. Gesamt-Stapel, V10 und Konfigurator nicht gemergt, nicht live.
+- Releasejob „Hostinger panel release“ (Lauf 50970450330) grün, Logzeile: „Hostinger-Panel veröffentlicht und über HTTPS geprüft: 4aebb2e826ca23588981fd95856f206df7160ad5“.
+- `GET https://panel.white-gloss.de/healthz`: 200, `X-Panel-Commit: 4aebb2e826ca23588981fd95856f206df7160ad5` (vorher `9b18d8e…`).
+- `POST /auth/customer/request` mit Zweck `setup-link` und reservierter Test-Adresse `…@example.invalid` (nicht berechtigt: keine Mail, kein Konto): 200, „… erhalten Sie einen persönlichen Zugangslink per E-Mail …“. Alter Code hätte „… erhalten Sie Zugangsdaten per E-Mail.“ geantwortet. setup-link ist live aus.
+- `GET /auth/customer`: 200, `cache-control: no-store`, CSP gesetzt.
+- Eingangsbestätigung ohne Passwort, nur 24-Stunden-Link: live **Nicht verifiziert** (nur mit echter Anfrage prüfbar, nicht ausgelöst). Belegt durch die grünen Prüfungen check und browser auf `4aebb2e`.
