@@ -35,3 +35,8 @@ Draft auf #121. Nichts live, kein Merge, Schalter aus, V10-Gate zu. Wirkt erst n
 - **Korrektur:** Je Höchstbetrag-Gruppe zählt online nur der höhere Betrag. Die andere Zeile steht mit 0 € und `maxAmount: true` da. Beispiel Classic kompakt + Dachhimmel Flecken (79 €) + Alcantara (ab 99 €): 269 € statt 349 €. Hinweis „verbindlicher Preis nach Prüfung“ bleibt.
 - Ersetzt die Etappe-1-Auslegung L4 („Kennzeichnung ohne Abzug“).
 - `src/price-engine-v10.mjs` ist byte-gleich mit der Webseite (Prüfsumme dort im Test festgeschrieben). Test: `price-engine-v10`.
+
+## Nachtrag: Browserprüfung START001/START002 an B-1 angepasst
+- **Befund (CI `aabe568`, Job browser):** 4 rot. START001 (320/390/1440) und START002 erwarteten noch das Passwort in der Eingangsbestätigung.
+- **Korrektur:** Beide Tests prüfen jetzt den neuen Weg: Mail nur mit 24-Stunden-Link, kein Konto vorher, Kunde wählt sein Passwort selbst, Link behält sein eigenes Anfrage-Ziel (manipuliertes `returnTo` wirkungslos), Bestandskonto meldet sich normal an.
+- Keine Schwelle abgeschwächt: fremde Konten, fremde Anfragen, Rücksprung nach außen und Sitzungsschutz bleiben geprüft.
