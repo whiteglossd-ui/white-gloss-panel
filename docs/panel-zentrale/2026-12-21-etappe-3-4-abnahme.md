@@ -129,3 +129,34 @@ CI-Ergebnis und Bilder: siehe Abschnitt 8.
 | aus 2E-6 | Benennung „E-Mail“ (Desktop) vs. „Postfach“ (Handy), D144 Leiste ohne Schalter, D140 Zähler, T3.7-Uhrzeit-Test | Lars |
 
 O1, O2, O8, O9, O11 aus dem Faktenblatt: O1 (Leasing ohne Dauer) und O2 (höchste Stufe) umgesetzt wie entschieden. O8 (nur Leasing „ab“): Paketkarten zeigen „ab“ nur bei Leasing; Extras mit „ab“ (Alcantara, Felgen, Dachhimmel stark) machen den Endpreis zum Ab-Preis, wie die Engine es festlegt. O9 (Abholorte): die neun kostenlosen Orte aus `src/data/site.ts`. O11 (ein Gate für alles): unverändert, ein V10-Gate steuert Fassung und Konfigurator.
+
+## 10. Umbau nach Lars' Vorlage (22.12.2026)
+
+- **Stand:** Webseite #126, Head `7fdcf6c`. CI und Lighthouse grün, ohne Re-run. Bilder in `bilder-3-4/` (6 Schritte je Breite).
+- **Übernommen aus der Vorlage:** Aufbau und Ablauf in 3 Schritten (Zustand → Leistungen → Übersicht). Design der echten Webseite, Preise V10.
+
+### Warum so
+
+- **Kontaktformular in der Übersicht:** wie in der Vorlage. Ein Schritt weniger.
+- **Keine Einzelleistungen und kein „Nur innen“:** V10 kennt dafür keine Preise. Pakete sind immer innen und außen.
+- **Lack ohne „Unsicher“, keine Felgen-Zeile:** V10 hat dafür keine Stufe.
+- **Kein Foto-Upload:** Testanfragen tragen keine Uploads.
+- **Keine Partnerleistungen, Gutscheine, Sandbox oder Editor:** Lars' Vorgabe. Bearbeiten gehört ins Panel (Etappe 6, #120).
+- **Luxus als Schalter:** Luxus ist eine eigene Klasse und gilt für jeden Aufbau. Der Preis kommt nach Prüfung.
+- **Zustands-Extras zählen schon vor der Paketwahl:** wie in der Vorlage.
+- **Loßburg ohne Straße:** Die Adresse ist auf der Webseite nicht belegt.
+
+### CI-Befunde am alten Head `2a92db6`, mit Beleg
+
+| Prüfung | Befund | Ursache | Lösung |
+|---|---|---|---|
+| verify | `FEHLER … erwartet ab 259 €, angezeigt 259 €` | Die Bilderstrecke lief ohne Neuladen. Classic aus dem Kontrollbeispiel davor blieb gewählt. | Das Prüfskript lädt vor der Bilderstrecke neu (`7fdcf6c`). Modell und Schwellen bleiben unverändert. |
+| Lighthouse Audit | `LighthouseError: NO_FCP` | Der Lauf misst die Live-Seite `https://white-gloss.de/`, nicht den PR-Code. Die Seite antwortete nicht rechtzeitig. Danach war sie per curl erreichbar (200). | Auf dem neuen Head grün. |
+| cross-browser | Firefox `page.goto: Timeout 15000ms … networkidle` auf der Startseite | Wackelnder Test, unabhängig vom Konfigurator. | Auf dem neuen Head grün. |
+
+### Offene Punkte
+
+- **O-V1:** Fotos je Bereich und Paket aus der Panel-Fassung. Den Editor gibt es in #120. Die Webseite liest noch nur das Preismodell.
+- **O-V2:** Die Kartentexte stehen im Webseiten-Code. Grok prüft sie.
+- **O-V3:** Die Straße in Loßburg muss bestätigt werden.
+- **O-V4:** Einzel- und Partnerleistungen gibt es nur, wenn Lars dafür V10-Preise festlegt.
