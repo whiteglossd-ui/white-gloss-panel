@@ -104,7 +104,12 @@ CI-Ergebnis und Bilder: siehe Abschnitt 8.
 
 ## 8. CI und Bilder
 
-Wird nach den CI-Läufen ergänzt.
+- Panel #118: grün (`check`, `browser`), Head `227b479`.
+- Webseite #126: grün, Head `0fff2ab` (Lauf 50933961273, Re-run der Lighthouse-Schwelle).
+  - Rot vorher: Handy-Lighthouse Paketseiten/Startseite Median 98 statt ≥ 99. Haupt-Bundle nur +797 Byte JS, +21 Byte CSS gegenüber #124; Paketseiten laden keinen Konfigurator-Code. Je Stand ein Re-run, dann grün. Schwankung an der Schwelle bleibt ein Risiko (O-3/4-11).
+  - Befund beim Sichten: Handy-Preisleiste lag unter der Webseiten-Leiste → `bottom:var(--bottom-bar)`, Browser-Prüfung ergänzt.
+- Bilder: [bilder-3-4](bilder-3-4/README.md), 390 px und 1366 px, alle 7 Schritte.
+- Vorschau zum Klicken: Artefakt „White-Gloss-Vorschau“ im selben Lauf, `node Start.mjs`, dann `/konfigurator`.
 
 ## 9. Offene Punkte (gesammelt, keine Zwischenfragen)
 
@@ -120,6 +125,7 @@ Wird nach den CI-Läufen ergänzt.
 | O-3/4-8 | „Anderer Ort“ beim Hol-/Bringservice: Preis nach Entfernung, kein Online-Preis | Lars |
 | O-3/4-9 | Zwei gleichzeitige gleiche Testanfragen können zwei Testaufträge anlegen (nur Testbereich) | später |
 | O-3/4-10 | Konflikte #123/#124 mit `src/components/configurator.tsx`: #126 baut auf #124 und ändert diese Datei nicht | Lars (#123/#124) |
+| O-3/4-11 | Handy-Lighthouse-Schwelle ≥ 99 schwankt im CI-Runner um 98/99 (auch ohne Bezug zum Diff) | Lars/Muse |
 | aus 2E-6 | Benennung „E-Mail“ (Desktop) vs. „Postfach“ (Handy), D144 Leiste ohne Schalter, D140 Zähler, T3.7-Uhrzeit-Test | Lars |
 
 O1, O2, O8, O9, O11 aus dem Faktenblatt: O1 (Leasing ohne Dauer) und O2 (höchste Stufe) umgesetzt wie entschieden. O8 (nur Leasing „ab“): Paketkarten zeigen „ab“ nur bei Leasing; Extras mit „ab“ (Alcantara, Felgen, Dachhimmel stark) machen den Endpreis zum Ab-Preis, wie die Engine es festlegt. O9 (Abholorte): die neun kostenlosen Orte aus `src/data/site.ts`. O11 (ein Gate für alles): unverändert, ein V10-Gate steuert Fassung und Konfigurator.
