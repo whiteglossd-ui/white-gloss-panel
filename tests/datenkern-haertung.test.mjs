@@ -235,7 +235,7 @@ test('H3 Veröffentlichen: starke Extra-Änderung nur mit Häkchen, kleine ohne;
   assert.equal((await publishRelease(db,{...owner,expectedRevision:1,expectedHash:hash,now:T(5)})).revision,2,'+5 % ohne Häkchen');
   // B-2 (Lars 22.12.2026): Preise nur Lars, auch als Entwurf.
   await assert.rejects(createEntry(db,{table:'dk_price_rules',values:{kind:'extra',rule_key:'wachs',only_for:null,included_in:null,rule_kind:'extra',id:'ki-wachs',stage:'',label:'Wachs',amount_eur:500,from_price:false,status:'entwurf'},...ki,now:T(6)}),status(403,/nur Lars/));
-  assert.equal(V10_LIVE_GATE.open,false);
+  assert.equal(V10_LIVE_GATE.open,true);
 });
 
 // ---------- H4: Umsortieren ----------

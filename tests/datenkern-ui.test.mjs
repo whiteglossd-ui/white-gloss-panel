@@ -68,9 +68,9 @@ test('Bereiche und Felder decken den Datenkern vollständig ab',()=>{
 test('Übersicht: V10-Gate-Hinweis, Arbeitsstand und Veröffentlichen nur für den Betreiber',async t=>{
   const owner=await fixture(t);
   assert.match(owner.text(),/Webseite & Preise/);
-  assert.match(owner.$('[data-gate]').textContent,/V10/);
-  assert.match(owner.$('[data-gate]').textContent,/149 €/);
-  assert.match(owner.$('[data-gate]').textContent,/349 €/);
+  // V10-Gate offen (Lars 22.12.2026): Hinweis sagt, dass genau die neueste Freigabe live wirkt.
+  assert.match(owner.$('[data-gate]').textContent,/V10-Gate offen/);
+  assert.match(owner.$('[data-gate]').textContent,/neueste Freigabe wirkt live/);
   assert.match(owner.text(),/Noch keine Freigabe/);
   assert.ok(owner.$('[data-action="veroeffentlichen-vorbereiten"]'),'Betreiber sieht Veröffentlichen');
   const team=await fixture(t,{role:'mitarbeiter'});

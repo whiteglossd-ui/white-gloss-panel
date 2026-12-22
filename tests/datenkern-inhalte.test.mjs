@@ -70,11 +70,11 @@ test('Startwerte: Öffnungszeiten und Slogan aus dem Faktenblatt, keine erfunden
   assert.equal(SLOGAN,'No Compromise. Only Results.');
   assert.equal(content.contents.find(entry=>entry.id==='slogan').body,SLOGAN);
   for(const list of ['services','faq','locationPages','media'])assert.deepEqual(content[list],[],list+': keine erfundenen Texte oder Bilder');
-  assert.equal(V10_LIVE_GATE.open,false);
-  assert.equal(await loadLiveRelease(db),null);
+  assert.equal(V10_LIVE_GATE.open,true);
+  assert.equal(await loadLiveRelease(db),null,'nichts veröffentlicht, also nichts live');
 });
 
-test('Entwurf → Freigabe: Inhalte wirken nur über eine Freigabe, Gate bleibt zu',async t=>{
+test('Entwurf → Freigabe: Inhalte wirken nur über eine Freigabe, live ist die neueste Freigabe',async t=>{
   const db=await fixture(t);
   // B-2: KI schlägt Texte vor, Fotos ordnet nur Lars zu. Deshalb hier ohne media_ids; mit Foto-Zuordnung lehnt die Engine ab.
   const {media_ids:_fotos,...nurText}=service('keramik');
@@ -95,7 +95,8 @@ test('Entwurf → Freigabe: Inhalte wirken nur über eine Freigabe, Gate bleibt 
   assert.equal((await loadPublishedRelease(db)).content.services[0].summary,service('keramik').summary,'Änderung im Arbeitsstand wirkt nicht auf die Freigabe');
   await rollbackRelease(db,{toRevision:1,...owner,expectedHash:await pruefsumme(db,1),expectedRevision:2,now:T(7)});
   assert.deepEqual((await loadPublishedRelease(db)).content.services,[],'Rückgängig stellt den alten Inhalt her');
-  assert.equal(await loadLiveRelease(db),null,'V10-Gate zu: nichts wirkt live');
+  // V10-Gate offen (Lars 22.12.2026): live ist die neueste Freigabe (Rückgängig auf 1, keine Leistungen), nie der Entwurf.
+  assert.deepEqual((await loadLiveRelease(db)).content.services,[],'live = neueste Freigabe');
 });
 
 test('KI und Mitarbeiter: nur Entwürfe, auch bei Inhalten und Medien',async t=>{

@@ -51,7 +51,7 @@ test('Datenkern ist additiv, idempotent, eigene Datei und nicht im Live-Build (B
   if(existsSync('dist/server/index.js'))assert.ok(!readFileSync('dist/server/index.js','utf8').includes('dk_'),'gebautes Bündel enthält keinen Datenkern');
 });
 
-test('Startwerte = Faktenblatt, nichts veröffentlicht, V10-Gate zu',async t=>{
+test('Startwerte = Faktenblatt, nichts veröffentlicht, nichts live',async t=>{
   const db=await fixture(t);
   assert.equal(await count(db,'dk_packages'),4);
   assert.equal(await count(db,'dk_vehicle_classes'),6);
@@ -63,7 +63,7 @@ test('Startwerte = Faktenblatt, nichts veröffentlicht, V10-Gate zu',async t=>{
   assert.deepEqual(await listReleases(db),[],'keine Freigabe');
   assert.equal(await loadPublishedRelease(db),null);
   assert.equal(await loadLiveRelease(db),null);
-  assert.equal(V10_LIVE_GATE.open,false,'V10-Gate gesperrt (F1 A)');
+  assert.equal(V10_LIVE_GATE.open,true,'V10-Gate offen (Lars 22.12.2026), ohne Freigabe ist trotzdem nichts live');
 });
 
 test('Entwurf wirkt nicht live: nur Freigaben zählen, Rückgängig legt eine neue Freigabe an',async t=>{
@@ -84,7 +84,10 @@ test('Entwurf wirkt nicht live: nur Freigaben zählen, Rückgängig legt eine ne
   assert.equal(await price(db,'signature'),399,'Rückgängig ändert den Arbeitsstand nicht');
   assert.deepEqual((await listReleases(db)).map(row=>[row.revision,row.reverts_to]),[[3,1],[2,null],[1,null]]);
   assert.deepEqual((await listChanges(db,{entity:'dk_releases',entityId:'3'})).map(entry=>entry.action),['rueckgaengig']);
-  assert.equal(await loadLiveRelease(db),null,'V10-Gate zu: auch nach Freigabe nichts live');
+  // V10-Gate offen (Lars 22.12.2026): live ist genau die neueste Freigabe (3, Rückgängig auf 1), nie der Arbeitsstand (399).
+  const live=await loadLiveRelease(db);
+  assert.equal(live.revision,3);
+  assert.equal(live.priceModel.packages.signature.basePriceEur,379,'Entwurf 399 wirkt nicht live');
   await assert.rejects(db.prepare('UPDATE dk_releases SET note=? WHERE revision=1').bind('x').run(),/unveränderlich/);
   await assert.rejects(db.prepare('DELETE FROM dk_releases').run(),/unveränderlich/);
 });

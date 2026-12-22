@@ -118,7 +118,8 @@ test('KI kann nicht veröffentlichen, zurücknehmen, löschen, zurücksetzen, so
   assert.equal((await call(ownerAuth(),'POST',P+'/eintraege/dk_faq/dauer/wiederherstellen',{version:2})).status,200);
   assert.ok((await call(ownerAuth(),'GET',P+'/protokoll?entity=dk_faq&id=dauer')).data.length>=3);
   const live=await call(ownerAuth(),'GET',P+'/live');
-  assert.deepEqual([live.status,live.data.live,live.data.gate.open],[200,null,false],'V10-Gate zu: nichts wirkt live');
+  // V10-Gate offen (Lars 22.12.2026): Live ist genau die neueste Freigabe, Entwürfe nie.
+  assert.deepEqual([live.status,live.data.live?.revision,live.data.gate.open],[200,1,true],'Gate offen: Freigabe 1 wirkt live');
 });
 
 test('Mitarbeiterrecht aus den zentralen Einstellungen: ohne Recht kein Zugriff, mit Recht nur ansehen (B-6)',async t=>{
@@ -140,7 +141,7 @@ test('Mitarbeiterrecht aus den zentralen Einstellungen: ohne Recht kein Zugriff,
   assert.equal((await call(staffGranted(),'POST',P+'/eintraege/dk_faq',{values:faq('b')},{noOrigin:true})).status,403,'Sitzung braucht eigenen Ursprung');
 });
 
-test('Betreiber: Entwurf → Freigabe → Rückgängig über die API; veraltete Version 409; Gate bleibt zu',async t=>{
+test('Betreiber: Entwurf → Freigabe → Rückgängig über die API; veraltete Version 409; live ist die neueste Freigabe',async t=>{
   const {call}=await fixture(t);
   assert.equal((await call(ownerAuth(),'POST',P+'/eintraege/dk_faq',{values:{...faq('dauer'),status:'aktiv'}})).status,201);
   assert.equal((await call(ownerAuth(),'GET',P+'/vorschau')).data.content.faq.length,1);
@@ -156,7 +157,10 @@ test('Betreiber: Entwurf → Freigabe → Rückgängig über die API; veraltete 
   assert.deepEqual((await call(ownerAuth(),'POST',P+'/reihenfolge/dk_faq',{order:[{id:'dauer',version:3}]})).data,{versions:{dauer:4}});
   const rows=(await call(ownerAuth(),'GET',P+'/eintraege/dk_faq')).data;
   assert.deepEqual(rows.map(row=>[row.id,row.version,row.status]),[['dauer',4,'aktiv']]);
-  assert.equal((await call(ownerAuth(),'GET',P+'/live')).data.live,null);
+  // Gate offen: live ist Freigabe 3 (Rückgängig auf 1), der spätere Entwurf (Version 4) wirkt nicht.
+  const live=(await call(ownerAuth(),'GET',P+'/live')).data.live;
+  assert.equal(live.revision,3);
+  assert.equal(live.content.faq[0].answer,faq('dauer').answer,'Entwurf ist nicht live');
 });
 
 test('Faktenwächter und Slogan gelten auch über die API',async t=>{

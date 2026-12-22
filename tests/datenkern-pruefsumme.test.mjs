@@ -158,17 +158,19 @@ test('T2.6 Rückgängig: Ziel-Prüfsumme muss zur Ziel-Freigabe passen (sonst 40
   assert.equal(ok.status,201,JSON.stringify(ok.data));assert.equal(ok.data.revision,3);
 });
 
-test('2E-2 Gate und Webseite: Freigabe wirkt nicht live (149/349/899 € bleiben), kein Weg nach außen',async t=>{
+test('2E-2 Gate offen und Webseite: Freigabe wirkt live nur über den Abruf der Webseite, kein Weg nach außen',async t=>{
   const p=await panel(t);
-  assert.equal(V10_LIVE_GATE.open,false);
-  for(const price of ['149 €','349 €','899 €'])assert.ok(V10_LIVE_GATE.reason.includes(price),'Gate-Text nennt live '+price);
+  // V10-Gate offen (Lars 22.12.2026). Der Text nennt weiter die Preise, die ohne Freigabe gelten.
+  assert.equal(V10_LIVE_GATE.open,true);
+  for(const price of ['149 €','349 €','899 €'])assert.ok(V10_LIVE_GATE.reason.includes(price),'Gate-Text nennt ohne Freigabe '+price);
   const calls=[];
   t.mock.method(globalThis,'fetch',async(...args)=>{calls.push(String(args[0]));throw Error('kein Netz im Test');});
   const websiteBefore=p.count('website_publications');
   await updateEntry(p.db,{table:'dk_packages',id:'classic',version:1,changes:{base_price_eur:159},...lars,now:later(1)});
   assert.equal((await p.publish('Preis geändert')).status,201);
   const live=await p.call('GET','/live');
-  assert.equal(live.status,200);assert.equal(live.data.live,null);assert.equal(live.data.gate.open,false);
+  assert.equal(live.status,200);assert.equal(live.data.gate.open,true);
+  assert.equal(live.data.live.priceModel.packages.classic.basePriceEur,159,'live ist genau die Freigabe');
   assert.deepEqual(calls,[],'Veröffentlichen ruft nichts außerhalb des Panels auf');
   assert.equal(p.count('website_publications'),websiteBefore,'Webseiten-Veröffentlichung unberührt');
 });

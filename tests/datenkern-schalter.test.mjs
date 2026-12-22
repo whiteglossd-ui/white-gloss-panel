@@ -114,12 +114,12 @@ test('T1.3 mit Schalter: Tabellen, Startwerte, Version; zweiter Start ändert ni
   assert.throws(()=>env.DB.sql.exec('UPDATE dk_schema_version SET version=0'),/CHECK|nie zurück/);
 });
 
-test('T1.4 Betreiber liest live: 200, live null, Gate zu (149/349/899 € bleiben live); Veröffentlichen ändert daran nichts',async t=>{
+test('T1.4 Betreiber liest live: 200, ohne Freigabe live null (149/349/899 € bleiben), nach Veröffentlichen live = Freigabe (Gate offen seit 22.12.2026)',async t=>{
   const {env,app,owner}=await start(t,{flag:'true'});
   const live=await call(app,'/api/datenkern/live',{cookie:owner});
   assert.equal(live.status,200);
   const body=await json(live);
-  assert.equal(body.live,null);assert.equal(body.gate.open,false);
+  assert.equal(body.live,null,'nichts veröffentlicht');assert.equal(body.gate.open,true);
   assert.match(body.gate.reason,/149/);
   const check=await json(await call(app,'/api/datenkern/freigabe-pruefung',{cookie:owner}));
   assert.ok(Array.isArray(check.abweichungen));
@@ -128,8 +128,8 @@ test('T1.4 Betreiber liest live: 200, live null, Gate zu (149/349/899 € bleibe
   assert.equal(published.status,201,JSON.stringify(await json(published.clone())));
   assert.equal((await json(published)).revision,1);
   const after=await json(await call(app,'/api/datenkern/live',{cookie:owner}));
-  assert.equal(after.live,null,'Gate zu: live bleibt leer, auch nach einer Freigabe');
-  assert.equal(after.gate.open,false);
+  assert.equal(after.live.revision,1,'Gate offen: die Freigabe wirkt live');
+  assert.equal(after.gate.open,true);
   // Ab 2E-4 liefert die Route die eigene Seite aus der Ablage (hier ein Platzhalter), unabhängig vom Gate.
   assert.equal(await (await call(app,'/webseite-preise',{cookie:owner})).text(),'asset','Seite aus der Ablage (2E-4)');
 });
@@ -237,11 +237,11 @@ test('T1.10 Migration Altstand (Schema 83f1ab7): Spalte nachgerüstet, Trigger n
     alt_text:'Schwarzer Kombi nach der Aufbereitung in der Werkstatt',caption:null,origin:'eigen',metadata_removed:1};
   assert.equal(await createEntry(env.DB,{table:'dk_media',values,actor:'betreiber',actorKind:'betreiber',now:'2026-12-21T12:00:00.000Z'}),1);
   assert.throws(()=>env.DB.sql.prepare("UPDATE dk_media SET alt_text='Umgangen über die Datenbank direkt',version=2,updated_at=?,updated_by='ki',updated_by_kind='ki' WHERE id='werkstatt'").run('2026-12-21T12:01:00.000Z'),/Fotos ändert nur Lars/);
-  // Bestehende Freigabe ist über die Route lesbar, live bleibt leer (Gate zu)
+  // Bestehende Freigabe ist über die Route lesbar. Gate offen (Lars 22.12.2026): sie wirkt live, unverändert.
   const owner=login(env,'owner@example.invalid');
   const releases=await json(await call(app,'/api/datenkern/freigaben',{cookie:owner}));
   assert.equal(JSON.stringify(releases).includes(ALTSTAND_HASH),true,'Freigabe 1 mit unveränderter Prüfsumme');
-  assert.equal((await json(await call(app,'/api/datenkern/live',{cookie:owner}))).live,null);
+  assert.equal((await json(await call(app,'/api/datenkern/live',{cookie:owner}))).live.revision,1);
 });
 
 test('T1.11 unbekannte (neuere) Version: Datenkern 503, Rest des Panels läuft, nichts geschrieben',async t=>{
