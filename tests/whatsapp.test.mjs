@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {randomBytes,randomUUID,createHmac} from 'node:crypto';
+import {randomBytes,randomUUID,createHmac,createHash} from 'node:crypto';
 import {PanelDatabase} from '../server/storage.mjs';
 import {createApplication} from '../server/application.mjs';
 import {digest} from '../server/auth.mjs';
@@ -125,7 +125,15 @@ test('confirmed WhatsApp photo assignment is idempotent and appears in the order
   const withOrder=await (await f.call('/api/whatsapp?conversation='+key)).json();assert.ok(withOrder.conversations[0].orderIds.includes(orderId));assert.ok(withOrder.orders.some(order=>order.id===orderId));
   assert.equal((await f.call('/api/whatsapp/media/assign',{messageId:message.id,orderId,confirmed:false})).status,400);assert.equal(f.downloads.length,0);
   assert.equal((await f.call('/api/whatsapp/media/assign?test=true',{messageId:message.id,orderId,confirmed:true})).status,404);assert.equal((await f.call('/api/whatsapp/media/assign',{messageId:message.id,orderId,confirmed:true},'customer')).status,403);assert.equal(f.downloads.length,0);
+  // Lars 22.12.2026 (O-7K-3): Standort- und Kameradaten (EXIF) werden vor dem Speichern entfernt. Synthetisches Bild.
+  const segment=(marker,body)=>Buffer.concat([Buffer.from([0xFF,marker,(body.length+2)>>8,(body.length+2)&255]),body]);
+  const exifJpeg=Buffer.concat([Buffer.from([0xFF,0xD8]),segment(0xE1,Buffer.from('Exif\0\0MM\0*\0\0\0\x08GPS-Kamera-Probe','latin1')),
+    segment(0xC0,Buffer.from([8,0,8,0,8,1,1,0x11,0])),segment(0xDA,Buffer.from([1,1,0,0,0x3F,0])),Buffer.alloc(40,7),Buffer.from([0xFF,0xD9])]);
+  const stored=[],download=f.env.WHATSAPP_ADAPTERS.downloadMedia;f.env.BUCKET.put=async(_id,bytes)=>{stored.push(Buffer.from(bytes));};
+  f.env.WHATSAPP_ADAPTERS.downloadMedia=(config,mediaId)=>{download(config,mediaId);return {mime:'image/jpeg',bytes:exifJpeg};};
   const assignedResponse=await f.call('/api/whatsapp/media/assign',{messageId:message.id,orderId,confirmed:true}),assigned=await assignedResponse.json();assert.equal(assignedResponse.status,200,JSON.stringify(assigned));assert.equal(assigned.orderId,orderId);assert.equal(f.downloads.length,1);
+  assert.equal(stored.length,1);assert.ok(!stored[0].includes('Exif')&&!stored[0].includes('GPS-Kamera'),'stored WhatsApp photo carries no metadata');assert.ok(stored[0].includes(Buffer.alloc(40,7)),'image data kept');
+  assert.equal((await f.env.DB.prepare('SELECT hash,size FROM assets').first()).hash,createHash('sha256').update(stored[0]).digest('hex'),'asset checksum matches the stored bytes');
   const duplicate=await (await f.call('/api/whatsapp/media/assign',{messageId:message.id,orderId,confirmed:true})).json();assert.equal(duplicate.duplicate,true);assert.equal(duplicate.assetId,assigned.assetId);assert.equal(f.downloads.length,1);
   const galleryResponse=await f.call('/api/bookingphotos?id='+orderId),gallery=await galleryResponse.json();assert.equal(galleryResponse.status,200,JSON.stringify(gallery));assert.equal(gallery.photos.length,1);assert.equal(gallery.photos[0].source,'WhatsApp');assert.equal(gallery.photos[0].name,'WhatsApp · Fahrzeugfoto');assert.match(gallery.photos[0].url,/\/api\/asset\//);
   const updated=await (await f.call('/api/whatsapp?conversation='+key)).json();assert.equal(updated.messages.find(item=>item.id===message.id).assignedOrderId,orderId);
