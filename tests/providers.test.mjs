@@ -142,10 +142,14 @@ for(const kind of ['order','customer'])test('persönlicher Zugangslink aus '+kin
  const {sendFreshPortalInvite}=await import('../server/providers.mjs');
  const {openPortalLink}=await import('../server/portal-access.mjs');
  const {saveCustomer}=await import('../src/customers.mjs');
- const {issueCustomerPassword,customerAuth}=await import('../server/customer-auth.mjs');
+ const {customerAuth,customerAuthSchema}=await import('../server/customer-auth.mjs');
+ const {derive}=await import('../server/password-auth.mjs');
+ const {generateCustomerPassword}=await import('../server/customer-password.mjs');
  const {sessionIdentity}=await import('../server/auth.mjs');
  const customer=await saveCustomer(env,{customer:{name:'Test',email}});
- const credential=await issueCustomerPassword(env,email);
+ // Synthetischer Bestandszugang mit kurzem Passwort aus der Zeit vor B-1 (heute wird keins mehr vergeben).
+ await customerAuthSchema(env);const credential={password:generateCustomerPassword()},salt='11'.repeat(32);
+ await env.DB.prepare('INSERT INTO auth_customer_credentials(email,salt,derived,revision,changed_at) VALUES(?,?,?,?,?)').bind(email,salt,(await derive(credential.password,salt)).toString('hex'),'22'.repeat(32),Date.now()).run();
  for(const [key,value] of Object.entries({emailVerified:true,sendApproved:true,sender:'anfrage@white-gloss.de',resendKey:await protect(env,'synthetic-only')}))await setting(env,key,value);
  const mails=[];t.mock.method(globalThis,'fetch',async(address,options)=>{
    assert.equal(address,'https://api.resend.com/emails');mails.push(JSON.parse(options.body));return Response.json({id:'synthetic-'+mails.length});
