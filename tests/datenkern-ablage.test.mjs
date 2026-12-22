@@ -287,8 +287,13 @@ test('2E-3 Migration v1 → v2 (Stand 7f47edb): Tabelle neu, Trigger neu, Freiga
     for(const sql of V1.statements)original.sql.exec(sql);
     const tables=original.sql.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name GLOB 'dk_*' AND name<>'dk_schema_version' ORDER BY name").all().map(row=>row.name);
     assert.ok(tables.includes('dk_releases')&&tables.length>=14);
-    for(const table of tables)
-      assert.deepEqual(p.db.sql.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all().map(row=>({...row})),original.sql.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all().map(row=>({...row})),table+' unverändert');
+    // Etappe 7T: Der Start legt zusätzlich die Konfigurator-Texte (Textpaket #125) als Entwürfe an. Alte Zeilen bleiben gleich.
+    const added=row=>/^konfigurator/.test(String(row.id??''))||/^konfigurator/.test(String(row.entity_id??''));
+    for(const table of tables){
+      const now=p.db.sql.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all().map(row=>({...row}));
+      assert.deepEqual(now.filter(row=>!added(row)),original.sql.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all().map(row=>({...row})),table+' unverändert');
+      for(const row of now.filter(added))if('status' in row)assert.equal(row.status,'entwurf',table+' '+row.id+': nur Entwurf');
+    }
   }finally{original.close();}
   assert.equal(p.count('dk_media_files'),0);
   const {checkDatenkernSchema,applyDatenkernMigrations}=await import('../src/datenkern-migration.mjs');

@@ -6,6 +6,7 @@
 // Solange das V10-Gate zu ist, ist „live“ immer null: Die Webseite bleibt bei ihren Live-Preisen 149/349/899 €.
 import {createHash,createHmac,timingSafeEqual} from 'node:crypto';
 import {configuration} from '../src/worker.mjs';
+import {KONFIGURATOR_PAGE_PATH,KONFIGURATOR_PREFIX,KONFIGURATOR_TEXT_PATTERN} from '../src/konfigurator-texte-vorlage.mjs';
 
 export const FASSUNG_PROTOCOL='white-gloss-fassung/v2';
 /** Kennung einer Karte: Bereich und V10-Schlüssel, wie im Editor (`preistext:<bereich>:<schlüssel>`). */
@@ -36,11 +37,37 @@ export function fassungKarten(content){
 }
 
 /**
+ * Etappe 7T: Seiten-, SEO- und Abschnittstexte für /konfigurator (Bausteine `konfigurator:<schlüssel>`, feste Schlüssel).
+ * Nur aktive Einträge (die Freigabe enthält keine Entwürfe). Preise stehen als Platzhalter {preis:<paket>} im Text.
+ * @param {any} content @returns {{key:string,text:string}[]}
+ */
+export function fassungTexte(content){
+  const contents=Array.isArray(content?.contents)?content.contents:[];
+  const texte=contents.filter((/** @type {any} */item)=>item?.kind==='baustein'&&typeof item.id==='string'&&item.id.startsWith(KONFIGURATOR_PREFIX)
+    &&KONFIGURATOR_TEXT_PATTERN.test(item.id.slice(KONFIGURATOR_PREFIX.length))&&!item.id.startsWith(KONFIGURATOR_PREFIX+'seo:')
+    &&typeof item.body==='string'&&item.body.trim())
+    .map((/** @type {any} */item)=>({key:item.id.slice(KONFIGURATOR_PREFIX.length),text:item.body.trim()}));
+  // SEO kommt aus der Seite /konfigurator (Art „seite“), nicht aus Bausteinen.
+  const seite=contents.find((/** @type {any} */item)=>item?.kind==='seite'&&item.seo?.path===KONFIGURATOR_PAGE_PATH);
+  for(const [key,value] of [['seo:titel',seite?.seo?.title],['seo:beschreibung',seite?.seo?.description]])
+    if(typeof value==='string'&&value.trim())texte.push({key,text:value.trim()});
+  return texte.sort((a,b)=>a.key<b.key?-1:a.key>b.key?1:0);
+}
+
+/** Etappe 7T: FAQ für /konfigurator (shown_on enthält „konfigurator“), Reihenfolge wie im Panel. @param {any} content */
+export function fassungFaq(content){
+  const faq=Array.isArray(content?.faq)?content.faq:[];
+  return faq.filter((/** @type {any} */item)=>Array.isArray(item?.shownOn)&&item.shownOn.includes(KONFIGURATOR_PAGE_PATH)
+    &&typeof item.question==='string'&&item.question.trim()&&typeof item.answer==='string'&&item.answer.trim())
+    .map((/** @type {any} */item)=>({frage:item.question.trim(),antwort:item.answer.trim()}));
+}
+
+/**
  * Baut den Text, den die Webseite prüft. Gate zu schlägt jede Freigabe.
  * @param {{release:any,gateOpen:boolean,issuedAt:string}} input
  */
 export function fassungBody({release,gateOpen,issuedAt}){
-  const live=gateOpen&&release?{revision:release.revision,payloadHash:release.payloadHash,publishedAt:release.publishedAt,priceModel:release.priceModel,karten:fassungKarten(release.content)}:null;
+  const live=gateOpen&&release?{revision:release.revision,payloadHash:release.payloadHash,publishedAt:release.publishedAt,priceModel:release.priceModel,karten:fassungKarten(release.content),texte:fassungTexte(release.content),faq:fassungFaq(release.content)}:null;
   return JSON.stringify({protocol:FASSUNG_PROTOCOL,issuedAt,gate:{open:gateOpen===true},live});
 }
 

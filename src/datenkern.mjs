@@ -141,6 +141,20 @@ export async function seedDatenkern(db,{now=nowIso()}={}){
   await db.batch(statements);
 }
 
+/**
+ * Etappe 7T: Texte, FAQ und SEO für /konfigurator (Textpaket #125) als Entwürfe. Nie aktiv ohne Lars.
+ * DO NOTHING: Hat Lars einen Eintrag geändert, gelöscht (Papierkorb) oder selbst angelegt, bleibt seiner.
+ */
+export async function seedKonfiguratorTexte(db,{now=nowIso()}={}){
+  const {konfiguratorTexteVorlage}=await import('./konfigurator-texte-vorlage.mjs');
+  const statements=konfiguratorTexteVorlage().map(({table,values})=>{
+    const row={...values,status:'entwurf',updated_at:now,updated_by:SEED_ACTOR,updated_by_kind:'system'};
+    const columns=Object.keys(row);
+    return db.prepare(`INSERT INTO ${table}(${columns.join(',')}) VALUES(${columns.map(()=>'?').join(',')}) ON CONFLICT DO NOTHING`).bind(...columns.map(column=>row[column]));
+  });
+  await db.batch(statements);
+}
+
 async function loadRows(db){
   /** @type {Record<string,any[]>} */
   const rows={};

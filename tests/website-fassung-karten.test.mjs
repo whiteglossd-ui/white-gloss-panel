@@ -70,7 +70,7 @@ test('W3 Vertrag v2: Live-Fassung trägt „karten“; Gate zu schlägt weiter j
   const body=JSON.parse(fassungBody({release,gateOpen:true,issuedAt:'2026-12-22T09:00:00.000Z'}));
   assert.equal(FASSUNG_PROTOCOL,'white-gloss-fassung/v2');
   assert.equal(body.protocol,FASSUNG_PROTOCOL);
-  assert.deepEqual(Object.keys(body.live).sort(),['karten','payloadHash','priceModel','publishedAt','revision']);
+  assert.deepEqual(Object.keys(body.live).sort(),['faq','karten','payloadHash','priceModel','publishedAt','revision','texte']);
   assert.deepEqual(body.live.karten,[{key:'paket:classic',text:'Handwäsche und Innenraum.',foto:{sha256:'b'.repeat(64),mime:'image/png',width:800,height:600,alt:'Felge nach der Reinigung'}}]);
   assert.equal(JSON.parse(fassungBody({release,gateOpen:false,issuedAt:'2026-12-22T09:00:00.000Z'})).live,null);
 });
@@ -126,4 +126,52 @@ test('W5 Route /api/website/medien/:sha256: Schalter aus wie unbekannt; an nur S
   const raw=await fassung.text();
   assert.equal(fassung.headers.get(FASSUNG_HEADER),createHmac('sha256',secret).update(raw).digest('hex'));
   assert.equal(JSON.parse(raw).live,null);
+});
+
+// Etappe 7T (Gegenprüfung Grok): Texte, FAQ und SEO aus dem Textpaket #125 über Editor und Fassung.
+test('W6 Konfigurator-Texte: Vorlage nur als Entwurf, nie in der Fassung; erst nach Lars\' Freigabe mit Platzhaltern statt Preisen',async t=>{
+  const {seedKonfiguratorTexte}=await import('../src/datenkern.mjs');
+  const {konfiguratorTexteVorlage,KONFIGURATOR_TEXT_PATTERN}=await import('../src/konfigurator-texte-vorlage.mjs');
+  const {checkPublicText}=await import('../src/datenkern-inhalte.mjs');
+  const {fassungTexte,fassungFaq}=await import('../server/website-fassung.mjs');
+  const vorlage=konfiguratorTexteVorlage();
+  for(const {values} of vorlage){
+    for(const text of [values.body,values.question,values.answer,values.seo_title,values.seo_description].filter(Boolean))
+      assert.deepEqual(checkPublicText(text),[],values.id+': Faktenwächter');
+    if(values.kind==='baustein')assert.match(values.id.slice('konfigurator:'.length),KONFIGURATOR_TEXT_PATTERN);
+  }
+  assert.ok(!JSON.stringify(vorlage).match(/\d\s*€/),'keine Preise im Text, nur Platzhalter');
+  const db=await datenkern(t);
+  await seedKonfiguratorTexte(db,{now:T(2)});
+  await seedKonfiguratorTexte(db,{now:T(3)});
+  const counts=db.sql.prepare("SELECT status,COUNT(*) n FROM dk_contents WHERE id LIKE 'konfigurator%' GROUP BY status").all();
+  assert.deepEqual(counts.map(row=>[row.status,row.n]),[['entwurf',vorlage.filter(r=>r.table==='dk_contents').length]],'nur Entwürfe, zweiter Start doppelt nichts');
+  await publish(db,T(4));
+  let content=(await loadPublishedRelease(db)).content;
+  assert.deepEqual([fassungTexte(content),fassungFaq(content)],[[],[]],'Entwurf nie in der Fassung');
+  // FAQ ohne aktive Seite /konfigurator: schon das Aktivieren wird abgelehnt, nichts gespeichert.
+  await assert.rejects(updateEntry(db,{table:'dk_faq',id:'konfigurator-termine',version:1,changes:{status:'aktiv'},...owner,now:T(5)}),/Seite „\/konfigurator“/);
+  for(const [table,id] of [['dk_contents','konfigurator-seite'],['dk_contents','konfigurator:seite:h1'],['dk_contents','konfigurator:abschnitt:innen:tipp'],['dk_faq','konfigurator-termine']])
+    await updateEntry(db,{table,id,version:1,changes:{status:'aktiv'},...owner,now:T(7)});
+  await publish(db,T(8));
+  content=(await loadPublishedRelease(db)).content;
+  assert.deepEqual(fassungTexte(content).map(item=>item.key),['abschnitt:innen:tipp','seite:h1','seo:beschreibung','seo:titel']);
+  assert.equal(fassungTexte(content).find(item=>item.key==='seo:titel').text,'Fahrzeugaufbereitung Horb ab {preis:classic}');
+  assert.deepEqual(fassungFaq(content),[{frage:'Welche Termine sind möglich?',antwort:'Montag bis Freitag. Keine Wochenendtermine. Was du im Konfigurator angibst, ist ein Wunsch. Den Termin bestätigen wir persönlich.'}]);
+});
+
+test('W7 Konfigurator-Texte: KI und Mitarbeiter schlagen Texte vor, die Fassung kennt nur feste Schlüssel',async t=>{
+  const {fassungTexte}=await import('../server/website-fassung.mjs');
+  const content={contents:[
+    {id:'konfigurator:seite:h1',kind:'baustein',body:'  Überschrift  '},
+    {id:'konfigurator:abschnitt:fremd:text',kind:'baustein',body:'fremder Abschnitt'},
+    {id:'konfigurator:seo:titel',kind:'baustein',body:'SEO nur aus der Seite'},
+    {id:'konfigurator:seite:intro',kind:'baustein',body:'   '},
+    {id:'seite-andere',kind:'seite',body:'x',seo:{path:'/preise',title:'Preise',description:'d'}},
+  ]};
+  assert.deepEqual(fassungTexte(content),[{key:'seite:h1',text:'Überschrift'}]);
+  const db=await datenkern(t);
+  const ki={actor:'ki-assistent',actorKind:'ki'};
+  const {media_ids:_fotos,...nurText}=block('konfigurator:abschnitt:lack:tipp','Vorschlag für den Lack-Tipp.');
+  assert.equal(await createEntry(db,{table:'dk_contents',values:nurText,...ki,now:T(2)}),1,'Text als Entwurf erlaubt (B-2 sperrt nur Preise und Fotos)');
 });
