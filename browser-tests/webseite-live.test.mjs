@@ -45,7 +45,7 @@ for(const [browserName,width,height] of [['webkit',390,844],['chromium',1366,900
  await card.getByLabel('Was ist zu sehen?').fill('Testfoto nach der Politur');await card.getByLabel('Was ist zu sehen?').press('Tab');
  await page.waitForFunction(()=>document.querySelector('[data-platz="start-handy"] img').alt==='Testfoto nach der Politur');
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no horizontal overflow');
- await shot(box,name+'-entwurf');
+ await shot(box,name+'-entwurf');await shot(card,name+'-karte');
  await publish.click();await card.getByText('Dein Foto ist auf der Webseite').waitFor();
  await page.reload();await box.getByText('Startseite (',{exact:false}).click();await card.getByText('Dein Foto ist auf der Webseite').waitFor();
  const row=f.env.DB.sql.prepare('SELECT inhalt FROM webseite_fassungen').get();assert.deepEqual(JSON.parse(row.inhalt).fotos['start-handy'].fokus,[51,50]);

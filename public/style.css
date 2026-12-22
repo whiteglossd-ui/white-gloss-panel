@@ -508,7 +508,8 @@ details>summary{cursor:pointer;min-height:44px;line-height:1.55;padding:10px 0;c
 .website-publication-previous strong{display:block;margin-bottom:4px}
 .website-publication-actions{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 8px}
 .website-publication-details,.webseite-gruppe{margin-top:16px;border-top:1px solid var(--line)}
-.website-publication-details>summary,.webseite-gruppe>summary{display:list-item;min-height:44px;padding:10px 0;color:var(--muted);font-size:12px;cursor:pointer;list-style:revert}
+.website-publication-details>summary{display:list-item;min-height:44px;padding:10px 0;color:var(--muted);font-size:12px;cursor:pointer;list-style:revert}
+.webseite-gruppe>summary{padding:10px 0;color:var(--muted);font-size:12px}
 .website-publication-details dl{display:grid;gap:14px;margin:6px 0 0}
 .website-publication-details dt{margin-bottom:4px;color:var(--muted);font-size:11px}
 .website-publication-details dd{margin:0;color:var(--ink);font-size:12px;line-height:1.6;overflow-wrap:anywhere}
