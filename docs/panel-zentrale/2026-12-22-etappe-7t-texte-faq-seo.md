@@ -27,3 +27,8 @@ Weggelassen: FAQ „Gelten 169 € schon auf der Live-Seite?“ aus #125. Grund:
 
 - O-7T-1: Lars prüft die Entwürfe im Editor (Inhalte, FAQ), setzt sie aktiv und veröffentlicht erst nach „Live gehen“.
 - O-7T-2: Antworten mit „ab {preis:…}“ zeigen nach V10-Livegang die V10-Preise. Vorher bleibt das Gate zu, die Fassung ist leer.
+
+## Bilder (CI Webseite `8c49d03`, Probe-Fassung, keine echten Inhalte)
+
+`docs/panel-zentrale/bilder-7t/`: `390/1366-7-fassung-zustand.jpg` (Einleitung und Innenraum-Tipp aus der Fassung, oben zugeschnitten), `390/1366-9-fassung-faq.jpg` (Ausschnitt FAQ unter dem Konfigurator).
+Konfigurator-QA in diesem Lauf: 47 Prüfungen bestanden.
