@@ -68,10 +68,12 @@ test('K5.2 Einladung läuft nach 24 Stunden ab und ist ohne Hash wertlos',async 
  assert.equal(await credential(f.env),null);
 });
 
-test('K5.3 Schalter aus: Eingangsbestätigung unverändert (Passwort wie bisher, kein Einladungslink)',async t=>{
+// B-1 (Lars 22.12.2026): Auch mit Schalter aus kein Passwort per Mail und kein vorab angelegtes Konto, nur der 24-Stunden-Link.
+test('K5.3 Schalter aus (B-1): Eingangsbestätigung nur mit 24-Stunden-Einladungslink, kein Passwort, kein Vorab-Konto',async t=>{
  const f=await fixture(t,false);await f.send(521);
- assert.match(mailPassword(f.mails[0])??'',/^[A-Za-z2-9]{7}$/);assert.equal(new URL(mailURL(f.mails[0])).hash,'');
- assert.equal((await links(f.env)).length,0);assert.ok(await credential(f.env));
+ assert.equal(mailPassword(f.mails[0]),undefined);assert.doesNotMatch(f.mails[0].text,/Passwort: /);
+ assert.match(new URL(mailURL(f.mails[0])).hash,/^#setup=[a-f0-9]{64}$/);assert.match(f.mails[0].text,/24 Stunden gültig, nur einmal nutzbar/);
+ assert.equal((await links(f.env)).length,1);assert.equal(await credential(f.env),null);
 });
 
 test('K5.4 Konfigurator-Testanfrage: Anfrage im Testbereich, Wunschtag, Kundenansicht nur dieser Auftrag, kein Konto',async t=>{

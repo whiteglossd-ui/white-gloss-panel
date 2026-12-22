@@ -89,7 +89,7 @@ export async function websiteMediumResponse({release,sha256,store}){
   const bytes=Buffer.from(file.bytes);
   if(createHash('sha256').update(bytes).digest('hex')!==sha256)return json({error:'Bild ist gerade nicht verfügbar.'},503);
   return new Response(bytes,{status:200,headers:{'Content-Type':foto.mime,'Content-Length':String(bytes.byteLength),'Cache-Control':'no-store','Referrer-Policy':'no-referrer',
-    'X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox",'Cross-Origin-Resource-Policy':'same-origin'}});
+    'X-Content-Type-Options':'nosniff','Content-Security-Policy':"sandbox; default-src 'none'",'Cross-Origin-Resource-Policy':'same-origin'}});
 }
 
 /** @param {any} env @param {Request} request @param {string} sha256 */

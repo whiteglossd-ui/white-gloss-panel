@@ -224,7 +224,7 @@ test('H3 Kennungen sind eindeutig und kurz genug für die Bestätigung',()=>{
   assert.ok(list.every(code=>code.length<=120));
 });
 
-test('H3 Veröffentlichen: starke Extra-Änderung nur mit Häkchen, kleine ohne; KI darf weiter als Entwurf vorschlagen',async t=>{
+test('H3 Veröffentlichen: starke Extra-Änderung nur mit Häkchen, kleine ohne; KI legt keine Preis-Entwürfe an (B-2)',async t=>{
   const db=await fixture(t);
   await updateEntry(db,{table:'dk_price_rules',id:'extra:alcantara',version:1,changes:{amount_eur:199},...owner,now:T(2)});
   let hash=await pruefsumme(db);
@@ -233,8 +233,8 @@ test('H3 Veröffentlichen: starke Extra-Änderung nur mit Häkchen, kleine ohne;
   await updateEntry(db,{table:'dk_price_rules',id:'extra:alcantara',version:2,changes:{amount_eur:209},...owner,now:T(4)});
   hash=await pruefsumme(db);
   assert.equal((await publishRelease(db,{...owner,expectedRevision:1,expectedHash:hash,now:T(5)})).revision,2,'+5 % ohne Häkchen');
-  const draft=await createEntry(db,{table:'dk_price_rules',values:{kind:'extra',rule_key:'wachs',only_for:null,included_in:null,rule_kind:'extra',id:'ki-wachs',stage:'',label:'Wachs',amount_eur:500,from_price:false,status:'entwurf'},...ki,now:T(6)});
-  assert.ok(draft);
+  // B-2 (Lars 22.12.2026): Preise nur Lars, auch als Entwurf.
+  await assert.rejects(createEntry(db,{table:'dk_price_rules',values:{kind:'extra',rule_key:'wachs',only_for:null,included_in:null,rule_kind:'extra',id:'ki-wachs',stage:'',label:'Wachs',amount_eur:500,from_price:false,status:'entwurf'},...ki,now:T(6)}),status(403,/nur Lars/));
   assert.equal(V10_LIVE_GATE.open,false);
 });
 

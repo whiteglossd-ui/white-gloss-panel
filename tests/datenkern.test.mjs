@@ -99,13 +99,15 @@ test('KI und Mitarbeiter nur Entwürfe: 403 in Code und Trigger, nie Freigabe',a
   }
   assert.equal(await price(db,'classic'),169,'Classic bleibt 169 €');
   assert.equal((await draftModel(db)).noPriceRules.length,1,'Kein-Preis-Regel bleibt wirksam');
-  await createEntry(db,{table:'dk_packages',values:{id:'gold',label:'Gold',base_price_eur:499,lack_surcharge:true},...ki,now:T(2)});
-  await updateEntry(db,{table:'dk_packages',id:'gold',version:1,changes:{base_price_eur:479},...ki,now:T(3)});
-  await assert.rejects(updateEntry(db,{table:'dk_packages',id:'gold',version:2,changes:{status:'aktiv'},...ki}),status(403),'KI aktiviert nicht');
-  assert.equal((await draftModel(db)).packages.gold.basePriceEur,479,'KI-Vorschlag in der Vorschau');
+  // B-2 (Lars 22.12.2026): Preise nur Lars, auch als Entwurf. Ein Entwurf des Betreibers wirkt trotzdem nie ohne Freigabe.
+  await assert.rejects(createEntry(db,{table:'dk_packages',values:{id:'gold',label:'Gold',base_price_eur:499,lack_surcharge:true},...ki,now:T(2)}),status(403,/nur Lars/));
+  await assert.rejects(updateEntry(db,{table:'dk_packages',id:'classic',version:1,changes:{base_price_eur:479},...ki,now:T(3)}),status(403,/nur Lars/));
+  await createEntry(db,{table:'dk_packages',values:{id:'gold',label:'Gold',base_price_eur:499,lack_surcharge:true},...owner,now:T(2)});
+  await updateEntry(db,{table:'dk_packages',id:'gold',version:1,changes:{base_price_eur:479},...owner,now:T(3)});
+  assert.equal((await draftModel(db)).packages.gold.basePriceEur,479,'Entwurf in der Vorschau');
   assert.equal((await loadDraftRelease(db,{scope:'freigabe'})).priceModel.packages.gold,undefined,'nicht im freigabefähigen Stand');
   await publishRelease(db,{...owner,expectedHash:await pruefsumme(db),expectedRevision:0,now:T(4)});
-  assert.equal((await loadPublishedRelease(db)).priceModel.packages.gold,undefined,'KI-Entwurf nicht veröffentlicht');
+  assert.equal((await loadPublishedRelease(db)).priceModel.packages.gold,undefined,'Entwurf nicht veröffentlicht');
   await assert.rejects(db.prepare(`UPDATE dk_packages SET base_price_eur=1,version=2,updated_at=?,updated_by='ki',updated_by_kind='ki' WHERE id='classic'`).bind(T(5)).run(),/Nur der Betreiber/);
   await assert.rejects(db.prepare(`INSERT INTO dk_packages(id,label,base_price_eur,lack_surcharge,status,updated_at,updated_by,updated_by_kind) VALUES('x','X',1,0,'aktiv',?,'ki','ki')`).bind(T(5)).run(),/nur Entwürfe/);
   await assert.rejects(db.prepare(`INSERT INTO dk_releases(revision,payload_json,payload_hash,based_on_log_id,published_at,published_by,published_by_kind) VALUES(2,'{}',?,0,?,'ki','ki')`).bind('a'.repeat(64),T(6)).run(),/nur der Betreiber/);

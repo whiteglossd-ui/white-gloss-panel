@@ -235,21 +235,21 @@ test('T3.7 Bild-Upload: höchstens 60 je Stunde, Texte prüfen höchstens 300 je
   assert.equal((await p.call('POST','/text-pruefen',{body:{text:'Text 302'}})).status,200);
 });
 
-test('T3.7 Mitarbeiter: höchstens 120 Entwürfe je Stunde, dann 429 ohne Speichern; nächste Stunde wieder frei',async t=>{
+// B-6 (Lars 22.12.2026): Mitarbeiter legen keine Entwürfe mehr an. Vorher: 120 je Stunde, dann 429.
+test('T3.7 Mitarbeiter: kein Entwurf mehr (B-6), 403 ohne Speichern',async t=>{
   const p=await panel(t);
   const staff=teamAuth({id:'m1',enabled:true,permissions:['orders.read',DATENKERN_STAFF_GRANT]});
   let clock=Date.now();
   const limit=(subject,max)=>limited({DB:p.db},subject,clock,max);
   const draft=i=>handleDatenkernApi(new Request(origin+'/api/datenkern/eintraege/dk_faq',{method:'POST',headers:{origin,'content-type':'application/json'},
     body:JSON.stringify({values:{id:'team-'+i,question:'Frage vom Team '+i+'?',answer:'Antwort als Entwurf.',shown_on:[]}})}),{db:p.db,auth:staff,origin,limit});
-  for(let i=1;i<=120;i++)assert.equal((await draft(i)).status,201,String(i));
   const before=p.count('dk_faq');
-  const blocked=await draft(121);
-  assert.equal(blocked.status,429);
-  assert.match((await blocked.json()).error,/höchstens 120 je Stunde/);
+  const blocked=await draft(1);
+  assert.equal(blocked.status,403);
+  assert.match((await blocked.json()).error,/nur Lars/);
   assert.equal(p.count('dk_faq'),before,'nichts gespeichert');
   clock+=3600000;
-  assert.equal((await draft(121)).status,201,'nächste Stunde wieder frei');
+  assert.equal((await draft(2)).status,403,'auch in der nächsten Stunde nicht');
 });
 
 test('T3.8 Ablage schlägt fehl: Fehlerantwort ohne Details, kein dk_media-Eintrag, keine Zuordnung',async t=>{
@@ -321,4 +321,17 @@ test('2E-3 Gleichzeitiger Start auf Stand v1 (Panel und Wartungsdienst): beide o
   assert.equal(first.sql.prepare('SELECT version FROM dk_schema_version').get().version,2);
   await applyDatenkernMigrations(reference);
   assert.deepEqual(await checkDatenkernSchema(first,reference),[]);
+});
+
+// B-4 (Antigravity, 22.12.2026): Die Vorschau-Datei behält auch nach der zentralen Absicherung ihre eigene CSP (sandbox) und no-store.
+test('B-4 Bilddatei durch die echte App: CSP sandbox bleibt, Cache no-store, nosniff, kein Rahmen',async t=>{
+  const p=await panel(t);
+  assert.equal((await p.upload({},jpeg({seed:7}))).status,201);
+  const response=await p.app.fetch(new Request(origin+'/api/datenkern/medien/werkstatt-01',{headers:{cookie:p.owner}}));
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('content-type'),'image/jpeg');
+  assert.match(response.headers.get('content-security-policy')??'',/^sandbox; default-src 'none'$/,'zentrale CSP überschreibt die Bild-CSP nicht');
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  assert.equal(response.headers.get('x-content-type-options'),'nosniff');
+  assert.equal(response.headers.get('x-frame-options'),'DENY');
 });

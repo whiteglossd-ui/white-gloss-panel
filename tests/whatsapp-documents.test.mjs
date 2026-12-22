@@ -11,6 +11,7 @@ import {phoneKey} from '../src/customers.mjs';
 import {JSDOM} from 'jsdom';
 import {mountWhatsApp} from '../public/whatsapp.js';
 import {listAdvisorFinance} from '../server/advisor-finance.mjs';
+import {stripCustomerPhoto} from '../server/kundenfoto-metadaten.mjs';
 import {processWhatsAppDocumentImports,ingestWhatsAppWebhook,readWhatsAppOriginal,retainRecentWhatsAppAttachments} from '../server/whatsapp.mjs';
 
 const origin='https://panel.example.invalid',owner='owner@example.invalid';
@@ -173,7 +174,8 @@ test('WhatsApp photos, stickers and playable media open inline while Office and 
     const response=await f.call(base+'?test=true');
     assert.equal(response.status,200);assert.equal(response.headers.get('content-type'),responseMime);
     assert.equal(response.headers.get('content-disposition'),disposition+"; filename*=UTF-8''"+name);
-    assert.deepEqual(Buffer.from(await response.arrayBuffer()),bytes);
+    // B-5: Fotos und Sticker laufen beim Ausliefern durch die Metadaten-Bereinigung, alles andere bleibt Byte für Byte.
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()),mime.startsWith('image/')?stripCustomerPhoto(bytes,mime):bytes);
   }
 });
 
@@ -229,4 +231,26 @@ test('finishing a WhatsApp conversation is local and a new incoming item reopens
   await f.incoming('done-followup');
   assert.equal((await list()).done,0);
   assert.equal(f.downloads.length,0);
+});
+// B-5 (Antigravity, Lars 22.12.2026): WhatsApp-Fotos werden ohne Standort- und Kameradaten angezeigt.
+// Das gespeicherte Original bleibt unverändert und prüfbar (Belegoriginal für die Buchhaltung). Synthetisches Bild.
+test('B-5 WhatsApp photo is served without EXIF while the stored accounting original stays byte-identical',async t=>{
+  const segment=(marker,body)=>Buffer.concat([Buffer.from([0xFF,marker,(body.length+2)>>8,(body.length+2)&255]),body]);
+  const exifJpeg=Buffer.concat([Buffer.from([0xFF,0xD8]),segment(0xE1,Buffer.from('Exif\0\0MM\0*\0\0\0\x08GPS-Kamera-Probe','latin1')),
+    segment(0xC0,Buffer.from([8,0,8,0,8,1,1,0x11,0])),segment(0xDA,Buffer.from([1,1,0,0,0x3F,0])),Buffer.alloc(40,7),Buffer.from([0xFF,0xD9])]);
+  const f=await fixture(t,{download:async()=>({mime:'image/jpeg',bytes:exifJpeg})});
+  f.env.WHATSAPP_ADAPTERS.downloadMedia=f.env.WHATSAPP_ADAPTERS.downloadDocument;// Fotos laufen über den Medien-Download
+  const m=await f.incoming('foto-exif',{mime:'image/jpeg',type:'image',checksum:sha(exifJpeg),filename:'Foto.jpg'});
+  for(const path of ['/api/whatsapp/media/'+m.id,'/api/whatsapp/media/'+m.id+'?download=1']){
+    const reply=await f.call(path);assert.equal(reply.status,200,path);
+    const served=Buffer.from(await reply.arrayBuffer());
+    assert.ok(!served.includes('Exif')&&!served.includes('GPS-Kamera'),'no metadata in the served photo: '+path);
+    assert.ok(served.includes(Buffer.alloc(40,7)),'image data kept');
+    assert.equal(Number(reply.headers.get('content-length')),served.length);
+    assert.equal(reply.headers.get('cache-control'),'no-store');
+  }
+  const ranged=await f.call('/api/whatsapp/media/'+m.id,undefined,'owner',origin,{range:'bytes=0-3'});
+  assert.equal(ranged.status,206);assert.equal(Buffer.from(await ranged.arrayBuffer()).length,4);
+  const original=await readWhatsAppOriginal(f.env,m.id,false,{maxBytes:exifJpeg.length});
+  assert.deepEqual(Buffer.from(original.bytes),exifJpeg,'stored original unchanged for accounting');
 });

@@ -110,6 +110,8 @@ test('prepareMediaEntry: Alt-Text Pflicht, nur eigene Bilder, Prüfsumme der ber
     sha256:createHash('sha256').update(prepared.bytes).digest('hex'),alt_text:input.altText,caption:null,origin:'eigen',metadata_removed:1});
   const db=new PanelDatabase(':memory:');t.after(()=>db.close());
   await applyDatenkernSchema(db);await seedDatenkern(db,{now:'2026-12-21T01:00:00.000Z'});
-  assert.equal(await createEntry(db,{table:'dk_media',values:prepared.values,actor:'ki-assistent',actorKind:'ki',now:'2026-12-21T02:00:00.000Z'}),1);
+  // B-2 (Lars 22.12.2026): Fotos legt nur Lars an. KI bekommt 403, der Betreiber-Eintrag startet als Entwurf.
+  await assert.rejects(createEntry(db,{table:'dk_media',values:prepared.values,actor:'ki-assistent',actorKind:'ki',now:'2026-12-21T02:00:00.000Z'}),error=>error.status===403);
+  assert.equal(await createEntry(db,{table:'dk_media',values:prepared.values,actor:'lars',actorKind:'betreiber',now:'2026-12-21T02:00:00.000Z'}),1);
   assert.equal((await db.prepare("SELECT status FROM dk_media WHERE id='werkstatt-01'").first()).status,'entwurf');
 });

@@ -14,6 +14,8 @@ import {createDatenkernClient,mountDatenkernUi} from '../src/datenkern-ui.mjs';
 const origin='https://panel.example.invalid';
 const lars={actor:'betreiber',actorKind:'betreiber'};
 const staff={actor:'mitarbeiter:m1',actorKind:'mitarbeiter'};
+// B-6 (Lars 22.12.2026): Mitarbeiter legen keine Entwürfe mehr an. Entwürfe nach dem Abruf kommen hier von der KI.
+const ki={actor:'ki:mcp-test',actorKind:'ki'};
 const sha256=text=>createHash('sha256').update(text).digest('hex');
 /** Zeitpunkte nach dem Start (Startwerte tragen die Startzeit). */
 const later=seconds=>new Date(Date.now()+seconds*1000).toISOString();
@@ -47,7 +49,7 @@ test('T2.1 freigabe-pruefung: Prüfsumme über genau den Stand, Abweichungen aus
   assert.equal(first.pruefsumme,sha256(JSON.stringify(first.stand)));
   assert.equal(first.basisFreigabe,0);assert.equal(first.basisStand,null);
   assert.deepEqual(first.abweichungen,releaseDeviations(first.stand,null));
-  await createEntry(p.db,{table:'dk_faq',values:{id:'entwurf-1',question:'Kommt dieser Entwurf in die Freigabe?',answer:'Nein, Entwürfe wirken nie.',shown_on:[]},...staff,now:later(1)});
+  await createEntry(p.db,{table:'dk_faq',values:{id:'entwurf-1',question:'Kommt dieser Entwurf in die Freigabe?',answer:'Nein, Entwürfe wirken nie.',shown_on:[]},...ki,now:later(1)});
   const again=await p.check();
   assert.equal(again.pruefsumme,first.pruefsumme,'Entwurf ändert die Prüfsumme nicht');
   assert.ok(!JSON.stringify(again.stand).includes('Kommt dieser Entwurf'),'Entwurf nicht im Stand');
@@ -112,11 +114,13 @@ test('T2.3 Zweites Gerät ändert einen aktiven Eintrag nach dem Abruf: 409, kei
   assert.equal(JSON.parse(p.db.sql.prepare('SELECT payload_json FROM dk_releases').get().payload_json).priceModel.packages.classic.basePriceEur,159);
 });
 
-test('T2.4 Mitarbeiter legt nach dem Abruf einen Entwurf an: Veröffentlichen klappt, Entwurf ist nicht in der Freigabe',async t=>{
+test('T2.4 KI legt nach dem Abruf einen Entwurf an: Veröffentlichen klappt, Entwurf ist nicht in der Freigabe',async t=>{
   const p=await panel(t);
   const c=await p.check();
-  await createEntry(p.db,{table:'dk_faq',values:{id:'nachher',question:'Wird dieser Entwurf veröffentlicht?',answer:'Nein. Entwürfe wirken nie live.',shown_on:[]},...staff,now:later(1)});
-  await createEntry(p.db,{table:'dk_packages',values:{id:'neu',label:'Entwurfspaket',base_price_eur:999,lack_surcharge:false,listed_as_from:false,durations:{leicht:'1 Tag',mittel:'2 Tage',stark:'nach Prüfung'},sort_order:9},...staff,now:later(2)});
+  await createEntry(p.db,{table:'dk_faq',values:{id:'nachher',question:'Wird dieser Entwurf veröffentlicht?',answer:'Nein. Entwürfe wirken nie live.',shown_on:[]},...ki,now:later(1)});
+  // B-2: Preis-Entwürfe nur Lars. Der Mitarbeiter bekommt 403, nichts wird gespeichert.
+  await assert.rejects(createEntry(p.db,{table:'dk_packages',values:{id:'neu',label:'Entwurfspaket',base_price_eur:999,lack_surcharge:false,listed_as_from:false,durations:{leicht:'1 Tag',mittel:'2 Tage',stark:'nach Prüfung'},sort_order:9},...staff,now:later(2)}),/nur Lars/);
+  assert.equal(p.db.sql.prepare("SELECT COUNT(*) n FROM dk_packages WHERE id='neu'").get().n,0);
   const result=await p.call('POST','/veroeffentlichen',{expectedRevision:0,pruefsumme:c.pruefsumme,note:null,bestaetigt:c.abweichungen.map(item=>item.code)});
   assert.equal(result.status,201,JSON.stringify(result.data));
   const payload=p.db.sql.prepare('SELECT payload_json FROM dk_releases').get().payload_json;

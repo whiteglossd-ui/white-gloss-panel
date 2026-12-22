@@ -1,4 +1,5 @@
 import {randomUUID,createHash} from 'node:crypto';
+import {stripCustomerPhoto} from './kundenfoto-metadaten.mjs';
 import {websitePhotos,getOrder} from '../src/worker.mjs';
 import {need} from '../src/domain.mjs';
 const bookingMime=new Set(['image/jpeg','image/png','image/webp','video/mp4','video/webm','video/quicktime']);
@@ -14,7 +15,8 @@ export async function syncBookingPhotos(env,order,budget=1){
     if(await env.DB.prepare('SELECT asset_id FROM booking_photo_sources WHERE order_id=? AND source_hash=?').bind(order.id,sourceHash).first())continue;
     if(downloaded>=budget){pending++;continue;}
     const response=await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(120000)});need(response.headers.get('content-type')?.split(';')[0]===photo.mime,'Dateityp der Buchungsaufnahme stimmt nicht überein.',502);
-    const bytes=await readLimitedPhoto(response),id=randomUUID(),at=new Date().toISOString();await env.BUCKET.put(id,bytes,{httpMetadata:{contentType:photo.mime}});
+    // Entscheidung Lars 22.12.2026: Fotos aus der Webseiten-Anfrage ohne EXIF (GPS, Kamera, Zeit) speichern. Videos unverändert.
+    const bytes=stripCustomerPhoto(await readLimitedPhoto(response),photo.mime),id=randomUUID(),at=new Date().toISOString();await env.BUCKET.put(id,bytes,{httpMetadata:{contentType:photo.mime}});
     try{await env.DB.batch([env.DB.prepare('INSERT INTO assets VALUES(?,?,?,?,?,?,?)').bind(id,order.id,'booking',photo.mime,createHash('sha256').update(bytes).digest('hex'),bytes.byteLength,at),env.DB.prepare('INSERT INTO booking_photo_sources VALUES(?,?,?,?)').bind(order.id,sourceHash,id,String(photo.name??'Buchungsaufnahme').slice(0,250)),env.DB.prepare("INSERT INTO audit(order_id,version,at,actor,action,status) VALUES(?,NULL,?,'provider','Buchungsaufnahme geschützt übernommen',?)").bind(order.id,at,order.status)]);downloaded++;}
     catch(error){await env.BUCKET.delete(id);if(!await env.DB.prepare('SELECT asset_id FROM booking_photo_sources WHERE order_id=? AND source_hash=?').bind(order.id,sourceHash).first())throw error;}
   }

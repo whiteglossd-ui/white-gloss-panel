@@ -47,8 +47,9 @@ function managerAccess(env,request,delegated){
   if(!delegated)return {allowed:available,who:null};
   const who=session(env,request);
   need(who.permissions.includes('team.manage'),'Mitarbeiterverwaltung nicht freigegeben.',403);
-  // Kontorecht und (2E-5) Datenkern-Recht gibt nur weiter, wer es selbst hat.
-  const allowed=Object.fromEntries(Object.entries(available).filter(([grant])=>grant!=='team.manage'&&(!['bank.assign',DATENKERN_TEAM_GRANT].includes(grant)||who.permissions.includes(grant))));
+  // Kontorecht gibt nur weiter, wer es selbst hat. B-3 (Antigravity, Lars 22.12.2026): Das Datenkern-Recht vergibt und entzieht
+  // nur Lars selbst, nie ein Mitarbeiter mit Verwaltungsrecht. Wer es trägt, ist damit auch für Mitarbeiter-Verwalter nicht änderbar.
+  const allowed=Object.fromEntries(Object.entries(available).filter(([grant])=>grant!=='team.manage'&&grant!==DATENKERN_TEAM_GRANT&&(grant!=='bank.assign'||who.permissions.includes(grant))));
   return {allowed,who};
 }
 function mayManage(person,access){

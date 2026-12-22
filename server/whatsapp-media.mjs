@@ -1,6 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {AppError,need} from '../src/domain.mjs';
-import {servePrivateFile} from './private-file.mjs';
+import {servePrivateFile,serveCleanImage} from './private-file.mjs';
 
 const LIMIT=100*1024*1024; // WhatsApp Cloud API document limit. Production streams directly to private storage.
 const downloadType='application/octet-stream';
@@ -159,5 +159,6 @@ export async function serveWhatsAppMedia(env,request,messageId,synthetic,loadCon
   const extension=Object.hasOwn(formats,file.mime)?formats[file.mime][0]:Object.hasOwn(documentExtensions,file.mime)?documentExtensions[file.mime]:'bin';
   const name=String(message.media_name||'WhatsApp-Anhang.'+extension).replace(/[\\/\u0000-\u001f\u007f]/g,'_');
   const disposition=new URL(request.url).searchParams.get('download')==='1'||!Object.hasOwn(formats,file.mime)?'attachment':'inline';
-  return servePrivateFile(env.BUCKET,request,{...file,name},disposition);
+  // B-5: Anzeige und Herunterladen ohne EXIF; das Original bleibt für die Buchhaltung (readStoredWhatsAppOriginal).
+  return serveCleanImage(env.BUCKET,request,{...file,name},disposition);
 }

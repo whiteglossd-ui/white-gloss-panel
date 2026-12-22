@@ -27,8 +27,10 @@ async function fixture(t){
  return {env,app,mails,send};
 }
 // Receipts sent before 2026-11-28 carried one-time setup links; they stay redeemable.
-async function legacyLink(f,id){await f.env.DB.prepare('DELETE FROM auth_customer_credentials WHERE email=?').bind(email).run();return createCustomerSetupLink(f.env,email,'website-receipt-'+id,Date.now(),'/kunde#'+id);}
-async function mailedLogin(f,mail,returnTo){const response=await f.app.fetch(auth('login',{email,password:mailPassword(mail),returnTo}));assert.equal(response.status,200);return response;}
+// B-1: Die Eingangsbestätigung trägt selbst schon einen solchen Link; der Altlink ersetzt ihn für diese Anfrage.
+async function legacyLink(f,id){await f.env.DB.prepare('DELETE FROM auth_customer_credentials WHERE email=?').bind(email).run();await f.env.DB.prepare('DELETE FROM auth_customer_setup_links WHERE receipt_id=?').bind('website-receipt-'+id).run();return createCustomerSetupLink(f.env,email,'website-receipt-'+id,Date.now(),'/kunde#'+id);}
+// B-1 (Lars 22.12.2026): kein Passwort per Mail. Der Kunde öffnet den 24-Stunden-Link und legt sein eigenes Passwort fest.
+async function mailedLogin(f,mail,returnTo){return (await passwordFrom(f,mailURL(mail),{returnTo})).response;}
 async function grant(f,url,cookies=''){const response=await f.app.fetch(auth('link',{token:token(url)},cookies));assert.equal(response.status,200);return response;}
 async function passwordFrom(f,url,{remember=false,cookies='',value=password,returnTo}={}){
  const proof=await grant(f,url,cookies),grantCookie=cookie(proof,'setup');
@@ -36,32 +38,28 @@ async function passwordFrom(f,url,{remember=false,cookies='',value=password,retu
  assert.equal(response.status,200);return {response,grantCookie,proof};
 }
 
-test('receipt mail carries a generated 7-character password that opens exactly the own inquiries',async t=>{
+test('B-1: receipt mail carries only a 24-hour invite link; the own password then opens exactly the own inquiries',async t=>{
  const f=await fixture(t),first=await f.send(81),second=await f.send(82),foreign=await f.send(83,'foreign@example.invalid');
- assert.notEqual(first,second);const mailed=mailPassword(f.mails[0]);assert.match(mailed,/^[A-Za-z2-9]{7}$/);assert.match(f.mails[0].text,/E-Mail: customer@example\.invalid/);assert.match(f.mails[0].text,/Wünsche und Besonderheiten/);
- assert.equal(new URL(mailURL(f.mails[0])).searchParams.get('returnTo'),'/kunde#'+first);assert.equal(new URL(mailURL(f.mails[0])).hash,'');
- assert.equal(mailPassword(f.mails[1]),undefined,'a second inquiry never replaces the existing password');assert.equal(mailPassword(f.mails[2])?.length,7);assert.notEqual(mailPassword(f.mails[2]),mailed);
- const stored=await f.env.DB.prepare('SELECT * FROM auth_customer_credentials WHERE email=?').bind(email).first();assert.ok(stored);assert.ok(!JSON.stringify(stored).includes(mailed),'only the scrypt result is stored');
- assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM auth_customer_setup_links').first()).n,0);
- const response=await mailedLogin(f,f.mails[0],'/kunde#'+second);assert.equal((await response.json()).returnTo,'/kunde#'+second);
+ assert.notEqual(first,second);
+ for(const mail of f.mails){assert.equal(mailPassword(mail),undefined,'no password in any mail');assert.doesNotMatch(mail.text,/Passwort: /);assert.match(mail.text,/24 Stunden gültig, nur einmal nutzbar/);}
+ assert.match(f.mails[0].text,/Wünsche und Besonderheiten/);
+ const invite=new URL(mailURL(f.mails[0]));assert.equal(invite.searchParams.get('returnTo'),'/kunde#'+first);assert.equal(invite.searchParams.get('step'),'link');assert.match(token(invite.href),/^[a-f0-9]{64}$/);
+ assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM auth_customer_credentials').first()).n,0,'no account before the customer confirms via the link');
+ const links=await f.env.DB.prepare('SELECT * FROM auth_customer_setup_links ORDER BY created_at').all();assert.equal(links.results.length,3);
+ for(const row of links.results){assert.equal(row.token_sealed,'','the link token is never stored readable');assert.ok(row.expires_at-row.created_at<=86400000,'valid for at most 24 hours');}
+ const response=await mailedLogin(f,f.mails[0],'/kunde#'+second);assert.equal((await response.json()).returnTo,'/kunde#'+first,'the link keeps its own inquiry target');
  const newCookie=cookie(response);assert.equal(await sessionIdentity(f.env,new Request(origin,{headers:{cookie:newCookie}})),email);
- const view=await f.app.fetch(new Request(origin+'/api/portal/me',{headers:{cookie:newCookie}}));assert.equal(view.status,200);const portal=await view.json();assert.equal(portal.initialPassword,true);const portalOrders=portal.orders;assert.deepEqual(portalOrders.map(o=>o.id).sort(),[first,second].sort());
+ const stored=await f.env.DB.prepare('SELECT * FROM auth_customer_credentials WHERE email=?').bind(email).first();assert.ok(stored);assert.ok(!JSON.stringify(stored).includes(password),'only the scrypt result is stored');
+ const view=await f.app.fetch(new Request(origin+'/api/portal/me',{headers:{cookie:newCookie}}));assert.equal(view.status,200);const portal=await view.json();assert.equal(portal.initialPassword,false);const portalOrders=portal.orders;assert.deepEqual(portalOrders.map(o=>o.id).sort(),[first,second].sort());
  for(const id of [first,second]){const canonical=await getOrder(f.env,id),projected=portalOrders.find(o=>o.id===id);assert.equal(projected.wg,canonical.wg);assert.equal(projected.status,canonical.status);assert.ok(projected.wg,'real website inquiries preserve their database-issued reference');}
  const forbidden=await f.app.fetch(post('/api/portal/o/'+foreign+'/chat',{},newCookie));assert.equal(forbidden.status,403);
- assert.equal((await f.app.fetch(auth('login',{email:'foreign@example.invalid',password:mailed}))).status,401);
- const change=(value)=>f.app.fetch(post('/auth/customer/initial-password',{password:value,confirmation:value},newCookie));
- assert.equal((await change('zu kurz')).status,400);
- const own='Ein langer Testsatz 2026';
- assert.equal((await change(own)).status,200);
- assert.equal((await change(own)).status,401);
- assert.equal((await f.app.fetch(auth('login',{email,password:mailed}))).status,401);
- const login=await f.app.fetch(auth('login',{email:' '+email.toUpperCase()+' ',password:own}));assert.equal(login.status,200);
- const after=await f.app.fetch(new Request(origin+'/api/portal/me',{headers:{cookie:cookie(login)}}));
- assert.equal((await after.json()).initialPassword,false);
+ assert.equal((await f.app.fetch(auth('login',{email:'foreign@example.invalid',password}))).status,401);
+ assert.equal((await f.env.DB.prepare('SELECT state FROM auth_customer_setup_links WHERE token_hash=?').bind(digest(token(mailURL(f.mails[0])))).first()).state,'used','the invite link works only once');
+ const login=await f.app.fetch(auth('login',{email:' '+email.toUpperCase()+' ',password}));assert.equal(login.status,200);
 });
 
 test('existing credentials get only a normal login link to the new inquiry and authenticated redirects retain the target',async t=>{
- const f=await fixture(t);await f.send();const password=mailPassword(f.mails[0]);
+ const f=await fixture(t);await f.send();await mailedLogin(f,f.mails[0]);
  const before=await f.env.DB.prepare('SELECT * FROM auth_customer_credentials WHERE email=?').bind(email).first(),second=await f.send(82),url=mailURL(f.mails[1]);
  assert.equal(new URL(url).hash,'');assert.equal(new URL(url).searchParams.get('returnTo'),'/kunde#'+second);assert.equal(new URL(url).searchParams.has('step'),false);assert.equal(mailPassword(f.mails[1]),undefined);
  assert.deepEqual(await f.env.DB.prepare('SELECT * FROM auth_customer_credentials WHERE email=?').bind(email).first(),before);
@@ -75,7 +73,7 @@ test('existing credentials get only a normal login link to the new inquiry and a
 
 test('verified reset retains inquiry context, invalidates old sessions and grants only a fresh remembered session',async t=>{
  const f=await fixture(t),id=await f.send(),now=Date.now();
- const password=mailPassword(f.mails[0]),oldCookie=cookie(await mailedLogin(f,f.mails[0]));
+ const oldCookie=cookie(await mailedLogin(f,f.mails[0]));
  const login=await f.app.fetch(auth('login',{email,password})),secondCookie=cookie(login);
  assert.equal(await sessionIdentity(f.env,new Request(origin,{headers:{cookie:oldCookie}}),now+5*3600000),null,'default login session retains normal idle expiry');
  const requested=await customerAuth(f.env,auth('request',{email,purpose:'reset',returnTo:'/kunde#'+id}),now+61000);assert.equal(requested.status,200);await deliverCustomerCodes(f.env,now+61000);
@@ -88,13 +86,24 @@ test('verified reset retains inquiry context, invalidates old sessions and grant
  assert.equal((await f.app.fetch(post('/auth/logout',{},cookie(saved)))).status,200);assert.equal(await sessionIdentity(f.env,new Request(origin,{headers:{cookie:cookie(saved)}}),now+61000),null);
 });
 
-test('a customer without password can request mailed access data once, keeping the inquiry target',async t=>{
+test('B-1: setup-link is off; a customer without password gets only a 24-hour link, never a mailed password',async t=>{
  const f=await fixture(t),id=await f.send(),later=Date.now()+61000;
- await f.env.DB.prepare('DELETE FROM auth_customer_credentials WHERE email=?').bind(email).run();
- const requested=await customerAuth(f.env,auth('request',{email,purpose:'setup-link',returnTo:'/kunde#'+id}),later);assert.equal(requested.status,200);assert.match((await requested.json()).message,/Zugangsdaten per E-Mail/);assert.equal(f.mails.length,1,'renewal waits for the existing delivery worker');
- await deliverCustomerCodes(f.env,later);const renewed=f.mails[1];assert.match(renewed.subject,/Zugangsdaten/);assert.equal(new URL(mailURL(renewed)).searchParams.get('returnTo'),'/kunde#'+id);
- const login=await customerAuth(f.env,auth('login',{email,password:mailPassword(renewed),returnTo:'/kunde#'+id}),later);assert.equal(login.status,200);assert.equal(await sessionIdentity(f.env,new Request(origin,{headers:{cookie:cookie(login)}}),later),email);
- assert.equal((await customerAuth(f.env,auth('request',{email,purpose:'setup-link'}),later+120000)).status,200);await deliverCustomerCodes(f.env,later+120000);assert.equal(f.mails.length,2,'an existing password is never replaced by this request');
+ await f.env.DB.prepare('DELETE FROM auth_customer_setup_links').run();
+ const requested=await customerAuth(f.env,auth('request',{email,purpose:'setup-link',returnTo:'/kunde#'+id}),later);assert.equal(requested.status,200);assert.match((await requested.json()).message,/persönlichen Zugangslink/);
+ // Die Anfrage stößt den Versand selbst an (wie „access-link“); kurz warten, bis die Mail da ist.
+ const settle=async n=>{for(let i=0;i<400&&f.mails.length<n;i++)await new Promise(r=>setTimeout(r,5));};
+ await deliverCustomerCodes(f.env,later);await settle(2);const renewed=f.mails.at(-1);assert.equal(f.mails.length,2);assert.match(renewed.subject,/Zugangslink/);assert.equal(mailPassword(renewed),undefined);assert.doesNotMatch(renewed.text,/Passwort: /);
+ assert.equal(new URL(mailURL(renewed)).searchParams.get('returnTo'),'/kunde#'+id);
+ assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM auth_customer_credentials').first()).n,0,'no account before the customer sets a password');
+ const {response}=await passwordFrom(f,mailURL(renewed),{returnTo:'/kunde#'+id});assert.equal(await sessionIdentity(f.env,new Request(origin,{headers:{cookie:cookie(response)}}),later),email);
+ const before=await f.env.DB.prepare('SELECT revision FROM auth_customer_credentials WHERE email=?').bind(email).first();
+ assert.equal((await customerAuth(f.env,auth('request',{email,purpose:'setup-link'}),later+120000)).status,200);await deliverCustomerCodes(f.env,later+120000);await settle(3);
+ assert.doesNotMatch(f.mails.at(-1).text,/Passwort: /);assert.deepEqual(await f.env.DB.prepare('SELECT revision FROM auth_customer_credentials WHERE email=?').bind(email).first(),before,'an existing password is never replaced by this request');
+ // Alte, noch wartende Anfrage aus der Zeit vor B-1 erzeugt nie ein Passwort.
+ await f.env.DB.prepare('DELETE FROM auth_customer_credentials').run();const sent=f.mails.length;
+ await f.env.DB.prepare("INSERT INTO auth_customer_codes(email,id,purpose,credential_revision,code_digest,payload,state,created_at,expires_at,return_to) VALUES(?,?,'setup-link',NULL,'x','x','queued',?,?,'/kunde') ON CONFLICT(email) DO UPDATE SET purpose='setup-link',state='queued',payload='x',created_at=excluded.created_at,expires_at=excluded.expires_at").bind(email,'legacy-'+id,later+200000,later+86400000).run();
+ await deliverCustomerCodes(f.env,later+200000);assert.equal(f.mails.length,sent);assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM auth_customer_credentials').first()).n,0);
+ assert.equal((await f.env.DB.prepare('SELECT state FROM auth_customer_codes WHERE email=?').bind(email).first()).state,'cancelled');
 });
 
 test('password and session creation roll back together if session persistence fails',async t=>{

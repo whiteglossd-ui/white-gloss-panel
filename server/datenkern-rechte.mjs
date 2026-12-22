@@ -1,6 +1,6 @@
 // Datenkern Etappe 2C: Rechte. Die Rolle kommt ausschließlich aus der serverseitigen Anmeldung, nie aus der Eingabe.
 // Anmeldungen entstehen nur über die Fabriken unten (gekennzeichnet). Ein nachgebautes Objekt zählt als „nicht angemeldet“.
-// KI und Mitarbeiter: lesen, Texte prüfen, Entwürfe anlegen und ändern. Alles andere (Veröffentlichen, Rückgängig,
+// KI: lesen, Texte prüfen, eigene Entwürfe anlegen und ändern. Mitarbeiter: nur lesen (B-6, Lars 22.12.2026). Alles andere (Veröffentlichen, Rückgängig,
 // Papierkorb, Wiederherstellen, Zurücksetzen, Reihenfolge, Protokoll, Bild-Upload) nur der Betreiber.
 // Die Datenkern-Engine prüft dasselbe ein zweites Mal (Trigger und ownerOnly), diese Schicht ersetzt das nicht.
 // Noch nicht verdrahtet: Das Mitarbeiterrecht wird in Etappe 2E in den zentralen Einstellungen (server/team.mjs) angeboten.
@@ -15,7 +15,8 @@ export const WORKSHOP_GRANT='workshop.operate';
 /** Wer was darf. lesen und entwurf: alle angemeldeten Rollen. Rest: nur Betreiber. */
 export const DATENKERN_ACTIONS=Object.freeze({
   lesen:Object.freeze(['betreiber','mitarbeiter','ki']),
-  entwurf:Object.freeze(['betreiber','mitarbeiter','ki']),
+  // B-6 (Antigravity, Lars 22.12.2026): Editor strikt nur Lars. Mitarbeiter sehen nur; die Engine prüft es ein zweites Mal.
+  entwurf:Object.freeze(['betreiber','ki']),
   freigaben:Object.freeze(['betreiber']),
   protokoll:Object.freeze(['betreiber']),
   papierkorb:Object.freeze(['betreiber']),
@@ -88,6 +89,7 @@ export function datenkernAllowed(who,action){
 /** Meldung, wenn eine Aktion verweigert wird (ohne Interna). @param {ReturnType<typeof datenkernActor>} who @param {string} action */
 export function deniedMessage(who,action){
   if(!who)return 'Kein Zugriff auf den Datenkern.';
+  if(action==='entwurf'&&who.actorKind==='mitarbeiter')return 'Inhalte der Webseite ändert nur Lars (Betreiber). Mitarbeiter sehen sie nur.';
   if(action==='entwurf'&&!who.canDraft)return 'Diese Verbindung darf nur lesen. Entwürfe braucht eine eigene Freigabe von Lars.';
   return 'Das darf nur der Betreiber (Lars). KI und Mitarbeiter legen nur Entwürfe an.';
 }
