@@ -189,6 +189,7 @@ test('H3 Neue und entfernte Extras oder Stufen: mit Preis → Häkchen, 0 € ne
   assert.deepEqual(codes(model(m=>{delete m.extras.lederpflege;})),['preis:extra:lederpflege']);
   assert.deepEqual(codes(model(m=>{m.extras.tierhaare.stages.extrem=150;})),['preis:extra:tierhaare:extrem']);
   assert.deepEqual(codes(model(m=>{delete m.extras.dachhimmel.stages.flecken;})),['preis:extra:dachhimmel:flecken']);
+  assert.deepEqual(codes(model(m=>{delete m.extras.geruch.stages.leicht;})),['preis:extra:geruch:leicht'],'auch eine kostenlose Stufe entfällt nie still');
   // Wechsel Einzelpreis ↔ Stufen: jede Stufe und der alte Einzelpreis zählen einzeln.
   assert.deepEqual(codes(model(m=>{m.extras.alcantara={label:'Alcantara',stages:{leicht:99,stark:199}};})),['preis:extra:alcantara','preis:extra:alcantara:leicht','preis:extra:alcantara:stark']);
 });
