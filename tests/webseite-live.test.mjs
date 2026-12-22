@@ -7,6 +7,8 @@ import {PanelDatabase} from '../server/storage.mjs';
 import {createApplication} from '../server/application.mjs';
 import {digest} from '../server/auth.mjs';
 import {protect,setting} from '../src/worker.mjs';
+import {endziffernDeviations} from '../src/datenkern.mjs';
+import {PRICE_MODEL_V10} from '../src/price-engine-v10.mjs';
 import {mountWebseiteLive,webseiteLiveHTML} from '../dist/client/webseite-live.js';
 
 const origin='https://panel.example.invalid',owner='owner@example.invalid',secret='synthetic-hub-secret-with-at-least-32-characters';
@@ -125,4 +127,11 @@ test('Oberfläche: krumme Preise sperren den Knopf, Namen werden sicher ausgegeb
   assert.match(html,/nur ganze Euro möglich/);assert.doesNotMatch(html,/<b>x/);assert.match(html,/data-webseite-veroeffentlichen disabled/);
   assert.match(webseiteLiveHTML(stand,{synthetic:true}),/data-webseite-veroeffentlichen disabled/);
   assert.doesNotMatch(webseiteLiveHTML(stand),/data-webseite-veroeffentlichen disabled/);
+});
+
+test('Paketpreis ohne Endziffer 9: Hinweis vor dem Veröffentlichen, weil Seite und Konfigurator sonst verschieden sind',()=>{
+  assert.deepEqual(endziffernDeviations(PRICE_MODEL_V10),[]);
+  const model=structuredClone(PRICE_MODEL_V10);model.packages.classic.basePriceEur=175;
+  const [hinweis,...rest]=endziffernDeviations(model);
+  assert.deepEqual(rest,[]);assert.equal(hinweis.code,'endziffer:classic');assert.match(hinweis.text,/nennt 175 €.*179 €/);
 });

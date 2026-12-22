@@ -5,7 +5,7 @@
 // Probe-Laden vor jedem Schreiben, KI und Mitarbeiter nur Entwürfe.
 // Eine Freigabe enthält Preismodell, Abholung und Inhalte (src/datenkern-inhalte.mjs) als einen geprüften Stand.
 // Noch NICHT in src/schema.mjs eingebunden (Build-Falle, siehe src/datenkern-schema.mjs).
-import {PRICE_MODEL_V10,MAX_AMOUNT_EUR,validatePriceModel,priceDeviations} from './price-engine-v10.mjs';
+import {PRICE_MODEL_V10,MAX_AMOUNT_EUR,validatePriceModel,priceDeviations,roundToNine} from './price-engine-v10.mjs';
 import {ACTOR_KINDS,DATENKERN_SCHEMA,DATENKERN_TABLES,ENTRY_STATUSES,ID_PATTERN,ISO_TIME} from './datenkern-schema.mjs';
 import {buildContent,contentSeedRows,validateContent,openingHoursDeviations} from './datenkern-inhalte.mjs';
 export {DATENKERN_SCHEMA,DATENKERN_TABLES} from './datenkern-schema.mjs';
@@ -216,12 +216,26 @@ export function pickupDeviations(pickup){
 }
 
 /**
+ * Paketpreise, die nicht auf 9 enden: Die Seiten nennen den Grundpreis, der Konfigurator den gerundeten Endpreis.
+ * Kunden sähen zwei Beträge für dasselbe Paket. Deshalb nur mit ausdrücklicher Bestätigung.
+ * @param {any} model @returns {{code:string,area:'preise',text:string}[]}
+ */
+export function endziffernDeviations(model){
+  const factor=model?.vehicleClasses?.kompakt?.factorPercent;
+  if(!Number.isInteger(factor))return [];
+  return Object.entries(model.packages??{}).flatMap(([key,pkg])=>{
+    const kunde=roundToNine(pkg.basePriceEur*factor);
+    return kunde===pkg.basePriceEur?[]:[{code:'endziffer:'+key,area:/** @type {'preise'} */('preise'),text:'Paket „'+pkg.label+'“: Die Webseite nennt '+pkg.basePriceEur+' €, der Preis-Konfigurator rechnet für Kompaktwagen '+kunde+' €. Mit '+kunde+' € als Grundpreis sind beide gleich.'}];
+  });
+}
+
+/**
  * Alle Abweichungen einer Freigabe, die Lars ausdrücklich bestätigen muss (nie still, KI/Mitarbeiter nie).
  * Öffnungszeiten und Abholung: Vergleich mit dem Faktenblatt. Preise: mit der Vergleichs-Freigabe, sonst den V10-Werten.
  * @param {{priceModel:any,pickup:any,content:any}} payload @param {any} [reference]
  */
 export function releaseDeviations(payload,reference=null){
-  return [...openingHoursDeviations(payload.content?.openingHours),...priceDeviations(payload.priceModel,reference?.priceModel??PRICE_MODEL_V10),...pickupDeviations(payload.pickup)];
+  return [...openingHoursDeviations(payload.content?.openingHours),...priceDeviations(payload.priceModel,reference?.priceModel??PRICE_MODEL_V10),...endziffernDeviations(payload.priceModel),...pickupDeviations(payload.pickup)];
 }
 
 /** Bestätigung muss genau zu den Abweichungen passen: keine fehlende, keine pauschale oder veraltete. */
