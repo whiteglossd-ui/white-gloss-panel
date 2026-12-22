@@ -64,6 +64,10 @@ Stand 22.12.2026. Draft-PR, gestapelt auf #119. Schalter `PANEL_DATENKERN_ENABLE
   - Test: `browser-tests/datenkern-ui.test.mjs` → „Etappe 6 Editor …“, für 390-dunkel und 1366-dunkel.
   - Bilder: `datenkern-e6-editor-{bereiche,pakete,foto-waehlen,eintrag,uebernommen,verlauf}-*.png`.
   - Testbild: im Test erzeugtes PNG. Keine Kundendaten.
+- CI Head `01984a7` (Lauf 50953148866): check und browser grün. Bilder in `bilder-6/`.
+- Befund aus dem ersten Bildbeleg (`c64cfb7`): Die klebende Knopfleiste verdeckte bei 1366 px Foto und Alt-Text.
+  - Fix: Die Leiste steht jetzt normal am Formularende.
+  - Warum: Ein langes Formular mit verdeckten Feldern ist schlechter als ein kurzer Weg nach unten.
 
 ## 5. Offene Punkte
 
