@@ -27,7 +27,7 @@ Draft auf #121. Nichts live, kein Merge, Schalter aus, V10-Gate zu. Wirkt erst n
 ## Offene Punkte
 - **O-7K-1:** B-5 bis B-9 – Bericht nachreichen.
 - **O-7K-2 (erledigt 22.12.2026):** B-1 allein als Hotfix #124 gegen `main`, nach Lars' Freigabe gemergt (`4aebb2e`) und veröffentlicht. Beleg unten.
-- **O-7K-3:** WhatsApp-Anhänge (`whatsapp-media`) werden gestreamt gespeichert und noch nicht bereinigt. Mitarbeiter-Fotos (`order-media`, Übergabe) sind keine Kundenfotos und bleiben unverändert. Beides bei Bedarf als eigener Schritt.
+- **O-7K-3 (teilweise erledigt):** WhatsApp-Fotos, die Lars einem Auftrag zuordnet, werden jetzt ohne Metadaten gespeichert (Nachtrag unten). Offen: das WhatsApp-Nachrichtenarchiv (`whatsapp-media`, Original im Chatverlauf) bleibt unverändert. Mitarbeiter-Fotos (`order-media`, Übergabe) sind keine Kundenfotos und bleiben unverändert.
 - **O-7K-4:** Nicht mehr genutzte Passwort-Hilfen in `customer-auth.mjs` (`issueCustomerPassword`, `prepareCustomerPassword`, `customerPasswordText`) können später weg.
 
 ## Nachtrag: Preis-Engine gleich wie Webseite (Gegenprüfung Grok zu Webseite #126)
@@ -48,3 +48,7 @@ Draft auf #121. Nichts live, kein Merge, Schalter aus, V10-Gate zu. Wirkt erst n
 - `POST /auth/customer/request` mit Zweck `setup-link` und reservierter Test-Adresse `…@example.invalid` (nicht berechtigt: keine Mail, kein Konto): 200, „… erhalten Sie einen persönlichen Zugangslink per E-Mail …“. Alter Code hätte „… erhalten Sie Zugangsdaten per E-Mail.“ geantwortet. setup-link ist live aus.
 - `GET /auth/customer`: 200, `cache-control: no-store`, CSP gesetzt.
 - Eingangsbestätigung ohne Passwort, nur 24-Stunden-Link: live **Nicht verifiziert** (nur mit echter Anfrage prüfbar, nicht ausgelöst). Belegt durch die grünen Prüfungen check und browser auf `4aebb2e`.
+
+## Nachtrag: WhatsApp-Fotos ohne Metadaten (O-7K-3)
+- `server/whatsapp.mjs` (`assignMedia`): Erst wird die Prüfsumme des WhatsApp-Originals geprüft, dann `stripCustomerPhoto`. Gespeichert werden nur die bereinigten Bytes; Prüfsumme und Größe in `assets` passen zu ihnen. PDFs bleiben unverändert.
+- Test `tests/whatsapp.test.mjs` (Fotozuordnung): synthetisches JPEG mit EXIF/GPS → gespeichert ohne „Exif“ und ohne Kameratext, Bilddaten erhalten, Prüfsumme passt. Gegenprobe ohne Fix: rot („stored WhatsApp photo carries no metadata“).

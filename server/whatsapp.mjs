@@ -15,6 +15,7 @@ import {AUDIO_LIMIT,transcribeAudio,voiceAccess} from './ki-assistent.mjs';
 import {readReplyUpload,outgoingFile} from './whatsapp-uploads.mjs';
 import {serveWhatsAppMedia,storedWhatsAppMedia,readStoredWhatsAppOriginal,retainWhatsAppMedia} from './whatsapp-media.mjs';
 import {readLimitedPhoto} from './booking-photos.mjs';
+import {stripCustomerPhoto} from './kundenfoto-metadaten.mjs';
 import {assertRecordOperation} from '../src/record-compat.mjs';
 import {whatsappReplySchema,customerReplyTime,deliveryStatements,replyAvailability,outgoingReplyViews,sendWhatsAppReply,sendWhatsAppReopen,reopenTemplate,saveReopenTemplate,WhatsAppReplyNotSentError} from './whatsapp-replies.mjs';
 import {whatsappDocumentSchema,eligibleWhatsAppDocument,whatsappDocumentView,whatsappDocumentSource,saveWhatsAppDocumentSource,importWhatsAppDocument,processWhatsAppDocumentQueue} from './whatsapp-documents.mjs';
@@ -573,10 +574,12 @@ async function assignMedia(env,input,synthetic){
   need((pdf?mime==='application/pdf':MEDIA_MIME.has(mime))&&bytes instanceof Uint8Array&&bytes.byteLength>(pdf?5:50)&&bytes.byteLength<=15*1024*1024,'WhatsApp-Foto konnte nicht sicher gelesen werden.',502);
   need(pdf?Buffer.from(bytes.subarray(0,5)).toString()==='%PDF-':mime==='image/jpeg'?bytes[0]===255&&bytes[1]===216:mime==='image/png'?bytes[0]===137&&bytes[1]===80:new TextDecoder().decode(bytes.slice(0,4))==='RIFF'&&new TextDecoder().decode(bytes.slice(8,12))==='WEBP','Bildinhalt passt nicht zum Dateityp.',502);
   const sha256=hash(bytes);if(message.media_sha256)need([sha256,Buffer.from(sha256,'hex').toString('base64')].includes(message.media_sha256),'Prüfsumme des WhatsApp-Fotos stimmt nicht überein.',502);
-  const id=randomUUID(),at=new Date().toISOString(),name=('WhatsApp · '+(text(message.media_name,200)||'Fahrzeugfoto')).slice(0,250);await env.BUCKET.put(id,bytes,{httpMetadata:{contentType:mime}});
+  // Lars 22.12.2026 (O-7K-3): Kundenfotos ohne Standort- und Kameradaten speichern. Erst die Prüfsumme des Originals, dann bereinigen.
+  const stored=pdf?bytes:stripCustomerPhoto(bytes,mime),storedHash=pdf?sha256:hash(stored);
+  const id=randomUUID(),at=new Date().toISOString(),name=('WhatsApp · '+(text(message.media_name,200)||'Fahrzeugfoto')).slice(0,250);await env.BUCKET.put(id,stored,{httpMetadata:{contentType:mime}});
   try{
     await env.DB.batch([
-      env.DB.prepare('INSERT INTO assets VALUES(?,?,?,?,?,?,?)').bind(id,order.id,pdf?'communication-document':'booking',mime,sha256,bytes.byteLength,at),
+      env.DB.prepare('INSERT INTO assets VALUES(?,?,?,?,?,?,?)').bind(id,order.id,pdf?'communication-document':'booking',mime,storedHash,stored.byteLength,at),
       ...(pdf?[]:[env.DB.prepare('INSERT INTO booking_photo_sources VALUES(?,?,?,?)').bind(order.id,hash('whatsapp:'+message.media_id),id,name)]),
       // Reject competing owner actions atomically while allowing historical multiple links to remain readable.
       env.DB.prepare(`INSERT INTO whatsapp_media_assignments VALUES(
