@@ -902,7 +902,7 @@ test('panel: Dienstleistungen zeigt veröffentlichten und eigenen Preis; gespeic
  assert.match(ui.$('#services-form').textContent,/veröffentlichte Fassung 7/);assert.match(ui.$('#services-form').textContent,/SUV \/ Limousine 1,30/);
  assert.equal(input('basis').value,'189,00');assert.match(row('basis').textContent,/Veröffentlicht: ab 189,00/);
  assert.equal(input('motor').value,'99,00');assert.match(row('motor').textContent,/Website-Basis: ab 99,00/);
- assert.doesNotMatch(row('basis').textContent,/Eigener Preis/);assert.match(ui.$('#services-form').textContent,/Preise der Webseite änderst du unter „Webseite & Preise“/);
+ assert.doesNotMatch(row('basis').textContent,/Eigener Preis/);assert.match(ui.$('#services-form').textContent,/änderst du für die Webseite unter „Webseite & Preise“/);
  input('basis').value='199,00';await ui.submit('#services-form');
  const stored=()=>JSON.parse(ui.env.DB.sql.prepare('SELECT prices FROM service_prices').get().prices);
  assert.deepEqual(stored(),{basis:19900},'veröffentlichte Preise werden nicht als eigene gespeichert');

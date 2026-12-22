@@ -475,6 +475,8 @@ export const cities = [
 ];
 
 // Website baseline stays immutable; only browser sessions apply panel defaults to display objects.
+/** Preise dieser Leistungen stehen in der Fassung „Webseite & Preise“. Alle anderen veröffentlicht der Betreiber unter „Dienstleistungen“. */
+export const fassungPriceIds=Object.freeze(['basis','premium','keramik','tierhaar','ozon','dachhimmel','leder','alcantara','felgen']);
 export const websiteServicePrices=Object.freeze(Object.fromEntries([...packages,...extras].map(item=>[item.id,item.priceCents])));
 export function catalogPrice(item,prices=null){return prices&&Object.hasOwn(prices,item.id)?prices[item.id]:item.priceCents;}
 const baseFactors=Object.freeze(Object.fromEntries(vehicleClasses.map(klass=>[klass.id,klass.factorPercent])));
