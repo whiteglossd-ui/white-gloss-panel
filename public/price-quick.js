@@ -1,6 +1,6 @@
 // Schnell-Preisrechner für Telefon und Vor-Ort-Gespräche. Nutzt ausschließlich die geprüfte Katalogrechnung
 // (catalogQuote); er legt nichts an, speichert nichts und versendet nichts.
-import {packages,extras,vehicleClasses,cities,catalogQuote,packageLineCents,pickupLabel,extraIncluded,packageMinutes,priceNote,catalogCheckedAt} from './catalog.mjs';
+import {packages,extras,vehicleClasses,cities,catalogQuote,packageLineCents,pickupLabel,extraIncluded,packageMinutes,priceInfo,priceNote} from './catalog.mjs';
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const euro=new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'});
 const money=cents=>euro.format(cents/100);
@@ -33,7 +33,7 @@ export function quoteView(input){
     return {quote,html:`<div class="pq-total"><span>Voraussichtlicher Gesamtpreis</span><strong>ab ${open?money(quote.packageCents+quote.extrasCents)+' <small>+ Abholung auf Anfrage</small>':money(quote.totalCents)}</strong></div>
       <dl class="pq-lines">${lines.map(([label,cents])=>`<div><dt>${esc(label)}</dt><dd>${cents===null?'auf Anfrage':cents===0?'inklusive':(String(label).startsWith('Abholung')?'':'ab ')+money(cents)}</dd></div>`).join('')}</dl>
       ${included.length?`<p class="pq-note">Im Paket enthalten: ${esc(included.join(', '))}</p>`:''}
-      <p class="pq-meta">Dauer ${esc(hours(packageMinutes[quote.packageId]??0))} · Preise inkl. MwSt. · Katalogstand ${esc(catalogCheckedAt)}</p><p class="pq-note">${esc(priceNote)}</p>`};
+      <p class="pq-meta">Dauer ${esc(hours(packageMinutes[quote.packageId]??0))} · Preise inkl. MwSt. · ${esc(priceInfo.stand)}</p><p class="pq-note">${esc(priceNote)}</p>`};
   }catch(error){return {quote:null,html:`<p class="pq-error" role="alert">${esc(error.message)}</p>`};}
 }
 export function mountPriceQuick(root){

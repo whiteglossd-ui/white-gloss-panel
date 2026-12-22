@@ -838,6 +838,8 @@ export function mountDatenkernUi(root,{client,role}){
     }
   }
   const noteField='<label class="dk-field"><span>Notiz (optional)</span><textarea name="note" rows="2" maxlength="500"></textarea></label>';
+  // Ehrlich sagen, wo Preise sofort gelten. Preis- und Paketseiten der Webseite lesen die Fassung noch nicht zur Laufzeit.
+  const priceText='<p class="dk-note">Preise gelten danach sofort im Preis-Konfigurator der Webseite und für neue Angebote und Aufträge im Panel. Bestehende Aufträge bleiben unverändert. Preis- und Paketseiten der Webseite folgen mit deren nächstem Update. Eigene Preise unter „Dienstleistungen“ gehen im Panel vor.</p>';
   /**
    * Veröffentlichen-Dialog nur aus GET /freigabe-pruefung (nie aus dem Stand vom letzten Laden der Übersicht).
    * Alt = neueste Freigabe, Neu = geprüfter Stand. Gesendet wird genau dessen Prüfsumme.
@@ -848,7 +850,7 @@ export function mountDatenkernUi(root,{client,role}){
     return {title:'Veröffentlichen',confirm:'veroeffentlichen',confirmLabel:'Jetzt veröffentlichen',blocked:changes.length===0,disabled:changes.length===0||check.abweichungen.length>0,
       payload:{expectedRevision:current,pruefsumme:check.pruefsumme},
       html:`<p>Neue Freigabe ${current+1} aus allen aktiven Einträgen. Bitte alte und neue Werte prüfen.</p><ul class="dk-diff">${changes.length?diffHTML(changes):`<li>Keine Änderung seit Freigabe ${current}.</li>`}</ul>
-          ${deviationsHTML(check.abweichungen,{confirm:true})}${gateText()}${noteField}`};
+          ${deviationsHTML(check.abweichungen,{confirm:true})}${priceText}${gateText()}${noteField}`};
   }
   /**
    * Rückgängig-Dialog: Alt = neueste Freigabe, Neu = Inhalt der Ziel-Freigabe. Gesendet wird deren Prüfsumme.
@@ -859,7 +861,7 @@ export function mountDatenkernUi(root,{client,role}){
     return {title:'Rückgängig',confirm:'rueckgaengig',confirmLabel:`Auf Freigabe ${revision} zurück`,blocked:changes.length===0,disabled:changes.length===0||check.abweichungen.length>0,
       payload:{toRevision:revision,expectedRevision:current,pruefsumme:check.pruefsumme},
       html:`<p>Es entsteht Freigabe ${current+1} mit dem Inhalt von Freigabe ${revision}. Der Arbeitsstand bleibt unverändert.</p><ul class="dk-diff">${changes.length?diffHTML(changes):`<li>Freigabe ${revision} entspricht der aktuellen Freigabe ${current}.</li>`}</ul>
-          ${deviationsHTML(check.abweichungen,{confirm:true})}${gateText()}${noteField}`};
+          ${deviationsHTML(check.abweichungen,{confirm:true})}${priceText}${gateText()}${noteField}`};
   }
   async function act(action,data,target){
     const table=data.table,id=data.id;

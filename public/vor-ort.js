@@ -1,5 +1,5 @@
 import {activeInvoices, invoiceBalance, orderBalance} from './order-billing.mjs';
-import {packages,vehicleClasses,extras,cities,catalogQuote,packageLineCents,pickupLabel,priceNote,packageMinutes,extraIncluded,immediateStartNotice,applyServicePrices} from './catalog.mjs';
+import {packages,vehicleClasses,extras,cities,catalogQuote,packageLineCents,pickupLabel,priceNote,packageMinutes,extraIncluded,immediateStartNotice,applyPriceState} from './catalog.mjs';
 import {euroCents} from './pricing.js';
 import {cancellationHTML} from './terms.js';
 import {protocolFormHTML,mountProtocolForm,collectProtocol,protocolSummaryHTML,berlinLocal} from './protocol-form.js';
@@ -26,7 +26,7 @@ const ICON_SUN='<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d
 function top(title,back=''){return `<header class="vo-top">${back?`<a class="button" href="${back}" aria-label="Zurück">←</a>`:'<span class="brandmark">WG</span>'}<div class="vo-title"><h1>${title}</h1></div><button type="button" class="theme-toggle" data-theme-toggle aria-label="Zwischen Tag und Nacht wechseln"><span class="ico-sun">${ICON_SUN}</span><span class="ico-moon">${ICON_MOON}</span></button><a class="button" href="/" title="Zum vollständigen Panel">Panel</a></header>${test?'<div class="testbanner">Testmodus · TEST-Nummern · kein Versand</div>':''}`;}
 // Start screen: running and upcoming work, search and the on-site booking.
 async function home(){
-  state=await api('state');applyServicePrices(state.servicePrices?.prices);const q=($('#vo-search')?.value??'').toLowerCase();
+  state=await api('state');applyPriceState(state.servicePrices);const q=($('#vo-search')?.value??'').toLowerCase();
   const orders=state.orders.filter(o=>o.synthetic===test);
   const active=orders.filter(o=>['Angenommen','Termin verbindlich','In Arbeit','Erledigt'].includes(o.status)).sort((a,b)=>(a.appointment?.start??'9').localeCompare(b.appointment?.start??'9'));
   const found=q?orders.filter(o=>(o.wg+' '+o.source.name+' '+o.source.vehicle+' '+(o.source.plate??'')+' '+o.source.phone).toLowerCase().includes(q)):active;
@@ -178,7 +178,7 @@ async function route(){
   const hash=decodeURIComponent(location.hash.slice(1));window.scrollTo(0,0);updateDock(hash);
   try{
     if(hash==='mischrechner')return showDilution();
-    if(!state)state=await api('state');applyServicePrices(state.servicePrices?.prices);
+    if(!state)state=await api('state');applyPriceState(state.servicePrices);
     if(hash==='buchung'){draft??=loadDraft();return await stepCustomer();}
     if(hash==='buchung/fahrzeug')return stepVehicle();if(hash==='buchung/leistungen')return stepServices();if(hash==='buchung/annahme')return stepAccept();
     const match=/^auftrag=([^/]+)(?:\/(annahme|rueckgabe|zahlung))?$/.exec(hash);

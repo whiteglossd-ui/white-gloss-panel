@@ -221,7 +221,7 @@ async function offerPreviews(env,input,synthetic){
     const order=await getOrder(env,entry.id);
     if(order.synthetic!==synthetic||order.status!=='Preise prüfen'||order.offer||order.acceptance||order.trash?.deletedAt||recordOperationIssue(order,'assistant'))continue;
     let assessment=null;
-    try{assessment=order.assessment?.lines?order.assessment:assessmentSeed(order.source);}catch{/* Unvollständige Preise bleiben offen. */}
+    try{assessment=order.assessment?.lines?order.assessment:assessmentSeed(order.source,priceState.prices,priceState.rules);}catch{/* Unvollständige Preise bleiben offen. */}
     candidates.push({orderId:order.id,wg:order.wg,name:text(order.source.name,180),vehicle:text(order.source.vehicle||[order.source.vehicleMake,order.source.vehicleModel].filter(Boolean).join(' '),180),
       lines:(assessment?.lines??[]).slice(0,30).map(line=>({title:text(line.title,180),amountCents:Number.isSafeInteger(line.amountCents)&&line.amountCents>0?line.amountCents:null})),
       priceUnclear:!assessment||Boolean(assessment.reconciliationRequired)||pickupPriceOpen(assessment),priceProposal:workshopPriceProposal(order.source,priceState)});

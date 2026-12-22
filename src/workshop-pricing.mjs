@@ -1,18 +1,20 @@
 import {pickupNotedOpen} from './assessment.mjs';
-import {catalogCheckedAt, catalogPrice, catalogQuote, cities, extraIncluded, extras, findPackage, packageLineCents, packageMinutes, packages, vehicleClasses} from './catalog.mjs';
+import {catalogCheckedAt, catalogPrice, catalogQuote, classFactor, extraIncluded, extras, findPackage, packageLineCents, packageMinutes, packages, pickupCities, vehicleClasses} from './catalog.mjs';
 
 const key=value=>typeof value==='string'?value.trim().toLocaleLowerCase('de'):'';
 const planningMinutes=pack=>pack&&Object.hasOwn(packageMinutes,pack.id)&&Number.isSafeInteger(packageMinutes[pack.id])&&packageMinutes[pack.id]>0?packageMinutes[pack.id]:null;
 
-// The price editor remains the only writer. A default is the repository's
-// checked baseline, not a new verification of currently published prices.
-export function workshopBook({prices={},version=null,updatedAt=null}={}){
-  const entry=item=>({id:item.id,title:item.name,amountCents:catalogPrice(item,prices),origin:Object.hasOwn(prices,item.id)?'panel':'baseline'});
-  return {catalogCheckedAt,version,updatedAt,
+const ORIGIN_LABEL={panel:'Betreiberpreis',published:'Veröffentlichter Preis',baseline:'Katalogbasis'};
+// The price editors remain the only writers. priceState = readServicePrices: own prices („Dienstleistungen“) win over the
+// published release, which wins over the repository's checked baseline.
+export function workshopBook({prices={},version=null,updatedAt=null,own=prices,published={},rules=null,revision=null}={}){
+  const has=(list,item)=>Object.hasOwn(list,item.id);
+  const entry=item=>({id:item.id,title:item.name,amountCents:catalogPrice(item,prices),origin:has(own,item)?'panel':has(published,item)?'published':'baseline'});
+  return {catalogCheckedAt,version,updatedAt,...(revision?{revision}:{}),
     packages:packages.map(item=>({...entry(item),planningMinutes:planningMinutes(item)})),
-    classes:vehicleClasses.map(({id,label,factorPercent})=>({id,label,factorPercent})),
+    classes:vehicleClasses.map(item=>({id:item.id,label:item.label,factorPercent:classFactor(item,rules)})),
     extras:extras.filter(item=>item.requestable&&!item.retired).map(item=>({...entry(item),inspectionRequired:item.inspect})),
-    pickup:{freePlaces:cities.filter(city=>city.freePickup).map(city=>city.name),otherPlaces:'Preis nach Entfernung ab Horb am Neckar, ohne festen Tarif'},
+    pickup:{freePlaces:pickupCities(rules).filter(city=>city.freePickup).map(city=>city.name),otherPlaces:'Preis nach Entfernung ab Horb am Neckar, ohne festen Tarif'},
     partnerServices:['Dellenentfernung','Smart Repair','Lackierarbeiten','Folierung','Felgenreparatur','Brandlochreparatur','Scheinwerferprüfung durch Meisterpartner'],
   };
 }
@@ -62,7 +64,7 @@ export function workshopPriceProposal(source={},priceState={}){
     // Use the ordinary quote engine for all monetary values. Never carry a historic
     // custom pickup amount into a new suggestion, or guess an unknown place.
     const citySlug=source.citySlug||raw.city_slug||snapshot.citySlug||source.city;
-    const knownCity=cities.find(c=>c.slug===key(citySlug)||key(c.name)===key(citySlug));
+    const knownCity=pickupCities(priceState.rules).find(c=>c.slug===key(citySlug)||key(c.name)===key(citySlug));
     const workshop=source.workshop??source.workshopLocation??raw.workshop_location??raw.workshop;
     const note=source.note??raw.note??'';
     // Historical website intake persists the chosen Loßburg workshop and
@@ -71,13 +73,13 @@ export function workshopPriceProposal(source={},priceState={}){
     const needsManualPickup=source.pickupOnRequest===true||snapshot.pickupOnRequest===true||
       pickupNotedOpen(note);
     const reviewPickup=pickedUp&&(needsManualPickup||!knownCity||Boolean(workshop)&&!['horb','horb-am-neckar','horb am neckar'].includes(key(workshop)));
-    quote=catalogQuote({packageId:pack.id,classId:vehicleClass.id,extraIds:knownExtras,...(pickedUp&&!reviewPickup?{delivery:'Abholung',citySlug:knownCity.slug}:{delivery:'Kunde bringt'})},priceState.prices);
-    const sourceFor=item=>book[item===pack.id?'packages':'extras'].find(x=>x.id===item)?.origin==='panel'?'Betreiberpreis':'Katalogbasis';
+    quote=catalogQuote({packageId:pack.id,classId:vehicleClass.id,extraIds:knownExtras,...(pickedUp&&!reviewPickup?{delivery:'Abholung',citySlug:knownCity.slug}:{delivery:'Kunde bringt'})},priceState.prices,priceState.rules);
+    const sourceFor=item=>ORIGIN_LABEL[book[item===pack.id?'packages':'extras'].find(x=>x.id===item)?.origin??'baseline'];
     // Alcantara und Dachhimmel: Der niedrigere Betrag entfällt, dafür ist keine Prüfung nötig.
     const sameArea=line=>line.amountCents===0&&['alcantara','dachhimmel'].includes(line.id)&&['alcantara','dachhimmel'].every(id=>knownExtras.includes(id));
     // Extras, die erst geprüft werden, zählen nicht zum bekannten Teil. Die 9er-Rundung liegt deshalb auf Paket + festen Extras.
     const fixedCents=quote.extras.filter(line=>!line.inspect||sameArea(line)).reduce((sum,line)=>sum+line.amountCents,0);
-    lines.unshift({title:pack.name,amountCents:packageLineCents(pack,vehicleClass,fixedCents,priceState.prices),reason:sourceFor(pack.id)+' · '+vehicleClass.label+' ('+vehicleClass.factorPercent+' %), gerundet auf Endziffer 9'});
+    lines.unshift({title:pack.name,amountCents:packageLineCents(pack,vehicleClass,fixedCents,priceState.prices,priceState.rules),reason:sourceFor(pack.id)+' · '+vehicleClass.label+' ('+classFactor(vehicleClass,priceState.rules)+' %), gerundet auf Endziffer 9'});
     for(const line of quote.extras){
       lines.push(sameArea(line)?{title:line.name,amountCents:0,reason:'Gleiche Fläche möglich: Von Alcantara und Dachhimmel zählt nur der höhere Betrag.'}
         :line.inspect?{...unknown(line.name,'Material oder Aufwand vor Preisfreigabe prüfen.'),referenceCents:line.amountCents}

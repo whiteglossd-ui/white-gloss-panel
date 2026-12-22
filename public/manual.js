@@ -1,9 +1,10 @@
-import {packages,vehicleClasses,extras,cities,extraIncluded,catalogQuote,packageLineCents,pickupLabel,priceNote} from './catalog.mjs';
+import {packages,vehicleClasses,extras,cities,extraIncluded,catalogQuote,packageLineCents,pickupLabel,priceInfo,priceNote} from './catalog.mjs';
 import {euroCents} from './pricing.js';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=c=>new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'}).format(c/100);
 const field=(label,name,type='text',value='',attributes='')=>`<label>${label}<input type="${type}" name="${name}" value="${esc(value)}" ${attributes}></label>`;
-const freePlaces=new Intl.ListFormat('de-DE').format(cities.filter(city=>city.freePickup).map(city=>city.name));
+// Erst beim Öffnen lesen: Orte und Mindestwert kommen aus der veröffentlichten Fassung (applyPriceState).
+const pickupHint=()=>`Kostenlos in ${new Intl.ListFormat('de-DE').format(cities.filter(city=>city.freePickup).map(city=>city.name))}. Alle anderen Orte: Preis nach Entfernung, ohne festen Tarif. Bei reinen Innenarbeiten ist die Abholung erst ab ${priceInfo.minInteriorEur} € Auftragswert kostenlos.`;
 export function readManualSelection(form){
   const f=form.elements;
   const euro=f.customPickupEuro.value.trim();return {packageId:f.packageId.value,classId:f.classId.value,extraIds:[...form.querySelectorAll('[name=extraIds]:checked:not(:disabled)')].map(e=>e.value),delivery:f.delivery.value,citySlug:f.citySlug.value,pickupKm:f.pickupKm.value,customPickupCents:euro?euroCents(euro):''};
@@ -23,7 +24,7 @@ export function manualCreateModal({synthetic,modal,customer=null,vehicles=[],qui
     <fieldset class="catalog-options"><legend>Zubuchbare Optionen</legend>${extras.filter(e=>!e.retired).map(e=>`<label class="catalog-option"><input type="checkbox" name="extraIds" value="${e.id}" ${e.requestable?'':'disabled'}><span><strong>${esc(e.name)}</strong><small>${esc(e.hint)}${e.inspect?' · Begutachtung erforderlich':''}</small></span><span class="catalog-option-price" data-extra-price="${e.id}"></span></label>`).join('')}</fieldset>
     <div class="sectiontitle">Abholung / Kunde bringt</div>
     <label>Übergabeart<select name="delivery"><option>Kunde bringt</option><option>Abholung</option></select></label>
-    <div id="manual-pickup" hidden><div class="grid2"><label>Abholort<select name="citySlug">${cities.map(c=>`<option value="${c.slug}">${esc(pickupLabel(c))}</option>`).join('')}<option value="">Anderer Ort · Preis nach Entfernung</option></select></label>${field('Einfache Entfernung ab Horb in km','pickupKm','number',0,'min="0" max="2000" step="0.1"')}</div><p class="hint">Kostenlos in ${esc(freePlaces)}. Alle anderen Orte: Preis nach Entfernung, ohne festen Tarif. Bei reinen Innenarbeiten ist die Abholung erst ab 200 € Auftragswert kostenlos.</p><div id="manual-custom-pickup" hidden>${field('Abholpreis nach Entfernung in € (brutto)','customPickupEuro','text','','inputmode="decimal" placeholder="z. B. 85,00"')}<p class="hint">Ohne Betrag bleibt der Abholpreis als „auf Anfrage“ offen.</p></div></div>
+    <div id="manual-pickup" hidden><div class="grid2"><label>Abholort<select name="citySlug">${cities.map(c=>`<option value="${c.slug}">${esc(pickupLabel(c))}</option>`).join('')}<option value="">Anderer Ort · Preis nach Entfernung</option></select></label>${field('Einfache Entfernung ab Horb in km','pickupKm','number',0,'min="0" max="2000" step="0.1"')}</div><p class="hint">${esc(pickupHint())}</p><div id="manual-custom-pickup" hidden>${field('Abholpreis nach Entfernung in € (brutto)','customPickupEuro','text','','inputmode="decimal" placeholder="z. B. 85,00"')}<p class="hint">Ohne Betrag bleibt der Abholpreis als „auf Anfrage“ offen.</p></div></div>
     <div class="grid2">${field('Ort / individueller Abholort','city','text',c.city??'')}${field('Adresse','address','text',c.address??'')}${field('Wunschdatum','desiredDate','date',desiredDate)}${field('Zeitfenster','timeWindow')}</div>
     <div id="manual-quote" class="catalog-total" role="status" aria-live="polite"></div>
     <p class="hint">Bruttopreise inklusive 19 % MwSt. Die Berechnung ist der Anfragebetrag. Deinen Fixpreis legst du nach der Begutachtung fest. ${esc(priceNote)}</p>

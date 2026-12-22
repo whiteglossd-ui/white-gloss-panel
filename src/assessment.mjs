@@ -40,7 +40,7 @@ export function pricingState(source,lines){
   return {packageId:lines.find(line=>line.kind==='package')?.catalogId,classId:catalogIdFor('classes',klass)??vehicleClasses.find(item=>item.label===source.vehicleClass)?.id,
     ...(source.requestKind==='konfigurator'?{baseCents:(source.amountCents??0)-(source.pickupCents??0)}:{}),lines};
 }
-function pickupSeedLine(description,cents,open){return {id:'pickup',kind:'pickup',title:'Abholung und Rückbringung',description,amountCents:assessmentCents(cents??0),...(open&&!cents?{priceOpen:true}:{})};}
+export function pickupSeedLine(description,cents,open){return {id:'pickup',kind:'pickup',title:'Abholung und Rückbringung',description,amountCents:assessmentCents(cents??0),...(open&&!cents?{priceOpen:true}:{})};}
 // Preis-Konfigurator (V10): Der Server der Webseite hat den Gesamtpreis gerechnet (Zustand, Größe, Extras). Er steht in der Paketzeile;
 // die Extras stehen mit 0 € daneben, damit nichts doppelt zählt. Alles bleibt im Preisformular änderbar.
 function konfiguratorSeed(source){
@@ -52,7 +52,8 @@ function konfiguratorSeed(source){
   if(source.pickupRequested)lines.push(pickupSeedLine(source.address||source.city||'',source.pickupCents,!source.city));
   return {lines,condition:'',pricesReviewed:false,reconciliationRequired:false};
 }
-export function assessmentSeed(source){
+// prices und rules: geltende Preise und Regeln (readServicePrices). Im Browser stehen sie schon im Katalog.
+export function assessmentSeed(source,prices=null,rules=null){
   if(source.requestKind==='konfigurator')return konfiguratorSeed(source);
   const raw=source.raw??source;
   const packageId=source.packageId??raw.package_id??findPackage(source.package)?.id;
@@ -60,7 +61,7 @@ export function assessmentSeed(source){
   const extraIds=source.extraIds??raw.extra_ids??(source.extras??[]).map(name=>extras.find(e=>e.id===name||e.name===name)?.id).filter(Boolean);
   const pickedUp=source.pickupCents>0||source.delivery==='Abholung'||raw.pickup_requested===true||source.pickupRequested===true;
   let quote=source.catalogQuote;
-  if(!quote&&packageId&&classId)try{quote=catalogQuote({packageId,classId,extraIds,delivery:pickedUp?'Abholung':'Kunde bringt',citySlug:source.citySlug??raw.city_slug,pickupKm:source.pickupKm??raw.pickup_distance_km,customPickupCents:source.pickupCents>0?source.pickupCents:''});}catch{/* Historical input remains visible even when today's catalogue cannot price it. */}
+  if(!quote&&packageId&&classId)try{quote=catalogQuote({packageId,classId,extraIds,delivery:pickedUp?'Abholung':'Kunde bringt',citySlug:source.citySlug??raw.city_slug,pickupKm:source.pickupKm??raw.pickup_distance_km,customPickupCents:source.pickupCents>0?source.pickupCents:''},prices,rules);}catch{/* Historical input remains visible even when today's catalogue cannot price it. */}
   const sourceTotal=assessmentCents(source.amountCents??0),pickup=assessmentCents(source.pickupCents??0);
   assessmentNeed(sourceTotal>=pickup,'Der ursprüngliche Gesamtpreis ist niedriger als die Abholung. Bitte Quelldaten prüfen.');
   // Eine Abholung nach Entfernung hat noch keinen Preis (null) und steht in der Anfrage mit 0 €.
@@ -69,7 +70,7 @@ export function assessmentSeed(source){
   const requestedExtras=quote?.extras??(source.extras??[]).map((name,index)=>({id:String(index),name:extras.find(e=>e.id===name)?.name??String(name)}));
   for(const extra of requestedExtras)lines.push({id:'extra-'+extra.id,kind:'extra',...(extras.some(e=>e.id===extra.id)?{catalogId:extra.id}:{}),title:extra.name,description:'',amountCents:matched?extra.amountCents:0});
   // Nur ein genannter Ort ist kostenlos. Von Hand angelegt: Dort steht 0 € nur, wenn der Betrieb es so eingetragen hat.
-  const open=source.catalogQuote?source.catalogQuote.pickupCents===null:pickupNotedOpen(source.note??raw.note??'')||pickupCity(source)?.freePickup!==true;
+  const open=source.catalogQuote?source.catalogQuote.pickupCents===null:pickupNotedOpen(source.note??raw.note??'')||pickupCity(source,rules)?.freePickup!==true;
   if(pickedUp||quote?.delivery==='Abholung')lines.push(pickupSeedLine(source.address??'',pickup,open));
   return {lines,condition:'',pricesReviewed:false,reconciliationRequired:!matched&&requestedExtras.length>0};
 }

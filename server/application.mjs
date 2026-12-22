@@ -68,7 +68,8 @@ import {cloudSchema,handleCloud,cloudBackground} from './cloud.mjs';
 import {kiAssistentSchema,handleKiAssistent} from './ki-assistent.mjs';
 import {syncMailDeliveries,acknowledgeMailProblem} from './mail-delivery-sync.mjs';
 import {androidRelease} from './android-release.mjs';
-import {startDatenkern,isDatenkernPath,isDatenkernPagePath,datenkernRoute,datenkernPage,isDatenkernUploadPath,DATENKERN_UPLOAD_BYTES,datenkernMenuVisible} from './datenkern-schalter.mjs';
+import {publishedPrices,syncCatalogPrices} from './fassung-preise.mjs';
+import {startDatenkern,datenkernEnabled,isDatenkernPath,isDatenkernPagePath,datenkernRoute,datenkernPage,isDatenkernUploadPath,DATENKERN_UPLOAD_BYTES,datenkernMenuVisible} from './datenkern-schalter.mjs';
 const lockedHeaders={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Strict-Transport-Security':'max-age=31536000','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com"};
 function errorResponse(message,status=500){return new Response(JSON.stringify({error:message}),{status,headers:{'Content-Type':'application/json'}});}
 // A role change on a shared device revokes only the other sessions presented by that browser.
@@ -94,12 +95,16 @@ export async function createApplication(env){
   env.readPortalAccess=id=>env.DB.prepare(`SELECT MAX(opened) AS opened,(SELECT MAX(updated_at) FROM jobs WHERE order_id=? AND kind LIKE 'portal-invite-%' AND state='sent') AS sent FROM portal_links WHERE order_id=?`).bind(id,id).first();
   env.websiteReceipt=order=>ensureWebsiteReceipt(env,order);
   await initializeWhatsAppReview(env);
-  env.panelRevisions=trackPanelRevisions(env.DB.sql);
   env.CUSTOMER_ACCESS_APPROVED='true';env.STANDALONE_AUTH='true';env.operations=Object.create(providerOperations);env.operations.ownerActivity=notifyOwner;
   // Datenkern (2E-1): an, außer PANEL_DATENKERN_ENABLED steht auf 'false' (Notschalter). Ein Fehler hier hält das Panel nicht an.
   env.datenkernStatus=await startDatenkern(env);
   // 2E-6: Menüpunkt „Webseite & Preise“ nur bei Schalter an. Bei Schalter aus bleibt /api/state unverändert (kein Feld).
   env.panelStateExtras=()=>datenkernMenuVisible(env)?{datenkern:true}:{};
+  // Veröffentlichte Preise gelten auch für neue Angebote und Aufträge. Notschalter aus: nur eingebaute und eigene Preise.
+  if(datenkernEnabled(env))env.publishedPrices=()=>publishedPrices(env);
+  await syncCatalogPrices(env);
+  // Erst jetzt gibt es alle Tabellen, auch dk_releases: Andere Geräte laden nach einer Veröffentlichung die neuen Preise.
+  env.panelRevisions=trackPanelRevisions(env.DB.sql);
   const handle=async request=>{
     try{
       const url=new URL(request.url);if(url.origin!==env.PANEL_ORIGIN)return errorResponse('Ungültiger Host.',400);
@@ -151,7 +156,11 @@ export async function createApplication(env){
       if(!identity&&['GET','HEAD'].includes(request.method)&&(url.pathname===PORTAL_PATH||/^\/(?:angebot|dokument|rechnung|chat)\/[a-f0-9]{64}$/.test(url.pathname))){const login=new URL('/auth/customer',env.PANEL_ORIGIN);if(url.pathname!==PORTAL_PATH)login.searchParams.set('returnTo',url.pathname);return Response.redirect(login,303);}
       if(!identity){if(request.method==='GET'&&!url.pathname.startsWith('/api/')){const login=new URL('/auth/login',env.PANEL_ORIGIN);if(/^\/(?:angebot|dokument|rechnung|chat)\/[a-f0-9]{64}$/.test(url.pathname)||url.pathname==='/vor-ort'||url.pathname===PORTAL_PATH)login.searchParams.set('returnTo',url.pathname);if(url.pathname==='/auth/password')login.searchParams.set('setup','1');return Response.redirect(login,303);}return errorResponse('Bitte persönlich anmelden.',401);}
       const isOwner=digest(identity)===env.OWNER_EMAIL_SHA256;
-      if(isDatenkernPath(url.pathname))return await datenkernRoute(env,request,{isOwner});
+      if(isDatenkernPath(url.pathname)){
+        const response=await datenkernRoute(env,request,{isOwner});
+        if(response.status===201&&/\/(?:veroeffentlichen|rueckgaengig)$/.test(url.pathname))await syncCatalogPrices(env);
+        return response;
+      }
       if(isDatenkernPagePath(url.pathname))return await datenkernPage(env,request,{isOwner});
       if(['/auth/mailbox/start','/auth/mailbox/callback','/api/mailbox/oauth-redirect-uri','/api/mailbox/oauth-client'].includes(url.pathname))return await mailboxOAuth(env,request,isOwner);
       if(url.pathname==='/api/workflow-mail')return await workflowMailSettings(env,request,identity);

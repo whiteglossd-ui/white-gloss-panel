@@ -41,9 +41,10 @@ export function extraIncluded(packageId,extraId){return packageId==='keramik'&&[
 // V10-Endpreis: ganze Euro mit Endziffer 9, nächstgelegen, Gleichstand nach oben. Gleich roundToNine der Preis-Engine (tests/catalog.test.mjs).
 // Eigene Hilfsfunktion, weil diese Datei beim Bau ohne Importe in das Server-Bündel kopiert wird.
 function catalogNine(cents){return Math.max(9,Math.floor((cents-400)/1000)*10+9)*100;}
-// Preise und Regeln, die gelten: prices = {Kennung: Cent}, rules = {factors, places} aus der veröffentlichten Fassung (server/fassung-preise.mjs).
+// Preise und Regeln, die gelten: prices = {Kennung: Cent}, rules = {factors, places, minInteriorEur} aus der veröffentlichten Fassung
+// (server/fassung-preise.mjs).
 // Ohne diese Angaben gelten die Werte dieser Datei. Im Browser stehen die geltenden Werte schon in den Objekten (applyPriceState).
-function classFactor(klass,rules){return rules?.factors&&Object.hasOwn(rules.factors,klass.id)?rules.factors[klass.id]:klass.factorPercent;}
+export function classFactor(klass,rules){return rules?.factors&&Object.hasOwn(rules.factors,klass.id)?rules.factors[klass.id]:klass.factorPercent;}
 // Betrag der Paketzeile. Der Größenfaktor gilt nur für das Paket. Die Rundung liegt auf dieser Zeile, damit Paket + Extras auf 9 enden.
 export function packageLineCents(pack,klass,extrasCents=0,prices=null,rules=null){
   return catalogNine(Math.round(catalogPrice(pack,prices)*classFactor(klass,rules)/100)+extrasCents)-extrasCents;
@@ -476,7 +477,6 @@ export const cities = [
 // Website baseline stays immutable; only browser sessions apply panel defaults to display objects.
 export const websiteServicePrices=Object.freeze(Object.fromEntries([...packages,...extras].map(item=>[item.id,item.priceCents])));
 export function catalogPrice(item,prices=null){return prices&&Object.hasOwn(prices,item.id)?prices[item.id]:item.priceCents;}
-export function applyServicePrices(prices={}){for(const item of [...packages,...extras])item.priceCents=Object.hasOwn(prices,item.id)?prices[item.id]:websiteServicePrices[item.id];}
 const baseFactors=Object.freeze(Object.fromEntries(vehicleClasses.map(klass=>[klass.id,klass.factorPercent])));
 const baseCities=Object.freeze(cities.map(city=>Object.freeze({...city})));
 // Abholorte mit veröffentlichter Regel: kostenlos ist nur, was die Fassung als kostenlos nennt; neue Orte kommen dazu.
@@ -492,11 +492,17 @@ export function pickupCity(source,rules=null){
   const wanted=[source.citySlug,source.raw?.city_slug,source.catalogQuote?.citySlug,source.city].find(value=>typeof value==='string'&&value.trim())?.trim().toLocaleLowerCase('de');
   return wanted?(rules?pickupCities(rules):cities).find(city=>city.slug===wanted||city.name.toLocaleLowerCase('de')===wanted):undefined;
 }
+// Nur für die Anzeige im Browser: woher die Preise stammen und ab welchem Auftragswert reine Innenarbeiten kostenlos abgeholt werden
+// (Entscheidung Lars, 21.12.2026). applyPriceState stellt beides auf die veröffentlichte Fassung.
+const basePriceInfo=Object.freeze({stand:'Katalogstand '+catalogCheckedAt,minInteriorEur:200});
+export const priceInfo={...basePriceInfo};
 // Nur im Browser: Anzeigeobjekte auf die geltenden Preise, Größenfaktoren und Abholorte stellen (state.servicePrices vom Server).
 export function applyPriceState(state){
-  applyServicePrices(state?.prices);
+  const prices=state?.prices??{};
+  for(const item of [...packages,...extras])item.priceCents=Object.hasOwn(prices,item.id)?prices[item.id]:websiteServicePrices[item.id];
   for(const klass of vehicleClasses)klass.factorPercent=classFactor({id:klass.id,factorPercent:baseFactors[klass.id]},state?.rules);
   /** @type {any[]} */(cities).splice(0,cities.length,...pickupCities(state?.rules));
+  Object.assign(priceInfo,basePriceInfo,state?.revision?{stand:'Veröffentlichte Fassung '+state.revision}:{},state?.rules?{minInteriorEur:state.rules.minInteriorEur}:{});
 }
 export function normalizeServicePrices(input){
   catalogNeed(input&&typeof input==='object'&&!Array.isArray(input),'Dienstleistungspreise fehlen.');

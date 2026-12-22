@@ -8,6 +8,8 @@ import {JSDOM} from 'jsdom';
 import worker,{getOrder,saveOrder} from '../src/worker.mjs';
 import {PanelDatabase} from '../server/storage.mjs';
 import {REMOTE_HANDOVER_VERSION,remoteHandoverText} from '../src/handover.mjs';
+import {publishedCatalog} from '../server/fassung-preise.mjs';
+import {PRICE_MODEL_V10} from '../src/price-engine-v10.mjs';
 
 const origin='https://panel.example.invalid',owner='test-owner@example.invalid';
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6ypcAAAAASUVORK5CYII=','base64');
@@ -884,4 +886,50 @@ test('order evidence keeps five tabs and existing notes and protects unsaved nav
  ui.fill(ui.$('#noteform'),{note:'Ungespeicherte Notiz'});ui.w.confirm=()=>false;
  await ui.click('[data-evidence-document="return"] [data-tab]');assert.ok(ui.$('#noteform'));assert.equal(ui.$('#noteform').elements.note.value,'Ungespeicherte Notiz');
  ui.w.confirm=()=>true;await ui.click('[data-evidence-document="return"] [data-tab]');assert.ok(ui.$('#protocolform'));
+});
+
+// Codex-Befund P1 zu PR #125: Veröffentlichte Preise gelten auch in den Rechnern und Formularen im Browser.
+function publishedEnvironment(){
+ const priceModel=structuredClone(PRICE_MODEL_V10);
+ priceModel.packages.classic.basePriceEur=189;priceModel.extras.geruch.stages.deutlich=59;priceModel.vehicleClasses.mittelklasse.factorPercent=130;
+ const pickup={places:[{id:'nagold',name:'Nagold',pickupMode:'kostenlos'},{id:'alpirsbach',name:'Alpirsbach',pickupMode:'nach_pruefung'}],minInteriorOrderEur:250};
+ return {...environment(),publishedPrices:async()=>publishedCatalog({revision:7,priceModel,pickup})};
+}
+test('panel: Dienstleistungen zeigt veröffentlichten und eigenen Preis; gespeichert wird nur die Abweichung',async t=>{
+ const ui=await boot(t,{page:'index.html',script:'app.js',env:publishedEnvironment()});
+ await ui.click('[data-view="services"]');
+ const row=id=>ui.$(`[data-service-price="${id}"]`).closest('.service-price-row'),input=id=>ui.$(`[data-service-price="${id}"]`);
+ assert.match(ui.$('#services-form').textContent,/veröffentlichte Fassung 7/);assert.match(ui.$('#services-form').textContent,/SUV \/ Limousine 1,30/);
+ assert.equal(input('basis').value,'189,00');assert.match(row('basis').textContent,/Veröffentlicht: ab 189,00/);
+ assert.equal(input('motor').value,'99,00');assert.match(row('motor').textContent,/Website-Basis: ab 99,00/);
+ assert.doesNotMatch(row('basis').textContent,/Eigener Preis/);assert.match(ui.$('#services-form').textContent,/Preise der Webseite änderst du unter „Webseite & Preise“/);
+ input('basis').value='199,00';await ui.submit('#services-form');
+ const stored=()=>JSON.parse(ui.env.DB.sql.prepare('SELECT prices FROM service_prices').get().prices);
+ assert.deepEqual(stored(),{basis:19900},'veröffentlichte Preise werden nicht als eigene gespeichert');
+ assert.match(row('basis').textContent,/Eigener Preis.*Webseite.*189,00/);
+ await ui.click('[data-service-reset="basis"]');assert.equal(input('basis').value,'189,00');await ui.submit('#services-form');
+ assert.deepEqual(stored(),{});assert.doesNotMatch(row('basis').textContent,/Eigener Preis/);assert.deepEqual(ui.errors,[]);
+});
+test('panel: Preisrechner und neue Anfrage rechnen mit veröffentlichten Preisen, Faktoren und Abholorten',async t=>{
+ const ui=await boot(t,{page:'index.html',script:'app.js',env:publishedEnvironment()});
+ await ui.click('.sidebar [data-view="prices"]');const calculator=ui.$('#price-quick');assert.ok(calculator);
+ calculator.querySelector('[name="classId"][value="suv"]').checked=true;calculator.querySelector('[name="extra"][value="ozon"]').checked=true;
+ calculator.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
+ assert.match(calculator.querySelector('.pq-total').textContent,/309,00/,'189 × 1,30 + 59 = 304,70 → 309');
+ assert.match(calculator.textContent,/Veröffentlichte Fassung 7/);assert.doesNotMatch(calculator.textContent,/Katalogstand/);
+ await ui.click('.sidebar [data-view="overview"]');await ui.click('[data-click="test"]');await ui.click('[data-click="create"]');const form=ui.$('#createform');
+ ui.fill(form,{classId:'suv',delivery:'Abholung',citySlug:'nagold'});form.dispatchEvent(new ui.w.Event('change',{bubbles:true}));
+ assert.match(ui.$('#manual-quote').textContent,/249,00.*Abholung kostenlos/,'189 × 1,30 = 245,70 → 249');
+ const hint=ui.$('#manual-pickup .hint').textContent;assert.match(hint,/Kostenlos in Nagold\./);assert.match(hint,/ab 250 €/);
+ ui.fill(form,{citySlug:'alpirsbach'});form.dispatchEvent(new ui.w.Event('change',{bubbles:true}));assert.match(ui.$('#manual-quote').textContent,/Preis auf Anfrage/);
+ assert.deepEqual(ui.errors,[]);
+});
+test('Vor-Ort app: Festpreis aus veröffentlichten Preisen, Server und Anzeige gleich',async t=>{
+ const ui=await boot(t,{page:'vor-ort.html',script:'vor-ort.js',storage:{'wg-vo-test':'1'},env:publishedEnvironment()});
+ await ui.go('#buchung');ui.fill(ui.$('#c-new'),{name:'TEST · Fassung'});await ui.submit('#c-new');ui.fill(ui.$('#v-new'),{classId:'suv'});await ui.submit('#v-new');
+ const form=ui.$('#s-form');ui.fill(form,{delivery:'Abholung',citySlug:'nagold'});form.querySelector('[name="extraIds"][value="ozon"]').checked=true;form.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
+ assert.match(ui.$('#s-total').textContent,/309,00/);assert.match(ui.$('#s-total').textContent,/Kostenlos in Nagold/);
+ await ui.submit(form);ui.draw(ui.$('#a-sign'));ui.fill(ui.$('#a-form'),{paymentObligation:true});await ui.submit('#a-form');
+ const row=await ui.env.DB.prepare('SELECT id FROM orders').first(),o=await getOrder(ui.env,row.id);
+ assert.equal(o.offer.totalCents,30900);assert.equal(o.source.amountCents,30900);assert.equal(o.source.pickupOnRequest,false);assert.deepEqual(ui.errors,[]);
 });

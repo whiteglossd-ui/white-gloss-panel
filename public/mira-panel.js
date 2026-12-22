@@ -668,7 +668,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
   function showOffer({candidates=[],more=false,workshop=null},synthetic,command){
     const root=dialog.querySelector('[data-ki-result]'),money=new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'});
     const price=amount=>esc(money.format(amount/100));
-    const rate=value=>value.origin==='panel'?'Betreiberpreis':'Katalogbasis';
+    const rate=value=>({panel:'Betreiberpreis',published:'veröffentlicht'})[value.origin]??'Katalogbasis';
     root.innerHTML=`<section class="ki-card" aria-label="Interne Angebotsvorschau">
 <h3>Interne Angebotsvorschau</h3><p class="ki-hint">Vorhandene Anfragepreise und neue interne Richtwerte bleiben getrennt. Kein Angebot wurde gespeichert, freigegeben oder versendet.</p>
 ${!candidates.length?'<p>Keine passende offene Preisprüfung. Gib die WG-Nummer oder den Kundennamen ein, zum Beispiel „Angebotsentwurf für WG-000321“.</p>':''}
@@ -682,7 +682,7 @@ ${candidate.priceProposal.planning?`<p><strong>Werkstattzeit:</strong> ${showPla
 <p>${candidate.priceProposal.totalCents===null?(candidate.priceProposal.knownSubtotalCents>0?'Kalkulierter Teil: '+price(candidate.priceProposal.knownSubtotalCents)+'. ':'')+'Kein Gesamtpreis, offene Positionen zuerst klären.':'Interner Richtwert: '+price(candidate.priceProposal.totalCents)+'. Kein Kundenangebot.'}</p>`:''}
 <button type="button" class="smallbtn" data-ki-price="${index}">Preisprüfung öffnen</button></details>`).join('')}
 ${workshop?`<details data-ki-workshop><summary>Werkstattbuch · Preisgrundlagen</summary>
-<p>Stand der Katalogbasis: ${esc(workshop.catalogCheckedAt)}${workshop.version===null?'':' · Betreiber-Preisliste Version '+esc(workshop.version)}. Preise unter „Dienstleistungen“ pflegen.</p>
+<p>Stand der Katalogbasis: ${esc(workshop.catalogCheckedAt)}${workshop.version===null?'':' · Betreiber-Preisliste Version '+esc(workshop.version)}${workshop.revision?' · veröffentlichte Fassung '+esc(workshop.revision):''}. Preise unter „Dienstleistungen“ oder „Webseite & Preise“ pflegen.</p>
 <h4>Pakete · Grundpreise und Planungszeit</h4><ul>${workshop.packages.map(line=>`<li>${esc(line.title)}: ${price(line.amountCents)} · ${rate(line)}${showPlanningTime(line.planningMinutes)?' · '+esc(showPlanningTime(line.planningMinutes))+' Planungsblock':''}</li>`).join('')}</ul>
 <h4>Fahrzeugklassen · Faktor auf den Paketpreis</h4><ul>${workshop.classes.map(line=>`<li>${esc(line.label)}: ${esc(line.factorPercent)} %</li>`).join('')}</ul>
 <h4>Zusatzleistungen · in jeder Fahrzeugklasse gleich</h4><ul>${workshop.extras.map(line=>`<li>${esc(line.title)}: ${price(line.amountCents)} · ${rate(line)}${line.inspectionRequired?' · vorher prüfen':''}</li>`).join('')}</ul>

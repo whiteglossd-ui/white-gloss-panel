@@ -123,6 +123,17 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 - Etappe 4 (D156): `test: true` gibt es nur mit `request_kind: konfigurator` und umgekehrt. Testanfrage → synthetischer Auftrag (TEST-Nummer, Testbereich), Schlüssel `test:<id>` in `website_intakes`, keine Mail, kein Website-Postfach, E-Mail/Telefon nicht gespeichert.
 - Etappe 5: Mit Schalter an legt die Eingangsbestätigung kein Passwort an (`prepareCustomerInvite`, Hash-only, 24 h, Link+Mail in einer Transaktion). Schalter aus: Passwort wie bisher.
 
+## Veröffentlichte Preise im Panel (PR #125)
+
+- `server/fassung-preise.mjs` übersetzt die Live-Freigabe in den Panel-Katalog (Cent, Katalogkennungen). Es rechnet keinen Endpreis, das bleibt bei `catalogQuote`.
+- Reihenfolge: eigener Preis unter „Dienstleistungen“, dann Freigabe, dann eingebaut. Nur `readServicePrices` fügt zusammen: `prices` (gültig), `own`, `published`, `rules` (Größenfaktoren, Orte, Mindestwert), `notes`, `revision`.
+- Neue Preisstelle im Server: immer `prices` **und** `rules` weitergeben (`catalogQuote`, `assessmentSeed`, `pickupCities`, `packageLineCents`). Im Browser nur `applyPriceState(state.servicePrices)`.
+- Bestehende Aufträge, Angebote und Rechnungen ändern sich nie. Eigene Preise löscht das Panel nie von selbst.
+- Fest im Katalog, nicht aus der Freigabe: Höchstbetrag Alcantara/Dachhimmel, Lederpflege nur in Ceramic, eine Klasse für Kleinwagen und Kompakt. Weicht eine Freigabe ab, steht ein Hinweis unter „Dienstleistungen“.
+- Freigabe nicht lesbar: eingebaute und eigene Preise plus Hinweis, das Panel läuft weiter. Notschalter aus: nie geladen (`import()` erst beim Aufruf).
+- Alter Leistungskatalog: Preise folgen beim Start und nach jeder Veröffentlichung (`syncCatalogPrices`). Texte dort ändern nie Preise.
+- Test: `tests/fassung-preise.test.mjs` (jede Kombination gleich wie `quoteV10`).
+
 ## Grenzen
 
 - Geschützte Kein-Preis-Regel: erst Schutz aufheben (eigener Schritt), dann Papierkorb.
