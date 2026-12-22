@@ -76,6 +76,15 @@ Lars' Entscheidung: erst die Webseite an den Editor anschließen, dann live gehe
 - **Browser** (isolierter Prüfserver, CI): `scripts/qa/check-konfigurator.mjs`.
   - Prüft „eins zu eins ohne Fassung“, Probe-Fotos und -Texte, „Preis unverändert 379 €“ und die Bild-Route (200 und 404).
   - Bilder: `7-fassung-zustand`, `8-fassung-leistungen` je 390 und 1366 px.
+- **CI grün:** Webseite #127 (`25899bb`): unit, verify, cross-browser, lighthouse, schema, studio. Panel #121 (`5bf8b6b`): check, browser.
+- **Bilder** (CI `25899bb`, Probe-Fassung mit Beispieltexten und Verlaufsbildern, keine echten Fotos), Ordner `bilder-7/`:
+
+| Schritt | Handy 390 px | Desktop 1366 px |
+|---|---|---|
+| Zustand: Text + Foto Innenraum, Foto Tierhaare | ![](bilder-7/390-7-fassung-zustand.jpg) | ![](bilder-7/1366-7-fassung-zustand.jpg) |
+| Leistungen: Signature Text + Foto, Lederpflege Foto, Preis 379 € unverändert | ![](bilder-7/390-8-fassung-leistungen.jpg) | ![](bilder-7/1366-8-fassung-leistungen.jpg) |
+
+Cookie-Karte und Leisten stehen bei Ganzseiten-Aufnahmen mitten im Bild; die echte Lage prüft der Browser-Ablauf.
 
 ## 5. Offene Punkte
 
