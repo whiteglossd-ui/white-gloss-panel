@@ -65,3 +65,27 @@ test('Mit offenem Abholpreis geht kein Angebot an den Kunden, mit Betrag oder Ve
   assert.equal(edited.offer.totalCents,16900);blocked(()=>transition(edited,'replacement',{kind:'offer'},now));
   blocked(()=>transition(signed,'amendOffer',{description:'Mehr Aufwand',photos:['a'.repeat(8)+'-'+'b'.repeat(27)],approval:'owner',quote:{lines:lines(0,true)}},now));
 });
+// Codex-Befund zu PR #125: Die Abholzeile zu entfernen klärt den gewünschten Abholpreis nicht.
+test('Entfernte Abholzeile: Angebot bleibt gesperrt, bis Preis, Verzicht oder „Kunde bringt“ feststeht',()=>{
+  const now='2026-12-22T10:00:00.000Z',far=manualCatalogSource({packageId:'basis',classId:'kompakt',extraIds:[],delivery:'Abholung',citySlug:'calw'});
+  const line={id:'package',kind:'package',title:'Paket',amountCents:16900},pickup={id:'pickup',kind:'pickup',title:'Abholung',amountCents:0};
+  const draft=(source,lines=[line])=>transition({status:'Preise prüfen',source},'price',{lines},now);
+  const blocked=run=>assert.throws(run,error=>error.status===409&&error.message===pickupOpenNote);
+  blocked(()=>transition(draft(far),'confirm',{},now));blocked(()=>transition(draft(far),'onsiteAccept',{signature:'s'},now));
+  assert.equal(transition(draft(far,[line,pickup]),'confirm',{},now).status,'Angebot offen','ausdrücklich kostenlos');
+  // Der Betrieb legt beim Termin fest, dass der Kunde das Fahrzeug bringt.
+  const appointment=manualDelivery=>transition(draft(far),'appointment',{start:'2026-12-28T09:00:00.000Z',delivery:'Kunde bringt',...(manualDelivery?{manualDelivery}:{})},now);
+  assert.equal(transition(appointment(true),'confirm',{},now).status,'Angebot offen');blocked(()=>transition(appointment(false),'confirm',{},now));
+  // Kostenloser Ort oder keine Abholung gewünscht: nichts offen.
+  for(const selection of [{delivery:'Abholung',citySlug:'sulz-am-neckar'},{delivery:'Kunde bringt'}])
+    assert.equal(transition(draft(manualCatalogSource({packageId:'basis',classId:'kompakt',extraIds:[],...selection})),'confirm',{},now).status,'Angebot offen');
+  // Angebot ohne Abholzeile liegt dem Kunden schon vor: weiter änderbar (auch Extras im Kundenportal).
+  const sent={status:'Angebot offen',source:far,offer:{lines:[line],totalCents:16900,pickupCents:0,createdAt:now,expiresAt:now}};
+  assert.equal(transition(sent,'price',{lines:[{...line,amountCents:17900}]},now).offer.totalCents,17900);
+  blocked(()=>transition({...sent,offer:{...sent.offer,lines:[line,{...pickup,amountCents:4500}]}},'price',{lines:[line]},now));
+  // Schon angenommenes Angebot ohne Abholzeile: Nachtrag bleibt möglich.
+  const accepted={status:'Angenommen',source:far,offer:{lines:[line],totalCents:16900,pickupCents:0},acceptance:{at:now,signature:'s'}};
+  const amend=order=>transition(order,'amendOffer',{description:'Mehr Aufwand',photos:['a'.repeat(8)+'-'+'b'.repeat(27)],approval:'owner',quote:{lines:[{...line,amountCents:19900}]}},now);
+  assert.equal(amend(accepted).offer.totalCents,19900);
+  blocked(()=>amend({...accepted,offer:{lines:[line,{...pickup,amountCents:4500}],totalCents:21400,pickupCents:4500}}));
+});

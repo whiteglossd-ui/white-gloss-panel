@@ -8,7 +8,7 @@ export function needsPickup(order){
 }
 // Abholung nach Entfernung hat noch keinen Preis. 0 € steht dann nur als Platzhalter, die Zeile trägt priceOpen, bis der Betrieb einen Betrag
 // einträgt oder „Abholung kostenlos“ wählt. Vorher geht kein Angebot an den Kunden (transition in src/domain.mjs).
-export const pickupOpenNote='Der Abholpreis ist noch offen. Trage ihn bei der Abholung ein oder wähle „Abholung kostenlos“.';
+export const pickupOpenNote='Der Abholpreis ist noch offen. Trage ihn bei der Abholung ein oder wähle „Abholung kostenlos“. Bringt der Kunde das Fahrzeug selbst: Abholzeile entfernen und beim Termin „Kunde bringt“ wählen.';
 export function pickupPriceOpen(quote){return Boolean(quote?.lines?.some(line=>line.kind==='pickup'&&line.priceOpen===true));}
 // Ältere Webseiten-Anfragen nennen einen offenen Abholpreis nur im Hinweistext.
 export function pickupNotedOpen(note){return /^Standort: Lo(?:ß|ss)burg\b/im.test(note)||/^Abholung auf Anfrage\b/im.test(note);}
@@ -78,4 +78,14 @@ export function assessmentSeed(source,prices=null,rules=null){
 export function pickupPriceMissing(quote,source){
   if(quote?.lines||quote?.pickupCents>0)return pickupPriceOpen(quote);
   try{return pickupPriceOpen(assessmentSeed(source??{}));}catch{return false;}
+}
+// Wie pickupPriceMissing, aber mit dem ganzen Auftrag: Wer die Abholzeile entfernt, hat den gewünschten Abholpreis noch nicht geklärt
+// (Codex-Befund zu PR #125). Geklärt ist es ohne Zeile nur, wenn der Betrieb beim Termin „Kunde bringt“ gewählt hat oder dem
+// Kunden schon ein Angebot ohne Abholzeile vorliegt.
+export function orderPickupOpen(order,quote=order.assessment){
+  const withoutPickup=item=>Boolean(item?.lines)&&!item.lines.some(line=>line.kind==='pickup');
+  if(!withoutPickup(quote))return pickupPriceMissing(quote,order.source);
+  if(order.appointment?.manualDelivery&&order.appointment.delivery==='Kunde bringt')return false;
+  if(withoutPickup(order.offer))return false;
+  return pickupPriceMissing(null,order.source);
 }

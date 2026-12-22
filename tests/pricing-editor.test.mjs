@@ -90,6 +90,14 @@ test('Abholung nach Entfernung: „Preis offen“ im Preisformular, bis ein Betr
   const h=editor(t,{source:{},assessment:{lines,condition:'',discountCents:0,totalCents:0,pickupCents:0,pricesReviewed:false}});assert.equal(h.form.querySelector('[data-pickup-open]').hidden,false);
 });
 
+test('Entfernte Abholzeile bleibt „Preis offen“; „Abholung kostenlos“ setzt sie wieder ein',t=>{
+  const f=editor(t,{source:manualCatalogSource({packageId:'basis',classId:'kompakt',extraIds:[],delivery:'Abholung',citySlug:'calw'})});
+  const note=f.form.querySelector('[data-pickup-open]');f.form.querySelector('[data-kind="pickup"] [data-price-remove]').click();
+  assert.equal(note.hidden,false);assert.equal(f.form.querySelector('[data-price-pickup]').textContent,'Preis offen');
+  f.form.querySelector('[data-pickup-free]').click();assert.equal(note.hidden,true);
+  const line=readPricing(f.form).lines.find(item=>item.kind==='pickup');assert.equal(line.amountCents,0);assert.equal(line.priceOpen,undefined);assert.equal(f.total(),169);
+});
+
 test('Entwurf ohne Einzelpositionen zeigt die fehlende Abholzeile offen an',t=>{
   const draft=(citySlug,pickupCents=0)=>editor(t,{source:manualCatalogSource({packageId:'basis',classId:'kompakt',extraIds:[],delivery:'Abholung',citySlug}),assessment:{condition:'',services:'Classic mit Abholung',totalCents:16900+pickupCents,pickupCents}});
   const away=draft('calw');assert.equal(away.form.querySelector('[data-pickup-open]').hidden,false);assert.equal(readPricing(away.form).lines.find(line=>line.kind==='pickup').priceOpen,true);
