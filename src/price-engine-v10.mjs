@@ -278,7 +278,9 @@ export function quoteV10(input,model=PRICE_MODEL_V10){
 
   const conditions=[innen,aussen,lack];
   const guideValue=conditions.includes('stark')||selected.some(item=>item.stage&&(item.extra.guideStages||[]).includes(item.stage));
-  const noPrice=vehicle.priceMode==='inspection'||(model.noPriceRules||[]).some(rule=>rule.vehicleClass===input.vehicleClass&&rule.package===input.package&&conditions.includes(rule.conditionStage));
+  // Gegenprüfung Grok 22.12.2026: Ein Extra auf „stark“ (Tierhaare, Geruch, Dachhimmel) zählt für die Regel wie starke Verschmutzung.
+  const stages=[...conditions,...selected.flatMap(item=>item.stage?[item.stage]:[])];
+  const noPrice=vehicle.priceMode==='inspection'||(model.noPriceRules||[]).some(rule=>rule.vehicleClass===input.vehicleClass&&rule.package===input.package&&stages.includes(rule.conditionStage));
   if(noPrice)return {status:'inspection',totalEur:null,rawCents:null,lines:[],guideValue:false,fromPrice:false,maxAmount:false,notes:[INSPECTION_NOTE]};
 
   /** @type {{key:string,label:string,amountCents:number,withFactor:boolean,included?:boolean,kind?:string,maxAmount?:boolean}[]} */

@@ -20,6 +20,15 @@ test('Kontrollbeispiele 1–5, 8–10 aus dem Faktenblatt stimmen exakt',()=>{
     assert.equal(transporter.status,'inspection','8 Transporter Ceramic stark ('+area+')');
     assert.equal(transporter.totalEur,null);
   }
+  // Gegenprüfung Grok 22.12.2026: Ein Extra auf „stark“ ist auch starke Verschmutzung (Transporter + Ceramic: Preis nach Prüfung).
+  for(const extra of ['tierhaare','geruch','dachhimmel']){
+    const transporter=quote({package:'ceramic',vehicleClass:'van_transporter',extras:{[extra]:'stark'}});
+    assert.equal(transporter.status,'inspection','8b Transporter Ceramic '+extra+' stark');
+    assert.equal(transporter.totalEur,null);
+    assert.equal(quote({package:'ceramic',vehicleClass:'kompakt',extras:{[extra]:'stark'}}).status,'price','8b nur Transporter');
+  }
+  assert.equal(quote({package:'ceramic',vehicleClass:'van_transporter',extras:{tierhaare:'mittel'}}).status,'price','8b mittel bleibt Preis');
+  assert.equal(quote({package:'signature',vehicleClass:'van_transporter',extras:{tierhaare:'stark'}}).status,'price','8b nur Ceramic');
   assert.equal(euro({package:'leasing',vehicleClass:'kompakt',innen:'mittel',aussen:'mittel'}),439,'9 Leasing Kompakt mittel');
   for(const vehicleClass of ['luxus','oldtimer']){
     const result=quote({package:'classic',vehicleClass});
@@ -135,7 +144,8 @@ test('Transporter: kein Preis nur bei Ceramic mit starker Stufe, sonst Richtwert
   assert.equal(signature.totalEur,1039);
   assert.equal(signature.guideValue,true);
   assert.equal(quote({package:'ceramic',vehicleClass:'van_transporter',innen:'mittel'}).status,'price');
-  assert.equal(quote({package:'ceramic',vehicleClass:'van_transporter',extras:{tierhaare:'stark'}}).status,'price','Regel gilt für Zustand, nicht für Extras');
+  // L1 geändert (Gegenprüfung Grok 22.12.2026): Ein Extra auf „stark“ zählt mit. Lieber kein Preis als ein falscher.
+  assert.equal(quote({package:'ceramic',vehicleClass:'van_transporter',extras:{tierhaare:'stark'}}).status,'inspection','Regel gilt auch für Extras auf „stark“');
 });
 
 test('Sitzflecken und Innenraum zählen nur einmal mit der höheren Stufe',()=>{

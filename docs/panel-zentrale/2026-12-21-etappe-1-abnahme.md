@@ -48,7 +48,7 @@ Wo das Faktenblatt zwei Deutungen zulässt, ist die vorsichtigere gebaut. Jede i
 
 | Nr. | Lesart | Warum so |
 | --- | --- | --- |
-| L1 | „Transporter + Ceramic + stark“ = **eine** Zustandsstufe (innen, außen oder Lack) ist stark. Extras zählen nicht. | Lieber kein Preis als ein falscher. |
+| L1 | „Transporter + Ceramic + stark“ = **eine** Zustandsstufe (innen, außen oder Lack) **oder ein Extra** (Tierhaare, Geruch, Dachhimmel) ist stark. Geändert am 22.12.2026 nach Gegenprüfung Grok; vorher zählten Extras nicht. | Lieber kein Preis als ein falscher. |
 | L2 | Polymer +30 € **ist** der Schutzwechsel-Differenzbetrag. Keine weitere Gutschrift-Rechnung. | Lars: „nur die Differenz, nie beides“. |
 | L3 | Lack bei Classic oder Leasing wird **abgelehnt** (Fehler), nicht still ignoriert. | Der Konfigurator darf die Frage dort gar nicht stellen. |
 | L4 | „Höchstbetrag“ (Alcantara + Dachhimmel) = Kennzeichnung mit Hinweis. Kein automatischer Abzug. | Faktenblatt nennt keinen Abzugsbetrag. |
