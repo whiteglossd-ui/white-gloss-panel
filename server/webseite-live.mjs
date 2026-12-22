@@ -70,12 +70,13 @@ export async function readWebseiteLive(env){
   };
 }
 
-async function publish(env,inhalt,basis,ausRevision=null){
+async function publish(env,inhalt,basis,{ausRevision=null,preisVersion=null,fotoVersion=null}={}){
   const now=new Date().toISOString();
-  // Nur wenn seit dem Anzeigen niemand anders veröffentlicht hat. Prüfung und Eintrag sind ein einziger Schritt.
-  const result=await env.DB.prepare('INSERT INTO webseite_fassungen(revision,inhalt,published_at,aus_revision) SELECT ?,?,?,? WHERE (SELECT COALESCE(MAX(revision),0) FROM webseite_fassungen)=?')
-    .bind(basis+1,JSON.stringify(inhalt),now,ausRevision,basis).run();
-  need(result.meta.changes>0,'Inzwischen wurde auf einem anderen Gerät veröffentlicht. Bitte neu laden und noch einmal prüfen.',409);
+  // Nur wenn seit dem Anzeigen niemand anders veröffentlicht oder die geprüften Preise oder Fotos geändert hat.
+  // Prüfung und Eintrag sind ein einziger Schritt.
+  const result=await env.DB.prepare('INSERT INTO webseite_fassungen(revision,inhalt,published_at,aus_revision) SELECT ?,?,?,? WHERE (SELECT COALESCE(MAX(revision),0) FROM webseite_fassungen)=? AND (? IS NULL OR (SELECT version FROM service_prices WHERE id=1)=?) AND (? IS NULL OR COALESCE((SELECT version FROM webseite_foto_entwurf WHERE id=1),0)=?)')
+    .bind(basis+1,JSON.stringify(inhalt),now,ausRevision,basis,preisVersion,preisVersion,fotoVersion,fotoVersion).run();
+  need(result.meta.changes>0,'Inzwischen wurde auf einem anderen Gerät etwas geändert. Bitte neu laden und noch einmal prüfen.',409);
 }
 
 async function publishPrices(env,input){
@@ -91,7 +92,7 @@ async function publishPrices(env,input){
   }
   need(state.preise.some(row=>row.online!==preise[row.key]),'Die Webseite zeigt diese Preise schon.',409);
   const {preise:_old,...rest}=await contentOf(env);
-  await publish(env,{...rest,preise},input.revision);
+  await publish(env,{...rest,preise},input.revision,{preisVersion:state.preisVersion});
 }
 /** Übrige Inhalte der aktuellen Fassung bleiben beim Veröffentlichen von Preisen erhalten. */
 async function contentOf(env,revision=null){
@@ -114,7 +115,7 @@ async function publishFotos(env,input){
   const ohneText=geaendert.find(platz=>platz.entwurf&&!platz.entwurf.alt);
   need(!ohneText,`„${ohneText?.name}“: Bitte kurz beschreiben, was auf dem Foto zu sehen ist.`);
   const fotos=Object.fromEntries(state.fotos.filter(platz=>platz.entwurf).map(platz=>[platz.key,platz.entwurf]));
-  await publish(env,{preise:eingebautePreise(),...await contentOf(env),fotos},input.revision);
+  await publish(env,{preise:eingebautePreise(),...await contentOf(env),fotos},input.revision,{fotoVersion:state.fotoVersion});
 }
 async function upload(env,request){
   need(request.headers.get('origin')===env.PANEL_ORIGIN&&request.headers.get('content-type')==='image/jpeg','Bitte ein Foto als JPG hochladen.',415);
@@ -142,7 +143,7 @@ export async function handleWebseiteLive(env,request,isOwner){
     else if(input.action==='restore'){
       need(Number.isSafeInteger(input.aus)&&input.aus>=1&&input.aus<input.revision,'Diese Fassung ist nicht verfügbar.');
       const {preise}=await contentOf(env,input.aus);need(preise,'Diese Fassung ist nicht verfügbar.',404);
-      await publish(env,{...await contentOf(env),preise},input.revision,input.aus);
+      await publish(env,{...await contentOf(env),preise},input.revision,{ausRevision:input.aus});
     }else throw new LiveError('Unbekannte Aktion.');
     return response(await readWebseiteLive(env));
   }catch(error){if(error instanceof LiveError)return response({error:error.message},error.status);throw error;}

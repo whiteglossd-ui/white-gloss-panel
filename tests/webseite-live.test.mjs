@@ -79,6 +79,14 @@ test('veraltete Ansicht, krumme Beträge und leere Änderung werden abgelehnt',a
   assert.equal((await f.read()).revision,1);
 });
 
+test('Preise, die während des Veröffentlichens gespeichert werden, gehen nicht veraltet online',async t=>{
+  const f=await fixture(t);await f.post('/api/service-prices',{version:0,prices:{basis:15900}});
+  const prepare=f.env.DB.prepare.bind(f.env.DB);
+  f.env.DB.prepare=sql=>{if(sql.startsWith('INSERT INTO webseite_fassungen'))f.env.DB.sql.exec('UPDATE service_prices SET version=version+1 WHERE id=1');return prepare(sql);};
+  assert.equal((await f.post('/api/webseite-live',{action:'publish',revision:0,preisVersion:1,nurWebseite:LEDER})).status,409);
+  assert.equal((await f.live()).live,null);
+});
+
 test('nur der Betreiber veröffentlicht, nur der Webseiten-Server ruft ab',async t=>{
   const f=await fixture(t),body={action:'publish',revision:0,preisVersion:0,nurWebseite:{...LEDER,naht:16900}};
   assert.equal((await f.post('/api/webseite-live',body,{cookie:''})).status,401);
