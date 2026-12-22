@@ -1,15 +1,16 @@
-// Preise für die öffentliche Webseite: Der Betreiber ändert sie unter „Dienstleistungen“, prüft die Unterschiede und veröffentlicht.
+// Preise und Fotos der öffentlichen Webseite: Der Betreiber ändert sie im Panel, prüft die Unterschiede und veröffentlicht.
 // Jede Veröffentlichung ist eine neue, unveränderliche Fassung. Frühere Fassungen lassen sich wieder veröffentlichen.
 // Die Webseite holt die neueste Fassung selbst ab (server-zu-server, signiert) und meldet, welche sie gerade zeigt.
-// Unabhängig vom Datenkern und vom V10-Gate: Ohne Veröffentlichung ist „live“ null, die Webseite bleibt bei ihren eingebauten Preisen.
+// Unabhängig vom Datenkern und vom V10-Gate: Ohne Veröffentlichung ist „live“ null, die Webseite bleibt bei ihren eingebauten Preisen und Fotos.
 import {catalogPrice,extras,packages,websiteServicePrices} from '../src/catalog.mjs';
 import {readServicePrices} from '../src/worker.mjs';
 import {signFassung,websiteAccess} from './website-fassung.mjs';
+import {FOTO_BYTES,FOTO_PLAETZE,checkFoto,fotoResponse,gleichesFoto,isPlatz,readEntwurf,saveEntwurf,storeFoto,webseiteFotoSchema} from './webseite-fotos.mjs';
 
 export const WEBSEITE_PROTOCOL='white-gloss-webseite/v1';
 export const WEBSEITE_SIGNATURE_HEADER='x-white-gloss-signatur';
 export const WEBSEITE_REVISION_HEADER='x-white-gloss-revision';
-const root='/api/webseite-live',HISTORY=12,SEEN_MS=5*60_000;
+const root='/api/webseite-live',fotoRoot=root+'/foto',HISTORY=12,SEEN_MS=5*60_000;
 
 /** Schlüssel der Webseite (`src/data/prices.ts` dort), wo er von der Kennung im Panel abweicht. */
 const WEBSITE_KEYS={'leder-repair':'lederRepair','stoff-loch':'stoffLoch'};
@@ -28,12 +29,12 @@ export const webseiteLiveSchema=[
   `CREATE TRIGGER IF NOT EXISTS webseite_fassung_bleibt BEFORE DELETE ON webseite_fassungen BEGIN SELECT RAISE(ABORT,'Veröffentlichte Fassungen werden nicht gelöscht'); END`,
   `CREATE TABLE IF NOT EXISTS webseite_abruf(id INTEGER PRIMARY KEY CHECK(id=1),revision INTEGER NOT NULL,seen_at TEXT NOT NULL)`
 ];
-export async function prepareWebseiteLive(env){await env.DB.batch(webseiteLiveSchema.map(sql=>env.DB.prepare(sql)));}
+export async function prepareWebseiteLive(env){await env.DB.batch([...webseiteLiveSchema,...webseiteFotoSchema].map(sql=>env.DB.prepare(sql)));}
 
 const response=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'}});
 class LiveError extends Error{constructor(message,status=400){super(message);this.status=status;}}
 const need=(ok,message,status)=>{if(!ok)throw new LiveError(message,status);};
-const parse=row=>row?{revision:row.revision,...JSON.parse(row.inhalt),publishedAt:row.published_at,ausRevision:row.aus_revision}:null;
+const parse=row=>row?{revision:row.revision,fotos:{},...JSON.parse(row.inhalt),publishedAt:row.published_at,ausRevision:row.aus_revision}:null;
 const latest=async env=>parse(await env.DB.prepare('SELECT * FROM webseite_fassungen ORDER BY revision DESC LIMIT 1').first());
 
 /** Preise, die die Webseite ohne Veröffentlichung zeigt (Cent). */
@@ -49,14 +50,22 @@ export async function readWebseiteLive(env){
     env.DB.prepare('SELECT * FROM webseite_fassungen ORDER BY revision DESC LIMIT ?').bind(HISTORY).all(),
     env.DB.prepare('SELECT revision,seen_at FROM webseite_abruf WHERE id=1').first()
   ]);
-  const online={...eingebautePreise(),...current?.preise};
+  const online={...eingebautePreise(),...current?.preise},verlauf=rows.results.map(parse);
+  const fotosOnline=current?.fotos??{},entwurf=await readEntwurf(env,fotosOnline);
   return {
     revision:current?.revision??0,publishedAt:current?.publishedAt??null,preisVersion:servicePrices.version,
     preise:[
       ...KATALOG.map(({key,item})=>({key,name:item.name,online:online[key],panel:catalogPrice({...item,priceCents:websiteServicePrices[item.id]},servicePrices.prices),nurWebseite:false})),
       ...NUR_WEBSEITE.map(({key,name})=>({key,name,online:online[key],panel:null,nurWebseite:true}))
     ],
-    verlauf:rows.results.map(parse).map(({revision,publishedAt,ausRevision,preise})=>({revision,publishedAt,ausRevision,preise})),
+    // Nur Fassungen mit anderen Preisen als die jeweils neuere: Reine Foto-Änderungen gehören nicht in die Preisliste.
+    verlauf:verlauf.filter((item,index)=>index===0||JSON.stringify(item.preise)!==JSON.stringify(verlauf[index-1].preise)).map(({revision,publishedAt,ausRevision,preise})=>({revision,publishedAt,ausRevision,preise})),
+    fotoVersion:entwurf.version,
+    fotos:FOTO_PLAETZE.map(platz=>{
+      const jetzt=fotosOnline[platz.key],neu=entwurf.fotos[platz.key];
+      return {...platz,online:jetzt??null,entwurf:neu??null,geaendert:!gleichesFoto(jetzt,neu),vorher:verlauf.map(item=>item.fotos[platz.key]).find(foto=>foto&&!gleichesFoto(foto,neu)&&!gleichesFoto(foto,jetzt))??null};
+    }),
+
     webseite:seen?{revision:seen.revision,seenAt:seen.seen_at}:null
   };
 }
@@ -90,10 +99,37 @@ async function contentOf(env,revision=null){
   return row?JSON.parse(row.inhalt):{};
 }
 
-/** Nur für den angemeldeten Betreiber: Stand lesen, veröffentlichen, frühere Fassung wieder veröffentlichen. */
+/** Ein Platz im Entwurf: neues Foto, anderer Ausschnitt oder `null` für das eingebaute Bild. */
+async function draftFoto(env,input){
+  need(isPlatz(input.platz),'Dieser Fotoplatz ist nicht bekannt.');
+  const online=(await latest(env))?.fotos??{},entwurf=await readEntwurf(env,online),fotos={...entwurf.fotos};
+  if(input.foto===null)delete fotos[input.platz];
+  else{const foto=await checkFoto(env,input.foto);if(typeof foto==='string')throw new LiveError(foto);fotos[input.platz]=foto;}
+  need(input.fotoVersion===entwurf.version&&await saveEntwurf(env,entwurf.version,fotos),'Die Fotos wurden auf einem anderen Gerät geändert. Bitte neu laden.',409);
+}
+async function publishFotos(env,input){
+  const state=await readWebseiteLive(env),geaendert=state.fotos.filter(platz=>platz.geaendert);
+  need(input.fotoVersion===state.fotoVersion,'Die Fotos wurden auf einem anderen Gerät geändert. Bitte neu laden.',409);
+  need(geaendert.length>0,'Die Webseite zeigt diese Fotos schon.',409);
+  const ohneText=geaendert.find(platz=>platz.entwurf&&!platz.entwurf.alt);
+  need(!ohneText,`„${ohneText?.name}“: Bitte kurz beschreiben, was auf dem Foto zu sehen ist.`);
+  const fotos=Object.fromEntries(state.fotos.filter(platz=>platz.entwurf).map(platz=>[platz.key,platz.entwurf]));
+  await publish(env,{preise:eingebautePreise(),...await contentOf(env),fotos},input.revision);
+}
+async function upload(env,request){
+  need(request.headers.get('origin')===env.PANEL_ORIGIN&&request.headers.get('content-type')==='image/jpeg','Bitte ein Foto als JPG hochladen.',415);
+  const bytes=new Uint8Array(await request.arrayBuffer());need(bytes.length>0&&bytes.length<=FOTO_BYTES,'Das Foto ist zu groß.',413);
+  try{return response(await storeFoto(env,bytes));}
+  catch(error){if(error.status)return response({error:error.message},error.status);throw error;}
+}
+
+/** Nur für den angemeldeten Betreiber: Stand lesen, veröffentlichen, frühere Fassung wieder veröffentlichen, Fotos vorbereiten. */
 export async function handleWebseiteLive(env,request,isOwner){
   if(!isOwner)return response({error:'Nur für den Betreiber.'},403);
+  const path=new URL(request.url).pathname;
   try{
+    if(path===fotoRoot&&request.method==='POST')return await upload(env,request);
+    if(path!==root){need(request.method==='GET'&&path.startsWith(fotoRoot+'/'),'Nicht gefunden.',404);return await fotoResponse(env,path.slice(fotoRoot.length+1),'private, max-age=86400');}
     if(request.method==='GET')return response(await readWebseiteLive(env));
     need(request.method==='POST','Methode nicht erlaubt.',405);
     need(request.headers.get('origin')===env.PANEL_ORIGIN&&request.headers.get('content-type')?.startsWith('application/json'),'Ungültiger Ursprung.',403);
@@ -101,6 +137,8 @@ export async function handleWebseiteLive(env,request,isOwner){
     let input;try{input=JSON.parse(raw);}catch{input=null;}
     need(input&&typeof input==='object'&&Number.isSafeInteger(input.revision)&&input.revision>=0,'Angezeigte Fassung fehlt.');
     if(input.action==='publish')await publishPrices(env,input);
+    else if(input.action==='foto')await draftFoto(env,input);
+    else if(input.action==='fotos-veroeffentlichen')await publishFotos(env,input);
     else if(input.action==='restore'){
       need(Number.isSafeInteger(input.aus)&&input.aus>=1&&input.aus<input.revision,'Diese Fassung ist nicht verfügbar.');
       const {preise}=await contentOf(env,input.aus);need(preise,'Diese Fassung ist nicht verfügbar.',404);
@@ -109,7 +147,7 @@ export async function handleWebseiteLive(env,request,isOwner){
     return response(await readWebseiteLive(env));
   }catch(error){if(error instanceof LiveError)return response({error:error.message},error.status);throw error;}
 }
-export const isWebseiteLivePath=path=>path===root;
+export const isWebseiteLivePath=path=>path===root||path===fotoRoot||path.startsWith(fotoRoot+'/');
 
 /** Abruf durch die Webseite: signierter Text der neuesten Fassung. Preise dort in ganzen Euro. */
 export async function handleWebseiteAbruf(env,request){
@@ -120,7 +158,13 @@ export async function handleWebseiteAbruf(env,request){
     await env.DB.prepare('INSERT INTO webseite_abruf(id,revision,seen_at) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,seen_at=excluded.seen_at WHERE revision<>excluded.revision OR seen_at<?')
       .bind(reported,now.toISOString(),new Date(now.getTime()-SEEN_MS).toISOString()).run();
   const current=await latest(env);
-  const live=current?{revision:current.revision,publishedAt:current.publishedAt,preise:Object.fromEntries(Object.entries(current.preise).map(([key,cents])=>[key,cents/100]))}:null;
+  const live=current?{revision:current.revision,publishedAt:current.publishedAt,preise:Object.fromEntries(Object.entries(current.preise).map(([key,cents])=>[key,cents/100])),fotos:current.fotos}:null;
   const raw=JSON.stringify({protocol:WEBSEITE_PROTOCOL,issuedAt:now.toISOString(),live});
   return new Response(raw,{status:200,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer',[WEBSEITE_SIGNATURE_HEADER]:signFassung(raw,access.expected)}});
+}
+/** Ein Foto für den Webseiten-Server. Nur mit demselben Schlüssel wie der Abruf der Fassung. */
+export const WEBSEITE_FOTO_PATH='/api/website/foto/';
+export async function handleWebseiteFoto(env,request){
+  const access=await websiteAccess(env,request,{datenkern:false});
+  return access instanceof Response?access:fotoResponse(env,new URL(request.url).pathname.slice(WEBSEITE_FOTO_PATH.length),'no-store');
 }

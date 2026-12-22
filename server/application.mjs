@@ -58,7 +58,7 @@ import {autoBookConfiguredMatches} from './auto-bookkeeping.mjs';
 import {releaseCommit} from './release.mjs';
 import {handleWebsiteIntake} from './website-intake.mjs';
 import {handleWebsiteFassung,handleWebsiteMedium} from './website-fassung.mjs';
-import {handleWebseiteAbruf,handleWebseiteLive,isWebseiteLivePath,prepareWebseiteLive} from './webseite-live.mjs';
+import {WEBSEITE_FOTO_PATH,handleWebseiteAbruf,handleWebseiteFoto,handleWebseiteLive,isWebseiteLivePath,prepareWebseiteLive} from './webseite-live.mjs';
 import {websiteReceiptSchema,ensureWebsiteReceipt,deliverWebsiteReceipts,retryWebsiteReceipt} from './website-receipts.mjs';
 import {withdrawalSchema,handleWithdrawal,deliverWithdrawalReceipts} from './withdrawal.mjs';
 import {dayPlannerSchema,handleDayPlanner} from './day-planner.mjs';
@@ -112,8 +112,9 @@ export async function createApplication(env){
       if(['GET','HEAD'].includes(request.method)&&url.pathname==='/auth/customer/link')return request.method==='HEAD'?new Response(null,{headers:customerAuthPage().headers}):customerAuthPage();
       if(request.method==='HEAD'&&url.pathname==='/auth/customer')return new Response(null,{headers:customerAuthPage().headers});
       if(url.pathname.startsWith('/portal/'))return await openPortalLink(env,request);
-      // Preise, die der Betreiber für die Webseite veröffentlicht hat (server-zu-server, signiert).
+      // Preise und Fotos, die der Betreiber für die Webseite veröffentlicht hat (server-zu-server, signiert).
       if(url.pathname==='/api/website/live')return await handleWebseiteAbruf(env,request);
+      if(url.pathname.startsWith(WEBSEITE_FOTO_PATH))return await handleWebseiteFoto(env,request);
       if(url.pathname==='/api/website/intake')return await handleWebsiteIntake(env,request);
       // Etappe 3: Fassung für die Webseite. Schalter aus → wie ein unbekannter Pfad (kein Hinweis auf die Funktion).
       if(url.pathname==='/api/website/fassung'&&datenkernMenuVisible(env))return await handleWebsiteFassung(env,request);
