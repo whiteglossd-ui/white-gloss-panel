@@ -119,6 +119,8 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 - Weg `/api/team-work/datenkern/*` (`datenkernTeamRoute`): nach der Mitarbeiter-Anmeldung, `teamAuth(who)`, intern auf `/api/datenkern/*`. Nie `ownerAuth()`. Ohne Bildablage. Dateien für Mitarbeiter: `/api/team-work/datenkern-ui.mjs|.css` (nur mit Recht).
 - Einstieg nur auf `/mitarbeiter` (`public/team.js`, Bereich „Webseite & Preise“). Der Menüpunkt im Panel (2E-6) ist nur für den Betreiber.
 - 2E-5K: Pfade nur über `datenkernPathSegments` (roh prüfen, vor jeder Dekodierung; `%`, `\`, Punkt-Abschnitte = 400). Seite und Dateien nur GET (HEAD 405). Schalter wieder an: gespeichertes Recht wirkt sofort, Dienstprotokoll `staff_grants_active` zählt es (nur Anzahl).
+- Etappe 3 (D147–D149): `GET /api/website/fassung` (`server/website-fassung.mjs`), nur mit Schalter an, sonst wie ein unbekannter Pfad. Nur Server mit Website-Schlüssel (Origin/Fetch-Metadaten 403, falscher Schlüssel 401). Text signiert per HMAC-SHA-256 (`x-white-gloss-fassung`), Protokoll `white-gloss-fassung/v1`. Gate zu → `live: null`, immer.
+- Etappe 4 (D156): `test: true` gibt es nur mit `request_kind: konfigurator` und umgekehrt. Testanfrage → synthetischer Auftrag (TEST-Nummer, Testbereich), Schlüssel `test:<id>` in `website_intakes`, keine Mail, kein Website-Postfach, E-Mail/Telefon nicht gespeichert.
 
 ## Grenzen
 

@@ -57,6 +57,7 @@ import {sendFridayReceiptReminder} from './friday-receipts.mjs';
 import {autoBookConfiguredMatches} from './auto-bookkeeping.mjs';
 import {releaseCommit} from './release.mjs';
 import {handleWebsiteIntake} from './website-intake.mjs';
+import {handleWebsiteFassung} from './website-fassung.mjs';
 import {websiteReceiptSchema,ensureWebsiteReceipt,deliverWebsiteReceipts,retryWebsiteReceipt} from './website-receipts.mjs';
 import {withdrawalSchema,handleWithdrawal,deliverWithdrawalReceipts} from './withdrawal.mjs';
 import {dayPlannerSchema,handleDayPlanner} from './day-planner.mjs';
@@ -110,6 +111,8 @@ export async function createApplication(env){
       if(request.method==='HEAD'&&url.pathname==='/auth/customer')return new Response(null,{headers:customerAuthPage().headers});
       if(url.pathname.startsWith('/portal/'))return await openPortalLink(env,request);
       if(url.pathname==='/api/website/intake')return await handleWebsiteIntake(env,request);
+      // Etappe 3: Fassung für die Webseite. Schalter aus → wie ein unbekannter Pfad (kein Hinweis auf die Funktion).
+      if(url.pathname==='/api/website/fassung'&&datenkernMenuVisible(env))return await handleWebsiteFassung(env,request);
       const mcp=await handleMcp(env,request,r=>sessionIdentity(env,r));if(mcp)return mcp;
       // Scripts, styles, the web app manifest and icons are public; customer data never is.
       // Ausnahme (2E-4): Die Dateien der Seite „Webseite & Preise“ laufen durch die Datenkern-Sperre weiter unten.

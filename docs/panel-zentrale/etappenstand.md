@@ -41,6 +41,7 @@ Gemeinsamer Stand für Claude, Codex und Muse. Neueste Einträge oben.
 | 21.12.2026 | CI von #114 (2E-4) grün, damit 2E-5 (Mitarbeiter) als eigener Draft auf #114. Schalter aus, kein Menüpunkt und keine Handy-Leisten-Änderung (2E-6/O13 = Lars-Gate), V10-Gate zu. Nach 2E-5 Stopp für die Muse-Abnahme | Muse |
 | 21.12.2026 | #115 (2E-5) abgenommen, CI grün (Head `1e467d3`). 2E-5K als eigener Draft auf #115: drei niedrige Punkte aus der Gemini-Gegenprüfung (Pfad-Normalisierung, Recht beim Wiedereinschalten, HEAD 405), keine neuen Funktionen. Danach Stopp: 2E-6 (Menüpunkt/Handy-Leiste) ist Lars-Gate mit O13 | Muse |
 | 21.12.2026 | 23:10 Lars gibt 2E-6 als Entwurf frei: „Ja, Menüpunkt und Handy-Leiste als Entwurf bauen, nichts live schalten“. Eigener Draft auf #116 (CI grün): Menüpunkt „Webseite & Preise“ nur für den Betreiber und nur mit Schalter, Handy-Leiste nach O13 (Lars 20.12.2026: Start · Kalender · Aufträge · Postfach · Mehr), `canRefreshScreen` mit `role="dialog"`. Schalter aus, V10-Gate zu. Danach Stopp: Etappe 3 erst nach Lars' Entscheidung zu #123/#124 und O11 | Lars / Muse |
+| 21.12.2026 | Lars (über Muse): „Tempo, sichtbares Ergebnis“. Etappe 3 (Webseite liest Fassung) und Etappe 4 (Preis-Konfigurator) gebündelt bis zur klickbaren Vorschau, je Repo ein Draft-PR, offene Punkte gesammelt am Ende. Panel-Draft auf #117, Webseite #126 `[Sandbox]` auf #124. Schalter aus, V10-Gate zu, nichts live. |
 | 21.12.2026 | 2E-1 fertig. 2E-2 als eigener Draft auf #110: Veröffentlichen-Flow im Panel verdrahten, dunkel hinter `PANEL_DATENKERN_ENABLED` (Standard aus). V10-Gate zu (live 149/349/899 €), Entwurf wirkt nie live, Veröffentlichen nur mit Alt→Neu-Dialog und Prüfsumme, Papierkorb statt Löschen, keine Kundendaten an externe KI, keine Serveränderung. O13 und O1/O2/O7–O12/D41 nicht anfassen | Muse |
 
 ## Etappen
@@ -65,7 +66,7 @@ Nummerierung gilt nur für dieses Vorhaben. Nicht verwechseln mit „Panel-Optim
 | 2E-5 Mitarbeiter | **abgenommen (Muse)**, CI grün ([Abnahmebericht 2E-5](2026-12-21-etappe-2e-5-abnahme.md)). Recht `datenkern.entwurf` in den Einstellungen (nur mit Schalter an, nie mit Werkstatt), Weg `/api/team-work/datenkern/*` mit `teamAuth`, Einstieg nur auf `/mitarbeiter`. Mitarbeiter legen nur Entwürfe an. Kein Menüpunkt, Handy-Leiste unverändert. D119–D130. | Draft auf #114 (Branch `claude/etappe-2e-5-mitarbeiter`) | 21.12.2026 |
 | 2E-5K Härtung aus der Gegenprüfung #115 | **fertig, wartet auf Muse** ([Abnahmebericht 2E-5K](2026-12-21-etappe-2e-5k-abnahme.md)). Eine Pfad-Prüfung vor jeder Dekodierung für Lars- und Mitarbeiter-Weg, Recht beim Wiedereinschalten getestet, dokumentiert und im Dienstprotokoll gezählt, HEAD auf `/webseite-preise` und Dateien 405. D131–D136. | Draft auf #115 (Branch `claude/etappe-2e-5k-haertung`) | 21.12.2026 |
 | 2E-6 Menüpunkt und Handy-Leiste (O13) | **fertig, wartet auf Muse**, CI grün ([Bilder](bilder-2e6/README.md), [Abnahmebericht 2E-6](2026-12-21-etappe-2e-6-abnahme.md)). „Webseite & Preise“ unter BETRIEB bzw. „Mehr“ nur mit Schalter, Handy-Leiste Start · Kalender · Aufträge · Postfach · Mehr (ohne Schalter, D144), Neuzeichnen-Sperre für `role="dialog"` und Eingaben im Bereich. D137–D146. | eigener Draft-PR, Basis #116 (Branch `claude/etappe-2e-6-menue`) | 21.12.2026 |
-| 3 Webseite liest Fassung, neuer Konfigurator | offen | – | – |
+| 3 Webseite liest Fassung, neuer Konfigurator | **Entwurf fertig (3+4), wartet auf CI und Muse** ([Abnahmebericht 3+4](2026-12-21-etappe-3-4-abnahme.md)). Signierte Fassung `/api/website/fassung` (nur mit Schalter, Gate zu = `live: null`), Lesekopie auf der Webseite, `/konfigurator` als Vorschau im Prüfserver, Testanfragen im Testbereich. 3E–3H, dauerhafte Lesekopie und geschützte SEO-Dateien offen. | Panel-Draft, Webseite #126 | D147–D162 |
 | 4 Inhalte und Fotos | offen | – | – |
 | 5 Kundenweg | offen | – | – |
 | 6 KI-Zugriff | offen | – | – |
@@ -88,7 +89,8 @@ D102–D110 im [Abnahmebericht 2E-3](2026-12-21-etappe-2e-3-abnahme.md#6-kleine-
 D111–D118 im [Abnahmebericht 2E-4](2026-12-21-etappe-2e-4-abnahme.md#6-kleine-entscheidungen-selbst-getroffen-bitte-bei-bedarf-widersprechen)
 D119–D130 im [Abnahmebericht 2E-5](2026-12-21-etappe-2e-5-abnahme.md#7-kleine-entscheidungen-selbst-getroffen-bitte-bei-bedarf-widersprechen)
 D131–D136 im [Abnahmebericht 2E-5K](2026-12-21-etappe-2e-5k-abnahme.md#6-kleine-entscheidungen-selbst-getroffen-bitte-bei-bedarf-widersprechen)
-und D137–D146 im [Abnahmebericht 2E-6](2026-12-21-etappe-2e-6-abnahme.md#7-kleine-entscheidungen-selbst-getroffen-bitte-bei-bedarf-widersprechen).
+D137–D146 im [Abnahmebericht 2E-6](2026-12-21-etappe-2e-6-abnahme.md#7-kleine-entscheidungen-selbst-getroffen-bitte-bei-bedarf-widersprechen)
+und D147–D162 im [Abnahmebericht 3+4](2026-12-21-etappe-3-4-abnahme.md#7-kleine-entscheidungen-d147d162).
 Lars-Gates mit Empfehlung je Punkt: [Plan 7.3](2026-12-21-etappe-2e-plan.md#73-lars-gates-mit-empfehlung).
 QA-Befunde 1–7 (Muse) zu #104–#107: in 2K korrigiert. D16 (2B) ist durch D55 ersetzt. D87 und D91 (2E-2) sind durch D94 und D95 ersetzt.
 Außerdem: Studio-Datenbank-Export braucht Serverzugang ([Bericht 13.4](2026-12-21-etappe-0-bericht.md#134-studio-export-f12)).
