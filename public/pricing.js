@@ -1,5 +1,5 @@
-import {assessmentSeed,normalizeAssessment} from './assessment.mjs';
-import {packages,vehicleClasses,extras,priceNote,extraIncluded,packageLineCents} from './catalog.mjs';
+import {assessmentSeed,normalizeAssessment,pricingState} from './assessment.mjs';
+import {packages,vehicleClasses,extras,priceNote,followCatalog,extraLineDescription} from './catalog.mjs';
 const priceEsc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const priceMoney=cents=>new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'}).format(cents/100);
 export function euroCents(value){const raw=String(value).trim().replace(/\s|€/g,'').replace(/^(\d{1,3}(?:\.\d{3})+)(,\d{1,2})?$/,(m,whole,fraction='')=>whole.replace(/\./g,'')+fraction)||'0';if(!/^\d{1,7}(?:[,.]\d{1,2})?$/.test(raw))throw Error('Preis bitte in Euro mit höchstens zwei Nachkommastellen angeben.');const [whole,fraction='']=raw.replace(',','.').split('.');const cents=Number(whole)*100+Number(fraction.padEnd(2,'0'));if(cents>100000000)throw Error('Preis ist zu hoch.');return cents;}
@@ -8,18 +8,83 @@ function priceLine(line){return `<div class="price-line" data-price-line data-id
 export function offerLinesHTML(offer){return offer?.lines?`<div class="price-breakdown">${offer.lines.map(line=>`<div><span>${priceEsc(line.title)}${line.description?`<small>${priceEsc(line.description)}</small>`:''}</span><strong>${priceMoney(line.amountCents)}</strong></div>`).join('')}${offer.discountCents?`<div><span>Rabatt</span><strong>− ${priceMoney(offer.discountCents)}</strong></div>`:''}</div>`:'';}
 export const priceNoteHTML=()=>`<p class="hint price-note">${priceEsc(priceNote)}</p>`;
 function packageGuidanceHTML(p){return `<section class="catalog-options package-guidance" data-package-guidance aria-label="Paketumfang">${p?`<strong>${priceEsc(p.scopeSummary)}</strong><p class="hint">${priceEsc(p.conditionNote)}</p><details><summary>Enthaltene Leistungen im Detail</summary><ul>${p.items.map(item=>`<li>${priceEsc(item)}</li>`).join('')}</ul></details>`:'<p class="hint">Kein Standardpaket ausgewählt. Die einzelnen Leistungen und Preise kannst du selbst festlegen.</p>'}</section>`;}
-export function pricingHTML(o){const a=pricingSeed(o),raw=o.source.raw??o.source,klass=o.source.classId??raw.class_id??o.source.catalogQuote?.classId,packId=a.lines.find(line=>line.kind==='package')?.catalogId,selectedPackage=packages.find(p=>p.id===packId);return `<form id="priceform"><details><summary>Begutachtung & Katalog</summary><label>Eigene Begutachtung<textarea name="condition" placeholder="Zustand, Schäden und Aufwand">${priceEsc(a.condition)}</textarea></label>${a.reconciliationRequired?'<p class="notice">Die Website hat keine historischen Einzelpreise übermittelt. Der ursprüngliche Gesamtpreis bleibt erhalten; teile den Paketbetrag auf die Extras auf und prüfe jede Position vor Freigabe.</p>':''}<div class="grid2"><label>Paket auswählen<select data-price-package><option value="">Paket beibehalten</option>${packages.map(p=>`<option value="${p.id}" ${p.id===packId?'selected':''}>${priceEsc(p.name)}</option>`).join('')}</select></label><label>Fahrzeugklasse für Katalogpreise<select data-price-class>${vehicleClasses.map(c=>`<option value="${c.id}" ${c.id===klass?'selected':''}>${priceEsc(c.label)}</option>`).join('')}</select></label></div>${packageGuidanceHTML(selectedPackage)}</details><h3 class="sectiontitle">Leistungen und Preise im Auftrag</h3><div id="price-lines">${a.lines.map(priceLine).join('')}</div><details><summary>+ Position / Extra</summary><div class="grid2"><label>Zusatzleistung auswählen<select data-price-extra><option value="">Zusatzleistung auswählen …</option>${extras.filter(x=>x.requestable).map(x=>`<option value="${x.id}">${priceEsc(x.name)}</option>`).join('')}</select></label><div class="actions"><button type="button" data-price-add-extra>Extra hinzufügen</button><button type="button" data-price-add-pickup>Abholung & Rückgabe hinzufügen</button><button type="button" data-price-add-custom>Eigene Leistung hinzufügen</button></div></div></details><label>Rabatt auf den Bruttofestpreis in €<input name="discount" inputmode="decimal" value="${((a.discountCents??0)/100).toFixed(2).replace('.',',')}"></label><div class="catalog-total"><div>Abholung & Rückgabe <strong data-price-pickup></strong></div><div>Rabatt <strong data-price-discount></strong></div><div class="catalog-grand-total">Gesamtfestpreis brutto <strong data-price-total></strong></div></div><p class="hint price-note">${priceEsc(priceNote)}</p><label class="check"><input type="checkbox" name="pricesReviewed" ${a.pricesReviewed?'checked':''}>Paket, Zusatzleistungen, Abholung, Rabatt und Bruttopreise geprüft.</label><p class="hint" data-price-save-status>${o.acceptance?.signature?'Das unterschriebene Angebot bleibt unverändert. Gespeicherte Preise kannst du als Ersatzangebot unterschreiben lassen.':o.offer?'Speichern aktualisiert das noch nicht unterschriebene Angebot.':'Als Entwurf speichern oder Angebot und Termin senden.'}</p><div class="error" id="form-error"></div></form>`;}
+export function pricingHTML(o){const a=pricingSeed(o),{packageId:packId,classId:klass,baseCents}=pricingState(o.source,a.lines),selectedPackage=packages.find(p=>p.id===packId);return `<form id="priceform" data-base-cents="${baseCents??''}"><details><summary>Begutachtung & Katalog</summary><label>Eigene Begutachtung<textarea name="condition" placeholder="Zustand, Schäden und Aufwand">${priceEsc(a.condition)}</textarea></label>${a.reconciliationRequired?'<p class="notice">Die Website hat keine historischen Einzelpreise übermittelt. Der ursprüngliche Gesamtpreis bleibt erhalten; teile den Paketbetrag auf die Extras auf und prüfe jede Position vor Freigabe.</p>':''}<div class="grid2"><label>Paket auswählen<select data-price-package><option value="">Paket beibehalten</option>${packages.map(p=>`<option value="${p.id}" ${p.id===packId?'selected':''}>${priceEsc(p.name)}</option>`).join('')}</select></label><label>Fahrzeugklasse für Katalogpreise<select data-price-class>${vehicleClasses.map(c=>`<option value="${c.id}" ${c.id===klass?'selected':''}>${priceEsc(c.label)}</option>`).join('')}</select></label></div>${packageGuidanceHTML(selectedPackage)}</details><h3 class="sectiontitle">Leistungen und Preise im Auftrag</h3><div id="price-lines">${a.lines.map(priceLine).join('')}</div><details><summary>+ Position / Extra</summary><div class="grid2"><label>Zusatzleistung auswählen<select data-price-extra><option value="">Zusatzleistung auswählen …</option>${extras.filter(x=>x.requestable).map(x=>`<option value="${x.id}">${priceEsc(x.name)}</option>`).join('')}</select></label><div class="actions"><button type="button" data-price-add-extra>Extra hinzufügen</button><button type="button" data-price-add-pickup>Abholung & Rückgabe hinzufügen</button><button type="button" data-price-add-custom>Eigene Leistung hinzufügen</button></div></div></details><label>Rabatt auf den Bruttofestpreis in €<input name="discount" inputmode="decimal" value="${((a.discountCents??0)/100).toFixed(2).replace('.',',')}"></label><div class="catalog-total"><div>Abholung & Rückgabe <strong data-price-pickup></strong></div><div>Rabatt <strong data-price-discount></strong></div><div class="catalog-grand-total">Gesamtfestpreis brutto <strong data-price-total></strong></div></div><p class="hint">Paket und Extras ergeben zusammen einen Preis mit Endziffer 9. Der Ausgleich steht in der Paketzeile. Eigene Beträge bleiben unverändert.</p><p class="hint price-note">${priceEsc(priceNote)}</p><label class="check"><input type="checkbox" name="pricesReviewed" ${a.pricesReviewed?'checked':''}>Paket, Zusatzleistungen, Abholung, Rabatt und Bruttopreise geprüft.</label><p class="hint" data-price-save-status>${o.acceptance?.signature?'Das unterschriebene Angebot bleibt unverändert. Gespeicherte Preise kannst du als Ersatzangebot unterschreiben lassen.':o.offer?'Speichern aktualisiert das noch nicht unterschriebene Angebot.':'Als Entwurf speichern oder Angebot und Termin senden.'}</p><div class="error" id="form-error"></div></form>`;}
 export function readPricing(form){return normalizeAssessment({condition:form.elements.condition.value,discountCents:euroCents(form.elements.discount.value),pricesReviewed:form.elements.pricesReviewed.checked,lines:[...form.querySelectorAll('[data-price-line]')].map(row=>({id:row.dataset.id,kind:row.dataset.kind,catalogId:row.dataset.catalogId,title:row.querySelector('[data-line-title]').value,description:row.querySelector('[data-line-description]').value,amountCents:euroCents(row.querySelector('[data-line-price]').value)}))});}
-export function mountPricing(form){if(!form)return;const rows=form.querySelector('#price-lines');const dirty=(changed=true)=>{if(changed)form.elements.pricesReviewed.checked=false;form.dataset.dirty='true';form.querySelector('[data-price-save-status]').textContent='Ungespeicherte Änderungen · werden beim Speichern oder Senden übernommen.';};const totals=()=>{try{let sum=0,pickup=0;for(const row of rows.children){const value=euroCents(row.querySelector('[data-line-price]').value);row.querySelector('[data-price-caption]').textContent=row.querySelector('[data-line-title]').value;
-    row.querySelector('[data-price-description]').textContent=row.querySelector('[data-line-description]').value;
-    row.querySelector('[data-price-value]').textContent=priceMoney(value);
-    sum+=value;if(row.dataset.kind==='pickup')pickup+=value;}const discount=euroCents(form.elements.discount.value);if(discount>sum)throw Error('Rabatt ist zu hoch');form.querySelector('[data-price-discount]').textContent='− '+priceMoney(discount);form.querySelector('[data-price-total]').textContent=priceMoney(sum-discount);form.querySelector('[data-price-pickup]').textContent=priceMoney(pickup);}catch{form.querySelector('[data-price-total]').textContent='Preis prüfen';}};
+const euroField=cents=>(cents/100).toFixed(2).replace('.',',');
+export function mountPricing(form){
+  if(!form)return;
+  const rows=form.querySelector('#price-lines'),classField=form.querySelector('[data-price-class]'),packageField=form.querySelector('[data-price-package]');
+  const dirty=(changed=true)=>{if(changed)form.elements.pricesReviewed.checked=false;form.dataset.dirty='true';form.querySelector('[data-price-save-status]').textContent='Ungespeicherte Änderungen · werden beim Speichern oder Senden übernommen.';};
+  const totals=()=>{
+    try{
+      let sum=0,pickup=0;
+      for(const row of rows.children){
+        const value=euroCents(row.querySelector('[data-line-price]').value);
+        row.querySelector('[data-price-caption]').textContent=row.querySelector('[data-line-title]').value;
+        row.querySelector('[data-price-description]').textContent=row.querySelector('[data-line-description]').value;
+        row.querySelector('[data-price-value]').textContent=priceMoney(value);
+        sum+=value;if(row.dataset.kind==='pickup')pickup+=value;
+      }
+      const discount=euroCents(form.elements.discount.value);if(discount>sum)throw Error('Rabatt ist zu hoch');
+      form.querySelector('[data-price-discount]').textContent='− '+priceMoney(discount);
+      form.querySelector('[data-price-total]').textContent=priceMoney(sum-discount);
+      form.querySelector('[data-price-pickup]').textContent=priceMoney(pickup);
+    }catch{form.querySelector('[data-price-total]').textContent='Preis prüfen';}
+  };
+  const cents=row=>{try{return euroCents(row.querySelector('[data-line-price]').value);}catch{return null;}};
+  let baseCents=Number(form.dataset.baseCents);
+  const snapshot=()=>({packageId:rows.querySelector('[data-kind="package"]')?.dataset.catalogId,classId:classField.value,baseCents,
+    lines:[...rows.children].map(row=>({id:row.dataset.id,kind:row.dataset.kind,catalogId:row.dataset.catalogId,amountCents:cents(row)}))});
+  // Stand vor der letzten Änderung. Nur im Vergleich damit ist zu erkennen, welche Zeilen noch auf Katalogpreis stehen (followCatalog).
+  let known=snapshot();
+  const follow=()=>{
+    const now=snapshot();
+    for(const [index,line] of followCatalog(known,now).entries()){
+      if(line.amountCents===now.lines[index].amountCents)continue;
+      const row=rows.children[index],extra=line.kind==='extra'&&extras.find(item=>item.id===line.catalogId);
+      row.querySelector('[data-line-price]').value=euroField(line.amountCents);
+      if(!extra)continue;
+      const description=row.querySelector('[data-line-description]');
+      description.value=extraLineDescription(description.value,extra,now.packageId,line.amountCents);
+    }
+    known=snapshot();totals();
+  };
+  const choosePackage=pack=>{
+    form.querySelector('[data-package-guidance]').outerHTML=packageGuidanceHTML(pack);
+    // Ausdrückliche Auswahl: Die Paketzeile steht danach auf Katalogpreis, auch statt eines eigenen Betrags oder des Konfigurator-Preises.
+    const row=rows.querySelector('[data-kind="package"]'),html=priceLine({id:'package',kind:'package',catalogId:pack.id,title:pack.name,description:'',amountCents:0});
+    if(row)row.outerHTML=html;else rows.insertAdjacentHTML('afterbegin',html);
+    baseCents=0;known={...known,lines:known.lines.filter(line=>line.kind!=='package')};follow();
+  };
+  const newLine=target=>{
+    if(target.closest('[data-price-add-extra]')){
+      const extra=extras.find(item=>item.id===form.querySelector('[data-price-extra]').value);
+      if(!extra)throw Error('Bitte zuerst eine Zusatzleistung auswählen.');
+      if([...rows.children].some(row=>row.dataset.kind==='extra'&&(row.dataset.id==='extra-'+extra.id||row.dataset.catalogId===extra.id)))throw Error('Diese Zusatzleistung ist bereits vorhanden.');
+      return {id:'extra-'+extra.id,kind:'extra',catalogId:extra.id,title:extra.name,description:extra.hint,amountCents:extra.priceCents};
+    }
+    if(target.closest('[data-price-add-pickup]')){
+      if(rows.querySelector('[data-kind="pickup"]'))throw Error('Abholung ist bereits vorhanden.');
+      return {id:'pickup',kind:'pickup',title:'Abholung und Rückbringung',description:'',amountCents:0};
+    }
+    return target.closest('[data-price-add-custom]')?{id:'custom-'+crypto.randomUUID(),kind:'custom',title:'Eigene Leistung',description:'',amountCents:0}:null;
+  };
   form.addEventListener('input',event=>{dirty(event.target.name!=='pricesReviewed');totals();});
-  form.addEventListener('change',e=>{dirty(e.target.name!=='pricesReviewed');if(e.target.matches('[data-price-package]')&&e.target.value){const p=packages.find(p=>p.id===e.target.value),c=vehicleClasses.find(c=>c.id===form.querySelector('[data-price-class]').value);form.querySelector('[data-package-guidance]').outerHTML=packageGuidanceHTML(p);for(const extraId of ['glas','leder']){const extraRow=rows.querySelector(`[data-id="extra-${extraId}"]`);if(extraRow){const extra=extras.find(item=>item.id===extraId),included=extraIncluded(p.id,extraId);extraRow.querySelector('[data-line-price]').value=((included?0:extra.priceCents)/100).toFixed(2).replace('.',',');extraRow.querySelector('[data-line-description]').value=included?'Im Keramikpaket enthalten':extra.hint;}}
-    // Die 9er-Rundung liegt auf der Paketzeile: Paket + eingetragene Extras ergeben denselben Preis wie auf der Webseite.
-    let extrasCents=0;for(const input of rows.querySelectorAll('[data-kind="extra"] [data-line-price]'))try{extrasCents+=euroCents(input.value);}catch{/* totals() meldet den ungültigen Betrag */}
-    const row=rows.querySelector('[data-kind="package"]'),line={id:'package',kind:'package',catalogId:p.id,title:p.name,description:'',amountCents:packageLineCents(p,c,extrasCents)};if(row)row.outerHTML=priceLine(line);else rows.insertAdjacentHTML('afterbegin',priceLine(line));totals();}});
-  form.addEventListener('click',e=>{try{const row=e.target.closest('[data-price-line]');
-    if(e.target.closest('[data-price-edit]')){row.querySelector('dialog').showModal();return;}
-    if(e.target.closest('[data-price-apply]')){euroCents(row.querySelector('[data-line-price]').value);row.querySelector('dialog').close();return;}
-    if(e.target.closest('[data-price-remove]')){e.target.closest('[data-price-line]').remove();dirty();totals();}let line;if(e.target.closest('[data-price-add-extra]')){const extra=extras.find(x=>x.id===form.querySelector('[data-price-extra]').value);if(!extra)throw Error('Bitte zuerst eine Zusatzleistung auswählen.');if(rows.querySelector(`[data-id="extra-${extra.id}"]`))throw Error('Diese Zusatzleistung ist bereits vorhanden.');const pack=form.querySelector('[data-price-package]').value||rows.querySelector('[data-kind="package"]')?.dataset.catalogId;const included=extraIncluded(pack,extra.id);line={id:'extra-'+extra.id,kind:'extra',catalogId:extra.id,title:extra.name,description:included?'Im Keramikpaket enthalten':extra.hint,amountCents:included?0:extra.priceCents};}if(e.target.closest('[data-price-add-pickup]')){if(rows.querySelector('[data-kind="pickup"]'))throw Error('Abholung ist bereits vorhanden.');line={id:'pickup',kind:'pickup',title:'Abholung und Rückbringung',description:'',amountCents:0};}if(e.target.closest('[data-price-add-custom]'))line={id:'custom-'+crypto.randomUUID(),kind:'custom',title:'Eigene Leistung',description:'',amountCents:0};if(line){rows.insertAdjacentHTML('beforeend',priceLine(line));form.elements.pricesReviewed.checked=false;dirty();totals();}form.querySelector('#form-error').textContent='';}catch(error){form.querySelector('#form-error').textContent=error.message;}});totals();}
+  form.addEventListener('change',event=>{
+    dirty(event.target.name!=='pricesReviewed');
+    if(event.target===packageField&&packageField.value)choosePackage(packages.find(pack=>pack.id===packageField.value));
+    else if(event.target===classField||event.target.matches('[data-line-price]'))follow();
+  });
+  form.addEventListener('click',event=>{
+    try{
+      const row=event.target.closest('[data-price-line]');
+      if(event.target.closest('[data-price-edit]')){row.querySelector('dialog').showModal();return;}
+      if(event.target.closest('[data-price-apply]')){euroCents(row.querySelector('[data-line-price]').value);follow();row.querySelector('dialog').close();return;}
+      if(event.target.closest('[data-price-remove]')){row.remove();dirty();follow();}
+      const line=newLine(event.target);
+      if(line){rows.insertAdjacentHTML('beforeend',priceLine(line));dirty();follow();}
+      form.querySelector('#form-error').textContent='';
+    }catch(error){form.querySelector('#form-error').textContent=error.message;}
+  });
+  totals();
+}

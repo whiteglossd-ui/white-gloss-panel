@@ -1,6 +1,6 @@
 // Abrechnung mit Qonto: Rechnung oder Quittung für bereits bezahlte Aufträge.
 import {invoiceLineGross,invoiceTaxBreakdown,invoiceDiscountLines,mainInvoicePaid} from "./order-billing.mjs";
-import { packages, vehicleClasses, extras, extraIncluded, packageLineCents } from "./catalog.mjs";
+import { packages, extras, findPackage, followCatalog, catalogIdFor, extraLineDescription } from "./catalog.mjs";
 const invoiceEsc = (value) =>
   String(value ?? "").replace(
     /[&<>"']/g,
@@ -81,9 +81,16 @@ export function invoiceDraftSummaryHTML(order) {
   return `<div class="sectiontitle">Rechnungsentwurf vor Versand</div>${draft ? `<p>Leistungen: ${invoiceMoney(draft.subtotalCents ?? draft.totalCents + (draft.discountCents ?? 0))} · Rabatt: ${invoiceMoney(draft.discountCents ?? 0)} · Rechnungsbetrag: <strong>${invoiceMoney(draft.totalCents)}</strong> · Angebot: ${invoiceMoney(order.offer?.totalCents ?? 0)}</p><p class="hint">Änderungsgrund: ${invoiceEsc(draft.reason)}</p>` : '<p class="hint">Bei unerwarteter Mehrarbeit kannst du Positionen, Rabatt und Beträge vor dem Ausstellen bearbeiten. Das unterschriebene Angebot bleibt erhalten.</p>'}<button data-click="invoiceDraft">${draft ? "Rechnungsentwurf bearbeiten" : "Rechnungspositionen bearbeiten"}</button>`;
 }
 const draftEuros=cents=>Number.isSafeInteger(cents)?(cents/100).toFixed(2).replace(".",","):"";
+// Gespeicherte Entwürfe tragen keine Katalogkennung. Zuordnung über den Titel, wie beim Hinzufügen aus dem Katalog.
+function draftCatalogEntry(line) {
+  const pack=line.kind==="package"||!line.kind?findPackage(line.catalogId??line.title):undefined;
+  if(pack)return {kind:"package",catalogId:pack.id};
+  const extra=line.kind==="extra"||!line.kind?extras.find(item=>item.id===line.catalogId||item.name===line.title):undefined;
+  return extra?{kind:"extra",catalogId:extra.id}:{kind:line.kind??"custom",catalogId:""};
+}
 function draftLineHTML(line = {}) {
-  const quantity=(line.quantityMilli??1000)/1000;
-  return `<fieldset class="catalog-options" data-invoice-draft-line><legend>Rechnungsposition</legend><label>Leistung<input data-draft-title value="${invoiceEsc(line.title??"")}" maxlength="180" required></label><label>Beschreibung<textarea data-draft-description maxlength="2000">${invoiceEsc(line.description??"")}</textarea></label>
+  const quantity=(line.quantityMilli??1000)/1000,entry=draftCatalogEntry(line);
+  return `<fieldset class="catalog-options" data-invoice-draft-line data-kind="${invoiceEsc(entry.kind)}" data-catalog-id="${invoiceEsc(entry.catalogId)}" ${line.agreed?"data-agreed":""}><legend>Rechnungsposition</legend><label>Leistung<input data-draft-title value="${invoiceEsc(line.title??"")}" maxlength="180" required></label><label>Beschreibung<textarea data-draft-description maxlength="2000">${invoiceEsc(line.description??"")}</textarea></label>
     <div class="grid2"><label>Menge<input data-draft-quantity inputmode="decimal" value="${String(quantity).replace(".",",")}" required></label>
     <label>Einzelpreis brutto in €<input data-draft-amount inputmode="decimal" value="${draftEuros(line.unitGrossCents??line.amountCents)}" required></label>
     <label>Positionsrabatt (−) oder Aufschlag (+) in €<input data-draft-adjustment inputmode="decimal" value="${draftEuros(line.adjustmentCents??0)}"></label>
@@ -95,9 +102,13 @@ export function invoiceDraftForm(order,{supplement=false}={}) {
   if (!supplement&&order.invoice && order.invoice.status !== "canceled") throw Error("Die Rechnung ist bereits ausgestellt und bleibt unverändert.");
   const terms=order.invoiceDraft?.terms??{},
     discountCents = order.invoiceDraft?.discountCents ?? order.offer?.discountCents ?? 0,
-    classId = order.source?.classId ?? order.source?.catalogQuote?.classId ?? "kompakt",
+    classId = catalogIdFor("classes", order.source?.classId ?? order.source?.raw?.class_id ?? order.source?.catalogQuote?.classId) ?? "kompakt",
+    // Angenommene Angebotspreise sind vereinbart: Der Entwurf rechnet sie nie um. Ein Nachtrag zählt sie nur auf den Höchstbetrag an.
+    agreed = order.acceptance ? order.offer?.lines ?? [] : [],
+    isAgreed = line => agreed.some(item => item.title === line.title && item.amountCents === line.amountCents),
+    booked = supplement ? (order.offer?.lines ?? []).filter(line => line.kind === "extra" && line.catalogId).map(({ catalogId, amountCents }) => ({ catalogId, amountCents })) : [],
     packageId = order.offer?.lines?.find(line => line.kind === "package")?.catalogId ?? order.source?.packageId ?? order.source?.catalogQuote?.packageId ?? "";
-  return `<p>${invoiceEsc(order.wg)} · ${invoiceEsc(order.source?.name)} · Angebot ${invoiceMoney(order.offer?.totalCents ?? 0)} brutto</p><p class="hint">${supplement?"Nur neue, vereinbarte Zusatzleistungen aufnehmen. Die Ausgangsrechnung bleibt unverändert.":"Hier bearbeitest du ausschließlich den Rechnungsentwurf."} Beschreibe Mehrarbeit, Rabatt und die dazu vereinbarte Preisänderung. Das gespeicherte Angebot und seine Unterschrift bleiben unverändert. Erst nach der anschließenden Rechnungsprüfung wird die Rechnung ausgestellt.</p><form id="invoiceDraftform" data-saved-terms="${Boolean(order.invoiceDraft?.terms)}" data-class-id="${invoiceEsc(classId)}" data-package-id="${invoiceEsc(packageId)}"><div data-invoice-draft-lines>${(supplement?order.invoiceDraft?.lines??[]:invoiceLines(order).filter(line=>line.kind!=="discount")).map(draftLineHTML).join("")}</div><div class="sectiontitle">Leistung ergänzen</div><div class="grid2"><label>Katalogleistung<select data-invoice-catalog><option value="">Leistung auswählen …</option><optgroup label="Pakete">${packages.map(item=>`<option value="package:${item.id}">${invoiceEsc(item.name)}</option>`).join("")}</optgroup><optgroup label="Zusatzleistungen">${extras.filter(item=>item.requestable).map(item=>`<option value="extra:${item.id}">${invoiceEsc(item.name)}</option>`).join("")}</optgroup></select></label><div class="actions"><button type="button" data-invoice-add-catalog>Auswahl hinzufügen</button></div></div><div class="actions"><button type="button" data-invoice-add>Eigene Position mit Preis hinzufügen</button><button type="button" data-invoice-add-pickup>Abholung & Rückgabe ergänzen</button></div><label>Rabatt in €<input name="discount" inputmode="decimal" value="${(discountCents/100).toFixed(2).replace(".",",")}" required></label><div class="grid2"><label>Zahlungsziel in Tagen<input name="paymentTermDays" type="number" min="0" max="90" value="${terms.paymentTermDays??PAYMENT_TERM_DAYS}" required></label><label>Vereinbarte Zahlungsart<select name="draftPaymentMethod">${draftPaymentOptions(terms.paymentMethod)}</select></label></div><label>Rechnungshinweis<textarea name="invoiceNote" maxlength="240">${invoiceEsc(terms.note??"")}</textarea></label><label>Grund der Änderung / Vereinbarung mit dem Kunden<textarea name="reason" maxlength="2000" required>${invoiceEsc(order.invoiceDraft?.reason ?? "")}</textarea></label><p data-invoice-draft-total aria-live="polite"></p><button type="submit" class="primary">${supplement?"Nachtrag prüfen":"Entwurf speichern"}</button><div id="modal-error" class="error"></div></form>`;
+  return `<p>${invoiceEsc(order.wg)} · ${invoiceEsc(order.source?.name)} · Angebot ${invoiceMoney(order.offer?.totalCents ?? 0)} brutto</p><p class="hint">${supplement?"Nur neue, vereinbarte Zusatzleistungen aufnehmen. Die Ausgangsrechnung bleibt unverändert.":"Hier bearbeitest du ausschließlich den Rechnungsentwurf."} Beschreibe Mehrarbeit, Rabatt und die dazu vereinbarte Preisänderung. Das gespeicherte Angebot und seine Unterschrift bleiben unverändert. Erst nach der anschließenden Rechnungsprüfung wird die Rechnung ausgestellt.</p><form id="invoiceDraftform" data-saved-terms="${Boolean(order.invoiceDraft?.terms)}" data-class-id="${invoiceEsc(classId)}" data-package-id="${invoiceEsc(packageId)}" data-booked-extras="${invoiceEsc(JSON.stringify(booked))}"><div data-invoice-draft-lines>${(supplement?order.invoiceDraft?.lines??[]:invoiceLines(order).filter(line=>line.kind!=="discount")).map(line=>draftLineHTML({...line,agreed:!supplement&&isAgreed(line)})).join("")}</div><div class="sectiontitle">Leistung ergänzen</div><div class="grid2"><label>Katalogleistung<select data-invoice-catalog><option value="">Leistung auswählen …</option><optgroup label="Pakete">${packages.map(item=>`<option value="package:${item.id}">${invoiceEsc(item.name)}</option>`).join("")}</optgroup><optgroup label="Zusatzleistungen">${extras.filter(item=>item.requestable).map(item=>`<option value="extra:${item.id}">${invoiceEsc(item.name)}</option>`).join("")}</optgroup></select></label><div class="actions"><button type="button" data-invoice-add-catalog>Auswahl hinzufügen</button></div></div><p class="hint">Paket und Extras aus dem Katalog ergeben zusammen einen Preis mit Endziffer 9. Vereinbarte Preise aus dem Angebot bleiben unverändert.</p><div class="actions"><button type="button" data-invoice-add>Eigene Position mit Preis hinzufügen</button><button type="button" data-invoice-add-pickup>Abholung & Rückgabe ergänzen</button></div><label>Rabatt in €<input name="discount" inputmode="decimal" value="${(discountCents/100).toFixed(2).replace(".",",")}" required></label><div class="grid2"><label>Zahlungsziel in Tagen<input name="paymentTermDays" type="number" min="0" max="90" value="${terms.paymentTermDays??PAYMENT_TERM_DAYS}" required></label><label>Vereinbarte Zahlungsart<select name="draftPaymentMethod">${draftPaymentOptions(terms.paymentMethod)}</select></label></div><label>Rechnungshinweis<textarea name="invoiceNote" maxlength="240">${invoiceEsc(terms.note??"")}</textarea></label><label>Grund der Änderung / Vereinbarung mit dem Kunden<textarea name="reason" maxlength="2000" required>${invoiceEsc(order.invoiceDraft?.reason ?? "")}</textarea></label><p data-invoice-draft-total aria-live="polite"></p><button type="submit" class="primary">${supplement?"Nachtrag prüfen":"Entwurf speichern"}</button><div id="modal-error" class="error"></div></form>`;
 }
 function parseDraftAmount(value) {
   const raw = String(value ?? "").trim();
@@ -143,6 +154,36 @@ export function invoiceDraftInput(form) {
 }
 export function mountInvoiceDraftForm(form) {
   if (!form) return;
+  const draftRows = () => [...form.querySelectorAll("[data-invoice-draft-line]")];
+  const booked = JSON.parse(form.dataset.bookedExtras || "[]").map((line, index) => ({ id: "gebucht-" + index, kind: "extra", ...line, fixed: true }));
+  let lastRow = 0;
+  // Zeile als Katalogposition. Menge, Positionsrabatt und vereinbarte Preise machen sie fest; ungültige Eingaben sind null.
+  const catalogLine = (row) => {
+    row.dataset.row ??= String(++lastRow);
+    const line = { id: row.dataset.row, kind: row.dataset.kind, catalogId: row.dataset.catalogId };
+    try {
+      const { amountCents, quantityMilli } = draftAmountAndTax(row);
+      return { ...line, amountCents, fixed: quantityMilli !== undefined || row.hasAttribute("data-agreed") };
+    } catch { return { ...line, amountCents: null, fixed: true }; }
+  };
+  const snapshot = () => {
+    const lines = draftRows().map(catalogLine);
+    return { packageId: lines.find((line) => line.kind === "package")?.catalogId || form.dataset.packageId, classId: form.dataset.classId, lines: [...lines, ...booked] };
+  };
+  // Stand vor der letzten Änderung: zeigt, welche Zeilen noch auf Katalogpreis stehen (followCatalog).
+  let known = snapshot();
+  const follow = () => {
+    const now = snapshot(), rows = draftRows();
+    for (const [index, line] of followCatalog(known, now).entries()) {
+      const row = rows[index];
+      if (!row || line.amountCents === now.lines[index].amountCents) continue;
+      row.querySelector("[data-draft-amount]").value = draftEuros(line.amountCents);
+      const extra = line.kind === "extra" && extras.find((item) => item.id === line.catalogId), description = row.querySelector("[data-draft-description]");
+      if (extra) description.value = extraLineDescription(description.value, extra, now.packageId, line.amountCents);
+    }
+    known = snapshot();
+    update();
+  };
   const update = () => {
     const total = form.querySelector("[data-invoice-draft-total]");
     try {
@@ -166,14 +207,11 @@ export function mountInvoiceDraftForm(form) {
       if (!["package", "extra"].includes(kind) || !id) { form.querySelector("#modal-error").textContent = "Bitte zuerst eine Katalogleistung auswählen."; return; }
       const item = (kind === "package" ? packages : extras).find(entry => entry.id === id);
       if (!item || form.querySelectorAll("[data-invoice-draft-line]").length >= 100) return;
-      const rows = [...form.querySelectorAll("[data-invoice-draft-line]")], title = kind === "package" ? item.name : item.name,
-        existing = rows.find(row => row.querySelector("[data-draft-title]").value.trim() === title);
+      const existing = draftRows().find(row => row.querySelector("[data-draft-title]").value.trim() === item.name);
       if (existing) { existing.querySelector("[data-draft-amount]").focus(); return; }
-      const klass = vehicleClasses.find(entry => entry.id === form.dataset.classId) ?? vehicleClasses[0],
-        included = kind === "extra" && extraIncluded(form.dataset.packageId, id);
-      form.querySelector("[data-invoice-draft-lines]").insertAdjacentHTML("beforeend", draftLineHTML({ title, description: included ? "Im Paket enthalten" : kind === "package" ? item.scopeSummary : item.hint, amountCents: included ? 0 : kind === "package" ? packageLineCents(item, klass) : item.priceCents }));
+      form.querySelector("[data-invoice-draft-lines]").insertAdjacentHTML("beforeend", draftLineHTML({ kind, catalogId: id, title: item.name, description: kind === "package" ? item.scopeSummary : item.hint, amountCents: item.priceCents }));
       form.querySelector("#modal-error").textContent = "";
-      update();
+      follow();
     }
     if (target?.hasAttribute("data-invoice-add")) {
       if (form.querySelectorAll("[data-invoice-draft-line]").length >= 100) return;
@@ -190,11 +228,14 @@ export function mountInvoiceDraftForm(form) {
     }
     if (target?.hasAttribute("data-invoice-remove") && form.querySelectorAll("[data-invoice-draft-line]").length > 1) {
       target.closest("[data-invoice-draft-line]").remove();
-      update();
+      follow();
     }
   });
   form.addEventListener("input", update);
-  form.addEventListener("change", update);
+  form.addEventListener("change", (event) => {
+    if (event.target.matches("[data-draft-amount],[data-draft-quantity],[data-draft-adjustment]")) follow();
+    else update();
+  });
   update();
 }
 

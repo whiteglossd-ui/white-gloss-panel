@@ -297,3 +297,85 @@ test("invoice draft adds pickup once as an editable separate position", (t) => {
   assert.equal(input.lines[2].amountCents, 7000);
   assert.equal(input.lines.reduce((sum, line) => sum + line.amountCents, 0), 18900);
 });
+
+function draftEditor(t, value, options) {
+  const dom = new JSDOM('<!doctype html><body><div id="modal"></div></body>');
+  t.after(() => dom.window.close());
+  dom.window.document.querySelector("#modal").innerHTML = invoiceDraftForm(value, options);
+  const form = dom.window.document.querySelector("#invoiceDraftform");
+  mountInvoiceDraftForm(form);
+  form.elements.reason.value = "Mit dem Kunden vereinbart";
+  const row = (title) => [...form.querySelectorAll("[data-invoice-draft-line]")].find((item) => item.querySelector("[data-draft-title]").value === title);
+  return {
+    form,
+    row,
+    add: (key) => { form.querySelector("[data-invoice-catalog]").value = key; form.querySelector("[data-invoice-add-catalog]").click(); },
+    remove: (title) => row(title).querySelector("[data-invoice-remove]").click(),
+    edit: (title, field, text) => {
+      const input = row(title).querySelector(`[data-draft-${field}]`);
+      input.value = text;
+      for (const type of ["input", "change"]) input.dispatchEvent(new dom.window.Event(type, { bubbles: true }));
+    },
+    euros: () => Object.fromEntries(invoiceDraftInput(form).lines.map((line) => [line.title, line.amountCents / 100])),
+    total: () => invoiceDraftInput(form).totalCents / 100,
+  };
+}
+const custom = { id: "eigene", kind: "custom", title: "Fleckbehandlung", description: "", amountCents: 5000 };
+const draftOrder = (lines, extra = {}) => ({ ...order(), source: { name: "Max Muster", classId: "kompakt" }, offer: { lines, totalCents: lines.reduce((sum, line) => sum + line.amountCents, 0) }, ...extra });
+
+test("V10: catalog package and extra in an invoice draft add up to the catalog quote (Classic + Dachhimmel = 209 €)", (t) => {
+  const f = draftEditor(t, draftOrder([custom]));
+  f.add("package:basis");
+  assert.deepEqual(f.euros(), { Fleckbehandlung: 50, "White-Gloss Classic": 169 });
+  f.add("extra:dachhimmel");
+  assert.deepEqual(f.euros(), { Fleckbehandlung: 50, "White-Gloss Classic": 170, Dachhimmelreinigung: 39 });
+  assert.equal(f.total(), 259, "50 + 209");
+  assert.match(f.form.querySelector("[data-invoice-draft-total]").textContent, /259,00/);
+  f.add("extra:alcantara");
+  assert.deepEqual(f.euros(), { Fleckbehandlung: 50, "White-Gloss Classic": 170, Dachhimmelreinigung: 0, Alcantarareinigung: 99 });
+  assert.match(f.row("Dachhimmelreinigung").querySelector("[data-draft-description]").value, /nur einmal berechnet/);
+  f.remove("Alcantarareinigung");
+  f.remove("Dachhimmelreinigung");
+  assert.equal(f.euros()["White-Gloss Classic"], 169);
+  // Umgekehrte Reihenfolge: zuerst das Extra, dann das Paket.
+  const g = draftEditor(t, draftOrder([custom]));
+  g.add("extra:dachhimmel");
+  g.add("package:basis");
+  assert.equal(g.total(), 259);
+});
+
+test("invoice draft keeps following the catalog after saving, but never overwrites own amounts", (t) => {
+  const saved = [{ title: "White-Gloss Classic", description: "", amountCents: 17000 }, { title: "Dachhimmelreinigung", description: "", amountCents: 3900 }];
+  const f = draftEditor(t, draftOrder([custom], { invoiceDraft: { lines: saved, totalCents: 20900, reason: "x" } }));
+  assert.equal(f.total(), 209, "Öffnen ändert nichts");
+  f.remove("Dachhimmelreinigung");
+  assert.deepEqual(f.euros(), { "White-Gloss Classic": 169 });
+  f.add("extra:ozon");
+  assert.equal(f.total(), 219);
+  // Menge 2: Die Zeile gehört dem Betreiber, das Paket gleicht nur die Endziffer aus (169 + 100 = 269).
+  f.edit("Geruchsbehandlung mit Ozon", "quantity", "2");
+  assert.deepEqual(f.euros(), { "White-Gloss Classic": 169, "Geruchsbehandlung mit Ozon": 100 });
+  f.edit("White-Gloss Classic", "amount", "180,00");
+  f.add("extra:dachhimmel");
+  assert.equal(f.euros()["White-Gloss Classic"], 180, "eigener Paketpreis bleibt");
+});
+
+test("accepted offer prices stay unchanged in the invoice draft; the same area only costs the difference", (t) => {
+  const agreed = [{ id: "package", kind: "package", catalogId: "basis", title: "White-Gloss Classic", description: "", amountCents: 16900 }, { id: "extra-dachhimmel", kind: "extra", catalogId: "dachhimmel", title: "Dachhimmelreinigung", description: "", amountCents: 3900 }];
+  const accepted = draftOrder(agreed, { acceptance: { at: "2026-12-22T10:00:00.000Z" } });
+  const f = draftEditor(t, accepted);
+  f.add("extra:alcantara");
+  assert.deepEqual(f.euros(), { "White-Gloss Classic": 169, Dachhimmelreinigung: 39, Alcantarareinigung: 60 }, "39 + 60 = Höchstbetrag 99");
+  assert.match(f.row("Alcantarareinigung").querySelector("[data-draft-description]").value, /nur einmal berechnet/);
+  assert.match(f.form.textContent, /Vereinbarte Preise aus dem Angebot bleiben/);
+  // Nachtrag zur ausgestellten Rechnung: Dachhimmel ist dort schon berechnet.
+  const g = draftEditor(t, { ...accepted, invoice: { status: "unpaid" } }, { supplement: true });
+  g.add("extra:alcantara");
+  assert.deepEqual(g.euros(), { Alcantarareinigung: 60 });
+});
+
+test("invoice draft uses the vehicle class of a Konfigurator request", (t) => {
+  const f = draftEditor(t, draftOrder([custom], { source: { name: "Max Muster", requestKind: "konfigurator", raw: { class_id: "mittelklasse" } } }));
+  f.add("package:basis");
+  assert.equal(f.euros()["White-Gloss Classic"], 209);
+});

@@ -1,4 +1,4 @@
-import {catalogQuote, packages, findPackage, vehicleClasses, extras} from './catalog.mjs';
+import {catalogQuote, packages, findPackage, vehicleClasses, extras, catalogIdFor} from './catalog.mjs';
 
 function assessmentNeed(ok,message){if(!ok)throw Object.assign(new Error(message),{status:400});}
 function assessmentCents(value){assessmentNeed(Number.isSafeInteger(value)&&value>=0&&value<=100000000,'Jede Position benötigt einen ganzen, nicht negativen Centbetrag.');return value;}
@@ -26,6 +26,12 @@ export function normalizeAssessment(input){
   // The server calculates all totals; contradictory client values are rejected.
   for(const [key,value] of Object.entries({totalCents,pickupCents}))if(input[key]!==undefined)assessmentNeed(input[key]===value,'Positionssumme stimmt nicht mit dem Gesamtpreis überein.');
   return {condition:String(input.condition??'').trim().slice(0,2000),lines,subtotalCents,discountCents,totalCents,pickupCents,pricesReviewed:input.pricesReviewed===true,services:lines.map(line=>line.title+(line.description?' — '+line.description:'')).join('\n')};
+}
+// Preisstand eines Auftrags für followCatalog: Paket, Fahrzeugklasse und beim Konfigurator dessen Gesamtpreis statt des Katalogpreises.
+export function pricingState(source,lines){
+  const raw=source.raw??source,klass=source.classId??raw.class_id??source.catalogQuote?.classId;
+  return {packageId:lines.find(line=>line.kind==='package')?.catalogId,classId:catalogIdFor('classes',klass)??vehicleClasses.find(item=>item.label===source.vehicleClass)?.id,
+    ...(source.requestKind==='konfigurator'?{baseCents:(source.amountCents??0)-(source.pickupCents??0)}:{}),lines};
 }
 // Preis-Konfigurator (V10): Der Server der Webseite hat den Gesamtpreis gerechnet (Zustand, Größe, Extras). Er steht in der Paketzeile;
 // die Extras stehen mit 0 € daneben, damit nichts doppelt zählt. Alles bleibt im Preisformular änderbar.

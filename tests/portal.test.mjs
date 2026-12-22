@@ -335,3 +335,64 @@ test('Privates Feedback erzeugt bei Wiederholung genau eine dringende Aufgabe',a
   for(let i=0;i<2;i++)assert.equal((await f.post(route,f.customer,{stars:2,note:'Bitte Rückruf'})).status,200);
   assert.deepEqual({...await f.env.DB.prepare('SELECT COUNT(*) AS n,important,body FROM mail_tasks WHERE order_id=?').bind(o.id).first()},{n:1,important:1,body:'Bitte Rückruf'});
 });
+
+// Auftrag mit V10-Katalogpreisen: Classic, Kompaktklasse. extraLines: [Kennung, Euro].
+function catalogOrder(packageEur,extraLines=[],source={}){
+  const names={dachhimmel:'Dachhimmelreinigung',alcantara:'Alcantarareinigung'};
+  const lines=[{id:'package',kind:'package',catalogId:'basis',title:'White-Gloss Classic',description:'',amountCents:packageEur*100},...extraLines.map(([id,eur])=>({id:'extra-'+id,kind:'extra',catalogId:id,title:names[id],description:'',amountCents:eur*100}))];
+  const totalCents=lines.reduce((sum,line)=>sum+line.amountCents,0),doc={lines,totalCents,pickupCents:0,discountCents:0,services:''};
+  return {source:{name:'Erika Muster',email:customer,vehicle:'VW Golf',plate:'FDS-WG 1',packageId:'basis',classId:'kompakt',package:'White-Gloss Classic',...source},assessment:{...doc,condition:'',pricesReviewed:true},offer:doc,acceptance:{at:new Date().toISOString(),signature:'x'}};
+}
+const appliedLines=o=>o.assessment.lines.map(line=>[line.catalogId??line.kind,line.amountCents/100]);
+
+test('V10 im Kundenportal: Alcantara und Dachhimmel zusammen kosten den Höchstbetrag 99 €, nicht 138 €',async t=>{
+  const f=await fixture(t),o=await order(f.env,{extra:catalogOrder(169)});
+  const view=(await f.ok(await f.get('/api/portal/me',f.customer))).orders[0];
+  assert.deepEqual(view.extrasBase,{totalCents:16900,areaCents:0,unroundedCents:16900,otherCents:0});
+  const sent=await f.ok(await f.post('/api/portal/o/'+o.id+'/extras',f.customer,{extraIds:['dachhimmel','alcantara','tierhaar']}));
+  const message=await f.env.DB.prepare("SELECT m.body FROM chat_messages m JOIN chat_threads t ON t.id=m.thread_id WHERE t.order_id=?").bind(o.id).first();
+  assert.match(message.body,/Alcantarareinigung – ab 99,00 €/);assert.match(message.body,/Dachhimmelreinigung – ohne Aufpreis/);assert.match(message.body,/nur einmal berechnet/);assert.match(message.body,/Tierhaarentfernung – ab 30,00 €/);
+  const stored=(await f.ok(await f.get('/api/portal-admin/requests',f.owner))).requests[0].extras;
+  assert.deepEqual(stored.map(e=>[e.id,e.priceCents,e.countedCents]),[['dachhimmel',3900,0],['alcantara',9900,undefined],['tierhaar',3000,undefined]]);
+  await f.ok(await f.post('/api/portal-admin/request',f.owner,{id:sent.id,decision:'apply'}));
+  const saved=await getOrder(f.env,o.id);
+  // 169 + 99 + 30 = 298 → 299 wie im Preisformular und auf der Webseite.
+  assert.deepEqual(appliedLines(saved),[['basis',170],['dachhimmel',0],['alcantara',99],['tierhaar',30]]);assert.equal(saved.assessment.totalCents,29900);
+  assert.match(saved.assessment.lines[1].description,/nur einmal berechnet/);assert.equal(saved.offer.totalCents,16900,'unterschriebenes Angebot bleibt');
+});
+
+test('V10 im Kundenportal: Dachhimmel ist schon gebucht, Alcantara kostet nur den Unterschied',async t=>{
+  const f=await fixture(t),o=await order(f.env,{extra:catalogOrder(170,[['dachhimmel',39]])});
+  const view=(await f.ok(await f.get('/api/portal/me',f.customer))).orders[0];
+  assert.deepEqual(view.extrasBase,{totalCents:20900,areaCents:3900,unroundedCents:20800,otherCents:0});
+  const sent=await f.ok(await f.post('/api/portal/o/'+o.id+'/extras',f.customer,{extraIds:['alcantara']}));
+  const message=await f.env.DB.prepare("SELECT m.body FROM chat_messages m JOIN chat_threads t ON t.id=m.thread_id WHERE t.order_id=?").bind(o.id).first();
+  assert.match(message.body,/Alcantarareinigung – ab 60,00 €/);assert.match(message.body,/nur einmal berechnet/);
+  await f.ok(await f.post('/api/portal-admin/request',f.owner,{id:sent.id,decision:'apply'}));
+  const saved=await getOrder(f.env,o.id);
+  assert.deepEqual(appliedLines(saved),[['basis',170],['dachhimmel',0],['alcantara',99]]);assert.equal(saved.assessment.totalCents,26900);
+});
+
+test('Kundenportal: Preis aus dem Konfigurator bleibt auf Endziffer 9, dort gewählte Extras werden nicht noch einmal angeboten',async t=>{
+  const f=await fixture(t),raw={class_id:'mittelklasse',package_id:'classic',extra_ids:['dachhimmel']};
+  const base=catalogOrder(309,[],{packageId:undefined,classId:undefined,requestKind:'konfigurator',package:'White-Gloss Classic',vehicleClass:'Mittelklasse, Limousine, SUV, Cabrio',extras:['Dachhimmel'],amountCents:30900,pickupCents:0,raw});
+  const o=await order(f.env,{extra:base});
+  const view=(await f.ok(await f.get('/api/portal/me',f.customer))).orders[0];
+  assert.equal(view.vehicleClass,'Mittelklasse, Limousine, SUV, Cabrio','Anzeige bleibt wie im Konfigurator');
+  assert.ok(!view.extras.some(e=>e.id==='dachhimmel'),'schon im Konfigurator gewählt');
+  assert.deepEqual(view.extrasBase,{totalCents:30900,areaCents:3900,unroundedCents:30900,otherCents:0});
+  const sent=await f.ok(await f.post('/api/portal/o/'+o.id+'/extras',f.customer,{extraIds:['tierhaar']}));
+  await f.ok(await f.post('/api/portal-admin/request',f.owner,{id:sent.id,decision:'apply'}));
+  assert.deepEqual(appliedLines(await getOrder(f.env,o.id)),[['basis',309],['tierhaar',30]],'309 + 30 = 339');
+});
+
+test('Kundenportal: ohne Angebot gibt es nur den Aufpreis; eigene Beträge des Betreibers werden nie umgerechnet',async t=>{
+  const f=await fixture(t),open=catalogOrder(169);delete open.offer;delete open.assessment;delete open.acceptance;
+  open.source.raw={extra_ids:['dachhimmel']};
+  await order(f.env,{status:'Preise prüfen',extra:{...open,offer:undefined,assessment:undefined}});
+  const view=(await f.ok(await f.get('/api/portal/me',f.customer))).orders[0];
+  assert.deepEqual(view.extrasBase,{totalCents:null,areaCents:3900,unroundedCents:null,otherCents:0});assert.ok(!view.extras.some(e=>e.id==='dachhimmel'));
+  const own=await order(f.env,{extra:catalogOrder(200)});
+  const other=(await f.ok(await f.get('/api/portal/me',f.customer))).orders.find(item=>item.id===own.id);
+  assert.deepEqual(other.extrasBase,{totalCents:20000,areaCents:0,unroundedCents:null,otherCents:0});
+});

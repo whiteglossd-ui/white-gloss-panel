@@ -21,6 +21,18 @@ const konfiguratorNames={
   extras:{tierhaare:'Tierhaare',geruch:'Geruch',dachhimmel:'Dachhimmel',lederpflege:'Lederpflege',alcantara:'Alcantara',felgen_ceramic:'Felgen (Demontage, Tiefenreinigung)',politur_dreistufig:'Dreistufige Politur',polymer:'Polymer-Upgrade'}
 };
 export function konfiguratorName(kind,id){return typeof id==='string'&&Object.hasOwn(konfiguratorNames[kind],id)?konfiguratorNames[kind][id]:id;}
+// Welche Katalogposition zu einer Konfigurator-Kennung gehört. Nur die Zuordnung, nie Preise; gleich der Webseite (src/data/prices.ts).
+const konfiguratorCatalog={
+  packages:{classic:'basis',signature:'premium',ceramic:'keramik'},
+  classes:{kleinwagen:'kompakt',kompakt:'kompakt',mittelklasse:'suv',van_transporter:'transporter'},
+  extras:{tierhaare:'tierhaar',geruch:'ozon',dachhimmel:'dachhimmel',lederpflege:'leder',alcantara:'alcantara',felgen_ceramic:'felgen'}
+};
+// Katalogkennungen bleiben, wie sie sind. Ohne Gegenstück (z. B. Luxus, Leasing): undefined.
+export function catalogIdFor(kind,id){
+  if(typeof id!=='string')return undefined;
+  if(Object.hasOwn(konfiguratorCatalog[kind],id))return konfiguratorCatalog[kind][id];
+  return {packages,classes:vehicleClasses,extras}[kind].some(item=>item.id===id)?id:undefined;
+}
 export const vehiclePanels=['Motorhaube','Dach','Heckklappe / Kofferraum','Kotflügel vorne links','Kotflügel vorne rechts','Tür vorne links','Tür vorne rechts','Tür hinten links','Tür hinten rechts','Seitenteil hinten links','Seitenteil hinten rechts','Stoßfänger vorne','Stoßfänger hinten','Schweller links','Schweller rechts','A-Säule links','A-Säule rechts','Außenspiegel links','Außenspiegel rechts','Felgen','Scheiben','Innenraum'];
 export const damageKinds=['Kratzer','Delle','Steinschlag','Lackabplatzer','Riss','Swirls / Hologramme','Ätzung / Vogelkot','Wasserflecken','Rost','Fleck / Verschmutzung','Brandloch','Sonstiges'];
 export const soilingLevels=['','1 · Leicht','2 · Normal','3 · Stark','4 · Extrem'];
@@ -29,9 +41,12 @@ export function extraIncluded(packageId,extraId){return packageId==='keramik'&&[
 // V10-Endpreis: ganze Euro mit Endziffer 9, nächstgelegen, Gleichstand nach oben. Gleich roundToNine der Preis-Engine (tests/catalog.test.mjs).
 // Eigene Hilfsfunktion, weil diese Datei beim Bau ohne Importe in das Server-Bündel kopiert wird.
 function catalogNine(cents){return Math.max(9,Math.floor((cents-400)/1000)*10+9)*100;}
+// Preise und Regeln, die gelten: prices = {Kennung: Cent}, rules = {factors, places} aus der veröffentlichten Fassung (server/fassung-preise.mjs).
+// Ohne diese Angaben gelten die Werte dieser Datei. Im Browser stehen die geltenden Werte schon in den Objekten (applyPriceState).
+function classFactor(klass,rules){return rules?.factors&&Object.hasOwn(rules.factors,klass.id)?rules.factors[klass.id]:klass.factorPercent;}
 // Betrag der Paketzeile. Der Größenfaktor gilt nur für das Paket. Die Rundung liegt auf dieser Zeile, damit Paket + Extras auf 9 enden.
-export function packageLineCents(pack,klass,extrasCents=0,prices=null){
-  return catalogNine(Math.round(catalogPrice(pack,prices)*klass.factorPercent/100)+extrasCents)-extrasCents;
+export function packageLineCents(pack,klass,extrasCents=0,prices=null,rules=null){
+  return catalogNine(Math.round(catalogPrice(pack,prices)*classFactor(klass,rules)/100)+extrasCents)-extrasCents;
 }
 // Extras kosten in jeder Fahrzeugklasse gleich viel. Alcantara und Dachhimmel können dieselbe Fläche betreffen: nur der höhere Betrag zählt.
 export function extraAmounts(ids,prices=null){
@@ -39,8 +54,75 @@ export function extraAmounts(ids,prices=null){
   if(amounts.has('alcantara')&&amounts.has('dachhimmel'))amounts.set(amounts.get('alcantara')<amounts.get('dachhimmel')?'alcantara':'dachhimmel',0);
   return amounts;
 }
+// Alcantara und Dachhimmel: dieselbe Fläche. Kurzer Grund für die Zeile, die dann 0 € kostet.
+const sameAreaExtras=['alcantara','dachhimmel'];
+export const sameAreaNote='Mit Alcantara und Dachhimmel zusammen wird dieselbe Fläche nur einmal berechnet.';
+export const includedNote='Im Keramikpaket enthalten';
+// Katalogbeträge der Extrazeilen. follows: nur diese Zeilen rechnen; feste Zeilen derselben Fläche zählen auf den Höchstbetrag an.
+function extraTargets(state,prices,follows=_line=>true){
+  const lines=state.lines.filter(line=>line.kind==='extra'&&extras.some(extra=>extra.id===line.catalogId)),moving=lines.filter(follows);
+  const fixedCents=lines.filter(line=>sameAreaExtras.includes(line.catalogId)&&!follows(line)).reduce((sum,line)=>sum+(line.amountCents??0),0);
+  const amounts=extraAmounts([...new Set(moving.map(line=>line.catalogId))].filter(id=>!extraIncluded(state.packageId,id)),prices);
+  return new Map(moving.map(line=>{
+    const cents=amounts.get(line.catalogId)??0;
+    return [line.id,sameAreaExtras.includes(line.catalogId)?Math.max(0,cents-fixedCents):cents];
+  }));
+}
+const extrasTotal=state=>state.lines.reduce((sum,line)=>sum+(line.kind==='extra'?line.amountCents??0:0),0);
+// Paketpreis vor der Rundung. baseCents: Gesamtpreis laut Konfigurator, darin stecken Zustand, Größe und die dort gewählten Extras.
+function packageRaw(state,prices,rules){
+  if(state.baseCents>0)return state.baseCents;
+  const pack=packages.find(item=>item.id===state.packageId),klass=vehicleClasses.find(item=>item.id===state.classId);
+  return pack&&klass?Math.round(catalogPrice(pack,prices)*classFactor(klass,rules)/100):undefined;
+}
+function packageTarget(state,prices,rules){
+  const raw=packageRaw(state,prices,rules),extrasCents=extrasTotal(state);
+  return raw===undefined?undefined:catalogNine(raw+extrasCents)-extrasCents;
+}
+// Preisformular, Rechnungsentwurf und Kundenportal ändern Positionen einzeln. Damit am Ende derselbe Preis steht wie in catalogQuote,
+// folgen Paket- und Extrazeilen dem Katalog: neue Zeilen immer, vorhandene nur, solange sie vor der Änderung genau auf Katalogpreis
+// standen. Von Hand gesetzte Beträge und feste Zeilen (fixed, z. B. vereinbarte Angebotspreise) bleiben stehen.
+// state = {packageId,classId,baseCents,lines:[{id,kind,catalogId,amountCents,fixed}]} (pricingState); amountCents null heißt: gerade
+// ungültig eingetippt.
+// Rückgabe: die Zeilen von after mit neuen Beträgen.
+export function followCatalog(before,after,prices=null,rules=null){
+  const known=new Map(before.lines.map(line=>[line.id,line])),extrasBefore=extraTargets(before,prices),packageBefore=packageTarget(before,prices,rules);
+  const untouched=(line,target)=>line.fixed!==true&&(!known.has(line.id)||(known.get(line.id).amountCents===line.amountCents&&line.amountCents===target));
+  const nowIncluded=line=>line.fixed!==true&&before.packageId!==after.packageId&&extraIncluded(after.packageId,line.catalogId);
+  const targets=extraTargets(after,prices,line=>nowIncluded(line)||untouched(line,extrasBefore.get(line.id)));
+  const lines=after.lines.map(line=>targets.has(line.id)?{...line,amountCents:targets.get(line.id)}:line);
+  const packageCents=packageTarget({...after,lines},prices,rules);
+  return lines.map(line=>line.kind==='package'&&line.catalogId===after.packageId&&packageCents!==undefined&&untouched(line,packageBefore)?{...line,amountCents:packageCents}:line);
+}
+// Paket + Extras vor der Rundung, solange die Paketzeile dem Katalog folgt. Sonst null: eigener Betrag oder kein bekanntes Paket.
+export function unroundedCents(state,prices=null,rules=null){
+  const line=state.lines.find(item=>item.kind==='package'),target=packageTarget(state,prices,rules);
+  return line&&target!==undefined&&line.catalogId===state.packageId&&line.amountCents===target?packageRaw(state,prices,rules)+extrasTotal(state):null;
+}
+// Kundenportal: Was kosten gewählte Extras zusätzlich, und wie hoch ist danach der Gesamtpreis? Gleiches Ergebnis wie followCatalog, aber nur
+// mit Zahlen, die der Kunde sehen darf. base = {totalCents,areaCents,unroundedCents,otherCents}: Angebotssumme (null = noch keines), schon
+// gebuchter Betrag für Alcantara/Dachhimmel, Paket + Extras vor der Rundung (null = nicht neu runden), übrige Positionen abzüglich Rabatt.
+export function extrasEstimate(chosen,base){
+  const top=chosen.filter(item=>sameAreaExtras.includes(item.id)).reduce((best,item)=>!best||item.priceCents>best.priceCents?item:best,null);
+  const amounts=chosen.map(item=>!sameAreaExtras.includes(item.id)?item.priceCents:item===top?Math.max(0,item.priceCents-base.areaCents):0);
+  const extraCents=amounts.reduce((sum,cents)=>sum+cents,0);
+  const totalCents=base.totalCents===null?null:base.unroundedCents===null?base.totalCents+extraCents:catalogNine(base.unroundedCents+extraCents)+base.otherCents;
+  return {amounts,extraCents,totalCents};
+}
+// Betrag der gebuchten Alcantara- oder Dachhimmelzeile; ohne eigene Zeile (nur angefragt, im Konfigurator gewählt) der Katalogpreis.
+export function sameAreaCents(lines,bookedIds,prices=null){
+  const booked=lines.filter(line=>line.kind==='extra'&&sameAreaExtras.includes(line.catalogId));
+  if(booked.length)return booked.reduce((sum,line)=>sum+(line.amountCents??0),0);
+  return Math.max(0,...extras.filter(extra=>sameAreaExtras.includes(extra.id)&&bookedIds.has(extra.id)).map(extra=>catalogPrice(extra,prices)));
+}
+// Beschreibung einer Extrazeile: Eigener Text bleibt. Der feste Grund für einen kleineren Betrag kommt dazu und fällt wieder weg.
+export function extraLineDescription(text,extra,packageId,amountCents,prices=null){
+  const note=extraIncluded(packageId,extra.id)?includedNote:sameAreaExtras.includes(extra.id)&&amountCents<catalogPrice(extra,prices)?sameAreaNote:'';
+  const own=[extra.hint,includedNote,sameAreaNote].includes(text)?'':text.replace(' · '+includedNote,'').replace(' · '+sameAreaNote,'');
+  return note?(own?own+' · ':'')+note:own||extra.hint;
+}
 export function pickupLabel(city){return city.name+' · '+(city.freePickup?'kostenlos':'Preis nach Entfernung'+(city.km?' ('+city.km+' km)':''));}
-export function catalogQuote(selection,prices=null){
+export function catalogQuote(selection,prices=null,rules=null){
   const pack=packages.find(p=>p.id===selection.packageId),klass=vehicleClasses.find(c=>c.id===selection.classId);
   catalogNeed(pack&&klass,'Bitte Paket und Fahrzeugklasse auswählen.');
   catalogNeed(Array.isArray(selection.extraIds)&&selection.extraIds.every(id=>typeof id==='string'),'Zusatzoptionen sind ungültig.');
@@ -49,11 +131,11 @@ export function catalogQuote(selection,prices=null){
   catalogNeed(chosen.every(e=>e&&e.requestable),'Eine Zusatzoption ist unbekannt oder derzeit nicht buchbar.');
   const selectedExtras=chosen.filter(e=>!extraIncluded(pack.id,e.id));
   catalogNeed(['Kunde bringt','Abholung'].includes(selection.delivery),'Bitte Abholung oder Kunde bringt auswählen.');
-  const city=selection.citySlug?cities.find(c=>c.slug===selection.citySlug):null;
+  const city=selection.citySlug?(rules?pickupCities(rules):cities).find(c=>c.slug===selection.citySlug):null;
   catalogNeed(!selection.citySlug||city,'Abholort ist unbekannt.');
   let distanceKm=null,pickupCents=0,pickupOnRequest=false,pickupIncluded=false;
   if(selection.delivery==='Abholung'){
-    // Wie auf der Webseite: neun Orte kostenlos, sonst Preis nach Entfernung ohne festen Tarif. Die Kilometer sind nur eine Angabe.
+    // Wie auf der Webseite: nur die genannten Orte kostenlos, sonst Preis nach Entfernung ohne festen Tarif. Die Kilometer sind nur eine Angabe.
     distanceKm=city?city.km:selection.pickupKm===''||selection.pickupKm==null?null:Number(selection.pickupKm);
     catalogNeed(distanceKm===null||Number.isFinite(distanceKm)&&distanceKm>=0&&distanceKm<=2000,'Bitte eine gültige einfache Abholentfernung in km angeben.');
     pickupIncluded=city?.freePickup===true;
@@ -67,11 +149,11 @@ export function catalogQuote(selection,prices=null){
   const amounts=extraAmounts(selectedExtras.map(e=>e.id),prices);
   const extraLines=selectedExtras.map(e=>({id:e.id,name:e.name,amountCents:amounts.get(e.id),inspect:e.inspect}));
   const extrasCents=extraLines.reduce((sum,e)=>sum+e.amountCents,0);
-  const packageCents=packageLineCents(pack,klass,extrasCents,prices);
+  const packageCents=packageLineCents(pack,klass,extrasCents,prices,rules);
   return {packageId:pack.id,packageName:pack.name,classId:klass.id,className:klass.label,packageCents,extras:extraLines,extrasCents,delivery:selection.delivery,city:city?.name??'',citySlug:city?.slug??'',distanceKm,pickupIncluded,pickupOnRequest,pickupCents,totalCents:pickupCents===null?null:packageCents+extrasCents+pickupCents,checkedAt:catalogCheckedAt};
 }
-export function manualCatalogSource(selection,prices=null){
-  const quote=catalogQuote(selection,prices);
+export function manualCatalogSource(selection,prices=null,rules=null){
+  const quote=catalogQuote(selection,prices,rules);
   // A pickup by distance without own price is recorded as "on request" with 0 € until priced.
   const pickupCents=quote.pickupCents??0;
   return {package:quote.packageName,packageId:quote.packageId,vehicleClass:quote.className,classId:quote.classId,extras:quote.extras.map(e=>e.name),extraIds:quote.extras.map(e=>e.id),delivery:quote.delivery,pickupKm:quote.distanceKm,amountCents:quote.packageCents+quote.extrasCents+pickupCents,pickupCents,pickupOnRequest:quote.pickupCents===null,...(quote.city?{city:quote.city,citySlug:quote.citySlug}:{}),catalogQuote:quote};
@@ -395,6 +477,22 @@ export const cities = [
 export const websiteServicePrices=Object.freeze(Object.fromEntries([...packages,...extras].map(item=>[item.id,item.priceCents])));
 export function catalogPrice(item,prices=null){return prices&&Object.hasOwn(prices,item.id)?prices[item.id]:item.priceCents;}
 export function applyServicePrices(prices={}){for(const item of [...packages,...extras])item.priceCents=Object.hasOwn(prices,item.id)?prices[item.id]:websiteServicePrices[item.id];}
+const baseFactors=Object.freeze(Object.fromEntries(vehicleClasses.map(klass=>[klass.id,klass.factorPercent])));
+const baseCities=Object.freeze(cities.map(city=>Object.freeze({...city})));
+// Abholorte mit veröffentlichter Regel: kostenlos ist nur, was die Fassung als kostenlos nennt; neue Orte kommen dazu.
+export function pickupCities(rules=null){
+  if(!Array.isArray(rules?.places))return baseCities.map(city=>({...city}));
+  const places=new Map(rules.places.map(place=>[place.slug,place]));
+  const known=baseCities.map(({freePickup:_free,...city})=>({...city,...(places.has(city.slug)?{name:places.get(city.slug).name}:{}),...(places.get(city.slug)?.free===true?{freePickup:true}:{})}));
+  const added=[...places.values()].filter(place=>!baseCities.some(city=>city.slug===place.slug)).map(place=>({slug:place.slug,name:place.name,km:null,...(place.free===true?{freePickup:true}:{})}));
+  return [...known,...added];
+}
+// Nur im Browser: Anzeigeobjekte auf die geltenden Preise, Größenfaktoren und Abholorte stellen (state.servicePrices vom Server).
+export function applyPriceState(state){
+  applyServicePrices(state?.prices);
+  for(const klass of vehicleClasses)klass.factorPercent=classFactor({id:klass.id,factorPercent:baseFactors[klass.id]},state?.rules);
+  /** @type {any[]} */(cities).splice(0,cities.length,...pickupCities(state?.rules));
+}
 export function normalizeServicePrices(input){
   catalogNeed(input&&typeof input==='object'&&!Array.isArray(input),'Dienstleistungspreise fehlen.');
   const result={};

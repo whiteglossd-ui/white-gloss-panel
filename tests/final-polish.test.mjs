@@ -143,7 +143,8 @@ test('Resend 403 on portal invite returns deliveryWarning without throwing HTTP 
 test('portal extras configurator includes live total preview and 1-click gallery lightbox hooks',()=>{
   const kundeJs=readFileSync(new URL('../public/kunde.js',import.meta.url),'utf8');
   assert.match(kundeJs,/data-extras-total/);
-  assert.match(kundeJs,/data-price-cents/);
+  // Die Summe rechnet extrasEstimate mit den Preisen des Servers (Verhalten: tests/portal-ui.test.mjs).
+  assert.match(kundeJs,/extrasEstimate\(chosen,o\.extrasBase\)/);
   assert.match(kundeJs,/openReceiptPreview/);
 });
 
