@@ -26,7 +26,20 @@ export function workshopBook({prices={},version=null,updatedAt=null}={}){
 const list=(...lists)=>[...new Set(lists.flatMap(items=>Array.isArray(items)?items:[]).filter(x=>typeof x==='string').map(x=>x.trim()).filter(Boolean))].slice(0,40);
 const unknown=(title,reason)=>({title,amountCents:null,reason});
 
+// Preis-Konfigurator (V10): Preis aus der Anfrage übernehmen, nie mit den alten Katalogpreisen neu rechnen.
+function konfiguratorProposal(source){
+  const total=source.amountCents>0?source.amountCents:null,title=source.package||'Aufbereitung';
+  const lines=[total===null?unknown(title,'Preis nach persönlicher Prüfung festlegen.'):{title,amountCents:total,reason:'Gesamtpreis laut Konfigurator mit Zustand, Fahrzeuggröße und Extras. Vor Freigabe prüfen.'}];
+  for(const name of list(source.extras))lines.push(total===null?unknown(name,'Preis nach persönlicher Prüfung festlegen.'):{title:name,amountCents:0,reason:'Im Gesamtpreis laut Konfigurator enthalten.'});
+  // Der Konfigurator schickt nur einen Ort mit, wenn die Abholung dort kostenlos ist.
+  if(source.pickupRequested===true)lines.push(source.city?{title:'Hol- und Bringservice',amountCents:source.pickupCents??0,reason:'Kostenlos in '+source.city+' laut Konfigurator.'}:unknown('Hol- und Bringservice','Abholort und Preis nach Entfernung klären.'));
+  const ready=lines.every(line=>line.amountCents!==null),knownSubtotalCents=lines.reduce((sum,line)=>sum+(line.amountCents??0),0);
+  const baseMinutes=planningMinutes(findPackage(source.package));
+  return {lines,knownSubtotalCents,totalCents:ready?knownSubtotalCents:null,planning:{baseMinutes,source:baseMinutes===null?null:'package-catalog',
+    additionalWorkTimeUnconfirmed:true,pickupTimeUnconfirmed:source.pickupRequested===true}};
+}
 export function workshopPriceProposal(source={},priceState={}){
+  if(source.requestKind==='konfigurator')return konfiguratorProposal(source);
   const raw=source.raw??{},snapshot=source.catalogQuote??{};
   const pack=findPackage(source.packageId??raw.package_id??snapshot.packageId??source.package);
   const knownClass=source.classId??raw.class_id??snapshot.classId??source.vehicleClass;

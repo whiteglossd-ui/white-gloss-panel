@@ -34,6 +34,31 @@ const KNOWN_OBJECTS=new Set([...DATENKERN_SCHEMA,...DATENKERN_VERSION_SCHEMA].fl
   return match?[match[1].toLowerCase()+':'+match[2]]:[];
 }));
 
+/** Gleiche Schreibweise für Tabellen: SQLite setzt bei ADD COLUMN ", " statt "," und speichert ohne IF NOT EXISTS. */
+const normalize=(/** @type {string|null} */sql)=>(sql??'').replace(/^CREATE TABLE IF NOT EXISTS /,'CREATE TABLE ').replace(/\s+/g,' ').replace(/ ?, ?/g,',').trim();
+
+/** Aufbau jeder eigenen Tabelle nach diesem Stand. @type {Map<string,string>} */
+const TABLE_SQL=new Map([...DATENKERN_SCHEMA,...DATENKERN_VERSION_SCHEMA].flatMap(sql=>{
+  const match=/^CREATE TABLE IF NOT EXISTS (dk_\w+)\(/.exec(sql);
+  return match?[/** @type {[string,string]} */([match[1],normalize(sql)])]:[];
+}));
+
+/**
+ * Codex #123: Eine vorhandene dk_-Tabelle mit anderem Aufbau erkennen, bevor die Version geschrieben wird. Sonst steht die Version auf
+ * „aktuell“, und die Selbstkontrolle scheitert bei jedem weiteren Start. Nachrüst-Spalten dürfen fehlen, die kommen gleich dazu.
+ * @param {{type:string,name:string,sql:string|null}[]} objects
+ */
+function incompatibleTables(objects){
+  return objects.filter(item=>{
+    const expected=item.type==='table'?TABLE_SQL.get(item.name):undefined;
+    if(expected===undefined)return false;
+    let sql=normalize(item.sql);
+    for(const {table,column,definition} of ADDED_COLUMNS)
+      if(table===item.name&&!sql.includes(`,${column} `))sql=normalize(sql.replace(/\)$/,`,${column} ${definition})`));
+    return sql!==expected;
+  });
+}
+
 /** Legt die Version an oder hebt sie an (nie zurück: Trigger dk_schema_version_no_downgrade). */
 const VERSION_ROW=`INSERT INTO dk_schema_version(id,version,updated_at) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET version=excluded.version,updated_at=excluded.updated_at WHERE dk_schema_version.version<excluded.version`;
 /** Versionen mit einem Schritt auf DATENKERN_SCHEMA_VERSION. null = Altstand ohne Version (vor 2E-1). */
@@ -74,7 +99,8 @@ function versionError(version){
  * Bringt das Datenkern-Schema auf DATENKERN_SCHEMA_VERSION. Alles in einer Transaktion (batch).
  * - keine dk_-Objekte: aktuelles Schema und Version anlegen
  * - dk_-Objekte ohne Version (Altstand, z. B. aus einer früheren Prüfung): bekannte Trigger, Sichten, Indizes neu; fehlende Spalten
- *   nachrüsten. Ein unbekanntes dk_-Objekt: Fehler DATENKERN_UNBEKANNT, nichts wird gelöscht oder geschrieben
+ *   nachrüsten. Ein unbekanntes dk_-Objekt: Fehler DATENKERN_UNBEKANNT, nichts wird gelöscht oder geschrieben.
+ *   Eine eigene Tabelle mit anderem Aufbau: Fehler DATENKERN_TABELLE, nichts wird geschrieben (auch keine Version)
  * - Version 1 (2E-1 bis 2E-2K): wie beim Altstand, neue Tabellen kommen über CREATE TABLE IF NOT EXISTS dazu, Version wird 2
  * - neuere Version: Fehler, nichts wird geschrieben
  * Startet ein zweiter Prozess gleichzeitig (Panel und Wartungsdienst), gewinnt einer; der andere sieht danach die aktuelle Version.
@@ -90,6 +116,8 @@ export async function applyDatenkernMigrations(db,{now=new Date().toISOString()}
     // 2E-2K: Nur bekannte Objekte löschen. Ein fremdes dk_-Objekt bleibt stehen, der Start bricht ab (Lars bzw. Entwicklung prüft).
     const unknown=objects.filter(item=>item.type!=='table'&&item.sql!==null&&!KNOWN_OBJECTS.has(item.type+':'+item.name));
     if(unknown.length>0)throw Object.assign(Error(`Unbekannte Datenkern-Objekte: ${unknown.map(objectLabel).join(', ')}. Nicht gelöscht, nichts geändert. Bitte prüfen.`),{code:'DATENKERN_UNBEKANNT'});
+    const wrong=incompatibleTables(objects);
+    if(wrong.length>0)throw Object.assign(Error(`${wrong.map(objectLabel).join(', ')}: anderer Aufbau als erwartet. Nicht überschrieben, nichts geändert. Bitte prüfen.`),{code:'DATENKERN_TABELLE'});
     for(const type of ['trigger','view','index'])
       for(const item of objects)if(item.type===type&&item.sql!==null)statements.push(`DROP ${type.toUpperCase()} IF EXISTS ${item.name}`);
     for(const {table,column,definition} of ADDED_COLUMNS)
@@ -105,9 +133,6 @@ export async function applyDatenkernMigrations(db,{now=new Date().toISOString()}
   }
   return {result:version!==null?'aktualisiert':objects.length>0?'nachgeruestet':'neu',version:DATENKERN_SCHEMA_VERSION};
 }
-
-/** Gleiche Schreibweise für Tabellen: SQLite setzt bei ADD COLUMN ", " statt ",". */
-const normalize=(/** @type {string|null} */sql)=>(sql??'').replace(/\s+/g,' ').replace(/ ?, ?/g,',').trim();
 
 /**
  * Selbstkontrolle nach dem Start: Jedes Datenkern-Objekt der Referenz (frisch angelegt) ist vorhanden und gleich.
