@@ -94,8 +94,9 @@ test('K1 Konfigurator-Testanfrage: Testauftrag mit TEST-Nummer, keine Mails, kei
   assert.equal(rows[0].synthetic,1);assert.equal(rows[0].website_id,null,'echte Website-Nummern bleiben frei');
   const order=JSON.parse(rows[0].data);
   assert.match(order.source.name,/^TEST · /);
-  assert.equal(order.source.email,'synthetisch@example.invalid');
+  assert.equal(order.source.email,'test-1766318400000123@example.invalid','eigene synthetische Adresse je Testanfrage');
   assert.equal(order.source.phone,'');
+  assert.ok(!JSON.stringify(order).includes('test@example.invalid')&&!JSON.stringify(order).includes('07451 000000'),'auch die Rohdaten ohne echte Kontaktdaten');
   assert.match(order.source.note,/TEST · Konfigurator/);
   assert.equal(order.source.requestKind,'konfigurator');
   assert.equal(order.source.amountCents,64900);

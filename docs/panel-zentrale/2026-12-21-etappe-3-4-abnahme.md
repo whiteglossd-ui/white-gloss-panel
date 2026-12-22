@@ -76,6 +76,11 @@ CI-Ergebnis und Bilder: siehe Abschnitt 8.
 - Folge: Build und Vorschau-Export liefen danach nicht (Folgefehler).
 - Lösung: Änderung zurückgenommen, **Sperre nicht umgangen**. Helfer `appendFassungSitemap` bleibt mit Test bereit (offener Punkt O-3/4-2).
 
+## 6a. Nachtrag 22.12.2026 (Gegenprobe aus Etappe 5)
+
+- Befund: Testaufträge behielten E-Mail und Telefon in den Rohdaten (`source.raw`). Alle Testanfragen teilten eine synthetische Adresse, die Kundenansicht im Testbereich zeigte deshalb alle zusammen.
+- Behoben: Rohdaten ohne Kontaktdaten, eigene synthetische Adresse je Testanfrage. Test K1 prüft beides.
+
 ## 7. Kleine Entscheidungen (D147–D162)
 
 | Nr. | Entscheidung | Warum |
