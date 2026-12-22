@@ -29,3 +29,9 @@ Draft auf #121. Nichts live, kein Merge, Schalter aus, V10-Gate zu. Wirkt erst n
 - **O-7K-2:** B-1 ist auch auf main live. Option: eigener Hotfix-PR nur für B-1 direkt von main, damit es nicht am ganzen Stapel hängt. Nur mit Lars' Freigabe.
 - **O-7K-3:** WhatsApp-Anhänge (`whatsapp-media`) werden gestreamt gespeichert und noch nicht bereinigt. Mitarbeiter-Fotos (`order-media`, Übergabe) sind keine Kundenfotos und bleiben unverändert. Beides bei Bedarf als eigener Schritt.
 - **O-7K-4:** Nicht mehr genutzte Passwort-Hilfen in `customer-auth.mjs` (`issueCustomerPassword`, `prepareCustomerPassword`, `customerPasswordText`) können später weg.
+
+## Nachtrag: Preis-Engine gleich wie Webseite (Gegenprüfung Grok zu Webseite #126)
+- **Befund (selbst geprüft):** Alcantara + Dachhimmel bekamen nur den Hinweis „Höchstbetrag“, addiert wurde trotzdem beides. Faktenblatt 2.5: „Online-Summe = Höchstbetrag. Derselbe Arbeitsgang an derselben Fläche nur einmal.“
+- **Korrektur:** Je Höchstbetrag-Gruppe zählt online nur der höhere Betrag. Die andere Zeile steht mit 0 € und `maxAmount: true` da. Beispiel Classic kompakt + Dachhimmel Flecken (79 €) + Alcantara (ab 99 €): 269 € statt 349 €. Hinweis „verbindlicher Preis nach Prüfung“ bleibt.
+- Ersetzt die Etappe-1-Auslegung L4 („Kennzeichnung ohne Abzug“).
+- `src/price-engine-v10.mjs` ist byte-gleich mit der Webseite (Prüfsumme dort im Test festgeschrieben). Test: `price-engine-v10`.

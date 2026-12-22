@@ -281,6 +281,7 @@ export function quoteV10(input,model=PRICE_MODEL_V10){
   const noPrice=vehicle.priceMode==='inspection'||(model.noPriceRules||[]).some(rule=>rule.vehicleClass===input.vehicleClass&&rule.package===input.package&&conditions.includes(rule.conditionStage));
   if(noPrice)return {status:'inspection',totalEur:null,rawCents:null,lines:[],guideValue:false,fromPrice:false,maxAmount:false,notes:[INSPECTION_NOTE]};
 
+  /** @type {{key:string,label:string,amountCents:number,withFactor:boolean,included?:boolean,kind?:string,maxAmount?:boolean}[]} */
   const lines=[];
   const innenEur=innen==='leicht'?0:model.surcharges.innen[innen];
   const factored=(pkg.basePriceEur+innenEur)*vehicle.factorPercent;
@@ -300,6 +301,14 @@ export function quoteV10(input,model=PRICE_MODEL_V10){
   }
   const chosen=new Set(selected.map(item=>item.key));
   const maxAmount=(model.maxAmountGroups||[]).some(group=>group.every(key=>chosen.has(key)));
+  // Höchstbetrag (Faktenblatt 2.5, Gegenprüfung 22.12.2026): Derselbe Arbeitsgang an derselben Fläche wird nur einmal
+  // berechnet. Online zählt je Gruppe nur der höchste Betrag, die übrigen Zeilen stehen mit 0 € und maxAmount:true da.
+  for(const group of model.maxAmountGroups||[]){
+    const members=lines.filter(line=>group.includes(line.key)&&!line.included);
+    if(members.length<2)continue;
+    const top=members.reduce((best,line)=>line.amountCents>best.amountCents?line:best);
+    for(const line of members){if(line===top)continue;flat-=line.amountCents/100;line.amountCents=0;line.maxAmount=true;}
+  }
   const rawCents=factored+flat*100;
   const notes=[];
   if(guideValue)notes.push(GUIDE_NOTE);

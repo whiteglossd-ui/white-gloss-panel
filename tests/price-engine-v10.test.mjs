@@ -119,8 +119,13 @@ test('„Stark“ ist Richtwert, Dachhimmel stark ist ab-Preis, Alcantara plus D
   assert.equal(roof.guideValue,true);
   const both=quote({package:'classic',vehicleClass:'kompakt',extras:{dachhimmel:'flecken',alcantara:true}});
   assert.equal(both.maxAmount,true);
-  assert.equal(both.totalEur,349,'169 + 79 + 99 = 347');
+  // Gegenprüfung 22.12.2026 (Faktenblatt 2.5): derselbe Arbeitsgang an derselben Fläche nur einmal, der höhere Betrag zählt.
+  assert.equal(both.totalEur,269,'169 + max(79, 99) = 268');
+  assert.deepEqual(both.lines.filter(line=>line.maxAmount).map(line=>[line.key,line.amountCents]),[['dachhimmel',0]]);
   assert.ok(both.notes.some(note=>note.includes('Höchstbetrag')));
+  const roofHigher=quote({package:'classic',vehicleClass:'kompakt',extras:{dachhimmel:'stark',alcantara:true}});
+  assert.equal(roofHigher.totalEur,309,'169 + max(139, 99) = 308');
+  assert.deepEqual(roofHigher.lines.filter(line=>line.maxAmount).map(line=>line.key),['alcantara']);
 });
 
 test('Transporter: kein Preis nur bei Ceramic mit starker Stufe, sonst Richtwert',()=>{
