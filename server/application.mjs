@@ -58,6 +58,7 @@ import {autoBookConfiguredMatches} from './auto-bookkeeping.mjs';
 import {releaseCommit} from './release.mjs';
 import {handleWebsiteIntake} from './website-intake.mjs';
 import {handleWebsiteFassung,handleWebsiteMedium} from './website-fassung.mjs';
+import {handleWebseiteAbruf,handleWebseiteLive,isWebseiteLivePath,prepareWebseiteLive} from './webseite-live.mjs';
 import {websiteReceiptSchema,ensureWebsiteReceipt,deliverWebsiteReceipts,retryWebsiteReceipt} from './website-receipts.mjs';
 import {withdrawalSchema,handleWithdrawal,deliverWithdrawalReceipts} from './withdrawal.mjs';
 import {dayPlannerSchema,handleDayPlanner} from './day-planner.mjs';
@@ -94,6 +95,7 @@ export async function createApplication(env){
   env.readPortalAccess=id=>env.DB.prepare(`SELECT MAX(opened) AS opened,(SELECT MAX(updated_at) FROM jobs WHERE order_id=? AND kind LIKE 'portal-invite-%' AND state='sent') AS sent FROM portal_links WHERE order_id=?`).bind(id,id).first();
   env.websiteReceipt=order=>ensureWebsiteReceipt(env,order);
   await initializeWhatsAppReview(env);
+  await prepareWebseiteLive(env);
   env.panelRevisions=trackPanelRevisions(env.DB.sql);
   env.CUSTOMER_ACCESS_APPROVED='true';env.STANDALONE_AUTH='true';env.operations=Object.create(providerOperations);env.operations.ownerActivity=notifyOwner;
   // Datenkern (2E-1): nur mit PANEL_DATENKERN_ENABLED=true. Ein Fehler hier hält das Panel nicht an.
@@ -110,6 +112,8 @@ export async function createApplication(env){
       if(['GET','HEAD'].includes(request.method)&&url.pathname==='/auth/customer/link')return request.method==='HEAD'?new Response(null,{headers:customerAuthPage().headers}):customerAuthPage();
       if(request.method==='HEAD'&&url.pathname==='/auth/customer')return new Response(null,{headers:customerAuthPage().headers});
       if(url.pathname.startsWith('/portal/'))return await openPortalLink(env,request);
+      // Preise, die der Betreiber für die Webseite veröffentlicht hat (server-zu-server, signiert).
+      if(url.pathname==='/api/website/live')return await handleWebseiteAbruf(env,request);
       if(url.pathname==='/api/website/intake')return await handleWebsiteIntake(env,request);
       // Etappe 3: Fassung für die Webseite. Schalter aus → wie ein unbekannter Pfad (kein Hinweis auf die Funktion).
       if(url.pathname==='/api/website/fassung'&&datenkernMenuVisible(env))return await handleWebsiteFassung(env,request);
@@ -155,6 +159,7 @@ export async function createApplication(env){
       if(isDatenkernPagePath(url.pathname))return await datenkernPage(env,request,{isOwner});
       if(['/auth/mailbox/start','/auth/mailbox/callback','/api/mailbox/oauth-redirect-uri','/api/mailbox/oauth-client'].includes(url.pathname))return await mailboxOAuth(env,request,isOwner);
       if(url.pathname==='/api/workflow-mail')return await workflowMailSettings(env,request,identity);
+      if(isWebseiteLivePath(url.pathname))return await handleWebseiteLive(env,request,isOwner);
       if(url.pathname==='/api/team')return await administerTeam(env,request,isOwner);
       if(url.pathname.startsWith('/api/order-invoices/'))return await handleOrderInvoices(env,request,isOwner);
       if(url.pathname==='/api/workshop/assignment')return await administerWorkshop(env,request,isOwner);

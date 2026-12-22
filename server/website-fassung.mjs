@@ -78,10 +78,10 @@ export function signFassung(raw,secret){
 }
 
 /**
- * Gemeinsame Sperre für beide Website-Routen: nur GET, nur Server mit Website-Schlüssel, Datenkern bereit.
- * @param {any} env @param {Request} request @returns {Promise<{expected:string}|Response>}
+ * Gemeinsame Sperre für die Website-Routen: nur GET, nur Server mit Website-Schlüssel, Datenkern bereit (außer `datenkern:false`).
+ * @param {any} env @param {Request} request @param {{datenkern?:boolean}} [options] @returns {Promise<{expected:string}|Response>}
  */
-async function websiteAccess(env,request){
+export async function websiteAccess(env,request,{datenkern=true}={}){
   if(request.method!=='GET')return json({error:'Nur GET erlaubt.'},405);
   // Ein Browser kennt den Website-Schlüssel nicht und hat hier nichts zu suchen.
   if(request.headers.has('origin')||request.headers.has('sec-fetch-site'))return json({error:'Nur Serverzugriff erlaubt.'},403);
@@ -89,7 +89,7 @@ async function websiteAccess(env,request){
   if(expected.length<32)return json({error:'Website-Verbindung ist nicht konfiguriert.'},503);
   if(!match||!timingSafeEqual(digest(expected),digest(match[1])))return json({error:'Website-Zugang ungültig.'},401);
   // Fehlerzustand beim Start: nichts ausliefern, die Webseite behält ihre letzte gültige Lesekopie.
-  if(env.datenkernStatus?.state!=='an')return json({error:'Die Panel-Zentrale ist gerade nicht bereit.'},503);
+  if(datenkern&&env.datenkernStatus?.state!=='an')return json({error:'Die Panel-Zentrale ist gerade nicht bereit.'},503);
   return {expected};
 }
 

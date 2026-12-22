@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {browserFixture,origin} from './harness.mjs';
+for(const [browserName,width,height] of [['webkit',390,844],['chromium',390,844],['firefox',1366,900]])test(`Preise für die Webseite veröffentlichen auf ${browserName} ${width}`,async t=>{
+ const f=await browserFixture(t,{browserName,viewport:{width,height}}),{page}=f,name=`webseite-preise-${browserName}-${width}`;
+ await page.goto(origin+'/#services');const box=page.locator('#webseite-live');
+ await box.getByText('Webseite und Panel haben dieselben Preise.',{exact:false}).waitFor();
+ const publish=box.getByRole('button',{name:'Auf der Webseite veröffentlichen'});assert.equal(await publish.isDisabled(),true);
+ await page.locator('[data-service-price="basis"]').fill('159,00');await page.locator('#services-form [type="submit"]').click();
+ await box.getByText('1 Preis wird auf der Webseite geändert').waitFor();
+ await box.getByText('Preise der Lederreparatur',{exact:false}).click();await box.getByLabel('Riss oder offene Naht in €').fill('169');await box.getByLabel('Riss oder offene Naht in €').press('Tab');
+ await box.getByText('2 Preise werden auf der Webseite geändert').waitFor();
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no horizontal overflow');
+ await box.scrollIntoViewIfNeeded();await f.screenshot(name+'-vorher');
+ await publish.click();await box.getByText('Die Webseite übernimmt die Preise',{exact:false}).waitFor();
+ await page.reload();await box.getByText('Webseite und Panel haben dieselben Preise.',{exact:false}).waitFor();
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no horizontal overflow');
+ await box.scrollIntoViewIfNeeded();await f.screenshot(name+'-veroeffentlicht');
+ assert.deepEqual(f.errors,[]);
+});

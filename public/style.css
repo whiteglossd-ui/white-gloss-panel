@@ -513,6 +513,11 @@ details>summary{cursor:pointer;min-height:44px;line-height:1.55;padding:10px 0;c
 .website-publication-details dt{margin-bottom:4px;color:var(--muted);font-size:11px}
 .website-publication-details dd{margin:0;color:var(--ink);font-size:12px;line-height:1.6;overflow-wrap:anywhere}
 .website-publication-details code{white-space:normal;overflow-wrap:anywhere}
+#webseite-live{margin:18px 0}
+.webseite-aenderungen,.webseite-verlauf{display:grid;gap:0;margin:10px 0;padding:0;list-style:none}
+.webseite-aenderungen li,.webseite-verlauf li{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 14px;min-height:44px;padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.webseite-aenderungen strong{color:var(--ink);white-space:nowrap}
+.webseite-aenderungen s{margin-right:8px;color:var(--muted);font-weight:400}
 .website-operation{margin:0;color:var(--muted);font-size:12px;line-height:1.5}
 .website-editor button,.website-publication-details>summary{min-height:44px}
 .website-editor .website-preview pre{padding:12px;border-radius:var(--radius-m);background:var(--bg);font-size:12px;overflow-wrap:anywhere}
