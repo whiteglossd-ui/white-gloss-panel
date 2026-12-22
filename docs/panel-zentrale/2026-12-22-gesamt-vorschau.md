@@ -18,7 +18,8 @@ V10-Gate zu, Schalter `PANEL_DATENKERN_ENABLED` aus, live gelten weiter Classic 
 - Panel `f29cc1d` (#123): `check` und `browser` grün. Release übersprungen (kein `main`).
 - Webseite `6c38d820` (#126): alle sechs Prüfungen grün, auch `lighthouse` nach einem Re-run.
 - Webseite `80f4acee` (#127): `verify` rot nur in `package-lighthouse`: Handy `/pakete/signature` Leistung 98, Schwelle 99. Lauf 1 traf `/pakete/classic` mit 98. Konfigurator-Prüfung bestanden. Kein weiterer Re-run, Schwelle bleibt. `lighthouse` gegen die Live-Seite: `NO_FCP` (Netz des Prüfrechners), nicht wiederholt.
-- Webseite #128 (Meta-Pixel): CI läuft.
+- Webseite `82a324ed` (#128, enthält #127): `verify` bis zum Abbruch durch den nächsten Push grün, darin `package-lighthouse passed` mit Handy-Leistung **99** auf `/pakete/classic`, `/signature`, `/ceramic`. Die 98 auf #127 ist also Schwankung des Prüfrechners, kein Fehler im Code. Schwelle 99 unverändert.
+- Webseite `ea5e0924` (#128, Danke-Seiten-Fix): CI läuft (Stand 06:15 UTC).
 
 ## Klickbare Vorschau
 - **Webseite:** In #127 das CI-Artefakt „White-Gloss-Vorschau“ laden, `node Start.mjs`, dann `/konfigurator`. Absenden ist nur simuliert.
@@ -59,6 +60,15 @@ Der Panel-Browser-Test fotografiert Desktop mit 1440 statt 1366 Pixel Breite.
 | 3. Link öffnet genau die eigene Anfrage | ![](bilder-gesamt/390-kunde-3-eigene-anfrage.jpg) | ![](bilder-gesamt/1440-kunde-3-eigene-anfrage.jpg) |
 | 4. Kundenportal und Wunschtag | ![](bilder-gesamt/390-kunde-4-portal.jpg) | ![](bilder-gesamt/1440-kunde-4-portal.jpg) |
 
+### Meta-Pixel (Webseite, #128)
+| Cookie-Hinweis nennt das Meta-Pixel (390) |
+|---|
+| ![](bilder-gesamt/390-cookie-banner-meta.jpg) |
+
+- Bild aus der CI-Prüfung `consent-startup` (Stand `82a324ed`). Desktop und Datenschutz-Abschnitt 6b sind nicht im CI-Export. Eigene Bilder bräuchten einen lokalen Start der Seite, der ist verboten. Text von 6b steht im Diff von #128.
+- Lädt nur nach „Akzeptieren“ und nur auf `white-gloss.de`. In der Vorschau und in CI sendet das Pixel nie.
+- Danke-Seite: Vor dem Wechsel auf `/danke?vorgang=WG-…` pausiert das Pixel (`consent revoke`). Die Vorgangsnummer erreicht Meta nicht. Vorher war das eine Grenze, jetzt behoben.
+
 ## Sicherheit
 - B-1 bis B-4 und EXIF erledigt. B-1 ist live (Beleg im Bericht 7K).
 - B-5 bis B-9 (Gegenprüfung Antigravity, festgelegt im Bericht 7K):
@@ -89,3 +99,5 @@ Der Panel-Browser-Test fotografiert Desktop mit 1440 statt 1366 Pixel Breite.
 8. **B-8 Portal-Anmeldung mit Link + PIN:** (a) so lassen, empfohlen, gleich stark wie die Einladung, Altkunden behalten Zugang; (b) nur für Kunden mit angenommener Einladung; (c) ganz schließen, Portal nur mit Passwort.
 9. **Hinweis Adresse:** Das Kundenportal zeigt in der Fußzeile „Amistal 27, Horb am Neckar“ und als Standort Loßburg. Ob das so gewollt ist: **Nicht verifiziert.**
 10. **Mitarbeiter-Häkchen „Webseite & Preise“** heißt jetzt „nur ansehen“ (B-6). Wer es schon hat, sieht weiter, ändert aber nichts mehr. Bestätigen?
+11. **Meta-Pixel (#128) nach Freigabe:** Im Events Manager „Automatischer erweiterter Abgleich“ und „Automatische Ereignisse“ ausschalten. Erst dann Test-Events mit dem Meta Pixel Helper auf der Live-Seite. Datenschutz 6b rechtlich gegenlesen lassen. Folge der Danke-Seiten-Sperre: Nach einer Anfrage zählt Meta in dieser Sitzung keine weiteren Seitenaufrufe.
+12. **Google-Tag auf `/auftragsstatus` (heute schon live, nicht Teil von #128):** Laut Code lädt der Google-Tag nach „Akzeptieren“ auch auf `/auftragsstatus?vorgang=…&token=…`, ohne Sperre für diese Seite (`src/lib/googleTag.ts`). Der Standard-Aufruf `config` meldet dabei die volle Adresse, also mit Zugangsschlüssel. Ob Google ihn wirklich erhält: **Nicht verifiziert.** Empfehlung: kleiner Hotfix gegen `main` wie bei B-1 (Google-Tag auf `/auftragsstatus`, `/login`, `/admin` nicht laden), getrennt freigeben.
