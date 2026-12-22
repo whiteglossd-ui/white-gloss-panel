@@ -89,9 +89,9 @@ test('message channels and mail retain separate badges; reading an inquiry does 
   const request=await ingestMessage(f.env,Buffer.from('From: Kunde <sample@example.invalid>\r\nTo: '+owner+'\r\nSubject: Anfrage zur Politur\r\n\r\nIch bitte um einen Termin.'),{folder:'INBOX',uid:2,uidValidity:'menu'});
   const ui=await boot(t,f);
   const first=ui.$('.sidebar [data-view]');assert.equal(first.dataset.view,'overview');assert.ok(ui.$('.sidebar [data-view="inbox"]').closest('[data-navigation-section="ZENTRALE"]'));
-  assert.ok(ui.$('.sidebar .nav-primary [data-view="mailbox"]'));assert.ok(ui.$('.mobile-dock [data-view="inbox"]'));assert.ok(ui.requests.some(url=>url.includes('/api/panel/counts')));
+  assert.ok(ui.$('.sidebar .nav-primary [data-view="mailbox"]'));assert.ok(ui.$('.mobile-dock [data-view="mailbox"]'));assert.equal(ui.$('.mobile-dock [data-view="inbox"]'),null,'2E-6 (O13): Nachrichten unter „Mehr“');assert.ok(ui.requests.some(url=>url.includes('/api/panel/counts')));
   for(const badge of ui.w.document.querySelectorAll('[data-mail-count]')){assert.equal(badge.hidden,false);assert.equal(badge.textContent,'1');}
-  await ui.click('.mobile-dock [data-view="inbox"]');assert.equal(ui.$('#unified-inbox-root h1').textContent,'Nachrichten');assert.equal(ui.$('.mobile-dock [data-view="inbox"]').getAttribute('aria-current'),'page');
+  await ui.click('.mobile-dock [data-click="menu"]');await ui.click('.sidebar [data-view="inbox"]');assert.equal(ui.$('#unified-inbox-root h1').textContent,'Nachrichten');assert.equal(ui.$('.sidebar [data-view="inbox"]').getAttribute('aria-current'),'page');
   assert.equal(ui.$('.unified-inbox-item[href^="#mail="]'),null);assert.ok(ui.$('[data-unified-count]').hidden);
   ui.w.location.hash='#mail='+mail.id;await ui.settle();assert.match(ui.$('.cc-reader').textContent,/Herbstangebot/);
   await ui.click('.sidebar .nav-primary [data-view="mailbox"]');assert.equal(ui.$('[data-cc-title]').textContent,'Alle E-Mails');

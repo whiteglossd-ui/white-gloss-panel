@@ -5,7 +5,7 @@ import {need} from '../src/domain.mjs';
 import {assertRecordOperation} from '../src/record-compat.mjs';
 import {isTrashedOrder} from '../src/order-trash.mjs';
 import {MEDIA_BYTES,mediaBody,validateDocument} from './media-upload.mjs';
-import {servePrivateFile} from './private-file.mjs';
+import {serveCleanImage} from './private-file.mjs';
 export const PHOTO_LIMIT=MEDIA_BYTES;
 export const PHOTO_STAGES=['inquiry','offer','intake','work','return','after'];
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
@@ -29,7 +29,10 @@ export async function handleOrderMedia(env,request,email,isOwner){
  const documents=[o.intake,o.return,o.pending?.intake?.content,o.pending?.return?.content,...(o.intakeHistory??[]),...(o.returnHistory??[])];const previewIds=documents.flatMap(d=>Object.values(d?.photoPreviews??{})).filter(id=>typeof id==='string');const queryArgs=[orderId,JSON.stringify(previewIds)];
  const query=`SELECT a.*,m.stage,m.shared,m.role,m.description,m.name,m.revision,m.preview_id FROM assets a LEFT JOIN order_media m ON m.asset_id=a.id WHERE a.order_id=? AND a.kind IN ('photo','booking','gallery') AND a.id NOT IN (SELECT value FROM json_each(?))`;
  if(request.method==='GET'){
-  if(assetId){const a=await env.DB.prepare(query+' AND a.id=?'+visible).bind(...queryArgs,assetId).first();need(a,'Bild nicht gefunden.',404);const preview=url.searchParams.get('preview')==='true';need(!preview||a.preview_id,'Vorschaubild nicht vorhanden.',404);if(!preview)return servePrivateFile(env.BUCKET,request,{...a,name:a.name||'Aufnahme'},/^(image|video)\//.test(a.mime)?'inline':'attachment');const blob=await env.BUCKET.get(preview?a.preview_id:a.id);need(blob,'Bilddatei nicht vorhanden.',404);return new Response(blob.body,{headers:{...headers,'Content-Type':blob.httpMetadata?.contentType??a.mime,'Content-Disposition':'inline'}});}
+  if(assetId){const a=await env.DB.prepare(query+' AND a.id=?'+visible).bind(...queryArgs,assetId).first();need(a,'Bild nicht gefunden.',404);const preview=url.searchParams.get('preview')==='true';need(!preview||a.preview_id,'Vorschaubild nicht vorhanden.',404);if(!preview)return serveCleanImage(env.BUCKET,request,{...a,name:a.name||'Aufnahme'},/^(image|video)\//.test(a.mime)?'inline':'attachment');
+   // Auch ein kleines Vorschaubild kann Standortdaten tragen: gleicher bereinigter Weg wie das Original, mit dem Dateityp der Vorschau.
+   const small=await env.DB.prepare('SELECT id,mime,size FROM assets WHERE id=?').bind(a.preview_id).first();need(small,'Bilddatei nicht vorhanden.',404);
+   return serveCleanImage(env.BUCKET,request,{...small,name:'Vorschau'},'inline');}
   const offset=Number(url.searchParams.get('offset')??0);need(Number.isSafeInteger(offset)&&offset>=0,'Ungültige Seite.');const stage=url.searchParams.get('stage');need(!stage||stages.has(stage)||stage==='unknown','Unbekannter Fotoabschnitt.');const stageFilter=stage?" AND COALESCE(m.stage,'unknown')=?":'';const rows=(await env.DB.prepare(query+visible+stageFilter+" ORDER BY CASE m.stage WHEN 'inquiry' THEN 0 WHEN 'offer' THEN 1 WHEN 'intake' THEN 2 WHEN 'work' THEN 3 WHEN 'return' THEN 4 WHEN 'after' THEN 5 ELSE 6 END,a.created_at DESC,a.id DESC LIMIT 25 OFFSET ?").bind(...queryArgs,...stage?[stage]:[],offset).all()).results;
   return json({owner:isOwner&&!customerView,items:rows.slice(0,24).map(a=>({id:a.id,mime:a.mime,url:'/api/order-media/'+orderId+'/'+a.id,preview:a.preview_id?'/api/order-media/'+orderId+'/'+a.id+'?preview=true':null,stage:a.stage??'unknown',shared:!!a.shared,role:a.role??'unknown',description:a.description??'',name:a.name??'Bestandsfoto',revision:a.revision??0,at:a.created_at,size:a.size,documents:['intake','return'].filter(kind=>o[kind]?.photos?.includes(a.id))})),next:rows.length>24?offset+24:null});
  }

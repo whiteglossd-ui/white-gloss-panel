@@ -1,0 +1,130 @@
+// Etappe 3: Veröffentlichte Fassung für die Webseite (server-zu-server). Protokoll white-gloss-fassung/v2.
+// Etappe 7 (O-6-1): v2 trägt zusätzlich „karten“ (Erklärung und Foto je Preis-Eintrag aus dem Editor). Fotos holt die Webseite
+// einzeln über /api/website/medien/:sha256, nur Karten-Fotos der Live-Fassung, nur bei offenem V10-Gate.
+// Signiert mit dem Website-Schlüssel (HMAC-SHA-256 über den exakten Text, wie der Katalog-Kanal).
+// Nur mit eingeschaltetem Schalter erreichbar; sonst behandelt application.mjs den Pfad wie jeden unbekannten.
+// Solange das V10-Gate zu ist, ist „live“ immer null: Die Webseite bleibt bei ihren Live-Preisen 149/349/899 €.
+import {createHash,createHmac,timingSafeEqual} from 'node:crypto';
+import {configuration} from '../src/worker.mjs';
+import {KONFIGURATOR_PAGE_PATH,KONFIGURATOR_PREFIX,KONFIGURATOR_TEXT_PATTERN} from '../src/konfigurator-texte-vorlage.mjs';
+
+export const FASSUNG_PROTOCOL='white-gloss-fassung/v2';
+/** Kennung einer Karte: Bereich und V10-Schlüssel, wie im Editor (`preistext:<bereich>:<schlüssel>`). */
+export const FASSUNG_KARTE_PATTERN=/^(?:paket|klasse|aufschlag|extra):[a-z0-9_]{1,60}$/;
+const KARTE_PREFIX='preistext:';
+const SHA256=/^[a-f0-9]{64}$/;
+export const FASSUNG_HEADER='x-white-gloss-fassung';
+const json=(value,status)=>Response.json(value,{status,headers:{'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
+const digest=value=>createHash('sha256').update(value).digest();
+
+/**
+ * Karten der Webseite aus dem Teil „content“ einer Freigabe. Eine Freigabe enthält nur aktive Zeilen, Entwürfe fehlen dort schon.
+ * Erklärung = Text des Bausteins, Foto = erstes Bild des Bausteins. Unpassendes fehlt einfach (die Webseite behält ihren Text).
+ * @param {any} content @returns {{key:string,text:string|null,foto:{sha256:string,mime:string,width:number,height:number,alt:string}|null}[]}
+ */
+export function fassungKarten(content){
+  const contents=Array.isArray(content?.contents)?content.contents:[],media=Array.isArray(content?.media)?content.media:[];
+  const byId=new Map(media.map((/** @type {any} */item)=>[item.id,item]));
+  return contents.filter((/** @type {any} */item)=>item?.kind==='baustein'&&typeof item.id==='string'&&item.id.startsWith(KARTE_PREFIX)
+    &&FASSUNG_KARTE_PATTERN.test(item.id.slice(KARTE_PREFIX.length)))
+    .map((/** @type {any} */item)=>{
+      const text=typeof item.body==='string'&&item.body.trim()?item.body.trim():null;
+      const medium=Array.isArray(item.mediaIds)?byId.get(item.mediaIds[0]):undefined;
+      const foto=medium&&SHA256.test(medium.sha256)?{sha256:medium.sha256,mime:medium.mime,width:medium.width,height:medium.height,alt:medium.altText}:null;
+      return {key:item.id.slice(KARTE_PREFIX.length),text,foto};
+    })
+    .sort((a,b)=>a.key<b.key?-1:a.key>b.key?1:0);
+}
+
+/**
+ * Etappe 7T: Seiten-, SEO- und Abschnittstexte für /konfigurator (Bausteine `konfigurator:<schlüssel>`, feste Schlüssel).
+ * Nur aktive Einträge (die Freigabe enthält keine Entwürfe). Preise stehen als Platzhalter {preis:<paket>} im Text.
+ * @param {any} content @returns {{key:string,text:string}[]}
+ */
+export function fassungTexte(content){
+  const contents=Array.isArray(content?.contents)?content.contents:[];
+  const texte=contents.filter((/** @type {any} */item)=>item?.kind==='baustein'&&typeof item.id==='string'&&item.id.startsWith(KONFIGURATOR_PREFIX)
+    &&KONFIGURATOR_TEXT_PATTERN.test(item.id.slice(KONFIGURATOR_PREFIX.length))&&!item.id.startsWith(KONFIGURATOR_PREFIX+'seo:')
+    &&typeof item.body==='string'&&item.body.trim())
+    .map((/** @type {any} */item)=>({key:item.id.slice(KONFIGURATOR_PREFIX.length),text:item.body.trim()}));
+  // SEO kommt aus der Seite /konfigurator (Art „seite“), nicht aus Bausteinen.
+  const seite=contents.find((/** @type {any} */item)=>item?.kind==='seite'&&item.seo?.path===KONFIGURATOR_PAGE_PATH);
+  for(const [key,value] of [['seo:titel',seite?.seo?.title],['seo:beschreibung',seite?.seo?.description]])
+    if(typeof value==='string'&&value.trim())texte.push({key,text:value.trim()});
+  return texte.sort((a,b)=>a.key<b.key?-1:a.key>b.key?1:0);
+}
+
+/** Etappe 7T: FAQ für /konfigurator (shown_on enthält „konfigurator“), Reihenfolge wie im Panel. @param {any} content */
+export function fassungFaq(content){
+  const faq=Array.isArray(content?.faq)?content.faq:[];
+  return faq.filter((/** @type {any} */item)=>Array.isArray(item?.shownOn)&&item.shownOn.includes(KONFIGURATOR_PAGE_PATH)
+    &&typeof item.question==='string'&&item.question.trim()&&typeof item.answer==='string'&&item.answer.trim())
+    .map((/** @type {any} */item)=>({frage:item.question.trim(),antwort:item.answer.trim()}));
+}
+
+/**
+ * Baut den Text, den die Webseite prüft. Gate zu schlägt jede Freigabe.
+ * @param {{release:any,gateOpen:boolean,issuedAt:string}} input
+ */
+export function fassungBody({release,gateOpen,issuedAt}){
+  const live=gateOpen&&release?{revision:release.revision,payloadHash:release.payloadHash,publishedAt:release.publishedAt,priceModel:release.priceModel,karten:fassungKarten(release.content),texte:fassungTexte(release.content),faq:fassungFaq(release.content)}:null;
+  return JSON.stringify({protocol:FASSUNG_PROTOCOL,issuedAt,gate:{open:gateOpen===true},live});
+}
+
+/** @param {string} raw @param {string} secret */
+export function signFassung(raw,secret){
+  if(typeof secret!=='string'||secret.length<32)throw new Error('Website-Schlüssel fehlt oder ist zu kurz.');
+  return createHmac('sha256',secret).update(raw).digest('hex');
+}
+
+/**
+ * Gemeinsame Sperre für beide Website-Routen: nur GET, nur Server mit Website-Schlüssel, Datenkern bereit.
+ * @param {any} env @param {Request} request @returns {Promise<{expected:string}|Response>}
+ */
+async function websiteAccess(env,request){
+  if(request.method!=='GET')return json({error:'Nur GET erlaubt.'},405);
+  // Ein Browser kennt den Website-Schlüssel nicht und hat hier nichts zu suchen.
+  if(request.headers.has('origin')||request.headers.has('sec-fetch-site'))return json({error:'Nur Serverzugriff erlaubt.'},403);
+  const config=await configuration(env,['hubKey']),expected=String(config.hubKey??''),match=/^Bearer[ \t]+(\S+)[ \t]*$/i.exec(request.headers.get('authorization')??'');
+  if(expected.length<32)return json({error:'Website-Verbindung ist nicht konfiguriert.'},503);
+  if(!match||!timingSafeEqual(digest(expected),digest(match[1])))return json({error:'Website-Zugang ungültig.'},401);
+  // Fehlerzustand beim Start: nichts ausliefern, die Webseite behält ihre letzte gültige Lesekopie.
+  if(env.datenkernStatus?.state!=='an')return json({error:'Die Panel-Zentrale ist gerade nicht bereit.'},503);
+  return {expected};
+}
+
+/** @param {any} env @param {Request} request */
+export async function handleWebsiteFassung(env,request){
+  const access=await websiteAccess(env,request);
+  if(access instanceof Response)return access;
+  const {expected}=access;
+  const {V10_LIVE_GATE,loadLiveRelease}=await import('../src/datenkern.mjs');
+  const release=await loadLiveRelease(env.DB);
+  const raw=fassungBody({release,gateOpen:V10_LIVE_GATE.open,issuedAt:new Date().toISOString()});
+  return new Response(raw,{status:200,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer',[FASSUNG_HEADER]:signFassung(raw,expected)}});
+}
+
+/**
+ * Ein Karten-Foto der Live-Fassung als Bytes. Alles andere: 404. Prüfsumme der Bytes muss stimmen, sonst 503.
+ * @param {{release:any,sha256:string,store:{get:(sha256:string)=>Promise<{bytes:Uint8Array}|null>}}} input
+ */
+export async function websiteMediumResponse({release,sha256,store}){
+  const foto=release?fassungKarten(release.content).map(karte=>karte.foto).find(item=>item?.sha256===sha256):undefined;
+  if(!foto)return json({error:'Bild nicht gefunden.'},404);
+  const file=await store.get(sha256);
+  if(!file)return json({error:'Bild ist gerade nicht verfügbar.'},503);
+  const bytes=Buffer.from(file.bytes);
+  if(createHash('sha256').update(bytes).digest('hex')!==sha256)return json({error:'Bild ist gerade nicht verfügbar.'},503);
+  return new Response(bytes,{status:200,headers:{'Content-Type':foto.mime,'Content-Length':String(bytes.byteLength),'Cache-Control':'no-store','Referrer-Policy':'no-referrer',
+    'X-Content-Type-Options':'nosniff','Content-Security-Policy':"sandbox; default-src 'none'",'Cross-Origin-Resource-Policy':'same-origin'}});
+}
+
+/** @param {any} env @param {Request} request @param {string} sha256 */
+export async function handleWebsiteMedium(env,request,sha256){
+  const access=await websiteAccess(env,request);
+  if(access instanceof Response)return access;
+  if(!SHA256.test(sha256))return json({error:'Bild nicht gefunden.'},404);
+  const [{loadLiveRelease},{createMediaStore}]=await Promise.all([import('../src/datenkern.mjs'),import('./datenkern-ablage.mjs')]);
+  // Gate zu: loadLiveRelease ist null, also 404. Entwürfe sind nie in einer Freigabe.
+  return websiteMediumResponse({release:await loadLiveRelease(env.DB),sha256,store:createMediaStore(env.DB,env.BUCKET)});
+}

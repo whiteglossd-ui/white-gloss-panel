@@ -1,0 +1,241 @@
+{
+ "mobil": {
+  "body": {
+   "sel": "body",
+   "tag": "BODY",
+   "text": "Zum Inhalt springenLeistungenPreiseErgebnisseAbholserviceRat",
+   "font": "Barlow, \"Barlow Fallback\", ui-sans-serif, system-ui, sans-serif",
+   "size": "16px",
+   "weight": "400",
+   "ls": "normal",
+   "color": "rgb(244, 243, 237)",
+   "bg": "rgb(9, 10, 13)",
+   "bgImg": "none",
+   "clip": "border-box",
+   "radius": "0px",
+   "shadow": "none",
+   "transition": "all"
+  },
+  "h1": {
+   "sel": "h1",
+   "tag": "H1",
+   "text": "Fahrzeugaufbereitung in Horb am Neckar und Loßburg",
+   "font": "\"WG Sandbox Display\", \"WG Public Display\", \"Barlow Condensed\", \"Barlow Fallback\", system-ui, sans-serif",
+   "size": "32.37px",
+   "weight": "300",
+   "ls": "-0.3237px",
+   "color": "rgb(242, 241, 238)",
+   "bg": "rgba(0, 0, 0, 0)",
+   "bgImg": "none",
+   "clip": "border-box",
+   "radius": "0px",
+   "shadow": "none",
+   "transition": "all"
+  },
+  "h2": {
+   "sel": "h2",
+   "tag": "H2",
+   "text": "Der Lack im Streiflicht.",
+   "font": "\"WG Sandbox Display\", \"WG Public Display\", \"Barlow Condensed\", \"Barlow Fallback\", system-ui, sans-serif",
+   "size": "28.055px",
+   "weight": "400",
+   "ls": "-0.140275px",
+   "color": "rgb(242, 241, 238)",
+   "bg": "rgba(0, 0, 0, 0)",
+   "bgImg": "none",
+   "clip": "border-box",
+   "radius": "0px",
+   "shadow": "none",
+   "transition": "all"
+  },
+  "p": {
+   "sel": "main p",
+   "tag": "P",
+   "text": "Hol- und Bringservice · Horb am Neckar",
+   "font": "\"WG Public Text\", \"Barlow Fallback\", system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+   "size": "13px",
+   "weight": "400",
+   "ls": "2.34px",
+   "color": "rgb(242, 241, 238)",
+   "bg": "rgba(0, 0, 0, 0)",
+   "bgImg": "none",
+   "clip": "border-box",
+   "radius": "0px",
+   "shadow": "none",
+   "transition": "all"
+  },
+  "button": {
+   "sel": "main a[class*=\"cta\"], main button, main a[class*=\"btn\"]",
+   "tag": "A",
+   "text": "Jetzt Termin anfragen →",
+   "font": "\"WG Public Text\", \"Barlow Fallback\", system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+   "size": "15px",
+   "weight": "500",
+   "ls": "normal",
+   "color": "rgb(10, 11, 13)",
+   "bg": "rgba(0, 0, 0, 0)",
+   "bgImg": "linear-gradient(rgb(251, 251, 252), rgb(207, 210, 216))",
+   "clip": "border-box",
+   "radius": "14px",
+   "shadow": "rgba(255, 255, 255, 0.6) 0px 1px 0px 0px inset",
+   "transition": "transform 0.16s cubic-bezier(0.23, 1, 0.32, 1), background 0.2s, border-color 0.2s, filter 0.2s"
+  },
+  "header": {
+   "position": "fixed",
+   "h": 68,
+   "display": "flex"
+  },
+  "vars": {
+   "--color-bg": "#090a0d",
+   "--color-surface": "#101217",
+   "--color-elevated": "#171a21",
+   "--color-fg": "#f4f3ed",
+   "--color-muted": "#bbc5d1",
+   "--color-subtle": "#929faf",
+   "--color-line": "#ffffff1a",
+   "--color-accent": "#bfcee0",
+   "--chrome-gradient": "linear-gradient(135deg, #f4f6fa 0%, #bfcee0 48%, #8ca4bf 100%)",
+   "--chrome-solid": "#bfcee0",
+   "--chrome-line": "linear-gradient(90deg, #fff0 0%, #bfcee0 32%, #91a8c2 68%, #fff0 100%)",
+   "--chrome": "",
+   "--chrome-dim": "",
+   "--font-sans": "\"Barlow\", \"Barlow Fallback\", ui-sans-serif, system-ui, sans-serif",
+   "--font-display": "\"Barlow\", \"Barlow Fallback\", ui-sans-serif, system-ui, sans-serif",
+   "--radius-card": "4px",
+   "--radius-control": "",
+   "--ease-out-quart": "cubic-bezier(.22, 1, .36, 1)",
+   "--shadow-glow": ""
+  },
+  "chromeEls": [],
+  "marquee": [
+   {
+    "cls": "hero__slogan chrome",
+    "text": "Gib uns den Schlüssel – wir kümmern uns um den Rest."
+   }
+  ]
+ },
+ "desktop": {
+  "body": {
+   "sel": "body",
+   "tag": "BODY",
+   "text": "Zum Inhalt springenLeistungenPreiseErgebnisseAbholserviceRat",
+   "font": "Barlow, \"Barlow Fallback\", ui-sans-serif, system-ui, sans-serif",
+   "size": "16px",
+   "weight": "400",
+   "ls": "normal",
+   "color": "rgb(244, 243, 237)",
+   "bg": "rgb(9, 10, 13)",
+   "bgImg": "none",
+   "clip": "border-box",
+   "radius": "0px",
+   "shadow": "none",
+   "transition": "all"
+  },
+  "h1": {
+   "sel": "h1",
+   "tag": "H1",
+   "text": "Fahrzeugaufbereitung in Horb am Neckar und Loßburg",
+   "font": "\"WG Sandbox Display\", \"WG Public Display\", \"Barlow Condensed\", \"Barlow Fallback\", system-ui, sans-serif",
+   "size": "73.764px",
+   "weight": "300",
+   "ls": "-0.73764px",
+   "color": "rgb(242, 241, 238)",
+   "bg": "rgba(0, 0, 0, 0)",
+   "bgImg": "none",
+   "clip": "border-box",
+   "radius": "0px",
+   "shadow": "none",
+   "transition": "all"
+  },
+  "h2": {
+   "sel": "h2",
+   "tag": "H2",
+   "text": "Der Lack im Streiflicht.",
+   "font": "\"WG Sandbox Display\", \"WG Public Display\", \"Barlow Condensed\", \"Barlow Fallback\", system-ui, sans-serif",
+   "size": "42.207px",
+   "weight": "400",
+   "ls": "-0.211035px",
+   "color": "rgb(242, 241, 238)",
+   "bg": "rgba(0, 0, 0, 0)",
+   "bgImg": "none",
+   "clip": "border-box",
+   "radius": "0px",
+   "shadow": "none",
+   "transition": "all"
+  },
+  "p": {
+   "sel": "main p",
+   "tag": "P",
+   "text": "Hol- und Bringservice · Horb am Neckar",
+   "font": "\"WG Public Text\", \"Barlow Fallback\", system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+   "size": "13px",
+   "weight": "400",
+   "ls": "2.34px",
+   "color": "rgb(242, 241, 238)",
+   "bg": "rgba(0, 0, 0, 0)",
+   "bgImg": "none",
+   "clip": "border-box",
+   "radius": "0px",
+   "shadow": "none",
+   "transition": "all"
+  },
+  "button": {
+   "sel": "main a[class*=\"cta\"], main button, main a[class*=\"btn\"]",
+   "tag": "A",
+   "text": "Jetzt Termin anfragen →",
+   "font": "\"WG Public Text\", \"Barlow Fallback\", system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+   "size": "16.4588px",
+   "weight": "500",
+   "ls": "normal",
+   "color": "rgb(10, 11, 13)",
+   "bg": "rgba(0, 0, 0, 0)",
+   "bgImg": "linear-gradient(rgb(251, 251, 252), rgb(207, 210, 216))",
+   "clip": "border-box",
+   "radius": "14px",
+   "shadow": "rgba(255, 255, 255, 0.6) 0px 1px 0px 0px inset",
+   "transition": "transform 0.16s cubic-bezier(0.23, 1, 0.32, 1), background 0.2s, border-color 0.2s, filter 0.2s"
+  },
+  "header": {
+   "position": "fixed",
+   "h": 84,
+   "display": "flex"
+  },
+  "vars": {
+   "--color-bg": "#090a0d",
+   "--color-surface": "#101217",
+   "--color-elevated": "#171a21",
+   "--color-fg": "#f4f3ed",
+   "--color-muted": "#bbc5d1",
+   "--color-subtle": "#929faf",
+   "--color-line": "#ffffff1a",
+   "--color-accent": "#bfcee0",
+   "--chrome-gradient": "linear-gradient(135deg, #f4f6fa 0%, #bfcee0 48%, #8ca4bf 100%)",
+   "--chrome-solid": "#bfcee0",
+   "--chrome-line": "linear-gradient(90deg, #fff0 0%, #bfcee0 32%, #91a8c2 68%, #fff0 100%)",
+   "--chrome": "",
+   "--chrome-dim": "",
+   "--font-sans": "\"Barlow\", \"Barlow Fallback\", ui-sans-serif, system-ui, sans-serif",
+   "--font-display": "\"Barlow\", \"Barlow Fallback\", ui-sans-serif, system-ui, sans-serif",
+   "--radius-card": "4px",
+   "--radius-control": "",
+   "--ease-out-quart": "cubic-bezier(.22, 1, .36, 1)",
+   "--shadow-glow": ""
+  },
+  "chromeEls": [],
+  "marquee": [
+   {
+    "cls": "hero__slogan chrome",
+    "text": "Gib uns den Schlüssel – wir kümmern uns um den Rest."
+   }
+  ]
+ },
+ "_meta": {
+  "quelle": "https://white-gloss.de/",
+  "gemessen": "2026-12-21T00:19Z",
+  "werkzeug": "Playwright/Chromium, getComputedStyle, nur lesen",
+  "viewports": {
+   "mobil": "390x844",
+   "desktop": "1366x900"
+  }
+ }
+}

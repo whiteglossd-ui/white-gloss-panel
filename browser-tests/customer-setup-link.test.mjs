@@ -74,9 +74,9 @@ test('AUTH003 expired receipt link at 320px offers safe self-service recovery',a
  // Expiration is checked on redemption, not by rendering the public landing page.
  await page.goto(url).catch(()=>{throw Error('Synthetische Einrichtungsseite konnte nicht geöffnet werden.');});await page.getByRole('button',{name:'Passwort einrichten',exact:true}).click();await page.getByRole('status').filter({hasText:'abgelaufen oder bereits verwendet'}).waitFor();
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no horizontal overflow');await f.screenshot('AUTH003-320-expired');
- await page.getByRole('button',{name:'Zugangsdaten per E-Mail anfordern',exact:true}).click();await page.getByRole('button',{name:'Zugangsdaten anfordern',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Zugangslink per E-Mail anfordern',exact:true}).click();await page.getByRole('button',{name:'Zugangslink anfordern',exact:true}).waitFor();
  assert.equal((await env.DB.prepare('SELECT count(*) n FROM auth_customer_codes').first()).n,0,'opening recovery does not send an email');
- await f.screenshot('AUTH003-320-renewal');await page.getByLabel('E-Mail-Adresse',{exact:true}).fill(customer);await page.getByRole('button',{name:'Zugangsdaten anfordern',exact:true}).click();await page.getByRole('heading',{name:'Bitte E-Mail prüfen',exact:true}).waitFor();
+ await f.screenshot('AUTH003-320-renewal');await page.getByLabel('E-Mail-Adresse',{exact:true}).fill(customer);await page.getByRole('button',{name:'Zugangslink anfordern',exact:true}).click();await page.getByRole('heading',{name:'Bitte E-Mail prüfen',exact:true}).waitFor();
  assert.equal((await env.DB.prepare('SELECT purpose,state FROM auth_customer_codes').first()).purpose,'new-link');assert.equal((await env.DB.prepare('SELECT purpose,state FROM auth_customer_codes').first()).state,'queued');assert.deepEqual(f.errors,[]);
 });
 

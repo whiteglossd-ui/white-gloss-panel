@@ -90,23 +90,27 @@ test('phone layout: equal header buttons, content clear of the tasks button, com
   // „Mehr“ ist ein Blatt von unten: volle Breite, am unteren Rand, Zeilen als 44-px-Ziele, kein zweites Menüsymbol oben.
   const sheet = await page.evaluate(() => {
     const box = el => el.getBoundingClientRect(), bar = document.querySelector('.sidebar.open'), r = box(bar), rows = [...bar.querySelectorAll('.nav:not([hidden]):not(.nav-primary) button, .nav:not([hidden]):not(.nav-primary) .navlink')].filter(row => row.getClientRects().length), close = box(bar.querySelector('.sidebar-close'));
-    return {left: Math.round(r.left), width: Math.round(r.width), bottomGap: Math.round(innerHeight - r.bottom), top: Math.round(r.top), radius: getComputedStyle(bar).borderTopLeftRadius, rowH: Math.min(...rows.map(row => Math.round(box(row).height))), rowFont: Math.min(...rows.map(row => parseFloat(getComputedStyle(row).fontSize))), rows: rows.length, close: Math.round(Math.min(close.width, close.height)), burger: getComputedStyle(document.querySelector('.topbar .mobile-menu')).display, noOverflow: document.documentElement.scrollWidth <= innerWidth};
+    return {left: Math.round(r.left), width: Math.round(r.width), bottomGap: Math.round(innerHeight - r.bottom), top: Math.round(r.top), radius: getComputedStyle(bar).borderTopLeftRadius, rowH: Math.min(...rows.map(row => Math.round(box(row).height))), rowFont: Math.min(...rows.map(row => parseFloat(getComputedStyle(row.querySelector('.nav-primary-label strong') ?? row).fontSize))), rows: rows.length, close: Math.round(Math.min(close.width, close.height)), burger: getComputedStyle(document.querySelector('.topbar .mobile-menu')).display, noOverflow: document.documentElement.scrollWidth <= innerWidth};
   });
   log('sheet', sheet);
   assert.deepEqual([sheet.left, sheet.width, sheet.bottomGap], [0, 390, 0], 'the menu is a full-width sheet at the bottom edge');
   assert.ok(sheet.top >= 40, 'the page stays visible above the sheet: ' + sheet.top);
   assert.equal(sheet.radius, '22px');
   assert.ok(sheet.rows >= 3 && sheet.rowH >= 44 && sheet.rowFont >= 16, 'menu rows are readable 44px targets');
-  for (const view of ['overview','orders','inbox','mailbox']) {
+  // 2E-6 (O13): Die Leiste trägt Start, Kalender, Aufträge und Postfach; Nachrichten liegt unter „Mehr“ und ist dort sichtbar.
+  for (const view of ['overview','calendar','orders','mailbox']) {
     assert.equal(await page.locator('.sidebar.open [data-view="' + view + '"]:visible').count(), 0, 'shortcuts from the fixed dock are not repeated in Mehr');
   }
+  assert.equal(await page.locator('.sidebar.open [data-view="inbox"]:visible').count(), 1, 'Nachrichten is reachable in Mehr');
   assert.ok(sheet.close >= 44, 'close is a 44px target'); assert.equal(sheet.burger, 'none', 'no second menu button in the top bar'); assert.ok(sheet.noOverflow);
   await f.screenshot('ios-menu-390-dark', {fullPage: false});
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('.mobile-dock [data-click="menu"]').evaluate(el => el === document.activeElement), true, 'focus returns to the Mehr tab');
   // Synthetische Kundennachricht für die mobile Unterhaltungsansicht.
   assert.equal(await portalNotice(f.env,order.id,'Wann kann ich mein Fahrzeug abholen?'),true);
-  await page.locator('.mobile-dock [data-view="inbox"]').click(); await page.locator('.unified-inbox-item').first().waitFor();
+  // 2E-6 (O13): Nachrichten liegt unter „Mehr“.
+  await page.locator('.mobile-dock [data-click="menu"]').click(); await page.locator('.sidebar.open').waitFor();
+  await page.locator('.sidebar [data-view="inbox"]').click(); await page.locator('.unified-inbox-item').first().waitFor();
   const inbox = await page.evaluate(() => {
     const px = sel => parseFloat(getComputedStyle(document.querySelector(sel)).fontSize), item = document.querySelector('.unified-inbox-item').getBoundingClientRect();
     return {title: px('.unified-inbox-header h1'), name: px('.unified-inbox-head strong'), preview: px('.unified-inbox-preview'), time: px('.unified-inbox-head time'), channel: document.querySelector('.unified-inbox-item .unified-avatar svg').getBoundingClientRect().width, itemH: Math.round(item.height), inside: item.left >= 0 && item.right <= innerWidth + .5, noOverflow: document.documentElement.scrollWidth <= innerWidth, search: Math.round(document.querySelector('[data-unified-search]').getBoundingClientRect().height), controlGap: Math.round(document.querySelector('[data-unified-filter]').getBoundingClientRect().top - document.querySelector('[data-unified-search]').getBoundingClientRect().bottom)};
@@ -206,12 +210,13 @@ test('back gesture returns to the previous screen and closes the menu sheet', as
   // Ziel im Blatt gewählt: ein Schritt zurück führt zum Bildschirm davor.
   await page.locator('.mobile-dock [data-view="orders"]').click(); await page.locator('.order-table tbody tr').first().waitFor();
   await page.locator('.mobile-dock [data-click="menu"]').click(); await page.locator('.sidebar.open').waitFor();
-  await page.locator('.sidebar [data-view="calendar"]').click(); await page.locator('.schedule-calendar').waitFor();
-  assert.equal((await where()).hash, '#calendar');
+  // 2E-6 (O13): Kalender steht jetzt in der Leiste; Finanzen bleibt ein Ziel im Blatt.
+  await page.locator('.sidebar [data-view="finance"]').click(); await page.locator('#finance-workspace').waitFor();
+  assert.equal((await where()).hash, '#finance');
   await page.goBack(); await until(() => location.hash === '#orders');
   await page.locator('.order-table tbody tr').first().waitFor();
   log('menu target->back', await where());
-  assert.equal(await page.locator('.schedule-calendar').count(), 0, 'one back step leaves the chosen screen');
+  assert.equal(await page.locator('#finance-workspace').count(), 0, 'one back step leaves the chosen screen');
 
   // Vorwärts nach Zurück öffnet das Blatt wieder; das nächste Zurück schließt es sichtbar.
   await page.locator('.mobile-dock [data-click="menu"]').click(); await page.locator('.sidebar.open').waitFor();

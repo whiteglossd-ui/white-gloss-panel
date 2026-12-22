@@ -5,13 +5,19 @@ import {authResponse,digest,limited} from './auth.mjs';
 import {listTeamBank,classifyBank} from './bank-accounting.mjs';
 import {derive,inputFor} from './password-auth.mjs';
 import {WORKSHOP_GRANT,workshopSchema,workshopToday,handleWorkshop,workshopVisible} from './workshop.mjs';
+// 2E-5: Nur der Schalter (ohne statische Importe), damit ohne PANEL_DATENKERN_ENABLED='true' kein Datenkern-Modul geladen wird.
+import {datenkernEnabled,DATENKERN_TEAM_GRANT,DATENKERN_TEAM_LABEL,isDatenkernTeamPath,datenkernTeamRoute} from './datenkern-schalter.mjs';
 
 const grants={
   'orders.read':'Aufträge ansehen','orders.note':'Auftragsnotizen hinzufügen',
   [WORKSHOP_GRANT]:'Werkstatt · nur zugewiesene Aufträge bearbeiten',
   'customers.read':'Kundenkontakte ansehen','appointments.read':'Auftragstermine ansehen',
-  'team.manage':'Adminrecht · Mitarbeiter verwalten','bank.assign':'Kontorecht · Bankumsätze ansehen und zuordnen'
+  'team.manage':'Adminrecht · Mitarbeiter verwalten','bank.assign':'Kontorecht · Bankumsätze ansehen und zuordnen',
+  // 2E-5: nur mit Schalter an angeboten (offered), nie zusammen mit workshop.operate (permissions), weiter nur wer es hat (managerAccess).
+  [DATENKERN_TEAM_GRANT]:DATENKERN_TEAM_LABEL
 };
+/** Rechte, die die Einstellungen gerade anbieten. Schalter aus: wie vor 2E-5. @param {any} env */
+const offered=env=>datenkernEnabled(env)?grants:Object.fromEntries(Object.entries(grants).filter(([grant])=>grant!==DATENKERN_TEAM_GRANT));
 const token=()=>randomBytes(32).toString('hex');
 const cookie='__Host-wg-team';
 const duration=8*3600000;
@@ -25,8 +31,9 @@ export function teamSchema(env){
   workshopSchema(env);
 }
 function account(row){return {id:row.id,email:row.email,enabled:Boolean(row.enabled),permissions:JSON.parse(row.permissions),revision:row.revision};}
-function permissions(input){
-  need(Array.isArray(input)&&input.every(p=>Object.hasOwn(grants,p)),'Ungültige Berechtigung.');
+/** @param {any} input @param {Record<string,string>} [known] Rechte, gegen die geprüft wird (Standard: alle bekannten). */
+function permissions(input,known=grants){
+  need(Array.isArray(input)&&input.every(p=>Object.hasOwn(known,p)),'Ungültige Berechtigung.');
   need(!input.includes('orders.note')||input.includes('orders.read'),'Notizen benötigen Leserechte für Aufträge.');
   if(input.includes(WORKSHOP_GRANT))need(input.every(grant=>[WORKSHOP_GRANT,'orders.read','orders.note','appointments.read'].includes(grant)),'Werkstattzugänge dürfen keine erweiterten Rechte erhalten.',403);
   return JSON.stringify([...new Set(input)].sort());
@@ -36,10 +43,13 @@ export async function administerTeam(env,request,isOwner){
   return manageAccounts(env,request,false);
 }
 function managerAccess(env,request,delegated){
-  if(!delegated)return {allowed:grants,who:null};
+  const available=offered(env);
+  if(!delegated)return {allowed:available,who:null};
   const who=session(env,request);
   need(who.permissions.includes('team.manage'),'Mitarbeiterverwaltung nicht freigegeben.',403);
-  const allowed=Object.fromEntries(Object.entries(grants).filter(([grant])=>grant!=='team.manage'&&(grant!=='bank.assign'||who.permissions.includes(grant))));
+  // Kontorecht gibt nur weiter, wer es selbst hat. B-3 (Antigravity, Lars 22.12.2026): Das Datenkern-Recht vergibt und entzieht
+  // nur Lars selbst, nie ein Mitarbeiter mit Verwaltungsrecht. Wer es trägt, ist damit auch für Mitarbeiter-Verwalter nicht änderbar.
+  const allowed=Object.fromEntries(Object.entries(available).filter(([grant])=>grant!=='team.manage'&&grant!==DATENKERN_TEAM_GRANT&&(grant!=='bank.assign'||who.permissions.includes(grant))));
   return {allowed,who};
 }
 function mayManage(person,access){
@@ -52,7 +62,8 @@ async function manageAccounts(env,request,delegated){
     return authResponse({grants:access.allowed,accounts:accounts.map(person=>({...person,editable:mayManage(person,access)}))});
   }
   need(request.method==='POST','Methode nicht erlaubt.',405);
-  const data=await inputFor(env,request),rules=permissions(data.permissions);
+  const data=await inputFor(env,request);
+  let rules=permissions(data.permissions,offered(env));
   const current=managerAccess(env,request,delegated);
   need(data.permissions.every(grant=>Object.hasOwn(current.allowed,grant)),'Diese Berechtigung kann hier nicht vergeben werden.',403);
   if(data.action==='create'){
@@ -66,6 +77,10 @@ async function manageAccounts(env,request,delegated){
   need(['update','reset'].includes(data.action)&&typeof data.enabled==='boolean'&&typeof data.id==='string'&&Number.isSafeInteger(data.revision),'Ungültige Änderung.');
   const previous=db.prepare('SELECT '+accountFields+' FROM team_accounts WHERE id=?').get(data.id);
   if(previous)need(mayManage(account(previous),current),'Dieser Zugang wird vom Betreiber verwaltet.',403);
+  // 2E-5: Ein Recht, das gerade nicht angeboten wird (Schalter aus), bleibt beim Speichern erhalten (Rückweg ohne Verlust).
+  // Ausnahme Werkstattzugang: Er bekommt nie erweiterte Rechte, das verborgene Recht fällt dann weg.
+  const hidden=previous&&!data.permissions.includes(WORKSHOP_GRANT)?account(previous).permissions.filter(grant=>Object.hasOwn(grants,grant)&&!Object.hasOwn(current.allowed,grant)):[];
+  if(hidden.length)rules=permissions([...data.permissions,...hidden]);
   const raw=data.action==='reset'?token():'';
   const reset=raw?',salt=NULL,derived=NULL,activation=?,activation_until=?':'';
   const result=db.prepare('UPDATE team_accounts SET enabled=?,permissions=?,revision=revision+1'+reset+' WHERE id=? AND revision=?')
@@ -119,6 +134,8 @@ export async function handleTeam(env,request){
     need(request.method==='POST','Methode nicht erlaubt.',405);return authenticate(env,request,path.endsWith('activate'));
   }
   const who=session(env,request);
+  // 2E-5: „Webseite & Preise“ für Mitarbeiter, nur mit Schalter an. Schalter aus: wie jeder unbekannte Bereich (404).
+  if(datenkernEnabled(env)&&isDatenkernTeamPath(path))return datenkernTeamRoute(env,request,who);
   const workshop=who.permissions.includes(WORKSHOP_GRANT);
   const workspace=path.match(/^\/api\/team-work\/shop\/([a-z0-9-]+)(?:\/(intake|return|status|photo)(?:\/([a-z0-9-]+))?)?$/i);
   if(workspace)return handleWorkshop(env,request,()=>session(env,request),workspace);
@@ -137,7 +154,7 @@ export async function handleTeam(env,request){
     db.prepare('DELETE FROM team_sessions WHERE hash=?').run(cookieHash(request));
     const r=authResponse({ok:true});r.headers.set('Set-Cookie',cookie+'=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0');return r;
   }
-  if(path==='/api/team-work/session'&&request.method==='GET')return authResponse({email:who.email,permissions:who.permissions});
+  if(path==='/api/team-work/session'&&request.method==='GET')return authResponse({email:who.email,permissions:who.permissions.filter(grant=>grant!==DATENKERN_TEAM_GRANT||datenkernEnabled(env))});
   if(path==='/api/team-work/today'){
     need(request.method==='GET','Methode nicht erlaubt.',405);
     const ordersAllowed=who.permissions.includes('orders.read')||workshop,appointmentsAllowed=who.permissions.includes('appointments.read');

@@ -27,7 +27,18 @@ export function normalizeAssessment(input){
   for(const [key,value] of Object.entries({totalCents,pickupCents}))if(input[key]!==undefined)assessmentNeed(input[key]===value,'Positionssumme stimmt nicht mit dem Gesamtpreis überein.');
   return {condition:String(input.condition??'').trim().slice(0,2000),lines,subtotalCents,discountCents,totalCents,pickupCents,pricesReviewed:input.pricesReviewed===true,services:lines.map(line=>line.title+(line.description?' — '+line.description:'')).join('\n')};
 }
+// Preis-Konfigurator (V10): Der Server der Webseite hat den Gesamtpreis gerechnet (Zustand, Größe, Extras). Er steht in der Paketzeile;
+// die Extras stehen mit 0 € daneben, damit nichts doppelt zählt. Alles bleibt im Preisformular änderbar.
+function konfiguratorSeed(source){
+  const packageId=findPackage(source.package)?.id,extraNames=Array.isArray(source.extras)?source.extras:[];
+  const lines=[{id:'package',kind:'package',...(packageId?{catalogId:packageId}:{}),title:source.package||'Fahrzeugaufbereitung',
+    description:source.amountCents>0?'Gesamtpreis laut Konfigurator'+(source.vehicleClass?' · '+source.vehicleClass:''):'Preis nach Prüfung des Fahrzeugs',amountCents:assessmentCents(source.amountCents??0)}];
+  extraNames.forEach((name,index)=>lines.push({id:'extra-'+index,kind:'extra',title:String(name),description:'Im Gesamtpreis laut Konfigurator enthalten',amountCents:0}));
+  if(source.pickupRequested)lines.push({id:'pickup',kind:'pickup',title:'Abholung und Rückbringung',description:source.address||source.city||'',amountCents:assessmentCents(source.pickupCents??0)});
+  return {lines,condition:'',pricesReviewed:false,reconciliationRequired:false};
+}
 export function assessmentSeed(source){
+  if(source.requestKind==='konfigurator')return konfiguratorSeed(source);
   const raw=source.raw??source;
   const packageId=source.packageId??raw.package_id??findPackage(source.package)?.id;
   const classId=source.classId??raw.class_id??vehicleClasses.find(c=>c.label===source.vehicleClass)?.id;
