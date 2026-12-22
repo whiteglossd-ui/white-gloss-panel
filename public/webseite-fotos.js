@@ -29,7 +29,7 @@ export function webseiteFotosHTML(state,{synthetic=false,offen=new Set()}={}){
   return `<h2>Fotos der Webseite</h2><p role="status">${online(state)}</p>
     <p class="hint">Neue Fotos erscheinen an derselben Stelle und in derselben Größe. Standort und Kameradaten werden entfernt. Auf dunklen Bildern mit Text wird ein helles Foto automatisch abgedunkelt.</p>
     ${bereiche.map(bereich=>{const platze=state.fotos.filter(platz=>platz.bereich===bereich),neu=platze.filter(platz=>platz.geaendert).length;
-      return `<details class="website-publication-details" data-bereich="${esc(bereich)}" ${offen.has(bereich)?'open':''}><summary>${esc(bereich)} (${platze.length})${neu?` · ${neu} geändert`:''}</summary><div class="webseite-fotos">${platze.map(platz=>fotoKarteHTML(platz,{synthetic})).join('')}</div></details>`;}).join('')}
+      return `<details class="webseite-gruppe" data-bereich="${esc(bereich)}" ${offen.has(bereich)?'open':''}><summary>${esc(bereich)} (${platze.length})${neu?` · ${neu} geändert`:''}</summary><div class="webseite-fotos">${platze.map(platz=>fotoKarteHTML(platz,{synthetic})).join('')}</div></details>`;}).join('')}
     <div class="error" role="alert" data-fotos-fehler></div>
     <div class="actions webseite-fotos-leiste"><button type="button" class="primary" data-fotos-veroeffentlichen ${synthetic||!count?'disabled':''}>Fotos veröffentlichen</button><span>${summary(state.fotos)}</span></div>`;
 }

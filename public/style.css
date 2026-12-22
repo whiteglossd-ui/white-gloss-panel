@@ -507,8 +507,8 @@ details>summary{cursor:pointer;min-height:44px;line-height:1.55;padding:10px 0;c
 .website-publication-previous{padding-top:12px;border-top:1px solid var(--line);line-height:1.6}
 .website-publication-previous strong{display:block;margin-bottom:4px}
 .website-publication-actions{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 8px}
-.website-publication-details{margin-top:16px;border-top:1px solid var(--line)}
-.website-publication-details>summary{display:list-item;min-height:44px;padding:10px 0;color:var(--muted);font-size:12px;cursor:pointer;list-style:revert}
+.website-publication-details,.webseite-gruppe{margin-top:16px;border-top:1px solid var(--line)}
+.website-publication-details>summary,.webseite-gruppe>summary{display:list-item;min-height:44px;padding:10px 0;color:var(--muted);font-size:12px;cursor:pointer;list-style:revert}
 .website-publication-details dl{display:grid;gap:14px;margin:6px 0 0}
 .website-publication-details dt{margin-bottom:4px;color:var(--muted);font-size:11px}
 .website-publication-details dd{margin:0;color:var(--ink);font-size:12px;line-height:1.6;overflow-wrap:anywhere}
@@ -530,7 +530,7 @@ details>summary{cursor:pointer;min-height:44px;line-height:1.55;padding:10px 0;c
 .webseite-aenderungen strong{color:var(--ink);white-space:nowrap}
 .webseite-aenderungen s{margin-right:8px;color:var(--muted);font-weight:400}
 .website-operation{margin:0;color:var(--muted);font-size:12px;line-height:1.5}
-.website-editor button,.website-publication-details>summary{min-height:44px}
+.website-editor button,.website-publication-details>summary,.webseite-gruppe>summary{min-height:44px}
 .website-editor .website-preview pre{padding:12px;border-radius:var(--radius-m);background:var(--bg);font-size:12px;overflow-wrap:anywhere}
 @media(max-width:620px){.website-publication{padding:16px}.website-publication-heading{align-items:flex-start;flex-direction:column;gap:10px}.website-publication-grid{grid-template-columns:1fr;gap:10px}.website-publication-actions>button{flex:1 1 100%;white-space:normal}.website-preparation-issues li{grid-template-columns:1fr}.website-preparation-issues button{width:100%;white-space:normal}.website-editor .actions>button{flex:1 1 auto;white-space:normal}}
 /* Angebot & Termin: eine gemeinsame Speicherleiste statt einzelner Speichern-/Senden-Knöpfe. */
