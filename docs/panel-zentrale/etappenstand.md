@@ -68,7 +68,7 @@ Nummerierung gilt nur für dieses Vorhaben. Nicht verwechseln mit „Panel-Optim
 | 2E-6 Menüpunkt und Handy-Leiste (O13) | **fertig, wartet auf Muse**, CI grün ([Bilder](bilder-2e6/README.md), [Abnahmebericht 2E-6](2026-12-21-etappe-2e-6-abnahme.md)). „Webseite & Preise“ unter BETRIEB bzw. „Mehr“ nur mit Schalter, Handy-Leiste Start · Kalender · Aufträge · Postfach · Mehr (ohne Schalter, D144), Neuzeichnen-Sperre für `role="dialog"` und Eingaben im Bereich. D137–D146. | eigener Draft-PR, Basis #116 (Branch `claude/etappe-2e-6-menue`) | 21.12.2026 |
 | 3 Webseite liest Fassung, neuer Konfigurator | **Entwurf fertig (3+4), wartet auf CI und Muse** ([Abnahmebericht 3+4](2026-12-21-etappe-3-4-abnahme.md)). Signierte Fassung `/api/website/fassung` (nur mit Schalter, Gate zu = `live: null`), Lesekopie auf der Webseite, `/konfigurator` als Vorschau im Prüfserver, Testanfragen im Testbereich. 3E–3H, dauerhafte Lesekopie und geschützte SEO-Dateien offen. | Panel-Draft, Webseite #126 | D147–D162 |
 | 4 Inhalte und Fotos | offen | – | – |
-| 5 Kundenweg | offen | – | – |
+| 5 Kundenweg | **Entwurf: Einladung statt Passwort** ([Bericht 5](2026-12-22-etappe-5-kundenweg.md)). Nur mit Schalter. Weitere Schritte des Kundenwegs offen. | Draft auf #118 | – |
 | 6 KI-Zugriff | offen | – | – |
 | 7 SEO und Messung | offen | – | – |
 | 8 Design-System überall | offen | – | – |
