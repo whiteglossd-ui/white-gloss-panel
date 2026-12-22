@@ -17,7 +17,7 @@ Draft auf #121. Nichts live, kein Merge, Schalter aus, V10-Gate zu. Wirkt erst n
 | B-3 | Mitarbeiter mit `team.manage` und eigenem `datenkern.entwurf` konnten das Recht weitergeben. | `team.mjs`: `datenkern.entwurf` nie über delegierte Verwaltung vergebbar oder entziehbar. Nur Lars. | `datenkern-team` T5.6 |
 | B-4 | Medien-GET setzte CSP `default-src 'none'; sandbox` und Cache `private, max-age=300`. Der globale Header-Wrapper überschrieb beides (behält nur CSP, die mit `sandbox` beginnt). | Editor-Medien und Webseiten-Medien setzen `sandbox; default-src 'none'` und `no-store`. | `datenkern-ablage` (durch die echte App), `datenkern-editor` |
 | EXIF | Kundenfotos wurden mit EXIF (GPS, Kamera, Zeit) gespeichert. | Neues Modul `server/kundenfoto-metadaten.mjs`. Bereinigt vor dem Speichern: Webseiten-Anfrage (`booking-photos`), Kunden-Chat (`chat`), Geschäftskunden-Portal (`business-portal`). JPEG: EXIF/XMP/Kommentare weg, nur Ausrichtung bleibt. PNG: eXIf/tEXt/zTXt/iTXt/tIME und Daten hinter IEND weg. WebP: EXIF/XMP weg. Unlesbar mit Metadaten: Ablehnung (422). Videos/PDFs unverändert. | `kundenfoto-metadaten`, `chat`, `chat-ui` |
-| B-5 bis B-9 | **Nicht verifiziert – Bericht liegt nicht vor.** Weder auf GitHub noch in dieser Sitzung. | Offen. Text der Befunde nötig. | – |
+| B-5 bis B-9 | **Nicht verifiziert – Bericht liegt nicht vor.** Weder auf GitHub noch in dieser Sitzung. Ersatzweise eigene Prüfung E-1 bis E-7 (unten). | Antigravity-Text weiter nötig, um B-5 bis B-9 abzuhaken. | – |
 
 ## Prüfungen lokal
 - `npm test`: 1874/1875. Einziger Fehlschlag, bekannt: „panel data directories are created and repaired through directory descriptors“ (läuft im Container als root, auf dem GitHub-Runner grün).
@@ -28,7 +28,7 @@ Draft auf #121. Nichts live, kein Merge, Schalter aus, V10-Gate zu. Wirkt erst n
 - **O-7K-1:** B-5 bis B-9 – Bericht nachreichen.
 - **O-7K-2 (erledigt 22.12.2026):** B-1 allein als Hotfix #124 gegen `main`, nach Lars' Freigabe gemergt (`4aebb2e`) und veröffentlicht. Beleg unten.
 - **O-7K-3 (teilweise erledigt):** WhatsApp-Fotos, die Lars einem Auftrag zuordnet, werden jetzt ohne Metadaten gespeichert (Nachtrag unten). Offen: das WhatsApp-Nachrichtenarchiv (`whatsapp-media`, Original im Chatverlauf) bleibt unverändert. Mitarbeiter-Fotos (`order-media`, Übergabe) sind keine Kundenfotos und bleiben unverändert.
-- **O-7K-4:** Nicht mehr genutzte Passwort-Hilfen in `customer-auth.mjs` (`issueCustomerPassword`, `prepareCustomerPassword`, `customerPasswordText`) können später weg.
+- **O-7K-4 (erledigt):** Tote Helfer für Passwort-Mails (`prepareCustomerPassword`, `issueCustomerPassword`, `customerPasswordText`) entfernt. Nachtrag unten.
 
 ## Nachtrag: Preis-Engine gleich wie Webseite (Gegenprüfung Grok zu Webseite #126)
 - **Befund (selbst geprüft):** Alcantara + Dachhimmel bekamen nur den Hinweis „Höchstbetrag“, addiert wurde trotzdem beides. Faktenblatt 2.5: „Online-Summe = Höchstbetrag. Derselbe Arbeitsgang an derselben Fläche nur einmal.“
@@ -52,3 +52,21 @@ Draft auf #121. Nichts live, kein Merge, Schalter aus, V10-Gate zu. Wirkt erst n
 ## Nachtrag: WhatsApp-Fotos ohne Metadaten (O-7K-3)
 - `server/whatsapp.mjs` (`assignMedia`): Erst wird die Prüfsumme des WhatsApp-Originals geprüft, dann `stripCustomerPhoto`. Gespeichert werden nur die bereinigten Bytes; Prüfsumme und Größe in `assets` passen zu ihnen. PDFs bleiben unverändert.
 - Test `tests/whatsapp.test.mjs` (Fotozuordnung): synthetisches JPEG mit EXIF/GPS → gespeichert ohne „Exif“ und ohne Kameratext, Bilddaten erhalten, Prüfsumme passt. Gegenprobe ohne Fix: rot („stored WhatsApp photo carries no metadata“).
+
+## Nachtrag: Eigene Sicherheitsprüfung E-1 bis E-7 (Ersatz, solange B-5 bis B-9 fehlen)
+Geprüft sind die neuen Angriffsflächen aus dem Stapel (Panel #118 bis #123, Webseite #126/#127). Nur Code gelesen und Tests laufen lassen, nichts live ausgelöst.
+
+| Nr. | Stelle | Ergebnis |
+|---|---|---|
+| E-1 | Panel `GET /api/website/fassung` (`server/website-fassung.mjs`) | In Ordnung. Nur GET, Browser-Aufrufe (Origin/Sec-Fetch-Site) 403, Bearer-Schlüssel ab 32 Zeichen mit zeitkonstantem Vergleich, Antwort signiert, `no-store`. |
+| E-2 | Panel Bildroute der Fassung | In Ordnung. Liefert nur Fotos der veröffentlichten Fassung, nie Entwürfe oder Kundenfotos. Prüfsumme der Bytes, `sandbox`-CSP, `nosniff`, `same-origin`. |
+| E-3 | Webseite JSON-LD aus Panel-Texten (FAQ, Seiten-Schema) | In Ordnung. `serializeJsonLd` maskiert `<`, ein Text kann den `<script>`-Block nicht verlassen. |
+| E-4 | Webseite `/api/fassung-bild/$sha` | In Ordnung. Nur beim Abholen geprüfte Bytes der Fassung; Probe-Fotos nur in der Prüfserver-Vorschau; `nosniff`. |
+| E-5 | Konfigurator-Anfrage | In Ordnung. Ratenbegrenzung, der Server rechnet den Preis selbst, Testanfragen sind synthetisch und lösen keine Eingangsmail aus. |
+| E-6 | Kundenzugang nach B-1 | **Behoben.** Tote Passwort-Mail-Helfer entfernt (kein Weg zurück zum Klartext-Passwort per Mail). Beschriftung „Zugangslink anfordern“ statt „Zugangsdaten anfordern“, Mail-Liste „Eingangsbestätigung & Zugangslink“. |
+| E-7 | Vorschlagspasswort (seit 28.11.2026 live) | **Hinweis, keine Änderung.** Das Panel schlägt beim Festlegen ein 7-stelliges Passwort vor (54 Zeichen Alphabet, rund 40 Bit). Selbst gewählte brauchen 15. Anmeldung ist ratenbegrenzt. Entscheidung Lars: so lassen oder Vorschlag auf 15 Zeichen anheben. |
+
+## Nachtrag: WhatsApp-Nachrichtenarchiv (O-7K-3)
+- Fotos, die einem Auftrag zugeordnet werden: ohne Metadaten (siehe oben).
+- Das Archiv im Chatverlauf bleibt bewusst das **unveränderte Original**: Dieselbe Datei kann als Buchhaltungsbeleg übernommen werden (`eligibleWhatsAppDocument` erlaubt Bilder), und die Prüfsumme wird gegen WhatsApp geprüft. Ein Bereinigen würde den Beleg verändern. Zugriff nur Betreiber.
+- Ob WhatsApp selbst Standortdaten aus Fotos entfernt: **Nicht verifiziert.**

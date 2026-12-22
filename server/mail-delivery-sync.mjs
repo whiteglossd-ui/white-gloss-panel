@@ -69,7 +69,7 @@ export async function syncMailDeliveries(env,now=Date.now(),{spacing=SPACING_MS}
   return {checked,problems,error};
 }
 
-const kindLabel=kind=>kind==='website-receipt'?'Eingangsbestätigung & Zugangsdaten':kind.startsWith('protocol-')?'Dokumenten-PDF':kind.startsWith('document-')?'Dokument zur Unterschrift':kind==='invoice-mail'?'Rechnung':kind.startsWith('invoice-reminder-')?'Zahlungserinnerung':kind.startsWith('invoice-copy-')?'Rechnungskopie':kind==='review'?'Bewertungsanfrage':kind==='reminder'||kind.startsWith('reminder-')?'Terminerinnerung':kind.startsWith('portal-invite-')?'Portal-Einladung':kind.startsWith('offer')?'Angebot & Termin':'E-Mail';
+const kindLabel=kind=>kind==='website-receipt'?'Eingangsbestätigung & Zugangslink':kind.startsWith('protocol-')?'Dokumenten-PDF':kind.startsWith('document-')?'Dokument zur Unterschrift':kind==='invoice-mail'?'Rechnung':kind.startsWith('invoice-reminder-')?'Zahlungserinnerung':kind.startsWith('invoice-copy-')?'Rechnungskopie':kind==='review'?'Bewertungsanfrage':kind==='reminder'||kind.startsWith('reminder-')?'Terminerinnerung':kind.startsWith('portal-invite-')?'Portal-Einladung':kind.startsWith('offer')?'Angebot & Termin':'E-Mail';
 
 /** Stored state only; never contacts the provider. */
 export async function mailDeliveryProblems(env){

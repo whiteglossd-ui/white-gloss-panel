@@ -71,7 +71,7 @@ export async function createCustomerSetupLink(env,email,receiptId,now=Date.now()
 }
 // Etappe 5 (Kundenweg, nur mit Schalter): Einladung statt vorab angelegtem Passwort. Nur der Hash wird gespeichert
 // (token_sealed leer, keine entschlüsselbare Kopie); der Klartext steht einmal in der verschlüsselten Eingangsmail.
-// Wie prepareCustomerPassword nur vorbereitet: Der Aufrufer schreibt Link und Mail in derselben Transaktion.
+// Nur vorbereitet: Der Aufrufer schreibt Link und Mail in derselben Transaktion.
 // Bestandskunden (Zugang vorhanden) oder nicht berechtigte Adressen bekommen null, also nur den Login-Link.
 export async function prepareCustomerInvite(env,email,receiptId,now=Date.now(),returnTo='/kunde'){
  email=emailKey(email);
@@ -116,25 +116,8 @@ export async function handleCustomerSetupLink(env,request,now=Date.now()){
  return redeemSetupLink(env,request,await inputFor(env,request),now);
 }
 
-// Creates the customer account with a panel-generated 7-character password that is
-// mailed to the customer (operator decision 2026-11-28). Only scrypt output is stored;
-// callers seal the mail payload, so a provider retry reuses the same password.
-// prepareCustomerPassword only builds the insert, so callers can commit it in the same
-// transaction as the encrypted mail that carries the password.
-export async function prepareCustomerPassword(env,email,now=Date.now()){
- email=emailKey(email);
- if(!validEmail(email)||!eligible(env,email)||await env.DB.prepare('SELECT 1 FROM auth_customer_credentials WHERE email=?').bind(email).first())return null;
- const password=generateCustomerPassword(),salt=randomBytes(32).toString('hex'),derived=(await derive(password,salt)).toString('hex'),revision=randomBytes(32).toString('hex');
- return {password,revision,statement:env.DB.prepare('INSERT INTO auth_customer_credentials(email,salt,derived,revision,changed_at) VALUES(?,?,?,?,?) ON CONFLICT(email) DO NOTHING').bind(email,salt,derived,revision,now)};
-}
-export async function issueCustomerPassword(env,email,now=Date.now()){
- const prepared=await prepareCustomerPassword(env,email,now);if(!prepared)return null;
- const result=await prepared.statement.run();
- return result.meta.changes?{password:prepared.password,revision:prepared.revision}:null;
-}
-export function customerPasswordText(env,email,password,returnTo='/kunde'){
- return 'Ihre Zugangsdaten für Ihren Kundenbereich:\n\nE-Mail: '+email+'\nPasswort: '+password+'\n\nHier anmelden:\n'+customerAccountAccess(env,returnTo).url+'\n\nDas Passwort hat 7 Zeichen (Buchstaben und Zahlen). Bitte Groß- und Kleinschreibung beachten. Ihr Kundenkonto bleibt dauerhaft nutzbar. Ein neues Passwort erhalten Sie jederzeit über „Passwort vergessen?“.';
-}
+// B-1 (22.12.2026): Kein Konto vorab, kein Passwort per Mail. Die früheren Helfer dafür sind entfernt.
+// Bestehende 7-stellige Passwörter aus dieser Zeit bleiben für die Anmeldung gültig (siehe login).
 
 // Only explicit customer self-service queues a code or replacement link. No provider call here.
 export async function queueCustomerCode(env,email,purpose='setup',now=Date.now(),returnTo='/kunde'){
