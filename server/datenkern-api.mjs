@@ -192,8 +192,10 @@ const ROUTES=[
     if(!mediaStore||typeof mediaStore.get!=='function')return reply({error:'Bildablage ist noch nicht eingerichtet.'},503);
     const file=await mediaStore.get(row.sha256);
     if(!file||createHash('sha256').update(file.bytes).digest('hex')!==row.sha256)return reply({error:'Bilddatei fehlt oder Prüfung fehlgeschlagen.'},503);
-    return new Response(file.bytes,{status:200,headers:{'content-type':row.mime,'cache-control':'private, max-age=300','x-content-type-options':'nosniff',
-      'content-security-policy':"default-src 'none'; sandbox"}});
+    // B-4 (Antigravity): Die Kopfzeilen müssen die zentrale Absicherung überstehen. Sie behält nur eine CSP, die mit „sandbox“
+    // beginnt, und setzt Cache-Control immer auf no-store. Deshalb hier genau das: was gesetzt ist, gilt auch.
+    return new Response(file.bytes,{status:200,headers:{'content-type':row.mime,'cache-control':'no-store','x-content-type-options':'nosniff',
+      'content-security-policy':"sandbox; default-src 'none'"}});
   }],
   ['POST',['medien'],'bild_hochladen','upload',async({db,upload,who,now,mediaStore})=>{
     const {text}=upload;

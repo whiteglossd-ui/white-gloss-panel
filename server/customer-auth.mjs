@@ -138,7 +138,7 @@ export function customerPasswordText(env,email,password,returnTo='/kunde'){
 
 // Only explicit customer self-service queues a code or replacement link. No provider call here.
 export async function queueCustomerCode(env,email,purpose='setup',now=Date.now(),returnTo='/kunde'){
- email=emailKey(email);if(!validEmail(email)||!['setup','reset','setup-link','access-link'].includes(purpose)||!eligible(env,email))return false;
+ email=emailKey(email);if(!validEmail(email)||!['setup','reset','access-link'].includes(purpose)||!eligible(env,email))return false;
  const credential=await env.DB.prepare('SELECT revision FROM auth_customer_credentials WHERE email=?').bind(email).first();
  if(purpose==='access-link')purpose=credential?'reset':'new-link';
  if(purpose!=='reset'&&credential||purpose==='reset'&&!credential)return false;
@@ -155,19 +155,18 @@ export async function deliverCustomerCodes(env,now=Date.now(),recipient=null){
  // Website receipts and explicitly sent offers already explain customer access.
  const rows=(await env.DB.prepare("SELECT * FROM auth_customer_codes WHERE state='queued' AND expires_at>? AND (? IS NULL OR email=?) ORDER BY created_at LIMIT 10").bind(now,recipient,recipient).all()).results;
  for(const row of rows){
-  if(!eligible(env,row.email)){await env.DB.prepare("UPDATE auth_customer_codes SET state='cancelled',payload=NULL WHERE id=? AND state='queued'").bind(row.id).run();continue;}
+  if(!eligible(env,row.email)||row.purpose==='setup-link'){await env.DB.prepare("UPDATE auth_customer_codes SET state='cancelled',payload=NULL WHERE id=? AND state='queued'").bind(row.id).run();continue;}
   const code=await unprotect(env,row.payload);
   const claimed=await env.DB.prepare("UPDATE auth_customer_codes SET state='sending',payload=NULL,expires_at=? WHERE id=? AND state='queued'").bind(now+lifetime,row.id).run();if(!claimed.meta.changes)continue;
   // A crash after this claim is deliberately not retried: provider outcome is unknown.
   try{
-   const issued=row.purpose==='setup-link'?await issueCustomerPassword(env,row.email,now):null;
    const link=['reset','new-link'].includes(row.purpose)?await createCustomerSetupLink(env,row.email,'self-service-'+row.id,now,row.return_to,row.credential_revision):null;
    if(['reset','new-link'].includes(row.purpose)&&!link)throw Error('Zugang wurde geändert.');
    // No await between the current record/credential check and the provider call.
    const active=eligible(env,row.email);
    const credential=env.DB.sql.prepare('SELECT revision FROM auth_customer_credentials WHERE email=?').get(row.email);
-   if(!active||(row.purpose==='setup-link'?!issued||credential?.revision!==issued.revision:row.purpose!=='reset'?Boolean(credential):credential?.revision!==row.credential_revision)){await env.DB.prepare("UPDATE auth_customer_codes SET state='cancelled' WHERE id=? AND state='sending'").bind(row.id).run();continue;}
-   const result=await fetch('https://api.resend.com/emails',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(20000),headers:{Authorization:'Bearer '+config.resendKey,'Content-Type':'application/json','Idempotency-Key':'wg-account-'+row.id},body:JSON.stringify({from:config.sender,to:[row.email],subject:link?'Ihr persönlicher Zugangslink':issued?'Ihre Zugangsdaten für den White-Gloss-Kundenbereich':row.purpose==='reset'?'Ihr Code für ein neues White-Gloss-Passwort':'Ihr Code für den White-Gloss-Kundenbereich',text:link?'Öffnen Sie Ihren persönlichen Link und speichern Sie Ihr neues Passwort:\n\n'+link+'\n\nDer Link ist 24 Stunden gültig.'+(row.purpose==='reset'?' Alternativ können Sie für zehn Minuten diesen Wiederherstellungscode verwenden: '+code:''):issued?'Hallo,\n\n'+customerPasswordText(env,row.email,issued.password,row.return_to)+'\n\nDamit bestätigen Sie keinen Auftrag oder Termin. Falls Sie diese Zugangsdaten nicht angefordert haben, brauchen Sie nichts zu tun.\n\nViele Grüße\nLars Hägele\nWhite-Gloss Detailing':'Hallo,\n\n'+(row.purpose==='reset'?'mit diesem Code können Sie ein neues Passwort festlegen:':'schön, dass Sie Ihren Kundenbereich nutzen möchten. Hier ist Ihr Bestätigungscode:')+'\n\n'+code+'\n\nÖffnen Sie '+customerAccountAccess(env,row.return_to).url+' und wählen Sie „Code eingeben“. Danach legen Sie Ihr persönliches Passwort fest. Der Code ist 10 Minuten gültig und kann einmal verwendet werden.\n\nAnschließend können Sie sich jederzeit mit Ihrer E-Mail-Adresse und Ihrem Passwort anmelden.\n\nFalls Sie diesen Code nicht angefordert haben, brauchen Sie nichts zu tun.\n\nViele Grüße\nLars Hägele\nWhite-Gloss Detailing'})});
+   if(!active||(row.purpose!=='reset'?Boolean(credential):credential?.revision!==row.credential_revision)){await env.DB.prepare("UPDATE auth_customer_codes SET state='cancelled' WHERE id=? AND state='sending'").bind(row.id).run();continue;}
+   const result=await fetch('https://api.resend.com/emails',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(20000),headers:{Authorization:'Bearer '+config.resendKey,'Content-Type':'application/json','Idempotency-Key':'wg-account-'+row.id},body:JSON.stringify({from:config.sender,to:[row.email],subject:link?'Ihr persönlicher Zugangslink':row.purpose==='reset'?'Ihr Code für ein neues White-Gloss-Passwort':'Ihr Code für den White-Gloss-Kundenbereich',text:link?'Öffnen Sie Ihren persönlichen Link und speichern Sie Ihr neues Passwort:\n\n'+link+'\n\nDer Link ist 24 Stunden gültig.'+(row.purpose==='reset'?' Alternativ können Sie für zehn Minuten diesen Wiederherstellungscode verwenden: '+code:''):'Hallo,\n\n'+(row.purpose==='reset'?'mit diesem Code können Sie ein neues Passwort festlegen:':'schön, dass Sie Ihren Kundenbereich nutzen möchten. Hier ist Ihr Bestätigungscode:')+'\n\n'+code+'\n\nÖffnen Sie '+customerAccountAccess(env,row.return_to).url+' und wählen Sie „Code eingeben“. Danach legen Sie Ihr persönliches Passwort fest. Der Code ist 10 Minuten gültig und kann einmal verwendet werden.\n\nAnschließend können Sie sich jederzeit mit Ihrer E-Mail-Adresse und Ihrem Passwort anmelden.\n\nFalls Sie diesen Code nicht angefordert haben, brauchen Sie nichts zu tun.\n\nViele Grüße\nLars Hägele\nWhite-Gloss Detailing'})});
    const data=await result.json();if(!result.ok||typeof data.id!=='string'||!data.id)throw Error('Unconfirmed delivery');
    await env.DB.prepare("UPDATE auth_customer_codes SET state='sent',provider_id=? WHERE id=? AND state='sending'").bind(data.id,row.id).run();
   }catch{await env.DB.prepare("UPDATE auth_customer_codes SET state='unknown' WHERE id=? AND state='sending'").bind(row.id).run();}
@@ -276,12 +275,14 @@ export async function customerAuth(env,request,now=Date.now()){
  if(action==='request'){
   const email=emailKey(input.email);if(!validEmail(email))return authResponse({error:'Bitte eine gültige E-Mail-Adresse eingeben.'},400);
   await rate(env,request,email,'request',now,5);
-  if(input.purpose==='access-link'){
+  // B-1 (Antigravity, Lars 22.12.2026): „setup-link“ ist aus. Kein vorab angelegtes Konto, kein Passwort per Mail.
+  // Wer ihn noch anfragt, bekommt wie bei „access-link“ nur den 24-Stunden-Einladungslink.
+  if(input.purpose==='access-link'||input.purpose==='setup-link'){
    if(await queueCustomerCode(env,email,'access-link',now,input.returnTo))void deliverCustomerCodes(env,now,email).catch(()=>{});
    return authResponse(neutralLink);
   }
-  const purpose=input.purpose==='setup-link'?'setup-link':input.purpose==='reset'?'reset':'setup';
-  await queueCustomerCode(env,email,purpose,now,input.returnTo);return authResponse(purpose==='setup-link'?{message:'Wenn Ihre E-Mail-Adresse berechtigt ist, erhalten Sie Zugangsdaten per E-Mail.'}:neutral);
+  const purpose=input.purpose==='reset'?'reset':'setup';
+  await queueCustomerCode(env,email,purpose,now,input.returnTo);return authResponse(neutral);
  }
  if(action==='verify')return verify(env,request,input,now);
  if(action==='initial-password')return save(env,request,input,now,true);

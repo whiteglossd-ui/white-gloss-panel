@@ -202,12 +202,13 @@ test('T5.6 Mitarbeiter mit team.manage vergibt datenkern.entwurf nur, wenn er es
   assert.deepEqual(await json(await call(app,team,{cookie:lead.cookie,method:'POST',body:{...create,permissions:[GRANT]}})),{status:403,data:{error:'Diese Berechtigung kann hier nicht vergeben werden.'}});
   assert.equal((await call(app,team,{cookie:lead.cookie,method:'POST',body:{action:'update',id:holder.id,enabled:true,revision:1,permissions:[]}})).status,403,'Recht entziehen darf er auch nicht');
   assert.deepEqual(permissionsOf(env,holder.id),[GRANT]);
-  // Mit eigenem Recht: angeboten und vergebbar.
+  // B-3 (Antigravity, Lars 22.12.2026): Auch mit eigenem Recht weder angeboten noch vergebbar oder entziehbar. Das macht nur Lars.
   const own=await json(await call(app,team,{cookie:leadDk.cookie}));
-  assert.ok(Object.hasOwn(own.data.grants,GRANT),'mit eigenem Recht angeboten');
-  assert.equal(own.data.accounts.find(a=>a.id===holder.id).editable,true);
-  const granted=await json(await call(app,team,{cookie:leadDk.cookie,method:'POST',body:{...create,permissions:[GRANT]}}));
-  assert.equal(granted.status,200);assert.deepEqual(permissionsOf(env,granted.data.id),[GRANT]);
+  assert.ok(!Object.hasOwn(own.data.grants,GRANT),'auch mit eigenem Recht nicht angeboten');
+  assert.equal(own.data.accounts.find(a=>a.id===holder.id).editable,false,'Konto mit dem Recht verwaltet nur Lars');
+  assert.deepEqual(await json(await call(app,team,{cookie:leadDk.cookie,method:'POST',body:{...create,permissions:[GRANT]}})),{status:403,data:{error:'Diese Berechtigung kann hier nicht vergeben werden.'}});
+  assert.equal((await call(app,team,{cookie:leadDk.cookie,method:'POST',body:{action:'update',id:holder.id,enabled:true,revision:1,permissions:[]}})).status,403,'Recht entziehen auch nicht');
+  assert.deepEqual(permissionsOf(env,holder.id),[GRANT]);
   // Bestehende Regeln bleiben: team.manage nicht weitergeben, Werkstatt ohne erweiterte Rechte.
   assert.equal((await call(app,team,{cookie:leadDk.cookie,method:'POST',body:{action:'create',email:'zwei@example.invalid',permissions:['team.manage',GRANT]}})).status,403);
   assert.equal((await call(app,team,{cookie:leadDk.cookie,method:'POST',body:{action:'create',email:'drei@example.invalid',permissions:[WORKSHOP_GRANT,GRANT]}})).status,403);

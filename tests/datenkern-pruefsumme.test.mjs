@@ -116,7 +116,9 @@ test('T2.4 Mitarbeiter legt nach dem Abruf einen Entwurf an: Veröffentlichen kl
   const p=await panel(t);
   const c=await p.check();
   await createEntry(p.db,{table:'dk_faq',values:{id:'nachher',question:'Wird dieser Entwurf veröffentlicht?',answer:'Nein. Entwürfe wirken nie live.',shown_on:[]},...staff,now:later(1)});
-  await createEntry(p.db,{table:'dk_packages',values:{id:'neu',label:'Entwurfspaket',base_price_eur:999,lack_surcharge:false,listed_as_from:false,durations:{leicht:'1 Tag',mittel:'2 Tage',stark:'nach Prüfung'},sort_order:9},...staff,now:later(2)});
+  // B-2: Preis-Entwürfe nur Lars. Der Mitarbeiter bekommt 403, nichts wird gespeichert.
+  await assert.rejects(createEntry(p.db,{table:'dk_packages',values:{id:'neu',label:'Entwurfspaket',base_price_eur:999,lack_surcharge:false,listed_as_from:false,durations:{leicht:'1 Tag',mittel:'2 Tage',stark:'nach Prüfung'},sort_order:9},...staff,now:later(2)}),/nur Lars/);
+  assert.equal(p.db.sql.prepare("SELECT COUNT(*) n FROM dk_packages WHERE id='neu'").get().n,0);
   const result=await p.call('POST','/veroeffentlichen',{expectedRevision:0,pruefsumme:c.pruefsumme,note:null,bestaetigt:c.abweichungen.map(item=>item.code)});
   assert.equal(result.status,201,JSON.stringify(result.data));
   const payload=p.db.sql.prepare('SELECT payload_json FROM dk_releases').get().payload_json;

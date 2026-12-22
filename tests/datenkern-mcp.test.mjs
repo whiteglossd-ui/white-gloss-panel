@@ -57,6 +57,23 @@ test('KI legt Entwürfe an und ändert eigene Entwürfe; Protokoll zeigt KI',asy
   assert.ok(Buffer.byteLength(JSON.stringify(preview.structuredContent))<=60000,'passt in eine MCP-Antwort');
 });
 
+test('B-2 (Lars 22.12.2026): KI über MCP legt keine Preis-, Einstellungs- oder Foto-Entwürfe an, Texte weiter erlaubt',async t=>{
+  const {db,tool}=await fixture(t);
+  const attempts=[
+    {tabelle:'dk_packages',werte:{id:'gold',label:'Gold',base_price_eur:499,lack_surcharge:true}},
+    {tabelle:'dk_price_rules',werte:{id:'ki-wachs',kind:'extra',rule_key:'wachs',rule_kind:'extra',stage:'',label:'Wachs',amount_eur:50,from_price:false}},
+    {tabelle:'dk_faq',werte:{...faq('foto'),id:'preistext:paket:classic'}},
+  ];
+  for(const args of attempts){
+    const result=await tool(ki(),'datenkern_entwurf_anlegen',args);
+    assert.equal(result.isError,true,args.tabelle);
+    assert.match(text(result),/nur Lars/,args.tabelle);
+  }
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM dk_packages WHERE id='gold'").first()).n,0);
+  const allowed=await tool(ki(),'datenkern_entwurf_anlegen',{tabelle:'dk_faq',werte:faq('dauer')});
+  assert.equal(allowed.isError,false,text(allowed));
+});
+
 test('KI kann nicht freigeben, Aktives ändern, Status setzen oder Rollen vortäuschen',async t=>{
   const {db,tool}=await fixture(t);
   const before=(await listChanges(db)).length;

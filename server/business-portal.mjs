@@ -1,5 +1,6 @@
 // Explicitly enabled business accounts. Fleet enquiries and completed-vehicle cards are
 // separate from orders, invoices and the accounting journal. Photos stay in the private bucket.
+import {stripCustomerPhoto} from './kundenfoto-metadaten.mjs';
 import {createHash,randomUUID} from 'node:crypto';
 import {AppError,need,text} from '../src/domain.mjs';
 import {digest,limited} from './auth.mjs';
@@ -146,7 +147,8 @@ export async function handleBusinessAdmin(env,request,isOwner){
     const vehicle=await env.DB.prepare('SELECT id FROM business_completed_vehicles WHERE id=?').bind(vehicleId).first();need(vehicle,'Fahrzeug nicht gefunden.',404);
     const count=(await env.DB.prepare('SELECT COUNT(*) AS n FROM business_vehicle_photos WHERE vehicle_id=? AND visible=1').bind(vehicleId).first()).n;
     need(count<20,'Höchstens 20 sichtbare Fotos pro Fahrzeug.',409);
-    const {bytes,mime}=await readPhoto(request),id=randomUUID(),at=new Date().toISOString(),sha256=createHash('sha256').update(bytes).digest('hex');
+    // Entscheidung Lars 22.12.2026: Fotos für Geschäftskunden ohne EXIF (GPS, Kamera, Zeit) speichern.
+    const photo=await readPhoto(request),mime=photo.mime,bytes=stripCustomerPhoto(photo.bytes,mime),id=randomUUID(),at=new Date().toISOString(),sha256=createHash('sha256').update(bytes).digest('hex');
     await env.BUCKET.put(id,bytes,{httpMetadata:{contentType:mime}});
     try{await env.DB.batch([
       env.DB.prepare('INSERT INTO business_vehicle_photos(id,vehicle_id,mime,sha256,size,created_at) VALUES(?,?,?,?,?,?)').bind(id,vehicleId,mime,sha256,bytes.length,at),

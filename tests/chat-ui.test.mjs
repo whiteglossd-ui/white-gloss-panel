@@ -1,5 +1,6 @@
 // Kundenchat-Oberfläche: Kundenseite und Panel-Posteingang werden aus dem Build in jsdom geladen.
 // Anfragen gehen im Prozess an die echte Anwendung; es wird kein Server gestartet.
+import {stripCustomerPhoto} from '../server/kundenfoto-metadaten.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync,mkdtempSync,readdirSync,rmSync} from 'node:fs';
@@ -135,7 +136,9 @@ test('panel inbox: unread badge, open the chat from an order and reply',async t=
   const part=await call(f.app,f.customerCookie,'/api/kundenchat/'+token+'/file/'+uploaded.id,{headers:{range:'bytes=1-3'}});
   assert.equal(part.status,206);assert.deepEqual(Buffer.from(await part.arrayBuffer()),png.subarray(1,4),'byte range streamed from disk');
   const whole=await call(f.app,f.customerCookie,'/api/kundenchat/'+token+'/file/'+uploaded.id);
-  assert.deepEqual(Buffer.from(await whole.arrayBuffer()),png);assert.equal(whole.headers.get('content-length'),String(png.length));
+  // Lars 22.12.2026: gespeichert wird das bereinigte Foto (ohne Daten hinter dem PNG-Ende).
+  const stored=stripCustomerPhoto(png,'image/png');
+  assert.deepEqual(Buffer.from(await whole.arrayBuffer()),stored);assert.equal(whole.headers.get('content-length'),String(stored.length));
   assert.deepEqual(ui.errors,[]);
 });
 

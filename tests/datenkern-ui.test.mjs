@@ -76,7 +76,7 @@ test('Übersicht: V10-Gate-Hinweis, Arbeitsstand und Veröffentlichen nur für d
   const team=await fixture(t,{role:'mitarbeiter'});
   assert.equal(team.$('[data-action="veroeffentlichen-vorbereiten"]'),null);
   assert.match(team.text(),/Veröffentlichen und Rückgängig macht nur Lars/);
-  assert.deepEqual(team.$$('[data-section]').map(node=>node.dataset.section),['uebersicht','bearbeiten','preise','leistungen','faq','oeffnungszeiten','orte','inhalte','fotos'],'kein Papierkorb, kein Protokoll');
+  assert.deepEqual(team.$$('[data-section]').map(node=>node.dataset.section),['uebersicht','preise','leistungen','faq','oeffnungszeiten','orte','inhalte','fotos'],'kein Editor (B-2: nur Lars), kein Papierkorb, kein Protokoll');
   assert.ok(!team.requests.some(request=>/freigaben|protokoll|papierkorb/.test(request.path)),'Mitarbeiter fragt Betreiber-Listen nicht ab');
 });
 

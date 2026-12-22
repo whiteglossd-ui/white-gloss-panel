@@ -322,3 +322,16 @@ test('2E-3 Gleichzeitiger Start auf Stand v1 (Panel und Wartungsdienst): beide o
   await applyDatenkernMigrations(reference);
   assert.deepEqual(await checkDatenkernSchema(first,reference),[]);
 });
+
+// B-4 (Antigravity, 22.12.2026): Die Vorschau-Datei behält auch nach der zentralen Absicherung ihre eigene CSP (sandbox) und no-store.
+test('B-4 Bilddatei durch die echte App: CSP sandbox bleibt, Cache no-store, nosniff, kein Rahmen',async t=>{
+  const p=await panel(t);
+  assert.equal((await p.upload({},jpeg({seed:7}))).status,201);
+  const response=await p.app.fetch(new Request(origin+'/api/datenkern/medien/werkstatt-01',{headers:{cookie:p.owner}}));
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('content-type'),'image/jpeg');
+  assert.match(response.headers.get('content-security-policy')??'',/^sandbox; default-src 'none'$/,'zentrale CSP überschreibt die Bild-CSP nicht');
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  assert.equal(response.headers.get('x-content-type-options'),'nosniff');
+  assert.equal(response.headers.get('x-frame-options'),'DENY');
+});

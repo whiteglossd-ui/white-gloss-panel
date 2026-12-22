@@ -76,7 +76,10 @@ test('Startwerte: Öffnungszeiten und Slogan aus dem Faktenblatt, keine erfunden
 
 test('Entwurf → Freigabe: Inhalte wirken nur über eine Freigabe, Gate bleibt zu',async t=>{
   const db=await fixture(t);
-  assert.equal(await createEntry(db,{table:'dk_services',values:service('keramik'),...ki,now:T(2)}),1);
+  // B-2: KI schlägt Texte vor, Fotos ordnet nur Lars zu. Deshalb hier ohne media_ids; mit Foto-Zuordnung lehnt die Engine ab.
+  const {media_ids:_fotos,...nurText}=service('keramik');
+  await assert.rejects(createEntry(db,{table:'dk_services',values:service('keramik'),...ki,now:T(2)}),/Fotos ordnet nur Lars/);
+  assert.equal(await createEntry(db,{table:'dk_services',values:nurText,...ki,now:T(2)}),1);
   assert.equal((await row(db,'dk_services','keramik')).status,'entwurf');
   assert.equal((await loadDraftRelease(db)).content.services.length,1,'Vorschau zeigt den Entwurf');
   assert.equal((await loadDraftRelease(db,{scope:'freigabe'})).content.services.length,0,'Freigabe übernimmt keinen Entwurf');
@@ -155,7 +158,9 @@ test('Faktenwächter: keine Preise, Garantien, Bewertungen, Entfernungen, Wochen
   for(const text of good)assert.deepEqual(checkPublicText(text),[],'muss erlaubt sein: '+text);
   const db=await fixture(t);
   await assert.rejects(createEntry(db,{table:'dk_faq',values:faq('preis',{answer:'Classic kostet 149 €.'}),...ki,now:T(2)}),status(422,/Preis/));
-  await assert.rejects(createEntry(db,{table:'dk_media',values:media('bild',{alt_text:'Auto mit 5 Jahren Garantie'}),...ki,now:T(2)}),status(422,/Garantie/));
+  // B-2: Fotos legt nur Lars an; der Faktenwächter prüft auch seinen Alt-Text. KI bekommt vorher 403.
+  await assert.rejects(createEntry(db,{table:'dk_media',values:media('bild',{alt_text:'Auto mit 5 Jahren Garantie'}),...owner,now:T(2)}),status(422,/Garantie/));
+  await assert.rejects(createEntry(db,{table:'dk_media',values:media('bild2'),...ki,now:T(2)}),status(403,/nur Lars/));
   await assert.rejects(updateEntry(db,{table:'dk_contents',id:'slogan',version:1,changes:{body:'No Compromises. Only Results.'},...owner,now:T(2)}),status(422,/Slogan/));
   await assert.rejects(updateEntry(db,{table:'dk_contents',id:'slogan',version:1,changes:{body:'Glanz ohne Kompromisse.'},...owner,now:T(2)}),status(422,/Slogan/));
 });
@@ -199,13 +204,15 @@ test('Öffnungszeiten: Format, Reihenfolge der Zeiten, Woche vollständig',async
 });
 
 test('Mediathek: nur eigene Bilder, Alt-Text Pflicht, Metadaten entfernt, Datei unveränderlich',async t=>{
+  // B-2: Fotos legt nur Lars an (KI und Mitarbeiter: 403). Die Feldprüfungen unten gelten unverändert.
   const db=await fixture(t);
   const {alt_text:_alt,...withoutAlt}=media('a');
-  await assert.rejects(createEntry(db,{table:'dk_media',values:withoutAlt,...ki,now:T(2)}),status(400,/alt_text/),'Alt-Text Pflicht');
+  await assert.rejects(createEntry(db,{table:'dk_media',values:withoutAlt,...owner,now:T(2)}),status(400,/alt_text/),'Alt-Text Pflicht');
   const cases=[[media('b',{alt_text:'   '}),/Alt-Text/],[media('c',{origin:'stock'}),/eigene Bilder/],[media('d',{metadata_removed:0}),/Metadaten/],
     [media('e',{mime:'image/gif',file_name:'e.gif'}),/JPEG|PNG/],[media('f',{file_name:'Foto 1.JPG'}),/Dateiname/],[media('g',{file_name:'g.png'}),/Dateiname/]];
-  for(const [values,pattern] of cases)await assert.rejects(createEntry(db,{table:'dk_media',values,...ki,now:T(2)}),status(422,pattern),JSON.stringify(values));
-  assert.equal(await createEntry(db,{table:'dk_media',values:media('werkstatt-01'),...ki,now:T(3)}),1);
+  for(const [values,pattern] of cases)await assert.rejects(createEntry(db,{table:'dk_media',values,...owner,now:T(2)}),status(422,pattern),JSON.stringify(values));
+  await assert.rejects(createEntry(db,{table:'dk_media',values:media('k'),...ki,now:T(2)}),status(403,/nur Lars/),'B-2: KI legt keine Fotos an');
+  assert.equal(await createEntry(db,{table:'dk_media',values:media('werkstatt-01'),...owner,now:T(3)}),1);
   assert.equal((await row(db,'dk_media','werkstatt-01')).status,'entwurf');
   await assert.rejects(updateEntry(db,{table:'dk_media',id:'werkstatt-01',version:1,changes:{sha256:'c'.repeat(64)},...owner,now:T(4)}),status(400,/nicht änderbar/));
   await assert.rejects(db.prepare("UPDATE dk_media SET sha256=?,version=2,updated_at=?,updated_by='x',updated_by_kind='betreiber' WHERE id='werkstatt-01'").bind('c'.repeat(64),T(4)).run(),/unveränderlich/);

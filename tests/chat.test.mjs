@@ -1,5 +1,6 @@
 // Kundenchat: Zugriffsschutz, Nachrichten, Dateien, Lesebestätigung, Live-Abfrage und E-Mail-Hinweise.
 // Alles läuft im Prozess gegen die echte Anwendung mit SQLite im Speicher; es wird kein Server gestartet.
+import {stripCustomerPhoto} from '../server/kundenfoto-metadaten.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes,randomUUID,createHash} from 'node:crypto';
@@ -90,11 +91,13 @@ test('photos, videos and PDFs are checked, stored privately, backed up and only 
   const photo=await body(await upload(f.app,page,f.customer,image,'image/png','../../Kratzer Tür.png'));
   assert.equal(photo.name,'Kratzer Tür.png','path parts are removed from the file name');
   const asset=await f.env.DB.prepare('SELECT * FROM assets WHERE id=?').bind(photo.id).first();
-  assert.equal(asset.kind,'chat');assert.equal(asset.order_id,o.id);assert.equal(asset.hash,createHash('sha256').update(image).digest('hex'),'backup checks the same hash');
+  assert.equal(asset.kind,'chat');assert.equal(asset.order_id,o.id);// Lars 22.12.2026: Kundenfotos ohne Metadaten; Daten hinter dem PNG-Ende fallen weg.
+  const stored=stripCustomerPhoto(image,'image/png');assert.ok(stored.length<image.length);
+  assert.equal(asset.hash,createHash('sha256').update(stored).digest('hex'),'backup checks the same hash');
   const message=await body(await post(f.app,page+'/message',f.customer,{text:'Hier der Kratzer',files:[photo.id]}));
   assert.equal(message.message.files.length,1);assert.equal(message.message.files[0].mime,'image/png');
   const download=await get(f.app,message.message.files[0].url,f.customer);
-  assert.equal(download.status,200);assert.equal(download.headers.get('content-type'),'image/png');assert.deepEqual(Buffer.from(await download.arrayBuffer()),image);
+  assert.equal(download.status,200);assert.equal(download.headers.get('content-type'),'image/png');assert.deepEqual(Buffer.from(await download.arrayBuffer()),stored);
   assert.equal((await get(f.app,message.message.files[0].url,f.stranger)).status,403);
   assert.equal((await post(f.app,page+'/message',f.customer,{text:'nochmal',files:[photo.id]})).status,409,'a file is sent only once');
   // Owner files are hidden from the customer until they are sent.

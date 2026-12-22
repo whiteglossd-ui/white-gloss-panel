@@ -94,6 +94,19 @@ function checkActor(actor,actorKind,now){
   need(typeof now==='string'&&ISO_TIME.test(now),'Zeit bitte als ISO-Zeit mit Millisekunden (…T…Z).');
 }
 const ownerOnly=(actorKind,what)=>need(actorKind==='betreiber',what+' darf nur der Betreiber.',403);
+/**
+ * B-2 (Antigravity, Lars 22.12.2026): Preise, Einstellungen (Höchstbeträge, Abholung), Fotos, Foto-Zuordnung und der Editor
+ * „Preise, Texte & Fotos“ (Bausteine „preistext:…“) nur der Betreiber. KI und Mitarbeiter legen dafür auch keine Entwürfe an.
+ * Gilt in der Engine, also für API, Mitarbeiterweg, KI über MCP und KI-Assistent gleich.
+ */
+const OWNER_ONLY_TABLES=Object.freeze(['dk_packages','dk_vehicle_classes','dk_price_rules','dk_no_price_rules','dk_settings','dk_media']);
+const EDITOR_PREFIX='preistext:';
+function ownerOnlyDraft(actorKind,table,id,values){
+  if(actorKind==='betreiber')return;
+  need(!OWNER_ONLY_TABLES.includes(table),'Preise, Einstellungen und Fotos ändert nur Lars (Betreiber). KI und Mitarbeiter legen dafür keine Entwürfe an.',403);
+  need(!String(id).startsWith(EDITOR_PREFIX),'Der Editor „Preise, Texte & Fotos“ gehört nur Lars (Betreiber).',403);
+  need(!Object.hasOwn(values,'media_ids'),'Fotos ordnet nur Lars (Betreiber) zu.',403);
+}
 const checkNote=note=>need(note===null||(typeof note==='string'&&note.length<=500),'Notiz: höchstens 500 Zeichen.');
 
 /** Wandelt einen Eingabewert in den gespeicherten Wert um. Ungültiges wird abgelehnt, bevor es die Datenbank erreicht. */
@@ -337,6 +350,7 @@ export async function createEntry(db,{table,values,actor,actorKind,now=nowIso()}
   const status=values.status??'entwurf';
   need(ENTRY_STATUSES.includes(status),'Unbekannter Status.');
   need(actorKind==='betreiber'||status==='entwurf','KI, Mitarbeiter und System legen nur Entwürfe an.',403);
+  ownerOnlyDraft(actorKind,table,values.id,values);
   if(table==='dk_settings')need(Object.hasOwn(SETTINGS,values.id),'Unbekannte Einstellung.');
   /** @type {Record<string,any>} */
   const row={...spec.defaults,id:values.id};
@@ -395,6 +409,7 @@ export async function updateEntry(db,{table,id,version,changes,actor,actorKind,n
     else if(key==='sort_order')values.sort_order=toDb('int',changes.sort_order,'sort_order');
     else{need(Object.hasOwn(spec.columns,key),'Feld „'+key+'“ ist hier nicht änderbar.');values[key]=toDb(spec.columns[key],changes[key],key);}
   }
+  ownerOnlyDraft(actorKind,table,id,values);
   return applyUpdate(db,{table,id,version,values,actor,actorKind,now});
 }
 

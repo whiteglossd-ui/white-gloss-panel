@@ -8,7 +8,9 @@
 export const DATENKERN_UI_SECTIONS=Object.freeze([
   {id:'uebersicht',label:'Übersicht'},
   // Etappe 6: Editor nach Lars' Vorlage. Ohne eigene Tabellen: zeigt alle Preise und alle Foto-Plätze aus den Bereichen unten.
-  {id:'bearbeiten',label:'Preise, Texte & Fotos'},
+  // B-2 (Antigravity, Lars 22.12.2026): Editor strikt nur Betreiber. Der Server lehnt Preise, Foto-Zuordnung und Editor-Bausteine
+  // von Mitarbeitern und KI ohnehin ab (Engine); die Oberfläche bietet den Bereich deshalb gar nicht erst an.
+  {id:'bearbeiten',label:'Preise, Texte & Fotos',owner:true},
   {id:'preise',label:'Preise & Pakete',tables:['dk_packages','dk_vehicle_classes','dk_price_rules','dk_no_price_rules','dk_settings']},
   {id:'leistungen',label:'Leistungen',tables:['dk_services']},
   {id:'faq',label:'FAQ',tables:['dk_faq']},
@@ -993,7 +995,7 @@ export function mountDatenkernUi(root,{client,role}){
   return {
     /** Wartet, bis alle laufenden Aktionen fertig sind. */
     async idle(){while(pending.size)await Promise.allSettled([...pending]);},
-    open(id){state.section=id;return track(reload());},
+    open(id){const section=DATENKERN_UI_SECTIONS.find(item=>item.id===id);if(!section||section.owner&&role!=='betreiber')return track(Promise.resolve());state.section=id;return track(reload());},
     destroy(){state.destroyed=true;root.removeEventListener('click',onClick);root.removeEventListener('change',onChange);root.removeEventListener('input',onInput);root.removeEventListener('submit',onSubmit);root.removeEventListener('keydown',onKeydown);root.innerHTML='';}
   };
 }

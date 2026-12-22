@@ -242,29 +242,27 @@ test('Verlauf mit Fassungen: Versionen je Eintrag mit Unterschied, Zurücksetzen
   assert.equal((await listReleases(f.db)).length,1);
 });
 
-test('Mitarbeiter: freigegebene Preise gesperrt, Erklärung nur als Entwurf, Fotos und Verlauf nur Lars',async t=>{
+// B-2 (Antigravity, Lars 22.12.2026): Editor strikt nur Betreiber. Preise, Foto-Zuordnung und Editor-Bausteine lehnt die Engine ab.
+test('B-2 Mitarbeiter: Editor „Preise, Texte & Fotos“ nur Lars – nicht angeboten, Server lehnt Erklärung, Preis und Foto-Zuordnung ab',async t=>{
   const f=await fixture(t,{role:'mitarbeiter'});
-  await f.openEditor();await f.openEntry('pakete','dk_packages:classic');
-  const form=f.$('form[data-form="editor"]');
-  assert.equal(form.elements.namedItem('preis-0').disabled,true);
-  assert.equal(form.elements.namedItem('name').disabled,true);
-  assert.equal(form.elements.namedItem('alt').disabled,true);
-  assert.equal(form.elements.namedItem('live'),null,'kein Status für Mitarbeiter');
-  assert.match(f.text(),/Nur Lars ändert freigegebene Einträge/);
-  assert.equal(f.$('[data-action="editor-verlauf"]'),null);
-  f.type('form[data-form="editor"] [name="text"]','Gründliche Pflege für den Alltag.');
-  await f.submit('form[data-form="editor"]');
-  const saved=f.requests.filter(request=>request.method!=='GET');
-  assert.equal(saved.length,1);
-  assert.equal(JSON.parse(saved[0].body).values.status,undefined,'Mitarbeiter senden keinen Status');
-  const block=await f.db.prepare('SELECT status,updated_by_kind FROM dk_contents WHERE id=?').bind(EDITOR_TEXT_PREFIX+'paket:classic').first();
-  assert.deepEqual({...block},{status:'entwurf',updated_by_kind:'mitarbeiter'});
+  assert.equal(f.$$('[data-section="bearbeiten"], [data-action="section"][data-id="bearbeiten"]').length,0,'kein Eintrag für den Editor');
+  assert.doesNotMatch(f.$('.dk-ui').textContent,/Preise, Texte & Fotos/);
+  await f.openEditor();
+  assert.equal(f.$('form[data-form="editor"]'),null,'Editor öffnet sich für Mitarbeiter nicht');
+  const staff={actor:'mitarbeiter:m1',actorKind:'mitarbeiter'};
+  await assert.rejects(createEntry(f.db,{table:'dk_contents',values:{id:EDITOR_TEXT_PREFIX+'paket:classic',kind:'baustein',title:'Classic',body:'Gründliche Pflege.'},...staff}),/Editor „Preise, Texte & Fotos“ gehört nur Lars/);
+  await assert.rejects(createEntry(f.db,{table:'dk_packages',values:{id:'neu',label:'Neu',base_price_eur:199,lack_surcharge:0,listed_as_from:1,durations:{}},...staff}),/Preise, Einstellungen und Fotos ändert nur Lars/);
+  await assert.rejects(createEntry(f.db,{table:'dk_contents',values:{id:'hinweis-foto',kind:'baustein',title:'Hinweis',body:'Text.',media_ids:['werkstatt-01']},...staff}),/Fotos ordnet nur Lars/);
+  assert.equal((await f.db.prepare("SELECT COUNT(*) n FROM dk_contents WHERE updated_by_kind='mitarbeiter'").first()).n,0,'nichts gespeichert');
+  // Erlaubt bleibt ein reiner Textentwurf ohne Foto außerhalb des Editors.
+  assert.equal(await createEntry(f.db,{table:'dk_contents',values:{id:'hinweis-text',kind:'baustein',title:'Hinweis',body:'Nur Text.'},...staff}),1);
 });
 
-test('Texte aus Entwürfen (auch KI) werden nie als HTML ausgeführt',async t=>{
+// B-2: Editor-Bausteine schreibt nur Lars. Escaping gilt trotzdem für jeden Text aus der Datenbank.
+test('Texte aus Entwürfen werden nie als HTML ausgeführt',async t=>{
   const f=await fixture(t);
   await createEntry(f.db,{table:'dk_contents',values:{id:EDITOR_TEXT_PREFIX+'paket:ceramic',kind:'baustein',title:'<img src=x onerror=alert(1)>',body:'<script>alert(1)</script>'},
-    actor:'ki-assistent',actorKind:'ki',now:'2026-12-22T02:00:00.000Z'});
+    actor:'betreiber',actorKind:'betreiber',now:'2026-12-22T02:00:00.000Z'});
   await f.openEditor();await f.click('[data-area="pakete"] > summary');
   assert.equal(f.$$('[data-area="pakete"] img[onerror], [data-area="pakete"] script').length,0);
   await f.click('[data-entry="dk_packages:ceramic"]');
@@ -279,7 +277,8 @@ test('Bilddatei für die Vorschau: nur angemeldet, Prüfsumme stimmt, nosniff, o
   assert.equal(response.status,200);
   assert.equal(response.headers.get('content-type'),'image/jpeg');
   assert.equal(response.headers.get('x-content-type-options'),'nosniff');
-  assert.match(response.headers.get('cache-control'),/private/);
+  assert.equal(response.headers.get('cache-control'),'no-store','B-4: gleich wie nach der zentralen Absicherung');
+  assert.match(response.headers.get('content-security-policy'),/^sandbox[;\s]/,'B-4: zentrale Absicherung behält nur CSP, die mit sandbox beginnt');
   const bytes=Buffer.from(await response.arrayBuffer());
   const row=await f.db.prepare('SELECT sha256 FROM dk_media WHERE id=?').bind('werkstatt-01').first();
   assert.equal(createHash('sha256').update(bytes).digest('hex'),row.sha256);

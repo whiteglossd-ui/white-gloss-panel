@@ -1,0 +1,31 @@
+# Etappe 7K – Sicherheitsbefunde Antigravity (22.12.2026)
+
+Draft auf #121. Nichts live, kein Merge, Schalter aus, V10-Gate zu. Wirkt erst nach Lars' „Live gehen“ und Merge.
+
+## Entscheidungen Lars (22.12.2026)
+- Editor „Preise, Texte & Fotos“ strikt nur Betreiber.
+- Rechte `datenkern.entwurf` vergibt und entzieht nur Lars.
+- `setup-link` aus.
+- EXIF bei Kundenfotos entfernen.
+
+## Befunde und Korrekturen
+
+| Nr. | Befund (selbst geprüft) | Korrektur | Beleg (Test) |
+|---|---|---|---|
+| B-1 | `request` mit `purpose: setup-link` legte sofort ein Konto mit Passwort an und schickte das Passwort im Klartext per E-Mail. Ohne E-Mail-Bestätigung. Eingangsbestätigung mit Schalter aus schickte ebenfalls ein Passwort. **Betrifft auch das live laufende main.** | `setup-link` läuft jetzt wie `access-link`: neutrale Antwort, nur 24-Stunden-Einladungslink. Kein Konto, kein Passwort vor der Bestätigung. Alte wartende `setup-link`-Aufträge werden ohne Mail storniert. Eingangsbestätigung immer mit Einladungslink. | `customer-start`, `customer-link-renewal`, `kundenweg-einladung`, `website-intake-http` |
+| B-2 | Mitarbeiter und KI konnten Preis-Entwürfe, Einstellungen, Fotos und Foto-Zuordnungen (`media_ids`) anlegen. | Sperre in der Engine (`src/datenkern.mjs`, gilt für API, Team-Zugang, MCP und KI-Assistent): Preistabellen, Einstellungen, `dk_media`, `preistext:`-Einträge und `media_ids` nur Betreiber. Texte als Entwurf bleiben für Mitarbeiter/KI erlaubt. Editor-Bereich im UI nur für Betreiber. | `datenkern-editor`, `datenkern`, `datenkern-inhalte`, `datenkern-haertung`, `datenkern-pruefsumme`, `datenkern-mcp`, `datenkern-ui`, `mediathek` |
+| B-3 | Mitarbeiter mit `team.manage` und eigenem `datenkern.entwurf` konnten das Recht weitergeben. | `team.mjs`: `datenkern.entwurf` nie über delegierte Verwaltung vergebbar oder entziehbar. Nur Lars. | `datenkern-team` T5.6 |
+| B-4 | Medien-GET setzte CSP `default-src 'none'; sandbox` und Cache `private, max-age=300`. Der globale Header-Wrapper überschrieb beides (behält nur CSP, die mit `sandbox` beginnt). | Editor-Medien und Webseiten-Medien setzen `sandbox; default-src 'none'` und `no-store`. | `datenkern-ablage` (durch die echte App), `datenkern-editor` |
+| EXIF | Kundenfotos wurden mit EXIF (GPS, Kamera, Zeit) gespeichert. | Neues Modul `server/kundenfoto-metadaten.mjs`. Bereinigt vor dem Speichern: Webseiten-Anfrage (`booking-photos`), Kunden-Chat (`chat`), Geschäftskunden-Portal (`business-portal`). JPEG: EXIF/XMP/Kommentare weg, nur Ausrichtung bleibt. PNG: eXIf/tEXt/zTXt/iTXt/tIME und Daten hinter IEND weg. WebP: EXIF/XMP weg. Unlesbar mit Metadaten: Ablehnung (422). Videos/PDFs unverändert. | `kundenfoto-metadaten`, `chat`, `chat-ui` |
+| B-5 bis B-9 | **Nicht verifiziert – Bericht liegt nicht vor.** Weder auf GitHub noch in dieser Sitzung. | Offen. Text der Befunde nötig. | – |
+
+## Prüfungen lokal
+- `npm test`: 1874/1875. Einziger Fehlschlag, bekannt: „panel data directories are created and repaired through directory descriptors“ (läuft im Container als root, auf dem GitHub-Runner grün).
+- `npm run lint`: bestanden. `npm run typecheck`: 0 Fehler.
+- `npm run test:browser`: nur auf dem GitHub-Runner.
+
+## Offene Punkte
+- **O-7K-1:** B-5 bis B-9 – Bericht nachreichen.
+- **O-7K-2:** B-1 ist auch auf main live. Option: eigener Hotfix-PR nur für B-1 direkt von main, damit es nicht am ganzen Stapel hängt. Nur mit Lars' Freigabe.
+- **O-7K-3:** WhatsApp-Anhänge (`whatsapp-media`) werden gestreamt gespeichert und noch nicht bereinigt. Mitarbeiter-Fotos (`order-media`, Übergabe) sind keine Kundenfotos und bleiben unverändert. Beides bei Bedarf als eigener Schritt.
+- **O-7K-4:** Nicht mehr genutzte Passwort-Hilfen in `customer-auth.mjs` (`issueCustomerPassword`, `prepareCustomerPassword`, `customerPasswordText`) können später weg.

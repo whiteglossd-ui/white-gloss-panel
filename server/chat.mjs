@@ -1,4 +1,5 @@
 import {phoneKey,emailKey} from '../src/customers.mjs';
+import {stripCustomerPhoto} from './kundenfoto-metadaten.mjs';
 import {suggestConversationReply} from './compose-ai.mjs';
 import {communicationOrder,communicationPreferences,conversationStateSchema,setConversationDone} from './communication-preferences.mjs';
 // Kundenchat: direkte Nachrichten zwischen Kunde und Betreiber mit Bildern, Videos und PDFs.
@@ -167,9 +168,11 @@ async function storeFile(env,thread,sender,request,now){
   const counts=await env.DB.prepare(LIMIT_SQL).bind(sender,iso(now-UNSENT_HOURS*3600000),thread.id,thread.id).first();
   need(Number(counts.pending??0)<CHAT_LIMITS.pendingFiles,'Zu viele vorbereitete Dateien. Bitte zuerst senden.',409);
   need(Number(counts.total??0)<CHAT_LIMITS.filesPerThread,'Für diesen Chat ist die Dateigrenze erreicht.',409);
-  const bytes=await mediaBody(request);
+  let bytes=await mediaBody(request);
   if(mime.startsWith('image/'))need(bytes.byteLength>50&&contentMatches(bytes,mime),'Dateiinhalt passt nicht zum Dateityp.',415);
   else validateDocument(bytes,mime);
+  // Entscheidung Lars 22.12.2026: Fotos ohne EXIF (GPS, Kamera, Zeit) speichern. Videos und PDFs bleiben unverändert.
+  if(mime.startsWith('image/'))bytes=stripCustomerPhoto(bytes,mime);
   const id=randomUUID(),at=iso(now),name=fileName(new URL(request.url).searchParams.get('name'),mime);
   await env.BUCKET.put(id,bytes,{httpMetadata:{contentType:mime}});
   try{
