@@ -762,6 +762,29 @@ test('Mira customer, order and offer tools require approval and preserve issued 
   assert.equal((await getOrder(f.env,order.id)).assessment,undefined);
 });
 
+test('Mira stellt kein Angebot bereit, solange der Abholpreis offen ist; die Vorschau nennt den Preis unklar',async t=>{
+  const f=await fixture(t),api='/api/ki-assistent';
+  const {createOrder,getOrder,saveOrder,setting}=await import('../src/worker.mjs'),{transition}=await import('../src/domain.mjs');await setting(f.env,'numberAudit',true);
+  const free={name:'Synthetische Abholung',packageId:'basis',classId:'kompakt',delivery:'Abholung',citySlug:'sulz-am-neckar',amountCents:16900,pickupCents:0};
+  const away=await createOrder(f.env,{...free,citySlug:'calw'},true),near=await createOrder(f.env,free,true);
+  const {candidates}=await (await f.call(api+'/offer-preview?test=true',{query:'Synthetische Abholung'})).json();
+  const unclear=order=>candidates.find(candidate=>candidate.orderId===order.id).priceUnclear;
+  assert.equal(unclear(away),true);assert.equal(unclear(near),false);
+  // Entwurf nur mit Gesamtbetrag, wie ihn Mira selbst speichert: Der offene Abholpreis darf nicht untergehen.
+  const {executeMiraBusinessWrite,previewMiraBusinessWrite}=await import('../server/ai/business-writes.mjs');
+  for(const [source,open] of [[{...free,citySlug:'calw'},true],[free,false]]){
+    const order=await createOrder(f.env,source,false);
+    await executeMiraBusinessWrite(f.env,'order.offer.draft',{orderId:order.id,version:order.version,value:'Classic mit Abholung',amountCents:16900,requestId:randomUUID()},false);
+    const preview=()=>previewMiraBusinessWrite(f.env,'Angebot erstellen',order.id,false);
+    if(!open){assert.equal((await preview()).tool,'order.offer.create');continue;}
+    await assert.rejects(preview,error=>error.status===409&&/Abholpreis ist noch offen/.test(error.message));
+    assert.equal((await getOrder(f.env,order.id)).status,'Preise prüfen');
+    const current=await getOrder(f.env,order.id);
+    await saveOrder(f.env,transition(current,'price',{lines:[{id:'package',kind:'package',title:'Classic',amountCents:16900},{id:'pickup',kind:'pickup',title:'Abholung',amountCents:4500}]}),current.version,'Test');
+    assert.equal((await preview()).tool,'order.offer.create');
+  }
+});
+
 test('Mira website draft uses the existing draft editor and undo does not change published content',async t=>{
   const f=await fixture(t),api='/api/ki-assistent';
   const {ensureWebsiteCatalog}=await import('../src/website-catalog.mjs');

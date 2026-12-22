@@ -1,4 +1,4 @@
-import {needsPickup} from './assessment.mjs';
+import {needsPickup,pickupPriceOpen,pickupOpenNote} from './assessment.mjs';
 import {STATES,CLOSED_STATES} from './domain.mjs';
 import {mountMiraOverview} from './proactive-cards.js';
 import {taxFields,taxLabel} from './tax-profile.js';
@@ -755,6 +755,8 @@ document.addEventListener('click',async e=>{if(isOffer||isDocument||isInvoicePag
   if(k==='reviewMail'){e.preventDefault();if(reviewMailBusy||!selected)return;reviewMailBusy=true;click.disabled=true;const orderId=selected.id,version=selected.version;try{const result=await api('action',{id:orderId,version,action:'reviewMail',input:{confirmed:true}});state=await api('state');applyServicePrices(state.servicePrices?.prices);if(selected?.id===orderId)selected=result;render();toast(result.message??'Versandstatus gespeichert.');}finally{reviewMailBusy=false;if(click.isConnected)click.disabled=false;}return;}
   if(k==='navGroup'){const group=Number(click.dataset.navGroup);if(!openNavGroups.delete(group))openNavGroups.add(group);const open=openNavGroups.has(group);saveNavGroups();click.setAttribute('aria-expanded',String(open));document.getElementById(click.getAttribute('aria-controls')).hidden=!open;return;}
   if(['onsiteAccept','confirm','replaceOffer','signPending','confirmAppointmentSign','confirmAppointmentRelease','sendOffer','offerFollowUp','offerLink','renewOfferLink','bookingSave','bookingSend'].includes(k)){const saved=await saveBookingForms();if(k==='bookingSave'){toast(saved?'Angebot & Termin gespeichert.':'Alles ist bereits gespeichert.');return;}}
+  // Vor jeder Freigabe oder Unterschrift: kein Angebot mit offenem Abholpreis. Der Server prüft das ebenfalls.
+  if(['onsiteAccept','confirm','replaceOffer','bookingSend'].includes(k)&&pickupPriceOpen(selected.assessment))throw withFormError($('#priceform')??document.body,Error(pickupOpenNote));
   if(['confirmPrice','sendOfferConfirmed','offerFollowUpConfirmed','bookingSendConfirmed'].includes(k))requireSavedBooking();
   if(k==='bookingSend'){await bookingSendModal();return;}
   if(k==='bookingSendConfirmed'){click.disabled=true;try{await bookingSendConfirmed();}finally{click.disabled=false;}return;}
@@ -823,6 +825,7 @@ document.addEventListener('click',async e=>{if(isOffer||isDocument||isInvoicePag
   if(k==='test'&&confirmDiscard()){searchReturn=null;setPanelArea(!synthetic);selected=null;chatThread=null;whatsappThread=null;if(view==='inbox')go('#inbox');render();}if(k==='create')createModal();if(k==='bookNow')createModal(true,click.dataset.day??'');if(k==='calendarMode'){calendarMode=click.dataset.mode==='agenda'?'agenda':'month';render();}
   if(k==='amendOffer'){
     const quote=readPricing($('#priceform')),previous=selected.offer.totalCents;
+    if(pickupPriceOpen(quote))throw withFormError($('#priceform'),Error(pickupOpenNote));
     modal(esc(state.company.terms.amendment),`<form id="amendOfferForm"><p>Geänderte Positionen aus dem Angebotsentwurf</p>${offerLinesHTML(quote)}<p>Alter Preis ${money(previous)} → Neuer Gesamtpreis ${money(quote.totalCents)} · Differenz ${money(quote.totalCents-previous)}</p><label>Befund<textarea name="description" maxlength="1200" required></textarea></label><label>Beweisfotos (1–4)<input type="file" name="photos" multiple required accept="image/jpeg,image/png,image/webp"></label><div class="amendment-actions"><button type="submit" value="owner">Vor Ort / telefonisch freigegeben</button><button type="submit" value="portal">Zur Freigabe an Kunden senden</button></div><div class="error" role="alert"></div></form>`);
     return;
   }

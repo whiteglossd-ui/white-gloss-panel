@@ -487,6 +487,11 @@ export function pickupCities(rules=null){
   const added=[...places.values()].filter(place=>!baseCities.some(city=>city.slug===place.slug)).map(place=>({slug:place.slug,name:place.name,km:null,...(place.free===true?{freePickup:true}:{})}));
   return [...known,...added];
 }
+// Abholort einer Anfrage: Kennung der Webseite, Auswahl im Panel oder Ortsname. Unbekannter Ort: undefined.
+export function pickupCity(source,rules=null){
+  const wanted=[source.citySlug,source.raw?.city_slug,source.catalogQuote?.citySlug,source.city].find(value=>typeof value==='string'&&value.trim())?.trim().toLocaleLowerCase('de');
+  return wanted?(rules?pickupCities(rules):cities).find(city=>city.slug===wanted||city.name.toLocaleLowerCase('de')===wanted):undefined;
+}
 // Nur im Browser: Anzeigeobjekte auf die geltenden Preise, Größenfaktoren und Abholorte stellen (state.servicePrices vom Server).
 export function applyPriceState(state){
   applyServicePrices(state?.prices);

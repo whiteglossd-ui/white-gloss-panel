@@ -472,6 +472,23 @@ test('panel: one save bar stores prices and appointment, combined send asks once
   assert.deepEqual(ui.errors,[]);
 });
 
+test('panel: Angebot geht erst raus, wenn der Abholpreis eingetragen oder erlassen ist',async t=>{
+  const ui=await boot(t,{page:'index.html',script:'app.js'});
+  await ui.click('[data-click="test"]');await ui.click('[data-click="create"]');ui.fill(ui.$('#createform'),{delivery:'Abholung',citySlug:'calw'});await ui.submit('#createform');await ui.click('[data-tab="price"]');
+  const id=(await ui.env.DB.prepare('SELECT id FROM orders').first()).id;
+  assert.equal(ui.$('[data-pickup-open]').hidden,false);assert.match(ui.$('[data-kind="pickup"] [data-price-value]').textContent,/Preis offen/);
+  // Senden speichert den Entwurf, öffnet aber keine Freigabe.
+  await ui.click('[data-click="bookingSend"]');let saved=await getOrder(ui.env,id);
+  assert.equal(ui.$('#modal').open,false);assert.match(ui.$('#priceform .error').textContent,/Abholpreis ist noch offen/);
+  assert.equal(saved.status,'Preise prüfen');assert.equal(saved.assessment.lines.find(line=>line.kind==='pickup').priceOpen,true);
+  // Auch der Server gibt so nichts frei.
+  const response=await worker.fetch(new Request(origin+'/api/action',{method:'POST',headers:{'Content-Type':'application/json',origin,'oai-authenticated-user-email':owner},body:JSON.stringify({id,version:saved.version,action:'confirm',input:{}})}),ui.env);
+  assert.equal(response.status,409);assert.match((await response.json()).error,/Abholpreis ist noch offen/);
+  await ui.click('[data-pickup-free]');await ui.click('[data-click="bookingSend"]');assert.equal(ui.$('#modal').open,true);
+  await ui.click('[data-click="bookingSendConfirmed"]');saved=await getOrder(ui.env,id);assert.equal(saved.status,'Angebot offen');
+  assert.equal(saved.offer.lines.find(line=>line.kind==='pickup').priceOpen,undefined);assert.equal(saved.offer.pickupCents,0);assert.deepEqual(ui.errors,[]);
+});
+
 test('panel: save bar keeps seeded prices and rejects an invalid visible duration',async t=>{
   const ui=await boot(t,{page:'index.html',script:'app.js'});
   await ui.click('[data-click="test"]');await ui.click('[data-click="create"]');await ui.submit('#createform');await ui.click('[data-tab="price"]');
@@ -753,6 +770,16 @@ test('Vor-Ort app: pickup outside the tariff and a custom service keep one exact
   const row=await ui.env.DB.prepare('SELECT id FROM orders').first(),o=await getOrder(ui.env,row.id);
   assert.equal(o.offer.totalCents,29400);assert.equal(o.offer.pickupCents,9500);assert.equal(o.source.delivery,'Abholung');assert.equal(o.appointment.delivery,'Abholung');
   assert.equal(o.offer.lines.find(line=>line.kind==='pickup').amountCents,9500);assert.equal(o.offer.lines.find(line=>line.id==='custom-service').amountCents,3000);assert.equal(o.acceptance.snapshot.offer.totalCents,29400);assert.deepEqual(ui.errors,[]);
+});
+
+test('Vor-Ort app: Abholung in einem kostenlosen Ort wird mit Ort gespeichert, nicht als „Preis offen“',async t=>{
+  const ui=await boot(t,{page:'vor-ort.html',script:'vor-ort.js',storage:{'wg-vo-test':'1'}});
+  await ui.go('#buchung');ui.fill(ui.$('#c-new'),{name:'TEST · Abholung',address:'TEST · Musterweg 1'});await ui.submit('#c-new');await ui.settle();await ui.submit('#v-new');await ui.settle();
+  const form=ui.$('#s-form');ui.fill(form,{delivery:'Abholung',citySlug:'sulz-am-neckar'});form.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
+  assert.equal(form.elements.pickupPrice.disabled,true);assert.match(ui.$('#s-total').textContent,/Kostenlos in Sulz am Neckar/);await ui.submit(form);await ui.settle();
+  ui.draw(ui.$('#a-sign'));ui.fill(ui.$('#a-form'),{paymentObligation:true});await ui.submit('#a-form');await ui.settle();
+  const row=await ui.env.DB.prepare('SELECT id FROM orders').first(),o=await getOrder(ui.env,row.id);
+  assert.equal(o.source.citySlug,'sulz-am-neckar');assert.equal(o.source.pickupOnRequest,false);assert.equal(o.offer.totalCents,16900);assert.deepEqual(ui.errors,[]);
 });
 
 

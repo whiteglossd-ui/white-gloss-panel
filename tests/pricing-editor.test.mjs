@@ -71,3 +71,37 @@ test('Anfrage aus dem Konfigurator: Fahrzeugklasse ist vorgewählt, der Gesamtpr
   const portal=editor(t,{...classic(),assessment:{lines:[{id:'package',kind:'package',catalogId:'basis',title:'White-Gloss Classic',description:'',amountCents:16900},{id:'portal-ozon-ab12cd34',kind:'extra',catalogId:'ozon',title:'Geruchsbehandlung mit Ozon',description:'Vom Kunden im Portal gewünscht',amountCents:5000}],condition:'',discountCents:0,totalCents:21900,pickupCents:0,pricesReviewed:false}});
   portal.add('ozon');assert.match(portal.error(),/bereits vorhanden/);assert.equal(portal.total(),219);
 });
+
+test('Abholung nach Entfernung: „Preis offen“ im Preisformular, bis ein Betrag oder „Abholung kostenlos“ gewählt ist',t=>{
+  const away=()=>editor(t,{source:manualCatalogSource({packageId:'basis',classId:'kompakt',extraIds:[],delivery:'Abholung',citySlug:'calw'})});
+  const pickup=form=>form.querySelector('[data-kind="pickup"]'),state=f=>readPricing(f.form).lines.find(line=>line.kind==='pickup');
+  const f=away(),note=f.form.querySelector('[data-pickup-open]');
+  assert.equal(note.hidden,false);assert.match(note.textContent,/Abholpreis ist noch offen/);
+  assert.equal(pickup(f.form).querySelector('[data-price-value]').textContent,'Preis offen');assert.equal(f.form.querySelector('[data-price-pickup]').textContent,'Preis offen');assert.equal(state(f).priceOpen,true);
+  f.change(pickup(f.form).querySelector('[data-line-price]'),'45,00');
+  assert.equal(note.hidden,true);assert.equal(state(f).priceOpen,undefined);assert.equal(f.total(),214);assert.match(f.form.querySelector('[data-price-pickup]').textContent,/45,00/);
+  // Betrag wieder gelöscht: noch immer keine Entscheidung.
+  f.change(pickup(f.form).querySelector('[data-line-price]'),'');assert.equal(note.hidden,false);assert.equal(state(f).priceOpen,true);
+  const g=away();g.form.elements.pricesReviewed.checked=true;g.form.querySelector('[data-pickup-free]').click();
+  assert.equal(g.form.querySelector('[data-pickup-open]').hidden,true);assert.equal(state(g).priceOpen,undefined);assert.equal(state(g).amountCents,0);
+  assert.match(pickup(g.form).querySelector('[data-price-value]').textContent,/0,00/);assert.equal(g.form.dataset.dirty,'true');assert.equal(g.form.elements.pricesReviewed.checked,false);
+  // Gespeicherter Entwurf zeigt den offenen Preis wieder an.
+  const lines=[{id:'pickup',kind:'pickup',title:'Abholung und Rückbringung',description:'',amountCents:0,priceOpen:true}];
+  const h=editor(t,{source:{},assessment:{lines,condition:'',discountCents:0,totalCents:0,pickupCents:0,pricesReviewed:false}});assert.equal(h.form.querySelector('[data-pickup-open]').hidden,false);
+});
+
+test('Entwurf ohne Einzelpositionen zeigt die fehlende Abholzeile offen an',t=>{
+  const draft=(citySlug,pickupCents=0)=>editor(t,{source:manualCatalogSource({packageId:'basis',classId:'kompakt',extraIds:[],delivery:'Abholung',citySlug}),assessment:{condition:'',services:'Classic mit Abholung',totalCents:16900+pickupCents,pickupCents}});
+  const away=draft('calw');assert.equal(away.form.querySelector('[data-pickup-open]').hidden,false);assert.equal(readPricing(away.form).lines.find(line=>line.kind==='pickup').priceOpen,true);
+  const near=draft('sulz-am-neckar');assert.equal(near.form.querySelector('[data-pickup-open]').hidden,true);assert.equal(near.form.querySelector('[data-kind="pickup"]'),null);
+  const priced=draft('calw',4500);assert.equal(priced.form.querySelector('[data-pickup-open]').hidden,true);assert.equal(priced.total(),214);
+});
+
+test('Abholung von Hand hinzugefügt: Preis offen, außer der Ort ist kostenlos',t=>{
+  for(const [city,open] of [['Calw',true],['Horb am Neckar',false],['',true]]){
+    const f=editor(t,{source:{...classic().source,city}});assert.equal(f.form.querySelector('[data-pickup-open]').hidden,true);
+    f.form.querySelector('[data-price-add-pickup]').click();
+    assert.equal(f.form.querySelector('[data-pickup-open]').hidden,!open,city);assert.equal(readPricing(f.form).lines.find(line=>line.kind==='pickup').priceOpen===true,open,city);
+    f.form.querySelector('[data-kind="pickup"] [data-price-remove]').click();assert.equal(f.form.querySelector('[data-pickup-open]').hidden,true);
+  }
+});

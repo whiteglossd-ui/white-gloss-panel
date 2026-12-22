@@ -1,3 +1,4 @@
+import {pickupNotedOpen} from './assessment.mjs';
 import {catalogCheckedAt, catalogPrice, catalogQuote, cities, extraIncluded, extras, findPackage, packageLineCents, packageMinutes, packages, vehicleClasses} from './catalog.mjs';
 
 const key=value=>typeof value==='string'?value.trim().toLocaleLowerCase('de'):'';
@@ -68,7 +69,7 @@ export function workshopPriceProposal(source={},priceState={}){
     // unresolved pickup price as note markers, not structured properties.
     // Treat that evidence only as a blocker, never as an authorization or price.
     const needsManualPickup=source.pickupOnRequest===true||snapshot.pickupOnRequest===true||
-      /^Standort: Lo(?:ß|ss)burg\b/im.test(note)||/^Abholung auf Anfrage\b/im.test(note);
+      pickupNotedOpen(note);
     const reviewPickup=pickedUp&&(needsManualPickup||!knownCity||Boolean(workshop)&&!['horb','horb-am-neckar','horb am neckar'].includes(key(workshop)));
     quote=catalogQuote({packageId:pack.id,classId:vehicleClass.id,extraIds:knownExtras,...(pickedUp&&!reviewPickup?{delivery:'Abholung',citySlug:knownCity.slug}:{delivery:'Kunde bringt'})},priceState.prices);
     const sourceFor=item=>book[item===pack.id?'packages':'extras'].find(x=>x.id===item)?.origin==='panel'?'Betreiberpreis':'Katalogbasis';
