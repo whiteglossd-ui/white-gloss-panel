@@ -7,6 +7,8 @@
 /** Bereiche der Oberfläche. `tables`: Datenkern-Tabellen des Bereichs. `owner`: nur für den Betreiber sichtbar. */
 export const DATENKERN_UI_SECTIONS=Object.freeze([
   {id:'uebersicht',label:'Übersicht'},
+  // Etappe 6: Editor nach Lars' Vorlage. Ohne eigene Tabellen: zeigt alle Preise und alle Foto-Plätze aus den Bereichen unten.
+  {id:'bearbeiten',label:'Preise, Texte & Fotos'},
   {id:'preise',label:'Preise & Pakete',tables:['dk_packages','dk_vehicle_classes','dk_price_rules','dk_no_price_rules','dk_settings']},
   {id:'leistungen',label:'Leistungen',tables:['dk_services']},
   {id:'faq',label:'FAQ',tables:['dk_faq']},
@@ -78,6 +80,89 @@ const short=(text,max=90)=>{const value=String(text??'');return value.length>max
  * Client für /api/datenkern. Schickt nur JSON oder den Bild-Upload, nie eine Rolle. Fehler: Meldung des Servers, sonst klarer Hinweis.
  * @param {(url:string,init:RequestInit)=>Promise<Response>} fetchImpl im Browser: fetch.bind(window)
  */
+// ---------- Editor „Preise, Texte & Fotos“ (Etappe 6, Aufbau nach Lars' Vorlage, echte Datenkern-Logik) ----------
+/** Kennung der Bausteine (dk_contents, Art „baustein“) mit Erklärung und Foto zu einem Preis. Das Preismodell bleibt streng: keine Texte, keine Fotos. */
+export const EDITOR_TEXT_PREFIX='preistext:';
+/** Tabellen, die der Editor lädt: alle Preise und alle Foto-Plätze der Webseite. */
+export const EDITOR_TABLES=Object.freeze(['dk_packages','dk_vehicle_classes','dk_price_rules','dk_services','dk_location_pages','dk_contents','dk_media']);
+const ZONE_NAMES={innen:'Innenraum',aussen:'Außen',lack:'Lack'};
+const flag=value=>value===1||value===true;
+const capital=text=>String(text).charAt(0).toUpperCase()+String(text).slice(1);
+/** @returns {string[]} */
+const mediaIdsOf=value=>{
+  if(Array.isArray(value))return value.filter(item=>typeof item==='string');
+  try{const list=JSON.parse(String(value??'[]'));return Array.isArray(list)?list.filter(item=>typeof item==='string'):[];}catch{return [];}
+};
+/** Preis lesbar wie auf der Webseite: „ab 349 €“, „mittel +60 €“, „stark Richtwert 99 €“, „125 %“. Ganze Euro, keine Cent. */
+export function editorPricePart(price,value){
+  return price.unit==='%'?`${value} %`:`${price.stage?price.stage+' ':''}${price.guide?'Richtwert ':''}${price.from?'ab ':''}${price.plus?'+':''}${value} €`;
+}
+/** @typedef {{key:string,area:string,label:string,priceText:string,emptyPrice:string,name:any,prices:any[],text:any,photo:any,members:any[],status:string}} EditorEntry */
+/**
+ * Bereiche des Editors. Jeder Eintrag nennt seine Zeilen (members): Preise, Bausteine, Inhalte, Fotos. Geändert wird nur über die
+ * normalen Datenkern-Wege (Entwurf, Version, Protokoll); veröffentlicht wird nur über „Veröffentlichen“.
+ * @param {Record<string,any[]>} rows Zeilen je Tabelle ohne Papierkorb (GET /eintraege/:table)
+ * @param {any} published letzte Freigabe (GET /freigabe) oder null; liefert das Originalbild
+ * @returns {{id:string,label:string,hint:string,entries:EditorEntry[]}[]}
+ */
+export function buildEditorAreas(rows,published=null){
+  const get=table=>rows?.[table]??[];
+  const blocks=new Map(get('dk_contents').filter(row=>row.id.startsWith(EDITOR_TEXT_PREFIX)).map(row=>[row.id,row]));
+  /** Foto der veröffentlichten Fassung je Eintrag. Fehlt der Eintrag in der Fassung: kein Originalbild (undefined). */
+  const live=new Map();
+  for(const [table,list] of [['dk_services',published?.content?.services],['dk_contents',published?.content?.contents],['dk_location_pages',published?.content?.locationPages]])
+    for(const item of list??[])live.set(table+':'+item.id,mediaIdsOf(item.mediaIds)[0]??null);
+  const member=(table,row)=>({table,id:row.id,version:row.version,status:row.status});
+  const statusOf=list=>list.some(item=>item.status==='entwurf')?'entwurf':list.every(item=>item.status==='aktiv')?'aktiv':list[0]?.status??'entwurf';
+  const priced=(area,key,label,list,{table,nameColumn,prices,emptyPrice='',blockId})=>{
+    const block=blocks.get(blockId)??null,photos=block?mediaIdsOf(block.media_ids):[];
+    const members=[...list.map(row=>member(table,row)),...(block?[member('dk_contents',block)]:[])];
+    return {key,area,label,priceText:prices.length?prices.map(price=>editorPricePart(price,price.value)).join(' · '):emptyPrice,emptyPrice,
+      name:{value:label,column:nameColumn,targets:nameColumn?list.map(row=>member(table,row)):[]},prices,
+      text:{source:'baustein',label:'Erklärung',value:block?.body??'',id:blockId,title:block?.title??null,row:block?member('dk_contents',block):null,column:'body'},
+      photo:{value:photos[0]??null,published:live.get('dk_contents:'+blockId),rest:photos.slice(1)},members,status:statusOf(list)};
+  };
+  const packages=get('dk_packages').map(row=>priced('pakete','dk_packages:'+row.id,row.label,[row],{table:'dk_packages',nameColumn:'label',blockId:EDITOR_TEXT_PREFIX+'paket:'+row.id,
+    prices:[{table:'dk_packages',id:row.id,column:'base_price_eur',label:flag(row.listed_as_from)?'Ab-Preis (€)':'Grundpreis (€)',value:row.base_price_eur,unit:'€',from:flag(row.listed_as_from)}]}));
+  const classes=get('dk_vehicle_classes').map(row=>priced('fahrzeuge','dk_vehicle_classes:'+row.id,row.label,[row],{table:'dk_vehicle_classes',nameColumn:'label',blockId:EDITOR_TEXT_PREFIX+'klasse:'+row.id,
+    prices:row.factor_percent===null?[]:[{table:'dk_vehicle_classes',id:row.id,column:'factor_percent',label:'Größenfaktor (%)',value:row.factor_percent,unit:'%'}],
+    emptyPrice:row.factor_percent===null?'Preis nach Prüfung':''}));
+  const groups=kind=>{
+    /** @type {Map<string,any[]>} */ const byKey=new Map();
+    for(const row of get('dk_price_rules').filter(row=>row.kind===kind))byKey.set(row.rule_key,[...(byKey.get(row.rule_key)??[]),row]);
+    return [...byKey].map(([ruleKey,list])=>{
+      const zone=kind==='aufschlag';
+      return priced(zone?'zustand':'extras',`regel:${kind}:${ruleKey}`,zone?(ZONE_NAMES[ruleKey]??ruleKey):list[0].label,list,{table:'dk_price_rules',nameColumn:zone?null:'label',
+        blockId:`${EDITOR_TEXT_PREFIX}${kind}:${ruleKey}`,
+        prices:list.map(row=>({table:'dk_price_rules',id:row.id,column:'amount_eur',value:row.amount_eur,unit:'€',stage:row.stage,plus:zone,from:flag(row.from_price),guide:flag(row.guide_value),
+          label:(row.stage?capital(row.stage)+': ':'')+(zone?'Aufschlag (€)':flag(row.from_price)?'ab (€)':flag(row.guide_value)?'Richtwert (€)':'Preis (€)')}))});
+    });
+  };
+  const content=(area,table,row,nameColumn,textColumn,textLabel)=>{
+    const photos=mediaIdsOf(row.media_ids);
+    return {key:table+':'+row.id,area,label:row[nameColumn],priceText:'',emptyPrice:'',name:{value:row[nameColumn],column:nameColumn,targets:[member(table,row)]},prices:[],
+      text:{source:'spalte',label:textLabel,value:row[textColumn]??'',column:textColumn,row:member(table,row)},
+      photo:{value:photos[0]??null,published:live.get(table+':'+row.id),rest:photos.slice(1)},members:[member(table,row)],status:row.status};
+  };
+  const media=get('dk_media').map(row=>({key:'dk_media:'+row.id,area:'fotos',label:row.file_name,priceText:'',emptyPrice:'',
+    name:{value:row.file_name,column:'file_name',targets:[member('dk_media',row)]},prices:[],
+    text:{source:'spalte',label:'Bildunterschrift (optional)',value:row.caption??'',column:'caption',row:member('dk_media',row),optional:true},
+    photo:{value:row.id,published:undefined,rest:[],fixed:true},members:[member('dk_media',row)],status:row.status}));
+  /** @type {{id:string,label:string,hint:string,entries:EditorEntry[]}[]} */
+  const areas=[
+    {id:'pakete',label:'Pakete',hint:'Grundpreise inkl. 19 % MwSt. Erklärung und Foto gehören zur Paketkarte.',entries:packages},
+    {id:'fahrzeuge',label:'Fahrzeugklassen',hint:'Größenfaktor in Prozent. Luxus und Oldtimer: Preis nach Prüfung.',entries:classes},
+    {id:'zustand',label:'Zustand & Aufschläge',hint:'Aufschläge je Zustand. Faktor und Rundung rechnet die Preis-Engine V10.',entries:groups('aufschlag')},
+    {id:'extras',label:'Extras',hint:'Zusatzleistungen. Richtwert und Ab-Preise bleiben so gekennzeichnet.',entries:groups('extra')},
+    {id:'leistungen',label:'Leistungen',hint:'Leistungsseiten der Webseite.',entries:get('dk_services').map(row=>content('leistungen','dk_services',row,'label','summary','Kurztext'))},
+    {id:'orte',label:'Ortsseiten',hint:'Seiten je Ort.',entries:get('dk_location_pages').map(row=>content('orte','dk_location_pages',row,'name','intro','Einleitung'))},
+    {id:'inhalte',label:'Seiten & Textbausteine',hint:'Seiten und Bausteine wie der Slogan.',
+      entries:get('dk_contents').filter(row=>!row.id.startsWith(EDITOR_TEXT_PREFIX)).map(row=>content('inhalte','dk_contents',row,'title','body','Text'))},
+    {id:'fotos',label:'Mediathek',hint:'Alle Fotos der Webseite. Neue Fotos lädt nur Lars hoch.',entries:media}
+  ];
+  return areas.map(area=>Object.freeze(area));
+}
+
 export function createDatenkernClient(fetchImpl,{base='/api/datenkern'}={}){
   async function call(method,path,body){
     /** @type {Record<string,string>} */ const headers={accept:'application/json'};
@@ -93,6 +178,8 @@ export function createDatenkernClient(fetchImpl,{base='/api/datenkern'}={}){
   }
   return Object.freeze({
     get:(/** @type {string} */path)=>call('GET',path),
+    /** Bild für die Vorschau im Panel (angemeldet, GET /medien/:id). Kennungen sind schon pfadsicher (a–z, 0–9, „:“, „_“, „-“). */
+    mediaUrl:(/** @type {string} */id)=>base+'/medien/'+id,
     send:(/** @type {string} */method,/** @type {string} */path,body)=>call(method,path,body),
     upload:(/** @type {Record<string,string|Blob|null>} */fields)=>{
       const form=new FormData();
@@ -255,7 +342,8 @@ export function mountDatenkernUi(root,{client,role}){
   const owner=role==='betreiber';
   const sections=DATENKERN_UI_SECTIONS.filter(section=>owner||!section.owner);
   /** @type {Set<Promise<any>>} */ const pending=new Set();
-  const state={section:'uebersicht',gate:null,release:null,releases:[],deviations:[],ready:null,draft:null,preview:'vorschau',rows:{},creating:null,editing:null,history:null,trash:[],log:[],dialog:null,status:'',destroyed:false};
+  const state={section:'uebersicht',gate:null,release:null,releases:[],deviations:[],ready:null,draft:null,preview:'vorschau',rows:{},creating:null,editing:null,history:null,trash:[],log:[],dialog:null,status:'',destroyed:false,
+    editor:{open:new Set(),entry:null,foto:undefined,values:null,picker:false,verlauf:null,error:''}};
   root.innerHTML=`<section class="dk-ui" data-role="${owner?'betreiber':'mitarbeiter'}" aria-labelledby="dk-title">
     <header class="dk-head"><p class="eyebrow">Panel-Zentrale</p><h2 id="dk-title">Webseite &amp; Preise</h2>
       <p class="hint">Entwurf → Vorschau → Veröffentlichen. Änderungen landen zuerst im Arbeitsstand.${owner?'':' Veröffentlichen und Rückgängig macht nur Lars.'}</p></header>
@@ -401,6 +489,213 @@ export function mountDatenkernUi(root,{client,role}){
       <span class="dk-meta">${esc(when(entry.at))} · ${esc(who(entry.actor,entry.actor_kind))} · ${esc(ACTIONS[entry.action]??entry.action)} · Version ${entry.entity_version}</span></div></li>`).join('')}</ol></section>`;
   }
 
+  // ---------- Preise, Texte & Fotos (Etappe 6) ----------
+  // Übernehmen speichert in den Arbeitsstand: neue Bausteine als Entwurf, Änderungen mit Version und Protokoll.
+  // Live wirkt erst „Veröffentlichen“ (nur Lars, Prüfsumme) bei offenem V10-Gate. Rechte prüft immer der Server.
+  const editorAreas=()=>buildEditorAreas(state.rows,state.release);
+  const editorEntry=key=>editorAreas().flatMap(area=>area.entries).find(entry=>entry.key===key)??null;
+  const editableMember=member=>{const row=findRow(member.table,member.id);return Boolean(row)&&canEdit(row,member.table);};
+  const nameEditable=entry=>entry.name.targets.length>0&&entry.name.targets.every(editableMember);
+  const textEditable=entry=>entry.text.source==='baustein'?(!entry.text.row||editableMember(entry.text.row)):editableMember(entry.text.row);
+  const photoEditable=entry=>!entry.photo.fixed&&textEditable(entry);
+  const currentFoto=entry=>state.editor.foto===undefined?entry.photo.value:state.editor.foto;
+  const mediaSrc=id=>typeof client.mediaUrl==='function'?client.mediaUrl(id):'';
+  const EDITOR_JOB_LABELS={dk_packages:'Paket',dk_vehicle_classes:'Fahrzeugklasse',dk_price_rules:'Preis',dk_contents:'Text',dk_services:'Leistung',dk_location_pages:'Ortsseite',dk_media:'Foto-Angaben'};
+  const thumbHTML=(id,alt='')=>id?`<img src="${esc(mediaSrc(id))}" alt="${esc(alt)}" loading="lazy" decoding="async">`:'<span class="dk-ed-nophoto" aria-hidden="true"></span>';
+  /** Werte der offenen Eintragsansicht. */
+  function readEditor(form,entry){
+    const value=name=>String(form.elements.namedItem(name)?.value??'');
+    const live=form.elements.namedItem('live');
+    return {name:value('name'),text:value('text'),alt:value('alt'),prices:entry.prices.map((_,index)=>value('preis-'+index)),live:live?Boolean(live.checked):null};
+  }
+  /** Eingaben merken, bevor neu gezeichnet wird (Foto wählen, Originalbild, Hochladen): nichts Getipptes geht verloren. */
+  function captureEditor(){
+    const form=/** @type {HTMLFormElement|null} */(root.querySelector('form[data-form="editor"]'));
+    const entry=form?editorEntry(form.dataset.entry):null;
+    if(!entry)return;
+    const view=readEditor(form,entry),foto=currentFoto(entry);
+    state.editor.values={name:view.name,text:view.text,prices:view.prices,live:view.live,alt:{...(state.editor.values?.alt??{}),...(foto?{[foto]:view.alt}:{})}};
+  }
+  const cardPrice=(entry,raw)=>entry.prices.length?entry.prices.map((price,index)=>editorPricePart(price,String(raw[index]??price.value).trim()||'—')).join(' · '):entry.emptyPrice;
+  function cardHTML({name,text,priceText,foto,alt}){
+    return `<article class="dk-ed-card" data-ed-card><div class="dk-ed-card-media">${foto?`<img src="${esc(mediaSrc(foto))}" alt="${esc(alt)}">`:'<span class="dk-ed-card-empty">Kein Foto</span>'}</div>
+      <div class="dk-ed-card-body"><h4 data-ed-card-name>${esc(name)}</h4><p class="dk-ed-card-price" data-ed-card-price${priceText?'':' hidden'}>${esc(priceText)}</p>
+      <p class="dk-ed-card-text" data-ed-card-text>${esc(text)}</p></div></article>`;
+  }
+  function itemHTML(entry){
+    const [statusText,tone]=STATUS[entry.status]??[entry.status,''];
+    return `<li><button type="button" class="dk-ed-item" data-action="editor-oeffnen" data-entry="${esc(entry.key)}">
+      <span class="dk-ed-thumb">${thumbHTML(entry.photo.value)}</span>
+      <span class="dk-ed-item-main"><strong>${esc(entry.label)}</strong><span class="dk-meta">${esc(short(entry.text.value,90)||'Noch kein Text.')}</span></span>
+      ${entry.priceText?`<span class="dk-ed-price">${esc(entry.priceText)}</span>`:''}<span class="badge ${tone}">${esc(statusText)}</span><span class="dk-ed-pen" aria-hidden="true">✎</span></button></li>`;
+  }
+  function pickerHTML(foto){
+    const list=state.rows.dk_media??[];
+    return `<div class="dk-ed-picker" data-ed-picker><p class="hint">Aus der Mediathek wählen.${owner?' Neues Foto: unten hochladen.':''}</p><ul class="dk-ed-grid">${list.map(row=>{
+      const [statusText,tone]=STATUS[row.status]??[row.status,''];
+      return `<li><button type="button" class="dk-ed-pick" data-action="editor-foto" data-media="${esc(row.id)}" aria-pressed="${row.id===foto}"><span class="dk-ed-thumb">${thumbHTML(row.id)}</span>
+        <span class="dk-ed-pick-name">${esc(row.file_name)}</span><span class="badge ${tone}">${esc(statusText)}</span></button></li>`;}).join('')}
+      <li><button type="button" class="dk-ed-pick dk-ed-pick-none" data-action="editor-foto" data-media="" aria-pressed="${!foto}"><span class="dk-ed-thumb">${thumbHTML(null)}</span><span class="dk-ed-pick-name">Kein Foto</span></button></li></ul></div>`;
+  }
+  function entryHTML(entry){
+    const values=state.editor.values,foto=currentFoto(entry),media=foto?findRow('dk_media',foto):null;
+    const name=values?.name??entry.name.value,text=values?.text??entry.text.value,alt=values?.alt?.[foto]??media?.alt_text??'';
+    const prices=entry.prices.map((price,index)=>values?.prices?.[index]??String(price.value??''));
+    const liveRow=entry.text.row,live=values?.live??(liveRow?liveRow.status==='aktiv':false);
+    const [statusText,tone]=STATUS[entry.status]??[entry.status,''];
+    const locked=!owner&&entry.members.some(item=>!editableMember(item));
+    const original=entry.photo.published!==undefined&&entry.photo.published!==foto;
+    const changedFoto=state.editor.foto!==undefined&&state.editor.foto!==entry.photo.value;
+    const photo=entry.photo.fixed?'':`<div class="dk-ed-photo"><span class="dk-ed-thumb dk-ed-thumb-lg">${thumbHTML(foto,alt)}</span><div class="dk-ed-photo-actions">
+      <div class="actions"><button type="button" class="smallbtn" data-action="editor-foto-waehlen" aria-expanded="${state.editor.picker}"${photoEditable(entry)?'':' disabled'}>Foto wählen</button>
+      <button type="button" class="smallbtn" data-action="editor-originalbild" title="Foto der veröffentlichten Fassung"${original&&photoEditable(entry)?'':' disabled'}>Originalbild</button></div>
+      <p class="hint">${changedFoto?'Anderes Foto gewählt, noch nicht übernommen.':'Nur eigene Fotos (JPEG oder PNG). GPS- und Kameradaten werden beim Hochladen entfernt.'}</p></div></div>
+      ${state.editor.picker&&photoEditable(entry)?pickerHTML(foto):''}`;
+    return `<div class="dk-ed-entry" data-ed-entry="${esc(entry.key)}"><div class="dk-ed-bar"><button type="button" class="smallbtn" data-action="editor-zurueck">‹ Alle Bereiche</button>
+      ${owner?'<button type="button" class="smallbtn" data-action="editor-verlauf">Verlauf</button>':''}</div>
+      <div class="dk-ed-layout"><aside class="dk-ed-aside" aria-label="Vorschau-Karte"><p class="eyebrow">Vorschau-Karte</p>
+        ${cardHTML({name,text,priceText:cardPrice(entry,prices),foto,alt})}<p class="hint">So sieht der Eintrag als Karte aus. Wirkt nicht live.</p></aside>
+      <div class="dk-ed-main"><form class="card dk-card dk-form dk-ed-form" data-form="editor" data-entry="${esc(entry.key)}" novalidate>
+        <div class="card-title"><h3>${esc(entry.label)}</h3><span class="badge ${tone}">${esc(statusText)}</span></div>
+        ${locked?`<p class="notice dk-note">${entry.photo.fixed?'Fotos ändert nur Lars.':'Nur Lars ändert freigegebene Einträge.'}${textEditable(entry)&&!entry.photo.fixed?' Eine Erklärung kannst du als Entwurf vorschlagen.':''}</p>`:''}
+        <div class="dk-fields"><label class="dk-field"><span>Name</span><input name="name" value="${esc(name)}" maxlength="120" autocomplete="off"${nameEditable(entry)?'':' disabled'}></label>
+        ${entry.prices.map((price,index)=>`<label class="dk-field"><span>${esc(price.label)}</span><input name="preis-${index}" value="${esc(prices[index])}" inputmode="numeric" autocomplete="off"${editableMember(price)?'':' disabled'}></label>`).join('')}
+        ${!entry.prices.length&&entry.emptyPrice?`<p class="dk-field dk-ed-static"><span>Preis</span><strong>${esc(entry.emptyPrice)}</strong></p>`:''}
+        <label class="dk-field dk-ed-wide"><span>${esc(entry.text.label)}</span><textarea name="text" rows="4"${textEditable(entry)?'':' disabled'}>${esc(text)}</textarea></label></div>
+        ${photo}
+        <label class="dk-field dk-ed-wide"><span>Alt-Text: was ist auf dem Foto zu sehen? (10–200 Zeichen)</span><textarea name="alt" rows="2" maxlength="200"${foto&&owner?'':' disabled'}>${esc(alt)}</textarea></label>
+        ${owner?`<label class="check dk-check-field"><input type="checkbox" name="live"${live?' checked':''}> Mit der nächsten Veröffentlichung live (Status „Aktiv“). Sonst bleibt es ein Entwurf.</label>`:''}
+        <div class="dk-check" data-check aria-live="polite"></div><p class="error" role="alert" data-form-error>${esc(state.editor.error)}</p>
+        <div class="actions dk-ed-actions"><button type="button" class="smallbtn" data-action="editor-verwerfen">Verwerfen</button>
+        <button type="button" class="smallbtn" data-action="editor-text-pruefen">Texte prüfen</button><button type="submit" class="primary">Übernehmen</button></div></form>
+        ${state.editor.picker&&owner&&photoEditable(entry)?uploadHTML():''}</div></div></div>`;
+  }
+  const HISTORY_FIELDS={label:'Name',title:'Name',name:'Name',file_name:'Dateiname',base_price_eur:'Grundpreis (€)',factor_percent:'Größenfaktor (%)',amount_eur:'Betrag (€)',
+    body:'Text',summary:'Kurztext',intro:'Einleitung',caption:'Bildunterschrift',alt_text:'Alt-Text',media_ids:'Foto',status:'Status'};
+  const historyValue=(column,value)=>value===null||value===undefined?'—':column==='media_ids'?(mediaIdsOf(value).join(', ')||'kein Foto')
+    :column==='status'?(STATUS[value]?.[0]??String(value)):short(value,60);
+  function historyDiff(item){
+    let before=null,after=null;
+    try{before=JSON.parse(item.before_json??'null');after=JSON.parse(item.after_json??'null');}catch{return [];}
+    if(!before||!after)return [];
+    return Object.entries(HISTORY_FIELDS).filter(([column])=>column in after&&JSON.stringify(before[column])!==JSON.stringify(after[column]))
+      .map(([column,label])=>`${label}: ${historyValue(column,before[column])} → ${historyValue(column,after[column])}`);
+  }
+  function verlaufHTML(entry){
+    const {releases,changes}=state.editor.verlauf,latest=releases[0]?.revision;
+    return `<section class="card dk-card dk-ed-verlauf" data-ed-verlauf><div class="card-title"><h3>${entry?'Verlauf: '+esc(entry.label):'Verlauf &amp; Fassungen'}</h3>
+      <button type="button" class="smallbtn" data-action="editor-verlauf-schliessen">${entry?'‹ Zurück zum Eintrag':'‹ Alle Bereiche'}</button></div>
+      <h4>Gespeicherte Versionen</h4><ol class="dk-list">${changes.length?changes.map(item=>{
+        const row=findRow(item.entity,item.entity_id),diff=historyDiff(item);
+        let after=null;try{after=JSON.parse(item.after_json??'null');}catch{after=null;}
+        const back=owner&&row&&item.entity_version<row.version&&after&&after.deleted_at===null;
+        return `<li class="dk-row"><div class="dk-row-main"><strong>${esc(tableTitle(item.entity))} · ${esc(item.entity_id)} · Version ${item.entity_version}</strong>
+          <span class="dk-meta">${esc(when(item.at))} · ${esc(who(item.actor,item.actor_kind))} · ${esc(ACTIONS[item.action]??item.action)}</span>
+          ${diff.length?`<ul class="dk-diff-fields">${diff.map(line=>`<li>${esc(line)}</li>`).join('')}</ul>`:''}</div>
+          ${back?`<div class="dk-row-actions"><button type="button" class="smallbtn" data-action="zuruecksetzen" data-table="${esc(item.entity)}" data-id="${esc(item.entity_id)}" data-to="${item.entity_version}">Diese Version wiederherstellen …</button></div>`:''}</li>`;}).join('')
+        :'<li class="dk-empty">Noch keine Änderungen.</li>'}</ol>
+      <h4>Fassungen (Veröffentlichungen)</h4><ol class="dk-list" data-ed-fassungen>${releases.length?releases.map(item=>`<li class="dk-row"><div class="dk-row-main"><strong>Fassung ${item.revision}</strong>
+        <span class="dk-meta">${esc(when(item.published_at))}${item.reverts_to?` · stellt Fassung ${item.reverts_to} wieder her`:''}${item.note?' · '+esc(short(item.note,80)):''}</span></div>
+        ${item.revision!==latest?`<div class="dk-row-actions"><button type="button" class="smallbtn" data-action="rueckgaengig-vorbereiten" data-revision="${item.revision}">Diese Fassung wiederherstellen …</button></div>`:'<span class="badge good">aktuelle Fassung</span>'}</li>`).join('')
+        :'<li class="dk-empty">Noch keine Fassung veröffentlicht.</li>'}</ol>
+      <p class="hint">Wiederherstellen legt eine neue Version an, nichts geht verloren. Eine Fassung wirkt live erst bei offenem V10-Gate.</p></section>`;
+  }
+  function editorHTML(){
+    const entry=state.editor.entry?editorEntry(state.editor.entry):null;
+    if(state.editor.verlauf)return verlaufHTML(entry);
+    if(entry)return entryHTML(entry);
+    return `<section class="card dk-card dk-ed" data-editor><div class="card-title"><h3>Preise, Texte &amp; Fotos</h3></div>
+      <p class="hint">Eintrag antippen, ändern, übernehmen. Übernommen wird in den Arbeitsstand. Live erst nach Veröffentlichen${owner?'':' durch Lars'}.</p>
+      <div class="dk-ed-groups">${editorAreas().map(area=>`<details class="dk-ed-group" data-area="${area.id}"${state.editor.open.has(area.id)?' open':''}>
+        <summary data-action="editor-bereich" data-area-id="${area.id}"><span class="dk-ed-group-title">${esc(area.label)}</span><span class="dk-count">${area.entries.length}</span></summary>
+        <p class="hint">${esc(area.hint)}</p><ul class="dk-ed-items">${area.entries.length?area.entries.map(itemHTML).join(''):'<li class="dk-empty">Noch keine Einträge.</li>'}</ul></details>`).join('')}</div>
+      ${owner?'<div class="actions"><button type="button" class="smallbtn" data-action="editor-verlauf">Verlauf &amp; Fassungen</button></div>':''}</section>`;
+  }
+  async function loadEditorHistory(){
+    const entry=state.editor.entry?editorEntry(state.editor.entry):null;
+    const [releases,changes]=await Promise.all([client.get('/freigaben'),entry
+      ?Promise.all(entry.members.map(item=>client.get(`/protokoll?entity=${item.table}&id=${encodeURIComponent(item.id)}`))).then(lists=>lists.flat())
+      :client.get('/protokoll').then(list=>list.filter(item=>EDITOR_TABLES.includes(item.entity)).slice(-40))]);
+    state.editor.verlauf={releases,changes:[...changes].sort((a,b)=>b.id-a.id)};
+  }
+  /** Übernehmen: nur geänderte Felder, je Zeile ein PATCH mit Version; neue Erklärung als Baustein (Entwurf, außer Lars hakt „live“ an). */
+  async function editorSave(form){
+    state.editor.error='';
+    const entry=editorEntry(form.dataset.entry);
+    const error=form.querySelector('[data-form-error]');error.textContent='';
+    const problem=message=>{error.textContent=message;};
+    if(!entry)return problem('Eintrag nicht mehr vorhanden. Bitte neu laden.');
+    const view=readEditor(form,entry),foto=currentFoto(entry);
+    /** @type {Map<string,{table:string,id:string,changes:Record<string,any>}>} */ const patches=new Map();
+    const change=(item,column,value)=>{const key=item.table+':'+item.id;const next=patches.get(key)??{table:item.table,id:item.id,changes:{}};next.changes[column]=value;patches.set(key,next);};
+    const name=view.name.trim();
+    if(nameEditable(entry)&&name!==entry.name.value){
+      if(name.length<1||name.length>120)return problem('Name: 1–120 Zeichen.');
+      for(const target of entry.name.targets)change(target,entry.name.column,name);
+    }
+    for(const [index,price] of entry.prices.entries()){
+      if(!editableMember(price))continue;
+      const raw=view.prices[index].trim();
+      if(!/^\d{1,6}$/.test(raw))return problem(price.unit==='%'?`${price.label}: nur ganze Prozent.`:`${price.label}: nur ganze Euro ab 0 (keine Centpreise).`);
+      if(Number(raw)!==price.value)change(price,price.column,Number(raw));
+    }
+    const text=view.text.trim(),live=owner?view.live:null;
+    const photoChanged=!entry.photo.fixed&&foto!==entry.photo.value;
+    const photos=foto?[foto,...entry.photo.rest.filter(id=>id!==foto)]:[...entry.photo.rest];
+    /** @type {{method:string,path:string,body:any,label:string}[]} */ const posts=[];
+    const statusChange=row=>{if(live!==null&&live!==(row.status==='aktiv'))change(row,'status',live?'aktiv':'entwurf');};
+    if(entry.text.source==='spalte'){
+      const row=entry.text.row;
+      if(textEditable(entry)){
+        if(text!==entry.text.value){if(!text&&!entry.text.optional)return problem(`${entry.text.label}: darf nicht leer sein.`);change(row,entry.text.column,text||null);}
+        if(photoChanged)change(row,'media_ids',photos);
+      }
+      statusChange(row);
+    }else{
+      const block=entry.text.row,title=nameEditable(entry)&&name?name:entry.label;
+      if(block){
+        if(textEditable(entry)){
+          if(text!==entry.text.value){if(!text)return problem('Erklärung darf nicht leer sein. Entfernen geht über den Papierkorb (nur Lars).');change(block,'body',text);}
+          if(title!==entry.text.title)change(block,'title',title);
+          if(photoChanged)change(block,'media_ids',photos);
+        }
+        statusChange(block);
+      }else if(text||foto){
+        if(!text)return problem('Für ein Foto bitte auch eine Erklärung eintragen.');
+        /** @type {Record<string,any>} */ const values={id:entry.text.id,kind:'baustein',title,body:text,media_ids:foto?[foto]:[]};
+        if(live)values.status='aktiv';
+        posts.push({method:'POST',path:'/eintraege/dk_contents',body:{values},label:'Erklärung'});
+      }
+    }
+    if(owner&&foto){
+      const picture=findRow('dk_media',foto),alt=view.alt.trim();
+      if(picture&&alt!==picture.alt_text){if(alt.length<10||alt.length>200)return problem('Alt-Text: 10–200 Zeichen, beschreibt, was zu sehen ist.');change({table:'dk_media',id:foto},'alt_text',alt);}
+    }
+    const jobs=[...[...patches.values()].map(item=>({method:'PATCH',path:`/eintraege/${item.table}/${item.id}`,body:{version:findRow(item.table,item.id)?.version,changes:item.changes},
+      label:EDITOR_JOB_LABELS[item.table]??item.table})),...posts];
+    if(!jobs.length)return problem('Keine Änderung.');
+    const done=[];
+    try{for(const job of jobs){await client.send(job.method,job.path,job.body);done.push(job.label);}}
+    catch(failure){
+      captureEditor();
+      state.editor.error=failure.message+(done.length?' Schon übernommen: '+done.join(', ')+'.':' Nichts übernommen.');
+      await reload();state.editor.error='';return;
+    }
+    Object.assign(state.editor,{values:null,foto:undefined,picker:false});
+    setStatus(`„${entry.label}“ übernommen (${done.join(', ')}). Gespeichert im Arbeitsstand. Live erst nach Veröffentlichen${owner?'':' durch Lars'}.`);
+    await reload();
+  }
+  async function editorCheck(form){
+    const box=form.querySelector('[data-check]'),lines=[];
+    for(const [label,name] of [['Name','name'],['Text','text']]){
+      const value=String(form.elements.namedItem(name)?.value??'').trim();
+      if(!value)continue;
+      const result=await client.send('POST','/text-pruefen',{text:value});
+      for(const item of result.problems)lines.push(`${label}: ${item}`);
+    }
+    box.innerHTML=lines.length?`<ul>${lines.map(line=>`<li>${esc(line)}</li>`).join('')}</ul>`:'<p>Texte geprüft: keine Auffälligkeiten.</p>';
+  }
+
   function render(){
     if(state.destroyed)return;
     renderGate();renderTabs();
@@ -409,6 +704,7 @@ export function mountDatenkernUi(root,{client,role}){
     if(section.id==='uebersicht')html=overviewHTML();
     else if(section.id==='papierkorb')html=trashHTML();
     else if(section.id==='protokoll')html=logHTML();
+    else if(section.id==='bearbeiten')html=editorHTML();
     else html=(section.id==='fotos'?uploadHTML():'')+section.tables.map(tableHTML).join('');
     body.innerHTML=html;
     renderDialog();
@@ -434,6 +730,11 @@ export function mountDatenkernUi(root,{client,role}){
       Object.assign(state,{release,ready,draft,releases,deviations:deviations.abweichungen});
     }else if(section.id==='papierkorb')state.trash=await client.get('/papierkorb');
     else if(section.id==='protokoll')state.log=await client.get('/protokoll');
+    else if(section.id==='bearbeiten'){
+      const [release,...lists]=await Promise.all([client.get('/freigabe'),...EDITOR_TABLES.map(table=>client.get('/eintraege/'+table))]);
+      state.release=release;EDITOR_TABLES.forEach((table,index)=>{state.rows[table]=lists[index];});
+      if(owner&&state.editor.verlauf)await loadEditorHistory();
+    }
     else for(const table of section.tables)state.rows[table]=await client.get('/eintraege/'+table);
   }
   async function reload(){
@@ -465,7 +766,7 @@ export function mountDatenkernUi(root,{client,role}){
         }
         if(owner){const status=form.elements.namedItem('status').value;if(status!==row.status)changes.status=status;}
         if(Object.keys(changes).length===0){error.textContent='Keine Änderung.';return;}
-        const result=await client.send('PATCH',`/eintraege/${table}/${encodeURIComponent(row.id)}`,{version:row.version,changes});
+        const result=await client.send('PATCH',`/eintraege/${table}/${row.id}`,{version:row.version,changes});
         state.editing=null;setStatus(`„${rowLabel(table,row)}“ gespeichert (Version ${result.version}).`);
       }
       await reload();
@@ -484,6 +785,7 @@ export function mountDatenkernUi(root,{client,role}){
     box.innerHTML=lines.length?`<ul>${lines.map(line=>`<li>${esc(line)}</li>`).join('')}</ul>`:'<p>Texte geprüft: keine Auffälligkeiten.</p>';
   }
   async function upload(form){
+    if(state.section==='bearbeiten')captureEditor();
     const error=form.querySelector('[data-form-error]');error.textContent='';
     const file=form.elements.namedItem('datei').files?.[0];
     const id=String(form.elements.namedItem('kennung').value).trim();
@@ -500,6 +802,7 @@ export function mountDatenkernUi(root,{client,role}){
       const result=await client.upload({datei:file,kennung:id,dateiname:name,alt_text:alt,bildunterschrift:caption||null,herkunft:'eigen'});
       const removed=result.removed.map(kind=>kind==='exif'&&result.gpsRemoved?'EXIF (mit GPS)':METADATA[kind]??kind);
       const kept=(result.kept??[]).includes('farbprofil')?' Erhalten: Farbprofil (für richtige Farben).':'';
+      if(state.section==='bearbeiten'&&state.editor.entry)Object.assign(state.editor,{foto:result.kennung,picker:false});
       setStatus(`Foto „${result.kennung}“ als Entwurf gespeichert. ${removed.length?'Metadaten entfernt: '+[...new Set(removed)].join(', ')+'.':'Keine Metadaten gefunden.'}${kept}`);
       await reload();
     }catch(failure){fail(failure.message);}
@@ -508,7 +811,7 @@ export function mountDatenkernUi(root,{client,role}){
   let trigger=null,returnFocus=null;
   function openDialog(content){returnFocus=trigger;state.dialog={error:'',...content};renderDialog();}
   function closeDialog(){state.dialog=null;renderDialog();if(returnFocus?.isConnected)returnFocus.focus();returnFocus=null;}
-  function selectSection(id){state.section=id;state.creating=null;state.editing=null;state.history=null;state.dialog=null;setStatus('');track(reload());}
+  function selectSection(id){Object.assign(state.editor,{entry:null,foto:undefined,values:null,picker:false,verlauf:null});state.section=id;state.creating=null;state.editing=null;state.history=null;state.dialog=null;setStatus('');track(reload());}
   /** Kennungen der angehakten Abweichungen im offenen Dialog. @returns {string[]} */
   function confirmedCodes(){return [...root.querySelectorAll('[data-dialog] input[name="bestaetigung"]:checked')].map(box=>/** @type {HTMLInputElement} */(box).value);}
   /** Bestätigen erst, wenn jede Abweichung angehakt ist (und es überhaupt eine Änderung gibt). */
@@ -575,7 +878,7 @@ export function mountDatenkernUi(root,{client,role}){
       }
       case 'zuruecksetzen-bestaetigen':{
         const {table:t,id:i,version,toVersion}=state.dialog.payload;
-        await confirmDialog(async()=>{const result=await client.send('POST',`/eintraege/${t}/${encodeURIComponent(i)}/zuruecksetzen`,{version,toVersion});state.history=null;setStatus(`Zurückgesetzt auf den Stand von Version ${toVersion} (jetzt Version ${result.version}).`);});break;
+        await confirmDialog(async()=>{const result=await client.send('POST',`/eintraege/${t}/${i}/zuruecksetzen`,{version,toVersion});state.history=null;setStatus(`Zurückgesetzt auf den Stand von Version ${toVersion} (jetzt Version ${result.version}).`);});break;
       }
       case 'papierkorb':{
         const row=findRow(table,id);
@@ -584,10 +887,10 @@ export function mountDatenkernUi(root,{client,role}){
       }
       case 'papierkorb-bestaetigen':{
         const {table:t,id:i,version,label}=state.dialog.payload;
-        await confirmDialog(async()=>{await client.send('POST',`/eintraege/${t}/${encodeURIComponent(i)}/papierkorb`,{version});state.editing=null;state.history=null;setStatus(`„${label}“ liegt im Papierkorb.`);});break;
+        await confirmDialog(async()=>{await client.send('POST',`/eintraege/${t}/${i}/papierkorb`,{version});state.editing=null;state.history=null;setStatus(`„${label}“ liegt im Papierkorb.`);});break;
       }
       case 'wiederherstellen':
-        try{await client.send('POST',`/eintraege/${table}/${encodeURIComponent(id)}/wiederherstellen`,{version:Number(data.version)});setStatus('Wiederhergestellt.');}
+        try{await client.send('POST',`/eintraege/${table}/${id}/wiederherstellen`,{version:Number(data.version)});setStatus('Wiederhergestellt.');}
         catch(failure){setStatus(failure.message);}
         await reload();break;
       case 'veroeffentlichen-vorbereiten':
@@ -613,6 +916,16 @@ export function mountDatenkernUi(root,{client,role}){
           async()=>rollbackDialog(await client.get('/freigabe-pruefung?freigabe='+toRevision),toRevision));break;
       }
       case 'dialog-schliessen':closeDialog();break;
+      case 'editor-bereich':{const area=String(data.areaId);if(state.editor.open.has(area))state.editor.open.delete(area);else state.editor.open.add(area);render();break;}
+      case 'editor-oeffnen':Object.assign(state.editor,{entry:data.entry,foto:undefined,values:null,picker:false,verlauf:null,error:''});setStatus('');render();break;
+      case 'editor-zurueck':Object.assign(state.editor,{entry:null,foto:undefined,values:null,picker:false,verlauf:null,error:''});render();break;
+      case 'editor-verwerfen':Object.assign(state.editor,{foto:undefined,values:null,picker:false,error:''});render();setStatus('Änderungen verworfen. Nichts gespeichert.');break;
+      case 'editor-foto-waehlen':captureEditor();state.editor.picker=!state.editor.picker;render();break;
+      case 'editor-foto':captureEditor();state.editor.foto=data.media||null;state.editor.picker=false;render();break;
+      case 'editor-originalbild':{captureEditor();const entry=editorEntry(state.editor.entry);if(entry&&entry.photo.published!==undefined)state.editor.foto=entry.photo.published;render();break;}
+      case 'editor-text-pruefen':await editorCheck(target.closest('form'));break;
+      case 'editor-verlauf':captureEditor();await loadEditorHistory();render();break;
+      case 'editor-verlauf-schliessen':state.editor.verlauf=null;render();break;
     }
   }
 
@@ -632,11 +945,24 @@ export function mountDatenkernUi(root,{client,role}){
     const form=/** @type {HTMLFormElement} */(event.target);
     if(!form.dataset?.form)return;
     event.preventDefault();
-    track(form.dataset.form==='upload'?upload(form):save(form));
+    track(form.dataset.form==='upload'?upload(form):form.dataset.form==='editor'?editorSave(form):save(form));
   };
   const onChange=event=>{if(/** @type {HTMLInputElement} */(event.target).name==='bestaetigung')updateConfirmButton();};
+  /** Vorschau-Karte folgt der Eingabe sofort (ohne neu zu zeichnen). */
+  const onInput=event=>{
+    const form=/** @type {HTMLElement} */(event.target).closest?.('form[data-form="editor"]');
+    const card=root.querySelector('[data-ed-card]');
+    const entry=form&&card?editorEntry(/** @type {HTMLFormElement} */(form).dataset.entry):null;
+    if(!entry)return;
+    const view=readEditor(form,entry);
+    card.querySelector('[data-ed-card-name]').textContent=view.name;
+    card.querySelector('[data-ed-card-text]').textContent=view.text;
+    const price=/** @type {HTMLElement} */(card.querySelector('[data-ed-card-price]'));price.textContent=cardPrice(entry,view.prices);price.hidden=!price.textContent;
+    const img=card.querySelector('img');if(img)img.setAttribute('alt',view.alt);
+  };
   root.addEventListener('click',onClick);
   root.addEventListener('change',onChange);
+  root.addEventListener('input',onInput);
   // Tastatur: Pfeiltasten, Pos1 und Ende wechseln Bereiche (ein Reiter in der Tab-Reihenfolge).
   // In der Bestätigung bleibt Tab im Dialog, Escape schließt ohne zu senden.
   const onKeydown=event=>{
@@ -668,6 +994,6 @@ export function mountDatenkernUi(root,{client,role}){
     /** Wartet, bis alle laufenden Aktionen fertig sind. */
     async idle(){while(pending.size)await Promise.allSettled([...pending]);},
     open(id){state.section=id;return track(reload());},
-    destroy(){state.destroyed=true;root.removeEventListener('click',onClick);root.removeEventListener('change',onChange);root.removeEventListener('submit',onSubmit);root.removeEventListener('keydown',onKeydown);root.innerHTML='';}
+    destroy(){state.destroyed=true;root.removeEventListener('click',onClick);root.removeEventListener('change',onChange);root.removeEventListener('input',onInput);root.removeEventListener('submit',onSubmit);root.removeEventListener('keydown',onKeydown);root.innerHTML='';}
   };
 }

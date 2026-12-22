@@ -11,7 +11,7 @@ const MIMES=new Set(['image/jpeg','image/png']);
 
 /**
  * @param {any} db Panel-Datenbank mit Datenkern-Schema (Version 2)
- * @param {{put:(key:string,value:Uint8Array,options?:any)=>Promise<void>}} bucket privater Speicher (env.BUCKET)
+ * @param {{put:(key:string,value:Uint8Array,options?:any)=>Promise<void>,get?:(key:string)=>Promise<{body:any}|null>}} bucket privater Speicher (env.BUCKET)
  * @param {{now?:()=>string}} [options]
  */
 export function createMediaStore(db,bucket,{now=()=>new Date().toISOString()}={}){
@@ -32,6 +32,18 @@ export function createMediaStore(db,bucket,{now=()=>new Date().toISOString()}={}
       await db.prepare('INSERT INTO dk_media_files(sha256,file_id,mime,byte_size,created_at) VALUES(?,?,?,?,?) ON CONFLICT(sha256) DO NOTHING')
         .bind(sha256,fileId,mime,bytes.byteLength,now()).run();
       return /** @type {{file_id:string}} */(await find(sha256)).file_id;
+    },
+    /**
+     * Etappe 6: liest die bereinigte Datei für die Vorschau im Panel. Unbekannt oder fehlend: null. Die Prüfsumme prüft die API.
+     * @param {string} sha256 @returns {Promise<{bytes:Uint8Array}|null>}
+     */
+    async get(sha256){
+      if(!SHA256.test(sha256)||typeof bucket.get!=='function')return null;
+      const known=await find(sha256);
+      if(!known)return null;
+      const file=await bucket.get(known.file_id);
+      if(!file)return null;
+      return {bytes:file.body instanceof Uint8Array?file.body:new Uint8Array(await new Response(file.body).arrayBuffer())};
     }
   });
 }

@@ -136,3 +136,74 @@
 .dk-ui label.dk-check-field{margin:0}
 .dk-ui .dk-tabs{flex-wrap:nowrap;gap:4px;margin:0}
 .dk-ui .dk-tabs button{flex:none}
+
+/* Etappe 6: Editor „Preise, Texte & Fotos“ (Aufbau nach Lars' Vorlage, Optik des Panels).
+   Bereiche als Akkordeon, Einträge als Zeilen mit Vorschaubild, Eintragsansicht mit Vorschau-Karte. Mobil zuerst, Tippflächen ≥ 44 px. */
+.dk-ed-groups{display:grid;gap:0;margin:0!important;border-top:1px solid var(--line)}
+.dk-ed-group{border-bottom:1px solid var(--line);min-width:0}
+.dk-ed-group>summary{display:flex;align-items:center;gap:10px;min-height:52px;padding:12px 16px;cursor:pointer;list-style:none;font-weight:600}
+.dk-ed-group>summary::-webkit-details-marker{display:none}
+.dk-ed-group>summary::after{content:"";flex:none;width:9px;height:9px;margin-left:4px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg) translateY(-3px)}
+.dk-ed-group[open]>summary::after{transform:rotate(-135deg) translateY(-1px)}
+.dk-ed-group>summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.dk-ed-group-title{margin-right:auto;overflow-wrap:anywhere}
+.dk-ed-group>summary .dk-count{min-width:28px;padding:2px 8px;border:1px solid var(--line-strong);border-radius:999px;color:var(--muted);font-size:13px;font-weight:500;text-align:center}
+.dk-ed-group>.hint{margin:0;padding:0 16px 10px;color:var(--muted);font-size:13px;line-height:1.5}
+.dk-ed-items{list-style:none;margin:0;padding:0 0 8px}
+.dk-ed-item{display:grid;grid-template-columns:52px minmax(0,1fr) auto;align-items:center;gap:4px 12px;width:100%;min-height:64px;padding:10px 16px;border:0;border-top:1px solid var(--line);background:none;color:var(--fg);font:inherit;text-align:left;cursor:pointer}
+.dk-ed-item:hover{background:var(--elevated)}
+.dk-ed-item:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.dk-ed-item-main{display:grid;gap:2px;min-width:0}
+.dk-ed-item-main .dk-meta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:13px}
+.dk-ed-price{grid-column:2;color:var(--fg);font-size:13px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.dk-ed-item>.badge{grid-column:3;grid-row:1}
+.dk-ed-pen{display:none}
+.dk-ed-thumb{display:block;grid-row:1/span 2;width:52px;height:52px;overflow:hidden;border:1px solid var(--line);border-radius:var(--radius-s);background:var(--elevated)}
+.dk-ed-thumb img{display:block;width:100%;height:100%;object-fit:cover}
+.dk-ed-nophoto{display:block;width:100%;height:100%;background:repeating-linear-gradient(135deg,transparent 0 6px,var(--line) 6px 7px)}
+.dk-ed-thumb-lg{width:88px;height:88px}
+.dk-ed-bar{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px}
+.dk-ed-layout{display:grid;gap:16px;min-width:0;align-items:start}
+.dk-ed-aside{display:grid;gap:8px;min-width:0}
+.dk-ed-aside .eyebrow,.dk-ed-aside .hint{margin:0;color:var(--muted);font-size:13px}
+.dk-ed-main{display:grid;gap:16px;min-width:0}
+.dk-ed-card{overflow:hidden;border:1px solid var(--line);border-radius:var(--radius-l);background:var(--surface)}
+.dk-ed-card-media{display:grid;place-items:center;aspect-ratio:4/3;background:var(--elevated);color:var(--muted);font-size:14px}
+.dk-ed-card-media img{display:block;width:100%;height:100%;object-fit:cover}
+.dk-ed-card-body{display:grid;gap:6px;padding:14px 16px 16px}
+.dk-ed-card-body h4{font-family:var(--font-display);font-weight:400;font-size:22px;line-height:1.2}
+.dk-ed-card-price{margin:0;font-weight:600;font-variant-numeric:tabular-nums}
+.dk-ed-card-text{margin:0;color:var(--muted);line-height:1.55;white-space:pre-line;overflow-wrap:anywhere}
+.dk-ed-card-text:empty::before{content:"Noch kein Text."}
+.dk-ed-photo{display:flex;align-items:flex-start;gap:14px}
+.dk-ed-photo-actions{display:grid;gap:6px;min-width:0}
+.dk-ed-photo-actions .actions{display:flex;flex-wrap:wrap;gap:8px}
+.dk-ed-photo-actions .hint{margin:0;color:var(--muted);font-size:13px;line-height:1.45}
+.dk-ed-static{margin:0}
+.dk-ed-static strong{display:flex;align-items:center;min-height:44px}
+.dk-ed-picker{display:grid;gap:8px}
+.dk-ed-picker .hint{margin:0;color:var(--muted);font-size:13px}
+.dk-ed-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;margin:0;padding:0;list-style:none}
+.dk-ed-pick{display:grid;gap:6px;justify-items:start;width:100%;min-height:44px;padding:6px;border:1px solid var(--line);border-radius:var(--radius-m);background:none;color:var(--fg);font:inherit;font-size:12px;text-align:left;cursor:pointer}
+.dk-ed-pick .dk-ed-thumb{width:100%;height:auto;aspect-ratio:1}
+.dk-ed-pick[aria-pressed="true"]{border-color:var(--fg);box-shadow:0 0 0 1px var(--fg)}
+.dk-ed-pick:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.dk-ed-pick-name{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Nicht klebend: eine klebende Leiste verdeckt Foto und Alt-Text (Bildbeleg #120, 1366 px). */
+.dk-ed-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin:0!important;padding:12px 16px;border-top:1px solid var(--line);background:var(--surface)}
+.dk-ed-actions .primary{min-width:140px}
+.dk-ed-verlauf h4{margin:14px 16px 6px!important;font-size:14px}
+@media (min-width:700px){
+  .dk-ed-item{grid-template-columns:52px minmax(0,1fr) auto auto 20px}
+  .dk-ed-thumb{grid-row:auto}
+  .dk-ed-price{grid-column:auto}
+  .dk-ed-item>.badge{grid-column:auto;grid-row:auto}
+  .dk-ed-pen{display:block;color:var(--muted)}
+  .dk-fields>.dk-ed-wide{grid-column:1/-1}
+}
+@media (min-width:1000px){
+  .dk-ed-layout{grid-template-columns:minmax(0,1fr) 340px}
+  .dk-ed-aside{position:sticky;top:16px;grid-column:2;grid-row:1}
+  .dk-ed-main{grid-column:1;grid-row:1}
+}
+.dk-ui .dk-card.dk-ed-form{overflow:visible}
