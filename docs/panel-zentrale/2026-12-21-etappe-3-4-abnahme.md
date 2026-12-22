@@ -9,7 +9,7 @@ Stand 21.12.2026. **Entwurf, nicht gemergt, nichts live.** Freigabe: Lars über 
 
 ## 1. Was jetzt geht
 
-- **Panel → Webseite (Etappe 3):** `GET /api/website/fassung`, signiert (HMAC-SHA-256, Website-Schlüssel), Protokoll `white-gloss-fassung/v1`.
+- **Panel → Webseite (Etappe 3):** `GET /api/website/fassung`, signiert (HMAC-SHA-256, Website-Schlüssel), Protokoll `white-gloss-fassung/v1` (seit Etappe 7: `v2` mit Karten, siehe `2026-12-22-etappe-7-webseite-texte-fotos.md`).
   - Nur mit Schalter `PANEL_DATENKERN_ENABLED`. Schalter aus: Pfad verhält sich wie jeder unbekannte.
   - Nur Server: Browser (Origin, Fetch-Metadaten) → 403. Falscher Schlüssel → 401. Nicht eingerichtet → 503.
   - V10-Gate zu → immer `live: null`. Die Webseite bleibt bei 149/349/899 €.

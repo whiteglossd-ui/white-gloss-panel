@@ -64,7 +64,9 @@ test('F4 Vertrag mit der Webseite: Live-Fassung hat genau die vereinbarten Felde
     priceModel:PRICE_MODEL_V10,pickup:{},content:{}};
   const raw=fassungBody({release,gateOpen:true,issuedAt:'2026-12-22T09:00:00.000Z'});
   const body=JSON.parse(raw);
-  assert.deepEqual(Object.keys(body.live).sort(),['payloadHash','priceModel','publishedAt','revision']);
+  // Etappe 7: v2 trägt zusätzlich „karten“ (Erklärung und Foto je Preis-Eintrag), hier leer.
+  assert.deepEqual(Object.keys(body.live).sort(),['karten','payloadHash','priceModel','publishedAt','revision']);
+  assert.deepEqual(body.live.karten,[]);
   assert.equal(body.live.priceModel.packages.classic.basePriceEur,169);
   assert.equal(JSON.parse(fassungBody({release,gateOpen:false,issuedAt:'2026-12-22T09:00:00.000Z'})).live,null,'Gate zu schlägt jede Freigabe');
   assert.equal(signFassung(raw,secret),createHmac('sha256',secret).update(raw).digest('hex'));
