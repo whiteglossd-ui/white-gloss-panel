@@ -19,7 +19,8 @@ V10-Gate zu, Schalter `PANEL_DATENKERN_ENABLED` aus, live gelten weiter Classic 
 - Webseite `6c38d820` (#126): alle sechs Prüfungen grün, auch `lighthouse` nach einem Re-run.
 - Webseite `80f4acee` (#127): `verify` rot nur in `package-lighthouse`: Handy `/pakete/signature` Leistung 98, Schwelle 99. Lauf 1 traf `/pakete/classic` mit 98. Konfigurator-Prüfung bestanden. Kein weiterer Re-run, Schwelle bleibt. `lighthouse` gegen die Live-Seite: `NO_FCP` (Netz des Prüfrechners), nicht wiederholt.
 - Webseite `82a324ed` (#128, enthält #127): `verify` bis zum Abbruch durch den nächsten Push grün, darin `package-lighthouse passed` mit Handy-Leistung **99** auf `/pakete/classic`, `/signature`, `/ceramic`. Die 98 auf #127 ist also Schwankung des Prüfrechners, kein Fehler im Code. Schwelle 99 unverändert.
-- Webseite `ea5e0924` (#128, Danke-Seiten-Fix): CI läuft (Stand 06:15 UTC).
+- Webseite `ea5e0924` (#128, Danke-Seiten-Fix): **alle sechs Prüfungen grün** (`verify`, `lighthouse`, `unit`, `schema`, `studio`, `cross-browser`). In `verify`: Design-Wächter PASS, `package-lighthouse` Handy 99 auf allen drei Paketseiten, `konfigurator`, `consent-startup`, `booking-ui`, `booking-recovery` bestanden.
+- **Einziger roter Punkt im Stapel:** #127 `80f4acee` `verify` wegen Lighthouse Handy 98 statt 99. Derselbe Code liegt in #128 und erreicht dort 99. Schwelle bleibt 99, kein weiterer Re-run.
 
 ## Klickbare Vorschau
 - **Webseite:** In #127 das CI-Artefakt „White-Gloss-Vorschau“ laden, `node Start.mjs`, dann `/konfigurator`. Absenden ist nur simuliert.
