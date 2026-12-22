@@ -348,7 +348,7 @@ export function mountDatenkernUi(root,{client,role}){
     editor:{open:new Set(),entry:null,foto:undefined,values:null,picker:false,verlauf:null,error:''}};
   root.innerHTML=`<section class="dk-ui" data-role="${owner?'betreiber':'mitarbeiter'}" aria-labelledby="dk-title">
     <header class="dk-head"><p class="eyebrow">Panel-Zentrale</p><h2 id="dk-title">Webseite &amp; Preise</h2>
-      <p class="hint">Entwurf → Vorschau → Veröffentlichen. Änderungen landen zuerst im Arbeitsstand.${owner?'':' Veröffentlichen und Rückgängig macht nur Lars.'}</p></header>
+      <p class="hint">Entwurf → Vorschau → Veröffentlichen. Änderungen landen zuerst im Arbeitsstand.${owner?'':' Nur ansehen: Ändern, Veröffentlichen und Rückgängig macht nur Lars.'}</p></header>
     <div class="notice blue dk-gate" data-gate role="note"></div>
     <nav class="tabs dk-tabs" role="tablist" aria-label="Bereiche Webseite &amp; Preise">${sections.map(section=>`<button type="button" role="tab" data-section="${section.id}" aria-controls="dk-panel" aria-selected="false" tabindex="-1">${esc(section.label)}</button>`).join('')}</nav>
     <p class="dk-status" data-status role="status" aria-live="polite"></p>
@@ -424,7 +424,8 @@ export function mountDatenkernUi(root,{client,role}){
 
   // ---------- Tabellen ----------
   // Fotos ändert nur Lars (Korrektur 7): Upload ist Betreiber-Sache, also auch Alt-Text, Bildunterschrift, Dateiname.
-  function canEdit(row,table){return owner||(row.status==='entwurf'&&table!=='dk_media');}
+  // B-6 (Antigravity, Lars 22.12.2026): Mitarbeiter sehen nur; ändern und anlegen macht nur Lars. Der Server lehnt es ohnehin ab.
+  function canEdit(_row,_table){return owner;}
   function rowHTML(table,row){
     const key=table+':'+row.id;
     const [statusText,tone]=STATUS[row.status]??[row.status,''];
@@ -435,7 +436,7 @@ export function mountDatenkernUi(root,{client,role}){
     return `<li class="dk-row" data-row="${esc(key)}"><div class="dk-row-main"><strong>${esc(rowLabel(table,row))}</strong><span class="badge ${tone}">${statusText}</span>
       <span class="dk-meta">${esc(rowSummary(table,row))}${rowSummary(table,row)?' · ':''}Version ${row.version}</span></div>
       ${actions?`<div class="dk-row-actions">${actions}</div>`:''}
-      ${canEdit(row,table)?'':`<p class="hint">${table==='dk_media'?'Fotos ändert nur Lars.':'Nur Lars ändert freigegebene Einträge.'}</p>`}
+      ${canEdit(row,table)?'':`<p class="hint">${table==='dk_media'?'Fotos ändert nur Lars.':'Nur Lars ändert Inhalte der Webseite.'}</p>`}
       ${editing?formHTML(table,'bearbeiten',row):''}${state.history?.key===key?historyHTML(table,row):''}</li>`;
   }
   function formHTML(table,mode,row=null){
@@ -460,7 +461,7 @@ export function mountDatenkernUi(root,{client,role}){
   }
   function tableHTML(table){
     const rows=state.rows[table]??[];
-    const creatable=table!=='dk_media';
+    const creatable=owner&&table!=='dk_media';
     return `<section class="card dk-card" data-table-card="${table}"><div class="card-title"><h3>${esc(tableTitle(table))}</h3><span class="dk-count">${rows.length} ${rows.length===1?'Eintrag':'Einträge'}</span>
       ${creatable&&state.creating!==table?`<button type="button" class="smallbtn" data-action="neu" data-table="${table}">Neuer Entwurf</button>`:''}</div>
       ${state.creating===table?formHTML(table,'neu'):''}

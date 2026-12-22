@@ -250,12 +250,17 @@ test('B-2 Mitarbeiter: Editor „Preise, Texte & Fotos“ nur Lars – nicht ang
   await f.openEditor();
   assert.equal(f.$('form[data-form="editor"]'),null,'Editor öffnet sich für Mitarbeiter nicht');
   const staff={actor:'mitarbeiter:m1',actorKind:'mitarbeiter'};
-  await assert.rejects(createEntry(f.db,{table:'dk_contents',values:{id:EDITOR_TEXT_PREFIX+'paket:classic',kind:'baustein',title:'Classic',body:'Gründliche Pflege.'},...staff}),/Editor „Preise, Texte & Fotos“ gehört nur Lars/);
-  await assert.rejects(createEntry(f.db,{table:'dk_packages',values:{id:'neu',label:'Neu',base_price_eur:199,lack_surcharge:0,listed_as_from:1,durations:{}},...staff}),/Preise, Einstellungen und Fotos ändert nur Lars/);
-  await assert.rejects(createEntry(f.db,{table:'dk_contents',values:{id:'hinweis-foto',kind:'baustein',title:'Hinweis',body:'Text.',media_ids:['werkstatt-01']},...staff}),/Fotos ordnet nur Lars/);
+  // B-6 (Lars 22.12.2026): Mitarbeiter ändern gar nichts mehr, auch keine reinen Texte außerhalb des Editors.
+  await assert.rejects(createEntry(f.db,{table:'dk_contents',values:{id:EDITOR_TEXT_PREFIX+'paket:classic',kind:'baustein',title:'Classic',body:'Gründliche Pflege.'},...staff}),/nur Lars/);
+  await assert.rejects(createEntry(f.db,{table:'dk_packages',values:{id:'neu',label:'Neu',base_price_eur:199,lack_surcharge:0,listed_as_from:1,durations:{}},...staff}),/nur Lars/);
+  await assert.rejects(createEntry(f.db,{table:'dk_contents',values:{id:'hinweis-foto',kind:'baustein',title:'Hinweis',body:'Text.',media_ids:['werkstatt-01']},...staff}),/nur Lars/);
+  await assert.rejects(createEntry(f.db,{table:'dk_contents',values:{id:'hinweis-text',kind:'baustein',title:'Hinweis',body:'Nur Text.'},...staff}),/Mitarbeiter sehen sie nur/);
   assert.equal((await f.db.prepare("SELECT COUNT(*) n FROM dk_contents WHERE updated_by_kind='mitarbeiter'").first()).n,0,'nichts gespeichert');
-  // Erlaubt bleibt ein reiner Textentwurf ohne Foto außerhalb des Editors.
-  assert.equal(await createEntry(f.db,{table:'dk_contents',values:{id:'hinweis-text',kind:'baustein',title:'Hinweis',body:'Nur Text.'},...staff}),1);
+  // Für KI gilt B-2 weiter mit eigenen Meldungen.
+  const ki={actor:'ki-assistent',actorKind:'ki'};
+  await assert.rejects(createEntry(f.db,{table:'dk_contents',values:{id:EDITOR_TEXT_PREFIX+'paket:classic',kind:'baustein',title:'Classic',body:'Gründliche Pflege.'},...ki}),/Editor „Preise, Texte & Fotos“ gehört nur Lars/);
+  await assert.rejects(createEntry(f.db,{table:'dk_packages',values:{id:'neu',label:'Neu',base_price_eur:199,lack_surcharge:0,listed_as_from:1,durations:{}},...ki}),/Preise, Einstellungen und Fotos ändert nur Lars/);
+  await assert.rejects(createEntry(f.db,{table:'dk_contents',values:{id:'hinweis-foto',kind:'baustein',title:'Hinweis',body:'Text.',media_ids:['werkstatt-01']},...ki}),/Fotos ordnet nur Lars/);
 });
 
 // B-2: Editor-Bausteine schreibt nur Lars. Escaping gilt trotzdem für jeden Text aus der Datenbank.

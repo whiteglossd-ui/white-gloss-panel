@@ -54,7 +54,7 @@ test('1 Öffnungszeiten: Sa/So und Feiertage geschlossen, Mo–Fr nur 09:00–17
 
   // KI und Mitarbeiter: nie, auch nicht als Entwurf.
   for(const actor of [ki,staff])await assert.rejects(createEntry(db,{table:'dk_opening_hours',values:{id:'2027-04-05',label:'Ostermontag',closed:false,opens:'09:00',closes:'12:00'},...actor,now:T(4)}),
-    status(403,/nichts gespeichert.*nur Lars/),actor.actorKind);
+    status(403,actor===staff?/Mitarbeiter sehen sie nur/:/nichts gespeichert.*nur Lars/),actor.actorKind);// B-6: Mitarbeiter ändern gar nichts
   assert.equal(await row(db,'dk_opening_hours','2027-04-05'),null);
   assert.equal(await createEntry(db,{table:'dk_opening_hours',values:{id:'2027-04-05',label:'Ostermontag',closed:true},...ki,now:T(4)}),1,'geschlossener Feiertag geht');
 });
@@ -115,7 +115,7 @@ test('3 Paketpreis: Untergrenze statt 9-€-Kundenpreis; starke Änderung nur mi
 test('4 Abholung: „Stuttgart, kostenlos“ nur mit Bestätigung; KI/Mitarbeiter nie; neue Teilorte und PLZ ebenso',async t=>{
   const db=await fixture(t);
   const stuttgart={id:'stuttgart',name:'Stuttgart',pickup_mode:'kostenlos',postal_codes:['70173'],aliases:[],unconfirmed_aliases:[],note:null};
-  for(const actor of [ki,staff])await assert.rejects(createEntry(db,{table:'dk_places',values:stuttgart,...actor,now:T(2)}),status(403,/nichts gespeichert.*nur Lars/),actor.actorKind);
+  for(const actor of [ki,staff])await assert.rejects(createEntry(db,{table:'dk_places',values:stuttgart,...actor,now:T(2)}),status(403,actor===staff?/Mitarbeiter sehen sie nur/:/nichts gespeichert.*nur Lars/),actor.actorKind);
   assert.equal(await createEntry(db,{table:'dk_places',values:{...stuttgart,pickup_mode:'nach_pruefung'},...ki,now:T(2)}),1,'nach Prüfung geht');
   await updateEntry(db,{table:'dk_places',id:'stuttgart',version:1,changes:{pickup_mode:'kostenlos',status:'aktiv'},...owner,now:T(3)});
   assert.deepEqual(codes(await loadDeviations(db)),['abholung:stuttgart']);
@@ -174,7 +174,7 @@ test('7 Fotos: KI und Mitarbeiter ändern keine Medien-Einträge, auch keine Ent
   assert.equal(await createEntry(db,{table:'dk_media',values,...owner,now:T(2)}),1);
   assert.equal((await row(db,'dk_media','werkstatt')).status,'entwurf');
   for(const actor of [ki,staff])for(const changes of [{alt_text:'Neuer Alt-Text für das Werkstattfoto'},{caption:'Bildunterschrift'},{file_name:'anders.jpg'}])
-    await assert.rejects(updateEntry(db,{table:'dk_media',id:'werkstatt',version:1,changes,...actor,now:T(3)}),status(403,/Fotos ändert nur Lars/),actor.actorKind+' '+Object.keys(changes));
+    await assert.rejects(updateEntry(db,{table:'dk_media',id:'werkstatt',version:1,changes,...actor,now:T(3)}),status(403,actor===staff?/Mitarbeiter sehen sie nur/:/Fotos ändert nur Lars/),actor.actorKind+' '+Object.keys(changes));
   await assert.rejects(db.prepare("UPDATE dk_media SET alt_text='Umgangen über die Datenbank direkt',version=2,updated_at=?,updated_by='ki',updated_by_kind='ki' WHERE id='werkstatt'").bind(T(4)).run(),/Fotos ändert nur Lars/);
   assert.equal(await updateEntry(db,{table:'dk_media',id:'werkstatt',version:1,changes:{caption:'Werkstatt Horb'},...owner,now:T(5)}),2);
   const change=DATENKERN_MCP_TOOLS.find(tool=>tool.name==='datenkern_entwurf_aendern');

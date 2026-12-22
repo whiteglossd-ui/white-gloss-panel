@@ -107,6 +107,8 @@ function ownerOnlyDraft(actorKind,table,id,values){
   need(!String(id).startsWith(EDITOR_PREFIX),'Der Editor „Preise, Texte & Fotos“ gehört nur Lars (Betreiber).',403);
   need(!Object.hasOwn(values,'media_ids'),'Fotos ordnet nur Lars (Betreiber) zu.',403);
 }
+/** B-6 (Antigravity, Lars 22.12.2026): Editor strikt nur Lars, auch für Texte, FAQ, Leistungen und Orte. Mitarbeiter sehen nur. */
+const noStaffWrites=actorKind=>need(actorKind!=='mitarbeiter','Inhalte der Webseite ändert nur Lars (Betreiber). Mitarbeiter sehen sie nur.',403);
 const checkNote=note=>need(note===null||(typeof note==='string'&&note.length<=500),'Notiz: höchstens 500 Zeichen.');
 
 /** Wandelt einen Eingabewert in den gespeicherten Wert um. Ungültiges wird abgelehnt, bevor es die Datenbank erreicht. */
@@ -342,7 +344,7 @@ export async function loadDraftRelease(db,{scope='vorschau'}={}){
  * @param {any} db @param {{table:string,values:Record<string,any>,actor:string,actorKind:string,now?:string}} input
  */
 export async function createEntry(db,{table,values,actor,actorKind,now=nowIso()}){
-  const spec=tableSpec(table);checkActor(actor,actorKind,now);
+  const spec=tableSpec(table);checkActor(actor,actorKind,now);noStaffWrites(actorKind);
   need(values&&typeof values==='object','Werte fehlen.');
   const fixed=['id',...spec.fixed];
   for(const key of Object.keys(values))need(fixed.includes(key)||Object.hasOwn(spec.columns,key)||key==='status'||key==='sort_order','Feld „'+key+'“ gibt es hier nicht.');
@@ -377,6 +379,8 @@ async function applyUpdate(db,{table,id,version,values,actor,actorKind,now}){
     need(row.deleted_at===null,'Eintrag liegt im Papierkorb. Erst wiederherstellen.',409);
     need(row.version===version,'Version veraltet. Bitte neu laden.',409);
     if(actorKind!=='betreiber')need(row.status==='entwurf'&&(values.status===undefined||values.status==='entwurf'),'KI und Mitarbeiter ändern nur Entwürfe, nie Status oder freigegebene Einträge.',403);
+    // B-7 (Antigravity, Lars 22.12.2026): KI ändert nur eigene Entwürfe. Hat zuletzt Lars, das System oder eine andere KI geändert, bleibt der Entwurf unberührt.
+    if(actorKind==='ki')need(row.updated_by_kind==='ki'&&row.updated_by===actor,'KI ändert nur eigene Entwürfe. Diesen Entwurf hat zuletzt jemand anderes bearbeitet.',403);
     // Korrektur 7: Fotos lädt nur Lars hoch, Alt-Text, Bildunterschrift und Dateiname ändert auch nur er.
     if(actorKind!=='betreiber')need(table!=='dk_media','Fotos ändert nur Lars (Betreiber).',403);
     if(table==='dk_no_price_rules'&&row.protected===1){
@@ -399,7 +403,7 @@ async function applyUpdate(db,{table,id,version,values,actor,actorKind,now}){
  * @param {any} db @param {{table:string,id:string,version:number,changes:Record<string,any>,actor:string,actorKind:string,now?:string}} input
  */
 export async function updateEntry(db,{table,id,version,changes,actor,actorKind,now=nowIso()}){
-  const spec=tableSpec(table);checkActor(actor,actorKind,now);
+  const spec=tableSpec(table);checkActor(actor,actorKind,now);noStaffWrites(actorKind);
   const keys=Object.keys(changes||{});
   need(keys.length>0,'Keine Änderung angegeben.');
   /** @type {Record<string,any>} */

@@ -89,33 +89,25 @@ test('T5.1 Mitarbeiter ohne datenkern.entwurf: 403 auf /api/team-work/datenkern/
   assert.equal(count(env,"SELECT COUNT(*) AS n FROM dk_faq WHERE id='t51-neu'"),0);
 });
 
-test('T5.2 Mitarbeiter mit Recht: Entwurf 201, Status entwurf, Protokoll mitarbeiter; Ursprung und Stundengrenze wie bei Lars',async t=>{
+// B-6 (Antigravity, Lars 22.12.2026): Editor strikt nur Lars. Vorher: Mitarbeiter mit Recht legten Entwürfe an (T5.2 alt).
+test('T5.2 Mitarbeiter mit Recht: sieht den Arbeitsstand, legt keinen Entwurf an und ändert nichts (B-6); nichts gespeichert',async t=>{
   const {env,app,owner}=await start(t,{flag:'true'});
   const m=staff(env,[GRANT]);
   assert.deepEqual(await json(await call(app,TW+'/rolle',{cookie:m.cookie})),{status:200,data:{rolle:'mitarbeiter'}},'Rolle aus der Mitarbeiter-Anmeldung');
   const created=await json(await call(app,TW+'/eintraege/dk_faq',{cookie:m.cookie,method:'POST',body:{values:faq('t52')}}));
-  assert.deepEqual(created,{status:201,data:{tabelle:'dk_faq',kennung:'t52',version:1,status:'entwurf'}});
-  const row=env.DB.sql.prepare("SELECT status,updated_by,updated_by_kind FROM dk_faq WHERE id='t52'").get();
-  assert.deepEqual({...row},{status:'entwurf',updated_by:'mitarbeiter:'+m.id,updated_by_kind:'mitarbeiter'});
-  const changed=await json(await call(app,TW+'/eintraege/dk_faq/t52',{cookie:m.cookie,method:'PATCH',body:{version:1,changes:{answer:'Das hängt vom Zustand ab. Wir sagen es dir nach der Prüfung vor Ort.'}}}));
-  assert.deepEqual(changed,{status:200,data:{version:2}},'eigenen Entwurf ändern');
+  assert.equal(created.status,403);assert.match(created.data.error,/nur Lars/);
+  assert.equal(count(env,"SELECT COUNT(*) AS n FROM dk_faq WHERE id='t52'"),0,'nichts gespeichert');
+  await createEntry(env.DB,{table:'dk_faq',values:faq('t52-lars'),...lars,now:NOW});
+  const changed=await json(await call(app,TW+'/eintraege/dk_faq/t52-lars',{cookie:m.cookie,method:'PATCH',body:{version:1,changes:{answer:'Das hängt vom Zustand ab. Wir sagen es dir nach der Prüfung vor Ort.'}}}));
+  assert.equal(changed.status,403,'auch den Entwurf von Lars nicht');
+  assert.equal(env.DB.sql.prepare("SELECT version FROM dk_faq WHERE id='t52-lars'").get().version,1,'unverändert');
   const list=await json(await call(app,TW+'/eintraege/dk_faq',{cookie:m.cookie}));
-  assert.equal(list.status,200);assert.ok(JSON.stringify(list.data).includes('"t52"'),'Mitarbeiter liest den Entwurf');
-  // Protokoll: Lars sieht „mitarbeiter“ mit der Kontokennung, nie die E-Mail.
-  const log=await json(await call(app,'/api/datenkern/protokoll?entity=dk_faq&id=t52',{cookie:owner}));
-  assert.equal(log.status,200);
-  assert.deepEqual(log.data.map(entry=>[entry.action,entry.actor,entry.actor_kind]),[['anlegen','mitarbeiter:'+m.id,'mitarbeiter'],['aendern','mitarbeiter:'+m.id,'mitarbeiter']]);
-  assert.ok(!JSON.stringify(log.data).includes('@'),'keine E-Mail im Protokoll');
-  // Ursprung: Schreiben ohne eigenen Ursprung wird abgelehnt (Sitzung im Browser).
+  assert.equal(list.status,200);assert.ok(JSON.stringify(list.data).includes('"t52-lars"'),'Mitarbeiter liest den Arbeitsstand');
+  const log=await json(await call(app,'/api/datenkern/protokoll?entity=dk_faq&id=t52-lars',{cookie:owner}));
+  assert.deepEqual(log.data.map(entry=>entry.actor_kind),['betreiber'],'kein Protokolleintrag vom Mitarbeiter');
+  // Ursprung: Schreiben ohne eigenen Ursprung bleibt abgelehnt.
   assert.equal((await call(app,TW+'/eintraege/dk_faq',{cookie:m.cookie,method:'POST',body:{values:faq('t52-fremd')},noOrigin:true})).status,403);
   assert.equal(count(env,"SELECT COUNT(*) AS n FROM dk_faq WHERE id='t52-fremd'"),0);
-  // Stundengrenze: eigener Zähler je Mitarbeiter, Grenze 120 (Plan §2.4). Zwei Schreibversuche gezählt, dann voll → 429.
-  const subject=digest('datenkern-schreiben:mitarbeiter:mitarbeiter:'+m.id);
-  assert.equal(env.DB.sql.prepare('SELECT count FROM auth_rates WHERE subject=?').get(subject).count,2,'Grenze gezählt');
-  env.DB.sql.prepare('UPDATE auth_rates SET count=120 WHERE subject=?').run(subject);
-  const limited=await json(await call(app,TW+'/eintraege/dk_faq',{cookie:m.cookie,method:'POST',body:{values:faq('t52-zuviel')}}));
-  assert.equal(limited.status,429);assert.match(limited.data.error,/höchstens 120 je Stunde/);
-  assert.equal(count(env,"SELECT COUNT(*) AS n FROM dk_faq WHERE id='t52-zuviel'"),0);
 });
 
 test('T5.3 Mitarbeiter mit Recht: Veröffentlichen, Papierkorb, Foto ändern, Samstag öffnen → 403; nichts geändert',async t=>{
@@ -137,10 +129,10 @@ test('T5.3 Mitarbeiter mit Recht: Veröffentlichen, Papierkorb, Foto ändern, Sa
     ['GET','/papierkorb',undefined,/nur der Betreiber/],['GET','/protokoll',undefined,/nur der Betreiber/],
     ['GET','/freigaben',undefined,/nur der Betreiber/],['GET','/abweichungen',undefined,/nur der Betreiber/],
     ['GET','/freigabe-pruefung',undefined,/nur der Betreiber/],
-    ['PATCH','/eintraege/dk_media/werkstatt',{version:1,changes:{alt_text:'Neuer Alt-Text für das Werkstattfoto'}},/Fotos ändert nur Lars/],
+    ['PATCH','/eintraege/dk_media/werkstatt',{version:1,changes:{alt_text:'Neuer Alt-Text für das Werkstattfoto'}},/nur Lars/],// B-6: Mitarbeiter-Sperre greift zuerst
     // Samstag öffnen: der Wochentag ist freigegeben (nur Entwürfe änderbar), ein neuer Samstag-Termin ist eine Abweichung (2K).
-    ['PATCH','/eintraege/dk_opening_hours/sa',{version:before.sa.version,changes:{closed:false,opens:'09:00',closes:'13:00'}},/nie Status oder freigegebene Einträge/],
-    ['POST','/eintraege/dk_opening_hours',{values:{id:'2027-01-02',label:'Samstag (Testdaten)',closed:false,opens:'09:00',closes:'13:00'}},/Samstag.*nur Lars/]
+    ['PATCH','/eintraege/dk_opening_hours/sa',{version:before.sa.version,changes:{closed:false,opens:'09:00',closes:'13:00'}},/nur Lars/],
+    ['POST','/eintraege/dk_opening_hours',{values:{id:'2027-01-02',label:'Samstag (Testdaten)',closed:false,opens:'09:00',closes:'13:00'}},/nur Lars/]
   ];
   for(const [method,path,body,message] of cases){
     const result=await json(await call(app,TW+path,{cookie:m.cookie,method,body}));
@@ -292,7 +284,7 @@ test('Einstellungen zeigen das Recht ohne Änderung an ihrer Oberfläche (Schalt
     if(flag==='true'){
       assert.ok(box,'Häkchen für das neue Recht');
       assert.match(box.closest('label').textContent,/^Webseite & Preise · /);
-      assert.match(box.closest('label').textContent,/Entwürfe/);
+      assert.match(box.closest('label').textContent,/nur ansehen/);// B-6: Mitarbeiter sehen nur
       assert.equal(box.checked,false,'nicht vorausgewählt');
       for(const profile of ['werkstatt','buero','partner']){
         const select=root.querySelector('form:not([data-id]) select[name="profile"]');select.value=profile;

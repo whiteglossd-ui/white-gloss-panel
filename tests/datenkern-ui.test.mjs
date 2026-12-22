@@ -80,31 +80,18 @@ test('Übersicht: V10-Gate-Hinweis, Arbeitsstand und Veröffentlichen nur für d
   assert.ok(!team.requests.some(request=>/freigaben|protokoll|papierkorb/.test(request.path)),'Mitarbeiter fragt Betreiber-Listen nicht ab');
 });
 
-test('Mitarbeiter: Entwurf anlegen und eigenen Entwurf ändern, Aktives nur ansehen',async t=>{
+// B-6 (Antigravity, Lars 22.12.2026): Mitarbeiter sehen nur. Vorher: eigene Entwürfe anlegen und ändern.
+test('Mitarbeiter: nur ansehen – kein „Neuer Entwurf“, kein „Bearbeiten“, kein Papierkorb, keine Anfrage an den Server',async t=>{
   const f=await fixture(t,{role:'mitarbeiter'});
   await f.open('faq');
-  await f.click('[data-action="neu"][data-table="dk_faq"]');
-  const form=f.$('form[data-form="neu"][data-table="dk_faq"]');
-  assert.equal(form.elements.namedItem('status'),null,'Mitarbeiter wählt keinen Status');
-  f.fill(form,faqValues);
-  await f.submit(form);
-  const create=f.requests.find(request=>request.method==='POST'&&request.path==='/api/datenkern/eintraege/dk_faq');
-  assert.ok(create,'Entwurf gesendet');
-  assert.deepEqual(JSON.parse(create.body),{values:{id:'dauer',question:faqValues.question,answer:faqValues.answer,shown_on:[]}});
-  const row=f.$('[data-row="dk_faq:dauer"]');
-  assert.match(row.textContent,/Entwurf/);
-  await f.click(row.querySelector('[data-action="bearbeiten"]'));
-  const edit=f.$('form[data-form="bearbeiten"][data-table="dk_faq"]');
-  edit.elements.namedItem('answer').value='Je nach Zustand. Wir sagen es dir nach der Prüfung.';
-  await f.submit(edit);
-  const patch=f.requests.find(request=>request.method==='PATCH');
-  assert.deepEqual(JSON.parse(patch.body),{version:1,changes:{answer:'Je nach Zustand. Wir sagen es dir nach der Prüfung.'}},'nur Geändertes, mit Version');
-  assert.match(f.$('[data-row="dk_faq:dauer"]').textContent,/Version 2/);
+  assert.equal(f.$('[data-action="neu"]'),null,'kein Anlegen');
   await f.open('oeffnungszeiten');
   const monday=f.$('[data-row="dk_opening_hours:mo"]');
-  assert.equal(monday.querySelector('[data-action="bearbeiten"]'),null,'aktive Einträge ändert nur Lars');
-  assert.match(monday.textContent,/Nur Lars ändert freigegebene Einträge/);
+  assert.equal(monday.querySelector('[data-action="bearbeiten"]'),null,'kein Bearbeiten');
+  assert.match(monday.textContent,/Nur Lars ändert Inhalte der Webseite/);
   assert.equal(f.$('[data-action="papierkorb"]'),null);
+  assert.equal(f.$$('[data-action="bearbeiten"]').length,0,'nirgends Bearbeiten');
+  assert.ok(!f.requests.some(request=>request.method!=='GET'),'keine schreibende Anfrage');
 });
 
 test('Betreiber: Veröffentlichen zeigt vorher Unterschied und Gate, danach Rückgängig',async t=>{

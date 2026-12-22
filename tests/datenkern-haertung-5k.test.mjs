@@ -157,7 +157,9 @@ test('5K.2 Schalter aus und wieder an: gespeichertes Recht wirkt sofort wieder, 
   assert.equal((await call(first,'/api/team',{cookie:ownerCookie,method:'POST',body:{action:'update',id:m.id,enabled:true,revision:revisionOf(env,m.id),permissions:['orders.read',GRANT]}})).status,200);
   const other=staff(env,['orders.read']);// zweiter Zugang ohne Recht
   const cookie=signIn(env,m.id);
-  assert.equal((await call(first,TW+'/eintraege/dk_faq',{cookie,method:'POST',body:{values:faq('vor-dem-aus')}})).status,201);
+  // B-6 (Lars 22.12.2026): Das Recht erlaubt nur noch Ansehen. Ein Entwurf vom Mitarbeiter wird abgelehnt.
+  assert.equal((await call(first,TW+'/eintraege/dk_faq',{cookie,method:'POST',body:{values:faq('vor-dem-aus')}})).status,403);
+  assert.equal((await call(first,TW+'/rolle',{cookie})).status,200,'Recht wirkt (Ansehen)');
   // Schalter aus (Neustart): Recht wirkt nicht, die Sitzung nennt es nicht, Lars sieht kein Häkchen.
   env.PANEL_DATENKERN_ENABLED='false';
   const {result:off,lines:offLines}=await capture(()=>createApplication(env));
@@ -183,7 +185,7 @@ test('5K.2 Schalter aus und wieder an: gespeichertes Recht wirkt sofort wieder, 
   assert.equal((await call(on,'/api/team',{cookie:ownerCookie,method:'POST',body:{action:'update',id:m.id,enabled:true,revision:revisionOf(env,m.id),permissions:['orders.read']}})).status,200);
   assert.equal((await call(on,TW+'/rolle',{cookie})).status,401,'Sitzung beendet');
   assert.equal((await call(on,TW+'/rolle',{cookie:signIn(env,m.id)})).status,403,'neu angemeldet: ohne Recht');
-  assert.equal(count(env,"SELECT COUNT(*) AS n FROM dk_faq WHERE id='vor-dem-aus' AND status='entwurf'"),1,'Entwurf bleibt Entwurf');
+  assert.equal(count(env,"SELECT COUNT(*) AS n FROM dk_faq WHERE id='vor-dem-aus'"),0,'kein Entwurf vom Mitarbeiter (B-6)');
 });
 
 test('5K.2 Zählung beim Einschalten: nur aktive Zugänge mit Recht, nie Werkstatt; ohne Zugänge 0',async t=>{
