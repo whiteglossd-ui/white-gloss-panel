@@ -4,7 +4,7 @@
 // echte Datenkern-Schnittstelle im Prozess. Handy 390 und Desktop 1366, dunkel und hell. Keine CSP-Fehler.
 // Etappe 2E-5: Mitarbeiter öffnen den Bereich über die echte Mitarbeiterseite /mitarbeiter (Recht datenkern.entwurf,
 // Weg /api/team-work/datenkern/*). Das ersetzt den 2E-4-Bildbeleg mit getauschter Schnittstellen-Antwort (D116).
-// Keine Kundendaten, keine Veröffentlichung nach außen (V10-Gate zu). Bilder landen im Artefakt panel-browser-evidence.
+// Keine Kundendaten, keine Veröffentlichung nach außen (V10-Gate offen, im Test nichts veröffentlicht). Bilder landen im Artefakt panel-browser-evidence.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes,randomUUID} from 'node:crypto';
@@ -64,7 +64,8 @@ for(const scenario of scenarios)test(`T4.4 Webseite & Preise über /webseite-pre
   const {f,page,idle,load,click,shot,fits,clean,seen}=await openPage(t,scenario);
   const area=page.locator('#datenkern .dk-ui');
   assert.equal(await area.getAttribute('data-role'),'betreiber','Rolle vom Server');
-  assert.match(await area.locator('[data-gate]').textContent(),/149 €.*349 €/);
+  // V10-Gate offen (Lars 22.12.2026): Hinweis nennt, dass genau die neueste Freigabe live wirkt.
+  assert.match(await area.locator('[data-gate]').textContent(),/V10-Gate offen.*neueste Freigabe wirkt live/);
   assert.equal(await area.locator('h2#dk-title').textContent(),'Webseite & Preise');
   assert.equal(await page.locator('#dk-start').isHidden(),true,'Ladehinweis verschwindet nach dem Start');
   assert.equal(await page.locator('.sidebar, .mobile-dock').count(),0,'eigene Seite ohne Panel-Menü und ohne Handy-Leiste');
