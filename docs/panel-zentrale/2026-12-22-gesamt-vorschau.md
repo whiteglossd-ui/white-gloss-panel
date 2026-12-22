@@ -11,7 +11,14 @@ V10-Gate zu, Schalter `PANEL_DATENKERN_ENABLED` aus, live gelten weiter Classic 
 | Panel | #122 | Sicherheit B-1 bis B-9 (B-5 Fotos ohne EXIF beim Ausliefern, B-6 Editor nur Lars, B-7 KI nur eigene Entwürfe, B-8 geprüft), `main` (Hotfix) eingemischt | – |
 | Panel | #123 | Texte, FAQ und SEO aus #125 als Entwürfe, Fassung trägt Texte und FAQ; Preis-Engine Grok Runde 2 | **ja** |
 | Webseite | #126 | Fassung lesen, Preis-Konfigurator, Gegenprüfung Grok Runde 1 und 2 | – |
-| Webseite | #127 | Erklärungen, Fotos, Texte, FAQ, SEO aus der Fassung; enthält #126 und `main` | **ja**, `[Sandbox]` |
+| Webseite | #127 | Erklärungen, Fotos, Texte, FAQ, SEO aus der Fassung; enthält #126 und `main` | – |
+| Webseite | #128 | Meta-Pixel nach Einwilligung (nur white-gloss.de, kein Advanced Matching), Datenschutz 6b | **ja**, `[Sandbox]` |
+
+**CI-Stand (22.12.2026, früh):**
+- Panel `f29cc1d` (#123): `check` und `browser` grün. Release übersprungen (kein `main`).
+- Webseite `6c38d820` (#126): alle sechs Prüfungen grün, auch `lighthouse` nach einem Re-run.
+- Webseite `80f4acee` (#127): `verify` rot nur in `package-lighthouse`: Handy `/pakete/signature` Leistung 98, Schwelle 99. Lauf 1 traf `/pakete/classic` mit 98. Konfigurator-Prüfung bestanden. Kein weiterer Re-run, Schwelle bleibt. `lighthouse` gegen die Live-Seite: `NO_FCP` (Netz des Prüfrechners), nicht wiederholt.
+- Webseite #128 (Meta-Pixel): CI läuft.
 
 ## Klickbare Vorschau
 - **Webseite:** In #127 das CI-Artefakt „White-Gloss-Vorschau“ laden, `node Start.mjs`, dann `/konfigurator`. Absenden ist nur simuliert.
@@ -40,6 +47,7 @@ Prüfergebnis CI (`verify`, Lauf 50978495681, 390 und 1366): „Transporter + Ce
 |---|---|---|
 | Preise, Texte & Fotos | ![](bilder-gesamt/390-editor.jpg) | ![](bilder-gesamt/1366-editor.jpg) |
 | Veröffentlichen | ![](bilder-gesamt/390-editor-veroeffentlichen.jpg) | ![](bilder-gesamt/1366-editor-veroeffentlichen.jpg) |
+| Mitarbeiter: nur ansehen (B-6, CI `f29cc1d`, Lauf 50982006073) | ![](bilder-gesamt/390-mitarbeiter-nur-ansehen.jpg) | ![](bilder-gesamt/1366-mitarbeiter-nur-ansehen.jpg) |
 
 ### Kundenweg (Panel, synthetische Testdaten)
 Der Panel-Browser-Test fotografiert Desktop mit 1440 statt 1366 Pixel Breite.
