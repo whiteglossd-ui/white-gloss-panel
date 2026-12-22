@@ -108,7 +108,7 @@ async function application(t,extra={}){
 
 test('W5 Route /api/website/medien/:sha256: Schalter aus wie unbekannt; an nur Server mit Schlüssel; Gate zu immer 404',async t=>{
   const path='/api/website/medien/'+'d'.repeat(64);
-  const off=await application(t);
+  const off=await application(t,{PANEL_DATENKERN_ENABLED:'false'});
   const unknown=await off.get('/api/website/gibt-es-nicht');
   const response=await off.get(path);
   assert.equal(response.status,unknown.status,'Schalter aus');

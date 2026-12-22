@@ -1,6 +1,7 @@
 // Etappe 2E-1: Schalter PANEL_DATENKERN_ENABLED, Schema beim Start, Route /api/datenkern/* nur für den Betreiber.
 // Testspezifikation: docs/panel-zentrale/2026-12-21-etappe-2e-testspezifikation.md (T1.1–T1.13, Gegenproben G1–G9).
-// Ohne Schalter bleibt alles wie vorher: keine dk_-Tabelle, Route 404, keine Seite.
+// Seit dem Livegang (Lars, 22.12.2026) ist der Bereich an, wenn die Zeile fehlt oder genau 'true' ist. Jeder andere Wert ist der
+// Notschalter und schaltet aus: keine dk_-Tabelle, Route 404, keine Seite.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
@@ -64,8 +65,8 @@ async function reference(){
   return referenceObjects;
 }
 
-test('T1.1 ohne Schalter: keine dk_-Tabelle, Route 404, keine Seite',async t=>{
-  const {env,app,owner}=await start(t,{});
+test('T1.1 Schalter aus: keine dk_-Tabelle, Route 404, keine Seite',async t=>{
+  const {env,app,owner}=await start(t,{flag:'false'});
   assert.deepEqual(dkObjects(env),[],'keine dk_-Objekte');
   for(const path of ['/api/datenkern/live','/api/datenkern','/api/datenkern/eintraege/dk_packages']){
     const response=await call(app,path,{cookie:owner});
@@ -76,13 +77,18 @@ test('T1.1 ohne Schalter: keine dk_-Tabelle, Route 404, keine Seite',async t=>{
   assert.equal(post.status,404);
   assert.deepEqual(dkObjects(env),[],'auch nach Anfragen keine dk_-Objekte');
   const page=await call(app,'/webseite-preise',{cookie:owner});
-  assert.equal(page.status,404,'ohne Schalter keine Seite (ab 2E-4 eigene Seite nur mit Schalter)');
+  assert.equal(page.status,404,'Schalter aus: keine Seite');
   noDatenkernContent(await json(page),'/webseite-preise');
   assert.equal((await call(app,'/healthz')).status,200);
 });
 
-test('T1.2 nur genau "true" schaltet ein (false, 1, TRUE, leer, " true" bleiben aus)',async t=>{
-  for(const flag of ['false','1','TRUE','True','',' true','true ','yes','on']){
+test('T1.2 an, wenn die Zeile fehlt oder genau "true" ist; jeder andere Wert ist der Notschalter und schaltet aus',async t=>{
+  for(const flag of [undefined,'true']){
+    const {env,app,owner}=await start(t,{flag});
+    assert.deepEqual(dkObjects(env),(await reference()).objects,String(flag)+': alle Tabellen angelegt');
+    assert.equal((await call(app,'/api/datenkern/live',{cookie:owner})).status,200,String(flag));
+  }
+  for(const flag of ['false','0','aus','1','TRUE','True','',' true','true ','yes','on']){
     const {env,app,owner}=await start(t,{flag});
     assert.deepEqual(dkObjects(env),[],JSON.stringify(flag)+': keine dk_-Objekte');
     assert.equal((await call(app,'/api/datenkern/live',{cookie:owner})).status,404,JSON.stringify(flag));
@@ -90,7 +96,7 @@ test('T1.2 nur genau "true" schaltet ein (false, 1, TRUE, leer, " true" bleiben 
   for(const flag of [true,1]){
     const env=makeEnv();env[FLAG]=flag;t.after(()=>env.DB.close());
     await createApplication(env);
-    assert.deepEqual(dkObjects(env),[],'kein Wahrheitswert außer der Zeichenkette "true": '+String(flag));
+    assert.deepEqual(dkObjects(env),[],'gesetzt, aber nicht die Zeichenkette "true": '+String(flag));
   }
 });
 
@@ -114,13 +120,13 @@ test('T1.3 mit Schalter: Tabellen, Startwerte, Version; zweiter Start ändert ni
   assert.throws(()=>env.DB.sql.exec('UPDATE dk_schema_version SET version=0'),/CHECK|nie zurück/);
 });
 
-test('T1.4 Betreiber liest live: 200, ohne Freigabe live null (149/349/899 € bleiben), nach Veröffentlichen live = Freigabe (Gate offen seit 22.12.2026)',async t=>{
+test('T1.4 Betreiber liest live: 200, ohne Freigabe live null (die eingebauten V10-Preise gelten), nach Veröffentlichen live = Freigabe (Gate offen seit 22.12.2026)',async t=>{
   const {env,app,owner}=await start(t,{flag:'true'});
   const live=await call(app,'/api/datenkern/live',{cookie:owner});
   assert.equal(live.status,200);
   const body=await json(live);
   assert.equal(body.live,null,'nichts veröffentlicht');assert.equal(body.gate.open,true);
-  assert.match(body.gate.reason,/149/);
+  assert.match(body.gate.reason,/169 €.*379 €.*899 €/);assert.doesNotMatch(body.gate.reason,/149|Signature 349/);
   const check=await json(await call(app,'/api/datenkern/freigabe-pruefung',{cookie:owner}));
   assert.ok(Array.isArray(check.abweichungen));
   const confirmed=check.abweichungen.map(item=>item.code);
@@ -328,7 +334,7 @@ test('T1.14 Rückweg: Schalter aus und Neustart, Route 404, Daten bleiben; wiede
   assert.equal((await call(app,'/api/datenkern/veroeffentlichen',{cookie:owner,body:{expectedRevision:0,pruefsumme:check.pruefsumme,note:'Vor dem Abschalten',bestaetigt:check.abweichungen.map(item=>item.code)}})).status,201);
   const snapshot=()=>({objects:dkObjects(on),log:count(on,'dk_change_log'),releases:db.sql.prepare('SELECT * FROM dk_releases').all(),version:version(on)});
   const before=snapshot();
-  for(const flag of ['false',undefined]){
+  for(const flag of ['false','0']){
     const off=makeEnv({flag,db});
     app=await createApplication(off);owner=login(off,'owner@example.invalid');
     assert.equal((await call(app,'/api/datenkern/live',{cookie:owner})).status,404,'aus: '+String(flag));
@@ -360,12 +366,12 @@ test('2E-1 Gleichzeitiger Start (Panel und Wartungsdienst): frisch und Altstand 
   }
 });
 
-test('2E-1 Quelltext: application.mjs lädt nur den Schalter; der Schalter lädt den Datenkern erst bei "true"',()=>{
+test('2E-1 Quelltext: application.mjs lädt nur den Schalter; der Schalter lädt den Datenkern erst nach seiner Prüfung',()=>{
   const application=readFileSync('server/application.mjs','utf8'),schalter=readFileSync('server/datenkern-schalter.mjs','utf8');
   const imports=[...application.matchAll(/^import .* from '([^']+)';$/gm)].map(match=>match[1]).filter(path=>/datenkern|mediathek/.test(path));
   assert.deepEqual(imports,['./datenkern-schalter.mjs']);
   assert.ok(!/^import /m.test(schalter),'keine statischen Importe im Schalter (dunkel = nichts geladen)');
-  assert.match(schalter,/\[DATENKERN_FLAG\]==='true'|PANEL_DATENKERN_ENABLED==='true'/);
+  assert.match(schalter,/if\(!datenkernEnabled\(env\)\)return Object\.freeze\(\{state:'aus'\}\);/);
   // Ab 2E-4: Die Oberfläche ist eine Browser-Datei. Der Schalter nennt sie nur in seiner Sperre (Pfadliste), lädt sie nie.
   assert.ok(!application.includes('datenkern-ui'),'application.mjs kennt die Oberfläche nicht');
   assert.ok(!/import\([^)]*datenkern-ui/.test(schalter),'der Server lädt die Oberfläche nie');

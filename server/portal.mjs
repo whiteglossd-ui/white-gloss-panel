@@ -86,8 +86,8 @@ function bookedExtras(o){const ids=new Set(o.source?.extraIds??[]);for(const doc
 // requested: Extras aus offenen oder übernommenen Kundenwünschen werden nicht erneut angeboten.
 export function availableExtras(o,requested=new Set(),prices=null){
   if(!EXTRA_STATES.includes(o.status))return [];
-  const klass=classOf(o),pack=packageOf(o),booked=bookedExtras(o),factor=klass?.factorPercent??100;for(const id of requested)booked.add(id);
-  return extras.filter(e=>e.requestable&&!booked.has(e.id)&&!extraIncluded(pack,e.id)).map(e=>({id:e.id,name:e.name,hint:e.hint,group:e.group,inspect:e.inspect===true,priceCents:Math.round(catalogPrice(e,prices)*factor/100),classKnown:Boolean(klass)}));
+  const pack=packageOf(o),booked=bookedExtras(o);for(const id of requested)booked.add(id);
+  return extras.filter(e=>e.requestable&&!booked.has(e.id)&&!extraIncluded(pack,e.id)).map(e=>({id:e.id,name:e.name,hint:e.hint,group:e.group,inspect:e.inspect===true,priceCents:catalogPrice(e,prices)}));
 }
 async function tenantExtras(env,o,requests,config){
   const requested=requestedExtras(requests),prefs=config.miraSkills??{};
@@ -95,7 +95,7 @@ async function tenantExtras(env,o,requests,config){
   if(!EXTRA_STATES.includes(o.status))return [];
   const booked=bookedExtras(o);
   return (prefs.options??[]).filter(opt=>(!opt.service||opt.service===(o.source.bookingServiceId??o.source.packageId))&&!requested.has(opt.id)&&!booked.has(opt.id))
-    .map(opt=>({id:opt.id,name:opt.title,hint:'',group:'Zusatzleistungen',inspect:false,priceCents:opt.amountCents,classKnown:true}));
+    .map(opt=>({id:opt.id,name:opt.title,hint:'',group:'Zusatzleistungen',inspect:false,priceCents:opt.amountCents}));
 }
 function requestedExtras(requests){return new Set(requests.filter(r=>r.kind==='extras'&&['offen','übernommen'].includes(r.status)).flatMap(r=>(r.extras??[]).map(e=>e.id)));}
 async function requestsOf(env,orderId){

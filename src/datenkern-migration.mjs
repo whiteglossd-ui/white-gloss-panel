@@ -4,7 +4,7 @@
 // 2E-2K: Unbekannte dk_-Trigger, -Sichten oder -Indizes werden nie gelöscht; der Start bricht dann ab (nichts geändert).
 // 2E-3: Version 2 bringt dk_media_files (Bild-Prüfsumme → Datei-ID). Schritt 1→2 legt wie das Nachrüsten alle bekannten Trigger,
 // Sichten und Indizes neu an. Älterer Code (Version 1) sieht Version 2 als unbekannt: nur der Datenkern antwortet 503, das Panel läuft.
-// Geladen wird dieses Modul nur, wenn PANEL_DATENKERN_ENABLED genau 'true' ist (server/datenkern-schalter.mjs).
+// Geladen wird dieses Modul nur, wenn der Bereich an ist (server/datenkern-schalter.mjs).
 import {DATENKERN_SCHEMA} from './datenkern-schema.mjs';
 
 /** Aktuelle Fassung des Datenkern-Schemas. Steigt mit jeder Schema-Änderung; jeder Schritt v→v+1 legt seine Trigger neu an. */

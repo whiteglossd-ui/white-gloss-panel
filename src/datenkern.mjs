@@ -11,7 +11,7 @@ import {buildContent,contentSeedRows,validateContent,openingHoursDeviations} fro
 export {DATENKERN_SCHEMA,DATENKERN_TABLES} from './datenkern-schema.mjs';
 
 /** V10-Gate: Solange geschlossen, liefert loadLiveRelease nichts, auch nach einer Freigabe. Geöffnet per eigenem PR nach Lars' Freigabe (22.12.2026). */
-export const V10_LIVE_GATE=Object.freeze({open:true,reason:'V10 freigegeben (Lars, 22.12.2026). Live wirkt nur eine Freigabe aus dem Editor. Ohne Freigabe gelten weiter Classic 149 €, Signature 349 € und Ceramic 899 €.'});
+export const V10_LIVE_GATE=Object.freeze({open:true,reason:'V10 freigegeben (Lars, 22.12.2026). Live wirkt nur eine Freigabe aus dem Editor. Ohne Freigabe gelten die eingebauten Preise: Classic 169 €, Signature 379 €, Ceramic 899 €, Leasing ab 349 €.'});
 
 /**
  * Orte mit kostenlosem Hol- und Bringservice (Faktenblatt 3).

@@ -5,7 +5,7 @@ import {authResponse,digest,limited} from './auth.mjs';
 import {listTeamBank,classifyBank} from './bank-accounting.mjs';
 import {derive,inputFor} from './password-auth.mjs';
 import {WORKSHOP_GRANT,workshopSchema,workshopToday,handleWorkshop,workshopVisible} from './workshop.mjs';
-// 2E-5: Nur der Schalter (ohne statische Importe), damit ohne PANEL_DATENKERN_ENABLED='true' kein Datenkern-Modul geladen wird.
+// 2E-5: Nur der Schalter (ohne statische Importe), damit bei ausgeschaltetem Bereich kein Datenkern-Modul geladen wird.
 import {datenkernEnabled,DATENKERN_TEAM_GRANT,DATENKERN_TEAM_LABEL,isDatenkernTeamPath,datenkernTeamRoute} from './datenkern-schalter.mjs';
 
 const grants={

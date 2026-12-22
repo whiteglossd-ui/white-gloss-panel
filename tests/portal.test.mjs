@@ -50,7 +50,7 @@ test('customers see only their own real orders; trash, test data and other custo
   const me=await f.ok(await f.get('/api/portal/me',f.customer));
   assert.deepEqual(me.orders.map(o=>o.id),[mine.id]);assert.equal(me.customer.name,'Erika Muster');assert.equal(me.preview,false);
   const view=me.orders[0];assert.equal(view.step,3);assert.equal(view.offer.totalCents,43625);assert.ok(view.extras.length>0);assert.ok(!view.extras.some(e=>e.id==='scheinwerfer'),'not requestable');
-  assert.equal(view.extras.find(e=>e.id==='tierhaar').priceCents,12375,'SUV factor 125 %');
+  assert.equal(view.extras.find(e=>e.id==='tierhaar').priceCents,3000,'Extras ohne Größenfaktor');
   assert.equal((await f.get('/api/portal/o/'+other.id+'/pdf/acceptance',f.customer)).status,403);
   assert.equal((await f.post('/api/portal/o/'+other.id+'/extras',f.customer,{extraIds:['tierhaar']})).status,403);
   assert.equal((await f.ok(await f.get('/api/portal/me',f.stranger))).orders.length,0);
@@ -62,14 +62,14 @@ test('extras are requests: stored, posted to the chat and applied only by the ow
   assert.equal((await f.post('/api/portal/o/'+o.id+'/extras',f.customer,{extraIds:['tierhaar']},{origin:'https://evil.example'})).status,403);
   const sent=await f.ok(await f.post('/api/portal/o/'+o.id+'/extras',f.customer,{extraIds:['tierhaar','ozon'],note:'Hund fährt oft mit'}));assert.match(sent.message,/ergänztes Angebot/);
   const msg=await f.env.DB.prepare("SELECT m.sender,m.body FROM chat_messages m JOIN chat_threads t ON t.id=m.thread_id WHERE t.order_id=?").bind(o.id).first();
-  assert.equal(msg.sender,'customer');assert.match(msg.body,/Tierhaarentfernung – ab 123,75 €/);assert.match(msg.body,/Hund fährt oft mit/);
+  assert.equal(msg.sender,'customer');assert.match(msg.body,/Tierhaarentfernung – ab 30,00 €/);assert.match(msg.body,/Hund fährt oft mit/);
   const me=await f.ok(await f.get('/api/portal/me',f.customer));assert.equal(me.orders[0].requests[0].status,'offen');
   const list=await f.ok(await f.get('/api/portal-admin/requests',f.owner));assert.equal(list.requests.length,1);
   assert.equal((await f.get('/api/portal-admin/requests',f.customer)).status,403);
   const applied=await f.ok(await f.post('/api/portal-admin/request',f.owner,{id:sent.id,decision:'apply'}));assert.equal(applied.signed,true);
   const saved=await getOrder(f.env,o.id);
-  assert.deepEqual(saved.assessment.lines.filter(l=>l.kind==='extra').map(l=>[l.catalogId,l.amountCents]),[['tierhaar',12375],['ozon',12375]]);
-  assert.equal(saved.assessment.totalCents,43625+2*12375);assert.equal(saved.offer.totalCents,43625,'signed offer stays unchanged');
+  assert.deepEqual(saved.assessment.lines.filter(l=>l.kind==='extra').map(l=>[l.catalogId,l.amountCents]),[['tierhaar',3000],['ozon',5000]]);
+  assert.equal(saved.assessment.totalCents,43625+3000+5000);assert.equal(saved.offer.totalCents,43625,'signed offer stays unchanged');
   assert.equal((await f.post('/api/portal-admin/request',f.owner,{id:sent.id,decision:'apply'})).status,409);
   const after=await f.ok(await f.get('/api/portal/me',f.customer));assert.ok(!after.orders[0].extras.some(e=>e.id==='tierhaar'),'already in assessment');assert.equal(after.orders[0].requests[0].status,'übernommen');
   await assert.rejects(()=>f.env.DB.prepare('DELETE FROM portal_requests').run(),/nicht gelöscht/);

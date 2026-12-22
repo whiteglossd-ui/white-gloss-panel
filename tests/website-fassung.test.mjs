@@ -25,7 +25,7 @@ async function fixture(t,extra={},{hub=true}={}){
 const ON={PANEL_DATENKERN_ENABLED:'true'};
 
 test('F1 Schalter aus: /api/website/fassung verhält sich wie ein unbekannter Pfad',async t=>{
-  const {app,get}=await fixture(t);
+  const {app,get}=await fixture(t,{PANEL_DATENKERN_ENABLED:'false'});
   const unknown=await app.fetch(new Request(origin+'/api/website/gibt-es-nicht',{headers:{authorization:'Bearer '+secret}}));
   const response=await get();
   assert.equal(response.status,unknown.status);

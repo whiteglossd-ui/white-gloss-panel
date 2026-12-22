@@ -1,6 +1,6 @@
 // Abrechnung mit Qonto: Rechnung oder Quittung für bereits bezahlte Aufträge.
 import {invoiceLineGross,invoiceTaxBreakdown,invoiceDiscountLines,mainInvoicePaid} from "./order-billing.mjs";
-import { packages, vehicleClasses, extras, extraIncluded } from "./catalog.mjs";
+import { packages, vehicleClasses, extras, extraIncluded, packageLineCents } from "./catalog.mjs";
 const invoiceEsc = (value) =>
   String(value ?? "").replace(
     /[&<>"']/g,
@@ -169,9 +169,9 @@ export function mountInvoiceDraftForm(form) {
       const rows = [...form.querySelectorAll("[data-invoice-draft-line]")], title = kind === "package" ? item.name : item.name,
         existing = rows.find(row => row.querySelector("[data-draft-title]").value.trim() === title);
       if (existing) { existing.querySelector("[data-draft-amount]").focus(); return; }
-      const factor = vehicleClasses.find(entry => entry.id === form.dataset.classId)?.factorPercent ?? 100,
+      const klass = vehicleClasses.find(entry => entry.id === form.dataset.classId) ?? vehicleClasses[0],
         included = kind === "extra" && extraIncluded(form.dataset.packageId, id);
-      form.querySelector("[data-invoice-draft-lines]").insertAdjacentHTML("beforeend", draftLineHTML({ title, description: included ? "Im Paket enthalten" : kind === "package" ? item.scopeSummary : item.hint, amountCents: included ? 0 : Math.round(item.priceCents * factor / 100) }));
+      form.querySelector("[data-invoice-draft-lines]").insertAdjacentHTML("beforeend", draftLineHTML({ title, description: included ? "Im Paket enthalten" : kind === "package" ? item.scopeSummary : item.hint, amountCents: included ? 0 : kind === "package" ? packageLineCents(item, klass) : item.priceCents }));
       form.querySelector("#modal-error").textContent = "";
       update();
     }

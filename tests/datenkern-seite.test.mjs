@@ -123,7 +123,7 @@ test('T4.2 Rolle für die Anzeige: genau die Art der Anmeldung, nie aus der Anfr
 });
 
 test('T4.3 Schalter aus: Seite und Dateien 404 ohne Datenkern-Inhalt, auch für den Betreiber',async t=>{
-  for(const flag of [undefined,'false','TRUE','1']){
+  for(const flag of ['false','','TRUE','1']){
     const {app,owner,customer}=await start(t,{flag});
     for(const path of FILES)for(const cookie of [owner,customer]){
       const response=await call(app,path,{cookie});

@@ -96,7 +96,7 @@ export async function createApplication(env){
   await initializeWhatsAppReview(env);
   env.panelRevisions=trackPanelRevisions(env.DB.sql);
   env.CUSTOMER_ACCESS_APPROVED='true';env.STANDALONE_AUTH='true';env.operations=Object.create(providerOperations);env.operations.ownerActivity=notifyOwner;
-  // Datenkern (2E-1): nur mit PANEL_DATENKERN_ENABLED=true. Ein Fehler hier hält das Panel nicht an.
+  // Datenkern (2E-1): an, außer PANEL_DATENKERN_ENABLED steht auf 'false' (Notschalter). Ein Fehler hier hält das Panel nicht an.
   env.datenkernStatus=await startDatenkern(env);
   // 2E-6: Menüpunkt „Webseite & Preise“ nur bei Schalter an. Bei Schalter aus bleibt /api/state unverändert (kein Feld).
   env.panelStateExtras=()=>datenkernMenuVisible(env)?{datenkern:true}:{};

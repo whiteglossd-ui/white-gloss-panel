@@ -34,9 +34,8 @@ Spalte „Status“:
 
 ## 2. Preise V10
 
-Alle Preise in Euro inkl. 19 % MwSt. Status aller Werte dieses Abschnitts: **Entscheidung, nicht live.**
-Live gilt noch: Classic 149 €, Signature 349 €.
-V10 geht nur **als Ganzes** live. Bis dahin bleibt Webseiten-PR #123 bei 149/349 € (Lars, F1 A).
+Alle Preise in Euro inkl. 19 % MwSt. **Freigabe Livegang: Lars, 22.12.2026** (Webseite und Panel gemeinsam).
+V10 ist der eingebaute Stand in Webseite und Panel. Eine veröffentlichte Freigabe aus dem Editor geht vor.
 
 ### 2.1 Grundpreise (Kompaktklasse, Zustand leicht)
 
@@ -47,7 +46,7 @@ V10 geht nur **als Ganzes** live. Bis dahin bleibt Webseiten-PR #123 bei 149/349
 | Ceramic | 899 € | ca. 2 Tage / 2–3 Tage / nach Prüfung |
 | Leasingrückgabe | ab 349 € | Eigenes Paket bleibt (Lars, F7). **Eigener Datenwert, nicht an Signature gekoppelt.** Dauer: offen. |
 
-**Zeitlich gebunden (F1 A):** Classic 149 € und Signature 349 € gelten live **bis zum V10-Gesamtlivegang** und bleiben bis dahin stehen. **Erst ab dem Livegang** dürfen sie nirgends mehr als aktueller Preis erscheinen.
+**Seit dem V10-Livegang (F1 A):** Classic 149 € und Signature 349 € dürfen nirgends mehr als aktueller Preis erscheinen. In bestehenden Aufträgen und Rechnungen bleiben die damals vereinbarten Beträge.
 
 ### 2.2 Zustands-Aufschläge
 
@@ -135,7 +134,7 @@ derselben Fläche nur einmal. Verbindlicher Preis nach Prüfung, Hinweis sichtba
 | PLZ der 9 Orte | Horb 72160, Vöhringen 72189, Sulz 72172, Schopfloch 72296, Dornstetten 72280, Empfingen 72186, Freudenstadt 72250, Loßburg 72290, Alpirsbach 72275 | Öffentliche PLZ-Verzeichnisse (dastelefonbuch.de, suche-postleitzahl.org, statistikportal.de), geprüft 21.12.2026. **PLZ allein reicht nicht:** 72250 gilt laut Verzeichnis auch für Zuflucht (Bad Peterstal-Griesbach), 72160 laut meinestadt.de auch für einen Teil von Eutingen im Gäu. Der Ortsname muss passen. |
 | Teilorte | Webseite nennt ausdrücklich: Sulz „Kernstadt und Teilorte“ (Fischingen, Glatt, Holzhausen), Freudenstadt „auch in den Stadtteilen“ (Wittlensweiler, Musbach, Grüntal, Kniebis). Weitere Teilorte nennt sie bei Empfingen, Vöhringen, Dornstetten, Schopfloch, Alpirsbach. | Webseiten-Code `site.ts`, `city-area-pages.ts`. Übrige Teilorte: **offen (O9).** |
 | Mindestwert | 200 € Auftragswert für die **kostenlose Abholung** bei reinen Innenarbeiten | Entscheidung Lars, 21.12.2026 |
-| Panel-Code | km-Staffel und 30-€-Ausnahmen | **Widerspricht.** Nicht verwenden (`catalog.mjs:319`, `workshop-pricing.mjs:5`). |
+| Panel-Code | Neun Orte kostenlos, sonst Preis nach Entfernung von Hand | Seit 22.12.2026 gleich wie Webseite (`src/catalog.mjs`, `src/workshop-pricing.mjs`). km-Staffel und 30-€-Ausnahmen sind entfernt. |
 
 ---
 

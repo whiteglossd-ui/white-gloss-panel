@@ -684,9 +684,9 @@ ${candidate.priceProposal.planning?`<p><strong>Werkstattzeit:</strong> ${showPla
 ${workshop?`<details data-ki-workshop><summary>Werkstattbuch · Preisgrundlagen</summary>
 <p>Stand der Katalogbasis: ${esc(workshop.catalogCheckedAt)}${workshop.version===null?'':' · Betreiber-Preisliste Version '+esc(workshop.version)}. Preise unter „Dienstleistungen“ pflegen.</p>
 <h4>Pakete · Grundpreise und Planungszeit</h4><ul>${workshop.packages.map(line=>`<li>${esc(line.title)}: ${price(line.amountCents)} · ${rate(line)}${showPlanningTime(line.planningMinutes)?' · '+esc(showPlanningTime(line.planningMinutes))+' Planungsblock':''}</li>`).join('')}</ul>
-<h4>Fahrzeugklassen · Faktoren</h4><ul>${workshop.classes.map(line=>`<li>${esc(line.label)}: ${esc(line.factorPercent)} %</li>`).join('')}</ul>
-<h4>Zusatzleistungen · Grundpreise</h4><ul>${workshop.extras.map(line=>`<li>${esc(line.title)}: ${price(line.amountCents)} · ${rate(line)}${line.inspectionRequired?' · vorher prüfen':''}</li>`).join('')}</ul>
-<h4>Hol- und Bringservice</h4><ul>${workshop.pickup.tiers.map(tier=>`<li>Bis ${esc(tier.maxKm)} km: ${price(tier.amountCents)}</li>`).join('')}<li>${esc(workshop.pickup.includedWith)}: bis ${esc(workshop.pickup.includedThroughKm)} km enthalten. Sonderfälle vor der Freigabe prüfen.</li>${workshop.pickup.exceptions?`<li>Classic / Signature ab Horb: ${price(workshop.pickup.exceptions.amountCents)} in ${esc(workshop.pickup.exceptions.places.join(', '))} (geprüft ${esc(workshop.pickup.exceptions.checkedAt)}).</li>`:''}</ul>
+<h4>Fahrzeugklassen · Faktor auf den Paketpreis</h4><ul>${workshop.classes.map(line=>`<li>${esc(line.label)}: ${esc(line.factorPercent)} %</li>`).join('')}</ul>
+<h4>Zusatzleistungen · in jeder Fahrzeugklasse gleich</h4><ul>${workshop.extras.map(line=>`<li>${esc(line.title)}: ${price(line.amountCents)} · ${rate(line)}${line.inspectionRequired?' · vorher prüfen':''}</li>`).join('')}</ul>
+<h4>Hol- und Bringservice</h4><ul><li>Kostenlos in ${esc(workshop.pickup.freePlaces.join(', '))}.</li><li>Alle anderen Orte: ${esc(workshop.pickup.otherPlaces)}.</li></ul>
 <h4>Partnerleistungen · nach Anfrage</h4><p>${esc(workshop.partnerServices.join(', '))}. Kein Festpreis ohne Rückmeldung.</p></details>`:''}
 </section>`;
     root.querySelectorAll('[data-ki-price]').forEach(button=>button.addEventListener('click',()=>{

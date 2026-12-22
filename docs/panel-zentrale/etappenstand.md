@@ -6,6 +6,7 @@ Gemeinsamer Stand für Claude, Codex und Muse. Neueste Einträge oben.
 
 | Datum | Entscheidung | Quelle |
 | --- | --- | --- |
+| 22.12.2026 | Lars: „Ja erledigen dann live … V10-Gate öffnen, Preise 169/379/899/349“. Panel-Stapel #104 bis #123 gemergt und veröffentlicht (`f1620d9`). Danach dieser Schritt: V10-Gate offen, Bereich „Webseite & Preise“ standardmäßig an (Notschalter `PANEL_DATENKERN_ENABLED=false`), alle Panel-Preise und die Abholregel wie auf der Webseite | Lars |
 | 21.12.2026 | Webseite = Verkaufstheke, Panel = Zentrale und einzige Datenquelle | Master-Prompt „Panel-Zentrale“ |
 | 21.12.2026 | Preise V10 (siehe [Faktenblatt](faktenblatt.md)) | Master-Prompt |
 | 21.12.2026 | Änderungen nur über Entwurf → Vorschau → Veröffentlichen | Master-Prompt |
@@ -68,7 +69,8 @@ Nummerierung gilt nur für dieses Vorhaben. Nicht verwechseln mit „Panel-Optim
 | 2E-6 Menüpunkt und Handy-Leiste (O13) | **fertig, wartet auf Muse**, CI grün ([Bilder](bilder-2e6/README.md), [Abnahmebericht 2E-6](2026-12-21-etappe-2e-6-abnahme.md)). „Webseite & Preise“ unter BETRIEB bzw. „Mehr“ nur mit Schalter, Handy-Leiste Start · Kalender · Aufträge · Postfach · Mehr (ohne Schalter, D144), Neuzeichnen-Sperre für `role="dialog"` und Eingaben im Bereich. D137–D146. | eigener Draft-PR, Basis #116 (Branch `claude/etappe-2e-6-menue`) | 21.12.2026 |
 | 3 Webseite liest Fassung, neuer Konfigurator | **Entwurf fertig (3+4), wartet auf CI und Muse** ([Abnahmebericht 3+4](2026-12-21-etappe-3-4-abnahme.md)). Signierte Fassung `/api/website/fassung` (nur mit Schalter, Gate zu = `live: null`), Lesekopie auf der Webseite, `/konfigurator` als Vorschau im Prüfserver, Testanfragen im Testbereich. 3E–3H, dauerhafte Lesekopie und geschützte SEO-Dateien offen. | Panel-Draft, Webseite #126 | D147–D162 |
 | 4 Inhalte und Fotos | offen | – | – |
-| 5 Kundenweg | **Entwurf: Einladung statt Passwort** ([Bericht 5](2026-12-22-etappe-5-kundenweg.md)). Nur mit Schalter. Weitere Schritte des Kundenwegs offen. | Draft auf #118 | – |
+| Livegang V10 | **freigegeben (Lars, 22.12.2026).** Gate offen, Bereich an, Panel-Katalog auf V10. Beleg für live ist nur die Logzeile des Release-Jobs. | #125 | 22.12.2026 |
+| 5 Kundenweg | **Einladung statt Passwort** ([Bericht 5](2026-12-22-etappe-5-kundenweg.md)), live seit dem Hotfix B-1 (#124). Weitere Schritte des Kundenwegs offen. | #119, #124 | 22.12.2026 |
 | 6 KI-Zugriff | offen | – | – |
 | 7 SEO und Messung | offen | – | – |
 | 8 Design-System überall | offen | – | – |

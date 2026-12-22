@@ -71,12 +71,12 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 
 ## Schalter und Start (Etappe 2E-1)
 
-- `PANEL_DATENKERN_ENABLED` genau `true` schaltet ein (`server/datenkern-schalter.mjs`). Sonst: keine `dk_`-Tabelle, Route 404, nichts geladen.
+- Seit dem Livegang (22.12.2026) ist der Bereich an, auch ohne Eintrag (`server/datenkern-schalter.mjs`). Notschalter: `PANEL_DATENKERN_ENABLED=false`. Dann keine `dk_`-Tabelle, Route 404, nichts geladen.
 - Route `/api/datenkern/*` nur Betreiber (`isOwner` → `ownerAuth()`), nach der Anmeldung, vor der Kunden-Sperre.
 - Start: `applyDatenkernMigrations` (`src/datenkern-migration.mjs`), Selbstkontrolle gegen frische Referenz, dann Startwerte.
   Neuere Version, Abweichung oder Fehler → nur Datenkern 503, Panel läuft weiter.
 - Schema-Änderung = `DATENKERN_SCHEMA_VERSION` +1 mit Nachrüst-Schritt und Test (Fixtures `tests/fixtures/datenkern-altstand-2d.json`, `datenkern-v1-2e2k.json`).
-- Rückweg: Schalter aus + Dienstneustart. Tabellen bleiben, nie löschen.
+- Rückweg: Schalter auf `false` + Dienstneustart. Tabellen bleiben, nie löschen.
 - Nachrüsten löscht nur Trigger, Sichten, Indizes aus dem eigenen Schema. Fremdes `dk_`-Objekt → 503, nichts geändert (2E-2K).
 - Startwerte: `ON CONFLICT DO NOTHING`, zweimal = einmal. Startmeldung sagt „nichts geändert“ nur vor bzw. in der Migration.
 
@@ -86,7 +86,7 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
   Dazu `pruefsumme` (sha256), `basisFreigabe`, `basisStand` (Alt), `abweichungen`. `?freigabe=N` prüft das Rückgängig-Ziel.
 - `POST /veroeffentlichen` und `/rueckgaengig` nur mit `pruefsumme` (64 Zeichen 0–9, a–f, sonst 422). Stand geändert → 409, nichts gespeichert.
 - Dialog holt beim Öffnen frisch und zeigt Alt → Neu aus derselben Antwort. Bei 409: neu laden, Häkchen leer.
-- `expectedHash` ist in Engine und API Pflicht (2E-2K). V10-Gate bleibt zu, live 149/349/899 €.
+- `expectedHash` ist in Engine und API Pflicht (2E-2K). V10-Gate ist offen (Lars, 22.12.2026): Die neueste Freigabe wirkt live, ohne Freigabe gelten die eingebauten Preise 169/379/899 €.
 - Freigabe-Prüfung liest stabil: Protokoll-Nummer vor und nach dem Lesen gleich, sonst einmal neu, dann 409 (2E-2K).
 - Umsortieren ändert die Anzeige-Reihenfolge, also auch die Prüfsumme. Nie kanonisch sortieren.
 

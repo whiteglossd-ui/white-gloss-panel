@@ -283,7 +283,7 @@ test('connection overview recognizes a refresh-only calendar and uses the newer 
 test('offer preview keeps existing prices separate from a sourced, incomplete workshop calculation',async t=>{
   const f=await fixture(t);const {createOrder}=await import('../src/worker.mjs');
   const {version}=await f.env.DB.prepare('SELECT version FROM service_prices WHERE id=1').first();
-  const saved=await f.call('/api/service-prices',{version,prices:{basis:15000}});
+  const saved=await f.call('/api/service-prices',{version,prices:{basis:15900}});
   assert.equal(saved.status,200,await saved.clone().text());
   const order=await createOrder(f.env,{name:'Synthetische Anfrage',vehicle:'Golf',packageId:'basis',classId:'kompakt',
     delivery:'Kunde bringt',amountCents:14900,requestedServices:['Smart Repair']},true);
@@ -293,7 +293,7 @@ test('offer preview keeps existing prices separate from a sourced, incomplete wo
   const {candidates:[candidate],workshop}=await response.json();
   assert.equal(workshop.version,version+1);
   assert.equal(candidate.lines[0].amountCents,14900);
-  assert.equal(candidate.priceProposal.lines[0].amountCents,15000);
+  assert.equal(candidate.priceProposal.lines[0].amountCents,15900);
   assert.equal(candidate.priceProposal.lines[1].amountCents,null);
   assert.equal(candidate.priceProposal.totalCents,null);
   assert.deepEqual(await f.env.DB.prepare('SELECT * FROM orders WHERE id=?').bind(order.id).first(),before);

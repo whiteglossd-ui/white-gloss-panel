@@ -3,7 +3,7 @@
 // einzeln über /api/website/medien/:sha256, nur Karten-Fotos der Live-Fassung, nur bei offenem V10-Gate.
 // Signiert mit dem Website-Schlüssel (HMAC-SHA-256 über den exakten Text, wie der Katalog-Kanal).
 // Nur mit eingeschaltetem Schalter erreichbar; sonst behandelt application.mjs den Pfad wie jeden unbekannten.
-// Solange das V10-Gate zu ist, ist „live“ immer null: Die Webseite bleibt bei ihren Live-Preisen 149/349/899 €.
+// Ohne veröffentlichte Freigabe (oder bei geschlossenem V10-Gate) ist „live“ null: Die Webseite nutzt ihre eingebauten V10-Preise.
 import {createHash,createHmac,timingSafeEqual} from 'node:crypto';
 import {configuration} from '../src/worker.mjs';
 import {KONFIGURATOR_PAGE_PATH,KONFIGURATOR_PREFIX,KONFIGURATOR_TEXT_PATTERN} from '../src/konfigurator-texte-vorlage.mjs';

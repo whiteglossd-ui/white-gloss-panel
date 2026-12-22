@@ -14,5 +14,5 @@ test('price editor keeps Keramik extras included and reprices them explicitly wh
   let row=form.querySelector('[data-id="extra-glas"]');assert.equal(row.querySelector('[data-line-price]').value,'0,00');assert.match(row.querySelector('[data-line-description]').value,/enthalten/);
   const select=form.querySelector('[data-price-package]');select.value='premium';select.dispatchEvent(new dom.window.Event('change',{bubbles:true}));
   row=form.querySelector('[data-id="extra-glas"]');assert.equal(row.querySelector('[data-line-price]').value,'99,00');assert.doesNotMatch(row.querySelector('[data-line-description]').value,/enthalten/);
-  const result=readPricing(form);assert.equal(result.totalCents,44800);assert.equal(result.lines.find(line=>line.kind==='package').amountCents,34900);
+  const result=readPricing(form);assert.equal(result.totalCents,47900,'379 + 99 = 478 → 479 wie auf der Webseite');assert.equal(result.lines.find(line=>line.kind==='package').amountCents,38000);
 });

@@ -123,15 +123,15 @@ test('Vor-Ort app: on-site booking from new customer to protocol and payment',as
   await ui.go('#buchung');ui.fill(ui.$('#c-new'),{name:'Max Vorort',phone:'0170 1234567'});await ui.submit('#c-new');await ui.settle();
   assert.ok(ui.$('#v-new'));ui.fill(ui.$('#v-new'),{plate:'TÜ-MX 9',label:'Audi A4',classId:'suv'});await ui.submit('#v-new');await ui.settle();
   const services=ui.$('#s-form');services.querySelector('[value="premium"]').checked=true;services.querySelector('[name=extraIds][value="tierhaar"]').checked=true;services.elements.surcharge.value='25';services.elements.surchargeReason.value='Starke Verschmutzung';services.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
-  assert.match(ui.text(),/585,00/);await ui.submit(services);await ui.settle();
+  assert.match(ui.text(),/524,00/);await ui.submit(services);await ui.settle();
   ui.draw(ui.$('#a-sign'));ui.fill(ui.$('#a-form'),{paymentObligation:true});await ui.submit('#a-form');await ui.settle();
   const row=await ui.env.DB.prepare('SELECT id FROM orders').first();let o=await getOrder(ui.env,row.id);
-  assert.equal(o.status,'Termin verbindlich');assert.equal(o.offer.totalCents,58500);assert.equal(o.acceptance.mode,'vor Ort');assert.equal(o.appointment.duration,360);assert.equal(o.source.plate,'TÜ-MX 9');
+  assert.equal(o.status,'Termin verbindlich');assert.equal(o.offer.totalCents,52400);assert.equal(o.acceptance.mode,'vor Ort');assert.equal(o.appointment.duration,360);assert.equal(o.source.plate,'TÜ-MX 9');
   assert.ok(ui.$('#p-form'),'Annahmeprotokoll wird direkt angezeigt');
   const paint=ui.$('#p-form');await ui.click(paint.querySelector('[data-paint-standard]'));const first=paint.querySelector('[data-paint-row]');first.querySelector('[data-paint-value]').value='95';
   await ui.submit(paint,'[data-submit="save"]');await ui.settle();o=await getOrder(ui.env,row.id);assert.equal(o.status,'In Arbeit');assert.equal(o.intake.paint.readings[0].values[0],95);
-  await ui.go('#auftrag='+row.id+'/zahlung');ui.fill(ui.$('#pay-form'),{amount:'585,00'});await ui.submit('#pay-form');await ui.settle();
-  o=await getOrder(ui.env,row.id);assert.equal(o.payments[0].amountCents,58500);assert.equal(o.payments[0].method,'Bar');
+  await ui.go('#auftrag='+row.id+'/zahlung');ui.fill(ui.$('#pay-form'),{amount:'524,00'});await ui.submit('#pay-form');await ui.settle();
+  o=await getOrder(ui.env,row.id);assert.equal(o.payments[0].amountCents,52400);assert.equal(o.payments[0].method,'Bar');
   const customers=(await ui.env.DB.prepare('SELECT COUNT(*) n FROM customers').first()).n;assert.equal(customers,1);
   assert.deepEqual(ui.errors,[]);
 });
@@ -214,7 +214,7 @@ test('panel: a new order for a customer takes the vehicle class from the chosen 
   const ui=await boot(t,{page:'index.html',script:'app.js'});await ui.click('[data-click="test"]');await ui.click('[data-view="customers"]');
   await ui.click('[data-click="newCustomer"]');ui.fill(ui.$('#customerform'),{name:'Klasse Kunde'});await ui.submit('#customerform');
   const vehicleForm=ui.$('.vehicleform[data-customer]');ui.fill(vehicleForm,{plate:'TR-1',label:'Sprinter',classId:'transporter'});await ui.submit(vehicleForm);
-  await ui.click(ui.$('#modal [data-new-order]'));const create=ui.$('#createform');assert.equal(create.elements.classId.value,'transporter');assert.match(ui.$('#manual-quote').textContent,/230,95/);
+  await ui.click(ui.$('#modal [data-new-order]'));const create=ui.$('#createform');assert.equal(create.elements.classId.value,'transporter');assert.match(ui.$('#manual-quote').textContent,/259,00/);
   assert.deepEqual(ui.errors,[]);
 });
 
@@ -748,11 +748,11 @@ test('Vor-Ort app: pickup outside the tariff and a custom service keep one exact
   await ui.go('#buchung');ui.fill(ui.$('#c-new'),{name:'TEST · Abholung',address:'TEST · Musterweg 1'});await ui.submit('#c-new');await ui.settle();await ui.submit('#v-new');await ui.settle();
   const form=ui.$('#s-form');ui.fill(form,{delivery:'Abholung',pickupKm:'80',customTitle:'Zusätzliche Fleckbehandlung',customPrice:'30,00',customNote:'TEST · nur nach Materialprüfung'});form.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
   assert.equal(form.elements.pickupPrice.disabled,false);assert.match(ui.$('#s-total').textContent,/Preis ergänzen/);await ui.submit(form);assert.ok(ui.$('#s-form'),'Ohne individuellen Abholpreis bleibt die Buchung im Leistungsschritt.');
-  ui.fill(form,{pickupPrice:'95,00'});form.dispatchEvent(new ui.w.Event('input',{bubbles:true}));assert.match(ui.$('#s-total').textContent,/274,00/);await ui.submit(form);await ui.settle();
+  ui.fill(form,{pickupPrice:'95,00'});form.dispatchEvent(new ui.w.Event('input',{bubbles:true}));assert.match(ui.$('#s-total').textContent,/294,00/);await ui.submit(form);await ui.settle();
   assert.equal(ui.$('[data-onsite-appointment-delivery]').textContent,'Abholung');ui.draw(ui.$('#a-sign'));ui.fill(ui.$('#a-form'),{paymentObligation:true});await ui.submit('#a-form');await ui.settle();
   const row=await ui.env.DB.prepare('SELECT id FROM orders').first(),o=await getOrder(ui.env,row.id);
-  assert.equal(o.offer.totalCents,27400);assert.equal(o.offer.pickupCents,9500);assert.equal(o.source.delivery,'Abholung');assert.equal(o.appointment.delivery,'Abholung');
-  assert.equal(o.offer.lines.find(line=>line.kind==='pickup').amountCents,9500);assert.equal(o.offer.lines.find(line=>line.id==='custom-service').amountCents,3000);assert.equal(o.acceptance.snapshot.offer.totalCents,27400);assert.deepEqual(ui.errors,[]);
+  assert.equal(o.offer.totalCents,29400);assert.equal(o.offer.pickupCents,9500);assert.equal(o.source.delivery,'Abholung');assert.equal(o.appointment.delivery,'Abholung');
+  assert.equal(o.offer.lines.find(line=>line.kind==='pickup').amountCents,9500);assert.equal(o.offer.lines.find(line=>line.id==='custom-service').amountCents,3000);assert.equal(o.acceptance.snapshot.offer.totalCents,29400);assert.deepEqual(ui.errors,[]);
 });
 
 
