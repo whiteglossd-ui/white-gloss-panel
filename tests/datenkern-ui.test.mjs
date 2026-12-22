@@ -47,7 +47,7 @@ async function fixture(t,{role='betreiber',auth=role==='betreiber'?ownerAuth():s
 const faqValues={id:'dauer',question:'Wie lange dauert eine Keramikversiegelung?',answer:'Das hängt vom Zustand ab. Wir sagen es dir nach der Prüfung.',shown_on:''};
 
 test('Bereiche und Felder decken den Datenkern vollständig ab',()=>{
-  assert.deepEqual(DATENKERN_UI_SECTIONS.map(section=>section.id),['uebersicht','preise','leistungen','faq','oeffnungszeiten','orte','inhalte','fotos','papierkorb','protokoll']);
+  assert.deepEqual(DATENKERN_UI_SECTIONS.map(section=>section.id),['uebersicht','bearbeiten','preise','leistungen','faq','oeffnungszeiten','orte','inhalte','fotos','papierkorb','protokoll']);
   const covered=DATENKERN_UI_SECTIONS.flatMap(section=>section.tables??[]);
   assert.deepEqual([...covered].sort(),Object.keys(DATENKERN_TABLES).sort(),'jede Tabelle genau in einem Bereich');
   const compatible={text:['text','textarea','select','time'],int:['int','euro'],bool:['bool'],json:['list','json'],value:['value']};
@@ -76,7 +76,7 @@ test('Übersicht: V10-Gate-Hinweis, Arbeitsstand und Veröffentlichen nur für d
   const team=await fixture(t,{role:'mitarbeiter'});
   assert.equal(team.$('[data-action="veroeffentlichen-vorbereiten"]'),null);
   assert.match(team.text(),/Veröffentlichen und Rückgängig macht nur Lars/);
-  assert.deepEqual(team.$$('[data-section]').map(node=>node.dataset.section),['uebersicht','preise','leistungen','faq','oeffnungszeiten','orte','inhalte','fotos'],'kein Papierkorb, kein Protokoll');
+  assert.deepEqual(team.$$('[data-section]').map(node=>node.dataset.section),['uebersicht','bearbeiten','preise','leistungen','faq','oeffnungszeiten','orte','inhalte','fotos'],'kein Papierkorb, kein Protokoll');
   assert.ok(!team.requests.some(request=>/freigaben|protokoll|papierkorb/.test(request.path)),'Mitarbeiter fragt Betreiber-Listen nicht ab');
 });
 
@@ -308,6 +308,8 @@ test('Tastatur: Pfeiltasten wechseln Bereiche, Escape schließt die Bestätigung
   assert.equal(f.$$('[role="tab"]').filter(tab=>tab.getAttribute('tabindex')==='0').length,1,'genau ein Reiter in der Tab-Reihenfolge');
   assert.ok(f.$$('[role="tab"]').every(tab=>tab.getAttribute('aria-controls')===f.$('[role="tabpanel"]').id),'Reiter zeigen auf den Inhaltsbereich');
   f.$('[data-section="uebersicht"]').focus();
+  await key(doc.activeElement,'ArrowRight');
+  assert.equal(doc.activeElement?.dataset.section,'bearbeiten','Etappe 6: Editor direkt nach der Übersicht');
   await key(doc.activeElement,'ArrowRight');
   assert.equal(doc.activeElement?.dataset.section,'preise');
   assert.equal(f.$('[data-section="preise"]').getAttribute('aria-selected'),'true');

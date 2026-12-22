@@ -206,14 +206,16 @@ export async function datenkernTeamRoute(env,request,who){
     return env.ASSETS.fetch(new Request(new URL(file,url)));
   }
   if(status.state!=='an')return reply({error:'Datenkern ist gerade nicht verfügbar. '+(status.state==='fehler'?status.reason:'')+' Bitte Lars informieren.'},503);
-  const [{handleDatenkernApi,datenkernPathSegments},{limited}]=await Promise.all([import('./datenkern-api.mjs'),import('./auth.mjs')]);
+  const [{handleDatenkernApi,datenkernPathSegments},{limited},{createMediaStore}]=await Promise.all([import('./datenkern-api.mjs'),import('./auth.mjs'),import('./datenkern-ablage.mjs')]);
   // 2E-5K: Der interne Pfad entsteht nur aus geprüften Abschnitten (roh, vor jeder Dekodierung), nie durch erneutes Parsen.
   /** @type {string[]} */ let segments;
   try{segments=datenkernPathSegments(url.pathname.slice(TEAM_PREFIX.length));}catch{return reply({error:'Ungültiger Pfad.'},400);}
   url.pathname='/api/datenkern'+segments.map(part=>'/'+part).join('');
   const body=['GET','HEAD'].includes(request.method)?undefined:request.body;
   /** @type {RequestInit & {duplex?:'half'}} */ const init={method:request.method,headers:request.headers,body,...(body?{duplex:'half'}:{})};
-  const response=await handleDatenkernApi(new Request(url,init),{db:env.DB,auth,origin:env.PANEL_ORIGIN,
+  // Etappe 6: Mitarbeiter sehen Fotos in der Vorschau (nur lesen). Hochladen bleibt Lars vorbehalten (Recht bild_hochladen, kein put).
+  const store=createMediaStore(env.DB,env.BUCKET);
+  const response=await handleDatenkernApi(new Request(url,init),{db:env.DB,auth,origin:env.PANEL_ORIGIN,mediaStore:{get:store.get},
     limit:(subject,max)=>limited(env,subject,Date.now(),max)});
   return response??reply({error:'Nicht gefunden.'},404);
 }

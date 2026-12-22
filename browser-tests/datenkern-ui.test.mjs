@@ -8,6 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes,randomUUID} from 'node:crypto';
+import {deflateSync} from 'node:zlib';
 import {browserFixture} from './harness.mjs';
 import {digest} from '../server/auth.mjs';
 import {createEntry,updateEntry} from '../src/datenkern.mjs';
@@ -298,4 +299,57 @@ for(const viewport of [{width:1366,height:800},{width:390,height:844}])test(`T6.
   assert.deepEqual(on.items.filter(item=>item[1]!=='/webseite-preise'),off.items,'alle übrigen Einträge unverändert');
   assert.ok(!off.html.includes('webseite-preise')&&!off.text.includes('Webseite & Preise'),'Schalter aus: kein Verweis, kein Menüpunkt');
   assert.ok(!on.html.includes('datenkern-ui'),'Panel lädt die Oberfläche nicht selbst');
+});
+
+// Etappe 6: Editor „Preise, Texte & Fotos“ (Aufbau nach Lars' Vorlage, Optik des Panels). Echte App, echte Routen, Schalter nur hier an.
+// Testfoto: im Test erzeugtes PNG (Farbverlauf), keine Kundendaten. Übernehmen speichert in den Arbeitsstand, veröffentlicht wird nichts.
+function testPng(width=480,height=360){
+  const table=Array.from({length:256},(_,n)=>{let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;return c>>>0;});
+  const crc=buffer=>{let c=0xFFFFFFFF;for(const byte of buffer)c=table[(c^byte)&255]^(c>>>8);return (c^0xFFFFFFFF)>>>0;};
+  const chunk=(type,data)=>{const head=Buffer.alloc(8);head.writeUInt32BE(data.length,0);head.write(type,4,'latin1');const sum=Buffer.alloc(4);sum.writeUInt32BE(crc(Buffer.concat([head.subarray(4),data])),0);return Buffer.concat([head,data,sum]);};
+  const ihdr=Buffer.alloc(13);ihdr.writeUInt32BE(width,0);ihdr.writeUInt32BE(height,4);ihdr[8]=8;ihdr[9]=2;
+  const rows=[];
+  for(let y=0;y<height;y++){const row=Buffer.alloc(1+width*3);for(let x=0;x<width;x++){row[1+x*3]=20+Math.round(60*x/width);row[2+x*3]=24+Math.round(40*y/height);row[3+x*3]=32+Math.round(90*(x+y)/(width+height));}rows.push(row);}
+  return Buffer.concat([Buffer.from([0x89,0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A]),chunk('IHDR',ihdr),chunk('IDAT',deflateSync(Buffer.concat(rows))),chunk('IEND',Buffer.alloc(0))]);
+}
+for(const scenario of scenarios.filter(item=>item.full))test(`Etappe 6 Editor Preise, Texte & Fotos · Betreiber · ${scenario.name}`,async t=>{
+  const {f,page,idle,click,fits,clean,seen}=await openPage(t,scenario);
+  const shot=async(name,options)=>f.screenshot(`datenkern-e6-editor-${name}-${scenario.name}`,options);
+  const uploaded=await page.evaluate(async bytes=>{
+    const form=new FormData();
+    form.set('datei',new File([new Uint8Array(bytes)],'testbild-verlauf.png',{type:'image/png'}));form.set('kennung','testbild-verlauf');
+    form.set('dateiname','testbild-verlauf.png');form.set('alt_text','Erzeugtes Testbild mit Farbverlauf für den Bildbeleg');form.set('herkunft','eigen');
+    const response=await fetch('/api/datenkern/medien',{method:'POST',body:form,credentials:'same-origin'});
+    return response.status;
+  },[...testPng()]);
+  assert.equal(uploaded,201,'Testbild über die echte Upload-Route');
+  await click('[data-section="bearbeiten"]');
+  const groups=page.locator('#datenkern details[data-area]');
+  assert.equal(await groups.count(),8,'acht Bereiche als Akkordeon');
+  await fits('Editor Bereiche');await shot('bereiche');
+  await click('[data-area="pakete"] > summary');
+  assert.match(await page.locator('#datenkern [data-area="pakete"]').textContent(),/Classic.*169 €.*Signature.*379 €.*Ceramic.*899 €.*Leasing.*ab 349 €/s);
+  await fits('Editor Pakete');await shot('pakete');
+  await click('[data-entry="dk_packages:signature"]');
+  const form=page.locator('#datenkern form[data-form="editor"]');await form.waitFor();
+  await form.locator('[name="text"]').fill('Innen und außen gründlich, mit Lackpflege. (Beispieltext für den Bildbeleg)');
+  await click('[data-action="editor-foto-waehlen"]');
+  await page.locator('#datenkern [data-ed-picker]').waitFor();
+  await fits('Editor Foto wählen');await shot('foto-waehlen');
+  await click('[data-action="editor-foto"][data-media="testbild-verlauf"]');
+  assert.match(await form.locator('[name="text"]').inputValue(),/Beispieltext/,'Getipptes bleibt beim Foto-Wechsel erhalten');
+  const card=page.locator('#datenkern [data-ed-card]');
+  assert.match(await card.textContent(),/Signature.*379 €.*Beispieltext/s,'Vorschau-Karte');
+  assert.ok(await card.locator('img').evaluate(img=>img.complete&&img.naturalWidth>0),'Foto aus der eigenen Ablage lädt (angemeldet, Prüfsumme)');
+  await fits('Editor Eintrag');await shot('eintrag');
+  await form.locator('button[type="submit"]').click();await idle();
+  await page.locator('#datenkern [data-status]').filter({hasText:'Live erst nach Veröffentlichen'}).waitFor();
+  assert.ok(seen.some(entry=>entry.method==='POST'&&entry.path==='/api/datenkern/eintraege/dk_contents'),'Erklärung als Baustein im Arbeitsstand');
+  assert.ok(!seen.some(entry=>entry.path==='/api/datenkern/veroeffentlichen'||entry.path==='/api/datenkern/rueckgaengig'),'Übernehmen veröffentlicht nicht');
+  await shot('uebernommen');
+  await click('[data-action="editor-verlauf"]');
+  await page.locator('#datenkern [data-ed-verlauf]').waitFor();
+  assert.match(await page.locator('#datenkern [data-ed-verlauf]').textContent(),/Noch keine Fassung veröffentlicht/);
+  await fits('Editor Verlauf');await shot('verlauf');
+  await clean();
 });

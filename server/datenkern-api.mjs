@@ -2,6 +2,7 @@
 // Regeln: Rolle nur aus der Anmeldung (server/datenkern-rechte.mjs), nie aus Text, Abfrage oder Kopfzeilen.
 // KI und Mitarbeiter nur Entwürfe. Veröffentlichen, Rückgängig, Papierkorb, Zurücksetzen, Reihenfolge, Protokoll und
 // Bild-Upload nur der Betreiber. Endgültiges Löschen gibt es nicht. Live wirkt nichts, solange das V10-Gate zu ist.
+import {createHash} from 'node:crypto';
 import {DATENKERN_TABLES,V10_LIVE_GATE,createEntry,updateEntry,moveToTrash,restoreFromTrash,reorderEntries,revertEntry,
   publishRelease,rollbackRelease,loadDraftRelease,loadPublishedRelease,loadLiveRelease,loadDeviations,loadReleaseCheck,listReleases,listTrash,listChanges} from '../src/datenkern.mjs';
 import {checkPublicText} from '../src/datenkern-inhalte.mjs';
@@ -183,6 +184,17 @@ const ROUTES=[
     reply(await publishRelease(db,{expectedRevision:body.expectedRevision,expectedHash:requireHash(body.pruefsumme),note:body.note??null,confirmed:body.bestaetigt??[],actor:who.actor,actorKind:who.actorKind,now}),201)],
   ['POST',['rueckgaengig'],'rueckgaengig',['toRevision','expectedRevision','pruefsumme','note','bestaetigt'],async({db,body,who,now})=>
     reply(await rollbackRelease(db,{toRevision:body.toRevision,expectedRevision:body.expectedRevision,expectedHash:requireHash(body.pruefsumme),note:body.note??null,confirmed:body.bestaetigt??[],actor:who.actor,actorKind:who.actorKind,now}),201)],
+  // Etappe 6: Bilddatei für die Vorschau im Editor „Preise, Texte & Fotos“. Nur angemeldet (lesen), nur bereinigte Dateien aus der
+  // eigenen Ablage, Prüfsumme vor dem Ausliefern geprüft. Kein öffentlicher Weg: die Webseite bekommt Fotos nur über eine Fassung.
+  ['GET',['medien',':id'],'lesen',null,async({db,params,mediaStore})=>{
+    const row=/** @type {{sha256:string,mime:string}|null} */(await db.prepare('SELECT sha256,mime FROM dk_media WHERE id=? AND deleted_at IS NULL').bind(params.id).first());
+    if(!row)return reply({error:'Foto nicht gefunden.'},404);
+    if(!mediaStore||typeof mediaStore.get!=='function')return reply({error:'Bildablage ist noch nicht eingerichtet.'},503);
+    const file=await mediaStore.get(row.sha256);
+    if(!file||createHash('sha256').update(file.bytes).digest('hex')!==row.sha256)return reply({error:'Bilddatei fehlt oder Prüfung fehlgeschlagen.'},503);
+    return new Response(file.bytes,{status:200,headers:{'content-type':row.mime,'cache-control':'private, max-age=300','x-content-type-options':'nosniff',
+      'content-security-policy':"default-src 'none'; sandbox"}});
+  }],
   ['POST',['medien'],'bild_hochladen','upload',async({db,upload,who,now,mediaStore})=>{
     const {text}=upload;
     // prepareMediaEntry ist Pflicht: nur eigene Bilder, Metadaten (EXIF mit GPS, XMP …) weg, Alt-Text geprüft.
@@ -238,7 +250,7 @@ function match(segments){
 /**
  * Bearbeitet Anfragen unter /api/datenkern. Andere Pfade: null (gehören nicht hierher).
  * @param {Request} request
- * @param {{db:any,auth:any,origin?:string,mediaStore?:{put:(sha256:string,bytes:Uint8Array,mime:string)=>Promise<unknown>},limit?:(subject:string,max:number)=>Promise<boolean>,now?:string}} options
+ * @param {{db:any,auth:any,origin?:string,mediaStore?:{put?:(sha256:string,bytes:Uint8Array,mime:string)=>Promise<unknown>,get?:(sha256:string)=>Promise<{bytes:Uint8Array}|null>},limit?:(subject:string,max:number)=>Promise<boolean>,now?:string}} options
  * auth: nur aus ownerAuth/teamAuth/mcpAuth/kiAssistantAuth (serverseitige Anmeldung). origin: eigener Panel-Ursprung.
  * mediaStore: Ablage außerhalb des Repos (ab 2E). Fehlt sie, wird kein Bild angenommen.
  * limit: Zähler je Stunde (true = Grenze überschritten). Die Panel-Route gibt ihn immer mit (2E-3); ohne ihn keine Begrenzung.
