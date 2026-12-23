@@ -356,7 +356,10 @@ const isBuiltIn=(table,id)=>['dk_services','dk_location_pages'].includes(table)|
 const pathsOf=value=>{try{const list=typeof value==='string'?JSON.parse(value):value;return Array.isArray(list)?list:[];}catch{return [];}};
 const PAGE_NAMES={'':'Ohne Seite','/':'Startseite','/faq':'Häufige Fragen','/b2b':'Geschäftskunden','/dellen-druecken':'Dellen drücken','/leistungen/leasingrueckgabe':'Leasingrückgabe',
   '/freudenstadt-lossburg':'Freudenstadt und Loßburg','/preise':'Preise','/smart-repair':'Smart Repair'};
-const pageName=pfad=>PAGE_NAMES[pfad]??capital(pfad.split('/').pop().replace(/-/g,' ')||pfad);
+/** Seiten zuerst: Sie sind der Normalfall, die vielen kleinen Texte des Konfigurators stehen dahinter. */
+const CONTENT_GROUPS=['Seiten der Webseite','Texte im Preis-Konfigurator','Karten der Pakete und Extras','Weitere Texte'];
+const contentRank=row=>/^konfigurator/.test(row.id)?1:row.id.startsWith(EDITOR_TEXT_PREFIX)?2:row.kind==='seite'?0:3;
+const pageName=pfad=>CONTENT_GROUPS.includes(pfad)?pfad:PAGE_NAMES[pfad]??capital(pfad.split('/').pop().replace(/-/g,' ')||pfad);
 
 const rowLabel=(table,row)=>String(row[DATENKERN_UI_FIELDS[table].labelColumn]??row.id);
 /** Kurze Zusammenfassung je Eintrag (Liste). */
@@ -543,9 +546,9 @@ export function mountDatenkernUi(root,{client,role}){
     const list=items=>`<ul class="dk-list">${items.map(row=>rowHTML(table,row)).join('')}</ul>`;
     if(!rows.length)return '<ul class="dk-list"><li class="dk-empty">Noch keine Einträge.</li></ul>';
     if(!treffer.length)return '<ul class="dk-list"><li class="dk-empty">Nichts gefunden.</li></ul>';
-    if(table!=='dk_faq'||words.length||rows.length<=12)return list(treffer);
+    if(!['dk_faq','dk_contents'].includes(table)||words.length||rows.length<=12)return list(treffer);
     /** @type {Map<string,any[]>} */ const seiten=new Map();
-    for(const row of rows){const pfad=pathsOf(row.shown_on)[0]??'';seiten.set(pfad,[...(seiten.get(pfad)??[]),row]);}
+    for(const row of table==='dk_contents'?[...rows].sort((a,b)=>contentRank(a)-contentRank(b)):rows){const pfad=table==='dk_contents'?CONTENT_GROUPS[contentRank(row)]:pathsOf(row.shown_on)[0]??'';seiten.set(pfad,[...(seiten.get(pfad)??[]),row]);}
     return [...seiten].map(([pfad,items])=>`<details class="dk-klapp dk-gruppe" data-gruppe="${esc(pfad)}"${state.gruppen.has(pfad)||items.some(offen)?' open':''}><summary><span>${esc(pageName(pfad))}</span><span class="dk-count">${items.length}</span></summary>${list(items)}</details>`).join('');
   }
   function uploadHTML(){
