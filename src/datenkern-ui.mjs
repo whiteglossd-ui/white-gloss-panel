@@ -37,11 +37,16 @@ export const BAUSTEIN_ANGABEN=Object.entries({innen:['Innenraum',{leicht:'leicht
   geruch:['Geruch',{keine:'keiner',deutlich:'leicht',stark:'stark'}],dachhimmel:['Dachhimmel',{keine:'sauber',leicht:'leicht',flecken:'Flecken',stark:'stark'}],
   aussen:['Außen',{leicht:'leicht',mittel:'mittel',stark:'stark'}],felgen:['Felgen',{leicht:'leicht',mittel:'mittel',stark:'stark'}],
   lack:['Lack',{leicht:'gut erhalten',mittel:'Waschspuren',stark:'stark beansprucht',unsicher:'unsicher'}],versiegelung:['Schutz bisher',{unbekannt:'weiß nicht',keine:'keiner',wachs:'Wachs',keramik:'Keramik'}],
-  leasing:['Leasingrückgabe',{nein:'nein',ja:'ja'}]}).map(([key,[label,stufen]])=>/** @type {[string,string,[string,string][]]} */([key,/** @type {string} */(label),Object.entries(stufen)]));
+  leasing:['Leasingrückgabe',{nein:'nein',ja:'ja'}],
+  sitzart:['Sitze im Zusammenspiel',{stoff_mittel:'Stoff, einzelne Flecken',stoff_stark:'Stoff, stark',leder_mittel:'Leder, leicht abgegriffen',leder_stark:'Leder, stark',alcantara_mittel:'Alcantara, einzelne Flecken',alcantara_stark:'Alcantara, stark'}]}).map(([key,[label,stufen]])=>/** @type {[string,string,[string,string][]]} */([key,/** @type {string} */(label),Object.entries(stufen)]));
 const EMPFEHLUNGEN_MAX=6;
 /** Gleich PFLICHT: hängen an den Pflichtfragen, der Server lehnt den Papierkorb ab. */
 export const BAUSTEIN_PFLICHT=['innenreinigung','aussenwaesche','tierhaare','geruch','dachhimmel'];
 export const BAUSTEIN_PAKETE=[['classic','Classic'],['signature','Signature'],['ceramic','Ceramic'],['leasing','Leasing']];
+const BAUSTEIN_MATERIAL=[['stoff','Stoff'],['leder','Leder'],['alcantara','Alcantara']];
+/** Abhängigkeiten eines Bausteins: eigener Klappbereich im Editor. */
+const BAUSTEIN_ABHAENGIG=['braucht','enthalten_in','ausschluss'];
+const ABHAENGIG_TEXT={braucht:'Braucht dazu',enthalten_in:'Ist schon enthalten in (kostet dann nichts extra)',ausschluss:'Geht nicht zusammen mit'};
 const STAGES=[['mittel','mittel'],['stark','stark']];
 /** @param {string} label @param {string} kind @param {Record<string,any>} [extra] */
 const F=(label,kind,extra={})=>Object.freeze({label,kind,...extra});
@@ -72,10 +77,10 @@ export const DATENKERN_UI_FIELDS=Object.freeze({
   dk_no_price_rules:{title:'Kein Online-Preis',labelColumn:'id',fixed:{},columns:{vehicle_class_id:F('Fahrzeugklasse','text'),package_id:F('Paket','text'),
     condition_stage:F('Zustand','select',{options:STAGES}),protected:F('Geschützt (Faktenblatt)','bool'),note:F('Notiz (optional)','text?')}},
   dk_bausteine:{title:'Bausteine des Konfigurators',labelColumn:'label',fixed:{},columns:{label:F('Name','text',T()),bereich:F('Bereich','select',{options:BAUSTEIN_BEREICHE}),
-    preis_art:F('Woher kommt der Preis?','select',{options:[['eigen','Eigener Preis'],['rest','Ergibt sich aus dem Paketpreis'],['extra','Preis des Extras aus den Preisregeln'],['partner','Partner, ohne Preis']]}),
+    preis_art:F('Woher kommt der Preis?','select',{options:[['eigen','Eigener Preis'],['rest','Ergibt sich aus dem Paketpreis'],['extra','Preis des Extras aus den Preisregeln'],['partner','Ohne eigenen Preis (Partner oder inklusive)']]}),
     preis_eur:F('Eigener Preis (€, sonst leer)','int?'),preis_quelle:F('Paket oder Extra, aus dem der Preis kommt (sonst leer)','text?'),faktor:F('Größenfaktor gilt','bool'),ab:F('Als „ab“-Preis zeigen','bool'),
     richtwert:F('Nur Richtwert','bool'),zustand:F('Zustand bestimmt den Aufschlag','select?',{options:[['innen','Innenraum'],['aussen','Außen'],['lack','Lack']]}),grundlage:F('Gehört zum Grundpreis','bool'),
-    braucht:F('Braucht diese Bausteine (Komma)','list'),enthalten_in:F('Schon enthalten in (Komma)','list'),ausschluss:F('Geht nicht zusammen mit (Komma)','list'),gruppe:F('Gruppe, aus der nur einer geht (optional)','text?'),
+    braucht:F('Braucht diese Bausteine (Komma)','list'),enthalten_in:F('Schon enthalten in (Komma)','list'),nur_material:F('Nur bei diesem Sitzbezug (kein Haken: immer)','auswahl',{options:BAUSTEIN_MATERIAL}),ausschluss:F('Geht nicht zusammen mit (Komma)','list'),gruppe:F('Gruppe, aus der nur einer geht (optional)','text?'),
     regel_paket:F('Kein-Preis-Regeln von Paket (optional)','text?'),pakete:F('Gehört zum Paketpreis von (nur interner Abgleich)','auswahl',{options:BAUSTEIN_PAKETE}),empfehlungen:F('Ratgeber empfiehlt das','empfehlungen'),
     bestaetigt:F('Preis bestätigt (sonst Vorschlag)','bool'),text:F('Kurzer Satz auf der Karte (10–160)','textarea',T()),tipp:F('Tipp (5–160)','textarea',T()),details:F('Details, eine Zeile je Punkt (höchstens 8)','zeilen',T()),
     media_ids:F('Fotos (Kennungen, Komma)','list')}},
@@ -131,6 +136,7 @@ const mediaIdsOf=value=>{
 };
 /** Preis lesbar wie auf der Webseite: „ab 349 €“, „mittel +60 €“, „stark Richtwert 99 €“, „125 %“. Ganze Euro, keine Cent. */
 export function editorPricePart(price,value){
+  if(price.stage&&!price.plus&&Number(value)===0&&String(value).trim()!=='')return price.stage+' inklusive';
   return price.unit==='%'?`${value} %`:`${price.stage?price.stage+' ':''}${price.guide?'Richtwert ':''}${price.from?'ab ':''}${price.plus?'+':''}${value} €`;
 }
 /** @typedef {{key:string,area:string,label:string,priceText:string,emptyPrice:string,name:any,prices:any[],text:any,photo:any,members:any[],status:string,felder?:any[],vorschlag?:boolean}} EditorEntry */
@@ -184,19 +190,28 @@ export function buildEditorAreas(rows,published=null,betraege={}){
   };
   // Baustein des Konfigurators: Der Preis steht genau einmal. Eigener Preis hier, Extra bei seiner Preisregel, Rest im Paketpreis.
   const packageName=id=>get('dk_packages').find(row=>row.id===id)?.label??id;
+  const bausteinRows=get('dk_bausteine'),bausteinName=id=>bausteinRows.find(row=>row.id===id)?.label??id;
+  /** Bausteine zum Ankreuzen. Ein Verweis auf einen Baustein im Papierkorb bleibt sichtbar, damit Speichern ihn nicht still entfernt. */
+  const andere=(row,value)=>[...new Set([...bausteinRows.filter(item=>item.id!==row.id&&item.bereich!=='partner').map(item=>item.id),...value])].map(id=>[id,bausteinName(id)]);
+  const gruppen=[...new Set(bausteinRows.map(row=>row.gruppe).filter(Boolean))].map(gruppe=>[gruppe,bausteinRows.filter(row=>row.gruppe===gruppe).map(row=>row.label).join(' / ')]);
   const baustein=row=>{
+    const inklusive=row.preis_art==='partner'&&row.bereich!=='partner',ohneSumme=['reparatur','partner'].includes(row.bereich);
     const rules=row.preis_art==='extra'?get('dk_price_rules').filter(rule=>rule.kind==='extra'&&rule.rule_key===row.preis_quelle):[];
     const prices=row.preis_art==='eigen'?[{table:'dk_bausteine',id:row.id,column:'preis_eur',label:flag(row.ab)?'Ab-Preis (€)':'Preis (€)',value:row.preis_eur,unit:'€',from:flag(row.ab),guide:flag(row.richtwert)&&!flag(row.ab)}]
       :rules.map(rule=>({table:'dk_price_rules',id:rule.id,column:'amount_eur',value:rule.amount_eur,unit:'€',stage:rule.stage,plus:false,from:flag(rule.from_price),guide:flag(rule.guide_value),label:(rule.stage?capital(rule.stage)+': ':'')+'Preis (€)'}));
-    const betrag=betraege[row.id],emptyPrice=row.preis_art==='rest'?(betrag===undefined?'':betrag+' €'):row.preis_art==='partner'?'Preis vom Partner':'Extra ohne Preis';
+    const betrag=betraege[row.id],emptyPrice=row.preis_art==='rest'?(betrag===undefined?'':betrag+' €'):inklusive?'inklusive':row.preis_art==='partner'?'Preis vom Partner':'Extra ohne Preis';
     const photos=mediaIdsOf(row.media_ids),spec=DATENKERN_UI_FIELDS.dk_bausteine.columns;
     return {key:'dk_bausteine:'+row.id,area:'bs-'+row.bereich,label:row.label,priceText:prices.length?prices.map(price=>editorPricePart(price,price.value)).join(' · '):emptyPrice,emptyPrice,
       priceHint:row.preis_art==='rest'?`Der Betrag ergibt sich aus dem Paketpreis von ${packageName(row.preis_quelle)} minus den übrigen Bausteinen. Ändern: Paketpreis unter „Preise“ oder einen der anderen Bausteine.`
+        :inklusive?`Kostet nie extra: steckt in ${pathsOf(row.braucht).map(id=>'„'+bausteinName(id)+'“').join(' und ')}. Mit dem Auto wächst dort auch dieser Anteil.`
         :row.preis_art==='partner'?'Partnerleistungen stehen ohne Preis in der Liste und zählen nie in die Summe.':row.bereich==='reparatur'?'Reparaturen sind ein Richtwert nach Prüfung und zählen nie in die Summe.'
         :flag(row.faktor)?'Betrag für Kompaktklasse. Größere Autos rechnet der Größenfaktor.':'',
-      name:{value:row.label,column:'label',targets:[member('dk_bausteine',row)]},prices,vorschlag:!flag(row.bestaetigt),papierkorb:BAUSTEIN_PFLICHT.includes(row.id)?null:member('dk_bausteine',row),
+      name:{value:row.label,column:'label',targets:[member('dk_bausteine',row)]},prices,vorschlag:!flag(row.bestaetigt)&&row.preis_art!=='partner',papierkorb:BAUSTEIN_PFLICHT.includes(row.id)?null:member('dk_bausteine',row),
       text:{source:'spalte',label:'Kurzer Satz auf der Karte (10–160 Zeichen)',value:row.text??'',column:'text',row:member('dk_bausteine',row)},
-      felder:['tipp','details',...(['reparatur','partner'].includes(row.bereich)?[]:['empfehlungen']),...(['eigen','extra'].includes(row.preis_art)?['ab']:[]),...(['eigen','rest'].includes(row.preis_art)?['bestaetigt']:[])].map(column=>({column,field:spec[column],value:row[column],row:member('dk_bausteine',row)})),
+      felder:[...['tipp','details',...(ohneSumme?[]:['empfehlungen']),...(['eigen','extra'].includes(row.preis_art)?['ab',...(ohneSumme?[]:['faktor'])]:[]),...(row.preis_art==='partner'?[]:['bestaetigt'])].map(column=>({column,field:spec[column]})),
+        ...(ohneSumme?[]:[...BAUSTEIN_ABHAENGIG.map(column=>({column,abhaengig:true,field:F(ABHAENGIG_TEXT[column],'auswahl',{options:andere(row,pathsOf(row[column]))})})),
+          {column:'nur_material',abhaengig:true,field:spec.nur_material},{column:'gruppe',abhaengig:true,field:F('Nur einer aus dieser Gruppe ist wählbar','select?',{options:gruppen})}])]
+        .map(item=>({...item,value:row[item.column],row:member('dk_bausteine',row)})),
       photo:{value:photos[0]??null,published:live.get('dk_bausteine:'+row.id),rest:photos.slice(1)},members:[member('dk_bausteine',row),...rules.map(rule=>member('dk_price_rules',rule))],status:row.status};
   };
   const bausteine=get('dk_bausteine').map(baustein),imBaustein=new Set(get('dk_bausteine').filter(row=>row.preis_art==='extra').map(row=>row.preis_quelle));
@@ -444,7 +459,7 @@ function rowSummary(table,row,pakete=[]){
     case 'dk_packages':return `${row.base_price_eur} €${row.listed_as_from?' (ab)':''}`;
     case 'dk_vehicle_classes':return row.price_mode==='inspection'?'nur nach Prüfung':`Faktor ${row.factor_percent} %`;
     case 'dk_price_rules':return `${row.kind==='aufschlag'?'Aufschlag':'Extra'} · ${row.rule_key}${row.stage?' · '+row.stage:''} · ${row.amount_eur} €${row.guide_value?' (Richtwert)':''}`;
-    case 'dk_bausteine':return `${BAUSTEIN_BEREICHE.find(([id])=>id===row.bereich)?.[1]??row.bereich} · ${row.preis_art==='eigen'?(row.ab?'ab ':'')+row.preis_eur+' €':row.preis_art==='partner'?'Partner':'Preis aus '+row.preis_quelle}${row.bestaetigt?'':' · Vorschlag'}`;
+    case 'dk_bausteine':return `${BAUSTEIN_BEREICHE.find(([id])=>id===row.bereich)?.[1]??row.bereich} · ${row.preis_art==='eigen'?(row.ab?'ab ':'')+row.preis_eur+' €':row.preis_art==='partner'?(row.bereich==='partner'?'Partner':'inklusive'):'Preis aus '+row.preis_quelle}${row.bestaetigt||row.preis_art==='partner'?'':' · Vorschlag'}`;
     case 'dk_no_price_rules':return `${row.vehicle_class_id} · ${row.package_id} · ${row.condition_stage}${row.protected?' · geschützt':''}`;
     case 'dk_settings':return json(row.value)==='nach_pruefung'?ABHOLUNG_SONST:short(row.value,60);
     case 'dk_places':return `${row.pickup_mode==='kostenlos'?'kostenlos':ABHOLUNG_SONST} · ${(json(row.postal_codes)??[]).join(', ')}`;
@@ -552,6 +567,7 @@ export function mountDatenkernUi(root,{client,role}){
   /** Preis eines Bausteins in der Vorschau (Kompaktklasse, guter Zustand). */
   function bausteinPreisText(item,data){
     if(item.preisArt==='partner')return 'Preis vom Partner';
+    if(item.preisArt==='inklusive')return 'inklusive';
     const extra=item.preisArt==='extra'?data.priceModel.extras[item.preisQuelle]:null;
     const eur=extra?extra.priceEur??Math.min(...Object.values(extra.stages).filter(value=>value>0)):data.bausteinBetraege?.[item.id]??item.preisEur;
     return `${item.ab||extra?.from||extra?.stages?'ab ':''}${eur??'–'} €${item.richtwert?' (Richtwert)':''}`;
@@ -710,6 +726,12 @@ export function mountDatenkernUi(root,{client,role}){
         <span class="dk-ed-pick-name">${esc(row.file_name)}</span><span class="badge ${tone}">${esc(statusText)}</span></button></li>`;}).join('')}
       <li><button type="button" class="dk-ed-pick dk-ed-pick-none" data-action="editor-foto" data-media="" aria-pressed="${!foto}"><span class="dk-ed-thumb">${thumbHTML(null)}</span><span class="dk-ed-pick-name">Kein Foto</span></button></li></ul></div>`;
   }
+  /** Weitere Felder eines Bausteins. Abhängigkeiten liegen zugeklappt darunter, weil man sie selten braucht. */
+  function felderHTML(entry,values){
+    const feld=item=>fieldHTML('feld-'+item.column,item.field,values?.felder?values.felder[item.column]:fromRow(item.field.kind,item.value),{readonly:!editableMember(item.row)});
+    const felder=entry.felder??[],abhaengig=felder.filter(item=>item.abhaengig);
+    return felder.filter(item=>!item.abhaengig).map(feld).join('')+(abhaengig.length?`<details class="dk-regel dk-abhaengig" data-abhaengigkeiten><summary><b>Abhängigkeiten</b><span>Was dazugehört, was schon enthalten ist und was sich ausschließt.</span></summary><div class="dk-regel-body">${abhaengig.map(feld).join('')}</div></details>`:'');
+  }
   function entryHTML(entry){
     const values=state.editor.values,foto=currentFoto(entry),media=foto?findRow('dk_media',foto):null;
     const name=values?.name??entry.name.value,text=values?.text??entry.text.value,alt=values?.alt?.[foto]??media?.alt_text??'';
@@ -736,7 +758,7 @@ export function mountDatenkernUi(root,{client,role}){
         ${!entry.prices.length&&entry.emptyPrice?`<p class="dk-field dk-ed-static"><span>Preis</span><strong>${esc(entry.emptyPrice)}</strong></p>`:''}
         ${entry.priceHint?`<p class="hint dk-ed-wide">${esc(entry.priceHint)}</p>`:''}
         <label class="dk-field dk-ed-wide"><span>${esc(entry.text.label)}</span><textarea name="text" rows="4"${textEditable(entry)?'':' disabled'}>${esc(text)}</textarea></label>
-        ${(entry.felder??[]).map(item=>fieldHTML('feld-'+item.column,item.field,values?.felder?values.felder[item.column]:fromRow(item.field.kind,item.value),{readonly:!editableMember(item.row)})).join('')}</div>
+        ${felderHTML(entry,values)}</div>
         ${photo}
         ${entry.photo.seite?'':`<label class="dk-field dk-ed-wide"><span>Alt-Text: was ist auf dem Foto zu sehen? (10–200 Zeichen)</span><textarea name="alt" rows="2" maxlength="200"${foto&&owner?'':' disabled'}>${esc(alt)}</textarea></label>`}
         ${owner?`<label class="check dk-check-field"><input type="checkbox" name="live"${live?' checked':''}> Mit der nächsten Veröffentlichung live (Status „Aktiv“). Sonst bleibt es ein Entwurf.</label>`:''}
@@ -746,7 +768,7 @@ export function mountDatenkernUi(root,{client,role}){
         ${state.editor.picker&&owner&&photoEditable(entry)?uploadHTML():''}</div></div></div>`;
   }
   const HISTORY_FIELDS={label:'Name',title:'Name',name:'Name',file_name:'Dateiname',base_price_eur:'Grundpreis (€)',factor_percent:'Größenfaktor (%)',amount_eur:'Betrag (€)',
-    body:'Text',text:'Text',tipp:'Tipp',details:'Details',empfehlungen:'Empfehlungen',preis_eur:'Preis (€)',ab:'Ab-Preis',bestaetigt:'Preis bestätigt',summary:'Kurztext',intro:'Einleitung',caption:'Bildunterschrift',alt_text:'Alt-Text',media_ids:'Foto',status:'Status'};
+    body:'Text',text:'Text',tipp:'Tipp',details:'Details',empfehlungen:'Empfehlungen',preis_eur:'Preis (€)',ab:'Ab-Preis',faktor:'Größenfaktor',bestaetigt:'Preis bestätigt',braucht:'Braucht dazu',enthalten_in:'Enthalten in',ausschluss:'Geht nicht mit',nur_material:'Nur bei Sitzbezug',gruppe:'Gruppe',summary:'Kurztext',intro:'Einleitung',caption:'Bildunterschrift',alt_text:'Alt-Text',media_ids:'Foto',status:'Status'};
   const historyValue=(column,value)=>value===null||value===undefined?'—':column==='media_ids'?(mediaIdsOf(value).join(', ')||'kein Foto')
     :column==='status'?(STATUS[value]?.[0]??String(value)):short(value,60);
   function historyDiff(item){
@@ -844,12 +866,12 @@ export function mountDatenkernUi(root,{client,role}){
     }
     for(const item of entry.felder??[]){
       if(!editableMember(item.row))continue;
-      const value=view.felder[item.column];
-      if(JSON.stringify(value)!==JSON.stringify(fromRow(item.field.kind,item.value)))change(item.row,item.column,value);
+      const value=view.felder[item.column],vergleich=liste=>JSON.stringify(item.field.kind==='auswahl'&&Array.isArray(liste)?[...liste].sort():liste);
+      if(vergleich(value)!==vergleich(fromRow(item.field.kind,item.value)))change(item.row,item.column,value);
     }
     // Ändert Lars einen Vorschlagspreis selbst, ist er damit bestätigt.
-    const eigen=entry.prices.find(price=>price.table==='dk_bausteine');
-    if(eigen&&entry.vorschlag&&patches.get('dk_bausteine:'+eigen.id)?.changes.preis_eur!==undefined)change(eigen,'bestaetigt',true);
+    const preisNeu=entry.prices.some(price=>patches.get(price.table+':'+price.id)?.changes[price.column]!==undefined);
+    if(preisNeu&&entry.vorschlag&&entry.key.startsWith('dk_bausteine:'))change({table:'dk_bausteine',id:entry.key.slice('dk_bausteine:'.length)},'bestaetigt',true);
     const text=view.text.trim(),live=owner?view.live:null;
     const photoChanged=!entry.photo.fixed&&foto!==entry.photo.value;
     const photos=foto?[foto,...entry.photo.rest.filter(id=>id!==foto)]:[...entry.photo.rest];
@@ -1051,7 +1073,7 @@ export function mountDatenkernUi(root,{client,role}){
   /** Preise, die noch ein Vorschlag sind, gehen nie unbemerkt online. */
   const vorschlagHTML=stand=>{
     const offen=(stand?.bausteine??[]).filter(item=>item.status==='vorschlag');
-    return offen.length?`<details class="dk-note" data-vorschlaege><summary>${offen.length} Preise sind noch Vorschläge und gehen mit online</summary><ul>${offen.map(item=>`<li>${esc(item.label)}: ${item.preisArt==='eigen'?esc(item.preisEur)+' €':'ergibt sich aus dem Paketpreis'}</li>`).join('')}</ul><p>Bestätigen oder ändern: unter „Konfigurator“ am Baustein.</p></details>`:'';
+    return offen.length?`<details class="dk-note" data-vorschlaege><summary>${offen.length} Preise sind noch Vorschläge und gehen mit online</summary><ul>${offen.map(item=>`<li>${esc(item.label)}: ${esc(bausteinPreisText(item,{priceModel:stand.priceModel,bausteinBetraege:state.betraege}))}</li>`).join('')}</ul><p>Bestätigen oder ändern: unter „Konfigurator“ am Baustein.</p></details>`:'';
   };
   /** Diese Preise zeigen auch die Leistungsseiten. Dort gehen sie über „Weitere Preise auf der Webseite“ online (public/webseite-live.js). */
   const einzelpreisHTML=(alt,neu)=>{

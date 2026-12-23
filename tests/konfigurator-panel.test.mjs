@@ -54,7 +54,6 @@ async function panel(t,{before}={}){
   const intake=async inquiry=>{const response=await app.fetch(new Request(origin+'/api/website/intake',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+secret},body:JSON.stringify({inquiry})}));return {status:response.status,data:await response.json()};};
   return {env,db,app,call,change,publish,website,fassung,intake};
 }
-const liste=value=>typeof value==='string'?JSON.parse(value):value;
 const count=(db,sql)=>db.sql.prepare(sql).get().n;
 const anfrage=(changes={})=>({id:1766318400000777,intake_version:1,test:true,request_kind:'konfigurator',customer_name:'Synthetische Anfrage',email:'test@example.invalid',phone:'07451 000000',vehicle:'Testmarke Modell',
   vehicle_make:'Testmarke',vehicle_model:'Modell',package_id:'bausteine',class_id:'mittelklasse',extra_ids:['innenreinigung','aussenwaesche','tierhaare','lederreparatur','folierung'],city_slug:'freudenstadt',note:'TEST · Konfigurator',
@@ -71,7 +70,7 @@ test('B1 Oberfläche und Rechenmodul kennen dieselben Bereiche, Ziele, Angaben, 
 test('B2 Nachrüsten von Version 2 (live vor dieser Änderung): Bausteine und Fragen kommen dazu, alte Zeilen und Freigaben bleiben gleich',async t=>{
   const p=await panel(t,{before:db=>{for(const sql of V2.statements)db.sql.exec(sql);}});
   assert.equal(p.env.datenkernStatus.state,'an',JSON.stringify(p.env.datenkernStatus));
-  assert.equal(p.db.sql.prepare('SELECT version FROM dk_schema_version').get().version,3);
+  assert.equal(p.db.sql.prepare('SELECT version FROM dk_schema_version').get().version,4);
   assert.equal(count(p.db,'SELECT count(*) n FROM dk_bausteine'),BAUSTEINE.length);
   const alt=new PanelDatabase(':memory:');
   try{
@@ -109,17 +108,16 @@ test('B3 Startbestand: genau das Rechenmodul, keine Zeiten, alle Texte bestehen 
 test('B4 Entwurf wirkt nie live: Preis, Text, Begründung und neuer Baustein erst nach dem Veröffentlichen, v2 und v3 bleiben gleich',async t=>{
   const p=await panel(t);await p.publish();
   const [v2,v3,v4]=[await p.fassung(2),await p.fassung(3),await p.fassung(4)];
-  const weil='dein Lack nach der Wäsche wieder glatt werden soll';
-  const row=(await p.call('GET','/eintraege/dk_bausteine')).data.find(item=>item.id==='lackreinigung');
-  assert.equal((await p.change('dk_bausteine','lackreinigung',{preis_eur:39,text:'Entfernt festsitzenden Schmutz vom Lack.',bestaetigt:true,
-    empfehlungen:[{...liste(row.empfehlungen)[0],weil}]})).status,200);
+  const weil='der Kunststoff innen wieder satt aussehen soll';
+  assert.equal((await p.change('dk_bausteine','kunststoffpflege',{preis_eur:49,text:'Frischt matte Kunststoffteile innen auf.',bestaetigt:true,
+    empfehlungen:[{ziele:['verkauf'],zustand:[],weil}]})).status,200);
   assert.equal((await p.call('POST','/eintraege/dk_bausteine',{values:{id:'cabrio-verdeck',label:'Cabrioverdeck pflegen',bereich:'aussen',preis_art:'eigen',preis_eur:179,ab:true,bestaetigt:true,
     text:'Reinigt und schützt das Stoffverdeck.',tipp:'Sinnvoll vor dem Winter.',sort_order:900}})).status,201);
   assert.deepEqual(await p.fassung(4),v4,'nur Entwurf');
   await p.publish();
   let neu=await p.fassung(4);
-  const lack=neu.bausteine.find(item=>item.id==='lackreinigung');
-  assert.deepEqual([lack.preisEur,lack.status,lack.text,lack.empfehlungen[0].weil],[39,'bestaetigt','Entfernt festsitzenden Schmutz vom Lack.',weil]);
+  const kunststoff=neu.bausteine.find(item=>item.id==='kunststoffpflege');
+  assert.deepEqual([kunststoff.preisEur,kunststoff.status,kunststoff.text,kunststoff.empfehlungen[0].weil],[49,'bestaetigt','Frischt matte Kunststoffteile innen auf.',weil]);
   assert.ok(!neu.bausteine.some(item=>item.id==='cabrio-verdeck'),'Entwurf-Baustein bleibt draußen, auch wenn anderes veröffentlicht wird');
   assert.equal((await p.change('dk_bausteine','cabrio-verdeck',{status:'aktiv'})).status,200);
   await p.publish();neu=await p.fassung(4);
@@ -127,15 +125,15 @@ test('B4 Entwurf wirkt nie live: Preis, Text, Begründung und neuer Baustein ers
   const stabil=live=>{const {revision:_r,payloadHash:_h,publishedAt:_p,...rest}=live;return rest;};
   assert.deepEqual(stabil(await p.fassung(2)),stabil(v2));assert.deepEqual(stabil(await p.fassung(3)),stabil(v3));
   // Rechnen mit der Fassung: Die 10 € mehr kommen genau an.
-  const wahl={fahrzeug:'kompakt',bausteine:['innenreinigung','aussenwaesche','lackreinigung']};
+  const wahl={fahrzeug:'kompakt',bausteine:['innenreinigung','aussenwaesche','kunststoffpflege']};
   const summe=live=>rechne(wahl,live.priceModel,live.bausteine).totalEur;
   assert.equal(summe(neu)-summe(v4),10);
 });
 
 test('B5 Abgelehnt und nicht gespeichert: Zeitangaben, erfundene Regeln, Pflichtbaustein im Papierkorb, Preis bei Partnerleistung',async t=>{
   const p=await panel(t),vorher=JSON.stringify(p.db.sql.prepare('SELECT * FROM dk_bausteine ORDER BY id').all());
-  for(const [id,changes] of [['wachs',{text:'Fertig in zwei Stunden, danach glänzt der Lack.'}],['wachs',{tipp:'Dauert 45 Minuten.'}],['wachs',{empfehlungen:[{ziele:['gibtsnicht'],zustand:[],weil:'es dir gefällt'}]}],
-    ['wachs',{empfehlungen:[{ziele:['alltag'],zustand:[],weil:'es nur 30 Minuten dauert'}]}],['wachs',{preis_eur:0}],['wachs',{preis_eur:19.5}],['folierung',{preis_eur:100}],['wachs',{details:['Hält 5 Jahre']}]]){
+  for(const [id,changes] of [['polymer',{text:'Fertig in zwei Stunden, danach glänzt der Lack.'}],['polymer',{tipp:'Dauert 45 Minuten.'}],['polymer',{empfehlungen:[{ziele:['gibtsnicht'],zustand:[],weil:'es dir gefällt'}]}],
+    ['polymer',{empfehlungen:[{ziele:['alltag'],zustand:[],weil:'es nur 30 Minuten dauert'}]}],['polymer',{preis_eur:0}],['polymer',{preis_eur:19.5}],['folierung',{preis_eur:100}],['polymer',{details:['Hält 5 Jahre']}]]){
     const result=await p.change('dk_bausteine',id,changes);assert.ok(result.status>=400&&result.status<500,id+' '+JSON.stringify(changes)+' → '+result.status);assert.ok(result.data.error&&!/erwartet/.test(result.data.error),'fachliche Begründung: '+result.data.error);
   }
   for(const id of modul.PFLICHT){
@@ -148,7 +146,7 @@ test('B5 Abgelehnt und nicht gespeichert: Zeitangaben, erfundene Regeln, Pflicht
 test('B6 Nur Lars: KI und Team ändern keine Bausteine, die KI-Werkzeuge bieten die Tabelle nur zum Lesen an',async t=>{
   const p=await panel(t),vorher=JSON.stringify(p.db.sql.prepare('SELECT * FROM dk_bausteine ORDER BY id').all());
   for(const actorKind of ['ki','mitarbeiter']){
-    await assert.rejects(updateEntry(p.db,{table:'dk_bausteine',id:'wachs',version:1,changes:{preis_eur:1},actor:actorKind+':test',actorKind}),actorKind);
+    await assert.rejects(updateEntry(p.db,{table:'dk_bausteine',id:'polymer',version:1,changes:{preis_eur:1},actor:actorKind+':test',actorKind}),actorKind);
     await assert.rejects(createEntry(p.db,{table:'dk_bausteine',values:{id:'neu',label:'Neu',bereich:'extra',preis_art:'eigen',preis_eur:9,text:'Ein neuer Baustein.',tipp:'Nur ein Test.'},actor:actorKind+':test',actorKind}),actorKind);
   }
   assert.equal(JSON.stringify(p.db.sql.prepare('SELECT * FROM dk_bausteine ORDER BY id').all()),vorher);
@@ -211,7 +209,7 @@ test('B10 Namen und Zuordnung im Panel: jeder Baustein hat einen lesbaren Namen,
 test('B11 Anfrage ohne Paket: Summe bleibt, Reparatur und Partner stehen ausdrücklich nicht in der Summe',()=>{
   const source=normalizeSource(anfrage());
   assert.equal(source.package,'Eigene Zusammenstellung');
-  assert.deepEqual(source.extras,['Innenreinigung','Außenwäsche','Tierhaare','Leder reparieren','Autofolierung']);
+  assert.deepEqual(source.extras,['Innenreinigung','Außen normal','Tierhaare','Leder reparieren','Autofolierung']);
   assert.deepEqual(source.offeneExtras,['Leder reparieren','Autofolierung']);
   const seed=normalizeAssessment({...assessmentSeed(source),pricesReviewed:true});
   assert.equal(seed.totalCents,23900);assert.equal(seed.lines[0].title,'Eigene Zusammenstellung');
@@ -255,4 +253,59 @@ test('B13 Ein Preis für alles: Motorraum, Scheiben und Reparaturen aus der Frei
   assert.deepEqual(catalog.namen.dellen,{label:'Dellen entfernen',offen:true});
   assert.ok(release.bausteine.length===BAUSTEINE.length);
   assert.equal((await seedKonfigurator(p.db)).angelegt,0,'Startwerte überschreiben nie');
+});
+
+const V3=JSON.parse(readFileSync(new URL('./fixtures/datenkern-v3-e90d343.json',import.meta.url),'utf8'));
+const alleBausteine=db=>new Map(db.sql.prepare('SELECT * FROM dk_bausteine').all().map(row=>[row.id,{...row}]));
+
+test('B14 Umstellung von Version 3 (live am 23.12.2026): neue Bausteine und Preise, Weggefallenes im Papierkorb, zweiter Start ändert nichts',async t=>{
+  const p=await panel(t,{before:db=>{for(const sql of V3.statements)db.sql.exec(sql);}});
+  assert.equal(p.env.datenkernStatus.state,'an',JSON.stringify(p.env.datenkernStatus));
+  assert.equal(p.db.sql.prepare('SELECT version FROM dk_schema_version').get().version,4);
+  const rows=alleBausteine(p.db);
+  assert.deepEqual([...rows.values()].filter(row=>row.deleted_at).map(row=>row.id).sort(),['felgen_tief','lackreinigung','politur_dreistufig','wachs']);
+  assert.deepEqual([rows.get('keramik_1').preis_eur,rows.get('keramik').preis_eur,rows.get('aussenwaesche').preis_eur,rows.get('lederpflege').nur_material],[649,899,39,'["leder"]']);
+  assert.deepEqual(p.db.sql.prepare("SELECT stage,amount_eur FROM dk_price_rules WHERE rule_key='dachhimmel' ORDER BY amount_eur").all().map(row=>[row.stage,row.amount_eur]),[['leicht',0],['flecken',39],['stark',79]]);
+  // Das Protokoll nennt das System, nie Lars. Der Wächter steht danach wieder.
+  assert.equal(count(p.db,"SELECT count(*) n FROM dk_change_log WHERE entity_version>1 AND actor_kind<>'system'"),0);
+  assert.throws(()=>p.db.sql.exec("UPDATE dk_bausteine SET preis_eur=1,version=version+1,updated_at='2027-01-01T00:00:00.000Z',updated_by_kind='system' WHERE id='keramik'"),/Nur der Betreiber/);
+  await p.publish();
+  assert.deepEqual((await p.fassung(4)).bausteine.map(({foto:_f,...item})=>item),BAUSTEINE.map(({foto:_f,...item})=>JSON.parse(JSON.stringify(item))),'genau das Rechenmodul');
+  const vorher=count(p.db,'SELECT count(*) n FROM dk_change_log');
+  await createApplication(p.env);
+  assert.equal(count(p.db,'SELECT count(*) n FROM dk_change_log'),vorher);
+});
+
+test('B15 Umstellung: Was Lars geändert hat, bleibt; passt das Ergebnis nicht, ändert sich nichts',async t=>{
+  const lars=(db,table,id,set)=>db.sql.exec(`UPDATE ${table} SET ${set},version=version+1,updated_at='2026-12-23T19:59:59.000Z',updated_by='betreiber',updated_by_kind='betreiber' WHERE id='${id}'`);
+  const alt=sql=>sql.replaceAll(/2026-12-23T\d\d:\d\d:\d\d\.\d{3}Z/g,'2026-12-23T19:09:00.000Z');
+  const p=await panel(t,{before:db=>{
+    for(const sql of V3.statements)db.sql.exec(alt(sql));
+    lars(db,'dk_bausteine','motorraum',"tipp='Gut vor dem Verkauf.'");lars(db,'dk_bausteine','innen_intensiv',"preis_eur=88,bestaetigt=1");lars(db,'dk_price_rules','extra:dachhimmel:stark','amount_eur=149');
+    lars(db,'dk_contents','konfigurator:ziel:schutz',"body='Mein eigener Satz zum Schutz.'");
+  }});
+  assert.equal(p.env.datenkernStatus.state,'an',JSON.stringify(p.env.datenkernStatus));
+  const rows=alleBausteine(p.db);
+  assert.equal(rows.get('motorraum').tipp,'Gut vor dem Verkauf.');
+  assert.deepEqual([rows.get('innen_intensiv').preis_eur,rows.get('innen_intensiv').bestaetigt],[88,1]);
+  assert.equal(p.db.sql.prepare("SELECT amount_eur FROM dk_price_rules WHERE id='extra:dachhimmel:stark'").get().amount_eur,149);
+  assert.equal(p.db.sql.prepare("SELECT body FROM dk_contents WHERE id='konfigurator:ziel:schutz'").get().body,'Mein eigener Satz zum Schutz.');
+  assert.equal(rows.get('keramik_1').preis_eur,649);
+  // Ein eigener Baustein von Lars braucht „Wachs“: Die Umstellung würde ihn kaputt machen, also bleibt alles stehen.
+  const q=await panel(t,{before:db=>{
+    for(const sql of V3.statements)db.sql.exec(alt(sql));
+    db.sql.exec("INSERT INTO dk_bausteine(id,label,bereich,preis_art,preis_eur,braucht,text,tipp,status,updated_at,updated_by,updated_by_kind) VALUES('glanz-paste','Glanzpaste','schutz','eigen',29,'[\"wachs\"]','Mehr Glanz nach dem Wachs.','Nur mit Wachs sinnvoll.','aktiv','2026-12-23T19:30:00.000Z','betreiber','betreiber')");
+  }});
+  assert.equal(q.env.datenkernStatus.state,'an');
+  const bleibt=alleBausteine(q.db);
+  assert.equal(bleibt.has('keramik_1'),false);assert.equal(bleibt.get('wachs').deleted_at,null);assert.equal(bleibt.get('keramik').version,1);
+});
+
+test('B16 Früherer Stand aus dem Protokoll: Die Spalte „nur bei Sitzbezug“ fehlt dort und bekommt ihren Standard',async t=>{
+  const p=await panel(t,{before:db=>{for(const sql of V3.statements)db.sql.exec(sql);}});
+  const row=alleBausteine(p.db).get('lederpflege');
+  assert.equal(row.version,2);
+  const result=await p.call('POST','/eintraege/dk_bausteine/lederpflege/zuruecksetzen',{version:2,toVersion:1});
+  assert.equal(result.status,200,JSON.stringify(result.data));
+  assert.equal(alleBausteine(p.db).get('lederpflege').nur_material,'[]');
 });

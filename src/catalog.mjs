@@ -20,14 +20,15 @@ const konfiguratorNames={
   classes:{kleinwagen:'Kleinwagen',kompakt:'Kompakt',mittelklasse:'Mittelklasse, Limousine, SUV, Cabrio',van_transporter:'Van, Transporter',luxus:'Luxus',oldtimer:'Oldtimer'},
   extras:{tierhaare:'Tierhaare',geruch:'Geruch',dachhimmel:'Dachhimmel',lederpflege:'Lederpflege',alcantara:'Alcantara',felgen_ceramic:'Felgen (Demontage, Tiefenreinigung)',politur_dreistufig:'Dreistufige Politur',polymer:'Polymer-Upgrade',
     // Bausteine des Ratgebers (src/konfigurator-bausteine.mjs, 23.12.2026). Geänderte Namen kommen aus der Freigabe (bausteinNamen).
-    innenreinigung:'Innenreinigung',innen_intensiv:'Innenraum intensiv reinigen',aussenwaesche:'Außenwäsche',felgen_tief:'Felgen am Auto tief reinigen',
-    motorraum:'Motorraum reinigen',glas:'Scheiben versiegeln',lackreinigung:'Lack tief reinigen',politur_einstufig:'Politur einstufig',
-    politur_mehrstufig:'Lackkorrektur mehrstufig',wachs:'Wachs',keramik:'Keramikversiegelung',leasing:'Leasingrückgabe vorbereiten',
+    innenreinigung:'Innenreinigung',innen_intensiv:'Innenraum intensiv reinigen',kunststoffpflege:'Kunststoffpflege mit Farbauffrischung',lederreinigung:'Leder-Reinigung nach Größe',lederfarbe:'Leder-Farbauffrischung',
+    aussenwaesche:'Außen normal',aussen_intensiv:'Außen intensiv',kunststoff_aussen:'Kunststoff außen auffrischen',felgen_tief:'Felgen am Auto tief reinigen',
+    motorraum:'Motorraum reinigen',glas:'Scheiben versiegeln',lackreinigung:'Lack tief reinigen',politur_einstufig:'Politur 1 Gang mit Versiegelung',
+    politur_mehrstufig:'Lackkorrektur 2 Gänge mit Versiegelung',wachs:'Wachs',spruehversiegelung:'Sprühversiegelung',keramik_1:'Keramik bis zu 1 Jahr',keramik:'Keramik bis zu 4 Jahre',leasing:'Leasingrückgabe vorbereiten',
     lederreparatur:'Leder reparieren',textilreparatur:'Textil reparieren',dellen:'Dellen entfernen',folierung:'Autofolierung',
-    lackierung:'Lackierarbeiten','smart-repair':'Smart Repair'}
+    lackierung:'Lackierarbeiten',scheinwerfer:'Scheinwerfer prüfen','smart-repair':'Smart Repair'}
 };
 // Reparaturen und Partnerleistungen stehen nie in der Summe des Konfigurators: Preis erst nach Prüfung.
-export const konfiguratorOhneSumme=Object.freeze(['lederreparatur','textilreparatur','dellen','folierung','lackierung','smart-repair']);
+export const konfiguratorOhneSumme=Object.freeze(['lederreparatur','textilreparatur','dellen','folierung','lackierung','scheinwerfer','smart-repair']);
 export function konfiguratorName(kind,id){return typeof id==='string'&&Object.hasOwn(konfiguratorNames[kind],id)?konfiguratorNames[kind][id]:id;}
 // Welche Katalogposition zu einer Konfigurator-Kennung gehört. Nur die Zuordnung, nie Preise; gleich der Webseite (src/data/prices.ts).
 const konfiguratorCatalog={

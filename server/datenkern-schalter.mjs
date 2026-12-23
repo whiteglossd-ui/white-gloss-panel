@@ -77,7 +77,7 @@ export async function startDatenkern(env){
   /** @type {{result:string,version:number}|null} */ let migration=null;
   try{
     const now=new Date().toISOString();
-    const [{applyDatenkernMigrations,checkDatenkernSchema},{seedDatenkern,seedKonfigurator,seedKonfiguratorTexte,seedWebseite},{PanelDatabase}]=await Promise.all([
+    const [{applyDatenkernMigrations,checkDatenkernSchema},{aktualisiereKonfigurator,seedDatenkern,seedKonfigurator,seedKonfiguratorTexte,seedWebseite},{PanelDatabase}]=await Promise.all([
       import('../src/datenkern-migration.mjs'),import('../src/datenkern.mjs'),import('./storage.mjs')]);
     migration=await applyDatenkernMigrations(env.DB,{now});
     phase='pruefung';
@@ -95,6 +95,10 @@ export async function startDatenkern(env){
     // Bausteine, Fragen und Ziele des Konfigurators (23.12.2026).
     const konfigurator=await seedKonfigurator(env.DB,{now});
     if(konfigurator.grund)console.warn(JSON.stringify({component:'datenkern',event:'konfigurator_seed_skipped',note:konfigurator.grund}));
+    // Bausteine vom Abend des 23.12.2026 einmalig übernehmen. Eigene Änderungen von Lars bleiben.
+    const umstellung=await aktualisiereKonfigurator(env.DB,{now});
+    if(umstellung.geaendert)console.info(JSON.stringify({component:'datenkern',event:'konfigurator_updated',count:umstellung.geaendert}));
+    if(umstellung.grund)console.warn(JSON.stringify({component:'datenkern',event:'konfigurator_update_skipped',note:umstellung.grund}));
     await countStaffGrants(env);
     return Object.freeze({state:'an'});
   }catch(error){

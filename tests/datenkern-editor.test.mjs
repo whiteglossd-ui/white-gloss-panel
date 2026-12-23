@@ -323,26 +323,54 @@ test('Konfigurator: Vorschlagspreis ändern gilt als bestätigt, Tipp und „Emp
   const vorher=(await loadPublishedRelease(f.db)).bausteine;
   await f.ui.open('konfigurator');await f.ui.idle();
   assert.doesNotMatch(f.text(),/\d+\s*(?:Std|Stunden|Minuten|Tage)\b/,'keine Zeiten');
-  await f.openEntry('bs-lack','dk_bausteine:lackreinigung');
-  assert.equal(f.$('form[data-form="editor"] [name="preis-0"]').value,'30');
-  f.type('form[data-form="editor"] [name="preis-0"]','39');
+  await f.openEntry('bs-schutz','dk_bausteine:polymer');
+  assert.equal(f.$('form[data-form="editor"] [name="preis-0"]').value,'69');
+  f.type('form[data-form="editor"] [name="preis-0"]','79');
   f.type('form[data-form="editor"] [name="feld-tipp"]','Gut für Autos, die draußen stehen.');
   const regel=f.$('form[data-form="editor"] [data-regel] input[name$="-weil"]');assert.ok(regel,'Begründung ist ein Feld');
-  f.type(`form[data-form="editor"] [name="${regel.name}"]`,'der Lack sich nach der Wäsche noch rau anfühlt');
+  f.type(`form[data-form="editor"] [name="${regel.name}"]`,'dein Auto viel draußen steht');
   await f.submit('form[data-form="editor"]');
-  const row=await f.db.prepare("SELECT * FROM dk_bausteine WHERE id='lackreinigung'").first();
-  assert.deepEqual([row.preis_eur,row.bestaetigt,row.tipp,JSON.parse(row.empfehlungen)[0].weil],[39,1,'Gut für Autos, die draußen stehen.','der Lack sich nach der Wäsche noch rau anfühlt'],f.$('[data-form-error]')?.textContent);
+  const row=await f.db.prepare("SELECT * FROM dk_bausteine WHERE id='polymer'").first();
+  assert.deepEqual([row.preis_eur,row.bestaetigt,row.tipp,JSON.parse(row.empfehlungen)[0].weil],[79,1,'Gut für Autos, die draußen stehen.','dein Auto viel draußen steht'],f.$('[data-form-error]')?.textContent);
   assert.deepEqual((await loadPublishedRelease(f.db)).bausteine,vorher,'live unverändert');
   // Eine neue Empfehlung dazu, danach wieder entfernen (Begründung leeren).
   const neu=[...f.root.querySelectorAll('form[data-form="editor"] input[name$="-weil"]')].at(-1),vor=neu.name.slice(0,-4);
   assert.equal(neu.value,'');f.type(`form[data-form="editor"] [name="${neu.name}"]`,'der Lack im Winter leidet');kasten(f,vor+'zustand-lack:mittel',true);
   await f.submit('form[data-form="editor"]');
-  const regeln=async()=>JSON.parse((await f.db.prepare("SELECT empfehlungen FROM dk_bausteine WHERE id='lackreinigung'").first()).empfehlungen);
+  const regeln=async()=>JSON.parse((await f.db.prepare("SELECT empfehlungen FROM dk_bausteine WHERE id='polymer'").first()).empfehlungen);
   assert.deepEqual((await regeln()).at(-1),{ziele:[],zustand:['lack:mittel'],weil:'der Lack im Winter leidet'});
   const anzahl=(await regeln()).length;
   const letzte=[...f.root.querySelectorAll('form[data-form="editor"] [data-regel] input[name$="-weil"]')].at(-1);
   f.type(`form[data-form="editor"] [name="${letzte.name}"]`,'');await f.submit('form[data-form="editor"]');
   assert.equal((await regeln()).length,anzahl-1);
+});
+
+test('Konfigurator: Abhängigkeiten, Sitzbezug und Extra-Preise sind im Editor pflegbar, unverändertes Speichern ändert nichts',async t=>{
+  const f=await fixture(t,{konfigurator:true});
+  const lesen=async id=>f.db.prepare('SELECT * FROM dk_bausteine WHERE id=?').bind(id).first();
+  await f.ui.open('konfigurator');await f.ui.idle();
+  // Leder-Pflege: braucht die Leder-Reinigung, steckt in der Keramik, nur bei Ledersitzen.
+  await f.openEntry('bs-innen','dk_bausteine:lederpflege');
+  const an=name=>f.$(`form[data-form="editor"] [name="${name}"]`)?.checked;
+  assert.ok(f.$('form[data-form="editor"] details[data-abhaengigkeiten]'));
+  assert.deepEqual([an('feld-braucht-lederreinigung'),an('feld-enthalten_in-keramik'),an('feld-nur_material-leder'),an('feld-nur_material-stoff')],[true,true,true,false]);
+  await f.submit('form[data-form="editor"]');
+  assert.match(f.$('[data-form-error]').textContent,/Keine Änderung/);assert.equal((await lesen('lederpflege')).version,1);
+  kasten(f,'feld-enthalten_in-keramik',false);kasten(f,'feld-nur_material-alcantara',true);kasten(f,'feld-ausschluss-kunststoffpflege',true);
+  await f.submit('form[data-form="editor"]');
+  const pflege=await lesen('lederpflege');
+  assert.deepEqual([JSON.parse(pflege.enthalten_in),JSON.parse(pflege.nur_material),JSON.parse(pflege.ausschluss)],[[],['leder','alcantara'],['kunststoffpflege']],f.$('[data-form-error]')?.textContent);
+  // Dachhimmel: Vorschlag aus den Preisregeln. Lars ändert die Stufe, damit ist der Preis bestätigt.
+  await f.click('[data-action="editor-zurueck"]');await f.openEntry('bs-innen','dk_bausteine:dachhimmel');
+  assert.match(f.text(),/leicht inklusive/);assert.equal((await lesen('dachhimmel')).bestaetigt,0);
+  const felder=[...f.root.querySelectorAll('form[data-form="editor"] [name^="preis-"]')],mittel=felder.find(node=>node.value==='39');
+  f.type(`form[data-form="editor"] [name="${mittel.name}"]`,'45');await f.submit('form[data-form="editor"]');
+  assert.equal((await f.db.prepare("SELECT amount_eur FROM dk_price_rules WHERE id='extra:dachhimmel:flecken'").first()).amount_eur,45);
+  assert.equal((await lesen('dachhimmel')).bestaetigt,1);
+  // Inklusive heißt nicht Partner, und ohne Betrag gibt es nichts zu bestätigen.
+  await f.click('[data-action="editor-zurueck"]');await f.openEntry('bs-innen','dk_bausteine:lederreinigung');
+  assert.match(f.text(),/Kostet nie extra: steckt in „Innenreinigung“/);assert.doesNotMatch(f.$('form[data-form="editor"]').textContent,/Partner/);
+  assert.equal(f.$('form[data-form="editor"] [name="feld-bestaetigt"]'),null);
 });
 
 test('Konfigurator: neuer Baustein startet als Entwurf, Pflichtbausteine haben keinen Papierkorb, Vorschläge stehen vor dem Veröffentlichen da',async t=>{
@@ -358,10 +386,10 @@ test('Konfigurator: neuer Baustein startet als Entwurf, Pflichtbausteine haben k
   assert.deepEqual({...row},{status:'entwurf',preis_eur:19,bereich:'innen'});
   const areas=buildEditorAreas(await rowsOf(f.db),null).flatMap(area=>area.entries);
   for(const id of ['innenreinigung','aussenwaesche','tierhaare','geruch','dachhimmel'])assert.equal(areas.find(entry=>entry.key==='dk_bausteine:'+id).papierkorb,null,id);
-  assert.ok(areas.find(entry=>entry.key==='dk_bausteine:wachs').papierkorb);
+  assert.ok(areas.find(entry=>entry.key==='dk_bausteine:polymer').papierkorb);
   await f.ui.open('uebersicht');await f.ui.idle();
   await f.click('[data-action="veroeffentlichen-vorbereiten"]');
-  assert.match(f.$('[data-vorschlaege]').textContent,/Preise sind noch Vorschläge/);assert.match(f.$('[data-vorschlaege]').textContent,/Wachs: 20 €/);
+  assert.match(f.$('[data-vorschlaege]').textContent,/Preise sind noch Vorschläge/);assert.match(f.$('[data-vorschlaege]').textContent,/Polymer-Versiegelung: 69 €/);
   assert.doesNotMatch(f.$('[data-vorschlaege]').textContent,/Sitzgurte/,'Entwurf geht nicht online');
   // Motorraum, Scheiben und Reparaturen stehen auch auf Leistungsseiten: Dort wirkt ihr Preis erst nach dem zweiten Schritt.
   assert.equal(f.$('[data-einzelpreise]'),null);
@@ -374,7 +402,7 @@ test('Konfigurator: neuer Baustein startet als Entwurf, Pflichtbausteine haben k
 test('Konfigurator: Mitarbeiter sehen und ändern ihn nicht',async t=>{
   const f=await fixture(t,{role:'mitarbeiter',konfigurator:true});
   assert.equal(f.$('[data-section="konfigurator"]'),null);
-  const row=await f.db.prepare("SELECT version FROM dk_bausteine WHERE id='wachs'").first();
-  const response=await f.api('mitarbeiter','/api/datenkern/eintraege/dk_bausteine/wachs',{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({version:row.version,changes:{preis_eur:1}})});
+  const row=await f.db.prepare("SELECT version FROM dk_bausteine WHERE id='polymer'").first();
+  const response=await f.api('mitarbeiter','/api/datenkern/eintraege/dk_bausteine/polymer',{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({version:row.version,changes:{preis_eur:1}})});
   assert.equal(response.status,403);
 });

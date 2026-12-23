@@ -7,7 +7,7 @@ import {catalogIdFor,konfiguratorName,vehicleClasses} from '../src/catalog.mjs';
 import {readServicePrices} from '../src/worker.mjs';
 
 // Im Panel hat jedes Extra einen Ab-Preis. Bei Stufen ist es dieselbe Stufe wie auf der Webseite (src/data/prices.ts).
-const STAGE={tierhaare:'leicht',geruch:'deutlich',dachhimmel:'leicht'};
+const STAGE={tierhaare:'leicht',geruch:'deutlich',dachhimmel:'flecken'};
 // Größenfaktor je Katalogklasse. Kleinwagen und Kompakt sind im Katalog eine Klasse.
 const CLASS={kompakt:'kompakt',suv:'mittelklasse',transporter:'van_transporter'};
 // Pakete und Extras, die im Panel einen eigenen Preis haben. Fehlt eines in der Fassung, gilt der eingebaute.

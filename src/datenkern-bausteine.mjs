@@ -11,14 +11,20 @@ const parse=(/** @type {string} */value)=>JSON.parse(value);
 
 /** Spalten mit derselben Bedeutung wie das Feld im Rechenmodul. */
 const GLEICH=/** @type {const} */(['label','bereich','zustand','gruppe','text','tipp']);
-const LISTEN=/** @type {const} */([['braucht','braucht'],['enthalten_in','enthaltenIn'],['ausschluss','ausschluss'],['pakete','pakete'],['empfehlungen','empfehlungen'],['details','details']]);
+const LISTEN=/** @type {const} */([['braucht','braucht'],['enthalten_in','enthaltenIn'],['ausschluss','ausschluss'],['nur_material','nurMaterial'],['pakete','pakete'],['empfehlungen','empfehlungen'],['details','details']]);
 const JA_NEIN=/** @type {const} */(['faktor','ab','richtwert','grundlage']);
+
+/**
+ * „Inklusive“ (steckt immer in einem anderen Baustein) liegt in der Datenbank als preis_art „partner“ in einem anderen Bereich als „Partner“:
+ * beide haben keinen Betrag. Die Prüfregel der Tabelle kennt nur vier Preisarten und ließe sich nur mit einem Umbau der Tabelle ändern.
+ */
+const ohneBetrag=(/** @type {{preis_art:string,bereich:string}} */row)=>row.preis_art==='partner'&&row.bereich!=='partner'?'inklusive':row.preis_art;
 
 /** Startwerte: der eingebaute Stand, Reihenfolge = Anzeige. @param {readonly any[]} [liste] */
 export function bausteinSeedRows(liste=BAUSTEINE){
   return liste.map((item,index)=>({table:'dk_bausteine',values:{id:item.id,...Object.fromEntries(GLEICH.map(key=>[key,item[key]])),
-    preis_art:item.preisArt,preis_eur:item.preisEur,preis_quelle:item.preisQuelle,regel_paket:item.regelPaket,...Object.fromEntries(JA_NEIN.map(key=>[key,bit(item[key])])),
-    ...Object.fromEntries(LISTEN.map(([column,key])=>[column,JSON.stringify(item[key])])),bestaetigt:bit(item.status==='bestaetigt'),media_ids:'[]',sort_order:(index+1)*10}}));
+    preis_art:item.preisArt==='inklusive'?'partner':item.preisArt,preis_eur:item.preisEur,preis_quelle:item.preisQuelle,regel_paket:item.regelPaket,...Object.fromEntries(JA_NEIN.map(key=>[key,bit(item[key])])),
+    ...Object.fromEntries(LISTEN.map(([column,key])=>[column,JSON.stringify(item[key]??[])])),bestaetigt:bit(item.status==='bestaetigt'),media_ids:'[]',sort_order:(index+1)*10}}));
 }
 
 /**
@@ -34,8 +40,8 @@ export function bausteineAus(rows,model){
     const listen=/** @type {Record<string,any>} */(Object.fromEntries(LISTEN.map(([column,key])=>[key,parse(row[column])])));
     for(const key of ['enthaltenIn','ausschluss'])listen[key]=listen[key].filter((/** @type {string} */id)=>ids.has(id));
     const foto=parse(row.media_ids)[0]??null;
-    return {id:row.id,label:row.label,bereich:row.bereich,preisArt:row.preis_art,preisEur:row.preis_eur,preisQuelle:row.preis_quelle,faktor:row.faktor===1,ab:row.ab===1,richtwert:row.richtwert===1,
-      zustand:row.zustand,grundlage:row.grundlage===1,braucht:listen.braucht,enthaltenIn:listen.enthaltenIn,ausschluss:listen.ausschluss,gruppe:row.gruppe,regelPaket:row.regel_paket,
+    return {id:row.id,label:row.label,bereich:row.bereich,preisArt:ohneBetrag(row),preisEur:row.preis_eur,preisQuelle:row.preis_quelle,faktor:row.faktor===1,ab:row.ab===1,richtwert:row.richtwert===1,
+      zustand:row.zustand,grundlage:row.grundlage===1,braucht:listen.braucht,enthaltenIn:listen.enthaltenIn,ausschluss:listen.ausschluss,gruppe:row.gruppe,nurMaterial:listen.nurMaterial,regelPaket:row.regel_paket,
       pakete:listen.pakete,empfehlungen:listen.empfehlungen,status:row.bestaetigt===1?'bestaetigt':'vorschlag',text:row.text,tipp:row.tipp,details:listen.details,foto:foto?{id:foto}:null};
   });
 }
@@ -71,9 +77,12 @@ function sprung(old,now){
   return Math.abs(percent)>PRICE_JUMP_PERCENT?(percent>0?'+':'−')+Math.abs(percent).toLocaleString('de-DE')+' %, starke Änderung (über '+PRICE_JUMP_PERCENT+' %)':null;
 }
 
+/** Pakete sind seit dem Ratgeber nur noch interner Abgleich: Erst ab dieser Lücke fragt der Veröffentlichen-Dialog nach. */
+const PAKET_TOLERANZ_PROZENT=10;
+
 /**
  * Preis-Abweichungen der Bausteine, die Lars beim Veröffentlichen einzeln bestätigt: starke Änderung eines eigenen Preises gegenüber der
- * letzten Freigabe (sonst dem eingebauten Stand), neuer oder entfallener eigener Preis, Voreinstellung ungleich Paketpreis.
+ * letzten Freigabe (sonst dem eingebauten Stand), neuer oder entfallener eigener Preis, Voreinstellung deutlich neben dem Paketpreis.
  * @param {any} liste @param {any} model @param {any} [vorher] @returns {{code:string,area:'preise',text:string}[]}
  */
 export function bausteinDeviations(liste,model,vorher=null){
@@ -85,7 +94,7 @@ export function bausteinDeviations(liste,model,vorher=null){
     const old=alt.get(id)?.preisEur??null,now=neu.get(id)?.preisEur??null,grund=sprung(old,now);
     if(grund)result.push({code:'preis:baustein:'+id,area:'preise',text:'Baustein „'+(neu.get(id)??alt.get(id)).label+'“: '+(old===null?'—':old+' €')+' → '+(now===null?'—':now+' €')+' ('+grund+').'});
   }
-  for(const item of paketAbweichungen(model,liste))result.push({code:'preis:voreinstellung:'+item.paket,area:'preise',text:'Bausteine von „'+item.label+'“ ergeben '+item.summeEur+' €, das Paket kostet '+item.paketEur+' €.'});
+  for(const item of paketAbweichungen(model,liste))if(Math.abs(item.summeEur-item.paketEur)*100>item.paketEur*PAKET_TOLERANZ_PROZENT)result.push({code:'preis:voreinstellung:'+item.paket,area:'preise',text:'Bausteine von „'+item.label+'“ ergeben '+item.summeEur+' €, das Paket kostet '+item.paketEur+' €.'});
   return result;
 }
 

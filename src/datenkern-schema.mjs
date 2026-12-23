@@ -80,13 +80,16 @@ export const DATENKERN_TABLES=Object.freeze({
     columns:{label:'text',value:'value'},
     defaults:{},
     sql:[`label TEXT NOT NULL CHECK(${label('label')})`,`value TEXT NOT NULL CHECK(typeof(value)='text' AND json_valid(value))`]},
+  // Schema-Version 4 (Lars, 23.12.2026, 20:56 Uhr): nur_material, zum Beispiel Leder-Pflege nur bei Ledersitzen.
   // Schema-Version 3 (Lars, 23.12.2026): Bausteine des Konfigurators. Preise der Extras und Pakete stehen weiter nur in ihren Tabellen,
   // hier steht dann nur der Verweis (preis_quelle). Form und Regeln: src/konfigurator-bausteine.mjs, Aufbau: src/datenkern-bausteine.mjs.
   dk_bausteine:{label:'label',fixed:[],
     columns:{label:'text',bereich:'text',preis_art:'text',preis_eur:'int?',preis_quelle:'text?',faktor:'bool',ab:'bool',richtwert:'bool',zustand:'text?',grundlage:'bool',
-      braucht:'json',enthalten_in:'json',ausschluss:'json',gruppe:'text?',regel_paket:'text?',pakete:'json',empfehlungen:'json',bestaetigt:'bool',text:'text',tipp:'text',details:'json',media_ids:'json'},
+      braucht:'json',enthalten_in:'json',ausschluss:'json',gruppe:'text?',regel_paket:'text?',pakete:'json',empfehlungen:'json',bestaetigt:'bool',text:'text',tipp:'text',details:'json',media_ids:'json',nur_material:'json'},
     defaults:{preis_art:'eigen',preis_eur:null,preis_quelle:null,faktor:0,ab:0,richtwert:0,zustand:null,grundlage:0,braucht:'[]',enthalten_in:'[]',ausschluss:'[]',gruppe:null,regel_paket:null,
-      pakete:'[]',empfehlungen:'[]',bestaetigt:0,details:'[]',media_ids:'[]'},
+      pakete:'[]',empfehlungen:'[]',bestaetigt:0,details:'[]',media_ids:'[]',nur_material:'[]'},
+    // Nachgerüstete Spalten stehen in der Tabelle hinter den gemeinsamen Spalten: Dort setzt SQLite sie bei ADD COLUMN ein.
+    nachgeruestet:[`nur_material TEXT NOT NULL DEFAULT '[]' CHECK(${jsonOf('nur_material','array')})`],
     sql:[`label TEXT NOT NULL CHECK(${label('label')})`,`bereich TEXT NOT NULL CHECK(${idCheck('bereich')})`,`preis_art TEXT NOT NULL CHECK(preis_art IN ('eigen','rest','extra','partner'))`,
       `preis_eur INTEGER CHECK(${optional('preis_eur',int('preis_eur',1,MAX_AMOUNT_EUR))})`,`preis_quelle TEXT CHECK(${optional('preis_quelle',idCheck('preis_quelle'))})`,
       ...['faktor','ab','richtwert','grundlage','bestaetigt'].map(column=>`${column} INTEGER NOT NULL DEFAULT 0 CHECK(${bool(column)})`),
@@ -120,7 +123,7 @@ function tableStatements(table){
     ...(spec.guards||[])
   ];
   return [
-    `CREATE TABLE IF NOT EXISTS ${table}(${[`id TEXT PRIMARY KEY CHECK(${idCheck('id')})`,...spec.sql,...COMMON,...(spec.constraints||[])].join(',')})`,
+    `CREATE TABLE IF NOT EXISTS ${table}(${[`id TEXT PRIMARY KEY CHECK(${idCheck('id')})`,...spec.sql,...COMMON.slice(0,-1),...(spec.nachgeruestet||[]),...COMMON.slice(-1),...(spec.constraints||[])].join(',')})`,
     trigger(`${table}_no_delete`,`BEFORE DELETE ON ${table}`,raise('Datenkern-Einträge werden nicht gelöscht. Bitte in den Papierkorb legen.','1')),
     trigger(`${table}_insert_guard`,`BEFORE INSERT ON ${table}`,
       raise('Neue Einträge starten mit Version 1 und außerhalb des Papierkorbs.','NEW.version IS NOT 1 OR NEW.deleted_at IS NOT NULL')+

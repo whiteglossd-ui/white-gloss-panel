@@ -39,7 +39,8 @@ export const PRICE_MODEL_V10=deepFreeze({
   extras:{
     tierhaare:{label:'Tierhaare',stages:{leicht:30,mittel:60,stark:99},guideStages:['stark']},
     geruch:{label:'Geruch',stages:{leicht:0,deutlich:50,stark:99},guideStages:['stark']},
-    dachhimmel:{label:'Dachhimmel',stages:{leicht:39,flecken:79,stark:139},guideStages:['stark'],fromStages:['stark']},
+    // Lars, 23.12.2026, 20:53 Uhr: Standard ist in der Innenreinigung dabei. 39 und 79 sind Vorschläge, bis er sie bestätigt.
+    dachhimmel:{label:'Dachhimmel',stages:{leicht:0,flecken:39,stark:79},guideStages:['stark'],fromStages:['stark']},
     lederpflege:{label:'Lederpflege',priceEur:149,includedIn:['ceramic']},
     alcantara:{label:'Alcantara',priceEur:99,from:true},
     felgen_ceramic:{label:'Felgen (Demontage, Tiefenreinigung)',priceEur:119,from:true,onlyFor:['ceramic']},
