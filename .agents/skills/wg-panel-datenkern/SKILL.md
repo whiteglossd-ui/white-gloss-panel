@@ -8,7 +8,7 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 **Code:** `src/datenkern.mjs` (Funktionen), `src/datenkern-schema.mjs` (SQL Preise/Orte), `src/datenkern-inhalte-schema.mjs` (SQL Inhalte),
 `src/datenkern-inhalte.mjs` (Inhalte prüfen), `src/mediathek.mjs` (Bilder), `src/datenkern-sql.mjs` (SQL-Helfer).
 **Zugriff (2C):** `server/datenkern-rechte.mjs` (Rollen), `server/datenkern-api.mjs` (HTTP `/api/datenkern`), `server/datenkern-mcp.mjs` (KI-Werkzeuge).
-**Oberfläche (2D):** `src/datenkern-ui.mjs`, `src/datenkern-ui.css` (Bereich „Webseite & Preise“, noch nicht eingebunden).
+**Oberfläche (2D):** `src/datenkern-ui.mjs`, `src/datenkern-ui.css` (Bereich „Webseite & Preise“).
 **Tests:** `tests/datenkern.test.mjs`, `tests/datenkern-inhalte.test.mjs`, `tests/mediathek.test.mjs`, `tests/datenkern-api.test.mjs`, `tests/datenkern-mcp.test.mjs`, `tests/datenkern-ui.test.mjs`, `browser-tests/datenkern-ui.test.mjs` (nur CI).
 
 ## Zwei Schichten
@@ -37,7 +37,11 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 - SEO-Felder: Pfad, Titel 15–65, Beschreibung 50–160, Canonical nur auf vorhandene Seite, Schema-Typ je Seite, Fokus-Suchbegriff eindeutig, llms ≤ 300.
 - Mediathek: nur eigene Bilder (`origin` = `eigen`), Alt-Text Pflicht, `prepareMediaEntry` entfernt EXIF/GPS/XMP/IPTC vor dem Speichern.
   Nur JPEG und PNG. Datei-Identität (Prüfsumme, Maße) unveränderlich.
-- Keine Texte erfinden: Startwerte nur Öffnungszeiten, Feiertage und Slogan.
+- Keine Texte erfinden. Startwerte: Öffnungszeiten, Feiertage, Slogan und die heutigen Texte der Webseite (`src/webseite-startbestand.json`, wörtlich).
+- `seedWebseite` legt sie einmalig aktiv an, vorhandene Einträge gewinnen. `textProblems` lässt nur unveränderte heutige Texte am Faktenwächter vorbei.
+- FAQ-Kennungen `web-…` nie ändern: Die Webseite erkennt daran ihre eingebauten Fragen.
+- Preis-Platzhalter `{preis:classic}` in SEO-Feldern liegen kurz (`{p:c}`) in der Datenbank (`src/preismarken.mjs`), sonst überall in der langen Form.
+- Vertrag v3: `GET /api/website/fassung?v=3` liefert alle Inhalte. Neue Seiten, Leistungen oder Orte brauchen zusätzlich die Webseite.
 
 ## Rechte, API, KI-Werkzeuge (Etappe 2C)
 
@@ -45,11 +49,11 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
   Rollen-Felder in der Eingabe → 400. Nachgebautes Objekt → 401. Angemeldet ohne Recht → 403.
 - Matrix `DATENKERN_ACTIONS`: lesen und entwurf für alle Rollen. Veröffentlichen, Rückgängig, Papierkorb, Wiederherstellen, Zurücksetzen,
   Reihenfolge, Protokoll, Freigaben-Liste und Bild-Upload nur `betreiber`. Neue Aktion = neuer Eintrag plus Test.
-- Mitarbeiter brauchen das Recht `datenkern.entwurf` (zentrale Einstellungen, ab 2E). Werkstattzugänge nie.
-- KI über MCP schreibt nur mit Scope `panel:datenkern.entwurf` (O12 offen). `panel:read` liest nur.
+- Mitarbeiter brauchen das Recht `datenkern.ansehen` (nur lesen; hieß bis 23.12.2026 `datenkern.entwurf`). Werkstattzugänge nie.
+- KI über MCP schreibt nur mit Scope `panel:datenkern.entwurf` (O12 entschieden, PR #128). `panel:read` liest nur.
 - `dk_media` nur über `POST /api/datenkern/medien` (Betreiber, `prepareMediaEntry` Pflicht, erst Ablage, dann Eintrag).
 - Protokoll ohne E-Mail: `betreiber`, `mitarbeiter:<id>`, `ki:mcp:<8 Zeichen>`, `ki:assistent`.
-- MCP und Mitarbeiter noch **nicht verdrahtet**. Nicht in `server/mcp*.mjs` oder `server/team.mjs` einbauen ohne Lars-Gate (Tests prüfen das).
+- MCP und Mitarbeiter sind verdrahtet. `/mcp` bietet nur Lesen und Entwürfe an, dazu Negativtests für Veröffentlichen, Löschen, Papierkorb und Kundendaten. Kundendaten sind für KI-Zugänge gesperrt, bis Lars sie unter Einstellungen → KI & Mira erlaubt.
 
 ## Abweichungen und Bestätigung (Korrektur-Etappe 2K)
 
@@ -115,7 +119,7 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 
 ## Mitarbeiter (Etappe 2E-5)
 
-- Recht `datenkern.entwurf` steht in `grants` (`server/team.mjs`), Name aus dem Schalter (`DATENKERN_TEAM_GRANT`). Angeboten nur mit Schalter an; aus → wie vor 2E-5 (unbekannt, Weg 404). Nie mit `workshop.operate`. `team.manage` gibt es nur weiter, wenn er es selbst hat.
+- Recht `datenkern.ansehen` steht in `grants` (`server/team.mjs`), Name aus dem Schalter (`DATENKERN_TEAM_GRANT`). Angeboten nur mit Schalter an; aus → wie vor 2E-5 (unbekannt, Weg 404). Nie mit `workshop.operate`. `team.manage` gibt es nur weiter, wenn er es selbst hat.
 - Weg `/api/team-work/datenkern/*` (`datenkernTeamRoute`): nach der Mitarbeiter-Anmeldung, `teamAuth(who)`, intern auf `/api/datenkern/*`. Nie `ownerAuth()`. Ohne Bildablage. Dateien für Mitarbeiter: `/api/team-work/datenkern-ui.mjs|.css` (nur mit Recht).
 - Einstieg nur auf `/mitarbeiter` (`public/team.js`, Bereich „Webseite & Preise“). Der Menüpunkt im Panel (2E-6) ist nur für den Betreiber.
 - 2E-5K: Pfade nur über `datenkernPathSegments` (roh prüfen, vor jeder Dekodierung; `%`, `\`, Punkt-Abschnitte = 400). Seite und Dateien nur GET (HEAD 405). Schalter wieder an: gespeichertes Recht wirkt sofort, Dienstprotokoll `staff_grants_active` zählt es (nur Anzahl).
@@ -140,4 +144,4 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 - Geschützte Kein-Preis-Regel: erst Schutz aufheben (eigener Schritt), dann Papierkorb.
 - Abholung: `matchPickupPlace`. PLZ allein reicht nie. Im Zweifel `nach_pruefung`.
 - Build-Falle: nie in `src/schema.mjs` importieren (`scripts/build.mjs`). `server/application.mjs` und `server/team.mjs` importieren nur den Schalter.
-- Merge auf `main` = Livegang. Nur Draft-PRs, nie mergen ohne Lars.
+- Merge auf `main` = Livegang. Nur mit Lars' Freigabe mergen.

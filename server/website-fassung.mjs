@@ -9,6 +9,8 @@ import {configuration} from '../src/worker.mjs';
 import {KONFIGURATOR_PAGE_PATH,KONFIGURATOR_PREFIX,KONFIGURATOR_TEXT_PATTERN} from '../src/konfigurator-texte-vorlage.mjs';
 
 export const FASSUNG_PROTOCOL='white-gloss-fassung/v2';
+/** v3 (nur mit ?v=3): v2 plus „inhalte“ = Zeiten, Orte, Leistungen, Seiten, Bausteine, Ortsseiten, FAQ und Bearbeitungszeit. */
+export const FASSUNG_PROTOCOL_V3='white-gloss-fassung/v3';
 /** Kennung einer Karte: Bereich und V10-Schlüssel, wie im Editor (`preistext:<bereich>:<schlüssel>`). */
 export const FASSUNG_KARTE_PATTERN=/^(?:paket|klasse|aufschlag|extra):[a-z0-9_]{1,60}$/;
 const KARTE_PREFIX='preistext:';
@@ -64,11 +66,20 @@ export function fassungFaq(content){
 
 /**
  * Baut den Text, den die Webseite prüft. Gate zu schlägt jede Freigabe.
- * @param {{release:any,gateOpen:boolean,issuedAt:string}} input
+ * @param {{release:any,gateOpen:boolean,issuedAt:string,inhalte?:any}} input mit „inhalte“ = Vertrag v3; ohne bleibt v2 Byte für Byte wie bisher
  */
-export function fassungBody({release,gateOpen,issuedAt}){
-  const live=gateOpen&&release?{revision:release.revision,payloadHash:release.payloadHash,publishedAt:release.publishedAt,priceModel:release.priceModel,karten:fassungKarten(release.content),texte:fassungTexte(release.content),faq:fassungFaq(release.content)}:null;
-  return JSON.stringify({protocol:FASSUNG_PROTOCOL,issuedAt,gate:{open:gateOpen===true},live});
+export function fassungBody({release,gateOpen,issuedAt,inhalte=null}){
+  const live=gateOpen&&release?{revision:release.revision,payloadHash:release.payloadHash,publishedAt:release.publishedAt,priceModel:release.priceModel,karten:fassungKarten(release.content),texte:fassungTexte(release.content),faq:fassungFaq(release.content),
+    ...(inhalte?{inhalte}:{})}:null;
+  return JSON.stringify({protocol:inhalte?FASSUNG_PROTOCOL_V3:FASSUNG_PROTOCOL,issuedAt,gate:{open:gateOpen===true},live});
+}
+
+/** Alle Bilder, die eine Freigabe wirklich zeigt (Karten, Seiten, Leistungen, Ortsseiten). @param {any} content @returns {any[]} */
+export function fassungBilder(content){
+  const list=(/** @type {any} */value)=>Array.isArray(value)?value:[];
+  const media=new Map(list(content?.media).map(item=>[item.id,item]));
+  const used=new Set([...list(content?.services),...list(content?.contents),...list(content?.locationPages)].flatMap(item=>list(item?.mediaIds)));
+  return [...used].map(id=>media.get(id)).filter(item=>item&&SHA256.test(item.sha256));
 }
 
 /** @param {string} raw @param {string} secret */
@@ -100,16 +111,17 @@ export async function handleWebsiteFassung(env,request){
   const {expected}=access;
   const {V10_LIVE_GATE,loadLiveRelease}=await import('../src/datenkern.mjs');
   const release=await loadLiveRelease(env.DB);
-  const raw=fassungBody({release,gateOpen:V10_LIVE_GATE.open,issuedAt:new Date().toISOString()});
+  const inhalte=new URL(request.url).searchParams.get('v')==='3'?(await import('./website-inhalte.mjs')).fassungInhalte(release??{content:{},pickup:{},priceModel:{}}):null;
+  const raw=fassungBody({release,gateOpen:V10_LIVE_GATE.open,issuedAt:new Date().toISOString(),inhalte});
   return new Response(raw,{status:200,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer',[FASSUNG_HEADER]:signFassung(raw,expected)}});
 }
 
 /**
- * Ein Karten-Foto der Live-Fassung als Bytes. Alles andere: 404. Prüfsumme der Bytes muss stimmen, sonst 503.
+ * Ein Foto der Live-Fassung als Bytes, nur wenn es dort in einer Karte, Seite, Leistung oder Ortsseite steckt. Alles andere: 404. Prüfsumme der Bytes muss stimmen, sonst 503.
  * @param {{release:any,sha256:string,store:{get:(sha256:string)=>Promise<{bytes:Uint8Array}|null>}}} input
  */
 export async function websiteMediumResponse({release,sha256,store}){
-  const foto=release?fassungKarten(release.content).map(karte=>karte.foto).find(item=>item?.sha256===sha256):undefined;
+  const foto=release?fassungBilder(release.content).find(item=>item.sha256===sha256):undefined;
   if(!foto)return json({error:'Bild nicht gefunden.'},404);
   const file=await store.get(sha256);
   if(!file)return json({error:'Bild ist gerade nicht verfügbar.'},503);

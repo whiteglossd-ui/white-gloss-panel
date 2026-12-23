@@ -57,7 +57,7 @@ for(const scenario of scenarios)test(`Bildbeleg Etappe 0 bis 2 · ${scenario.nam
   await f.screenshot('etappe-auftrag-'+scenario.name,{fullPage:false});
 
   // Website-Reiter bleiben aktiv
-  await page.goto(f.origin+'/#website');await page.locator('#website-catalog .website-publication').waitFor();
+  await page.goto(f.origin+'/#website');await page.locator('.altbestand > summary').click();await page.locator('#website-catalog .website-publication').waitFor();
   await page.locator('#website-catalog [data-tab="seiten"]').click();await settle(page);
   assert.equal(await page.locator('#website-catalog .website-toolbar [data-tab].primary').getAttribute('data-tab'),'seiten');
   await f.screenshot('etappe-website-seiten-'+scenario.name);

@@ -49,7 +49,7 @@ test('Rolle nur aus der Anmeldung: Eingabe, Kopfzeilen und Abfrage ändern sie n
   assert.deepEqual(datenkernActor(ownerAuth()),{actor:'betreiber',actorKind:'betreiber',via:'owner_session',canDraft:true});
   assert.equal(datenkernActor(/** @type {any} */({via:'owner_session'})),null,'nachgebautes Objekt ist keine Anmeldung');
   assert.equal(datenkernActor(staffPlain()),null,'Mitarbeiter ohne Recht');
-  assert.deepEqual(datenkernActor(staffGranted()),{actor:'mitarbeiter:m1',actorKind:'mitarbeiter',via:'team_session',canDraft:true});
+  assert.deepEqual(datenkernActor(staffGranted()),{actor:'mitarbeiter:m1',actorKind:'mitarbeiter',via:'team_session',canDraft:false});
   assert.equal(datenkernActor(teamAuth({id:'m3',enabled:false,permissions:[DATENKERN_STAFF_GRANT]})),null,'gesperrtes Konto');
   assert.equal(datenkernActor(teamAuth({id:'m4',enabled:true,permissions:[WORKSHOP_GRANT,DATENKERN_STAFF_GRANT]})),null,'Werkstattzugang bekommt keine erweiterten Rechte');
   const grantId='Ab3_x-9QrStUvWxYz0123456789abcdefghijklmnop';
@@ -123,7 +123,7 @@ test('KI kann nicht veröffentlichen, zurücknehmen, löschen, zurücksetzen, so
 });
 
 test('Mitarbeiterrecht aus den zentralen Einstellungen: ohne Recht kein Zugriff, mit Recht nur ansehen (B-6)',async t=>{
-  assert.equal(DATENKERN_STAFF_GRANT,'datenkern.entwurf');
+  assert.equal(DATENKERN_STAFF_GRANT,'datenkern.ansehen');
   assert.match(readFileSync('server/workshop.mjs','utf8'),new RegExp(`WORKSHOP_GRANT='${WORKSHOP_GRANT.replace('.','\\.')}'`),'gleiches Werkstattrecht wie im Team');
   // Ab 2E-5 steht das Recht in den Einstellungen (server/team.mjs, nur mit Schalter an). Name aus dem Schalter, gleich wie hier.
   assert.match(readFileSync('server/team.mjs','utf8'),/\[DATENKERN_TEAM_GRANT\]:DATENKERN_TEAM_LABEL/,'Recht in den Einstellungen verdrahtet (Etappe 2E-5)');

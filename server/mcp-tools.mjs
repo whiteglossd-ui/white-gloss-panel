@@ -67,7 +67,7 @@ async function documents(env,args){
 async function mcpReadData(env,name,args,identity){
  if(name==='panel_dot_order_handoff')return readOrderHandoff(env,args.token,identity);
  if(name==='panel_dot_handoff_pilot')return readDotHandoffPilot(env,args.token);
- if(name==='panel_profile')return {name:'White-Gloss Panel',role:'owner',subject:identity.owner,scope:'panel:read',version:'1.0.0',mode:'read-only'};
+ if(name==='panel_profile')return {name:'White-Gloss Panel',role:'owner',subject:identity.owner,scope:identity.scope??'panel:read',version:'1.0.0',mode:identity.scope==='panel:datenkern.entwurf'?'website-drafts':'read-only'};
  if(name==='panel_connections')return readConnections(env);
  if(name==='panel_email_deliveries')return readEmailDeliveries(env,args);
  if(name==='panel_email_delivery_check')return checkEmailDelivery(env,args.jobId);

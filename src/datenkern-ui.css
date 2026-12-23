@@ -76,7 +76,8 @@
 .dk-preview-grid{display:grid;gap:16px}
 .dk-preview-grid h4{margin-bottom:6px;font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
 .dk-pairs{list-style:none;margin:0;padding:0;display:grid;gap:4px;line-height:1.5}
-.dk-pairs li{display:flex;justify-content:space-between;gap:12px;min-width:0;overflow-wrap:anywhere}
+.dk-pairs li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;min-width:0;overflow-wrap:break-word}
+.dk-pairs li>*{min-width:0;max-width:100%}
 .dk-faqs{display:grid;gap:8px}
 .dk-faq{padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius-s);background:var(--bg)}
 .dk-faq summary{min-height:24px;cursor:pointer;font-weight:500}
@@ -134,7 +135,7 @@
    Diese Zeilen halten Felder und Reiter dort wie auf /webseite-preise (dort ändern sie nichts). */
 .dk-ui label.dk-field{display:grid;margin:0}
 .dk-ui label.dk-check-field{margin:0}
-.dk-ui .dk-tabs{flex-wrap:nowrap;gap:4px;margin:0}
+.dk-ui .dk-tabs{flex-wrap:wrap;overflow:visible;gap:0 4px;margin:0}
 .dk-ui .dk-tabs button{flex:none}
 
 /* Etappe 6: Editor „Preise, Texte & Fotos“ (Aufbau nach Lars' Vorlage, Optik des Panels).
@@ -143,8 +144,7 @@
 .dk-ed-group{border-bottom:1px solid var(--line);min-width:0}
 .dk-ed-group>summary{display:flex;align-items:center;gap:10px;min-height:52px;padding:12px 16px;cursor:pointer;list-style:none;font-weight:600}
 .dk-ed-group>summary::-webkit-details-marker{display:none}
-.dk-ed-group>summary::after{content:"";flex:none;width:9px;height:9px;margin-left:4px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg) translateY(-3px)}
-.dk-ed-group[open]>summary::after{transform:rotate(-135deg) translateY(-1px)}
+.dk-ed-group>summary::after{flex:none;margin-left:4px;color:var(--muted)}
 .dk-ed-group>summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .dk-ed-group-title{margin-right:auto;overflow-wrap:anywhere}
 .dk-ed-group>summary .dk-count{min-width:28px;padding:2px 8px;border:1px solid var(--line-strong);border-radius:999px;color:var(--muted);font-size:13px;font-weight:500;text-align:center}
@@ -207,3 +207,52 @@
   .dk-ed-main{grid-column:1;grid-row:1}
 }
 .dk-ui .dk-card.dk-ed-form{overflow:visible}
+
+/* App-Aufbau (Lars 23.12.2026): wenige Reiter plus „Mehr“, Startseite mit Kacheln, Seltenes zum Aufklappen. */
+.dk-nav{display:flex;align-items:flex-end;min-width:0;border-bottom:1px solid var(--line)}
+.dk-ui .dk-nav .dk-tabs{flex:0 1 auto;flex-wrap:nowrap;min-width:0;overflow-x:auto;border-bottom:0;scrollbar-width:none}
+.dk-ui .dk-nav .dk-tabs::-webkit-scrollbar{display:none}
+.dk-ui .dk-mehr{flex:none;min-height:44px;margin:0;padding:10px 12px;border:0;border-left:1px solid var(--line);border-radius:0;background:none;box-shadow:none;color:var(--muted);font-size:14px;font-weight:500}
+.dk-ui .dk-gate{display:flex;padding:0;border:0;background:none;font-size:14px}
+.dk-gate>div{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px}
+.dk-gate>div::before{content:"";align-self:center;width:8px;height:8px;border-radius:50%;background:var(--good)}
+.dk-gate p{margin:0;color:var(--muted)}
+.dk-start [data-diff]{display:flex;flex-wrap:wrap;gap:6px;padding:0;list-style:none;line-height:1.4}
+.dk-start [data-diff] li{padding:5px 9px;border:1px solid var(--line);border-radius:var(--radius-s);background:var(--elevated);font-size:14px}
+.dk-row-more{position:relative}
+.dk-row-more>summary{display:grid;place-items:center;width:44px;height:44px;border:1px solid var(--line);border-radius:var(--radius-s);cursor:pointer;list-style:none;font-size:18px;line-height:1}
+.dk-row-more>summary::-webkit-details-marker{display:none}
+.dk-ui .dk-row-more>summary::after{content:none}
+.dk-row-more>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.dk-row-more[open]>div{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.dk-row-actions:has(.dk-row-more[open]){flex-wrap:wrap}
+@media (max-width:899px){.dk-ed-aside{order:2}.dk-ed-card-empty{min-height:96px}}
+.dk-ui .dk-start>.actions{margin-bottom:0!important}
+.dk-kacheln{display:grid;gap:12px;min-width:0}
+.dk-kacheln h3{font-family:var(--font-display);font-size:20px;font-weight:400}
+.dk-kacheln>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.dk-ui .dk-kachel{display:grid;align-content:start;justify-items:start;gap:6px;min-height:92px;margin:0;padding:14px;border:1px solid var(--line);border-radius:var(--radius-m);background:var(--surface);box-shadow:none;color:var(--fg);font-family:inherit;text-align:left;text-decoration:none;white-space:normal}
+.dk-kachel strong{font-size:16px;font-weight:600;line-height:1.25}
+.dk-kachel span{color:var(--muted);font-size:13.5px;font-weight:400;line-height:1.4;overflow-wrap:anywhere}
+.dk-kachel:active{border-color:var(--line-strong);background:var(--elevated)}
+.dk-kachel:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (hover:hover) and (pointer:fine){.dk-kachel:hover{border-color:var(--line-strong);background:var(--elevated)}}
+@media (min-width:900px){.dk-kacheln>div{grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.dk-ui .dk-kachel{min-height:108px;padding:18px}}
+.dk-klapp>summary{display:flex;align-items:center;justify-content:space-between;min-height:52px;margin:0!important;padding:12px 16px;cursor:pointer;list-style:none;font-size:16px;font-weight:600}
+.dk-klapp>summary::-webkit-details-marker{display:none}
+.dk-klapp>summary::after{flex:none;color:var(--muted)}
+.dk-klapp[open]>summary{border-bottom:1px solid var(--line)}
+.dk-klapp>summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.dk-ui .dk-dauer{grid-column:1/-1;display:grid;gap:8px;min-width:0;margin:0;padding:0;border:0}
+.dk-dauer legend{padding:0;color:var(--fg);font-size:14px;font-weight:600}
+.dk-dauer .hint{margin:0}
+.dk-dauer-felder{display:grid;gap:10px}
+@media (min-width:520px){.dk-dauer-felder{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* Lange Listen: Suche oben, Fragen je Seite zugeklappt */
+.dk-suche{display:block;margin:12px 0}
+.dk-suche input{display:block;width:100%;min-height:48px;padding:0 14px;border:1px solid var(--line);border-radius:var(--radius-m,10px);background:var(--field,transparent);color:var(--fg);font:inherit;font-size:16px}
+.dk-gruppe{border-top:1px solid var(--line)}
+.dk-gruppe:last-child{border-bottom:1px solid var(--line)}
+.dk-gruppe>summary{gap:12px;padding-inline:4px}
+.dk-gruppe>summary .dk-count{margin-left:auto;color:var(--muted);font-size:14px;font-weight:500}

@@ -7,6 +7,7 @@
 // Noch NICHT in src/schema.mjs eingebunden (Build-Falle, siehe src/datenkern-schema.mjs).
 import {PRICE_MODEL_V10,MAX_AMOUNT_EUR,validatePriceModel,priceDeviations,roundToNine} from './price-engine-v10.mjs';
 import {ACTOR_KINDS,DATENKERN_SCHEMA,DATENKERN_TABLES,ENTRY_STATUSES,ID_PATTERN,ISO_TIME} from './datenkern-schema.mjs';
+import {MARKEN_SPALTEN,markenKurz} from './preismarken.mjs';
 import {buildContent,contentSeedRows,validateContent,openingHoursDeviations} from './datenkern-inhalte.mjs';
 export {DATENKERN_SCHEMA,DATENKERN_TABLES} from './datenkern-schema.mjs';
 
@@ -117,7 +118,7 @@ function toDb(type,value,column){
   const optional=type.endsWith('?');
   if(optional&&value===null)return null;
   switch(type.replace('?','')){
-    case 'text':if(typeof value!=='string')bad('Text erwartet.');return value;
+    case 'text':if(typeof value!=='string')bad('Text erwartet.');return MARKEN_SPALTEN.includes(column)?markenKurz(value):value;
     case 'int':if(!Number.isInteger(value))bad('nur ganze Zahl.');return value;
     case 'bool':if(value===true||value===1)return 1;if(value===false||value===0)return 0;return bad('nur ja oder nein.');
     case 'json':if(!value||typeof value!=='object')bad('Liste oder Objekt erwartet.');return JSON.stringify(value);
@@ -155,6 +156,42 @@ export async function seedKonfiguratorTexte(db,{now=nowIso()}={}){
     return db.prepare(`INSERT INTO ${table}(${columns.join(',')}) VALUES(${columns.map(()=>'?').join(',')}) ON CONFLICT DO NOTHING`).bind(...columns.map(column=>row[column]));
   });
   await db.batch(statements);
+}
+
+/**
+ * Heutige Texte der Webseite (Leistungen, Seiten, Ortsseiten, Fragen) als Arbeitsgrundlage. Status aktiv, weil sie genau so
+ * schon live stehen: Unbearbeitet meldet der Vertrag v3 „geaendert:false“, die Webseite behält dann ihren eigenen Text.
+ * Vorhandenes gewinnt immer (Kennung, Pfad, Suchbegriff). Würde ein Stand dadurch ungültig, wird nichts angelegt:
+ * Ein Startwert darf Lars nie am Speichern oder Veröffentlichen hindern.
+ */
+export async function seedWebseite(db,{now=nowIso()}={}){
+  const {webseiteStartzeilen}=await import('./webseite-startbestand.mjs');
+  const rows=await loadRows(db),alle=Object.values(rows).flat().filter(row=>row.deleted_at===null);
+  const ids=new Set(Object.entries(rows).flatMap(([table,list])=>list.map(row=>table+':'+row.id)));
+  const key=value=>String(value).toLowerCase().replace(/\s+/g,' ').trim();
+  const pfade=new Set(alle.map(row=>row.path).filter(Boolean)),begriffe=new Set(alle.map(row=>row.focus_keyword).filter(Boolean).map(key));
+  const orte=new Set(rows.dk_places.filter(row=>row.deleted_at===null).map(row=>row.id));
+  const neu=[];
+  for(const {table,values} of webseiteStartzeilen()){
+    if(ids.has(table+':'+values.id))continue;
+    if(values.path&&(pfade.has(values.path)||begriffe.has(key(values.focus_keyword))))continue;
+    if(values.place_id&&!orte.has(values.place_id))continue;
+    const row={...DATENKERN_TABLES[table].defaults,...values,status:'aktiv',version:1,updated_at:now,updated_by:SEED_ACTOR,updated_by_kind:'system'};
+    for(const column of MARKEN_SPALTEN)if(row[column])row[column]=markenKurz(row[column]);
+    neu.push({table,row});
+  }
+  if(neu.length===0)return {angelegt:0};
+  const probe=structuredClone(rows);
+  for(const {table,row} of neu)probe[table].push({...row,deleted_at:null,deleted_by:null});
+  for(const scope of ['freigabe','vorschau']){
+    try{buildRelease(rows,scope);}catch{continue;}
+    try{buildRelease(probe,scope);}catch(error){return {angelegt:0,grund:error.message};}
+  }
+  await db.batch(neu.map(({table,row})=>{
+    const columns=Object.keys(row);
+    return db.prepare(`INSERT INTO ${table}(${columns.join(',')}) VALUES(${columns.map(()=>'?').join(',')}) ON CONFLICT DO NOTHING`).bind(...columns.map(column=>row[column]));
+  }));
+  return {angelegt:neu.length};
 }
 
 async function loadRows(db){

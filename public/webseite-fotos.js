@@ -27,9 +27,9 @@ const online=({revision,webseite,fotos})=>fotos.some(platz=>platz.online)||fotos
 export function webseiteFotosHTML(state,{synthetic=false,offen=new Set()}={}){
   const bereiche=[...new Set(state.fotos.map(platz=>platz.bereich))],count=state.fotos.filter(platz=>platz.geaendert).length;
   return `<h2>Fotos der Webseite</h2><p role="status">${online(state)}</p>
-    <p class="hint">Neue Fotos erscheinen an derselben Stelle und in derselben Größe. Standort und Kameradaten werden entfernt. Auf dunklen Bildern mit Text wird ein helles Foto automatisch abgedunkelt.</p>
+    <p class="hint">Bereich antippen, Foto ersetzen, veröffentlichen. Größe, Zuschnitt und Helligkeit passen sich an. Standort und Kameradaten werden entfernt.</p>
     ${bereiche.map(bereich=>{const platze=state.fotos.filter(platz=>platz.bereich===bereich),neu=platze.filter(platz=>platz.geaendert).length;
-      return `<details class="webseite-gruppe" data-bereich="${esc(bereich)}" ${offen.has(bereich)?'open':''}><summary>${esc(bereich)} (${platze.length})${neu?` · ${neu} geändert`:''}</summary><div class="webseite-fotos">${platze.map(platz=>fotoKarteHTML(platz,{synthetic})).join('')}</div></details>`;}).join('')}
+      return `<details class="webseite-gruppe" data-bereich="${esc(bereich)}" ${offen.has(bereich)?'open':''}><summary><span class="webseite-gruppe-bild" aria-hidden="true"><img src="${src(platze[0],platze[0].entwurf)}" alt="" loading="lazy" decoding="async"></span><span class="webseite-gruppe-name"><strong>${esc(bereich)}</strong><small>${platze.length===1?'1 Foto':platze.length+' Fotos'}${neu?` · ${neu} geändert`:''}</small></span></summary><div class="webseite-fotos">${platze.map(platz=>fotoKarteHTML(platz,{synthetic})).join('')}</div></details>`;}).join('')}
     <div class="error" role="alert" data-fotos-fehler></div>
     <div class="actions webseite-fotos-leiste"><button type="button" class="primary" data-fotos-veroeffentlichen ${synthetic||!count?'disabled':''}>Fotos veröffentlichen</button><span>${summary(state.fotos)}</span></div>`;
 }

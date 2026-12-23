@@ -16,6 +16,7 @@ import {orderInvoicesSchema,handleOrderInvoices} from './order-invoices.mjs';
 import {paypalLinkSchema} from './paypal-link.mjs';
 import {mcpConfig,mcpSchema,mcpMaintenance} from './mcp-auth.mjs';
 import {handleMcp} from './mcp.mjs';
+import {handleMcpZugang,MCP_ZUGANG_PATH} from './mcp-zugang.mjs';
 import {orderMediaSchema,handleOrderMedia} from './order-media.mjs';
 import worker,{init,setting,protect,settings,configuration,background} from '../src/worker.mjs';
 import {AppError} from '../src/domain.mjs';
@@ -170,6 +171,7 @@ export async function createApplication(env){
       if(['/auth/mailbox/start','/auth/mailbox/callback','/api/mailbox/oauth-redirect-uri','/api/mailbox/oauth-client'].includes(url.pathname))return await mailboxOAuth(env,request,isOwner);
       if(url.pathname==='/api/workflow-mail')return await workflowMailSettings(env,request,identity);
       if(isWebseiteLivePath(url.pathname))return await handleWebseiteLive(env,request,isOwner);
+      if(url.pathname===MCP_ZUGANG_PATH)return await handleMcpZugang(env,request,isOwner);
       if(url.pathname==='/api/team')return await administerTeam(env,request,isOwner);
       if(url.pathname.startsWith('/api/order-invoices/'))return await handleOrderInvoices(env,request,isOwner);
       if(url.pathname==='/api/workshop/assignment')return await administerWorkshop(env,request,isOwner);

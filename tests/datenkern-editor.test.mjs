@@ -123,7 +123,7 @@ test('Editor-Bereiche decken ALLE Preise und ALLE Foto-Plätze ab, V10-Werte aus
 test('Akkordeon, Eintrag öffnen, alle Felder der Vorlage, Vorschau-Karte folgt der Eingabe, Verwerfen sendet nichts',async t=>{
   const f=await fixture(t);
   await f.openEditor();
-  assert.ok(DATENKERN_UI_SECTIONS.some(section=>section.id==='bearbeiten'&&section.label==='Preise, Texte & Fotos'));
+  assert.ok(DATENKERN_UI_SECTIONS.some(section=>section.id==='bearbeiten'&&section.label==='Preise'));
   const groups=f.$$('details[data-area]');
   assert.equal(groups.length,8);
   assert.ok(groups.every(group=>!group.hasAttribute('open')),'Bereiche starten zugeklappt');

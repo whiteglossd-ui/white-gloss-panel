@@ -63,7 +63,7 @@ function publicationPanel(catalog,{synthetic,studio}){
 export async function mountWebsite(root,{api,synthetic=false,section='studio',toast,markSaved,registerRefresh}={}){
   if(!root)return;
   const token=crypto.randomUUID();root.dataset.mount=token;
-  let catalog,tab='leistungen',selected=null,preview=null,error='',busy=false;
+  let catalog,tab='leistungen',selected=null,preview=null,error='',busy=false,aufgeklappt=false;
   const alive=()=>root.isConnected&&root.dataset.mount===token;
   const transferLabel=()=>catalog.preparation?.blocked?'Korrektur übernehmen':'Zur Website übertragen';
   const transferConfirmation=message=>catalog.preparation?.blocked?'Diese Änderung im Panel speichern und in die vorbereitete Katalogfassung übernehmen? Solange weitere Einträge ungültig sind, bleibt die Korrektur im Panel. Sobald alle Einträge gültig sind, wird die Fassung übertragen. Die öffentliche Website bleibt bis zur Übernahme des vollständigen Bestands unverändert.':message;
@@ -96,6 +96,9 @@ export async function mountWebsite(root,{api,synthetic=false,section='studio',to
     else if(tab==='medien')panel.innerHTML=`<section class="card"><h3>Verwendete Bilder</h3><p class="hint">Neue Dateien bleiben in der bestehenden optimierten Auslieferung der Website. Hier werden nur die Pfade gepflegt.</p><ul>${mediaList(catalog)}</ul></section>`;
     else if(tab==='kontakt')panel.innerHTML=settingsPanel('kontakt');
     else panel.innerHTML=settingsPanel('seo');
+    // Der ältere Katalog ist zugeklappt. Eine offene oder gescheiterte Übertragung muss trotzdem sofort zu sehen sein.
+    const klappe=root.closest('details');
+    if(klappe&&!aufgeklappt&&root.querySelector('[data-retry-publish]')){aufgeklappt=true;klappe.open=true;}
     markSaved?.(root);
   };
   const servicePanel=(visible,studio)=>{

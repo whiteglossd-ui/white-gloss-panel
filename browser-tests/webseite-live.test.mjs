@@ -33,7 +33,7 @@ for(const [browserName,width,height] of [['webkit',390,844],['chromium',1366,900
  await page.goto(origin+'/#website');const box=page.locator('#webseite-fotos');
  await box.getByText('Die Webseite zeigt ihre ursprünglichen Fotos.').waitFor();
  await shot(box,name+'-uebersicht');
- await box.getByText('Startseite (',{exact:false}).click();
+ await box.locator('[data-bereich="Startseite"] > summary').click();
  const card=box.locator('[data-platz="start-handy"]'),publish=box.getByRole('button',{name:'Fotos veröffentlichen'});assert.equal(await publish.isDisabled(),true);
  await card.locator('[data-datei]').setInputFiles(testfoto());
  await card.getByText('Neu, noch nicht veröffentlicht').waitFor();
@@ -47,7 +47,7 @@ for(const [browserName,width,height] of [['webkit',390,844],['chromium',1366,900
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no horizontal overflow');
  await shot(box,name+'-entwurf');await shot(card,name+'-karte');
  await publish.click();await card.getByText('Dein Foto ist auf der Webseite').waitFor();
- await page.reload();await box.getByText('Startseite (',{exact:false}).click();await card.getByText('Dein Foto ist auf der Webseite').waitFor();
+ await page.reload();await box.locator('[data-bereich="Startseite"] > summary').click();await card.getByText('Dein Foto ist auf der Webseite').waitFor();
  const row=f.env.DB.sql.prepare('SELECT inhalt FROM webseite_fassungen').get();assert.deepEqual(JSON.parse(row.inhalt).fotos['start-handy'].fokus,[51,50]);
  await card.getByRole('button',{name:'Ursprüngliches Foto'}).click();await card.getByText('noch nicht veröffentlicht',{exact:false}).waitFor();
  assert.deepEqual(f.errors,[]);

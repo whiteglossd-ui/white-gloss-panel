@@ -2,9 +2,9 @@
 // Etappe 2E-4 (T4.4) und 2E-6 (T6.1/T6.2/T6.4): Bereich „Webseite & Preise“ über die echte Anwendung und die eigene Seite /webseite-preise.
 // Schalter nur in dieser Prüfung an (browserFixture datenkern:true), echte Route, echte Dateien aus dist/client,
 // echte Datenkern-Schnittstelle im Prozess. Handy 390 und Desktop 1366, dunkel und hell. Keine CSP-Fehler.
-// Etappe 2E-5: Mitarbeiter öffnen den Bereich über die echte Mitarbeiterseite /mitarbeiter (Recht datenkern.entwurf,
+// Etappe 2E-5: Mitarbeiter öffnen den Bereich über die echte Mitarbeiterseite /mitarbeiter (Recht datenkern.ansehen,
 // Weg /api/team-work/datenkern/*). Das ersetzt den 2E-4-Bildbeleg mit getauschter Schnittstellen-Antwort (D116).
-// Keine Kundendaten, keine Veröffentlichung nach außen (V10-Gate offen, im Test nichts veröffentlicht). Bilder landen im Artefakt panel-browser-evidence.
+// Keine Kundendaten, keine Veröffentlichung nach außen (Mit der Webseite verbunden, im Test nichts veröffentlicht). Bilder landen im Artefakt panel-browser-evidence.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes,randomUUID} from 'node:crypto';
@@ -40,11 +40,16 @@ async function openPage(t,scenario){
   const load=async()=>{
     const response=await page.goto(f.origin+'/webseite-preise');
     assert.equal(response.status(),200,'Seite lädt über die echte Route');
-    await page.locator('#datenkern .dk-ui [data-gate]').filter({hasText:'V10'}).waitFor();
+    await page.locator('#datenkern .dk-ui [data-gate]').filter({hasText:'Mit der Webseite verbunden'}).waitFor();
     await idle();
   };
   await load();
-  const click=async selector=>{await page.locator('#datenkern '+selector).first().click();await idle();};
+  // Selten gebrauchte Bereiche stehen hinter „Mehr“: wie Lars erst aufklappen, dann antippen.
+  const click=async selector=>{
+    const target=page.locator('#datenkern '+selector).first();
+    if(selector.startsWith('[data-section=')&&!await target.isVisible())await page.locator('#datenkern .dk-mehr').click();
+    await target.click();await idle();
+  };
   const shot=async(name,options)=>{assert.equal(await page.locator('#datenkern .dk-ui').count(),1,'Bereich ist beim Bild eingehängt');await f.screenshot('datenkern-2e4-'+name,options);};
   const fits=async label=>{
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`${label}: kein waagerechtes Scrollen der Seite`);
@@ -64,12 +69,16 @@ for(const scenario of scenarios)test(`T4.4 Webseite & Preise über /webseite-pre
   const {f,page,idle,load,click,shot,fits,clean,seen}=await openPage(t,scenario);
   const area=page.locator('#datenkern .dk-ui');
   assert.equal(await area.getAttribute('data-role'),'betreiber','Rolle vom Server');
-  // V10-Gate offen (Lars 22.12.2026): Hinweis nennt, dass genau die neueste Freigabe live wirkt.
-  assert.match(await area.locator('[data-gate]').textContent(),/V10-Gate offen.*neueste Freigabe wirkt live/);
+  // Mit der Webseite verbunden (Lars 22.12.2026): Hinweis nennt, dass genau die neueste Freigabe live wirkt.
+  assert.match(await area.locator('[data-gate]').textContent(),/Mit der Webseite verbunden.*Was du veröffentlichst/);
   assert.equal(await area.locator('h2#dk-title').textContent(),'Webseite & Preise');
   assert.equal(await page.locator('#dk-start').isHidden(),true,'Ladehinweis verschwindet nach dem Start');
   assert.equal(await page.locator('.sidebar, .mobile-dock').count(),0,'eigene Seite ohne Panel-Menü und ohne Handy-Leiste');
   assert.equal(await page.title(),'Webseite & Preise · White Gloss');
+  // Start: Kacheln führen an jede Stelle, die Reiter bleiben in einer Zeile, Seltenes steht hinter „Mehr“.
+  assert.deepEqual(await area.locator('.dk-kachel strong').allTextContents(),['Preise & Pakete','Fotos','Extras','Leistungen','Fragen & Antworten','Öffnungszeiten','Orte & Abholung','Seiten & Texte']);
+  assert.equal(await area.locator('[data-section="protokoll"]').isVisible(),false,'Protokoll erst nach „Mehr“');
+  assert.ok((await area.locator('.dk-nav').boundingBox()).height<=60,'Reiter in einer Zeile');
   await fits('Übersicht');await shot('uebersicht-'+scenario.name);
 
   // Erste Freigabe: der Dialog zeigt vorher den Unterschied; ohne Bestätigung geht nichts raus.
@@ -191,7 +200,7 @@ for(const scenario of scenarios.filter(item=>item.full))test(`T5.2/T5.3 Webseite
   assert.equal(seen.length,0,'Oberfläche erst beim Öffnen geladen');
   await entry.click();
   const area=page.locator('#datenkern .dk-ui');
-  await area.locator('[data-gate]').filter({hasText:'V10'}).waitFor();await idle();
+  await area.locator('[data-gate]').filter({hasText:'Mit der Webseite verbunden'}).waitFor();await idle();
   assert.equal(await entry.getAttribute('aria-pressed'),'true');
   assert.equal(await area.getAttribute('data-role'),'mitarbeiter','Rolle vom Server, nicht aus dem Browser');
   assert.equal(await area.locator('[data-action="veroeffentlichen-vorbereiten"]').count(),0,'kein Veröffentlichen');
@@ -248,7 +257,7 @@ async function startPage(t,viewport,datenkern){
 }
 
 // 2E-6 (Lars-Freigabe 21.12.2026 23:10, nur Entwurf): ersetzt T4.5 „Startseite mit Schalter an unverändert“.
-// T6.1 Betreiber + Schalter an → genau ein Eintrag „Webseite & Preise“ unter BETRIEB (Handy: über „Mehr“).
+// T6.1 Betreiber + Schalter an → im Bereich „Webseite“ genau ein Verweis „Pakete & Texte“ (Handy: über „Mehr“).
 // T6.2 Schalter aus → kein Eintrag, kein Verweis. T6.4 Handy-Leiste nach O13, mit und ohne Schalter gleich.
 const LEISTE=['Start','Kalender','Aufträge','Postfach','Mehr'];
 for(const viewport of [{width:1366,height:800},{width:390,height:844}])test(`T6.1/T6.2/T6.4 Menüpunkt „Webseite & Preise“ und Handy-Leiste · ${viewport.width}`,async t=>{
@@ -263,20 +272,16 @@ for(const viewport of [{width:1366,height:800},{width:390,height:844}])test(`T6.
   await t.test('Schalter an',async sub=>{
     on=await startPage(sub,viewport,true);const {page}=on;
     await on.f.screenshot('datenkern-2e6-startseite-'+viewport.width,{fullPage:false});
-    // Auf dem Handy über „Mehr“, am Desktop direkt in der Seitenleiste: BETRIEB aufklappen, Eintrag zeigen.
+    // Auf dem Handy über „Mehr“, am Desktop direkt in der Seitenleiste: „Webseite“ öffnen, dort steht der Verweis.
     if(phone){await page.locator('.mobile-dock [data-click="menu"]').click();await page.locator('.sidebar.open').waitFor();}
-    const group=page.locator('[data-click="navGroup"][data-nav-group="3"]');
-    if(await group.getAttribute('aria-expanded')!=='true')await group.click();
-    const link=page.locator('#nav-group-3 a[href="/webseite-preise"]');
+    await page.locator('#nav-group-3 [data-view="website"]').click();
+    const link=page.locator('.area-tabs a[href="/webseite-preise"]');
     await link.scrollIntoViewIfNeeded();await link.waitFor({state:'visible'});
     const box=await link.boundingBox();
     assert.ok(box&&box.height>=(phone?44:40),phone?'Tippfläche mindestens 44 px hoch':'so hoch wie die übrigen Menüeinträge (mind. 40 px)');
     assert.ok(box.x>=0&&box.x+box.width<=viewport.width+.5,'Eintrag ganz im Bild');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'keine waagerechte Verschiebung');
-    // Bild ohne Hover-Zustand: Maus aus der Seitenleiste nehmen. Der Eintrag steht bündig mit den übrigen Einträgen von BETRIEB.
     if(!phone)await page.mouse.move(viewport.width-4,viewport.height-4);
-    const indent=await link.evaluate(a=>{const b=a.parentElement.querySelector('button[data-view]'),x=el=>el.querySelector('.icon').getBoundingClientRect().left;return Math.round(x(a)-x(b));});
-    assert.equal(indent,0,'Symbol bündig mit den übrigen Einträgen');
     await page.screenshot({path:`test-results/datenkern-2e6-menue-${phone?'mehr-':''}${viewport.width}.png`});
     // Der Eintrag führt auf die eigene Seite (D65); dort lädt der Bereich wie in 2E-4.
     await link.click();await page.waitForURL(url=>url.pathname==='/webseite-preise');
@@ -288,10 +293,8 @@ for(const viewport of [{width:1366,height:800},{width:390,height:844}])test(`T6.
   // T6.4: Handy-Leiste nach O13, der Schalter ändert sie nicht.
   if(phone){assert.deepEqual(off.dock,LEISTE,'Handy-Leiste Schalter aus');assert.deepEqual(on.dock,LEISTE,'Handy-Leiste Schalter an');}
   assert.deepEqual(on.items.filter(item=>item[0]==='leiste'),off.items.filter(item=>item[0]==='leiste'),'Handy-Leiste mit und ohne Schalter gleich');
-  // T6.1/T6.2: Mit Schalter genau ein zusätzlicher Eintrag, sonst alles wie ohne Schalter.
-  const extra=on.items.filter(item=>!off.items.some(other=>JSON.stringify(other)===JSON.stringify(item)));
-  assert.deepEqual(extra,[['menue','/webseite-preise','Webseite & Preise']],'genau ein neuer Menüeintrag');
-  assert.deepEqual(on.items.filter(item=>item[1]!=='/webseite-preise'),off.items,'alle übrigen Einträge unverändert');
+  // T6.1/T6.2: Der Schalter ändert das Menü nicht, nur den Verweis im Bereich „Webseite“.
+  assert.deepEqual(on.items,off.items,'Menü mit und ohne Schalter gleich');
   assert.ok(!off.html.includes('webseite-preise')&&!off.text.includes('Webseite & Preise'),'Schalter aus: kein Verweis, kein Menüpunkt');
   assert.ok(!on.html.includes('datenkern-ui'),'Panel lädt die Oberfläche nicht selbst');
 });

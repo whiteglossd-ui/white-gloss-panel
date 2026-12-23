@@ -52,9 +52,10 @@ test('E-Mail comes before Nachrichten in the menu, the dock leads with Postfach 
   const nav = app.slice(app.indexOf('function primaryNavigation'), app.indexOf('function setMenuLayer') > 0 ? undefined : undefined);
   assert.ok(nav.indexOf('<strong>E-Mail</strong>') < nav.indexOf('<strong>Nachrichten</strong>'), 'menu order');
   const dock = app.slice(app.indexOf('function mobileNavigation'), app.indexOf('let menuOpener'));
-  // 2E-6 (O13, Lars 20.12.2026): Die Leiste führt das Postfach (E-Mail) direkt; Nachrichten liegt unter „Mehr“ und zeigt dort seine Zahl.
-  assert.ok(dock.includes("['mailbox','mail','Postfach']") && !dock.includes("'Nachrichten'"), 'dock: Postfach direkt, Nachrichten unter Mehr');
-  assert.match(dock, /<span>Mehr<\/span><span class="dock-count" data-unified-count hidden><\/span>/, 'dock: Nachrichten-Zahl am Knopf Mehr');
+  // 2E-6 (O13, Lars 20.12.2026) und Umbau zur App (Lars 23.12.2026): Die Leiste führt das Postfach; darin liegen E-Mail und Nachrichten mit einer gemeinsamen Zahl.
+  assert.ok(dock.includes("['mailbox','mail','Postfach']") && !dock.includes("'Nachrichten'"), 'dock: Postfach direkt, Nachrichten darin');
+  assert.match(dock, /id==='mailbox'\?'<span class="dock-count" data-post-count hidden><\/span>'/, 'dock: gemeinsame Zahl am Postfach');
+  assert.match(dock, /<span>Mehr<\/span><\/button>/, 'dock: Mehr trägt keine Zahl');
   // Der Tab-Titel nennt die Summe aller Quellen aus dem gemeinsamen Zählerspeicher; E-Mail ist ein Teil davon.
   assert.match(app, /const \{values\}=panelCounts\.get\(\),total=values\?\.total;\s*document\.title=\(total\?/);
   assert.match(read('panel-counts.js'), /id:'mail'/);
@@ -75,7 +76,7 @@ test('Feinschliff 2: E-Mails stehen in der Glocke vorn, Kopf-Symbole haben Toolt
   assert.ok(groups.indexOf("id:'mail'") < groups.indexOf("id:'chat'"), 'E-Mails stehen vor den Nachrichten');
   assert.ok(notices.includes('COUNT_GROUPS'), 'Die Glocke zeigt dieselben Gruppen wie Heute');
   assert.match(mailbox, /placeholder="Suchen"/);
-  for (const text of ['title="Aufgaben"', 'title="Tag/Nacht"', 'title="Schnellzugriff"']) assert.ok(app.includes(text), text);
+  for (const text of ['title="Tag/Nacht"', 'title="Neu anlegen"']) assert.ok(app.includes(text), text);
   assert.ok(notices.includes('title="Benachrichtigungen"'));
   assert.ok(read('mira-panel.js').includes('title="Mira-Chat"'));
 });

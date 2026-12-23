@@ -21,24 +21,24 @@ function dock(ui){
   return ui.$$('.mobile-dock > button').map(button=>[button.dataset.view??button.dataset.click,button.querySelector('span:not(.dock-count)')?.textContent.trim()]);
 }
 
-test('T6.1 Betreiber, Schalter an: „Webseite & Preise“ unter BETRIEB, auf dem Handy über „Mehr“',async t=>{
+test('T6.1 Betreiber, Schalter an: „Pakete & Texte“ im Bereich Webseite, auf dem Handy über „Mehr“',async t=>{
   const f=await fixture(t,ON);
   const response=await readState(f);
   assert.equal(response.status,200);
   assert.equal((await response.json()).datenkern,true,'der Server meldet den Bereich nur dem Betreiber und nur bei Schalter an');
   const ui=await boot(f);
-  const links=ui.$$(LINK);
-  assert.equal(links.length,1,'genau ein Eintrag');
-  assert.equal(links[0].textContent.trim(),'Webseite & Preise');
-  assert.equal(links[0].closest('[data-navigation-section]')?.dataset.navigationSection,'BETRIEB','unter BETRIEB');
-  assert.ok(links[0].closest('.sidebar'),'in der Seitenleiste, die auf dem Handy „Mehr“ öffnet');
+  // Umbau zur App (Lars 23.12.2026): Das Menü führt nur „Webseite“; Fotos, Einzelpreise und „Pakete & Texte“ stehen dort als Segmente.
+  assert.equal(ui.$$('.sidebar '+LINK).length,0,'kein eigener Menüeintrag');
   assert.equal(ui.$$('.mobile-dock '+LINK).length,0,'kein sechster Platz in der Handy-Leiste');
-  // Auf dem Handy: „Mehr“ öffnet die Seitenleiste, BETRIEB klappt auf, der Eintrag ist erreichbar.
   await ui.click('.mobile-dock [data-click="menu"]');
   assert.ok(ui.$('.sidebar.open'),'„Mehr“ öffnet die Seitenleiste');
-  if(ui.$('#nav-group-3').hidden)await ui.click('[data-click="navGroup"][data-nav-group="3"]');
-  assert.equal(ui.$('#nav-group-3').hidden,false,'BETRIEB aufgeklappt');
-  assert.ok(ui.$('#nav-group-3 '+LINK),'Eintrag in BETRIEB sichtbar');
+  const entry=ui.$('.sidebar [data-view="website"]');
+  assert.equal(entry?.closest('[data-navigation-section]')?.dataset.navigationSection,'BETRIEB','unter BETRIEB');
+  assert.equal(entry.closest('[hidden]'),null,'ohne Aufklappen sichtbar');
+  await ui.click(entry);
+  const links=ui.$$('.area-tabs '+LINK);
+  assert.equal(links.length,1,'genau ein Verweis');
+  assert.equal(links[0].textContent.trim(),'Pakete & Texte');
   // Der Menüpunkt ist nur ein Verweis auf die eigene Seite (D65): app.js lädt weder Oberfläche noch Schnittstelle.
   assert.ok(!ui.requests.some(url=>url.includes('/api/datenkern')||url.includes('datenkern-ui')),'keine Anfrage an den Datenkern aus dem Panel-Menü');
   assert.deepEqual(ui.errors,[]);
@@ -51,8 +51,9 @@ test('T6.2 Schalter aus (jeder Wert außer "true"): kein Menüpunkt, /api/state 
       const state=await (await readState(f)).json();
       assert.ok(!Object.hasOwn(state,'datenkern'),'kein Feld datenkern: Antwort wie vor 2E-6');
       const ui=await boot(f);
-      assert.equal(ui.$$(LINK).length,0,'kein Menüpunkt');
-      assert.ok(!ui.w.document.body.textContent.includes('Webseite & Preise'),'kein Text „Webseite & Preise“');
+      await ui.click('.sidebar [data-view="website"]');
+      assert.equal(ui.$$(LINK).length,0,'kein Verweis');
+      assert.ok(!ui.w.document.body.textContent.includes('Pakete & Texte'),'kein Text „Pakete & Texte“');
       assert.ok(!ui.requests.some(url=>url.includes('datenkern')||url.includes('webseite-preise')),'keine Anfrage');
       assert.deepEqual(ui.errors,[]);
     });
@@ -71,6 +72,7 @@ test('T6.1 Zeile fehlt in der Umgebung (Livebetrieb): Menüpunkt da wie mit Scha
   const f=await fixture(t),state=await (await readState(f)).json();
   assert.equal(state.datenkern,true);
   const ui=await boot(f);
+  await ui.click('.sidebar [data-view="website"]');
   assert.equal(ui.$$(LINK).length,1);assert.deepEqual(ui.errors,[]);
 });
 
@@ -168,9 +170,9 @@ test('T6.4 Handy-Leiste nach Lars\' Entscheidung (O13): Start · Kalender · Auf
       const f=await fixture(sub,extra),ui=await boot(f);
       seen[label]=dock(ui);
       assert.deepEqual(seen[label],[['overview','Start'],['calendar','Kalender'],['orders','Aufträge'],['mailbox','Postfach'],['menu','Mehr']]);
-      assert.equal(ui.$('.mobile-dock [data-view="inbox"]'),null,'Nachrichten liegt unter „Mehr“');
-      assert.ok(ui.$('.mobile-dock [data-view="mailbox"] [data-mail-count]'),'Postfach zählt E-Mails wie vorher „E-Mail“');
-      assert.ok(ui.$('.mobile-dock [data-click="menu"] [data-unified-count]'),'Nachrichten-Zahl bleibt auf dem Handy sichtbar: am Knopf „Mehr“');
+      assert.equal(ui.$('.mobile-dock [data-view="inbox"]'),null,'Nachrichten liegt im Postfach');
+      assert.ok(ui.$('.mobile-dock [data-view="mailbox"] [data-post-count]'),'Postfach zählt E-Mails und Nachrichten zusammen');
+      assert.equal(ui.$('.mobile-dock [data-click="menu"] .dock-count'),null,'„Mehr“ trägt keine Zahl');
       assert.equal(ui.$('.mobile-dock [data-click="menu"]').getAttribute('aria-label'),'Alle Bereiche öffnen');
       await ui.click('.mobile-dock [data-view="calendar"]');
       assert.equal(ui.$('#content h1').textContent.trim(),'Kalender');
@@ -178,25 +180,18 @@ test('T6.4 Handy-Leiste nach Lars\' Entscheidung (O13): Start · Kalender · Auf
       await ui.click('.mobile-dock [data-view="mailbox"]');
       assert.ok(ui.$('#mailbox-root'),'Postfach öffnet das Communication Center');
       assert.equal(ui.$('.mobile-dock [data-view="mailbox"]').getAttribute('aria-current'),'page');
-      await ui.click('.mobile-dock [data-click="menu"]');
-      await ui.click('.sidebar [data-view="inbox"]');
-      assert.equal(ui.$('#unified-inbox-root h1')?.textContent,'Nachrichten','Nachrichten über „Mehr“ erreichbar');
+      await ui.click('.post-tabs [data-view="inbox"]');
+      assert.equal(ui.$('#unified-inbox-root h1')?.textContent,'Nachrichten','Nachrichten im Postfach erreichbar');
+      assert.equal(ui.$('.mobile-dock [data-view="mailbox"]').getAttribute('aria-current'),'page','das Postfach bleibt markiert');
       assert.deepEqual(ui.errors,[]);
     });
   }
   assert.deepEqual(seen.an,seen.aus,'der Schalter ändert die Handy-Leiste nicht');
 });
 
-// jsdom kennt kein CSS. Das Blatt „Mehr“ blendet auf dem Handy aus, was schon in der Leiste steht (public/surface.css).
-// Nach O13 sind das Start, Kalender, Aufträge und Postfach; „Nachrichten“ muss im Blatt sichtbar bleiben (Browser: visual-phone).
-test('T6.4 Blatt „Mehr“ (Handy): Leisten-Einträge ausgeblendet, Nachrichten sichtbar',()=>{
+// jsdom kennt kein CSS. Das Blatt „Mehr“ blendet auf dem Handy aus, was schon in der Leiste oder im Postfach steht (public/surface.css).
+test('T6.4 Blatt „Mehr“ (Handy): die Gruppe mit Start, Kalender, E-Mail und Nachrichten ist ausgeblendet, ebenso Aufträge',()=>{
   const css=readFileSync('public/surface.css','utf8');
-  const rule=/\.sidebar \[data-navigation-section\] :is\(([^)]*(?:\([^)]*\)[^)]*)*)\)\{display:none\}/.exec(css);
-  assert.ok(rule,'Regel für das Blatt gefunden');
-  const hidden=rule[1].split(',').map(item=>item.trim()).sort();
-  assert.deepEqual(hidden,['.nav-primary [data-view="mailbox"]','[data-view="calendar"]','[data-view="orders"]','[data-view="overview"]'].sort(),'genau die vier Ziele der Leiste');
-  assert.ok(!hidden.includes('.nav-primary'),'der Block mit Nachrichten bleibt sichtbar');
-  // Die Beschriftung „Nachrichten“ hat sonst 13,5 px fett (communication.css) statt der 17 px der übrigen Zeilen im Blatt.
-  const phone=css.slice(css.indexOf('html[data-area="operator"] .sidebar>.nav:not(.nav-primary) button,'));
-  assert.match(phone.slice(0,phone.indexOf('\n}')),/html\[data-area="operator"\] \.sidebar>\.nav:not\(\.nav-primary\) \.nav-primary-label strong\{font-size:inherit;font-weight:inherit;color:inherit\}/,'„Nachrichten“ im Blatt wie die übrigen Zeilen');
+  assert.match(css,/html\[data-area="operator"\] \.sidebar #nav-group-0\{display:none\}/,'Zentrale steht komplett in der Leiste');
+  assert.match(css,/\.sidebar \[data-navigation-section\] :is\([^{]*\[data-view="orders"\][^{]*\)\{display:none\}/,'Aufträge steht in der Leiste');
 });

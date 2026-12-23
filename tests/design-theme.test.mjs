@@ -66,13 +66,15 @@ test('toggle buttons added later still work (delegated click)', () => {
 
 const app = read('app.js'), voSource = read('vor-ort.js'), enterprise = read('enterprise.css'), surface = read('surface.css');
 
-test('panel top bar has the day/night toggle and no logout button', () => {
+test('panel top bar stays short: no day/night toggle and no logout button', () => {
   const top = app.slice(app.indexOf('<header class="topbar"'), app.indexOf('</header>', app.indexOf('<header class="topbar"')));
-  assert.match(top, /data-theme-toggle/);
+  // Umbau zur App (Lars 23.12.2026): Tag/Nacht steht unten im Menü, auf dem Handy unter „Mehr“.
+  assert.doesNotMatch(top, /data-theme-toggle/);
   assert.doesNotMatch(top, /data-click="logout"/);
 });
-test('logout lives at the bottom of the side menu', () => {
+test('day/night toggle and logout live at the bottom of the side menu', () => {
   const footer = app.slice(app.indexOf('<footer>'), app.indexOf('</footer>', app.indexOf('<footer>')));
+  assert.match(footer, /data-theme-toggle/);
   assert.match(footer, /data-click="logout"/);
 });
 test('field app top bar has the toggle', () => {

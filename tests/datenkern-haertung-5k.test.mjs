@@ -1,7 +1,7 @@
 // Etappe 2E-5K: Härtung aus der unabhängigen Gegenprüfung von PR #115 (nur niedrige Punkte, keine neuen Funktionen).
 // 1. Pfad: %2f, %2e%2e, doppelt kodiert, „\“ und Ähnliches werden vor jeder Dekodierung abgelehnt, auch auf dem Mitarbeiter-Weg.
 //    Die geprüften Abschnitte sind dekodiert gleich roh: Auch eine spätere manuelle Dekodierung öffnet keinen Weg.
-// 2. Recht datenkern.entwurf bei Schalter aus und Wiedereinschalten: Verhalten belegt und im Dienstprotokoll gezählt.
+// 2. Recht datenkern.ansehen bei Schalter aus und Wiedereinschalten: Verhalten belegt und im Dienstprotokoll gezählt.
 // 3. HEAD auf Seite und Dateien von „Webseite & Preise“: 405 (nur GET), wie schon auf dem Mitarbeiter-Weg.
 // Synthetische Testdaten, keine Kundendaten, kein Server.
 import test from 'node:test';
@@ -172,7 +172,7 @@ test('5K.2 Schalter aus und wieder an: gespeichertes Recht wirkt sofort wieder, 
   const {result:on,lines}=await capture(()=>createApplication(env));
   const notice=lines.map(line=>{try{return JSON.parse(line);}catch{return null;}}).find(item=>item?.event==='staff_grants_active');
   assert.deepEqual(notice,{component:'datenkern',event:'staff_grants_active',count:1,
-    note:'Mitarbeiterzugänge mit Recht datenkern.entwurf wirken ab jetzt. Prüfen und bei Bedarf in den Einstellungen abwählen.'},
+    note:'Mitarbeiterzugänge mit Recht datenkern.ansehen wirken ab jetzt. Prüfen und bei Bedarf in den Einstellungen abwählen.'},
   'Dienstprotokoll zählt beim Einschalten, wie viele Zugänge das Recht sofort haben (nur Anzahl, keine Adresse, keine Kennung)');
   assert.ok(!lines.join('\n').includes('@')&&!lines.join('\n').includes(m.id),'keine Adresse und keine Kennung im Protokoll');
   assert.deepEqual(await json(await call(on,TW+'/rolle',{cookie})),{status:200,data:{rolle:'mitarbeiter'}},'sofort aktiv (dokumentiert)');

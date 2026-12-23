@@ -2,14 +2,16 @@
 // Browser-Tab-Titel lesen ausschließlich hieraus. Die Zahlen kommen vom Server (/api/panel/counts).
 // Solange nichts geladen ist, steht „…“, nie „0“. Scheitert das Laden, steht „—“ und der Fehler bleibt sichtbar.
 export const COUNT_GROUPS=Object.freeze([
-  {id:'orders',label:'Auftragsschritte',view:'overview'},
-  {id:'mail',label:'E-Mails · Aktion nötig',view:'mailbox'},
-  {id:'chat',label:'Chat-Nachrichten',view:'inbox'},
-  {id:'whatsapp',label:'WhatsApp-Nachrichten',view:'inbox'},
-  {id:'payments',label:'Offene Zahlungen',view:'finance-invoices'},
-  {id:'planner',label:'Aufgaben, Termine, Bank-Warnung',view:'calendar'}
+  {id:'orders',label:'Aufträge',view:'overview'},
+  {id:'mail',label:'E-Mails',view:'mailbox'},
+  {id:'chat',label:'Kundenchat',view:'inbox'},
+  {id:'whatsapp',label:'WhatsApp',view:'inbox'},
+  {id:'payments',label:'Zahlungen',view:'finance-invoices'},
+  {id:'planner',label:'Termine und Aufgaben',view:'calendar'}
 ]);
 const LOADING='…',UNKNOWN='—';
+// Zusammengesetzte Zähler: „messages“ = Kundenchat und WhatsApp, „post“ = alles im Postfach.
+export const combinedCount=(values,key)=>key==='messages'?values.chat+values.whatsapp:key==='post'?values.mail+values.chat+values.whatsapp:values[key];
 const number=value=>Number.isSafeInteger(value)&&value>=0?value:null;
 
 export function createPanelCounts({api,getArea=()=>false}){
@@ -49,13 +51,12 @@ export function createPanelCounts({api,getArea=()=>false}){
     text(key){
       if(status==='loading'&&!values)return LOADING;
       if(!values)return UNKNOWN;
-      const value=key==='messages'?values.chat+values.whatsapp:values[key];
-      return String(value);
+      return String(combinedCount(values,key));
     },
     // Für Abzeichen: sichtbar beim Laden und bei Fehler, bei geladenen Zahlen nur wenn größer als 0.
     visible(key){
       if(!values)return true;
-      return (key==='messages'?values.chat+values.whatsapp:values[key])>0;
+      return combinedCount(values,key)>0;
     },
     async markRead(){
       const result=await api('panel/notifications-read',{});
