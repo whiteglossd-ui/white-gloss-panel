@@ -30,6 +30,8 @@ const STAGES=[['mittel','mittel'],['stark','stark']];
 /** @param {string} label @param {string} kind @param {Record<string,any>} [extra] */
 const F=(label,kind,extra={})=>Object.freeze({label,kind,...extra});
 const T=extra=>({public:true,...extra});
+// Lars-Regel (23.12.2026): 9 Orte kostenlos, alle anderen nach Entfernung ab Horb. Gespeichert bleibt die Kennung „nach_pruefung“.
+const ABHOLUNG_SONST='Preis nach Entfernung ab Horb, kein Festpreis';
 /** SEO-Felder (Pflicht bei Leistungen/Ortsseiten, optional bei Inhalten). @param {boolean} optional */
 const seo=optional=>{const q=optional?'?':'';return {
   path:F('Pfad (z. B. /keramikversiegelung)','text'+q),seo_title:F('SEO-Titel (15–65 Zeichen)','text'+q,T()),
@@ -62,7 +64,7 @@ export const DATENKERN_UI_FIELDS=Object.freeze({
   dk_opening_hours:{title:'Öffnungszeiten',labelColumn:'label',fixed:{},columns:{label:F('Bezeichnung','text'),closed:F('Geschlossen','bool'),
     opens:F('Öffnet (optional)','time?'),closes:F('Schließt (optional)','time?'),phone_reachable:F('Telefonisch erreichbar','bool?'),note:F('Hinweis (optional)','text?',T())}},
   dk_places:{title:'Orte mit Hol- und Bringservice',labelColumn:'name',fixed:{},columns:{name:F('Ort','text'),
-    pickup_mode:F('Abholung','select',{options:[['kostenlos','kostenlos'],['nach_pruefung','nach Prüfung']]}),postal_codes:F('Postleitzahlen (Komma)','list'),
+    pickup_mode:F('Abholung','select',{options:[['kostenlos','kostenlos'],['nach_pruefung',ABHOLUNG_SONST]]}),postal_codes:F('Postleitzahlen (Komma)','list'),
     aliases:F('Schreibweisen und Teilorte (Komma)','list'),unconfirmed_aliases:F('Teilorte nur nach Prüfung (Komma)','list'),note:F('Notiz (optional)','text?')}},
   dk_location_pages:{title:'Ortsseiten',labelColumn:'name',fixed:{},columns:{place_id:F('Ort (Kennung, optional)','text?'),name:F('Name','text',T()),
     intro:F('Einleitung','textarea',T()),body:F('Text','textarea',T()),media_ids:F('Fotos (Kennungen, Komma)','list'),...seo(false)}},
@@ -211,13 +213,13 @@ const FIELD_LABELS={label:'Bezeichnung',name:'Name',basePriceEur:'Grundpreis (�
   factorPercent:'Faktor (%)',priceMode:'Preisart',mittel:'mittel (€)',stark:'stark (€)',stages:'Stufen (€)',guideStages:'Richtwert-Stufen',fromStages:'Ab-Stufen',
   priceEur:'Preis (€)',from:'Ab-Preis',onlyFor:'nur für',includedIn:'enthalten in',kind:'Art',vehicleClass:'Fahrzeugklasse',package:'Paket',conditionStage:'Zustand',
   version:'Version',maxAmountGroups:'Höchstbetrag-Gruppen',pickupMode:'Abholung',postalCodes:'PLZ',aliases:'Schreibweisen (kostenlos)',unconfirmedAliases:'Teilorte (nach Prüfung)',
-  minInteriorOrderEur:'Mindestwert innen (€)',otherwise:'sonst',closed:'Geschlossen',opens:'Öffnet',closes:'Schließt',phoneReachable:'Telefonisch erreichbar',note:'Hinweis',
+  minInteriorOrderEur:'Mindestwert innen (€)',otherwise:'Alle anderen Orte',closed:'Geschlossen',opens:'Öffnet',closes:'Schließt',phoneReachable:'Telefonisch erreichbar',note:'Hinweis',
   question:'Frage',answer:'Antwort',title:'Titel',body:'Text',summary:'Kurztext',altText:'Alt-Text',caption:'Bildunterschrift'};
 const HIDDEN_FIELDS=new Set(['id','day','date']);
 const keyOf=item=>item?.id??item?.day??item?.date??(item?.vehicleClass?[item.vehicleClass,item.package,item.conditionStage].join(':'):JSON.stringify(item));
-const nameOf=(item,key)=>String(item?.label??item?.name??item?.question??item?.title??item?.fileName??(item?.vehicleClass?[item.vehicleClass,item.package,item.conditionStage].join(' · '):key));
+const nameOf=(item,key)=>String(item?.label??item?.name??item?.question??item?.title??item?.fileName??(item?.vehicleClass?[item.vehicleClass,item.package,item.conditionStage].join(' · '):item!==null&&typeof item==='object'?key:FIELD_LABELS[key]??key));
 /** Wert lesbar: ja/nein, — für leer, Listen mit Komma, Objekte als „Schlüssel: Wert“. @returns {string} */
-const show=value=>value===null||value===undefined?'—':value===true?'ja':value===false?'nein':Array.isArray(value)?(value.length?value.map(show).join(', '):'—')
+const show=value=>value===null||value===undefined?'—':value==='nach_pruefung'?ABHOLUNG_SONST:value===true?'ja':value===false?'nein':Array.isArray(value)?(value.length?value.map(show).join(', '):'—')
   :typeof value==='object'?(Object.entries(value).map(([key,item])=>key+': '+show(item)).join(', ')||'—'):short(value,120);
 /** @returns {Map<string,any>} */
 function entries(value){
@@ -376,8 +378,8 @@ function rowSummary(table,row,pakete=[]){
     case 'dk_vehicle_classes':return row.price_mode==='inspection'?'nur nach Prüfung':`Faktor ${row.factor_percent} %`;
     case 'dk_price_rules':return `${row.kind==='aufschlag'?'Aufschlag':'Extra'} · ${row.rule_key}${row.stage?' · '+row.stage:''} · ${row.amount_eur} €${row.guide_value?' (Richtwert)':''}`;
     case 'dk_no_price_rules':return `${row.vehicle_class_id} · ${row.package_id} · ${row.condition_stage}${row.protected?' · geschützt':''}`;
-    case 'dk_settings':return short(row.value,60);
-    case 'dk_places':return `${row.pickup_mode==='kostenlos'?'kostenlos':'nach Prüfung'} · ${(json(row.postal_codes)??[]).join(', ')}`;
+    case 'dk_settings':return json(row.value)==='nach_pruefung'?ABHOLUNG_SONST:short(row.value,60);
+    case 'dk_places':return `${row.pickup_mode==='kostenlos'?'kostenlos':ABHOLUNG_SONST} · ${(json(row.postal_codes)??[]).join(', ')}`;
     case 'dk_opening_hours':return row.closed?`geschlossen${row.phone_reachable===1?' · telefonisch erreichbar':''}`:`${row.opens}–${row.closes}${row.phone_reachable===1?' · telefonisch erreichbar':''}`;
     case 'dk_faq':return short(mitPreisen(row.answer,pakete));
     case 'dk_contents':return short(mitPreisen(row.body,pakete));

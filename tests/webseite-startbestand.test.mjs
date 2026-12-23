@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
+import {cities} from '../src/catalog.mjs';
 import {PanelDatabase} from '../server/storage.mjs';
 import {applyDatenkernSchema,seedDatenkern,seedKonfiguratorTexte,seedWebseite,createEntry,updateEntry,moveToTrash,revertEntry,publishRelease,loadDraftRelease,loadReleaseCheck,loadPublishedRelease} from '../src/datenkern.mjs';
 import {checkPublicText,textProblems} from '../src/datenkern-inhalte.mjs';
@@ -103,4 +104,29 @@ test('Oberfläche: Fragen je Seite, Suche, ehrlicher Hinweis im Papierkorb, kein
   await click('[data-row] [data-action="papierkorb"]');assert.match(root.querySelector('[data-dialog]').textContent,/fest eingebaut/);await click('[data-dialog] [data-action="dialog-abbrechen"],[data-dialog] [data-action="abbrechen-dialog"],[data-dialog] .actions button:not(.primary)');
   await click('[data-section="bearbeiten"]');await click('[data-entry="dk_services:fahrzeugaufbereitung"]');
   assert.equal(root.querySelector('[data-action="editor-foto-waehlen"]'),null);assert.match(root.querySelector('[data-form="editor"]').textContent,/Fotos der Webseite/);
+});
+
+test('Hol- und Bringservice (Lars, 23.12.2026): 9 Orte kostenlos, sonst Preis nach Entfernung ab Horb, nirgends ein fester Aufschlag',async t=>{
+  const neun=['alpirsbach','dornstetten','empfingen','freudenstadt','horb-am-neckar','lossburg','schopfloch','sulz-am-neckar','voehringen'];
+  const {db}=await bestand(t),{pickup}=await loadDraftRelease(db,{scope:'vorschau'});
+  assert.deepEqual(pickup.places.filter(place=>place.pickupMode==='kostenlos').map(place=>place.id).sort(),neun);
+  assert.deepEqual(cities.filter(city=>city.freePickup).map(city=>city.slug).sort(),neun);
+  // Alle Texte im Panel, auch Entwürfe: kein „ab … km“, kein „zzgl.“, kein Eurobetrag zusammen mit der Abholung.
+  const texte=['dk_services','dk_contents','dk_faq','dk_location_pages','dk_places','dk_settings'].flatMap(table=>db.sql.prepare(`SELECT * FROM ${table}`).all()
+    .flatMap(row=>Object.values(row).filter(value=>typeof value==='string')));
+  assert.ok(texte.length>500);
+  for(const text of texte){
+    assert.doesNotMatch(text,/\bab\s*\d+\s*(?:km|kilometer)|(?:zzgl\.?|zuzüglich)\s*\d|(?:€|euro)\s*(?:pro|je|\/)\s*(?:km|kilometer)/i);
+    for(const satz of text.split(/(?<=[.!?])\s+/))if(/abhol|bringservice|anfahrt/i.test(satz))assert.doesNotMatch(satz,/\d\s*(?:€|euro\b)/i,satz);
+  }
+  const seiten=WEBSEITE_STARTBESTAND.ortsseiten;
+  for(const ort of seiten.filter(item=>!neun.includes(item.id)))assert.match(ort.seo.description,/Preis nach Entfernung ab Horb am Neckar, kein Festpreis/,ort.id);
+  for(const ort of seiten.filter(item=>neun.includes(item.id)))assert.match(ort.seo.description,/Hol- und Bringservice: kostenlos/,ort.id);
+  // Ein fester Aufschlag lässt sich auch nicht eintragen: weder als Regel noch als Text.
+  await assert.rejects(updateEntry(db,{table:'dk_settings',id:'abholung_sonst',version:1,changes:{value:'ab_20_km_20_eur'},...LARS}));
+  await assert.rejects(updateEntry(db,{table:'dk_contents',id:'abholservice',version:1,changes:{body:'Wir holen dein Auto ab. Ab 20 km zzgl. 20 €.'},...LARS}),error=>error.status===422);
+  // Der Vergleich vor dem Veröffentlichen zeigt die Regel im Klartext, nicht die Kennung.
+  const regeln=releaseDiff(null,{pickup}).find(teil=>teil.label==='Abholregeln');
+  assert.match(JSON.stringify(regeln),/Alle anderen Orte.*Preis nach Entfernung ab Horb, kein Festpreis/);
+  assert.doesNotMatch(JSON.stringify(regeln),/nach_pruefung/);
 });
