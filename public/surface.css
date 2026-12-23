@@ -1772,3 +1772,39 @@ html[data-area="operator"] .content .order-communication-heading{display:flex;fl
   html[data-area="operator"] .content .order-communication{display:flex;flex-direction:column;align-items:stretch;gap:8px;margin:0 16px 16px}
   html[data-area="operator"] .content .order-communication-actions>[data-order-communication-open]{flex:1 1 auto;min-height:46px;font-size:15px}
 }
+
+/* Finanzen: Kontostand, was zu tun ist, Monat. */
+html[data-area="operator"] .finance-workspace{gap:16px}
+.fz-account h2,.fz-todo h2{margin:0 0 6px;font:500 1rem/1.3 var(--font-ui);color:var(--muted)}
+.finance-workspace .fz-account{padding:8px 0 24px}
+.finance-workspace .fz-account .fz-balance{margin:0;font:400 clamp(2.6rem,6vw,4rem)/1.05 var(--font-display);text-align:start;color:var(--fg)}
+.fz-account-note{margin:8px 0 0;color:var(--muted);font-size:.9rem}
+.fz-todo,.finance-workspace .fz-month{margin-block-end:20px}
+.fz-todo .fz-followups{gap:0}
+.finance-workspace .fz-followups .fz-row{min-block-size:60px;padding:10px 16px;font-size:1rem}
+.fz-todo-count{display:grid;place-items:center;min-inline-size:32px;block-size:32px;padding-inline:8px;border-radius:16px;background:var(--warn-bg);color:var(--warn);font-variant-numeric:tabular-nums}
+.fz-row-go{color:var(--muted);font-size:1.4rem;line-height:1}
+.fz-todo .fz-empty,.fz-todo .fz-success{margin:0;padding:16px;border-radius:var(--radius-m)}
+.fz-todo .fz-empty{border:1px solid var(--line)}
+.fz-month .fz-kpis{margin-block:14px 0;border-block:0;gap:12px}
+.fz-month .fz-kpis>div{padding:0}
+.fz-month .fz-kpis>div+div{padding-inline-start:12px}
+.fz-month .fz-kpis dd,.fz-month .fz-kpis .fz-amount{text-align:start;font-size:1.15rem}
+.fz-month .fz-trend{margin-block-start:22px}
+.finance-workspace .fz-month .fz-trend-month meter{block-size:10px}
+.finance-workspace .fz-month .fz-trend-month span{margin-block-start:4px;font-size:.8rem}
+.fz-autolink{margin:12px 0 0;font-size:.9rem}
+.finance-workspace .fz-quick button{min-block-size:52px}
+.fz-toggle input[type="checkbox"]{inline-size:22px;block-size:22px}
+@media (max-width:760px){
+  html[data-area="operator"] .finance-workspace .fz-header{gap:12px}
+  .finance-workspace .fz-header-actions{display:grid;grid-template-columns:1fr 1fr;inline-size:100%}
+  html[data-area="operator"] .workspace .content .finance-workspace .fz-tabs>button{padding-inline:6px}
+  html[data-area="operator"] .workspace .content .finance-workspace .fz-pills{flex-wrap:nowrap}
+  .fz-month .fz-kpis{gap:8px}
+  .fz-month .fz-kpis>div+div{padding-inline-start:8px}
+  .fz-month .fz-kpis dd,.fz-month .fz-kpis .fz-amount{font-size:1rem}
+}
+.finance-workspace .fz-toolbar>[data-finance-create]{flex:none;border-color:var(--line-strong)}
+@media (max-width:760px){.finance-workspace .fz-toolbar>[data-finance-create]{inline-size:100%}}
+@media (max-width:350px){html[data-area="operator"] .workspace .content .finance-workspace .fz-tabs>button{padding-inline:4px;font-size:.84rem}}
