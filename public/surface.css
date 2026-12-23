@@ -1887,3 +1887,6 @@ html[data-area="operator"] .finance-workspace{gap:16px}
   html[data-area="operator"] .content .schedule-calendar .schedule-commandbar{position:relative}
   html[data-area="operator"] .content .schedule-calendar .schedule-actions>.context-actions{position:absolute;top:14px;right:16px;margin:0}
 }
+
+/* Suche und Filter im Posteingang: Das Suchfeld bleibt in seiner Zeile, damit der Abstand zum Filter stimmt. */
+html[data-area="operator"] .content .unified-inbox .unified-inbox-controls input{display:block;height:auto}
