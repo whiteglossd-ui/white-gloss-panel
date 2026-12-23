@@ -135,7 +135,8 @@ for(const width of [1440,1024,805,390,320])test(`compact operator workspace rema
   await menu.getByRole('button',{name:'Aktualisieren',exact:true}).focus();await page.keyboard.press('Escape');
   assert.equal(await menu.evaluate(el=>!el.open&&el.querySelector('summary')===document.activeElement),true);
   await menu.locator('summary').click();await menu.getByRole('button',{name:'System & Status'}).click();await page.locator('.system-page').waitFor();
-  assert.equal(await page.locator('.section-back:visible').count(),0);
+  // System & Status ist eine Unterseite der Einstellungen und braucht einen Weg zurück.
+  assert.equal(await page.locator('.section-back:visible').count(),1);
   await page.locator(width<=760?'.mobile-dock [data-view="overview"]':'.sidebar [data-view="overview"]').click();
   await page.locator('[data-stage="Preise prüfen"]').click();await page.locator('.order-table').waitFor();
   await page.reload();await page.locator('[data-filter="Preise prüfen"][aria-pressed=true]').waitFor();

@@ -40,7 +40,7 @@ async function openPage(t,scenario){
   const load=async()=>{
     const response=await page.goto(f.origin+'/webseite-preise');
     assert.equal(response.status(),200,'Seite lädt über die echte Route');
-    await page.locator('#datenkern .dk-ui [data-gate]').filter({hasText:'V10'}).waitFor();
+    await page.locator('#datenkern .dk-ui [data-gate]').filter({hasText:'Mit der Webseite verbunden'}).waitFor();
     await idle();
   };
   await load();
@@ -191,7 +191,7 @@ for(const scenario of scenarios.filter(item=>item.full))test(`T5.2/T5.3 Webseite
   assert.equal(seen.length,0,'Oberfläche erst beim Öffnen geladen');
   await entry.click();
   const area=page.locator('#datenkern .dk-ui');
-  await area.locator('[data-gate]').filter({hasText:'V10'}).waitFor();await idle();
+  await area.locator('[data-gate]').filter({hasText:'Mit der Webseite verbunden'}).waitFor();await idle();
   assert.equal(await entry.getAttribute('aria-pressed'),'true');
   assert.equal(await area.getAttribute('data-role'),'mitarbeiter','Rolle vom Server, nicht aus dem Browser');
   assert.equal(await area.locator('[data-action="veroeffentlichen-vorbereiten"]').count(),0,'kein Veröffentlichen');

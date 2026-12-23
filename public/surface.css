@@ -1606,9 +1606,9 @@ html[data-area="operator"] .sidebar footer .logout{margin-top:0;justify-content:
 .cockpit-side{display:grid;gap:14px;min-width:0}
 .cockpit-side>:is(.card,details){margin:0}
 html[data-area="operator"] .cockpit-shell .cockpit-head h1{font-size:clamp(28px,3vw,34px)}
-html[data-area="operator"] .cockpit-shell .cockpit-kpi{padding:16px 18px;border-radius:var(--radius-l)}
+html[data-area="operator"] .cockpit-shell .cockpit-kpi{padding:16px 18px;border-radius:var(--radius-m)}
 html[data-area="operator"] .cockpit-shell .cockpit-kpi span{font-size:14px}
-html[data-area="operator"] .overview-shell .action-center{padding:0;overflow:hidden;border-radius:var(--radius-l)}
+html[data-area="operator"] .overview-shell .action-center{padding:0;overflow:hidden;border-radius:var(--radius-m)}
 html[data-area="operator"] .cockpit-shell #action-center>.card-title{padding:16px 12px 12px 20px;background:transparent}
 html[data-area="operator"] .cockpit-shell #action-center>.card-title>h2{font-size:24px;line-height:1.2}
 html[data-area="operator"] .action-center .context-actions>summary{border-color:transparent;background:transparent}
@@ -1638,13 +1638,13 @@ html[data-area="operator"] .overview-shell .action-more>summary{padding:0 20px;m
 html[data-area="operator"] .overview-shell .cockpit-bank-alerts{margin:0;padding:0 20px;border:0;border-bottom:1px solid var(--line);border-radius:0}
 html[data-area="operator"] .overview-shell .cockpit-bank-alerts summary{min-height:60px;color:var(--danger)}
 /* Aufträge nach Stand: Liste statt Kästchenreihe */
-html[data-area="operator"] .cockpit-shell :is(.cockpit-pipeline,.cockpit-radar){padding:16px 20px 8px;border-radius:var(--radius-l)}
+html[data-area="operator"] .cockpit-shell :is(.cockpit-pipeline,.cockpit-radar){padding:16px 20px 8px;border-radius:var(--radius-m)}
 html[data-area="operator"] .cockpit-shell :is(.cockpit-pipeline,.cockpit-radar) h2{margin:0 0 6px;font-family:var(--font-display);font-size:20px;font-weight:400;letter-spacing:-.01em}
 html[data-area="operator"] .cockpit-shell .cockpit-pipeline .workflow-stages{display:block}
 html[data-area="operator"] .cockpit-shell .cockpit-pipeline .workflow-stages a{justify-content:space-between;block-size:auto;min-block-size:44px;padding:0;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent;font-size:15px;font-weight:400}
 html[data-area="operator"] .cockpit-shell .cockpit-pipeline .workflow-stages strong{font-size:15px}
 .cockpit-shell .cockpit-radar .cockpit-radar-row{border-bottom:0;border-top:1px solid var(--line)}
-html[data-area="operator"] .cockpit-shell .mira-overview{border-radius:var(--radius-l);background:var(--surface)}
+html[data-area="operator"] .cockpit-shell .mira-overview{border-radius:var(--radius-m);background:var(--surface)}
 @media (max-width:760px){
   html[data-area="operator"] .cockpit-shell .cockpit-head h1{font-size:30px}
   html[data-area="operator"] .cockpit-shell .cockpit-kpi{padding:12px}
@@ -1703,7 +1703,7 @@ html[data-area="operator"] .cc .cc-reader-inner>:is(.cc-crm,.cc-mail-intake)>sum
   /* Kopf in einer Zeile: Ordner, Name, Postfach, Auswählen */
   html[data-area="operator"] .cc .cc-head{flex-wrap:nowrap;gap:6px}
   html[data-area="operator"] .cc .cc-head-title>div{order:0;flex:1 1 0}
-  html[data-area="operator"] .cc .cc-head h1{overflow:hidden;font-size:20px;font-weight:500;text-overflow:ellipsis;white-space:nowrap}
+  html[data-area="operator"] .cc .cc-head h1{overflow:hidden;font-size:26px;font-weight:500;text-overflow:ellipsis;white-space:nowrap}
   html[data-area="operator"] .cc .cc-head select[data-mail-account]{flex:0 1 auto;max-width:96px;height:44px;font-size:14px}
   html[data-area="operator"] .cc .cc-head-status>[data-mail-select-mode]{min-height:44px;padding:0 10px;font-size:14px;font-weight:500}
   /* Offene Nachricht: nur die Nachricht, mit einer Werkzeugzeile */
@@ -1734,7 +1734,7 @@ html[data-area="operator"] .content .unified-inbox .unified-inbox-controls{grid-
 @media (max-width:760px){
   html[data-area="operator"] .content .unified-inbox{padding:0}
   html[data-area="operator"] .content .unified-inbox .unified-inbox-header{margin-bottom:8px}
-  html[data-area="operator"] .content .unified-inbox .unified-inbox-header h1{font-size:24px;font-weight:500}
+  html[data-area="operator"] .content .unified-inbox .unified-inbox-header h1{font-size:26px;font-weight:500}
   html[data-area="operator"] .unified-chat-tools{flex-wrap:nowrap}
   html[data-area="operator"] .unified-chat-tools :is(.ai-quick-suggest,.ai-menu-toggle){min-width:0;padding-inline:10px;font-size:14px}
 }
@@ -1808,3 +1808,8 @@ html[data-area="operator"] .finance-workspace{gap:16px}
 .finance-workspace .fz-toolbar>[data-finance-create]{flex:none;border-color:var(--line-strong)}
 @media (max-width:760px){.finance-workspace .fz-toolbar>[data-finance-create]{inline-size:100%}}
 @media (max-width:350px){html[data-area="operator"] .workspace .content .finance-workspace .fz-tabs>button{padding-inline:4px;font-size:.84rem}}
+/* Werkzeuge im Gespräch: immer eine Zeile, auch in der schmalen Spalte neben der Liste. */
+@media (min-width:761px) and (max-width:1180px){
+  html[data-area="operator"] .unified-chat-tools{flex-wrap:nowrap}
+  html[data-area="operator"] .unified-chat-tools :is(.ai-quick-suggest,.ai-menu-toggle){min-width:0;padding-inline:8px;font-size:14px}
+}
