@@ -14,10 +14,11 @@ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42
 const signatureURL='data:image/png;base64,'+Buffer.concat([png,Buffer.alloc(300)]).toString('base64');
 let loads=0;
 function environment(){const files=new Map();return {DB:new PanelDatabase(':memory:'),BUCKET:{async put(id,bytes,o){files.set(id,{body:new Uint8Array(bytes instanceof ArrayBuffer?bytes:bytes),httpMetadata:o?.httpMetadata??{}});},async get(id){return files.get(id)??null;},async delete(id){files.delete(id);}},ASSETS:{fetch:async()=>new Response('')},OWNER_EMAIL_SHA256:createHash('sha256').update(owner).digest('hex'),CONFIG_KEY:Buffer.alloc(32,5).toString('base64')};}
-async function boot(t,{page,script,hash='',path=null,env=environment(),storage={},identity=owner,intercept=null}){
+async function boot(t,{page,script,hash='',path=null,env=environment(),storage={},session={},identity=owner,intercept=null}){
   const html=readFileSync(new URL('../dist/client/'+page,import.meta.url),'utf8').replace(/<script[^>]*><\/script>/g,'');
   const dom=new JSDOM(html,{url:origin+(path??(page==='index.html'?'/':'/vor-ort'))+hash,pretendToBeVisual:true});const w=dom.window;
   for(const [key,value] of Object.entries(storage))w.localStorage.setItem(key,value);
+  for(const [key,value] of Object.entries(session))w.sessionStorage.setItem(key,value);
   w.HTMLDialogElement.prototype.showModal??=function(){this.setAttribute('open','');};w.HTMLDialogElement.prototype.close??=function(){this.removeAttribute('open');};
   w.Element.prototype.setPointerCapture=()=>{};w.Element.prototype.scrollIntoView=()=>{};w.scrollTo=()=>{};w.confirm=()=>true;
   const ctx=new Proxy({},{get:(_target,key)=>key==='canvas'?null:()=>{},set:()=>true});
@@ -845,6 +846,19 @@ test('empty booking photo form does not block navigation but selected files rema
   Object.defineProperty(input,'files',{configurable:true,value:[new ui.w.File(['synthetic photo'],'test.png',{type:'image/png',lastModified:1})]});
   await ui.click('#order-tab-intake');assert.equal(ui.$('#order-tab-price').getAttribute('aria-selected'),'true');assert.equal(confirm.mock.callCount(),1);
   confirm.mock.mockImplementation(()=>true);await ui.click('#order-tab-intake');await ui.click('.protocol-switch [data-tab="return"]');assert.equal(ui.$('#order-tab-return').getAttribute('aria-selected'),'true');
+  assert.deepEqual(ui.errors,[]);
+});
+test('a reloaded real order leaves the restored sandbox',async t=>{
+  const env=environment();
+  const call=async(path,body)=>{const response=await worker.fetch(new Request(origin+'/api/'+path,{method:'POST',headers:{origin,'oai-authenticated-user-email':owner,'Content-Type':'application/json'},body:JSON.stringify(body)}),env);const data=await response.json();assert.equal(response.status,200,JSON.stringify(data));return data;};
+  await call('settings',{numberAudit:true,lastNumber:0,numberEvidence:'Sandbox-Abgleich'});
+  const order=await call('create',{source:{name:'Erika Muster',vehicle:'VW Golf',email:'erika@example.invalid'}});
+  assert.equal(order.synthetic,false);
+  const ui=await boot(t,{page:'index.html',script:'app.js',env,hash:'#auftrag='+order.id,session:{'wg-sandbox':'1'}});
+  assert.equal(ui.$('.testbanner'),null);
+  assert.match(ui.text(),/Erika Muster/);
+  assert.equal(ui.$('.sidebar .testswitch').textContent,'Sandbox');
+  assert.equal(ui.w.sessionStorage.getItem('wg-sandbox'),null);
   assert.deepEqual(ui.errors,[]);
 });
 test('order evidence keeps five tabs and existing notes and protects unsaved navigation',async t=>{
