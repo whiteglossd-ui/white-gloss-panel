@@ -44,7 +44,12 @@ async function openPage(t,scenario){
     await idle();
   };
   await load();
-  const click=async selector=>{await page.locator('#datenkern '+selector).first().click();await idle();};
+  // Selten gebrauchte Bereiche stehen hinter „Mehr“: wie Lars erst aufklappen, dann antippen.
+  const click=async selector=>{
+    const target=page.locator('#datenkern '+selector).first();
+    if(selector.startsWith('[data-section=')&&!await target.isVisible())await page.locator('#datenkern .dk-mehr').click();
+    await target.click();await idle();
+  };
   const shot=async(name,options)=>{assert.equal(await page.locator('#datenkern .dk-ui').count(),1,'Bereich ist beim Bild eingehängt');await f.screenshot('datenkern-2e4-'+name,options);};
   const fits=async label=>{
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`${label}: kein waagerechtes Scrollen der Seite`);
@@ -70,6 +75,10 @@ for(const scenario of scenarios)test(`T4.4 Webseite & Preise über /webseite-pre
   assert.equal(await page.locator('#dk-start').isHidden(),true,'Ladehinweis verschwindet nach dem Start');
   assert.equal(await page.locator('.sidebar, .mobile-dock').count(),0,'eigene Seite ohne Panel-Menü und ohne Handy-Leiste');
   assert.equal(await page.title(),'Webseite & Preise · White Gloss');
+  // Start: Kacheln führen an jede Stelle, die Reiter bleiben in einer Zeile, Seltenes steht hinter „Mehr“.
+  assert.deepEqual(await area.locator('.dk-kachel strong').allTextContents(),['Preise & Pakete','Fotos','Extras','Leistungen','Fragen & Antworten','Öffnungszeiten','Orte & Abholung','Seiten & Texte']);
+  assert.equal(await area.locator('[data-section="protokoll"]').isVisible(),false,'Protokoll erst nach „Mehr“');
+  assert.ok((await area.locator('.dk-nav').boundingBox()).height<=60,'Reiter in einer Zeile');
   await fits('Übersicht');await shot('uebersicht-'+scenario.name);
 
   // Erste Freigabe: der Dialog zeigt vorher den Unterschied; ohne Bestätigung geht nichts raus.

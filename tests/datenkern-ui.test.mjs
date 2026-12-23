@@ -50,7 +50,7 @@ test('Bereiche und Felder decken den Datenkern vollständig ab',()=>{
   assert.deepEqual(DATENKERN_UI_SECTIONS.map(section=>section.id),['uebersicht','bearbeiten','preise','leistungen','faq','oeffnungszeiten','orte','inhalte','fotos','papierkorb','protokoll']);
   const covered=DATENKERN_UI_SECTIONS.flatMap(section=>section.tables??[]);
   assert.deepEqual([...covered].sort(),Object.keys(DATENKERN_TABLES).sort(),'jede Tabelle genau in einem Bereich');
-  const compatible={text:['text','textarea','select','time'],int:['int','euro'],bool:['bool'],json:['list','json'],value:['value']};
+  const compatible={text:['text','textarea','select','time'],int:['int','euro'],bool:['bool'],json:['list','json','dauer'],value:['value']};
   for(const [table,spec] of Object.entries(DATENKERN_TABLES)){
     const fields=DATENKERN_UI_FIELDS[table];
     assert.ok(fields,table);
@@ -416,6 +416,36 @@ test('Korrektur 7: Fotos ändert nur Lars, auch Entwürfe',async t=>{
   assert.match(photo.textContent,/Entwurf/);
   assert.equal(photo.querySelector('[data-action="bearbeiten"]'),null,'kein Bearbeiten für Mitarbeiter');
   assert.match(photo.textContent,/Fotos ändert nur Lars/);
+});
+
+test('Start mit Kacheln: jede führt an ihre Stelle, Seltenes steht hinter „Mehr“',async t=>{
+  const f=await fixture(t);
+  const hidden=()=>f.$$('[role="tab"][hidden]').map(tab=>tab.dataset.section);
+  assert.deepEqual(hidden(),['preise','inhalte','fotos','papierkorb','protokoll'],'selten Gebrauchtes ist eingeklappt');
+  await f.click('.dk-mehr');assert.deepEqual(hidden(),[],'„Mehr“ zeigt alles');
+  await f.click('.dk-mehr');assert.equal(hidden().length,5,'„Weniger“ klappt wieder ein');
+  const tiles=f.$$('.dk-kachel');
+  assert.equal(tiles.length,8);
+  assert.match(tiles[0].textContent,/Classic 169 €.*Signature 379 €.*Ceramic 899 €.*349 €/,'heutige Preise stehen auf der Kachel');
+  for(const [id,area] of [['bearbeiten','pakete'],['bearbeiten','extras'],['leistungen',''],['faq',''],['oeffnungszeiten',''],['orte',''],['inhalte','']]){
+    await f.open('uebersicht');
+    await f.click(area?`.dk-kachel[data-area-id="${area}"]`:`.dk-kachel[data-id="${id}"]`);
+    assert.equal(f.$('[role="tab"][aria-selected="true"]').dataset.section,id);
+    if(area)assert.equal(f.$(`details[data-area="${area}"]`).open,true,area+' ist schon aufgeklappt');
+  }
+});
+
+test('Zeitangaben je Paket: drei normale Felder statt Rohdaten, gesendet wird nur die Zeit',async t=>{
+  const f=await fixture(t);
+  await f.click('.dk-kachel[data-area-id="pakete"]');
+  await f.click('[data-entry="dk_packages:signature"]');
+  const form=f.$('form[data-form="editor"]');
+  assert.deepEqual(['leicht','mittel','stark'].map(level=>form.querySelector(`[name="dauer-${level}"]`).value),['ca. 6 Std.','ca. 7–8 Std.','nach Prüfung']);
+  form.querySelector('[name="dauer-mittel"]').value='ca. 1 Tag';
+  await f.submit(form);
+  const patch=f.requests.find(request=>request.method==='PATCH');
+  assert.deepEqual(JSON.parse(patch.body).changes,{durations:{leicht:'ca. 6 Std.',mittel:'ca. 1 Tag',stark:'nach Prüfung'}});
+  assert.ok(!f.requests.some(request=>request.path.endsWith('/veroeffentlichen')),'bleibt Entwurf');
 });
 
 // 2E-4: Der Build liefert Modul und Stile an den Browser (dist/client), die Seite /webseite-preise bindet sie ein.
