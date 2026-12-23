@@ -76,7 +76,8 @@ test('B2 Nachrüsten von Version 2 (live vor dieser Änderung): Bausteine und Fr
   try{
     for(const sql of V2.statements)alt.sql.exec(sql);
     const tables=alt.sql.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name GLOB 'dk_*' AND name NOT IN ('dk_schema_version','dk_change_log')").all().map(row=>row.name);
-    const getauscht=new Set(KONFIGURATOR_TEXTE_FRUEHER.map(([,id])=>id));
+    // Der Dachhimmel hat seit dem 23.12.2026 neue Stufenpreise (0/39/79). Lars hatte sie hier nie geändert.
+    const getauscht=new Set([...KONFIGURATOR_TEXTE_FRUEHER.map(([,id])=>id),...['leicht','flecken','stark'].map(stufe=>'extra:dachhimmel:'+stufe)]);
     for(const table of tables){
       const now=new Map(p.db.sql.prepare(`SELECT rowid AS r,* FROM ${table}`).all().map(row=>[row.r,row]));
       for(const row of alt.sql.prepare(`SELECT rowid AS r,* FROM ${table}`).all())
@@ -299,6 +300,31 @@ test('B15 Umstellung: Was Lars geändert hat, bleibt; passt das Ergebnis nicht, 
   assert.equal(q.env.datenkernStatus.state,'an');
   const bleibt=alleBausteine(q.db);
   assert.equal(bleibt.has('keramik_1'),false);assert.equal(bleibt.get('wachs').deleted_at,null);assert.equal(bleibt.get('keramik').version,1);
+});
+
+test('B17 Neuer eingebauter Stand nach der Umstellung: Nur was zuletzt das System gesetzt hat, zieht nach, Lars bleibt',async t=>{
+  const p=await panel(t,{before:db=>{for(const sql of V3.statements)db.sql.exec(sql);}});
+  const guard=p.db.sql.prepare("SELECT sql FROM sqlite_master WHERE name='dk_bausteine_update_guard'").get().sql;
+  const setze=(kind,at,id,set)=>p.db.sql.exec(`UPDATE dk_bausteine SET ${set},version=version+1,updated_at='${at}',updated_by='${kind==='system'?'system:faktenblatt-v10':'betreiber'}',updated_by_kind='${kind}' WHERE id='${id}'`);
+  // Stand vom 23.12.2026, 21:48 Uhr nachstellen: Innenraum nur in der 899er-Keramik.
+  p.db.sql.exec('DROP TRIGGER dk_bausteine_update_guard');
+  setze('system','2027-01-01T00:00:00.000Z','innenreinigung',`enthalten_in='["keramik"]'`);
+  setze('system','2027-01-01T00:00:00.000Z','innen_intensiv',`enthalten_in='["keramik"]',pakete='["signature","ceramic"]'`);
+  setze('system','2027-01-01T00:00:00.000Z','keramik_1',`braucht='["aussen_intensiv"]'`);
+  p.db.sql.exec(guard);
+  // Danach ändert Lars selbst: Preis und Abhängigkeit von „Intensiv“, ein weggefallener Baustein kommt zurück.
+  setze('betreiber','2027-01-01T00:01:00.000Z','innen_intensiv',"preis_eur=88,enthalten_in='[]'");
+  setze('betreiber','2027-01-01T00:02:00.000Z','innen_intensiv',`enthalten_in='["keramik"]'`);
+  setze('betreiber','2027-01-01T00:01:00.000Z','wachs','deleted_at=NULL,deleted_by=NULL');
+  await createApplication(p.env);
+  const rows=alleBausteine(p.db),soll=new Map(BAUSTEINE.map(item=>[item.id,item]));
+  assert.deepEqual(JSON.parse(rows.get('innenreinigung').enthalten_in),[...soll.get('innenreinigung').enthaltenIn]);
+  assert.deepEqual(JSON.parse(rows.get('keramik_1').braucht),[...soll.get('keramik_1').braucht]);
+  assert.deepEqual([rows.get('innen_intensiv').preis_eur,rows.get('innen_intensiv').enthalten_in,rows.get('innen_intensiv').pakete],[88,'["keramik"]','["signature"]']);
+  assert.equal(rows.get('wachs').deleted_at,null,'von Lars zurückgeholt');
+  const vorher=count(p.db,'SELECT count(*) n FROM dk_change_log');
+  await createApplication(p.env);
+  assert.equal(count(p.db,'SELECT count(*) n FROM dk_change_log'),vorher,'zweiter Start ändert nichts');
 });
 
 test('B16 Früherer Stand aus dem Protokoll: Die Spalte „nur bei Sitzbezug“ fehlt dort und bekommt ihren Standard',async t=>{

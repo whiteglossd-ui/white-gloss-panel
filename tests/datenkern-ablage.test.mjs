@@ -296,9 +296,12 @@ test('2E-3 Migration v1 → v4 (Stand 7f47edb): Tabelle neu, Trigger neu, Freiga
     const {fragenSeedRows}=await import('../src/konfigurator-fragen.mjs');
     const fragen=new Set(fragenSeedRows().map(item=>item.values.id));
     const added=(row,table)=>vorlage(row)||(row.entity??table)==='dk_bausteine'||webseite.has((row.entity??table)+':'+(row.entity_id??row.id));
+    // Einzige Ausnahme: die Dachhimmel-Stufen vom 23.12.2026 (0/39/79), Lars hatte sie hier nie geändert. Unten eigens geprüft.
+    const himmel=(row,table)=>table==='dk_price_rules'&&row.rule_key==='dachhimmel',himmelLog=(row,table)=>table==='dk_change_log'&&row.entity==='dk_price_rules'&&/^extra:dachhimmel:/.test(row.entity_id)&&row.entity_version===2;
     for(const table of tables){
       const now=p.db.sql.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all().map(row=>({...row}));
-      assert.deepEqual(now.filter(row=>!added(row,table)),original.sql.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all().map(row=>({...row})),table+' unverändert');
+      assert.deepEqual(now.filter(row=>!added(row,table)&&!himmel(row,table)&&!himmelLog(row,table)),original.sql.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all().map(row=>({...row})).filter(row=>!himmel(row,table)),table+' unverändert');
+      if(table==='dk_price_rules')assert.deepEqual(now.filter(row=>himmel(row,table)).map(row=>[row.stage,row.amount_eur,row.updated_by_kind]).sort((a,b)=>a[1]-b[1]),[['leicht',0,'system'],['flecken',39,'system'],['stark',79,'system']]);
       for(const row of now.filter(vorlage))if('status' in row)assert.equal(row.status,fragen.has(row.id)?'aktiv':'entwurf',table+' '+row.id+': nur Entwurf');
     }
   }finally{original.close();}

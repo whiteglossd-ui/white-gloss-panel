@@ -73,7 +73,7 @@ function einfrieren(value){
  * - Außen normal 39, Außen intensiv 89 (ersetzt normal), Politur 1 Gang +129, Lackkorrektur 2 Gänge +249: Vorschläge von Lars, 20:55 Uhr.
  * - Sprühversiegelung 39: Vorschlag, hergeleitet aus Classic 169 − 89 − 39 = 41, auf 9 gerundet. Polymer einzeln 69: 39 + bisheriger Aufpreis 30.
  * - Keramik bis zu 1 Jahr 649 (Vorschlag) und bis zu 4 Jahre 899 (bisheriger Paketpreis): Gesamtpreis mit Außen intensiv und 2-Stufen-Politur.
- *   Bei 899 ist der Innenraum dabei wie im heutigen Paket, bei 649 kostet er extra.
+ *   Bei beiden ist die normale Innenreinigung dabei (Lars, 24.12.2026, 0:13 Uhr). Intensiv, Kunststoff- und Leder-Pflege, Leder-Farbe und Tierhaare extra.
  *   Schlechter Lack ist der Zustands-Aufschlag: mittel 75, stark 150 mit 3 Stufen als Richtwert.
  * - Leasing = Rest von Leasingrückgabe: 349 − 89 − 89 = 171.
  * - Dachhimmel: Standard steckt in der Innenreinigung, Flecken 39 und stark ab 79 sind Vorschläge von Lars (Preismodell).
@@ -82,12 +82,12 @@ function einfrieren(value){
  * - Motorraum 99, Scheiben 99, Leder-Reparatur 139, Textil-Reparatur 119: bestehende Ab-Preise der Webseite.
  */
 export const BAUSTEINE=einfrieren([
-  baustein('innenreinigung','Innenreinigung','innen',eigen(89,{faktor:true}),{zustand:'innen',grundlage:true,enthaltenIn:['keramik'],pakete:['classic','signature','ceramic','leasing'],
+  baustein('innenreinigung','Innenreinigung','innen',eigen(89,{faktor:true}),{zustand:'innen',grundlage:true,enthaltenIn:['keramik_1','keramik'],pakete:['classic','signature','ceramic','leasing'],
     empfehlungen:[wenn('','innen:mittel innen:stark sitze:mittel sitze:stark','dein Innenraum sichtbar verschmutzt ist'),
       wenn('','','ein sauberer Innenraum die Grundlage ist')],
     text:'Wir saugen, entstauben und reinigen deinen Innenraum passend zum Material.',tipp:'Nimm lose Sachen vorher heraus.',
     details:'Sitze, Teppiche und Fußräume saugen\nArmaturen und Verkleidungen reinigen\nDachhimmel Standard inklusive\nLeder-Reinigung nach Größe inklusive, wenn du Ledersitze hast\nScheiben innen reinigen'}),
-  baustein('innen_intensiv','Innenraum intensiv reinigen','innen',eigen(60,{faktor:true}),{braucht:['innenreinigung'],enthaltenIn:['keramik'],pakete:['signature','ceramic'],
+  baustein('innen_intensiv','Innenraum intensiv reinigen','innen',eigen(60,{faktor:true}),{braucht:['innenreinigung'],pakete:['signature'],
     empfehlungen:[wenn('','sitzart:stoff_mittel sitzart:stoff_stark','deine Stoffsitze Flecken haben'),
       wenn('wie_neu','','dein Innenraum wieder wie neu wirken soll'),
       wenn('verkauf','','du das Auto verkaufen möchtest')],status:'bestaetigt',
@@ -108,7 +108,7 @@ export const BAUSTEINE=einfrieren([
   baustein('lederreinigung','Leder-Reinigung nach Größe','innen',inklusive(),{braucht:['innenreinigung'],nurMaterial:['leder'],pakete:['ceramic'],empfehlungen:[wenn('','material:leder','deine Sitze aus Leder sind')],
     text:'In der Innenreinigung enthalten. Der Preis richtet sich nach Fahrzeuggröße und Zustand der Sitze.',tipp:'Die Leder-Pflege ist ein eigener Schritt nach der Reinigung.',
     details:'Lederflächen schonend reinigen\nNähte und Falten mitreinigen'}),
-  baustein('lederpflege','Leder-Pflege','innen',extra('lederpflege',{faktor:true,ab:true}),{braucht:['lederreinigung'],nurMaterial:['leder'],enthaltenIn:['keramik'],pakete:['ceramic'],
+  baustein('lederpflege','Leder-Pflege','innen',extra('lederpflege',{faktor:true,ab:true}),{braucht:['lederreinigung'],nurMaterial:['leder'],
     empfehlungen:[wenn('','sitzart:leder_stark','dein Leder stark beansprucht ist'),wenn('','sitzart:leder_mittel','dein Leder Gebrauchsspuren zeigt')],
     text:'Pflege und Imprägnierung nach der Leder-Reinigung, separat wählbar.',tipp:'Die Leder-Reinigung davor ist in der Innenreinigung enthalten.',
     details:'Pflege auf das gereinigte Leder auftragen\nLeder imprägnieren\nStark beanspruchtes Leder prüfen wir vorher am Auto'}),
@@ -149,12 +149,12 @@ export const BAUSTEINE=einfrieren([
   baustein('polymer','Polymer-Versiegelung','schutz',eigen(69,{faktor:true}),{braucht:['aussenwaesche'],enthaltenIn:['politur_einstufig','politur_mehrstufig'],gruppe:'schutz',status:'bestaetigt',
     empfehlungen:[wenn('schutz','','du deinen Lack schützen möchtest')],
     text:'Polymer-Schutz statt Sprühversiegelung.',tipp:'Nach jeder Politur ist eine Versiegelung schon enthalten.',details:'Lack vorbereiten\nPolymer-Schutz auftragen'}),
-  baustein('keramik_1','Keramik bis zu 1 Jahr','schutz',eigen(649,{faktor:true,ab:true}),{zustand:'lack',braucht:['aussen_intensiv'],gruppe:'schutz',regelPaket:'ceramic',status:'bestaetigt',
+  baustein('keramik_1','Keramik bis zu 1 Jahr','schutz',eigen(649,{faktor:true,ab:true}),{zustand:'lack',braucht:['innenreinigung','aussen_intensiv'],gruppe:'schutz',regelPaket:'ceramic',status:'bestaetigt',
     text:'2-Stufen-Politur und Keramik. Standzeit bis zu 1 Jahr, je nach Pflege. Keine Garantie.',tipp:'Pflege: von Hand waschen und Vogelkot schnell entfernen.',
-    details:'Außenreinigung\nFlugrost, Teer und Harz entfernen\nLackdicke messen\n2-Stufen-Politur, bei sehr schlechtem Lack 3 Stufen\nLack entfetten\nKeramik auftragen'}),
-  baustein('keramik','Keramik bis zu 4 Jahre','schutz',eigen(899,{faktor:true,ab:true}),{zustand:'lack',braucht:['aussen_intensiv'],gruppe:'schutz',regelPaket:'ceramic',pakete:['ceramic'],status:'bestaetigt',
-    text:'2-Stufen-Politur und Keramik. Standzeit bis zu 3 bis 4 Jahre, je nach Pflege. Keine Garantie.',tipp:'Pflege: von Hand waschen und Vogelkot schnell entfernen.',
-    details:'Außenreinigung\nFlugrost, Teer und Harz entfernen\nLackdicke messen\n2-Stufen-Politur, bei sehr schlechtem Lack 3 Stufen\nLack entfetten\nKeramik auftragen\nGlas und Felgen versiegeln\nInnenreinigung, Intensivreinigung und Leder-Pflege, wenn du den Innenraum dazunimmst'}),
+    details:'Außenreinigung\nFlugrost, Teer und Harz entfernen\nLackdicke messen\n2-Stufen-Politur, bei sehr schlechtem Lack 3 Stufen\nLack entfetten\nKeramik auftragen\nInnenreinigung mit Dachhimmel Standard'}),
+  baustein('keramik','Keramik bis zu 4 Jahre','schutz',eigen(899,{faktor:true,ab:true}),{zustand:'lack',braucht:['innenreinigung','aussen_intensiv'],gruppe:'schutz',regelPaket:'ceramic',pakete:['ceramic'],status:'bestaetigt',
+    text:'2-Stufen-Politur und Keramik. Standzeit bis zu 4 Jahre, je nach Pflege. Keine Garantie.',tipp:'Pflege: von Hand waschen und Vogelkot schnell entfernen.',
+    details:'Außenreinigung\nFlugrost, Teer und Harz entfernen\nLackdicke messen\n2-Stufen-Politur, bei sehr schlechtem Lack 3 Stufen\nLack entfetten\nKeramik auftragen\nGlas und Felgen versiegeln\nInnenreinigung mit Dachhimmel Standard'}),
   baustein('glas','Scheiben versiegeln','schutz',eigen(99,{faktor:true,ab:true}),{enthaltenIn:['keramik'],
     text:'Versiegelung von Front- und Seitenscheiben. Regen perlt besser ab.',tipp:'Bei der Keramik bis zu 4 Jahre ist die Glasversiegelung schon enthalten.',
     details:'Scheiben gründlich reinigen\nVersiegelung auftragen'}),

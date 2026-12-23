@@ -349,17 +349,17 @@ test('Konfigurator: Abhängigkeiten, Sitzbezug und Extra-Preise sind im Editor p
   const f=await fixture(t,{konfigurator:true});await f.patch('dk_bausteine','dachhimmel',{bestaetigt:false});
   const lesen=async id=>f.db.prepare('SELECT * FROM dk_bausteine WHERE id=?').bind(id).first();
   await f.ui.open('konfigurator');await f.ui.idle();
-  // Leder-Pflege: braucht die Leder-Reinigung, steckt in der Keramik, nur bei Ledersitzen.
+  // Leder-Pflege: braucht die Leder-Reinigung, steckt in keiner Keramik, nur bei Ledersitzen.
   await f.openEntry('bs-innen','dk_bausteine:lederpflege');
   const an=name=>f.$(`form[data-form="editor"] [name="${name}"]`)?.checked;
   assert.ok(f.$('form[data-form="editor"] details[data-abhaengigkeiten]'));
-  assert.deepEqual([an('feld-braucht-lederreinigung'),an('feld-enthalten_in-keramik'),an('feld-nur_material-leder'),an('feld-nur_material-stoff')],[true,true,true,false]);
+  assert.deepEqual([an('feld-braucht-lederreinigung'),an('feld-enthalten_in-keramik'),an('feld-nur_material-leder'),an('feld-nur_material-stoff')],[true,false,true,false]);
   await f.submit('form[data-form="editor"]');
   assert.match(f.$('[data-form-error]').textContent,/Keine Änderung/);assert.equal((await lesen('lederpflege')).version,1);
-  kasten(f,'feld-enthalten_in-keramik',false);kasten(f,'feld-nur_material-alcantara',true);kasten(f,'feld-ausschluss-kunststoffpflege',true);
+  kasten(f,'feld-enthalten_in-keramik',true);kasten(f,'feld-nur_material-alcantara',true);kasten(f,'feld-ausschluss-kunststoffpflege',true);
   await f.submit('form[data-form="editor"]');
   const pflege=await lesen('lederpflege');
-  assert.deepEqual([JSON.parse(pflege.enthalten_in),JSON.parse(pflege.nur_material),JSON.parse(pflege.ausschluss)],[[],['leder','alcantara'],['kunststoffpflege']],f.$('[data-form-error]')?.textContent);
+  assert.deepEqual([JSON.parse(pflege.enthalten_in),JSON.parse(pflege.nur_material),JSON.parse(pflege.ausschluss)],[['keramik'],['leder','alcantara'],['kunststoffpflege']],f.$('[data-form-error]')?.textContent);
   // Dachhimmel: Vorschlag aus den Preisregeln. Lars ändert die Stufe, damit ist der Preis bestätigt.
   await f.click('[data-action="editor-zurueck"]');await f.openEntry('bs-innen','dk_bausteine:dachhimmel');
   assert.match(f.text(),/leicht inklusive/);assert.equal((await lesen('dachhimmel')).bestaetigt,0);
