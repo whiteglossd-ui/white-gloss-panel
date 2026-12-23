@@ -109,8 +109,8 @@ test('Betreiber: Veröffentlichen zeigt vorher Unterschied und Gate, danach Rüc
   assert.match(dialog.textContent,/FAQ: 1 neu/);
   assert.match(dialog.textContent,/V10/,'Dialog nennt das Gate');
   assert.match(dialog.textContent,/neue Angebote und Aufträge im Panel/,'Dialog sagt, wo die Preise noch gelten');
-  assert.match(dialog.textContent,/Eigene Preise unter „Dienstleistungen“ gehen im Panel vor/);
-  assert.match(dialog.textContent,/Preis- und Paketseiten der Webseite folgen mit deren nächstem Update/,'nichts versprechen, was die Webseite noch nicht kann');
+  assert.match(dialog.textContent,/auf der ganzen Webseite.*innerhalb weniger Minuten/,'Dialog sagt, wo und wann es wirkt');
+  assert.match(dialog.textContent,/Bestehende Aufträge bleiben unverändert/);
   assert.ok(!f.requests.some(request=>request.path.endsWith('/veroeffentlichen')),'erst nach Bestätigung');
   dialog.querySelector('textarea[name="note"]').value='Erste FAQ';
   await f.click(dialog.querySelector('[data-action="veroeffentlichen"]'));

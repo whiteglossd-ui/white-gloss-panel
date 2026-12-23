@@ -892,8 +892,8 @@ export function mountDatenkernUi(root,{client,role}){
     }
   }
   const noteField='<label class="dk-field"><span>Notiz (optional)</span><textarea name="note" rows="2" maxlength="500"></textarea></label>';
-  // Ehrlich sagen, wo Preise sofort gelten. Preis- und Paketseiten der Webseite lesen die Fassung noch nicht zur Laufzeit.
-  const priceText='<p class="dk-note">Preise gelten danach sofort im Preis-Konfigurator der Webseite und für neue Angebote und Aufträge im Panel. Bestehende Aufträge bleiben unverändert. Preis- und Paketseiten der Webseite folgen mit deren nächstem Update. Eigene Preise unter „Dienstleistungen“ gehen im Panel vor.</p>';
+  // Ehrlich sagen, wo Preise gelten: Seit dem V10-Livegang rechnen alle Seiten der Webseite mit der veröffentlichten Fassung.
+  const priceText='<p class="dk-note">Preise gelten danach auf der ganzen Webseite, im Preis-Konfigurator und für neue Angebote und Aufträge im Panel. Die Webseite übernimmt sie normalerweise innerhalb weniger Minuten. Bestehende Aufträge bleiben unverändert.</p>';
   /**
    * Veröffentlichen-Dialog nur aus GET /freigabe-pruefung (nie aus dem Stand vom letzten Laden der Übersicht).
    * Alt = neueste Freigabe, Neu = geprüfter Stand. Gesendet wird genau dessen Prüfsumme.
