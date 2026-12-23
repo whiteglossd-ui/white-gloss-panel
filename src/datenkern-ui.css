@@ -76,7 +76,8 @@
 .dk-preview-grid{display:grid;gap:16px}
 .dk-preview-grid h4{margin-bottom:6px;font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
 .dk-pairs{list-style:none;margin:0;padding:0;display:grid;gap:4px;line-height:1.5}
-.dk-pairs li{display:flex;justify-content:space-between;gap:12px;min-width:0;overflow-wrap:anywhere}
+.dk-pairs li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;min-width:0;overflow-wrap:break-word}
+.dk-pairs li>*{min-width:0;max-width:100%}
 .dk-faqs{display:grid;gap:8px}
 .dk-faq{padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius-s);background:var(--bg)}
 .dk-faq summary{min-height:24px;cursor:pointer;font-weight:500}
@@ -134,7 +135,7 @@
    Diese Zeilen halten Felder und Reiter dort wie auf /webseite-preise (dort ändern sie nichts). */
 .dk-ui label.dk-field{display:grid;margin:0}
 .dk-ui label.dk-check-field{margin:0}
-.dk-ui .dk-tabs{flex-wrap:nowrap;gap:4px;margin:0}
+.dk-ui .dk-tabs{flex-wrap:wrap;overflow:visible;gap:0 4px;margin:0}
 .dk-ui .dk-tabs button{flex:none}
 
 /* Etappe 6: Editor „Preise, Texte & Fotos“ (Aufbau nach Lars' Vorlage, Optik des Panels).

@@ -1424,3 +1424,108 @@ dialog::backdrop{opacity:var(--sheet-fade,1)}
 /* Buchhaltung: Statusanzeige neben dem Aktualisieren-Knopf mittig statt gestreckt */
 .books-controls{align-items:center}
 .books-controls>.badge{align-self:center;min-height:0;padding:6px 10px}
+
+/* ===== Anordnung und Ruhe (Lars, 23.12.2026) =====
+   Gleiche Raster, nichts abgeschnitten, nichts übereinander. Nur Anordnung und Größen, keine neuen Farben. */
+
+/* Filter- und Reiterleisten brechen um, statt rechts abgeschnitten zu werden. */
+html[data-area="operator"] .content :is(.communication-segments,.cc-smart-register,.customer-directory-nav,.order-groups){flex-wrap:wrap;overflow:visible;height:auto;max-width:100%}
+html[data-area="operator"] .content :is(.communication-segments,.cc-smart-register,.customer-directory-nav,.order-groups)>button{flex:1 1 auto;min-width:0;padding-inline:12px;font-size:13px;line-height:1.2}
+
+/* „•••“-Menüs ohne zweiten Pfeil, mit klarer Fläche. */
+html .content :is(.inbox-tools,.cloud-more,.context-actions,.chat-menu)>summary::after{content:none;display:none}
+html[data-area="operator"] .content .inbox-tools>summary{width:44px;height:44px;padding:0;border:1px solid var(--line-strong);border-radius:var(--radius-s);font-size:14px;line-height:1}
+.inbox-tools[open]>div{top:calc(100% + 6px);gap:4px}
+
+/* Nachrichten: Avatar, Name und Zeit, Text, Zähler. In der Liste und neben dem Gespräch gleich. */
+html[data-area="operator"] .content .unified-inbox{padding:24px 0 32px}
+html[data-area="operator"] .content .unified-inbox .unified-inbox-header{margin-bottom:16px;padding:0}
+html[data-area="operator"] .content .unified-inbox .unified-inbox-controls{grid-template-columns:minmax(0,1fr) auto;align-items:stretch;gap:12px;margin-bottom:12px}
+html[data-area="operator"] .content .unified-inbox .unified-inbox-controls input{height:100%;min-height:46px}
+html[data-area="operator"] .content .unified-inbox .unified-inbox-item{grid-template-columns:44px minmax(0,1fr) auto;gap:4px 14px;min-height:76px;padding:12px 16px}
+html[data-area="operator"] .content .unified-inbox .unified-inbox-main{grid-template-columns:minmax(0,1fr);gap:3px}
+html[data-area="operator"] .content .unified-inbox .unified-avatar .chat-avatar{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:var(--elevated);border:1px solid var(--line-strong);color:var(--fg);font-size:16px;font-weight:600}
+html[data-area="operator"] .content .unified-inbox .unified-avatar>svg{right:-3px;bottom:-3px;width:18px;height:18px;padding:2px;box-sizing:border-box}
+html[data-area="operator"] .content .unified-inbox .unified-inbox-head strong{font-size:15px}
+html[data-area="operator"] .content .unified-inbox .unified-inbox-head time{font-size:12px;font-variant-numeric:tabular-nums}
+html[data-area="operator"] .content .unified-inbox .unified-inbox-description{font-size:12px}
+html[data-area="operator"] .content .unified-inbox .unified-inbox-preview{font-size:14px}
+html[data-area="operator"] .content .unified-inbox .unified-inbox-unread{display:grid;place-items:center;min-width:24px;height:24px;padding:0 7px;border-radius:var(--radius-l);background:var(--primary-fill);color:var(--primary-text);font-size:12px;font-weight:600}
+@media (min-width:761px){
+  html[data-area="operator"] .content .unified-inbox .messages-workspace.has-detail{grid-template-columns:minmax(320px,34%) minmax(0,1fr);gap:16px}
+  html[data-area="operator"] .content .unified-inbox .messages-workspace.has-detail .unified-inbox-controls{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:1100px){html[data-area="operator"] .content .unified-inbox .unified-inbox-controls{grid-template-columns:minmax(0,1fr)}}
+
+/* Übersicht „Heute“: nur zeigen, was offen ist. */
+html[data-area="operator"] .content .action-center .today-groups{grid-template-columns:repeat(auto-fill,minmax(min(200px,100%),1fr));padding:0 0 16px;gap:10px}
+html[data-area="operator"] .content .action-center .today-groups li:has([data-open="false"]){display:none}
+html[data-area="operator"] .content .action-center .today-groups:not(:has([data-open="true"])){display:none}
+html[data-area="operator"] .content .action-center .today-group{align-items:center;min-height:56px;padding:10px 14px;font-size:14px}
+html[data-area="operator"] .content .action-center .action-summary{padding:16px 0 12px;border-bottom:0;background:transparent}
+
+/* Aufträge am Handy: Name und Preis in einer Zeile, darunter Fahrzeug, Stand und nächster Schritt. */
+@media (max-width:760px){
+  html[data-area="operator"] .workspace .content .order-table tbody td:nth-child(3){grid-column:1/3;grid-row:3}
+  html[data-area="operator"] .workspace .content .order-table tbody td:nth-child(4){grid-column:1/3;grid-row:4;font-size:13px;text-align:start}
+  html[data-area="operator"] .workspace .content .order-table tbody td .order-name{overflow-wrap:break-word}
+}
+
+/* Cloud: Werkzeugknöpfe gleich groß auf einer Linie, Ordnermenü oben rechts in der Kachel. */
+.cloud-v3-ai-actions>*{margin:0}
+.cloud-v3-ai-bar .cloud-v3-ai-actions>:is(.cloud-icon-btn,.cloud-upload-round,.smallbtn){box-sizing:border-box;width:44px;min-width:44px;height:44px;min-height:44px;margin:0;padding:0;border-radius:var(--radius-s)}
+.cloud-tile>.cloud-row-menu{position:absolute;top:6px;right:6px}
+.cloud-tile:has(>.cloud-row-menu) .cloud-folder{padding-inline-end:46px}
+html[data-area="operator"] .cloud-folder{height:100%}
+
+/* E-Mail: breitere Liste, damit Reiter, Suche und Betreff Platz haben. Postfach-Auswahl neben „Auswählen“. */
+@media (min-width:1400px){
+  html[data-area="operator"] .cc .cc-shell .cc-mail{grid-template-columns:minmax(380px,34%) minmax(0,1fr)}
+  html[data-area="operator"] .cc .cc-head-title{margin-right:auto}
+}
+
+/* Aufträge am PC: Name hell, Preis und Knopf mittig in einer Spalte. */
+@media (min-width:761px){
+  html[data-area="operator"] .content .order-directory .order-name{color:var(--fg)}
+  html[data-area="operator"] .content .order-directory .order-table tbody tr{grid-template-columns:max-content minmax(0,1fr) max-content max-content;gap:4px 16px;padding:16px}
+  html[data-area="operator"] .content .order-directory .order-table tbody td:first-child{grid-area:1/1/2/3}
+  html[data-area="operator"] .content .order-directory .order-table tbody td.order-subject{grid-area:2/1/3/3}
+  html[data-area="operator"] .content .order-directory .order-table tbody td:nth-child(4){grid-area:3/2/4/3;max-width:none;font-size:13px}
+  html[data-area="operator"] .content .order-directory .order-table tbody td.money{grid-area:1/3/4/4;align-self:center;font-size:16px}
+}
+
+/* Dienstleistungen: eine Zeile je Leistung statt großer Karten mit Lücken. */
+.service-list{display:grid;border:1px solid var(--line);border-radius:var(--radius-m);background:var(--surface)}
+html[data-area="operator"] .content .service-list>.service-price-row{display:grid;grid-template-columns:minmax(0,1fr) 160px;gap:6px 24px;align-items:center;margin:0;padding:16px 20px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent}
+html[data-area="operator"] .content .service-list>.service-price-row:last-child{border-bottom:0}
+html[data-area="operator"] .content .service-list .service-text{display:grid;gap:3px;min-width:0}
+html[data-area="operator"] .content .service-list .service-text>*{margin:0}
+html[data-area="operator"] .content .service-list .service-text h3{font-size:17px;line-height:1.3}
+html[data-area="operator"] .content .service-list .service-text p{font-size:14px;line-height:1.45}
+html[data-area="operator"] .content .service-list label{grid-column:2;grid-row:1;margin:0;font-size:12px;font-weight:400;color:var(--muted)}
+html[data-area="operator"] .content .service-list label input{margin-top:4px;text-align:right;font-size:16px;font-variant-numeric:tabular-nums}
+html[data-area="operator"] .content .service-list .notice{grid-column:1/-1;margin:4px 0 0}
+html[data-area="operator"] .content .service-list .service-reset{grid-column:2;justify-self:end;width:100%;min-height:44px;font-size:13px}
+.service-help{margin:0 0 20px;max-width:75ch}
+@media (max-width:560px){html[data-area="operator"] .content .service-list>.service-price-row{grid-template-columns:minmax(0,1fr) 116px;gap:6px 14px;padding:14px}}
+
+/* Verbindungen: gruppiert, Zustand mit Punkt und Wort direkt neben dem Namen. */
+.connection-groups{display:grid;gap:24px;max-width:760px;margin-top:16px}
+.connection-groups section{border:1px solid var(--line);border-radius:var(--radius-m);background:var(--surface);overflow:hidden}
+html[data-area="operator"] .content .connection-groups h2{margin:0;padding:14px 16px;border-bottom:1px solid var(--line);font-size:17px;line-height:1.3}
+.connection-groups .connection-row{min-height:56px;padding:10px 16px}
+.connection-groups .connection-row:last-child{border-bottom:0}
+.connection-row small{display:inline-flex;align-items:center;gap:8px;color:var(--muted);font-size:13px;white-space:nowrap}
+.connection-row small::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.connection-row[data-state="ok"] small::before,.connection-row[data-state="previous"] small::before{background:var(--good)}
+.connection-row[data-state="error"] small::before{background:var(--danger)}
+.connection-row[data-state="missing"] small::before{background:var(--warn)}
+.connection-groups .connection-detail{color:var(--muted);font-size:13px;line-height:1.45}
+
+/* Status-Leiste der Übersicht: am Handy alle sechs Schritte sichtbar. */
+@media (max-width:760px){
+  html[data-area="operator"] .content .cockpit-pipeline .workflow-stages{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;overflow:visible}
+  html[data-area="operator"] .content .cockpit-pipeline .workflow-stages li{min-width:0}
+  html[data-area="operator"] .content .cockpit-pipeline .workflow-stages a{width:100%;min-width:0;box-sizing:border-box;padding-inline:8px;font-size:12px;justify-content:space-between;white-space:normal;line-height:1.2}
+  html[data-area="operator"] .content .unified-inbox .communication-segments>button{padding-inline:8px}
+}
