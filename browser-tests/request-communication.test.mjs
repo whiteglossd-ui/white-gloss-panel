@@ -143,7 +143,7 @@ for(const scenario of scenarios)test(`COMM001 request conversation before offer 
   await ownerPage.goto(origin+'/#auftrag='+order.id);await ownerSummary;
   await ownerPage.locator('[data-order-communication-open]').waitFor();
   assert.equal(await threadFor(f,order.id),null,'opening the request summary creates no chat');
-  assert.ok(await ownerPage.evaluate(()=>Boolean(document.querySelector('[data-order-communication]').compareDocumentPosition(document.querySelector('.order-next'))&Node.DOCUMENT_POSITION_FOLLOWING)),'communication precedes detailed work areas');
+  assert.ok(await ownerPage.evaluate(()=>Boolean(document.querySelector('.order-next').compareDocumentPosition(document.querySelector('[data-order-communication]'))&Node.DOCUMENT_POSITION_FOLLOWING)),'der nächste Schritt steht vor dem Kundenchat');
   await customerPage.bringToFront();
   const portalSummary=customerPage.waitForResponse(r=>new URL(r.url()).pathname===`/api/portal/o/${order.id}/chat-summary`&&r.status()===200);
   await customerPage.goto(origin+'/kunde#'+order.id);await portalSummary;

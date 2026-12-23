@@ -1661,7 +1661,7 @@ html[data-area="operator"] .cockpit-shell .mira-overview{border-radius:var(--rad
    Postfach: Ordner, Liste, Nachricht wie in einem Mailprogramm (Lars, 23.12.2026)
    --------------------------------------------------------------------------- */
 /* Ausgewählter Reiter in allen Leisten gleich ruhig wie oben bei E-Mail und Nachrichten */
-html[data-area="operator"] .workspace .content :is(.cc-smart-register,.communication-segments)>button:is([aria-pressed="true"],.active){background:color-mix(in srgb,var(--fg) 14%,var(--surface));color:var(--fg);box-shadow:0 0 0 1px var(--line-strong)}
+html[data-area="operator"] .workspace .content :is(.cc-smart-register,.communication-segments,.tabs.order-tabs,.order-groups,.customer-directory-nav,.finance-workspace .fz-tabs,.cloud-dual-pill)>button:is([aria-pressed="true"],[aria-selected="true"],[aria-current="page"],.active){background:color-mix(in srgb,var(--fg) 14%,var(--surface));color:var(--fg);box-shadow:0 0 0 1px var(--line-strong)}
 html[data-area="operator"] .content :is(.cc-smart-register,.communication-segments){display:flex;flex-wrap:nowrap;gap:2px;overflow-x:auto;scrollbar-width:none}
 html[data-area="operator"] .content .cc .cc-smart{padding:10px 12px}
 html[data-area="operator"] .content .cc .cc-smart .cc-chip,html[data-area="operator"] .content .communication-segments>button{flex:1 1 auto;min-width:max-content;min-height:44px;min-block-size:44px;padding-inline:8px!important;font-size:13.5px!important}
@@ -1737,4 +1737,38 @@ html[data-area="operator"] .content .unified-inbox .unified-inbox-controls{grid-
   html[data-area="operator"] .content .unified-inbox .unified-inbox-header h1{font-size:24px;font-weight:500}
   html[data-area="operator"] .unified-chat-tools{flex-wrap:nowrap}
   html[data-area="operator"] .unified-chat-tools :is(.ai-quick-suggest,.ai-menu-toggle){min-width:0;padding-inline:10px;font-size:14px}
+}
+
+/* ---------------------------------------------------------------------------
+   Auftrag: Wo stehe ich, was ist jetzt dran, dann die Einzelheiten (Lars, 23.12.2026)
+   --------------------------------------------------------------------------- */
+html[data-area="operator"] .content .order-steps{display:flex;margin:0;padding:4px 24px 18px;list-style:none}
+html[data-area="operator"] .workspace .content .tabs.order-tabs>button:is([aria-selected="true"],.active) strong{color:var(--fg)}
+html[data-area="operator"] .content .order-contact :is(a,button){display:grid;place-items:center;width:44px;height:44px;min-height:44px;padding:0;border:1px solid var(--line);border-radius:var(--radius-m);background:transparent}
+.order-steps li{position:relative;display:grid;flex:1 1 0;justify-items:center;gap:6px;min-width:0;color:var(--subtle);font-size:13px;text-align:center}
+.order-steps li+li::before{content:"";position:absolute;top:13px;right:calc(50% + 18px);left:calc(-50% + 18px);height:2px;background:var(--line)}
+.order-steps li>span{display:grid;place-items:center;box-sizing:border-box;width:28px;height:28px;border:1px solid var(--line-strong);border-radius:50%;font-size:13px;font-variant-numeric:tabular-nums}
+.order-steps li>span .icon,.order-steps li>span svg{width:16px;height:16px}
+.order-steps li[data-step="done"]{color:var(--muted)}
+.order-steps li[data-step="done"]>span{border-color:transparent;background:color-mix(in srgb,var(--good) 24%,var(--surface));color:var(--good)}
+.order-steps li[data-step="done"]+li::before{background:color-mix(in srgb,var(--good) 45%,var(--line))}
+.order-steps li[data-step="current"]{color:var(--fg);font-weight:600}
+.order-steps li[data-step="current"]>span{border-color:var(--fg);background:var(--fg);color:var(--bg)}
+html[data-area="operator"] .content .order-next{display:flex;flex-direction:row;align-items:center;gap:16px;margin:0 24px 18px;padding:16px 16px 16px 20px;border:1px solid var(--line-strong);border-radius:var(--radius-l);background:var(--elevated)}
+.order-next small{color:var(--muted);font-size:13px}
+html[data-area="operator"] .content .order-next strong{font-size:17px;font-weight:500;line-height:1.3}
+html[data-area="operator"] .content .order-next button{min-height:48px;padding-inline:18px}
+html[data-area="operator"] .content .inquiry-card{margin:0 0 20px;padding:0 0 16px;border-block:0;border-bottom:1px solid var(--line)}
+html[data-area="operator"] .content .inquiry-card h3{font-size:20px}
+.inquiry-card dt{color:var(--muted);font-size:13px}
+.workflow-control>summary{display:flex;align-items:center;min-height:44px;color:var(--muted);font-size:14px}
+html[data-area="operator"] .workflow-control .workflow-quick{margin-top:6px}
+html[data-area="operator"] .content .order-communication{margin:0 24px 24px;padding:14px 16px;border:1px solid var(--line);border-radius:var(--radius-l);background:var(--elevated)}
+html[data-area="operator"] .content .order-communication-heading{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+@media (max-width:760px){
+  html[data-area="operator"] .content .order-steps{padding:4px 8px 16px}
+  .order-steps li{font-size:12px}
+  html[data-area="operator"] .content .order-next{flex-direction:column;align-items:stretch;margin:0 16px 16px;padding:14px 16px 16px;gap:12px}
+  html[data-area="operator"] .content .order-communication{display:flex;flex-direction:column;align-items:stretch;gap:8px;margin:0 16px 16px}
+  html[data-area="operator"] .content .order-communication-actions>[data-order-communication-open]{flex:1 1 auto;min-height:46px;font-size:15px}
 }
