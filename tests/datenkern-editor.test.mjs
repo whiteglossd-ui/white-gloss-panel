@@ -319,7 +319,7 @@ test('Aufschläge mit Stufen: Kennung mit „:“ geht roh in den Pfad (früher 
 // Lars, 23.12.2026: Bausteine des Konfigurators mit Preis, Text, Tipp, Details, Foto und Empfehlungen im Panel pflegen.
 const kasten=(f,name,an)=>{const node=f.$(`form[data-form="editor"] [name="${name}"]`);assert.ok(node,'Haken fehlt: '+name);node.checked=an;node.dispatchEvent(new f.dom.window.Event('input',{bubbles:true}));};
 test('Konfigurator: Vorschlagspreis ändern gilt als bestätigt, Tipp und „Empfohlen, weil …“ ändern, alles nur als Entwurf',async t=>{
-  const f=await fixture(t,{konfigurator:true});await f.publish('Ausgangsstand');
+  const f=await fixture(t,{konfigurator:true});await f.patch('dk_bausteine','polymer',{bestaetigt:false});await f.publish('Ausgangsstand');
   const vorher=(await loadPublishedRelease(f.db)).bausteine;
   await f.ui.open('konfigurator');await f.ui.idle();
   assert.doesNotMatch(f.text(),/\d+\s*(?:Std|Stunden|Minuten|Tage)\b/,'keine Zeiten');
@@ -346,7 +346,7 @@ test('Konfigurator: Vorschlagspreis ändern gilt als bestätigt, Tipp und „Emp
 });
 
 test('Konfigurator: Abhängigkeiten, Sitzbezug und Extra-Preise sind im Editor pflegbar, unverändertes Speichern ändert nichts',async t=>{
-  const f=await fixture(t,{konfigurator:true});
+  const f=await fixture(t,{konfigurator:true});await f.patch('dk_bausteine','dachhimmel',{bestaetigt:false});
   const lesen=async id=>f.db.prepare('SELECT * FROM dk_bausteine WHERE id=?').bind(id).first();
   await f.ui.open('konfigurator');await f.ui.idle();
   // Leder-Pflege: braucht die Leder-Reinigung, steckt in der Keramik, nur bei Ledersitzen.
@@ -389,7 +389,12 @@ test('Konfigurator: neuer Baustein startet als Entwurf, Pflichtbausteine haben k
   assert.ok(areas.find(entry=>entry.key==='dk_bausteine:polymer').papierkorb);
   await f.ui.open('uebersicht');await f.ui.idle();
   await f.click('[data-action="veroeffentlichen-vorbereiten"]');
-  assert.match(f.$('[data-vorschlaege]').textContent,/Preise sind noch Vorschläge/);assert.match(f.$('[data-vorschlaege]').textContent,/Polymer-Versiegelung: 69 €/);
+  // Lars hat alle Startpreise freigegeben (23.12.2026): Der Hinweis erscheint nur bei einem Preis, der wieder als Vorschlag gilt.
+  assert.equal(f.$('[data-vorschlaege]'),null);
+  await f.patch('dk_bausteine','polymer',{bestaetigt:false});await f.patch('dk_bausteine','kunststoffpflege',{bestaetigt:false});
+  await f.ui.open('uebersicht');await f.ui.refresh?.();await f.ui.idle();
+  await f.click('[data-action="veroeffentlichen-vorbereiten"]');
+  assert.match(f.$('[data-vorschlaege]').textContent,/2 Preise sind noch Vorschläge/);assert.match(f.$('[data-vorschlaege]').textContent,/Polymer-Versiegelung: 69 €/);
   assert.doesNotMatch(f.$('[data-vorschlaege]').textContent,/Sitzgurte/,'Entwurf geht nicht online');
   // Motorraum, Scheiben und Reparaturen stehen auch auf Leistungsseiten: Dort wirkt ihr Preis erst nach dem zweiten Schritt.
   assert.equal(f.$('[data-einzelpreise]'),null);

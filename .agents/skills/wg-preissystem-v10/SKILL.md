@@ -27,7 +27,7 @@ description: Preissystem V10 von White-Gloss (Pakete, Zustand, Größenfaktor, E
 - V10 ist seit 22.12.2026 freigegeben (Lars): Classic 169 €, Signature 379 €, Ceramic 899 €. 149/349 € nie mehr als aktueller Paketpreis (F1 A).
 
 - Konfigurator (Lars, 23.12.2026): erst Zustand, dann Ziel und Bausteine. Keine Pakete, keine Zeiten. Der Größenfaktor gilt für jeden Baustein. Keramik ist ein Gesamtpreis mit 2-Stufen-Politur, nie doppelt mit Politur oder Versiegelung. Dachhimmel 0/39/79. Reparaturen und Partnerleistungen nie in der Summe.
-- Nicht bestätigte Bausteinpreise bleiben `vorschlag`, bis Lars sie im Panel ändert oder bestätigt.
+- Alle Start-Bausteinpreise sind von Lars freigegeben (23.12.2026, 21:15 Uhr), er passt sie im Panel an. Neue Preise ohne Freigabe bleiben `vorschlag`.
 
 ## Prüfen
 

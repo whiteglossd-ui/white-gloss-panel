@@ -104,25 +104,25 @@ erscheinen im Konfigurator nicht, ihre Preise dienen nur zum Abgleich. Werte fü
 | Baustein | Bereich | Preis | Stand |
 | --- | --- | --- | --- |
 | Innenreinigung | Innenraum | 89 € | bestätigt |
-| Innenraum intensiv reinigen | Innenraum | 60 € | **Vorschlag, von Lars noch zu bestätigen** |
-| Kunststoffpflege mit Farbauffrischung | Innenraum | 39 € | **Vorschlag, von Lars noch zu bestätigen** |
+| Innenraum intensiv reinigen | Innenraum | 60 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
+| Kunststoffpflege mit Farbauffrischung | Innenraum | 39 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
 | Tierhaare entfernen | Innenraum | 30 / 60 / 99 € | bestätigt |
 | Geruch entfernen | Innenraum | 0 / 50 / 99 € | bestätigt |
-| Dachhimmel reinigen | Innenraum | 0 / 39 / ab 79 € | **Vorschlag, von Lars noch zu bestätigen** |
+| Dachhimmel reinigen | Innenraum | 0 / 39 / ab 79 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
 | Leder-Reinigung nach Größe | Innenraum | inklusive | steckt in der Innenreinigung |
 | Leder-Pflege | Innenraum | ab 149 € | bestätigt |
-| Leder-Farbauffrischung | Innenraum | ab 99 € | **Vorschlag, von Lars noch zu bestätigen** |
+| Leder-Farbauffrischung | Innenraum | ab 99 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
 | Alcantara reinigen | Innenraum | ab 99 € | bestätigt |
-| Außen normal | Außen | 39 € | **Vorschlag, von Lars noch zu bestätigen** |
-| Außen intensiv | Außen | 89 € | **Vorschlag, von Lars noch zu bestätigen** |
+| Außen normal | Außen | 39 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
+| Außen intensiv | Außen | 89 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
 | Felgen abnehmen und tief reinigen | Außen | ab 119 € | bestätigt |
-| Kunststoff außen auffrischen | Außen | 39 € | **Vorschlag, von Lars noch zu bestätigen** |
-| Politur 1 Gang mit Versiegelung | Lack | 129 € | **Vorschlag, von Lars noch zu bestätigen** |
-| Lackkorrektur 2 Gänge mit Versiegelung | Lack | 249 € | **Vorschlag, von Lars noch zu bestätigen** |
-| Sprühversiegelung | Schutz | 39 € | **Vorschlag, von Lars noch zu bestätigen** |
-| Polymer-Versiegelung | Schutz | 69 € | **Vorschlag, von Lars noch zu bestätigen** |
-| Keramik bis zu 1 Jahr | Schutz | ab 649 € | **Vorschlag, von Lars noch zu bestätigen** |
-| Keramik bis zu 4 Jahre | Schutz | ab 899 € | **Vorschlag, von Lars noch zu bestätigen** |
+| Kunststoff außen auffrischen | Außen | 39 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
+| Politur 1 Gang mit Versiegelung | Lack | 129 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
+| Lackkorrektur 2 Gänge mit Versiegelung | Lack | 249 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
+| Sprühversiegelung | Schutz | 39 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
+| Polymer-Versiegelung | Schutz | 69 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
+| Keramik bis zu 1 Jahr | Schutz | ab 649 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
+| Keramik bis zu 4 Jahre | Schutz | ab 899 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
 | Scheiben versiegeln | Schutz | ab 99 € | bestätigt |
 | Motorraum reinigen | Extras | ab 99 € | bestätigt |
 | Leasingrückgabe vorbereiten | Extras | 171 € (ergibt sich aus dem Leasing-Preis 349 €) | bestätigt |
