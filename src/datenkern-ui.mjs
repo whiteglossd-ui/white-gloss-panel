@@ -363,7 +363,13 @@ const pageName=pfad=>CONTENT_GROUPS.includes(pfad)?pfad:PAGE_NAMES[pfad]??capita
 
 const rowLabel=(table,row)=>String(row[DATENKERN_UI_FIELDS[table].labelColumn]??row.id);
 /** Kurze Zusammenfassung je Eintrag (Liste). */
-function rowSummary(table,row){
+/** @param {unknown} text @param {any[]} pakete */
+// In der Liste steht der heutige Preis statt des Platzhalters. Beim Bearbeiten bleibt der Platzhalter sichtbar.
+const mitPreisen=(text,pakete)=>String(text??'').replace(/\{preis:([a-z]+)\}/g,(marke,id)=>{
+  const paket=pakete.find(row=>row.id===id);
+  return paket?`${paket.base_price_eur} €`:marke;
+});
+function rowSummary(table,row,pakete=[]){
   const json=value=>{try{return JSON.parse(value);}catch{return null;}};
   switch(table){
     case 'dk_packages':return `${row.base_price_eur} €${row.listed_as_from?' (ab)':''}`;
@@ -373,8 +379,8 @@ function rowSummary(table,row){
     case 'dk_settings':return short(row.value,60);
     case 'dk_places':return `${row.pickup_mode==='kostenlos'?'kostenlos':'nach Prüfung'} · ${(json(row.postal_codes)??[]).join(', ')}`;
     case 'dk_opening_hours':return row.closed?`geschlossen${row.phone_reachable===1?' · telefonisch erreichbar':''}`:`${row.opens}–${row.closes}${row.phone_reachable===1?' · telefonisch erreichbar':''}`;
-    case 'dk_faq':return short(row.answer);
-    case 'dk_contents':return short(row.body);
+    case 'dk_faq':return short(mitPreisen(row.answer,pakete));
+    case 'dk_contents':return short(mitPreisen(row.body,pakete));
     case 'dk_services':case 'dk_location_pages':return row.path;
     case 'dk_media':return `${row.width}×${row.height} px · ${short(row.alt_text,70)}`;
     default:return '';
@@ -496,14 +502,14 @@ export function mountDatenkernUi(root,{client,role}){
   function canEdit(_row,_table){return owner;}
   function rowHTML(table,row){
     const key=table+':'+row.id;
-    const [statusText,tone]=STATUS[row.status]??[row.status,''];
+    const [statusText,tone]=STATUS[row.status]??[row.status,''],zeile=rowSummary(table,row,state.rows.dk_packages);
     const editing=state.editing===key;
     // Eine klare Aktion je Zeile. Verlauf und Papierkorb liegen unter „Mehr“, damit niemand sie aus Versehen trifft.
     const actions=(canEdit(row,table)&&!editing?`<button type="button" class="smallbtn" data-action="bearbeiten" data-table="${table}" data-id="${esc(row.id)}">Bearbeiten</button>`:'')+
       (owner?`<details class="dk-row-more"><summary aria-label="Mehr zu ${esc(rowLabel(table,row))}">⋯</summary><div><button type="button" class="smallbtn" data-action="verlauf" data-table="${table}" data-id="${esc(row.id)}">Verlauf</button>
         <button type="button" class="smallbtn" data-action="papierkorb" data-table="${table}" data-id="${esc(row.id)}">In den Papierkorb</button></div></details>`:'');
     return `<li class="dk-row" data-row="${esc(key)}"><div class="dk-row-main"><strong>${esc(rowLabel(table,row))}</strong><span class="badge ${tone}">${statusText}</span>
-      <span class="dk-meta">${esc(rowSummary(table,row))}${rowSummary(table,row)?' · ':''}Version ${row.version}</span></div>
+      <span class="dk-meta">${zeile?esc(zeile)+' · ':''}Version ${row.version}</span></div>
       ${actions?`<div class="dk-row-actions">${actions}</div>`:''}
       ${canEdit(row,table)?'':`<p class="hint">${table==='dk_media'?'Fotos ändert nur Lars.':'Nur Lars ändert Inhalte der Webseite.'}</p>`}
       ${editing?formHTML(table,'bearbeiten',row):''}${state.history?.key===key?historyHTML(table,row):''}</li>`;
