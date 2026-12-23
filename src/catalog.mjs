@@ -185,7 +185,6 @@ export const packages = [
     "id": "basis",
     "name": "White-Gloss Classic",
     "priceCents": 16900,
-    "duration": "ca. 3 Std.",
     "scopeSummary": "Innen- und Außenreinigung",
     "conditionNote": "Verschmutzung und Materialzustand vor Beginn prüfen.",
     "items": [
@@ -200,7 +199,6 @@ export const packages = [
     "id": "premium",
     "name": "White-Gloss Signature",
     "priceCents": 37900,
-    "duration": "ca. 6 Std.",
     "scopeSummary": "Tiefenreinigung & Lackpolitur – ideal zur Leasingrückgabe",
     "conditionNote": "Umfang und Eignung der Politur nach Prüfung des Lackzustands festlegen.",
     "items": [
@@ -215,7 +213,6 @@ export const packages = [
     "id": "keramik",
     "name": "White-Gloss Ceramic",
     "priceCents": 89900,
-    "duration": "ca. 2 Tage",
     "scopeSummary": "Alle Leistungen aus Signature inklusive mehrstufiger Lackkorrektur & Keramikversiegelung",
     "conditionNote": "Umfang der Lackkorrektur nach Lackzustand und Messwerten festlegen; Keramik ersetzt den Wachsauftrag.",
     "items": [

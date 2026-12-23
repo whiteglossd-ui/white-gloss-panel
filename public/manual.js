@@ -96,7 +96,7 @@ function updateManualQuote(form){
     checkbox.disabled=!e.requestable||included;
     form.querySelector(`[data-extra-price="${e.id}"]`).textContent=!e.requestable?'Derzeit nicht buchbar':included?'Im Paket enthalten':'ab '+money(e.priceCents);
   }
-  form.querySelector('#manual-package').innerHTML=`<strong>${esc(pack.name)} · ab ${money(packageLineCents(pack,klass))}</strong><small>${esc(klass.hint)} · ${esc(pack.duration)}</small><ul>${pack.items.map(i=>`<li>${esc(i)}</li>`).join('')}</ul>`;
+  form.querySelector('#manual-package').innerHTML=`<strong>${esc(pack.name)} · ab ${money(packageLineCents(pack,klass))}</strong><small>${esc(klass.hint)}</small><ul>${pack.items.map(i=>`<li>${esc(i)}</li>`).join('')}</ul>`;
   const onRequest=!bringing&&!city?.freePickup;
   form.querySelector('#manual-custom-pickup').hidden=!onRequest;
   f.customPickupEuro.disabled=!onRequest;

@@ -18,7 +18,8 @@ async function api(path,options){const res=await fetch('/api/book'+path,options)
 function draw(){sections.forEach((s,i)=>{s.hidden=i!==step;for(const input of s.querySelectorAll('input,textarea,select'))input.disabled=i!==step;});
   el('back').hidden=!step;el('progress').textContent='Schritt '+(step+1)+' von 3';el('next').textContent=step===2?'Unverbindlich anfragen':'Weiter';el('status').textContent='';}
 function serviceChanged(){const s=selected();el('description').textContent=s.summary;el('price').textContent=s.price==null?'Preis auf Anfrage':(s.from?'ab ':'')+currency.format(s.price/100);
-  el('duration').textContent=s.duration+(s.duration&&!s.minutes?' · 30 Minuten für die Erstbesprechung':'')||(s.minutes?'Richtdauer '+s.minutes+' Minuten':'Dauer nach Absprache · 30 Minuten für die Erstbesprechung');
+  // Keine Arbeitsdauer nennen, sie hängt vom Zustand ab (Entscheidung Lars, 22.12.2026).
+  el('duration').textContent=s.minutes?'Wie lange wir brauchen, hängt vom Zustand des Fahrzeugs ab.':'30 Minuten für die Erstbesprechung. Wie lange die Arbeit braucht, hängt vom Zustand des Fahrzeugs ab.';
   el('addons').replaceChildren(...s.addons.map(value=>{const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.value=value;label.append(input,' '+value);return label;}));}
 async function addPhotos(files){
   if(loadingPhotos)return;loadingPhotos=true;el('next').disabled=true;

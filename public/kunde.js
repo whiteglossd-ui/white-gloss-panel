@@ -2,7 +2,6 @@ import {orderGalleryHTML,mountOrderGallery} from './order-gallery.js';
 let disposeGallery=()=>{};
 let disposeNavigation=()=>{};
 let disposeChatSummary=()=>{},refreshChatSummary=()=>{};
-import {hoursLabel} from './appointment-hours.js';
 // Kundenportal „Mein White Gloss“ unter /kunde. Der Kunde ist über sein persönliches Kundenkonto angemeldet
 // und sieht nur Aufträge mit seiner E-Mail-Adresse. Der Betreiber öffnet mit ?vorschau=<Auftrag>
 // eine schreibgeschützte Vorschau.
@@ -230,7 +229,7 @@ function appointment(o){
   const confirm=a.canConfirm?`<div class="portal-confirm" id="termin-${esc(o.id)}"><p>Bitte bestätigen Sie diesen Termin mit Ihrer Unterschrift. Erst dann ist er für beide Seiten verbindlich.</p><form data-form="confirm" data-hash="${esc(a.snapshotHash)}"><label>Ihr Name<input name="customerName" maxlength="180" autocomplete="name" value="${esc(data.customer.name)}"></label>${signatureBox('confirm-sign','Ihre Unterschrift')}<label class="check portal-check"><input type="checkbox" name="confirmed"> Ich bestätige den oben angezeigten Termin verbindlich.</label><button class="primary" type="submit"${data.preview?' disabled':''}>Termin verbindlich bestätigen</button><p class="error" role="alert"></p></form></div>`:'';
   return `<section class="portal-card portal-termin"><h2>Termin</h2>${status}
     <p class="portal-when">${icon(ICONS.cal)}<span><strong>${esc(when(a.start))}</strong>${a.end?`<span>Voraussichtlich fertig: ${esc(when(a.end))}</span>`:''}</span></p>
-    <dl class="portal-facts"><div><dt>Übergabe</dt><dd>${a.delivery==='Abholung'?'Abholung':'Vor Ort'}</dd></div>${a.location?`<div><dt>Ort</dt><dd>${esc(a.location)}</dd></div>`:''}${a.duration?`<div><dt>Arbeitsdauer</dt><dd>${esc(hoursLabel(a.duration))}</dd></div>`:''}${a.workDays>1?`<div><dt>Dauer</dt><dd>${a.workDays} Arbeitstage</dd></div>`:''}</dl>
+    <dl class="portal-facts"><div><dt>Übergabe</dt><dd>${a.delivery==='Abholung'?'Abholung':'Vor Ort'}</dd></div>${a.location?`<div><dt>Ort</dt><dd>${esc(a.location)}</dd></div>`:''}${a.workDays>1?`<div><dt>Dauer</dt><dd>${a.workDays} Arbeitstage</dd></div>`:''}</dl>
     ${a.curingNote?`<p class="portal-note">Nach der Versiegelung: ${esc(a.curingNote)}</p>`:''}
     <a class="button" download href="/api/portal/o/${esc(o.id)}/termin.ics">In Kalender speichern</a>
     ${o.status==='Termin verbindlich'?(a.attending?'<p class="portal-confirmed">Ihre Teilnahme ist bestätigt.</p>':`<form data-form="teilnahme" data-hash="${esc(a.snapshotHash)}"><button type="submit"${data.preview?' disabled':''}>Ich komme zum Termin</button><p class="error" role="alert"></p></form>`):''}
