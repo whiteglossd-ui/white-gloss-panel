@@ -23,12 +23,12 @@ async function fuellen(f){
   for(const [name,phone,profil,text,ungelesen] of personen)for(let i=0;i<Math.max(1,ungelesen);i++){
     const id=randomUUID(),zeit=new Date(jetzt-(++n)*3600000).toISOString();
     await env.DB.prepare(`INSERT INTO whatsapp_messages(id,provider_message_id,synthetic,conversation_key,sender_phone,sender_key,profile_name,message_type,body,sent_at,received_at,phone_number_id)
-      VALUES(?,?,0,?,?,?,?,'text',?,?,?,'100')`).bind(id,'wamid.'+id,phone,phone,phone,profil?name:null,text,zeit,zeit).run();
+      VALUES(?,?,0,?,?,?,?,'text',?,?,?,'100')`).bind(id,'wamid.'+id,phone,phone,phone,profil?name:'',text,zeit,zeit).run();
   }
   await env.DB.prepare('INSERT INTO mailbox_accounts(id,email,display_name,imap_host,imap_port,imap_secure,smtp_host,smtp_port,smtp_secure,username,password,updated_at) VALUES(1,?,?,?,?,?,?,?,?,?,?,?)').bind(owner,'Test','imap.example.invalid',993,1,'smtp.example.invalid',465,1,owner,'',at).run();
   const mails=[['Erika Muster',customer,'Frage zur Keramikversiegelung und zum Termin','Können wir den Termin auf Mittwoch verschieben?'],['Teilehandel Beispiel','teile@example.invalid','Gewerbenachweis','Bitte senden Sie uns den Nachweis zu.'],['Autohaus Beispiel GmbH','autohaus@example.invalid','Rechnung 2026-1187','Im Anhang finden Sie die Rechnung.'],['David Beispiel','david@example.invalid','Abholung am Freitag','Passt 16 Uhr?']];
   for(const [i,[name,von,betreff,text]] of mails.entries())await ingestMessage(env,Buffer.from([`From: ${name} <${von}>`,`To: ${owner}`,`Subject: ${betreff}`,`Message-ID: <galerie-${i}@example.invalid>`,`Date: ${new Date(jetzt-i*7200000).toUTCString()}`,'Content-Type: text/plain; charset=utf-8','',text].join('\r\n')),{folder:'INBOX',uid:i+1,uidValidity:'galerie'});
-  for(const name of ['Versicherung','Automatische PDFs','Verträge'])await env.DB.prepare('INSERT INTO cloud_folders(id,synthetic,parent_id,name,created_at,updated_at) VALUES(?,0,NULL,?,?,?)').bind(randomUUID(),name,at,at).run().catch(()=>{});
+  for(const name of ['Versicherung','Automatische PDFs','Verträge'])await env.DB.prepare('INSERT INTO cloud_folders(id,synthetic,parent_id,name,created_at,updated_at) VALUES(?,0,?,?,?,?)').bind(randomUUID(),'root',name,at,at).run();
   return auftraege;
 }
 
@@ -59,7 +59,7 @@ for(const viewport of [{width:1440,height:900},{width:390,height:844}])test('Pan
   }
   await page.goto(origin+'/#whatsapp=491510000002');await page.locator('.wa-chat').waitFor({timeout:8000}).catch(()=>{});await festhalten('gespraech');
   for(const reiter of ['source','price','intake','payment']){
-    await page.goto(origin+'/#auftrag='+auftrag.id);await page.locator('#order-tab-'+reiter).click();await festhalten('auftrag-'+reiter);
+    await page.goto(origin+'/#auftrag='+auftrag.id);await page.locator('#order-tab-'+reiter).click({timeout:8000}).catch(()=>probleme.push('Reiter '+reiter+' fehlt'));await festhalten('auftrag-'+reiter);
   }
   for(const [name,pfad] of [['webseite-preise','/webseite-preise'],['buchhaltung','/buchhaltung'],['vor-ort','/vor-ort']]){await page.goto(origin+pfad);await festhalten(name);}
   assert.deepEqual(probleme,[],'Seiten ohne seitlichen Überstand');
