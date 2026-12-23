@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
 import {mountChatVoice,voiceButton} from '../public/chat-voice.js';
-import {mountKiAssistent,miraHeaderButtons} from '../public/ki-assistent.js';
+import {mountKiAssistent,miraHeaderButton} from '../public/ki-assistent.js';
 
 const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
 async function settle(){for(let i=0;i<8;i++)await tick();}
@@ -10,7 +10,7 @@ const candidate=(overrides={})=>({key:'c:1',customerId:'1',name:'Sabine Müller'
   channels:{whatsapp:{conversationKey:'491701234567',allowed:true,reason:'',sourceMessageId:'00000000-0000-4000-8000-0000000000aa',reopen:false},email:{address:'sabine@example.invalid'},portal:{orderId:'00000000-0000-4000-8000-000000000001'}},...overrides});
 
 function fixture(t,{planResult,respond,openTask,openOffer,openMailDraft,getHandoffOrder,getCurrentOrder}={}){
-  const dom=new JSDOM('<!doctype html><body><header>'+miraHeaderButtons+'</header></body>',{url:'https://panel.example.invalid/'});
+  const dom=new JSDOM('<!doctype html><body><header>'+miraHeaderButton+'</header></body>',{url:'https://panel.example.invalid/'});
   t.after(()=>dom.window.close());
   const proto=dom.window.HTMLDialogElement.prototype;
   if(!proto.showModal)proto.showModal=function(){this.setAttribute('open','');};

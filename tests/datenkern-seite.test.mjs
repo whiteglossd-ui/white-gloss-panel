@@ -161,10 +161,10 @@ test('T4.3 Datenkern im Fehlerzustand: Seite lädt, die Daten-Schnittstelle meld
 
 // 2E-6 (Lars-Freigabe 21.12.2026): Der Menüpunkt in public/app.js ist jetzt gewollt (T6.1/T6.2 in tests/datenkern-menue.test.mjs).
 // Startseite, Service Worker und Manifeste bleiben ohne Verweis; app.js nennt nur den einen Verweis und lädt nichts vom Datenkern.
-test('T4.5 → 2E-6 Startseite, Service Worker, Manifeste ohne Verweis; app.js nur mit dem einen Menü-Verweis hinter dem Schalter',()=>{
+test('T4.5 → 2E-6 Startseite, Service Worker, Manifeste ohne Verweis; app.js nur mit dem einen Verweis hinter dem Schalter',()=>{
   const app=readFileSync('public/app.js','utf8');
   assert.equal(app.split('href="/webseite-preise"').length-1,1,'app.js: genau ein Verweis auf die Seite');
-  assert.equal(app.split('Webseite &amp; Preise').length-1,1,'app.js: genau eine Beschriftung');
+  assert.equal(app.split('Pakete &amp; Texte').length-1,1,'app.js: genau eine Beschriftung');
   assert.match(app,/state\.datenkern===true/,'app.js: nur wenn der Server den Bereich meldet');
   for(const word of ['datenkern-ui','/api/datenkern','/api/team-work/datenkern','webseite-preise.js'])assert.ok(!app.includes(word),`app.js: ${word}`);
   for(const file of ['public/index.html','public/sw.js','public/manifest.webmanifest','public/panel.webmanifest']){

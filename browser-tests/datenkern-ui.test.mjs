@@ -248,7 +248,7 @@ async function startPage(t,viewport,datenkern){
 }
 
 // 2E-6 (Lars-Freigabe 21.12.2026 23:10, nur Entwurf): ersetzt T4.5 „Startseite mit Schalter an unverändert“.
-// T6.1 Betreiber + Schalter an → genau ein Eintrag „Webseite & Preise“ unter BETRIEB (Handy: über „Mehr“).
+// T6.1 Betreiber + Schalter an → im Bereich „Webseite“ genau ein Verweis „Pakete & Texte“ (Handy: über „Mehr“).
 // T6.2 Schalter aus → kein Eintrag, kein Verweis. T6.4 Handy-Leiste nach O13, mit und ohne Schalter gleich.
 const LEISTE=['Start','Kalender','Aufträge','Postfach','Mehr'];
 for(const viewport of [{width:1366,height:800},{width:390,height:844}])test(`T6.1/T6.2/T6.4 Menüpunkt „Webseite & Preise“ und Handy-Leiste · ${viewport.width}`,async t=>{
@@ -263,20 +263,16 @@ for(const viewport of [{width:1366,height:800},{width:390,height:844}])test(`T6.
   await t.test('Schalter an',async sub=>{
     on=await startPage(sub,viewport,true);const {page}=on;
     await on.f.screenshot('datenkern-2e6-startseite-'+viewport.width,{fullPage:false});
-    // Auf dem Handy über „Mehr“, am Desktop direkt in der Seitenleiste: BETRIEB aufklappen, Eintrag zeigen.
+    // Auf dem Handy über „Mehr“, am Desktop direkt in der Seitenleiste: „Webseite“ öffnen, dort steht der Verweis.
     if(phone){await page.locator('.mobile-dock [data-click="menu"]').click();await page.locator('.sidebar.open').waitFor();}
-    const group=page.locator('[data-click="navGroup"][data-nav-group="3"]');
-    if(await group.getAttribute('aria-expanded')!=='true')await group.click();
-    const link=page.locator('#nav-group-3 a[href="/webseite-preise"]');
+    await page.locator('#nav-group-3 [data-view="website"]').click();
+    const link=page.locator('.area-tabs a[href="/webseite-preise"]');
     await link.scrollIntoViewIfNeeded();await link.waitFor({state:'visible'});
     const box=await link.boundingBox();
     assert.ok(box&&box.height>=(phone?44:40),phone?'Tippfläche mindestens 44 px hoch':'so hoch wie die übrigen Menüeinträge (mind. 40 px)');
     assert.ok(box.x>=0&&box.x+box.width<=viewport.width+.5,'Eintrag ganz im Bild');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'keine waagerechte Verschiebung');
-    // Bild ohne Hover-Zustand: Maus aus der Seitenleiste nehmen. Der Eintrag steht bündig mit den übrigen Einträgen von BETRIEB.
     if(!phone)await page.mouse.move(viewport.width-4,viewport.height-4);
-    const indent=await link.evaluate(a=>{const b=a.parentElement.querySelector('button[data-view]'),x=el=>el.querySelector('.icon').getBoundingClientRect().left;return Math.round(x(a)-x(b));});
-    assert.equal(indent,0,'Symbol bündig mit den übrigen Einträgen');
     await page.screenshot({path:`test-results/datenkern-2e6-menue-${phone?'mehr-':''}${viewport.width}.png`});
     // Der Eintrag führt auf die eigene Seite (D65); dort lädt der Bereich wie in 2E-4.
     await link.click();await page.waitForURL(url=>url.pathname==='/webseite-preise');
@@ -288,10 +284,8 @@ for(const viewport of [{width:1366,height:800},{width:390,height:844}])test(`T6.
   // T6.4: Handy-Leiste nach O13, der Schalter ändert sie nicht.
   if(phone){assert.deepEqual(off.dock,LEISTE,'Handy-Leiste Schalter aus');assert.deepEqual(on.dock,LEISTE,'Handy-Leiste Schalter an');}
   assert.deepEqual(on.items.filter(item=>item[0]==='leiste'),off.items.filter(item=>item[0]==='leiste'),'Handy-Leiste mit und ohne Schalter gleich');
-  // T6.1/T6.2: Mit Schalter genau ein zusätzlicher Eintrag, sonst alles wie ohne Schalter.
-  const extra=on.items.filter(item=>!off.items.some(other=>JSON.stringify(other)===JSON.stringify(item)));
-  assert.deepEqual(extra,[['menue','/webseite-preise','Webseite & Preise']],'genau ein neuer Menüeintrag');
-  assert.deepEqual(on.items.filter(item=>item[1]!=='/webseite-preise'),off.items,'alle übrigen Einträge unverändert');
+  // T6.1/T6.2: Der Schalter ändert das Menü nicht, nur den Verweis im Bereich „Webseite“.
+  assert.deepEqual(on.items,off.items,'Menü mit und ohne Schalter gleich');
   assert.ok(!off.html.includes('webseite-preise')&&!off.text.includes('Webseite & Preise'),'Schalter aus: kein Verweis, kein Menüpunkt');
   assert.ok(!on.html.includes('datenkern-ui'),'Panel lädt die Oberfläche nicht selbst');
 });

@@ -29,17 +29,13 @@ test('phone layout: equal header buttons, content clear of the tasks button, com
     assert.ok(buttons.every(b => b.inside), 'header buttons stay inside the screen');
   }
 
-  // Der Aufgaben-Knopf sitzt in der Kopfleiste und schwebt nicht mehr über dem Inhalt.
-  const tasks = await page.evaluate(() => {
-    const pill = document.querySelector('.topbar .mobile-task'), bar = document.querySelector('.topbar').getBoundingClientRect();
-    if (!pill) return null;
-    const r = pill.getBoundingClientRect();
-    return {w: Math.round(r.width), h: Math.round(r.height), inBar: r.top >= bar.top && r.bottom <= bar.bottom, position: getComputedStyle(pill).position};
+  // Kopfleiste (Umbau zur App, 23.12.2026): Suche und genau drei Knöpfe, jeder ein 44-px-Ziel in der Leiste.
+  const top = await page.evaluate(() => {
+    const bar = document.querySelector('.topbar').getBoundingClientRect();
+    return ['.panel-tools>summary','.panel-notifications>summary','.ki-header-button'].map(selector => { const nodes = [...document.querySelectorAll('.topbar ' + selector)], r = nodes[0].getBoundingClientRect(); return {count: nodes.length, w: Math.round(r.width), h: Math.round(r.height), inBar: r.top >= bar.top && r.bottom <= bar.bottom && r.right <= innerWidth}; });
   });
-  log('tasks', tasks);
-  assert.ok(tasks, 'tasks button is part of the top bar');
-  assert.deepEqual([tasks.w, tasks.h, tasks.inBar], [44, 44, true], 'tasks button is a 44px target inside the bar');
-  assert.notEqual(tasks.position, 'fixed');
+  log('topbar', top);
+  assert.deepEqual(top, Array(3).fill({count: 1, w: 44, h: 44, inBar: true}));
   // Tab-Leiste: fünf gleich breite Ziele, Beschriftung mindestens 11 px, aktiv über die Tönungsfarbe statt über einen Kasten.
   const dock = await page.evaluate(() => [...document.querySelectorAll('.mobile-dock > button')].map(b => { const r = b.getBoundingClientRect(), c = getComputedStyle(b); return {w: Math.round(r.width), h: Math.round(r.height), font: parseFloat(c.fontSize), bg: c.backgroundColor, current: b.getAttribute('aria-current') === 'page', color: c.color}; }));
   log('dock', dock);
@@ -47,7 +43,7 @@ test('phone layout: equal header buttons, content clear of the tasks button, com
   assert.ok(dock.every(b => b.bg === 'rgba(0, 0, 0, 0)'), 'no box behind a tab');
   assert.equal(dock.filter(b => b.current).length, 1); assert.notEqual(dock.find(b => b.current).color, dock.find(b => !b.current).color, 'the active tab has its own tint');
   assert.equal(await page.locator('.content .heading-brand').evaluateAll(nodes => nodes.filter(n => n.getBoundingClientRect().height > 0).length), 0, 'no company line above the title on phones');
-  const title = await page.evaluate(() => { const h = document.querySelector('#action-center-title'); return h ? parseFloat(getComputedStyle(h).fontSize) : null; });
+  const title = await page.evaluate(() => { const h = document.querySelector('.cockpit-head h1'); return h ? parseFloat(getComputedStyle(h).fontSize) : null; });
   if (title !== null) assert.ok(title >= 28, 'the start title uses the large title size: ' + title);
   await f.screenshot('ios-start-390-dark', {fullPage: false});
   await page.locator('.workspace').evaluate(el=>el.scrollTo(0,el.scrollHeight));
@@ -97,20 +93,19 @@ test('phone layout: equal header buttons, content clear of the tasks button, com
   assert.ok(sheet.top >= 40, 'the page stays visible above the sheet: ' + sheet.top);
   assert.equal(sheet.radius, '22px');
   assert.ok(sheet.rows >= 3 && sheet.rowH >= 44 && sheet.rowFont >= 16, 'menu rows are readable 44px targets');
-  // 2E-6 (O13): Die Leiste trägt Start, Kalender, Aufträge und Postfach; Nachrichten liegt unter „Mehr“ und ist dort sichtbar.
-  for (const view of ['overview','calendar','orders','mailbox']) {
+  // Die Leiste trägt Start, Kalender, Aufträge und Postfach; E-Mail und Nachrichten liegen zusammen im Postfach.
+  for (const view of ['overview','calendar','orders','mailbox','inbox']) {
     assert.equal(await page.locator('.sidebar.open [data-view="' + view + '"]:visible').count(), 0, 'shortcuts from the fixed dock are not repeated in Mehr');
   }
-  assert.equal(await page.locator('.sidebar.open [data-view="inbox"]:visible').count(), 1, 'Nachrichten is reachable in Mehr');
   assert.ok(sheet.close >= 44, 'close is a 44px target'); assert.equal(sheet.burger, 'none', 'no second menu button in the top bar'); assert.ok(sheet.noOverflow);
   await f.screenshot('ios-menu-390-dark', {fullPage: false});
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('.mobile-dock [data-click="menu"]').evaluate(el => el === document.activeElement), true, 'focus returns to the Mehr tab');
   // Synthetische Kundennachricht für die mobile Unterhaltungsansicht.
   assert.equal(await portalNotice(f.env,order.id,'Wann kann ich mein Fahrzeug abholen?'),true);
-  // 2E-6 (O13): Nachrichten liegt unter „Mehr“.
-  await page.locator('.mobile-dock [data-click="menu"]').click(); await page.locator('.sidebar.open').waitFor();
-  await page.locator('.sidebar [data-view="inbox"]').click(); await page.locator('.unified-inbox-item').first().waitFor();
+  // Nachrichten liegt im Postfach neben E-Mail.
+  await page.locator('.mobile-dock [data-view="mailbox"]').click();
+  await page.locator('.post-tabs [data-view="inbox"]').click(); await page.locator('.unified-inbox-item').first().waitFor();
   const inbox = await page.evaluate(() => {
     const px = sel => parseFloat(getComputedStyle(document.querySelector(sel)).fontSize), item = document.querySelector('.unified-inbox-item').getBoundingClientRect();
     return {title: px('.unified-inbox-header h1'), name: px('.unified-inbox-head strong'), preview: px('.unified-inbox-preview'), time: px('.unified-inbox-head time'), channel: document.querySelector('.unified-inbox-item .unified-avatar svg').getBoundingClientRect().width, itemH: Math.round(item.height), inside: item.left >= 0 && item.right <= innerWidth + .5, noOverflow: document.documentElement.scrollWidth <= innerWidth, search: Math.round(document.querySelector('[data-unified-search]').getBoundingClientRect().height), controlGap: Math.round(document.querySelector('[data-unified-filter]').getBoundingClientRect().top - document.querySelector('[data-unified-search]').getBoundingClientRect().bottom)};
@@ -151,18 +146,18 @@ test('day/night toggle switches, remembers the choice and the bar has five entri
   await page.goto(origin); await page.locator('#content h1').first().waitFor();
   assert.equal(await bg(), 'rgb(9, 10, 14)', 'night follows the device by default');
   assert.equal(await page.locator('.mobile-dock > button').count(), 5, 'five entries in the bottom bar');
-  assert.ok(await page.locator('.topbar [data-theme-toggle]').isVisible(), 'toggle visible in the top bar');
+  const toggle = async () => { await page.locator('.mobile-dock [data-click="menu"]').click(); await page.locator('.sidebar.open [data-theme-toggle]').click(); await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('.sidebar.open')); };
+  assert.equal(await page.locator('.topbar [data-theme-toggle]').count(), 0, 'the top bar stays short');
   assert.equal(await page.locator('.topbar [data-click="logout"]').count(), 0, 'no logout button in the top bar');
-  await page.locator('.topbar [data-theme-toggle]').click();
+  await toggle();
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
   assert.equal(await bg(), 'rgb(242, 243, 245)', 'day shows the light panel background');
   await page.reload(); await page.locator('#content h1').first().waitFor();
   assert.equal(await bg(), 'rgb(242, 243, 245)', 'the choice survives a reload without flashing');
-  await page.locator('.topbar [data-theme-toggle]').click();
+  await toggle();
   assert.equal(await bg(), 'rgb(9, 10, 14)', 'and back to night');
   await page.goto(origin + '/#mailbox'); await page.locator('.cc-head').waitFor();
   assert.equal(await page.locator('.topbar .search').isVisible(), true, 'the global search stays available on the mailbox route');
-  assert.equal(await page.locator('.topbar [data-theme-toggle]').isVisible(), true);
   assert.deepEqual(f.errors, []);
 });
 

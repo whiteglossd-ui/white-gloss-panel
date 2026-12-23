@@ -80,7 +80,7 @@ export async function mountMiraOverview(root,{api,synthetic,mira}){
     const confirmed={label:'✓ Bestätigt · '+entry.label,createdAt:new Date(entry.time).toISOString(),accepted:true};
     if(row)Object.assign(row,confirmed);else rows.push(confirmed);
    }
-   summary.textContent='Mira · '+(count?count+' zu bestätigen · '+rows.length+' erledigt':'Alles erledigt ('+rows.length+' im Hintergrund)');
+   summary.textContent='Mira · '+(count?count+' zu bestätigen · '+rows.length+' erledigt':'Alles erledigt'+(rows.length?' ('+rows.length+' im Hintergrund)':''));
    body.replaceChildren();
    if(count)body.append(node('h3','Was ich bestätigen muss'));
    for(const a of pending)body.append(compactApproval(a,{decide}));

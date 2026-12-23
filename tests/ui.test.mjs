@@ -252,7 +252,7 @@ test('panel: absent customer protocol and recoverable order deletion preserve do
   await ui.click('[data-click="deleteOrder"]');ui.fill(ui.$('#deleteorderform'),{reason:'Doppelte Anfrage'});await ui.submit('#deleteorderform');
   current=await getOrder(ui.env,row.id);assert.ok(current.trash.deletedAt);assert.deepEqual(current.pending.intake.content,request.content);
   assert.equal((await ui.env.DB.prepare('SELECT COUNT(*) n FROM orders').first()).n,1);
-  await ui.click('[data-view="trash"]');assert.match(ui.text(),/Remote Test/);await ui.click('[data-order]');
+  await ui.go('#trash');assert.match(ui.text(),/Remote Test/);await ui.click('[data-order]');
   assert.ok(ui.$('[data-click="restoreOrder"]'));assert.equal(ui.$('#sourceform'),null);
   await ui.click('[data-click="restoreOrder"]');current=await getOrder(ui.env,row.id);assert.ok(!current.trash?.deletedAt);
   assert.ok(ui.$('#sourceform'));assert.equal(current.source.name,'TEST · Remote Test');
@@ -902,7 +902,7 @@ test('panel: Dienstleistungen zeigt veröffentlichten und eigenen Preis; gespeic
  assert.match(ui.$('#services-form').textContent,/veröffentlichte Fassung 7/);assert.match(ui.$('#services-form').textContent,/SUV \/ Limousine 1,30/);
  assert.equal(input('basis').value,'189,00');assert.match(row('basis').textContent,/Veröffentlicht: ab 189,00/);
  assert.equal(input('motor').value,'99,00');assert.match(row('motor').textContent,/Website-Basis: ab 99,00/);
- assert.doesNotMatch(row('basis').textContent,/Eigener Preis/);assert.match(ui.$('#services-form').textContent,/änderst du für die Webseite unter „Webseite & Preise“/);
+ assert.doesNotMatch(row('basis').textContent,/Eigener Preis/);assert.match(ui.$('#services-form').textContent,/änderst du für die Webseite unter „Pakete & Texte“/);
  input('basis').value='199,00';await ui.submit('#services-form');
  const stored=()=>JSON.parse(ui.env.DB.sql.prepare('SELECT prices FROM service_prices').get().prices);
  assert.deepEqual(stored(),{basis:19900},'veröffentlichte Preise werden nicht als eigene gespeichert');

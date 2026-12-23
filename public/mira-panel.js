@@ -12,8 +12,9 @@ const MIC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-wid
 const SPEAKER='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>';
 const SPARK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>';
 const mountedPanels=new WeakSet();
-export const miraHeaderButtons='<button type="button" class="ki-header-button" data-ki-mobile aria-label="Mira-Chat öffnen" title="Mira-Chat" aria-haspopup="dialog">'+SPARK+'<span>Mira</span></button>'+
-  '<button type="button" class="ki-header-button" data-ki-live-button aria-label="Mira-Live-Gespräch starten" title="Mira-Live-Gespräch" aria-haspopup="dialog">'+MIC+'</button>';
+export const miraHeaderButton='<button type="button" class="ki-header-button" data-ki-mobile aria-label="Mira-Chat öffnen" title="Mira-Chat" aria-haspopup="dialog">'+SPARK+'<span>Mira</span></button>';
+// Das Live-Gespräch steht im Menü „Neu anlegen“ und im Mira-Fenster selbst.
+export const miraLiveButton='<button type="button" class="smallbtn" data-ki-live-button aria-haspopup="dialog">'+MIC+'<span>Mit Mira sprechen</span></button>';
 const CHANNEL_LABELS={whatsapp:'WhatsApp',email:'E-Mail',portal:'Portal-Chat'};
 const MAX_RECORDING_MS=60000;
 const SPEAK_KEY='wg-mira-provider-speech-consent-v1';
@@ -201,7 +202,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     endConversation();liveConfig=null;resetContext();
     if(dialog?.open)dialog.close();
     dialog?.remove();dialog=null;status=null;plan=null;state=null;busy=false;session++;
-    (opener?.isConnected?opener:doc.querySelector(opener?.matches('[data-ki-live-button]')?'[data-ki-live-button]':'[data-ki-mobile]'))?.focus();
+    (opener?.isConnected&&!opener.closest('details:not([open])')?opener:doc.querySelector('[data-ki-mobile]'))?.focus();
   }
   const pageContext=()=>miraPageContext(doc,getCurrentOrder());
   function open(startVoice=false){

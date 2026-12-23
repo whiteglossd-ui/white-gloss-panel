@@ -19,7 +19,7 @@ export function webseiteLiveHTML(state,{synthetic=false,entwurf={}}={}){
   const changes=rows.filter(row=>row.neu!==row.online),krumm=changes.filter(row=>row.neu%100!==0||row.neu<100);
   const off=synthetic?'disabled':'';
   return `<h2>Weitere Preise auf der Webseite</h2>
-    <p class="hint">Hier geht es um ${esc(liste.format(state.preise.map(row=>row.name)))}. Pakete, Größenfaktoren und die Extras des Preis-Konfigurators veröffentlichst du unter „Webseite &amp; Preise“.</p>
+    <p class="hint">Hier geht es um ${esc(liste.format(state.preise.map(row=>row.name)))}. Pakete, Größenfaktoren und die Extras des Preis-Konfigurators veröffentlichst du unter „Pakete &amp; Texte“.</p>
     <p role="status">${webseiteStatus(state)}${state.publishedAt?` Stand ${when(state.publishedAt)}.`:''}</p>
     <details class="webseite-gruppe" ${Object.keys(entwurf).length?'open':''}><summary>Preise der Lederreparatur, die nur auf der Webseite stehen</summary><div class="grid2">${rows.filter(row=>row.nurWebseite).map(row=>`<label>${esc(row.name)} in €<input inputmode="decimal" data-nur-webseite="${row.key}" value="${input(row.neu)}" ${off}></label>`).join('')}</div></details>
     ${changes.length?`<h3>${changes.length===1?'1 Preis wird':`${changes.length} Preise werden`} auf der Webseite geändert</h3><ul class="webseite-aenderungen">${changes.map(row=>change(row.name,row.online,row.neu)).join('')}</ul>

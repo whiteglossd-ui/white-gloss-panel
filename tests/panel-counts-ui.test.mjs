@@ -79,20 +79,20 @@ test('Vor dem Laden steht „…“, nie „0“',async t=>{
   assert.equal(finished.$('.panel-notifications [data-notification-count]').textContent,String(EXPECTED_TOTAL));
 });
 
-// Der Platzhalter „…“ steht im Nachrichten-Abzeichen des Docks, das Teil des Knopfnamens ist. Ohne Verbergen hieße der
-// Knopf beim Laden „Nachrichten …“ statt „Nachrichten“ (Vorlesesoftware und der Browsertest zum Knopfnamen sehen das).
-test('Der Platzhalter „…“ im Nachrichten-Abzeichen gehört nicht zum Knopfnamen',async t=>{
+// Der Platzhalter „…“ steht im Postfach-Abzeichen des Docks, das Teil des Knopfnamens ist. Ohne Verbergen hieße der
+// Knopf beim Laden „Postfach …“ statt „Postfach“ (Vorlesesoftware und der Browsertest zum Knopfnamen sehen das).
+test('Der Platzhalter „…“ im Postfach-Abzeichen gehört nicht zum Knopfnamen',async t=>{
   const f=await fixture(t);await seedMixed(f.env,f.order);
   let release;const gate=new Promise(resolve=>{release=resolve;});
   const pendingBoot=boot(f,{intercept:async request=>{if(new URL(request.url).pathname==='/api/panel/counts'){await gate;}return null;}});
   await pause(400);
-  const w=globalThis.window,badges=()=>[...w.document.querySelectorAll('.mobile-dock [data-unified-count]')];
+  const w=globalThis.window,badges=()=>[...w.document.querySelectorAll('.mobile-dock [data-post-count]')];
   const shown=badges().filter(node=>!node.hidden);
   assert.ok(shown.length>0&&shown.every(node=>node.textContent==='…'),'beim Laden steht der Platzhalter im Abzeichen');
   assert.ok(shown.every(node=>node.getAttribute('aria-hidden')==='true'),'der Platzhalter ist für Vorlesesoftware verborgen');
   release();const finished=await pendingBoot;
-  const loaded=[...finished.$$('.mobile-dock [data-unified-count]')].filter(node=>!node.hidden);
-  assert.ok(loaded.length>0&&loaded.every(node=>node.textContent==='5'&&!node.hasAttribute('aria-hidden')),'die geladene Zahl gehört zum Namen');
+  const loaded=[...finished.$$('.mobile-dock [data-post-count]')].filter(node=>!node.hidden);
+  assert.ok(loaded.length>0&&loaded.every(node=>node.textContent==='6'&&!node.hasAttribute('aria-hidden')),'die geladene Zahl gehört zum Namen');
 });
 
 test('Scheitern die Zähler, bleibt der Fehler sichtbar und „Erneut versuchen“ lädt neu',async t=>{

@@ -2,8 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {browserFixture,origin} from './harness.mjs';
 
-async function openGroup(sidebar,index){const button=sidebar.locator(`[data-nav-group="${index}"]`);if(await button.getAttribute('aria-expanded')!=='true')await button.click();}
-
 test('operator layout adapts while searching, rotating and editing a customer',async t=>{
   const {page,errors}=await browserFixture(t,{viewport:{width:320,height:568}});
   await page.goto(origin);
@@ -14,7 +12,7 @@ test('operator layout adapts while searching, rotating and editing a customer',a
   const button=await back.boundingBox();
   assert.ok(field.width>=80&&button.x>=field.x+field.width-1);
   assert.ok(Math.abs(button.y-field.y)<=1&&button.height>=44&&button.width>=44);
-  for(const name of ['Mira-Chat öffnen','Mira-Live-Gespräch starten']){
+  for(const name of ['Mira-Chat öffnen']){
     const control=page.getByRole('button',{name,exact:true});
     const box=await control.boundingBox();
     assert.ok(box.width>=44&&box.height>=44&&box.x>=0&&box.x+box.width<=320);
@@ -50,57 +48,55 @@ test('operator layout adapts while searching, rotating and editing a customer',a
 
 for(const viewport of [{width:1366,height:600},{width:1024,height:360}])test(`desktop menu scrolls by wheel and every destination remains reachable at ${viewport.width}x${viewport.height}`,async t=>{
   const f=await browserFixture(t,{viewport}),{page}=f;await page.goto(origin);await page.locator('h1').waitFor();
-  const sidebar=page.locator('.sidebar');for(const toggle of await sidebar.locator('[data-nav-group]').all()){if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click();}
+  const sidebar=page.locator('.sidebar');
   assert.equal(await sidebar.evaluate(el=>getComputedStyle(el).overflowY),'auto');
   assert.ok(await sidebar.evaluate(el=>el.scrollHeight>el.clientHeight),'short viewport reproduces overflowing navigation');
   await sidebar.hover();await page.mouse.wheel(0,1800);
   await page.waitForFunction(()=>document.querySelector('.sidebar').scrollTop>0);
-  const lastLink=sidebar.locator('a[href="/vor-ort"]');await lastLink.scrollIntoViewIfNeeded();
+  const lastLink=sidebar.locator('[data-click="logout"]');await lastLink.scrollIntoViewIfNeeded();
   const end=await lastLink.boundingBox();assert.ok(end.y>=0&&end.y+end.height<=viewport.height,'last entry is inside the visible viewport after scrolling');
   const destinations=await sidebar.locator('[data-view]').evaluateAll(els=>els.map(el=>({id:el.dataset.view,label:el.textContent.trim(),group:el.closest('.nav').id})));
-  for(const item of destinations){const group=sidebar.locator(`[aria-controls="${item.group}"]`);if(await group.count()&&await group.getAttribute('aria-expanded')!=='true')await group.click();await sidebar.locator(`[data-view="${item.id}"]`).click();await page.waitForFunction(id=>document.querySelector('.sidebar [aria-current="page"]')?.dataset.view===id,item.id);const heading=item.id==='chat'?page.locator('.inbox-list-head h2'):page.locator('#content h1');assert.ok((await heading.textContent()).length>0,item.label+' renders');}
+  for(const item of destinations){await sidebar.locator(`[data-view="${item.id}"]`).click();await page.waitForFunction(id=>document.querySelector('.sidebar [aria-current="page"]')?.dataset.view===id,item.id);const heading=item.id==='chat'?page.locator('.inbox-list-head h2'):page.locator('#content h1');assert.ok((await heading.textContent()).length>0,item.label+' renders');}
   await f.screenshot('operator-menu-'+viewport.width+'x'+viewport.height,{fullPage:false});assert.deepEqual(f.errors,[]);
 });
 
 for(const viewport of [{width:390,height:600},{width:320,height:480},{width:740,height:360}])test(`mobile menu scrolls, closes by keyboard and restores focus at ${viewport.width}x${viewport.height}`,async t=>{
   const f=await browserFixture(t,{viewport}),{page}=f;await page.goto(origin);await page.locator('h1').waitFor();
   const opener=page.locator('.mobile-dock [data-click="menu"]');await opener.click();
-  const sidebar=page.locator('.sidebar.open');await sidebar.waitFor({state:'visible'});await openGroup(sidebar,3);assert.equal(await page.locator('.sidebar.open').count(),1,'expanding a section keeps the mobile drawer open');
+  const sidebar=page.locator('.sidebar.open');await sidebar.waitFor({state:'visible'});
   await sidebar.hover();await page.mouse.wheel(0,1800);await page.waitForFunction(()=>document.querySelector('.sidebar').scrollTop>0);
-  const last=sidebar.locator('a[href="/vor-ort"]');await last.scrollIntoViewIfNeeded();const box=await last.boundingBox();assert.ok(box.y>=0&&box.y+box.height<=viewport.height);
+  const last=sidebar.locator('[data-click="logout"]');await last.scrollIntoViewIfNeeded();const box=await last.boundingBox();assert.ok(box.y>=0&&box.y+box.height<=viewport.height);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no horizontal page overflow');
   await f.screenshot('operator-menu-mobile-'+viewport.width+'x'+viewport.height,{fullPage:false});
   await page.keyboard.press('Escape');assert.equal(await page.locator('.sidebar.open').count(),0);assert.equal(await opener.getAttribute('aria-expanded'),'false');assert.equal(await opener.evaluate(el=>el===document.activeElement),true);
-  await opener.click();await openGroup(sidebar,3);await sidebar.locator('[data-view="settings"]').click();assert.equal(await page.locator('.sidebar.open').count(),0);assert.match(await page.locator('h1').textContent(),/Einstellungen/);assert.deepEqual(f.errors,[]);
+  await opener.click();await sidebar.locator('[data-view="settings"]').click();assert.equal(await page.locator('.sidebar.open').count(),0);assert.match(await page.locator('h1').textContent(),/Einstellungen/);assert.deepEqual(f.errors,[]);
 });
 
 test('desktop menu still scrolls with enlarged text and its final link can receive keyboard focus',async t=>{
   const f=await browserFixture(t,{viewport:{width:1280,height:600}}),{page}=f;await page.goto(origin);await page.locator('h1').waitFor();
   // Die Textvergrößerung muss auch ausdrücklich formatierte Blattbeschriftungen erreichen.
   await page.route(origin+'/text-scaling.css',route=>route.fulfill({contentType:'text/css',body:'.sidebar{font-size:200%}.sidebar .nav button,.sidebar .nav .navlink,.sidebar .nav-primary-label strong,.sidebar .nav-primary-sub{font-size:26px!important;line-height:1.5!important}'}));
-  await page.addStyleTag({url:origin+'/text-scaling.css'});await openGroup(page.locator('.sidebar'),3);
+  await page.addStyleTag({url:origin+'/text-scaling.css'});
   assert.equal(await page.locator('.sidebar .nav button').first().evaluate(el=>getComputedStyle(el).fontSize),'26px');
   const labels=await page.locator('.sidebar .nav:not([hidden]) button,.sidebar .nav:not([hidden]) .navlink').evaluateAll(controls=>controls.map(control=>{const label=control.querySelector('.nav-primary-label strong')||(control.matches('.nav-primary-sub')?control.querySelector('span'):control),style=getComputedStyle(label);return {label:label.textContent.trim(),size:parseFloat(style.fontSize),width:label.clientWidth,scroll:label.scrollWidth};}));
   t.diagnostic('enlarged navigation labels '+JSON.stringify(labels));
   assert.ok(labels.length>0&&labels.every(label=>label.size===26),'visible destination labels themselves use the enlarged 26px type');
   assert.ok(labels.every(label=>label.scroll<=label.width+1),'the enlarged destination text is not clipped inside its label');
   assert.ok(await page.locator('.sidebar .nav:not([hidden])').evaluateAll(navs=>navs.every(nav=>[...nav.querySelectorAll('button,a')].every(el=>el.scrollWidth<=el.clientWidth))),'enlarged German navigation labels wrap inside their controls');
-  const last=page.locator('.sidebar a[href="/vor-ort"]');await last.focus();
+  const last=page.locator('.sidebar [data-click="logout"]');await last.focus();
   const box=await last.boundingBox();assert.ok(box.y>=0&&box.y+box.height<=600);assert.ok(await page.locator('.sidebar').evaluate(el=>el.scrollTop>0));assert.deepEqual(f.errors,[]);
 });
 
-test('accordion navigation works by keyboard, persists after reload and reveals the active section',async t=>{
+test('menu shows every area without expanding and marks the area of sub pages',async t=>{
   const f=await browserFixture(t,{viewport:{width:1280,height:800}}),{page}=f;await page.goto(origin);await page.locator('h1').waitFor();
-  const groups=page.locator('.sidebar>.navgroup');assert.equal(await groups.count(),2);
-  assert.deepEqual(await groups.evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-expanded'))),['true','false']);
-  const operations=page.locator('[data-nav-group="3"]');await operations.focus();await page.keyboard.press('Enter');
-  assert.equal(await operations.getAttribute('aria-expanded'),'true');assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('wg-nav-groups'))),[0,3]);
-  await page.reload();await page.locator('h1').waitFor();assert.equal(await operations.getAttribute('aria-expanded'),'true');
-  await operations.focus();await page.keyboard.press('Space');assert.equal(await operations.getAttribute('aria-expanded'),'false');
+  // Umbau zur App (Lars, 23.12.2026): vier kurze Gruppen, immer offen.
+  assert.equal(await page.locator('.sidebar>.navgroup').count(),0);
+  assert.deepEqual(await page.locator('.sidebar [data-view]').evaluateAll(nodes=>nodes.filter(node=>node.getClientRects().length).map(node=>node.dataset.view)),['overview','mailbox','inbox','calendar','orders','customers','prices','dilution','finance','documents','website','settings']);
   await page.locator('.sidebar [data-view="finance"]').click();await page.getByRole('navigation',{name:'Finanzregister'}).getByRole('button',{name:'Belege',exact:true}).click();await page.getByRole('button',{name:/Zu klären/}).waitFor();
-  await page.evaluate(()=>{location.hash='#system';});await page.locator('.system-page').waitFor();
-  assert.equal(await page.locator('[data-nav-group="3"]').getAttribute('aria-expanded'),'true');assert.equal(await page.locator('#nav-group-3').isVisible(),true);assert.equal(await page.locator('.sidebar [data-view="system"]').getAttribute('aria-current'),'page');
-  await f.screenshot('operator-navigation-accordion',{fullPage:false});assert.deepEqual(f.errors,[]);
+  const current=()=>page.locator('.sidebar [aria-current="page"]').getAttribute('data-view');
+  await page.locator('.sidebar [data-view="settings"]').click();await page.getByRole('link',{name:'System & Status',exact:true}).click();await page.locator('.system-page').waitFor();assert.equal(await current(),'settings');
+  await page.locator('.sidebar [data-view="website"]').click();await page.locator('.area-tabs [data-view="services"]').click();await page.locator('#services-form').waitFor();assert.equal(await current(),'website');
+  await f.screenshot('operator-navigation-menu',{fullPage:false});assert.deepEqual(f.errors,[]);
 });
 
 test('invoice register keeps the whole invoice visible at phone and tablet widths',async t=>{
