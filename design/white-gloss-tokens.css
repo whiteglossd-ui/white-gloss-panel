@@ -1,0 +1,42 @@
+/* White-Gloss Design-Tokens, live gemessen auf white-gloss.de am 21.12.2026.
+   Erzeugt aus design/white-gloss-tokens.json. Nicht von Hand ändern: Test tests/design-tokens.test.mjs.
+   Chrome nur auf Buttons und Linien, nicht auf Schrift (Entscheidung F9). Noch nirgends eingebunden (Etappe 1). */
+:root {
+  --wg-color-bg: #090a0d;
+  --wg-color-surface: #101217;
+  --wg-color-elevated: #171a21;
+  --wg-color-fg: #f4f3ed;
+  --wg-color-heading: rgb(242, 241, 238);
+  --wg-color-muted: #bbc5d1;
+  --wg-color-subtle: #929faf;
+  --wg-color-line: #ffffff1a;
+  --wg-color-accent: #bfcee0;
+  --wg-chrome-gradient: linear-gradient(135deg, #f4f6fa 0%, #bfcee0 48%, #8ca4bf 100%);
+  --wg-chrome-solid: #bfcee0;
+  --wg-chrome-line: linear-gradient(90deg, #fff0 0%, #bfcee0 32%, #91a8c2 68%, #fff0 100%);
+  --wg-button-bg: linear-gradient(rgb(251, 251, 252), rgb(207, 210, 216));
+  --wg-button-fg: rgb(10, 11, 13);
+  --wg-button-shadow: rgba(255, 255, 255, 0.6) 0px 1px 0px 0px inset;
+  --wg-button-radius: 14px;
+  --wg-button-transition: transform 0.16s cubic-bezier(0.23, 1, 0.32, 1), background 0.2s, border-color 0.2s, filter 0.2s;
+  --wg-button-size-mobile: 15px;
+  --wg-button-size-desktop: 16.4588px;
+  --wg-button-weight: 500;
+  --wg-radius-card: 4px;
+  --wg-font-sans: "Barlow", "Barlow Fallback", ui-sans-serif, system-ui, sans-serif;
+  --wg-font-display: "WG Sandbox Display", "WG Public Display", "Barlow Condensed", "Barlow Fallback", system-ui, sans-serif;
+  --wg-font-text: "WG Public Text", "Barlow Fallback", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --wg-h1-size-mobile: 32.37px;
+  --wg-h1-size-desktop: 73.764px;
+  --wg-h1-weight: 300;
+  --wg-h1-tracking-mobile: -0.3237px;
+  --wg-h1-tracking-desktop: -0.73764px;
+  --wg-h2-size-mobile: 28.055px;
+  --wg-h2-size-desktop: 42.207px;
+  --wg-h2-weight: 400;
+  --wg-eyebrow-size: 13px;
+  --wg-eyebrow-tracking: 2.34px;
+  --wg-ease-out-quart: cubic-bezier(.22, 1, .36, 1);
+  --wg-header-height-mobile: 68px;
+  --wg-header-height-desktop: 84px;
+}

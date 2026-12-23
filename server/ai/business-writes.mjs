@@ -85,6 +85,8 @@ function validateOffer(order,value,amount){
 function ensureIssuableOffer(order){
   need(order.status==='Preise prüfen'&&!order.acceptance&&!order.offer&&!order.invoice&&
     order.assessment&&cents(order.assessment.totalCents)>0&&order.assessment.services,'Ein geprüfter Angebotsentwurf ist erforderlich.',409);
+  // Probelauf ohne Speichern: Was die Freigabe ablehnt (z. B. offener Abholpreis), steht schon in der Vorschau.
+  transition(order,'confirm',{});
 }
 export async function executeMiraBusinessWrite(env,tool,input,synthetic){
   if(tool==='customer.record.create'){

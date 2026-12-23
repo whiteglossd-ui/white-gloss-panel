@@ -66,7 +66,7 @@ const scenarios=[
 for(const scenario of scenarios)test(`website drafts and confirmed inactive delivery on ${scenario.browserName}`,async t=>{
   const f=await browserFixture(t,scenario),{page,env}=f,hub=await syntheticHub(t,f),confirmations=[];
   page.on('dialog',async dialog=>{confirmations.push(dialog.message());await dialog.accept();});
-  await page.goto(f.origin+'/#website');await page.locator('#website-catalog .website-publication').waitFor();
+  await page.goto(f.origin+'/#website');await page.locator('.altbestand > summary').click();await page.locator('#website-catalog .website-publication').waitFor();
   const initial=await readWebsiteCatalog(env),service=initial.services.find(item=>item.catalogId==='basis');assert.ok(service);
   const open=()=>page.locator(`[data-open="service"][data-id="${service.id}"]`).click();
   await open();
@@ -77,7 +77,7 @@ for(const scenario of scenarios)test(`website drafts and confirmed inactive deli
   const stored=(await readWebsiteCatalog(env)).services.find(item=>item.id===service.id);
   assert.equal(stored.draft.summary,summary);assert.equal(stored.published.summary,service.published.summary);
   assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM website_publications').first()).n,0);assert.equal(hub.calls.length,0,'saving a draft never contacts the Hub');
-  await page.reload();await page.locator('#website-catalog .website-publication').waitFor();await open();
+  await page.reload();await page.locator('.altbestand > summary').click();await page.locator('#website-catalog .website-publication').waitFor();await open();
   assert.equal(await page.locator('[data-field="summary"]').inputValue(),summary,'draft survives navigation and a fresh API read');
   await usableLayout(page,['[data-save]','[data-publish]','[data-preview]']);
 

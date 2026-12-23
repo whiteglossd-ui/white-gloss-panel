@@ -2,25 +2,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {quoteView} from '../dist/client/price-quick.js';
-import {catalogQuote,packages,extras,vehicleClasses,cities} from '../src/catalog.mjs';
+import {catalogQuote,packageLineCents,packages,extras,vehicleClasses,cities} from '../src/catalog.mjs';
 
 const base={packageId:packages[0].id,classId:vehicleClasses[0].id,extraIds:[],delivery:'Kunde bringt',citySlug:'',pickupKm:''};
 test('quick price equals the audited catalog quote for every package and class',()=>{
   for(const pack of packages)for(const klass of vehicleClasses){
     const input={...base,packageId:pack.id,classId:klass.id},view=quoteView(input);
-    assert.equal(view.quote.totalCents,catalogQuote(input).totalCents);assert.equal(view.quote.packageCents,Math.round(pack.priceCents*klass.factorPercent/100));
+    assert.equal(view.quote.totalCents,catalogQuote(input).totalCents);assert.equal(view.quote.packageCents,packageLineCents(pack,klass));assert.match(String(view.quote.totalCents),/900$/,'ganze Euro mit Endziffer 9');
   }
 });
-test('extras follow the class factor and included extras cost nothing in the ceramic package',()=>{
+test('extras cost the same in every class and included extras cost nothing in the ceramic package',()=>{
   const extra=extras.find(item=>item.requestable),klass=vehicleClasses.at(-1),input={...base,classId:klass.id,extraIds:[extra.id]},view=quoteView(input);
-  assert.equal(view.quote.extrasCents,Math.round(extra.priceCents*klass.factorPercent/100));
+  assert.equal(view.quote.extrasCents,extra.priceCents);
   const ceramic=quoteView({...base,packageId:'keramik',extraIds:['glas','leder']});assert.equal(ceramic.quote.extrasCents,0);assert.match(ceramic.html,/Im Paket enthalten/);
 });
-test('pickup uses city distance or manual km and shows "auf Anfrage" outside the tiers',()=>{
-  const city=cities.find(item=>item.km>0)??cities[0];
-  assert.equal(quoteView({...base,delivery:'Abholung',citySlug:city.slug}).quote.distanceKm,city.km);
-  const far=quoteView({...base,delivery:'Abholung',pickupKm:'1500'});assert.equal(far.quote.pickupCents,null);assert.match(far.html,/auf Anfrage/);
-  const near=quoteView({...base,delivery:'Abholung',pickupKm:'25'});assert.equal(near.quote.distanceKm,25);
+test('pickup is free in the nine towns and shows "auf Anfrage" everywhere else',()=>{
+  const free=cities.find(item=>item.freePickup&&item.km>0),other=cities.find(item=>!item.freePickup);
+  const view=quoteView({...base,delivery:'Abholung',citySlug:free.slug});assert.equal(view.quote.pickupCents,0);assert.match(view.html,/kostenlos/);assert.doesNotMatch(view.html,/auf Anfrage/);
+  const priced=quoteView({...base,delivery:'Abholung',citySlug:other.slug});assert.equal(priced.quote.distanceKm,other.km);assert.equal(priced.quote.pickupCents,null);assert.match(priced.html,/auf Anfrage/);
+  const near=quoteView({...base,delivery:'Abholung',pickupKm:'3'});assert.equal(near.quote.distanceKm,3);assert.equal(near.quote.pickupCents,null,'eine Kilometerzahl allein ist kein Preis');
 });
 test('invalid input shows a clear message instead of a price',()=>{
   const view=quoteView({...base,packageId:'gibt-es-nicht'});assert.equal(view.quote,null);assert.match(view.html,/role="alert"/);

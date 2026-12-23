@@ -32,3 +32,24 @@ for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
     }
   });
 }
+
+for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
+  test('Namen, Filter und Auftragsliste bleiben vollständig sichtbar bei '+viewport.width,async t=>{
+    const f=await browserFixture(t,{viewport}),{page,env}=f,now=new Date().toISOString();
+    await f.seedOrder({source:{name:'Autohaus Beispiel GmbH',email:'kunde@example.invalid',vehicle:'Mercedes-Benz S-Klasse',plate:'FDS-WG 333',packageId:'premium',classId:'suv'}});
+    for(const [phone,name] of [['491510000001',''],['491510000002','Muster Coating Kundenservice']])await env.DB.prepare(`INSERT INTO whatsapp_messages(id,provider_message_id,synthetic,conversation_key,sender_phone,sender_key,profile_name,message_type,body,sent_at,received_at,phone_number_id)
+      VALUES(?,?,0,?,?,?,?,'text','Hier das Angebot, 50 ml reichen für etwa drei Fahrzeuge.',?,?,'100')`).bind('layout-'+phone,'wamid.layout-'+phone,phone,phone,phone,name,now,now).run();
+    const complete=selector=>page.locator(selector).evaluate(element=>element.scrollWidth<=element.clientWidth+1);
+    const separated=()=>page.locator('.unified-inbox-item').evaluateAll(items=>items.length===2&&items.every(item=>{
+      const avatar=item.querySelector('.unified-avatar').getBoundingClientRect(),text=item.querySelector('.unified-inbox-main').getBoundingClientRect();
+      return !text.width||avatar.right<=text.left+1&&text.right<=item.getBoundingClientRect().right+1;
+    }));
+    await page.goto(origin+'/#inbox');await page.locator('.unified-inbox-item').nth(1).waitFor();
+    assert.ok(await separated(),'Kreis verdeckt keinen Namen');assert.ok(await complete('.communication-segments'),'Nachrichtenfilter vollständig');
+    await page.goto(origin+'/#whatsapp=491510000002');await page.locator('.wa-chat').waitFor();
+    assert.ok(await separated(),'Kreis verdeckt auch neben dem Gespräch keinen Namen');
+    await page.goto(origin+'/#mailbox');await page.locator('.cc-smart-register').waitFor();assert.ok(await complete('.cc-smart-register'),'E-Mail-Filter vollständig');
+    await page.goto(origin+'/#orders');const name=page.locator('.order-name').first();await name.waitFor();
+    assert.ok(await name.evaluate(element=>element.getBoundingClientRect().height<80),'Kundenname steht nicht senkrecht');
+  });
+}

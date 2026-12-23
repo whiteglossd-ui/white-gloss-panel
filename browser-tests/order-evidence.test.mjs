@@ -35,7 +35,7 @@ for(const viewport of [{width:390,height:844},{width:1440,height:900}])test('Anf
     await page.goto(origin+'/#'+hash);
     await page.locator('#content').waitFor();
     assert.ok(await page.locator('#search').isVisible(),hash+' zeigt die Suche');
-    assert.equal(await page.locator('[data-theme-toggle]:visible').count(),1);
+    assert.equal(await page.locator('.topbar [data-theme-toggle]').count(),0,'Tag/Nacht steht im Menü');
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),hash+' passt in den Viewport');
   }
   await page.locator('.inquiry-wish').waitFor();

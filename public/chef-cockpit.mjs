@@ -1,8 +1,8 @@
 import {plannerEntryOnDay} from './calendar-ui.js';
 
 export const cockpitTerms=Object.freeze({
-  overview:'Übersicht',today:'Heute',open:'Heute offen',running:'Laufend',revenue:'Monatsumsatz',
-  request:'Neue Anfrage',sandboxRequest:'Testauftrag',orderPipeline:'Status-Pipeline',radar:'Büro-Radar',
+  overview:'Übersicht',today:'Jetzt dran',open:'Offen',running:'Laufend',revenue:'Monatsumsatz',
+  request:'Neue Anfrage',sandboxRequest:'Testauftrag',orders:'Aufträge',orderPipeline:'Aufträge nach Stand',radar:'Büro',
   mail:'Postfach',receipts:'Beleg-Autopilot',assistant:'Mira-Aktionslog',clear:'Alles erledigt',
 });
 const date=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',weekday:'long',day:'numeric',month:'long'});

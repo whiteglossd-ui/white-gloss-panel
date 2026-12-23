@@ -70,10 +70,9 @@ for(const width of [390,1440])test(`Cloud PDF and image previews and fixed Mira 
   await p.locator('[data-cloud-tab="photos"][aria-selected="true"]').waitFor();
   await p.getByRole('tab',{name:'Dateien',exact:true}).click();
   await p.locator('[data-cloud-tab="folders"][aria-selected="true"]').waitFor();
-  for(const label of ['Mira-Chat öffnen','Mira-Live-Gespräch starten']){
-    const button=p.getByRole('button',{name:label,exact:true});assert.equal(await button.count(),1);
-    assert.ok(await button.evaluate(el=>Boolean(el.closest('.topbar'))));
-  }
+  const mira=p.getByRole('button',{name:'Mira-Chat öffnen',exact:true});assert.equal(await mira.count(),1);
+  assert.ok(await mira.evaluate(el=>Boolean(el.closest('.topbar'))));
+  assert.equal(await p.locator('.topbar .panel-tools [data-ki-live-button]').count(),1,'Live-Gespräch steht im Menü „Neu“');
   assert.deepEqual(f.errors,[]);
 });
 

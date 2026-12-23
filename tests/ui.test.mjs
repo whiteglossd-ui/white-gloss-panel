@@ -9,6 +9,9 @@ import worker,{getOrder,saveOrder} from '../src/worker.mjs';
 import {PanelDatabase} from '../server/storage.mjs';
 import {REMOTE_HANDOVER_VERSION,remoteHandoverText} from '../src/handover.mjs';
 import {readyProtocol,readyFields} from './protocol-ready-support.mjs';
+import {publishedCatalog} from '../server/fassung-preise.mjs';
+import {servicesHTML} from '../dist/client/services.js';
+import {PRICE_MODEL_V10} from '../src/price-engine-v10.mjs';
 
 const origin='https://panel.example.invalid',owner='test-owner@example.invalid';
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6ypcAAAAASUVORK5CYII=','base64');
@@ -124,15 +127,15 @@ test('Vor-Ort app: on-site booking from new customer to protocol and payment',as
   await ui.go('#buchung');ui.fill(ui.$('#c-new'),{name:'Max Vorort',phone:'0170 1234567'});await ui.submit('#c-new');await ui.settle();
   assert.ok(ui.$('#v-new'));ui.fill(ui.$('#v-new'),{plate:'TÜ-MX 9',label:'Audi A4',classId:'suv'});await ui.submit('#v-new');await ui.settle();
   const services=ui.$('#s-form');services.querySelector('[value="premium"]').checked=true;services.querySelector('[name=extraIds][value="tierhaar"]').checked=true;services.elements.surcharge.value='25';services.elements.surchargeReason.value='Starke Verschmutzung';services.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
-  assert.match(ui.text(),/585,00/);await ui.submit(services);await ui.settle();
+  assert.match(ui.text(),/524,00/);await ui.submit(services);await ui.settle();
   ui.draw(ui.$('#a-sign'));ui.fill(ui.$('#a-form'),{pricesReviewed:true,paymentObligation:true});await ui.submit('#a-form');await ui.settle();
   const row=await ui.env.DB.prepare('SELECT id FROM orders').first();let o=await getOrder(ui.env,row.id);
-  assert.equal(o.status,'Termin verbindlich');assert.equal(o.offer.totalCents,58500);assert.equal(o.acceptance.mode,'vor Ort');assert.equal(o.appointment.duration,360);assert.equal(o.source.plate,'TÜ-MX 9');
+  assert.equal(o.status,'Termin verbindlich');assert.equal(o.offer.totalCents,52400);assert.equal(o.acceptance.mode,'vor Ort');assert.equal(o.appointment.duration,360);assert.equal(o.source.plate,'TÜ-MX 9');
   assert.ok(ui.$('#p-form'),'Annahmeprotokoll wird direkt angezeigt');
   const paint=ui.$('#p-form');await ui.click(paint.querySelector('[data-paint-standard]'));const first=paint.querySelector('[data-paint-row]');first.querySelector('[data-paint-value]').value='95';
   await ui.submit(paint,'[data-submit="save"]');await ui.settle();o=await getOrder(ui.env,row.id);assert.equal(o.status,'In Arbeit');assert.equal(o.intake.paint.readings[0].values[0],95);
-  await ui.go('#auftrag='+row.id+'/zahlung');ui.fill(ui.$('#pay-form'),{amount:'585,00'});await ui.submit('#pay-form');await ui.settle();
-  o=await getOrder(ui.env,row.id);assert.equal(o.payments[0].amountCents,58500);assert.equal(o.payments[0].method,'Bar');
+  await ui.go('#auftrag='+row.id+'/zahlung');ui.fill(ui.$('#pay-form'),{amount:'524,00'});await ui.submit('#pay-form');await ui.settle();
+  o=await getOrder(ui.env,row.id);assert.equal(o.payments[0].amountCents,52400);assert.equal(o.payments[0].method,'Bar');
   const customers=(await ui.env.DB.prepare('SELECT COUNT(*) n FROM customers').first()).n;assert.equal(customers,1);
   assert.deepEqual(ui.errors,[]);
 });
@@ -255,7 +258,7 @@ test('panel: a new order for a customer takes the vehicle class from the chosen 
   const ui=await boot(t,{page:'index.html',script:'app.js'});await ui.click('[data-click="test"]');await ui.click('[data-view="customers"]');
   await ui.click('[data-click="newCustomer"]');ui.fill(ui.$('#customerform'),{name:'Klasse Kunde'});await ui.submit('#customerform');
   const vehicleForm=ui.$('.vehicleform[data-customer]');ui.fill(vehicleForm,{plate:'TR-1',label:'Sprinter',classId:'transporter'});await ui.submit(vehicleForm);
-  await ui.click(ui.$('#modal [data-new-order]'));const create=ui.$('#createform');assert.equal(create.elements.classId.value,'transporter');assert.match(ui.$('#manual-quote').textContent,/230,95/);
+  await ui.click(ui.$('#modal [data-new-order]'));const create=ui.$('#createform');assert.equal(create.elements.classId.value,'transporter');assert.match(ui.$('#manual-quote').textContent,/259,00/);
   assert.deepEqual(ui.errors,[]);
 });
 
@@ -291,7 +294,7 @@ test('panel: absent customer protocol and recoverable order deletion preserve do
   await ui.click('[data-click="deleteOrder"]');ui.fill(ui.$('#deleteorderform'),{reason:'Doppelte Anfrage'});await ui.submit('#deleteorderform');
   current=await getOrder(ui.env,row.id);assert.ok(current.trash.deletedAt);assert.deepEqual(current.pending.intake.content,request.content);
   assert.equal((await ui.env.DB.prepare('SELECT COUNT(*) n FROM orders').first()).n,1);
-  await ui.click('[data-view="trash"]');assert.match(ui.text(),/Remote Test/);await ui.click('[data-order]');
+  await ui.go('#trash');assert.match(ui.text(),/Remote Test/);await ui.click('[data-order]');
   assert.ok(ui.$('[data-click="restoreOrder"]'));assert.equal(ui.$('#sourceform'),null);
   await ui.click('[data-click="restoreOrder"]');current=await getOrder(ui.env,row.id);assert.ok(!current.trash?.deletedAt);
   assert.ok(ui.$('#sourceform'));assert.equal(current.source.name,'TEST · Remote Test');
@@ -394,7 +397,8 @@ test('panel: mobile navigation combines orders while preserving the mixer and di
   assert.equal(ui.$('.sidebar.open'),null);assert.equal(ui.$('.sidebar-backdrop').hidden,true);
   await ui.click('.mobile-dock [data-view="orders"]');assert.match(ui.$('h1').textContent,/Aufträge/);
   assert.ok(ui.$('[data-order-group="requests"]'));assert.ok(ui.$('[data-order-group="active"]'));
-  // Finanzen und Kalender liegen im Menü („Mehr“), die untere Leiste hat fünf Einträge.
+  // 2E-6 (O13): Kalender steht in der Leiste, Finanzen im Menü („Mehr“). Ohne eigene Panel-Anmeldung gibt es kein Postfach.
+  assert.deepEqual([...ui.w.document.querySelectorAll('.mobile-dock [data-view]')].map(button=>button.dataset.view),['overview','calendar','orders']);
   await ui.click('.mobile-dock [data-click="menu"]');await ui.click('.sidebar [data-view="finance"]');assert.match(ui.$('h1').textContent,/Finanz/);
   await ui.click('.mobile-dock [data-click="menu"]');await ui.click('.sidebar [data-view="orders"]');assert.match(ui.$('h1').textContent,/Aufträge/);
   assert.equal((await ui.env.DB.prepare('SELECT COUNT(*) n FROM orders').first()).n,0);
@@ -510,6 +514,23 @@ test('panel: one save bar stores prices and appointment, combined send asks once
   saved=await getOrder(ui.env,id);assert.equal(saved.status,'Angebot offen');
   assert.match(ui.$('#modal').textContent,/Angebotslink/);
   assert.deepEqual(ui.errors,[]);
+});
+
+test('panel: Angebot geht erst raus, wenn der Abholpreis eingetragen oder erlassen ist',async t=>{
+  const ui=await boot(t,{page:'index.html',script:'app.js'});
+  await ui.click('[data-click="test"]');await ui.click('[data-click="create"]');ui.fill(ui.$('#createform'),{delivery:'Abholung',citySlug:'calw'});await ui.submit('#createform');await ui.click('[data-tab="price"]');
+  const id=(await ui.env.DB.prepare('SELECT id FROM orders').first()).id;
+  assert.equal(ui.$('[data-pickup-open]').hidden,false);assert.match(ui.$('[data-kind="pickup"] [data-price-value]').textContent,/Preis offen/);
+  // Senden speichert den Entwurf, öffnet aber keine Freigabe.
+  await ui.click('[data-click="bookingSend"]');let saved=await getOrder(ui.env,id);
+  assert.equal(ui.$('#modal').open,false);assert.match(ui.$('#priceform .error').textContent,/Abholpreis ist noch offen/);
+  assert.equal(saved.status,'Preise prüfen');assert.equal(saved.assessment.lines.find(line=>line.kind==='pickup').priceOpen,true);
+  // Auch der Server gibt so nichts frei.
+  const response=await worker.fetch(new Request(origin+'/api/action',{method:'POST',headers:{'Content-Type':'application/json',origin,'oai-authenticated-user-email':owner},body:JSON.stringify({id,version:saved.version,action:'confirm',input:{}})}),ui.env);
+  assert.equal(response.status,409);assert.match((await response.json()).error,/Abholpreis ist noch offen/);
+  await ui.click('[data-pickup-free]');await ui.click('[data-click="bookingSend"]');assert.equal(ui.$('#modal').open,true);
+  await ui.click('[data-click="bookingSendConfirmed"]');saved=await getOrder(ui.env,id);assert.equal(saved.status,'Angebot offen');
+  assert.equal(saved.offer.lines.find(line=>line.kind==='pickup').priceOpen,undefined);assert.equal(saved.offer.pickupCents,0);assert.deepEqual(ui.errors,[]);
 });
 
 test('panel: save bar keeps seeded prices and rejects an invalid visible duration',async t=>{
@@ -770,7 +791,8 @@ test('panel: navigation groups daily work, customers, finance subpages and admin
   assert.deepEqual([...ui.w.document.querySelectorAll('.sidebar [data-navigation-section]')].map(element=>element.dataset.navigationSection),['ZENTRALE','WERKSTATT','FINANZEN','BETRIEB']);
   assert.ok(!ids.includes('care')&&!ids.includes('protocols')&&!ids.some(id=>id.startsWith('finance-')));
   assert.equal(ids.at(-1),'settings');assert.equal(ui.$('.sidebar [data-view="inbox"] strong').textContent,'Nachrichten');assert.ok(ui.$('.sidebar .nav-primary [data-view="mailbox"]'));
-  const mobileIds=[...ui.w.document.querySelectorAll('.mobile-dock [data-view]')].map(button=>button.dataset.view);assert.deepEqual(mobileIds,['overview','mailbox','inbox','orders']);assert.match(ui.$('.mobile-dock [data-view="inbox"]').textContent,/Nachrichten/);assert.equal(ui.w.document.querySelectorAll('.mobile-dock > button').length,5);
+  // 2E-6 (O13, Lars 20.12.2026): Start · Kalender · Aufträge · Postfach · Mehr; Nachrichten liegt unter „Mehr“.
+  const mobileIds=[...ui.w.document.querySelectorAll('.mobile-dock [data-view]')].map(button=>button.dataset.view);assert.deepEqual(mobileIds,['overview','calendar','orders','mailbox']);assert.match(ui.$('.mobile-dock [data-view="mailbox"]').textContent,/Postfach/);assert.equal(ui.$('.mobile-dock [data-view="inbox"]'),null);assert.equal(ui.w.document.querySelectorAll('.mobile-dock > button').length,5);
   const agenda=ui.$('.overview-shell .action-center'),stats=ui.$('.overview-payment');
   assert.ok(stats.compareDocumentPosition(agenda)&ui.w.Node.DOCUMENT_POSITION_FOLLOWING,'Kennzahlen stehen vor der gemeinsamen Heute-Zentrale');
   for(const [view,title] of [['finance','Finanzen'],['finance-income','Finanzen'],['finance-expenses','Finanzen'],['finance-invoices','Finanzen'],['finance-receipts','Finanzen'],['finance-cash','Barkasse'],['finance-private','Private Vorgänge'],['finance-bank','Finanzen'],['finance-ai','Finanzen'],['finance-review','Finanzen'],['finance-advisor','Finanzen']]){
@@ -787,11 +809,21 @@ test('Vor-Ort app: pickup outside the tariff and a custom service keep one exact
   await ui.go('#buchung');ui.fill(ui.$('#c-new'),{name:'TEST · Abholung',address:'TEST · Musterweg 1'});await ui.submit('#c-new');await ui.settle();await ui.submit('#v-new');await ui.settle();
   const form=ui.$('#s-form');ui.fill(form,{delivery:'Abholung',pickupKm:'80',customTitle:'Zusätzliche Fleckbehandlung',customPrice:'30,00',customNote:'TEST · nur nach Materialprüfung'});form.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
   assert.equal(form.elements.pickupPrice.disabled,false);assert.match(ui.$('#s-total').textContent,/Preis ergänzen/);await ui.submit(form);assert.ok(ui.$('#s-form'),'Ohne individuellen Abholpreis bleibt die Buchung im Leistungsschritt.');
-  ui.fill(form,{pickupPrice:'95,00'});form.dispatchEvent(new ui.w.Event('input',{bubbles:true}));assert.match(ui.$('#s-total').textContent,/274,00/);await ui.submit(form);await ui.settle();
+  ui.fill(form,{pickupPrice:'95,00'});form.dispatchEvent(new ui.w.Event('input',{bubbles:true}));assert.match(ui.$('#s-total').textContent,/294,00/);await ui.submit(form);await ui.settle();
   assert.equal(ui.$('[data-onsite-appointment-delivery]').textContent,'Abholung');ui.draw(ui.$('#a-sign'));ui.fill(ui.$('#a-form'),{pricesReviewed:true,paymentObligation:true});await ui.submit('#a-form');await ui.settle();
   const row=await ui.env.DB.prepare('SELECT id FROM orders').first(),o=await getOrder(ui.env,row.id);
-  assert.equal(o.offer.totalCents,27400);assert.equal(o.offer.pickupCents,9500);assert.equal(o.source.delivery,'Abholung');assert.equal(o.appointment.delivery,'Abholung');
-  assert.equal(o.offer.lines.find(line=>line.kind==='pickup').amountCents,9500);assert.equal(o.offer.lines.find(line=>line.id==='custom-service').amountCents,3000);assert.equal(o.acceptance.snapshot.offer.totalCents,27400);assert.deepEqual(ui.errors,[]);
+  assert.equal(o.offer.totalCents,29400);assert.equal(o.offer.pickupCents,9500);assert.equal(o.source.delivery,'Abholung');assert.equal(o.appointment.delivery,'Abholung');
+  assert.equal(o.offer.lines.find(line=>line.kind==='pickup').amountCents,9500);assert.equal(o.offer.lines.find(line=>line.id==='custom-service').amountCents,3000);assert.equal(o.acceptance.snapshot.offer.totalCents,29400);assert.deepEqual(ui.errors,[]);
+});
+
+test('Vor-Ort app: Abholung in einem kostenlosen Ort wird mit Ort gespeichert, nicht als „Preis offen“',async t=>{
+  const ui=await boot(t,{page:'vor-ort.html',script:'vor-ort.js',storage:{'wg-vo-test':'1'}});
+  await ui.go('#buchung');ui.fill(ui.$('#c-new'),{name:'TEST · Abholung',address:'TEST · Musterweg 1'});await ui.submit('#c-new');await ui.settle();await ui.submit('#v-new');await ui.settle();
+  const form=ui.$('#s-form');ui.fill(form,{delivery:'Abholung',citySlug:'sulz-am-neckar'});form.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
+  assert.equal(form.elements.pickupPrice.disabled,true);assert.match(ui.$('#s-total').textContent,/Kostenlos in Sulz am Neckar/);await ui.submit(form);await ui.settle();
+  ui.draw(ui.$('#a-sign'));ui.fill(ui.$('#a-form'),{paymentObligation:true});await ui.submit('#a-form');await ui.settle();
+  const row=await ui.env.DB.prepare('SELECT id FROM orders').first(),o=await getOrder(ui.env,row.id);
+  assert.equal(o.source.citySlug,'sulz-am-neckar');assert.equal(o.source.pickupOnRequest,false);assert.equal(o.offer.totalCents,16900);assert.deepEqual(ui.errors,[]);
 });
 
 
@@ -896,4 +928,57 @@ test('order evidence keeps five tabs and existing notes and protects unsaved nav
  ui.fill(ui.$('#noteform'),{note:'Ungespeicherte Notiz'});ui.w.confirm=()=>false;
  await ui.click('[data-evidence-document="return"] [data-tab]');assert.ok(ui.$('#noteform'));assert.equal(ui.$('#noteform').elements.note.value,'Ungespeicherte Notiz');
  ui.w.confirm=()=>true;await ui.click('[data-evidence-document="return"] [data-tab]');assert.ok(ui.$('#protocolform'));
+});
+
+// Codex-Befund P1 zu PR #125: Veröffentlichte Preise gelten auch in den Rechnern und Formularen im Browser.
+function publishedEnvironment(){
+ const priceModel=structuredClone(PRICE_MODEL_V10);
+ priceModel.packages.classic.basePriceEur=189;priceModel.extras.geruch.stages.deutlich=59;priceModel.vehicleClasses.mittelklasse.factorPercent=130;
+ const pickup={places:[{id:'nagold',name:'Nagold',pickupMode:'kostenlos'},{id:'alpirsbach',name:'Alpirsbach',pickupMode:'nach_pruefung'}],minInteriorOrderEur:250};
+ return {...environment(),publishedPrices:async()=>publishedCatalog({revision:7,priceModel,pickup})};
+}
+test('panel: früher gesetzter eigener Paketpreis bleibt sichtbar und lässt sich zurücknehmen',()=>{
+ const html=servicesHTML({version:2,revision:7,published:{basis:18900},own:{basis:19900},prices:{basis:19900}});
+ assert.match(html,/data-service-price="basis"[^>]*value="199,00"/);assert.match(html,/Eigener Preis: gilt nur im Panel/);assert.match(html,/Zurück auf 189,00/);
+});
+test('panel: Pakete haben einen Preis für alles; übrige Leistungen speichern nur die Abweichung',async t=>{
+ const ui=await boot(t,{page:'index.html',script:'app.js',env:publishedEnvironment()});
+ await ui.click('[data-view="services"]');
+ const input=id=>ui.$(`[data-service-price="${id}"]`),row=id=>input(id).closest('.service-price-row');
+ assert.match(ui.$('#services-form').textContent,/veröffentlichte Fassung 7/);assert.match(ui.$('#services-form').textContent,/SUV \/ Limousine 1,30/);
+ // Pakete und Konfigurator-Extras: anzeigen und zur einen Stelle führen, kein zweites Eingabefeld.
+ for(const id of ['basis','premium','keramik','ozon','leder'])assert.equal(input(id),null,id+': kein eigener Preis im Panel');
+ const classic=[...ui.w.document.querySelectorAll('.service-shared')].find(node=>/Classic/.test(node.textContent));
+ assert.match(classic.textContent,/189,00/);assert.equal(classic.querySelector('a').getAttribute('href'),'/webseite-preise');
+ assert.equal(input('motor').value,'99,00');assert.match(row('motor').textContent,/Website-Basis: ab 99,00/);
+ assert.doesNotMatch(row('motor').textContent,/Eigener Preis/);
+ input('motor').value='109,00';await ui.submit('#services-form');
+ const stored=()=>JSON.parse(ui.env.DB.sql.prepare('SELECT prices FROM service_prices').get().prices);
+ assert.deepEqual(stored(),{motor:10900},'veröffentlichte Preise werden nicht als eigene gespeichert');
+ assert.match(row('motor').textContent,/Eigener Preis/);
+ await ui.click('[data-service-reset="motor"]');assert.equal(input('motor').value,'99,00');await ui.submit('#services-form');
+ assert.deepEqual(stored(),{});assert.doesNotMatch(row('motor').textContent,/Eigener Preis/);assert.deepEqual(ui.errors,[]);
+});
+test('panel: Preisrechner und neue Anfrage rechnen mit veröffentlichten Preisen, Faktoren und Abholorten',async t=>{
+ const ui=await boot(t,{page:'index.html',script:'app.js',env:publishedEnvironment()});
+ await ui.click('.sidebar [data-view="prices"]');const calculator=ui.$('#price-quick');assert.ok(calculator);
+ calculator.querySelector('[name="classId"][value="suv"]').checked=true;calculator.querySelector('[name="extra"][value="ozon"]').checked=true;
+ calculator.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
+ assert.match(calculator.querySelector('.pq-total').textContent,/309,00/,'189 × 1,30 + 59 = 304,70 → 309');
+ assert.match(calculator.textContent,/Veröffentlichte Fassung 7/);assert.doesNotMatch(calculator.textContent,/Katalogstand/);
+ await ui.click('.sidebar [data-view="overview"]');await ui.click('[data-click="test"]');await ui.click('[data-click="create"]');const form=ui.$('#createform');
+ ui.fill(form,{classId:'suv',delivery:'Abholung',citySlug:'nagold'});form.dispatchEvent(new ui.w.Event('change',{bubbles:true}));
+ assert.match(ui.$('#manual-quote').textContent,/249,00.*Abholung kostenlos/,'189 × 1,30 = 245,70 → 249');
+ const hint=ui.$('#manual-pickup .hint').textContent;assert.match(hint,/Kostenlos in Nagold\./);assert.match(hint,/ab 250 €/);
+ ui.fill(form,{citySlug:'alpirsbach'});form.dispatchEvent(new ui.w.Event('change',{bubbles:true}));assert.match(ui.$('#manual-quote').textContent,/Preis auf Anfrage/);
+ assert.deepEqual(ui.errors,[]);
+});
+test('Vor-Ort app: Festpreis aus veröffentlichten Preisen, Server und Anzeige gleich',async t=>{
+ const ui=await boot(t,{page:'vor-ort.html',script:'vor-ort.js',storage:{'wg-vo-test':'1'},env:publishedEnvironment()});
+ await ui.go('#buchung');ui.fill(ui.$('#c-new'),{name:'TEST · Fassung'});await ui.submit('#c-new');ui.fill(ui.$('#v-new'),{classId:'suv'});await ui.submit('#v-new');
+ const form=ui.$('#s-form');ui.fill(form,{delivery:'Abholung',citySlug:'nagold'});form.querySelector('[name="extraIds"][value="ozon"]').checked=true;form.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
+ assert.match(ui.$('#s-total').textContent,/309,00/);assert.match(ui.$('#s-total').textContent,/Kostenlos in Nagold/);
+ await ui.submit(form);ui.draw(ui.$('#a-sign'));ui.fill(ui.$('#a-form'),{paymentObligation:true});await ui.submit('#a-form');
+ const row=await ui.env.DB.prepare('SELECT id FROM orders').first(),o=await getOrder(ui.env,row.id);
+ assert.equal(o.offer.totalCents,30900);assert.equal(o.source.amountCents,30900);assert.equal(o.source.pickupOnRequest,false);assert.deepEqual(ui.errors,[]);
 });

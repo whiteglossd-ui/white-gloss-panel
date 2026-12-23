@@ -1,5 +1,5 @@
-import {normalizeAssessment,needsPickup} from './assessment.mjs';
-import {immediateStartNotice,priceNote} from './catalog.mjs';
+import {normalizeAssessment,needsPickup,orderPickupOpen,pickupOpenNote} from './assessment.mjs';
+import {immediateStartNotice,priceNote,konfiguratorName} from './catalog.mjs';
 import {REMOTE_HANDOVER_VERSION,remoteHandoverText} from './handover.mjs';
 import {billedTotalCents,paidCents,activeInvoices,invoiceBalance,orderBalance} from './order-billing.mjs';
 export {billedTotalCents,paidCents};
@@ -26,7 +26,11 @@ export function normalizeSource(row) {
   const id=text(row.id??row.booking_id,150); need(id,'Website-ID fehlt.');
   // Aliases remain bounded. The raw original is retained separately for inspection.
   const get=(...keys)=>keys.map(k=>row[k]).find(v=>v!==undefined&&v!==null);
-  return {id,name:text(get('name','customer_name'),180),phone:text(get('phone','telefon'),80),email:text(get('email'),180),vehicle:text(get('vehicle','car','fahrzeug'),180),package:text(get('package','package_name','paket','package_id'),180),vehicleClass:text(get('vehicleClass','vehicle_class','car_class','class_id'),80),extras:get('extras','extra_ids')??[],city:text(get('city','location','ort','city_slug'),180),note:text(get('note','message','hinweis'),2600),amountCents:cents(get('amountCents','amount_cents','total_cents')??0),pickupCents:cents(get('pickupCents','pickup_cents','pickup_cost_cents')??0),desiredDate:text(get('desiredDate','preferred_date','date'),80),timeWindow:text(get('timeWindow','time_window','slot','preferred_slot'),100),address:text(get('address','pickup_address'),600),reviewConsent:get('reviewConsent','review_consent','review_email_consent')===true,createdAt:text(get('createdAt','created_at'),80),...(get('intakeVersion','intake_version')===1?{intakeVersion:1,requestKind:text(get('requestKind','request_kind'),40),requestedServices:get('requestedServices','requested_services')??[],pickupRequested:get('pickupRequested','pickup_requested')===true,vehicleMake:text(get('vehicleMake','vehicle_make'),80),vehicleModel:text(get('vehicleModel','vehicle_model'),80)}:{}),raw:row};
+  const source={id,name:text(get('name','customer_name'),180),phone:text(get('phone','telefon'),80),email:text(get('email'),180),vehicle:text(get('vehicle','car','fahrzeug'),180),package:text(get('package','package_name','paket','package_id'),180),vehicleClass:text(get('vehicleClass','vehicle_class','car_class','class_id'),80),extras:get('extras','extra_ids')??[],city:text(get('city','location','ort','city_slug'),180),note:text(get('note','message','hinweis'),2600),amountCents:cents(get('amountCents','amount_cents','total_cents')??0),pickupCents:cents(get('pickupCents','pickup_cents','pickup_cost_cents')??0),desiredDate:text(get('desiredDate','preferred_date','date'),80),timeWindow:text(get('timeWindow','time_window','slot','preferred_slot'),100),address:text(get('address','pickup_address'),600),reviewConsent:get('reviewConsent','review_consent','review_email_consent')===true,createdAt:text(get('createdAt','created_at'),80),...(get('intakeVersion','intake_version')===1?{intakeVersion:1,requestKind:text(get('requestKind','request_kind'),40),requestedServices:get('requestedServices','requested_services')??[],pickupRequested:get('pickupRequested','pickup_requested')===true,vehicleMake:text(get('vehicleMake','vehicle_make'),80),vehicleModel:text(get('vehicleModel','vehicle_model'),80)}:{}),raw:row};
+  // Der Preis-Konfigurator schickt V10-Kennungen. Im Panel stehen überall die Namen; die Kennungen bleiben in den Rohdaten.
+  if(source.requestKind==='konfigurator')Object.assign(source,{package:konfiguratorName('packages',source.package),vehicleClass:konfiguratorName('classes',source.vehicleClass),
+    extras:Array.isArray(source.extras)?source.extras.map(id=>konfiguratorName('extras',id)):source.extras});
+  return source;
 }
 const field=(value,max,label)=>{if(value===undefined||value===null)return '';need(['string','number'].includes(typeof value),'Protokollangabe ist ungültig: '+label);const result=String(value).trim();need(result.length<=max,'Protokollangabe ist zu lang: '+label);return result;};
 const count=(value,min,max,label)=>{if(value===undefined||value===null||value==='')return null;const number=typeof value==='string'?Number(value.replace(',','.')):value;need(Number.isSafeInteger(number)&&number>>0===number&&number>=min&&number<=max,label+' ist ungültig.');return number;};
@@ -75,6 +79,8 @@ const history=(o,key,entry)=>{o[key]=[...(o[key]??[]),entry];};
 // Consent texts the customer actually saw are stored with the acceptance as evidence.
 const consents=input=>({paymentObligation:input.paymentObligation===true,immediateStart:input.immediateStart===true,immediateStartText:input.immediateStart===true?immediateStartNotice:'',withdrawalNotice:input.withdrawalNotice===true,withdrawalText:text(input.withdrawalText,8000),cancellationText:text(input.cancellationText,8000)});
 const acceptanceSnapshot=(order,offer,acceptance)=>({...acceptance,confirmationId:crypto.randomUUID(),snapshot:{source:structuredClone(order.source),offer:structuredClone(offer),priceNote}});
+// Was der Kunde sieht oder unterschreibt, enthält keinen offenen Abholpreis. Entwürfe dürfen ihn haben.
+const needPickupPrice=(quote,order)=>need(!orderPickupOpen(order,quote),pickupOpenNote,409);
 const emptyAssessment=()=>({condition:'',lines:[],totalCents:0,pickupCents:0,services:'',pricesReviewed:false});
 const SOURCE_FIELDS={name:180,phone:80,email:180,vehicle:180,plate:80,address:600,city:180,note:2000,desiredDate:80,timeWindow:100,company:180};
 function applyDocument(o,kind,content,acceptance,now){
@@ -112,16 +118,16 @@ export function transition(order,action,input,now=new Date().toISOString(),role=
       o.appointment={...o.appointment,delivery:'Abholung',location:o.source.address||o.appointment.location||''};
     }
     // An unsigned offer follows the edited prices; a signed offer stays and needs a signed replacement.
-    if(o.offer&&!offerSigned(o)&&!o.offer.amendment){history(o,'offerHistory',{offer:o.offer,acceptance:o.acceptance??null,replacedAt:now});o.offer={...structuredClone(o.assessment),createdAt:o.offer.createdAt,expiresAt:o.offer.expiresAt,editedAt:now};}
+    if(o.offer&&!offerSigned(o)&&!o.offer.amendment){needPickupPrice(o.assessment,o);history(o,'offerHistory',{offer:o.offer,acceptance:o.acceptance??null,replacedAt:now});o.offer={...structuredClone(o.assessment),createdAt:o.offer.createdAt,expiresAt:o.offer.expiresAt,editedAt:now};}
   }
-  else if(action==='confirm') { need(['Preise prüfen','Abgelaufen'].includes(status)&&!o.acceptance,'Das Angebot ist bereits freigegeben.',409); if(o.offer)history(o,'offerHistory',{offer:o.offer,acceptance:null,replacedAt:now}); o.offer={...structuredClone(o.assessment??emptyAssessment()),createdAt:now,expiresAt:new Date(Date.parse(now)+14*86400000).toISOString()}; o.status='Angebot offen'; }
+  else if(action==='confirm') { need(['Preise prüfen','Abgelaufen'].includes(status)&&!o.acceptance,'Das Angebot ist bereits freigegeben.',409); needPickupPrice(o.assessment,o); if(o.offer)history(o,'offerHistory',{offer:o.offer,acceptance:null,replacedAt:now}); o.offer={...structuredClone(o.assessment??emptyAssessment()),createdAt:now,expiresAt:new Date(Date.parse(now)+14*86400000).toISOString()}; o.status='Angebot offen'; }
   else if(action==='accept') { need(role==='customer','Annahme ist ausschließlich dem Kunden vorbehalten.',403); if(customerSignedOnline(o)) return o; need(status==='Angebot offen'&&!o.acceptance&&Date.parse(o.offer.expiresAt)>Date.parse(now),'Angebot geschlossen oder abgelaufen.',409); need(input.signature&&input.snapshotHash&&input.paymentObligation===true,'Eigene Unterschrift und zahlungspflichtige Annahme sind erforderlich.'); o.acceptance=acceptanceSnapshot(o,o.offer,{signature:input.signature,snapshotHash:input.snapshotHash,at:now,mode:'online',...consents(input)});confirmOfferAppointment(o,input,now); o.status=appointmentConfirmed(o)?'Termin verbindlich':'Angenommen'; }
   else if(action==='onsiteAccept') {
     // The customer signs in person on the operator's device. A signed offer is only replaced by a new signature.
     const signature=text(input.signature,100)||null;
     const release=signature?null:ownerRelease(input,now,'Die Annahme des Angebots');
     const signed=offerSigned(o);need(!signed||signature,'Ein unterschriebenes Angebot bleibt erhalten. Für Änderungen unterschreibt der Kunde ein Ersatzangebot.',409);
-    const base=signed?(o.assessment??emptyAssessment()):(o.offer??o.assessment??emptyAssessment());const previous=signed?{at:o.acceptance.at,signedAt:o.acceptance.at,offerCreatedAt:o.offer?.createdAt??null,snapshotHash:o.acceptance.snapshotHash??null}:null;
+    const base=signed?(o.assessment??emptyAssessment()):(o.offer??o.assessment??emptyAssessment());if(signed||!o.offer)needPickupPrice(o.assessment,o);const previous=signed?{at:o.acceptance.at,signedAt:o.acceptance.at,offerCreatedAt:o.offer?.createdAt??null,snapshotHash:o.acceptance.snapshotHash??null}:null;
     const offer={...structuredClone(base),createdAt:signed||!o.offer?now:o.offer.createdAt,expiresAt:signed||!o.offer?now:o.offer.expiresAt,...(previous?{replaces:previous}:{})};
     applyDocument(o,'offer',offer,{mode:release?'ohne Unterschrift freigegeben':'vor Ort',at:now,signature,customerName:text(input.customerName,180),...consents(input),snapshotHash:text(input.snapshotHash,128)||null,...(release?{release}:{}),...(previous?{replaces:previous}:{})},now);
     confirmOfferAppointment(o,input,now);
@@ -171,7 +177,7 @@ export function transition(order,action,input,now=new Date().toISOString(),role=
     const description=text(input.description,1200),photos=input.photos;
     need(description&&Array.isArray(photos)&&photos.length>=1&&photos.length<=4&&new Set(photos).size===photos.length&&photos.every(id=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id)),'Befund und ein bis vier Fotos angeben.');
     need(['owner','portal'].includes(input.approval),'Freigabeweg auswählen.');
-    const content=normalizeAssessment(input.quote);
+    const content=normalizeAssessment(input.quote);needPickupPrice(content,o);
     content.amendment={description,photos,previousTotal:o.offer.totalCents,deltaCents:content.totalCents-o.offer.totalCents,at:now};
     clearPendingDocument(o,'offer',now);
     if(input.approval==='owner'){
@@ -185,7 +191,7 @@ export function transition(order,action,input,now=new Date().toISOString(),role=
     const kind=input.kind;need(['offer','intake','return'].includes(kind),'Unbekanntes Dokument.');
     const remote=action==='protocolRequest',replacing=action==='replacement'||(remote&&isSigned(o[kind]));
     need(remote?kind!=='offer':(kind==='offer'?offerSigned(o):isSigned(o[kind])),remote?'Unbekanntes Protokoll.':'Nicht unterschriebene Dokumente werden direkt bearbeitet.',409);
-    const content=kind==='offer'?{...structuredClone(o.assessment??emptyAssessment())}:structuredClone(input.content);need(content&&typeof content==='object','Ersatzdokument fehlt.');
+    const content=kind==='offer'?{...structuredClone(o.assessment??emptyAssessment())}:structuredClone(input.content);need(content&&typeof content==='object','Ersatzdokument fehlt.');if(kind==='offer')needPickupPrice(content,o);
     const current=kind==='offer'?o.offer:o[kind];
     clearPendingDocument(o,kind,now);
     if(remote){need(input.customerAbsent===true&&content.customerAbsent===true,'Bitte ausdrücklich „Kunde nicht vor Ort“ auswählen.',409);need(content.operatorSignature&&content.snapshotHash&&content.signaturesConfirmed===true&&!content.customerSignature,'Zuerst muss der Betrieb das angezeigte Protokoll persönlich unterschreiben.',409);content.operatorSignedAt=now;delete content.signedAt;}

@@ -45,7 +45,7 @@ for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
     await mira.getByText('✕ Verwerfen',{exact:true}).click();
     await mira.locator('summary').filter({hasText:'Alles erledigt (1 im Hintergrund)'}).waitFor();
     await mira.getByText('Rückgängig',{exact:true}).click();
-    await mira.locator('summary').filter({hasText:'Alles erledigt (0 im Hintergrund)'}).waitFor();
+    await mira.locator('summary').filter({hasText:/Alles erledigt$/}).waitFor();
     await page.locator('.panel-notifications summary').click();
     await page.locator('.panel-notifications a').nth(4).waitFor();
     await audit('Hinweise');

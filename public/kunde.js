@@ -2,7 +2,6 @@ import {orderGalleryHTML,mountOrderGallery} from './order-gallery.js';
 let disposeGallery=()=>{};
 let disposeNavigation=()=>{};
 let disposeChatSummary=()=>{},refreshChatSummary=()=>{};
-import {hoursLabel} from './appointment-hours.js';
 // Kundenportal „Mein White Gloss“ unter /kunde. Der Kunde ist über sein persönliches Kundenkonto angemeldet
 // und sieht nur Aufträge mit seiner E-Mail-Adresse. Der Betreiber öffnet mit ?vorschau=<Auftrag>
 // eine schreibgeschützte Vorschau.
@@ -10,6 +9,7 @@ import {mountConversation,esc} from './chat-ui.js';
 import {signatureBox,mountSignatures} from './signature.js';
 import {giroCodePayload} from './girocode-data.js';
 import {openReceiptPreview} from './receipt-preview.js';
+import {extrasEstimate,sameAreaNote} from './catalog.mjs';
 const app=document.querySelector('#app');
 const params=new URLSearchParams(location.search),previewId=params.get('vorschau');
 let installation=null,ratingQueue=Promise.resolve();
@@ -229,7 +229,7 @@ function appointment(o){
   const confirm=a.canConfirm?`<div class="portal-confirm" id="termin-${esc(o.id)}"><p>Bitte bestätigen Sie diesen Termin mit Ihrer Unterschrift. Erst dann ist er für beide Seiten verbindlich.</p><form data-form="confirm" data-hash="${esc(a.snapshotHash)}"><label>Ihr Name<input name="customerName" maxlength="180" autocomplete="name" value="${esc(data.customer.name)}"></label>${signatureBox('confirm-sign','Ihre Unterschrift')}<label class="check portal-check"><input type="checkbox" name="confirmed"> Ich bestätige den oben angezeigten Termin verbindlich.</label><button class="primary" type="submit"${data.preview?' disabled':''}>Termin verbindlich bestätigen</button><p class="error" role="alert"></p></form></div>`:'';
   return `<section class="portal-card portal-termin"><h2>Termin</h2>${status}
     <p class="portal-when">${icon(ICONS.cal)}<span><strong>${esc(when(a.start))}</strong>${a.end?`<span>Voraussichtlich fertig: ${esc(when(a.end))}</span>`:''}</span></p>
-    <dl class="portal-facts"><div><dt>Übergabe</dt><dd>${a.delivery==='Abholung'?'Abholung':'Vor Ort'}</dd></div>${a.location?`<div><dt>Ort</dt><dd>${esc(a.location)}</dd></div>`:''}${a.duration?`<div><dt>Arbeitsdauer</dt><dd>${esc(hoursLabel(a.duration))}</dd></div>`:''}${a.workDays>1?`<div><dt>Dauer</dt><dd>${a.workDays} Arbeitstage</dd></div>`:''}</dl>
+    <dl class="portal-facts"><div><dt>Übergabe</dt><dd>${a.delivery==='Abholung'?'Abholung':'Vor Ort'}</dd></div>${a.location?`<div><dt>Ort</dt><dd>${esc(a.location)}</dd></div>`:''}${a.workDays>1?`<div><dt>Dauer</dt><dd>${a.workDays} Arbeitstage</dd></div>`:''}</dl>
     ${a.curingNote?`<p class="portal-note">Nach der Versiegelung: ${esc(a.curingNote)}</p>`:''}
     <a class="button" download href="/api/portal/o/${esc(o.id)}/termin.ics">In Kalender speichern</a>
     ${o.status==='Termin verbindlich'?(a.attending?'<p class="portal-confirmed">Ihre Teilnahme ist bestätigt.</p>':`<form data-form="teilnahme" data-hash="${esc(a.snapshotHash)}"><button type="submit"${data.preview?' disabled':''}>Ich komme zum Termin</button><p class="error" role="alert"></p></form>`):''}
@@ -245,8 +245,7 @@ function services(o){
 function extrasView(o){
   const requests=o.requests.filter(r=>r.kind==='extras');
   if(!o.extras.length&&!requests.length)return '';
-  const baseCents=Number.isSafeInteger(o.offer?.totalCents)?o.offer.totalCents:null;
-  const list=o.extras.length?`<details class="portal-more portal-extrasbox"><summary>${requests.length?'Weitere Zusatzleistungen ansehen':o.extras.length+' Zusatzleistungen ansehen'}</summary><form data-form="extras" data-base-cents="${baseCents??''}" class="portal-extras"><fieldset><legend class="sr-only">Zusatzleistungen auswählen</legend>${o.extras.map(e=>`<label class="portal-extra"><input type="checkbox" name="extra" value="${esc(e.id)}" data-price-cents="${Number(e.priceCents)||0}"><span><strong>${esc(e.name)}</strong><small>${esc(e.hint)}</small></span><span class="portal-price">ab ${money(e.priceCents)}</span></label>`).join('')}</fieldset><p class="portal-extras-total" data-extras-total aria-live="polite" hidden></p><label>Hinweis (optional)<textarea name="note" rows="2" maxlength="500"></textarea></label><button class="primary" type="submit"${data.preview?' disabled':''}>Unverbindlich anfragen</button><p class="hint">Die Anfrage ist noch keine Buchung. Wir prüfen sie und schicken Ihnen ein ergänztes Angebot, das Sie hier unterschreiben.${o.extras.some(e=>!e.classKnown)?' Preise gelten für die Kompaktklasse; für größere Fahrzeuge bestätigen wir den Preis.':''}</p><p class="error" role="alert"></p></form></details>`:'';
+  const list=o.extras.length?`<details class="portal-more portal-extrasbox"><summary>${requests.length?'Weitere Zusatzleistungen ansehen':o.extras.length+' Zusatzleistungen ansehen'}</summary><form data-form="extras" class="portal-extras"><fieldset><legend class="sr-only">Zusatzleistungen auswählen</legend>${o.extras.map(e=>`<label class="portal-extra"><input type="checkbox" name="extra" value="${esc(e.id)}"><span><strong>${esc(e.name)}</strong><small>${esc(e.hint)}</small></span><span class="portal-price">ab ${money(e.priceCents)}</span></label>`).join('')}</fieldset><p class="portal-extras-total" data-extras-total aria-live="polite" hidden></p><label>Hinweis (optional)<textarea name="note" rows="2" maxlength="500"></textarea></label><button class="primary" type="submit"${data.preview?' disabled':''}>Unverbindlich anfragen</button><p class="hint">Die Anfrage ist noch keine Buchung. Wir prüfen sie und schicken Ihnen ein ergänztes Angebot, das Sie hier unterschreiben.</p><p class="error" role="alert"></p></form></details>`:'';
   return `<section class="portal-card"><h2>Zusatzleistungen</h2>${requests.length?`<ul class="portal-requests">${requests.map(r=>`<li><span>${esc((r.extras??[]).map(e=>e.name).join(', '))}</span><span class="portal-state">${esc(REQUEST_STATUS[r.status]??r.status)}</span></li>`).join('')}</ul>`:''}${list}</section>`;
 }
 function messages(o){
@@ -408,18 +407,15 @@ document.addEventListener('change',event=>{
   if(mode)mode.form.querySelector('[data-contactless]').hidden=mode.value!=='contactless';
   const extraCheck=event.target.closest('[data-form="extras"] input[name="extra"]');
   if(extraCheck){
-    const form=extraCheck.form,out=form?.querySelector('[data-extras-total]');
-    if(out){
-      const checked=[...form.querySelectorAll('input[name="extra"]:checked')];
-      const delta=checked.reduce((sum,el)=>sum+(Number(el.dataset.priceCents)||0),0);
-      if(!checked.length){out.hidden=true;out.textContent='';}
-      else{
-        const base=form.dataset.baseCents!==''?Number(form.dataset.baseCents):null;
-        out.hidden=false;
-        out.textContent=Number.isSafeInteger(base)
-          ?`Ausgewählte Extras: + ab ${money(delta)} · Voraussichtlich gesamt: ab ${money(base+delta)}`
-          :`Ausgewählte Extras (${checked.length}): ab ${money(delta)}`;
-      }
+    const form=extraCheck.form,out=form?.querySelector('[data-extras-total]'),o=data.orders.find(x=>x.id===selectedId);
+    if(out&&o?.extrasBase){
+      // Der Server liefert Preise und Grundlage, gerechnet wird mit derselben Funktion wie bei Anfrage und Übernahme.
+      const ids=new Set([...form.querySelectorAll('input[name="extra"]:checked')].map(el=>el.value)),chosen=o.extras.filter(e=>ids.has(e.id));
+      const {amounts,extraCents,totalCents}=extrasEstimate(chosen,o.extrasBase),reduced=chosen.some((e,index)=>amounts[index]<e.priceCents);
+      out.hidden=!chosen.length;
+      out.textContent=!chosen.length?'':(totalCents===null?`Ausgewählte Extras (${chosen.length}): ab ${money(extraCents)}`
+        :`Ausgewählte Extras: + ab ${money(extraCents)} · Voraussichtlich gesamt: ab ${money(totalCents)}`+(totalCents-o.extrasBase.totalCents===extraCents?'':' (gerundet auf Endziffer 9)'))
+        +(reduced?' · '+sameAreaNote:'');
     }
   }
 });

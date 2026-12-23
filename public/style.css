@@ -507,14 +507,31 @@ details>summary{cursor:pointer;min-height:44px;line-height:1.55;padding:10px 0;c
 .website-publication-previous{padding-top:12px;border-top:1px solid var(--line);line-height:1.6}
 .website-publication-previous strong{display:block;margin-bottom:4px}
 .website-publication-actions{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 8px}
-.website-publication-details{margin-top:16px;border-top:1px solid var(--line)}
+.website-publication-details,.webseite-gruppe{margin-top:16px;border-top:1px solid var(--line)}
 .website-publication-details>summary{display:list-item;min-height:44px;padding:10px 0;color:var(--muted);font-size:12px;cursor:pointer;list-style:revert}
+.webseite-gruppe>summary{padding:10px 0;color:var(--muted);font-size:12px}
 .website-publication-details dl{display:grid;gap:14px;margin:6px 0 0}
 .website-publication-details dt{margin-bottom:4px;color:var(--muted);font-size:11px}
 .website-publication-details dd{margin:0;color:var(--ink);font-size:12px;line-height:1.6;overflow-wrap:anywhere}
 .website-publication-details code{white-space:normal;overflow-wrap:anywhere}
+#webseite-live,#webseite-fotos{margin:18px 0}
+.webseite-fotos{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:18px;margin:14px 0}
+.webseite-foto{display:flex;flex-direction:column;min-width:0;padding:12px;border:1px solid var(--line);border-radius:var(--radius-m);overflow-wrap:anywhere}
+.webseite-foto[data-geaendert]{border-color:var(--ink)}
+.webseite-foto-bild{display:grid;max-height:320px;margin:0 auto;max-width:100%;overflow:hidden;border-radius:var(--radius-s);background:var(--line)}
+.webseite-foto-bild img{display:block;width:100%;height:100%;min-height:0;object-fit:cover}
+.webseite-foto h4{margin:10px 0 2px}
+.webseite-foto label{margin-top:8px}
+.webseite-foto input[type=range]{width:100%;min-height:44px}
+.webseite-foto .actions{margin-top:auto;padding-top:10px}
+.webseite-foto .actions button{min-height:44px}
+.webseite-fotos-leiste{align-items:center}
+.webseite-aenderungen,.webseite-verlauf{display:grid;gap:0;margin:10px 0;padding:0;list-style:none}
+.webseite-aenderungen li,.webseite-verlauf li{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 14px;min-height:44px;padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.webseite-aenderungen strong{color:var(--ink);white-space:nowrap}
+.webseite-aenderungen s{margin-right:8px;color:var(--muted);font-weight:400}
 .website-operation{margin:0;color:var(--muted);font-size:12px;line-height:1.5}
-.website-editor button,.website-publication-details>summary{min-height:44px}
+.website-editor button,.website-publication-details>summary,.webseite-gruppe>summary{min-height:44px}
 .website-editor .website-preview pre{padding:12px;border-radius:var(--radius-m);background:var(--bg);font-size:12px;overflow-wrap:anywhere}
 @media(max-width:620px){.website-publication{padding:16px}.website-publication-heading{align-items:flex-start;flex-direction:column;gap:10px}.website-publication-grid{grid-template-columns:1fr;gap:10px}.website-publication-actions>button{flex:1 1 100%;white-space:normal}.website-preparation-issues li{grid-template-columns:1fr}.website-preparation-issues button{width:100%;white-space:normal}.website-editor .actions>button{flex:1 1 auto;white-space:normal}}
 /* Angebot & Termin: eine gemeinsame Speicherleiste statt einzelner Speichern-/Senden-Knöpfe. */

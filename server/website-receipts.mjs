@@ -2,7 +2,7 @@ import {customerBrand} from './customer-brand.mjs';
 import {configuration,protect,unprotect,getOrder} from '../src/worker.mjs';
 import {need} from '../src/domain.mjs';
 import {recordOperationIssue,assertRecordOperation} from '../src/record-compat.mjs';
-import {prepareCustomerPassword,customerPasswordText} from './customer-auth.mjs';
+import {prepareCustomerInvite} from './customer-auth.mjs';
 import {customerAccountAccess} from './auth.mjs';
 
 // Resend retains idempotency keys for 24h. Stop an hour earlier, including a
@@ -42,18 +42,19 @@ async function preparePayload(env,row,config,now){
  // so a crash cannot leave an account whose password no mail will ever contain.
  const destination='/kunde#'+order.id,login=customerAccountAccess(env,destination).url;
  const brand=await customerBrand(env);
- const build=password=>{const access=password?customerPasswordText(env,email,password,destination):'Direkt zu Ihrer Anfrage:\n'+login+'\n\nMelden Sie sich mit Ihrer E-Mail-Adresse und Ihrem Passwort an. Passwort vergessen? Dort erhalten Sie einen neuen Zugang.';
+ const build=(password,invite=null)=>{const access=invite?'Zugang einrichten (24 Stunden gültig, nur einmal nutzbar):\n'+invite+'\n\nDort legen Sie Ihr eigenes Passwort fest. Erst dann entsteht Ihr Kundenkonto.':'Direkt zu Ihrer Anfrage:\n'+login+'\n\nMelden Sie sich mit Ihrer E-Mail-Adresse und Ihrem Passwort an. Passwort vergessen? Dort erhalten Sie einen neuen Zugang.';
   return {from:config.sender,to:[email],subject:'Anfrage eingegangen · '+brand.name+' '+order.wg,text:'Hallo '+order.source.name+',\n\nIhre unverbindliche '+(order.source.requestKind==='rundum-service'?'Rundum-Service-':'')+'Anfrage '+order.wg+' ist bei uns eingegangen. Wir prüfen Ihre Angaben und stimmen das individuelle Angebot mit Ihnen ab. Diese E-Mail bestätigt keinen verbindlichen Auftrag oder Termin. Vereinbarte Arbeiten beginnen erst nach Ihrer Freigabe.\n\n'+access+'\n\nSo geht es weiter:\n1. Im Kundenportal anmelden und Ihr eigenes Passwort festlegen.\n2. Fotos ergänzen, Wünsche und Besonderheiten mitteilen.\n3. Angebot prüfen und bei Zustimmung freigeben.\n4. Uhrzeit persönlich abstimmen und Termin bestätigen.\n5. Nach Abschluss die Rechnung im Portal öffnen und bezahlen.\n\nViele Grüße\n'+brand.name};};
- const prepared=await prepareCustomerPassword(env,email,now);
- let encrypted=await protect(env,JSON.stringify(build(prepared?.password)));
- if(prepared){
-  const [,stored]=await env.DB.batch([prepared.statement,env.DB.prepare('UPDATE website_receipts SET payload=? WHERE job_id=? AND payload IS NULL AND EXISTS(SELECT 1 FROM auth_customer_credentials WHERE email=? AND revision=?)').bind(encrypted,row.job_id,email,prepared.revision)]);
-  if(stored.meta.changes)return encrypted;
-  // Another account appeared meanwhile: send the plain login mail instead.
-  encrypted=await protect(env,JSON.stringify(build(null)));
+ // Etappe 5 (Kundenweg) und B-1 (Lars 22.12.2026): immer, auch mit Schalter aus, kein vorab angelegtes Passwort
+ // und kein Passwort per Mail. Nur der 24-Stunden-Einladungslink; das Konto entsteht erst mit dem eigenen Passwort.
+ const invite=await prepareCustomerInvite(env,email,'website-receipt-'+order.id,now,destination);
+ if(invite){
+  const sealed=await protect(env,JSON.stringify(build(null,invite.url)));
+  const [,stored]=await env.DB.batch([invite.statement,env.DB.prepare('UPDATE website_receipts SET payload=? WHERE job_id=? AND payload IS NULL AND EXISTS(SELECT 1 FROM auth_customer_setup_links WHERE token_hash=?)').bind(sealed,row.job_id,invite.tokenHash)]);
+  if(stored.meta.changes)return sealed;
  }
- await env.DB.prepare('UPDATE website_receipts SET payload=? WHERE job_id=? AND payload IS NULL').bind(encrypted,row.job_id).run();
- return encrypted;
+ const plain=await protect(env,JSON.stringify(build(null)));
+ await env.DB.prepare('UPDATE website_receipts SET payload=? WHERE job_id=? AND payload IS NULL').bind(plain,row.job_id).run();
+ return plain;
 }
 async function finish(env,row,state,detail,now,providerId=null,retry=false){
  await env.DB.batch([

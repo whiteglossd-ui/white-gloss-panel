@@ -28,7 +28,7 @@ export async function showOffer(){
     const fmt=n=>(n/100).toLocaleString('de-DE',{style:'currency',currency:'EUR'});
     root.querySelector('[data-offer-total]').textContent=fmt(total);
     const estimate=root.querySelector('[data-estimate]');
-    if(estimate)estimate.textContent='Enthaltene MwSt. '+fmt(total-Math.round(total*10000/(10000+rate)))+' · '+(o.appointment?.duration?'Richtdauer '+(o.appointment.duration+chosen.reduce((n,x)=>n+x.minutes,0)):'Zusätzliche Richtdauer '+chosen.reduce((n,x)=>n+x.minutes,0))+' Min.';
+    if(estimate)estimate.textContent='Enthaltene MwSt. '+fmt(total-Math.round(total*10000/(10000+rate)));
   };
   const pad=signaturePad(document.querySelector('#offerSignature'));
   recalculate();for(const option of root.querySelectorAll('[data-option]'))option.onchange=()=>{pad.clear();document.querySelector('#offerObligation').checked=false;recalculate();};

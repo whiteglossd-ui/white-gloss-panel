@@ -4,8 +4,8 @@ import {assessmentSeed} from '../src/assessment.mjs';
 import {packageMinutes,extraIncluded} from '../src/catalog.mjs';
 
 for(const [id,legacy,current,price,minutes] of [
-  ['basis','Basisreinigung','White-Gloss Classic',14900,180],
-  ['premium','Reinigung & Politur','White-Gloss Signature',34900,360],
+  ['basis','Basisreinigung','White-Gloss Classic',16900,180],
+  ['premium','Reinigung & Politur','White-Gloss Signature',37900,360],
   ['keramik','Keramikschutz','White-Gloss Ceramic',89900,2880],
 ]) {
   test('name-only requests retain package identity, duration and price: '+legacy,()=>{

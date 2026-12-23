@@ -67,6 +67,8 @@ test('mobile settings opens a single integration and keeps secondary inbox contr
   }
   await page.route('**/api/assistant',route=>route.fulfill({json:{settings:{configured:true,verifiedAt:'2026-12-09',provider:'gemini',liveVoices:[]}}}));
   await directory.getByRole('link',{name:'KI & Mira',exact:true}).click();
+  // Einmal eingerichtete Zugänge stehen zugeklappt: erst aufklappen, dann prüfen.
+  for(const name of ['Stimme','Automatische Zuordnung','Gemini-Zugang'])await page.locator('.altbestand > summary').filter({hasText:name}).click();
   await page.locator('#organization-settings [data-org-toggle]').waitFor();
   await page.locator('#ki-voice-settings').waitFor();
   assert.equal(await page.locator('#agent-root').count(),0);

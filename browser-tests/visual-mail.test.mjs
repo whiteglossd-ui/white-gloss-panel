@@ -73,7 +73,7 @@ for (const scheme of ['dark', 'light']) for (const viewport of [{width: 1366, he
     await page.locator('.cc-row', {hasText: 'Frage zur Politur'}).click(); await page.locator('.cc-crm').waitFor();
     const bodyBox=await page.locator('.cc-bubble.expanded .cc-body').boundingBox();
     const crmBox=await page.locator('.cc-crm').boundingBox();
-    assert.ok(bodyBox && crmBox && crmBox.y <= bodyBox.y, 'the context strip is above the selected message');
+    assert.ok(bodyBox && crmBox && crmBox.y >= bodyBox.y, 'the message comes first, the customer context follows below it');
     assert.equal(await page.locator('.cc-crm').getAttribute('open'),null,'context stays collapsed in the two-pane layout');
     if(viewport.width < 1000)assert.ok(bodyBox.y >= 0 && bodyBox.y < viewport.height-64, 'opened message starts inside the mobile viewport');
     await check('reader plain', '.cc'); await f.screenshot('visual-mail-plain-' + tag, {fullPage: false});

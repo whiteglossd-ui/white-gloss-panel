@@ -1,5 +1,10 @@
 # Dienstleistungen und Preise – 15.11.2026
 
+**Nachtrag 22.12.2026 (V10):** Die Preise in diesem Bericht sind der Stand vom 15.11.2026. Seit dem V10-Livegang gilt im Panel diese
+Reihenfolge: eigener Preis unter „Dienstleistungen“, dann die veröffentlichte Fassung aus „Webseite & Preise“, dann der eingebaute Katalog
+(169 / 379 / 899 €). Eine Veröffentlichung gilt also sofort auch für neue Angebote und Aufträge. Ein eigener Preis gilt nur im Panel,
+die Seite „Dienstleistungen“ zeigt dann beide Preise. Technik: `server/fassung-preise.mjs`, Tests: `tests/fassung-preise.test.mjs`.
+
 ## Ergebnis
 
 Die Websitepreise sind im Panel als Basis hinterlegt. Der neue Menüpunkt

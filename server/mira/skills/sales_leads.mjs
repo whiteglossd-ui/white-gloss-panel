@@ -18,8 +18,8 @@ export const sales=[
     tool:'order.lead.create',input,summary:'Anfrage anlegen',details:Object.values(input)
   }),['name']),
   skill('calculate_quote_draft','read',{packageId:string(),classId:string(),vatBasisPoints:{type:'integer',enum:[0,700,1900]}},async(env,input)=>{
-    const {prices}=await readServicePrices(env);
-    const quote=catalogQuote({...input,delivery:'Kunde bringt',extraIds:[]},prices);
+    const {prices,rules}=await readServicePrices(env);
+    const quote=catalogQuote({...input,delivery:'Kunde bringt',extraIds:[]},prices,rules);
     const profile=await env.DB.prepare('SELECT vat_regime FROM accounting_profile WHERE id=1').first();
     const rate=input.vatBasisPoints??(profile?.vat_regime==='REGULAR'?1900:0);
     return {...quote,vatBasisPoints:rate,...invoiceTaxBreakdown([{amountCents:quote.totalCents,vatBasisPoints:rate}],0,rate)};

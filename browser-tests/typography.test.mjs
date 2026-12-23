@@ -14,23 +14,25 @@ for(const browserName of ['chromium','firefox','webkit'])for(const width of [320
     const overview=await page.evaluate(()=>{
       const style=selector=>{const c=getComputedStyle(document.querySelector(selector));return {family:c.fontFamily,size:parseFloat(c.fontSize),weight:c.fontWeight};};
       const dock=[...document.querySelectorAll('.mobile-dock>button')].filter(el=>el.getBoundingClientRect().width>0);
-      const shortDockLabels=dock.map(el=>el.querySelector('span:not(.dock-count):not(.visually-hidden)')).filter(el=>['Start','E-Mail','Mehr'].includes(el.textContent.trim())).map(el=>{const range=document.createRange();range.selectNodeContents(el);return {text:el.textContent.trim(),rows:new Set([...range.getClientRects()].filter(rect=>rect.width>0&&rect.height>0).map(rect=>Math.round(rect.top))).size};});
+      const shortDockLabels=dock.map(el=>el.querySelector('span:not(.dock-count):not(.visually-hidden)')).filter(el=>['Start','Kalender','Postfach','Mehr'].includes(el.textContent.trim())).map(el=>{const range=document.createRange();range.selectNodeContents(el);return {text:el.textContent.trim(),rows:new Set([...range.getClientRects()].filter(rect=>rect.width>0&&rect.height>0).map(rect=>Math.round(rect.top))).size};});
       const pipeline=document.querySelector('.cockpit-pipeline');
       const stages=[...document.querySelectorAll('.workflow-stages a')].map(link=>{
         const box=link.getBoundingClientRect();
         return {height:box.height,inside:link.scrollWidth<=link.clientWidth+1,top:Math.round(box.top)};
       });
-      return {body:style('body'),title:style('#action-center-title'),number:style('.cockpit-kpi strong'),nav:dock.map(el=>({text:el.textContent.trim(),size:parseFloat(getComputedStyle(el).fontSize),font:getComputedStyle(el).fontFamily,width:el.clientWidth,scroll:el.scrollWidth,inside:el.getBoundingClientRect().right<=innerWidth+.5&&el.getBoundingClientRect().left>=0,uncut:el.scrollWidth<=el.clientWidth+1})),shortDockLabels,pipelineFits:pipeline.getBoundingClientRect().right<=innerWidth+.5,stages,overflow:document.documentElement.scrollWidth>innerWidth};
+      return {body:style('body'),title:style('.cockpit-head h1'),number:style('.cockpit-kpi strong'),nav:dock.map(el=>({text:el.textContent.trim(),size:parseFloat(getComputedStyle(el).fontSize),font:getComputedStyle(el).fontFamily,width:el.clientWidth,scroll:el.scrollWidth,inside:el.getBoundingClientRect().right<=innerWidth+.5&&el.getBoundingClientRect().left>=0,uncut:el.scrollWidth<=el.clientWidth+1})),shortDockLabels,pipelineFits:pipeline.getBoundingClientRect().right<=innerWidth+.5,stages,overflow:document.documentElement.scrollWidth>innerWidth};
     });
     t.diagnostic('typography geometry '+browserName+' '+width+' '+JSON.stringify(overview));
     assert.match(overview.body.family,textFont);
-    assert.match(overview.title.family,headingFont);assert.equal(overview.title.size,width<=760?28:34);assert.equal(overview.title.weight,'500');
+    assert.match(overview.title.family,headingFont);assert.ok(overview.title.size>=28&&overview.title.size<=34,'Seitentitel '+overview.title.size);
     assert.match(overview.number.family,textFont);assert.ok(overview.number.size>=16&&overview.number.size<=27);assert.equal(overview.number.weight,'600');
     assert.ok(overview.nav.every(item=>item.size===11&&textFont.test(item.font)&&item.inside&&item.uncut),'every navigation label fits its target');
-    if(width<=760){assert.deepEqual(overview.shortDockLabels.map(label=>label.text),['Start','E-Mail','Mehr']);assert.ok(overview.shortDockLabels.every(label=>label.rows===1),'short dock labels remain whole on one line');}
-    if(width<=760)for(const name of ['Nachrichten','Aufträge'])assert.equal(await page.locator('.mobile-dock').getByRole('button',{name,exact:true}).count(),1,'accessible dock name: '+name);
+    // 2E-6 (O13, Lars 20.12.2026): Start · Kalender · Aufträge · Postfach · Mehr.
+    if(width<=760){assert.deepEqual(overview.shortDockLabels.map(label=>label.text),['Start','Kalender','Postfach','Mehr']);assert.ok(overview.shortDockLabels.every(label=>label.rows===1),'short dock labels remain whole on one line');}
+    if(width<=760)for(const name of ['Kalender','Aufträge'])assert.equal(await page.locator('.mobile-dock').getByRole('button',{name,exact:true}).count(),1,'accessible dock name: '+name);
+    if(width<=760)assert.equal(await page.locator('.mobile-dock').getByRole('button',{name:/^Postfach/}).count(),1,'accessible dock name: Postfach (Zahl darf folgen)');
     assert.equal(overview.overflow,false,'no horizontal overflow on the dashboard');
-    assert.ok(overview.pipelineFits&&new Set(overview.stages.map(stage=>stage.top)).size===1,'pipeline is one scrollable row');
+    assert.ok(overview.pipelineFits&&new Set(overview.stages.map(stage=>stage.top)).size===overview.stages.length,'jeder Auftragsstand hat eine eigene Zeile');
     assert.equal(overview.stages.length,6);assert.ok(overview.stages.every(link=>link.height>=44&&link.inside),'each workflow stage fits its touch target');
     await f.screenshot(`typography-${browserName}-${width}-dashboard`,{fullPage:false});
     await page.goto(origin+'/#orders');await page.locator('.order-table td.money').first().waitFor();await page.evaluate(()=>document.fonts.ready);

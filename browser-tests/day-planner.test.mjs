@@ -46,7 +46,8 @@ for(const width of [390,1440])test(`overview opens the day planner and summarize
   await timeline.getByText('Fahrzeug vorbereiten',{exact:true}).waitFor();
   assert.equal((await env.DB.prepare("SELECT count(*) n FROM mail_tasks WHERE title='Fahrzeug vorbereiten'").first()).n,1);
   assert.match(await timeline.locator('.schedule-day-list').innerText(),/09:00[\s\S]*12:15/);
-  await page.locator('.section-back').getByRole('button',{name:'Zurück',exact:true}).click();
+  // Der Kalender ist ein Hauptbereich: zurück geht es über die Leiste (Handy) oder das Menü (PC).
+  await page.locator('.mobile-dock [data-view="overview"]:visible,.sidebar [data-view="overview"]:visible').first().click();
   await briefing.getByText('Fahrzeug vorbereiten').waitFor();
   assert.equal(await page.locator('.schedule-calendar').count(),0);
   assert.match(await briefing.innerText(),/12:15[\s\S]*Fahrzeug vorbereiten/);
@@ -59,7 +60,8 @@ for(const width of [390,1440])test(`overview opens the day planner and summarize
   await timeline.getByRole('button',{name:/Fahrzeug vorbereiten/}).click();
   await page.getByRole('dialog',{name:'Aufgabe',exact:true}).getByRole('button',{name:'Erledigt markieren'}).click();
   await timeline.getByText(/Aufgabe · Erledigt/).waitFor();
-  await page.locator('.section-back').getByRole('button',{name:'Zurück',exact:true}).click();
+  // Der Kalender ist ein Hauptbereich: zurück geht es über die Leiste (Handy) oder das Menü (PC).
+  await page.locator('.mobile-dock [data-view="overview"]:visible,.sidebar [data-view="overview"]:visible').first().click();
   await page.reload();
   await briefing.getByRole('button',{name:/Bad Seven Planung/}).waitFor();
   assert.equal(await briefing.getByRole('button',{name:/Fahrzeug vorbereiten/}).count(),0);

@@ -62,13 +62,13 @@ test('source fields are preserved separately and malformed cents fail',()=>{cons
 class D1 {constructor(){this.sql=new DatabaseSync(':memory:');this.queue=Promise.resolve();}prepare(sql){const db=this;const args=[];return {bind(...v){args.push(...v);return this;},async run(){const before=db.sql.prepare('SELECT total_changes() n').get().n;db.sql.prepare(sql).run(...args);return {meta:{changes:Number(db.sql.prepare('SELECT total_changes() n').get().n-before)}};},async first(){return db.sql.prepare(sql).get(...args)??null;},async all(){return {results:db.sql.prepare(sql).all(...args)};}};}async batch(stmts){const run=this.queue.then(async()=>{this.sql.exec('BEGIN');try{const r=[];for(const s of stmts)r.push(await s.run());this.sql.exec('COMMIT');return r;}catch(e){this.sql.exec('ROLLBACK');throw e;}});this.queue=run.catch(()=>{});return run;}}
 const ownerEmail='test-owner@example.invalid';
 test('manual catalogue choices persist with verified prices and an atomic audit',async()=>{
-  const e=env();const selection={packageId:'premium',classId:'suv',extraIds:['tierhaar'],delivery:'Abholung',citySlug:'calw'};
+  const e=env();const selection={packageId:'premium',classId:'suv',extraIds:['tierhaar'],delivery:'Abholung',citySlug:'calw',customPickupCents:7000};
   const r=await req(e,'create',{synthetic:true,source:{name:'Katalogtest',vehicle:'Testfahrzeug',amountCents:1,pickupCents:1},selection});
   assert.equal(r.status,200);const order=await r.json();assert.equal(order.status,'Preise prüfen');
   assert.equal(order.source.package,'White-Gloss Signature');assert.equal(order.source.vehicleClass,'SUV / Limousine');
   assert.deepEqual(order.source.extras,['Tierhaarentfernung']);assert.equal(order.source.city,'Calw');
-  assert.equal(order.source.pickupCents,7000);assert.equal(order.source.amountCents,63000);assert.equal(order.source.delivery,'Abholung');
-  const stored=await(await req(e,'state')).json();assert.equal(stored.orders[0].source.catalogQuote.totalCents,63000);
+  assert.equal(order.source.pickupCents,7000);assert.equal(order.source.amountCents,56900,'473,75 + 30 = 503,75 → 499, dazu 70 € Abholung');assert.equal(order.source.delivery,'Abholung');
+  const stored=await(await req(e,'state')).json();assert.equal(stored.orders[0].source.catalogQuote.totalCents,56900);
   assert.equal((await(await req(e,'audit')).json()).length,1);
   assert.equal((await req(e,'create',{source:{name:'Test',vehicle:'Test'},synthetic:true,selection:{...selection,extraIds:['scheinwerfer']}})).status,400);
   assert.equal((await(await req(e,'state')).json()).orders.length,1);

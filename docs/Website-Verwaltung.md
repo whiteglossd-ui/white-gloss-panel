@@ -8,7 +8,7 @@ Unter Betrieb & Einstellungen gibt es den Bereich Website. Derselbe Bereich hän
 
 Leistungen, Seiten, Kontakt, Visitenkarte und SEO werden als Entwurf gespeichert. Veröffentlichen schreibt eine neue Fassung und schickt sie an `https://white-gloss.de/api/panel-catalog`, sofern der Hub-Zugang geprüft ist. Schlägt der Versand fehl, bleibt die Fassung im Panel und die Website behält ihre letzte gute Lesekopie. Ein Entwurf ändert die öffentliche Website nicht.
 
-Die schnelle Preisliste unter Dienstleistungen speichert weiter sofort die Panel-Preise für neue Angebote und Aufträge. Die öffentliche Website übernimmt diese Preise erst mit einer Veröffentlichung. Bestehende Aufträge, Angebote und Rechnungen werden nicht umgeschrieben.
+Die schnelle Preisliste unter Dienstleistungen speichert weiter sofort die Panel-Preise für neue Angebote und Aufträge. Seit V10 (22.12.2026) pflegst du die Preise der öffentlichen Website unter „Webseite & Preise“: Der Preis-Konfigurator folgt sofort, die übrigen Seiten mit dem nächsten Website-Update. Texte im Bereich Website speichern, veröffentlichen oder wiederherstellen ändert keinen Preis. Bestehende Aufträge, Angebote und Rechnungen werden nicht umgeschrieben.
 
 ## Daten
 

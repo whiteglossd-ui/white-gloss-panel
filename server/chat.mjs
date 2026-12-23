@@ -1,4 +1,5 @@
 import {phoneKey,emailKey} from '../src/customers.mjs';
+import {stripCustomerPhoto} from './kundenfoto-metadaten.mjs';
 import {suggestConversationReply} from './compose-ai.mjs';
 import {communicationOrder,communicationPreferences,conversationStateSchema,setConversationDone} from './communication-preferences.mjs';
 // Kundenchat: direkte Nachrichten zwischen Kunde und Betreiber mit Bildern, Videos und PDFs.
@@ -7,7 +8,7 @@ import {communicationOrder,communicationPreferences,conversationStateSchema,setC
 // Nachrichten werden nie verändert oder gelöscht. Dateien liegen privat im vorhandenen
 // Speicher und stehen in der Tabelle assets, damit die tägliche Sicherung sie erfasst.
 import {mediaBody,mediaExtension,validateDocument,MEDIA_BYTES} from './media-upload.mjs';
-import {servePrivateFile} from './private-file.mjs';
+import {serveCleanImage} from './private-file.mjs';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {AppError,need} from '../src/domain.mjs';
 import {COMPANY} from '../src/company.mjs';
@@ -167,9 +168,11 @@ async function storeFile(env,thread,sender,request,now){
   const counts=await env.DB.prepare(LIMIT_SQL).bind(sender,iso(now-UNSENT_HOURS*3600000),thread.id,thread.id).first();
   need(Number(counts.pending??0)<CHAT_LIMITS.pendingFiles,'Zu viele vorbereitete Dateien. Bitte zuerst senden.',409);
   need(Number(counts.total??0)<CHAT_LIMITS.filesPerThread,'Für diesen Chat ist die Dateigrenze erreicht.',409);
-  const bytes=await mediaBody(request);
+  let bytes=await mediaBody(request);
   if(mime.startsWith('image/'))need(bytes.byteLength>50&&contentMatches(bytes,mime),'Dateiinhalt passt nicht zum Dateityp.',415);
   else validateDocument(bytes,mime);
+  // Entscheidung Lars 22.12.2026: Fotos ohne EXIF (GPS, Kamera, Zeit) speichern. Videos und PDFs bleiben unverändert.
+  if(mime.startsWith('image/'))bytes=stripCustomerPhoto(bytes,mime);
   const id=randomUUID(),at=iso(now),name=fileName(new URL(request.url).searchParams.get('name'),mime);
   await env.BUCKET.put(id,bytes,{httpMetadata:{contentType:mime}});
   try{
@@ -253,7 +256,8 @@ async function serveFile(env,thread,assetId,request,customer){
   need(UUID.test(assetId??''),'Datei nicht gefunden.',404);
   const row=await env.DB.prepare('SELECT c.sender,c.name,c.message_id,a.mime,a.size FROM chat_attachments c JOIN assets a ON a.id=c.asset_id WHERE c.asset_id=? AND c.thread_id=?').bind(assetId,thread.id).first();
   need(row&&Number(row.message_id??0)>=0&&(!customer||Number(row.message_id)>0||row.sender==='customer'),'Datei nicht gefunden.',404);
-  return servePrivateFile(env.BUCKET,request,{...row,id:assetId},/^(?:video|image)\//.test(row.mime)?'inline':'attachment');
+  // B-5: Fotos ohne Standort- und Kameradaten, auch Altbestand.
+  return serveCleanImage(env.BUCKET,request,{...row,id:assetId},/^(?:video|image)\//.test(row.mime)?'inline':'attachment');
 }
 
 // --- Customer link and email ---

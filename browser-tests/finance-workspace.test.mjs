@@ -75,7 +75,7 @@ test('single receipt check preserves the neighbouring card and offers incoming-i
   assert.equal(loads,1);
   assert.equal(checks,1);
   assert.match(await page.locator('.fz-receipt-status').textContent(),/E-Mail \(2 Postfächer\)/);
-  assert.equal(await page.locator('.fz-receipt-status').evaluate(el=>getComputedStyle(el).whiteSpace),'nowrap');
+  assert.ok(await page.locator('.fz-receipt-status').evaluate(el=>el.scrollWidth<=el.clientWidth+1),'der Stand ist ganz lesbar');
   assert.deepEqual(errors,[]);
 });
 

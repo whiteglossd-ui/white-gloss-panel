@@ -1,0 +1,76 @@
+// Codex-Befund P1 zu PR #125: Was Lars unter „Webseite & Preise“ veröffentlicht, gilt auch für neue Angebote und Aufträge im Panel.
+// Diese Datei übersetzt die Live-Fassung (V10-Kennungen, ganze Euro) in den Panel-Katalog (Katalogkennungen, Cent). Sie rechnet keinen
+// Endpreis: Das macht weiter catalogQuote mit diesen Werten. Der Test vergleicht jede Kombination mit der Preis-Engine.
+// Der Datenkern wird erst beim Aufruf geladen (Notschalter aus: nie, siehe createApplication).
+import {applyCatalogPrices} from '../src/website-catalog.mjs';
+import {catalogIdFor,konfiguratorName,vehicleClasses} from '../src/catalog.mjs';
+import {readServicePrices} from '../src/worker.mjs';
+
+// Im Panel hat jedes Extra einen Ab-Preis. Bei Stufen ist es dieselbe Stufe wie auf der Webseite (src/data/prices.ts).
+const STAGE={tierhaare:'leicht',geruch:'deutlich',dachhimmel:'leicht'};
+// Größenfaktor je Katalogklasse. Kleinwagen und Kompakt sind im Katalog eine Klasse.
+const CLASS={kompakt:'kompakt',suv:'mittelklasse',transporter:'van_transporter'};
+// Pakete und Extras, die im Panel einen eigenen Preis haben. Fehlt eines in der Fassung, gilt der eingebaute.
+const EXPECTED={packages:['classic','signature','ceramic'],extras:['tierhaare','geruch','dachhimmel','lederpflege','alcantara','felgen_ceramic']};
+
+/** Preise, Größenfaktoren und Abholorte einer Freigabe, dazu Hinweise auf alles, was der Katalog nicht abbildet. @param {any} release */
+export function publishedCatalog(release){
+  const {packages,extras,vehicleClasses:classes,maxAmountGroups}=release.priceModel;
+  /** @type {Record<string,number>} */ const prices={};
+  /** @type {Record<string,number>} */ const factors={};
+  /** @type {string[]} */ const notes=[];
+  /** @param {'packages'|'extras'} kind @param {string} id @param {unknown} euro */
+  const price=(kind,id,euro)=>{const catalogId=catalogIdFor(kind,id);if(catalogId&&Number.isSafeInteger(euro))prices[catalogId]=Number(euro)*100;};
+  for(const [id,item] of Object.entries(packages))price('packages',id,item.basePriceEur);
+  for(const [id,item] of Object.entries(extras))price('extras',id,item.stages?item.stages[STAGE[id]]:item.priceEur);
+  const missing=[...EXPECTED.packages.filter(id=>!packages[id]).map(id=>konfiguratorName('packages',id)),...EXPECTED.extras.filter(id=>!extras[id]).map(id=>konfiguratorName('extras',id))];
+  if(missing.length)notes.push('Nicht in der veröffentlichten Fassung: '+missing.join(', ')+'. Dafür gilt im Panel der eingebaute Preis.');
+
+  for(const klass of vehicleClasses){
+    const published=classes[CLASS[klass.id]];
+    if(published?.priceMode==='price')factors[klass.id]=published.factorPercent;
+    else notes.push(klass.label+' hat in der Fassung keinen Größenfaktor (Preis nach Prüfung). Das Panel rechnet weiter mit '+klass.factorPercent+' %.');
+  }
+  const small=classes.kleinwagen;
+  if(small?.priceMode==='price'&&factors.kompakt!==undefined&&small.factorPercent!==factors.kompakt)
+    notes.push('Kleinwagen haben in der Fassung '+small.factorPercent+' %. Das Panel kennt nur „Kompaktklasse“ und rechnet mit '+factors.kompakt+' %.');
+
+  // Feste Paketregeln im Panel-Katalog (src/catalog.mjs). Ändert die Fassung sie, sagt das Panel es, statt still anders zu rechnen.
+  const sameArea=maxAmountGroups.length===1&&[...maxAmountGroups[0]].sort().join()==='alcantara,dachhimmel';
+  if(!sameArea)notes.push('Die Höchstbetrag-Regel der Fassung weicht ab. Im Panel zählt bei Alcantara und Dachhimmel weiter nur der höhere Betrag.');
+  if(extras.lederpflege&&(extras.lederpflege.includedIn??[]).join()!=='ceramic')
+    notes.push('Die Regel „enthalten in“ für Lederpflege weicht in der Fassung ab. Im Panel ist sie weiter nur in Ceramic enthalten.');
+
+  const places=release.pickup.places.map((/** @type {any} */place)=>({slug:place.id,name:place.name,free:place.pickupMode==='kostenlos'}));
+  return {prices,rules:{factors,places,minInteriorEur:release.pickup.minInteriorOrderEur},notes,revision:release.revision};
+}
+
+/** @param {string} event @param {unknown} error */
+function warn(event,error){
+  console.warn(JSON.stringify({component:'fassung-preise',event,detail:String(/** @type {any} */(error)?.message??error).slice(0,300)}));
+}
+
+/**
+ * Für readServicePrices (src/worker.mjs). null = nichts veröffentlicht oder V10-Gate zu, dann gelten die eingebauten Werte.
+ * Ein Fehler hält das Panel nicht an: eingebaute und eigene Preise, dazu ein sichtbarer Hinweis unter „Dienstleistungen“.
+ * @param {any} env
+ */
+export async function publishedPrices(env){
+  try{
+    const {loadLiveRelease}=await import('../src/datenkern.mjs');
+    const release=await loadLiveRelease(env.DB);
+    return release?publishedCatalog(release):null;
+  }catch(error){
+    warn('load_failed',error);
+    return {prices:{},notes:['Die veröffentlichten Preise lassen sich gerade nicht laden. Es gelten die eingebauten Preise und deine eigenen.']};
+  }
+}
+
+/**
+ * Der alte Leistungskatalog („Website“) speichert Preise in seinen Zeilen. Sie folgen beim Start und nach jeder Veröffentlichung
+ * den geltenden Preisen, damit dort und in der öffentlichen Buchung nie ein alter Preis steht.
+ * @param {any} env
+ */
+export async function syncCatalogPrices(env){
+  try{await applyCatalogPrices(env,(await readServicePrices(env)).prices);}catch(error){warn('catalog_sync_failed',error);}
+}

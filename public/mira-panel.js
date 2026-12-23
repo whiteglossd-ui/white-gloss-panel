@@ -12,8 +12,9 @@ const MIC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-wid
 const SPEAKER='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>';
 const SPARK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>';
 const mountedPanels=new WeakSet();
-export const miraHeaderButtons='<button type="button" class="ki-header-button" data-ki-mobile aria-label="Mira-Chat öffnen" title="Mira-Chat" aria-haspopup="dialog">'+SPARK+'<span>Mira</span></button>'+
-  '<button type="button" class="ki-header-button" data-ki-live-button aria-label="Mira-Live-Gespräch starten" title="Mira-Live-Gespräch" aria-haspopup="dialog">'+MIC+'</button>';
+export const miraHeaderButton='<button type="button" class="ki-header-button" data-ki-mobile aria-label="Mira-Chat öffnen" title="Mira-Chat" aria-haspopup="dialog">'+SPARK+'<span>Mira</span></button>';
+// Das Live-Gespräch steht im Menü „Neu anlegen“ und im Mira-Fenster selbst.
+export const miraLiveButton='<button type="button" class="smallbtn" data-ki-live-button aria-haspopup="dialog">'+MIC+'<span>Mit Mira sprechen</span></button>';
 const CHANNEL_LABELS={whatsapp:'WhatsApp',email:'E-Mail',portal:'Portal-Chat'};
 const MAX_RECORDING_MS=60000;
 const SPEAK_KEY='wg-mira-provider-speech-consent-v1';
@@ -201,7 +202,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
     endConversation();liveConfig=null;resetContext();
     if(dialog?.open)dialog.close();
     dialog?.remove();dialog=null;status=null;plan=null;state=null;busy=false;session++;
-    (opener?.isConnected?opener:doc.querySelector(opener?.matches('[data-ki-live-button]')?'[data-ki-live-button]':'[data-ki-mobile]'))?.focus();
+    (opener?.isConnected&&!opener.closest('details:not([open])')?opener:doc.querySelector('[data-ki-mobile]'))?.focus();
   }
   const pageContext=()=>miraPageContext(doc,getCurrentOrder());
   function open(startVoice=false){
@@ -668,7 +669,7 @@ export function mountKiAssistent({doc=globalThis.document,fetchImpl=globalThis.f
   function showOffer({candidates=[],more=false,workshop=null},synthetic,command){
     const root=dialog.querySelector('[data-ki-result]'),money=new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'});
     const price=amount=>esc(money.format(amount/100));
-    const rate=value=>value.origin==='panel'?'Betreiberpreis':'Katalogbasis';
+    const rate=value=>({panel:'Betreiberpreis',published:'veröffentlicht'})[value.origin]??'Katalogbasis';
     root.innerHTML=`<section class="ki-card" aria-label="Interne Angebotsvorschau">
 <h3>Interne Angebotsvorschau</h3><p class="ki-hint">Vorhandene Anfragepreise und neue interne Richtwerte bleiben getrennt. Kein Angebot wurde gespeichert, freigegeben oder versendet.</p>
 ${!candidates.length?'<p>Keine passende offene Preisprüfung. Gib die WG-Nummer oder den Kundennamen ein, zum Beispiel „Angebotsentwurf für WG-000321“.</p>':''}
@@ -682,11 +683,11 @@ ${candidate.priceProposal.planning?`<p><strong>Werkstattzeit:</strong> ${showPla
 <p>${candidate.priceProposal.totalCents===null?(candidate.priceProposal.knownSubtotalCents>0?'Kalkulierter Teil: '+price(candidate.priceProposal.knownSubtotalCents)+'. ':'')+'Kein Gesamtpreis, offene Positionen zuerst klären.':'Interner Richtwert: '+price(candidate.priceProposal.totalCents)+'. Kein Kundenangebot.'}</p>`:''}
 <button type="button" class="smallbtn" data-ki-price="${index}">Preisprüfung öffnen</button></details>`).join('')}
 ${workshop?`<details data-ki-workshop><summary>Werkstattbuch · Preisgrundlagen</summary>
-<p>Stand der Katalogbasis: ${esc(workshop.catalogCheckedAt)}${workshop.version===null?'':' · Betreiber-Preisliste Version '+esc(workshop.version)}. Preise unter „Dienstleistungen“ pflegen.</p>
+<p>Stand der Katalogbasis: ${esc(workshop.catalogCheckedAt)}${workshop.version===null?'':' · Betreiber-Preisliste Version '+esc(workshop.version)}${workshop.revision?' · veröffentlichte Fassung '+esc(workshop.revision):''}. Preise unter „Dienstleistungen“ oder „Webseite & Preise“ pflegen.</p>
 <h4>Pakete · Grundpreise und Planungszeit</h4><ul>${workshop.packages.map(line=>`<li>${esc(line.title)}: ${price(line.amountCents)} · ${rate(line)}${showPlanningTime(line.planningMinutes)?' · '+esc(showPlanningTime(line.planningMinutes))+' Planungsblock':''}</li>`).join('')}</ul>
-<h4>Fahrzeugklassen · Faktoren</h4><ul>${workshop.classes.map(line=>`<li>${esc(line.label)}: ${esc(line.factorPercent)} %</li>`).join('')}</ul>
-<h4>Zusatzleistungen · Grundpreise</h4><ul>${workshop.extras.map(line=>`<li>${esc(line.title)}: ${price(line.amountCents)} · ${rate(line)}${line.inspectionRequired?' · vorher prüfen':''}</li>`).join('')}</ul>
-<h4>Hol- und Bringservice</h4><ul>${workshop.pickup.tiers.map(tier=>`<li>Bis ${esc(tier.maxKm)} km: ${price(tier.amountCents)}</li>`).join('')}<li>${esc(workshop.pickup.includedWith)}: bis ${esc(workshop.pickup.includedThroughKm)} km enthalten. Sonderfälle vor der Freigabe prüfen.</li>${workshop.pickup.exceptions?`<li>Classic / Signature ab Horb: ${price(workshop.pickup.exceptions.amountCents)} in ${esc(workshop.pickup.exceptions.places.join(', '))} (geprüft ${esc(workshop.pickup.exceptions.checkedAt)}).</li>`:''}</ul>
+<h4>Fahrzeugklassen · Faktor auf den Paketpreis</h4><ul>${workshop.classes.map(line=>`<li>${esc(line.label)}: ${esc(line.factorPercent)} %</li>`).join('')}</ul>
+<h4>Zusatzleistungen · in jeder Fahrzeugklasse gleich</h4><ul>${workshop.extras.map(line=>`<li>${esc(line.title)}: ${price(line.amountCents)} · ${rate(line)}${line.inspectionRequired?' · vorher prüfen':''}</li>`).join('')}</ul>
+<h4>Hol- und Bringservice</h4><ul><li>Kostenlos in ${esc(workshop.pickup.freePlaces.join(', '))}.</li><li>Alle anderen Orte: ${esc(workshop.pickup.otherPlaces)}.</li></ul>
 <h4>Partnerleistungen · nach Anfrage</h4><p>${esc(workshop.partnerServices.join(', '))}. Kein Festpreis ohne Rückmeldung.</p></details>`:''}
 </section>`;
     root.querySelectorAll('[data-ki-price]').forEach(button=>button.addEventListener('click',()=>{

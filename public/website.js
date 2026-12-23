@@ -60,10 +60,10 @@ function publicationPanel(catalog,{synthetic,studio}){
   const retryable=!blocked&&!prepared&&['failed','pending'].includes(status.state)&&Number.isSafeInteger(publication?.revision)&&publication.revision>0;
   return `<section class="card website-publication" data-publication-state="${status.state}"><div class="website-publication-heading"><h3>Inhalte und Übertragung</h3><span class="website-publication-badge" role="status">${esc(status.label)}</span></div><div class="website-publication-grid"><div><span>Öffentliche Website</span><strong>Bisheriger Website-Stand</strong><p>Die öffentlichen Seiten werden erst nach Übernahme des vollständigen Bestands auf die Panel-Inhalte umgestellt.</p></div><div><span>Entwürfe im Panel</span><strong>${drafts?drafts+' gespeicherte'+(drafts===1?'r Entwurf':' Entwürfe'):'Keine offenen Entwürfe'}</strong><p>„Entwurf speichern“ behält Änderungen im Panel. Im jeweiligen Formular kannst du sie zur Übertragung übernehmen.</p></div></div><p class="website-publication-message">${esc(status.message)}</p>${blocked?preparationIssues(catalog.preparation):''}${(blocked||prepared)&&publication?.revision>0?`<p class="hint website-publication-previous"><strong>Bisheriger Übertragungsstand: ${esc(receiptStatus.label)}.</strong> Dieser Stand gehört zu einer älteren Fassung. Die jetzt vorbereiteten Änderungen sind darin noch nicht enthalten.</p>`:''}${status.state==='failed'&&publication?.detail?`<p class="website-publication-error">${esc(publication.detail)}</p>`:''}${!blocked&&(studio||retryable||prepared)?`<div class="website-publication-actions">${retryable?`<button type="button" class="primary" data-retry-publish ${synthetic?'disabled':''}>Übertragung wiederholen</button>`:studio||prepared?`<button type="button" class="primary" data-publish-site ${synthetic?'disabled':''}>${prepared?'Fassung übertragen':'Zur Website übertragen'}</button>`:''}</div><p class="hint">${retryable?'Die Wiederholung verwendet genau die zuletzt vorbereitete Fassung.':'Dieser Button überträgt die vorbereitete Katalogfassung. Einzelne Entwürfe übernimmst du zuerst im jeweiligen Formular.'}</p>`:''}<details class="website-publication-details"><summary>Technische Details</summary><dl><div><dt>${blocked||prepared?'Bisherige Übertragungsfassung':'Fassung'}</dt><dd>${esc(publication?.revision??catalog.revision??'—')}</dd></div><div><dt>Prüfsumme</dt><dd><code>${esc(publication?.hash||'Noch keine')}</code></dd></div><div><dt>Letzter Übertragungsversuch</dt><dd>${esc(when(publication?.attemptedAt))}</dd></div><div><dt>Auf der Website aktiviert</dt><dd>${publication?.active===false?'Nein – vollständige Inhaltsübernahme steht aus':'Nicht bestätigt'}</dd></div>${publication?.detail&&status.state!=='failed'?`<div><dt>Empfangsprüfung</dt><dd>${esc(publication.detail)}</dd></div>`:''}</dl></details></section>`;
 }
-export async function mountWebsite(root,{api,synthetic=false,section='studio',toast,markSaved,onPrices,registerRefresh}={}){
+export async function mountWebsite(root,{api,synthetic=false,section='studio',toast,markSaved,registerRefresh}={}){
   if(!root)return;
   const token=crypto.randomUUID();root.dataset.mount=token;
-  let catalog,tab='leistungen',selected=null,preview=null,error='',busy=false;
+  let catalog,tab='leistungen',selected=null,preview=null,error='',busy=false,aufgeklappt=false;
   const alive=()=>root.isConnected&&root.dataset.mount===token;
   const transferLabel=()=>catalog.preparation?.blocked?'Korrektur übernehmen':'Zur Website übertragen';
   const transferConfirmation=message=>catalog.preparation?.blocked?'Diese Änderung im Panel speichern und in die vorbereitete Katalogfassung übernehmen? Solange weitere Einträge ungültig sind, bleibt die Korrektur im Panel. Sobald alle Einträge gültig sind, wird die Fassung übertragen. Die öffentliche Website bleibt bis zur Übernahme des vollständigen Bestands unverändert.':message;
@@ -96,6 +96,9 @@ export async function mountWebsite(root,{api,synthetic=false,section='studio',to
     else if(tab==='medien')panel.innerHTML=`<section class="card"><h3>Verwendete Bilder</h3><p class="hint">Neue Dateien bleiben in der bestehenden optimierten Auslieferung der Website. Hier werden nur die Pfade gepflegt.</p><ul>${mediaList(catalog)}</ul></section>`;
     else if(tab==='kontakt')panel.innerHTML=settingsPanel('kontakt');
     else panel.innerHTML=settingsPanel('seo');
+    // Der ältere Katalog ist zugeklappt. Eine offene oder gescheiterte Übertragung muss trotzdem sofort zu sehen sein.
+    const klappe=root.closest('details');
+    if(klappe&&!aufgeklappt&&root.querySelector('[data-retry-publish]')){aufgeklappt=true;klappe.open=true;}
     markSaved?.(root);
   };
   const servicePanel=(visible,studio)=>{
@@ -130,7 +133,6 @@ export async function mountWebsite(root,{api,synthetic=false,section='studio',to
       const result=await api('website-catalog',payload);
       if(!alive())return result;
       if(result.catalog)catalog=result.catalog;
-      if(result.servicePrices)onPrices?.(result.servicePrices);
       if(result.snapshot&&payload.action==='preview'){
         preview=result.snapshot;root.querySelector('[data-content-preview]').innerHTML=previewPanel(preview);
         toast?.('Inhaltsdaten des gespeicherten Entwurfs geöffnet.');return result;

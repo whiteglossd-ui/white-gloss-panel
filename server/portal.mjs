@@ -1,3 +1,4 @@
+import {stripCustomerPhoto} from './kundenfoto-metadaten.mjs';
 import {orderBalance} from '../src/order-billing.mjs';
 // Kundenportal „Mein White Gloss“: Der Kunde meldet sich mit E-Mail-Adresse und Passwort an
 // (bestehende Link-/PIN-Zugänge bleiben erhalten) und sieht eigene Aufträge: Status, Termin, Leistungen,
@@ -8,7 +9,8 @@ import {orderBalance} from '../src/order-billing.mjs';
 import {randomUUID} from 'node:crypto';
 import {AppError,need,transition,text,appointmentSnapshot} from '../src/domain.mjs';
 import {getOrder,saveOrder,settings,readServicePrices,documentLinkUpdate,storeDataSignature} from '../src/worker.mjs';
-import {packages,findPackage,extras,catalogPrice,vehicleClasses,extraIncluded} from '../src/catalog.mjs';
+import {packages,findPackage,extras,catalogPrice,vehicleClasses,extraIncluded,catalogIdFor,followCatalog,unroundedCents,extrasEstimate,sameAreaCents,sameAreaNote,extraLineDescription} from '../src/catalog.mjs';
+import {pricingState} from '../src/assessment.mjs';
 import {customerBrand} from './customer-brand.mjs';
 import {digest,limited} from './auth.mjs';
 import {recordOperationIssue,assertRecordOperation} from '../src/record-compat.mjs';
@@ -80,21 +82,35 @@ async function validLink(env,table,token,orderId){
 }
 function classOf(o){return vehicleClasses.find(c=>c.id===o.source?.classId)??vehicleClasses.find(c=>c.label===o.source?.vehicleClass)??null;}
 function packageOf(o){return o.source?.packageId??(o.offer??o.assessment)?.lines?.find(l=>l.kind==='package')?.catalogId??findPackage(o.source?.package)?.id??'';}
-// Bereits enthaltene Zusatzleistungen werden nicht erneut angeboten.
-function bookedExtras(o){const ids=new Set(o.source?.extraIds??[]);for(const doc of [o.offer,o.assessment,o.pending?.offer?.content])for(const l of doc?.lines??[])if(l.kind==='extra'&&l.catalogId)ids.add(l.catalogId);return ids;}
+// Bereits enthaltene oder schon angefragte Zusatzleistungen werden nicht erneut angeboten. Die Anfrage nennt sie mit Kennungen der
+// Webseite oder des Konfigurators (raw.extra_ids), das Angebot mit Katalogkennungen.
+function bookedExtras(o){
+  const ids=new Set(o.source?.extraIds??[]),wanted=o.source?.raw?.extra_ids;
+  for(const id of Array.isArray(wanted)?wanted:[]){const known=catalogIdFor('extras',id);if(known)ids.add(known);}
+  for(const doc of [o.offer,o.assessment,o.pending?.offer?.content])for(const l of doc?.lines??[])if(l.kind==='extra'&&l.catalogId)ids.add(l.catalogId);
+  return ids;
+}
+// Womit das Portal den Aufpreis schätzt (extrasEstimate). Nur Zahlen aus dem Angebot, das der Kunde sieht; ohne Angebot kein Gesamtpreis.
+function extrasBase(o,prices,rules){
+  const offer=offerView(o)?o.offer:null,lines=offer?.lines??[],state=pricingState(o.source??{},lines),totalCents=Number.isSafeInteger(offer?.totalCents)?offer.totalCents:null;
+  const unrounded=totalCents===null?null:unroundedCents(state,prices,rules),catalogCents=lines.reduce((sum,l)=>sum+(['package','extra'].includes(l.kind)?l.amountCents:0),0);
+  return {totalCents,areaCents:sameAreaCents(lines,bookedExtras(o),prices),unroundedCents:unrounded,otherCents:unrounded===null?0:totalCents-catalogCents};
+}
 // requested: Extras aus offenen oder übernommenen Kundenwünschen werden nicht erneut angeboten.
 export function availableExtras(o,requested=new Set(),prices=null){
   if(!EXTRA_STATES.includes(o.status))return [];
-  const klass=classOf(o),pack=packageOf(o),booked=bookedExtras(o),factor=klass?.factorPercent??100;for(const id of requested)booked.add(id);
-  return extras.filter(e=>e.requestable&&!booked.has(e.id)&&!extraIncluded(pack,e.id)).map(e=>({id:e.id,name:e.name,hint:e.hint,group:e.group,inspect:e.inspect===true,priceCents:Math.round(catalogPrice(e,prices)*factor/100),classKnown:Boolean(klass)}));
+  const pack=packageOf(o),booked=bookedExtras(o);for(const id of requested)booked.add(id);
+  return extras.filter(e=>e.requestable&&!booked.has(e.id)&&!extraIncluded(pack,e.id)).map(e=>({id:e.id,name:e.name,hint:e.hint,group:e.group,inspect:e.inspect===true,priceCents:catalogPrice(e,prices)}));
 }
+// Auswahl und Schätzgrundlage gehören zusammen: Beide rechnen mit denselben geltenden Preisen.
 async function tenantExtras(env,o,requests,config){
-  const requested=requestedExtras(requests),prefs=config.miraSkills??{};
-  if((prefs.profile??'automotive')==='automotive'&&!prefs.options?.length)return availableExtras(o,requested,(await readServicePrices(env)).prices);
-  if(!EXTRA_STATES.includes(o.status))return [];
-  const booked=bookedExtras(o);
-  return (prefs.options??[]).filter(opt=>(!opt.service||opt.service===(o.source.bookingServiceId??o.source.packageId))&&!requested.has(opt.id)&&!booked.has(opt.id))
-    .map(opt=>({id:opt.id,name:opt.title,hint:'',group:'Zusatzleistungen',inspect:false,priceCents:opt.amountCents,classKnown:true}));
+  const requested=requestedExtras(requests),prefs=config.miraSkills??{},{prices,rules}=await readServicePrices(env);
+  if((prefs.profile??'automotive')==='automotive'&&!prefs.options?.length)return {extras:availableExtras(o,requested,prices),extrasBase:extrasBase(o,prices,rules)};
+  if(!EXTRA_STATES.includes(o.status))return {extras:[],extrasBase:null};
+  const booked=bookedExtras(o),offer=offerView(o);
+  return {extras:(prefs.options??[]).filter(opt=>(!opt.service||opt.service===(o.source.bookingServiceId??o.source.packageId))&&!requested.has(opt.id)&&!booked.has(opt.id))
+    .map(opt=>({id:opt.id,name:opt.title,hint:'',group:'Zusatzleistungen',inspect:false,priceCents:opt.amountCents})),
+    extrasBase:{totalCents:offer?.totalCents??null,areaCents:0,unroundedCents:null,otherCents:0}};
 }
 function requestedExtras(requests){return new Set(requests.filter(r=>r.kind==='extras'&&['offen','übernommen'].includes(r.status)).flatMap(r=>(r.extras??[]).map(e=>e.id)));}
 async function requestsOf(env,orderId){
@@ -167,7 +183,7 @@ async function portalOrder(env,o,config,preview){
     createdAt:o.createdAt??null,vehicle:o.source?.vehicle??'',plate:o.source?.plate??'',package:o.source?.requestKind==='rundum-service'?'Rundum-Service':packages.find(p=>p.id===packageOf(o))?.name??o.source?.package??'',vehicleClass:classOf(o)?.label??o.source?.vehicleClass??'',
     desiredDate:o.source?.desiredDate??'',delivery:o.source?.delivery??'',appointment:a,amendment:o.pending?.offer?.content?.amendment??o.offer?.amendment??null,amendmentPending:Boolean(o.pending?.offer?.content?.amendment),offer:offerView(o),todo,documents,invoice,supplementaryInvoices,billing,handover,
     inquiry:{...rundum,name:o.source?.name??'',phone:o.source?.phone??'',vehicle:o.source?.vehicle??'',plate:o.source?.plate??'',vehicleClass:classOf(o)?.label??o.source?.vehicleClass??'',package:o.source?.requestKind==='rundum-service'?'Rundum-Service':packages.find(p=>p.id===packageOf(o))?.name??o.source?.package??'',desiredDate:o.source?.desiredDate??'',timeWindow:o.source?.timeWindow??'',delivery:o.source?.delivery??'',address:[o.source?.address,o.source?.city].filter(Boolean).join(', '),note:o.source?.note??''},
-    ...await (async()=>{const requests=await requestsOf(env,o.id);return {extras:await tenantExtras(env,o,requests,config),requests};})(),
+    ...await (async()=>{const requests=await requestsOf(env,o.id);return {...await tenantExtras(env,o,requests,config),requests};})(),
     review:done&&/^https:\/\//.test(config.reviewUrl??'')?config.reviewUrl:null
   };
 }
@@ -207,7 +223,8 @@ export async function handlePortal(env,request,identity,isOwner){
       need([o.offer?.amendment,o.pending?.offer?.content?.amendment].some(a=>a?.photos.includes(id)),'Foto nicht gefunden.',404);
       const asset=await env.DB.prepare("SELECT mime FROM assets WHERE id=? AND order_id=? AND kind='photo'").bind(id,o.id).first();
       const file=asset&&await env.BUCKET.get(id);need(file,'Foto nicht verfügbar.',404);
-      return new Response(file.body,{headers:{...headers,'Content-Type':asset.mime}});
+      // B-5: Befundfotos ohne Standort- und Kameradaten an Kunden.
+      return new Response(new Uint8Array(stripCustomerPhoto(file.body,asset.mime)),{headers:{...headers,'Content-Type':asset.mime}});
     }
     if(op==='folgetermin')return json({name:o.source.name,email:o.source.email,phone:o.source.phone,object:o.source.vehicle,address:o.source.address});
     if(op==='termin.ics'){
@@ -312,13 +329,15 @@ export async function handlePortal(env,request,identity,isOwner){
     return json({ok:true,message:'Vielen Dank. Ihre Rückmeldung liegt dem Betrieb vor.'});
   }
   if(op==='extras'){
-    const offered=new Map((await tenantExtras(env,o,await requestsOf(env,o.id),await settings(env))).map(e=>[e.id,e]));
+    const available=await tenantExtras(env,o,await requestsOf(env,o.id),await settings(env)),offered=new Map(available.extras.map(e=>[e.id,e]));
     const ids=[...new Set(Array.isArray(input.extraIds)?input.extraIds:[])];
     need(ids.length>0&&ids.length<=10&&ids.every(id=>offered.has(id)),'Bitte mindestens eine verfügbare Zusatzleistung auswählen.');
     const note=text(input.note,500),chosen=ids.map(id=>offered.get(id)),id=randomUUID(),at=new Date(now).toISOString();
-    const data={extras:chosen.map(e=>({id:e.id,name:e.name,priceCents:e.priceCents,inspect:e.inspect})),note};
+    // Alcantara und Dachhimmel: dieselbe Fläche, nur der höhere Betrag zählt. countedCents steht nur, wenn weniger als der Einzelpreis zählt.
+    const {amounts}=extrasEstimate(chosen,available.extrasBase),counted=index=>amounts[index]<chosen[index].priceCents;
+    const data={extras:chosen.map((e,index)=>({id:e.id,name:e.name,priceCents:e.priceCents,inspect:e.inspect,...(counted(index)?{countedCents:amounts[index]}:{})})),note};
     await env.DB.prepare("INSERT INTO portal_requests(id,order_id,kind,data,created_at) VALUES(?,?,'extras',?,?)").bind(id,o.id,JSON.stringify(data),at).run();
-    await portalNotice(env,o.id,'Zusatzleistungen über das Kundenportal angefragt (noch nicht gebucht):\n'+chosen.map(e=>'• '+e.name+' – '+'ab '+euro(e.priceCents)).join('\n')+(note?'\n\nHinweis: '+note:''),now).catch(()=>null);
+    await portalNotice(env,o.id,'Zusatzleistungen über das Kundenportal angefragt (noch nicht gebucht):\n'+chosen.map((e,index)=>'• '+e.name+' – '+(amounts[index]===0&&counted(index)?'ohne Aufpreis':'ab '+euro(amounts[index]))).join('\n')+(chosen.some((_,index)=>counted(index))?'\n'+sameAreaNote:'')+(note?'\n\nHinweis: '+note:''),now).catch(()=>null);
     return json({ok:true,id,message:'Danke! Ihre Anfrage ist bei uns. Wir prüfen sie und senden Ihnen ein ergänztes Angebot zur Unterschrift hier ins Portal.'});
   }
   if(op==='termin-bestaetigen'){
@@ -414,7 +433,14 @@ export async function handlePortalAdmin(env,request,isOwner){
       const base=o.assessment??o.offer;need(Array.isArray(base?.lines),'Bitte zuerst die Leistungen im Preisformular als Positionen speichern.',409);
       const data=JSON.parse(row.data),present=new Set(base.lines.filter(l=>l.kind==='extra').map(l=>l.catalogId));
       const added=data.extras.filter(e=>!present.has(e.id)).map(e=>({id:'portal-'+e.id+'-'+row.id.slice(0,8),kind:'extra',catalogId:e.id,title:e.name,description:e.inspect?'Preis vorbehaltlich Prüfung vor Ort':'',amountCents:e.priceCents}));
-      const updated=transition(o,'price',{lines:[...base.lines.map(l=>({...l})),...added],condition:base.condition??'',pricesReviewed:false},at);
+      // Gleiche Rechnung wie im Preisformular und in der Schätzung für den Kunden. Für die gewünschten Extras gilt der Preis, den er gesehen hat.
+      const {prices,rules}=await readServicePrices(env),shown={...prices,...Object.fromEntries(added.map(line=>[line.catalogId,line.amountCents]))};
+      const before=pricingState(o.source??{},base.lines),all=[...base.lines,...added];
+      const lines=followCatalog(before,{...before,lines:all},shown,rules).map((line,index)=>{
+        const extra=line.amountCents===all[index].amountCents?undefined:extras.find(e=>line.kind==='extra'&&e.id===line.catalogId);
+        return extra?{...line,description:extraLineDescription(line.description??'',extra,before.packageId,line.amountCents,shown)}:{...line};
+      });
+      const updated=transition(o,'price',{lines,condition:base.condition??'',pricesReviewed:false},at);
       // Ein offenes, noch nicht unterschriebenes Angebot bleibt unverändert, bis der Betreiber die
       // Preise geprüft und im Preisformular gespeichert hat.
       if(!o.acceptance){updated.offer=o.offer;if(o.offerHistory===undefined)delete updated.offerHistory;else updated.offerHistory=o.offerHistory;}

@@ -8,8 +8,9 @@ import {createApplication} from '../server/application.mjs';
 import {digest} from '../server/auth.mjs';
 
 export const origin='https://panel.example.invalid',owner='owner@example.invalid',pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-export async function fixture(t){
-  const files=new Map(),env={PANEL_ORIGIN:origin,OWNER_EMAIL_SHA256:digest(owner),CONFIG_KEY:Buffer.alloc(32,43).toString('base64'),DB:new PanelDatabase(':memory:'),BUCKET:{async put(id,body){files.set(id,body);},async get(id){return files.get(id)??null;},async delete(id){files.delete(id);}},ASSETS:{fetch:async()=>new Response('asset')}};
+// `extra` ergänzt die Umgebung vor dem Start (z. B. PANEL_DATENKERN_ENABLED für 2E-6).
+export async function fixture(t,extra={}){
+  const files=new Map(),env={PANEL_ORIGIN:origin,OWNER_EMAIL_SHA256:digest(owner),CONFIG_KEY:Buffer.alloc(32,43).toString('base64'),DB:new PanelDatabase(':memory:'),BUCKET:{async put(id,body){files.set(id,body);},async get(id){return files.get(id)??null;},async delete(id){files.delete(id);}},ASSETS:{fetch:async()=>new Response('asset')},...extra};
   t.after(()=>env.DB.close());const app=await createApplication(env),raw=randomBytes(32).toString('hex');
   await env.DB.prepare('INSERT INTO auth_sessions VALUES(?,?,?,?)').bind(digest(raw),owner,Date.now()+3600000,Date.now()).run();
   const order=async(overrides={})=>{

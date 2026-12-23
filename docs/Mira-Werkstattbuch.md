@@ -9,10 +9,11 @@ vorhandene Oberfläche für die manuelle Weiterbearbeitung und Freigabe.
 
 ## Pflege und Quellen
 
-- Die bestehende Ansicht **Dienstleistungen** bleibt der einzige Editor für
-  Paket- und Zusatzpreise. Die Werkstattbuch-Ansicht zeigt die verwendete
-  Version und unterscheidet Betreiberpreis von Katalogbasis. Sie legt keine
-  zweite Preisdatei und keine zweite Datenbank an.
+- Preise kommen aus **Dienstleistungen** (eigener Preis, geht vor), sonst aus
+  der veröffentlichten Fassung von „Webseite & Preise“, sonst aus der
+  Katalogbasis. Die Werkstattbuch-Ansicht zeigt die verwendete Version und
+  nennt die Herkunft je Position. Sie legt keine zweite Preisdatei und keine
+  zweite Datenbank an.
 - Fahrzeugklassen, Paketumfang, enthaltene Extras und Abholstaffel stammen
   aus dem vorhandenen Panelkatalog. Die Katalogbasis ist ein historischer
   Stand, keine erneute Freigabe aller Website-Preise.

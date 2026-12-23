@@ -23,7 +23,7 @@ async function readCounts(page){
     for(const node of document.querySelectorAll('#today-groups [data-today-group]'))groups[node.dataset.todayGroup]=node.querySelector('[data-today-count]')?.textContent.trim()??null;
     const title=/^\((\d+)\)\s/.exec(document.title);
     const visible=selector=>[...document.querySelectorAll(selector)].filter(node=>!node.hidden&&node.getClientRects().length).map(node=>node.textContent.trim());
-    return {groups,bell:text('.panel-notifications [data-notification-count]'),title:title?Number(title[1]):null,mailBadges:visible('[data-mail-count]'),messageBadges:visible('[data-unified-count]'),allDone:/Alles erledigt/.test(document.querySelector('#action-center')?.textContent??'')};
+    return {groups,bell:text('.panel-notifications [data-notification-count]'),title:title?Number(title[1]):null,mailBadges:visible('[data-mail-count]'),messageBadges:visible('[data-unified-count]'),postBadges:visible('[data-post-count]'),allDone:/Alles erledigt/.test(document.querySelector('#action-center')?.textContent??'')};
   });
 }
 // Wartet, bis zwei Messungen im Abstand von 500 ms gleich sind. Beim roten Stand liefert das trotzdem Werte zum Vergleichen.
@@ -59,7 +59,11 @@ for(const scenario of scenarios)test(`Glocke, Heute, Leistenabzeichen und Tab-Ti
   assert.equal(number(counts.bell),total,'Glocke = Summe aller Heute-Gruppen');
   assert.equal(counts.title,total,'Tab-Titel = Summe aller Heute-Gruppen');
   // 3. Leistenabzeichen stimmen mit den Gruppen überein.
-  if(scenario.dock||scenario.viewport.width>=900){
+  if(scenario.dock){
+    // Am Handy liegen E-Mail und Nachrichten zusammen im Postfach: ein Abzeichen mit der Summe beider.
+    assert.deepEqual(counts.postBadges.map(number),[EXPECTED.mail+EXPECTED.chat+EXPECTED.whatsapp],'Postfach-Abzeichen = E-Mail + Kundenchat + WhatsApp');
+  }
+  if(scenario.viewport.width>=900){
     assert.ok(counts.mailBadges.length>0,'Mindestens ein E-Mail-Abzeichen sichtbar');
     for(const badge of counts.mailBadges)assert.equal(number(badge),EXPECTED.mail,'E-Mail-Abzeichen = Heute-Gruppe E-Mail');
     assert.ok(counts.messageBadges.length>0,'Mindestens ein Nachrichten-Abzeichen sichtbar');
