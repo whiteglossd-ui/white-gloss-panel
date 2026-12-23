@@ -130,7 +130,7 @@ derselben Fläche nur einmal. Verbindlicher Preis nach Prüfung, Hinweis sichtba
 | Fakt | Wert | Status |
 | --- | --- | --- |
 | Kostenlos in | Horb am Neckar, Vöhringen, Sulz am Neckar, Schopfloch, Dornstetten, Empfingen, Freudenstadt, Loßburg, Alpirsbach | Entscheidung; Live und Webseiten-Code identisch (`site.ts:496–499`) |
-| Weiter weg | nach Adressprüfung, kein Festpreis | Entscheidung; Live identisch |
+| Weiter weg | Preis nach Entfernung ab Horb, kein Festpreis, kein „ab 20 km“-Aufschlag | Entscheidung Lars, 23.12.2026 |
 | PLZ der 9 Orte | Horb 72160, Vöhringen 72189, Sulz 72172, Schopfloch 72296, Dornstetten 72280, Empfingen 72186, Freudenstadt 72250, Loßburg 72290, Alpirsbach 72275 | Öffentliche PLZ-Verzeichnisse (dastelefonbuch.de, suche-postleitzahl.org, statistikportal.de), geprüft 21.12.2026. **PLZ allein reicht nicht:** 72250 gilt laut Verzeichnis auch für Zuflucht (Bad Peterstal-Griesbach), 72160 laut meinestadt.de auch für einen Teil von Eutingen im Gäu. Der Ortsname muss passen. |
 | Teilorte | Webseite nennt ausdrücklich: Sulz „Kernstadt und Teilorte“ (Fischingen, Glatt, Holzhausen), Freudenstadt „auch in den Stadtteilen“ (Wittlensweiler, Musbach, Grüntal, Kniebis). Weitere Teilorte nennt sie bei Empfingen, Vöhringen, Dornstetten, Schopfloch, Alpirsbach. | Webseiten-Code `site.ts`, `city-area-pages.ts`. Übrige Teilorte: **offen (O9).** |
 | Mindestwert | 200 € Auftragswert für die **kostenlose Abholung** bei reinen Innenarbeiten | Entscheidung Lars, 21.12.2026 |

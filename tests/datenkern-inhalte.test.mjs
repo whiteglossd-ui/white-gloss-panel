@@ -150,14 +150,15 @@ test('SEO-Felder werden geprüft; bei Fehlern wird nichts gespeichert',async t=>
 
 test('Faktenwächter: keine Preise, Garantien, Bewertungen, Entfernungen, Wochenendtermine; Slogan exakt',async t=>{
   const bad=['Classic ab 169 €','Signature für 379 Euro','Preis: EUR 899','Nur 149,00 €','Keramik mit 5 Jahren Garantie','Wir garantieren null Nachzahlung.',
-    'Leasingrückgabe ohne Nachzahlung.','4,9 Sterne bei Google','Schon 22 Bewertungen','Abholung bis 60 km','Termine am Wochenende nach Absprache möglich.',
+    'Leasingrückgabe ohne Nachzahlung.','4,9 Sterne bei Google','Schon 22 Bewertungen','Abholung bis 60 km',
+    'Hol- und Bringservice ab 20 km zzgl. 20 €','Ab 20 km Entfernung mit Aufschlag.','Abholung zuzüglich zwanzig Euro','Anfahrt 0,50 € pro km','Termine am Wochenende nach Absprache möglich.',
     'Samstags geöffnet.','Nach Absprache auch außerhalb der Öffnungszeiten.',
     // Live auf white-gloss.de am 21.12.2026 04:59 UTC (widerspricht „keine Wochenendtermine“, O7):
     'Nach vorheriger Absprache ist beides auch außerhalb der Werkstattzeiten und am Wochenende möglich.',
     'Termine & Abholungen nach Absprache auch außerhalb der Zeiten & am Wochenende','No Compromises. Only Results.','No compromise, only results','Only Result.'];
   for(const text of bad)assert.ok(checkPublicText(text).length>0,'muss abgelehnt werden: '+text);
   const good=['No Compromise. Only Results.','Keine Garantie auf null Nachzahlung.','Am Wochenende und an Feiertagen geschlossen.','Mo–Fr 09:00–17:00 Uhr',
-    'Wir holen dein Auto in Freudenstadt ab.','Der verbindliche Preis steht nach der Prüfung fest.','Leasingrückgabe: keine Garantie, dass keine Nachzahlung anfällt.'];
+    'Wir holen dein Auto in Freudenstadt ab.','Hol- und Bringservice: Preis nach Entfernung ab Horb, kein Festpreis.','Der verbindliche Preis steht nach der Prüfung fest.','Leasingrückgabe: keine Garantie, dass keine Nachzahlung anfällt.'];
   for(const text of good)assert.deepEqual(checkPublicText(text),[],'muss erlaubt sein: '+text);
   const db=await fixture(t);
   await assert.rejects(createEntry(db,{table:'dk_faq',values:faq('preis',{answer:'Classic kostet 149 €.'}),...ki,now:T(2)}),status(422,/Preis/));

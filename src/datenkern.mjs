@@ -225,7 +225,7 @@ export function validatePickup(pickup){
     }
   }
   need(Number.isInteger(pickup.minInteriorOrderEur)&&pickup.minInteriorOrderEur>=0,'Mindestwert für kostenlose Abholung fehlt.');
-  need(pickup.otherwise==='nach_pruefung','Abholung außerhalb: nur „nach Prüfung“.');
+  need(pickup.otherwise==='nach_pruefung','Abholung außerhalb der kostenlosen Orte: nur Preis nach Entfernung ab Horb, kein Festpreis.');
   return pickup;
 }
 
