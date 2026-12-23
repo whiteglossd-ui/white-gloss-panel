@@ -76,7 +76,7 @@ for(const scenario of scenarios)test(`T4.4 Webseite & Preise über /webseite-pre
   assert.equal(await page.locator('.sidebar, .mobile-dock').count(),0,'eigene Seite ohne Panel-Menü und ohne Handy-Leiste');
   assert.equal(await page.title(),'Webseite & Preise · White Gloss');
   // Start: Kacheln führen an jede Stelle, die Reiter bleiben in einer Zeile, Seltenes steht hinter „Mehr“.
-  assert.deepEqual(await area.locator('.dk-kachel strong').allTextContents(),['Preise & Pakete','Fotos','Extras','Leistungen','Fragen & Antworten','Öffnungszeiten','Orte & Abholung','Seiten & Texte']);
+  assert.deepEqual(await area.locator('.dk-kachel strong').allTextContents(),['Preise & Pakete','Konfigurator','Fotos','Leistungen','Fragen & Antworten','Öffnungszeiten','Orte & Abholung','Seiten & Texte']);
   assert.equal(await area.locator('[data-section="protokoll"]').isVisible(),false,'Protokoll erst nach „Mehr“');
   assert.ok((await area.locator('.dk-nav').boundingBox()).height<=60,'Reiter in einer Zeile');
   await fits('Übersicht');await shot('uebersicht-'+scenario.name);
