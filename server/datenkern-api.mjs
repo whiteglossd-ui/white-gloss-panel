@@ -5,7 +5,9 @@
 import {createHash} from 'node:crypto';
 import {DATENKERN_TABLES,V10_LIVE_GATE,createEntry,updateEntry,moveToTrash,restoreFromTrash,reorderEntries,revertEntry,
   publishRelease,rollbackRelease,loadDraftRelease,loadPublishedRelease,loadLiveRelease,loadDeviations,loadReleaseCheck,listReleases,listTrash,listChanges} from '../src/datenkern.mjs';
-import {checkPublicText} from '../src/datenkern-inhalte.mjs';
+import {textProblems} from '../src/datenkern-inhalte.mjs';
+import {wieAufDerWebseite} from './website-inhalte.mjs';
+import {protokollLesbar,zeileLesbar} from '../src/preismarken.mjs';
 import {MEDIA_LIMITS,prepareMediaEntry} from '../src/mediathek.mjs';
 import {datenkernActor,datenkernAllowed,deniedMessage,isIssuedAuth} from './datenkern-rechte.mjs';
 
@@ -115,7 +117,7 @@ async function readUpload(request){
 const tableOf=(/** @type {string} */table)=>{need(Object.hasOwn(DATENKERN_TABLES,table),'Unbekannte Datenkern-Tabelle.');return table;};
 /** Zeilen ohne Papierkorb. Für KI und Mitarbeiter ohne Bearbeiter-Kennungen (Datensparsamkeit). */
 async function entries(db,table,who){
-  const rows=(await db.prepare(`SELECT * FROM ${tableOf(table)} WHERE deleted_at IS NULL ORDER BY sort_order,id`).all()).results;
+  const rows=(await db.prepare(`SELECT * FROM ${tableOf(table)} WHERE deleted_at IS NULL ORDER BY sort_order,id`).all()).results.map(zeileLesbar);
   if(who.actorKind==='betreiber')return rows;
   return rows.map(({updated_by:_by,deleted_by:_deletedBy,deleted_at:_at,...rest})=>rest);
 }
@@ -128,7 +130,8 @@ const ROUTES=[
   ['GET',['vorschau'],'lesen',null,async({db,url})=>{
     const stand=url.searchParams.get('stand')??'vorschau';
     need(stand==='vorschau'||stand==='freigabe','Stand nur „vorschau“ oder „freigabe“.');
-    return reply({stand,...await loadDraftRelease(db,{scope:stand})});
+    const inhalt=await loadDraftRelease(db,{scope:stand}),basis=await loadPublishedRelease(db).catch(()=>null);
+    return reply({stand,...inhalt,wieWebseite:wieAufDerWebseite(inhalt,basis)});
   }],
   // 2E-4: Rolle der Sitzung für die Anzeige (D43). Sie kommt nur aus der Anmeldung; Rechte prüft jede Route selbst.
   ['GET',['rolle'],'lesen',null,async({who})=>reply({rolle:who.actorKind})],
@@ -145,20 +148,21 @@ const ROUTES=[
   ['GET',['freigabe-pruefung'],'freigaben',null,async({db,url})=>{
     const raw=url.searchParams.get('freigabe');
     need(raw===null||/^[1-9]\d{0,8}$/.test(raw),'Freigabe-Nummer ungültig.');
-    return reply(await loadReleaseCheck(db,{toRevision:raw===null?null:Number(raw)}));
+    const check=/** @type {{stand:any,basisStand:any}} */(await loadReleaseCheck(db,{toRevision:raw===null?null:Number(raw)}));
+    return reply({...check,wieWebseite:wieAufDerWebseite(check.stand,check.basisStand)});
   }],
   ['GET',['papierkorb'],'papierkorb',null,async({db})=>reply(await listTrash(db))],
   ['GET',['protokoll'],'protokoll',null,async({db,url})=>{
     const entity=url.searchParams.get('entity'),id=url.searchParams.get('id');
-    if(entity===null)return reply(await listChanges(db));
+    if(entity===null)return reply((await listChanges(db)).map(protokollLesbar));
     need(entity==='dk_releases'||Object.hasOwn(DATENKERN_TABLES,entity),'Unbekannte Datenkern-Tabelle.');
     need(typeof id==='string'&&SEGMENT.test(id),'Kennung fehlt.');
-    return reply(await listChanges(db,{entity,entityId:id}));
+    return reply((await listChanges(db,{entity,entityId:id})).map(protokollLesbar));
   }],
   ['GET',['eintraege',':table'],'lesen',null,async({db,params,who})=>reply(await entries(db,params.table,who))],
   ['POST',['text-pruefen'],'lesen',['text'],async({body})=>{
     need(typeof body.text==='string'&&body.text.length<=TEXT_MAX,'Text fehlt (höchstens 20 000 Zeichen).');
-    const problems=checkPublicText(body.text);
+    const problems=textProblems(body.text);
     return reply({problems,ok:problems.length===0});
   }],
   ['POST',['eintraege',':table'],'entwurf',['values'],async({db,params,body,who,now})=>{

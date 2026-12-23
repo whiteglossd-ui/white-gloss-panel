@@ -39,6 +39,23 @@ export function fassungDauer(priceModel){
   }))]));
 }
 
+/** Bereichsnamen wie im Unterschied der Oberfläche. */
+const BEREICHE=/** @type {const} */([['Leistungen','leistungen','services'],['Inhalte','seiten','contents'],['Ortsseiten','ortsseiten','locationPages'],['FAQ','faq','faq']]);
+/**
+ * Einträge, deren Kommen oder Gehen zwischen zwei Ständen auf der Webseite nichts ändert, weil sie genau dem heutigen
+ * Webseitentext entsprechen. Der Veröffentlichen-Dialog lässt sie weg, damit Lars nur seine echten Änderungen prüft.
+ * @param {any} stand @param {any} [basis] @returns {Record<string,string[]>}
+ */
+export function wieAufDerWebseite(stand,basis=null){
+  const gleich=(/** @type {any} */release)=>{
+    const inhalte=/** @type {any} */(fassungInhalte(release));
+    return new Map(BEREICHE.map(([label,teil,quelle])=>[label,{alle:new Set(list(release?.content?.[quelle]).map(item=>item.id)),gleich:new Set(inhalte[teil].filter((/** @type {any} */item)=>!item.geaendert).map((/** @type {any} */item)=>item.id))}]));
+  };
+  const staende=[stand,basis].filter(Boolean).map(gleich);
+  return Object.fromEntries(BEREICHE.map(([label,teil])=>[label,WEBSEITE_STARTBESTAND[teil].map(item=>item.id)
+    .filter(id=>staende.every(map=>{const teilstand=map.get(label);return !teilstand?.alle.has(id)||teilstand.gleich.has(id);}))]));
+}
+
 /**
  * Alle Inhalte einer Freigabe für die Webseite (Teil „inhalte“ im Vertrag v3).
  * @param {{content:any,pickup:any,priceModel:any}} release

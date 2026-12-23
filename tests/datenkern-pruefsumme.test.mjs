@@ -45,7 +45,7 @@ async function panel(t){
 test('T2.1 freigabe-pruefung: Prüfsumme über genau den Stand, Abweichungen aus demselben Stand, Entwürfe gehören nicht dazu',async t=>{
   const p=await panel(t);
   const first=await p.check();
-  assert.deepEqual(Object.keys(first).sort(),['abweichungen','basisFreigabe','basisStand','pruefsumme','stand']);
+  assert.deepEqual(Object.keys(first).sort(),['abweichungen','basisFreigabe','basisStand','pruefsumme','stand','wieWebseite']);
   assert.equal(first.pruefsumme,sha256(JSON.stringify(first.stand)));
   assert.equal(first.basisFreigabe,0);assert.equal(first.basisStand,null);
   assert.deepEqual(first.abweichungen,releaseDeviations(first.stand,null));

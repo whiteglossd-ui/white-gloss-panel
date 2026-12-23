@@ -3,7 +3,8 @@
 // Kein Veröffentlichen, Rückgängig, Papierkorb, Zurücksetzen, Reihenfolge, Protokoll oder Bild-Upload.
 // Ausgaben ohne Bearbeiter-Kennungen und ohne Kundendaten. Schreiben nur mit eigenem Scope (DATENKERN_MCP_SCOPE).
 import {DATENKERN_TABLES,createEntry,updateEntry,loadDraftRelease,loadLiveRelease} from '../src/datenkern.mjs';
-import {checkPublicText} from '../src/datenkern-inhalte.mjs';
+import {textProblems} from '../src/datenkern-inhalte.mjs';
+import {zeileLesbar} from '../src/preismarken.mjs';
 import {DATENKERN_MCP_SCOPE,datenkernActor,datenkernAllowed,deniedMessage} from './datenkern-rechte.mjs';
 
 const TABLES=Object.keys(DATENKERN_TABLES);
@@ -59,10 +60,10 @@ const RUN={
   },
   async datenkern_eintraege(db,args){
     const rows=(await db.prepare(`SELECT * FROM ${args.tabelle} WHERE deleted_at IS NULL AND (?1 IS NULL OR id=?1) ORDER BY sort_order,id`).bind(args.kennung??null).all()).results;
-    return {tabelle:args.tabelle,eintraege:rows.map(({updated_by:_by,deleted_by:_deletedBy,deleted_at:_at,...rest})=>rest)};
+    return {tabelle:args.tabelle,eintraege:rows.map(zeileLesbar).map(({updated_by:_by,deleted_by:_deletedBy,deleted_at:_at,...rest})=>rest)};
   },
   async datenkern_text_pruefen(_db,args){
-    const problems=checkPublicText(args.text);
+    const problems=textProblems(args.text);
     return {problems,ok:problems.length===0};
   },
   async datenkern_entwurf_anlegen(db,args,who,now){

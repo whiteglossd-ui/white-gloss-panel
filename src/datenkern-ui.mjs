@@ -148,7 +148,7 @@ export function buildEditorAreas(rows,published=null){
     const photos=mediaIdsOf(row.media_ids);
     return {key:table+':'+row.id,area,label:row[nameColumn],priceText:'',emptyPrice:'',name:{value:row[nameColumn],column:nameColumn,targets:[member(table,row)]},prices:[],
       text:{source:'spalte',label:textLabel,value:row[textColumn]??'',column:textColumn,row:member(table,row)},
-      photo:{value:photos[0]??null,published:live.get(table+':'+row.id),rest:photos.slice(1)},members:[member(table,row)],status:row.status};
+      photo:{value:photos[0]??null,published:live.get(table+':'+row.id),rest:photos.slice(1),seite:table!=='dk_contents'||row.kind==='seite'},members:[member(table,row)],status:row.status};
   };
   const media=get('dk_media').map(row=>({key:'dk_media:'+row.id,area:'fotos',label:row.file_name,priceText:'',emptyPrice:'',
     name:{value:row.file_name,column:'file_name',targets:[member('dk_media',row)]},prices:[],
@@ -236,12 +236,16 @@ function fieldChanges(before,after,all=false){
 }
 /**
  * Unterschied je Bereich. before null = noch keine Freigabe (alles neu).
+ * wieWebseite: Kennungen je Bereich, die genau dem heutigen Webseitentext entsprechen. Ob sie neu dabei sind oder fehlen, ändert
+ * auf der Webseite nichts, deshalb stehen sie nicht im Unterschied.
+ * @param {any} before @param {any} after @param {Record<string,string[]>} [wieWebseite]
  * @returns {{label:string,critical:boolean,added:number,changed:number,removed:number,text:string,items:{key:string,name:string,kind:string,fields:{field:string,label:string,before:string,after:string}[]}[]}[]}
  */
-export function releaseDiff(before,after){
+export function releaseDiff(before,after,wieWebseite={}){
   const result=[];
   for(const [label,pick,critical] of DIFF_PARTS){
     const a=entries(pick(before)),b=entries(pick(after));
+    for(const key of wieWebseite?.[label]??[])if(a.has(key)!==b.has(key)){a.delete(key);b.delete(key);}
     const items=[];
     for(const [key,value] of b){
       if(!a.has(key))items.push({key,name:nameOf(value,key),kind:'neu',fields:critical?fieldChanges(null,value,true).map(change=>({...change,before:'—'})):[]});
@@ -341,6 +345,19 @@ function fieldHTML(name,field,value,{readonly=false}={}){
   return `<label class="dk-field" for="${id}"><span>${esc(field.label)}</span>${control}</label>`;
 }
 
+/** Was die Webseite aus einem Bereich übernimmt und was nicht. Ehrlich an der Stelle, an der Lars es wissen muss. */
+const PLATZHALTER_HINT='Preise schreibst du als {preis:classic}, {preis:signature}, {preis:ceramic} oder {preis:leasing}. Die Webseite setzt den aktuellen Preis ein.';
+const FEST='Eine ganz neue Adresse muss erst auf der Webseite angelegt werden.';
+const TABLE_HINTS={dk_services:`Texte der Leistungsseiten. ${PLATZHALTER_HINT} ${FEST}`,dk_location_pages:`Texte der Ortsseiten. ${FEST}`,dk_contents:`Überschrift, Einleitung und Google-Texte der Seiten. ${PLATZHALTER_HINT} ${FEST}`,
+  dk_faq:'Geänderte und neue Fragen erscheinen nach dem Veröffentlichen auf den angegebenen Seiten.'};
+/** Fest in die Webseite eingebaut: Der Papierkorb im Panel nimmt den Eintrag dort nicht weg. */
+const isBuiltIn=(table,id)=>['dk_services','dk_location_pages'].includes(table)||(table==='dk_contents'&&!/^(?:preistext:|konfigurator)/.test(id))||(table==='dk_faq'&&id.startsWith('web-'));
+/** @returns {string[]} */
+const pathsOf=value=>{try{const list=typeof value==='string'?JSON.parse(value):value;return Array.isArray(list)?list:[];}catch{return [];}};
+const PAGE_NAMES={'':'Ohne Seite','/':'Startseite','/faq':'Häufige Fragen','/b2b':'Geschäftskunden','/dellen-druecken':'Dellen drücken','/leistungen/leasingrueckgabe':'Leasingrückgabe',
+  '/freudenstadt-lossburg':'Freudenstadt und Loßburg','/preise':'Preise','/smart-repair':'Smart Repair'};
+const pageName=pfad=>PAGE_NAMES[pfad]??capital(pfad.split('/').pop().replace(/-/g,' ')||pfad);
+
 const rowLabel=(table,row)=>String(row[DATENKERN_UI_FIELDS[table].labelColumn]??row.id);
 /** Kurze Zusammenfassung je Eintrag (Liste). */
 function rowSummary(table,row){
@@ -371,7 +388,7 @@ export function mountDatenkernUi(root,{client,role}){
   const sections=DATENKERN_UI_SECTIONS.filter(section=>owner||!section.owner);
   /** @type {Set<Promise<any>>} */ const pending=new Set();
   const state={section:'uebersicht',more:false,previewOpen:false,gate:null,release:null,releases:[],deviations:[],ready:null,draft:null,preview:'vorschau',rows:{},creating:null,editing:null,history:null,trash:[],log:[],dialog:null,status:'',destroyed:false,
-    editor:{open:new Set(),entry:null,foto:undefined,values:null,picker:false,verlauf:null,error:''}};
+    editor:{open:new Set(),entry:null,foto:undefined,values:null,picker:false,verlauf:null,error:''},suche:{},gruppen:new Set()};
   root.innerHTML=`<section class="dk-ui" data-role="${owner?'betreiber':'mitarbeiter'}" aria-labelledby="dk-title">
     <header class="dk-head"><h2 id="dk-title">Webseite &amp; Preise</h2>
       <p class="hint">Ändern, ansehen, veröffentlichen. Vorher sieht niemand etwas davon.${owner?'':' Nur ansehen: Ändern, Veröffentlichen und Rückgängig macht nur Lars.'}</p></header>
@@ -422,7 +439,7 @@ export function mountDatenkernUi(root,{client,role}){
   }
   function overviewHTML(){
     const latest=state.release;
-    const changes=releaseDiff(latest,state.ready);
+    const changes=releaseDiff(latest,state.ready,state.ready?.wieWebseite);
     const drafts=releaseDiff(state.ready,state.draft);
     const since=latest?`Zuletzt veröffentlicht: Freigabe ${latest.revision} · ${esc(when(latest.publishedAt))}${latest.revertsTo?` · stellt Freigabe ${latest.revertsTo} wieder her`:''}`:'Noch keine Freigabe.';
     const statusCard=`<section class="card dk-card dk-start"><div class="card-title"><h3>${changes.length?'Noch nicht veröffentlicht':'Alles veröffentlicht'}</h3></div>
@@ -513,8 +530,23 @@ export function mountDatenkernUi(root,{client,role}){
     const creatable=owner&&table!=='dk_media';
     return `<section class="card dk-card" data-table-card="${table}"><div class="card-title"><h3>${esc(tableTitle(table))}</h3><span class="dk-count">${rows.length} ${rows.length===1?'Eintrag':'Einträge'}</span>
       ${creatable&&state.creating!==table?`<button type="button" class="smallbtn" data-action="neu" data-table="${table}">Neuer Entwurf</button>`:''}</div>
+      ${TABLE_HINTS[table]?`<p class="hint">${TABLE_HINTS[table]}</p>`:''}
+      ${rows.length>12?`<label class="dk-suche"><input type="search" aria-label="${esc(tableTitle(table))} durchsuchen" data-suche="${table}" value="${esc(state.suche[table]??'')}" placeholder="${esc(tableTitle(table))} durchsuchen" autocomplete="off"></label>`:''}
       ${state.creating===table?formHTML(table,'neu'):''}
-      <ul class="dk-list">${rows.length?rows.map(row=>rowHTML(table,row)).join(''):'<li class="dk-empty">Noch keine Einträge.</li>'}</ul></section>`;
+      <div data-liste="${table}">${listHTML(table)}</div></section>`;
+  }
+  /** Zeilen einer Tabelle. Fragen stehen je Seite zusammen, zugeklappt; beim Suchen erscheinen nur die Treffer. */
+  function listHTML(table){
+    const rows=state.rows[table]??[],words=String(state.suche[table]??'').toLowerCase().split(/\s+/).filter(Boolean);
+    const offen=row=>[state.editing,state.history?.key].includes(table+':'+row.id);
+    const treffer=words.length?rows.filter(row=>offen(row)||words.every(word=>Object.values(row).some(value=>typeof value==='string'&&value.toLowerCase().includes(word)))):rows;
+    const list=items=>`<ul class="dk-list">${items.map(row=>rowHTML(table,row)).join('')}</ul>`;
+    if(!rows.length)return '<ul class="dk-list"><li class="dk-empty">Noch keine Einträge.</li></ul>';
+    if(!treffer.length)return '<ul class="dk-list"><li class="dk-empty">Nichts gefunden.</li></ul>';
+    if(table!=='dk_faq'||words.length||rows.length<=12)return list(treffer);
+    /** @type {Map<string,any[]>} */ const seiten=new Map();
+    for(const row of rows){const pfad=pathsOf(row.shown_on)[0]??'';seiten.set(pfad,[...(seiten.get(pfad)??[]),row]);}
+    return [...seiten].map(([pfad,items])=>`<details class="dk-klapp dk-gruppe" data-gruppe="${esc(pfad)}"${state.gruppen.has(pfad)||items.some(offen)?' open':''}><summary><span>${esc(pageName(pfad))}</span><span class="dk-count">${items.length}</span></summary>${list(items)}</details>`).join('');
   }
   function uploadHTML(){
     if(!owner)return '<p class="notice dk-note">Fotos lädt nur Lars hoch (eigene Bilder, GPS- und Kameradaten werden entfernt). Alt-Text und Bildunterschrift kannst du als Entwurf verbessern.</p>';
@@ -549,7 +581,7 @@ export function mountDatenkernUi(root,{client,role}){
   const editableMember=member=>{const row=findRow(member.table,member.id);return Boolean(row)&&canEdit(row,member.table);};
   const nameEditable=entry=>entry.name.targets.length>0&&entry.name.targets.every(editableMember);
   const textEditable=entry=>entry.text.source==='baustein'?(!entry.text.row||editableMember(entry.text.row)):editableMember(entry.text.row);
-  const photoEditable=entry=>!entry.photo.fixed&&textEditable(entry);
+  const photoEditable=entry=>!entry.photo.fixed&&!entry.photo.seite&&textEditable(entry);
   const currentFoto=entry=>state.editor.foto===undefined?entry.photo.value:state.editor.foto;
   const mediaSrc=id=>typeof client.mediaUrl==='function'?client.mediaUrl(id):'';
   const EDITOR_JOB_LABELS={dk_packages:'Paket',dk_vehicle_classes:'Fahrzeugklasse',dk_price_rules:'Preis',dk_contents:'Text',dk_services:'Leistung',dk_location_pages:'Ortsseite',dk_media:'Foto-Angaben'};
@@ -598,7 +630,7 @@ export function mountDatenkernUi(root,{client,role}){
     const locked=!owner&&entry.members.some(item=>!editableMember(item));
     const original=entry.photo.published!==undefined&&entry.photo.published!==foto;
     const changedFoto=state.editor.foto!==undefined&&state.editor.foto!==entry.photo.value;
-    const photo=entry.photo.fixed?'':`<div class="dk-ed-photo"><span class="dk-ed-thumb dk-ed-thumb-lg">${thumbHTML(foto,alt)}</span><div class="dk-ed-photo-actions">
+    const photo=entry.photo.fixed?'':entry.photo.seite?'<p class="dk-note">Die Fotos dieser Seite tauschst du unter <a href="/#website">Fotos der Webseite</a>.</p>':`<div class="dk-ed-photo"><span class="dk-ed-thumb dk-ed-thumb-lg">${thumbHTML(foto,alt)}</span><div class="dk-ed-photo-actions">
       <div class="actions"><button type="button" class="smallbtn" data-action="editor-foto-waehlen" aria-expanded="${state.editor.picker}"${photoEditable(entry)?'':' disabled'}>Foto wählen</button>
       <button type="button" class="smallbtn" data-action="editor-originalbild" title="Foto der veröffentlichten Fassung"${original&&photoEditable(entry)?'':' disabled'}>Originalbild</button></div>
       <p class="hint">${changedFoto?'Anderes Foto gewählt, noch nicht übernommen.':'Nur eigene Fotos (JPEG oder PNG). GPS- und Kameradaten werden beim Hochladen entfernt.'}</p></div></div>
@@ -616,7 +648,7 @@ export function mountDatenkernUi(root,{client,role}){
         ${entry.durations?durationsHTML('dauer',values?values.durations:entry.durations.value,editableMember(entry.durations)?'':' disabled'):''}
         <label class="dk-field dk-ed-wide"><span>${esc(entry.text.label)}</span><textarea name="text" rows="4"${textEditable(entry)?'':' disabled'}>${esc(text)}</textarea></label></div>
         ${photo}
-        <label class="dk-field dk-ed-wide"><span>Alt-Text: was ist auf dem Foto zu sehen? (10–200 Zeichen)</span><textarea name="alt" rows="2" maxlength="200"${foto&&owner?'':' disabled'}>${esc(alt)}</textarea></label>
+        ${entry.photo.seite?'':`<label class="dk-field dk-ed-wide"><span>Alt-Text: was ist auf dem Foto zu sehen? (10–200 Zeichen)</span><textarea name="alt" rows="2" maxlength="200"${foto&&owner?'':' disabled'}>${esc(alt)}</textarea></label>`}
         ${owner?`<label class="check dk-check-field"><input type="checkbox" name="live"${live?' checked':''}> Mit der nächsten Veröffentlichung live (Status „Aktiv“). Sonst bleibt es ein Entwurf.</label>`:''}
         <div class="dk-check" data-check aria-live="polite"></div><p class="error" role="alert" data-form-error>${esc(state.editor.error)}</p>
         <div class="actions dk-ed-actions"><button type="button" class="smallbtn" data-action="editor-verwerfen">Verwerfen</button>
@@ -897,10 +929,10 @@ export function mountDatenkernUi(root,{client,role}){
   /**
    * Veröffentlichen-Dialog nur aus GET /freigabe-pruefung (nie aus dem Stand vom letzten Laden der Übersicht).
    * Alt = neueste Freigabe, Neu = geprüfter Stand. Gesendet wird genau dessen Prüfsumme.
-   * @param {{stand:any,pruefsumme:string,basisFreigabe:number,basisStand:any,abweichungen:any[]}} check
+   * @param {{stand:any,pruefsumme:string,basisFreigabe:number,basisStand:any,abweichungen:any[],wieWebseite?:Record<string,string[]>}} check
    */
   function publishDialog(check){
-    const changes=releaseDiff(check.basisStand,check.stand),current=check.basisFreigabe;
+    const changes=releaseDiff(check.basisStand,check.stand,check.wieWebseite),current=check.basisFreigabe;
     return {title:'Veröffentlichen',confirm:'veroeffentlichen',confirmLabel:'Jetzt veröffentlichen',blocked:changes.length===0,disabled:changes.length===0||check.abweichungen.length>0,
       payload:{expectedRevision:current,pruefsumme:check.pruefsumme},
       html:`<p>Neue Freigabe ${current+1} aus allen aktiven Einträgen. Bitte alte und neue Werte prüfen.</p><ul class="dk-diff">${changes.length?diffHTML(changes):`<li>Keine Änderung seit Freigabe ${current}.</li>`}</ul>
@@ -908,10 +940,10 @@ export function mountDatenkernUi(root,{client,role}){
   }
   /**
    * Rückgängig-Dialog: Alt = neueste Freigabe, Neu = Inhalt der Ziel-Freigabe. Gesendet wird deren Prüfsumme.
-   * @param {{stand:any,pruefsumme:string,basisFreigabe:number,basisStand:any,abweichungen:any[]}} check @param {number} revision
+   * @param {{stand:any,pruefsumme:string,basisFreigabe:number,basisStand:any,abweichungen:any[],wieWebseite?:Record<string,string[]>}} check @param {number} revision
    */
   function rollbackDialog(check,revision){
-    const changes=releaseDiff(check.basisStand,check.stand),current=check.basisFreigabe;
+    const changes=releaseDiff(check.basisStand,check.stand,check.wieWebseite),current=check.basisFreigabe;
     return {title:'Rückgängig',confirm:'rueckgaengig',confirmLabel:`Auf Freigabe ${revision} zurück`,blocked:changes.length===0,disabled:changes.length===0||check.abweichungen.length>0,
       payload:{toRevision:revision,expectedRevision:current,pruefsumme:check.pruefsumme},
       html:`<p>Es entsteht Freigabe ${current+1} mit dem Inhalt von Freigabe ${revision}. Der Arbeitsstand bleibt unverändert.</p><ul class="dk-diff">${changes.length?diffHTML(changes):`<li>Freigabe ${revision} entspricht der aktuellen Freigabe ${current}.</li>`}</ul>
@@ -943,7 +975,7 @@ export function mountDatenkernUi(root,{client,role}){
       }
       case 'papierkorb':{
         const row=findRow(table,id);
-        openDialog({title:'In den Papierkorb legen',html:`<p>„${esc(rowLabel(table,row))}“ in den Papierkorb legen? Der Eintrag bleibt vollständig erhalten und lässt sich wiederherstellen.</p>`,
+        openDialog({title:'In den Papierkorb legen',html:`<p>„${esc(rowLabel(table,row))}“ in den Papierkorb legen? Der Eintrag bleibt vollständig erhalten und lässt sich wiederherstellen.</p>${isBuiltIn(table,id)?'<p class="dk-note">Auf der Webseite bleibt er trotzdem stehen, dort ist er fest eingebaut. Dann gilt wieder der ursprüngliche Text.</p>':''}`,
           confirm:'papierkorb-bestaetigen',confirmLabel:'In den Papierkorb',payload:{table,id,version:row.version,label:rowLabel(table,row)}});break;
       }
       case 'papierkorb-bestaetigen':{
@@ -1011,6 +1043,11 @@ export function mountDatenkernUi(root,{client,role}){
   const onChange=event=>{if(/** @type {HTMLInputElement} */(event.target).name==='bestaetigung')updateConfirmButton();};
   /** Vorschau-Karte folgt der Eingabe sofort (ohne neu zu zeichnen). */
   const onInput=event=>{
+    const suche=/** @type {HTMLInputElement} */(event.target);
+    if(suche.dataset?.suche){
+      const table=suche.dataset.suche;state.suche[table]=suche.value;
+      root.querySelector(`[data-liste="${table}"]`).innerHTML=listHTML(table);return;
+    }
     const form=/** @type {HTMLElement} */(event.target).closest?.('form[data-form="editor"]');
     const card=root.querySelector('[data-ed-card]');
     const entry=form&&card?editorEntry(/** @type {HTMLFormElement} */(form).dataset.entry):null;
@@ -1021,6 +1058,13 @@ export function mountDatenkernUi(root,{client,role}){
     const price=/** @type {HTMLElement} */(card.querySelector('[data-ed-card-price]'));price.textContent=cardPrice(entry,view.prices);price.hidden=!price.textContent;
     const img=card.querySelector('img');if(img)img.setAttribute('alt',view.alt);
   };
+  /** Aufgeklappte Seiten der Fragen bleiben nach dem Speichern offen. */
+  const onToggle=event=>{
+    const gruppe=/** @type {HTMLDetailsElement} */(event.target);
+    if(gruppe.dataset?.gruppe===undefined)return;
+    state.gruppen[gruppe.open?'add':'delete'](gruppe.dataset.gruppe);
+  };
+  root.addEventListener('toggle',onToggle,true);
   root.addEventListener('click',onClick);
   root.addEventListener('change',onChange);
   root.addEventListener('input',onInput);
@@ -1056,6 +1100,6 @@ export function mountDatenkernUi(root,{client,role}){
     /** Wartet, bis alle laufenden Aktionen fertig sind. */
     async idle(){while(pending.size)await Promise.allSettled([...pending]);},
     open(id){const section=DATENKERN_UI_SECTIONS.find(item=>item.id===id);if(!section||section.owner&&role!=='betreiber')return track(Promise.resolve());state.section=id;return track(reload());},
-    destroy(){state.destroyed=true;root.removeEventListener('click',onClick);root.removeEventListener('change',onChange);root.removeEventListener('input',onInput);root.removeEventListener('submit',onSubmit);root.removeEventListener('keydown',onKeydown);root.innerHTML='';}
+    destroy(){state.destroyed=true;root.removeEventListener('toggle',onToggle,true);root.removeEventListener('click',onClick);root.removeEventListener('change',onChange);root.removeEventListener('input',onInput);root.removeEventListener('submit',onSubmit);root.removeEventListener('keydown',onKeydown);root.innerHTML='';}
   };
 }

@@ -77,7 +77,7 @@ export async function startDatenkern(env){
   /** @type {{result:string,version:number}|null} */ let migration=null;
   try{
     const now=new Date().toISOString();
-    const [{applyDatenkernMigrations,checkDatenkernSchema},{seedDatenkern,seedKonfiguratorTexte},{PanelDatabase}]=await Promise.all([
+    const [{applyDatenkernMigrations,checkDatenkernSchema},{seedDatenkern,seedKonfiguratorTexte,seedWebseite},{PanelDatabase}]=await Promise.all([
       import('../src/datenkern-migration.mjs'),import('../src/datenkern.mjs'),import('./storage.mjs')]);
     migration=await applyDatenkernMigrations(env.DB,{now});
     phase='pruefung';
@@ -89,6 +89,9 @@ export async function startDatenkern(env){
     await seedDatenkern(env.DB,{now});
     // Etappe 7T: Konfigurator-Texte aus dem Textpaket #125 nur als Entwürfe (Lars prüft und veröffentlicht).
     await seedKonfiguratorTexte(env.DB,{now});
+    // Heutige Webseitentexte zum Bearbeiten. Passt etwas nicht zum Bestand, bleibt der Bestand und das Dienstprotokoll nennt den Grund.
+    const webseite=await seedWebseite(env.DB,{now});
+    if(webseite.grund)console.warn(JSON.stringify({component:'datenkern',event:'website_seed_skipped',note:webseite.grund}));
     await countStaffGrants(env);
     return Object.freeze({state:'an'});
   }catch(error){

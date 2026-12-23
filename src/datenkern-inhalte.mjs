@@ -3,6 +3,8 @@
 // Faktenwächter: Freitext behauptet keine Preise, Garantien, Bewertungszahlen, Entfernungen oder Termine außerhalb der
 // Öffnungszeiten. Slogan nur exakt (Faktenblatt 1). Build-Falle: nicht in src/schema.mjs importieren.
 import {MEDIA_MAX_BYTES,MEDIA_MAX_SIDE,MEDIA_TYPES,TEXT_LIMITS,WEEKDAYS} from './datenkern-inhalte-schema.mjs';
+import {markenKurz,markenLang} from './preismarken.mjs';
+import {WEBSEITE_STARTBESTAND,WEITERE_WEBSEITEN_PFADE} from './webseite-startbestand.mjs';
 
 export const SITE_ORIGIN='https://white-gloss.de';
 export const SLOGAN='No Compromise. Only Results.';
@@ -72,6 +74,16 @@ export function checkPublicText(text){
   return PUBLIC_TEXT_RULES.filter(([,broken])=>broken(value)).map(([,,message])=>message);
 }
 
+/** Texte, die heute genau so auf der Webseite stehen (z. B. mit der Sternezahl in der Google-Beschreibung). */
+const HEUTIGE_TEXTE=new Set();
+{const sammeln=(/** @type {any} */value)=>{if(typeof value==='string')HEUTIGE_TEXTE.add(value.trim());else if(value&&typeof value==='object')Object.values(value).forEach(sammeln);};sammeln(WEBSEITE_STARTBESTAND);}
+/**
+ * Wie checkPublicText, lässt aber den unveränderten heutigen Webseitentext gelten: Sonst könnte Lars bei einer Seite nicht die
+ * Einleitung ändern, weil ihre alte Google-Beschreibung eine Regel verletzt. Jede neue Fassung eines Texts wird voll geprüft.
+ * @param {unknown} text @returns {string[]}
+ */
+export const textProblems=text=>HEUTIGE_TEXTE.has(String(text??'').trim())?[]:checkPublicText(text);
+
 /** Öffnungszeiten laut Faktenblatt (Mo–Fr 09:00–17:00; Sa/So und Feiertage geschlossen). Änderung nur per Code-PR mit Faktenblatt. */
 export const WORKSHOP_HOURS=Object.freeze({openDays:Object.freeze(['mo','di','mi','do','fr']),opens:'09:00',closes:'17:00'});
 const DAY_NAMES=Object.freeze({mo:'Montag',di:'Dienstag',mi:'Mittwoch',do:'Donnerstag',fr:'Freitag',sa:'Samstag',so:'Sonntag'});
@@ -103,11 +115,13 @@ export function openingHoursDeviations(openingHours){
 }
 
 /** Textfeld prüfen: Länge (ohne Leerzeichen am Rand) und Faktenwächter. */
-function field(where,name,value,key,{optional=false}={}){
+function field(where,name,value,key,{optional=false,marken=false}={}){
   if(optional&&value===null)return;
   const [min,max]=TEXT_LIMITS[/** @type {keyof typeof TEXT_LIMITS} */(key)];
-  need(typeof value==='string'&&value.trim().length>=min&&value.trim().length<=max,`${where}, ${name}: ${min}–${max} Zeichen.`);
-  const problems=checkPublicText(value);
+  // Google-Texte zählen mit eingesetztem Preis: {preis:classic} steht später als „169 €“ da.
+  const length=typeof value==='string'?(marken?markenKurz(value):value).trim().length:-1;
+  need(length>=min&&length<=max,`${where}, ${name}: ${min}–${max} Zeichen${marken?' (Platzhalter zählen als Preis)':''}.`);
+  const problems=textProblems(value);
   need(problems.length===0,`${where}, ${name}: ${problems[0]}`);
 }
 
@@ -166,7 +180,7 @@ const SEO_COLUMNS=['path','seo_title','seo_description','canonical_path','schema
 /** @param {any} row */
 function seoOf(row){
   if(row.path===null)return null;
-  return {path:row.path,title:row.seo_title,description:row.seo_description,canonicalPath:row.canonical_path,canonical:SITE_ORIGIN+(row.canonical_path??row.path),
+  return {path:row.path,title:markenLang(row.seo_title),description:markenLang(row.seo_description),canonicalPath:row.canonical_path,canonical:SITE_ORIGIN+(row.canonical_path??row.path),
     schemaType:row.schema_type,focusKeyword:row.focus_keyword,llmsSummary:row.llms_summary};
 }
 const ids=(/** @type {string} */value)=>JSON.parse(value);
@@ -228,7 +242,7 @@ export function validateContent(content,{priceModel,pickup}){
     field(where,'Bezeichnung',item.label,'title');field(where,'Kurztext',item.summary,'summary');field(where,'Text',item.body,'body');
     need(item.packageId===null||Object.hasOwn(priceModel.packages,item.packageId),`${where}: Paket „${item.packageId}“ gibt es in diesem Stand nicht.`);
     checkMedia(where,item.mediaIds);
-    pages.push({where,seo:item.seo,allowed:['Service']});
+    pages.push({where,seo:item.seo,allowed:['Service','WebPage']});
   }
   unique(content.contents,'Inhalt');
   for(const item of content.contents){
@@ -258,7 +272,7 @@ export function validateContent(content,{priceModel,pickup}){
     need(validPath(seo.path),`${where}: Pfad „${seo.path}“ ungültig (beginnt mit „/“, nur a–z, 0–9 und „-“, kein „/“ am Ende).`);
     need(!paths.has(seo.path),`${where}: Pfad „${seo.path}“ ist doppelt (schon bei ${paths.get(seo.path)}).`);
     paths.set(seo.path,where);
-    field(where,'SEO-Titel',seo.title,'seoTitle');field(where,'SEO-Beschreibung',seo.description,'seoDescription');
+    field(where,'SEO-Titel',seo.title,'seoTitle',{marken:true});field(where,'SEO-Beschreibung',seo.description,'seoDescription',{marken:true});
     need(allowed.includes(seo.schemaType),`${where}: Schema-Typ „${seo.schemaType}“ hier nicht erlaubt (erlaubt: ${allowed.join(', ')}).`);
     need(seo.schemaType!=='AutomotiveBusiness'||seo.path==='/',`${where}: AutomotiveBusiness nur auf der Startseite „/“.`);
     field(where,'Fokus-Suchbegriff',seo.focusKeyword,'focusKeyword');
@@ -284,7 +298,7 @@ export function validateContent(content,{priceModel,pickup}){
     field(where,'Antwort',item.answer,'answer');
     need(Array.isArray(item.shownOn)&&item.shownOn.every((/** @type {unknown} */path)=>typeof path==='string')&&new Set(item.shownOn).size===item.shownOn.length,`${where}: Seitenliste ungültig.`);
     for(const path of item.shownOn){
-      need(paths.has(path),`${where}: Seite „${path}“ gibt es in diesem Stand nicht.`);
+      need(paths.has(path)||WEITERE_WEBSEITEN_PFADE.includes(path),`${where}: Seite „${path}“ gibt es in diesem Stand nicht.`);
       faqPerPage.set(path,(faqPerPage.get(path)||0)+1);
     }
   }

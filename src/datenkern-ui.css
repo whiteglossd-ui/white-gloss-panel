@@ -248,3 +248,11 @@
 .dk-dauer .hint{margin:0}
 .dk-dauer-felder{display:grid;gap:10px}
 @media (min-width:520px){.dk-dauer-felder{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* Lange Listen: Suche oben, Fragen je Seite zugeklappt */
+.dk-suche{display:block;margin:12px 0}
+.dk-suche input{display:block;width:100%;min-height:48px;padding:0 14px;border:1px solid var(--line);border-radius:var(--radius-m,10px);background:var(--field,transparent);color:var(--fg);font:inherit;font-size:16px}
+.dk-gruppe{border-top:1px solid var(--line)}
+.dk-gruppe:last-child{border-bottom:1px solid var(--line)}
+.dk-gruppe>summary{gap:12px;padding-inline:4px}
+.dk-gruppe>summary .dk-count{margin-left:auto;color:var(--muted);font-size:14px;font-weight:500}
