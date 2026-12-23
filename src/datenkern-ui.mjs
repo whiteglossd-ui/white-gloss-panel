@@ -364,7 +364,7 @@ export function mountDatenkernUi(root,{client,role}){
   function renderGate(){
     const gate=state.gate;
     $('[data-gate]').innerHTML=gate?(gate.open
-      ?`<div><strong>V10-Gate offen</strong><p>Die neueste Freigabe wirkt live.</p></div>`
+      ?`<div><strong>Mit der Webseite verbunden</strong><p>Was du veröffentlichst, erscheint dort.</p></div>`
       :`<div><strong>V10-Gate zu: Nichts aus dem Datenkern wirkt live.</strong><p>${esc(gate.reason)}</p></div>`):'<div><strong>Live-Stand wird geprüft …</strong></div>';
   }
   function renderTabs(){

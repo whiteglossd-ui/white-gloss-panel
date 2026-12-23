@@ -540,9 +540,6 @@ dialog{box-shadow:0 20px 60px color-mix(in srgb,var(--shadow-ink) 17%,transparen
 .messages-workspace.has-detail{display:grid;grid-template-columns:minmax(240px,32%) minmax(0,1fr);gap:18px;align-items:start}
 .messages-workspace.has-detail .messages-detail{display:block}
 .messages-workspace.has-detail .unified-inbox-controls{grid-template-columns:1fr}
-.messages-workspace.has-detail .unified-inbox-item{grid-template-columns:1fr auto;gap:6px}
-.messages-workspace.has-detail .unified-inbox-main{grid-column:1/-1}
-.messages-workspace.has-detail .unified-inbox-unread{grid-column:2;grid-row:1}
 .unified-inbox-description{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--wg-subtle)}
 .unified-inbox-item[aria-current="true"]{background:var(--wg-chrome-soft);box-shadow:inset 3px 0 var(--wg-ink)}
 .messages-back{display:inline-flex;align-items:center;min-height:44px;margin-bottom:8px}
