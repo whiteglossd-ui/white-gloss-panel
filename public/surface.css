@@ -912,8 +912,7 @@ html[data-area="operator"] .content .toolbar:has(.order-groups) .filter-more>sum
 .customer-directory-nav>button{flex:1 0 auto;min-height:44px}
 @media(max-width:760px){
  html[data-area="operator"] .workspace .content .order-table tbody td.order-subject{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
- html[data-area="operator"] .workspace .content .order-table tbody td:nth-child(3){grid-column:1;grid-row:3}
- html[data-area="operator"] .workspace .content .order-table tbody td:nth-child(4){grid-column:2;grid-row:3;font-size:12px;align-self:center;text-align:end}
+ html[data-area="operator"] .workspace .content .order-table tbody td:nth-child(4){font-size:13px}
  html[data-area="operator"] .workspace .content .order-table tbody td:nth-child(4)::before{content:none}
  html[data-area="operator"] .workspace .content .order-table tbody td .order-name{font-size:17px}
 }
@@ -972,7 +971,7 @@ html[data-area="operator"] :is(.smallbtn,.fz-pill,.cc-chip){white-space:nowrap}
 .receipt-options button{text-align:start;min-height:44px;background:var(--elevated);color:var(--fg)}
 .unified-avatar{position:relative;display:inline-flex;flex:none}
 .unified-avatar>svg{position:absolute;bottom:-2px;right:-2px;width:16px;height:16px;background:var(--surface);border-radius:50%}
-.inbox-tools summary::after,.cloud-tile .cloud-more summary::after{display:none}
+.unified-inbox-header .inbox-tools>summary::after,.cloud-tile .cloud-more summary::after{display:none}
 .unified-inbox-header .inbox-tools{position:relative;z-index:4}
 .unified-chat-tools,.wa-chat .unified-chat-tools{display:flex;flex-flow:row nowrap;align-items:center;gap:4px;min-width:0}
 .unified-chat-tools :is(button,summary){white-space:nowrap}
@@ -1424,3 +1423,35 @@ dialog::backdrop{opacity:var(--sheet-fade,1)}
 /* Buchhaltung: Statusanzeige neben dem Aktualisieren-Knopf mittig statt gestreckt */
 .books-controls{align-items:center}
 .books-controls>.badge{align-self:center;min-height:0;padding:6px 10px}
+
+/* Filterleisten brechen um, statt die letzte Auswahl am Rand abzuschneiden. */
+html[data-area="operator"] :is(.cc-smart-register,.customer-directory-nav,.communication-segments){flex-wrap:wrap;overflow:visible}
+html[data-area="operator"] .cc-smart{flex-wrap:wrap;overflow:visible}
+html[data-area="operator"] .content .toolbar:has(.order-groups) .order-filters{flex-wrap:wrap;overflow:visible}
+.cockpit-shell .cockpit-pipeline{overflow:visible}
+.cockpit-shell .cockpit-pipeline .workflow-stages{flex-wrap:wrap}
+.cockpit-shell .cockpit-pipeline .workflow-stages>li{flex:0 1 auto}
+.fz-receipt-status{white-space:normal;overflow:visible}
+@media(min-width:761px){
+  html[data-area="operator"] .unified-inbox .communication-segments{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container mail-list (max-width:320px){
+  html[data-area="operator"] .cc-smart .cc-smart-register{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+.unified-inbox .chat-avatar{background:color-mix(in srgb,var(--fg) 12%,var(--elevated))}
+@media(max-width:760px){
+  html[data-area="operator"] :is(.communication-segments,.customer-directory-nav)>button{padding-inline:6px}
+  html[data-area="operator"] .content .toolbar:has(.order-groups) .order-filters button,
+  html[data-area="operator"] .content .toolbar:has(.order-groups) .filter-more>summary{padding-inline:4px}
+  .cockpit-shell .cockpit-pipeline .workflow-stages{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cockpit-shell .cockpit-pipeline .workflow-stages a{justify-content:space-between}
+}
+/* „KI-Vorschlag“ und „Verbessern“ stehen nebeneinander, ohne sich zu überdecken. */
+html[data-area="operator"] .unified-chat-tools{display:flex;flex-flow:row wrap}
+html[data-area="operator"] .unified-chat-tools :is(.ai-quick-suggest,.ai-menu-toggle){flex:0 0 auto;width:auto;padding-inline:12px}
+/* Das geöffnete Gesprächsmenü liegt vor den Nachrichten und bricht lange Texte um. */
+html[data-area="operator"] .wa-chat>.wa-head{position:relative;z-index:6}
+.chat-menu-panel,.chat-menu-panel p,.chat-menu-panel button{white-space:normal}
+.chat-menu-panel{background-color:var(--popover)}
+.wa-menu .chat-menu-panel{width:min(320px,calc(100vw - 48px))}
+.wa-menu .whatsapp-analysis{grid-template-columns:minmax(0,1fr)}
