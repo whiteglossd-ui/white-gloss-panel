@@ -16,7 +16,18 @@ const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:
 const hash=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',typeof value==='string'?new TextEncoder().encode(value):value))).map(x=>x.toString(16).padStart(2,'0')).join('');
 const parse=row=>row?{...JSON.parse(row.data),id:row.id,wg:row.wg,version:row.version,status:row.status}:null;
 async function init(env){need(env.DB,'Dauerhafte Datenbank ist nicht gebunden.',503);if(!ready.has(env.DB))ready.set(env.DB,env.DB.batch(SCHEMA.map(sql=>env.DB.prepare(sql))).catch(e=>{ready.delete(env.DB);throw e;}));await ready.get(env.DB);}
-async function readServicePrices(env){const row=await env.DB.prepare('SELECT * FROM service_prices WHERE id=1').first();return {version:row.version,prices:JSON.parse(row.prices),updatedAt:row.updated_at};}
+// Geltende Preise: eigener Preis unter „Dienstleistungen“, sonst die veröffentlichte Fassung (server/fassung-preise.mjs), sonst der eingebaute
+// Katalog. prices enthält nur Abweichungen vom Katalog bzw. die Fassung; own sind die eigenen, rules Größenfaktoren und Abholorte.
+async function readServicePrices(env){
+  const row=await env.DB.prepare('SELECT * FROM service_prices WHERE id=1').first(),own=JSON.parse(row.prices);
+  const current={version:row.version,prices:own,updatedAt:row.updated_at},published=await env.publishedPrices?.();
+  return published?{...current,prices:{...published.prices,...own},own,published:published.prices,rules:published.rules,notes:published.notes,revision:published.revision}:current;
+}
+// Neuer Auftrag aus einer Katalogauswahl. Bestehende Aufträge behalten ihre Preise.
+async function selectedSource(env,selection){
+  const {prices,rules}=await readServicePrices(env);
+  try{return manualCatalogSource(selection,prices,rules);}catch(error){throw new AppError(error.message,400);}
+}
 async function saveServicePrices(env,input){
   need(Number.isSafeInteger(input.version)&&input.version>=0,'Katalogversion fehlt.');
   let prices;try{prices=normalizeServicePrices(input.prices);}catch(error){throw new AppError(error.message,400);}
@@ -213,7 +224,7 @@ function checkDisplayedWithdrawal(input,settings){need((input?.displayedWithdraw
 // On-site booking: customer, price, personal acceptance and start are stored together in one transaction.
 async function onsiteBooking(env,b){
   const synthetic=b.synthetic===true;let source=boundedSource(b.source??{});
-  if(b.selection){try{Object.assign(source,manualCatalogSource(b.selection,(await readServicePrices(env)).prices));}catch(error){throw new AppError(error.message,400);}}
+  if(b.selection)Object.assign(source,await selectedSource(env,b.selection));
   source=await fillFromCustomer(env,source,b.customerId||null,b.vehicleId||null);source.amountCents=cents(source.amountCents??0);source.pickupCents=cents(source.pickupCents??0);if(synthetic)syntheticSource(source);
   const now=new Date().toISOString(),s=await settings(env),id=crypto.randomUUID(),extra=[],input=b.assessment??{lines:[]},appointment=b.appointment??{};let signature=null;
   checkDisplayedWithdrawal(b.acceptance,s);
@@ -283,7 +294,7 @@ export default {
     if(u.pathname==='/api/customer')return json(await saveCustomer(env,b,b.synthetic===true));
     if(u.pathname==='/api/vehicle')return json(await saveVehicle(env,b));
     if(u.pathname==='/api/link'){const o=await getOrder(env,b.orderId);assertRecordOperation(o,'link');const customer=await getCustomer(env,b.customerId);need(customer.synthetic===o.synthetic,'Kunde gehört nicht zu diesem Bereich.',409);if(b.vehicleId)need((await getVehicle(env,b.vehicleId)).customerId===customer.id,'Fahrzeug gehört zu einem anderen Kunden.',409);assertCurrentRecordOperation(env,o,'link',o.version);await linkStatement(env,o.id,customer.id,b.vehicleId||null).run();return json(await orderDetail(env,o.id));}
-    if(u.pathname==='/api/create'){let source=boundedSource(b.source??{});if(b.selection){try{Object.assign(source,manualCatalogSource(b.selection,(await readServicePrices(env)).prices));}catch(err){throw new AppError(err.message,400);}}source=await fillFromCustomer(env,source,b.customerId||null,b.vehicleId||null);source.amountCents=cents(source.amountCents??0);source.pickupCents=cents(source.pickupCents??0);if(b.synthetic)syntheticSource(source);return json(await orderDetail(env,(await createOrder(env,source,b.synthetic===true,{customerId:b.customerId||null,vehicleId:b.vehicleId||null})).id));}
+    if(u.pathname==='/api/create'){let source=boundedSource(b.source??{});if(b.selection)Object.assign(source,await selectedSource(env,b.selection));source=await fillFromCustomer(env,source,b.customerId||null,b.vehicleId||null);source.amountCents=cents(source.amountCents??0);source.pickupCents=cents(source.pickupCents??0);if(b.synthetic)syntheticSource(source);return json(await orderDetail(env,(await createOrder(env,source,b.synthetic===true,{customerId:b.customerId||null,vehicleId:b.vehicleId||null})).id));}
     if(u.pathname==='/api/onsite')return json(await onsiteBooking(env,b));
     if(u.pathname==='/api/protocol/prepare'){const o=await getOrder(env,b.id);need(o.version===b.version,'Ansicht veraltet.',409);assertRecordOperation(o,b.kind);return json(await prepareProtocol(env,o,b.kind,b.protocol));}
     if(u.pathname==='/api/action'){const o=await getOrder(env,b.id);need(o.version===b.version,'Diese Ansicht ist veraltet. Bitte Auftrag neu öffnen.',409);need(b.action!=='accept','Der Betrieb darf keine Kundenannahme durchführen.',403);assertRecordOperation(o,b.action==='reconcile'?'read':b.action==='calendarSync'&&o.status==='Storniert'?'calendarCancel':b.action);const input=b.input??{};

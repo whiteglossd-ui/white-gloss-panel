@@ -97,8 +97,8 @@ test('T3.1 Upload: Datei unter eigener UUID im privaten Speicher, Zuordnung SHA-
   assert.ok(!Buffer.from(stored.body).includes('Exif'),'EXIF vor der Ablage entfernt');
   assert.equal(stored.httpMetadata.contentType,'image/jpeg');
   assert.ok(!JSON.stringify(result.data).includes(row.file_id),'Antwort verrät die interne Datei-ID nicht');
-  assert.equal((await p.call('GET','/live')).data.live,null,'V10-Gate zu');
-  assert.equal(V10_LIVE_GATE.open,false);
+  assert.equal((await p.call('GET','/live')).data.live,null,'nichts veröffentlicht, also nichts live (Gate offen seit 22.12.2026)');
+  assert.equal(V10_LIVE_GATE.open,true);
 });
 
 test('T3.2 Upload ohne Betreiber: andere Sitzung 403, ohne Sitzung 401, Mitarbeiter 403. Keine Datei, keine Zeile',async t=>{

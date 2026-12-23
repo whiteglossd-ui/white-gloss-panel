@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 // writes, so existing changes(), total_changes() and last_insert_rowid() guards
 // keep their exact semantics. Rollbacks may cause a harmless extra re-read.
 const tableGroups={
-  state:['orders','customer_orders','jobs','settings','service_prices','website_inbox','website_import_runs'],
+  state:['orders','customer_orders','jobs','settings','service_prices','website_inbox','website_import_runs','dk_releases'],
   customers:['customers','vehicles'],
   media:['assets','booking_photo_sources','order_media','order_media_history'],
   portal:['portal_requests','portal_change_requests','portal_withdrawals','portal_withdrawal_reviews'],

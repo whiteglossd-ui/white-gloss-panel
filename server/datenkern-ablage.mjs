@@ -3,7 +3,7 @@
 // (Schema-Version 2). Sie wird nie geändert und nie gelöscht; server/backup.mjs sichert jede zugeordnete Datei.
 // Reihenfolge: erst die Datei ablegen, dann die Zuordnung, danach legt die API den dk_media-Eintrag an. Scheitert ein späterer
 // Schritt, bleibt höchstens eine zugeordnete Datei ohne Eintrag (ein zweiter Versuch nutzt sie), nie ein Eintrag ohne Datei.
-// Geladen nur über server/datenkern-schalter.mjs, wenn PANEL_DATENKERN_ENABLED genau 'true' ist.
+// Geladen nur über server/datenkern-schalter.mjs, wenn der Bereich an ist.
 import {randomUUID} from 'node:crypto';
 
 const SHA256=/^[0-9a-f]{64}$/;

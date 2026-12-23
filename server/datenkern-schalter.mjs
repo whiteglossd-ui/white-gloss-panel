@@ -1,8 +1,9 @@
 // Datenkern Etappe 2E-1: Schalter, Schema beim Start, Route /api/datenkern/* nur für den Betreiber.
-// Dunkel: Ist PANEL_DATENKERN_ENABLED nicht genau 'true', wird kein Datenkern-Modul geladen, keine Tabelle angelegt
-// und die Route antwortet 404. Deshalb hier keine statischen Importe, nur import() nach der Schalter-Prüfung.
+// Seit dem Livegang (Lars, 22.12.2026) ist der Bereich an. PANEL_DATENKERN_ENABLED bleibt als Notschalter: Jeder Wert außer
+// 'true' (z. B. 'false') schaltet aus. Dann wird kein Datenkern-Modul geladen, keine Tabelle angelegt und die Route
+// antwortet 404. Deshalb hier keine statischen Importe, nur import() nach der Schalter-Prüfung.
 // Ein Fehler im Datenkern-Start hält das Panel nicht an: nur der Datenkern antwortet dann 503.
-// Rückweg: Schalter auf 'false' (oder Zeile entfernen) und Dienstneustart. Die dk_-Tabellen bleiben (additiv, nichts löschen).
+// Rückweg: Schalter auf 'false' und Dienstneustart. Die dk_-Tabellen bleiben (additiv, nichts löschen).
 
 export const DATENKERN_FLAG='PANEL_DATENKERN_ENABLED';
 const PREFIX='/api/datenkern';
@@ -18,9 +19,10 @@ export function isDatenkernUploadPath(path){
   return UPLOAD_PATH.test(path);
 }
 
-/** Nur die Zeichenkette 'true' schaltet ein. 'TRUE', '1', 'yes', true (Wahrheitswert) bleiben aus. @param {any} env */
+/** An, wenn die Zeile fehlt oder genau 'true' ist. Jeder andere Wert ('false', 'TRUE', '1', leer) schaltet aus. @param {any} env */
 export function datenkernEnabled(env){
-  return env?.[DATENKERN_FLAG]==='true';
+  const flag=env?.[DATENKERN_FLAG];
+  return flag===undefined||flag==='true';
 }
 
 /** @param {string} pathname */
@@ -145,7 +147,7 @@ function reply(body,status,headers={}){
 }
 
 /**
- * 2E-6: Zeigt das Panel-Menü den Eintrag „Webseite & Preise“? Nur bei Schalter genau 'true' und gestartetem Datenkern.
+ * 2E-6: Zeigt das Panel-Menü den Eintrag „Webseite & Preise“? Nur bei eingeschaltetem Bereich und gestartetem Datenkern.
  * Im Fehlerzustand ja: Die Seite lädt und nennt dort den Grund (503), wie datenkernPage. Den Betreiber prüft die Route:
  * /api/state bekommt nur er (application.mjs sperrt alle anderen Sitzungen vorher mit 403).
  * @param {any} env

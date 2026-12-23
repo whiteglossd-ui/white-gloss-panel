@@ -2,17 +2,18 @@ import {createHash,randomUUID} from 'node:crypto';
 import {publicWebsiteSnapshot} from '../src/website-catalog.mjs';
 import {industryTerms} from '../src/company.mjs';
 import {berlinISO,need} from '../src/domain.mjs';
-import {normalizeAssessment} from '../src/assessment.mjs';
-import {packageMinutes} from '../src/catalog.mjs';
-import {createOrder,settings} from '../src/worker.mjs';
+import {normalizeAssessment,pickupSeedLine} from '../src/assessment.mjs';
+import {packageMinutes,websiteServicePrices} from '../src/catalog.mjs';
+import {createOrder,readServicePrices,settings} from '../src/worker.mjs';
 import {busyIntervals} from './mira/skills/calendar-busy.mjs';
 import {limited} from './auth.mjs';
 import {ensureWebsiteReceipt} from './website-receipts.mjs';
 
 export async function bookingCatalog(env){
-  const snapshot=await publicWebsiteSnapshot(env),config=await settings(env);
+  const snapshot=await publicWebsiteSnapshot(env),config=await settings(env),{prices}=await readServicePrices(env);
   const profile=config.miraSkills?.profile??'automotive',brand=snapshot.settings;
-  const services=snapshot.services.map(s=>({id:s.id,name:s.name,summary:s.summary,price:s.priceCents,from:s.priceFrom,
+  // Texte kommen aus der übertragenen Katalogfassung. Deren Preise sind eingefroren, deshalb gilt für feste Leistungen der aktuelle Preis.
+  const services=snapshot.services.map(s=>({id:s.id,name:s.name,summary:s.summary,price:prices[s.catalogId]??websiteServicePrices[s.catalogId]??s.priceCents,from:s.priceFrom,
     duration:s.duration,minutes:packageMinutes[s.catalogId]??null,addons:s.addons??[]}));
   return {brand:{name:brand.name,logo:brand.logo,color:brand.brandColor,website:brand.website,privacy:brand.privacyPath,imprint:brand.imprintPath},
     profile,terms:industryTerms(profile),services};
@@ -86,7 +87,9 @@ export async function publicBooking(env,request){
     }
     const order=await createOrder(env,source,false,{id,extra,notifyInquiry:true,action:'Online-Buchungsanfrage',prepare:o=>({...o,assessment:normalizeAssessment({lines:[{id:'service',kind:'custom',title:s.name,
       description:s.from?'Preisindikation ab · endgültiger Preis nach Prüfung':'',amountCents:source.amountCents},
-      ...source.extras.map((title,i)=>({id:'extra-'+i,kind:'custom',title,description:'Zusatzleistung angefragt · Preis prüfen',amountCents:0}))],pricesReviewed:false})})});
+      ...source.extras.map((title,i)=>({id:'extra-'+i,kind:'custom',title,description:'Zusatzleistung angefragt · Preis prüfen',amountCents:0})),
+      // Die Adresse ist freier Text: Ob die Abholung dort kostenlos ist, entscheidet der Betrieb. Bis dahin bleibt der Preis offen.
+      ...(source.pickupRequested?[pickupSeedLine(source.address,0,true)]:[])],pricesReviewed:false})})});
     staged.length=0;
     await Promise.allSettled([ensureWebsiteReceipt(env,order),env.deliverInquiry?.(order.id)]);
     return Response.json({reference:order.wg},{status:201});

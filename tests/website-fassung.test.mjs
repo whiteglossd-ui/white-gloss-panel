@@ -25,14 +25,14 @@ async function fixture(t,extra={},{hub=true}={}){
 const ON={PANEL_DATENKERN_ENABLED:'true'};
 
 test('F1 Schalter aus: /api/website/fassung verhält sich wie ein unbekannter Pfad',async t=>{
-  const {app,get}=await fixture(t);
+  const {app,get}=await fixture(t,{PANEL_DATENKERN_ENABLED:'false'});
   const unknown=await app.fetch(new Request(origin+'/api/website/gibt-es-nicht',{headers:{authorization:'Bearer '+secret}}));
   const response=await get();
   assert.equal(response.status,unknown.status);
   assert.equal(response.headers.get(FASSUNG_HEADER),null);
 });
 
-test('F2 Schalter an: nur Server mit Website-Schlüssel, nur GET, signiertes „live: keiner“ solange das V10-Gate zu ist',async t=>{
+test('F2 Schalter an: nur Server mit Website-Schlüssel, nur GET, signiertes „live: keiner“ solange nichts veröffentlicht ist (Gate offen)',async t=>{
   const {get}=await fixture(t,ON);
   assert.equal((await get({origin})).status,403,'Browser mit Origin');
   assert.equal((await get({'sec-fetch-site':'same-origin'})).status,403,'Browser mit Fetch-Metadaten');
@@ -47,8 +47,8 @@ test('F2 Schalter an: nur Server mit Website-Schlüssel, nur GET, signiertes „
   const body=JSON.parse(raw);
   assert.deepEqual(Object.keys(body).sort(),['gate','issuedAt','live','protocol']);
   assert.equal(body.protocol,FASSUNG_PROTOCOL);
-  assert.deepEqual(body.gate,{open:false});
-  assert.equal(body.live,null,'Gate zu: nie eine Live-Fassung');
+  assert.deepEqual(body.gate,{open:true});
+  assert.equal(body.live,null,'ohne Freigabe keine Live-Fassung');
   assert.equal(new Date(body.issuedAt).toISOString(),body.issuedAt);
 });
 

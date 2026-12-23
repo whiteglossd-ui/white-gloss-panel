@@ -15,6 +15,7 @@
     "street": "Arnistal 27",
     "postalCode": "72160",
     "city": "Horb am Neckar",
+    "serviceLocation": "Loßburg",
     "country": "Deutschland",
     "website": "https://white-gloss.de",
     "hoursLabel": "Mo–Fr 09:00–17:00 Uhr",
@@ -128,14 +129,14 @@
       {
         "id": "basis",
         "name": "White-Gloss Classic",
-        "priceCents": 14900,
+        "priceCents": 16900,
         "duration": "ca. 3 Std.",
         "scopeSummary": "Innen- und Außenreinigung"
       },
       {
         "id": "premium",
         "name": "White-Gloss Signature",
-        "priceCents": 34900,
+        "priceCents": 37900,
         "duration": "ca. 6 Std.",
         "scopeSummary": "Tiefenreinigung & Lackpolitur – ideal zur Leasingrückgabe"
       },
@@ -158,7 +159,7 @@
       {
         "id": "ozon",
         "name": "Geruchsbehandlung mit Ozon",
-        "priceCents": 9900,
+        "priceCents": 5000,
         "requestable": true,
         "retired": false
       },
@@ -186,7 +187,7 @@
       {
         "id": "dachhimmel",
         "name": "Dachhimmelreinigung",
-        "priceCents": 13900,
+        "priceCents": 3900,
         "requestable": true,
         "retired": false
       },
@@ -221,7 +222,7 @@
       {
         "id": "tierhaar",
         "name": "Tierhaarentfernung",
-        "priceCents": 9900,
+        "priceCents": 3000,
         "requestable": true,
         "retired": false
       },
@@ -241,20 +242,20 @@
       }
     ],
     "websiteServicePrices": {
-      "basis": 14900,
-      "premium": 34900,
+      "basis": 16900,
+      "premium": 37900,
       "keramik": 89900,
       "felgen": 11900,
-      "ozon": 9900,
+      "ozon": 5000,
       "motor": 9900,
       "leder": 14900,
       "alcantara": 9900,
-      "dachhimmel": 13900,
+      "dachhimmel": 3900,
       "scheinwerfer": 9900,
       "glas": 9900,
       "keramik-ultra": 69900,
       "cabrio": 17900,
-      "tierhaar": 9900,
+      "tierhaar": 3000,
       "leder-repair": 13900,
       "stoff-loch": 11900
     }

@@ -71,12 +71,12 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 
 ## Schalter und Start (Etappe 2E-1)
 
-- `PANEL_DATENKERN_ENABLED` genau `true` schaltet ein (`server/datenkern-schalter.mjs`). Sonst: keine `dk_`-Tabelle, Route 404, nichts geladen.
+- Seit dem Livegang (22.12.2026) ist der Bereich an, auch ohne Eintrag (`server/datenkern-schalter.mjs`). Notschalter: `PANEL_DATENKERN_ENABLED=false`. Dann keine `dk_`-Tabelle, Route 404, nichts geladen.
 - Route `/api/datenkern/*` nur Betreiber (`isOwner` → `ownerAuth()`), nach der Anmeldung, vor der Kunden-Sperre.
 - Start: `applyDatenkernMigrations` (`src/datenkern-migration.mjs`), Selbstkontrolle gegen frische Referenz, dann Startwerte.
   Neuere Version, Abweichung oder Fehler → nur Datenkern 503, Panel läuft weiter.
 - Schema-Änderung = `DATENKERN_SCHEMA_VERSION` +1 mit Nachrüst-Schritt und Test (Fixtures `tests/fixtures/datenkern-altstand-2d.json`, `datenkern-v1-2e2k.json`).
-- Rückweg: Schalter aus + Dienstneustart. Tabellen bleiben, nie löschen.
+- Rückweg: Schalter auf `false` + Dienstneustart. Tabellen bleiben, nie löschen.
 - Nachrüsten löscht nur Trigger, Sichten, Indizes aus dem eigenen Schema. Fremdes `dk_`-Objekt → 503, nichts geändert (2E-2K).
 - Startwerte: `ON CONFLICT DO NOTHING`, zweimal = einmal. Startmeldung sagt „nichts geändert“ nur vor bzw. in der Migration.
 
@@ -86,7 +86,7 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
   Dazu `pruefsumme` (sha256), `basisFreigabe`, `basisStand` (Alt), `abweichungen`. `?freigabe=N` prüft das Rückgängig-Ziel.
 - `POST /veroeffentlichen` und `/rueckgaengig` nur mit `pruefsumme` (64 Zeichen 0–9, a–f, sonst 422). Stand geändert → 409, nichts gespeichert.
 - Dialog holt beim Öffnen frisch und zeigt Alt → Neu aus derselben Antwort. Bei 409: neu laden, Häkchen leer.
-- `expectedHash` ist in Engine und API Pflicht (2E-2K). V10-Gate bleibt zu, live 149/349/899 €.
+- `expectedHash` ist in Engine und API Pflicht (2E-2K). V10-Gate ist offen (Lars, 22.12.2026): Die neueste Freigabe wirkt live, ohne Freigabe gelten die eingebauten Preise 169/379/899 €.
 - Freigabe-Prüfung liest stabil: Protokoll-Nummer vor und nach dem Lesen gleich, sonst einmal neu, dann 409 (2E-2K).
 - Umsortieren ändert die Anzeige-Reihenfolge, also auch die Prüfsumme. Nie kanonisch sortieren.
 
@@ -123,8 +123,20 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 - Etappe 4 (D156): `test: true` gibt es nur mit `request_kind: konfigurator` und umgekehrt. Testanfrage → synthetischer Auftrag (TEST-Nummer, Testbereich), Schlüssel `test:<id>` in `website_intakes`, keine Mail, kein Website-Postfach, E-Mail/Telefon nicht gespeichert.
 - Etappe 5: Mit Schalter an legt die Eingangsbestätigung kein Passwort an (`prepareCustomerInvite`, Hash-only, 24 h, Link+Mail in einer Transaktion). Schalter aus: Passwort wie bisher.
 
+## Veröffentlichte Preise im Panel (PR #125)
+
+- `server/fassung-preise.mjs` übersetzt die Live-Freigabe in den Panel-Katalog (Cent, Katalogkennungen). Es rechnet keinen Endpreis, das bleibt bei `catalogQuote`.
+- Reihenfolge: eigener Preis unter „Dienstleistungen“, dann Freigabe, dann eingebaut. Nur `readServicePrices` fügt zusammen: `prices` (gültig), `own`, `published`, `rules` (Größenfaktoren, Orte, Mindestwert), `notes`, `revision`.
+- Neue Preisstelle im Server: immer `prices` **und** `rules` weitergeben (`catalogQuote`, `assessmentSeed`, `pickupCities`, `packageLineCents`). Im Browser nur `applyPriceState(state.servicePrices)`.
+- Bestehende Aufträge, Angebote und Rechnungen ändern sich nie. Eigene Preise löscht das Panel nie von selbst.
+- Fest im Katalog, nicht aus der Freigabe: Höchstbetrag Alcantara/Dachhimmel, Lederpflege nur in Ceramic, eine Klasse für Kleinwagen und Kompakt. Weicht eine Freigabe ab, steht ein Hinweis unter „Dienstleistungen“.
+- Freigabe nicht lesbar: eingebaute und eigene Preise plus Hinweis, das Panel läuft weiter. Notschalter aus: nie geladen (`import()` erst beim Aufruf).
+- Alter Leistungskatalog: Preise folgen beim Start und nach jeder Veröffentlichung (`syncCatalogPrices`). Texte dort ändern nie Preise.
+- Test: `tests/fassung-preise.test.mjs` (jede Kombination gleich wie `quoteV10`).
+
 ## Grenzen
 
+- Pakete, Fahrzeugklassen und Stufen aus V10 lassen sich ändern, aber nicht entfernen (`validateWebsiteModel`). Der Konfigurator fragt sie fest ab. Extras ohne Stufen dürfen weg. Neue Extras brauchen einen festen Preis (keine Stufen).
 - Geschützte Kein-Preis-Regel: erst Schutz aufheben (eigener Schritt), dann Papierkorb.
 - Abholung: `matchPickupPlace`. PLZ allein reicht nie. Im Zweifel `nach_pruefung`.
 - Build-Falle: nie in `src/schema.mjs` importieren (`scripts/build.mjs`). `server/application.mjs` und `server/team.mjs` importieren nur den Schalter.

@@ -15,7 +15,7 @@ import {AppError,need,text} from '../src/domain.mjs';
 import {searchCustomers,phoneKey,emailKey,vehicleTitle} from '../src/customers.mjs';
 import {industryTerms} from '../src/company.mjs';
 import {communicationPreferences} from './communication-preferences.mjs';
-import {assessmentSeed} from '../src/assessment.mjs';
+import {assessmentSeed,orderPickupOpen} from '../src/assessment.mjs';
 import {workshopBook,workshopPriceProposal} from '../src/workshop-pricing.mjs';
 import {recordOperationIssue} from '../src/record-compat.mjs';
 import {assistantCredentials,completeAssistant,checkAssistant} from './assistant.mjs';
@@ -221,10 +221,10 @@ async function offerPreviews(env,input,synthetic){
     const order=await getOrder(env,entry.id);
     if(order.synthetic!==synthetic||order.status!=='Preise prüfen'||order.offer||order.acceptance||order.trash?.deletedAt||recordOperationIssue(order,'assistant'))continue;
     let assessment=null;
-    try{assessment=order.assessment?.lines?order.assessment:assessmentSeed(order.source);}catch{/* Unvollständige Preise bleiben offen. */}
+    try{assessment=order.assessment?.lines?order.assessment:assessmentSeed(order.source,priceState.prices,priceState.rules);}catch{/* Unvollständige Preise bleiben offen. */}
     candidates.push({orderId:order.id,wg:order.wg,name:text(order.source.name,180),vehicle:text(order.source.vehicle||[order.source.vehicleMake,order.source.vehicleModel].filter(Boolean).join(' '),180),
       lines:(assessment?.lines??[]).slice(0,30).map(line=>({title:text(line.title,180),amountCents:Number.isSafeInteger(line.amountCents)&&line.amountCents>0?line.amountCents:null})),
-      priceUnclear:!assessment||Boolean(assessment.reconciliationRequired),priceProposal:workshopPriceProposal(order.source,priceState)});
+      priceUnclear:!assessment||Boolean(assessment.reconciliationRequired)||orderPickupOpen(order,assessment),priceProposal:workshopPriceProposal(order.source,priceState)});
   }
   return {ok:true,candidates,more:rows.length>8,workshop:workshopBook(priceState)};
 }

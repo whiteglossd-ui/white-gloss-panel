@@ -4,12 +4,13 @@
 // Objekte · H6 ehrliche Startmeldung und wiederholbare Startwerte. V10-Gate bleibt zu, Schalter bleibt im Betrieb aus.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {PanelDatabase} from '../server/storage.mjs';
 import {startDatenkern} from '../server/datenkern-schalter.mjs';
 import {PRICE_MODEL_V10,priceDeviations} from '../src/price-engine-v10.mjs';
 import {DATENKERN_TABLES,applyDatenkernSchema,seedDatenkern,datenkernSeedRows,publishRelease,rollbackRelease,loadReleaseCheck,
-  updateEntry,createEntry,reorderEntries,moveToTrash,releaseDeviations,V10_LIVE_GATE} from '../src/datenkern.mjs';
+  updateEntry,createEntry,reorderEntries,moveToTrash,releaseDeviations,loadLiveRelease,V10_LIVE_GATE} from '../src/datenkern.mjs';
 import {DATENKERN_SCHEMA_VERSION} from '../src/datenkern-migration.mjs';
 
 const owner={actor:'betreiber@example.invalid',actorKind:'betreiber'};
@@ -188,6 +189,7 @@ test('H3 Neue und entfernte Extras oder Stufen: mit Preis → Häkchen, 0 € ne
   assert.deepEqual(codes(model(m=>{delete m.extras.lederpflege;})),['preis:extra:lederpflege']);
   assert.deepEqual(codes(model(m=>{m.extras.tierhaare.stages.extrem=150;})),['preis:extra:tierhaare:extrem']);
   assert.deepEqual(codes(model(m=>{delete m.extras.dachhimmel.stages.flecken;})),['preis:extra:dachhimmel:flecken']);
+  assert.deepEqual(codes(model(m=>{delete m.extras.geruch.stages.leicht;})),['preis:extra:geruch:leicht'],'auch eine kostenlose Stufe entfällt nie still');
   // Wechsel Einzelpreis ↔ Stufen: jede Stufe und der alte Einzelpreis zählen einzeln.
   assert.deepEqual(codes(model(m=>{m.extras.alcantara={label:'Alcantara',stages:{leicht:99,stark:199}};})),['preis:extra:alcantara','preis:extra:alcantara:leicht','preis:extra:alcantara:stark']);
 });
@@ -235,7 +237,7 @@ test('H3 Veröffentlichen: starke Extra-Änderung nur mit Häkchen, kleine ohne;
   assert.equal((await publishRelease(db,{...owner,expectedRevision:1,expectedHash:hash,now:T(5)})).revision,2,'+5 % ohne Häkchen');
   // B-2 (Lars 22.12.2026): Preise nur Lars, auch als Entwurf.
   await assert.rejects(createEntry(db,{table:'dk_price_rules',values:{kind:'extra',rule_key:'wachs',only_for:null,included_in:null,rule_kind:'extra',id:'ki-wachs',stage:'',label:'Wachs',amount_eur:500,from_price:false,status:'entwurf'},...ki,now:T(6)}),status(403,/nur Lars/));
-  assert.equal(V10_LIVE_GATE.open,false);
+  assert.equal(V10_LIVE_GATE.open,true);
 });
 
 // ---------- H4: Umsortieren ----------
@@ -338,4 +340,48 @@ test('H6 Neue Startwerte in einer späteren Fassung kollidieren mit einem eigene
   assert.equal(row(db,'dk_price_rules','eigen-alcantara').amount_eur,111);
   assert.equal(row(db,'dk_price_rules','extra:alcantara'),undefined,'Startwert übersprungen, eigener Eintrag gewinnt');
   assert.ok(count(db,'dk_packages')>0,'übrige Startwerte angelegt');
+});
+
+// ---------- Feste Bausteine der Webseite (Codex-Befund zu Webseite PR #128) ----------
+
+test('Webseite braucht feste Pakete, Klassen und Stufen: Entfernen wird beim Speichern mit klarem Grund abgelehnt',async t=>{
+  const db=await fixture(t);
+  const fixed=[
+    ['dk_packages','leasing',/Die Webseite braucht: Paket „Leasing[^“]*“\./],
+    ['dk_vehicle_classes','kleinwagen',/Fahrzeugklasse „Kleinwagen[^“]*“/],
+    ['dk_vehicle_classes','oldtimer',/Fahrzeugklasse „Oldtimer[^“]*“/],
+    ['dk_price_rules','extra:geruch:stark',/„Geruch[^“]*“ Stufe stark/],
+    ['dk_price_rules','extra:dachhimmel:leicht',/„Dachhimmel[^“]*“ Stufe leicht/]
+  ];
+  let hour=2;
+  for(const [table,id,reason] of fixed){
+    await assert.rejects(moveToTrash(db,{table,id,version:1,...owner,now:T(hour)}),status(422,reason),id+' in den Papierkorb');
+    await assert.rejects(updateEntry(db,{table,id,version:1,changes:{status:'entwurf'},...owner,now:T(hour)}),status(422,reason),id+' auf Entwurf');
+    const {deleted_at,status:state,version}=row(db,table,id);
+    assert.deepEqual([deleted_at,state,version],[null,'aktiv',1],id+' unverändert');
+  }
+  const extra=(id,stage)=>({id,kind:'extra',rule_key:'kindersitz',rule_kind:'extra',stage,label:'Kindersitz',amount_eur:29,only_for:null,included_in:null,from_price:false,status:'aktiv'});
+  await assert.rejects(createEntry(db,{table:'dk_price_rules',values:extra('extra:kindersitz:leicht','leicht'),...owner,now:T(hour)}),status(422,/Neues Extra „Kindersitz“ braucht einen festen Preis/),'neues Extra mit Stufen');
+  await createEntry(db,{table:'dk_price_rules',values:extra('extra:kindersitz',''),...owner,now:T(hour)});
+  // Preis ändern geht, Extras ohne feste Frage dürfen weg, neue Pakete dürfen dazu.
+  await updateEntry(db,{table:'dk_packages',id:'leasing',version:1,changes:{base_price_eur:359},...owner,now:T(++hour)});
+  await moveToTrash(db,{table:'dk_price_rules',id:'extra:felgen_ceramic',version:1,...owner,now:T(++hour)});
+  const {revision}=await publish(db,T(++hour));
+  assert.equal(revision,1);
+});
+
+test('Eine Freigabe ohne festes Paket gilt nie: nicht live, kein Rückgängig dorthin',async t=>{
+  const db=await fixture(t);
+  await publish(db,T(2));
+  const old=JSON.parse(db.sql.prepare('SELECT payload_json FROM dk_releases WHERE revision=1').get().payload_json);
+  delete old.priceModel.packages.leasing;
+  const text=JSON.stringify(old),hash=createHash('sha256').update(text).digest('hex');
+  const columns=db.sql.prepare('PRAGMA table_info(dk_releases)').all().map(item=>item.name);
+  const base={...db.sql.prepare('SELECT * FROM dk_releases WHERE revision=1').get(),revision:2,payload_json:text,payload_hash:hash,published_at:T(3),based_on_log_id:db.sql.prepare('SELECT max(id) AS n FROM dk_change_log').get().n};
+  db.sql.prepare(`INSERT INTO dk_releases(${columns.join(',')}) VALUES(${columns.map(()=>'?').join(',')})`).run(...columns.map(name=>base[name]));
+  await assert.rejects(loadLiveRelease(db),status(500,/Freigabe 2 ist ungültig: Die Webseite braucht: Paket „Leasing/));
+  await assert.rejects(rollbackRelease(db,{...owner,toRevision:2,expectedRevision:2,expectedHash:hash,now:T(4)}),status(422,/Paket „Leasing/));
+  const check=await loadReleaseCheck(db,{toRevision:1});
+  await rollbackRelease(db,{...owner,toRevision:1,expectedRevision:2,expectedHash:check.pruefsumme,confirmed:check.abweichungen.map(item=>item.code),now:T(5)});
+  assert.equal((await loadLiveRelease(db)).revision,3,'gültiger Stand wieder live');
 });

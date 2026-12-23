@@ -1,5 +1,7 @@
 # Gesamt-Vorschau 22.12.2026 – Webseite vorne, Panel als Zentrale (nicht live)
 
+**Nachtrag 22.12.2026:** Lars hat den Gesamt-Livegang freigegeben. Der Stand danach steht im [Etappenstand](etappenstand.md). Dieser Bericht bleibt als Beleg der Vorschau unverändert.
+
 Stand für Lars' Vorschau-Freigabe. Gemergt und live ist nur der Hotfix B-1 (#124, `4aebb2e`). Alles andere liegt als Draft.
 V10-Gate zu, Schalter `PANEL_DATENKERN_ENABLED` aus, live gelten weiter Classic 149 €, Signature 349 €, Ceramic 899 €.
 

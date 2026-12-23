@@ -19,7 +19,7 @@ test('owner saves durable defaults, logs versions, rejects stale devices and pre
  assert.equal((await env.DB.prepare('SELECT count(*) n FROM service_price_history').first()).n,1);
  assert.deepEqual(await env.DB.prepare('SELECT data FROM orders WHERE id=?').bind(order.id).first(),before);
  const state=await app.fetch(new Request(origin+'/api/state',{headers:{cookie}}));assert.equal((await state.json()).servicePrices.prices.ozon,8900);
- const next=await app.fetch(new Request(origin+'/api/create',{method:'POST',headers:{cookie,origin,'Content-Type':'application/json'},body:JSON.stringify({synthetic:true,source:{name:'Synthetischer Test'},selection:{...selection,prices:{basis:1}}})}));assert.equal(next.status,200);assert.equal((await next.json()).source.amountCents,36000);
+ const next=await app.fetch(new Request(origin+'/api/create',{method:'POST',headers:{cookie,origin,'Content-Type':'application/json'},body:JSON.stringify({synthetic:true,source:{name:'Synthetischer Test'},selection:{...selection,prices:{basis:1}}})}));assert.equal(next.status,200);assert.equal((await next.json()).source.amountCents,33900,'199 × 1,25 + 89 = 337,75 → 339');
  assert.equal((await post({version:1,prices:{}})).status,200);assert.deepEqual((await readServicePrices(env)).prices,{});
 });
 test('price writes require owner session and same origin; invalid values never save',async t=>{
@@ -29,11 +29,11 @@ test('price writes require owner session and same origin; invalid values never s
  await env.DB.prepare('UPDATE auth_sessions SET email=?').bind('customer@example.invalid').run();assert.equal((await post(input)).status,403);assert.equal((await readServicePrices(env)).version,0);
 });
 test('custom defaults respect vehicle factors, included extras and customer portal estimates',()=>{
- assert.equal(catalogQuote(selection,{basis:19900,ozon:8900}).totalCents,36000);
+ assert.equal(catalogQuote(selection,{basis:19900,ozon:8900}).totalCents,33900);
  const q=catalogQuote({...selection,packageId:'keramik',extraIds:['glas','leder']},{glas:50000,leder:50000});assert.equal(q.extrasCents,0);
  const list=availableExtras({status:'Preise prüfen',source:{classId:'suv',packageId:'basis'}},new Set(),{ozon:8900});
  // Use a status supported for customer extras (see portal's own state policy).
- const active=availableExtras({status:'Termin verbindlich',source:{classId:'suv',packageId:'basis'}},new Set(),{ozon:8900});assert.equal(active.find(e=>e.id==='ozon')?.priceCents,11125);
+ const active=availableExtras({status:'Termin verbindlich',source:{classId:'suv',packageId:'basis'}},new Set(),{ozon:8900});assert.equal(active.find(e=>e.id==='ozon')?.priceCents,8900,'Extras ohne Größenfaktor');
  assert.ok(Array.isArray(list));assert.throws(()=>normalizeServicePrices(null));
 });
 

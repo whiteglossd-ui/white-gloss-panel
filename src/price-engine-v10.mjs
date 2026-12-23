@@ -190,8 +190,9 @@ const pointText=(point,unit)=>!point?'—':point.value===null?'nach Prüfung':po
 /** Grund für ein Häkchen oder null. null bzw. fehlend = kein Preis. @param {number|null} old @param {number|null} now */
 function strongChange(old,now){
   if(old===now)return null;
-  if(old===null||old===0)return now!==null&&now>0?(old===0?'von 0 auf mehr als 0':'neu mit Preis'):null;
+  if(old===null)return /** @type {number} */(now)>0?'neu mit Preis':null;
   if(now===null)return 'Preis entfällt';
+  if(old===0)return 'von 0 auf mehr als 0';
   if(now===0)return 'auf 0';
   const percent=jumpPercent(old,now);
   return Math.abs(percent)>PRICE_JUMP_PERCENT?percentText(percent)+', starke Änderung (über '+PRICE_JUMP_PERCENT+' %)':null;

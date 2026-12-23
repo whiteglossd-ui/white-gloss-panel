@@ -44,10 +44,10 @@ test('T6.1 Betreiber, Schalter an: „Webseite & Preise“ unter BETRIEB, auf de
   assert.deepEqual(ui.errors,[]);
 });
 
-test('T6.2 Schalter aus oder nicht genau "true": kein Menüpunkt, /api/state unverändert, keine Anfrage',async t=>{
-  for(const value of [undefined,'false','TRUE','1']){
+test('T6.2 Schalter aus (jeder Wert außer "true"): kein Menüpunkt, /api/state unverändert, keine Anfrage',async t=>{
+  for(const value of ['false','','TRUE','1']){
     await t.test(`PANEL_DATENKERN_ENABLED=${String(value)}`,async sub=>{
-      const f=await fixture(sub,value===undefined?{}:{PANEL_DATENKERN_ENABLED:value});
+      const f=await fixture(sub,{PANEL_DATENKERN_ENABLED:value});
       const state=await (await readState(f)).json();
       assert.ok(!Object.hasOwn(state,'datenkern'),'kein Feld datenkern: Antwort wie vor 2E-6');
       const ui=await boot(f);
@@ -67,7 +67,14 @@ test('T6.2 Nur der Betreiber: Kundensitzung erhält /api/state nicht, also auch 
   assert.ok(!(await response.text()).includes('datenkern'));
 });
 
-test('T6.2 Regel: nur Schalter "true" mit gestartetem Datenkern; im Fehlerzustand sichtbar, damit Lars den Grund sieht',async()=>{
+test('T6.1 Zeile fehlt in der Umgebung (Livebetrieb): Menüpunkt da wie mit Schalter "true"',async t=>{
+  const f=await fixture(t),state=await (await readState(f)).json();
+  assert.equal(state.datenkern,true);
+  const ui=await boot(f);
+  assert.equal(ui.$$(LINK).length,1);assert.deepEqual(ui.errors,[]);
+});
+
+test('T6.2 Regel: Schalter an mit gestartetem Datenkern; im Fehlerzustand sichtbar, damit Lars den Grund sieht',async()=>{
   const {datenkernMenuVisible}=await import('../server/datenkern-schalter.mjs');
   assert.equal(typeof datenkernMenuVisible,'function');
   assert.equal(datenkernMenuVisible({PANEL_DATENKERN_ENABLED:'true',datenkernStatus:{state:'an'}}),true);
@@ -76,6 +83,7 @@ test('T6.2 Regel: nur Schalter "true" mit gestartetem Datenkern; im Fehlerzustan
   assert.equal(datenkernMenuVisible({PANEL_DATENKERN_ENABLED:'true'}),false,'ohne Start kein Eintrag');
   assert.equal(datenkernMenuVisible({PANEL_DATENKERN_ENABLED:'TRUE',datenkernStatus:{state:'an'}}),false);
   assert.equal(datenkernMenuVisible({PANEL_DATENKERN_ENABLED:true,datenkernStatus:{state:'an'}}),false,'nur die Zeichenkette "true"');
+  assert.equal(datenkernMenuVisible({datenkernStatus:{state:'an'}}),true,'Zeile fehlt: an');
   assert.equal(datenkernMenuVisible({}),false);
   assert.equal(datenkernMenuVisible(undefined),false);
 });

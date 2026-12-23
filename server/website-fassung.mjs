@@ -3,7 +3,7 @@
 // einzeln über /api/website/medien/:sha256, nur Karten-Fotos der Live-Fassung, nur bei offenem V10-Gate.
 // Signiert mit dem Website-Schlüssel (HMAC-SHA-256 über den exakten Text, wie der Katalog-Kanal).
 // Nur mit eingeschaltetem Schalter erreichbar; sonst behandelt application.mjs den Pfad wie jeden unbekannten.
-// Solange das V10-Gate zu ist, ist „live“ immer null: Die Webseite bleibt bei ihren Live-Preisen 149/349/899 €.
+// Ohne veröffentlichte Freigabe (oder bei geschlossenem V10-Gate) ist „live“ null: Die Webseite nutzt ihre eingebauten V10-Preise.
 import {createHash,createHmac,timingSafeEqual} from 'node:crypto';
 import {configuration} from '../src/worker.mjs';
 import {KONFIGURATOR_PAGE_PATH,KONFIGURATOR_PREFIX,KONFIGURATOR_TEXT_PATTERN} from '../src/konfigurator-texte-vorlage.mjs';
@@ -78,10 +78,10 @@ export function signFassung(raw,secret){
 }
 
 /**
- * Gemeinsame Sperre für beide Website-Routen: nur GET, nur Server mit Website-Schlüssel, Datenkern bereit.
- * @param {any} env @param {Request} request @returns {Promise<{expected:string}|Response>}
+ * Gemeinsame Sperre für die Website-Routen: nur GET, nur Server mit Website-Schlüssel, Datenkern bereit (außer `datenkern:false`).
+ * @param {any} env @param {Request} request @param {{datenkern?:boolean}} [options] @returns {Promise<{expected:string}|Response>}
  */
-async function websiteAccess(env,request){
+export async function websiteAccess(env,request,{datenkern=true}={}){
   if(request.method!=='GET')return json({error:'Nur GET erlaubt.'},405);
   // Ein Browser kennt den Website-Schlüssel nicht und hat hier nichts zu suchen.
   if(request.headers.has('origin')||request.headers.has('sec-fetch-site'))return json({error:'Nur Serverzugriff erlaubt.'},403);
@@ -89,7 +89,7 @@ async function websiteAccess(env,request){
   if(expected.length<32)return json({error:'Website-Verbindung ist nicht konfiguriert.'},503);
   if(!match||!timingSafeEqual(digest(expected),digest(match[1])))return json({error:'Website-Zugang ungültig.'},401);
   // Fehlerzustand beim Start: nichts ausliefern, die Webseite behält ihre letzte gültige Lesekopie.
-  if(env.datenkernStatus?.state!=='an')return json({error:'Die Panel-Zentrale ist gerade nicht bereit.'},503);
+  if(datenkern&&env.datenkernStatus?.state!=='an')return json({error:'Die Panel-Zentrale ist gerade nicht bereit.'},503);
   return {expected};
 }
 

@@ -22,7 +22,7 @@ description: Preissystem V10 von White-Gloss (Pakete, Zustand, Größenfaktor, E
 - Lackaufschlag nur Signature und Ceramic. Lederpflege in Ceramic enthalten.
 - Kein Online-Preis: Luxus, Oldtimer, Transporter + Ceramic + starke Stufe.
 - „Stark“ = Richtwert-Hinweis. Keine Garantiejahre. Keine Null-Nachzahlung bei Leasing.
-- Live gilt bis zum V10-Gesamtlivegang: Classic 149 €, Signature 349 €. Erst danach verboten (F1 A).
+- V10 ist seit 22.12.2026 freigegeben (Lars): Classic 169 €, Signature 379 €, Ceramic 899 €. 149/349 € nie mehr als aktueller Paketpreis (F1 A).
 
 ## Prüfen
 

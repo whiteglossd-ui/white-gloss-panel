@@ -114,7 +114,7 @@ async function mcpReadData(env,name,args,identity){
  if(name==='panel_messages'){
   if(args.channel==='requests'){
    const result=await rows(env,`SELECT r.id,r.kind,r.status,r.created_at createdAt,o.wg,substr(json_extract(r.data,'$.wish'),1,2000) wish,substr(json_extract(r.data,'$.note'),1,2000) note,
-    (SELECT json_group_array(json_object('name',substr(json_extract(value,'$.name'),1,300),'priceCents',json_extract(value,'$.priceCents'),'inspect',json_extract(value,'$.inspect'))) FROM (SELECT value FROM json_each(r.data,'$.extras') LIMIT 20)) extras
+    (SELECT json_group_array(json_object('name',substr(json_extract(value,'$.name'),1,300),'priceCents',COALESCE(json_extract(value,'$.countedCents'),json_extract(value,'$.priceCents')),'inspect',json_extract(value,'$.inspect'))) FROM (SELECT value FROM json_each(r.data,'$.extras') LIMIT 20)) extras
     FROM (SELECT id,order_id,kind,data,status,created_at FROM portal_requests UNION ALL SELECT id,order_id,'details' kind,data,status,created_at FROM portal_change_requests) r JOIN orders o ON o.id=r.order_id WHERE ${visible} AND r.status='offen' AND (?='' OR o.wg=?) AND (?='' OR instr(lower(r.data),lower(?))>0) ORDER BY r.created_at DESC,r.id LIMIT ? OFFSET ?`,[args.wg??'',args.wg??'',args.q,args.q,args.limit+1,args.offset]);
    return {...page(result.map(r=>({...r,extras:JSON.parse(r.extras).map(e=>({name:str(e.name),priceCents:amount(e.priceCents),inspect:e.inspect===1}))})),args),channel:'requests',requestedOnly:true,untrustedContent:true};
   }

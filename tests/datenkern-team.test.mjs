@@ -206,7 +206,7 @@ test('T5.6 Mitarbeiter mit team.manage vergibt datenkern.entwurf nur, wenn er es
   assert.equal((await call(app,team,{cookie:leadDk.cookie,method:'POST',body:{action:'create',email:'drei@example.invalid',permissions:[WORKSHOP_GRANT,GRANT]}})).status,403);
 });
 
-for(const flag of [undefined,'false','TRUE'])test(`Schalter ${flag??'nicht gesetzt'}: Recht unsichtbar, Weg und Dateien wie vor 2E-5, gespeichertes Recht bleibt`,async t=>{
+for(const flag of ['false','','TRUE'])test(`Schalter „${flag}“ (aus): Recht unsichtbar, Weg und Dateien wie vor 2E-5, gespeichertes Recht bleibt`,async t=>{
   const {env,app,owner}=await start(t,{flag});
   const settings=await json(await call(app,'/api/team',{cookie:owner}));
   assert.equal(settings.status,200);
@@ -272,7 +272,7 @@ test('Einstellungen zeigen das Recht ohne Änderung an ihrer Oberfläche (Schalt
   // Die gebaute Datei (dist/client) bringt ihre gebauten Nachbarn mit (catalog.mjs, handover.mjs); sie ist eine Kopie der Quelle.
   assert.equal(readFileSync('dist/client/team.js','utf8'),readFileSync('public/team.js','utf8'));
   const {mountAccessSettings}=await import('../dist/client/team.js');
-  for(const flag of ['true',undefined]){
+  for(const flag of ['true','false']){
     const {app,owner}=await start(t,{flag});
     // Die echte Anwendung beantwortet die Einstellungen; nur die Anmeldung des Betreibers kommt dazu.
     globalThis.fetch=(path,init={})=>app.fetch(new Request(origin+path,{method:init.method??'GET',body:init.body,

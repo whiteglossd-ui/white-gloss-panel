@@ -70,11 +70,11 @@ test('Startwerte: Öffnungszeiten und Slogan aus dem Faktenblatt, keine erfunden
   assert.equal(SLOGAN,'No Compromise. Only Results.');
   assert.equal(content.contents.find(entry=>entry.id==='slogan').body,SLOGAN);
   for(const list of ['services','faq','locationPages','media'])assert.deepEqual(content[list],[],list+': keine erfundenen Texte oder Bilder');
-  assert.equal(V10_LIVE_GATE.open,false);
-  assert.equal(await loadLiveRelease(db),null);
+  assert.equal(V10_LIVE_GATE.open,true);
+  assert.equal(await loadLiveRelease(db),null,'nichts veröffentlicht, also nichts live');
 });
 
-test('Entwurf → Freigabe: Inhalte wirken nur über eine Freigabe, Gate bleibt zu',async t=>{
+test('Entwurf → Freigabe: Inhalte wirken nur über eine Freigabe, live ist die neueste Freigabe',async t=>{
   const db=await fixture(t);
   // B-2: KI schlägt Texte vor, Fotos ordnet nur Lars zu. Deshalb hier ohne media_ids; mit Foto-Zuordnung lehnt die Engine ab.
   const {media_ids:_fotos,...nurText}=service('keramik');
@@ -95,7 +95,8 @@ test('Entwurf → Freigabe: Inhalte wirken nur über eine Freigabe, Gate bleibt 
   assert.equal((await loadPublishedRelease(db)).content.services[0].summary,service('keramik').summary,'Änderung im Arbeitsstand wirkt nicht auf die Freigabe');
   await rollbackRelease(db,{toRevision:1,...owner,expectedHash:await pruefsumme(db,1),expectedRevision:2,now:T(7)});
   assert.deepEqual((await loadPublishedRelease(db)).content.services,[],'Rückgängig stellt den alten Inhalt her');
-  assert.equal(await loadLiveRelease(db),null,'V10-Gate zu: nichts wirkt live');
+  // V10-Gate offen (Lars 22.12.2026): live ist die neueste Freigabe (Rückgängig auf 1, keine Leistungen), nie der Entwurf.
+  assert.deepEqual((await loadLiveRelease(db)).content.services,[],'live = neueste Freigabe');
 });
 
 test('KI und Mitarbeiter: nur Entwürfe, auch bei Inhalten und Medien',async t=>{
@@ -175,13 +176,15 @@ test('Verweise: Paket, Ort, Bilder und FAQ-Seiten müssen im selben Stand existi
   assert.equal(await createEntry(db,{table:'dk_location_pages',values:locationPage('reutlingen',{place_id:null,name:'Reutlingen',intro:'Fahrzeugaufbereitung für Reutlingen, Abholung nach Prüfung.',body:'Abholung nach Adressprüfung.'}),...owner,now:T(2)}),1,'Ortsseite ohne kostenlosen Abholort erlaubt');
   await assert.rejects(createEntry(db,{table:'dk_faq',values:faq('dauer',{shown_on:['/fehlt']}),...owner,now:T(2)}),status(422,/Seite/));
   await createEntry(db,{table:'dk_media',values:media('werkstatt-01'),...owner,now:T(3)});
-  const leasing=values=>service('leasingrueckgabe',{label:'Leasingrückgabe',package_id:'leasing',media_ids:['werkstatt-01'],...values});
-  await assert.rejects(createEntry(db,{table:'dk_services',values:leasing({status:'aktiv'}),...owner,now:T(4)}),status(422,/freigabefähige.*Bild/),'aktive Leistung mit Bild im Entwurf');
-  await createEntry(db,{table:'dk_services',values:leasing({}),...owner,now:T(4)});
+  // Eigenes Zusatzpaket: Die vier festen Pakete lassen sich ohnehin nicht entfernen (validateWebsiteModel).
+  await createEntry(db,{table:'dk_packages',values:{id:'winter',label:'Winterpaket',base_price_eur:199,lack_surcharge:false,listed_as_from:false,durations:null,status:'aktiv'},...owner,now:T(3)});
+  const winter=values=>service('winterpaket',{label:'Winterpaket',package_id:'winter',media_ids:['werkstatt-01'],...values});
+  await assert.rejects(createEntry(db,{table:'dk_services',values:winter({status:'aktiv'}),...owner,now:T(4)}),status(422,/freigabefähige.*Bild/),'aktive Leistung mit Bild im Entwurf');
+  await createEntry(db,{table:'dk_services',values:winter({}),...owner,now:T(4)});
   await updateEntry(db,{table:'dk_media',id:'werkstatt-01',version:1,changes:{status:'aktiv'},...owner,now:T(5)});
-  await updateEntry(db,{table:'dk_services',id:'leasingrueckgabe',version:1,changes:{status:'aktiv'},...owner,now:T(6)});
+  await updateEntry(db,{table:'dk_services',id:'winterpaket',version:1,changes:{status:'aktiv'},...owner,now:T(6)});
   await assert.rejects(moveToTrash(db,{table:'dk_media',id:'werkstatt-01',version:2,...owner,now:T(7)}),status(422,/Leistung.*Bild/),'benutztes Bild bleibt');
-  await assert.rejects(moveToTrash(db,{table:'dk_packages',id:'leasing',version:1,...owner,now:T(7)}),status(422,/Leistung.*Paket/),'benutztes Paket bleibt');
+  await assert.rejects(moveToTrash(db,{table:'dk_packages',id:'winter',version:1,...owner,now:T(7)}),status(422,/Leistung.*Paket/),'benutztes Paket bleibt');
   await moveToTrash(db,{table:'dk_places',id:'freudenstadt',version:1,...owner,now:T(7)});
   await assert.rejects(createEntry(db,{table:'dk_location_pages',values:locationPage('freudenstadt'),...owner,now:T(8)}),status(422,/Ort/),'Ortsseite nur zu vorhandenem Abholort');
 });

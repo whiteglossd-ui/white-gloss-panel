@@ -68,9 +68,9 @@ test('Bereiche und Felder decken den Datenkern vollständig ab',()=>{
 test('Übersicht: V10-Gate-Hinweis, Arbeitsstand und Veröffentlichen nur für den Betreiber',async t=>{
   const owner=await fixture(t);
   assert.match(owner.text(),/Webseite & Preise/);
-  assert.match(owner.$('[data-gate]').textContent,/V10/);
-  assert.match(owner.$('[data-gate]').textContent,/149 €/);
-  assert.match(owner.$('[data-gate]').textContent,/349 €/);
+  // V10-Gate offen (Lars 22.12.2026): Hinweis sagt, dass genau die neueste Freigabe live wirkt.
+  assert.match(owner.$('[data-gate]').textContent,/V10-Gate offen/);
+  assert.match(owner.$('[data-gate]').textContent,/neueste Freigabe wirkt live/);
   assert.match(owner.text(),/Noch keine Freigabe/);
   assert.ok(owner.$('[data-action="veroeffentlichen-vorbereiten"]'),'Betreiber sieht Veröffentlichen');
   const team=await fixture(t,{role:'mitarbeiter'});
@@ -108,6 +108,9 @@ test('Betreiber: Veröffentlichen zeigt vorher Unterschied und Gate, danach Rüc
   assert.equal(dialog.hidden,false);
   assert.match(dialog.textContent,/FAQ: 1 neu/);
   assert.match(dialog.textContent,/V10/,'Dialog nennt das Gate');
+  assert.match(dialog.textContent,/neue Angebote und Aufträge im Panel/,'Dialog sagt, wo die Preise noch gelten');
+  assert.match(dialog.textContent,/Eigene Preise unter „Dienstleistungen“ gehen im Panel vor/);
+  assert.match(dialog.textContent,/Preis- und Paketseiten der Webseite folgen mit deren nächstem Update/,'nichts versprechen, was die Webseite noch nicht kann');
   assert.ok(!f.requests.some(request=>request.path.endsWith('/veroeffentlichen')),'erst nach Bestätigung');
   dialog.querySelector('textarea[name="note"]').value='Erste FAQ';
   await f.click(dialog.querySelector('[data-action="veroeffentlichen"]'));
@@ -129,7 +132,7 @@ test('Betreiber: Veröffentlichen zeigt vorher Unterschied und Gate, danach Rüc
   await f.click('[data-action="veroeffentlichen-vorbereiten"]');
   await f.click(f.$('[data-dialog] [data-action="veroeffentlichen"]'));
   await f.click('[data-action="rueckgaengig-vorbereiten"][data-revision="1"]');
-  assert.match(f.$('[data-dialog]').textContent,/Freigabe 1/);
+  assert.match(f.$('[data-dialog]').textContent,/Freigabe 1/);assert.match(f.$('[data-dialog]').textContent,/neue Angebote und Aufträge im Panel/);
   await f.click(f.$('[data-dialog] [data-action="rueckgaengig"]'));
   const rollback=f.requests.find(request=>request.path==='/api/datenkern/rueckgaengig');
   const {pruefsumme:target,...rollbackBody}=JSON.parse(rollback.body);
