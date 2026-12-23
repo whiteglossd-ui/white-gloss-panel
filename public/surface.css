@@ -1890,3 +1890,8 @@ html[data-area="operator"] .finance-workspace{gap:16px}
 
 /* Suche und Filter im Posteingang: Das Suchfeld bleibt in seiner Zeile, damit der Abstand zum Filter stimmt. */
 html[data-area="operator"] .content .unified-inbox .unified-inbox-controls input{display:block;height:auto}
+
+/* Betreiber-Anmeldung: Text und Hinweis stehen neben dem Haken, nicht darunter. */
+#auth-remember-label{display:grid;grid-template-columns:auto 1fr;column-gap:12px;align-items:start}
+#auth-remember-label input{margin:3px 0 0}
+#auth-remember-label small{grid-column:2}
