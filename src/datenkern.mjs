@@ -225,17 +225,25 @@ export async function seedKonfigurator(db,{now=nowIso()}={}){
 const PREISANGABEN=['preis_art','preis_eur','preis_quelle','faktor','ab','richtwert','bestaetigt'];
 
 /**
- * Einmalige Umstellung auf die Bausteine vom 23.12.2026, 20:56 Uhr (Lars: Keramik in zwei Varianten, Außen, Innenraum, Leder, Dachhimmel).
- * Läuft nur, solange der alte Startbestand da ist und „keramik_1“ fehlt. Je Spalte gilt: Steht dort noch der alte Startwert laut
- * Protokoll, kommt der neue. Alles, was Lars selbst geändert hat, bleibt. Weggefallene Bausteine liegen danach im Papierkorb.
- * Passt das Ergebnis nicht zu Lars' Stand, wird nichts geändert und der Grund gemeldet. Freigaben ändern sich nie.
+ * Zieht den eingebauten Konfigurator-Stand in der Datenbank nach (Bausteine, Fragen, Ziele, Dachhimmel). Läuft bei jedem Start und
+ * ändert nur Spalten, die laut Protokoll zuletzt das System gesetzt hat. Alles, was Lars selbst geändert hat, bleibt. Weggefallene
+ * Bausteine liegen danach im Papierkorb. Passt das Ergebnis nicht zu Lars' Stand, wird nichts geändert und der Grund gemeldet.
+ * Freigaben ändern sich nie: Live wirkt der neue Stand erst, wenn Lars veröffentlicht.
  */
 export async function aktualisiereKonfigurator(db,{now=nowIso()}={}){
   const rows=await loadRows(db);
-  if(rows.dk_bausteine.length===0||rows.dk_bausteine.some(row=>row.id==='keramik_1'))return {geaendert:0};
+  if(rows.dk_bausteine.length===0)return {geaendert:0};
   const {fragenSeedRows}=await import('./konfigurator-fragen.mjs');
-  const log=(await db.prepare(`SELECT entity,entity_id,after_json FROM dk_change_log WHERE entity_version=1 AND action='anlegen' AND actor=? AND entity IN ('dk_bausteine','dk_price_rules','dk_contents')`).bind(SEED_ACTOR).all()).results;
-  const start=new Map(log.map(item=>[item.entity+':'+item.entity_id,JSON.parse(item.after_json)]));
+  const log=(await db.prepare(`SELECT entity,entity_id,actor,before_json,after_json FROM dk_change_log WHERE entity IN ('dk_bausteine','dk_price_rules','dk_contents') ORDER BY id`).all()).results;
+  /** Vom System angelegte Einträge, je Eintrag die Spalten, die zuletzt jemand anderes geändert hat. @type {Map<string,Set<string>>} */
+  const start=new Map();
+  for(const item of log){
+    const key=item.entity+':'+item.entity_id;
+    if(item.before_json===null){if(item.actor===SEED_ACTOR)start.set(key,new Set());continue;}
+    const eigene=start.get(key);if(!eigene)continue;
+    const before=JSON.parse(item.before_json),after=JSON.parse(item.after_json);
+    for(const column of Object.keys(after))if(before[column]!==after[column])eigene[item.actor===SEED_ACTOR?'delete':'add'](column);
+  }
   const bausteine=bausteinSeedRows(),neueIds=new Set(bausteine.map(item=>item.values.id));
   const ziel=[...bausteine,...fragenSeedRows(),...datenkernSeedRows().filter(({table,values})=>table==='dk_price_rules'&&values.rule_key==='dachhimmel')];
   /** @type {{table:string,row:Record<string,any>}[]} */ const neu=[];
@@ -244,12 +252,13 @@ export async function aktualisiereKonfigurator(db,{now=nowIso()}={}){
     const soll={...DATENKERN_TABLES[table].defaults,...values},row=rows[table].find(item=>item.id===values.id),alt=start.get(table+':'+values.id);
     if(!row){neu.push({table,row:{...soll,status:'aktiv',version:1,updated_at:now,updated_by:SEED_ACTOR,updated_by_kind:'system'}});continue;}
     if(!alt||row.deleted_at!==null)continue;
-    const eigen=column=>row[column]!==(Object.hasOwn(alt,column)?alt[column]:DATENKERN_TABLES[table].defaults[column]??null);
+    const eigen=column=>alt.has(column);
     const preisBleibt=table==='dk_bausteine'&&PREISANGABEN.some(eigen);
     const changes=Object.fromEntries(Object.entries(soll).filter(([column,value])=>value!==row[column]&&!eigen(column)&&!(preisBleibt&&PREISANGABEN.includes(column))));
     if(Object.keys(changes).length>0)updates.push({table,row,changes});
   }
-  for(const row of rows.dk_bausteine)if(row.deleted_at===null&&!neueIds.has(row.id)&&start.has('dk_bausteine:'+row.id))updates.push({table:'dk_bausteine',row,changes:{deleted_at:now,deleted_by:SEED_ACTOR}});
+  for(const row of rows.dk_bausteine)if(row.deleted_at===null&&!neueIds.has(row.id)&&start.get('dk_bausteine:'+row.id)?.has('deleted_at')===false)updates.push({table:'dk_bausteine',row,changes:{deleted_at:now,deleted_by:SEED_ACTOR}});
+  if(neu.length+updates.length===0)return {geaendert:0};
   const probe=structuredClone(rows);
   for(const {table,row} of neu)probe[table].push({...row,deleted_at:null,deleted_by:null});
   for(const {table,row,changes} of updates)Object.assign(probe[table].find(item=>item.id===row.id),changes);

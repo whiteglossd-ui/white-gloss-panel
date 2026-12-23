@@ -16,7 +16,7 @@ test('Eingebaute Bausteine sind gültig, Texte bestehen den Faktenwächter und n
     assert.doesNotMatch(text,/\d\s*(?:std|stunden?|minuten?|min\b|tage?\b|wochen?)|\bdauert\b|haltbar|monate/i,item.id+' '+key);
     // Standzeit nur bei Keramik, nur so wie Lars sie nennt, nie als Zusage.
     if(!item.id.startsWith('keramik'))assert.doesNotMatch(text.replace('Keramik bis zu 4 Jahre',''),/\d\s*jahr/i,item.id+' '+key);
-    else if(key==='text')assert.match(text,/Standzeit bis zu (?:1 Jahr|3 bis 4 Jahre), je nach Pflege\. Keine Garantie\./);
+    else if(key==='text')assert.match(text,/Standzeit bis zu (?:1 Jahr|4 Jahre), je nach Pflege\. Keine Garantie\./);
   }
 });
 
@@ -133,14 +133,22 @@ test('Nichts doppelt: Keramik enthält Wäsche, Politur und Versiegelung; Alcant
   const inklusive=q=>q.bausteine.concat(q.grundpreis.zeilen.map(line=>({...line,id:line.key}))).filter(line=>line.inklusive).map(line=>line.id).sort();
   const voll=rechne('kompakt',ergaenze([...voreinstellung('ceramic'),'politur_einstufig','glas']),{lack:'mittel'});
   assert.equal(voll.rawCents,(899+75)*100);
-  assert.deepEqual(inklusive(voll),['aussen_intensiv','glas','innen_intensiv','innenreinigung','lederpflege','lederreinigung','politur_einstufig']);
+  assert.deepEqual(inklusive(voll),['aussen_intensiv','glas','innenreinigung','lederreinigung','politur_einstufig']);
   assert.equal(voll.grundpreis.zeilen.filter(line=>line.key==='zustand:lack').length,1);
   for(const politur of ['politur_einstufig','politur_mehrstufig'])for(const id of ['keramik_1','keramik'])
     assert.equal(rechne('kompakt',ergaenze([id,politur])).rawCents,rechne('kompakt',ergaenze([id])).rawCents,id+' '+politur);
-  // Bis zu 1 Jahr: Innenraum kostet extra. 649 + 89 + 60 = 798
-  assert.equal(rechne('kompakt',ergaenze(['keramik_1','innen_intensiv'])).rawCents,79800);
-  // Nicht gewählt, aber enthalten: steht als „inklusive“ da. Ohne Innenraum keine Innenarbeiten.
-  assert.deepEqual(inklusive(rechne('kompakt',ergaenze(['keramik']))),['aussen_intensiv','glas']);
+  // Innen (Lars, 24.12.2026, 0:13 Uhr): In beiden Keramiken steckt die normale Innenreinigung mit Dachhimmel Standard und Leder-Reinigung.
+  assert.deepEqual(inklusive(rechne('kompakt',ergaenze(['keramik']))),['aussen_intensiv','glas','innenreinigung']);
+  assert.deepEqual(inklusive(rechne('kompakt',ergaenze(['keramik_1']))),['aussen_intensiv','innenreinigung']);
+  // Extra kosten Intensiv 60, Kunststoffpflege 39, Leder-Pflege 149, Leder-Farbe 99 und Tierhaare 30/60/99.
+  const summe=(id,dazu,zustand={})=>rechne('kompakt',ergaenze([id,...dazu]),zustand).rawCents/100;
+  for(const [id,basis] of [['keramik_1',649],['keramik',899]]){
+    assert.deepEqual(['innen_intensiv','kunststoffpflege','lederreinigung','lederpflege','lederfarbe'].map(dazu=>summe(id,[dazu])-basis),[60,39,0,149,99],id);
+    assert.deepEqual(['leicht','mittel','stark'].map(tierhaare=>summe(id,['tierhaare'],{tierhaare})-basis),[30,60,99],id);
+    assert.deepEqual(['leicht','flecken','stark'].map(dachhimmel=>summe(id,['dachhimmel'],{dachhimmel})-basis),[0,39,79],id);
+    // Zustand innen wie im heutigen Paket: mittel 60, stark 140.
+    assert.deepEqual(['mittel','stark'].map(innen=>summe(id,[],{innen})-basis),[60,140],id);
+  }
   // Versiegelung steckt in jeder Politur: 89 + 129
   for(const id of ['spruehversiegelung','polymer'])assert.equal(rechne('kompakt',ergaenze(['politur_einstufig',id])).rawCents,21800);
   const flaeche=rechne('kompakt',['alcantara','dachhimmel'],{dachhimmel:'stark'});
@@ -158,8 +166,9 @@ test('Zustand zählt nur mit passendem Baustein, „unsicher“ ist ein Richtwer
 
 test('Wählen nimmt Grundlagen dazu, tauscht in der Gruppe und räumt Abhängiges weg',()=>{
   let wahl=ergaenze(['aussenwaesche'],{dazu:'keramik_1'});
-  assert.deepEqual(wahl,['aussen_intensiv','keramik_1'],'Intensiv ersetzt normal');
-  wahl=ergaenze(wahl,{dazu:'keramik'});assert.deepEqual(wahl,['aussen_intensiv','keramik'],'nie zwei Keramiken');
+  assert.deepEqual(wahl,['innenreinigung','aussen_intensiv','keramik_1'],'Intensiv ersetzt normal');
+  wahl=ergaenze(wahl,{dazu:'keramik'});assert.deepEqual(wahl,['innenreinigung','aussen_intensiv','keramik'],'nie zwei Keramiken');
+  wahl=ergaenze(wahl,{ohne:'innenreinigung'});assert.deepEqual(wahl,['aussen_intensiv'],'ohne Innenreinigung keine Keramik');
   wahl=ergaenze(wahl,{dazu:'polymer'});
   assert.deepEqual(wahl,['aussen_intensiv','polymer']);
   wahl=ergaenze(ergaenze(wahl,{dazu:'politur_einstufig'}),{dazu:'politur_mehrstufig'});
@@ -175,7 +184,7 @@ test('Wählen nimmt Grundlagen dazu, tauscht in der Gruppe und räumt Abhängige
 });
 
 test('Ungültige Auswahl und Tippfehler wirken nie still',()=>{
-  assert.throws(()=>rechne('kompakt',['keramik']),/braucht „Außen intensiv“/);
+  assert.throws(()=>rechne('kompakt',['keramik']),/braucht „Innenreinigung“/);assert.throws(()=>rechne('kompakt',['innenreinigung','keramik']),/braucht „Außen intensiv“/);
   assert.throws(()=>rechne('kompakt',['aussenwaesche','aussen_intensiv']),/nur einer/);
   assert.throws(()=>rechne('kompakt',['gibtsnicht']),/Unbekannter Baustein/);
   assert.throws(()=>rechne('kompakt',['innenreinigung','innenreinigung']),/doppelt/);
@@ -275,5 +284,8 @@ test('Ratgeber: Rechenbeispiele der Webseite, von Hand nachgerechnet',()=>{
   assert.deepEqual(preis('wie_neu',{lack:'stark'}),[639,true,false],'89+60+89+249+150 = 637');
   assert.deepEqual(preis('wie_neu',{...mittel,lack:'mittel'},{fahrzeug:'mittelklasse'}),[639,false,false],'(367+60) × 1,25 + 30 + 75 = 638,75');
   assert.deepEqual(preis('wie_neu',{material:'leder'},{dazu:['lederpflege']}),[519,false,true],'367 + 149 = 516');
-  assert.equal(rechne('kompakt',ergaenze(['keramik_1','innenreinigung'])).totalEur,739,'649 + 89 = 738');
+  assert.equal(rechne('kompakt',ergaenze(['keramik_1','innenreinigung'])).totalEur,649,'Innenreinigung ist enthalten');
+  assert.equal(rechne('kompakt',ergaenze(['keramik','innen_intensiv'])).totalEur,959,'899 + 60');
+  assert.equal(rechne('kompakt',ergaenze(['keramik','lederpflege'])).totalEur,1049,'899 + 149 = 1048');
+  assert.equal(rechne('kompakt',ergaenze(['keramik_1','kunststoffpflege'])).totalEur,689,'649 + 39 = 688');
 });

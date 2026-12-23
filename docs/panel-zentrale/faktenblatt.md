@@ -138,7 +138,8 @@ erscheinen im Konfigurator nicht, ihre Preise dienen nur zum Abgleich. Werte fü
 - **Außen:** „Außen intensiv“ ersetzt „Außen normal“. Politur (+129 €) und Lackkorrektur (+249 €) setzen „Außen intensiv“ voraus und bringen die Versiegelung mit.
 - **Keramik:** Gesamtpreis mit Außenreinigung, Dekontamination, Lackdickenmessung, immer 2-Stufen-Politur, Entfettung und Auftrag. Ersetzt Politur und
   Versiegelung. Starker Lack: dritte Polierstufe als Zustandsaufschlag (+150 €), Richtwert. Standzeit nur als „bis zu“, immer mit „Keine Garantie“.
-- **Innenraum bei Keramik:** Bei „bis zu 4 Jahre“ wie bisher enthalten (Paketpreis 899 €), bei „bis zu 1 Jahr“ nicht. Von Lars noch zu bestätigen.
+- **Innenraum bei Keramik (Lars, 24.12.2026, 0:13 Uhr):** In beiden Varianten ist die normale Innenreinigung dabei, mit Dachhimmel Standard und
+  Leder-Reinigung nach Größe. Extra kosten Intensiv, Kunststoffpflege, Leder-Pflege, Leder-Farbauffrischung und Tierhaare. Der Zustand innen zählt wie überall.
 - **Leder:** Reinigung nach Größe inklusive. Pflege und Farbauffrischung nur bei Ledersitzen, zusätzlich zur Reinigung.
 - **Abgleich:** Innenreinigung + Außen normal + Sprühversiegelung = 167 € (Anker 169 €, gerundet gleich). Innen + Intensiv + Außen intensiv + Politur 1 Gang = 367 €
   (Anker 379 €, gerundet 369 €). Keramik und Leasing treffen 899 € und 349 € genau. Ab 10 % Lücke fragt der Veröffentlichen-Dialog nach.

@@ -95,7 +95,7 @@ export async function startDatenkern(env){
     // Bausteine, Fragen und Ziele des Konfigurators (23.12.2026).
     const konfigurator=await seedKonfigurator(env.DB,{now});
     if(konfigurator.grund)console.warn(JSON.stringify({component:'datenkern',event:'konfigurator_seed_skipped',note:konfigurator.grund}));
-    // Bausteine vom Abend des 23.12.2026 einmalig übernehmen. Eigene Änderungen von Lars bleiben.
+    // Neuen eingebauten Stand nachziehen, wo Lars nichts geändert hat.
     const umstellung=await aktualisiereKonfigurator(env.DB,{now});
     if(umstellung.geaendert)console.info(JSON.stringify({component:'datenkern',event:'konfigurator_updated',count:umstellung.geaendert}));
     if(umstellung.grund)console.warn(JSON.stringify({component:'datenkern',event:'konfigurator_update_skipped',note:umstellung.grund}));
