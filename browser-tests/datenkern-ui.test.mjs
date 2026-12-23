@@ -76,7 +76,7 @@ for(const scenario of scenarios)test(`T4.4 Webseite & Preise über /webseite-pre
   assert.equal(await page.locator('.sidebar, .mobile-dock').count(),0,'eigene Seite ohne Panel-Menü und ohne Handy-Leiste');
   assert.equal(await page.title(),'Webseite & Preise · White Gloss');
   // Start: Kacheln führen an jede Stelle, die Reiter bleiben in einer Zeile, Seltenes steht hinter „Mehr“.
-  assert.deepEqual(await area.locator('.dk-kachel strong').allTextContents(),['Preise & Pakete','Fotos','Extras','Leistungen','Fragen & Antworten','Öffnungszeiten','Orte & Abholung','Seiten & Texte']);
+  assert.deepEqual(await area.locator('.dk-kachel strong').allTextContents(),['Preise & Pakete','Konfigurator','Fotos','Leistungen','Fragen & Antworten','Öffnungszeiten','Orte & Abholung','Seiten & Texte']);
   assert.equal(await area.locator('[data-section="protokoll"]').isVisible(),false,'Protokoll erst nach „Mehr“');
   assert.ok((await area.locator('.dk-nav').boundingBox()).height<=60,'Reiter in einer Zeile');
   await fits('Übersicht');await shot('uebersicht-'+scenario.name);
@@ -349,5 +349,27 @@ for(const scenario of scenarios.filter(item=>item.full))test(`Etappe 6 Editor Pr
   await page.locator('#datenkern [data-ed-verlauf]').waitFor();
   assert.match(await page.locator('#datenkern [data-ed-verlauf]').textContent(),/Noch keine Fassung veröffentlicht/);
   await fits('Editor Verlauf');await shot('verlauf');
+  await clean();
+});
+
+// Lars, 23.12.2026: Bausteine des Konfigurators im echten Browser pflegen. Übernehmen veröffentlicht nie.
+for(const scenario of scenarios.filter(item=>item.full))test(`Konfigurator: Bausteine und Empfehlungen · Betreiber · ${scenario.name}`,async t=>{
+  const {f,page,idle,click,fits,clean,seen}=await openPage(t,scenario);
+  const shot=async(name,options)=>f.screenshot(`datenkern-konfigurator-${name}-${scenario.name}`,options);
+  await click('[data-section="konfigurator"]');
+  assert.equal(await page.locator('#datenkern details[data-area]').count(),9,'sieben Baustein-Bereiche, Fragen und Ziele');
+  await fits('Konfigurator Bereiche');await shot('bereiche');
+  await click('[data-area="bs-lack"] > summary');await fits('Konfigurator Lack');await shot('lack');
+  assert.doesNotMatch(await page.locator('#datenkern').innerText(),/\d+\s*(?:Std|Stunden|Minuten|Tage)\b/,'keine Zeiten');
+  await click('[data-entry="dk_bausteine:lackreinigung"]');
+  const form=page.locator('#datenkern form[data-form="editor"]');await form.waitFor();
+  await form.locator('[data-regel] > summary').first().click();
+  await fits('Konfigurator Baustein');await shot('baustein');
+  await form.locator('[name="preis-0"]').fill('39');await form.locator('button[type="submit"]').click();await idle();
+  await page.locator('#datenkern [data-status]').filter({hasText:'Live erst nach Veröffentlichen'}).waitFor();
+  assert.ok(seen.some(entry=>entry.method==='PATCH'&&entry.path==='/api/datenkern/eintraege/dk_bausteine/lackreinigung'));
+  assert.ok(!seen.some(entry=>entry.path==='/api/datenkern/veroeffentlichen'),'Übernehmen veröffentlicht nicht');
+  await click('[data-action="editor-zurueck"]');await click('[data-action="baustein-neu"]');
+  await fits('Konfigurator Neuer Baustein');await shot('neu');
   await clean();
 });

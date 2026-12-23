@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {JSDOM} from 'jsdom';
 import {PanelDatabase} from '../server/storage.mjs';
-import {applyDatenkernSchema,seedDatenkern,listReleases,createEntry} from '../src/datenkern.mjs';
+import {applyDatenkernSchema,seedDatenkern,seedKonfigurator,listReleases,loadPublishedRelease,createEntry} from '../src/datenkern.mjs';
 import {handleDatenkernApi} from '../server/datenkern-api.mjs';
 import {createMediaStore} from '../server/datenkern-ablage.mjs';
 import {ownerAuth,teamAuth,DATENKERN_STAFF_GRANT} from '../server/datenkern-rechte.mjs';
@@ -24,9 +24,9 @@ function jpeg(variant=0x34){
     Buffer.from([0x12,variant,0xFF,0xD9])]);
 }
 
-async function fixture(t,{role='betreiber'}={}){
+async function fixture(t,{role='betreiber',konfigurator=false}={}){
   const db=new PanelDatabase(':memory:');t.after(()=>db.close());
-  await applyDatenkernSchema(db);await seedDatenkern(db,{now:SEED});
+  await applyDatenkernSchema(db);await seedDatenkern(db,{now:SEED});if(konfigurator)assert.ok((await seedKonfigurator(db,{now:SEED})).angelegt>0);
   const files=new Map();
   const bucket={async put(key,value){files.set(key,Buffer.from(value));},async get(key){return files.has(key)?{body:new Uint8Array(files.get(key))}:null;}};
   const mediaStore=createMediaStore(db,bucket,{now:()=>SEED});
@@ -86,7 +86,7 @@ async function fixture(t,{role='betreiber'}={}){
 }
 const rowsOf=async db=>{
   /** @type {Record<string,any[]>} */ const rows={};
-  for(const table of ['dk_packages','dk_vehicle_classes','dk_price_rules','dk_services','dk_location_pages','dk_contents','dk_media'])
+  for(const table of ['dk_packages','dk_vehicle_classes','dk_price_rules','dk_bausteine','dk_services','dk_location_pages','dk_contents','dk_media'])
     rows[table]=(await db.prepare(`SELECT * FROM ${table} WHERE deleted_at IS NULL ORDER BY sort_order,id`).all()).results;
   return rows;
 };
@@ -96,7 +96,8 @@ test('Editor-Bereiche decken ALLE Preise und ALLE Foto-Plätze ab, V10-Werte aus
   await applyDatenkernSchema(db);await seedDatenkern(db,{now:SEED});
   const rows=await rowsOf(db);
   const areas=buildEditorAreas(rows,null);
-  assert.deepEqual(areas.map(area=>area.id),['pakete','fahrzeuge','zustand','extras','leistungen','orte','inhalte','fotos']);
+  assert.deepEqual(areas.filter(area=>area.section==='konfigurator').map(area=>area.id),['bs-innen','bs-aussen','bs-lack','bs-schutz','bs-extra','bs-reparatur','bs-partner','fragen','ziele']);
+  assert.deepEqual(areas.filter(area=>area.section==='bearbeiten').map(area=>area.id),['pakete','fahrzeuge','zustand','extras','leistungen','orte','inhalte','fotos']);
   const covered=new Map();
   for(const entry of areas.flatMap(area=>area.entries))for(const member of entry.members){
     const key=member.table+':'+member.id;
@@ -313,4 +314,67 @@ test('Aufschläge mit Stufen: Kennung mit „:“ geht roh in den Pfad (früher 
   const row=await f.db.prepare('SELECT amount_eur,status,version FROM dk_price_rules WHERE id=?').bind('aufschlag:innen:mittel').first();
   assert.deepEqual({...row},{amount_eur:65,status:'aktiv',version:2},'im Arbeitsstand, live erst nach Veröffentlichen');
   assert.equal((await listReleases(f.db)).length,0);
+});
+
+// Lars, 23.12.2026: Bausteine des Konfigurators mit Preis, Text, Tipp, Details, Foto und Empfehlungen im Panel pflegen.
+const kasten=(f,name,an)=>{const node=f.$(`form[data-form="editor"] [name="${name}"]`);assert.ok(node,'Haken fehlt: '+name);node.checked=an;node.dispatchEvent(new f.dom.window.Event('input',{bubbles:true}));};
+test('Konfigurator: Vorschlagspreis ändern gilt als bestätigt, Tipp und „Empfohlen, weil …“ ändern, alles nur als Entwurf',async t=>{
+  const f=await fixture(t,{konfigurator:true});await f.publish('Ausgangsstand');
+  const vorher=(await loadPublishedRelease(f.db)).bausteine;
+  await f.ui.open('konfigurator');await f.ui.idle();
+  assert.doesNotMatch(f.text(),/\d+\s*(?:Std|Stunden|Minuten|Tage)\b/,'keine Zeiten');
+  await f.openEntry('bs-lack','dk_bausteine:lackreinigung');
+  assert.equal(f.$('form[data-form="editor"] [name="preis-0"]').value,'30');
+  f.type('form[data-form="editor"] [name="preis-0"]','39');
+  f.type('form[data-form="editor"] [name="feld-tipp"]','Gut für Autos, die draußen stehen.');
+  const regel=f.$('form[data-form="editor"] [data-regel] input[name$="-weil"]');assert.ok(regel,'Begründung ist ein Feld');
+  f.type(`form[data-form="editor"] [name="${regel.name}"]`,'der Lack sich nach der Wäsche noch rau anfühlt');
+  await f.submit('form[data-form="editor"]');
+  const row=await f.db.prepare("SELECT * FROM dk_bausteine WHERE id='lackreinigung'").first();
+  assert.deepEqual([row.preis_eur,row.bestaetigt,row.tipp,JSON.parse(row.empfehlungen)[0].weil],[39,1,'Gut für Autos, die draußen stehen.','der Lack sich nach der Wäsche noch rau anfühlt'],f.$('[data-form-error]')?.textContent);
+  assert.deepEqual((await loadPublishedRelease(f.db)).bausteine,vorher,'live unverändert');
+  // Eine neue Empfehlung dazu, danach wieder entfernen (Begründung leeren).
+  const neu=[...f.root.querySelectorAll('form[data-form="editor"] input[name$="-weil"]')].at(-1),vor=neu.name.slice(0,-4);
+  assert.equal(neu.value,'');f.type(`form[data-form="editor"] [name="${neu.name}"]`,'der Lack im Winter leidet');kasten(f,vor+'zustand-lack:mittel',true);
+  await f.submit('form[data-form="editor"]');
+  const regeln=async()=>JSON.parse((await f.db.prepare("SELECT empfehlungen FROM dk_bausteine WHERE id='lackreinigung'").first()).empfehlungen);
+  assert.deepEqual((await regeln()).at(-1),{ziele:[],zustand:['lack:mittel'],weil:'der Lack im Winter leidet'});
+  const anzahl=(await regeln()).length;
+  const letzte=[...f.root.querySelectorAll('form[data-form="editor"] [data-regel] input[name$="-weil"]')].at(-1);
+  f.type(`form[data-form="editor"] [name="${letzte.name}"]`,'');await f.submit('form[data-form="editor"]');
+  assert.equal((await regeln()).length,anzahl-1);
+});
+
+test('Konfigurator: neuer Baustein startet als Entwurf, Pflichtbausteine haben keinen Papierkorb, Vorschläge stehen vor dem Veröffentlichen da',async t=>{
+  const f=await fixture(t,{konfigurator:true});
+  await f.ui.open('konfigurator');await f.ui.idle();
+  await f.click('[data-action="baustein-neu"]');
+  const feld=(name,value)=>f.type(`form[data-form="baustein"] [name="${name}"]`,value);
+  feld('label','Sitzgurte reinigen');feld('bereich','innen');feld('preis','19,50');feld('text','Reinigt alle Gurte im Auto.');feld('tipp','Passt gut zur Innenreinigung.');
+  await f.submit('form[data-form="baustein"]');
+  assert.match(f.$('[data-form-error]').textContent,/ganze Euro/);
+  feld('preis','19');await f.submit('form[data-form="baustein"]');
+  const row=await f.db.prepare("SELECT status,preis_eur,bereich FROM dk_bausteine WHERE id='sitzgurte-reinigen'").first();
+  assert.deepEqual({...row},{status:'entwurf',preis_eur:19,bereich:'innen'});
+  const areas=buildEditorAreas(await rowsOf(f.db),null).flatMap(area=>area.entries);
+  for(const id of ['innenreinigung','aussenwaesche','tierhaare','geruch','dachhimmel'])assert.equal(areas.find(entry=>entry.key==='dk_bausteine:'+id).papierkorb,null,id);
+  assert.ok(areas.find(entry=>entry.key==='dk_bausteine:wachs').papierkorb);
+  await f.ui.open('uebersicht');await f.ui.idle();
+  await f.click('[data-action="veroeffentlichen-vorbereiten"]');
+  assert.match(f.$('[data-vorschlaege]').textContent,/Preise sind noch Vorschläge/);assert.match(f.$('[data-vorschlaege]').textContent,/Wachs: 20 €/);
+  assert.doesNotMatch(f.$('[data-vorschlaege]').textContent,/Sitzgurte/,'Entwurf geht nicht online');
+  // Motorraum, Scheiben und Reparaturen stehen auch auf Leistungsseiten: Dort wirkt ihr Preis erst nach dem zweiten Schritt.
+  assert.equal(f.$('[data-einzelpreise]'),null);
+  await f.publish('Ausgangsstand');await f.patch('dk_bausteine','motorraum',{preis_eur:109});
+  await f.ui.open('uebersicht');await f.ui.refresh?.();await f.ui.idle();
+  await f.click('[data-action="veroeffentlichen-vorbereiten"]');
+  assert.match(f.$('[data-einzelpreise]').textContent,/Motorraum reinigen/);
+});
+
+test('Konfigurator: Mitarbeiter sehen und ändern ihn nicht',async t=>{
+  const f=await fixture(t,{role:'mitarbeiter',konfigurator:true});
+  assert.equal(f.$('[data-section="konfigurator"]'),null);
+  const row=await f.db.prepare("SELECT version FROM dk_bausteine WHERE id='wachs'").first();
+  const response=await f.api('mitarbeiter','/api/datenkern/eintraege/dk_bausteine/wachs',{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({version:row.version,changes:{preis_eur:1}})});
+  assert.equal(response.status,403);
 });

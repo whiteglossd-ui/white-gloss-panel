@@ -25,7 +25,7 @@ const unknown=(title,reason)=>({title,amountCents:null,reason});
 function konfiguratorProposal(source){
   const total=source.amountCents>0?source.amountCents:null,title=source.package||'Aufbereitung';
   const lines=[total===null?unknown(title,'Preis nach persönlicher Prüfung festlegen.'):{title,amountCents:total,reason:'Gesamtpreis laut Konfigurator mit Zustand, Fahrzeuggröße und Extras. Vor Freigabe prüfen.'}];
-  for(const name of list(source.extras))lines.push(total===null?unknown(name,'Preis nach persönlicher Prüfung festlegen.'):{title:name,amountCents:0,reason:'Im Gesamtpreis laut Konfigurator enthalten.'});
+  for(const name of list(source.extras))lines.push((source.offeneExtras??[]).includes(name)?unknown(name,'Nicht in der Summe des Konfigurators. Preis nach Prüfung festlegen.'):total===null?unknown(name,'Preis nach persönlicher Prüfung festlegen.'):{title:name,amountCents:0,reason:'Im Gesamtpreis laut Konfigurator enthalten.'});
   // Der Konfigurator schickt nur einen Ort mit, wenn die Abholung dort kostenlos ist.
   if(source.pickupRequested===true)lines.push(source.city?{title:'Hol- und Bringservice',amountCents:source.pickupCents??0,reason:'Kostenlos in '+source.city+' laut Konfigurator.'}:unknown('Hol- und Bringservice','Abholort und Preis nach Entfernung klären.'));
   const ready=lines.every(line=>line.amountCents!==null),knownSubtotalCents=lines.reduce((sum,line)=>sum+(line.amountCents??0),0);

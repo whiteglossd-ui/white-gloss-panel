@@ -43,6 +43,15 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 - Preis-Platzhalter `{preis:classic}` in SEO-Feldern liegen kurz (`{p:c}`) in der Datenbank (`src/preismarken.mjs`), sonst überall in der langen Form.
 - Vertrag v3: `GET /api/website/fassung?v=3` liefert alle Inhalte. Neue Seiten, Leistungen oder Orte brauchen zusätzlich die Webseite.
 
+## Bausteine des Konfigurators (23.12.2026)
+
+- `dk_bausteine` (Schema-Version 3), Startwerte aus `BAUSTEINE`, Prüfung `validateBausteine` (`src/datenkern-bausteine.mjs`). Nur Lars ändert, KI liest nur.
+- Texte und Fotos zu Fragen, Stufen und Zielen: `dk_contents` mit Kennung `konfigurator:frage:…`, `konfigurator:option:…`, `konfigurator:ziel:…`.
+- Zeitangaben lehnt der Server ab (`nenntDauer`). Pflichtbausteine (`PFLICHT`) können nicht in den Papierkorb.
+- Vertrag v4: `GET /api/website/fassung?v=4`, `docs/panel-zentrale/vertrag-v4.md`. Oberfläche: Abschnitt „Konfigurator“.
+- Die Konstanten `BAUSTEIN_*` in `src/datenkern-ui.mjs` müssen dem Rechenmodul gleichen (Test B1).
+- Tests: `tests/konfigurator-panel.test.mjs`, `tests/konfigurator-bausteine.test.mjs`, `tests/datenkern-editor.test.mjs`.
+
 ## Rechte, API, KI-Werkzeuge (Etappe 2C)
 
 - Rolle **nur** aus `ownerAuth()`, `teamAuth(account)`, `mcpAuth(grant)`, `kiAssistantAuth()` (gekennzeichnet). Nie aus Text, Abfrage oder Kopfzeilen.
@@ -79,7 +88,7 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 - Route `/api/datenkern/*` nur Betreiber (`isOwner` → `ownerAuth()`), nach der Anmeldung, vor der Kunden-Sperre.
 - Start: `applyDatenkernMigrations` (`src/datenkern-migration.mjs`), Selbstkontrolle gegen frische Referenz, dann Startwerte.
   Neuere Version, Abweichung oder Fehler → nur Datenkern 503, Panel läuft weiter.
-- Schema-Änderung = `DATENKERN_SCHEMA_VERSION` +1 mit Nachrüst-Schritt und Test (Fixtures `tests/fixtures/datenkern-altstand-2d.json`, `datenkern-v1-2e2k.json`).
+- Schema-Änderung = `DATENKERN_SCHEMA_VERSION` +1 mit Nachrüst-Schritt und Test (Fixtures `tests/fixtures/datenkern-altstand-2d.json`, `datenkern-v1-2e2k.json`, `datenkern-v2-e6127f1.json`).
 - Rückweg: Schalter auf `false` + Dienstneustart. Tabellen bleiben, nie löschen.
 - Nachrüsten löscht nur Trigger, Sichten, Indizes aus dem eigenen Schema. Fremdes `dk_`-Objekt → 503, nichts geändert (2E-2K).
 - Startwerte: `ON CONFLICT DO NOTHING`, zweimal = einmal. Startmeldung sagt „nichts geändert“ nur vor bzw. in der Migration.

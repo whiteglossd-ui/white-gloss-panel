@@ -240,7 +240,8 @@ test('Anfrage, KI-Vorschau und Werkstattbuch rechnen mit denselben veröffentlic
   assert.equal(pickedUp('nagold').priceOpen,undefined);assert.equal(pickedUp('alpirsbach').priceOpen,true);
 
   const book=workshopBook(prices),basis=book.packages.find(item=>item.id==='basis');
-  assert.equal(basis.amountCents,18900);assert.equal(basis.origin,'published');assert.equal(book.extras.find(item=>item.id==='motor').origin,'baseline');
+  assert.equal(basis.amountCents,18900);assert.equal(basis.origin,'published');assert.equal(book.extras.find(item=>item.id==='cabrio').origin,'baseline');
+  assert.equal(book.extras.find(item=>item.id==='motor').origin,'published','Motorraum ist auch Baustein des Konfigurators');
   assert.equal(book.classes.find(item=>item.id==='suv').factorPercent,130);assert.equal(book.revision,1);
   assert.ok(book.pickup.freePlaces.includes('Nagold')&&!book.pickup.freePlaces.includes('Alpirsbach'));
   const proposal=workshopPriceProposal(source,prices);

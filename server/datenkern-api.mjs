@@ -5,6 +5,7 @@
 import {createHash} from 'node:crypto';
 import {DATENKERN_TABLES,V10_LIVE_GATE,createEntry,updateEntry,moveToTrash,restoreFromTrash,reorderEntries,revertEntry,
   publishRelease,rollbackRelease,loadDraftRelease,loadPublishedRelease,loadLiveRelease,loadDeviations,loadReleaseCheck,listReleases,listTrash,listChanges} from '../src/datenkern.mjs';
+import {bausteinBetraege} from '../src/datenkern-bausteine.mjs';
 import {textProblems} from '../src/datenkern-inhalte.mjs';
 import {wieAufDerWebseite} from './website-inhalte.mjs';
 import {protokollLesbar,zeileLesbar} from '../src/preismarken.mjs';
@@ -131,7 +132,7 @@ const ROUTES=[
     const stand=url.searchParams.get('stand')??'vorschau';
     need(stand==='vorschau'||stand==='freigabe','Stand nur „vorschau“ oder „freigabe“.');
     const inhalt=await loadDraftRelease(db,{scope:stand}),basis=await loadPublishedRelease(db).catch(()=>null);
-    return reply({stand,...inhalt,wieWebseite:wieAufDerWebseite(inhalt,basis)});
+    return reply({stand,...inhalt,bausteinBetraege:bausteinBetraege(inhalt.bausteine,inhalt.priceModel),wieWebseite:wieAufDerWebseite(inhalt,basis)});
   }],
   // 2E-4: Rolle der Sitzung für die Anzeige (D43). Sie kommt nur aus der Anmeldung; Rechte prüft jede Route selbst.
   ['GET',['rolle'],'lesen',null,async({who})=>reply({rolle:who.actorKind})],
