@@ -15,7 +15,7 @@ const scenarios=[
 for(const scenario of scenarios)test(`alle fünf Website-Reiter bleiben nach dem Klick aktiv · ${scenario.browserName} ${scenario.viewport.width}px`,async t=>{
   const f=await browserFixture(t,scenario),{page,errors}=f;
   await page.goto(f.origin+'/#website');
-  await page.locator('#website-catalog .website-publication').waitFor();
+  await page.locator('.altbestand > summary').click();await page.locator('#website-catalog .website-publication').waitFor();
   const active=async()=>page.evaluate(()=>[...document.querySelectorAll('#website-catalog [data-tab]')].filter(button=>button.classList.contains('primary')||button.getAttribute('aria-selected')==='true'||button.getAttribute('aria-current')==='page').map(button=>button.dataset.tab));
   assert.deepEqual(await active(),['leistungen'],'Startreiter ist Leistungen');
   for(const [id,label] of tabs){
