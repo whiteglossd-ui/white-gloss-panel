@@ -821,7 +821,7 @@ test('Vor-Ort app: Abholung in einem kostenlosen Ort wird mit Ort gespeichert, n
   await ui.go('#buchung');ui.fill(ui.$('#c-new'),{name:'TEST · Abholung',address:'TEST · Musterweg 1'});await ui.submit('#c-new');await ui.settle();await ui.submit('#v-new');await ui.settle();
   const form=ui.$('#s-form');ui.fill(form,{delivery:'Abholung',citySlug:'sulz-am-neckar'});form.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
   assert.equal(form.elements.pickupPrice.disabled,true);assert.match(ui.$('#s-total').textContent,/Kostenlos in Sulz am Neckar/);await ui.submit(form);await ui.settle();
-  ui.draw(ui.$('#a-sign'));ui.fill(ui.$('#a-form'),{paymentObligation:true});await ui.submit('#a-form');await ui.settle();
+  ui.draw(ui.$('#a-sign'));ui.fill(ui.$('#a-form'),{pricesReviewed:true,paymentObligation:true});await ui.submit('#a-form');await ui.settle();
   const row=await ui.env.DB.prepare('SELECT id FROM orders').first(),o=await getOrder(ui.env,row.id);
   assert.equal(o.source.citySlug,'sulz-am-neckar');assert.equal(o.source.pickupOnRequest,false);assert.equal(o.offer.totalCents,16900);assert.deepEqual(ui.errors,[]);
 });
@@ -978,7 +978,7 @@ test('Vor-Ort app: Festpreis aus veröffentlichten Preisen, Server und Anzeige g
  await ui.go('#buchung');ui.fill(ui.$('#c-new'),{name:'TEST · Fassung'});await ui.submit('#c-new');ui.fill(ui.$('#v-new'),{classId:'suv'});await ui.submit('#v-new');
  const form=ui.$('#s-form');ui.fill(form,{delivery:'Abholung',citySlug:'nagold'});form.querySelector('[name="extraIds"][value="ozon"]').checked=true;form.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
  assert.match(ui.$('#s-total').textContent,/309,00/);assert.match(ui.$('#s-total').textContent,/Kostenlos in Nagold/);
- await ui.submit(form);ui.draw(ui.$('#a-sign'));ui.fill(ui.$('#a-form'),{paymentObligation:true});await ui.submit('#a-form');
+ await ui.submit(form);ui.draw(ui.$('#a-sign'));ui.fill(ui.$('#a-form'),{pricesReviewed:true,paymentObligation:true});await ui.submit('#a-form');
  const row=await ui.env.DB.prepare('SELECT id FROM orders').first(),o=await getOrder(ui.env,row.id);
  assert.equal(o.offer.totalCents,30900);assert.equal(o.source.amountCents,30900);assert.equal(o.source.pickupOnRequest,false);assert.deepEqual(ui.errors,[]);
 });
