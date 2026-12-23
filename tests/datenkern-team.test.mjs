@@ -1,4 +1,4 @@
-// Etappe 2E-5: Mitarbeiter im Bereich „Webseite & Preise“. Recht datenkern.entwurf in den zentralen Einstellungen
+// Etappe 2E-5: Mitarbeiter im Bereich „Webseite & Preise“. Recht datenkern.ansehen in den zentralen Einstellungen
 // (server/team.mjs), Weg /api/team-work/datenkern/* mit teamAuth(who), intern auf /api/datenkern/* abgebildet.
 // Testspezifikation: docs/panel-zentrale/2026-12-21-etappe-2e-testspezifikation.md (T5.1–T5.6; Gegenproben G22, G23).
 // Dazu: Schalter aus bleibt alles wie vor 2E-5 (dunkel), Modul und Stile für Mitarbeiter nur mit Recht, die Einstellungen
@@ -68,7 +68,7 @@ async function noDatenkernContent(response,label){
   for(const marker of MARKERS)assert.ok(!text.includes(marker),`${label}: kein Datenkern-Inhalt (${marker})`);
 }
 
-test('T5.1 Mitarbeiter ohne datenkern.entwurf: 403 auf /api/team-work/datenkern/*, nichts geschrieben',async t=>{
+test('T5.1 Mitarbeiter ohne datenkern.ansehen: 403 auf /api/team-work/datenkern/*, nichts geschrieben',async t=>{
   const {env,app}=await start(t,{flag:'true'});
   await createEntry(env.DB,{table:'dk_faq',values:faq('t51'),...lars,now:NOW});
   const plain=staff(env,['orders.read','appointments.read']);
@@ -148,7 +148,7 @@ test('T5.3 Mitarbeiter mit Recht: Veröffentlichen, Papierkorb, Foto ändern, Sa
     sa:{...env.DB.sql.prepare("SELECT closed,opens,closes,version FROM dk_opening_hours WHERE id='sa'").get()},hours:count(env,'SELECT COUNT(*) AS n FROM dk_opening_hours')},before,'nichts geändert, nichts veröffentlicht');
 });
 
-test('T5.4 datenkern.entwurf zusammen mit workshop.operate: abgelehnt beim Anlegen und Ändern',async t=>{
+test('T5.4 datenkern.ansehen zusammen mit workshop.operate: abgelehnt beim Anlegen und Ändern',async t=>{
   const {env,app,owner}=await start(t,{flag:'true'});
   const both=[WORKSHOP_GRANT,'orders.read',GRANT];
   const message='Werkstattzugänge dürfen keine erweiterten Rechte erhalten.';
@@ -182,7 +182,7 @@ test('T5.5 Deaktiviertes Konto mit Recht: Weg zu (401, Sitzung beendet), Routenf
   assert.equal(count(env,"SELECT COUNT(*) AS n FROM dk_faq WHERE id='t55'"),0);
 });
 
-test('T5.6 Mitarbeiter mit team.manage vergibt datenkern.entwurf nur, wenn er es selbst hat',async t=>{
+test('T5.6 Mitarbeiter mit team.manage vergibt datenkern.ansehen nur, wenn er es selbst hat',async t=>{
   const {env,app}=await start(t,{flag:'true'});
   const lead=staff(env,['team.manage']),leadDk=staff(env,['team.manage',GRANT]),holder=staff(env,[GRANT]);
   const team='/api/team-work/team';
@@ -314,5 +314,13 @@ test('2E-5 Quelltext: Einstellungen laden nur den Schalter; der Einstieg lädt d
     assert.ok(!readFileSync(file,'utf8').includes('datenkern'),file+' unverändert ohne Datenkern');
   // 2E-6: app.js (nur Betreiber) zeigt den Menüpunkt bei state.datenkern, spricht aber nie den Mitarbeiter- oder Betreiber-Weg an.
   const app=readFileSync('public/app.js','utf8');
-  for(const word of ['/api/team-work/datenkern','/api/datenkern','datenkern-ui','datenkern.entwurf'])assert.ok(!app.includes(word),'public/app.js: '+word);
+  for(const word of ['/api/team-work/datenkern','/api/datenkern','datenkern-ui','datenkern.ansehen'])assert.ok(!app.includes(word),'public/app.js: '+word);
+});
+
+test('Umbenanntes Recht: alte Zugänge mit datenkern.entwurf sehen weiter, dürfen aber nie schreiben',async()=>{
+  const {teamAuth,datenkernActor,datenkernAllowed,DATENKERN_STAFF_GRANT_ALT}=await import('../server/datenkern-rechte.mjs');
+  assert.equal(DATENKERN_STAFF_GRANT_ALT,'datenkern.entwurf');
+  const who=datenkernActor(teamAuth({id:'alt1',enabled:true,permissions:[DATENKERN_STAFF_GRANT_ALT]}));
+  assert.equal(who.actorKind,'mitarbeiter');
+  assert.deepEqual(['lesen','entwurf','veroeffentlichen','papierkorb'].map(action=>datenkernAllowed(who,action)),[true,false,false,false]);
 });

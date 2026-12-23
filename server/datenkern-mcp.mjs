@@ -1,4 +1,4 @@
-// Datenkern Etappe 2C: KI-Werkzeuge (MCP-Format wie server/mcp-tools.mjs). Noch NICHT in /mcp eingebunden (Gate O12).
+// Datenkern: KI-Werkzeuge (MCP-Format wie server/mcp-tools.mjs), seit 23.12.2026 über server/mcp-rechte.mjs in /mcp eingebunden.
 // Nur: Arbeitsstand lesen, Einträge lesen, Texte prüfen, Entwürfe anlegen und eigene Entwürfe ändern.
 // Kein Veröffentlichen, Rückgängig, Papierkorb, Zurücksetzen, Reihenfolge, Protokoll oder Bild-Upload.
 // Ausgaben ohne Bearbeiter-Kennungen und ohne Kundendaten. Schreiben nur mit eigenem Scope (DATENKERN_MCP_SCOPE).
@@ -17,8 +17,8 @@ const TEXT_MAX=20000;
 const SPECS=[
   ['datenkern_vorschau','Liest den Arbeitsstand des Datenkerns (Preise, Abholung, Inhalte) als Vorschau. Wirkt nie live; solange das V10-Gate zu ist, gelten live die bisherigen Preise.',
     {stand:{type:'string',enum:['vorschau','freigabe'],description:'vorschau = aktiv und Entwurf, freigabe = nur aktiv'}},[],false],
-  ['datenkern_eintraege','Liest die Einträge einer Datenkern-Tabelle (ohne Papierkorb, ohne Bearbeiter-Kennungen).',
-    {tabelle:{type:'string',enum:TABLES}},['tabelle'],false],
+  ['datenkern_eintraege','Liest die Einträge einer Datenkern-Tabelle (ohne Papierkorb, ohne Bearbeiter-Kennungen). Mit kennung nur diesen einen Eintrag.',
+    {tabelle:{type:'string',enum:TABLES},kennung:{type:'string',maxLength:80}},['tabelle'],false],
   ['datenkern_text_pruefen','Faktenwächter: prüft einen öffentlichen Text (keine Preise im Text, keine Garantien, keine Wochenendtermine, Slogan exakt).',
     {text:{type:'string',maxLength:TEXT_MAX}},['text'],false],
   ['datenkern_entwurf_anlegen','Legt einen neuen Eintrag als Entwurf an. Freigeben und Veröffentlichen macht nur Lars im Panel.',
@@ -58,7 +58,7 @@ const RUN={
     return {stand,...await loadDraftRelease(db,{scope:stand}),live:live?live.revision:null};
   },
   async datenkern_eintraege(db,args){
-    const rows=(await db.prepare(`SELECT * FROM ${args.tabelle} WHERE deleted_at IS NULL ORDER BY sort_order,id`).all()).results;
+    const rows=(await db.prepare(`SELECT * FROM ${args.tabelle} WHERE deleted_at IS NULL AND (?1 IS NULL OR id=?1) ORDER BY sort_order,id`).bind(args.kennung??null).all()).results;
     return {tabelle:args.tabelle,eintraege:rows.map(({updated_by:_by,deleted_by:_deletedBy,deleted_at:_at,...rest})=>rest)};
   },
   async datenkern_text_pruefen(_db,args){
@@ -94,7 +94,7 @@ export async function callDatenkernTool(db,auth,name,args,{now}={}){
   try{
     checkArguments(tool,args);
     const data=await RUN[/** @type {keyof typeof RUN} */(name)](db,args,who,now??new Date().toISOString());
-    if(Buffer.byteLength(JSON.stringify(data))>RESULT_MAX)return failure('Ergebnis zu groß für eine Antwort. Bitte eine Tabelle einzeln lesen.');
+    if(Buffer.byteLength(JSON.stringify(data))>RESULT_MAX)return failure('Ergebnis zu groß für eine Antwort. Bitte eine Tabelle oder einen Eintrag (kennung) einzeln lesen.');
     return result(data);
   }catch(error){
     const status=Number(error?.status);

@@ -35,7 +35,7 @@ export async function mountAccessSettings(root,endpoint='/api/team'){
 const work=document.querySelector('#team-work');
 if(work){
   const status=document.querySelector('#team-status'),modules={orders:'Aufträge',appointments:'Termine',customers:'Kundenkontakte'};
-  const special={team:['team.manage','Mitarbeiterverwaltung'],bank:['bank.assign','Bankkonto'],datenkern:['datenkern.entwurf','Webseite & Preise']};
+  const special={team:['team.manage','Mitarbeiterverwaltung'],bank:['bank.assign','Bankkonto'],datenkern:['datenkern.ansehen','Webseite & Preise']};
   const isWorkshop=()=>who?.permissions.includes(workshopGrant);
   const openWorkshop=async(id,pane)=>{
     const seq=++sequence,container=work.querySelector('[data-list]');if(!container)return;

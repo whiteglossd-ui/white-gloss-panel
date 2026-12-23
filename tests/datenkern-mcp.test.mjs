@@ -1,5 +1,5 @@
 // Datenkern Etappe 2C: KI-Werkzeuge (MCP). Nur lesen, Entwürfe anlegen/ändern und Texte prüfen.
-// Kein Veröffentlichen, kein Papierkorb, kein Upload, keine Kundendaten. Noch nicht in /mcp eingebunden (Gate O12).
+// Kein Veröffentlichen, kein Papierkorb, kein Upload, keine Kundendaten. Einbindung in /mcp: tests/mcp-datenkern.test.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -21,7 +21,7 @@ async function fixture(t){
 }
 const text=result=>result.content.map(item=>item.text).join('\n');
 
-test('Werkzeugliste: nur lesen, Entwurf und Textprüfung; strenge Eingaben; nicht in /mcp eingebunden',()=>{
+test('Werkzeugliste: nur lesen, Entwurf und Textprüfung; strenge Eingaben; in /mcp nur über die Rechte-Datei',()=>{
   assert.deepEqual(DATENKERN_MCP_TOOLS.map(tool=>tool.name),['datenkern_vorschau','datenkern_eintraege','datenkern_text_pruefen','datenkern_entwurf_anlegen','datenkern_entwurf_aendern']);
   for(const tool of DATENKERN_MCP_TOOLS){
     assert.equal(tool.inputSchema.type,'object');
@@ -37,8 +37,9 @@ test('Werkzeugliste: nur lesen, Entwurf und Textprüfung; strenge Eingaben; nich
   const create=DATENKERN_MCP_TOOLS.find(tool=>tool.name==='datenkern_entwurf_anlegen');
   assert.ok(!create.inputSchema.properties.tabelle.enum.includes('dk_media'),'Bilder nur über den Upload des Betreibers');
   assert.ok(!create.inputSchema.properties.tabelle.enum.includes('dk_releases'));
-  for(const file of ['server/mcp.mjs','server/mcp-tools.mjs','server/mcp-auth.mjs'])
-    assert.ok(!readFileSync(file,'utf8').includes('datenkern'),file+': Verdrahtung erst nach Lars-Gate O12');
+  // Seit 23.12.2026 (Lars' Auftrag Punkt 4) eingebunden, aber nur über server/mcp-rechte.mjs und erst nach der Schalter-Prüfung geladen.
+  for(const file of ['server/mcp.mjs','server/mcp-tools.mjs','server/mcp-auth.mjs'])assert.ok(!/from '\.\/datenkern-/.test(readFileSync(file,'utf8')),file);
+  assert.doesNotMatch(readFileSync('server/mcp-rechte.mjs','utf8'),/^import .*datenkern-(?:mcp|rechte)/m);
 });
 
 test('KI legt Entwürfe an und ändert eigene Entwürfe; Protokoll zeigt KI',async t=>{

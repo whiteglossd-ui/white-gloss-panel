@@ -6,7 +6,7 @@ import {listTeamBank,classifyBank} from './bank-accounting.mjs';
 import {derive,inputFor} from './password-auth.mjs';
 import {WORKSHOP_GRANT,workshopSchema,workshopToday,handleWorkshop,workshopVisible} from './workshop.mjs';
 // 2E-5: Nur der Schalter (ohne statische Importe), damit bei ausgeschaltetem Bereich kein Datenkern-Modul geladen wird.
-import {datenkernEnabled,DATENKERN_TEAM_GRANT,DATENKERN_TEAM_LABEL,isDatenkernTeamPath,datenkernTeamRoute} from './datenkern-schalter.mjs';
+import {datenkernEnabled,DATENKERN_TEAM_GRANT,DATENKERN_TEAM_GRANT_ALT,DATENKERN_TEAM_LABEL,isDatenkernTeamPath,datenkernTeamRoute} from './datenkern-schalter.mjs';
 
 const grants={
   'orders.read':'Aufträge ansehen','orders.note':'Auftragsnotizen hinzufügen',
@@ -30,7 +30,9 @@ export function teamSchema(env){
     CREATE INDEX IF NOT EXISTS team_session_account ON team_sessions(account_id)`);
   workshopSchema(env);
 }
-function account(row){return {id:row.id,email:row.email,enabled:Boolean(row.enabled),permissions:JSON.parse(row.permissions),revision:row.revision};}
+/** Umbenanntes Recht (datenkern.entwurf → datenkern.ansehen) beim Lesen übersetzen. Beim nächsten Speichern steht der neue Name da. */
+const currentGrants=list=>[...new Set(list.map(grant=>grant===DATENKERN_TEAM_GRANT_ALT?DATENKERN_TEAM_GRANT:grant))];
+function account(row){return {id:row.id,email:row.email,enabled:Boolean(row.enabled),permissions:currentGrants(JSON.parse(row.permissions)),revision:row.revision};}
 /** @param {any} input @param {Record<string,string>} [known] Rechte, gegen die geprüft wird (Standard: alle bekannten). */
 function permissions(input,known=grants){
   need(Array.isArray(input)&&input.every(p=>Object.hasOwn(known,p)),'Ungültige Berechtigung.');

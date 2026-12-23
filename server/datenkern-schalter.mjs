@@ -46,7 +46,9 @@ export function isDatenkernPagePath(pathname){
  * 2E-5: Mitarbeiterrecht für „Webseite & Preise“. Gleicher Name wie DATENKERN_STAFF_GRANT in server/datenkern-rechte.mjs
  * (Test prüft Gleichheit). Es steht hier, damit server/team.mjs es kennt, ohne ein Datenkern-Modul zu laden (dunkel).
  */
-export const DATENKERN_TEAM_GRANT='datenkern.entwurf';
+export const DATENKERN_TEAM_GRANT='datenkern.ansehen';
+/** Name bis 23.12.2026. Gespeicherte Zugänge werden beim Lesen umbenannt (server/team.mjs), das Recht bleibt „nur ansehen“. */
+export const DATENKERN_TEAM_GRANT_ALT='datenkern.entwurf';
 /** Bezeichnung des Häkchens in den Einstellungen (Lars und Mitarbeiter mit team.manage). */
 // B-6 (Lars 22.12.2026): Mitarbeiter sehen nur. Ändern und Veröffentlichen macht nur Lars.
 export const DATENKERN_TEAM_LABEL='Webseite & Preise · nur ansehen, ändern und veröffentlichen nur der Betreiber';
@@ -103,7 +105,7 @@ export async function startDatenkern(env){
 }
 
 /**
- * 2E-5K: Beim Einschalten zählt das Dienstprotokoll, wie viele Mitarbeiterzugänge das Recht datenkern.entwurf ab jetzt nutzen
+ * 2E-5K: Beim Einschalten zählt das Dienstprotokoll, wie viele Mitarbeiterzugänge das Recht datenkern.ansehen ab jetzt nutzen
  * können. Ein bei Schalter aus gespeichertes Recht (D120) wirkt nach dem Wiedereinschalten sofort, ohne dass Lars etwas tut.
  * Die Zahl macht das sichtbar, bevor jemand es merkt. Nur die Anzahl, keine Adresse, keine Kennung. Dieselbe Regel wie die
  * Route (teamAuth/datenkernActor): aktiv, mit Recht, ohne Werkstatt. Ein Fehler hier stoppt den Start nie.
@@ -120,7 +122,7 @@ async function countStaffGrants(env){
       if(datenkernActor(teamAuth({id:row.id,enabled:row.enabled===1,permissions})))count+=1;
     }
     console.info(JSON.stringify({component:'datenkern',event:'staff_grants_active',count,
-      note:'Mitarbeiterzugänge mit Recht datenkern.entwurf wirken ab jetzt. Prüfen und bei Bedarf in den Einstellungen abwählen.'}));
+      note:'Mitarbeiterzugänge mit Recht datenkern.ansehen wirken ab jetzt. Prüfen und bei Bedarf in den Einstellungen abwählen.'}));
   }catch(error){
     console.warn(JSON.stringify({component:'datenkern',event:'staff_grants_unknown',detail:String(/** @type {any} */(error)?.message??error).slice(0,200)}));
   }
@@ -194,7 +196,7 @@ export async function datenkernRoute(env,request,{isOwner}){
 /**
  * Mitarbeiter-Weg /api/team-work/datenkern/* (2E-5). Wird in server/team.mjs nach der Mitarbeiter-Anmeldung aufgerufen
  * (ohne gültige Sitzung vorher 401). Die Rolle kommt nur aus dem Konto: teamAuth(who), nie ownerAuth(). Ohne Recht
- * datenkern.entwurf, mit Werkstattrecht oder gesperrt: 403. Der Pfad wird intern auf /api/datenkern/* abgebildet; dort gelten
+ * datenkern.ansehen, mit Werkstattrecht oder gesperrt: 403. Der Pfad wird intern auf /api/datenkern/* abgebildet; dort gelten
  * dieselben Regeln wie für Lars (Ursprung, Stundengrenze, nur Entwürfe). Keine Bildablage: Bilder lädt nur Lars hoch.
  * @param {any} env @param {Request} request @param {{id?:unknown,enabled?:unknown,permissions?:unknown}} who Konto aus team.mjs
  */

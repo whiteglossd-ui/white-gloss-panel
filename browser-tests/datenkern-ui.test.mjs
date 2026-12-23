@@ -2,7 +2,7 @@
 // Etappe 2E-4 (T4.4) und 2E-6 (T6.1/T6.2/T6.4): Bereich „Webseite & Preise“ über die echte Anwendung und die eigene Seite /webseite-preise.
 // Schalter nur in dieser Prüfung an (browserFixture datenkern:true), echte Route, echte Dateien aus dist/client,
 // echte Datenkern-Schnittstelle im Prozess. Handy 390 und Desktop 1366, dunkel und hell. Keine CSP-Fehler.
-// Etappe 2E-5: Mitarbeiter öffnen den Bereich über die echte Mitarbeiterseite /mitarbeiter (Recht datenkern.entwurf,
+// Etappe 2E-5: Mitarbeiter öffnen den Bereich über die echte Mitarbeiterseite /mitarbeiter (Recht datenkern.ansehen,
 // Weg /api/team-work/datenkern/*). Das ersetzt den 2E-4-Bildbeleg mit getauschter Schnittstellen-Antwort (D116).
 // Keine Kundendaten, keine Veröffentlichung nach außen (Mit der Webseite verbunden, im Test nichts veröffentlicht). Bilder landen im Artefakt panel-browser-evidence.
 import test from 'node:test';

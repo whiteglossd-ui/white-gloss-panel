@@ -3,11 +3,14 @@
 // KI: lesen, Texte prüfen, eigene Entwürfe anlegen und ändern. Mitarbeiter: nur lesen (B-6, Lars 22.12.2026). Alles andere (Veröffentlichen, Rückgängig,
 // Papierkorb, Wiederherstellen, Zurücksetzen, Reihenfolge, Protokoll, Bild-Upload) nur der Betreiber.
 // Die Datenkern-Engine prüft dasselbe ein zweites Mal (Trigger und ownerOnly), diese Schicht ersetzt das nicht.
-// Noch nicht verdrahtet: Das Mitarbeiterrecht wird in Etappe 2E in den zentralen Einstellungen (server/team.mjs) angeboten.
 
-/** Mitarbeiterrecht für Entwürfe im Datenkern. Vergibt der Betreiber in den zentralen Einstellungen (ab 2E). */
-export const DATENKERN_STAFF_GRANT='datenkern.entwurf';
-/** Eigener Scope für KI-Entwürfe über MCP. Die heutige ChatGPT-Verbindung hat nur „panel:read“ und schreibt daher nichts (O12). */
+/**
+ * Mitarbeiterrecht für „Webseite & Preise“: nur ansehen (B-6). Hieß bis 23.12.2026 datenkern.entwurf und versprach damit mehr,
+ * als es darf. Alte Zugänge behalten ihr Leserecht: Der alte Name zählt beim Lesen wie der neue, nie als Schreibrecht.
+ */
+export const DATENKERN_STAFF_GRANT='datenkern.ansehen';
+export const DATENKERN_STAFF_GRANT_ALT='datenkern.entwurf';
+/** Eigener Scope für KI-Entwürfe über MCP. Verbindungen mit „panel:read“ schreiben nichts. */
 export const DATENKERN_MCP_SCOPE='panel:datenkern.entwurf';
 /** Werkstattrecht wie in server/workshop.mjs (hier nicht importiert, damit keine Fachmodule mitgeladen werden; Test prüft Gleichheit). */
 export const WORKSHOP_GRANT='workshop.operate';
@@ -63,8 +66,8 @@ export function datenkernActor(auth){
     case 'owner_session':return {actor:'betreiber',actorKind:'betreiber',via:auth.via,canDraft:true};
     case 'team_session':{
       if(!auth.enabled||typeof auth.id!=='string'||!SAFE_ID.test(auth.id))return null;
-      if(!auth.permissions.includes(DATENKERN_STAFF_GRANT)||auth.permissions.includes(WORKSHOP_GRANT))return null;
-      return {actor:'mitarbeiter:'+auth.id,actorKind:'mitarbeiter',via:auth.via,canDraft:true};
+      if(![DATENKERN_STAFF_GRANT,DATENKERN_STAFF_GRANT_ALT].some(grant=>auth.permissions.includes(grant))||auth.permissions.includes(WORKSHOP_GRANT))return null;
+      return {actor:'mitarbeiter:'+auth.id,actorKind:'mitarbeiter',via:auth.via,canDraft:false};
     }
     case 'mcp':{
       if(auth.revoked||typeof auth.id!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(auth.id))return null;
