@@ -53,7 +53,7 @@ test('Bestätigungsmail nennt Betreff, Inhalt und Ortszeit plus UTC ohne Zustell
   globalThis.fetch=async(_url,options)=>{payload=JSON.parse(options.body);headers=options.headers;return Response.json({id:'synthetic-provider-id'});};
   t.after(()=>{globalThis.fetch=oldFetch;});
   const sent=await f.post('/api/portal/widerruf/bestaetigen',f.customer,{orderId:o.id,name:'Max Muster',contactEmail:'max@example.invalid'});
-  assert.equal(sent.status,303);assert.match(payload.subject,/Eingangsbestätigung Ihres Widerrufs/);
+  assert.equal(sent.status,303);assert.match(payload.subject,/Eingangsbestätigung deines Widerrufs/);
   assert.match(payload.text,/Ortszeit Deutschland/);assert.match(payload.text,/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z \(UTC\)/);
   assert.match(payload.text,/Hiermit widerrufe ich/);assert.match(headers['Idempotency-Key'],/^withdrawal-receipt-/);
   const row=await f.env.DB.prepare('SELECT state FROM portal_withdrawal_receipts').first();assert.equal(row.state,'sent');

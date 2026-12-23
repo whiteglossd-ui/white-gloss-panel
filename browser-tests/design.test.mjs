@@ -85,7 +85,7 @@ for(const colorScheme of ['dark','light'])for(const width of [320,1440])test(`Wi
   const button=page.getByRole('button',{name:'Weiter zur Prüfung'});
   assert.ok((await button.boundingBox()).height>=44);
   await button.focus();assert.equal(await button.evaluate(el=>getComputedStyle(el).outlineStyle),'solid');
-  await page.getByLabel('Ihr Name').fill('Erika Muster');
+  await page.getByLabel('Dein Name').fill('Erika Muster');
   await page.getByRole('button',{name:'Weiter zur Prüfung'}).click();
   const body=await page.locator('form[action$="/bestaetigen"]').evaluate(form=>new URLSearchParams(new FormData(form)).toString());
   const cookie=(await context.cookies(origin)).find(entry=>entry.name==='__Host-wg-session');

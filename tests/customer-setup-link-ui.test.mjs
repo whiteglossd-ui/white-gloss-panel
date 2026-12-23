@@ -35,11 +35,11 @@ test('expired link displays useful recovery without granting access or silently 
 });
 
 test('expired link offers explicit replacement-link request with neutral feedback and no automatic send',async t=>{
- const ui=await boot(t,'https://panel.example.invalid/auth/customer#setup='+'c'.repeat(64),async(path)=>path.endsWith('/link')?Response.json({error:'Dieser Einrichtungslink ist abgelaufen oder bereits verwendet.'},{status:401}):Response.json({message:'Wenn Ihre E-Mail-Adresse berechtigt ist und noch kein Passwort hat, erhalten Sie einen neuen Einrichtungslink.'}));
+ const ui=await boot(t,'https://panel.example.invalid/auth/customer#setup='+'c'.repeat(64),async(path)=>path.endsWith('/link')?Response.json({error:'Dieser Einrichtungslink ist abgelaufen oder bereits verwendet.'},{status:401}):Response.json({message:'Wenn deine E-Mail-Adresse berechtigt ist und noch kein Passwort hat, erhältst du einen neuen Einrichtungslink.'}));
  ui.submit();await ui.settle();ui.$('[data-step=renew]').click();assert.equal(ui.calls.length,1);
  ui.$('[name=email]').value='customer@example.invalid';assert.equal(ui.$('[type=submit]').textContent,'Zugangslink anfordern');
  ui.submit();ui.submit();await ui.settle();assert.equal(ui.calls.length,2);assert.equal(ui.calls[1].path,'/auth/customer/request');assert.deepEqual(ui.calls[1].input,{email:'customer@example.invalid',purpose:'access-link',returnTo:'/kunde'});
- assert.match(ui.$('[role=status]').textContent,/Wenn Ihre E-Mail-Adresse berechtigt/);assert.equal(ui.$('[name=code]'),null);assert.match(ui.$('h1').textContent,/E-Mail prüfen/);
+ assert.match(ui.$('[role=status]').textContent,/Wenn deine E-Mail-Adresse berechtigt/);assert.equal(ui.$('[name=code]'),null);assert.match(ui.$('h1').textContent,/E-Mail prüfen/);
 });
 
 test('verified setup proceeds directly to the server-confirmed inquiry after password save',async t=>{

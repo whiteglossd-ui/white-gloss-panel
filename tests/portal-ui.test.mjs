@@ -60,7 +60,7 @@ test('customer portal shows status, appointment, services and books extras as a 
   assert.match(ui.$('#toast').textContent,/ergänztes Angebot/);
   assert.match(ui.$('.portal-requests').textContent,/Tierhaarentfernung.*Angefragt/);
   const termin=ui.$('[data-form="termin"]');termin.elements.wish.value='Lieber vormittags';termin.requestSubmit();await ui.settle();
-  assert.match(ui.text(),/Ihr Terminwunsch vom .* liegt uns vor/);
+  assert.match(ui.text(),/Dein Terminwunsch vom .* liegt uns vor/);
   await ui.click('[data-act="chat"]');
   assert.ok(ui.$('#portal-chat .chat'),'chat mounted inside the portal');
   assert.match(ui.$('#portal-chat').textContent,/Zusatzleistungen über das Kundenportal angefragt/);
@@ -83,7 +83,7 @@ test('Zusatzleistungen: Summe zählt Alcantara und Dachhimmel nur einmal und end
 test('customer sees the original inquiry and sends a traceable correction request',async t=>{
   const f=await setup(t);
   const ui=await boot(t,{app:f.app,path:'/kunde',cookie:f.customerCookie});
-  assert.match(ui.$('.portal-inquiry').textContent,/Ihre Anfrage und Angaben/);
+  assert.match(ui.$('.portal-inquiry').textContent,/Deine Anfrage und Angaben/);
   assert.match(ui.$('.portal-inquiry').textContent,/FDS-WG 1/);
   assert.match(ui.$('.portal-inquiry').textContent,/VW Golf/);
   const form=ui.$('[data-form="angaben"]');assert.ok(form);
@@ -177,7 +177,7 @@ test('free-text desired dates render and the preview opens the clicked order',as
   await f.env.DB.prepare('INSERT INTO orders(id,wg,status,data,updated_at,actor,action,synthetic) VALUES(?,?,?,?,?,?,?,0)').bind(id,data.wg,data.status,JSON.stringify(data),new Date(Date.now()-86400000).toISOString(),'test','fixture').run();
   const ui=await boot(t,{app:f.app,path:'/kunde?vorschau='+id,cookie:f.ownerCookie});
   assert.match(ui.$('.portal-hero').textContent,/Audi A4/,'preview opens the order it was started from');
-  assert.match(ui.text(),/Ihr Wunschtermin: KW 42, vormittags/);
+  assert.match(ui.text(),/Dein Wunschtermin: KW 42, vormittags/);
   assert.deepEqual(ui.errors,[]);
 });
 
@@ -187,8 +187,8 @@ test('portal: proposed appointment is confirmed with a drawn signature',async t=
   const ui=await boot(t,{app:f.app,path:'/kunde',cookie:f.customerCookie});
   assert.match(ui.$('.portal-pending').textContent,/noch nicht bestätigt/);
   assert.ok(ui.$('.portal-todo a[href^="#termin-"]'),'todo links to the confirmation');
-  const form=ui.$('[data-form="confirm"]');form.requestSubmit();await ui.settle();assert.match(form.querySelector('.error').textContent,/bestätigen/);
-  form.elements.confirmed.checked=true;form.requestSubmit();await ui.settle();assert.match(ui.$('[data-form="confirm"] .error').textContent,/unterschreiben/);
+  const form=ui.$('[data-form="confirm"]');form.requestSubmit();await ui.settle();assert.match(form.querySelector('.error').textContent,/Bitte bestätige den angezeigten Termin/);
+  form.elements.confirmed.checked=true;form.requestSubmit();await ui.settle();assert.match(ui.$('[data-form="confirm"] .error').textContent,/Bitte unterschreibe im Feld „Deine Unterschrift“/);
   const canvas=ui.$('[data-form="confirm"] canvas');for(const type of ['pointerdown','pointermove','pointerup'])canvas.dispatchEvent(new ui.w.Event(type,{bubbles:true}));
   ui.$('[data-form="confirm"]').elements.confirmed.checked=true;ui.$('[data-form="confirm"]').requestSubmit();await ui.settle();
   assert.match(ui.$('#toast').textContent,/verbindlich bestätigt/);assert.match(ui.$('.portal-confirmed').textContent,/Verbindlich bestätigt/);
@@ -245,7 +245,7 @@ test('customer plans and signs a contactless handover with a precise key locatio
   form.requestSubmit();await ui.settle();
   assert.match(ui.$('.portal-handover .error')?.textContent??'',/nur White Gloss/,'without the confirmation nothing is signed');assert.equal(ui.$('#toast').textContent.includes('unterschrieben gespeichert'),false);
   form.elements.operatorOnlyProtocol.checked=true;form.requestSubmit();await ui.settle();
-  assert.match(ui.$('#toast').textContent,/Übergabeangaben sind unterschrieben/);assert.match(ui.$('.portal-handover').textContent,/Nur White Gloss füllt es aus/);assert.match(ui.$('.portal-handover').textContent,/Briefkasten neben der Garage/);assert.match(ui.$('.portal-handover').textContent,/Von Ihnen unterschrieben/);
+  assert.match(ui.$('#toast').textContent,/Übergabeangaben sind unterschrieben/);assert.match(ui.$('.portal-handover').textContent,/Nur White Gloss füllt es aus/);assert.match(ui.$('.portal-handover').textContent,/Briefkasten neben der Garage/);assert.match(ui.$('.portal-handover').textContent,/Von dir unterschrieben/);
   assert.deepEqual(ui.errors,[]);
 });
 
@@ -258,7 +258,7 @@ test('customer portal renders Rundum wishes as an individual unconfirmed inquiry
  const ui=await boot(t,{app:f.app,path:'/kunde',cookie:f.customerCookie}),text=ui.$('.portal-inquiry').textContent;
  assert.match(ui.$('.portal-hero').textContent,/Rundum-Service/);assert.ok(!ui.$('.portal-hero').textContent.includes('rundum-service'));
  assert.match(text,/Smart Repair · Felgenreparatur/);assert.match(text,/<Testmarke> Modell/);assert.match(text,/Hol- und BringserviceGewünscht · Kosten vorab abstimmen/);
- assert.match(text,/14\.10\.2030 · unverbindlicher Wunsch/);assert.match(text,/individuelles Angebot/i);assert.match(text,/Erst nach Ihrer Freigabe/);assert.match(text,/noch kein bestätigter Termin/);
+ assert.match(text,/14\.10\.2030 · unverbindlicher Wunsch/);assert.match(text,/individuelles Angebot/i);assert.match(text,/Erst nach deiner Freigabe/);assert.match(text,/noch kein bestätigter Termin/);
  assert.ok(!/0,00\s*€|kostenlos/.test(text));assert.equal(ui.$('.portal-inquiry').querySelectorAll('script').length,0);assert.deepEqual(ui.errors,[]);
 });
 
@@ -301,7 +301,7 @@ test('inquiry start shows relevant facts and opens the existing nonbinding amend
  order.source={name:'Erika Muster',email:customer,requestKind:'rundum-service',requestedServices:['Smart Repair','Felgenreparatur'],vehicle:'Audi A3',desiredDate:'2030-10-14',pickupRequested:true,note:'Kratzer an der Tür <b>rechts</b>'};
  await f.env.DB.prepare('UPDATE orders SET data=?,status=?,version=version+1 WHERE id=?').bind(JSON.stringify(order),order.status,order.id).run();
  const ui=await boot(t,{app:f.app,path:'/kunde#'+order.id,cookie:f.customerCookie});
- assert.equal(ui.$('.portal-hero.is-inquiry h2').textContent,'Ihre Anfrage ist eingegangen');assert.match(ui.$('[data-inquiry-summary]').textContent,/Smart Repair · Felgenreparatur/);assert.match(ui.$('[data-inquiry-summary]').textContent,/14\.10\.2030 · noch nicht bestätigt/);assert.match(ui.$('[data-inquiry-summary]').textContent,/Gewünscht · Kosten vorher abstimmen/);
+ assert.equal(ui.$('.portal-hero.is-inquiry h2').textContent,'Deine Anfrage ist eingegangen');assert.match(ui.$('[data-inquiry-summary]').textContent,/Smart Repair · Felgenreparatur/);assert.match(ui.$('[data-inquiry-summary]').textContent,/14\.10\.2030 · noch nicht bestätigt/);assert.match(ui.$('[data-inquiry-summary]').textContent,/Gewünscht · Kosten vorher abstimmen/);
  assert.ok(ui.$('.portal-chatcard [data-act="photo"]'));assert.equal(ui.w.document.querySelectorAll('[data-form=angaben]').length,1);
  await ui.click('[data-act=amend]');const form=ui.$('[data-form=angaben]');assert.equal(form.closest('details').open,true);assert.equal(ui.w.document.activeElement,form.elements.wish);assert.equal(ui.$('#portal-chat .chat'),null,'amending does not open a second communication flow');
  form.elements.wish.value='Bitte zusätzlich die Ledersitze prüfen; Fleck auf dem Beifahrersitz.';form.requestSubmit();await ui.settle();

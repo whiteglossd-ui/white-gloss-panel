@@ -327,7 +327,7 @@ test('panel: offer and appointment share one tab and one customer signature',asy
   assert.equal(ui.$('[data-tab="appointment"]'),null);
   assert.ok(ui.$('#priceform'));assert.ok(ui.$('#appointmentform'));
   await ui.click('[data-click="onsiteAccept"]');
-  assert.match(ui.$('#modal').textContent,/Ihr Termin/);assert.match(ui.$('#modal').textContent,/Horb/);
+  assert.match(ui.$('#modal').textContent,/Dein Termin/);assert.match(ui.$('#modal').textContent,/Horb/);
   ui.draw(ui.$('#customerSign'));ui.fill(ui.$('#signform'),{paymentObligation:true});await ui.submit('#signform');
   assert.match(ui.$('#modal-error').textContent,/gemeinsam bestätigen/);
   assert.equal((await getOrder(env,order.id)).acceptance,undefined);

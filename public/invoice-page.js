@@ -20,7 +20,7 @@ export async function showInvoicePage() {
   const response = await fetch("/api/rechnung/" + encodeURIComponent(token), { credentials: "same-origin" });
   const d = await response.json().catch(() => ({ error: "Rechnung nicht lesbar." }));
   if (!response.ok) {
-    root.innerHTML = shell("<h1>Ihre Rechnung</h1><p>" + esc(d.error) + "</p>");
+    root.innerHTML = shell("<h1>Deine Rechnung</h1><p>" + esc(d.error) + "</p>");
     return;
   }
   const inv = d.invoice,

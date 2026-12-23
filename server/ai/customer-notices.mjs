@@ -42,8 +42,8 @@ export async function executeMiraCustomerNotice(env,input){
   }
   const key=hash([order.id,order.appointment.start,order.appointment.end,order.appointment.location,order.appointment.delivery,to]);
   const requestId=[key.slice(0,8),key.slice(8,12),key.slice(12,16),key.slice(16,20),key.slice(20,32)].join('-');
-  const result=await sendMail(env,{requestId,orderId:order.id,confirmed:true,to,subject:'Ihre Terminbestätigung '+order.wg,
-    text:'Guten Tag,\n\nwir bestätigen Ihnen den vereinbarten Termin am '+berlin(order.appointment.start)+' Uhr.'+
+  const result=await sendMail(env,{requestId,orderId:order.id,confirmed:true,to,subject:'Deine Terminbestätigung '+order.wg,
+    text:'Guten Tag,\n\nwir bestätigen dir den vereinbarten Termin am '+berlin(order.appointment.start)+' Uhr.'+
       (order.appointment.location?'\nOrt: '+order.appointment.location:'')+'\n\nViele Grüße\nWhite-Gloss Detailing'},null,{expectedOrderVersion:input.version});
   need(result.ok,'Die Termin-E-Mail wurde nicht vom Versanddienst angenommen.',409);
   return {ok:true,reply:'Terminzusage wurde dem Versanddienst übergeben.'};

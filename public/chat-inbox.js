@@ -38,7 +38,7 @@ function menuHTML(data){
   if(link.active){
     rows.push(`<p class="chat-menu-note">Persönlicher Kundenlink aktiv bis ${esc(until)}. Der Kunde meldet sich mit der E-Mail-Adresse des Auftrags und seinem Passwort an.</p>`);
     rows.push(`<button type="button" data-chat-do="copy">Kundenlink kopieren</button>`);
-    if(wa)rows.push(`<a class="button" target="_blank" rel="noopener noreferrer" href="https://wa.me/${wa}?text=${encodeURIComponent('Hallo '+(data.name||'')+', hier können Sie uns direkt schreiben und Fotos schicken: '+link.url+' – '+(data.businessName||'Ihr Team'))}">Link per WhatsApp senden</a>`);
+    if(wa)rows.push(`<a class="button" target="_blank" rel="noopener noreferrer" href="https://wa.me/${wa}?text=${encodeURIComponent('Hallo '+(data.name||'')+', hier kannst du uns direkt schreiben und Fotos schicken: '+link.url+' – '+(data.businessName||'Dein Team'))}">Link per WhatsApp senden</a>`);
     if(canMail)rows.push(`<button type="button" data-chat-do="invite">Einladung zum Kundenkonto per E-Mail</button>`);
     rows.push(`<button type="button" data-chat-do="renew">Neuen Link erzeugen</button>`,`<button type="button" class="danger" data-chat-do="revoke">Kundenlink sperren</button>`);
   }else{

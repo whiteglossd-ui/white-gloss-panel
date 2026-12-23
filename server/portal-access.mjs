@@ -40,7 +40,7 @@ export async function openPortalLink(env,request){
   if(request.method==='HEAD')return new Response(null,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
   if(request.method==='GET'){
     // Mail scanners may prefetch this page. Only the customer's explicit POST consumes the link.
-    return new Response('<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kundenzugang</title><link rel="stylesheet" href="/kunde.css"><main class="portal-card"><h1>Ihr persönlicher Zugang</h1><form method="post"><button class="primary">Kundenportal öffnen</button></form></main></html>',{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
+    return new Response('<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kundenzugang</title><link rel="stylesheet" href="/kunde.css"><main class="portal-card"><h1>Dein persönlicher Zugang</h1><form method="post"><button class="primary">Kundenportal öffnen</button></form></main></html>',{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
   }
   need(request.method==='POST'&&request.headers.get('origin')===env.PANEL_ORIGIN,'Ungültiger Ursprung.',403);
   const hash=digest(token),now=Date.now();

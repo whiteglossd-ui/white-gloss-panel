@@ -7,8 +7,8 @@ import {generateCustomerPassword,CUSTOMER_PASSWORD_LENGTH} from './customer-pass
 
 const lifetime=600000;
 const setupLinkLifetime=86400000;
-const neutral={message:'Wenn Ihre E-Mail-Adresse berechtigt ist, erhalten Sie einen Bestätigungscode. Prüfen Sie auch den Spamordner.'};
-const neutralLink={message:'Wenn Ihre E-Mail-Adresse berechtigt ist, erhalten Sie einen persönlichen Zugangslink per E-Mail. Prüfen Sie auch den Spamordner.'};
+const neutral={message:'Wenn deine E-Mail-Adresse berechtigt ist, erhältst du einen Bestätigungscode. Prüfe auch den Spamordner.'};
+const neutralLink={message:'Wenn deine E-Mail-Adresse berechtigt ist, erhältst du einen persönlichen Zugangslink per E-Mail. Prüfe auch den Spamordner.'};
 const denied=()=>authResponse({error:'Der Code ist ungültig, abgelaufen oder bereits verwendet. Bitte einen neuen Code anfordern.'},401);
 const emailKey=value=>String(value??'').trim().toLowerCase();
 const validEmail=email=>email.length<=180&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
@@ -88,7 +88,7 @@ async function setupReturn(env,row){
  if(match){const own=await env.DB.prepare("SELECT id FROM orders WHERE id=? AND synthetic=0 AND lower(trim(json_extract(data,'$.source.email')))=? AND json_extract(data,'$.trash.deletedAt') IS NULL").bind(match[1],row.email).first();if(own)return '/kunde#'+own.id;}
  return customerReturn(row.return_to);
 }
-const linkDenied=()=>authResponse({error:'Dieser Einrichtungslink ist abgelaufen oder bereits verwendet. Fordern Sie einen neuen Einrichtungslink an.'},401);
+const linkDenied=()=>authResponse({error:'Dieser Einrichtungslink ist abgelaufen oder bereits verwendet. Fordere einen neuen Einrichtungslink an.'},401);
 async function redeemSetupLink(env,request,input,now,inspect=false){
  const ip=(request.headers.get('x-forwarded-for')??'unknown').slice(0,80);
  if(await limited(env,'customer-link-ip:'+ip,now,30))throw new AppError('Zu viele Versuche. Bitte später erneut versuchen.',429);
@@ -108,7 +108,7 @@ async function redeemSetupLink(env,request,input,now,inspect=false){
  const raw=createHmac('sha256',Buffer.from(env.CONFIG_KEY,'base64')).update('setup-grant:'+input.token+':'+current.grant_expires_at).digest('hex');
  const updated=await env.DB.prepare("UPDATE auth_customer_setup_links SET setup_hash=? WHERE token_hash=? AND state='verified' AND grant_expires_at=?").bind(digest(raw),hash,current.grant_expires_at).run();
  if(!updated.meta.changes)return linkDenied();
- return setupCookie(authResponse({returnTo:'/auth/customer?step=password',customerReturnTo:await setupReturn(env,row),message:'E-Mail bestätigt. Wählen Sie jetzt Ihr persönliches Passwort.'}),raw,Math.ceil((current.grant_expires_at-now)/1000),request);
+ return setupCookie(authResponse({returnTo:'/auth/customer?step=password',customerReturnTo:await setupReturn(env,row),message:'E-Mail bestätigt. Wähle jetzt dein persönliches Passwort.'}),raw,Math.ceil((current.grant_expires_at-now)/1000),request);
 }
 export async function handleCustomerSetupLink(env,request,now=Date.now()){
  if(request.method==='GET'||request.method==='HEAD')return customerAuthPage();
@@ -149,7 +149,7 @@ export async function deliverCustomerCodes(env,now=Date.now(),recipient=null){
    const active=eligible(env,row.email);
    const credential=env.DB.sql.prepare('SELECT revision FROM auth_customer_credentials WHERE email=?').get(row.email);
    if(!active||(row.purpose!=='reset'?Boolean(credential):credential?.revision!==row.credential_revision)){await env.DB.prepare("UPDATE auth_customer_codes SET state='cancelled' WHERE id=? AND state='sending'").bind(row.id).run();continue;}
-   const result=await fetch('https://api.resend.com/emails',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(20000),headers:{Authorization:'Bearer '+config.resendKey,'Content-Type':'application/json','Idempotency-Key':'wg-account-'+row.id},body:JSON.stringify({from:config.sender,to:[row.email],subject:link?'Ihr persönlicher Zugangslink':row.purpose==='reset'?'Ihr Code für ein neues White-Gloss-Passwort':'Ihr Code für den White-Gloss-Kundenbereich',text:link?'Öffnen Sie Ihren persönlichen Link und speichern Sie Ihr neues Passwort:\n\n'+link+'\n\nDer Link ist 24 Stunden gültig.'+(row.purpose==='reset'?' Alternativ können Sie für zehn Minuten diesen Wiederherstellungscode verwenden: '+code:''):'Hallo,\n\n'+(row.purpose==='reset'?'mit diesem Code können Sie ein neues Passwort festlegen:':'schön, dass Sie Ihren Kundenbereich nutzen möchten. Hier ist Ihr Bestätigungscode:')+'\n\n'+code+'\n\nÖffnen Sie '+customerAccountAccess(env,row.return_to).url+' und wählen Sie „Code eingeben“. Danach legen Sie Ihr persönliches Passwort fest. Der Code ist 10 Minuten gültig und kann einmal verwendet werden.\n\nAnschließend können Sie sich jederzeit mit Ihrer E-Mail-Adresse und Ihrem Passwort anmelden.\n\nFalls Sie diesen Code nicht angefordert haben, brauchen Sie nichts zu tun.\n\nViele Grüße\nLars Hägele\nWhite-Gloss Detailing'})});
+   const result=await fetch('https://api.resend.com/emails',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(20000),headers:{Authorization:'Bearer '+config.resendKey,'Content-Type':'application/json','Idempotency-Key':'wg-account-'+row.id},body:JSON.stringify({from:config.sender,to:[row.email],subject:link?'Dein persönlicher Zugangslink':row.purpose==='reset'?'Dein Code für ein neues White-Gloss-Passwort':'Dein Code für den White-Gloss-Kundenbereich',text:link?'Öffne deinen persönlichen Link und speichere dein neues Passwort:\n\n'+link+'\n\nDer Link ist 24 Stunden gültig.'+(row.purpose==='reset'?' Alternativ kannst du für zehn Minuten diesen Wiederherstellungscode verwenden: '+code:''):'Hallo,\n\n'+(row.purpose==='reset'?'mit diesem Code kannst du ein neues Passwort festlegen:':'schön, dass du deinen Kundenbereich nutzen möchtest. Hier ist dein Bestätigungscode:')+'\n\n'+code+'\n\nÖffne '+customerAccountAccess(env,row.return_to).url+' und wähle „Code eingeben“. Danach legst du dein persönliches Passwort fest. Der Code ist 10 Minuten gültig und kann einmal verwendet werden.\n\nAnschließend kannst du dich jederzeit mit deiner E-Mail-Adresse und deinem Passwort anmelden.\n\nFalls du diesen Code nicht angefordert hast, brauchst du nichts zu tun.\n\nViele Grüße\nLars Hägele\nWhite-Gloss Detailing'})});
    const data=await result.json();if(!result.ok||typeof data.id!=='string'||!data.id)throw Error('Unconfirmed delivery');
    await env.DB.prepare("UPDATE auth_customer_codes SET state='sent',provider_id=? WHERE id=? AND state='sending'").bind(data.id,row.id).run();
   }catch{await env.DB.prepare("UPDATE auth_customer_codes SET state='unknown' WHERE id=? AND state='sending'").bind(row.id).run();}
@@ -165,7 +165,7 @@ async function verify(env,request,input,now){
  const raw=randomBytes(32).toString('hex');
  const result=await env.DB.prepare("UPDATE auth_customer_codes SET state='verified',setup_hash=?,expires_at=? WHERE id=? AND purpose IN ('setup','reset') AND state='sent' AND attempts<=5 AND expires_at>? AND code_digest=?").bind(digest(raw),now+lifetime,row.id,now,mac(env,row.id,input.code)).run();
  if(!result.meta.changes)return denied();
- return setupCookie(authResponse({returnTo:'/auth/customer?step=password',customerReturnTo:customerReturn(row.return_to),message:'E-Mail bestätigt. Wählen Sie jetzt Ihr Passwort.'}),raw,600,request);
+ return setupCookie(authResponse({returnTo:'/auth/customer?step=password',customerReturnTo:customerReturn(row.return_to),message:'E-Mail bestätigt. Wähle jetzt dein Passwort.'}),raw,600,request);
 }
 
 async function setupGrant(env,request,now){
@@ -228,7 +228,7 @@ async function save(env,request,input,now,initial=false){
   ...(remember?[env.DB.prepare('INSERT INTO auth_customer_remembered SELECT ?,? WHERE EXISTS(SELECT 1 FROM auth_sessions WHERE hash=?)').bind(sessionHash,revision,sessionHash)]:[])
  ]);
  if(!result[0].meta.changes)return authResponse({error:'Der Zugang wurde inzwischen geändert. Bitte einen neuen Code anfordern.'},409);
- return setupCookie(sessionCookie(authResponse({returnTo,message:'Ihr Passwort ist gespeichert. Ihr Kundenbereich wird geöffnet.'}),sessionToken,remember,request),'',0,request);
+ return setupCookie(sessionCookie(authResponse({returnTo,message:'Dein Passwort ist gespeichert. Dein Kundenbereich wird geöffnet.'}),sessionToken,remember,request),'',0,request);
 }
 
 async function login(env,request,input,now){
@@ -275,4 +275,4 @@ export async function customerAuth(env,request,now=Date.now()){
  return authResponse({error:'Nicht gefunden.'},404);
 }
 
-export function customerAuthPage(){return new Response(`<!doctype html><html lang="de" data-area="customer"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mein White Gloss · Kundenkonto</title><script src="/theme.js"></script><link rel="stylesheet" href="/tokens.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/brand.css"><link rel="stylesheet" href="/customer-auth.css"><link rel="stylesheet" href="/surface.css"><main class="appoff card customer-access"><span class="brandmark">WG</span><p class="customer-access-eyebrow">MEIN WHITE GLOSS</p><h1 id="customer-auth-title" tabindex="-1">Willkommen zurück</h1><p id="customer-auth-description">Ihre Aufträge, Dokumente und Nachrichten an einem Ort.</p><div id="customer-auth-content"></div><p id="customer-auth-message" role="status" aria-live="polite"></p><noscript>Bitte JavaScript aktivieren, um sich sicher anzumelden.</noscript><footer><a href="https://white-gloss.de">Zur Website</a> · <a href="/auth/login">Betreiberzugang</a></footer></main><script type="module" src="/customer-auth.js"></script></html>`,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});}
+export function customerAuthPage(){return new Response(`<!doctype html><html lang="de" data-area="customer"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mein White Gloss · Kundenkonto</title><script src="/theme.js"></script><link rel="stylesheet" href="/tokens.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/brand.css"><link rel="stylesheet" href="/customer-auth.css"><link rel="stylesheet" href="/surface.css"><main class="appoff card customer-access"><span class="brandmark">WG</span><p class="customer-access-eyebrow">MEIN WHITE GLOSS</p><h1 id="customer-auth-title" tabindex="-1">Willkommen zurück</h1><p id="customer-auth-description">Deine Aufträge, Dokumente und Nachrichten an einem Ort.</p><div id="customer-auth-content"></div><p id="customer-auth-message" role="status" aria-live="polite"></p><noscript>Bitte JavaScript aktivieren, um sich sicher anzumelden.</noscript><footer><a href="https://white-gloss.de">Zur Website</a> · <a href="/auth/login">Betreiberzugang</a></footer></main><script type="module" src="/customer-auth.js"></script></html>`,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});}
