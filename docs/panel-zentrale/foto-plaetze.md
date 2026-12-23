@@ -84,15 +84,18 @@ Stand 23.12.2026. Alle Plätze stehen im Panel unter **Webseite › Fotos**. Jed
 | Konfigurator | Beispiel Felgen: leicht | 400 × 500 | `/media/konfigurator/felgen-leicht.webp` |
 | Konfigurator | Beispiel Felgen: mittel | 400 × 500 | `/media/konfigurator/felgen-mittel.webp` |
 | Konfigurator | Beispiel Felgen: stark | 400 × 500 | `/media/konfigurator/felgen-stark.webp` |
+| Galerie | Standbild Video: Wasser perlt ab | 720 × 1280 | `/media/customer-beading-poster.jpg` |
+| Galerie | Standbild Video: Lack und Seitenlinie | 480 × 854 | `/media/customer-exterior-poster.jpg` |
+| Galerie | Standbild Video: Glasversiegelung | 1280 × 720 | `/media/customer-glass-poster-360.webp` |
+| Galerie | Standbild Video: Innenraum | 480 × 854 | `/media/customer-interior-poster.jpg` |
 
-**78 Plätze.**
+**82 Plätze.**
 
 ## Nicht in dieser Liste
 
 | Bild | Wo es geändert wird |
 |---|---|
 | Paketkarten im Konfigurator (Classic, Signature, Ceramic, Leasing) | „Webseite & Preise“ › Preise & Pakete › Paket › Foto |
-| Standbilder der vier Kundenvideos (Galerie, vier Leistungsseiten) | Folgt als eigene Plätze, sobald die Webseite sie anbietet |
 | Logo, Schriftzug | Fest, damit das Original bleibt |
 | Scroll-Film und Showcase-Video samt Standbild | Fest, sind Filme und keine Einzelfotos |
 | Gezeichnete Fahrzeuge der Größenauswahl | Fest, sind Symbole |

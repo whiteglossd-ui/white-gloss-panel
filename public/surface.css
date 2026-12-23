@@ -1871,3 +1871,19 @@ html[data-area="operator"] .finance-workspace{gap:16px}
   html[data-area="operator"] .workspace .content .customer-directory-nav>button{flex:1 0 auto;padding-inline:5px;white-space:nowrap}
 }
 @media (max-width:360px){.workspace .system-grid{grid-template-columns:minmax(0,1fr)}.workspace .system-item{min-width:0}.workspace .system-item .smallbtn{max-width:100%;white-space:normal;overflow-wrap:anywhere}}
+
+/* Preise mit nur einer Quelle: anzeigen statt doppelt eingeben. */
+.service-shared-price{display:flex;align-items:center;justify-content:flex-end;gap:14px}
+.service-shared-price strong{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.workspace .service-shared-price .button{min-height:44px;margin:0}
+
+@media (max-width:760px){
+  /* Cloud: Suche bekommt die ganze Breite, die Knöpfe stehen gleich breit darunter. */
+  html[data-area="operator"] .workspace .content .cloud-v3-ai-bar{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;height:auto;padding:8px 10px}
+  html[data-area="operator"] .workspace .content .cloud-v3-ai-bar>#cloud-q{width:100%;min-width:0;min-height:44px}
+  html[data-area="operator"] .workspace .content .cloud-v3-ai-actions{grid-column:1/-1;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px;width:100%}
+  html[data-area="operator"] .workspace .content .cloud-v3-ai-actions>:not([hidden]){width:100%;min-height:44px;margin:0}
+  /* Kalender: „⋯“ sitzt oben rechts neben dem Monat statt allein in einer Zeile. */
+  html[data-area="operator"] .content .schedule-calendar .schedule-commandbar{position:relative}
+  html[data-area="operator"] .content .schedule-calendar .schedule-actions>.context-actions{position:absolute;top:14px;right:16px;margin:0}
+}

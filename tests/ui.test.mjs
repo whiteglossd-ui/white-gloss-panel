@@ -9,6 +9,7 @@ import worker,{getOrder,saveOrder} from '../src/worker.mjs';
 import {PanelDatabase} from '../server/storage.mjs';
 import {REMOTE_HANDOVER_VERSION,remoteHandoverText} from '../src/handover.mjs';
 import {publishedCatalog} from '../server/fassung-preise.mjs';
+import {servicesHTML} from '../dist/client/services.js';
 import {PRICE_MODEL_V10} from '../src/price-engine-v10.mjs';
 
 const origin='https://panel.example.invalid',owner='test-owner@example.invalid';
@@ -895,20 +896,27 @@ function publishedEnvironment(){
  const pickup={places:[{id:'nagold',name:'Nagold',pickupMode:'kostenlos'},{id:'alpirsbach',name:'Alpirsbach',pickupMode:'nach_pruefung'}],minInteriorOrderEur:250};
  return {...environment(),publishedPrices:async()=>publishedCatalog({revision:7,priceModel,pickup})};
 }
-test('panel: Dienstleistungen zeigt veröffentlichten und eigenen Preis; gespeichert wird nur die Abweichung',async t=>{
+test('panel: früher gesetzter eigener Paketpreis bleibt sichtbar und lässt sich zurücknehmen',()=>{
+ const html=servicesHTML({version:2,revision:7,published:{basis:18900},own:{basis:19900},prices:{basis:19900}});
+ assert.match(html,/data-service-price="basis"[^>]*value="199,00"/);assert.match(html,/Eigener Preis: gilt nur im Panel/);assert.match(html,/Zurück auf 189,00/);
+});
+test('panel: Pakete haben einen Preis für alles; übrige Leistungen speichern nur die Abweichung',async t=>{
  const ui=await boot(t,{page:'index.html',script:'app.js',env:publishedEnvironment()});
  await ui.click('[data-view="services"]');
- const row=id=>ui.$(`[data-service-price="${id}"]`).closest('.service-price-row'),input=id=>ui.$(`[data-service-price="${id}"]`);
+ const input=id=>ui.$(`[data-service-price="${id}"]`),row=id=>input(id).closest('.service-price-row');
  assert.match(ui.$('#services-form').textContent,/veröffentlichte Fassung 7/);assert.match(ui.$('#services-form').textContent,/SUV \/ Limousine 1,30/);
- assert.equal(input('basis').value,'189,00');assert.match(row('basis').textContent,/Veröffentlicht: ab 189,00/);
+ // Pakete und Konfigurator-Extras: anzeigen und zur einen Stelle führen, kein zweites Eingabefeld.
+ for(const id of ['basis','premium','keramik','ozon','leder'])assert.equal(input(id),null,id+': kein eigener Preis im Panel');
+ const classic=[...ui.w.document.querySelectorAll('.service-shared')].find(node=>/Classic/.test(node.textContent));
+ assert.match(classic.textContent,/189,00/);assert.equal(classic.querySelector('a').getAttribute('href'),'/webseite-preise');
  assert.equal(input('motor').value,'99,00');assert.match(row('motor').textContent,/Website-Basis: ab 99,00/);
- assert.doesNotMatch(row('basis').textContent,/Eigener Preis/);assert.match(ui.$('#services-form').textContent,/änderst du für die Webseite unter „Pakete & Texte“/);
- input('basis').value='199,00';await ui.submit('#services-form');
+ assert.doesNotMatch(row('motor').textContent,/Eigener Preis/);
+ input('motor').value='109,00';await ui.submit('#services-form');
  const stored=()=>JSON.parse(ui.env.DB.sql.prepare('SELECT prices FROM service_prices').get().prices);
- assert.deepEqual(stored(),{basis:19900},'veröffentlichte Preise werden nicht als eigene gespeichert');
- assert.match(row('basis').textContent,/Eigener Preis.*Webseite.*189,00/);
- await ui.click('[data-service-reset="basis"]');assert.equal(input('basis').value,'189,00');await ui.submit('#services-form');
- assert.deepEqual(stored(),{});assert.doesNotMatch(row('basis').textContent,/Eigener Preis/);assert.deepEqual(ui.errors,[]);
+ assert.deepEqual(stored(),{motor:10900},'veröffentlichte Preise werden nicht als eigene gespeichert');
+ assert.match(row('motor').textContent,/Eigener Preis/);
+ await ui.click('[data-service-reset="motor"]');assert.equal(input('motor').value,'99,00');await ui.submit('#services-form');
+ assert.deepEqual(stored(),{});assert.doesNotMatch(row('motor').textContent,/Eigener Preis/);assert.deepEqual(ui.errors,[]);
 });
 test('panel: Preisrechner und neue Anfrage rechnen mit veröffentlichten Preisen, Faktoren und Abholorten',async t=>{
  const ui=await boot(t,{page:'index.html',script:'app.js',env:publishedEnvironment()});
