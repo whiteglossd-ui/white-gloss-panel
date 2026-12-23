@@ -105,11 +105,13 @@ for(const scenario of scenarios)test(`T4.4 Webseite & Preise über /webseite-pre
   assert.equal(await classic.locator('xpath=ancestor::li[contains(@class,"dk-critical")]').count(),1,'Preisänderung hervorgehoben');
   assert.match((await dialog.locator('[data-diff-item="FAQ:beispiel-aktiv"]').textContent()).replace(/\s+/g,' '),/→ Geänderte Beispiel-Antwort/);
   const boxes=dialog.locator('input[name="bestaetigung"]');
-  assert.deepEqual(await boxes.evaluateAll(nodes=>nodes.map(node=>node.value)),['preis:classic'],'Abweichung einzeln bestätigen');
+  assert.deepEqual(await boxes.evaluateAll(nodes=>nodes.map(node=>node.value)),['preis:classic','preis:voreinstellung:classic'],'Abweichung einzeln bestätigen, auch dass die Bausteine nicht mehr zum Paketpreis passen');
   const publish=dialog.locator('[data-action="veroeffentlichen"]');
   assert.equal(await publish.isDisabled(),true,'erst nach dem Häkchen');
   await fits('Wertediff');await shot('wertediff-'+scenario.name,{fullPage:false});
   await boxes.first().check();await idle();
+  assert.equal(await publish.isDisabled(),true,'erst nach allen Häkchen');
+  await boxes.last().check();await idle();
   assert.equal(await publish.isDisabled(),false,'Häkchen gesetzt: Veröffentlichen möglich');
   await dialog.locator('.dk-confirm').first().scrollIntoViewIfNeeded();
   await shot('haekchen-'+scenario.name,{fullPage:false});
