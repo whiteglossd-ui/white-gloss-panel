@@ -28,6 +28,9 @@ const DISTANCE=new RegExp('(?:\\d+(?:[,.]\\d+)?|'+NUMBER_WORD+')\\s*-?\\s*(?:km|
 const RATING=new RegExp('(?:\\d+|'+NUMBER_WORD+'|\\bein)\\s*-?\\s*(?:google[- ]?)?(?:sternen?|bewertungen|rezensionen)\\b','i');
 const GUARANTEE=/garantie|garantier|zusicher|zugesichert/gi;
 const DURATION=new RegExp('(?:\\d+|'+NUMBER_WORD+')\\s*-?\\s*(?:jahre?n?|monate?n?)\\b','i');
+// Lars, 23.12.2026, 20:51 Uhr: Bei Keramik nennt er die Standzeit, aber nur als „bis zu“ mit genau diesen Werten und mit „Keine Garantie“.
+const KERAMIK_STANDZEIT=/\bstandzeit bis zu (?:1 jahr|4 jahren?|3 bis 4 jahren?)\b/gi;
+const ohneKeramikStandzeit=text=>/keramik/i.test(text)&&/\b(?:keine|ohne) garantie\b/i.test(text)?text.replace(KERAMIK_STANDZEIT,' '):text;
 const DURABLE=/haltbar|\bhält\b|\bhalten\b|schutz|schützt|standzeit|lebensdauer/i;
 // Wochentage: Abkürzungen und „täglich“ werden vor dem Prüfen ausgeschrieben („Sa & So“, „Mo–Sa“, „7 Tage“).
 /** @type {[RegExp,string][]} */
@@ -52,7 +55,7 @@ const OFFER=/termin|geöffnet|geoeffnet|\boffen\b|möglich|moeglich|abhol|abspra
 const RULES=[
   ['preis',text=>PRICE.test(text)||PRICE_WORD.test(text),'Preise nicht im Freitext. Preise kommen nur aus dem Preis-Datenkern (live gelten bis zum V10-Gesamtlivegang die bisherigen Preise).'],
   ['garantie',text=>[...text.matchAll(GUARANTEE)].some(match=>!/(?:keine|kein|nicht|ohne)\s+$/i.test(text.slice(0,match.index)))||
-    sentences(text).some(sentence=>clauses(sentence).some(clause=>DURATION.test(clause)&&DURABLE.test(clause)&&!negated(clause))),
+    sentences(ohneKeramikStandzeit(text)).some(sentence=>clauses(sentence).some(clause=>DURATION.test(clause)&&DURABLE.test(clause)&&!negated(clause))),
     'Keine Garantien oder Garantiezeiten behaupten (Faktenblatt 2.7).'],
   ['nachzahlung',text=>sentences(text).some(sentence=>/nachzahlung|nachforderung|nachberechnung/i.test(sentence)&&
     /\bohne\b|\bkein(?:e[nmrs]?)?\b|\bnull\b|\bnichts\b|\b0\s*(?:€|euro|eur)|ausgeschlossen|garantiert/i.test(sentence)&&

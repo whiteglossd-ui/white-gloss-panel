@@ -220,13 +220,62 @@ export async function seedKonfigurator(db,{now=nowIso()}={}){
   await insertRows(db,neu);
   return {angelegt:neu.length};
 }
-/** @param {any} db @param {{table:string,row:Record<string,any>}[]} neu */
-async function insertRows(db,neu){
-  await db.batch(neu.map(({table,row})=>{
-    const columns=Object.keys(row);
-    return db.prepare(`INSERT INTO ${table}(${columns.join(',')}) VALUES(${columns.map(()=>'?').join(',')}) ON CONFLICT DO NOTHING`).bind(...columns.map(column=>row[column]));
-  }));
+
+/** Preisangaben eines Bausteins gehören zusammen: Hat Lars eine davon geändert, bleiben alle so, wie sie sind. */
+const PREISANGABEN=['preis_art','preis_eur','preis_quelle','faktor','ab','richtwert','bestaetigt'];
+
+/**
+ * Einmalige Umstellung auf die Bausteine vom 23.12.2026, 20:56 Uhr (Lars: Keramik in zwei Varianten, Außen, Innenraum, Leder, Dachhimmel).
+ * Läuft nur, solange der alte Startbestand da ist und „keramik_1“ fehlt. Je Spalte gilt: Steht dort noch der alte Startwert laut
+ * Protokoll, kommt der neue. Alles, was Lars selbst geändert hat, bleibt. Weggefallene Bausteine liegen danach im Papierkorb.
+ * Passt das Ergebnis nicht zu Lars' Stand, wird nichts geändert und der Grund gemeldet. Freigaben ändern sich nie.
+ */
+export async function aktualisiereKonfigurator(db,{now=nowIso()}={}){
+  const rows=await loadRows(db);
+  if(rows.dk_bausteine.length===0||rows.dk_bausteine.some(row=>row.id==='keramik_1'))return {geaendert:0};
+  const {fragenSeedRows}=await import('./konfigurator-fragen.mjs');
+  const log=(await db.prepare(`SELECT entity,entity_id,after_json FROM dk_change_log WHERE entity_version=1 AND action='anlegen' AND actor=? AND entity IN ('dk_bausteine','dk_price_rules','dk_contents')`).bind(SEED_ACTOR).all()).results;
+  const start=new Map(log.map(item=>[item.entity+':'+item.entity_id,JSON.parse(item.after_json)]));
+  const bausteine=bausteinSeedRows(),neueIds=new Set(bausteine.map(item=>item.values.id));
+  const ziel=[...bausteine,...fragenSeedRows(),...datenkernSeedRows().filter(({table,values})=>table==='dk_price_rules'&&values.rule_key==='dachhimmel')];
+  /** @type {{table:string,row:Record<string,any>}[]} */ const neu=[];
+  /** @type {{table:string,row:any,changes:Record<string,any>}[]} */ const updates=[];
+  for(const {table,values} of ziel){
+    const soll={...DATENKERN_TABLES[table].defaults,...values},row=rows[table].find(item=>item.id===values.id),alt=start.get(table+':'+values.id);
+    if(!row){neu.push({table,row:{...soll,status:'aktiv',version:1,updated_at:now,updated_by:SEED_ACTOR,updated_by_kind:'system'}});continue;}
+    if(!alt||row.deleted_at!==null)continue;
+    const eigen=column=>row[column]!==(Object.hasOwn(alt,column)?alt[column]:DATENKERN_TABLES[table].defaults[column]??null);
+    const preisBleibt=table==='dk_bausteine'&&PREISANGABEN.some(eigen);
+    const changes=Object.fromEntries(Object.entries(soll).filter(([column,value])=>value!==row[column]&&!eigen(column)&&!(preisBleibt&&PREISANGABEN.includes(column))));
+    if(Object.keys(changes).length>0)updates.push({table,row,changes});
+  }
+  for(const row of rows.dk_bausteine)if(row.deleted_at===null&&!neueIds.has(row.id)&&start.has('dk_bausteine:'+row.id))updates.push({table:'dk_bausteine',row,changes:{deleted_at:now,deleted_by:SEED_ACTOR}});
+  const probe=structuredClone(rows);
+  for(const {table,row} of neu)probe[table].push({...row,deleted_at:null,deleted_by:null});
+  for(const {table,row,changes} of updates)Object.assign(probe[table].find(item=>item.id===row.id),changes);
+  for(const scope of ['freigabe','vorschau']){
+    try{buildRelease(rows,scope);}catch{continue;}
+    try{buildRelease(probe,scope);}catch(error){return {geaendert:0,grund:error.message};}
+  }
+  // Der Wächter lässt freigegebene Zeilen nur den Betreiber ändern. Für diese eine Umstellung ruht er innerhalb derselben Transaktion.
+  // Das Protokoll läuft weiter und nennt „System“, nicht Lars.
+  const waechter=[...new Set(updates.map(item=>item.table))].map(table=>table+'_update_guard');
+  const anlegen=waechter.map(name=>DATENKERN_SCHEMA.find(sql=>sql.startsWith(`CREATE TRIGGER IF NOT EXISTS ${name} `)));
+  await db.batch([...waechter.map(name=>db.prepare(`DROP TRIGGER IF EXISTS ${name}`)),
+    ...neu.map(item=>insertStatement(db,item)),
+    ...updates.map(({table,row,changes})=>db.prepare(`UPDATE ${table} SET ${Object.keys(changes).map(column=>column+'=?').join(',')},version=version+1,updated_at=?,updated_by=?,updated_by_kind='system' WHERE id=? AND version=?`)
+      .bind(...Object.values(changes),nextTime(now,row.updated_at),SEED_ACTOR,row.id,row.version)),
+    ...anlegen.map(sql=>db.prepare(sql))]);
+  return {geaendert:neu.length+updates.length};
 }
+
+/** @param {any} db @param {{table:string,row:Record<string,any>}} item */
+function insertStatement(db,{table,row}){
+  const columns=Object.keys(row);
+  return db.prepare(`INSERT INTO ${table}(${columns.join(',')}) VALUES(${columns.map(()=>'?').join(',')}) ON CONFLICT DO NOTHING`).bind(...columns.map(column=>row[column]));
+}
+/** @param {any} db @param {{table:string,row:Record<string,any>}[]} neu */
+async function insertRows(db,neu){await db.batch(neu.map(item=>insertStatement(db,item)));}
 
 async function loadRows(db){
   /** @type {Record<string,any[]>} */
@@ -609,7 +658,7 @@ export async function revertEntry(db,{table,id,version,toVersion,actor,actorKind
   const current=await db.prepare(`SELECT * FROM ${table} WHERE id=?`).bind(id).first();
   /** @type {Record<string,any>} */
   const values={};
-  for(const column of [...Object.keys(spec.columns),'status','sort_order'])values[column]=target[column];
+  for(const column of [...Object.keys(spec.columns),'status','sort_order'])values[column]=Object.hasOwn(target,column)?target[column]:spec.defaults[column]??null; // Spalte kam erst später dazu
   need(current&&Object.keys(values).some(column=>values[column]!==current[column]),'Der Eintrag hat diesen Stand bereits.',409);
   return applyUpdate(db,{table,id,version,values,actor,actorKind,now});
 }

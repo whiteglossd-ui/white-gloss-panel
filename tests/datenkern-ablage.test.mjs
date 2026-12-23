@@ -264,9 +264,9 @@ test('T3.8 Ablage schlägt fehl: Fehlerantwort ohne Details, kein dk_media-Eintr
 
 // Migration v2 (D66): versioniert, Trigger werden neu angelegt, unbekannte Version → Datenkern 503, Panel läuft.
 
-test('2E-3 Migration frisch: Version 3, dk_media_files mit Schutz (nie ändern, nie löschen)',async t=>{
+test('2E-3 Migration frisch: Version 4, dk_media_files mit Schutz (nie ändern, nie löschen)',async t=>{
   const p=await panel(t);
-  assert.equal(p.db.sql.prepare('SELECT version FROM dk_schema_version').get().version,3);
+  assert.equal(p.db.sql.prepare('SELECT version FROM dk_schema_version').get().version,4);
   assert.equal(p.env.datenkernStatus.state,'an');
   assert.equal((await p.upload()).status,201);
   const row=p.db.sql.prepare('SELECT sha256 FROM dk_media_files').get();
@@ -277,10 +277,10 @@ test('2E-3 Migration frisch: Version 3, dk_media_files mit Schutz (nie ändern, 
   assert.throws(()=>p.db.sql.prepare('INSERT INTO dk_media_files(sha256,file_id,mime,byte_size,created_at) VALUES(?,?,?,?,?)').run('b'.repeat(64),'b'.repeat(64),'image/jpeg',1,new Date().toISOString()),/CHECK/,'Datei-ID muss eine UUID sein');
 });
 
-test('2E-3 Migration v1 → v3 (Stand 7f47edb): Tabelle neu, Trigger neu, Freigabe und Daten unverändert, Selbstkontrolle grün',async t=>{
+test('2E-3 Migration v1 → v4 (Stand 7f47edb): Tabelle neu, Trigger neu, Freigabe und Daten unverändert, Selbstkontrolle grün',async t=>{
   const p=await panel(t,{before:db=>{for(const sql of V1.statements)db.sql.exec(sql);}});
   assert.equal(p.env.datenkernStatus.state,'an',JSON.stringify(p.env.datenkernStatus));
-  assert.equal(p.db.sql.prepare('SELECT version FROM dk_schema_version').get().version,3);
+  assert.equal(p.db.sql.prepare('SELECT version FROM dk_schema_version').get().version,4);
   // Vergleich mit dem unveränderten Stand v1 (gleiche Fixture, ohne Migration): jede alte Tabelle Zeile für Zeile gleich.
   const original=new PanelDatabase(':memory:');
   try{
@@ -321,7 +321,7 @@ test('2E-3 Migration v1 mit fremdem dk_-Trigger: nichts gelöscht, nichts geänd
   assert.equal((await p.app.fetch(new Request(origin+'/healthz'))).status,200,'Panel läuft weiter');
 });
 
-test('2E-3 Gleichzeitiger Start auf Stand v1 (Panel und Wartungsdienst): beide ohne Fehler, Version 3, Schema wie frisch',async t=>{
+test('2E-3 Gleichzeitiger Start auf Stand v1 (Panel und Wartungsdienst): beide ohne Fehler, Version 4, Schema wie frisch',async t=>{
   const {applyDatenkernMigrations,checkDatenkernSchema}=await import('../src/datenkern-migration.mjs');
   const {data}=await tempData(t);
   const file=resolve(data,'panel.sqlite');
@@ -330,7 +330,7 @@ test('2E-3 Gleichzeitiger Start auf Stand v1 (Panel und Wartungsdienst): beide o
   t.after(()=>{first.close();second.close();reference.close();});
   const results=await Promise.allSettled([applyDatenkernMigrations(first),applyDatenkernMigrations(second)]);
   assert.deepEqual(results.map(result=>result.status),['fulfilled','fulfilled'],results.map(result=>result.reason?.message).join(' | '));
-  assert.equal(first.sql.prepare('SELECT version FROM dk_schema_version').get().version,3);
+  assert.equal(first.sql.prepare('SELECT version FROM dk_schema_version').get().version,4);
   await applyDatenkernMigrations(reference);
   assert.deepEqual(await checkDatenkernSchema(first,reference),[]);
 });

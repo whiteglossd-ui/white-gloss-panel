@@ -45,7 +45,7 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 
 ## Bausteine des Konfigurators (23.12.2026)
 
-- `dk_bausteine` (Schema-Version 3), Startwerte aus `BAUSTEINE`, Prüfung `validateBausteine` (`src/datenkern-bausteine.mjs`). Nur Lars ändert, KI liest nur.
+- `dk_bausteine` (Schema-Version 4: `nur_material`). „Inklusive“ liegt dort als `preis_art` „partner“ in einem anderen Bereich. `aktualisiereKonfigurator` stellt den Startbestand einmalig um, eigene Änderungen bleiben. Startwerte aus `BAUSTEINE`, Prüfung `validateBausteine` (`src/datenkern-bausteine.mjs`). Nur Lars ändert, KI liest nur.
 - Texte und Fotos zu Fragen, Stufen und Zielen: `dk_contents` mit Kennung `konfigurator:frage:…`, `konfigurator:option:…`, `konfigurator:ziel:…`.
 - Zeitangaben lehnt der Server ab (`nenntDauer`). Pflichtbausteine (`PFLICHT`) können nicht in den Papierkorb.
 - Vertrag v4: `GET /api/website/fassung?v=4`, `docs/panel-zentrale/vertrag-v4.md`. Oberfläche: Abschnitt „Konfigurator“.

@@ -7,6 +7,7 @@ Stand 23.12.2026. Code: `server/website-fassung.mjs`, `src/konfigurator-baustein
 - `live` wie v3 (`revision`, `payloadHash`, `publishedAt`, `priceModel`, `karten`, `texte`, `faq`, `inhalte`), zusätzlich `live.bausteine`.
 - `live.bausteine`: Liste genau in der Form `Baustein` aus `konfigurator-bausteine.d.mts`, in Anzeigereihenfolge. Einziger Unterschied: `foto` ist `{sha256,mime,width,height,alt}` oder `null`, wie bei `karten`. Bytes über `/api/website/medien/:sha256`.
 - Vor dem Rechnen `pruefeBausteine(liste, priceModel)`. Schlägt das fehl: eingebaute `BAUSTEINE` und eingebautes Preismodell zusammen nehmen, nie mischen.
+- Neu seit 23.12.2026, 20:56 Uhr: `preisArt: "inklusive"` (kein Betrag, steckt in dem Baustein aus `braucht`) und `nurMaterial` (leer oder fehlend = bei jedem Sitzbezug). `rechne` und `ergaenze` nehmen dafür `material`.
 - `live.bausteine: null` (Freigabe ohne Bausteine): eingebaute Bausteine mit dem Preismodell der Freigabe, wenn `pruefeBausteine` passt, sonst beides eingebaut.
 - `live: null`: eingebaute Bausteine und V10-Preise.
 - `inhalte.dauer` fehlt in v4, `durations` ist im Preismodell immer `null`. Zeiten gibt es im Konfigurator nicht mehr.

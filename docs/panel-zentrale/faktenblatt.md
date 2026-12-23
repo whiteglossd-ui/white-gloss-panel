@@ -73,7 +73,7 @@ V10 ist der eingebaute Stand in Webseite und Panel. Eine veröffentlichte Freiga
 ### 2.4 Innenreinigung einzeln
 
 Wieder möglich (Lars, 23.12.2026): Im Konfigurator wählt der Kunde Innen und Außen einzeln. Innen mit Zustand stark kostet einzeln 229 €.
-Innenreinigung (89 €) und Außenwäsche (80 €) sind so geteilt, dass beide zusammen genau den Anker 169 € ergeben und Innen stark 229 €.
+Innenreinigung 89 € ergibt mit dem Aufschlag für starken Zustand (+140 €) genau 229 €. Aufteilung der Bausteine: Abschnitt 2.5a.
 Die Einzelseiten der Webseite bieten „nur innen“ weiterhin nicht als eigenes Paket an.
 Höhere Stufe aus Innenraum und Sitzflecken zählt weiterhin nur einmal.
 
@@ -83,7 +83,7 @@ Höhere Stufe aus Innenraum und Sitzflecken zählt weiterhin nur einmal.
 | --- | --- | --- |
 | Tierhaare | 30 / 60 / 99 € | |
 | Geruch | leicht 0 € · deutlich 50 € · stark 99 € | 3 Stufen (Entscheidung Lars, 21.12.2026). „Keiner“ = nicht gewählt. |
-| Dachhimmel | leicht 39 € · einzelne Flecken 79 € · stark ab 139 € | „Stark“ nach Prüfung. „Sauber“ = nicht gewählt. Zuordnung von Claude festgelegt, von Lars zur Anpassung im Panel freigegeben (21.12.2026). |
+| Dachhimmel | leicht 0 € (inklusive) · Flecken 39 € · stark ab 79 € | Lars, 23.12.2026, 20:53 Uhr. 39 € und 79 € sind Vorschläge. „Stark“ nach Prüfung. |
 | Lederpflege | 149 € | in Ceramic enthalten |
 | Alcantara | ab 99 € | |
 | Motorraum | ab 99 € | Baustein des Konfigurators (Lars, 23.12.2026) |
@@ -97,38 +97,51 @@ derselben Fläche nur einmal. Verbindlicher Preis nach Prüfung, Hinweis sichtba
 
 ### 2.5a Bausteine des Konfigurators
 
-Grundlage: Lars, 23.12.2026, 19:03 bis 19:24 Uhr. Erst der Zustand, daraus der Grundpreis, dann Ziel und Bausteine. Pakete erscheinen im
-Konfigurator nicht, ihre Preise dienen nur zum Abgleich der Summen. Werte für Kompaktklasse in gutem Zustand, pflegbar unter
-„Webseite & Preise“ → „Konfigurator“.
+Grundlage: Lars, 23.12.2026, 19:03 bis 20:56 Uhr (Ortszeit). Erst der Zustand, daraus der Grundpreis, dann Ziel und Bausteine. Pakete
+erscheinen im Konfigurator nicht, ihre Preise dienen nur zum Abgleich. Werte für Kompaktklasse in gutem Zustand, pflegbar unter
+„Webseite & Preise“ → „Konfigurator“, dort auch die Abhängigkeiten.
 
 | Baustein | Bereich | Preis | Stand |
 | --- | --- | --- | --- |
 | Innenreinigung | Innenraum | 89 € | bestätigt |
-| Innenraum intensiv reinigen | Innenraum | 60 € | **Vorschlag, von Lars noch zu bestätigen** |
-| Tierhaare entfernen | Innenraum | 30 / 60 / 99 € (Abschnitt 2.5) | bestätigt |
-| Geruch entfernen | Innenraum | 0 / 50 / 99 € (Abschnitt 2.5) | bestätigt |
-| Dachhimmel reinigen | Innenraum | 39 / 79 / 139 € (Abschnitt 2.5) | bestätigt |
-| Leder reinigen und pflegen | Innenraum | ab 149 € (Abschnitt 2.5) | bestätigt |
-| Alcantara reinigen | Innenraum | 99 € (Abschnitt 2.5) | bestätigt |
-| Außenwäsche | Außen | 80 € (ergibt sich aus dem Paketanker) | bestätigt |
-| Felgen am Auto tief reinigen | Außen | 49 € | **Vorschlag, von Lars noch zu bestätigen** |
-| Felgen abnehmen und tief reinigen | Außen | 119 € (Abschnitt 2.5) | bestätigt |
-| Motorraum reinigen | Extras | ab 99 € | bestätigt |
+| Innenraum intensiv reinigen | Innenraum | 60 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
+| Kunststoffpflege mit Farbauffrischung | Innenraum | 39 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
+| Tierhaare entfernen | Innenraum | 30 / 60 / 99 € | bestätigt |
+| Geruch entfernen | Innenraum | 0 / 50 / 99 € | bestätigt |
+| Dachhimmel reinigen | Innenraum | 0 / 39 / ab 79 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
+| Leder-Reinigung nach Größe | Innenraum | inklusive | steckt in der Innenreinigung |
+| Leder-Pflege | Innenraum | ab 149 € | bestätigt |
+| Leder-Farbauffrischung | Innenraum | ab 99 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
+| Alcantara reinigen | Innenraum | ab 99 € | bestätigt |
+| Außen normal | Außen | 39 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
+| Außen intensiv | Außen | 89 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
+| Felgen abnehmen und tief reinigen | Außen | ab 119 € | bestätigt |
+| Kunststoff außen auffrischen | Außen | 39 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
+| Politur 1 Gang mit Versiegelung | Lack | 129 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
+| Lackkorrektur 2 Gänge mit Versiegelung | Lack | 249 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
+| Sprühversiegelung | Schutz | 39 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
+| Polymer-Versiegelung | Schutz | 69 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
+| Keramik bis zu 1 Jahr | Schutz | ab 649 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
+| Keramik bis zu 4 Jahre | Schutz | ab 899 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
 | Scheiben versiegeln | Schutz | ab 99 € | bestätigt |
-| Lack tief reinigen | Lack | 30 € | **Vorschlag, von Lars noch zu bestätigen** |
-| Politur einstufig | Lack | 120 € (ergibt sich aus dem Paketanker) | **Vorschlag, von Lars noch zu bestätigen** |
-| Lackkorrektur mehrstufig | Lack | 370 € | **Vorschlag, von Lars noch zu bestätigen** |
-| Wachs | Schutz | 20 € | **Vorschlag, von Lars noch zu bestätigen** |
-| Polymer statt Standardschutz | Schutz | 30 € (Abschnitt 2.5) | bestätigt |
-| Keramikversiegelung | Schutz | 730 € (ergibt sich aus dem Paketanker) | bestätigt |
-| Dreistufige Politur vor der Keramik | Lack | 250 € (Abschnitt 2.5) | bestätigt |
-| Leasingrückgabe vorbereiten | Extras | 180 € (ergibt sich aus dem Paketanker) | bestätigt |
+| Motorraum reinigen | Extras | ab 99 € | bestätigt |
+| Leasingrückgabe vorbereiten | Extras | 171 € (ergibt sich aus dem Leasing-Preis 349 €) | bestätigt |
 | Leder reparieren | Reparaturen | ab 139 € | Richtwert, nie in der Summe |
 | Textil reparieren | Reparaturen | ab 119 € | Richtwert, nie in der Summe |
 | Dellen entfernen | Partnerleistungen | eigener Preis des Partnerbetriebs | Partner, nie in der Summe |
 | Autofolierung | Partnerleistungen | eigener Preis des Partnerbetriebs | Partner, nie in der Summe |
 | Lackierarbeiten | Partnerleistungen | eigener Preis des Partnerbetriebs | Partner, nie in der Summe |
+| Scheinwerfer prüfen | Partnerleistungen | eigener Preis des Partnerbetriebs | Partner, nie in der Summe |
 | Smart Repair | Partnerleistungen | eigener Preis des Partnerbetriebs | Partner, nie in der Summe |
+
+- **Größe:** Der Faktor gilt für jeden Baustein in der Summe. Zustandsaufschläge außen und Lack kommen danach dazu.
+- **Außen:** „Außen intensiv“ ersetzt „Außen normal“. Politur (+129 €) und Lackkorrektur (+249 €) setzen „Außen intensiv“ voraus und bringen die Versiegelung mit.
+- **Keramik:** Gesamtpreis mit Außenreinigung, Dekontamination, Lackdickenmessung, immer 2-Stufen-Politur, Entfettung und Auftrag. Ersetzt Politur und
+  Versiegelung. Starker Lack: dritte Polierstufe als Zustandsaufschlag (+150 €), Richtwert. Standzeit nur als „bis zu“, immer mit „Keine Garantie“.
+- **Innenraum bei Keramik:** Bei „bis zu 4 Jahre“ wie bisher enthalten (Paketpreis 899 €), bei „bis zu 1 Jahr“ nicht. Von Lars noch zu bestätigen.
+- **Leder:** Reinigung nach Größe inklusive. Pflege und Farbauffrischung nur bei Ledersitzen, zusätzlich zur Reinigung.
+- **Abgleich:** Innenreinigung + Außen normal + Sprühversiegelung = 167 € (Anker 169 €, gerundet gleich). Innen + Intensiv + Außen intensiv + Politur 1 Gang = 367 €
+  (Anker 379 €, gerundet 369 €). Keramik und Leasing treffen 899 € und 349 € genau. Ab 10 % Lücke fragt der Veröffentlichen-Dialog nach.
 
 Rechenmodul: `src/konfigurator-bausteine.mjs`, Byte für Byte gleich auf der Webseite.
 
@@ -143,7 +156,7 @@ Rechenmodul: `src/konfigurator-bausteine.mjs`, Byte für Byte gleich auf der Web
 
 - „Stark“ immer mit: „Richtwert – verbindlicher Preis nach Prüfung des Fahrzeugs.“
 - Transporter + Ceramic + stark: kein Preis.
-- Ceramic: mehrstufige Politur vor der Versiegelung inklusive. Lederpflege, Glas- und Felgenversiegelung enthalten. **Keine Garantiezeiten.**
+- Ceramic: mehrstufige Politur vor der Versiegelung inklusive. Lederpflege, Glas- und Felgenversiegelung enthalten. **Keine Garantiezeiten.** Einzige Ausnahme beim Wort Standzeit: die zwei Keramik-Bausteine (Abschnitt 2.5a).
 - Leasing: **keine Garantie auf null Nachzahlung.**
 - Keine Doppelberechnung.
 - **Schutzwechsel mit Gutschrift:** Kunde zahlt nur die Differenz zum enthaltenen Schutz, nie beides. Das Polymer-Upgrade +30 € ist bereits dieser Differenzbetrag. (Lars, F8)

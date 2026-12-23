@@ -99,8 +99,8 @@ test('Extras: Stufenpreise, Inklusivleistungen und Ceramic-Zusätze',()=>{
   assert.equal(euro({package:'classic',vehicleClass:'kompakt',extras:{geruch:'leicht'}}),169,'Geruch leicht 0 €');
   assert.equal(euro({package:'classic',vehicleClass:'kompakt',extras:{geruch:'deutlich'}}),219,'Geruch deutlich 50 €');
   assert.equal(euro({package:'classic',vehicleClass:'kompakt',extras:{geruch:'stark'}}),269,'Geruch stark 99 € = 268');
-  assert.equal(euro({package:'classic',vehicleClass:'kompakt',extras:{dachhimmel:'leicht'}}),209,'Dachhimmel leicht 39 € = 208');
-  assert.equal(euro({package:'classic',vehicleClass:'kompakt',extras:{dachhimmel:'flecken'}}),249,'Dachhimmel Flecken 79 € = 248');
+  assert.equal(euro({package:'classic',vehicleClass:'kompakt',extras:{dachhimmel:'leicht'}}),169,'Dachhimmel Standard 0 €, in der Innenreinigung dabei');
+  assert.equal(euro({package:'classic',vehicleClass:'kompakt',extras:{dachhimmel:'flecken'}}),209,'Dachhimmel Flecken 39 € = 208');
   assert.equal(euro({package:'classic',vehicleClass:'kompakt',extras:{lederpflege:true}}),319,'Lederpflege 149 € = 318');
   const ceramicLeather=quote({package:'ceramic',vehicleClass:'kompakt',extras:{lederpflege:true}});
   assert.equal(ceramicLeather.totalEur,899,'Lederpflege in Ceramic enthalten, keine Doppelberechnung');
@@ -123,16 +123,17 @@ test('„Stark“ ist Richtwert, Dachhimmel stark ist ab-Preis, Alcantara plus D
     assert.ok(result.notes.includes('Richtwert – verbindlicher Preis nach Prüfung des Fahrzeugs.'));
   }
   const roof=quote({package:'classic',vehicleClass:'kompakt',extras:{dachhimmel:'stark'}});
-  assert.equal(roof.totalEur,309,'169 + ab 139 = 308');
+  assert.equal(roof.totalEur,249,'169 + ab 79 = 248');
   assert.equal(roof.fromPrice,true);
   assert.equal(roof.guideValue,true);
   const both=quote({package:'classic',vehicleClass:'kompakt',extras:{dachhimmel:'flecken',alcantara:true}});
   assert.equal(both.maxAmount,true);
   // Gegenprüfung 22.12.2026 (Faktenblatt 2.5): derselbe Arbeitsgang an derselben Fläche nur einmal, der höhere Betrag zählt.
-  assert.equal(both.totalEur,269,'169 + max(79, 99) = 268');
+  assert.equal(both.totalEur,269,'169 + max(39, 99) = 268');
   assert.deepEqual(both.lines.filter(line=>line.maxAmount).map(line=>[line.key,line.amountCents]),[['dachhimmel',0]]);
   assert.ok(both.notes.some(note=>note.includes('Höchstbetrag')));
-  const roofHigher=quote({package:'classic',vehicleClass:'kompakt',extras:{dachhimmel:'stark',alcantara:true}});
+  const dearRoof=copy();dearRoof.extras.dachhimmel.stages.stark=139;
+  const roofHigher=quote({package:'classic',vehicleClass:'kompakt',extras:{dachhimmel:'stark',alcantara:true}},dearRoof);
   assert.equal(roofHigher.totalEur,309,'169 + max(139, 99) = 308');
   assert.deepEqual(roofHigher.lines.filter(line=>line.maxAmount).map(line=>line.key),['alcantara']);
 });
