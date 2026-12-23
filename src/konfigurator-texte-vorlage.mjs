@@ -4,6 +4,7 @@
 // Preise stehen nie im Text (Faktenwächter). Statt „169 €“ steht ein Platzhalter {preis:classic}; die Webseite setzt den
 // Grundpreis aus derselben veröffentlichten Fassung ein. So gibt es nur eine Preisquelle.
 // Abweichungen zum Textpaket (bewusst): Schritte auf den heutigen Ablauf (Zustand, Leistungen, Übersicht) verteilt;
+// Seit 23.12.2026 ohne Paketnamen und Paketpreise: Der Ratgeber fragt nach Zustand und Ziel (Lars, 19:24 Uhr).
 // FAQ „Gelten 169 €, 379 € und 899 € schon auf der Live-Seite?“ fehlt, weil sie nur bis zum Livegang gilt und Preise nennt.
 
 /** Schlüssel, die die Webseite kennt (`konfigurator:<schlüssel>`). */
@@ -19,35 +20,52 @@ const LEASING_GRENZE='Auch nach der Aufbereitung kann bei der Leasingrückgabe e
 /** @type {readonly (readonly [string,string,string])[]} Schlüssel, Titel im Panel, Text */
 const TEXTE=[
   ['seite:h1','Seite: Überschrift','Fahrzeugaufbereitung in Horb und Loßburg konfigurieren'],
-  ['seite:intro','Seite: Einleitung',`Die Fahrzeugaufbereitung in Horb, Loßburg und Freudenstadt stellst du im Konfigurator zusammen. Classic beginnt ab {preis:classic}, Signature ab {preis:signature}, Ceramic ab {preis:ceramic} inklusive mehrstufiger Politur. Die Leasingrückgabe beginnt ab {preis:leasing}. ${LEASING_GRENZE} Kostenlos abholen und bringen wir in ${ORTE}. Die Anfrage ist unverbindlich.`],
-  ['abschnitt:fahrzeug:text','Fahrzeug: Erklärung','Wähl dein Fahrzeug. Classic startet ab {preis:classic}, Signature ab {preis:signature}, Ceramic ab {preis:ceramic}. Bei Ceramic ist die mehrstufige Politur enthalten. Für die Leasingrückgabe liegt der Einstieg bei {preis:leasing}.'],
+  ['seite:intro','Seite: Einleitung',`Beschreib zuerst dein Auto und seinen Zustand. Daraus entsteht der Grundpreis. Danach sagst du, was du erreichen möchtest, und wählst die Arbeiten selbst aus. Kostenlos abholen und bringen wir in ${ORTE}. Die Anfrage ist unverbindlich.`],
+  ['abschnitt:fahrzeug:text','Fahrzeug: Erklärung','Wähl dein Fahrzeug. Größe und Aufbau bestimmen, wie viel Fläche wir bearbeiten, und damit den Grundpreis.'],
   ['abschnitt:fahrzeug:tipp','Fahrzeug: Tipp','Luxus- und Sammlerfahrzeuge bekommen hier keinen Festpreis. Dafür schauen wir uns das Auto an und nennen den Preis danach.'],
   ['abschnitt:innen:text','Innenraum: Erklärung','Wähl den Innenraum so, wie er ist. Davon hängt ab, wie viel Arbeit in Sitzen, Böden und Geruch steckt.'],
   ['abschnitt:innen:tipp','Innenraum: Tipp','„Stark“ ist ein Richtwert, kein Festpreis. Im Zweifel die ehrlichere Stufe.'],
   ['abschnitt:aussen:text','Außen: Erklärung','Hier zählt, wie das Auto von außen genutzt ist: Schmutz, Flugrost, Felgen, der ganz normale Alltag.'],
   ['abschnitt:lack:text','Lack: Erklärung','Sag uns, ob der Lack noch klar ist oder stumpf und zerkratzt wirkt. Wie weit eine Politur trägt, prüfen wir am Auto.'],
-  ['abschnitt:lack:tipp','Lack: Tipp','„Stark“ bleibt ein Richtwert. Transporter, Ceramic und starker Lack zusammen: kein Festpreis.'],
+  ['abschnitt:lack:tipp','Lack: Tipp','„Stark“ bleibt ein Richtwert. Beim Transporter mit Keramikversiegelung und starkem Lack gibt es keinen Festpreis.'],
   ['abschnitt:leistungen:text','Leistungen: Erklärung','Ergänze nur, was du wirklich willst. Nichts ist vorausgewählt. Was sich nicht lohnt, sagen wir dir vor der Zusage.'],
   ['abschnitt:leistungen:tipp','Leistungen: Tipp','Unsicher? Lass die Zusatzleistung weg. Die Anfrage geht auch ohne sie raus.'],
   ['abschnitt:uebergabe:text','Übergabe: Erklärung',`In ${ORTE} holen wir das Auto kostenlos ab und bringen es zurück. Außerhalb dieser Orte nennen wir den Preis nach deiner Adresse, bevor du zusagst.`],
   ['abschnitt:uebergabe:tipp','Übergabe: Tipp','Abholung ist kein Wochenendtermin. Werkstatt ab 1. Januar 2027: Hauptstraße 45, 72290 Loßburg. Büro und Annahme: Horb, Arnistal 27.'],
-  ['abschnitt:uebersicht:text','Übersicht: Erklärung','Du siehst Paket, Zustand und den Betrag in vollen Euro. Das ist die Grundlage der Anfrage, noch kein Auftrag.'],
-  ['abschnitt:uebersicht:tipp','Übersicht: Tipp',`Steht „Richtwert“, ist die Zahl eine Orientierung. Luxus sowie Transporter mit Ceramic und starkem Zustand haben keinen Festpreis. ${LEASING_GRENZE}`],
+  ['abschnitt:uebersicht:text','Übersicht: Erklärung','Du siehst den Grundpreis nach Zustand, deine gewählten Arbeiten und den Betrag in vollen Euro. Das ist die Grundlage der Anfrage, noch kein Auftrag.'],
+  ['abschnitt:uebersicht:tipp','Übersicht: Tipp',`Steht „Richtwert“, ist die Zahl eine Orientierung. Luxusfahrzeuge sowie Transporter mit Keramikversiegelung und starkem Lack haben keinen Festpreis. ${LEASING_GRENZE}`],
   ['abschnitt:anfrage:text','Anfrage: Erklärung','Schick die Anfrage ohne Kundenlogin. Du bekommst zuerst die E-Mail-Bestätigung. Ein Konto brauchst du dafür nicht. Ein Wunschtermin ist noch kein Termin.'],
   ['abschnitt:anfrage:tipp','Anfrage: Tipp','Keine Wochenendtermine. Fotos kannst du ergänzen, wenn der Zugang aus der Bestätigungsmail da ist.'],
 ];
 
 /** @type {readonly (readonly [string,string,string])[]} Kennung, Frage, Antwort */
 const FAQ=[
-  ['konfigurator-preise','Was kostet die Fahrzeugaufbereitung im Konfigurator?','Classic ab {preis:classic}, Signature ab {preis:signature}, Ceramic ab {preis:ceramic}. Der Betrag im Konfigurator ist eine ganze Euro-Zahl. Den verbindlichen Preis bestätigen wir vor Beginn.'],
-  ['konfigurator-keramik','Was kostet die Keramikversiegelung?','White-Gloss Ceramic beginnt ab {preis:ceramic}, mehrstufige Politur inklusive. Bei einem Transporter mit starkem Lack gibt es keinen Festpreis.'],
-  ['konfigurator-leasing','Was kostet die Aufbereitung zur Leasingrückgabe?',`Der Einstieg liegt bei {preis:leasing}. Wir prüfen, welche Arbeit sich vor der Rückgabe lohnt. ${LEASING_GRENZE} Was der Leasinggeber berechnet, entscheiden wir nicht.`],
+  ['konfigurator-preise','Was kostet die Fahrzeugaufbereitung im Konfigurator?','Das hängt von Fahrzeug, Zustand und deiner Auswahl ab. Der Konfigurator rechnet den Betrag mit jeder Antwort neu und zeigt ihn in ganzen Euro. Den verbindlichen Preis bestätigen wir vor Beginn.'],
+  ['konfigurator-keramik','Was kostet die Keramikversiegelung?','Wähl im Konfigurator die Keramikversiegelung. Die mehrstufige Politur gehört dazu, den Betrag siehst du sofort. Bei einem Transporter mit starkem Lack gibt es keinen Festpreis.'],
+  ['konfigurator-leasing','Was kostet die Aufbereitung zur Leasingrückgabe?',`Wähl im Konfigurator die Leasingrückgabe, dann siehst du den Betrag für dein Fahrzeug. Wir prüfen, welche Arbeit sich vor der Rückgabe lohnt. ${LEASING_GRENZE} Was der Leasinggeber berechnet, entscheiden wir nicht.`],
   ['konfigurator-abholung','Wo ist der Hol- und Bringservice kostenlos?',`In ${ORTE}. Außerhalb dieser Orte nennen wir den Preis nach deiner Adresse, bevor du zusagst.`],
   ['konfigurator-annahme','Wo nehmt ihr das Auto an?','Büro und Annahme bleiben in Horb, Arnistal 27, 72160 Horb am Neckar. Die Werkstatt ist ab dem 1. Januar 2027 in der Hauptstraße 45, 72290 Loßburg. Dort nimmst du das Auto nach bestätigtem Termin in der Tiefgarage unter dem Kasino an.'],
   ['konfigurator-termine','Welche Termine sind möglich?','Montag bis Freitag. Keine Wochenendtermine. Was du im Konfigurator angibst, ist ein Wunsch. Den Termin bestätigen wir persönlich.'],
-  ['konfigurator-festpreis','Ist die Summe im Konfigurator ein Festpreis?','Nur wenn weder Luxus noch die Kombination Transporter, Ceramic und stark vorliegt und keine Auswahl auf „stark“ steht. „Stark“ zeigen wir als Richtwert. Den verbindlichen Preis bestätigen wir nach der Prüfung, vor Beginn der Arbeit.'],
-  ['konfigurator-kein-festpreis','Wann gibt es keinen Festpreis?','Bei Luxus- und Sammlerfahrzeugen. Außerdem bei Transporter zusammen mit Ceramic und starkem Zustand. Dann nennen wir dir den Preis nach der Prüfung.'],
+  ['konfigurator-festpreis','Ist die Summe im Konfigurator ein Festpreis?','Nicht, wenn eine Auswahl auf „stark“ steht oder etwas erst nach der Prüfung einen Preis bekommt. „Stark“ zeigen wir als Richtwert. Den verbindlichen Preis bestätigen wir nach der Prüfung, vor Beginn der Arbeit.'],
+  ['konfigurator-kein-festpreis','Wann gibt es keinen Festpreis?','Bei Luxus- und Sammlerfahrzeugen. Außerdem beim Transporter mit Keramikversiegelung und starkem Lack. Dann nennen wir dir den Preis nach der Prüfung.'],
   ['konfigurator-konto','Muss ich ein Kundenkonto haben, bevor ich anfrage?','Nein. Die Anfrage geht ohne Login raus. Die E-Mail-Bestätigung kommt vor dem Kundenlogin. Neue Kunden bekommen den Zugang zur Passwortvergabe mit dieser Mail, nicht davor.'],
+];
+
+/**
+ * Entwürfe bis 23.12.2026 nannten Pakete. Lars: „im ratgeber pakete raus lassen“. seedKonfiguratorTexte tauscht sie aus, aber nur,
+ * solange der Entwurf unberührt ist. @type {readonly (readonly ['dk_contents'|'dk_faq',string,string])[]} Tabelle, Kennung, alter Text
+ */
+export const KONFIGURATOR_TEXTE_FRUEHER=[
+  ['dk_contents',KONFIGURATOR_PREFIX+'seite:intro',`Die Fahrzeugaufbereitung in Horb, Loßburg und Freudenstadt stellst du im Konfigurator zusammen. Classic beginnt ab {preis:classic}, Signature ab {preis:signature}, Ceramic ab {preis:ceramic} inklusive mehrstufiger Politur. Die Leasingrückgabe beginnt ab {preis:leasing}. ${LEASING_GRENZE} Kostenlos abholen und bringen wir in ${ORTE}. Die Anfrage ist unverbindlich.`],
+  ['dk_contents',KONFIGURATOR_PREFIX+'abschnitt:fahrzeug:text','Wähl dein Fahrzeug. Classic startet ab {preis:classic}, Signature ab {preis:signature}, Ceramic ab {preis:ceramic}. Bei Ceramic ist die mehrstufige Politur enthalten. Für die Leasingrückgabe liegt der Einstieg bei {preis:leasing}.'],
+  ['dk_contents',KONFIGURATOR_PREFIX+'abschnitt:lack:tipp','„Stark“ bleibt ein Richtwert. Transporter, Ceramic und starker Lack zusammen: kein Festpreis.'],
+  ['dk_contents',KONFIGURATOR_PREFIX+'abschnitt:uebersicht:text','Du siehst Paket, Zustand und den Betrag in vollen Euro. Das ist die Grundlage der Anfrage, noch kein Auftrag.'],
+  ['dk_contents',KONFIGURATOR_PREFIX+'abschnitt:uebersicht:tipp',`Steht „Richtwert“, ist die Zahl eine Orientierung. Luxus sowie Transporter mit Ceramic und starkem Zustand haben keinen Festpreis. ${LEASING_GRENZE}`],
+  ['dk_faq','konfigurator-preise','Classic ab {preis:classic}, Signature ab {preis:signature}, Ceramic ab {preis:ceramic}. Der Betrag im Konfigurator ist eine ganze Euro-Zahl. Den verbindlichen Preis bestätigen wir vor Beginn.'],
+  ['dk_faq','konfigurator-keramik','White-Gloss Ceramic beginnt ab {preis:ceramic}, mehrstufige Politur inklusive. Bei einem Transporter mit starkem Lack gibt es keinen Festpreis.'],
+  ['dk_faq','konfigurator-leasing',`Der Einstieg liegt bei {preis:leasing}. Wir prüfen, welche Arbeit sich vor der Rückgabe lohnt. ${LEASING_GRENZE} Was der Leasinggeber berechnet, entscheiden wir nicht.`],
+  ['dk_faq','konfigurator-festpreis','Nur wenn weder Luxus noch die Kombination Transporter, Ceramic und stark vorliegt und keine Auswahl auf „stark“ steht. „Stark“ zeigen wir als Richtwert. Den verbindlichen Preis bestätigen wir nach der Prüfung, vor Beginn der Arbeit.'],
+  ['dk_faq','konfigurator-kein-festpreis','Bei Luxus- und Sammlerfahrzeugen. Außerdem bei Transporter zusammen mit Ceramic und starkem Zustand. Dann nennen wir dir den Preis nach der Prüfung.'],
 ];
 
 /** Startwerte als Entwurf. Nie aktiv, nie veröffentlicht ohne Lars. */

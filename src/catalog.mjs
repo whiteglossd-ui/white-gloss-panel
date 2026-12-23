@@ -16,16 +16,25 @@ export function findPackage(nameOrId){
 // Preis-Konfigurator (V10) der Webseite: eigene Kennungen, keine Katalogpositionen. Hier nur Namen für die Anzeige, nie Preise.
 // Gleich den Bezeichnungen in src/price-engine-v10.mjs (tests/website-fassung.test.mjs, K5). Unbekannte Kennungen bleiben stehen.
 const konfiguratorNames={
-  packages:{classic:'White-Gloss Classic',signature:'White-Gloss Signature',ceramic:'White-Gloss Ceramic',leasing:'Leasingrückgabe'},
+  packages:{classic:'White-Gloss Classic',signature:'White-Gloss Signature',ceramic:'White-Gloss Ceramic',leasing:'Leasingrückgabe',bausteine:'Eigene Zusammenstellung'},
   classes:{kleinwagen:'Kleinwagen',kompakt:'Kompakt',mittelklasse:'Mittelklasse, Limousine, SUV, Cabrio',van_transporter:'Van, Transporter',luxus:'Luxus',oldtimer:'Oldtimer'},
-  extras:{tierhaare:'Tierhaare',geruch:'Geruch',dachhimmel:'Dachhimmel',lederpflege:'Lederpflege',alcantara:'Alcantara',felgen_ceramic:'Felgen (Demontage, Tiefenreinigung)',politur_dreistufig:'Dreistufige Politur',polymer:'Polymer-Upgrade'}
+  extras:{tierhaare:'Tierhaare',geruch:'Geruch',dachhimmel:'Dachhimmel',lederpflege:'Lederpflege',alcantara:'Alcantara',felgen_ceramic:'Felgen (Demontage, Tiefenreinigung)',politur_dreistufig:'Dreistufige Politur',polymer:'Polymer-Upgrade',
+    // Bausteine des Ratgebers (src/konfigurator-bausteine.mjs, 23.12.2026). Geänderte Namen kommen aus der Freigabe (bausteinNamen).
+    innenreinigung:'Innenreinigung',innen_intensiv:'Innenraum intensiv reinigen',aussenwaesche:'Außenwäsche',felgen_tief:'Felgen am Auto tief reinigen',
+    motorraum:'Motorraum reinigen',glas:'Scheiben versiegeln',lackreinigung:'Lack tief reinigen',politur_einstufig:'Politur einstufig',
+    politur_mehrstufig:'Lackkorrektur mehrstufig',wachs:'Wachs',keramik:'Keramikversiegelung',leasing:'Leasingrückgabe vorbereiten',
+    lederreparatur:'Leder reparieren',textilreparatur:'Textil reparieren',dellen:'Dellen entfernen',folierung:'Autofolierung',
+    lackierung:'Lackierarbeiten','smart-repair':'Smart Repair'}
 };
+// Reparaturen und Partnerleistungen stehen nie in der Summe des Konfigurators: Preis erst nach Prüfung.
+export const konfiguratorOhneSumme=Object.freeze(['lederreparatur','textilreparatur','dellen','folierung','lackierung','smart-repair']);
 export function konfiguratorName(kind,id){return typeof id==='string'&&Object.hasOwn(konfiguratorNames[kind],id)?konfiguratorNames[kind][id]:id;}
 // Welche Katalogposition zu einer Konfigurator-Kennung gehört. Nur die Zuordnung, nie Preise; gleich der Webseite (src/data/prices.ts).
 const konfiguratorCatalog={
   packages:{classic:'basis',signature:'premium',ceramic:'keramik'},
   classes:{kleinwagen:'kompakt',kompakt:'kompakt',mittelklasse:'suv',van_transporter:'transporter'},
-  extras:{tierhaare:'tierhaar',geruch:'ozon',dachhimmel:'dachhimmel',lederpflege:'leder',alcantara:'alcantara',felgen_ceramic:'felgen'}
+  extras:{tierhaare:'tierhaar',geruch:'ozon',dachhimmel:'dachhimmel',lederpflege:'leder',alcantara:'alcantara',felgen_ceramic:'felgen',
+    motorraum:'motor',glas:'glas',lederreparatur:'leder-repair',textilreparatur:'stoff-loch'}
 };
 // Katalogkennungen bleiben, wie sie sind. Ohne Gegenstück (z. B. Luxus, Leasing): undefined.
 export function catalogIdFor(kind,id){

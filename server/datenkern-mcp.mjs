@@ -10,7 +10,8 @@ import {DATENKERN_MCP_SCOPE,datenkernActor,datenkernAllowed,deniedMessage} from 
 const TABLES=Object.keys(DATENKERN_TABLES);
 // Bilder entstehen nur über den Upload des Betreibers (Metadaten entfernen ist Pflicht), nie als KI-Eintrag.
 // Ändern ebenso nur Lars (Korrektur 7, QA Muse): KI bekommt dk_media weder zum Anlegen noch zum Ändern angeboten.
-const DRAFT_TABLES=TABLES.filter(table=>table!=='dk_media');
+// Bausteine sind Preise und Rechenregeln (Lars, 23.12.2026): KI liest sie, Entwürfe dafür macht nur Lars.
+const DRAFT_TABLES=TABLES.filter(table=>!['dk_media','dk_bausteine'].includes(table));
 const RESULT_MAX=60000;
 const TEXT_MAX=20000;
 

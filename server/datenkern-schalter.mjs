@@ -77,7 +77,7 @@ export async function startDatenkern(env){
   /** @type {{result:string,version:number}|null} */ let migration=null;
   try{
     const now=new Date().toISOString();
-    const [{applyDatenkernMigrations,checkDatenkernSchema},{seedDatenkern,seedKonfiguratorTexte,seedWebseite},{PanelDatabase}]=await Promise.all([
+    const [{applyDatenkernMigrations,checkDatenkernSchema},{seedDatenkern,seedKonfigurator,seedKonfiguratorTexte,seedWebseite},{PanelDatabase}]=await Promise.all([
       import('../src/datenkern-migration.mjs'),import('../src/datenkern.mjs'),import('./storage.mjs')]);
     migration=await applyDatenkernMigrations(env.DB,{now});
     phase='pruefung';
@@ -92,6 +92,9 @@ export async function startDatenkern(env){
     // Heutige Webseitentexte zum Bearbeiten. Passt etwas nicht zum Bestand, bleibt der Bestand und das Dienstprotokoll nennt den Grund.
     const webseite=await seedWebseite(env.DB,{now});
     if(webseite.grund)console.warn(JSON.stringify({component:'datenkern',event:'website_seed_skipped',note:webseite.grund}));
+    // Bausteine, Fragen und Ziele des Konfigurators (23.12.2026).
+    const konfigurator=await seedKonfigurator(env.DB,{now});
+    if(konfigurator.grund)console.warn(JSON.stringify({component:'datenkern',event:'konfigurator_seed_skipped',note:konfigurator.grund}));
     await countStaffGrants(env);
     return Object.freeze({state:'an'});
   }catch(error){

@@ -46,6 +46,8 @@ V10 ist der eingebaute Stand in Webseite und Panel. Eine veröffentlichte Freiga
 | Ceramic | 899 € | ca. 2 Tage / 2–3 Tage / nach Prüfung |
 | Leasingrückgabe | ab 349 € | Eigenes Paket bleibt (Lars, F7). **Eigener Datenwert, nicht an Signature gekoppelt.** Dauer: offen. |
 
+**Zeiten erscheinen nirgends im Konfigurator** (Lars, 23.12.2026). Die Spalte „Dauer“ ist nur noch interne Planung.
+
 **Seit dem V10-Livegang (F1 A):** Classic 149 € und Signature 349 € dürfen nirgends mehr als aktueller Preis erscheinen. In bestehenden Aufträgen und Rechnungen bleiben die damals vereinbarten Beträge.
 
 ### 2.2 Zustands-Aufschläge
@@ -70,9 +72,9 @@ V10 ist der eingebaute Stand in Webseite und Panel. Eine veröffentlichte Freiga
 
 ### 2.4 Innenreinigung einzeln
 
-**Entfällt vorerst** (Entscheidung Lars, 21.12.2026). Kein eigenes Angebot „nur innen“.
-Der Preis ergibt sich aus Paket, Zustand und gewählten Extras.
-Die früheren Werte 89 / 149 / 229 € werden nicht verwendet.
+Wieder möglich (Lars, 23.12.2026): Im Konfigurator wählt der Kunde Innen und Außen einzeln. Innen mit Zustand stark kostet einzeln 229 €.
+Innenreinigung (89 €) und Außenwäsche (80 €) sind so geteilt, dass beide zusammen genau den Anker 169 € ergeben und Innen stark 229 €.
+Die Einzelseiten der Webseite bieten „nur innen“ weiterhin nicht als eigenes Paket an.
 Höhere Stufe aus Innenraum und Sitzflecken zählt weiterhin nur einmal.
 
 ### 2.5 Extras (je Auto, ohne Faktor)
@@ -84,12 +86,51 @@ Höhere Stufe aus Innenraum und Sitzflecken zählt weiterhin nur einmal.
 | Dachhimmel | leicht 39 € · einzelne Flecken 79 € · stark ab 139 € | „Stark“ nach Prüfung. „Sauber“ = nicht gewählt. Zuordnung von Claude festgelegt, von Lars zur Anpassung im Panel freigegeben (21.12.2026). |
 | Lederpflege | 149 € | in Ceramic enthalten |
 | Alcantara | ab 99 € | |
+| Motorraum | ab 99 € | Baustein des Konfigurators (Lars, 23.12.2026) |
+| Reparatur Leder / Textil | ab 139 € / ab 119 € | Richtwert nach Prüfung, nie in der Online-Summe (Lars, 23.12.2026) |
 | Felgen bei Ceramic | ab 119 € | nur Demontage/Tiefenreinigung |
 | Dreistufige Politur bei Ceramic | +250 € | |
 | Polymer-Upgrade im Paket | +30 € | Nur **Classic und Signature** (enthalten Sprühschutz bzw. Wachs). Nicht Ceramic. Leasing: nicht genannt, vorerst nicht angeboten. (Lars, F8) |
 
 Alcantara + Dachhimmel beide wählbar. Online-Summe = Höchstbetrag. Derselbe Arbeitsgang an
 derselben Fläche nur einmal. Verbindlicher Preis nach Prüfung, Hinweis sichtbar.
+
+### 2.5a Bausteine des Konfigurators
+
+Grundlage: Lars, 23.12.2026, 19:03 bis 19:24 Uhr. Erst der Zustand, daraus der Grundpreis, dann Ziel und Bausteine. Pakete erscheinen im
+Konfigurator nicht, ihre Preise dienen nur zum Abgleich der Summen. Werte für Kompaktklasse in gutem Zustand, pflegbar unter
+„Webseite & Preise“ → „Konfigurator“.
+
+| Baustein | Bereich | Preis | Stand |
+| --- | --- | --- | --- |
+| Innenreinigung | Innenraum | 89 € | bestätigt |
+| Innenraum intensiv reinigen | Innenraum | 60 € | **Vorschlag, von Lars noch zu bestätigen** |
+| Tierhaare entfernen | Innenraum | 30 / 60 / 99 € (Abschnitt 2.5) | bestätigt |
+| Geruch entfernen | Innenraum | 0 / 50 / 99 € (Abschnitt 2.5) | bestätigt |
+| Dachhimmel reinigen | Innenraum | 39 / 79 / 139 € (Abschnitt 2.5) | bestätigt |
+| Leder reinigen und pflegen | Innenraum | ab 149 € (Abschnitt 2.5) | bestätigt |
+| Alcantara reinigen | Innenraum | 99 € (Abschnitt 2.5) | bestätigt |
+| Außenwäsche | Außen | 80 € (ergibt sich aus dem Paketanker) | bestätigt |
+| Felgen am Auto tief reinigen | Außen | 49 € | **Vorschlag, von Lars noch zu bestätigen** |
+| Felgen abnehmen und tief reinigen | Außen | 119 € (Abschnitt 2.5) | bestätigt |
+| Motorraum reinigen | Extras | ab 99 € | bestätigt |
+| Scheiben versiegeln | Schutz | ab 99 € | bestätigt |
+| Lack tief reinigen | Lack | 30 € | **Vorschlag, von Lars noch zu bestätigen** |
+| Politur einstufig | Lack | 120 € (ergibt sich aus dem Paketanker) | **Vorschlag, von Lars noch zu bestätigen** |
+| Lackkorrektur mehrstufig | Lack | 370 € | **Vorschlag, von Lars noch zu bestätigen** |
+| Wachs | Schutz | 20 € | **Vorschlag, von Lars noch zu bestätigen** |
+| Polymer statt Standardschutz | Schutz | 30 € (Abschnitt 2.5) | bestätigt |
+| Keramikversiegelung | Schutz | 730 € (ergibt sich aus dem Paketanker) | bestätigt |
+| Dreistufige Politur vor der Keramik | Lack | 250 € (Abschnitt 2.5) | bestätigt |
+| Leasingrückgabe vorbereiten | Extras | 180 € (ergibt sich aus dem Paketanker) | bestätigt |
+| Leder reparieren | Reparaturen | ab 139 € | Richtwert, nie in der Summe |
+| Textil reparieren | Reparaturen | ab 119 € | Richtwert, nie in der Summe |
+| Dellen entfernen | Partnerleistungen | eigener Preis des Partnerbetriebs | Partner, nie in der Summe |
+| Autofolierung | Partnerleistungen | eigener Preis des Partnerbetriebs | Partner, nie in der Summe |
+| Lackierarbeiten | Partnerleistungen | eigener Preis des Partnerbetriebs | Partner, nie in der Summe |
+| Smart Repair | Partnerleistungen | eigener Preis des Partnerbetriebs | Partner, nie in der Summe |
+
+Rechenmodul: `src/konfigurator-bausteine.mjs`, Byte für Byte gleich auf der Webseite.
 
 ### 2.6 Rundung und Anzeige
 
@@ -117,13 +158,27 @@ derselben Fläche nur einmal. Verbindlicher Preis nach Prüfung, Hinweis sichtba
 | Außen mittel Classic | 199 € |
 | SUV mittel (innen + außen) Signature, Lack mittel | 649 € |
 | Kompakt leicht Ceramic | 899 € |
-| ~~Innen mittel + Tierhaare mittel + Geruch deutlich~~ | ~~259 €~~ **ausgesetzt**: beruhte auf Innenreinigung einzeln (entfällt). Ersatzbeispiel offen. |
-| ~~Innen stark~~ | ~~229 €~~ **ausgesetzt**: beruhte auf Innenreinigung einzeln (entfällt). |
 | Transporter Ceramic stark | kein Preis |
 | Leasing Kompakt mittel | 439 € |
 | Luxus / Oldtimer | kein Preis |
 
 ---
+
+Mit einzelnen Bausteinen (Konfigurator, geprüft in `tests/konfigurator-bausteine.test.mjs`):
+
+| Fall | Preis |
+| --- | --- |
+| Kompakt, guter Zustand, Innen und Außen | 169 € |
+| Kompakt, nur Innen, Zustand stark | 229 € (Richtwert) |
+| Kompakt, innen und außen stark, Tierhaare und Geruch stark | 589 € (Richtwert) |
+| SUV, guter Zustand, Innen und Außen (Faktor 1,25) | 209 € |
+| SUV, innen und außen mittel (Faktor 1,25) | 319 € |
+| Transporter, guter Zustand, Innen und Außen (Faktor 1,55) | 259 € |
+| Luxus | kein Preis, Rückruf nach Prüfung |
+| Transporter, Keramik, Lack stark | kein Preis, Rückruf nach Prüfung |
+| Kompakt, Bausteine wie signature | 379 € |
+| Kompakt, Bausteine wie ceramic | 899 € |
+| Kompakt, Bausteine wie leasing | 349 € |
 
 ## 3. Hol- und Bringservice
 

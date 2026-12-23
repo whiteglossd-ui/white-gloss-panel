@@ -35,7 +35,7 @@ async function publish(db,now){
 }
 const dkObjects=db=>db.sql.prepare("SELECT type,name,sql FROM sqlite_master WHERE name GLOB 'dk_*' ORDER BY type,name").all().map(item=>({...item}));
 /** Gesamter Datenkern-Inhalt (alle Tabellen, Protokoll, Freigaben). */
-const dump=db=>Object.fromEntries([...Object.keys(DATENKERN_TABLES),'dk_change_log','dk_releases'].map(table=>[table,db.sql.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all().map(item=>({...item}))]));
+const dump=db=>Object.fromEntries([...Object.keys(DATENKERN_TABLES),'dk_change_log','dk_releases'].filter(table=>db.sql.prepare('SELECT 1 FROM sqlite_master WHERE name=?').get(table)).map(table=>[table,db.sql.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all().map(item=>({...item}))]));
 
 // ---------- H1: Prüfsumme auch in der Engine Pflicht ----------
 

@@ -47,10 +47,10 @@ async function fixture(t,{role='betreiber',auth=role==='betreiber'?ownerAuth():s
 const faqValues={id:'dauer',question:'Wie lange dauert eine Keramikversiegelung?',answer:'Das hängt vom Zustand ab. Wir sagen es dir nach der Prüfung.',shown_on:''};
 
 test('Bereiche und Felder decken den Datenkern vollständig ab',()=>{
-  assert.deepEqual(DATENKERN_UI_SECTIONS.map(section=>section.id),['uebersicht','bearbeiten','preise','leistungen','faq','oeffnungszeiten','orte','inhalte','fotos','papierkorb','protokoll']);
+  assert.deepEqual(DATENKERN_UI_SECTIONS.map(section=>section.id),['uebersicht','bearbeiten','konfigurator','preise','leistungen','faq','oeffnungszeiten','orte','inhalte','fotos','papierkorb','protokoll']);
   const covered=DATENKERN_UI_SECTIONS.flatMap(section=>section.tables??[]);
   assert.deepEqual([...covered].sort(),Object.keys(DATENKERN_TABLES).sort(),'jede Tabelle genau in einem Bereich');
-  const compatible={text:['text','textarea','select','time'],int:['int','euro'],bool:['bool'],json:['list','json','dauer'],value:['value']};
+  const compatible={text:['text','textarea','select','time'],int:['int','euro'],bool:['bool'],json:['list','json','zeilen','auswahl','empfehlungen'],value:['value']};
   for(const [table,spec] of Object.entries(DATENKERN_TABLES)){
     const fields=DATENKERN_UI_FIELDS[table];
     assert.ok(fields,table);
@@ -301,6 +301,8 @@ test('Tastatur: Pfeiltasten wechseln Bereiche, Escape schließt die Bestätigung
   await key(doc.activeElement,'ArrowRight');
   assert.equal(doc.activeElement?.dataset.section,'bearbeiten','Etappe 6: Editor direkt nach der Übersicht');
   await key(doc.activeElement,'ArrowRight');
+  assert.equal(doc.activeElement?.dataset.section,'konfigurator');
+  await key(doc.activeElement,'ArrowRight');
   assert.equal(doc.activeElement?.dataset.section,'preise');
   assert.equal(f.$('[data-section="preise"]').getAttribute('aria-selected'),'true');
   assert.match(f.$('[data-body]').textContent,/Pakete/);
@@ -427,7 +429,7 @@ test('Start mit Kacheln: jede führt an ihre Stelle, Seltenes steht hinter „Me
   const tiles=f.$$('.dk-kachel');
   assert.equal(tiles.length,8);
   assert.match(tiles[0].textContent,/Classic 169 €.*Signature 379 €.*Ceramic 899 €.*349 €/,'heutige Preise stehen auf der Kachel');
-  for(const [id,area] of [['bearbeiten','pakete'],['bearbeiten','extras'],['leistungen',''],['faq',''],['oeffnungszeiten',''],['orte',''],['inhalte','']]){
+  for(const [id,area] of [['bearbeiten','pakete'],['konfigurator',''],['leistungen',''],['faq',''],['oeffnungszeiten',''],['orte',''],['inhalte','']]){
     await f.open('uebersicht');
     await f.click(area?`.dk-kachel[data-area-id="${area}"]`:`.dk-kachel[data-id="${id}"]`);
     assert.equal(f.$('[role="tab"][aria-selected="true"]').dataset.section,id);
@@ -435,17 +437,18 @@ test('Start mit Kacheln: jede führt an ihre Stelle, Seltenes steht hinter „Me
   }
 });
 
-test('Zeitangaben je Paket: drei normale Felder statt Rohdaten, gesendet wird nur die Zeit',async t=>{
+test('Keine Zeitangaben mehr: weder im Paket-Eintrag noch in den Preisregeln, gespeicherte Werte bleiben unberührt',async t=>{
   const f=await fixture(t);
   await f.click('.dk-kachel[data-area-id="pakete"]');
   await f.click('[data-entry="dk_packages:signature"]');
   const form=f.$('form[data-form="editor"]');
-  assert.deepEqual(['leicht','mittel','stark'].map(level=>form.querySelector(`[name="dauer-${level}"]`).value),['ca. 6 Std.','ca. 7–8 Std.','nach Prüfung']);
-  form.querySelector('[name="dauer-mittel"]').value='ca. 1 Tag';
+  assert.doesNotMatch(form.innerHTML,/dauer|Zeitangabe|Std\./i);
+  form.querySelector('[name="preis-0"]').value='389';
   await f.submit(form);
-  const patch=f.requests.find(request=>request.method==='PATCH');
-  assert.deepEqual(JSON.parse(patch.body).changes,{durations:{leicht:'ca. 6 Std.',mittel:'ca. 1 Tag',stark:'nach Prüfung'}});
-  assert.ok(!f.requests.some(request=>request.path.endsWith('/veroeffentlichen')),'bleibt Entwurf');
+  assert.deepEqual(JSON.parse(f.requests.find(request=>request.method==='PATCH').body).changes,{base_price_eur:389});
+  await f.open('preise');
+  await f.click('[data-row="dk_packages:classic"] [data-action="bearbeiten"]');
+  assert.doesNotMatch(f.$('form[data-form="bearbeiten"]').innerHTML,/Zeitangabe|durations/);
 });
 
 // 2E-4: Der Build liefert Modul und Stile an den Browser (dist/client), die Seite /webseite-preise bindet sie ein.

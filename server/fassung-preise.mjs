@@ -12,6 +12,7 @@ const STAGE={tierhaare:'leicht',geruch:'deutlich',dachhimmel:'leicht'};
 const CLASS={kompakt:'kompakt',suv:'mittelklasse',transporter:'van_transporter'};
 // Pakete und Extras, die im Panel einen eigenen Preis haben. Fehlt eines in der Fassung, gilt der eingebaute.
 const EXPECTED={packages:['classic','signature','ceramic'],extras:['tierhaare','geruch','dachhimmel','lederpflege','alcantara','felgen_ceramic']};
+const BAUSTEIN_IM_KATALOG=['motorraum','glas','lederreparatur','textilreparatur'];
 
 /** Preise, Größenfaktoren und Abholorte einer Freigabe, dazu Hinweise auf alles, was der Katalog nicht abbildet. @param {any} release */
 export function publishedCatalog(release){
@@ -23,6 +24,10 @@ export function publishedCatalog(release){
   const price=(kind,id,euro)=>{const catalogId=catalogIdFor(kind,id);if(catalogId&&Number.isSafeInteger(euro))prices[catalogId]=Number(euro)*100;};
   for(const [id,item] of Object.entries(packages))price('packages',id,item.basePriceEur);
   for(const [id,item] of Object.entries(extras))price('extras',id,item.stages?item.stages[STAGE[id]]:item.priceEur);
+  // Vier Bausteine sind zugleich eigene Leistungen im Panel. Ihr veröffentlichter Preis gilt dort mit; Reparaturen bleiben ein Ab-Preis.
+  for(const item of release.bausteine??[])if(BAUSTEIN_IM_KATALOG.includes(item.id))price('extras',item.id,item.preisEur);
+  /** @type {Record<string,{label:string,offen:boolean}>} */
+  const namen=Object.fromEntries((release.bausteine??[]).map((/** @type {any} */item)=>[item.id,{label:item.label,offen:['reparatur','partner'].includes(item.bereich)}]));
   const missing=[...EXPECTED.packages.filter(id=>!packages[id]).map(id=>konfiguratorName('packages',id)),...EXPECTED.extras.filter(id=>!extras[id]).map(id=>konfiguratorName('extras',id))];
   if(missing.length)notes.push('Nicht in der veröffentlichten Fassung: '+missing.join(', ')+'. Dafür gilt im Panel der eingebaute Preis.');
 
@@ -42,7 +47,7 @@ export function publishedCatalog(release){
     notes.push('Die Regel „enthalten in“ für Lederpflege weicht in der Fassung ab. Im Panel ist sie weiter nur in Ceramic enthalten.');
 
   const places=release.pickup.places.map((/** @type {any} */place)=>({slug:place.id,name:place.name,free:place.pickupMode==='kostenlos'}));
-  return {prices,rules:{factors,places,minInteriorEur:release.pickup.minInteriorOrderEur},notes,revision:release.revision};
+  return {prices,rules:{factors,places,minInteriorEur:release.pickup.minInteriorOrderEur},notes,revision:release.revision,...(release.bausteine?{namen}:{})};
 }
 
 /** @param {string} event @param {unknown} error */

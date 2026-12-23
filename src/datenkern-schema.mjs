@@ -5,7 +5,7 @@
 // Noch nie auf eine Live-Datenbank angewendet: Änderungen am Schema brauchen deshalb keine Migration.
 // Ab 2E-1 versioniert: Jede Schemaänderung erhöht DATENKERN_SCHEMA_VERSION und braucht einen Schritt in src/datenkern-migration.mjs.
 import {FACTOR_PERCENT_RANGE,MAX_AMOUNT_EUR} from './price-engine-v10.mjs';
-import {TIME_GLOB,bool,idCheck,int,jsonOf,label,list,note,optional} from './datenkern-sql.mjs';
+import {TIME_GLOB,bool,idCheck,int,jsonOf,label,list,note,optional,text} from './datenkern-sql.mjs';
 import {CONTENT_INDEXES,CONTENT_TABLES,MEDIA_MAX_BYTES} from './datenkern-inhalte-schema.mjs';
 
 export const ACTOR_KINDS=Object.freeze(['betreiber','mitarbeiter','ki','system']);
@@ -80,6 +80,22 @@ export const DATENKERN_TABLES=Object.freeze({
     columns:{label:'text',value:'value'},
     defaults:{},
     sql:[`label TEXT NOT NULL CHECK(${label('label')})`,`value TEXT NOT NULL CHECK(typeof(value)='text' AND json_valid(value))`]},
+  // Schema-Version 3 (Lars, 23.12.2026): Bausteine des Konfigurators. Preise der Extras und Pakete stehen weiter nur in ihren Tabellen,
+  // hier steht dann nur der Verweis (preis_quelle). Form und Regeln: src/konfigurator-bausteine.mjs, Aufbau: src/datenkern-bausteine.mjs.
+  dk_bausteine:{label:'label',fixed:[],
+    columns:{label:'text',bereich:'text',preis_art:'text',preis_eur:'int?',preis_quelle:'text?',faktor:'bool',ab:'bool',richtwert:'bool',zustand:'text?',grundlage:'bool',
+      braucht:'json',enthalten_in:'json',ausschluss:'json',gruppe:'text?',regel_paket:'text?',pakete:'json',empfehlungen:'json',bestaetigt:'bool',text:'text',tipp:'text',details:'json',media_ids:'json'},
+    defaults:{preis_art:'eigen',preis_eur:null,preis_quelle:null,faktor:0,ab:0,richtwert:0,zustand:null,grundlage:0,braucht:'[]',enthalten_in:'[]',ausschluss:'[]',gruppe:null,regel_paket:null,
+      pakete:'[]',empfehlungen:'[]',bestaetigt:0,details:'[]',media_ids:'[]'},
+    sql:[`label TEXT NOT NULL CHECK(${label('label')})`,`bereich TEXT NOT NULL CHECK(${idCheck('bereich')})`,`preis_art TEXT NOT NULL CHECK(preis_art IN ('eigen','rest','extra','partner'))`,
+      `preis_eur INTEGER CHECK(${optional('preis_eur',int('preis_eur',1,MAX_AMOUNT_EUR))})`,`preis_quelle TEXT CHECK(${optional('preis_quelle',idCheck('preis_quelle'))})`,
+      ...['faktor','ab','richtwert','grundlage','bestaetigt'].map(column=>`${column} INTEGER NOT NULL DEFAULT 0 CHECK(${bool(column)})`),
+      `zustand TEXT CHECK(${optional('zustand',`zustand IN ('innen','aussen','lack')`)})`,
+      ...['braucht','enthalten_in','ausschluss','pakete','empfehlungen','details','media_ids'].map(column=>`${column} TEXT NOT NULL DEFAULT '[]' CHECK(${jsonOf(column,'array')})`),
+      ...['gruppe','regel_paket'].map(column=>`${column} TEXT CHECK(${optional(column,idCheck(column))})`),
+      `text TEXT NOT NULL CHECK(${text('text',1,1000)})`,`tipp TEXT NOT NULL CHECK(${text('tipp',1,1000)})`],
+    // Ein Preis steht nie doppelt: eigener Betrag nur bei „eigen“, Verweis nur bei „rest“ (Paket) und „extra“ (Preisregel).
+    constraints:[`CHECK((preis_art='eigen')=(preis_eur IS NOT NULL) AND (preis_art IN ('rest','extra'))=(preis_quelle IS NOT NULL))`]},
   ...CONTENT_TABLES
 });
 

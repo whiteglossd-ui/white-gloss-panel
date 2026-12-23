@@ -1,5 +1,5 @@
 import {normalizeAssessment,needsPickup,orderPickupOpen,pickupOpenNote} from './assessment.mjs';
-import {immediateStartNotice,priceNote,konfiguratorName} from './catalog.mjs';
+import {immediateStartNotice,priceNote,konfiguratorName,konfiguratorOhneSumme} from './catalog.mjs';
 import {REMOTE_HANDOVER_VERSION,remoteHandoverText} from './handover.mjs';
 import {billedTotalCents,paidCents,activeInvoices,invoiceBalance,orderBalance} from './order-billing.mjs';
 export {billedTotalCents,paidCents};
@@ -28,7 +28,9 @@ export function normalizeSource(row) {
   const get=(...keys)=>keys.map(k=>row[k]).find(v=>v!==undefined&&v!==null);
   const source={id,name:text(get('name','customer_name'),180),phone:text(get('phone','telefon'),80),email:text(get('email'),180),vehicle:text(get('vehicle','car','fahrzeug'),180),package:text(get('package','package_name','paket','package_id'),180),vehicleClass:text(get('vehicleClass','vehicle_class','car_class','class_id'),80),extras:get('extras','extra_ids')??[],city:text(get('city','location','ort','city_slug'),180),note:text(get('note','message','hinweis'),2600),amountCents:cents(get('amountCents','amount_cents','total_cents')??0),pickupCents:cents(get('pickupCents','pickup_cents','pickup_cost_cents')??0),desiredDate:text(get('desiredDate','preferred_date','date'),80),timeWindow:text(get('timeWindow','time_window','slot','preferred_slot'),100),address:text(get('address','pickup_address'),600),reviewConsent:get('reviewConsent','review_consent','review_email_consent')===true,createdAt:text(get('createdAt','created_at'),80),...(get('intakeVersion','intake_version')===1?{intakeVersion:1,requestKind:text(get('requestKind','request_kind'),40),requestedServices:get('requestedServices','requested_services')??[],pickupRequested:get('pickupRequested','pickup_requested')===true,vehicleMake:text(get('vehicleMake','vehicle_make'),80),vehicleModel:text(get('vehicleModel','vehicle_model'),80)}:{}),raw:row};
   // Der Preis-Konfigurator schickt V10-Kennungen. Im Panel stehen überall die Namen; die Kennungen bleiben in den Rohdaten.
-  if(source.requestKind==='konfigurator')Object.assign(source,{package:konfiguratorName('packages',source.package),vehicleClass:konfiguratorName('classes',source.vehicleClass),
+  // offeneExtras: gewählt, aber nicht in der Summe (Reparaturen, Partnerleistungen).
+  const offen=source.requestKind==='konfigurator'&&Array.isArray(source.extras)?source.extras.filter(id=>konfiguratorOhneSumme.includes(id)).map(id=>konfiguratorName('extras',id)):[];
+  if(source.requestKind==='konfigurator')Object.assign(source,{...(offen.length?{offeneExtras:offen}:{}),package:konfiguratorName('packages',source.package),vehicleClass:konfiguratorName('classes',source.vehicleClass),
     extras:Array.isArray(source.extras)?source.extras.map(id=>konfiguratorName('extras',id)):source.extras});
   return source;
 }

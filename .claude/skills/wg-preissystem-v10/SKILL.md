@@ -9,7 +9,9 @@ description: Preissystem V10 von White-Gloss (Pakete, Zustand, Größenfaktor, E
 
 ## Rechnen
 
-- Nur `src/price-engine-v10.mjs` rechnet (`quoteV10`, `roundToNine`). Keine zweite Formel bauen.
+- `src/price-engine-v10.mjs` rechnet Pakete (`quoteV10`, `roundToNine`), `src/konfigurator-bausteine.mjs` rechnet die Bausteine des Konfigurators
+  (`rechne`, `empfehle`). Tests halten beide gleich. Keine weitere Formel bauen.
+- Beide Dateien sind Byte für Byte gleich auf der Webseite. Änderung nur zusammen mit `glanz-buchung-meister`.
 - Formel: (Grundpreis + Innenaufschlag) × Größenfaktor + Außen + Lack + Extras.
 - Intern in Cent, Kundenpreis in ganzen Euro, nächstgelegene Endziffer 9, Gleichstand nach oben.
 - Werte sind Daten (`PRICE_MODEL_V10`, Datenkern-Freigabe). Preis ändern = Daten ändern, nicht Code.
@@ -24,7 +26,10 @@ description: Preissystem V10 von White-Gloss (Pakete, Zustand, Größenfaktor, E
 - „Stark“ = Richtwert-Hinweis. Keine Garantiejahre. Keine Null-Nachzahlung bei Leasing.
 - V10 ist seit 22.12.2026 freigegeben (Lars): Classic 169 €, Signature 379 €, Ceramic 899 €. 149/349 € nie mehr als aktueller Paketpreis (F1 A).
 
+- Konfigurator (Lars, 23.12.2026): erst Zustand, dann Ziel und Bausteine. Keine Pakete, keine Zeiten. Reparaturen und Partnerleistungen nie in der Summe.
+- Nicht bestätigte Bausteinpreise bleiben `vorschlag`, bis Lars sie im Panel ändert oder bestätigt.
+
 ## Prüfen
 
-- `node --test tests/price-engine-v10.test.mjs` (Kontrollbeispiele, Rundung, Sonderfälle).
+- `node --test tests/price-engine-v10.test.mjs` (Kontrollbeispiele, Rundung, Sonderfälle), `node --test tests/konfigurator-bausteine.test.mjs` (Bausteine gegen `quoteV10`).
 - Offene Punkte (Dauer O1/O2, „ab“-Preise O8): Faktenblatt Abschnitt 6. Offen = nicht verwenden. Engine gibt keine Dauer zurück.

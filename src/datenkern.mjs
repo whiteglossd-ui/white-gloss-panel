@@ -8,6 +8,7 @@
 import {PRICE_MODEL_V10,MAX_AMOUNT_EUR,validatePriceModel,priceDeviations,roundToNine} from './price-engine-v10.mjs';
 import {ACTOR_KINDS,DATENKERN_SCHEMA,DATENKERN_TABLES,ENTRY_STATUSES,ID_PATTERN,ISO_TIME} from './datenkern-schema.mjs';
 import {MARKEN_SPALTEN,markenKurz} from './preismarken.mjs';
+import {ZEIT_MELDUNG,bausteinDeviations,bausteinSeedRows,bausteineAus,nenntDauer,validateBausteine} from './datenkern-bausteine.mjs';
 import {buildContent,contentSeedRows,validateContent,openingHoursDeviations} from './datenkern-inhalte.mjs';
 export {DATENKERN_SCHEMA,DATENKERN_TABLES} from './datenkern-schema.mjs';
 
@@ -100,7 +101,7 @@ const ownerOnly=(actorKind,what)=>need(actorKind==='betreiber',what+' darf nur d
  * „Preise, Texte & Fotos“ (Bausteine „preistext:…“) nur der Betreiber. KI und Mitarbeiter legen dafür auch keine Entwürfe an.
  * Gilt in der Engine, also für API, Mitarbeiterweg, KI über MCP und KI-Assistent gleich.
  */
-const OWNER_ONLY_TABLES=Object.freeze(['dk_packages','dk_vehicle_classes','dk_price_rules','dk_no_price_rules','dk_settings','dk_media']);
+const OWNER_ONLY_TABLES=Object.freeze(['dk_packages','dk_vehicle_classes','dk_price_rules','dk_no_price_rules','dk_settings','dk_bausteine','dk_media']);
 const EDITOR_PREFIX='preistext:';
 function ownerOnlyDraft(actorKind,table,id,values){
   if(actorKind==='betreiber')return;
@@ -149,12 +150,19 @@ export async function seedDatenkern(db,{now=nowIso()}={}){
  * DO NOTHING: Hat Lars einen Eintrag geändert, gelöscht (Papierkorb) oder selbst angelegt, bleibt seiner.
  */
 export async function seedKonfiguratorTexte(db,{now=nowIso()}={}){
-  const {konfiguratorTexteVorlage}=await import('./konfigurator-texte-vorlage.mjs');
-  const statements=konfiguratorTexteVorlage().map(({table,values})=>{
+  const {konfiguratorTexteVorlage,KONFIGURATOR_TEXTE_FRUEHER}=await import('./konfigurator-texte-vorlage.mjs');
+  const vorlage=konfiguratorTexteVorlage();
+  const statements=vorlage.map(({table,values})=>{
     const row={...values,status:'entwurf',updated_at:now,updated_by:SEED_ACTOR,updated_by_kind:'system'};
     const columns=Object.keys(row);
     return db.prepare(`INSERT INTO ${table}(${columns.join(',')}) VALUES(${columns.map(()=>'?').join(',')}) ON CONFLICT DO NOTHING`).bind(...columns.map(column=>row[column]));
   });
+  // Überholte Startentwürfe (nannten Pakete) austauschen, nur wenn sie noch nie jemand angefasst hat.
+  for(const [table,id,alt] of KONFIGURATOR_TEXTE_FRUEHER){
+    const column=table==='dk_faq'?'answer':'body',neu=vorlage.find(row=>row.table===table&&row.values.id===id).values[column];
+    statements.push(db.prepare(`UPDATE ${table} SET ${column}=?,version=version+1,updated_at=?,updated_by=?,updated_by_kind='system' WHERE id=? AND status='entwurf' AND version=1 AND deleted_at IS NULL AND ${column}=? AND updated_at<?`)
+      .bind(neu,now,SEED_ACTOR,id,alt,now));
+  }
   await db.batch(statements);
 }
 
@@ -187,11 +195,37 @@ export async function seedWebseite(db,{now=nowIso()}={}){
     try{buildRelease(rows,scope);}catch{continue;}
     try{buildRelease(probe,scope);}catch(error){return {angelegt:0,grund:error.message};}
   }
+  await insertRows(db,neu);
+  return {angelegt:neu.length};
+}
+
+/**
+ * Bausteine des Konfigurators sowie Texte seiner Fragen, Stufen und Ziele: heutiger Stand der Webseite, deshalb aktiv.
+ * Vorhandenes gewinnt immer, auch im Papierkorb. Passt der Startbestand nicht zu Lars' Preisen, wird nichts angelegt: Dann nennt das
+ * Dienstprotokoll den Grund, und die Webseite nutzt ihre eingebauten Bausteine.
+ */
+export async function seedKonfigurator(db,{now=nowIso()}={}){
+  const {fragenSeedRows}=await import('./konfigurator-fragen.mjs');
+  const rows=await loadRows(db),ids=new Set(Object.entries(rows).flatMap(([table,list])=>list.map(row=>table+':'+row.id)));
+  const fertig=(table,values)=>({...DATENKERN_TABLES[table].defaults,...values,status:'aktiv',version:1,updated_at:now,updated_by:SEED_ACTOR,updated_by_kind:'system'});
+  // Bausteine nur beim ersten Mal, alle zusammen: Einzeln nachgelegt könnten sie Lars' Zusammenstellung durcheinanderbringen.
+  const neu=[...(rows.dk_bausteine.length?[]:bausteinSeedRows()),...fragenSeedRows()].filter(({table,values})=>!ids.has(table+':'+values.id)).map(({table,values})=>({table,row:fertig(table,values)}));
+  if(neu.length===0)return {angelegt:0};
+  const probe=structuredClone(rows);
+  for(const {table,row} of neu)probe[table].push({...row,deleted_at:null,deleted_by:null});
+  for(const scope of ['freigabe','vorschau']){
+    try{buildRelease(rows,scope);}catch{continue;}
+    try{buildRelease(probe,scope);}catch(error){return {angelegt:0,grund:error.message};}
+  }
+  await insertRows(db,neu);
+  return {angelegt:neu.length};
+}
+/** @param {any} db @param {{table:string,row:Record<string,any>}[]} neu */
+async function insertRows(db,neu){
   await db.batch(neu.map(({table,row})=>{
     const columns=Object.keys(row);
     return db.prepare(`INSERT INTO ${table}(${columns.join(',')}) VALUES(${columns.map(()=>'?').join(',')}) ON CONFLICT DO NOTHING`).bind(...columns.map(column=>row[column]));
   }));
-  return {angelegt:neu.length};
 }
 
 async function loadRows(db){
@@ -269,10 +303,10 @@ export function endziffernDeviations(model){
 /**
  * Alle Abweichungen einer Freigabe, die Lars ausdrücklich bestätigen muss (nie still, KI/Mitarbeiter nie).
  * Öffnungszeiten und Abholung: Vergleich mit dem Faktenblatt. Preise: mit der Vergleichs-Freigabe, sonst den V10-Werten.
- * @param {{priceModel:any,pickup:any,content:any}} payload @param {any} [reference]
+ * @param {{priceModel:any,pickup:any,content:any,bausteine?:any}} payload @param {any} [reference]
  */
 export function releaseDeviations(payload,reference=null){
-  return [...openingHoursDeviations(payload.content?.openingHours),...priceDeviations(payload.priceModel,reference?.priceModel??PRICE_MODEL_V10),...endziffernDeviations(payload.priceModel),...pickupDeviations(payload.pickup)];
+  return [...openingHoursDeviations(payload.content?.openingHours),...priceDeviations(payload.priceModel,reference?.priceModel??PRICE_MODEL_V10),...endziffernDeviations(payload.priceModel),...bausteinDeviations(payload.bausteine,payload.priceModel,reference?.bausteine),...pickupDeviations(payload.pickup)];
 }
 
 /** Bestätigung muss genau zu den Abweichungen passen: keine fehlende, keine pauschale oder veraltete. */
@@ -380,12 +414,24 @@ function buildRelease(rows,scope){
   const places=take('dk_places').map(row=>({id:row.id,name:row.name,pickupMode:row.pickup_mode,postalCodes:parseJson(row.postal_codes),aliases:parseJson(row.aliases),unconfirmedAliases:parseJson(row.unconfirmed_aliases)}));
   const pickup=validatePickup({places,minInteriorOrderEur:settings.abholung_mindestwert_innen_eur,otherwise:settings.abholung_sonst});
   const content=buildContent(take,{priceModel,pickup});
-  return {priceModel,pickup,content};
+  const bausteine=bausteineAus(take('dk_bausteine'),priceModel);
+  if(!bausteine)return checkZeiten({priceModel,pickup,content});
+  validateBausteine(bausteine,{priceModel,content});
+  return checkZeiten({priceModel,pickup,content,bausteine});
+}
+
+/** Fragen, Stufen und Ziele des Konfigurators nennen keine Dauer (Lars, 23.12.2026). */
+function checkZeiten(payload){
+  for(const item of payload.content.contents)
+    if(/^konfigurator:(?:frage|option|ziel):/.test(item.id))need(!nenntDauer(item.body),'„'+item.title+'“: '+ZEIT_MELDUNG,422);
+  return payload;
 }
 
 function validateRelease(payload){
-  need(payload&&typeof payload==='object'&&Object.keys(payload).sort().join()==='content,pickup,priceModel','Freigabe hat ein unbekanntes Format.');
+  // Freigaben bis zum 23.12.2026 haben noch keine Bausteine und bleiben gültig.
+  need(payload&&typeof payload==='object'&&['content,pickup,priceModel','bausteine,content,pickup,priceModel'].includes(Object.keys(payload).sort().join()),'Freigabe hat ein unbekanntes Format.');
   validateWebsiteModel(payload.priceModel);validatePickup(payload.pickup);validateContent(payload.content,payload);
+  if(payload.bausteine!==undefined)validateBausteine(payload.bausteine,payload);
   return payload;
 }
 
@@ -700,7 +746,7 @@ export async function loadPublishedRelease(db){
   if(!release)return null;
   try{validateRelease(release.payload);}catch(error){fail('Freigabe '+release.revision+' ist ungültig: '+error.message,500);}
   const {payload,...meta}=release;
-  return {...meta,priceModel:payload.priceModel,pickup:payload.pickup,content:payload.content};
+  return {...meta,priceModel:payload.priceModel,pickup:payload.pickup,content:payload.content,...(payload.bausteine?{bausteine:payload.bausteine}:{})};
 }
 
 /** Stand für Webseite und Kunden. Solange das V10-Gate zu ist: immer null (es gelten die Live-Preise). */

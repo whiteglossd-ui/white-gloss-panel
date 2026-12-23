@@ -42,12 +42,13 @@ export function pricingState(source,lines){
 }
 export function pickupSeedLine(description,cents,open){return {id:'pickup',kind:'pickup',title:'Abholung und Rückbringung',description,amountCents:assessmentCents(cents??0),...(open&&!cents?{priceOpen:true}:{})};}
 // Preis-Konfigurator (V10): Der Server der Webseite hat den Gesamtpreis gerechnet (Zustand, Größe, Extras). Er steht in der Paketzeile;
-// die Extras stehen mit 0 € daneben, damit nichts doppelt zählt. Alles bleibt im Preisformular änderbar.
+// die Extras stehen mit 0 € daneben, damit nichts doppelt zählt.
+// Reparaturen und Partnerleistungen (offeneExtras) sind nicht in der Summe und stehen ausdrücklich so da. Alles bleibt im Preisformular änderbar.
 function konfiguratorSeed(source){
-  const packageId=findPackage(source.package)?.id,extraNames=Array.isArray(source.extras)?source.extras:[];
+  const packageId=findPackage(source.package)?.id,extraNames=Array.isArray(source.extras)?source.extras:[],offen=source.offeneExtras??[];
   const lines=[{id:'package',kind:'package',...(packageId?{catalogId:packageId}:{}),title:source.package||'Fahrzeugaufbereitung',
     description:source.amountCents>0?'Gesamtpreis laut Konfigurator'+(source.vehicleClass?' · '+source.vehicleClass:''):'Preis nach Prüfung des Fahrzeugs',amountCents:assessmentCents(source.amountCents??0)}];
-  extraNames.forEach((name,index)=>lines.push({id:'extra-'+index,kind:'extra',title:String(name),description:'Im Gesamtpreis laut Konfigurator enthalten',amountCents:0}));
+  extraNames.forEach((name,index)=>lines.push({id:'extra-'+index,kind:'extra',title:String(name),description:offen.includes(name)?'Nicht in der Summe · Preis nach Prüfung':source.amountCents>0?'Im Gesamtpreis laut Konfigurator enthalten':'Preis nach Prüfung des Fahrzeugs',amountCents:0}));
   // Der Konfigurator schickt nur einen Ort mit, wenn die Abholung dort kostenlos ist.
   if(source.pickupRequested)lines.push(pickupSeedLine(source.address||source.city||'',source.pickupCents,!source.city));
   return {lines,condition:'',pricesReviewed:false,reconciliationRequired:false};
