@@ -1656,3 +1656,85 @@ html[data-area="operator"] .cockpit-shell .mira-overview{border-radius:var(--rad
   html[data-area="operator"] .overview-shell .agenda-item{padding:12px 16px;grid-template-columns:minmax(0,1fr) auto 16px;gap:4px 10px}
   html[data-area="operator"] .overview-shell :is(.action-more>summary,.cockpit-bank-alerts){padding-inline:16px}
 }
+
+/* ---------------------------------------------------------------------------
+   Postfach: Ordner, Liste, Nachricht wie in einem Mailprogramm (Lars, 23.12.2026)
+   --------------------------------------------------------------------------- */
+/* Ausgewählter Reiter in allen Leisten gleich ruhig wie oben bei E-Mail und Nachrichten */
+html[data-area="operator"] .workspace .content :is(.cc-smart-register,.communication-segments)>button:is([aria-pressed="true"],.active){background:color-mix(in srgb,var(--fg) 14%,var(--surface));color:var(--fg);box-shadow:0 0 0 1px var(--line-strong)}
+html[data-area="operator"] .content :is(.cc-smart-register,.communication-segments){display:flex;flex-wrap:nowrap;gap:2px;overflow-x:auto;scrollbar-width:none}
+html[data-area="operator"] .content .cc .cc-smart{padding:10px 12px}
+html[data-area="operator"] .content .cc .cc-smart .cc-chip,html[data-area="operator"] .content .communication-segments>button{flex:1 1 auto;min-width:max-content;min-height:44px;min-block-size:44px;padding-inline:8px!important;font-size:13.5px!important}
+html[data-area="operator"] .content .cc .cc-search{gap:8px;padding:0 12px 12px}
+html[data-area="operator"] .content .cc .cc-search input{height:44px;font-size:15px!important}
+html[data-area="operator"] .content .cc .cc-search select{height:44px;max-width:none;padding-inline:10px 30px!important;font-size:13.5px!important}
+.cc .cc-search .cc-search-icon{top:22px;left:24px;transform:translateY(-50%)}
+.cc .cc-local-reply{margin:0 clamp(10px,3vw,24px) 10px}
+
+/* Zeile: Wer, wann, worum es geht. Ungelesen erkennt man an Punkt und kräftigem Namen. */
+html[data-area="operator"] .cc .cc-row .cc-sender{font-size:15px}
+html[data-area="operator"] .cc .cc-row .cc-row-subject{font-size:14px}
+html[data-area="operator"] .cc .cc-row .cc-row-preview{font-size:13.5px}
+html[data-area="operator"] .cc .cc-row:not(.unread) :is(.cc-sender,.cc-row-subject){font-weight:400}
+
+/* Nachricht: erst Absender und Inhalt, darunter antworten, zuletzt Kunde und Auftrag */
+.cc .cc-envelope>summary{display:flex;align-items:center;gap:10px;min-height:44px;color:var(--fg);font-size:15px}
+.cc .cc-envelope>summary::after{display:none}
+.cc .cc-envelope>summary strong{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.cc .cc-envelope>summary time{flex:none;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.cc .cc-envelope[open]>.cc-sender-block>.cc-avatar{display:none}
+html[data-area="operator"] .cc .cc-reader-inner>:is(.cc-crm,.cc-mail-intake){margin:0 clamp(10px,3vw,24px);padding:0;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent}
+html[data-area="operator"] .cc .cc-reader-inner>:is(.cc-crm,.cc-mail-intake)>summary{display:flex;align-items:center;justify-content:space-between;min-height:52px;color:var(--fg);font-size:15px}
+
+@media (min-width:761px){
+  html[data-area="operator"] .workspace:has(#mailbox-root) .topbar{min-height:var(--topbar-height,64px);padding-block:10px}
+  html[data-area="operator"] .cc .cc-head{justify-content:flex-start;gap:10px}
+  html[data-area="operator"] .cc .cc-head-title{margin-right:auto}
+  html[data-area="operator"] .cc .cc-head h1{font-size:clamp(26px,2.4vw,32px)}
+  html[data-area="operator"] .cc .cc-nav-item{min-height:44px;font-size:15px}
+}
+@media (min-width:1000px){
+  html[data-area="operator"] .cc .cc-shell .cc-mail{grid-template-columns:clamp(300px,34%,420px) minmax(0,1fr);min-height:calc(100dvh - 164px);align-items:stretch}
+  html[data-area="operator"] .cc .cc-shell .cc-reader{border-left:1px solid var(--line)}
+  html[data-area="operator"] .cc .cc-shell .cc-reader>.cc-empty{padding-top:18vh}
+}
+@media (min-width:1400px){html[data-area="operator"] .cc .cc-shell{grid-template-columns:208px minmax(0,1fr)}}
+@media (max-width:760px){
+  /* Kopf in einer Zeile: Ordner, Name, Postfach, Auswählen */
+  html[data-area="operator"] .cc .cc-head{flex-wrap:nowrap;gap:6px}
+  html[data-area="operator"] .cc .cc-head-title>div{order:0;flex:1 1 0}
+  html[data-area="operator"] .cc .cc-head h1{overflow:hidden;font-size:20px;font-weight:500;text-overflow:ellipsis;white-space:nowrap}
+  html[data-area="operator"] .cc .cc-head select[data-mail-account]{flex:0 1 auto;max-width:96px;height:44px;font-size:14px}
+  html[data-area="operator"] .cc .cc-head-status>[data-mail-select-mode]{min-height:44px;padding:0 10px;font-size:14px;font-weight:500}
+  /* Offene Nachricht: nur die Nachricht, mit einer Werkzeugzeile */
+  .workspace:has(.cc-mail.has-detail)>.post-tabs,html[data-area="operator"] .cc:has(.cc-mail.has-detail) .cc-head{display:none}
+  html[data-area="operator"] .cc .cc-reader-bar{flex-wrap:nowrap;justify-content:space-between;gap:0}
+  html[data-area="operator"] .cc .cc-reader-bar :is(.cc-reader-actions,.cc-reader-tools){flex-wrap:nowrap;width:auto;gap:0}
+  html[data-area="operator"] .cc .cc-reader-bar .cc-icon-btn{width:44px;flex:0 0 44px}
+}
+@media (max-width:400px){html[data-area="operator"] .cc .cc-reader-bar .cc-icon-btn{width:41px;flex-basis:41px}}
+@media (max-width:370px){
+  html[data-area="operator"] .cc .cc-reader-bar [data-mail-reply-all]{display:none}
+  html[data-area="operator"] .content .unified-inbox .communication-segments>button{padding-inline:3px!important;font-size:12px!important}
+}
+
+/* Schmale Liste am kleinen Laptop: Filter enger statt abgeschnitten */
+@media (min-width:761px) and (max-width:1250px){html[data-area="operator"] .content .unified-inbox .communication-segments>button{padding-inline:4px!important;font-size:13px!important}}
+
+/* Nachrichten: Liste links, Gespräch rechts, auch bevor eines offen ist */
+.unified-inbox-status:not(.error){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+html[data-area="operator"] .content .unified-inbox .unified-inbox-controls{grid-template-columns:minmax(0,1fr);gap:8px}
+@media (min-width:1000px){
+  html[data-area="operator"] .content .unified-inbox{max-width:1400px;padding:8px 0 0}
+  html[data-area="operator"] .content .unified-inbox .messages-workspace{display:grid;grid-template-columns:clamp(300px,34%,420px) minmax(0,1fr);gap:16px;align-items:stretch;min-height:calc(100dvh - 200px)}
+  .messages-workspace:not(.has-detail) .messages-detail{display:grid;place-content:center;border:1px solid var(--line);border-radius:var(--radius-l);color:var(--muted);text-align:center}
+  .messages-workspace:not(.has-detail) .messages-detail::before{content:"Tippe links auf ein Gespräch.";font-size:15px}
+  .messages-workspace:not(.has-detail) .messages-detail>*{display:none}
+}
+@media (max-width:760px){
+  html[data-area="operator"] .content .unified-inbox{padding:0}
+  html[data-area="operator"] .content .unified-inbox .unified-inbox-header{margin-bottom:8px}
+  html[data-area="operator"] .content .unified-inbox .unified-inbox-header h1{font-size:24px;font-weight:500}
+  html[data-area="operator"] .unified-chat-tools{flex-wrap:nowrap}
+  html[data-area="operator"] .unified-chat-tools :is(.ai-quick-suggest,.ai-menu-toggle){min-width:0;padding-inline:10px;font-size:14px}
+}

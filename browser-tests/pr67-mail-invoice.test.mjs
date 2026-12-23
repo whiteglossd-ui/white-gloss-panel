@@ -30,7 +30,7 @@ for(const width of [390,1440])test(`mail smart tabs and account badge at ${width
   await p.reload();
   const tabs=p.getByRole('group',{name:'Smart-Tabs'}),rows=p.locator('[data-region="items"] [data-mail-open]');
   await tabs.getByRole('button',{name:/^Aktion\b/}).waitFor();
-  assert.equal(await tabs.getByRole('button',{name:'Alle E-Mails'}).getAttribute('aria-pressed'),'true','Postfach öffnet zuerst alle E-Mails');
+  assert.equal(await tabs.getByRole('button',{name:'Alle',exact:true}).getAttribute('aria-pressed'),'true','Postfach öffnet zuerst alle E-Mails');
   assert.equal(await tabs.getByRole('button',{name:/^Aktion\b/}).getAttribute('aria-pressed'),'false');
   await tabs.getByRole('button',{name:/^Aktion\b/}).click();
   await p.waitForFunction(()=>[...document.querySelectorAll('[data-mail-smart="action"]')].some(node=>node.getAttribute('aria-pressed')==='true'));

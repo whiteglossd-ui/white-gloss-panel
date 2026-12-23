@@ -68,9 +68,9 @@ test('Bereiche und Felder decken den Datenkern vollständig ab',()=>{
 test('Übersicht: V10-Gate-Hinweis, Arbeitsstand und Veröffentlichen nur für den Betreiber',async t=>{
   const owner=await fixture(t);
   assert.match(owner.text(),/Webseite & Preise/);
-  // V10-Gate offen (Lars 22.12.2026): Hinweis sagt, dass genau die neueste Freigabe live wirkt.
-  assert.match(owner.$('[data-gate]').textContent,/V10-Gate offen/);
-  assert.match(owner.$('[data-gate]').textContent,/neueste Freigabe wirkt live/);
+  // Mit der Webseite verbunden (Lars 22.12.2026): Hinweis sagt, dass genau die neueste Freigabe live wirkt.
+  assert.match(owner.$('[data-gate]').textContent,/Mit der Webseite verbunden/);
+  assert.match(owner.$('[data-gate]').textContent,/Was du veröffentlichst/);
   assert.match(owner.text(),/Noch keine Freigabe/);
   assert.ok(owner.$('[data-action="veroeffentlichen-vorbereiten"]'),'Betreiber sieht Veröffentlichen');
   const team=await fixture(t,{role:'mitarbeiter'});
@@ -120,7 +120,7 @@ test('Betreiber: Veröffentlichen zeigt vorher Unterschied und Gate, danach Rüc
   assert.deepEqual(publishBody,{expectedRevision:0,note:'Erste FAQ'});
   assert.match(f.text(),/Freigabe 1/);
   assert.match(f.$('[data-diff]').textContent,/Keine Änderung seit Freigabe 1/);
-  assert.match(f.$('[data-gate]').textContent,/V10/,'Gate bleibt zu');
+  assert.match(f.$('[data-gate]').textContent,/Mit der Webseite verbunden/,'Hinweis sagt, wo es wirkt');
   // Zweite Freigabe, dann zurück auf 1.
   await f.open('faq');
   await f.click(f.$('[data-row="dk_faq:dauer"] [data-action="bearbeiten"]'));
