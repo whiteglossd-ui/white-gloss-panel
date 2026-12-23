@@ -27,7 +27,7 @@ const geaendert=release=>{const i=fassungInhalte(release);return ['leistungen','
 test('Alle heutigen Texte liegen bearbeitbar im Panel, zweiter Start legt nichts doppelt an',async t=>{
   const {db,ergebnis}=await bestand(t);
   assert.deepEqual(ergebnis,{angelegt:webseiteStartzeilen().length});
-  assert.deepEqual([WEBSEITE_STARTBESTAND.leistungen,WEBSEITE_STARTBESTAND.seiten,WEBSEITE_STARTBESTAND.ortsseiten,WEBSEITE_STARTBESTAND.faq].map(list=>list.length),[7,18,22,105]);
+  assert.deepEqual([WEBSEITE_STARTBESTAND.leistungen,WEBSEITE_STARTBESTAND.seiten,WEBSEITE_STARTBESTAND.ortsseiten,WEBSEITE_STARTBESTAND.faq].map(list=>list.length),[7,18,22,111]);
   assert.deepEqual(await seedWebseite(db,{now:NOW}),{angelegt:0});
   await loadDraftRelease(db,{scope:'vorschau'});
 });
