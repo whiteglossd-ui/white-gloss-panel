@@ -781,7 +781,7 @@ export function mountDatenkernUi(root,{client,role}){
       <div class="dk-fields"><label class="dk-field"><span>Name</span><input name="label" maxlength="60" autocomplete="off" required></label>
       <label class="dk-field"><span>Bereich</span><select name="bereich">${BAUSTEIN_BEREICHE.map(([id,label])=>`<option value="${id}">${esc(label)}</option>`).join('')}</select></label>
       <label class="dk-field"><span>Preis (€, bei Partnerleistungen leer)</span><input name="preis" inputmode="numeric" autocomplete="off"></label>
-      <div class="dk-field"><span>Preis-Art</span><label class="check dk-check-field"><input type="checkbox" name="ab"> Als „ab“-Preis zeigen</label><label class="check dk-check-field"><input type="checkbox" name="faktor"> Größere Autos kosten mehr (Größenfaktor)</label></div>
+      <fieldset class="dk-auswahl"><legend>Preis-Art</legend><div><label class="check dk-check-field"><input type="checkbox" name="ab"> Als „ab“-Preis zeigen</label><label class="check dk-check-field"><input type="checkbox" name="faktor"> Größere Autos kosten mehr (Größenfaktor)</label></div></fieldset>
       <label class="dk-field dk-ed-wide"><span>Kurzer Satz auf der Karte (10–160 Zeichen)</span><textarea name="text" rows="2" maxlength="160"></textarea></label>
       <label class="dk-field dk-ed-wide"><span>Tipp (5–160 Zeichen)</span><textarea name="tipp" rows="2" maxlength="160"></textarea></label></div>
       <p class="hint">Startet als Entwurf. Foto, Details und Empfehlungen ergänzt du danach.</p><p class="error" role="alert" data-form-error></p>
