@@ -41,7 +41,7 @@ form.onsubmit=async e=>{e.preventDefault();if(!catalog||!selected()||loadingPhot
   try{const input=Object.fromEntries(['object','category','address','note','name','email','phone','day','service'].map(id=>[id,el(id).value]));
     Object.assign(input,{requestId,addons:[...el('addons').querySelectorAll(':checked')].map(v=>v.value),pickup:el('pickup').checked,retentionConsent:el('retention').checked,reviewConsent:el('review-consent').checked,privacy:el('privacy').checked,photos});
     const result=await api('',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});
-    form.replaceChildren();const h=document.createElement('h1');h.textContent='Anfrage eingegangen';form.append(h,'Ihre Referenz: '+result.reference+'. Die Terminbestätigung erhalten Sie nach der Prüfung.');photos=[];
+    form.replaceChildren();const h=document.createElement('h1');h.textContent='Anfrage eingegangen';form.append(h,'Deine Referenz: '+result.reference+'. Die Terminbestätigung erhältst du nach der Prüfung.');photos=[];
   }catch(error){el('status').textContent=error.message;el('next').disabled=false;}};
 try{catalog=await api('/catalog');const b=catalog.brand;el('brand').textContent=b.name;if(b.color)document.documentElement.style.setProperty('--brand',b.color);
   for(const [id,path] of [['privacy-link',b.privacy],['imprint',b.imprint]])if(path){const u=new URL(path,b.website);if(u.protocol==='https:'){el(id).href=u.href;el(id).target='_blank';el(id).rel='noopener';}}

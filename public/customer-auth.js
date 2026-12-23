@@ -17,14 +17,14 @@ const emailField='<label>E-Mail-Adresse<input name="email" type="email" autocomp
 const rememberField='<label class="check"><input name="remember" type="checkbox"><span>Auf diesem privaten Gerät 30 Tage angemeldet bleiben</span></label>';
 const passwordFields='<label>Neues Passwort<input name="password" type="password" autocomplete="new-password" minlength="15" maxlength="128" required></label><label>Passwort wiederholen<input name="confirmation" type="password" autocomplete="new-password" minlength="15" maxlength="128" required></label>'+rememberField;
 const steps={
- renew:['Zugangslink anfordern','Geben Sie die E-Mail-Adresse Ihrer Anfrage ein. Sie erhalten einen persönlichen Link zum Festlegen eines Passworts.',emailField,'Zugangslink anfordern'],
- link:['Ihr Kundenkonto einrichten','Bestätigen Sie Ihren persönlichen Link. Anschließend wählen Sie Ihr Passwort. Damit bestätigen Sie noch keinen Auftrag oder Termin.','','Passwort einrichten'],
- login:['Willkommen zurück','Melden Sie sich mit Ihrer E-Mail-Adresse und Ihrem Passwort an.',emailField+'<label>Passwort<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>'+rememberField,'Anmelden'],
- setup:['Ihr Kundenkonto einrichten','Bestätigen Sie zuerst die E-Mail-Adresse Ihrer Anfrage. Danach wählen Sie Ihr persönliches Passwort.',emailField,'Bestätigungscode anfordern'],
- reset:['Passwort vergessen?','Sie erhalten einen persönlichen Link und einen Wiederherstellungscode per E-Mail.',emailField,'Neuen Zugangslink anfordern'],
- verify:['E-Mail bestätigen','Geben Sie den sechsstelligen Code aus Ihrer E-Mail ein. Er gilt 10 Minuten.',emailField+'<label>Bestätigungscode<input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required></label>','E-Mail bestätigen'],
- password:['Ihr persönliches Passwort','Wählen Sie 15 bis 128 Zeichen, zum Beispiel einen langen Satz. Danach gelangen Sie direkt in Ihren Kundenbereich.',passwordFields,'Passwort speichern und weiter'],
- suggested:['Ihr persönliches Passwort','Wir haben ein sicheres Passwort für Sie erstellt. Notieren Sie es oder speichern Sie es im Passwortmanager.','','Passwort übernehmen und weiter']
+ renew:['Zugangslink anfordern','Gib die E-Mail-Adresse deiner Anfrage ein. Du erhältst einen persönlichen Link zum Festlegen eines Passworts.',emailField,'Zugangslink anfordern'],
+ link:['Dein Kundenkonto einrichten','Bestätige deinen persönlichen Link. Anschließend wählst du dein Passwort. Damit bestätigst du noch keinen Auftrag oder Termin.','','Passwort einrichten'],
+ login:['Willkommen zurück','Melde dich mit deiner E-Mail-Adresse und deinem Passwort an.',emailField+'<label>Passwort<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>'+rememberField,'Anmelden'],
+ setup:['Dein Kundenkonto einrichten','Bestätige zuerst die E-Mail-Adresse deiner Anfrage. Danach wählst du dein persönliches Passwort.',emailField,'Bestätigungscode anfordern'],
+ reset:['Passwort vergessen?','Du erhältst einen persönlichen Link und einen Wiederherstellungscode per E-Mail.',emailField,'Neuen Zugangslink anfordern'],
+ verify:['E-Mail bestätigen','Gib den sechsstelligen Code aus deiner E-Mail ein. Er gilt 10 Minuten.',emailField+'<label>Bestätigungscode<input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required></label>','E-Mail bestätigen'],
+ password:['Dein persönliches Passwort','Wähle 15 bis 128 Zeichen, zum Beispiel einen langen Satz. Danach gelangst du direkt in deinen Kundenbereich.',passwordFields,'Passwort speichern und weiter'],
+ suggested:['Dein persönliches Passwort','Wir haben ein sicheres Passwort für dich erstellt. Notiere es oder speichere es im Passwortmanager.','','Passwort übernehmen und weiter']
 };
 let suggestion='';
 const suggestedFields=()=>'<div class="customer-password-suggestion"><input name="password" type="text" readonly autocomplete="new-password" autocapitalize="off" spellcheck="false" aria-label="Vorgeschlagenes Passwort" value="'+suggestion+'"><input name="confirmation" type="hidden" value="'+suggestion+'"><button type="button" class="smallbtn" data-copy-password>Kopieren</button></div><p class="customer-password-hint">7 Zeichen, nur Buchstaben und Zahlen. Groß- und Kleinschreibung beachten.</p>'+rememberField;
@@ -35,7 +35,7 @@ async function offerPassword(){
 }
 function show(step,focus=true){
  message.textContent='';busy=false;
- if(step==='link-sent'){title.textContent='Bitte E-Mail prüfen';description.textContent='Wenn die Adresse zu einem Kundenkonto gehört, erhalten Sie einen persönlichen Zugangslink.';root.innerHTML='<button class="primary" type="button" data-step="login">Zur Anmeldung</button>';}
+ if(step==='link-sent'){title.textContent='Bitte E-Mail prüfen';description.textContent='Wenn die Adresse zu einem Kundenkonto gehört, erhältst du einen persönlichen Zugangslink.';root.innerHTML='<button class="primary" type="button" data-step="login">Zur Anmeldung</button>';}
  else{
   if(!steps[step])step='login';const [heading,text,stepFields,button]=steps[step],fields=step==='suggested'?suggestedFields():stepFields;title.textContent=heading;description.textContent=text;
   root.innerHTML='<form data-action="'+step+'">'+fields+'<button class="primary" type="submit">'+button+'</button></form><nav class="customer-access-nav" aria-label="Kundenkonto">'+(step==='login'?'<button type="button" data-step="setup">Erstmals einrichten</button><button type="button" data-step="reset">Passwort vergessen?</button><button type="button" data-step="verify">Code eingeben</button>':(step==='suggested'?'<button type="button" data-step="password">Eigenes Passwort wählen</button>':step==='password'&&suggestion?'<button type="button" data-step="suggested">Vorgeschlagenes Passwort verwenden</button>':'')+'<button type="button" data-step="login">Zur Anmeldung</button>'+(['verify','link','password','suggested','setup'].includes(step)?'<button type="button" data-step="renew">Zugangslink per E-Mail anfordern</button>':'')+(['verify','link'].includes(step)?'<button type="button" data-step="setup">Neuen Einrichtungscode anfordern</button><button type="button" data-step="reset">Neuen Wiederherstellungscode anfordern</button>':''))+'</nav>';
@@ -53,7 +53,7 @@ root.addEventListener('submit',async event=>{
   if(action==='login'||action==='password'){location.replace(result.returnTo??'/kunde');return;}
   if(action==='request'){show(step==='renew'?'link-sent':'verify');message.textContent=result.message;}
   else if(action==='verify'||action==='link'){forgetToken();if(typeof result.customerReturnTo==='string')returnTo=result.customerReturnTo;const url=new URL(location.href);url.searchParams.set('returnTo',returnTo);url.searchParams.set('step','password');history.replaceState(null,'',url.pathname+url.search);await offerPassword();}
- }catch(error){message.textContent=action==='password'&&!error.confirmedFailure?'Die Rückmeldung zur Passwortspeicherung fehlt. Das Passwort kann bereits gespeichert sein. Wählen Sie „Zur Anmeldung“ und melden Sie sich mit dem gerade gewählten Passwort an.':error.confirmedFailure?error.message:'Verbindung fehlgeschlagen. Bitte erneut versuchen.';}finally{busy=false;for(const button of root.querySelectorAll('button'))button.disabled=false;}
+ }catch(error){message.textContent=action==='password'&&!error.confirmedFailure?'Die Rückmeldung zur Passwortspeicherung fehlt. Das Passwort kann bereits gespeichert sein. Wähle „Zur Anmeldung“ und melde dich mit dem gerade gewählten Passwort an.':error.confirmedFailure?error.message:'Verbindung fehlgeschlagen. Bitte erneut versuchen.';}finally{busy=false;for(const button of root.querySelectorAll('button'))button.disabled=false;}
 });
 const initialStep=setupToken!==null?'link':new URL(location.href).searchParams.get('step')??'login';
 show(initialStep,false);if(initialStep==='password')offerPassword();

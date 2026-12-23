@@ -207,7 +207,7 @@ export function mountConversation(root,options){
     const blocked=closed||options.readonly||data.ownerPreview;
     form.hidden=Boolean(blocked);
     banner.hidden=!blocked;
-    if(blocked)banner.textContent=data.ownerPreview?'Betreibervorschau: So sieht der Kunde den Chat. Antworten bitte im Panel.':closed?(mine==='owner'?'Dieser Chat ist beendet. Der Kunde kann lesen, aber nicht mehr schreiben.':'Dieser Chat wurde beendet. Für Rückfragen erreichen Sie uns telefonisch oder per E-Mail.'):'';
+    if(blocked)banner.textContent=data.ownerPreview?'Betreibervorschau: So sieht der Kunde den Chat. Antworten bitte im Panel.':closed?(mine==='owner'?'Dieser Chat ist beendet. Der Kunde kann lesen, aber nicht mehr schreiben.':'Dieser Chat wurde beendet. Für Rückfragen erreichst du uns telefonisch oder per E-Mail.'):'';
     if((data.messages??[]).length||data.read)render();
     options.onData?.(data);
   }
@@ -283,12 +283,12 @@ export function mountConversation(root,options){
       const result=await request(options.base+'/message',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:local.text,files:local.items.map(item=>item.id),clientId:local.clientId})});
       const index=outbox.indexOf(local);if(index>=0)outbox.splice(index,1);messages.set(result.message.id,result.message);
       if(alive){render(true);lastData={...lastData,messages:[result.message],...(result.notificationStatus?{notificationStatus:result.notificationStatus}:{})};options.onData?.(lastData);}
-    }catch(error){if(local.confirmed)return;local.state='failed';if(alive){showError(error.message+' Ihre Nachricht bleibt hier erhalten.');render();}}
+    }catch(error){if(local.confirmed)return;local.state='failed';if(alive){showError(error.message+' Deine Nachricht bleibt hier erhalten.');render();}}
   }
   function enqueue(local){queue=queue.then(()=>deliver(local));return queue;}
   async function submit(){
     if(!alive||closed||options.readonly||lastData?.ownerPreview)return;
-    if(preparing){showError('Ihre Dateien werden noch vorbereitet. Bitte anschließend auf Senden tippen.');return;}
+    if(preparing){showError('Deine Dateien werden noch vorbereitet. Bitte anschließend auf Senden tippen.');return;}
     const text=textarea.value.trim();if(!text&&!pending.length)return;
     if(text.length>4000){showError('Eine Nachricht darf höchstens 4000 Zeichen lang sein.');return;}
     const local={clientId:uuid(),text,items:pending,at:new Date().toISOString(),state:'sending',node:null};

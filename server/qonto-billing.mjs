@@ -792,11 +792,11 @@ export function invoiceMail(env, order, kind, today = berlinDay()) {
     portal = access?.url ?? "",
     links =
       (inv.url && inv.status === "unpaid" ? "\n\nRechnung online ansehen und bezahlen:\n" + inv.url : "") +
-      (portal ? "\n\nIhr Kundenbereich mit allen Rechnungsdaten (Anmeldung mit E-Mail-Adresse und Passwort):\n" + portal : "") +
+      (portal ? "\n\nDein Kundenbereich mit allen Rechnungsdaten (Anmeldung mit E-Mail-Adresse und Passwort):\n" + portal : "") +
       (portal && payablePayPalLink(order) ? "\nIm Kundenbereich steht für diese Rechnung auch PayPal zur Verfügung." : "") +
       (portal ? "\n\n" + access.hint : ""),
     signature =
-      "\n\nWenn Sie eine Frage haben, antworten Sie einfach auf diese E-Mail.\n\nViele Grüße\n" +
+      "\n\nWenn du eine Frage hast, antworte einfach auf diese E-Mail.\n\nViele Grüße\n" +
       [COMPANY.name, COMPANY.owner, COMPANY.street, COMPANY.city, COMPANY.phone, COMPANY.email].join("\n");
   const issued = germanDay(inv.issueDate),
     total = euro(inv.totalCents);
@@ -807,7 +807,7 @@ export function invoiceMail(env, order, kind, today = berlinDay()) {
         text:
           "Hallo " +
           name +
-          ",\n\nvielen Dank für Ihren Auftrag. Anbei erhalten Sie Ihre Rechnung " +
+          ",\n\nvielen Dank für deinen Auftrag. Anbei erhältst du deine Rechnung " +
           inv.number +
           " vom " +
           issued +
@@ -816,7 +816,7 @@ export function invoiceMail(env, order, kind, today = berlinDay()) {
           ". Der Betrag wurde vollständig bezahlt" +
           ({ Bar: " (bar)", Karte: " (Karte)", Überweisung: " (Überweisung)", PayPal: " (PayPal)" }[inv.paymentMethod] ?? "") +
           "; die Rechnung gilt zugleich als Quittung." +
-          (portal ? "\n\nIhr Kundenbereich (Anmeldung mit E-Mail-Adresse und Passwort):\n" + portal : "") +
+          (portal ? "\n\nDein Kundenbereich (Anmeldung mit E-Mail-Adresse und Passwort):\n" + portal : "") +
           (portal ? "\n\n" + access.hint : "") +
           signature,
       };
@@ -825,13 +825,13 @@ export function invoiceMail(env, order, kind, today = berlinDay()) {
       text:
         "Hallo " +
         name +
-        ",\n\nvielen Dank für Ihren Auftrag. Anbei erhalten Sie Ihre Rechnung " +
+        ",\n\nvielen Dank für deinen Auftrag. Anbei erhältst du deine Rechnung " +
         inv.number +
         " vom " +
         issued +
         " über " +
         total +
-        ".\n\nBitte überweisen Sie den Betrag innerhalb von " +
+        ".\n\nBitte überweise den Betrag innerhalb von " +
         (inv.terms?.paymentTermDays??PAYMENT_TERM_DAYS) +
         " Tagen bis zum " +
         germanDay(inv.dueDate) +
@@ -855,10 +855,10 @@ export function invoiceMail(env, order, kind, today = berlinDay()) {
   }[stage.level];
   const request =
     stage.level === 3
-      ? "Bitte begleichen Sie den offenen Betrag spätestens bis zum " +
+      ? "Bitte begleiche den offenen Betrag spätestens bis zum " +
         deadline +
         ". Nach Ablauf dieser Frist behalten wir uns weitere Schritte zur Durchsetzung der Forderung vor."
-      : "Bitte überweisen Sie den offenen Betrag bis zum " + deadline + ".";
+      : "Bitte überweise den offenen Betrag bis zum " + deadline + ".";
   return {
     subject: "White Gloss · " + stage.label + " · Rechnung " + inv.number,
     text:
@@ -872,7 +872,7 @@ export function invoiceMail(env, order, kind, today = berlinDay()) {
       request +
       "\n" +
       paymentBlock(order) +
-      "\n\nSollten Sie die Zahlung bereits veranlasst haben, betrachten Sie diese Nachricht bitte als gegenstandslos. Die Rechnung finden Sie erneut im Anhang." +
+      "\n\nSolltest du die Zahlung bereits veranlasst haben, betrachte diese Nachricht bitte als gegenstandslos. Die Rechnung findest du erneut im Anhang." +
       links +
       signature,
   };

@@ -8,9 +8,9 @@ export async function bookingMessage(env,orderId,synthetic,confirmation){
   const o=await orderContext(env,orderId,synthetic);
   need(!recordOperationIssue(o,'send')&&o.source.email,'Für diesen Auftrag ist kein E-Mail-Versand möglich.',409);
   const link=customerAccountAccess(env,'/kunde#'+o.id).url;
-  const subject=(confirmation?'Terminbestätigung':'Ihr Kundenportal')+' · '+o.wg;
+  const subject=(confirmation?'Terminbestätigung':'Dein Kundenportal')+' · '+o.wg;
   if(confirmation)need(o.appointment?.confirmation&&o.acceptance,'Bitte den Termin zuerst verbindlich bestätigen.',409);
-  const text=(confirmation?'Wir bestätigen Ihren Termin am '+berlin(o.appointment.start)+' Uhr.\n\n':'')+'Ihr persönlicher Kundenbereich: '+link;
+  const text=(confirmation?'Wir bestätigen deinen Termin am '+berlin(o.appointment.start)+' Uhr.\n\n':'')+'Dein persönlicher Kundenbereich: '+link;
   return {tool:'portal.access.mail',input:{orderId,version:o.version,confirmation},summary:subject,details:[o.source.email,text],mail:{orderId,to:o.source.email,subject,text}};
 }
 export const bookingSkills=[

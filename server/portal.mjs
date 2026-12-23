@@ -30,18 +30,18 @@ const EXTRA_STATES=['Preise prüfen','Angebot offen','Angenommen','Termin verbin
 const STEPS=['Anfrage','Angebot','Angenommen','Termin','In Arbeit','Fertig','Bezahlt'];
 const STEP_OF={'Preise prüfen':0,'Angebot offen':1,'Angenommen':2,'Termin verbindlich':3,'In Arbeit':4,'Erledigt':5,'Bezahlt':6};
 const STATUS_TEXT={
-  'Preise prüfen':'Ihre Anfrage ist eingegangen. Wir prüfen die Angaben und erstellen Ihr persönliches Festpreis-Angebot.',
-  'Angebot offen':'Ihr Angebot liegt bereit. Bitte prüfen und annehmen.',
-  'Angenommen':'Vielen Dank für Ihren Auftrag. Wir stimmen den Termin mit Ihnen ab.',
-  'Termin verbindlich':'Ihr Termin ist verbindlich eingeplant.',
-  'In Arbeit':'Ihr Fahrzeug ist bei uns in Arbeit.',
-  'Erledigt':'Ihr Fahrzeug ist fertig. Vielen Dank für Ihr Vertrauen!',
+  'Preise prüfen':'Deine Anfrage ist eingegangen. Wir prüfen die Angaben und erstellen dein persönliches Festpreis-Angebot.',
+  'Angebot offen':'Dein Angebot liegt bereit. Bitte prüfen und annehmen.',
+  'Angenommen':'Vielen Dank für deinen Auftrag. Wir stimmen den Termin mit dir ab.',
+  'Termin verbindlich':'Dein Termin ist verbindlich eingeplant.',
+  'In Arbeit':'Dein Fahrzeug ist bei uns in Arbeit.',
+  'Erledigt':'Dein Fahrzeug ist fertig. Vielen Dank für dein Vertrauen!',
   'Bezahlt':'Der Auftrag ist abgeschlossen. Vielen Dank!',
   'Abgelehnt':'Diese Anfrage konnten wir leider nicht annehmen.',
   'Storniert':'Dieser Auftrag wurde storniert.',
-  'Abgelaufen':'Das Angebot ist abgelaufen. Melden Sie sich gerne für ein neues Angebot.'
+  'Abgelaufen':'Das Angebot ist abgelaufen. Melde dich gerne für ein neues Angebot.'
 };
-const DOCUMENT_LABEL={acceptance:'Auftragsbestätigung mit Ihrer Unterschrift',intake:'Annahmeprotokoll (Fahrzeugzustand bei Übergabe)',return:'Rückgabeprotokoll'};
+const DOCUMENT_LABEL={acceptance:'Auftragsbestätigung mit deiner Unterschrift',intake:'Annahmeprotokoll (Fahrzeugzustand bei Übergabe)',return:'Rückgabeprotokoll'};
 const SIGN_LABEL={offer:'Ergänztes Angebot prüfen und unterschreiben',intake:'Annahmeprotokoll prüfen und unterschreiben',return:'Rückgabeprotokoll prüfen und unterschreiben'};
 
 export async function portalSchema(env){
@@ -147,7 +147,7 @@ function rundumInquiry(source){
 async function portalOrder(env,o,config,preview){
   const restricted=recordOperationIssue(o,'customer-document');
   // Gesperrte Akten: nur die Kopfzeile, keine Inhalte (wie bei Angebots-, Rechnungs- und Chatlinks).
-  if(restricted)return {id:o.id,wg:o.wg,status:o.status,statusText:'Dieser Vorgang ist derzeit gesperrt. Bitte kontaktieren Sie uns telefonisch oder per E-Mail.',step:null,steps:STEPS,closed:true,restricted:true,vehicle:o.source?.vehicle??'',plate:'',package:'',createdAt:null,appointment:null,offer:null,todo:[],documents:[],invoice:null,extras:[],requests:[],review:null,canReschedule:false};
+  if(restricted)return {id:o.id,wg:o.wg,status:o.status,statusText:'Dieser Vorgang ist derzeit gesperrt. Bitte kontaktiere uns telefonisch oder per E-Mail.',step:null,steps:STEPS,closed:true,restricted:true,vehicle:o.source?.vehicle??'',plate:'',package:'',createdAt:null,appointment:null,offer:null,todo:[],documents:[],invoice:null,extras:[],requests:[],review:null,canReschedule:false};
   /** @type {{kind:string,label:string,at:string|null,signed:boolean|null,url:string}[]} */
   const documents=[];const pdf=kind=>'/api/portal/o/'+o.id+'/pdf/'+kind;
   if(o.acceptance)documents.push({kind:'acceptance',label:o.acceptance.signature?DOCUMENT_LABEL.acceptance:'Auftragsbestätigung ohne Kundenunterschrift',at:o.acceptance.at??null,signed:Boolean(o.acceptance.signature),url:pdf('acceptance')});
@@ -156,7 +156,7 @@ async function portalOrder(env,o,config,preview){
   {
     if(openOffer||o.acceptance&&o.offer)documents.push({kind:'offer',label:'Angebot',at:o.offer.createdAt??null,signed:null,url:pdf('offer')});
     if(openOffer)todo.push({kind:'offer-open',label:o.appointment?'Angebot & Termin prüfen und unterschreiben':'Angebot prüfen und annehmen',url:'/angebot/'+o.offerToken});
-    else if(o.status==='Angebot offen'&&!o.acceptance)todo.push({kind:'offer-expired',label:'Ihr Angebotslink ist abgelaufen. Bitte schreiben Sie uns – wir senden Ihnen einen neuen.',url:null});
+    else if(o.status==='Angebot offen'&&!o.acceptance)todo.push({kind:'offer-expired',label:'Dein Angebotslink ist abgelaufen. Bitte schreibe uns – wir senden dir einen neuen.',url:null});
     if(!openOffer&&o.appointment&&!o.appointment.confirmation&&CONFIRMABLE.includes(o.status))todo.push({kind:'confirm-appointment',label:'Termin bestätigen und unterschreiben',anchor:'termin-'+o.id});
     if(o.appointment?.delivery==='Abholung'&&!handover.intake.signed&&!handover.intake.locked&&!CLOSED.includes(o.status))todo.push({kind:'handover-intake',label:'Übergabe und Schlüssel für die Abholung festlegen',anchor:'uebergabe-'+o.id});
     if(o.status==='In Arbeit'&&!handover.return.signed&&!handover.return.locked)todo.push({kind:'handover-return',label:'Rückgabe und Schlüsselübergabe festlegen',anchor:'uebergabe-'+o.id});
@@ -179,7 +179,7 @@ async function portalOrder(env,o,config,preview){
   if(a)a.attending=Boolean(await env.DB.prepare('SELECT 1 FROM portal_rsvps WHERE order_id=? AND snapshot=?').bind(o.id,a.snapshotHash).first());
   const done=['Erledigt','Bezahlt'].includes(o.status),rundum=rundumInquiry(o.source);
   return {
-    id:o.id,wg:o.wg,status:o.status,statusText:o.status==='Angenommen'&&o.appointment&&!o.appointment.confirmation?'Ihr Termin ist vorgeschlagen. Bitte bestätigen Sie ihn mit Ihrer Unterschrift.':o.status==='Preise prüfen'&&rundum.requestKind?'Ihre Rundum-Service-Anfrage ist eingegangen. Nach Begutachtung und Abstimmung mit unseren Partnerbetrieben erhalten Sie ein individuelles Angebot.':STATUS_TEXT[o.status]??o.status,step:STEP_OF[o.status]??null,steps:STEPS,closed:CLOSED.includes(o.status),restricted:false,canReschedule:Boolean(a)&&RESCHEDULE.includes(o.status),
+    id:o.id,wg:o.wg,status:o.status,statusText:o.status==='Angenommen'&&o.appointment&&!o.appointment.confirmation?'Dein Termin ist vorgeschlagen. Bitte bestätige ihn mit deiner Unterschrift.':o.status==='Preise prüfen'&&rundum.requestKind?'Deine Rundum-Service-Anfrage ist eingegangen. Nach Begutachtung und Abstimmung mit unseren Partnerbetrieben erhältst du ein individuelles Angebot.':STATUS_TEXT[o.status]??o.status,step:STEP_OF[o.status]??null,steps:STEPS,closed:CLOSED.includes(o.status),restricted:false,canReschedule:Boolean(a)&&RESCHEDULE.includes(o.status),
     createdAt:o.createdAt??null,vehicle:o.source?.vehicle??'',plate:o.source?.plate??'',package:o.source?.requestKind==='rundum-service'?'Rundum-Service':packages.find(p=>p.id===packageOf(o))?.name??o.source?.package??'',vehicleClass:classOf(o)?.label??o.source?.vehicleClass??'',
     desiredDate:o.source?.desiredDate??'',delivery:o.source?.delivery??'',appointment:a,amendment:o.pending?.offer?.content?.amendment??o.offer?.amendment??null,amendmentPending:Boolean(o.pending?.offer?.content?.amendment),offer:offerView(o),todo,documents,invoice,supplementaryInvoices,billing,handover,
     inquiry:{...rundum,name:o.source?.name??'',phone:o.source?.phone??'',vehicle:o.source?.vehicle??'',plate:o.source?.plate??'',vehicleClass:classOf(o)?.label??o.source?.vehicleClass??'',package:o.source?.requestKind==='rundum-service'?'Rundum-Service':packages.find(p=>p.id===packageOf(o))?.name??o.source?.package??'',desiredDate:o.source?.desiredDate??'',timeWindow:o.source?.timeWindow??'',delivery:o.source?.delivery??'',address:[o.source?.address,o.source?.city].filter(Boolean).join(', '),note:o.source?.note??''},
@@ -267,7 +267,7 @@ export async function handlePortal(env,request,identity,isOwner){
   }
   need(!await limited(env,'portal:'+email,now,30),'Zu viele Anfragen in kurzer Zeit. Bitte später erneut versuchen.',429);
   if(/^sign\/(offer|intake|return)$/.test(op)){
-    const kind=op.slice(5),pending=o.pending?.[kind];need(pending,'Dieses Dokument wartet nicht mehr auf Ihre Unterschrift.',409);
+    const kind=op.slice(5),pending=o.pending?.[kind];need(pending,'Dieses Dokument wartet nicht mehr auf deine Unterschrift.',409);
     need(pending.content?.customerAbsent!==true||pending.releasedAt,'Der Betrieb hat dieses Protokoll noch nicht zur Kundenunterschrift freigegeben.',409);
     if(pending.token&&await validLink(env,'document_requests',pending.token,o.id))return json({url:'/dokument/'+pending.token});
     const {updated,statements}=await documentLinkUpdate(env,o,kind,undefined,'customer');
@@ -281,14 +281,14 @@ export async function handlePortal(env,request,identity,isOwner){
     const updated=structuredClone(o);updated.handoverHistory=[...(updated.handoverHistory??[]),{...previous,kind,revokedAt:new Date(now).toISOString()}];delete updated.handover[kind];
     await saveOrder(env,updated,o.version,'Kunde hat die Vorab-Übergabeerlaubnis widerrufen','customer');
     await portalNotice(env,o.id,'Vorab-Übergabeerlaubnis widerrufen. Bitte die Übergabe neu abstimmen.',now).catch(()=>null);
-    return json({ok:true,message:'Die Vorab-Erlaubnis ist widerrufen. Bitte stimmen Sie die Übergabe mit uns ab.'});
+    return json({ok:true,message:'Die Vorab-Erlaubnis ist widerrufen. Bitte stimme die Übergabe mit uns ab.'});
   }
   if(op==='uebergabe'){
     const kind=input.kind,plan=handoverPlan(input);need(['intake','return'].includes(kind),'Unbekannte Übergabe.',404);
     // Ohne persönlichen Kontakt gilt die Regelung nur mit der ausdrücklichen Bestätigung, dass allein der Betrieb das Protokoll ausfüllt.
-    if(plan.mode==='contactless')need(plan.operatorOnlyProtocol,'Bitte bestätigen Sie, dass der Schlüssel bereitliegt und nur White Gloss das Übergabeprotokoll ausfüllt.');
+    if(plan.mode==='contactless')need(plan.operatorOnlyProtocol,'Bitte bestätige, dass der Schlüssel bereitliegt und nur White Gloss das Übergabeprotokoll ausfüllt.');
     need(!CLOSED.includes(o.status)&&!o[kind]?.customerSignature&&!o[kind]?.operatorSignature&&!o.pending?.[kind]?.content?.operatorSignature,'Diese Übergabe ist bereits dokumentiert und kann hier nicht mehr geändert werden.',409);
-    need(input.confirmed===true,'Bitte bestätigen Sie die angezeigten Übergabeangaben.');
+    need(input.confirmed===true,'Bitte bestätige die angezeigten Übergabeangaben.');
     const snapshotHash=handoverHash(o,kind);need(input.snapshotHash===snapshotHash,'Termin oder Übergabeangaben wurden geändert. Bitte die Seite neu laden.',409);
     if(o.handover?.[kind]?.signature&&JSON.stringify(handoverPlan(o.handover[kind]))===JSON.stringify(plan))return json({ok:true,message:'Diese Übergabe ist bereits unterschrieben.'});
     const operationId=randomUUID(),guard={sql:"EXISTS(SELECT 1 FROM orders WHERE id=? AND version=? AND json_extract(data,'$.operationId')=?)",params:[o.id,o.version+1,operationId]};
@@ -299,14 +299,14 @@ export async function handlePortal(env,request,identity,isOwner){
       await saveOrder(env,updated,o.version,'Kunde hat '+(kind==='intake'?'Abholung':'Rückgabe')+' und Schlüsselübergabe unterschrieben','customer',[signature.statement]);
     }catch(error){const bound=await env.DB.prepare('SELECT id FROM assets WHERE id=?').bind(signature.id).first();if(!bound)await env.BUCKET.delete(signature.id);throw error;}
     await portalNotice(env,o.id,(kind==='intake'?'Abholung':'Rückgabe')+' unterschrieben: '+(plan.mode==='contactless'?'Kontaktlos – Einzelheiten ausschließlich im geschützten Auftrag':'Persönliche Übergabe'),now).catch(()=>null);
-    return json({ok:true,message:'Vielen Dank! Ihre Übergabeangaben sind unterschrieben gespeichert.'});
+    return json({ok:true,message:'Vielen Dank! Deine Übergabeangaben sind unterschrieben gespeichert.'});
   }
   if(op==='teilnahme'){
     const snapshot=digest(JSON.stringify(appointmentSnapshot(o)));
     need(o.status==='Termin verbindlich'&&o.appointment&&input.snapshotHash===snapshot,'Termin wurde geändert. Bitte neu laden.',409);
     await env.DB.prepare('INSERT OR IGNORE INTO portal_rsvps SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM orders WHERE id=? AND version=?)').bind(o.id,snapshot,new Date(now).toISOString(),o.id,o.version).run();
     need(await env.DB.prepare('SELECT 1 FROM portal_rsvps WHERE order_id=? AND snapshot=?').bind(o.id,snapshot).first(),'Termin wurde inzwischen geändert.',409);
-    return json({ok:true,message:'Danke, Ihre Teilnahme ist bestätigt.'});
+    return json({ok:true,message:'Danke, deine Teilnahme ist bestätigt.'});
   }
   if(op==='rating'){
     need(['Erledigt','Bezahlt'].includes(o.status),'Bewertungen sind nach Abschluss möglich.',409);
@@ -326,7 +326,7 @@ export async function handlePortal(env,request,identity,isOwner){
       env.DB.prepare(`INSERT INTO mail_tasks(id,synthetic,title,body,important,order_id,created_at,updated_at)
         SELECT task_id,?,?,?,?,order_id,at,at FROM portal_feedback WHERE order_id=? AND task_id=?`).bind(Number(o.synthetic),'Kundenfeedback · '+o.wg,note,1,o.id,taskId)
     ]);
-    return json({ok:true,message:'Vielen Dank. Ihre Rückmeldung liegt dem Betrieb vor.'});
+    return json({ok:true,message:'Vielen Dank. Deine Rückmeldung liegt dem Betrieb vor.'});
   }
   if(op==='extras'){
     const available=await tenantExtras(env,o,await requestsOf(env,o.id),await settings(env)),offered=new Map(available.extras.map(e=>[e.id,e]));
@@ -338,12 +338,12 @@ export async function handlePortal(env,request,identity,isOwner){
     const data={extras:chosen.map((e,index)=>({id:e.id,name:e.name,priceCents:e.priceCents,inspect:e.inspect,...(counted(index)?{countedCents:amounts[index]}:{})})),note};
     await env.DB.prepare("INSERT INTO portal_requests(id,order_id,kind,data,created_at) VALUES(?,?,'extras',?,?)").bind(id,o.id,JSON.stringify(data),at).run();
     await portalNotice(env,o.id,'Zusatzleistungen über das Kundenportal angefragt (noch nicht gebucht):\n'+chosen.map((e,index)=>'• '+e.name+' – '+(amounts[index]===0&&counted(index)?'ohne Aufpreis':'ab '+euro(amounts[index]))).join('\n')+(chosen.some((_,index)=>counted(index))?'\n'+sameAreaNote:'')+(note?'\n\nHinweis: '+note:''),now).catch(()=>null);
-    return json({ok:true,id,message:'Danke! Ihre Anfrage ist bei uns. Wir prüfen sie und senden Ihnen ein ergänztes Angebot zur Unterschrift hier ins Portal.'});
+    return json({ok:true,id,message:'Danke! Deine Anfrage ist bei uns. Wir prüfen sie und senden dir ein ergänztes Angebot zur Unterschrift hier ins Portal.'});
   }
   if(op==='termin-bestaetigen'){
-    if(o.appointment&&(o.appointment.confirmation||o.status==='Termin verbindlich'))return json({ok:true,message:'Ihr Termin ist bereits bestätigt.'});
+    if(o.appointment&&(o.appointment.confirmation||o.status==='Termin verbindlich'))return json({ok:true,message:'Dein Termin ist bereits bestätigt.'});
     need(o.appointment&&CONFIRMABLE.includes(o.status),'Für diesen Auftrag gibt es keinen Termin zum Bestätigen.',409);
-    need(input.confirmed===true,'Bitte bestätigen Sie den angezeigten Termin.');
+    need(input.confirmed===true,'Bitte bestätige den angezeigten Termin.');
     need(input.snapshotHash===digest(JSON.stringify(appointmentSnapshot(o))),'Der Termin wurde inzwischen geändert. Bitte die Seite neu laden und den aktuellen Termin bestätigen.',409);
     const confirmation={confirmed:true,snapshotHash:input.snapshotHash,customerName:input.customerName};
     const preview=transition(o,'confirmAppointment',{...confirmation,signature:'pruefung'},new Date(now).toISOString(),'customer');
@@ -352,11 +352,11 @@ export async function handlePortal(env,request,identity,isOwner){
     const signature=await storeDataSignature(env,o.id,input.signature,'signature',guard);
     try{const updated=transition(o,'confirmAppointment',{...confirmation,signature:signature.id},new Date(now).toISOString(),'customer');updated.operationId=operationId;await saveOrder(env,updated,o.version,'Kunde hat den Termin im Kundenportal bestätigt und unterschrieben','customer',[signature.statement]);}catch(error){
       const bound=await env.DB.prepare('SELECT id FROM assets WHERE id=?').bind(signature.id).first();if(!bound)await env.BUCKET.delete(signature.id);
-      if(error instanceof AppError&&error.status===409){const current=await getOrder(env,o.id);if(current.appointment?.confirmation&&input.snapshotHash===digest(JSON.stringify(appointmentSnapshot(current))))return json({ok:true,message:'Ihr Termin ist bereits bestätigt.'});}
+      if(error instanceof AppError&&error.status===409){const current=await getOrder(env,o.id);if(current.appointment?.confirmation&&input.snapshotHash===digest(JSON.stringify(appointmentSnapshot(current))))return json({ok:true,message:'Dein Termin ist bereits bestätigt.'});}
       throw error;
     }
     await portalNotice(env,o.id,'Termin im Kundenportal bestätigt und unterschrieben.',now).catch(()=>null);
-    return json({ok:true,message:'Vielen Dank! Ihr Termin ist jetzt verbindlich bestätigt.'});
+    return json({ok:true,message:'Vielen Dank! Dein Termin ist jetzt verbindlich bestätigt.'});
   }
   if(op==='uebergabewunsch'){
     need(!CLOSED.includes(o.status),'Dieser Auftrag ist abgeschlossen.',409);
@@ -366,19 +366,19 @@ export async function handlePortal(env,request,identity,isOwner){
     return json({ok:true,id,message:'Wunsch übermittelt. Leistungen und Preis bleiben unverändert, bis wir eine Änderung gemeinsam vereinbaren.'});
   }
   if(op==='angaben'){
-    const wish=text(input.wish,1000);need(wish.length>=3,'Bitte beschreiben Sie kurz, welche Wünsche oder Angaben Sie ergänzen oder ändern möchten.');
+    const wish=text(input.wish,1000);need(wish.length>=3,'Bitte beschreibe kurz, welche Wünsche oder Angaben du ergänzen oder ändern möchtest.');
     const id=randomUUID(),at=new Date(now).toISOString();
     await env.DB.prepare('INSERT INTO portal_change_requests(id,order_id,data,created_at) VALUES(?,?,?,?)').bind(id,o.id,JSON.stringify({wish}),at).run();
     await portalNotice(env,o.id,'Ergänzung oder Korrektur zur Anfrage (noch nicht übernommen):\n'+wish,now).catch(()=>null);
-    return json({ok:true,id,message:'Danke! Ihr Änderungswunsch ist bei uns. Wir prüfen ihn und bestätigen die Übernahme hier im Portal.'});
+    return json({ok:true,id,message:'Danke! Dein Änderungswunsch ist bei uns. Wir prüfen ihn und bestätigen die Übernahme hier im Portal.'});
   }
   if(op==='termin'){
     need(o.appointment&&RESCHEDULE.includes(o.status),'Für diesen Auftrag kann kein Terminwunsch mehr gesendet werden.',409);
-    const wish=text(input.wish,500);need(wish.length>=3,'Bitte beschreiben Sie kurz Ihren Wunsch.');
+    const wish=text(input.wish,500);need(wish.length>=3,'Bitte beschreibe kurz deinen Wunsch.');
     const id=randomUUID(),at=new Date(now).toISOString();
     await env.DB.prepare("INSERT INTO portal_requests(id,order_id,kind,data,created_at) VALUES(?,?,'termin',?,?)").bind(id,o.id,JSON.stringify({wish,appointmentStart:o.appointment?.start??null}),at).run();
     await portalNotice(env,o.id,'Terminwunsch über das Kundenportal:\n'+wish,now).catch(()=>null);
-    return json({ok:true,id,message:o.appointment?.confirmation?'Danke! Wir melden uns zu Ihrem Terminwunsch. Bis dahin gilt der bestätigte Termin.':'Danke! Wir stimmen einen passenden Termin im Kundenchat ab. Der bisherige Vorschlag bleibt unverbindlich.'});
+    return json({ok:true,id,message:o.appointment?.confirmation?'Danke! Wir melden uns zu deinem Terminwunsch. Bis dahin gilt der bestätigte Termin.':'Danke! Wir stimmen einen passenden Termin im Kundenchat ab. Der bisherige Vorschlag bleibt unverbindlich.'});
   }
   throw new AppError('Funktion nicht gefunden.',404);
 }

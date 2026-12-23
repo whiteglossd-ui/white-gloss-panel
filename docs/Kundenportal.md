@@ -1,5 +1,7 @@
 # Kundenportal „Mein White Gloss“
 
+**Anrede:** „du“ (Lars, 23.12.2026). Gilt für Portal, Anmeldung, Angebot, Protokoll, Kundenchat, Widerruf-Seite und die automatischen E-Mails mit Zugang zum Portal. Geprüft in `tests/anrede-du.test.mjs`. Rechtstexte der Widerrufsbelehrung und das Rechnungsdokument bleiben unverändert.
+
 Stand: 17. Oktober 2026. Dieser Stand beschreibt den Code. Live verfügbar ist er erst nach einem
 eigenen, freigegebenen Hostinger-Release mit Live-Nachweis.
 
@@ -32,7 +34,7 @@ anmelden. Ein privater Kunde behält den bisherigen Auftragsbereich.
 | Bereich | Inhalt |
 | --- | --- |
 | Status | Fahrzeug mit Kennzeichen, Auftragsnummer, Stand in einem Satz und Fortschritt von „Anfrage“ bis „Bezahlt“ (aktueller Schritt mit Namen, nicht nur farbig) |
-| Für Sie zu erledigen | „Angebot prüfen und annehmen“, „Annahme-/Rückgabeprotokoll prüfen und unterschreiben“, „Ergänztes Angebot unterschreiben“ – öffnet die bestehende Unterschriftsseite |
+| Deine nächsten Schritte | „Angebot prüfen und annehmen“, „Annahme-/Rückgabeprotokoll prüfen und unterschreiben“, „Ergänztes Angebot unterschreiben“ – öffnet die bestehende Unterschriftsseite |
 | Termin | Beginn, voraussichtliches Ende, Übergabeart, Ort; „Termin verschieben?“ sendet einen Wunsch |
 | Leistungen | Gebuchte Leistungen mit Einzelpreisen und Festpreis (erst ab dem Angebot, nicht während „Preise prüfen“) |
 | Zusatzleistungen | Buchbare Extras aus dem Katalog mit Preis für die Fahrzeugklasse; „Unverbindlich anfragen“ |
@@ -49,7 +51,7 @@ anmelden. Ein privater Kunde behält den bisherigen Auftragsbereich.
   Kundenunterschrift freigeben“ + Grund). Die Annahme zeigt dann „ohne Unterschrift freigegeben“
   mit Grund und Zeitpunkt.
 - **Termin:** Ein eingetragener Termin ist zuerst **vorgeschlagen** (Kalender reserviert, Status bleibt
-  „Angenommen“). Verbindlich wird er, wenn der Kunde ihn im Portal unter „Für Sie zu erledigen →
+  „Angenommen“). Verbindlich wird er, wenn der Kunde ihn im Portal unter „Deine nächsten Schritte →
   Termin bestätigen und unterschreiben“ bestätigt, wenn er im Auftrag unter „Termin“ → „Kunde
   unterschreibt hier“ vor Ort unterschreibt, oder wenn du „Ohne Unterschrift verbindlich machen“
   mit Grund wählst (z. B. telefonisch bestätigt).
@@ -76,7 +78,7 @@ anmelden. Ein privater Kunde behält den bisherigen Auftragsbereich.
 3. Du wählst **In Leistungen übernehmen** – die Extras werden als Positionen mit Katalogpreis in
    „Leistungen & Angebot“ eingetragen – oder **Ablehnen**.
 4. Ist das Angebot schon unterschrieben: Preise prüfen → **Ersatzangebot erstellen**. Der Kunde sieht
-   es im Portal unter „Für Sie zu erledigen“ und unterschreibt selbst. Erst dann ist es gebucht.
+   es im Portal unter „Deine nächsten Schritte“ und unterschreibt selbst. Erst dann ist es gebucht.
    Ist das Angebot noch offen, zeigt es die Extras nach dem Speichern der Preise direkt an.
 
 Extras, die schon gebucht oder im Paket enthalten sind (z. B. Lederpflege bei Keramikschutz), und
@@ -143,7 +145,7 @@ antwortest, gilt der bisherige Termin. „Erledigt“ oder „Ablehnen“ zeigt 
 ## Live-Prüfung nach dem Release (ohne echte Kundendaten)
 
 1. `https://panel.white-gloss.de/kunde` ohne Anmeldung → Weiterleitung zur Anmeldung mit
-   `returnTo=/kunde` und dem Text „Mein White Gloss – Ihr Kundenportal …“.
+   `returnTo=/kunde` und dem Text „Mein White Gloss – dein Kundenportal …“.
 2. Im Panel Testbereich → Testauftrag öffnen → „Kundenportal-Vorschau“ → Portal erscheint mit
    gelbem Hinweis „Betreibervorschau“, Knöpfe sind gesperrt.
 3. Bei einem echten Auftrag (eigene E-Mail als Kunde, nur mit Freigabe): Anmeldung, Extras

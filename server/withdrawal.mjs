@@ -35,7 +35,7 @@ export async function withdrawalSchema(env){
 }
 
 export function receiptText(w){
-  return 'Hallo '+w.name+',\n\nwir bestätigen den Eingang Ihrer Widerrufserklärung.\n\nInhalt Ihrer Erklärung:\n'+STATEMENT+'\nAuftrag: '+w.wg+'\nName: '+w.name+'\nE-Mail für diese Bestätigung: '+w.contactEmail+(w.note?'\nIhre Mitteilung: '+w.note:'')+'\n\nEingang: '+berlin(w.receivedAt)+' (Ortszeit Deutschland), '+new Date(w.receivedAt).toISOString()+' (UTC)\n\nDiese E-Mail bestätigt nur den Eingang Ihrer Erklärung. Wir prüfen sie und melden uns bei Ihnen. Bitte bewahren Sie diese E-Mail auf.\n\nViele Grüße\nLars Hägele\nWhite-Gloss Detailing';
+  return 'Hallo '+w.name+',\n\nwir bestätigen den Eingang deiner Widerrufserklärung.\n\nInhalt deiner Erklärung:\n'+STATEMENT+'\nAuftrag: '+w.wg+'\nName: '+w.name+'\nE-Mail für diese Bestätigung: '+w.contactEmail+(w.note?'\nDeine Mitteilung: '+w.note:'')+'\n\nEingang: '+berlin(w.receivedAt)+' (Ortszeit Deutschland), '+new Date(w.receivedAt).toISOString()+' (UTC)\n\nDiese E-Mail bestätigt nur den Eingang deiner Erklärung. Wir prüfen sie und melden uns bei dir. Bitte bewahre diese E-Mail auf.\n\nViele Grüße\nLars Hägele\nWhite-Gloss Detailing';
 }
 
 const page=(title,body,status=200)=>new Response('<!doctype html><html lang="de" data-area="customer"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>'+esc(title)+' · White Gloss</title><script src="/theme.js"></script><link rel="stylesheet" href="/tokens.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/kunde.css"><link rel="stylesheet" href="/surface.css"><link rel="stylesheet" href="/withdrawal.css"></head><body class="portal-page"><main class="portal-withdrawal-page"><h1>'+esc(title)+'</h1>'+body+'<p><a href="/kunde">Zurück zum Kundenportal</a></p></main></body></html>',{status,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
@@ -48,7 +48,7 @@ async function ownContract(env,email,orderId){
   need(UUID.test(orderId),'Bitte einen Auftrag auswählen.');
   const o=await getOrder(env,orderId);
   need(!o.synthetic&&!isTrashedOrder(o)&&normal(o.source?.email)===email,'Dieser Auftrag gehört zu einem anderen Kundenkonto.',403);
-  need(isContract(o),'Für diesen Auftrag besteht noch kein Vertrag, den Sie hier widerrufen können.',409);
+  need(isContract(o),'Für diesen Auftrag besteht noch kein Vertrag, den du hier widerrufen kannst.',409);
   return o;
 }
 async function readForm(request,url){
@@ -57,24 +57,24 @@ async function readForm(request,url){
   const raw=await request.text();need(raw.length<6000,'Anfrage zu groß.',413);
   const p=new URLSearchParams(raw),f={orderId:String(p.get('orderId')??''),name:text(p.get('name'),180),contactEmail:normal(p.get('contactEmail')),note:text(p.get('note'),500)};
   need(UUID.test(f.orderId),'Bitte einen Auftrag auswählen.');
-  need(f.name.length>=2,'Bitte geben Sie Ihren Namen an.');
-  need(EMAIL.test(f.contactEmail)&&f.contactEmail.length<=254,'Bitte geben Sie eine gültige E-Mail-Adresse für die Bestätigung an.');
+  need(f.name.length>=2,'Bitte gib deinen Namen an.');
+  need(EMAIL.test(f.contactEmail)&&f.contactEmail.length<=254,'Bitte gib eine gültige E-Mail-Adresse für die Bestätigung an.');
   return f;
 }
 const hidden=f=>['orderId','name','contactEmail','note'].map(k=>'<input type="hidden" name="'+k+'" value="'+esc(f[k])+'">').join('');
 
 function formPage(orders,email,name){
-  if(!orders.length)return page('Vertrag widerrufen','<p>Zu Ihrem Konto gibt es keinen Vertrag, den Sie hier widerrufen können. Bitte melden Sie sich bei uns: '+esc(COMPANY.phone)+' · '+esc(COMPANY.email)+'.</p>');
+  if(!orders.length)return page('Vertrag widerrufen','<p>Zu deinem Konto gibt es keinen Vertrag, den du hier widerrufen kannst. Bitte melde dich bei uns: '+esc(COMPANY.phone)+' · '+esc(COMPANY.email)+'.</p>');
   const list=orders.map((o,i)=>'<label><input type="radio" name="orderId" value="'+esc(o.id)+'" required'+(orders.length===1&&i===0?' checked':'')+'> '+esc(o.wg)+' · '+esc(o.source?.vehicle??'')+' · '+esc(o.status)+'</label>').join('<br>');
-  return page('Vertrag widerrufen','<p>Schritt 1 von 2: Wählen Sie den Vertrag und prüfen Sie Ihre Angaben.</p><form method="post" action="'+BASE+'/pruefen"><fieldset><legend>Vertrag</legend>'+list+'</fieldset><p><label>Ihr Name<br><input name="name" required maxlength="180" autocomplete="name" value="'+esc(name)+'"></label></p><p><label>E-Mail für die Eingangsbestätigung<br><input type="email" name="contactEmail" required maxlength="254" autocomplete="email" value="'+esc(email)+'"></label></p><p><label>Mitteilung (freiwillig)<br><textarea name="note" maxlength="500" rows="3"></textarea></label></p><p>Ihre Erklärung: <strong>'+esc(STATEMENT)+'</strong></p><button type="submit">Weiter zur Prüfung</button></form>');
+  return page('Vertrag widerrufen','<p>Schritt 1 von 2: Wähle den Vertrag und prüfe deine Angaben.</p><form method="post" action="'+BASE+'/pruefen"><fieldset><legend>Vertrag</legend>'+list+'</fieldset><p><label>Dein Name<br><input name="name" required maxlength="180" autocomplete="name" value="'+esc(name)+'"></label></p><p><label>E-Mail für die Eingangsbestätigung<br><input type="email" name="contactEmail" required maxlength="254" autocomplete="email" value="'+esc(email)+'"></label></p><p><label>Mitteilung (freiwillig)<br><textarea name="note" maxlength="500" rows="3"></textarea></label></p><p>Deine Erklärung: <strong>'+esc(STATEMENT)+'</strong></p><button type="submit">Weiter zur Prüfung</button></form>');
 }
 function reviewPage(f,order){
-  return page('Widerruf prüfen und bestätigen','<p>Schritt 2 von 2: Bitte prüfen Sie Ihre Angaben. Der Widerruf wird erst mit dem Klick auf „Widerruf bestätigen“ abgeschickt.</p><dl><dt>Vertrag</dt><dd>'+esc(order.wg)+' · '+esc(order.source?.vehicle??'')+'</dd><dt>Name</dt><dd>'+esc(f.name)+'</dd><dt>E-Mail für die Bestätigung</dt><dd>'+esc(f.contactEmail)+'</dd>'+(f.note?'<dt>Mitteilung</dt><dd>'+esc(f.note)+'</dd>':'')+'<dt>Erklärung</dt><dd>'+esc(STATEMENT)+'</dd></dl><form method="post" action="'+BASE+'/bestaetigen">'+hidden(f)+'<button type="submit">Widerruf bestätigen</button></form><p><a href="'+BASE+'">Angaben ändern</a></p>');
+  return page('Widerruf prüfen und bestätigen','<p>Schritt 2 von 2: Bitte prüfe deine Angaben. Der Widerruf wird erst mit dem Klick auf „Widerruf bestätigen“ abgeschickt.</p><dl><dt>Vertrag</dt><dd>'+esc(order.wg)+' · '+esc(order.source?.vehicle??'')+'</dd><dt>Name</dt><dd>'+esc(f.name)+'</dd><dt>E-Mail für die Bestätigung</dt><dd>'+esc(f.contactEmail)+'</dd>'+(f.note?'<dt>Mitteilung</dt><dd>'+esc(f.note)+'</dd>':'')+'<dt>Erklärung</dt><dd>'+esc(STATEMENT)+'</dd></dl><form method="post" action="'+BASE+'/bestaetigen">'+hidden(f)+'<button type="submit">Widerruf bestätigen</button></form><p><a href="'+BASE+'">Angaben ändern</a></p>');
 }
-const STATE_TEXT={queued:'Die Bestätigungs-E-Mail wird vorbereitet und versendet.',pending:'Der Versand der Bestätigungs-E-Mail läuft. Eine Zustellung ist noch nicht bestätigt.',sent:'Die Bestätigungs-E-Mail wurde vom Versanddienst angenommen. Ob sie bei Ihnen eingegangen ist, ist noch nicht bestätigt.',unknown:'Der Versand der Bestätigungs-E-Mail ist noch nicht eindeutig bestätigt. Ihr Widerruf ist gespeichert.',failed:'Die Bestätigungs-E-Mail konnte noch nicht versendet werden. Ihr Widerruf ist gespeichert; wir klären das mit Ihnen.'};
+const STATE_TEXT={queued:'Die Bestätigungs-E-Mail wird vorbereitet und versendet.',pending:'Der Versand der Bestätigungs-E-Mail läuft. Eine Zustellung ist noch nicht bestätigt.',sent:'Die Bestätigungs-E-Mail wurde vom Versanddienst angenommen. Ob sie bei dir eingegangen ist, ist noch nicht bestätigt.',unknown:'Der Versand der Bestätigungs-E-Mail ist noch nicht eindeutig bestätigt. Dein Widerruf ist gespeichert.',failed:'Die Bestätigungs-E-Mail konnte noch nicht versendet werden. Dein Widerruf ist gespeichert; wir klären das mit dir.'};
 async function receiptPage(env,w){
   const r=await env.DB.prepare('SELECT state FROM portal_withdrawal_receipts WHERE withdrawal_id=?').bind(w.id).first();
-  return page('Widerruf eingegangen','<p>Ihr Widerruf ist bei uns eingegangen und gespeichert.</p><dl><dt>Eingang</dt><dd>'+esc(berlin(w.received_at))+' (Ortszeit Deutschland), '+esc(new Date(w.received_at).toISOString())+' (UTC)</dd><dt>Vertrag</dt><dd>'+esc(w.wg)+'</dd><dt>Name</dt><dd>'+esc(w.customer_name)+'</dd><dt>Erklärung</dt><dd>'+esc(w.statement)+'</dd></dl><p>'+esc(STATE_TEXT[r?.state]??STATE_TEXT.unknown)+' Bestätigung an: '+esc(w.contact_email)+'</p><p>Bitte speichern oder drucken Sie diese Seite als Nachweis.</p>');
+  return page('Widerruf eingegangen','<p>Dein Widerruf ist bei uns eingegangen und gespeichert.</p><dl><dt>Eingang</dt><dd>'+esc(berlin(w.received_at))+' (Ortszeit Deutschland), '+esc(new Date(w.received_at).toISOString())+' (UTC)</dd><dt>Vertrag</dt><dd>'+esc(w.wg)+'</dd><dt>Name</dt><dd>'+esc(w.customer_name)+'</dd><dt>Erklärung</dt><dd>'+esc(w.statement)+'</dd></dl><p>'+esc(STATE_TEXT[r?.state]??STATE_TEXT.unknown)+' Bestätigung an: '+esc(w.contact_email)+'</p><p>Bitte speichere oder drucke diese Seite als Nachweis.</p>');
 }
 const see=(url,id)=>Response.redirect(new URL(BASE+'/eingang?id='+id,url.origin),303);
 
@@ -127,7 +127,7 @@ async function buildPayload(env,row,config){
   const w=await env.DB.prepare('SELECT * FROM portal_withdrawals WHERE id=?').bind(row.withdrawal_id).first();
   need(w&&normal(w.contact_email)===row.recipient,'Empfänger passt nicht zur Erklärung.',409);
   need(!recordOperationIssue(await getOrder(env,w.order_id),'customer-communication'),'Kundenakte ist gesperrt.',409);
-  return {from:config.sender,to:[row.recipient],subject:'Eingangsbestätigung Ihres Widerrufs · White Gloss '+w.wg,text:receiptText({wg:w.wg,name:w.customer_name,contactEmail:w.contact_email,note:w.note,receivedAt:w.received_at})};
+  return {from:config.sender,to:[row.recipient],subject:'Eingangsbestätigung deines Widerrufs · White Gloss '+w.wg,text:receiptText({wg:w.wg,name:w.customer_name,contactEmail:w.contact_email,note:w.note,receivedAt:w.received_at})};
 }
 export async function deliverWithdrawalReceipts(env,now=Date.now(),onlyId=null){
   const config=await configuration(env,['resendKey']);

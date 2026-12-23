@@ -21,6 +21,6 @@ test('Angebotsnachfrage braucht Versandfreigabe, ersten Versand und ausdrücklic
   globalThis.fetch=async(_url,options)=>{calls++;payload=JSON.parse(options.body);return Response.json({id:'synthetic-provider-id'});};
   t.after(()=>{globalThis.fetch=oldFetch;});
   await send();await assert.rejects(send,/bereits nachgefasst/);assert.equal(calls,1);
-  assert.match(payload.subject,/Nachfrage zu Ihrem/);assert.match(payload.text,/\/kunde\b/);assert.doesNotMatch(payload.text,new RegExp(token));
+  assert.match(payload.subject,/Nachfrage zu deinem/);assert.match(payload.text,/\/kunde\b/);assert.doesNotMatch(payload.text,new RegExp(token));
   assert.equal((await env.DB.prepare("SELECT COUNT(*) n FROM jobs WHERE order_id=? AND kind LIKE 'offer-followup-%'").bind(id).first()).n,1);
 });

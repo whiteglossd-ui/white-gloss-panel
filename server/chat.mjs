@@ -322,9 +322,9 @@ async function threadForOrder(env,orderId,now){
 export async function portalChat(env,orderId,now=Date.now()){
   const order=await getOrder(env,orderId);assertRecordOperation(order,'chat');
   const thread=await threadForOrder(env,orderId,now);
-  if(thread.link_revoked)return {available:false,message:'Der Chat ist für diesen Auftrag derzeit nicht freigeschaltet. Bitte rufen Sie uns an oder schreiben Sie eine E-Mail.'};
+  if(thread.link_revoked)return {available:false,message:'Der Chat ist für diesen Auftrag derzeit nicht freigeschaltet. Bitte ruf uns an oder schreibe eine E-Mail.'};
   const link=await ensureCustomerLink(env,thread,now);
-  if(!link?.active)return {available:false,message:'Der Chat ist für diesen Auftrag derzeit nicht freigeschaltet. Bitte rufen Sie uns an oder schreiben Sie eine E-Mail.'};
+  if(!link?.active)return {available:false,message:'Der Chat ist für diesen Auftrag derzeit nicht freigeschaltet. Bitte ruf uns an oder schreibe eine E-Mail.'};
   const unread=await env.DB.prepare("SELECT COUNT(*) AS n FROM chat_messages WHERE thread_id=? AND sender='owner' AND id>?").bind(thread.id,thread.customer_read_id).first();
   return {available:true,closed:Boolean(thread.closed),base:'/api/kundenchat/'+link.url.split('/').pop(),url:link.url,unread:Number(unread.n)};
 }
@@ -376,8 +376,8 @@ async function invite(env,thread,now){
   need(!await limited(env,'chat-invite:'+thread.id,now,5),'Bitte später erneut einladen.',429);
   const link=await createLink(env,thread,false,now),token=link.url.slice(link.url.lastIndexOf('/')+1);
   const access=customerAccountAccess(env,'/chat/'+token);
-  const id=await sendMail(config,{to:order.source.email,key:'wg-chat-invite-'+thread.id+'-'+digest(token+':'+String(order.source.email).trim().toLowerCase()),beforeSend:()=>assertCurrentCustomerRecipient(env,order),subject:'Ihr direkter Chat mit White Gloss · '+order.wg,
-    text:'Guten Tag '+(order.source.name||'')+',\n\nfür Ihren Auftrag '+order.wg+' können Sie uns ab sofort direkt schreiben und Fotos, Videos oder PDF-Dateien senden – ganz ohne Telefon-Warteschleife.\n\nZum Chat:\n'+access.url+'\n\n'+access.hint+signature});
+  const id=await sendMail(config,{to:order.source.email,key:'wg-chat-invite-'+thread.id+'-'+digest(token+':'+String(order.source.email).trim().toLowerCase()),beforeSend:()=>assertCurrentCustomerRecipient(env,order),subject:'Dein direkter Chat mit White Gloss · '+order.wg,
+    text:'Guten Tag '+(order.source.name||'')+',\n\nfür deinen Auftrag '+order.wg+' kannst du uns ab sofort direkt schreiben und Fotos, Videos oder PDF-Dateien senden – ganz ohne Telefon-Warteschleife.\n\nZum Chat:\n'+access.url+'\n\n'+access.hint+signature});
   return {ok:true,message:'Einladung zum persönlichen Kundenkonto an '+order.source.email+' vom Versanddienst angenommen. Die Zustellung ist noch nicht bestätigt.',providerId:id,link};
 }
 
@@ -445,7 +445,7 @@ export async function notifyThread(env,threadId,now=Date.now()){
     const linkToken=link.url.split('/').pop(),access=customerAccountAccess(env,'/chat/'+linkToken);
     const text=await preview('owner',Math.max(Number(thread.customer_read_id),Number(thread.customer_notified_id)));
     sent.customer=await sendNotification(env,config,thread,'customer',ownerLatest,{to:order.source.email,key:'wg-chat-customer-'+thread.id+'-'+ownerLatest,tokenHash:digest(linkToken),subject:'Neue Nachricht von White Gloss · '+order.wg,
-      text:'Guten Tag '+(order.source.name||'')+',\n\nSie haben eine neue Nachricht zu Ihrem Auftrag '+order.wg+':\n\n'+text+'\n\nZum Chat:\n'+access.url+'\n\n'+access.hint+signature},payload=>{
+      text:'Guten Tag '+(order.source.name||'')+',\n\ndu hast eine neue Nachricht zu deinem Auftrag '+order.wg+':\n\n'+text+'\n\nZum Chat:\n'+access.url+'\n\n'+access.hint+signature},payload=>{
         assertCurrentCustomerRecipient(env,order);
         if(String(payload.to).trim().toLowerCase()!==String(order.source.email).trim().toLowerCase())throw Object.assign(new AppError('Kunden-E-Mail wurde geändert. Der bisherige E-Mail-Hinweis wird nicht erneut versendet.',409),{notificationBlocked:true});
         const current=env.DB.sql.prepare('SELECT link_revoked,closed,token_hash FROM chat_threads WHERE id=?').get(thread.id);

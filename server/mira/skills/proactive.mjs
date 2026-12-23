@@ -30,12 +30,12 @@ export function proactiveSchema(env){
 }
 export function orderTriggers(o,config,now){
   const result=[],start=Date.parse(o.appointment?.start),paid=Math.max(...(o.payments??[]).filter(p=>!p.cancelledAt).map(p=>Date.parse(p.at)).filter(Number.isFinite),Date.parse(o.invoice?.paidAt)||0);
-  if(config.reminder!=='off'&&o.status==='Termin verbindlich'&&o.appointment?.confirmation&&start>now&&start-now<=day)result.push({kind:'reminder',stamp:o.appointment.start,title:'Terminerinnerung',message:'wir erinnern an Ihren Termin am '+berlin(o.appointment.start)+' Uhr.'});
-  if(config.review!=='off'&&o.source.reviewConsent&&o.status==='Bezahlt'&&paid&&now>=paid+day&&now<paid+8*day)result.push({kind:'review',stamp:String(paid),title:'Bewertungseinladung',message:'vielen Dank für Ihren Auftrag. Wir freuen uns über Ihre Rückmeldung im Kundenportal.'});
+  if(config.reminder!=='off'&&o.status==='Termin verbindlich'&&o.appointment?.confirmation&&start>now&&start-now<=day)result.push({kind:'reminder',stamp:o.appointment.start,title:'Terminerinnerung',message:'wir erinnern an deinen Termin am '+berlin(o.appointment.start)+' Uhr.'});
+  if(config.review!=='off'&&o.source.reviewConsent&&o.status==='Bezahlt'&&paid&&now>=paid+day&&now<paid+8*day)result.push({kind:'review',stamp:String(paid),title:'Bewertungseinladung',message:'vielen Dank für deinen Auftrag. Wir freuen uns über deine Rückmeldung im Kundenportal.'});
   const key=o.source.bookingServiceId??o.source.packageId??o.source.package,months=Object.hasOwn(config.intervals,key)?config.intervals[key]:0;
   if(months&&['Erledigt','Bezahlt'].includes(o.status)&&o.source.retentionConsent&&o.completedAt){
     const due=new Date(o.completedAt),original=due.getUTCDate();due.setUTCDate(1);due.setUTCMonth(due.getUTCMonth()+months+1,0);due.setUTCDate(Math.min(original,due.getUTCDate()));
-    if(now>=+due)result.push({kind:'retention',stamp:o.completedAt,title:'Folgetermin anbieten',message:'der vereinbarte Zeitraum für die nächste Wartung ist erreicht. Hier können Sie einen neuen Termin anfragen.'});
+    if(now>=+due)result.push({kind:'retention',stamp:o.completedAt,title:'Folgetermin anbieten',message:'der vereinbarte Zeitraum für die nächste Wartung ist erreicht. Hier kannst du einen neuen Termin anfragen.'});
   }
   return result;
 }

@@ -109,14 +109,14 @@ export async function handleBusinessPortal(env,request,identity,isOwner){
   const note=text(input.note,500),desired=input.desiredDate?validDate(input.desiredDate):null,now=Date.now();
   need(!await limited(env,'business-request:'+emailKey(identity),now,10),'Bitte später erneut versuchen.',429);
   const existing=await env.DB.prepare('SELECT id,customer_id FROM business_vehicle_requests WHERE request_key=?').bind(key).first();
-  if(existing){need(existing.customer_id===id,'Anfragekennung bereits verwendet.',409);return json({ok:true,id:existing.id,message:'Ihre Fahrzeuganfrage ist eingegangen.'});}
+  if(existing){need(existing.customer_id===id,'Anfragekennung bereits verwendet.',409);return json({ok:true,id:existing.id,message:'Deine Fahrzeuganfrage ist eingegangen.'});}
   const requestId=randomUUID(),at=new Date(now).toISOString();
   try{await env.DB.batch([
     env.DB.prepare('INSERT INTO business_vehicle_requests(id,customer_id,request_key,vehicle_count,desired_date,note,submitted_email,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)').bind(requestId,id,key,count,desired,note,emailKey(identity),at,at),
     event(env,'vehicle_request',requestId,emailKey(identity),'CREATED',null,{customerId:id,count,desiredDate:desired,note})
-  ]);}catch(error){const replay=await env.DB.prepare('SELECT id,customer_id FROM business_vehicle_requests WHERE request_key=?').bind(key).first();if(replay?.customer_id===id)return json({ok:true,id:replay.id,message:'Ihre Fahrzeuganfrage ist eingegangen.'});throw error;}
+  ]);}catch(error){const replay=await env.DB.prepare('SELECT id,customer_id FROM business_vehicle_requests WHERE request_key=?').bind(key).first();if(replay?.customer_id===id)return json({ok:true,id:replay.id,message:'Deine Fahrzeuganfrage ist eingegangen.'});throw error;}
   await env.operations?.ownerActivity?.(env,'businessInquiry',{requestId}).catch(()=>null);
-  return json({ok:true,id:requestId,message:'Ihre Fahrzeuganfrage ist eingegangen. Wir melden uns zur Abstimmung.'});
+  return json({ok:true,id:requestId,message:'Deine Fahrzeuganfrage ist eingegangen. Wir melden uns zur Abstimmung.'});
 }
 
 async function readPhoto(request){
