@@ -26,6 +26,9 @@
    ],
    "body": [
     "Vergleiche die drei Pakete oder berechne den Preis für dein Auto. Die Einstiegspreise gelten für die Kompaktklasse inkl. 19 % MwSt."
+   ],
+   "seo.description": [
+    "Preise Fahrzeugaufbereitung: Classic ab {preis:classic}, Signature ab {preis:signature}, Ceramic ab {preis:ceramic} inkl. MwSt. 4,9 Sterne (22 Bewertungen), Hol- und Bringservice."
    ]
   },
   "abholservice": {
@@ -34,6 +37,11 @@
    ],
    "seo.description": [
     "Hol- und Bringservice für deine Fahrzeugaufbereitung in Horb und Loßburg. In neun Orten kostenlos, sonst Preis nach Entfernung ab Horb. Alle 22 Orte."
+   ]
+  },
+  "pakete-classic": {
+   "seo.description": [
+    "White-Gloss Classic ab {preis:classic} für die Kompaktklasse inkl. 19 % MwSt. Innen- und Außenreinigung. Zusatzleistungen wählen und anfragen."
    ]
   }
  },

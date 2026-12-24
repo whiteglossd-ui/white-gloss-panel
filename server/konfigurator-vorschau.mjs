@@ -46,6 +46,6 @@ export function konfiguratorVorschau({priceModel,angebot,content},angaben){
   });
   const moeglich=expressMoeglich(angaben);
   const karten=angebot.express.map((/** @type {any} */item)=>({id:item.id,label:item.label,text:item.text,preisEur:expressPreis(item,angaben.klasse)})).filter((/** @type {any} */item)=>item.preisEur!==null);
-  return {angaben,ueberschrift:text('paketwahl:titel'),erklaerung:text('paketwahl:text'),pakete,holBring:angebot.holBring.text,
+  return {angaben,ueberschrift:text('paketwahl:titel'),erklaerung:[text('paketwahl:text'),text('paketwahl:preis')].filter(Boolean).join(' '),pakete,holBring:angebot.holBring.text,
     express:{moeglich:moeglich&&karten.length>0,karten:moeglich?karten:[],titel:text('express:titel'),text:moeglich?text('express:text'):text('express:stark'),bedingungen:text('express:tipp')},partner:angebot.partner,uebersicht:preisUebersicht({priceModel,angebot})};
 }

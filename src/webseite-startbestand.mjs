@@ -2,8 +2,6 @@
 // Die JSON-Datei entsteht im Webseiten-Repo. Nie von Hand ändern: Danach gälte ein unbearbeiteter Eintrag als geändert.
 // Ändern sich die Texte der Webseite, kommt der bisherige Wortlaut in webseite-startbestand-frueher.json. Sonst gälte er in einer
 // bestehenden Freigabe als Änderung von Lars, und die Webseite zeigte wieder den alten Text.
-// Ausnahme seit 24.12.2026: Die Google-Beschreibung von /preise ist auf der Webseite länger als die hier erlaubten 160 Zeichen. Das
-// Panel behält die kürzere Fassung davor.
 // Hier steht nur, was das Panel daran anpassen muss, damit seine Regeln (ein Suchbegriff je Seite) gelten.
 import {readFileSync} from 'node:fs';
 

@@ -37,8 +37,8 @@ export const BEDINGUNGEN=Object.freeze(/** @type {[string,string,[string,string]
   ['innen','Innenraum oder Sitze',[['leicht','leicht'],['mittel','mittel'],['stark','stark']]],
   ['aussen','Außen',[['leicht','leicht'],['mittel','mittel'],['stark','stark']]],
   ['lack','Lack',[['leicht','gut erhalten'],['mittel','Waschspuren'],['stark','stark beansprucht'],['unsicher','unsicher']]],
-  ['tierhaare','Tierhaare',[['keine','keine'],['leicht','wenig'],['mittel','viel'],['stark','extrem']]],
-  ['geruch','Geruch',[['keine','keiner'],['leicht','leicht'],['deutlich','deutlich'],['stark','stark']]],
+  ['tierhaare','Tierhaare',[['keine','keine'],['leicht','leicht'],['mittel','mittel'],['stark','stark']]],
+  ['geruch','Geruch',[['keine','keiner'],['leicht','leicht'],['deutlich','mittel'],['stark','stark']]],
   ['dachhimmel','Dachhimmel',[['keine','sauber'],['leicht','leicht'],['flecken','Flecken'],['stark','stark']]]
 ]));
 /** Größe eines Fahrzeugs in der Zuordnung. Gleich FAHRZEUG_AUFBAUTEN in konfigurator-angebot.mjs (Test). @type {readonly [string,string][]} */

@@ -12,7 +12,7 @@ Baut auf [v5](vertrag-v5.md) auf. v2 bis v5 antworten weiter und enthalten nicht
 | `aufbau` | `kleinwagen`, `kompakt`, `mittelklasse`, `limousine`, `suv`, `cabrio`, `van` oder `begutachtung` (kein Festpreis). |
 | `priceModel.packages.<paket>.classPricesEur` | Optional: eigener Paketpreis je Fahrzeugklasse in ganzen Euro. Ersetzt Grundpreis × Größenfaktor. Aufschläge kommen wie sonst dazu. Rechnet nur `quoteV10`. |
 | Geruch `leicht` | Neue Stufe, kostet nichts. Auch als Bedingung in Empfehlungen. |
-| Texte | `abschnitt:aufpreis:titel`, `abschnitt:aufpreis:text`, `option:material:gemischt`, `option:material:weiss_nicht`, `option:geruch:leicht`. |
+| Texte | `abschnitt:paketwahl:preis`, `abschnitt:aufpreis:titel`, `abschnitt:aufpreis:text`, `option:material:gemischt`, `option:material:weiss_nicht`, `option:geruch:leicht`. |
 
 Fehlt `angebot.fahrzeuge` (Freigabe von vor v6), liefert v6 eine leere Liste.
 

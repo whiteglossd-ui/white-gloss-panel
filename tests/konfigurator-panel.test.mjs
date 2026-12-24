@@ -289,7 +289,7 @@ const nurV5=live=>{
   assert.equal(Object.hasOwn(live.angebot,'fahrzeuge'),false);
   for(const pkg of Object.values(live.priceModel.packages))assert.equal(Object.hasOwn(pkg,'classPricesEur'),false);
   assert.ok(live.angebot.empfehlungen.every(regel=>!regel.wenn.geruch?.includes('leicht')));
-  assert.ok(live.texte.every(({key})=>!/^abschnitt:aufpreis:|^option:material:(?:gemischt|weiss_nicht)$|^option:geruch:leicht$/.test(key)));
+  assert.ok(live.texte.every(({key})=>!/^abschnitt:aufpreis:|^abschnitt:paketwahl:preis$|^option:material:(?:gemischt|weiss_nicht)$|^option:geruch:leicht$/.test(key)));
 };
 const matrix=async p=>(await p.call('GET','/konfigurator-vorschau')).data.uebersicht;
 const MATRIX={
@@ -365,7 +365,7 @@ test('D5 Geruch „leicht“ kostet nichts, kann empfohlen werden und bricht die
   assert.ok((await ids(6)).some(item=>item.id==='nur-leicht'));assert.equal((await ids(5)).some(item=>item.id==='nur-leicht'),false);
   assert.deepEqual((await ids(5)).find(item=>item.id==='leicht-stark').wenn,{geruch:['stark']});nurV5(await p.fassung(5));
   const texte=(await p.fassung(6)).texte.map(item=>item.key);
-  for(const key of ['abschnitt:aufpreis:titel','abschnitt:aufpreis:text','option:material:gemischt','option:material:weiss_nicht','option:geruch:leicht'])assert.ok(texte.includes(key),key);
+  for(const key of ['abschnitt:aufpreis:titel','abschnitt:aufpreis:text','abschnitt:paketwahl:preis','option:material:gemischt','option:material:weiss_nicht','option:geruch:leicht'])assert.ok(texte.includes(key),key);
 });
 
 test('D6 Freigabe von vor v6 bleibt gültig und trägt eine leere Fahrzeugliste',async t=>{
@@ -378,4 +378,27 @@ test('D6 Freigabe von vor v6 bleibt gültig und trägt eine leere Fahrzeugliste'
 test('D7 Oberfläche kennt dieselben Größen wie das Rechenmodul',()=>{
   assert.deepEqual(ui.AUFBAUTEN.map(([id])=>id),[...modul.FAHRZEUG_AUFBAUTEN]);
   assert.deepEqual([ui.fahrzeugId('VW','T-Roc'),ui.fahrzeugId('Škoda','Octavia'),ui.fahrzeugId('Citroën','C3')],['vw-t-roc','skoda-octavia','citroen-c3']);
+});
+
+test('D8 Veröffentlichen bringt keinen alten Wortlaut zurück: gleiche Skala, kein doppelter Satz, Erklärung ohne Größenfrage',async t=>{
+  const p=await panel(t);await p.publish();
+  const texte=Object.fromEntries((await p.fassung(6)).texte.map(({key,text})=>[key,text]));
+  const satz='Der Preis auf jeder Karte ist dein Preis für genau dieses Auto.';
+  assert.equal(texte['abschnitt:paketwahl:preis'],satz);assert.ok(!texte['abschnitt:paketwahl:text'].includes(satz),'die Webseite hängt den Satz selbst an');
+  assert.deepEqual(['option:sitze:mittel','option:dachhimmel:leicht','option:aussen:mittel','option:geruch:keine'].map(key=>texte[key]),[
+    'Einzelne Flecken, zum Beispiel Kaffee auf dem Beifahrersitz.','Leichter Grauschleier, noch keine Flecken.','Insekten, Baumharz oder festsitzender Schmutz, der nach der Wäsche bleibt.','Im Auto riecht es neutral.']);
+  const absaetze=texte['abschnitt:preisrechner:text'].split('\n');assert.equal(absaetze.length,5);assert.match(absaetze[0],/An Marke und Modell erkennen wir die Größe/);
+  assert.doesNotMatch(JSON.stringify(texte),/Baujahr und Größe|Rückruf|rufen dich zurück|hartnäckiger Schmutz/);
+  const titel=id=>p.db.sql.prepare('SELECT title FROM dk_contents WHERE id=?').get('konfigurator:option:'+id).title;
+  assert.deepEqual(['tierhaare:leicht','tierhaare:mittel','tierhaare:stark','geruch:deutlich','dachhimmel:flecken'].map(titel),['Tierhaare: Leicht','Tierhaare: Mittel','Tierhaare: Stark','Geruch: Mittel','Dachhimmel: Mittel']);
+});
+
+test('D9 Live-Stand von 13:27 Uhr zieht die neuen Texte nach, eigener Text von Lars bleibt',async t=>{
+  const lars="UPDATE dk_contents SET body='Mein eigener Satz zum Lack.',version=version+1,updated_at='2027-01-01T00:00:00.000Z',updated_by='betreiber',updated_by_kind='betreiber' WHERE id='konfigurator:frage:lack'";
+  const p=await panel(t,{before:db=>{for(const sql of [...V5.statements,lars])db.sql.exec(sql);}});await p.publish();
+  const live=await p.fassung(6),texte=Object.fromEntries(live.texte.map(({key,text})=>[key,text]));
+  assert.equal(texte['frage:lack'],'Mein eigener Satz zum Lack.');assert.equal(texte['option:aussen:mittel'],'Insekten, Baumharz oder festsitzender Schmutz, der nach der Wäsche bleibt.');
+  const seiten=live.inhalte.seiten;
+  assert.deepEqual(seiten.filter(item=>item.geaendert),[],'nichts gilt als bearbeitet');
+  for(const path of ['/pakete/classic','/pakete/signature','/pakete/ceramic','/pakete/high-end'])assert.match(seiten.find(item=>item.seo.path===path)?.seo.description??'',/inkl\. MwSt\. \(Kompaktklasse\)/,path);
 });
