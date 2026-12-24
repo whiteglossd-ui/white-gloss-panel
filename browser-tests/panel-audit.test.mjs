@@ -69,9 +69,9 @@ for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
       await page.locator('#order-tab-'+key).click();
       await page.locator('#order-panel-'+key).waitFor();
       if(key==='intake'){
-        const groups=page.locator('.protocol-form:visible > details > summary');
-        assert.equal(await groups.count(),5);
-        for(const group of await groups.all()){await group.click();await group.click();}
+        // Schritt-Assistent: fünf Schritte, jeder wird einzeln geöffnet und auf Überlauf und abgeschnittene Knöpfe geprüft.
+        assert.equal(await page.locator('.protocol-form:visible [data-progress-step] button').count(),5);
+        for(let step=1;step<=5;step++){await page.locator('.protocol-form:visible [data-step-goto="'+step+'"]').click();await audit('Auftrag intake · Schritt '+step);}
       }
       await audit('Auftrag '+key);
     }

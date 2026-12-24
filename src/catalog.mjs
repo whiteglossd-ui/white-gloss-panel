@@ -47,6 +47,19 @@ export const vehiclePanels=['Motorhaube','Dach','Heckklappe / Kofferraum','Kotfl
 export const damageKinds=['Kratzer','Delle','Steinschlag','Lackabplatzer','Riss','Swirls / Hologramme','Ätzung / Vogelkot','Wasserflecken','Rost','Fleck / Verschmutzung','Brandloch','Sonstiges'];
 export const soilingLevels=['','1 · Leicht','2 · Normal','3 · Stark','4 · Extrem'];
 export const intakeChecks=[['valuablesRemoved','Wertsachen entnommen bzw. mit Kunde geklärt'],['warningLights','Warnleuchten im Kombiinstrument aktiv'],['damageKnown','Vorschäden mit dem Kunden besprochen'],['waterAvailable','Wasser vor Ort verfügbar'],['powerAvailable','Strom vor Ort verfügbar']];
+// Pflichtpunkte vor dem Unterschreiben eines Protokolls. Der Client zeigt dieselben Meldungen am Schritt 2 des Assistenten,
+// der Server prüft sie in /api/protocol/prepare. Speichern ohne Unterschrift und Werkstattentwürfe bleiben davon unberührt.
+// Nichts davon wird vorbelegt: Verschmutzung und Haken müssen bewusst gesetzt werden. Bei „Kunde nicht vor Ort“ kann nichts
+// mit dem Kunden besprochen werden, deshalb entfällt dort nur die Bestätigung „Vorschäden besprochen“.
+const soilingChosen=value=>{const level=Number(value);return value!==null&&value!==''&&Number.isInteger(level)&&level>=1&&level<=4;};
+export function protocolGaps(protocol){
+  const p=protocol??{},checklist=p.checklist??{},gaps=[];
+  if(!soilingChosen(p.soilingInside))gaps.push({step:2,field:'soilingInside',message:'Verschmutzung innen auswählen'});
+  if(!soilingChosen(p.soilingOutside))gaps.push({step:2,field:'soilingOutside',message:'Verschmutzung außen auswählen'});
+  if(checklist.valuablesRemoved!==true)gaps.push({step:2,field:'check-valuablesRemoved',message:'Wertsachen einzeln bestätigen'});
+  if(p.customerAbsent!==true&&checklist.damageKnown!==true)gaps.push({step:2,field:'check-damageKnown',message:'Vorschäden mit dem Kunden besprechen und einzeln bestätigen'});
+  return gaps;
+}
 export function extraIncluded(packageId,extraId){return packageId==='keramik'&&['glas','leder'].includes(extraId);}
 // V10-Endpreis: ganze Euro mit Endziffer 9, nächstgelegen, Gleichstand nach oben. Gleich roundToNine der Preis-Engine (tests/catalog.test.mjs).
 // Eigene Hilfsfunktion, weil diese Datei beim Bau ohne Importe in das Server-Bündel kopiert wird.

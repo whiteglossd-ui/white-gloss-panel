@@ -8,6 +8,7 @@ import {digest} from '../server/auth.mjs';
 import {providerOperations} from '../server/providers.mjs';
 import {transition,billedTotalCents} from '../src/domain.mjs';
 import {REMOTE_HANDOVER_VERSION,remoteHandoverText} from '../src/handover.mjs';
+import {readyProtocol} from './protocol-ready-support.mjs';
 const origin='https://panel.example.invalid',owner='owner@example.invalid',customer='customer@example.invalid';
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6ypcAAAAASUVORK5CYII=','base64');
 const signature='data:image/png;base64,'+Buffer.concat([png,Buffer.alloc(300)]).toString('base64');
@@ -19,7 +20,7 @@ async function fixture(t,authorized=false){
   const request=(path,data,email=owner)=>worker.fetch(new Request(origin+'/api/'+path,{method:data===undefined?'GET':'POST',headers:{origin,'oai-authenticated-user-email':email,'Content-Type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)}),env);
   const ok=async(path,data,email)=>{const response=await request(path,data,email),result=await response.json();assert.equal(response.status,200,JSON.stringify(result));return result;};
   const action=async(name,input)=>{const current=await getOrder(env,id);return ok('action',{id,version:current.version,action:name,input});};
-  const operatorDraft=async(kind='intake',protocol={})=>{const current=await getOrder(env,id),draft=await ok('protocol/prepare',{id,version:current.version,kind,protocol:{recipientName:'TEST · Übergabeperson',authorizationVersion:REMOTE_HANDOVER_VERSION,authorizationText:remoteHandoverText(kind),...protocol,customerAbsent:true}});const response=await worker.fetch(new Request(origin+'/api/upload/'+id+'?kind=signature&draft='+draft.id+'&hash='+draft.hash,{method:'POST',headers:{origin,'oai-authenticated-user-email':owner,'Content-Type':'image/png'},body:png}),env),uploaded=await response.json();assert.equal(response.status,200,JSON.stringify(uploaded));return {kind,customerAbsent:true,draftId:draft.id,snapshotHash:draft.hash,operatorSignature:uploaded.id,signaturesConfirmed:true};};
+  const operatorDraft=async(kind='intake',protocol={})=>{const current=await getOrder(env,id),draft=await ok('protocol/prepare',{id,version:current.version,kind,protocol:{...readyProtocol,recipientName:'TEST · Übergabeperson',authorizationVersion:REMOTE_HANDOVER_VERSION,authorizationText:remoteHandoverText(kind),...protocol,customerAbsent:true}});const response=await worker.fetch(new Request(origin+'/api/upload/'+id+'?kind=signature&draft='+draft.id+'&hash='+draft.hash,{method:'POST',headers:{origin,'oai-authenticated-user-email':owner,'Content-Type':'image/png'},body:png}),env),uploaded=await response.json();assert.equal(response.status,200,JSON.stringify(uploaded));return {kind,customerAbsent:true,draftId:draft.id,snapshotHash:draft.hash,operatorSignature:uploaded.id,signaturesConfirmed:true};};
   const absent=async(kind='intake',protocol={})=>action('protocolRequest',await operatorDraft(kind,protocol));
   const pending=async(kind='intake',protocol={})=>{await absent(kind,protocol);const order=await action('documentLink',{kind});return 'document/'+order.pending[kind].token;};
   const signing=async route=>{const shown=await ok(route,undefined,customer);return {signature,confirmed:true,snapshotHash:digest(JSON.stringify(shown))};};
@@ -50,7 +51,7 @@ test('remote preparation requires explicit absence and the operator signature bo
   assert.equal((await attempt({...first,snapshotHash:'forged'})).status,409);
   const second=await f.operatorDraft('intake',{plate:'DIFFERENT'});
   assert.equal((await attempt({...first,operatorSignature:second.operatorSignature})).status,400);
-  const current=await getOrder(f.env,f.id),present=await f.ok('protocol/prepare',{id:f.id,version:current.version,kind:'intake',protocol:{plate:'PRESENT'}});
+  const current=await getOrder(f.env,f.id),present=await f.ok('protocol/prepare',{id:f.id,version:current.version,kind:'intake',protocol:{...readyProtocol,plate:'PRESENT'}});
   // Even a correctly bound signature on a normal onsite draft cannot silently turn into absence.
   await f.env.DB.prepare('INSERT INTO signature_bindings VALUES(?,?,?)').bind('test-bound',present.id,present.hash).run();
   await f.env.DB.prepare('INSERT INTO assets VALUES(?,?,?,?,?,?,?)').bind('test-bound',f.id,'signature','image/png',digest(png),png.length,new Date().toISOString()).run();
@@ -116,7 +117,7 @@ test('absent protocols require owner release even when a stored token exists',as
 
 test('replacement preserves the signed original and never inherits either prior signature',async t=>{
   const f=await fixture(t),route=await f.pending('intake',{plate:'ORIGINAL'});await f.ok(route,await f.signing(route),customer);const original=structuredClone((await getOrder(f.env,f.id)).intake);
-  await f.action('replacement',{kind:'intake',protocol:{plate:'KORREKTUR',operatorSignature:original.customerSignature}});let current=await getOrder(f.env,f.id);assert.deepEqual(current.intake,original);assert.equal(current.pending.intake.content.operatorSignature,null);
+  await f.action('replacement',{kind:'intake',protocol:{...readyProtocol,plate:'KORREKTUR',operatorSignature:original.customerSignature}});let current=await getOrder(f.env,f.id);assert.deepEqual(current.intake,original);assert.equal(current.pending.intake.content.operatorSignature,null);
   const linked=await f.action('documentLink',{kind:'intake'}),correction='document/'+linked.pending.intake.token;const shown=await f.ok(correction,undefined,customer);assert.ok(shown.replaces.signedAt);await f.ok(correction,await f.signing(correction),customer);current=await getOrder(f.env,f.id);const {replacedAt,...retained}=current.intakeHistory.at(-1);assert.ok(replacedAt);assert.deepEqual(retained,original);assert.equal(current.intake.plate,'KORREKTUR');assert.notEqual(current.intake.customerSignature,original.customerSignature);assert.equal(current.intake.operatorSignature,null);
 });
 

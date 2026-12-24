@@ -1,4 +1,4 @@
-import {protocolFormHTML,mountProtocolForm,collectProtocol} from './protocol-form.js';
+import {protocolFormHTML,mountProtocolForm,collectProtocol,showProtocolStep,clearProtocolDraft} from './protocol-form.js';
 import {dilutionCalculatorHTML,mountDilutionCalculator} from './dilution.js';
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const panes=[['intake','Annahmeprotokoll'],['return','Rückgabeprotokoll'],['photos','Schadensfotos'],['checklist','Checkliste'],['mix','Mischrechner'],['status','Status']];
@@ -32,14 +32,14 @@ export async function mountWorkshop(root,id,initial,{api,back,active}){
       const kind=pane==='checklist'?'intake':pane;
       if(data.locked[kind]){content.textContent='Dieses Protokoll wurde bereits unterschrieben. Es bleibt unverändert.';return;}
       content.innerHTML='<p class="hint">Interner Entwurf für den Betrieb. Es wird nichts unterschrieben oder versendet.</p>'+
-        protocolFormHTML({kind,protocol:data[kind]??{},order:{source:{plate:data.plate}},signLabel:'',staffDraft:true,assetUrl,submitLabel:'Internen Entwurf speichern'});
+        protocolFormHTML({kind,protocol:data[kind]??{},order:{id,version:data.version,source:{plate:data.plate}},signLabel:'',staffDraft:true,assetUrl,submitLabel:'Internen Entwurf speichern'});
       const form=content.querySelector('form');mountProtocolForm(form);
-      if(pane==='checklist')form.querySelector('.quick-checklist')?.scrollIntoView?.({block:'nearest'});
+      if(pane==='checklist')showProtocolStep(form,2,{scroll:false});
       form.addEventListener('submit',async e=>{
         e.preventDefault();e.stopPropagation();
         await perform(e.submitter,async()=>{
           const protocol=await collectProtocol(form,upload,data[kind]??{});
-          data=await api(base+'/'+kind,{version:data.version,protocol});
+          data=await api(base+'/'+kind,{version:data.version,protocol});clearProtocolDraft(form);
           if(active()){render();root.querySelector('[data-shop-message]').textContent='Entwurf gespeichert.';}
         },message);
       });

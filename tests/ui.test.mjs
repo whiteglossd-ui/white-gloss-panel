@@ -8,6 +8,7 @@ import {JSDOM} from 'jsdom';
 import worker,{getOrder,saveOrder} from '../src/worker.mjs';
 import {PanelDatabase} from '../server/storage.mjs';
 import {REMOTE_HANDOVER_VERSION,remoteHandoverText} from '../src/handover.mjs';
+import {readyProtocol,readyFields} from './protocol-ready-support.mjs';
 import {publishedCatalog} from '../server/fassung-preise.mjs';
 import {servicesHTML} from '../dist/client/services.js';
 import {PRICE_MODEL_V10} from '../src/price-engine-v10.mjs';
@@ -81,7 +82,7 @@ test('panel: create, edit every step, sign on site, protocol with paint thicknes
   ui.fill(ui.$('#appointmentform'),{start:'2030-01-04T10:00',release:true,releaseReason:'länger gebraucht'});await ui.submit('#appointmentform');
   current=await getOrder(ui.env,o.id);assert.equal(current.status,'In Arbeit');assert.equal(current.appointment.confirmation.release.reason,'länger gebraucht');await ui.click('[data-tab="intake"]');
   // Sign the protocol with both pads.
-  await ui.submit(ui.$('#protocolform'),'[data-submit="sign"]');assert.ok(ui.$('#signatureform'));ui.draw(ui.$('#customerSign'));ui.draw(ui.$('#operatorSign'));ui.fill(ui.$('#signatureform'),{confirmed:true});await ui.submit('#signatureform');
+  ui.fill(ui.$('#protocolform'),readyFields);await ui.submit(ui.$('#protocolform'),'[data-submit="sign"]');assert.ok(ui.$('#signatureform'));ui.draw(ui.$('#customerSign'));ui.draw(ui.$('#operatorSign'));ui.fill(ui.$('#signatureform'),{confirmed:true});await ui.submit('#signatureform');
   current=await getOrder(ui.env,o.id);assert.ok(current.intake.customerSignature);assert.notEqual(current.intake.customerAbsent,true);assert.equal(current.pending?.intake,undefined);assert.match(ui.text(),/Unterschriebenes Annahmeprotokoll/);
   // Replacement protocol signed in person replaces the signed one.
   await ui.click('[data-click="replaceProtocol"]');ui.fill(ui.$('#replacementform'),{mileage:'45100'});await ui.submit('#replacementform');
@@ -127,7 +128,7 @@ test('Vor-Ort app: on-site booking from new customer to protocol and payment',as
   assert.ok(ui.$('#v-new'));ui.fill(ui.$('#v-new'),{plate:'TÜ-MX 9',label:'Audi A4',classId:'suv'});await ui.submit('#v-new');await ui.settle();
   const services=ui.$('#s-form');services.querySelector('[value="premium"]').checked=true;services.querySelector('[name=extraIds][value="tierhaar"]').checked=true;services.elements.surcharge.value='25';services.elements.surchargeReason.value='Starke Verschmutzung';services.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
   assert.match(ui.text(),/524,00/);await ui.submit(services);await ui.settle();
-  ui.draw(ui.$('#a-sign'));ui.fill(ui.$('#a-form'),{paymentObligation:true});await ui.submit('#a-form');await ui.settle();
+  ui.draw(ui.$('#a-sign'));ui.fill(ui.$('#a-form'),{pricesReviewed:true,paymentObligation:true});await ui.submit('#a-form');await ui.settle();
   const row=await ui.env.DB.prepare('SELECT id FROM orders').first();let o=await getOrder(ui.env,row.id);
   assert.equal(o.status,'Termin verbindlich');assert.equal(o.offer.totalCents,52400);assert.equal(o.acceptance.mode,'vor Ort');assert.equal(o.appointment.duration,360);assert.equal(o.source.plate,'TÜ-MX 9');
   assert.ok(ui.$('#p-form'),'Annahmeprotokoll wird direkt angezeigt');
@@ -137,6 +138,46 @@ test('Vor-Ort app: on-site booking from new customer to protocol and payment',as
   o=await getOrder(ui.env,row.id);assert.equal(o.payments[0].amountCents,52400);assert.equal(o.payments[0].method,'Bar');
   const customers=(await ui.env.DB.prepare('SELECT COUNT(*) n FROM customers').first()).n;assert.equal(customers,1);
   assert.deepEqual(ui.errors,[]);
+});
+
+test('Vor-Ort app: Preise gelten nur nach bewusstem Haken als geprüft',async t=>{
+  const ui=await boot(t,{page:'vor-ort.html',script:'vor-ort.js',storage:{'wg-vo-test':'1'}});
+  await ui.go('#buchung');ui.fill(ui.$('#c-new'),{name:'Max Vorort',phone:'0170 1234567'});await ui.submit('#c-new');await ui.settle();
+  ui.fill(ui.$('#v-new'),{plate:'TÜ-MX 9',label:'Audi A4',classId:'suv'});await ui.submit('#v-new');await ui.settle();
+  const services=ui.$('#s-form');services.querySelector('[value="premium"]').checked=true;services.dispatchEvent(new ui.w.Event('input',{bubbles:true}));await ui.submit(services);await ui.settle();
+  const accept=ui.$('#a-form');assert.ok(accept.elements.pricesReviewed,'Haken „Leistungen und Preise geprüft“ fehlt');assert.equal(accept.elements.pricesReviewed.checked,false,'nicht vorbelegt');
+  ui.draw(ui.$('#a-sign'));ui.fill(accept,{paymentObligation:true});await ui.submit(accept);await ui.settle();
+  assert.match(ui.$('#a-error').textContent,/Preise/);
+  assert.equal(ui.$('.vo-prices-check').dataset.invalid,'true','der fehlende Haken wird markiert');
+  assert.equal((await ui.env.DB.prepare('SELECT COUNT(*) n FROM orders').first()).n,0,'ohne Haken wird kein Auftrag angelegt');
+  ui.fill(ui.$('#a-form'),{pricesReviewed:true,paymentObligation:true});await ui.submit('#a-form');await ui.settle();
+  const row=await ui.env.DB.prepare('SELECT id FROM orders').first();assert.ok(row,'mit Haken wird der Auftrag angelegt');
+  assert.equal((await getOrder(ui.env,row.id)).assessment.pricesReviewed,true);assert.deepEqual(ui.errors,[]);
+});
+
+test('panel: eine Preisänderung nimmt den Haken „Preise geprüft“ wieder weg',async t=>{
+  const ui=await boot(t,{page:'index.html',script:'app.js'});
+  await ui.click('[data-click="test"]');await ui.click('[data-click="create"]');ui.fill(ui.$('#createform'),{name:'Preis Haken'});await ui.submit('#createform');
+  await ui.click('[data-tab="price"]');const form=ui.$('#priceform');ui.fill(form,{pricesReviewed:true});assert.equal(form.elements.pricesReviewed.checked,true);
+  const line=form.querySelector('[data-line-price]');line.value='123,00';line.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
+  assert.equal(form.elements.pricesReviewed.checked,false);assert.deepEqual(ui.errors,[]);
+});
+
+test('panel: Unterschreiben und „Kunde nicht vor Ort“ bleiben gesperrt, bis die Pflichtpunkte bewusst gesetzt sind; Speichern geht immer',async t=>{
+  const ui=await boot(t,{page:'index.html',script:'app.js'});
+  await ui.click('[data-click="test"]');await ui.click('[data-click="create"]');ui.fill(ui.$('#createform'),{name:'Pflicht Test'});await ui.submit('#createform');
+  const {id}=await ui.env.DB.prepare('SELECT id FROM orders').first(),drafts=async()=>(await ui.env.DB.prepare('SELECT COUNT(*) n FROM protocol_drafts').first()).n;
+  await ui.click('[data-tab="intake"]');let form=ui.$('#protocolform');
+  await ui.submit(form,'[data-submit="sign"]');
+  assert.equal(ui.$('#signatureform'),null,'kein Unterschriftsdialog');assert.equal(await drafts(),0);
+  const alert=form.querySelector('[data-step="2"] [data-step-alert]');assert.ok(alert,'Meldung im Schritt 2 fehlt');assert.equal(form.querySelector('[data-step="2"]').hidden,false);
+  assert.match(alert.textContent,/Verschmutzung innen/);assert.match(alert.textContent,/Vorschäden/);
+  ui.fill(form,{recipientName:'TEST · Übergabeperson'});await ui.submit(form,'[data-submit="remote"]');
+  assert.equal(ui.$('#signatureform'),null);assert.equal(await drafts(),0);assert.doesNotMatch(form.querySelector('[data-step="2"] [data-step-alert]').textContent,/Vorschäden/);
+  ui.fill(form,{soilingInside:'2',soilingOutside:'2','check-valuablesRemoved':true,'check-damageKnown':true});
+  await ui.submit(form,'[data-submit="sign"]');assert.ok(ui.$('#customerSign'),'Unterschriftsdialog öffnet nach den Pflichtpunkten');assert.equal(await drafts(),1);
+  await ui.click('#modal [data-click="close"]');form=ui.$('#protocolform');ui.fill(form,{mileage:'777'});await ui.submit(form,'[data-submit="save"]');
+  assert.equal((await getOrder(ui.env,id)).intake.mileage,777);assert.deepEqual(ui.errors,[]);
 });
 
 test('panel: customer master with vehicles and a new order prefilled from the customer',async t=>{
@@ -164,10 +205,10 @@ test('panel: customer master with vehicles and a new order prefilled from the cu
 async function signedOrderWithPendingIntake(env){
   const call=async(path,body)=>{const r=await worker.fetch(new Request(origin+'/api/'+path,{method:'POST',headers:{'oai-authenticated-user-email':owner,Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(body)}),env);const d=await r.json();assert.equal(r.status,200,JSON.stringify(d));return d;};
   let o=await call('onsite',{synthetic:true,source:{name:'Link Kunde'},assessment:{lines:[{id:'p',kind:'package',title:'Paket',amountCents:10000}]},acceptance:{signature:signatureURL}});
-  const draft=await call('protocol/prepare',{id:o.id,version:o.version,kind:'intake',protocol:{plate:'ALT-1'}});
+  const draft=await call('protocol/prepare',{id:o.id,version:o.version,kind:'intake',protocol:{...readyProtocol,plate:'ALT-1'}});
   const upload=async()=>{const r=await worker.fetch(new Request(origin+'/api/upload/'+o.id+'?kind=signature&draft='+draft.id+'&hash='+draft.hash,{method:'POST',headers:{'oai-authenticated-user-email':owner,Origin:origin,'Content-Type':'image/png'},body:png}),env);return (await r.json()).id;};
   o=await call('action',{id:o.id,version:o.version,action:'intake',input:{draftId:draft.id,snapshotHash:draft.hash,customerSignature:await upload(),signaturesConfirmed:true}});
-  o=await call('action',{id:o.id,version:o.version,action:'replacement',input:{kind:'intake',protocol:{plate:'NEU-1',paint:{readings:[{panel:'Dach',values:[120]}]}}}});
+  o=await call('action',{id:o.id,version:o.version,action:'replacement',input:{kind:'intake',protocol:{...readyProtocol,plate:'NEU-1',paint:{readings:[{panel:'Dach',values:[120]}]}}}});
   return call('action',{id:o.id,version:o.version,action:'documentLink',input:{kind:'intake'}});
 }
 test('customer document page: the customer signs the replacement protocol through the personal link',async t=>{
@@ -227,7 +268,7 @@ test('consent texts: immediate start is never pre-ticked, names the lapse of the
   await ui.go('#buchung');await ui.submit('#c-new');await ui.settle();await ui.submit('#v-new');await ui.settle();await ui.submit('#s-form');await ui.settle();
   const form=ui.$('#a-form');assert.equal(form.elements.immediateStart.checked,false);assert.match(form.elements.immediateStart.closest('label').textContent,/Widerrufsrecht bei vollständiger Vertragserfüllung erlischt/);
   assert.ok(ui.$('.withdrawal-text'));assert.equal(ui.$('.withdrawal-text').textContent,'Widerrufsbelehrung\n\nWiderrufsrecht');
-  ui.draw(ui.$('#a-sign'));ui.fill(form,{paymentObligation:true,immediateStart:true,withdrawalNotice:true});await ui.submit(form);await ui.settle();
+  ui.draw(ui.$('#a-sign'));ui.fill(form,{pricesReviewed:true,paymentObligation:true,immediateStart:true,withdrawalNotice:true});await ui.submit(form);await ui.settle();
   const row=await env.DB.prepare('SELECT id FROM orders').first();const o=await getOrder(env,row.id);assert.equal(o.acceptance.immediateStart,true);assert.equal(o.acceptance.withdrawalNotice,true);assert.equal(o.acceptance.withdrawalText,'Widerrufsbelehrung\n\nWiderrufsrecht');
   await ui.go('#auftrag='+row.id);assert.ok(ui.$('[data-share="acceptance"]'));
   assert.deepEqual(ui.errors,[]);
@@ -239,7 +280,7 @@ test('panel: absent customer protocol and recoverable order deletion preserve do
   await ui.click('[data-click="test"]');await ui.click('[data-click="create"]');
   ui.fill(ui.$('#createform'),{name:'Remote Test',vehicle:'Testauto'});await ui.submit('#createform');
   const row=await ui.env.DB.prepare('SELECT * FROM orders').first();
-  await ui.click('[data-tab="intake"]');ui.fill(ui.$('#protocolform'),{mileage:'54321',notes:'Schlüssel im Briefkasten',recipientName:'TEST · Übergabeperson'});await ui.submit('#protocolform','[data-submit="save"]');assert.ok(ui.$('[data-click="sharePdf"]'));
+  await ui.click('[data-tab="intake"]');ui.fill(ui.$('#protocolform'),{...readyFields,mileage:'54321',notes:'Schlüssel im Briefkasten',recipientName:'TEST · Übergabeperson'});await ui.submit('#protocolform','[data-submit="save"]');assert.ok(ui.$('[data-click="sharePdf"]'));
   await ui.submit('#protocolform','[data-submit="remote"]');
   assert.ok(ui.$('#operatorSign'));assert.equal(ui.$('#customerSign'),null);assert.equal(ui.$('#signatureform').elements.confirmed.checked,false);
   assert.equal((await getOrder(ui.env,row.id)).pending?.intake,undefined);
@@ -269,7 +310,7 @@ test('Vor-Ort app retains an absent customer draft and shows extra work in the o
   assert.equal(ui.$('#pay-form').elements.amount.value,'110,00');
   await ui.go('#auftrag='+original.id+'/annahme');assert.equal(ui.$('#p-form').elements.mileage.value,'54321');assert.equal(ui.$('#p-form').elements.notes.value,'Schlüssel im Briefkasten');
   const destinations=[];Object.defineProperty(globalThis,'location',{value:{get hash(){return ui.w.location.hash;},set hash(value){ui.w.location.hash=value;},assign(value){destinations.push(value);}},configurable:true});
-  ui.fill(ui.$('#p-form'),{notes:'Abholung dokumentiert',recipientName:'TEST · Übergabeperson'});await ui.submit('#p-form','[data-submit="remote"]');
+  ui.fill(ui.$('#p-form'),{...readyFields,notes:'Abholung dokumentiert',recipientName:'TEST · Übergabeperson'});await ui.submit('#p-form','[data-submit="remote"]');
   assert.equal(ui.$('#sig-customer'),null);assert.ok(ui.$('#sig-operator'));assert.equal(ui.$('#sig-form').elements.confirmed.checked,false);assert.deepEqual(destinations,[]);
   ui.draw(ui.$('#sig-operator'));ui.fill(ui.$('#sig-form'),{confirmed:true});await ui.submit('#sig-form');
   assert.deepEqual(destinations,['/#auftrag='+encodeURIComponent(original.id)]);
@@ -310,7 +351,7 @@ test('panel: Google sync is available only after the proposed appointment become
 test('Vor-Ort app: an unsigned release never promises a signature in the shared confirmation',async t=>{
   const ui=await boot(t,{page:'vor-ort.html',script:'vor-ort.js',storage:{'wg-vo-test':'1'}});
   await ui.go('#buchung');await ui.submit('#c-new');await ui.settle();await ui.submit('#v-new');await ui.settle();await ui.submit('#s-form');await ui.settle();
-  ui.fill(ui.$('#a-form'),{release:true,releaseReason:'Kunde kann heute nicht unterschreiben'});await ui.submit('#a-form');await ui.settle();
+  ui.fill(ui.$('#a-form'),{pricesReviewed:true,release:true,releaseReason:'Kunde kann heute nicht unterschreiben'});await ui.submit('#a-form');await ui.settle();
   const id=(await ui.env.DB.prepare('SELECT id FROM orders').first()).id;assert.equal((await getOrder(ui.env,id)).acceptance.signature,null);
   await ui.go('#auftrag='+id);assert.match(ui.$('[data-share="acceptance"]').textContent,/Freigabe ohne Kundenunterschrift/);assert.doesNotMatch(ui.$('[data-share="acceptance"]').textContent,/, Unterschrift/);assert.deepEqual(ui.errors,[]);
 });
@@ -521,7 +562,7 @@ test('Vor-Ort app: new navigation does not interrupt a booking or its customer s
   await ui.go('#buchung');assert.equal(ui.$('.vo-dock').hidden,true);
   await ui.submit('#c-new');await ui.submit('#v-new');await ui.submit('#s-form');
   assert.ok(ui.$('#a-form'));assert.equal(ui.$('.vo-dock').hidden,true);
-  ui.draw(ui.$('#a-sign'));ui.fill(ui.$('#a-form'),{paymentObligation:true,immediateStart:true});await ui.submit('#a-form');
+  ui.draw(ui.$('#a-sign'));ui.fill(ui.$('#a-form'),{pricesReviewed:true,paymentObligation:true,immediateStart:true});await ui.submit('#a-form');
   assert.equal(ui.$('.vo-dock').hidden,true,'protocol form keeps focus on the active task');
   const id=(await ui.env.DB.prepare('SELECT id FROM orders').first()).id;await ui.go('#auftrag='+id);
   assert.equal(ui.$('.vo-dock').hidden,false);
@@ -539,7 +580,7 @@ test('Vor-Ort app: the concrete displayed appointment is visible before signing 
   assert.equal(displayed.duration,180);assert.equal(Date.parse(displayed.end)-Date.parse(displayed.start),180*60000);
   assert.equal(displayed.delivery,'Kunde bringt');assert.equal(displayed.location,'Teststraße 1, 72160 Horb');
   assert.match(review.textContent,/Europe\/Berlin/);
-  ui.draw(canvas);ui.fill(ui.$('#a-form'),{paymentObligation:true,immediateStart:true});await ui.submit('#a-form');
+  ui.draw(canvas);ui.fill(ui.$('#a-form'),{pricesReviewed:true,paymentObligation:true,immediateStart:true});await ui.submit('#a-form');
   const id=(await ui.env.DB.prepare('SELECT id FROM orders').first()).id,saved=await getOrder(ui.env,id);
   assert.ok(saved.acceptance.signature);assert.equal(saved.appointment.confirmation.signature,saved.acceptance.signature);
   for(const key of ['start','end','duration','delivery','location']){
@@ -554,17 +595,17 @@ test('Vor-Ort app: changing booking mode clears the old signature and confirmati
   await ui.go('#buchung');await ui.submit('#c-new');await ui.submit('#v-new');await ui.submit('#s-form');
   const form=ui.$('#a-form'),start=ui.$('[data-onsite-appointment-start]').getAttribute('datetime');
   assert.equal(ui.$('[data-onsite-appointment-location]').textContent,'Nicht angegeben');
-  ui.draw(ui.$('#a-sign'));ui.fill(form,{paymentObligation:true,immediateStart:true});
+  ui.draw(ui.$('#a-sign'));ui.fill(form,{pricesReviewed:true,paymentObligation:true,immediateStart:true});
   form.querySelector('[name="bookingMode"][value="later"]').click();
   assert.equal(form.elements.paymentObligation.checked,false);assert.equal(form.elements.immediateStart.checked,false);assert.equal(ui.$('[data-onsite-appointment-start]'),null);
   assert.equal(form.querySelector('[data-schedule-editor]').hidden,true);assert.match(ui.$('[data-onsite-appointment-review]').textContent,/Noch kein verbindlicher Termin/);
   await ui.submit(form);assert.match(ui.$('#a-error').textContent,/unterschreiben lassen/);
   assert.equal((await ui.env.DB.prepare('SELECT COUNT(*) count FROM orders').first()).count,0);
-  ui.draw(ui.$('#a-sign'));ui.fill(form,{paymentObligation:true});form.querySelector('[name="bookingMode"][value="now"]').click();
+  ui.draw(ui.$('#a-sign'));ui.fill(form,{pricesReviewed:true,paymentObligation:true});form.querySelector('[name="bookingMode"][value="now"]').click();
   assert.equal(form.elements.paymentObligation.checked,false);assert.equal(ui.$('[data-onsite-appointment-start]').getAttribute('datetime'),start);
   await ui.submit(form);assert.match(ui.$('#a-error').textContent,/unterschreiben lassen/);
   assert.equal((await ui.env.DB.prepare('SELECT COUNT(*) count FROM orders').first()).count,0);
-  ui.draw(ui.$('#a-sign'));ui.fill(form,{paymentObligation:true,immediateStart:true});await ui.submit(form);
+  ui.draw(ui.$('#a-sign'));ui.fill(form,{pricesReviewed:true,paymentObligation:true,immediateStart:true});await ui.submit(form);
   const id=(await ui.env.DB.prepare('SELECT id FROM orders').first()).id;
   assert.equal((await getOrder(ui.env,id)).acceptance.snapshot.appointment.start,start);
   assert.deepEqual(ui.errors,[]);
@@ -579,7 +620,7 @@ test('Vor-Ort app: a planned appointment keeps the exact Berlin time and duratio
   ui.fill(form,{appointmentStart:'2030-06-15T10:30'});form.elements.appointmentStart.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
   const displayed={start:ui.$('[data-onsite-appointment-start]').getAttribute('datetime'),end:ui.$('[data-onsite-appointment-end]').getAttribute('datetime'),duration:Number(ui.$('[data-onsite-appointment-duration]').textContent.split(' ')[0]),delivery:ui.$('[data-onsite-appointment-delivery]').textContent,location:ui.$('[data-onsite-appointment-location]').textContent};
   assert.deepEqual(displayed,{start:'2030-06-15T08:30:00.000Z',end:'2030-06-15T12:30:00.000Z',duration:240,delivery:'Kunde bringt',location:'Werkstatt 1, Horb'});
-  ui.draw(ui.$('#a-sign'));ui.fill(form,{paymentObligation:true});await ui.submit(form);
+  ui.draw(ui.$('#a-sign'));ui.fill(form,{pricesReviewed:true,paymentObligation:true});await ui.submit(form);
   const id=(await ui.env.DB.prepare('SELECT id FROM orders').first()).id,saved=await getOrder(ui.env,id);
   assert.equal(saved.status,'Termin verbindlich');assert.equal(saved.acceptance.immediateStart,false);assert.equal(saved.acceptance.snapshot.appointment.start,displayed.start);
   for(const key of ['start','end','duration','delivery','location'])assert.equal(saved.appointment[key],displayed[key],key+' stored exactly as shown');
@@ -590,7 +631,7 @@ test('Vor-Ort app: scheduling later saves only the signed offer without an appoi
   const ui=await boot(t,{page:'vor-ort.html',script:'vor-ort.js',storage:{'wg-vo-test':'1'}});
   await ui.go('#buchung');ui.fill(ui.$('#c-new'),{name:'Termin später'});await ui.submit('#c-new');await ui.submit('#v-new');await ui.submit('#s-form');
   const form=ui.$('#a-form');form.querySelector('[name="bookingMode"][value="later"]').click();
-  assert.equal(ui.$('[data-onsite-appointment-start]'),null);ui.draw(ui.$('#a-sign'));ui.fill(form,{paymentObligation:true});await ui.submit(form);
+  assert.equal(ui.$('[data-onsite-appointment-start]'),null);ui.draw(ui.$('#a-sign'));ui.fill(form,{pricesReviewed:true,paymentObligation:true});await ui.submit(form);
   const id=(await ui.env.DB.prepare('SELECT id FROM orders').first()).id,saved=await getOrder(ui.env,id);
   assert.equal(saved.status,'Angenommen');assert.ok(!saved.appointment);assert.equal(saved.acceptance.snapshot.appointment,undefined);assert.ok(saved.acceptance.signature);assert.equal(saved.acceptance.immediateStart,false);
   assert.deepEqual(ui.errors,[]);
@@ -599,7 +640,7 @@ test('Vor-Ort app: scheduling later saves only the signed offer without an appoi
 for(const kind of ['intake','return'])test(`panel: absent ${kind} needs a fresh operator signature for each revised version`,async t=>{
   const ui=await boot(t,{page:'index.html',script:'app.js'});
   await ui.click('[data-click="test"]');await ui.click('[data-click="create"]');ui.fill(ui.$('#createform'),{name:'Fassungen Test'});await ui.submit('#createform');
-  const {id}=await ui.env.DB.prepare('SELECT id FROM orders').first();if(kind==='return')await ui.click('#order-tab-intake');await ui.click('[data-tab="'+kind+'"]');ui.fill(ui.$('#protocolform'),{recipientName:'TEST · Übergabeperson'});
+  const {id}=await ui.env.DB.prepare('SELECT id FROM orders').first();if(kind==='return')await ui.click('#order-tab-intake');await ui.click('[data-tab="'+kind+'"]');ui.fill(ui.$('#protocolform'),{...readyFields,recipientName:'TEST · Übergabeperson'});
   // Opening and cancelling the absent-customer dialog must not change the order.
   await ui.submit('#protocolform','[data-submit="remote"]');await ui.click('#modal [data-click="close"]');assert.equal((await getOrder(ui.env,id)).pending?.[kind],undefined);
   await ui.submit('#protocolform','[data-submit="sign"]');assert.ok(ui.$('#customerSign'));assert.ok(ui.$('#operatorSign'));await ui.click('#modal [data-click="close"]');
@@ -617,7 +658,7 @@ for(const kind of ['intake','return'])test(`customer page: absent ${kind} displa
   const env=environment();env.CUSTOMER_ACCESS_APPROVED='true';
   const call=async(path,body)=>{const r=await worker.fetch(new Request(origin+'/api/'+path,{method:'POST',headers:{origin,'oai-authenticated-user-email':owner,'Content-Type':'application/json'},body:JSON.stringify(body)}),env);const result=await r.json();assert.equal(r.status,200,JSON.stringify(result));return result;};
   let o=await call('create',{synthetic:true,source:{name:'Abwesend Kunde',vehicle:'Testfahrzeug'}});
-  const draft=await call('protocol/prepare',{id:o.id,version:o.version,kind,protocol:{customerAbsent:true,customerName:'Abwesend Kunde',operatorName:'Betrieb Test',notes:'Vorab geprüft',recipientName:'TEST · Übergabeperson',authorizationVersion:REMOTE_HANDOVER_VERSION,authorizationText:remoteHandoverText(kind)}});
+  const draft=await call('protocol/prepare',{id:o.id,version:o.version,kind,protocol:{...readyProtocol,customerAbsent:true,customerName:'Abwesend Kunde',operatorName:'Betrieb Test',notes:'Vorab geprüft',recipientName:'TEST · Übergabeperson',authorizationVersion:REMOTE_HANDOVER_VERSION,authorizationText:remoteHandoverText(kind)}});
   const response=await worker.fetch(new Request(origin+'/api/upload/'+o.id+'?kind=signature&draft='+draft.id+'&hash='+draft.hash,{method:'POST',headers:{origin,'oai-authenticated-user-email':owner,'Content-Type':'image/png'},body:png}),env);assert.equal(response.status,200);const operator=(await response.json()).id;
   o=await call('action',{id:o.id,version:o.version,action:'protocolRequest',input:{kind,customerAbsent:true,draftId:draft.id,snapshotHash:draft.hash,operatorSignature:operator,signaturesConfirmed:true}});
   o=await call('action',{id:o.id,version:o.version,action:'documentLink',input:{kind}});
@@ -769,7 +810,7 @@ test('Vor-Ort app: pickup outside the tariff and a custom service keep one exact
   const form=ui.$('#s-form');ui.fill(form,{delivery:'Abholung',pickupKm:'80',customTitle:'Zusätzliche Fleckbehandlung',customPrice:'30,00',customNote:'TEST · nur nach Materialprüfung'});form.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
   assert.equal(form.elements.pickupPrice.disabled,false);assert.match(ui.$('#s-total').textContent,/Preis ergänzen/);await ui.submit(form);assert.ok(ui.$('#s-form'),'Ohne individuellen Abholpreis bleibt die Buchung im Leistungsschritt.');
   ui.fill(form,{pickupPrice:'95,00'});form.dispatchEvent(new ui.w.Event('input',{bubbles:true}));assert.match(ui.$('#s-total').textContent,/294,00/);await ui.submit(form);await ui.settle();
-  assert.equal(ui.$('[data-onsite-appointment-delivery]').textContent,'Abholung');ui.draw(ui.$('#a-sign'));ui.fill(ui.$('#a-form'),{paymentObligation:true});await ui.submit('#a-form');await ui.settle();
+  assert.equal(ui.$('[data-onsite-appointment-delivery]').textContent,'Abholung');ui.draw(ui.$('#a-sign'));ui.fill(ui.$('#a-form'),{pricesReviewed:true,paymentObligation:true});await ui.submit('#a-form');await ui.settle();
   const row=await ui.env.DB.prepare('SELECT id FROM orders').first(),o=await getOrder(ui.env,row.id);
   assert.equal(o.offer.totalCents,29400);assert.equal(o.offer.pickupCents,9500);assert.equal(o.source.delivery,'Abholung');assert.equal(o.appointment.delivery,'Abholung');
   assert.equal(o.offer.lines.find(line=>line.kind==='pickup').amountCents,9500);assert.equal(o.offer.lines.find(line=>line.id==='custom-service').amountCents,3000);assert.equal(o.acceptance.snapshot.offer.totalCents,29400);assert.deepEqual(ui.errors,[]);
@@ -780,7 +821,7 @@ test('Vor-Ort app: Abholung in einem kostenlosen Ort wird mit Ort gespeichert, n
   await ui.go('#buchung');ui.fill(ui.$('#c-new'),{name:'TEST · Abholung',address:'TEST · Musterweg 1'});await ui.submit('#c-new');await ui.settle();await ui.submit('#v-new');await ui.settle();
   const form=ui.$('#s-form');ui.fill(form,{delivery:'Abholung',citySlug:'sulz-am-neckar'});form.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
   assert.equal(form.elements.pickupPrice.disabled,true);assert.match(ui.$('#s-total').textContent,/Kostenlos in Sulz am Neckar/);await ui.submit(form);await ui.settle();
-  ui.draw(ui.$('#a-sign'));ui.fill(ui.$('#a-form'),{paymentObligation:true});await ui.submit('#a-form');await ui.settle();
+  ui.draw(ui.$('#a-sign'));ui.fill(ui.$('#a-form'),{pricesReviewed:true,paymentObligation:true});await ui.submit('#a-form');await ui.settle();
   const row=await ui.env.DB.prepare('SELECT id FROM orders').first(),o=await getOrder(ui.env,row.id);
   assert.equal(o.source.citySlug,'sulz-am-neckar');assert.equal(o.source.pickupOnRequest,false);assert.equal(o.offer.totalCents,16900);assert.deepEqual(ui.errors,[]);
 });
@@ -937,7 +978,7 @@ test('Vor-Ort app: Festpreis aus veröffentlichten Preisen, Server und Anzeige g
  await ui.go('#buchung');ui.fill(ui.$('#c-new'),{name:'TEST · Fassung'});await ui.submit('#c-new');ui.fill(ui.$('#v-new'),{classId:'suv'});await ui.submit('#v-new');
  const form=ui.$('#s-form');ui.fill(form,{delivery:'Abholung',citySlug:'nagold'});form.querySelector('[name="extraIds"][value="ozon"]').checked=true;form.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
  assert.match(ui.$('#s-total').textContent,/309,00/);assert.match(ui.$('#s-total').textContent,/Kostenlos in Nagold/);
- await ui.submit(form);ui.draw(ui.$('#a-sign'));ui.fill(ui.$('#a-form'),{paymentObligation:true});await ui.submit('#a-form');
+ await ui.submit(form);ui.draw(ui.$('#a-sign'));ui.fill(ui.$('#a-form'),{pricesReviewed:true,paymentObligation:true});await ui.submit('#a-form');
  const row=await ui.env.DB.prepare('SELECT id FROM orders').first(),o=await getOrder(ui.env,row.id);
  assert.equal(o.offer.totalCents,30900);assert.equal(o.source.amountCents,30900);assert.equal(o.source.pickupOnRequest,false);assert.deepEqual(ui.errors,[]);
 });
