@@ -5,12 +5,16 @@
     "Bei White-Gloss Ceramic messen wir zuerst die Lackdicke. Dann polieren und korrigieren wir den Lack in mehreren Schritten. Diese Arbeiten sind im Preis enthalten.\n\nErst danach tragen wir die Keramikversiegelung auf. Sie ersetzt das Wachs aus Signature. Auch Glas und Felgen werden versiegelt."
    ],
    "seo.description": [
-    "Keramikversiegelung für dein Auto in Horb und Loßburg ab {preis:ceramic}. Politur inklusive. Hol- und Bringservice in beiden Orten kostenlos."
+    "Keramikversiegelung für dein Auto in Horb und Loßburg ab {preis:ceramic}. Politur inklusive. Hol- und Bringservice in beiden Orten kostenlos.",
+    "Keramikversiegelung für dein Auto in Horb, Loßburg und Freudenstadt ab {preis:ceramic}. Politur inklusive. Hol- und Bringservice in den drei Orten kostenlos."
    ]
   },
   "leasingrueckgabe": {
    "summary": [
     "Du gibst dein privates Leasingauto zurück? Wir prüfen es vor der Rückgabe mit dir. Wir zeigen dir, welche Arbeiten sich lohnen, damit du unnötige Nachzahlungen vermeiden kannst. Leasingaufbereitung ab {preis:signature}, auf Wunsch mit Hol- und Bringservice."
+   ],
+   "seo.description": [
+    "Leasingrückläufer vor Rückgabe prüfen und reinigen ab {preis:signature}. Keine Garantie auf null Nachzahlung. Hol- und Bringservice in 9 Orten kostenlos."
    ]
   }
  },
