@@ -307,8 +307,15 @@ test('D1 Umstellung von Version 5 (live seit 24.12.2026, 13:27 Uhr): Daten bleib
     assert.deepEqual(p.db.sql.prepare("SELECT id,base_price_eur e,klassenpreise k FROM dk_packages WHERE status='aktiv' ORDER BY sort_order").all().map(row=>[row.id,row.e,row.k]),[['classic',169,null],['signature',signature,null],['ceramic',599,null],['high_end',1199,null]]);
     assert.equal(count(p.db,'SELECT count(*) n FROM dk_fahrzeuge'),0);
     const alt=new PanelDatabase(':memory:');t.after(()=>alt.close());for(const sql of [...V5.statements,...danach])alt.sql.exec(sql);
-    for(const table of ['dk_price_rules','dk_places','dk_location_pages','dk_services','dk_faq','dk_settings','dk_no_price_rules','dk_opening_hours','dk_express','dk_partner','dk_empfehlungen'])
+    for(const table of ['dk_price_rules','dk_places','dk_location_pages','dk_faq','dk_settings','dk_no_price_rules','dk_opening_hours','dk_express','dk_partner','dk_empfehlungen'])
       assert.deepEqual(p.db.sql.prepare(`SELECT * FROM ${table} ORDER BY id`).all(),alt.sql.prepare(`SELECT * FROM ${table} ORDER BY id`).all(),table+' unverändert');
+    // Zwei Google-Beschreibungen nennen seit PR 150 der Webseite „ab Signature“. Sonst bleibt jede Leistung, wie sie war.
+    const leistungen=db=>db.sql.prepare('SELECT * FROM dk_services ORDER BY id').all(),neu=leistungen(p.db),geaendert=[];
+    for(const [i,frueher] of leistungen(alt).entries()){
+      const felder=Object.keys(frueher).filter(key=>frueher[key]!==neu[i][key]);if(!felder.length)continue;
+      geaendert.push(frueher.id);assert.deepEqual(felder.sort(),['seo_description','updated_at','version'],frueher.id);assert.match(neu[i].seo_description,/ab Signature/);
+    }
+    assert.equal(neu.length,leistungen(alt).length);assert.deepEqual(geaendert,['keramikversiegelung','leasingrueckgabe']);
     const vorher=count(p.db,'SELECT count(*) n FROM dk_change_log');
     await createApplication(p.env);assert.equal(count(p.db,'SELECT count(*) n FROM dk_change_log'),vorher);
   }

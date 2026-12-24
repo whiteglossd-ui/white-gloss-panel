@@ -142,6 +142,8 @@ test('Abholung (Lars, 24.12.2026): kein vorbelegter Text verspricht sie ohne „
     if(!/kostenlos/.test(text)||!/abhol|holen|bringservice/i.test(text))continue;
     gefunden+=1;if(!paketKlar.test(wo))assert.match(text,/Signature/,wo+': '+text);
   }
+  // In der Google-Suche fehlt dieser Zusammenhang, deshalb steht es in jeder Beschreibung dabei.
+  for(const [wo,text] of saetze)if(wo.endsWith('/seo/description')&&/kostenlos/.test(text)&&/abhol|holen|bringservice/i.test(text))assert.match(text,/Signature/,wo+': '+text);
   assert.ok(gefunden>25,String(gefunden));
 });
 
