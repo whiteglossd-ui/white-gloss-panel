@@ -805,7 +805,7 @@ export function mountDatenkernUi(root,{client,role}){
     if(!daten)return state.karten?.fehler?`<p class="error" role="alert">${esc(state.karten.fehler)}</p>`:'';
     return `<details class="card dk-card dk-klapp dk-matrix" data-matrix><summary>Alle Paketpreise auf einen Blick</summary><p class="hint">Rechnet mit deinem Arbeitsstand. „stark“ ist mit Tierhaaren, Geruch und Dachhimmel gerechnet. Ändern kannst du die Preise unten bei „Pakete“.</p>
       <div class="dk-matrix-rahmen" tabindex="0" role="region" aria-label="Alle Paketpreise">${daten.klassen.map(klasse=>`<table><caption>${esc(klasse.label)}</caption><thead><tr><th scope="col">Zustand</th>${daten.pakete.map(name=>`<th scope="col">${esc(name)}</th>`).join('')}</tr></thead>
-        <tbody>${klasse.zeilen.map(zeile=>`<tr><th scope="row">${esc(zeile.zustand)}</th>${zeile.preise.map(preis=>`<td>${preis===null?'Begutachtung':esc(euro(preis))+' €'}</td>`).join('')}</tr>`).join('')}</tbody></table>`).join('')}</div></details>`;
+        <tbody>${klasse.zeilen.map(zeile=>`<tr><th scope="row">${esc(zeile.zustand)}</th>${zeile.preise.map(preis=>`<td>${preis===null?'Begut&shy;achtung':esc(euro(preis))+' €'}</td>`).join('')}</tr>`).join('')}</tbody></table>`).join('')}</div></details>`;
   }
   async function ladeKarten(){
     try{state.karten=await client.get('/konfigurator-vorschau?'+new URLSearchParams(state.auto));}
@@ -813,9 +813,9 @@ export function mountDatenkernUi(root,{client,role}){
   }
   function itemHTML(entry,area){
     const [statusText,tone]=STATUS[entry.status]??[entry.status,''];
-    return `<li class="dk-ed-zeile"><button type="button" class="dk-ed-item" data-action="editor-oeffnen" data-entry="${esc(entry.key)}">
-      <span class="dk-ed-thumb">${thumbHTML(entry.photo.value)}</span>
-      <span class="dk-ed-item-main"><strong>${esc(entry.label)}</strong><span class="dk-meta">${esc(short(entry.text.value,90)||'Noch kein Text.')}</span></span>
+    return `<li class="dk-ed-zeile"><button type="button" class="dk-ed-item${entry.ohneText?' dk-ed-ohnebild':''}" data-action="editor-oeffnen" data-entry="${esc(entry.key)}">
+      ${entry.ohneText?'':`<span class="dk-ed-thumb">${thumbHTML(entry.photo.value)}</span>`}
+      <span class="dk-ed-item-main"><strong>${esc(entry.label)}</strong>${entry.ohneText?'':`<span class="dk-meta">${esc(short(entry.text.value,90)||'Noch kein Text.')}</span>`}</span>
       ${entry.priceText?`<span class="dk-ed-price">${esc(entry.priceText)}</span>`:''}<span class="badge ${tone}">${esc(statusText)}</span><span class="dk-ed-pen" aria-hidden="true">✎</span></button>${pfeileHTML(area,entry)}</li>`;
   }
   function pickerHTML(foto){

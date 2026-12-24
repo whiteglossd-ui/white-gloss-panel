@@ -391,7 +391,7 @@ test('Klassenpreis im Paket: eigener Betrag je Fahrzeugklasse, Übersicht rechne
   const f=await fixture(t,{konfigurator:true});await f.publish('Ausgangsstand');await f.openEditor();
   const zelle=(klasse,zustand,paket)=>{
     const tabelle=f.$$('[data-matrix] table').find(node=>node.querySelector('caption').textContent===klasse),spalte=[...tabelle.querySelectorAll('thead th')].findIndex(node=>node.textContent===paket);
-    return [...tabelle.querySelectorAll('tbody tr')].find(node=>node.children[0].textContent===zustand).children[spalte].textContent;
+    return [...tabelle.querySelectorAll('tbody tr')].find(node=>node.children[0].textContent===zustand).children[spalte].textContent.replace(/\u00ad/g,'');
   };
   const name=async id=>(await lesen(f,'dk_vehicle_classes',id)).label,suv=await name('mittelklasse'),transporter=await name('van_transporter');
   const zustaende=f.$$('[data-matrix] table')[0].querySelectorAll('tbody th'),[leicht,,stark]=[...zustaende].map(node=>node.textContent);
