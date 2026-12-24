@@ -16,7 +16,7 @@ self.addEventListener('fetch',event=>{
 const messageLink=/^\/#(chat|whatsapp-message|mail)=([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i;
 self.addEventListener('push',event=>{
   let data={};try{data=event.data?.json()??{};}catch{return;}
-  const allowed={'/#requests':'Neue Website-Anfrage im Panel.','/#chat':'Neue Kundennachricht im Panel.','/#whatsapp':'Neue WhatsApp-Nachricht im Panel.','/#mailbox':'Neue E-Mail im Panel.','/#tasks':'Eine Aufgabe ist fällig.','/buchhaltung':'Der Monatsabschluss ist zur Prüfung bereit.'};
+  const allowed={'/#requests':'Neue Website-Anfrage im Panel.','/#chat':'Neue Kundennachricht im Panel.','/#whatsapp':'Neue WhatsApp-Nachricht im Panel.','/#mailbox':'Neue E-Mail im Panel.','/#tasks':'Eine Aufgabe ist fällig.','/buchhaltung':'Der Monatsabschluss ist zur Prüfung bereit.','/ki-zentrale#n8n':'Ein Ablauf braucht deinen Blick.','/ki-zentrale#berichte':'Der Wochenbericht ist fertig.','/ki-zentrale':'Ein Kunde hat eine Datenanfrage gestellt.'};
   const link=messageLink.exec(data.threadUrl);
   const chat=link?.[1]==='chat'&&data.kind==='chat'&&data.url==='/#chat'&&data.tag==='wg-chat-'+link[2]&&data.body===allowed['/#chat'];
   const whatsapp=link?.[1]==='whatsapp-message'&&data.kind==='whatsapp'&&data.url==='/#whatsapp'&&/^wg-whatsapp-[a-f0-9]{32}$/.test(data.tag)&&data.body===allowed['/#whatsapp'];
@@ -27,7 +27,8 @@ self.addEventListener('push',event=>{
   const task=data.kind==='task'&&data.url==='/#tasks'&&/^Aufgabe fällig: [^\x00-\x1f\x7f]{1,145}$/.test(data.body??'')&&/^wg-task-[a-f0-9-]{36}$/i.test(data.tag??'');
   const month=data.kind==='month'&&data.url==='/buchhaltung'&&/^Monatsabschluss 20\d\d-(?:0[1-9]|1[0-2]): \d{1,4} offene Prüfpunkte\.$/.test(data.body??'')&&/^wg-month-20\d\d-(?:0[1-9]|1[0-2])$/.test(data.tag??'');
   const receipts=data.kind==='receipts'&&data.url==='/#finance-receipts'&&/^Freitagsmappe: \d{1,4} Rechnungen, \d{1,4} Barbelege, \d{1,4} zu prüfen\.$/.test(data.body??'')&&/^wg-receipts-20\d\d-\d\d-\d\d$/.test(data.tag??'');
-  if(data.title!=='White Gloss'||!(inquiry||appointment||task||month||receipts||chat||whatsapp||generic))return;
+  const pruefen=data.kind==='kiPruefen'&&/^\/ki-zentrale#pass=[a-f0-9-]{36}$/i.test(data.url??'')&&data.tag==='wg-pruefen-'+data.url.slice(18)&&data.body==='Ein Auto braucht deine Prüfung.';
+  if(data.title!=='White Gloss'||!(inquiry||appointment||task||month||receipts||chat||whatsapp||generic||pruefen))return;
   const alarm=task||data.urgent===true&&appointment||data.url==='/#tasks'&&!task;
   const incoming=inquiry||chat||whatsapp||(generic&&['/#chat','/#whatsapp'].includes(data.url));
   event.waitUntil(self.registration.showNotification(data.title,{
@@ -47,7 +48,7 @@ self.addEventListener('push',event=>{
 });
 self.addEventListener('notificationclick',event=>{
   event.notification.close();const path=event.notification.data?.url;
-  if(!['/#business','/#requests','/#chat','/#whatsapp','/#mailbox','/#tasks','/buchhaltung','/#finance-receipts'].includes(path)&&!/^\/#auftrag=[a-f0-9-]{36}$/i.test(path??'')&&!messageLink.test(path))return;
+  if(!['/#business','/#requests','/#chat','/#whatsapp','/#mailbox','/#tasks','/buchhaltung','/#finance-receipts','/ki-zentrale','/ki-zentrale#n8n','/ki-zentrale#berichte'].includes(path)&&!/^\/ki-zentrale#pass=[a-f0-9-]{36}$/i.test(path??'')&&!/^\/#auftrag=[a-f0-9-]{36}$/i.test(path??'')&&!messageLink.test(path))return;
   const target=new URL(path,self.location.origin).href;
   event.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(async clients=>{
     const exact=clients.find(client=>client.url===target);

@@ -8,11 +8,14 @@ import {WORKSHOP_GRANT,workshopSchema,workshopToday,handleWorkshop,workshopVisib
 // 2E-5: Nur der Schalter (ohne statische Importe), damit bei ausgeschaltetem Bereich kein Datenkern-Modul geladen wird.
 import {datenkernEnabled,DATENKERN_TEAM_GRANT,DATENKERN_TEAM_GRANT_ALT,DATENKERN_TEAM_LABEL,isDatenkernTeamPath,datenkernTeamRoute} from './datenkern-schalter.mjs';
 
+import {PARTNER_GRANT,PARTNER_PFAD,handlePartner} from './ki-zentrale-partner.mjs';
+
 const grants={
   'orders.read':'Aufträge ansehen','orders.note':'Auftragsnotizen hinzufügen',
   [WORKSHOP_GRANT]:'Werkstatt · nur zugewiesene Aufträge bearbeiten',
   'customers.read':'Kundenkontakte ansehen','appointments.read':'Auftragstermine ansehen',
   'team.manage':'Adminrecht · Mitarbeiter verwalten','bank.assign':'Kontorecht · Bankumsätze ansehen und zuordnen',
+  [PARTNER_GRANT]:'Partner · nur zugeteilte Partneraufträge sehen und bearbeiten',
   // 2E-5: nur mit Schalter an angeboten (offered), nie zusammen mit workshop.operate (permissions), weiter nur wer es hat (managerAccess).
   [DATENKERN_TEAM_GRANT]:DATENKERN_TEAM_LABEL
 };
@@ -38,6 +41,7 @@ function permissions(input,known=grants){
   need(Array.isArray(input)&&input.every(p=>Object.hasOwn(known,p)),'Ungültige Berechtigung.');
   need(!input.includes('orders.note')||input.includes('orders.read'),'Notizen benötigen Leserechte für Aufträge.');
   if(input.includes(WORKSHOP_GRANT))need(input.every(grant=>[WORKSHOP_GRANT,'orders.read','orders.note','appointments.read'].includes(grant)),'Werkstattzugänge dürfen keine erweiterten Rechte erhalten.',403);
+  if(input.includes(PARTNER_GRANT))need(input.length===1,'Partnerzugänge sehen nur ihre zugeteilten Aufträge und dürfen keine weiteren Rechte erhalten.',403);
   return JSON.stringify([...new Set(input)].sort());
 }
 export async function administerTeam(env,request,isOwner){
@@ -138,6 +142,7 @@ export async function handleTeam(env,request){
   const who=session(env,request);
   // 2E-5: „Webseite & Preise“ für Mitarbeiter, nur mit Schalter an. Schalter aus: wie jeder unbekannte Bereich (404).
   if(datenkernEnabled(env)&&isDatenkernTeamPath(path))return datenkernTeamRoute(env,request,who);
+  if(path===PARTNER_PFAD)return handlePartner(env,request,who);
   const workshop=who.permissions.includes(WORKSHOP_GRANT);
   const workspace=path.match(/^\/api\/team-work\/shop\/([a-z0-9-]+)(?:\/(intake|return|status|photo)(?:\/([a-z0-9-]+))?)?$/i);
   if(workspace)return handleWorkshop(env,request,()=>session(env,request),workspace);

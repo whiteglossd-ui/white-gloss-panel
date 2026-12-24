@@ -254,7 +254,7 @@ function navigationGroups(){
       const [,glyph,title]=menus.find(([key])=>key===id),current=active===id&&!selected;
       return `<button data-view="${id}" class="${current?'active':''}" ${current?'aria-current="page"':''}>${icon(glyph)}${title}</button>`;
     }).join('');
-    return toggle+`<nav class="nav${direct?' nav-workspaces':''}" id="${panelId}" aria-label="${label.toLowerCase()}" ${operator?'data-navigation-section=\"'+label+'\"':''} ${open?'':'hidden'}>${operator&&group?`<strong class="operator-nav-title">${label[0]+label.slice(1).toLowerCase()}</strong>`:''}${buttons}${group===(operator?1:3)?`<a class="navlink" href="/vor-ort">${icon('car')}Vor-Ort-App</a>`:''}</nav>`;
+    return toggle+`<nav class="nav${direct?' nav-workspaces':''}" id="${panelId}" aria-label="${label.toLowerCase()}" ${operator?'data-navigation-section=\"'+label+'\"':''} ${open?'':'hidden'}>${operator&&group?`<strong class="operator-nav-title">${label[0]+label.slice(1).toLowerCase()}</strong>`:''}${buttons}${group===(operator?1:3)?`<a class="navlink" href="/vor-ort">${icon('car')}Vor-Ort-App</a>`:''}${operator&&group===3?`<a class="navlink" href="/ki-zentrale">${icon('check')}KI-Zentrale</a>`:''}</nav>`;
   }).join('');
 }
 let disposeOrderMedia=()=>{};

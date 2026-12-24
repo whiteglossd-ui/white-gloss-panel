@@ -13,7 +13,10 @@ const MESSAGES=Object.freeze({
   whatsapp:{body:'Neue WhatsApp-Nachricht im Panel.',url:'/#whatsapp'},
   mail:{body:'Neue E-Mail im Panel.',url:'/#mailbox'},
   task:{body:'Eine Aufgabe ist fällig.',url:'/#tasks'}
-  ,month:{body:'Der Monatsabschluss ist zur Prüfung bereit.',url:'/buchhaltung'}
+  ,month:{body:'Der Monatsabschluss ist zur Prüfung bereit.',url:'/buchhaltung'},
+  kiTechnik:{body:'Ein Ablauf braucht deinen Blick.',url:'/ki-zentrale#n8n'},
+  kiBericht:{body:'Der Wochenbericht ist fertig.',url:'/ki-zentrale#berichte'},
+  kiDaten:{body:'Ein Kunde hat eine Datenanfrage gestellt.',url:'/ki-zentrale'}
 });
 const appointmentStages={d3:'Termin in 3 Tagen',d2:'Termin in 2 Tagen',d1:'Termin morgen',morning:'Termin heute'};
 const appointmentDate=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
@@ -21,6 +24,7 @@ const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 function specificMessage(env,kind,details){
   if(!details||typeof details!=='object')return null;
   if(kind==='businessInquiry'&&uuid.test(details.requestId))return {body:'Neue Fahrzeuganfrage eingegangen.',url:'/#business',tag:'wg-fleet-'+details.requestId,kind:'fleetInquiry'};
+  if(kind==='kiPruefen'&&uuid.test(details.orderId))return {body:'Ein Auto braucht deine Prüfung.',url:'/ki-zentrale#pass='+details.orderId,tag:'wg-pruefen-'+details.orderId,kind};
   if(kind==='website'&&uuid.test(details.orderId))return {body:'Neue Auftragsanfrage eingegangen.',url:'/#auftrag='+details.orderId,tag:'wg-inquiry-'+details.orderId,kind:'inquiry'};
   if(kind==='chat'&&uuid.test(details.threadId))
     return {...MESSAGES.chat,threadUrl:'/#chat='+details.threadId,tag:'wg-chat-'+details.threadId,kind};

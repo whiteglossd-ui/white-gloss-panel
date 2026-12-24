@@ -9,6 +9,7 @@ import {mountConversation,esc} from './chat-ui.js';
 import {signatureBox,mountSignatures} from './signature.js';
 import {giroCodePayload} from './girocode-data.js';
 import {openReceiptPreview} from './receipt-preview.js';
+import {mountKundenpass} from './kundenpass.js';
 import {extrasEstimate,sameAreaNote} from './catalog.mjs';
 const app=document.querySelector('#app');
 const params=new URLSearchParams(location.search),previewId=params.get('vorschau');
@@ -92,8 +93,8 @@ function render(preserveChat=false){
   <main class="portal-main">
     <div class="portal-heading"><h1 class="portal-hello">${first?'Hallo '+esc(first):'Willkommen'}</h1></div>
     ${passwordCard()}
-    ${businessData.accounts.length?`<nav class="portal-sections" aria-label="Kundenbereiche"><button type="button" data-portal-section="orders" aria-current="${portalSection==='orders'?'page':'false'}">Meine Aufträge</button><button type="button" data-portal-section="business" aria-current="${portalSection==='business'?'page':'false'}">Firmenbereich</button></nav>`:''}
-    ${portalSection==='business'&&businessData.accounts.length?businessView():`${data.orders.length>1?`<nav class="portal-orders" aria-label="Deine Aufträge">${data.orders.map(x=>`<button data-order="${x.id}" aria-current="${x.id===selectedId?'true':'false'}"><strong>${esc(x.vehicle||x.wg)}</strong><span>${esc(x.wg)}, ${esc(x.status)}</span></button>`).join('')}</nav>`:''}${o?orderView(o):'<section class="portal-card"><h2>Noch kein Auftrag</h2><p>Unter dieser E-Mail-Adresse gibt es keinen aktiven Auftrag. Neue Anfragen stellst du auf <a href="/book">der Buchungsseite</a>.</p></section>'}`}
+    ${data.orders.length||businessData.accounts.length?`<nav class="portal-sections" aria-label="Kundenbereiche"><button type="button" data-portal-section="orders" aria-current="${portalSection==='orders'?'page':'false'}">Meine Aufträge</button>${data.orders.length?`<button type="button" data-portal-section="pass" aria-current="${portalSection==='pass'?'page':'false'}">Fahrzeugpass</button>`:''}${businessData.accounts.length?`<button type="button" data-portal-section="business" aria-current="${portalSection==='business'?'page':'false'}">Firmenbereich</button>`:''}</nav>`:''}
+    ${portalSection==='pass'?'<div class="portal-section" id="kundenpass"></div>':portalSection==='business'&&businessData.accounts.length?businessView():`${data.orders.length>1?`<nav class="portal-orders" aria-label="Deine Aufträge">${data.orders.map(x=>`<button data-order="${x.id}" aria-current="${x.id===selectedId?'true':'false'}"><strong>${esc(x.vehicle||x.wg)}</strong><span>${esc(x.wg)}, ${esc(x.status)}</span></button>`).join('')}</nav>`:''}${o?orderView(o):'<section class="portal-card"><h2>Noch kein Auftrag</h2><p>Unter dieser E-Mail-Adresse gibt es keinen aktiven Auftrag. Neue Anfragen stellst du auf <a href="/book">der Buchungsseite</a>.</p></section>'}`}
     ${portalInstall()}
   </main>
   <footer class="portal-foot"><strong>${esc(data.company.name)}</strong><span>${esc(data.company.owner)}, ${esc(data.company.street)}, ${esc(data.company.city)}</span><span><a href="tel:${esc(tel(data.company.phone))}">${esc(data.company.phone)}</a> · <a href="mailto:${esc(data.company.email)}">${esc(data.company.email)}</a></span>${[['Datenschutz',data.company.privacy],['Impressum',data.company.imprint]].filter(([,url])=>url).map(([label,url])=>`<a href="${esc(url)}" rel="noopener" target="_blank">${label}</a>`).join('')}</footer></div>`;
@@ -105,6 +106,7 @@ function render(preserveChat=false){
   for(const form of app.querySelectorAll('[data-form="handover"]'))form.querySelector('[data-contactless]').hidden=form.elements.mode.value!=='contactless';
   disposeNavigation=mountPortalNavigation(app);
   markPendingTabs(app);
+  if(portalSection==='pass')mountKundenpass(app.querySelector('#kundenpass'),{api,previewId,toast});
   if(o&&!o.restricted&&portalSection==='orders'&&!data.preview)disposeChatSummary=mountChatSummary(o);
 }
 
@@ -389,7 +391,7 @@ document.addEventListener('click',async event=>{
   if(link&&data&&app.contains(link)){const id=decodeURIComponent(link.getAttribute('href').slice(1)),destination=id&&document.getElementById(id);if(destination&&app.contains(destination)){event.preventDefault();revealPortalTarget(destination);destination.scrollIntoView({behavior:motion(),block:'start'});return;}}
   const target=event.target.closest('[data-order],[data-act],[data-portal-section]');if(!target||!data)return;
   if(target.dataset.portalSection){if(target.dataset.portalSection===portalSection||!confirmDiscardChat())return;portalSection=target.dataset.portalSection;render();return;}
-  if(target.dataset.order){if(target.dataset.order===selectedId||!confirmDiscardChat())return;selectedId=target.dataset.order;portalTab='termin';history.replaceState(null,'','#'+selectedId);render();return;}
+  if(target.dataset.order){if(target.dataset.order===selectedId&&portalSection==='orders'||!confirmDiscardChat())return;selectedId=target.dataset.order;portalSection='orders';portalTab='termin';history.replaceState(null,'','#'+selectedId);render();return;}
   const act=target.dataset.act;
   try{
     if(act==='logout'){if(!confirmDiscardChat())return;const response=await fetch('/auth/logout',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin'});if(!response.ok)throw Error('Abmelden war nicht möglich. Bitte versuche es erneut.');chat?.destroy();location.replace(loginUrl);}
