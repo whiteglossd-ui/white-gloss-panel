@@ -10,60 +10,10 @@ import assert from 'node:assert/strict';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {deflateSync} from 'node:zlib';
 import {browserFixture} from './harness.mjs';
+import {lars,openPage,scenarios} from './datenkern-hilfe.mjs';
 import {digest} from '../server/auth.mjs';
 import {createEntry,updateEntry} from '../src/datenkern.mjs';
 import {DATENKERN_STAFF_GRANT} from '../server/datenkern-rechte.mjs';
-
-const lars={actor:'betreiber',actorKind:'betreiber'};
-const scenarios=[
-  {name:'390-dunkel',viewport:{width:390,height:844},mobile:true,colorScheme:'dark',full:true},
-  {name:'1366-dunkel',viewport:{width:1366,height:800},colorScheme:'dark',full:true},
-  {name:'390-hell',viewport:{width:390,height:844},mobile:true,colorScheme:'light'},
-  {name:'1366-hell',viewport:{width:1366,height:800},colorScheme:'light'}
-];
-
-/** Öffnet /webseite-preise in der echten Anwendung (Betreiber). */
-async function openPage(t,scenario){
-  const f=await browserFixture(t,{...scenario,datenkern:true}),{page}=f;
-  const consoleErrors=[],seen=[];
-  page.on('console',message=>{if(message.type()==='error')consoleErrors.push(message.text());});
-  page.on('request',request=>{
-    const url=new URL(request.url());
-    if(url.pathname.startsWith('/api/datenkern'))seen.push({method:request.method(),path:url.pathname,body:request.postData()??''});
-  });
-  // CSP-Verstöße meldet der Browser als Ereignis; jede Seite der Prüfung sammelt sie ab dem ersten Byte.
-  await page.addInitScript(()=>{window.__csp=[];document.addEventListener('securitypolicyviolation',event=>window.__csp.push(event.violatedDirective+' '+event.blockedURI));});
-  // Ein KI-Entwurf und ein aktiver Eintrag, damit Unterschied und Protokoll etwas zeigen. Reine Beispieltexte.
-  await createEntry(f.env.DB,{table:'dk_faq',values:{id:'beispiel-ki',question:'Beispiel-Frage aus dem KI-Entwurf (Testdaten)?',answer:'Beispiel-Antwort, nur für den Bildbeleg. Keine Aussage für die Webseite.',shown_on:[]},actor:'ki:mcp:bildbeleg',actorKind:'ki',now:'2026-12-21T02:00:00.000Z'});
-  await createEntry(f.env.DB,{table:'dk_faq',values:{id:'beispiel-aktiv',question:'Beispiel-Frage, aktiv (Testdaten)?',answer:'Beispiel-Antwort, nur für den Bildbeleg.',shown_on:[],status:'aktiv'},...lars,now:'2026-12-21T02:05:00.000Z'});
-  const idle=async()=>{await page.waitForLoadState('networkidle');await page.evaluate(()=>document.fonts.ready);await page.waitForTimeout(250);};
-  const load=async()=>{
-    const response=await page.goto(f.origin+'/webseite-preise');
-    assert.equal(response.status(),200,'Seite lädt über die echte Route');
-    await page.locator('#datenkern .dk-ui [data-gate]').filter({hasText:'Mit der Webseite verbunden'}).waitFor();
-    await idle();
-  };
-  await load();
-  // Selten gebrauchte Bereiche stehen hinter „Mehr“: wie Lars erst aufklappen, dann antippen.
-  const click=async selector=>{
-    const target=page.locator('#datenkern '+selector).first();
-    if(selector.startsWith('[data-section=')&&!await target.isVisible())await page.locator('#datenkern .dk-mehr').click();
-    await target.click();await idle();
-  };
-  const shot=async(name,options)=>{assert.equal(await page.locator('#datenkern .dk-ui').count(),1,'Bereich ist beim Bild eingehängt');await f.screenshot('datenkern-2e4-'+name,options);};
-  const fits=async label=>{
-    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`${label}: kein waagerechtes Scrollen der Seite`);
-    for(const box of await page.locator('#datenkern .dk-page-nav a, #datenkern .dk-ui button, #datenkern .dk-ui .dk-field input:not([type="file"]), #datenkern .dk-ui select').evaluateAll(nodes=>nodes.filter(node=>node.getClientRects().length).map(node=>{const rect=node.getBoundingClientRect();return {h:rect.height,text:(node.textContent||node.getAttribute('name')||'').trim().slice(0,30)};})))
-      assert.ok(box.h>=43.5,`${label}: „${box.text}“ ist mindestens 44 px hoch (gemessen ${box.h})`);
-  };
-  const clean=async()=>{
-    assert.deepEqual(await page.evaluate(()=>window.__csp),[],'keine CSP-Verstöße');
-    assert.deepEqual(consoleErrors.filter(text=>/Content Security Policy|Refused to (load|execute|apply|connect)/i.test(text)),[],'keine CSP-Fehler in der Konsole');
-    if(consoleErrors.length)t.diagnostic('Weitere Konsolenmeldungen: '+JSON.stringify(consoleErrors.slice(0,5)));
-    assert.deepEqual(f.errors,[]);
-  };
-  return {f,page,idle,load,click,shot,fits,clean,seen};
-}
 
 for(const scenario of scenarios)test(`T4.4 Webseite & Preise über /webseite-preise · Betreiber · ${scenario.name}`,async t=>{
   const {f,page,idle,load,click,shot,fits,clean,seen}=await openPage(t,scenario);
@@ -105,13 +55,11 @@ for(const scenario of scenarios)test(`T4.4 Webseite & Preise über /webseite-pre
   assert.equal(await classic.locator('xpath=ancestor::li[contains(@class,"dk-critical")]').count(),1,'Preisänderung hervorgehoben');
   assert.match((await dialog.locator('[data-diff-item="FAQ:beispiel-aktiv"]').textContent()).replace(/\s+/g,' '),/→ Geänderte Beispiel-Antwort/);
   const boxes=dialog.locator('input[name="bestaetigung"]');
-  assert.deepEqual(await boxes.evaluateAll(nodes=>nodes.map(node=>node.value)),['preis:classic','preis:voreinstellung:classic'],'Abweichung einzeln bestätigen, auch dass die Bausteine nicht mehr zum Paketpreis passen');
+  assert.deepEqual(await boxes.evaluateAll(nodes=>nodes.map(node=>node.value)),['preis:classic'],'Abweichung einzeln bestätigen');
   const publish=dialog.locator('[data-action="veroeffentlichen"]');
   assert.equal(await publish.isDisabled(),true,'erst nach dem Häkchen');
   await fits('Wertediff');await shot('wertediff-'+scenario.name,{fullPage:false});
   await boxes.first().check();await idle();
-  assert.equal(await publish.isDisabled(),true,'erst nach allen Häkchen');
-  await boxes.last().check();await idle();
   assert.equal(await publish.isDisabled(),false,'Häkchen gesetzt: Veröffentlichen möglich');
   await dialog.locator('.dk-confirm').first().scrollIntoViewIfNeeded();
   await shot('haekchen-'+scenario.name,{fullPage:false});
@@ -325,10 +273,10 @@ for(const scenario of scenarios.filter(item=>item.full))test(`Etappe 6 Editor Pr
   assert.equal(uploaded,201,'Testbild über die echte Upload-Route');
   await click('[data-section="bearbeiten"]');
   const groups=page.locator('#datenkern details[data-area]');
-  assert.equal(await groups.count(),8,'acht Bereiche als Akkordeon');
+  assert.equal(await groups.count(),10,'zehn Bereiche als Akkordeon');
   await fits('Editor Bereiche');await shot('bereiche');
   await click('[data-area="pakete"] > summary');
-  assert.match(await page.locator('#datenkern [data-area="pakete"]').textContent(),/Classic.*169 €.*Signature.*379 €.*Ceramic.*899 €.*Leasing.*ab 349 €/s);
+  assert.match(await page.locator('#datenkern [data-area="pakete"]').textContent(),/Classic.*169 €.*Signature.*379 €.*Ceramic.*599 €.*Ceramic High End.*1\.199 €/s);
   await fits('Editor Pakete');await shot('pakete');
   await click('[data-entry="dk_packages:signature"]');
   const form=page.locator('#datenkern form[data-form="editor"]');await form.waitFor();
@@ -344,36 +292,12 @@ for(const scenario of scenarios.filter(item=>item.full))test(`Etappe 6 Editor Pr
   await fits('Editor Eintrag');await shot('eintrag');
   await form.locator('button[type="submit"]').click();await idle();
   await page.locator('#datenkern [data-status]').filter({hasText:'Live erst nach Veröffentlichen'}).waitFor();
-  assert.ok(seen.some(entry=>entry.method==='POST'&&entry.path==='/api/datenkern/eintraege/dk_contents'),'Erklärung als Baustein im Arbeitsstand');
+  assert.ok(seen.some(entry=>entry.method==='PATCH'&&entry.path.startsWith('/api/datenkern/eintraege/dk_contents/')),'Erklärung als Baustein im Arbeitsstand');
   assert.ok(!seen.some(entry=>entry.path==='/api/datenkern/veroeffentlichen'||entry.path==='/api/datenkern/rueckgaengig'),'Übernehmen veröffentlicht nicht');
   await shot('uebernommen');
   await click('[data-action="editor-verlauf"]');
   await page.locator('#datenkern [data-ed-verlauf]').waitFor();
   assert.match(await page.locator('#datenkern [data-ed-verlauf]').textContent(),/Noch keine Fassung veröffentlicht/);
   await fits('Editor Verlauf');await shot('verlauf');
-  await clean();
-});
-
-// Lars, 23.12.2026: Bausteine des Konfigurators im echten Browser pflegen. Übernehmen veröffentlicht nie.
-for(const scenario of scenarios.filter(item=>item.full))test(`Konfigurator: Bausteine und Empfehlungen · Betreiber · ${scenario.name}`,async t=>{
-  const {f,page,idle,click,fits,clean,seen}=await openPage(t,scenario);
-  const shot=async(name,options)=>f.screenshot(`datenkern-konfigurator-${name}-${scenario.name}`,options);
-  await click('[data-section="konfigurator"]');
-  assert.equal(await page.locator('#datenkern details[data-area]').count(),9,'sieben Baustein-Bereiche, Fragen und Ziele');
-  await fits('Konfigurator Bereiche');await shot('bereiche');
-  await click('[data-area="bs-schutz"] > summary');await fits('Konfigurator Schutz');await shot('schutz');
-  assert.doesNotMatch(await page.locator('#datenkern').innerText(),/\d+\s*(?:Std|Stunden|Minuten|Tage)\b/,'keine Zeiten');
-  await click('[data-entry="dk_bausteine:polymer"]');
-  const form=page.locator('#datenkern form[data-form="editor"]');await form.waitFor();
-  await form.locator('[data-regel] > summary').first().click();
-  await fits('Konfigurator Baustein');await shot('baustein');
-  await form.locator('[data-abhaengigkeiten] > summary').click();
-  await form.locator('[name="feld-braucht-aussenwaesche"]').waitFor();await fits('Konfigurator Abhängigkeiten');await shot('abhaengigkeiten');
-  await form.locator('[name="preis-0"]').fill('79');await form.locator('button[type="submit"]').click();await idle();
-  await page.locator('#datenkern [data-status]').filter({hasText:'Live erst nach Veröffentlichen'}).waitFor();
-  assert.ok(seen.some(entry=>entry.method==='PATCH'&&entry.path==='/api/datenkern/eintraege/dk_bausteine/polymer'));
-  assert.ok(!seen.some(entry=>entry.path==='/api/datenkern/veroeffentlichen'),'Übernehmen veröffentlicht nicht');
-  await click('[data-action="editor-zurueck"]');await click('[data-action="baustein-neu"]');
-  await fits('Konfigurator Neuer Baustein');await shot('neu');
   await clean();
 });

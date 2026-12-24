@@ -1,10 +1,11 @@
-import {packages,vehicleClasses,extras,cities,extraIncluded,catalogQuote,packageLineCents,pickupLabel,priceInfo,priceNote} from './catalog.mjs';
+import {packages,vehicleClasses,extras,cities,extraIncluded,catalogQuote,packageLineCents,pickupLabel,pickupForPackage,priceInfo,priceNote} from './catalog.mjs';
 import {euroCents} from './pricing.js';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=c=>new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'}).format(c/100);
 const field=(label,name,type='text',value='',attributes='')=>`<label>${label}<input type="${type}" name="${name}" value="${esc(value)}" ${attributes}></label>`;
 // Erst beim Öffnen lesen: Orte und Mindestwert kommen aus der veröffentlichten Fassung (applyPriceState).
-const pickupHint=()=>`Kostenlos in ${new Intl.ListFormat('de-DE').format(cities.filter(city=>city.freePickup).map(city=>city.name))}. Alle anderen Orte: Preis nach Entfernung, ohne festen Tarif. Bei reinen Innenarbeiten ist die Abholung erst ab ${priceInfo.minInteriorEur} € Auftragswert kostenlos.`;
+const deutsch=new Intl.ListFormat('de-DE');
+const pickupHint=()=>`Kostenlos bei ${deutsch.format(packages.filter(pack=>pickupForPackage(pack.id)).map(pack=>pack.name))} in ${deutsch.format(cities.filter(city=>city.freePickup).map(city=>city.name))}. Alle anderen Orte: Preis nach Entfernung, ohne festen Tarif. Andere Pakete bringt der Kunde; holst du doch ab, trag den Preis selbst ein. Bei reinen Innenarbeiten ist die Abholung erst ab ${priceInfo.minInteriorEur} € Auftragswert kostenlos.`;
 export function readManualSelection(form){
   const f=form.elements;
   const euro=f.customPickupEuro.value.trim();return {packageId:f.packageId.value,classId:f.classId.value,extraIds:[...form.querySelectorAll('[name=extraIds]:checked:not(:disabled)')].map(e=>e.value),delivery:f.delivery.value,citySlug:f.citySlug.value,pickupKm:f.pickupKm.value,customPickupCents:euro?euroCents(euro):''};

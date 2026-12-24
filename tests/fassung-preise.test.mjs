@@ -22,13 +22,13 @@ const release=(change=()=>{},places=pickup)=>{const priceModel=structuredClone(P
 
 test('Übersetzung: Die V10-Startwerte ergeben genau den eingebauten Katalog',()=>{
   const catalog=publishedCatalog(release());
-  assert.deepEqual(Object.keys(catalog.prices).sort(),['alcantara','basis','dachhimmel','felgen','keramik','leder','ozon','premium','tierhaar']);
+  assert.deepEqual(Object.keys(catalog.prices).sort(),['alcantara','basis','cabrio','cabrio-reinigung','dachhimmel','felgen','glas','highend','keramik','kunststoff','leder','leder-farbe','leder-repair','motor','ozon','premium','stoff-loch','tierhaar']);
   for(const [id,cents] of Object.entries(catalog.prices))assert.equal(cents,websiteServicePrices[id],id);
   assert.deepEqual(catalog.rules.factors,{kompakt:100,suv:125,transporter:155});
   assert.deepEqual(catalog.rules.places.filter(place=>place.free).map(place=>place.slug).sort(),NINE);
   assert.equal(catalog.rules.minInteriorEur,200);
   assert.equal(catalog.revision,3);
-  assert.deepEqual(catalog.notes,[],'keine Abweichung von den festen Paketregeln');
+  assert.equal(catalog.notes.length,1,'nur der Hinweis auf den gemeinsamen Höchstbetrag');assert.match(catalog.notes[0],/Höchstbetrag 190 €/);
   // Ohne und mit Fassung derselbe Preis, solange nichts geändert ist.
   const selection={packageId:'premium',classId:'transporter',extraIds:['ozon','tierhaar'],delivery:'Abholung',citySlug:'lossburg'};
   assert.deepEqual(catalogQuote(selection,catalog.prices,catalog.rules),catalogQuote(selection));
@@ -36,17 +36,17 @@ test('Übersetzung: Die V10-Startwerte ergeben genau den eingebauten Katalog',()
 
 test('Gleicher Preis wie die Preis-Engine: jedes Paket, jede Klasse, jede Kombination der Extras, auch mit geänderten Werten',()=>{
   const changed=release(model=>{
-    model.packages.classic.basePriceEur=187;model.packages.signature.basePriceEur=401;model.packages.ceramic.basePriceEur=953;
+    model.packages.classic.basePriceEur=187;model.packages.signature.basePriceEur=401;model.packages.ceramic.basePriceEur=653;model.packages.high_end.basePriceEur=1231;
     model.vehicleClasses.kompakt.factorPercent=104;model.vehicleClasses.mittelklasse.factorPercent=133;model.vehicleClasses.van_transporter.factorPercent=161;
-    model.extras.dachhimmel.stages.flecken=112;model.extras.geruch.stages.deutlich=57;model.extras.tierhaare.stages.leicht=33;
+    model.extras.dachhimmel.stages.leicht=52;model.extras.geruch.stages.deutlich=57;model.extras.tierhaare.stages.leicht=33;
     model.extras.lederpflege.priceEur=141;model.extras.alcantara.priceEur=103;model.extras.felgen_ceramic.priceEur=127;
   });
-  const stage={tierhaare:'leicht',geruch:'deutlich',dachhimmel:'flecken'};
+  const stage={tierhaare:'leicht',geruch:'deutlich',dachhimmel:'leicht'};
   let checked=0;
   for(const [name,current] of Object.entries({start:release(),geaendert:changed})){
     const {prices,rules}=publishedCatalog(current);
-    for(const pkg of ['classic','signature','ceramic'])for(const klass of ['kompakt','mittelklasse','van_transporter']){
-      const ids=['tierhaare','geruch','dachhimmel','lederpflege','alcantara',...(pkg==='ceramic'?['felgen_ceramic']:[])];
+    for(const pkg of ['classic','signature','ceramic','high_end'])for(const klass of ['kompakt','mittelklasse','van_transporter']){
+      const ids=['tierhaare','geruch','dachhimmel','lederpflege','alcantara','felgen_ceramic'];
       for(let mask=0;mask<2**ids.length;mask++){
         const chosen=ids.filter((_id,index)=>mask&2**index);
         const engine=quoteV10({package:pkg,vehicleClass:klass,extras:Object.fromEntries(chosen.map(id=>[id,stage[id]??true]))},current.priceModel);
@@ -55,7 +55,7 @@ test('Gleicher Preis wie die Preis-Engine: jedes Paket, jede Klasse, jede Kombin
       }
     }
   }
-  assert.equal(checked,2*3*(32+32+64));
+  assert.equal(checked,2*4*3*64);
 });
 
 test('Was der Katalog nicht abbildet, steht als Hinweis da und rechnet nie still falsch',()=>{
@@ -66,7 +66,8 @@ test('Was der Katalog nicht abbildet, steht als Hinweis da und rechnet nie still
   assert.ok(!Object.hasOwn(gone.prices,'premium')&&!Object.hasOwn(gone.prices,'alcantara'),'nicht veröffentlicht: eingebauter Preis');
   assert.match(gone.notes.join(' '),/Alcantara.*Dachhimmel/,'geänderte Höchstbetrag-Regel');
   const included=publishedCatalog(release(model=>{delete model.extras.lederpflege.includedIn;}));
-  assert.match(included.notes.join(' '),/Lederpflege/,'geänderte Regel „enthalten in“');
+  assert.deepEqual(included.rules.included.leder,[],'geänderte Regel „enthalten in“ gilt im Panel sofort');
+  assert.equal(catalogQuote({packageId:'highend',classId:'kompakt',extraIds:['leder'],delivery:'Kunde bringt'},included.prices,included.rules).totalCents,134900,'1.199 + 150 = 1.349');
   // „kleinwagen“ und „kompakt“ sind im Katalog eine Klasse; es zählt der Faktor von „kompakt“.
   const small=publishedCatalog(release(model=>{model.vehicleClasses.kleinwagen.factorPercent=90;}));
   assert.equal(small.rules.factors.kompakt,100);assert.match(small.notes.join(' '),/Kleinwagen.*90 %/);
@@ -122,7 +123,7 @@ test('Ohne veröffentlichte Fassung und mit Notschalter „aus“ bleibt die Ant
 
 test('Veröffentlichte Preise, Größenfaktoren und Orte gelten sofort für neue Aufträge; alte bleiben unverändert',async t=>{
   const p=await panel(t);
-  const before=await p.create({extraIds:['ozon']});assert.equal(before.source.amountCents,25900,'211,25 + 50 = 261,25 → 259');
+  const before=await p.create({extraIds:['ozon']});assert.equal(before.source.amountCents,25900,'209 + 50 = 259');
   const stored=await p.env.DB.prepare('SELECT data FROM orders WHERE id=?').bind(before.id).first();
   const revisions=async()=>(await p.ok('/api/panel/changes')).groups.state;
   await p.change('dk_packages','classic',{base_price_eur:189});
@@ -132,14 +133,14 @@ test('Veröffentlichte Preise, Größenfaktoren und Orte gelten sofort für neue
   assert.ok(await revisions()>known,'andere Geräte laden die neuen Preise nach');
 
   const {servicePrices}=await p.ok('/api/state');
-  assert.equal(servicePrices.prices.basis,18900);assert.equal(servicePrices.prices.ozon,5900);assert.equal(servicePrices.prices.keramik,89900);
+  assert.equal(servicePrices.prices.basis,18900);assert.equal(servicePrices.prices.ozon,5900);assert.equal(servicePrices.prices.keramik,59900);
   assert.deepEqual(servicePrices.own,{});assert.equal(servicePrices.published.basis,18900);assert.equal(servicePrices.revision,1);
   assert.deepEqual(servicePrices.rules.factors,{kompakt:100,suv:130,transporter:155});
 
-  assert.equal((await p.create({extraIds:['ozon']})).source.amountCents,30900,'189 × 1,30 + 59 = 304,70 → 309');
-  const free=await p.create({delivery:'Abholung',citySlug:'nagold'});
+  assert.equal((await p.create({extraIds:['ozon']})).source.amountCents,30900,'249 + 59 = 308 → 309');
+  const free=await p.create({packageId:'premium',delivery:'Abholung',citySlug:'nagold'});
   assert.equal(free.source.catalogQuote.pickupCents,0);assert.equal(free.source.city,'Nagold');
-  const paid=await p.create({delivery:'Abholung',citySlug:'alpirsbach'});
+  const paid=await p.create({packageId:'premium',delivery:'Abholung',citySlug:'alpirsbach'});
   assert.equal(paid.source.catalogQuote.pickupCents,null);assert.equal(paid.source.pickupOnRequest,true);
   assert.deepEqual(await p.env.DB.prepare('SELECT data FROM orders WHERE id=?').bind(before.id).first(),stored,'bestehender Auftrag');
 });
@@ -205,7 +206,7 @@ test('Öffentliche Buchung zeigt geltende Preise, auch wenn eine alte Katalogfas
   await newPrices(p);
   assert.equal(frozen(),16900,'die übertragene Katalogfassung bleibt unveränderlich');
   const shown=await catalog();
-  assert.equal(shown['svc:basis'],18900);assert.equal(shown['svc:ozon'],5900);assert.equal(shown['svc:motor'],9900);
+  assert.equal(shown['svc:basis'],18900);assert.equal(shown['svc:ozon'],5900);assert.equal(shown['svc:motor'],10000);
   assert.equal(shown[custom.id],15000,'eigene Leistung ohne Katalogpreis behält ihren Preis');
   await setting(p.env,'numberAudit',true);
   const day=new Date(Date.now()+4*86400000).toISOString().slice(0,10);
@@ -236,18 +237,18 @@ test('Anfrage, KI-Vorschau und Werkstattbuch rechnen mit denselben veröffentlic
   const prices=await readServicePrices(p.env),source={packageId:'basis',classId:'suv',extraIds:['ozon'],delivery:'Kunde bringt',amountCents:30900,pickupCents:0};
   assert.equal(assessmentSeed(source,prices.prices,prices.rules).reconciliationRequired,false,'Anfrage mit neuem Preis passt zum Katalog');
   assert.equal(assessmentSeed(source).reconciliationRequired,true,'mit den alten Werten wäre sie unstimmig');
-  const pickedUp=city=>assessmentSeed({...source,delivery:'Abholung',citySlug:city},prices.prices,prices.rules).lines.find(line=>line.kind==='pickup');
+  const pickedUp=city=>assessmentSeed({...source,packageId:'premium',delivery:'Abholung',citySlug:city},prices.prices,prices.rules).lines.find(line=>line.kind==='pickup');
   assert.equal(pickedUp('nagold').priceOpen,undefined);assert.equal(pickedUp('alpirsbach').priceOpen,true);
 
   const book=workshopBook(prices),basis=book.packages.find(item=>item.id==='basis');
-  assert.equal(basis.amountCents,18900);assert.equal(basis.origin,'published');assert.equal(book.extras.find(item=>item.id==='cabrio').origin,'baseline');
-  assert.equal(book.extras.find(item=>item.id==='motor').origin,'published','Motorraum ist auch Baustein des Konfigurators');
+  assert.equal(basis.amountCents,18900);assert.equal(basis.origin,'published');
+  assert.equal(book.extras.find(item=>item.id==='motor').origin,'published','Motorraum steht im Preismodell');
   assert.equal(book.classes.find(item=>item.id==='suv').factorPercent,130);assert.equal(book.revision,1);
   assert.ok(book.pickup.freePlaces.includes('Nagold')&&!book.pickup.freePlaces.includes('Alpirsbach'));
   const proposal=workshopPriceProposal(source,prices);
   assert.equal(proposal.totalCents,30900);assert.match(proposal.lines[0].reason,/Veröffentlichter Preis.*130 %/);
-  assert.equal(workshopPriceProposal({...source,delivery:'Abholung',citySlug:'nagold'},prices).lines.at(-1).amountCents,0);
-  assert.equal(workshopPriceProposal({...source,delivery:'Abholung',citySlug:'alpirsbach'},prices).lines.at(-1).amountCents,null);
+  assert.equal(workshopPriceProposal({...source,packageId:'premium',delivery:'Abholung',citySlug:'nagold'},prices).lines.at(-1).amountCents,0);
+  assert.equal(workshopPriceProposal({...source,packageId:'premium',delivery:'Abholung',citySlug:'alpirsbach'},prices).lines.at(-1).amountCents,null);
 
   const {runSteps}=await import('../server/mira/skills/index.mjs');
   const quote=await runSteps(p.env,false,'d'.repeat(64),[{name:'calculate_quote_draft',input:{packageId:'basis',classId:'suv'}}]);

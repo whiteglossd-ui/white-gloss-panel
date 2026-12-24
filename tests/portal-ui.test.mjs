@@ -73,9 +73,9 @@ test('Zusatzleistungen: Summe zählt Alcantara und Dachhimmel nur einmal und end
   await f.env.DB.prepare('UPDATE orders SET version=version+1,data=? WHERE id=?').bind(JSON.stringify(order),order.id).run();
   const ui=await boot(t,{app:f.app,path:'/kunde',cookie:f.customerCookie}),form=ui.$('[data-form="extras"]'),out=form.querySelector('[data-extras-total]'),shown=()=>out.textContent.replaceAll('\u00a0',' ');
   const choose=(id,checked=true)=>{const box=form.querySelector(`input[value="${id}"]`);box.checked=checked;box.dispatchEvent(new ui.w.Event('change',{bubbles:true}));};
-  choose('dachhimmel');assert.match(shown(),/\+ ab 39,00 €.*gesamt: ab 209,00 €/);assert.match(shown(),/Endziffer 9/);
-  choose('alcantara');assert.match(shown(),/\+ ab 99,00 €.*gesamt: ab 269,00 €/);assert.match(shown(),/nur einmal berechnet/);
-  choose('dachhimmel',false);assert.match(shown(),/\+ ab 99,00 €.*gesamt: ab 269,00 €/);assert.doesNotMatch(shown(),/nur einmal berechnet/);
+  choose('dachhimmel');assert.match(shown(),/\+ ab 40,00 €.*gesamt: ab 209,00 €/);
+  choose('alcantara');assert.match(shown(),/\+ ab 100,00 €.*gesamt: ab 269,00 €/);assert.match(shown(),/nur einmal berechnet/);
+  choose('dachhimmel',false);assert.match(shown(),/\+ ab 100,00 €.*gesamt: ab 269,00 €/);assert.doesNotMatch(shown(),/nur einmal berechnet/);
   choose('alcantara',false);assert.equal(out.hidden,true);
   assert.deepEqual(ui.errors,[]);
 });

@@ -5,8 +5,8 @@
 import {createHash} from 'node:crypto';
 import {DATENKERN_TABLES,V10_LIVE_GATE,createEntry,updateEntry,moveToTrash,restoreFromTrash,reorderEntries,revertEntry,
   publishRelease,rollbackRelease,loadDraftRelease,loadPublishedRelease,loadLiveRelease,loadDeviations,loadReleaseCheck,listReleases,listTrash,listChanges} from '../src/datenkern.mjs';
-import {bausteinBetraege} from '../src/datenkern-bausteine.mjs';
-import {textProblems} from '../src/datenkern-inhalte.mjs';
+import {gepflegteAngaben,textProblems} from '../src/datenkern-inhalte.mjs';
+import {konfiguratorVorschau,vorschauAngaben} from './konfigurator-vorschau.mjs';
 import {wieAufDerWebseite} from './website-inhalte.mjs';
 import {protokollLesbar,zeileLesbar} from '../src/preismarken.mjs';
 import {MEDIA_LIMITS,prepareMediaEntry} from '../src/mediathek.mjs';
@@ -132,7 +132,14 @@ const ROUTES=[
     const stand=url.searchParams.get('stand')??'vorschau';
     need(stand==='vorschau'||stand==='freigabe','Stand nur „vorschau“ oder „freigabe“.');
     const inhalt=await loadDraftRelease(db,{scope:stand}),basis=await loadPublishedRelease(db).catch(()=>null);
-    return reply({stand,...inhalt,bausteinBetraege:bausteinBetraege(inhalt.bausteine,inhalt.priceModel),wieWebseite:wieAufDerWebseite(inhalt,basis)});
+    return reply({stand,...inhalt,wieWebseite:wieAufDerWebseite(inhalt,basis)});
+  }],
+  // Paketkarten wie auf der Webseite, gerechnet aus dem Arbeitsstand. Wirkt nie live.
+  ['GET',['konfigurator-vorschau'],'lesen',null,async({db,url})=>{
+    const stand=url.searchParams.get('stand')??'vorschau';
+    need(stand==='vorschau'||stand==='freigabe','Stand nur „vorschau“ oder „freigabe“.');
+    const inhalt=await loadDraftRelease(db,{scope:stand});
+    return reply({stand,...konfiguratorVorschau(inhalt,vorschauAngaben(url.searchParams,inhalt.priceModel))});
   }],
   // 2E-4: Rolle der Sitzung für die Anzeige (D43). Sie kommt nur aus der Anmeldung; Rechte prüft jede Route selbst.
   ['GET',['rolle'],'lesen',null,async({who})=>reply({rolle:who.actorKind})],
@@ -161,9 +168,9 @@ const ROUTES=[
     return reply((await listChanges(db,{entity,entityId:id})).map(protokollLesbar));
   }],
   ['GET',['eintraege',':table'],'lesen',null,async({db,params,who})=>reply(await entries(db,params.table,who))],
-  ['POST',['text-pruefen'],'lesen',['text'],async({body})=>{
+  ['POST',['text-pruefen'],'lesen',['text'],async({db,body})=>{
     need(typeof body.text==='string'&&body.text.length<=TEXT_MAX,'Text fehlt (höchstens 20 000 Zeichen).');
-    const problems=textProblems(body.text);
+    const problems=textProblems(body.text,gepflegteAngaben((await loadDraftRelease(db,{scope:'freigabe'}).catch(()=>null))?.angebot));
     return reply({problems,ok:problems.length===0});
   }],
   ['POST',['eintraege',':table'],'entwurf',['values'],async({db,params,body,who,now})=>{

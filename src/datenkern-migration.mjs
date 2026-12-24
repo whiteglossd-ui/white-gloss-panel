@@ -6,11 +6,13 @@
 // Sichten und Indizes neu an. Älterer Code (Version 1) sieht Version 2 als unbekannt: nur der Datenkern antwortet 503, das Panel läuft.
 // Version 3 (23.12.2026) bringt dk_bausteine (Bausteine des Konfigurators). Schritt 2→3 läuft gleich: neue Tabelle, Trigger neu.
 // Version 4 (23.12.2026) bringt dk_bausteine.nur_material (Baustein nur bei passendem Sitzbezug). Schritt 3→4: Spalte dazu, Trigger neu.
+// Version 5 (24.12.2026) bringt die Tabellen dk_express, dk_partner und dk_empfehlungen und neue Spalten in dk_packages (Aufschläge,
+// Enthalten, Standzeit, Garantie, sichtbar) und dk_price_rules (Preis nach Prüfung, sichtbar). Schritt 4→5: Tabellen und Spalten dazu, Trigger neu.
 // Geladen wird dieses Modul nur, wenn der Bereich an ist (server/datenkern-schalter.mjs).
-import {DATENKERN_SCHEMA} from './datenkern-schema.mjs';
+import {DATENKERN_SCHEMA,DATENKERN_TABLES} from './datenkern-schema.mjs';
 
 /** Aktuelle Fassung des Datenkern-Schemas. Steigt mit jeder Schema-Änderung; jeder Schritt v→v+1 legt seine Trigger neu an. */
-export const DATENKERN_SCHEMA_VERSION=4;
+export const DATENKERN_SCHEMA_VERSION=5;
 
 /** Genau eine Zeile. Sie wird nie gelöscht und geht nie zurück (älterer Code schreibt nie in ein neueres Schema). */
 export const DATENKERN_VERSION_SCHEMA=Object.freeze([
@@ -21,11 +23,11 @@ export const DATENKERN_VERSION_SCHEMA=Object.freeze([
 
 /**
  * Spalten, die ein älterer Stand nachgerüstet bekommt. Nur ADD COLUMN mit Standardwert: alte Zeilen bleiben gültig.
- * Die Definition muss genau so im Schema stehen (geprüft beim Laden).
+ * Die Definitionen stehen nur im Schema (`nachgeruestet`), allein dk_releases ist dort keine eigene Tabelle.
  */
 const ADDED_COLUMNS=Object.freeze([
-  Object.freeze({table:'dk_releases',column:'confirmed_json',definition:`TEXT NOT NULL DEFAULT '[]' CHECK(typeof(confirmed_json)='text' AND json_valid(confirmed_json) AND json_type(confirmed_json)='array')`}),
-  Object.freeze({table:'dk_bausteine',column:'nur_material',definition:`TEXT NOT NULL DEFAULT '[]' CHECK(typeof(nur_material)='text' AND json_valid(nur_material) AND json_type(nur_material)='array')`}),
+  {table:'dk_releases',column:'confirmed_json',definition:`TEXT NOT NULL DEFAULT '[]' CHECK(typeof(confirmed_json)='text' AND json_valid(confirmed_json) AND json_type(confirmed_json)='array')`},
+  ...Object.entries(DATENKERN_TABLES).flatMap(([table,spec])=>(/** @type {{nachgeruestet?:string[]}} */(spec).nachgeruestet??[]).map(sql=>({table,column:sql.slice(0,sql.indexOf(' ')),definition:sql.slice(sql.indexOf(' ')+1)})))
 ]);
 for(const {table,column,definition} of ADDED_COLUMNS)
   if(!DATENKERN_SCHEMA.some(sql=>sql.startsWith(`CREATE TABLE IF NOT EXISTS ${table}(`)&&sql.includes(`,${column} ${definition}`)))
@@ -65,7 +67,7 @@ function incompatibleTables(objects){
 /** Legt die Version an oder hebt sie an (nie zurück: Trigger dk_schema_version_no_downgrade). */
 const VERSION_ROW=`INSERT INTO dk_schema_version(id,version,updated_at) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET version=excluded.version,updated_at=excluded.updated_at WHERE dk_schema_version.version<excluded.version`;
 /** Versionen mit einem Schritt auf DATENKERN_SCHEMA_VERSION. null = Altstand ohne Version (vor 2E-1). */
-const STEPS=new Set([null,1,2,3]);
+const STEPS=new Set([null,1,2,3,4]);
 const KIND={table:'Tabelle',trigger:'Trigger',view:'Sicht',index:'Index'};
 
 /** @param {any} db */
@@ -104,7 +106,7 @@ function versionError(version){
  * - dk_-Objekte ohne Version (Altstand, z. B. aus einer früheren Prüfung): bekannte Trigger, Sichten, Indizes neu; fehlende Spalten
  *   nachrüsten. Ein unbekanntes dk_-Objekt: Fehler DATENKERN_UNBEKANNT, nichts wird gelöscht oder geschrieben.
  *   Eine eigene Tabelle mit anderem Aufbau: Fehler DATENKERN_TABELLE, nichts wird geschrieben (auch keine Version)
- * - Version 1 (2E-1 bis 2E-2K) bis 3: wie beim Altstand, neue Tabellen kommen über CREATE TABLE IF NOT EXISTS dazu, Version wird 4
+ * - Version 1 (2E-1 bis 2E-2K) bis 4: wie beim Altstand, neue Tabellen kommen über CREATE TABLE IF NOT EXISTS dazu, Version wird 5
  * - neuere Version: Fehler, nichts wird geschrieben
  * Startet ein zweiter Prozess gleichzeitig (Panel und Wartungsdienst), gewinnt einer; der andere sieht danach die aktuelle Version.
  * @param {any} db @param {{now?:string}} [options]

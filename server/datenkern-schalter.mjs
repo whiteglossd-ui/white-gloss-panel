@@ -92,7 +92,7 @@ export async function startDatenkern(env){
     // Heutige Webseitentexte zum Bearbeiten. Passt etwas nicht zum Bestand, bleibt der Bestand und das Dienstprotokoll nennt den Grund.
     const webseite=await seedWebseite(env.DB,{now});
     if(webseite.grund)console.warn(JSON.stringify({component:'datenkern',event:'website_seed_skipped',note:webseite.grund}));
-    // Bausteine, Fragen und Ziele des Konfigurators (23.12.2026).
+    // Fragen des Konfigurators und der eingebaute Stand des Preismodells.
     const konfigurator=await seedKonfigurator(env.DB,{now});
     if(konfigurator.grund)console.warn(JSON.stringify({component:'datenkern',event:'konfigurator_seed_skipped',note:konfigurator.grund}));
     // Neuen eingebauten Stand nachziehen, wo Lars nichts geändert hat.

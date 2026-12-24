@@ -47,11 +47,12 @@ async function fixture(t,{role='betreiber',auth=role==='betreiber'?ownerAuth():s
 const faqValues={id:'dauer',question:'Wie lange dauert eine Keramikversiegelung?',answer:'Das hängt vom Zustand ab. Wir sagen es dir nach der Prüfung.',shown_on:''};
 
 test('Bereiche und Felder decken den Datenkern vollständig ab',()=>{
-  assert.deepEqual(DATENKERN_UI_SECTIONS.map(section=>section.id),['uebersicht','bearbeiten','konfigurator','preise','leistungen','faq','oeffnungszeiten','orte','inhalte','fotos','papierkorb','protokoll']);
+  assert.deepEqual(DATENKERN_UI_SECTIONS.map(section=>section.id),['uebersicht','bearbeiten','konfigurator','preise','angebot','leistungen','faq','oeffnungszeiten','orte','inhalte','fotos','papierkorb','protokoll']);
   const covered=DATENKERN_UI_SECTIONS.flatMap(section=>section.tables??[]);
-  assert.deepEqual([...covered].sort(),Object.keys(DATENKERN_TABLES).sort(),'jede Tabelle genau in einem Bereich');
-  const compatible={text:['text','textarea','select','time'],int:['int','euro'],bool:['bool'],json:['list','json','zeilen','auswahl','empfehlungen'],value:['value']};
-  for(const [table,spec] of Object.entries(DATENKERN_TABLES)){
+  assert.deepEqual([...covered].sort(),Object.keys(DATENKERN_TABLES).filter(table=>table!=='dk_bausteine').sort(),'jede Tabelle genau in einem Bereich');
+  // dk_bausteine gehört zum Ratgeber vom 23.12.2026. Die Daten bleiben erhalten, wirken aber nicht mehr und haben keine Oberfläche.
+  const compatible={text:['text','textarea','select','time'],int:['int','euro'],bool:['bool'],json:['list','json','zeilen','auswahl','aufschlaege','bedingungen'],value:['value']};
+  for(const [table,spec] of Object.entries(DATENKERN_TABLES).filter(([name])=>name!=='dk_bausteine')){
     const fields=DATENKERN_UI_FIELDS[table];
     assert.ok(fields,table);
     assert.deepEqual(Object.keys(fields.columns).sort(),Object.keys(spec.columns).sort(),table+': alle Spalten mit Beschriftung');
@@ -423,12 +424,12 @@ test('Korrektur 7: Fotos ändert nur Lars, auch Entwürfe',async t=>{
 test('Start mit Kacheln: jede führt an ihre Stelle, Seltenes steht hinter „Mehr“',async t=>{
   const f=await fixture(t);
   const hidden=()=>f.$$('[role="tab"][hidden]').map(tab=>tab.dataset.section);
-  assert.deepEqual(hidden(),['preise','inhalte','fotos','papierkorb','protokoll'],'selten Gebrauchtes ist eingeklappt');
+  assert.deepEqual(hidden(),['preise','angebot','inhalte','fotos','papierkorb','protokoll'],'selten Gebrauchtes ist eingeklappt');
   await f.click('.dk-mehr');assert.deepEqual(hidden(),[],'„Mehr“ zeigt alles');
-  await f.click('.dk-mehr');assert.equal(hidden().length,5,'„Weniger“ klappt wieder ein');
+  await f.click('.dk-mehr');assert.equal(hidden().length,6,'„Weniger“ klappt wieder ein');
   const tiles=f.$$('.dk-kachel');
   assert.equal(tiles.length,8);
-  assert.match(tiles[0].textContent,/Classic 169 €.*Signature 379 €.*Ceramic 899 €.*349 €/,'heutige Preise stehen auf der Kachel');
+  assert.match(tiles[0].textContent,/Classic 169 €.*Signature 379 €.*Ceramic 599 €.*Ceramic High End 1\.199 €/,'heutige Preise stehen auf der Kachel');
   for(const [id,area] of [['bearbeiten','pakete'],['konfigurator',''],['leistungen',''],['faq',''],['oeffnungszeiten',''],['orte',''],['inhalte','']]){
     await f.open('uebersicht');
     await f.click(area?`.dk-kachel[data-area-id="${area}"]`:`.dk-kachel[data-id="${id}"]`);

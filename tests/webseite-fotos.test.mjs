@@ -54,7 +54,7 @@ test('Hochladen und Verschieben bleiben Entwurf, erst Veröffentlichen erreicht 
   assert.deepEqual(platz(state,'lack').entwurf,{sha256,fokus:[20,50],alt:'Audi nach der Politur'});
   const done=await f.post({action:'fotos-veroeffentlichen',revision:0,fotoVersion:state.fotoVersion});assert.equal(done.status,200);
   const live=await f.live();assert.deepEqual(live.fotos,{lack:{sha256,fokus:[20,50],alt:'Audi nach der Politur'}});
-  assert.equal(live.preise.motor,99,'Preise bleiben, wie sie sind');
+  assert.equal(live.preise.naht,159,'Preise bleiben, wie sie sind');
   const image=await f.get('/api/website/foto/'+sha256,f.server),bytes=new Uint8Array(await image.arrayBuffer());
   assert.equal(createHash('sha256').update(bytes).digest('hex'),sha256);assert.equal(Buffer.from(bytes).includes('GPS'),false,'Standort ist entfernt');
   // Zweites Foto, danach Preise: Beides bleibt nebeneinander bestehen.

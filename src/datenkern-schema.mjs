@@ -37,9 +37,13 @@ const COMMON=[
  * Inhalte (Leistungen, Seiten, FAQ, Öffnungszeiten, Ortsseiten, Mediathek) stehen in src/datenkern-inhalte-schema.mjs.
  */
 export const DATENKERN_TABLES=Object.freeze({
+  // Schema-Version 5 (Lars, 24.12.2026): eigene Zustands-Aufschläge je Paket {innen,aussen,lack:{mittel,stark}} (leer = allgemeine Aufschläge),
+  // dazu „Was ist enthalten“, Standzeit, Garantie und ob das Paket im Konfigurator steht.
   dk_packages:{label:'label',fixed:[],
-    columns:{label:'text',base_price_eur:'int',lack_surcharge:'bool',listed_as_from:'bool',durations:'json?'},
-    defaults:{listed_as_from:0,durations:null},
+    columns:{label:'text',base_price_eur:'int',lack_surcharge:'bool',listed_as_from:'bool',durations:'json?',aufschlaege:'json?',enthalten:'json',standzeit:'text?',garantie:'text?',im_konfigurator:'bool'},
+    defaults:{listed_as_from:0,durations:null,aufschlaege:null,enthalten:'[]',standzeit:null,garantie:null,im_konfigurator:1},
+    nachgeruestet:[`aufschlaege TEXT CHECK(${optional('aufschlaege',jsonOf('aufschlaege','object'))})`,`enthalten TEXT NOT NULL DEFAULT '[]' CHECK(${jsonOf('enthalten','array')})`,
+      `standzeit TEXT CHECK(${optional('standzeit',text('standzeit',1,600))})`,`garantie TEXT CHECK(${optional('garantie',text('garantie',1,600))})`,`im_konfigurator INTEGER NOT NULL DEFAULT 1 CHECK(${bool('im_konfigurator')})`],
     sql:[`label TEXT NOT NULL CHECK(${label('label')})`,`base_price_eur INTEGER NOT NULL CHECK(${int('base_price_eur',0,MAX_AMOUNT_EUR)})`,
       `lack_surcharge INTEGER NOT NULL CHECK(${bool('lack_surcharge')})`,`listed_as_from INTEGER NOT NULL DEFAULT 0 CHECK(${bool('listed_as_from')})`,
       `durations TEXT CHECK(${optional('durations',jsonOf('durations','object'))})`]},
@@ -50,15 +54,19 @@ export const DATENKERN_TABLES=Object.freeze({
       `price_mode TEXT NOT NULL CHECK(price_mode IN ('price','inspection'))`],
     constraints:[`CHECK((price_mode='price' AND factor_percent IS NOT NULL) OR (price_mode='inspection' AND factor_percent IS NULL))`]},
   dk_price_rules:{label:'label',fixed:['kind','rule_key','stage'],
-    columns:{label:'text',amount_eur:'int',before_factor:'bool',from_price:'bool',guide_value:'bool',only_for:'json?',included_in:'json?',rule_kind:'text'},
-    defaults:{stage:'',before_factor:0,from_price:0,guide_value:0,only_for:null,included_in:null,rule_kind:'extra'},
+    columns:{label:'text',amount_eur:'int',before_factor:'bool',from_price:'bool',guide_value:'bool',only_for:'json?',included_in:'json?',rule_kind:'text',auf_anfrage:'bool',im_konfigurator:'bool'},
+    defaults:{stage:'',before_factor:0,from_price:0,guide_value:0,only_for:null,included_in:null,rule_kind:'extra',auf_anfrage:0,im_konfigurator:1},
+    // Schema-Version 5: auf_anfrage = „Preis nach Prüfung“, der Betrag bleibt dann 0 und zählt nicht in der Summe.
+    // im_konfigurator = 0: Den Zusatz gibt es nur im Panel, der Konfigurator bietet ihn nicht an.
+    nachgeruestet:[`auf_anfrage INTEGER NOT NULL DEFAULT 0 CHECK(${bool('auf_anfrage')})`,`im_konfigurator INTEGER NOT NULL DEFAULT 1 CHECK(${bool('im_konfigurator')})`],
     sql:[`kind TEXT NOT NULL CHECK(kind IN ('aufschlag','extra'))`,`rule_key TEXT NOT NULL CHECK(${idCheck('rule_key')})`,
       `stage TEXT NOT NULL DEFAULT '' CHECK(stage='' OR (${idCheck('stage')}))`,`label TEXT NOT NULL CHECK(${label('label')})`,
       `amount_eur INTEGER NOT NULL CHECK(${int('amount_eur',0,MAX_AMOUNT_EUR)})`,`before_factor INTEGER NOT NULL DEFAULT 0 CHECK(${bool('before_factor')})`,
       `from_price INTEGER NOT NULL DEFAULT 0 CHECK(${bool('from_price')})`,`guide_value INTEGER NOT NULL DEFAULT 0 CHECK(${bool('guide_value')})`,
       `only_for TEXT CHECK(${optional('only_for',jsonOf('only_for','array'))})`,`included_in TEXT CHECK(${optional('included_in',jsonOf('included_in','array'))})`,
       `rule_kind TEXT NOT NULL DEFAULT 'extra' CHECK(rule_kind IN ('aufschlag','extra','schutzwechsel'))`],
-    // Aufschläge: nur innen/außen/Lack in mittel/stark. Innen vor dem Faktor, alles andere danach (Faktenblatt 2.2).
+    // Aufschläge: nur innen/außen/Lack in mittel/stark. before_factor stammt aus dem ersten V10-Stand und wirkt
+    // seit 24.12.2026 nicht mehr: Der Größenfaktor gilt nur für den Paket-Grundpreis.
     // Ob ein Paket Lackaufschlag hat, steht nur am Paket (lack_surcharge), nicht doppelt an der Regel.
     constraints:[`CHECK((kind='aufschlag' AND rule_kind='aufschlag' AND rule_key IN ('innen','aussen','lack') AND stage IN ('mittel','stark') AND before_factor=(rule_key='innen') AND from_price=0 AND guide_value=0 AND only_for IS NULL AND included_in IS NULL) OR (kind='extra' AND rule_kind IN ('extra','schutzwechsel') AND before_factor=0))`]},
   dk_no_price_rules:{label:'id',fixed:[],
@@ -82,7 +90,8 @@ export const DATENKERN_TABLES=Object.freeze({
     sql:[`label TEXT NOT NULL CHECK(${label('label')})`,`value TEXT NOT NULL CHECK(typeof(value)='text' AND json_valid(value))`]},
   // Schema-Version 4 (Lars, 23.12.2026, 20:56 Uhr): nur_material, zum Beispiel Leder-Pflege nur bei Ledersitzen.
   // Schema-Version 3 (Lars, 23.12.2026): Bausteine des Konfigurators. Preise der Extras und Pakete stehen weiter nur in ihren Tabellen,
-  // hier steht dann nur der Verweis (preis_quelle). Form und Regeln: src/konfigurator-bausteine.mjs, Aufbau: src/datenkern-bausteine.mjs.
+  // hier steht dann nur der Verweis (preis_quelle).
+  // Seit 24.12.2026 ohne Wirkung: Lars hat Pakete zurückgeholt. Tabelle und Zeilen bleiben, weil im Datenkern nichts endgültig gelöscht wird.
   dk_bausteine:{label:'label',fixed:[],
     columns:{label:'text',bereich:'text',preis_art:'text',preis_eur:'int?',preis_quelle:'text?',faktor:'bool',ab:'bool',richtwert:'bool',zustand:'text?',grundlage:'bool',
       braucht:'json',enthalten_in:'json',ausschluss:'json',gruppe:'text?',regel_paket:'text?',pakete:'json',empfehlungen:'json',bestaetigt:'bool',text:'text',tipp:'text',details:'json',media_ids:'json',nur_material:'json'},
@@ -99,6 +108,21 @@ export const DATENKERN_TABLES=Object.freeze({
       `text TEXT NOT NULL CHECK(${text('text',1,1000)})`,`tipp TEXT NOT NULL CHECK(${text('tipp',1,1000)})`],
     // Ein Preis steht nie doppelt: eigener Betrag nur bei „eigen“, Verweis nur bei „rest“ (Paket) und „extra“ (Preisregel).
     constraints:[`CHECK((preis_art='eigen')=(preis_eur IS NOT NULL) AND (preis_art IN ('rest','extra'))=(preis_quelle IS NOT NULL))`]},
+  // Schema-Version 5 (Lars, 24.12.2026, 02:11 und 02:12 Uhr): Express, Partnerleistungen und Empfehlungsregeln des Konfigurators.
+  // Erklärung und Foto zu Express und Partnern stehen wie bei Paketen und Extras im Baustein preistext:express:… bzw. preistext:partner:….
+  dk_express:{label:'label',fixed:[],
+    columns:{label:'text',preis_kompakt:'int',preis_suv:'int',preis_transporter:'int'},
+    defaults:{},
+    sql:[`label TEXT NOT NULL CHECK(${label('label')})`,...['preis_kompakt','preis_suv','preis_transporter'].map(column=>`${column} INTEGER NOT NULL CHECK(${int(column,1,MAX_AMOUNT_EUR)})`)]},
+  dk_partner:{label:'label',fixed:[],
+    columns:{label:'text',preis_eur:'int?'},
+    defaults:{preis_eur:null},
+    sql:[`label TEXT NOT NULL CHECK(${label('label')})`,`preis_eur INTEGER CHECK(${optional('preis_eur',int('preis_eur',1,MAX_AMOUNT_EUR))})`]},
+  // bedingungen: {feld:[antworten]} nach ANGEBOT_FELDER. Die erste passende Regel gewinnt, Reihenfolge = sort_order.
+  dk_empfehlungen:{label:'label',fixed:[],
+    columns:{label:'text',paket:'text',bedingungen:'json',text:'text'},
+    defaults:{bedingungen:'{}'},
+    sql:[`label TEXT NOT NULL CHECK(${label('label')})`,`paket TEXT NOT NULL CHECK(${idCheck('paket')})`,`bedingungen TEXT NOT NULL DEFAULT '{}' CHECK(${jsonOf('bedingungen','object')})`,`text TEXT NOT NULL CHECK(${text('text',1,600)})`]},
   ...CONTENT_TABLES
 });
 

@@ -1,41 +1,71 @@
 // Preis-Engine V10: Kontrollbeispiele, Rundung und Sonderfälle aus docs/panel-zentrale/faktenblatt.md.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {FACTOR_PERCENT_RANGE,PRICE_MODEL_V10,quoteV10,roundToNine,validatePriceModel} from '../src/price-engine-v10.mjs';
+import {EXTREME_STAGE,FACTOR_PERCENT_RANGE,PRICE_MODEL_V10,quoteV10,roundToNine,validatePriceModel} from '../src/price-engine-v10.mjs';
 
 const quote=(input,model)=>quoteV10(input,model);
 const euro=input=>quote(input).totalEur;
 const copy=()=>structuredClone(PRICE_MODEL_V10);
 
-test('Kontrollbeispiele 1–5, 8–10 aus dem Faktenblatt stimmen exakt',()=>{
-  assert.equal(euro({package:'classic',vehicleClass:'kompakt'}),169,'1 Kompakt leicht Classic');
-  assert.equal(euro({package:'classic',vehicleClass:'kompakt',innen:'mittel'}),229,'2 Innen mittel Classic');
-  assert.equal(euro({package:'classic',vehicleClass:'kompakt',aussen:'mittel'}),199,'3 Außen mittel Classic');
-  const suv=quote({package:'signature',vehicleClass:'mittelklasse',innen:'mittel',aussen:'mittel',lack:'mittel'});
-  assert.equal(suv.rawCents,65375,'4 Rohwert 653,75 €');
-  assert.equal(suv.totalEur,649,'4 SUV mittel Signature Lack mittel');
-  assert.equal(euro({package:'ceramic',vehicleClass:'kompakt'}),899,'5 Kompakt leicht Ceramic');
-  for(const area of ['innen','aussen','lack']){
-    const transporter=quote({package:'ceramic',vehicleClass:'van_transporter',[area]:'stark'});
-    assert.equal(transporter.status,'inspection','8 Transporter Ceramic stark ('+area+')');
-    assert.equal(transporter.totalEur,null);
+const PAKETE=['classic','signature','ceramic','high_end'];
+/** Preis-Matrix (Lars, 24.12.2026, 02:04 und 02:11 Uhr). null = persönliche Begutachtung. „stark“ mit Tierhaaren, Geruch und Dachhimmel stark. */
+const MATRIX={
+  kompakt:{leicht:[169,379,599,1199],mittel:[259,379,659,1199],stark:[579,749,999,1199]},
+  mittelklasse:{leicht:[209,469,749,1499],mittel:[299,469,809,1499],stark:[619,839,1149,1499]},
+  van_transporter:{leicht:[259,589,929,1859],mittel:[349,589,989,1859],stark:[669,959,null,null]}
+};
+const matrixInput=(pkg,vehicleClass,stage)=>({package:pkg,vehicleClass,innen:stage,aussen:stage,lack:PRICE_MODEL_V10.packages[pkg].lackSurcharge?stage:'leicht',
+  extras:stage==='stark'?{tierhaare:'stark',geruch:'stark',dachhimmel:'stark'}:{}});
+
+test('Preis-Matrix: jeder Wert exakt, je Fahrzeug, Zustand und Paket',()=>{
+  for(const [vehicleClass,rows] of Object.entries(MATRIX))for(const [stage,prices] of Object.entries(rows))PAKETE.forEach((pkg,index)=>{
+    const result=quote(matrixInput(pkg,vehicleClass,stage));
+    assert.equal(result.totalEur,prices[index],[vehicleClass,stage,pkg].join(' '));
+    assert.equal(result.status,prices[index]===null?'inspection':'price');
+    if(prices[index]===null)assert.deepEqual(result.lines,[],'kein Teilpreis sichtbar');
+  });
+});
+
+test('Luxus, Oldtimer und katastrophaler Zustand: nie ein Festpreis, in keinem Paket',()=>{
+  for(const pkg of PAKETE){
+    for(const vehicleClass of ['luxus','oldtimer'])assert.equal(quote({package:pkg,vehicleClass}).totalEur,null,vehicleClass+' '+pkg);
+    for(const area of ['innen','aussen','lack','sitzflecken'])assert.equal(quote({package:pkg,vehicleClass:'kompakt',[area]:EXTREME_STAGE}).status,'inspection',area+' '+pkg);
   }
-  // Gegenprüfung Grok 22.12.2026: Ein Extra auf „stark“ ist auch starke Verschmutzung (Transporter + Ceramic: Preis nach Prüfung).
-  for(const extra of ['tierhaare','geruch','dachhimmel']){
-    const transporter=quote({package:'ceramic',vehicleClass:'van_transporter',extras:{[extra]:'stark'}});
-    assert.equal(transporter.status,'inspection','8b Transporter Ceramic '+extra+' stark');
-    assert.equal(transporter.totalEur,null);
-    assert.equal(quote({package:'ceramic',vehicleClass:'kompakt',extras:{[extra]:'stark'}}).status,'price','8b nur Transporter');
-  }
-  assert.equal(quote({package:'ceramic',vehicleClass:'van_transporter',extras:{tierhaare:'mittel'}}).status,'price','8b mittel bleibt Preis');
-  assert.equal(quote({package:'signature',vehicleClass:'van_transporter',extras:{tierhaare:'stark'}}).status,'price','8b nur Ceramic');
-  assert.equal(euro({package:'leasing',vehicleClass:'kompakt',innen:'mittel',aussen:'mittel'}),439,'9 Leasing Kompakt mittel');
-  for(const vehicleClass of ['luxus','oldtimer']){
-    const result=quote({package:'classic',vehicleClass});
-    assert.equal(result.status,'inspection','10 '+vehicleClass);
-    assert.equal(result.totalEur,null);
-    assert.equal(result.lines.length,0,'kein Teilpreis sichtbar');
-  }
+});
+
+test('Reihenfolge: Classic ist immer günstiger als Signature, Signature als Ceramic, Ceramic als High End, jeder Endpreis endet auf 9',()=>{
+  const stages=['leicht','mittel','stark'],klein=['keine','leicht','mittel','stark'],geruch=['keine','deutlich','stark'],dach=['keine','leicht','flecken','stark'];
+  let geprueft=0;
+  for(const vehicleClass of ['kleinwagen','kompakt','mittelklasse','van_transporter'])for(const innen of stages)for(const aussen of stages)for(const lack of stages)
+    for(const t of klein)for(const g of geruch)for(const d of dach){
+      const extras=Object.fromEntries([['tierhaare',t],['geruch',g],['dachhimmel',d]].filter(([,stage])=>stage!=='keine'));
+      const prices=PAKETE.map(pkg=>quote({package:pkg,vehicleClass,innen,aussen,lack:PRICE_MODEL_V10.packages[pkg].lackSurcharge?lack:'leicht',extras})).map(result=>{
+        if(result.totalEur!==null){
+          assert.ok(Number.isInteger(result.totalEur)&&result.totalEur%10===9,String(result.totalEur));
+          assert.equal(result.customerLines.reduce((sum,line)=>sum+line.eur,0),result.totalEur,'Zeilen ergeben genau den Preis');
+        }
+        return result.totalEur;}).filter(price=>price!==null);
+      for(let index=1;index<prices.length;index++)assert.ok(prices[index]>prices[index-1],[vehicleClass,innen,aussen,lack,t,g,d,prices].join(' '));
+      geprueft++;
+    }
+  assert.equal(geprueft,4*27*48);
+});
+
+test('Höchstbetrag: Tierhaare, Geruch und Dachhimmel kosten zusammen höchstens 190 €, darunter der genaue Betrag',()=>{
+  const all=quote({package:'classic',vehicleClass:'kompakt',extras:{tierhaare:'stark',geruch:'stark',dachhimmel:'stark'}});
+  assert.equal(all.totalEur,359,'169 + 190');
+  assert.deepEqual(all.customerLines.filter(line=>line.eur<0).map(line=>[line.label,line.eur]),[['Tierhaare, Geruch und Dachhimmel zusammen: höchstens 190 €',-150]]);
+  assert.equal(euro({package:'classic',vehicleClass:'kompakt',extras:{tierhaare:'leicht',geruch:'deutlich'}}),249,'30 + 50 bleibt unter dem Höchstbetrag');
+  const other=copy();other.bundles[0].maxEur=150;
+  assert.equal(quote({package:'classic',vehicleClass:'kompakt',extras:{tierhaare:'stark',geruch:'stark'}},other).totalEur,319,'Betrag kommt aus den Daten');
+});
+
+test('High End berechnet nichts doppelt: Zustand und enthaltene Zusätze kosten 0 €',()=>{
+  const extras=Object.fromEntries(Object.entries(PRICE_MODEL_V10.extras).filter(([,extra])=>extra.includedIn?.includes('high_end')).map(([key,extra])=>[key,extra.stages?Object.keys(extra.stages).at(-1):true]));
+  assert.ok(Object.keys(extras).length>=10);
+  const result=quote({package:'high_end',vehicleClass:'kompakt',innen:'stark',aussen:'stark',lack:'stark',extras});
+  assert.equal(result.totalEur,1199);
+  for(const line of result.customerLines.slice(1))assert.deepEqual([line.eur,line.included],[0,true],line.label);
 });
 
 test('Rundung: nächstgelegene Endziffer 9, Gleichstand nach oben, Anker bleiben exakt',()=>{
@@ -44,40 +74,23 @@ test('Rundung: nächstgelegene Endziffer 9, Gleichstand nach oben, Anker bleiben
   assert.equal(roundToNine(65400),659,'654 liegt genau zwischen 649 und 659');
   assert.equal(roundToNine(64400),649,'644 liegt genau zwischen 639 und 649');
   assert.equal(roundToNine(65399),649);
-  for(const anchor of [169,349,379,899])assert.equal(roundToNine(anchor*100),anchor);
+  for(const anchor of [169,379,599,1199])assert.equal(roundToNine(anchor*100),anchor);
   assert.equal(roundToNine(35495),359,'354,95 €');
   assert.throws(()=>roundToNine(12.5),/ganze Cent/);
 });
 
-test('Kundenpreis hat nie Cent und endet immer auf 9',()=>{
-  const classes=['kleinwagen','kompakt','mittelklasse','van_transporter'],stages=['leicht','mittel','stark'];
-  for(const pkg of ['classic','signature','ceramic','leasing'])for(const vehicleClass of classes)for(const innen of stages)for(const aussen of stages){
-    const lack=PRICE_MODEL_V10.packages[pkg].lackSurcharge?'mittel':undefined;
-    const result=quote({package:pkg,vehicleClass,innen,aussen,lack,extras:{tierhaare:'mittel',geruch:'deutlich'}});
-    if(result.status==='inspection')continue;
-    assert.ok(Number.isInteger(result.totalEur),pkg+' '+vehicleClass);
-    assert.equal(result.totalEur%10,9,pkg+' '+vehicleClass+' '+innen+'/'+aussen+' = '+result.totalEur);
-  }
-});
-
-test('Innenaufschlag vor dem Faktor, Außen und Extras ohne Faktor',()=>{
-  assert.equal(euro({package:'classic',vehicleClass:'mittelklasse',innen:'mittel'}),289,'(169 + 60) × 1,25 = 286,25');
-  assert.equal(euro({package:'classic',vehicleClass:'mittelklasse',aussen:'mittel'}),239,'169 × 1,25 + 30 = 241,25');
-  assert.equal(euro({package:'classic',vehicleClass:'mittelklasse',extras:{tierhaare:'mittel'}}),269,'169 × 1,25 + 60 = 271,25');
+test('Größenfaktor nur auf den Paketpreis, Aufschläge und Zusätze ohne Faktor',()=>{
+  assert.equal(euro({package:'classic',vehicleClass:'mittelklasse',innen:'mittel'}),269,'209 + 60');
+  assert.equal(euro({package:'classic',vehicleClass:'mittelklasse',aussen:'mittel'}),239,'209 + 30');
+  assert.equal(euro({package:'classic',vehicleClass:'mittelklasse',extras:{tierhaare:'mittel'}}),269,'209 + 60');
   assert.equal(euro({package:'classic',vehicleClass:'van_transporter'}),259,'169 × 1,55 = 261,95');
   assert.equal(euro({package:'classic',vehicleClass:'kleinwagen'}),euro({package:'classic',vehicleClass:'kompakt'}),'Kleinwagen 1,00');
+  assert.throws(()=>quote({package:'classic',vehicleClass:'kompakt',lack:'stark'}),/Lackaufschlag/,'kein Lackaufschlag bei Classic');
 });
 
-test('Leasing ist ein eigener Wert und hängt nicht an Signature',()=>{
-  assert.equal(PRICE_MODEL_V10.packages.leasing.basePriceEur,349);
-  assert.equal(PRICE_MODEL_V10.packages.leasing.listedAsFrom,true,'Anzeige „ab 349 €“');
-  const signatureUp=copy();signatureUp.packages.signature.basePriceEur=999;
-  assert.equal(quote({package:'leasing',vehicleClass:'kompakt'},signatureUp).totalEur,349,'Signature-Änderung zieht Leasing nicht mit');
-  const leasingUp=copy();leasingUp.packages.leasing.basePriceEur=369;
-  assert.equal(quote({package:'leasing',vehicleClass:'kompakt'},leasingUp).totalEur,369);
-  assert.equal(quote({package:'signature',vehicleClass:'kompakt'},leasingUp).totalEur,379,'Leasing-Änderung zieht Signature nicht mit');
-  assert.throws(()=>quote({package:'leasing',vehicleClass:'kompakt',lack:'mittel'}),/Lackaufschlag/,'kein Lackaufschlag bei Leasing');
-  assert.throws(()=>quote({package:'classic',vehicleClass:'kompakt',lack:'stark'}),/Lackaufschlag/,'kein Lackaufschlag bei Classic');
+test('Kein eigenes Leasing-Paket: Leasing läuft über Signature (Lars, 24.12.2026, 02:12 Uhr)',()=>{
+  assert.equal(Object.hasOwn(PRICE_MODEL_V10.packages,'leasing'),false);
+  assert.throws(()=>quote({package:'leasing',vehicleClass:'kompakt'}),/Unbekanntes Paket/);
 });
 
 test('Polymer +30 € nur bei Classic und Signature und nur als Differenz',()=>{
@@ -90,27 +103,37 @@ test('Polymer +30 € nur bei Classic und Signature und nur als Differenz',()=>{
   assert.equal(line.amountCents,3000);
   assert.equal(line.kind,'schutzwechsel');
   assert.throws(()=>quote({package:'ceramic',vehicleClass:'kompakt',extras:{polymer:true}}),/nicht verfügbar/);
-  assert.throws(()=>quote({package:'leasing',vehicleClass:'kompakt',extras:{polymer:true}}),/nicht verfügbar/);
+  assert.throws(()=>quote({package:'high_end',vehicleClass:'kompakt',extras:{polymer:true}}),/nicht verfügbar/);
   const cheaper=copy();cheaper.extras.polymer.priceEur=20;
   assert.equal(quote({package:'classic',vehicleClass:'kompakt',extras:{polymer:true}},cheaper).totalEur,189,'Betrag kommt aus den Daten');
 });
 
 test('Extras: Stufenpreise, Inklusivleistungen und Ceramic-Zusätze',()=>{
-  assert.equal(euro({package:'classic',vehicleClass:'kompakt',extras:{geruch:'leicht'}}),169,'Geruch leicht 0 €');
-  assert.equal(euro({package:'classic',vehicleClass:'kompakt',extras:{geruch:'deutlich'}}),219,'Geruch deutlich 50 €');
-  assert.equal(euro({package:'classic',vehicleClass:'kompakt',extras:{geruch:'stark'}}),269,'Geruch stark 99 € = 268');
-  assert.equal(euro({package:'classic',vehicleClass:'kompakt',extras:{dachhimmel:'leicht'}}),169,'Dachhimmel Standard 0 €, in der Innenreinigung dabei');
-  assert.equal(euro({package:'classic',vehicleClass:'kompakt',extras:{dachhimmel:'flecken'}}),209,'Dachhimmel Flecken 39 € = 208');
-  assert.equal(euro({package:'classic',vehicleClass:'kompakt',extras:{lederpflege:true}}),319,'Lederpflege 149 € = 318');
-  const ceramicLeather=quote({package:'ceramic',vehicleClass:'kompakt',extras:{lederpflege:true}});
-  assert.equal(ceramicLeather.totalEur,899,'Lederpflege in Ceramic enthalten, keine Doppelberechnung');
-  assert.equal(ceramicLeather.lines.find(entry=>entry.key==='lederpflege').included,true);
-  assert.equal(euro({package:'ceramic',vehicleClass:'kompakt',extras:{politur_dreistufig:true}}),1149,'899 + 250');
-  assert.throws(()=>quote({package:'signature',vehicleClass:'kompakt',extras:{politur_dreistufig:true}}),/nicht verfügbar/);
-  assert.throws(()=>quote({package:'classic',vehicleClass:'kompakt',extras:{felgen_ceramic:true}}),/nicht verfügbar/);
+  const classic=extras=>euro({package:'classic',vehicleClass:'kompakt',extras});
+  assert.equal(classic({geruch:'leicht'}),169,'Geruch leicht 0 €');
+  assert.equal(classic({geruch:'deutlich'}),219,'Geruch deutlich 50 €');
+  assert.equal(classic({geruch:'stark'}),269,'Geruch stark 100 €');
+  assert.equal(classic({dachhimmel:'standard'}),169,'Dachhimmel Standard 0 €, in der Innenreinigung dabei');
+  assert.equal(classic({dachhimmel:'leicht'}),209,'Dachhimmel leicht 40 €');
+  assert.equal(classic({dachhimmel:'flecken'}),249,'Dachhimmel Flecken 80 €');
+  assert.equal(classic({lederpflege:true}),319,'Lederpflege ab 150 €');
+  assert.equal(classic({kunststoffpflege:true}),209);
+  assert.equal(euro({package:'signature',vehicleClass:'kompakt',extras:{kunststoffpflege:true}}),379,'in Signature enthalten');
+  // Lars, 24.12.2026: Lederpflege, Glas- und Felgenversiegelung sind bei Ceramic nicht enthalten.
+  assert.equal(euro({package:'ceramic',vehicleClass:'kompakt',extras:{lederpflege:true}}),749);
+  assert.equal(euro({package:'ceramic',vehicleClass:'kompakt',extras:{glas:'front'}}),659);
   const rims=quote({package:'ceramic',vehicleClass:'kompakt',extras:{felgen_ceramic:true}});
-  assert.equal(rims.totalEur,1019,'899 + ab 119 = 1018');
+  assert.equal(rims.totalEur,719,'599 + ab 120');
   assert.equal(rims.fromPrice,true,'„ab“-Preis wird gekennzeichnet');
+  assert.equal(euro({package:'ceramic',vehicleClass:'kompakt',extras:{politur_dreistufig:true}}),849,'599 + 250');
+  assert.throws(()=>quote({package:'signature',vehicleClass:'kompakt',extras:{politur_dreistufig:true}}),/nicht verfügbar/);
+});
+
+test('Klavierlack: kein erfundener Betrag, nach Prüfung und nicht in der Summe',()=>{
+  const result=quote({package:'signature',vehicleClass:'kompakt',extras:{klavierlack:true}});
+  assert.equal(result.totalEur,379);
+  assert.equal(result.customerLines.find(line=>line.key==='klavierlack').onRequest,true);
+  assert.ok(result.notes.some(note=>note.includes('nur nach Prüfung')));
 });
 
 test('„Stark“ ist Richtwert, Dachhimmel stark ist ab-Preis, Alcantara plus Dachhimmel ist Höchstbetrag',()=>{
@@ -123,26 +146,26 @@ test('„Stark“ ist Richtwert, Dachhimmel stark ist ab-Preis, Alcantara plus D
     assert.ok(result.notes.includes('Richtwert – verbindlicher Preis nach Prüfung des Fahrzeugs.'));
   }
   const roof=quote({package:'classic',vehicleClass:'kompakt',extras:{dachhimmel:'stark'}});
-  assert.equal(roof.totalEur,249,'169 + ab 79 = 248');
+  assert.equal(roof.totalEur,309,'169 + ab 140');
   assert.equal(roof.fromPrice,true);
   assert.equal(roof.guideValue,true);
   const both=quote({package:'classic',vehicleClass:'kompakt',extras:{dachhimmel:'flecken',alcantara:true}});
   assert.equal(both.maxAmount,true);
   // Gegenprüfung 22.12.2026 (Faktenblatt 2.5): derselbe Arbeitsgang an derselben Fläche nur einmal, der höhere Betrag zählt.
-  assert.equal(both.totalEur,269,'169 + max(39, 99) = 268');
+  assert.equal(both.totalEur,269,'169 + max(80, 100)');
   assert.deepEqual(both.lines.filter(line=>line.maxAmount).map(line=>[line.key,line.amountCents]),[['dachhimmel',0]]);
   assert.ok(both.notes.some(note=>note.includes('Höchstbetrag')));
-  const dearRoof=copy();dearRoof.extras.dachhimmel.stages.stark=139;
+  const dearRoof=copy();dearRoof.extras.dachhimmel.stages.stark=180;
   const roofHigher=quote({package:'classic',vehicleClass:'kompakt',extras:{dachhimmel:'stark',alcantara:true}},dearRoof);
-  assert.equal(roofHigher.totalEur,309,'169 + max(139, 99) = 308');
+  assert.equal(roofHigher.totalEur,349,'169 + max(180, 100)');
   assert.deepEqual(roofHigher.lines.filter(line=>line.maxAmount).map(line=>line.key),['alcantara']);
 });
 
-test('Transporter: kein Preis nur bei Ceramic mit starker Stufe, sonst Richtwert',()=>{
+test('Transporter: kein Preis nur bei Ceramic und High End mit starker Stufe, sonst Richtwert',()=>{
   const signature=quote({package:'signature',vehicleClass:'van_transporter',innen:'stark',aussen:'stark',lack:'stark'});
   assert.equal(signature.status,'price');
-  assert.equal(signature.rawCents,103445,'(379 + 140) × 1,55 + 80 + 150');
-  assert.equal(signature.totalEur,1039);
+  assert.equal(signature.rawCents,76745,'379 × 1,55 + 60 + 50 + 70');
+  assert.equal(signature.totalEur,769);
   assert.equal(signature.guideValue,true);
   assert.equal(quote({package:'ceramic',vehicleClass:'van_transporter',innen:'mittel'}).status,'price');
   // L1 geändert (Gegenprüfung Grok 22.12.2026): Ein Extra auf „stark“ zählt mit. Lieber kein Preis als ein falscher.
@@ -166,28 +189,27 @@ test('Ungültige Eingaben werden abgelehnt statt geraten',()=>{
 
 test('Preismodell ist geprüft, unveränderlich und ohne Dauer-Auswahlregel',()=>{
   assert.equal(validatePriceModel(PRICE_MODEL_V10),PRICE_MODEL_V10);
-  assert.ok(Object.isFrozen(PRICE_MODEL_V10.packages.leasing));
+  assert.ok(Object.isFrozen(PRICE_MODEL_V10.packages.high_end));
   assert.throws(()=>{PRICE_MODEL_V10.packages.signature.basePriceEur=1;},TypeError);
   const broken=copy();broken.packages.classic.basePriceEur=169.5;
   assert.throws(()=>validatePriceModel(broken),/ganze Euro/);
   const negative=copy();negative.surcharges.innen.mittel=-1;
   assert.throws(()=>validatePriceModel(negative),/ganze Euro/);
-  assert.equal(PRICE_MODEL_V10.packages.leasing.durations,null,'Dauer Leasing offen (O1)');
   assert.equal(quote({package:'classic',vehicleClass:'kompakt'}).duration,undefined,'keine Dauer-Auswahl ohne Lars (O2)');
 });
 
-test('Leasing ist als „ab“-Preis gelistet und der Kundenpreis trägt das „ab“ (F7)',()=>{
-  const leasing=quote({package:'leasing',vehicleClass:'kompakt'});
-  assert.equal(leasing.totalEur,349);
-  assert.equal(leasing.fromPrice,true);
-  assert.ok(leasing.notes.includes('Ab-Preis – genauer Betrag nach Prüfung.'));
-  assert.equal(quote({package:'ceramic',vehicleClass:'kompakt'}).fromPrice,false,'Ceramic ohne „ab“ bis zur Klärung (O8)');
+test('Ein Paket mit „ab“-Preis gibt das „ab“ an den Kundenpreis weiter',()=>{
+  const from=copy();from.packages.signature.listedAsFrom=true;
+  const result=quote({package:'signature',vehicleClass:'kompakt'},from);
+  assert.equal(result.fromPrice,true);
+  assert.ok(result.notes.includes('Ab-Preis – genauer Betrag nach Prüfung.'));
+  assert.equal(quote({package:'signature',vehicleClass:'kompakt'}).fromPrice,false);
 });
 
 test('Validierung: Verweise, Stufen, Regelarten, Faktor-Grenzen und unbekannte Felder',()=>{
   const cases=[
     [model=>{model.extras.felgen_ceramic.onlyFor=['gold'];},/unbekannter Verweis „gold“/],
-    [model=>{model.extras.lederpflege.includedIn=['ceramic','ceramic'];},/doppelter Verweis/],
+    [model=>{model.extras.lederpflege.includedIn=['high_end','high_end'];},/doppelter Verweis/],
     [model=>{model.noPriceRules[0].package='gold';},/unbekanntes Paket/],
     [model=>{model.noPriceRules[0].vehicleClass='bus';},/unbekannte Fahrzeugklasse/],
     [model=>{model.noPriceRules[0].conditionStage='leicht';},/unbekannte Stufe/],

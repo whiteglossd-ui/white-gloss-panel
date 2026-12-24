@@ -1,6 +1,6 @@
 # White-Gloss Faktenblatt (kanonisch)
 
-Status: **Stand 21.12.2026, Antworten von Lars zu F1–F12 eingearbeitet.** Offene Punkte stehen in Abschnitt 6.
+Status: **Stand 24.12.2026. Preise und Pakete (Abschnitt 2) nach Lars, 24.12.2026, 01:54 bis 02:12 Uhr; übrige Punkte nach F1–F12 vom 21.12.2026.** Offene Punkte stehen in Abschnitt 6.
 Gilt für Claude, Codex und Muse gleichermaßen. Alle Beträge sind später im Panel änderbar (Entscheidung Lars).
 
 **Quellenhierarchie:** Lars' Entscheidung > dieses Faktenblatt > Live-System > Code >
@@ -37,167 +37,120 @@ Spalte „Status“:
 Alle Preise in Euro inkl. 19 % MwSt. **Freigabe Livegang: Lars, 22.12.2026** (Webseite und Panel gemeinsam).
 V10 ist der eingebaute Stand in Webseite und Panel. Eine veröffentlichte Freigabe aus dem Editor geht vor.
 
-### 2.1 Grundpreise (Kompaktklasse, Zustand leicht)
+### 2.1 Pakete (Kompaktklasse, Zustand leicht)
 
-| Paket | Preis | Dauer leicht / mittel / stark |
+| Paket | Preis | Standzeit / Garantie |
 | --- | --- | --- |
-| Classic | 169 € | ca. 3 Std. / 4 Std. / 5 Std. |
-| Signature | 379 € | ca. 6 Std. / 7–8 Std. / nach Prüfung |
-| Ceramic | 899 € | ca. 2 Tage / 2–3 Tage / nach Prüfung |
-| Leasingrückgabe | ab 349 € | Eigenes Paket bleibt (Lars, F7). **Eigener Datenwert, nicht an Signature gekoppelt.** Dauer: offen. |
+| Classic | 169 € | keine Angabe |
+| Signature | 379 € | keine Angabe |
+| Ceramic | 599 € | Standzeit bis zu 1 Jahr, keine Garantie |
+| Ceramic High End | 1.199 € | Standzeit 3 bis 4 Jahre, 3 Jahre Garantie auf die Schutzleistung mit jährlicher Kontrolle |
 
-**Zeiten erscheinen nirgends im Konfigurator** (Lars, 23.12.2026). Die Spalte „Dauer“ ist nur noch interne Planung.
+- **Leasingrückgabe ist kein eigenes Paket mehr** (Lars, 24.12.2026, 02:12 Uhr). Empfohlen wird Signature ab 379 €. 349 € entfällt überall. Die Seite `/leistungen/leasingrueckgabe` bleibt.
+- Reihenfolge immer Classic, Signature, Ceramic, Ceramic High End. Ein kleineres Paket ist nie teurer als das nächstgrößere; das Panel warnt sonst.
+- **Zeiten erscheinen nirgends im Konfigurator** (Lars, 23.12.2026).
+- Frühere Preise (149, 349, 649, 899 €) dürfen nirgends als aktueller Paketpreis stehen. Bestehende Aufträge und Rechnungen behalten ihre Beträge.
 
-**Seit dem V10-Livegang (F1 A):** Classic 149 € und Signature 349 € dürfen nirgends mehr als aktueller Preis erscheinen. In bestehenden Aufträgen und Rechnungen bleiben die damals vereinbarten Beträge.
+### 2.2 Zustands-Aufschläge je Paket
 
-### 2.2 Zustands-Aufschläge
+Fester Betrag, ohne Größenfaktor. „Im Paket“ = kostet nichts extra. Innen zählt die höhere Stufe aus Innenraum und Sitzen, nur einmal.
 
-| Bereich | mittel | stark | Faktor |
-| --- | --- | --- | --- |
-| Innen | +60 € | +140 € | **vor** Größenfaktor |
-| Außen | +30 € | +80 € | ohne Faktor |
-| Lack (nur Signature/Ceramic) | +75 € | +150 € | ohne Faktor |
+| Bereich | Classic | Signature | Ceramic | High End |
+| --- | --- | --- | --- | --- |
+| Innen mittel / stark | +60 / +140 € | im Paket / +60 € | +60 / +140 € | im Paket |
+| Außen mittel / stark | +30 / +80 € | im Paket / +50 € | im Paket | im Paket |
+| Lack mittel / stark | keine Politur | im Paket / +70 € | im Paket / +70 € | im Paket |
 
-**Formel:** (Grundpreis + Innenaufschlag) × Größenfaktor + Außenaufschlag + ggf. Lackaufschlag.
+**Formel:** Grundpreis × Größenfaktor + Aufschläge des Pakets + Zusätze, die nicht enthalten sind. Danach Rundung (2.6).
 
 ### 2.3 Größenfaktoren
 
+Nur auf den Grundpreis des Pakets.
+
 | Klasse | Faktor |
 | --- | --- |
-| Kompakt | 1,00 |
+| Kleinwagen, Kompakt | 1,00 |
 | Mittelklasse, Limousine, SUV, Cabrio | 1,25 |
 | Van, Transporter | 1,55 |
-| Kleinwagen | 1,00 (Entscheidung Lars, 21.12.2026) |
-| Luxus, Oldtimer | kein Preis, keine Dauer, nur persönliche Prüfung |
+| Luxus, Oldtimer | kein Preis, nur persönliche Begutachtung |
 
-### 2.4 Innenreinigung einzeln
+### 2.4 Express
 
-Wieder möglich (Lars, 23.12.2026): Im Konfigurator wählt der Kunde Innen und Außen einzeln. Innen mit Zustand stark kostet einzeln 229 €.
-Innenreinigung 89 € ergibt mit dem Aufschlag für starken Zustand (+140 €) genau 229 €. Aufteilung der Bausteine: Abschnitt 2.5a.
-Die Einzelseiten der Webseite bieten „nur innen“ weiterhin nicht als eigenes Paket an.
-Höhere Stufe aus Innenraum und Sitzflecken zählt weiterhin nur einmal.
+Nur bei normalem Zustand, spontan bei freier Lücke, per WhatsApp, der Kunde bringt das Auto. Keine Termingarantie, kein Hol- und Bringservice.
+Ohne Shampoonieren, Flecken, Tierhaare, Geruch, Politur und Versiegelung.
 
-### 2.5 Extras (je Auto, ohne Faktor)
-
-| Extra | Preise | Hinweis |
-| --- | --- | --- |
-| Tierhaare | 30 / 60 / 99 € | |
-| Geruch | leicht 0 € · deutlich 50 € · stark 99 € | 3 Stufen (Entscheidung Lars, 21.12.2026). „Keiner“ = nicht gewählt. |
-| Dachhimmel | leicht 0 € (inklusive) · Flecken 39 € · stark ab 79 € | Lars, 23.12.2026, 20:53 Uhr. 39 € und 79 € sind Vorschläge. „Stark“ nach Prüfung. |
-| Lederpflege | 149 € | in Ceramic enthalten |
-| Alcantara | ab 99 € | |
-| Motorraum | ab 99 € | Baustein des Konfigurators (Lars, 23.12.2026) |
-| Reparatur Leder / Textil | ab 139 € / ab 119 € | Richtwert nach Prüfung, nie in der Online-Summe (Lars, 23.12.2026) |
-| Felgen bei Ceramic | ab 119 € | nur Demontage/Tiefenreinigung |
-| Dreistufige Politur bei Ceramic | +250 € | |
-| Polymer-Upgrade im Paket | +30 € | Nur **Classic und Signature** (enthalten Sprühschutz bzw. Wachs). Nicht Ceramic. Leasing: nicht genannt, vorerst nicht angeboten. (Lars, F8) |
-
-Alcantara + Dachhimmel beide wählbar. Online-Summe = Höchstbetrag. Derselbe Arbeitsgang an
-derselben Fläche nur einmal. Verbindlicher Preis nach Prüfung, Hinweis sichtbar.
-
-### 2.5a Bausteine des Konfigurators
-
-Grundlage: Lars, 23.12.2026, 19:03 bis 20:56 Uhr (Ortszeit). Erst der Zustand, daraus der Grundpreis, dann Ziel und Bausteine. Pakete
-erscheinen im Konfigurator nicht, ihre Preise dienen nur zum Abgleich. Werte für Kompaktklasse in gutem Zustand, pflegbar unter
-„Webseite & Preise“ → „Konfigurator“, dort auch die Abhängigkeiten.
-
-| Baustein | Bereich | Preis | Stand |
+| Leistung | Kompakt | SUV | Transporter |
 | --- | --- | --- | --- |
-| Innenreinigung | Innenraum | 89 € | bestätigt |
-| Innenraum intensiv reinigen | Innenraum | 60 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
-| Kunststoffpflege mit Farbauffrischung | Innenraum | 39 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
-| Tierhaare entfernen | Innenraum | 30 / 60 / 99 € | bestätigt |
-| Geruch entfernen | Innenraum | 0 / 50 / 99 € | bestätigt |
-| Dachhimmel reinigen | Innenraum | 0 / 39 / ab 79 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
-| Leder-Reinigung nach Größe | Innenraum | inklusive | steckt in der Innenreinigung |
-| Leder-Pflege | Innenraum | ab 149 € | bestätigt |
-| Leder-Farbauffrischung | Innenraum | ab 99 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
-| Alcantara reinigen | Innenraum | ab 99 € | bestätigt |
-| Außen normal | Außen | 39 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
-| Außen intensiv | Außen | 89 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
-| Felgen abnehmen und tief reinigen | Außen | ab 119 € | bestätigt |
-| Kunststoff außen auffrischen | Außen | 39 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
-| Politur 1 Gang mit Versiegelung | Lack | 129 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
-| Lackkorrektur 2 Gänge mit Versiegelung | Lack | 249 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
-| Sprühversiegelung | Schutz | 39 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
-| Polymer-Versiegelung | Schutz | 69 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
-| Keramik bis zu 1 Jahr | Schutz | ab 649 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
-| Keramik 3–4 Jahre | Schutz | ab 899 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
-| Scheiben versiegeln | Schutz | ab 99 € | bestätigt |
-| Motorraum reinigen | Extras | ab 99 € | bestätigt |
-| Leasingrückgabe vorbereiten | Extras | 171 € (ergibt sich aus dem Leasing-Preis 349 €) | bestätigt |
-| Leder reparieren | Reparaturen | ab 139 € | Richtwert, nie in der Summe |
-| Textil reparieren | Reparaturen | ab 119 € | Richtwert, nie in der Summe |
-| Dellen entfernen | Partnerleistungen | eigener Preis des Partnerbetriebs | Partner, nie in der Summe |
-| Autofolierung | Partnerleistungen | eigener Preis des Partnerbetriebs | Partner, nie in der Summe |
-| Lackierarbeiten | Partnerleistungen | eigener Preis des Partnerbetriebs | Partner, nie in der Summe |
-| Scheinwerfer prüfen | Partnerleistungen | eigener Preis des Partnerbetriebs | Partner, nie in der Summe |
-| Smart Repair | Partnerleistungen | eigener Preis des Partnerbetriebs | Partner, nie in der Summe |
+| Außen waschen | 39 € | 49 € | 59 € |
+| Innen-Schnellreinigung | 49 € | 59 € | 69 € |
+| Express komplett | 79 € | 99 € | 119 € |
 
-- **Größe:** Der Faktor gilt für jeden Baustein in der Summe. Zustandsaufschläge außen und Lack kommen danach dazu.
-- **Außen:** „Außen intensiv“ ersetzt „Außen normal“. Politur (+129 €) und Lackkorrektur (+249 €) setzen „Außen intensiv“ voraus und bringen die Versiegelung mit.
-- **Keramik:** Gesamtpreis mit Außenreinigung, Dekontamination, Lackdickenmessung, immer 2-Stufen-Politur, Entfettung und Auftrag. Ersetzt Politur und
-  Versiegelung. Starker Lack: dritte Polierstufe als Zustandsaufschlag (+150 €), Richtwert. Standzeit nur als „bis zu“, immer mit „Keine Garantie“.
-- **Innenraum bei Keramik (Lars, 24.12.2026, 0:13 Uhr):** In beiden Varianten ist die normale Innenreinigung dabei, mit Dachhimmel Standard und
-  Leder-Reinigung nach Größe. Extra kosten Intensiv, Kunststoffpflege, Leder-Pflege, Leder-Farbauffrischung und Tierhaare. Der Zustand innen zählt wie überall.
-- **Leder:** Reinigung nach Größe inklusive. Pflege und Farbauffrischung nur bei Ledersitzen, zusätzlich zur Reinigung.
-- **Abgleich:** Innenreinigung + Außen normal + Sprühversiegelung = 167 € (Anker 169 €, gerundet gleich). Innen + Intensiv + Außen intensiv + Politur 1 Gang = 367 €
-  (Anker 379 €, gerundet 369 €). Keramik und Leasing treffen 899 € und 349 € genau. Ab 10 % Lücke fragt der Veröffentlichen-Dialog nach.
+### 2.5 Zusätze (je Auto, ohne Faktor)
 
-Rechenmodul: `src/konfigurator-bausteine.mjs`, Byte für Byte gleich auf der Webseite.
+| Zusatz | Preis | Enthalten in |
+| --- | --- | --- |
+| Tierhaare leicht / mittel / stark | 30 / 60 / 100 € | High End |
+| Geruch leicht / deutlich / stark | 0 / 50 / 100 € | High End |
+| Dachhimmel Standard / leicht / Flecken / stark | 0 / 40 / 80 / ab 140 € | High End |
+| Tierhaare, Geruch und Dachhimmel zusammen | höchstens 190 € | |
+| Lederpflege | ab 150 € | High End |
+| Leder-Farbauffrischung | ab 100 € | |
+| Alcantara | ab 100 € | High End |
+| Kunststoffpflege | 40 € | Signature, High End |
+| Räder abnehmen, Felgen reinigen und versiegeln | ab 120 € | High End |
+| Glasversiegelung Frontscheibe / alle Scheiben | 60 / 130 € | High End |
+| Motorraumreinigung | ab 100 € | High End |
+| Klavierlack innen polieren | Preis nach Prüfung | High End |
+| Cabrioverdeck reinigen | ab 100 € | High End |
+| Cabrioverdeck imprägnieren | ab 180 € | |
+| Leder- / Textilreparatur | ab 140 / ab 120 € | nie, Richtwert nach Prüfung |
+
+Nur im Panel, nicht im Konfigurator: dreistufige Politur bei Ceramic (+250 €) und Polymer-Upgrade bei Classic und Signature (+30 €, Lars F8).
+
+Partnerleistungen (Dellen, Folierung, Lackierung, Smart Repair, Scheinwerfer) immer auf Anfrage, nie in der Summe.
+Den Ratgeber mit einzelnen Bausteinen (23.12.2026) gibt es nicht mehr. Die alten Werte bleiben in der Datenbank, sie wirken nirgends.
 
 ### 2.6 Rundung und Anzeige
 
-- Endpreis ohne Cent, auf die **nächstgelegene** Zahl mit Endziffer 9. Gleichstand nach oben.
-  Beispiele: 653,75 → 649; 541,25 → 539.
-- Anker exakt: 169, 349, 379, 899 €.
-- Keine Centbeträge, keine internen Faktoren in der Kundenansicht.
+- Endpreis ohne Cent, auf die **nächstgelegene** Zahl mit Endziffer 9, Gleichstand nach oben. Die Rundung gilt für die ganze Summe, auch mit Zusätzen.
+- Zusätze in runden Zehnern. Preis auf der Karte = Preis in der Preisbox. Keine Rundungszeile.
+- Keine internen Faktoren in der Kundenansicht.
 
 ### 2.7 Regeln
 
-- „Stark“ immer mit: „Richtwert – verbindlicher Preis nach Prüfung des Fahrzeugs.“
-- Transporter + Ceramic + stark: kein Preis.
-- Ceramic: mehrstufige Politur vor der Versiegelung inklusive. Lederpflege, Glas- und Felgenversiegelung enthalten. **Keine Garantiezeiten.** Einzige Ausnahme beim Wort Standzeit: die zwei Keramik-Bausteine (Abschnitt 2.5a).
+- „Stark“ ist ein Richtwert, verbindlich nach der Prüfung. Der Preis gilt, wenn die Angaben zum Zustand stimmen.
+- Persönliche Begutachtung statt Preis: Oldtimer, Luxus, katastrophaler Zustand, Transporter mit Ceramic oder High End bei starkem Zustand.
+- Tiefe Kratzer lassen sich nicht wegpolieren. Zu dünner Lack begrenzt die Politur.
+- Lederpflege, Glas- und Felgenversiegelung sind in Ceramic **nicht** enthalten, nur in High End.
+- **Garantie nur bei High End:** 3 Jahre auf die Schutzleistung, mit jährlicher Kontrolle und Pflege bei White-Gloss. Sonst keine Garantieaussage.
 - Leasing: **keine Garantie auf null Nachzahlung.**
-- Keine Doppelberechnung.
-- **Schutzwechsel mit Gutschrift:** Kunde zahlt nur die Differenz zum enthaltenen Schutz, nie beides. Das Polymer-Upgrade +30 € ist bereits dieser Differenzbetrag. (Lars, F8)
-- Leasing hat keinen Lackaufschlag (Lack nur Signature/Ceramic, Kontrollbeispiel 9).
+- Keine Doppelberechnung: Was im Paket steckt, kostet nie noch einmal.
+- Hol- und Bringservice erst ab Signature (Abschnitt 3).
+- Alles davon ist im Panel änderbar und wirkt erst nach „Veröffentlichen“. Fest bleiben nur die Zustandsfragen selbst, weil die Rechnung an ihnen hängt.
 
-### 2.8 Kontrollbeispiele (müssen exakt stimmen)
+### 2.8 Kontrollpreise (müssen exakt stimmen)
 
-| Fall | Preis |
-| --- | --- |
-| Kompakt leicht Classic | 169 € |
-| Innen mittel Classic | 229 € |
-| Außen mittel Classic | 199 € |
-| SUV mittel (innen + außen) Signature, Lack mittel | 649 € |
-| Kompakt leicht Ceramic | 899 € |
-| Transporter Ceramic stark | kein Preis |
-| Leasing Kompakt mittel | 439 € |
-| Luxus / Oldtimer | kein Preis |
+Alle Bereiche auf derselben Stufe, ohne Zusätze. Geprüft in `tests/price-engine-v10.test.mjs`.
+
+| Fahrzeug, Zustand | Classic | Signature | Ceramic | High End |
+| --- | --- | --- | --- | --- |
+| Kompakt leicht | 169 € | 379 € | 599 € | 1.199 € |
+| Kompakt mittel | 259 € | 379 € | 659 € | 1.199 € |
+| Kompakt stark, mit Tierhaaren, Geruch und Dachhimmel | 579 € | 749 € | 999 € | 1.199 € |
+| SUV leicht | 209 € | 469 € | 749 € | 1.499 € |
+| SUV mittel | 299 € | 469 € | 809 € | 1.499 € |
+| SUV stark, mit Tierhaaren, Geruch und Dachhimmel | 619 € | 839 € | 1.149 € | 1.499 € |
+| Transporter leicht | 259 € | 589 € | 929 € | 1.859 € |
+| Transporter mittel | 349 € | 589 € | 989 € | 1.859 € |
+| Transporter stark, mit Tierhaaren, Geruch und Dachhimmel | 669 € | 959 € | Begutachtung | Begutachtung |
 
 ---
-
-Mit einzelnen Bausteinen (Konfigurator, geprüft in `tests/konfigurator-bausteine.test.mjs`):
-
-| Fall | Preis |
-| --- | --- |
-| Kompakt, guter Zustand, Innen und Außen | 169 € |
-| Kompakt, nur Innen, Zustand stark | 229 € (Richtwert) |
-| Kompakt, innen und außen stark, Tierhaare und Geruch stark | 589 € (Richtwert) |
-| SUV, guter Zustand, Innen und Außen (Faktor 1,25) | 209 € |
-| SUV, innen und außen mittel (Faktor 1,25) | 319 € |
-| Transporter, guter Zustand, Innen und Außen (Faktor 1,55) | 259 € |
-| Luxus | kein Preis, Rückruf nach Prüfung |
-| Transporter, Keramik, Lack stark | kein Preis, Rückruf nach Prüfung |
-| Kompakt, Bausteine wie signature | 379 € |
-| Kompakt, Bausteine wie ceramic | 899 € |
-| Kompakt, Bausteine wie leasing | 349 € |
 
 ## 3. Hol- und Bringservice
 
 | Fakt | Wert | Status |
 | --- | --- | --- |
+| Ab welchem Paket | Signature, Ceramic und High End. Classic und Express bringt der Kunde. | Entscheidung Lars, 24.12.2026, 02:11 Uhr. Im Panel änderbar. |
 | Kostenlos in | Horb am Neckar, Vöhringen, Sulz am Neckar, Schopfloch, Dornstetten, Empfingen, Freudenstadt, Loßburg, Alpirsbach | Entscheidung; Live und Webseiten-Code identisch (`site.ts:496–499`) |
 | Weiter weg | Preis nach Entfernung ab Horb, kein Festpreis, kein „ab 20 km“-Aufschlag | Entscheidung Lars, 23.12.2026 |
 | PLZ der 9 Orte | Horb 72160, Vöhringen 72189, Sulz 72172, Schopfloch 72296, Dornstetten 72280, Empfingen 72186, Freudenstadt 72250, Loßburg 72290, Alpirsbach 72275 | Öffentliche PLZ-Verzeichnisse (dastelefonbuch.de, suche-postleitzahl.org, statistikportal.de), geprüft 21.12.2026. **PLZ allein reicht nicht:** 72250 gilt laut Verzeichnis auch für Zuflucht (Bad Peterstal-Griesbach), 72160 laut meinestadt.de auch für einen Teil von Eutingen im Gäu. Der Ortsname muss passen. |
@@ -233,14 +186,14 @@ Mit einzelnen Bausteinen (Konfigurator, geprüft in `tests/konfigurator-baustein
 
 | Nr. | Punkt | Bis zur Klärung |
 | --- | --- | --- |
-| O1 | Dauer Leasingrückgabe | keine Dauer anzeigen. **Vor dem Konfigurator mit Lars klären.** |
+| O1 | Dauer Leasingrückgabe | Erledigt (24.12.2026): kein eigenes Paket mehr, keine Zeiten im Konfigurator. |
 | O2 | Welche Zustandsstufe bestimmt die Dauer (höchste gewählte Stufe?) | Dauer-Werte nur als Daten. Die Preis-Engine gibt **keine** Dauer zurück. **Vor dem Konfigurator mit Lars klären.** |
-| O3 | Ersatz für die ausgesetzten Kontrollbeispiele 6 und 7 | 8 Beispiele aktiv |
-| O4 | Polymer bei Leasing | nicht anbieten |
+| O3 | Kontrollbeispiele | Erledigt (24.12.2026): vollständige Matrix in 2.8. |
+| O4 | Polymer bei Leasing | Erledigt (24.12.2026): Leasing = Signature. |
 | O5 | Chrome-Schrift: Plan „Maximaloptimierung“ sagt Chrome bei Schrift **und** Buttons, Antwort F9 sagt Live-Stand (Schrift ohne Chrome) | F9 gilt (jüngere, ausdrückliche Antwort). Lars bestätigt. |
 | O6 | Weitere Schutz-Arten außer Polymer für den Schutzwechsel | nur Polymer abbilden |
 | O7 | Termine oder Hol-/Bringservice außerhalb der Öffnungszeiten (abends, Wochenende) | **Nicht behaupten.** Die frühere Zeile „nach Absprache auch außerhalb“ war unbestätigt (QA Muse) und ist gestrichen. **Widerspruch live:** white-gloss.de und /abholservice sagen am 21.12.2026 04:59 UTC „nach vorheriger Absprache … auch außerhalb der Werkstattzeiten und am Wochenende möglich“ (Code `glanz-buchung-meister/src/data/workshop-hours.ts`). Webseite unverändert, Lars entscheidet. Der Panel-Faktenwächter lehnt solche Sätze ab. |
-| O8 | Welche Pakete als „ab“-Preis erscheinen. Plan „Gesamtplan“ nennt Ceramic „ab 899 €“, Faktenblatt nennt 899 € fest. | Nur Leasing „ab 349 €“ (Daten `listed_as_from`). Ceramic 899 € ohne „ab“. Vor dem Konfigurator klären. |
+| O8 | Welche Pakete als „ab“-Preis erscheinen | Kein Paket trägt `listed_as_from`. „ab“ steht nur auf Seiten ohne Zustandsangabe. |
 | O9 | Gilt die kostenlose Abholung in **allen** Teilorten der 9 Gemeinden? | Hauptort und auf der Webseite genannte Teilorte: kostenlos. Übrige amtliche Teilorte (z. B. Horb, Loßburg): **nach Prüfung**, nie automatisch kostenlos. |
 | O10 | Fotos von Kundenfahrzeugen: Kennzeichen und Personen unkenntlich machen? Einwilligung nötig? | Mediathek nimmt nur eigene Bilder mit Alt-Text und entfernt EXIF/GPS. Kennzeichen und Gesichter erkennt sie **nicht**. Bis zur Klärung: Lars prüft jedes Bild vor der Freigabe. |
 | O11 | Sollen Inhalte (Texte, FAQ, Bilder) vor dem V10-Preis-Livegang live gehen dürfen? | Nein. Eine Freigabe enthält Preise, Abholung und Inhalte; es gibt ein Gate (V10). Ein eigenes Inhalte-Gate nur auf Lars' Wunsch. |

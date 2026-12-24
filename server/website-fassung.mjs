@@ -7,15 +7,19 @@
 import {createHash,createHmac,timingSafeEqual} from 'node:crypto';
 import {configuration} from '../src/worker.mjs';
 import {FRAGEN_PATTERN} from '../src/konfigurator-fragen.mjs';
-import {KONFIGURATOR_PAGE_PATH,KONFIGURATOR_PREFIX,KONFIGURATOR_TEXT_PATTERN} from '../src/konfigurator-texte-vorlage.mjs';
+import {KONFIGURATOR_PAGE_PATH,KONFIGURATOR_PREFIX,KONFIGURATOR_TEXT_PATTERN,NUR_V5} from '../src/konfigurator-texte-vorlage.mjs';
 
 export const FASSUNG_PROTOCOL='white-gloss-fassung/v2';
 /** v3 (nur mit ?v=3): v2 plus „inhalte“ = Zeiten, Orte, Leistungen, Seiten, Bausteine, Ortsseiten, FAQ und Bearbeitungszeit. */
 export const FASSUNG_PROTOCOL_V3='white-gloss-fassung/v3';
 /** v4 (nur mit ?v=4, Lars 23.12.2026): v3 plus „bausteine“ und „fotos“, ohne jede Zeitangabe. Vertrag: docs/panel-zentrale/vertrag-v4.md. */
 export const FASSUNG_PROTOCOL_V4='white-gloss-fassung/v4';
+/** v5 (nur mit ?v=5, Lars 24.12.2026): wie v4, aber mit Paketen statt Bausteinen und dem ganzen Preismodell. Vertrag: docs/panel-zentrale/vertrag-v5.md. */
+export const FASSUNG_PROTOCOL_V5='white-gloss-fassung/v5';
 /** Kennung einer Karte: Bereich und V10-Schlüssel, wie im Editor (`preistext:<bereich>:<schlüssel>`). */
 export const FASSUNG_KARTE_PATTERN=/^(?:paket|klasse|aufschlag|extra):[a-z0-9_]{1,60}$/;
+/** v5 kennt dazu Karten zu Express und Partnerleistungen. */
+export const FASSUNG_KARTE_PATTERN_V5=/^(?:paket|klasse|aufschlag|extra|express|partner):[a-z0-9_-]{1,60}$/;
 const KARTE_PREFIX='preistext:';
 const SHA256=/^[a-f0-9]{64}$/;
 export const FASSUNG_HEADER='x-white-gloss-fassung';
@@ -28,13 +32,14 @@ const fotoOf=medium=>medium&&SHA256.test(medium.sha256)?{sha256:medium.sha256,mi
 /**
  * Karten der Webseite aus dem Teil „content“ einer Freigabe. Eine Freigabe enthält nur aktive Zeilen, Entwürfe fehlen dort schon.
  * Erklärung = Text des Bausteins, Foto = erstes Bild des Bausteins. Unpassendes fehlt einfach (die Webseite behält ihren Text).
- * @param {any} content @returns {{key:string,text:string|null,foto:{sha256:string,mime:string,width:number,height:number,alt:string}|null}[]}
+ * @param {any} content @param {{angebot?:boolean}} [options] angebot = v5 @returns {{key:string,text:string|null,foto:{sha256:string,mime:string,width:number,height:number,alt:string}|null}[]}
  */
-export function fassungKarten(content){
+export function fassungKarten(content,{angebot=false}={}){
+  const muster=angebot?FASSUNG_KARTE_PATTERN_V5:FASSUNG_KARTE_PATTERN;
   const contents=Array.isArray(content?.contents)?content.contents:[],media=Array.isArray(content?.media)?content.media:[];
   const byId=new Map(media.map((/** @type {any} */item)=>[item.id,item]));
   return contents.filter((/** @type {any} */item)=>item?.kind==='baustein'&&typeof item.id==='string'&&item.id.startsWith(KARTE_PREFIX)
-    &&FASSUNG_KARTE_PATTERN.test(item.id.slice(KARTE_PREFIX.length)))
+    &&muster.test(item.id.slice(KARTE_PREFIX.length)))
     .map((/** @type {any} */item)=>{
       const text=typeof item.body==='string'&&item.body.trim()?item.body.trim():null;
       return {key:item.id.slice(KARTE_PREFIX.length),text,foto:fotoOf(Array.isArray(item.mediaIds)?byId.get(item.mediaIds[0]):undefined)};
@@ -45,12 +50,12 @@ export function fassungKarten(content){
 /**
  * Etappe 7T: Seiten-, SEO- und Abschnittstexte für /konfigurator (Bausteine `konfigurator:<schlüssel>`, feste Schlüssel).
  * Nur aktive Einträge (die Freigabe enthält keine Entwürfe). Preise stehen als Platzhalter {preis:<paket>} im Text.
- * v4 nimmt zusätzlich die Texte der Fragen, Stufen und Ziele mit. v2 und v3 kennen diese Schlüssel nicht.
- * @param {any} content @param {{fragen?:boolean}} [options] @returns {{key:string,text:string}[]}
+ * v4 nimmt zusätzlich die Texte der Fragen, Stufen und Ziele mit, v5 dazu Paketauswahl, Express und „So funktioniert der Preisrechner“. Ältere kennen diese Schlüssel nicht.
+ * @param {any} content @param {{fragen?:boolean,rechner?:boolean}} [options] @returns {{key:string,text:string}[]}
  */
-export function fassungTexte(content,{fragen=false}={}){
+export function fassungTexte(content,{fragen=false,rechner=false}={}){
   const contents=Array.isArray(content?.contents)?content.contents:[];
-  const bekannt=(/** @type {string} */key)=>KONFIGURATOR_TEXT_PATTERN.test(key)||(fragen&&FRAGEN_PATTERN.test(key));
+  const bekannt=(/** @type {string} */key)=>(KONFIGURATOR_TEXT_PATTERN.test(key)&&(rechner||!NUR_V5.test(key)))||(fragen&&FRAGEN_PATTERN.test(key));
   const texte=contents.filter((/** @type {any} */item)=>item?.kind==='baustein'&&typeof item.id==='string'&&item.id.startsWith(KONFIGURATOR_PREFIX)
     &&bekannt(item.id.slice(KONFIGURATOR_PREFIX.length))&&!item.id.startsWith(KONFIGURATOR_PREFIX+'seo:')
     &&typeof item.body==='string'&&item.body.trim())
@@ -78,45 +83,59 @@ export function fassungFotos(content){
     .sort((a,b)=>a.key<b.key?-1:a.key>b.key?1:0);
 }
 
+/** Extras mit Stufen, die eine Webseite vor v5 abfragen kann, je mit ihren Stufen. */
+const FRUEHERE_STUFEN={tierhaare:['leicht','mittel','stark'],geruch:['leicht','deutlich','stark'],dachhimmel:['leicht','flecken','stark']};
 /**
- * v4: Bausteine einer Freigabe in Anzeigereihenfolge, Foto wie bei den Karten. Freigaben von vor dem 23.12.2026 haben noch keine: Dann null,
- * und die Webseite nimmt ihre eingebauten.
- * @param {any} release
+ * v2 bis v4: Preismodell in der Form vor dem 24.12.2026. Eine ältere Webseite lehnt unbekannte Felder und Pakete sonst ab und verliert
+ * damit alle Texte aus dem Panel. Weggelassen wird nur, was sie nicht rechnen kann: High End, Aufschläge je Paket, Höchstbetrag und Zusätze
+ * ohne Preis. Ein Modell ohne diese Angaben bleibt unverändert.
+ * @param {any} model
  */
-export function fassungBausteine(release){
-  if(!Array.isArray(release?.bausteine))return null;
-  const byId=new Map((release.content?.media??[]).map((/** @type {any} */item)=>[item.id,item]));
-  return release.bausteine.map((/** @type {any} */item)=>({...item,foto:item.foto?fotoOf(byId.get(item.foto.id)):null}));
+export function frueheresPreismodell(model){
+  const {bundles:_bundles,roundTotalToNine:_runden,...rest}=model,ohne=(/** @type {string[]} */list)=>list.filter(id=>id!=='high_end');
+  /** @type {Record<string,any>} */ const packages={},extras={};
+  for(const [id,{surcharges:_eigene,...pkg}] of Object.entries(/** @type {Record<string,any>} */(model.packages)))if(id!=='high_end')packages[id]=pkg;
+  for(const [id,extra] of Object.entries(/** @type {Record<string,any>} */(model.extras))){
+    const next={...extra};
+    if(extra.priceEur===null||(extra.stages&&!Object.hasOwn(FRUEHERE_STUFEN,id)))continue;
+    if(extra.stages)next.stages=Object.fromEntries(Object.entries(extra.stages).filter(([stage])=>FRUEHERE_STUFEN[/** @type {keyof typeof FRUEHERE_STUFEN} */(id)].includes(stage)));
+    for(const field of ['onlyFor','includedIn'])if(extra[field]){next[field]=ohne(extra[field]);if(!next[field].length)delete next[field];}
+    if(extra.onlyFor&&!next.onlyFor)continue;
+    extras[id]=next;
+  }
+  // Das eigene Leasing-Paket gibt es nicht mehr (Leasingrückgabe = Signature). Eine ältere Webseite verlangt es und bekommt den Signature-Preis.
+  if(!packages.leasing&&packages.signature)packages.leasing={label:'Leasingrückgabe',basePriceEur:packages.signature.basePriceEur,lackSurcharge:false,listedAsFrom:true,durations:null};
+  return {...rest,packages,extras,noPriceRules:model.noPriceRules.filter((/** @type {any} */rule)=>rule.package!=='high_end')};
 }
 
-/** v4: Preismodell ohne Zeitangaben (Lars, 23.12.2026: keine Zeiten im Konfigurator). @param {any} model */
+/** ab v4: Preismodell ohne Zeitangaben (Lars, 23.12.2026: keine Zeiten im Konfigurator). @param {any} model */
 export const ohneZeiten=model=>({...model,packages:Object.fromEntries(Object.entries(model.packages).map(([key,pkg])=>[key,{...pkg,durations:null}]))});
 
 /**
  * Baut den Text, den die Webseite prüft. Gate zu schlägt jede Freigabe.
- * @param {{release:any,gateOpen:boolean,issuedAt:string,inhalte?:any,v4?:boolean}} input mit „inhalte“ = Vertrag v3, dazu „v4“ = Vertrag v4; v2 und v3 bleiben Byte für Byte wie bisher
+ * @param {{release:any,gateOpen:boolean,issuedAt:string,inhalte?:any,version?:number}} input mit „inhalte“ = Vertrag v3, ab version 4 = Vertrag v4 bzw. v5
  */
-export function fassungBody({release,gateOpen,issuedAt,inhalte=null,v4=false}){
-  if(v4)return fassungBodyV4({release,gateOpen,issuedAt,inhalte});
-  const live=gateOpen&&release?{revision:release.revision,payloadHash:release.payloadHash,publishedAt:release.publishedAt,priceModel:release.priceModel,karten:fassungKarten(release.content),texte:fassungTexte(release.content),faq:fassungFaq(release.content),
+export function fassungBody({release,gateOpen,issuedAt,inhalte=null,version=0}){
+  if(version>=4)return fassungBodyV4({release,gateOpen,issuedAt,inhalte,version});
+  const live=gateOpen&&release?{revision:release.revision,payloadHash:release.payloadHash,publishedAt:release.publishedAt,priceModel:frueheresPreismodell(release.priceModel),karten:fassungKarten(release.content),texte:fassungTexte(release.content),faq:fassungFaq(release.content),
     ...(inhalte?{inhalte}:{})}:null;
   return JSON.stringify({protocol:inhalte?FASSUNG_PROTOCOL_V3:FASSUNG_PROTOCOL,issuedAt,gate:{open:gateOpen===true},live});
 }
 
-/** @param {{release:any,gateOpen:boolean,issuedAt:string,inhalte:any}} input */
-function fassungBodyV4({release,gateOpen,issuedAt,inhalte}){
-  const {dauer:_dauer,...ohneDauer}=inhalte??{};
-  const live=gateOpen&&release?{revision:release.revision,payloadHash:release.payloadHash,publishedAt:release.publishedAt,priceModel:ohneZeiten(release.priceModel),bausteine:fassungBausteine(release),
-    karten:fassungKarten(release.content),texte:fassungTexte(release.content,{fragen:true}),fotos:fassungFotos(release.content),faq:fassungFaq(release.content),inhalte:ohneDauer}:null;
-  return JSON.stringify({protocol:FASSUNG_PROTOCOL_V4,issuedAt,gate:{open:gateOpen===true},live});
+/** v4 meldet „bausteine: null“ (die Webseite nimmt dann ihre eingebauten), v5 kennt keine Bausteine mehr und bekommt das Angebot (Pakete, Express, Partner, Ziele, Empfehlungen) dazu. @param {{release:any,gateOpen:boolean,issuedAt:string,inhalte:any,version:number}} input */
+function fassungBodyV4({release,gateOpen,issuedAt,inhalte,version}){
+  const {dauer:_dauer,...ohneDauer}=inhalte??{},v5=version>=5,ohneZiele=(/** @type {{key:string}} */item)=>!v5||!item.key.startsWith('ziel:');
+  const live=gateOpen&&release?{revision:release.revision,payloadHash:release.payloadHash,publishedAt:release.publishedAt,priceModel:ohneZeiten(v5?release.priceModel:frueheresPreismodell(release.priceModel)),...(v5?{}:{bausteine:null}),
+    ...(v5?{angebot:release.angebot??null}:{}),
+    karten:fassungKarten(release.content,{angebot:v5}),texte:fassungTexte(release.content,{fragen:true,rechner:v5}).filter(ohneZiele),fotos:fassungFotos(release.content),faq:fassungFaq(release.content),inhalte:ohneDauer}:null;
+  return JSON.stringify({protocol:v5?FASSUNG_PROTOCOL_V5:FASSUNG_PROTOCOL_V4,issuedAt,gate:{open:gateOpen===true},live});
 }
 
-/** Alle Bilder, die eine Freigabe wirklich zeigt (Karten, Seiten, Leistungen, Ortsseiten, Bausteine). @param {any} content @param {any} [bausteine] @returns {any[]} */
-export function fassungBilder(content,bausteine=null){
+/** Alle Bilder, die eine Freigabe wirklich zeigt (Karten, Fragen, Seiten, Leistungen, Ortsseiten). @param {any} content @returns {any[]} */
+export function fassungBilder(content){
   const list=(/** @type {any} */value)=>Array.isArray(value)?value:[];
   const media=new Map(list(content?.media).map(item=>[item.id,item]));
   const used=new Set([...list(content?.services),...list(content?.contents),...list(content?.locationPages)].flatMap(item=>list(item?.mediaIds)));
-  for(const item of list(bausteine))if(item?.foto)used.add(item.foto.id);
   return [...used].map(id=>media.get(id)).filter(item=>item&&SHA256.test(item.sha256));
 }
 
@@ -149,18 +168,18 @@ export async function handleWebsiteFassung(env,request){
   const {expected}=access;
   const {V10_LIVE_GATE,loadLiveRelease}=await import('../src/datenkern.mjs');
   const release=await loadLiveRelease(env.DB);
-  const v=new URL(request.url).searchParams.get('v'),v4=v==='4';
-  const inhalte=v==='3'||v4?(await import('./website-inhalte.mjs')).fassungInhalte(release??{content:{},pickup:{},priceModel:{}}):null;
-  const raw=fassungBody({release,gateOpen:V10_LIVE_GATE.open,issuedAt:new Date().toISOString(),inhalte,v4});
+  const v=new URL(request.url).searchParams.get('v')??'',version=['3','4','5'].includes(v)?Number(v):0;
+  const inhalte=version?(await import('./website-inhalte.mjs')).fassungInhalte(release??{content:{},pickup:{},priceModel:{}}):null;
+  const raw=fassungBody({release,gateOpen:V10_LIVE_GATE.open,issuedAt:new Date().toISOString(),inhalte,version});
   return new Response(raw,{status:200,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer',[FASSUNG_HEADER]:signFassung(raw,expected)}});
 }
 
 /**
- * Ein Foto der Live-Fassung als Bytes, nur wenn es dort in einer Karte, Seite, Leistung, Ortsseite oder einem Baustein steckt. Alles andere: 404. Prüfsumme der Bytes muss stimmen, sonst 503.
+ * Ein Foto der Live-Fassung als Bytes, nur wenn es dort in einer Karte, Seite, Leistung, Ortsseite oder Frage steckt. Alles andere: 404. Prüfsumme der Bytes muss stimmen, sonst 503.
  * @param {{release:any,sha256:string,store:{get:(sha256:string)=>Promise<{bytes:Uint8Array}|null>}}} input
  */
 export async function websiteMediumResponse({release,sha256,store}){
-  const foto=release?fassungBilder(release.content,release.bausteine).find(item=>item.sha256===sha256):undefined;
+  const foto=release?fassungBilder(release.content).find(item=>item.sha256===sha256):undefined;
   if(!foto)return json({error:'Bild nicht gefunden.'},404);
   const file=await store.get(sha256);
   if(!file)return json({error:'Bild ist gerade nicht verfügbar.'},503);

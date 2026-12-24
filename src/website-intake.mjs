@@ -23,18 +23,6 @@ export function inspectWebsiteSource(row){
   return {id,source,valid:unique.length===0,errors:unique};
 }
 
-// Bausteine heißen in der Anfrage so wie in der veröffentlichten Fassung. Das betrifft auch Bausteine, die erst im Panel angelegt wurden.
-// names = {kennung:{label,offen}} aus der Freigabe (server/fassung-preise.mjs). Ohne Freigabe bleiben die eingebauten Namen.
-export function applyBausteinNames(entry,names){
-  const source=entry.source,raw=source?.raw;
-  if(!names||source?.requestKind!=='konfigurator'||raw?.package_id!=='bausteine'||!Array.isArray(raw.extra_ids)||raw.extra_ids.length!==source.extras.length)return entry;
-  const known=id=>typeof id==='string'&&Object.hasOwn(names,id)?names[id]:null;
-  const extras=raw.extra_ids.map((id,index)=>known(id)?.label??source.extras[index]);
-  const offen=extras.filter((name,index)=>known(raw.extra_ids[index])?.offen??(source.offeneExtras??[]).includes(source.extras[index]));
-  const {offeneExtras:_old,...rest}=source;
-  return {...entry,source:{...rest,extras,...(offen.length?{offeneExtras:offen}:{})}};
-}
-
 export function websiteInboxSnapshot(source){
   if(!source)return {};
   const {raw:_raw,...safe}=source;

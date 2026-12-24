@@ -154,9 +154,9 @@ test('H3 Unverändert: keine Abweichung',()=>{
 });
 
 test('H3 Entferntes Paket ist immer bestätigungspflichtig',()=>{
-  const result=priceDeviations(model(m=>{delete m.packages.leasing;}));
-  assert.deepEqual(result.map(item=>item.code),['preis:leasing']);
-  assert.match(result[0].text,/Leasingrückgabe.*entfernt/);
+  const result=priceDeviations(model(m=>{delete m.packages.signature;}));
+  assert.equal(result[0].code,'preis:signature');assert.ok(result.slice(1).every(item=>item.code.startsWith('preis:aufschlag:signature:')),'dazu nur seine eigenen Aufschläge');
+  assert.match(result[0].text,/Signature.*entfernt/);
   assert.equal(result[0].area,'preise');
 });
 
@@ -167,19 +167,19 @@ test('H3 Paket-Grundpreis: Regel aus 2K bleibt (über 20 % oder neu)',()=>{
 });
 
 test('H3 Extras mit Einzelpreis: über 20 % oder auf 0 → Häkchen; kleine Änderung ohne',()=>{
-  assert.deepEqual(codes(model(m=>{m.extras.alcantara.priceEur=110;})),[],'+11 %');
-  assert.deepEqual(codes(model(m=>{m.extras.alcantara.priceEur=80;})),[],'−19 %');
-  assert.deepEqual(codes(model(m=>{m.extras.alcantara.priceEur=119;})),['preis:extra:alcantara'],'+20,2 %');
+  assert.deepEqual(codes(model(m=>{m.extras.alcantara.priceEur=110;})),[],'+10 %');
+  assert.deepEqual(codes(model(m=>{m.extras.alcantara.priceEur=80;})),[],'−20 %');
+  assert.deepEqual(codes(model(m=>{m.extras.alcantara.priceEur=121;})),['preis:extra:alcantara'],'+21 %');
   assert.deepEqual(codes(model(m=>{m.extras.alcantara.priceEur=0;})),['preis:extra:alcantara'],'auf 0');
   const text=priceDeviations(model(m=>{m.extras.alcantara.priceEur=149;}))[0].text;
-  assert.match(text,/Alcantara.*99 € → 149 €/);
+  assert.match(text,/Alcantara.*100 € → 149 €/);
 });
 
 test('H3 Extras mit Stufen: von 0 auf mehr als 0 und über 20 % → Häkchen je Stufe',()=>{
   assert.deepEqual(codes(model(m=>{m.extras.geruch.stages.leicht=10;})),['preis:extra:geruch:leicht'],'0 → 10 €');
   assert.deepEqual(codes(model(m=>{m.extras.geruch.stages.leicht=0;})),[],'0 bleibt 0');
   assert.deepEqual(codes(model(m=>{m.extras.tierhaare.stages.leicht=33;})),[],'+10 %');
-  assert.deepEqual(codes(model(m=>{m.extras.tierhaare.stages.stark=129;m.extras.dachhimmel.stages.leicht=19;})),['preis:extra:dachhimmel:leicht','preis:extra:tierhaare:stark']);
+  assert.deepEqual(codes(model(m=>{m.extras.tierhaare.stages.stark=129;m.extras.dachhimmel.stages.leicht=49;})),['preis:extra:dachhimmel:leicht','preis:extra:tierhaare:stark']);
   assert.match(priceDeviations(model(m=>{m.extras.geruch.stages.leicht=10;}))[0].text,/Geruch.*leicht.*0 € → 10 €/);
 });
 
@@ -215,7 +215,7 @@ test('H3 Größenfaktoren: über 20 %, Wechsel Preis ↔ nach Prüfung, neue und
 
 test('H3 Kennungen sind eindeutig und kurz genug für die Bestätigung',()=>{
   const changed=model(m=>{
-    delete m.packages.leasing;m.packages.classic.basePriceEur=299;
+    delete m.packages.high_end;m.packages.classic.basePriceEur=299;
     for(const extra of Object.values(m.extras)){if(extra.stages)for(const stage of Object.keys(extra.stages))extra.stages[stage]+=100;else extra.priceEur+=100;}
     for(const area of Object.values(m.surcharges))for(const stage of Object.keys(area))area[stage]+=100;
     m.vehicleClasses.mittelklasse.factorPercent=300;
@@ -228,11 +228,11 @@ test('H3 Kennungen sind eindeutig und kurz genug für die Bestätigung',()=>{
 
 test('H3 Veröffentlichen: starke Extra-Änderung nur mit Häkchen, kleine ohne; KI legt keine Preis-Entwürfe an (B-2)',async t=>{
   const db=await fixture(t);
-  await updateEntry(db,{table:'dk_price_rules',id:'extra:alcantara',version:1,changes:{amount_eur:199},...owner,now:T(2)});
+  await updateEntry(db,{table:'dk_price_rules',id:'extra:alcantara',version:1,changes:{amount_eur:200},...owner,now:T(2)});
   let hash=await pruefsumme(db);
   await assert.rejects(publishRelease(db,{...owner,expectedRevision:0,expectedHash:hash,now:T(3)}),status(409,/Bestätigung fehlt.*Alcantara/));
   assert.equal((await publishRelease(db,{...owner,expectedRevision:0,expectedHash:hash,confirmed:['preis:extra:alcantara'],now:T(3)})).revision,1);
-  await updateEntry(db,{table:'dk_price_rules',id:'extra:alcantara',version:2,changes:{amount_eur:209},...owner,now:T(4)});
+  await updateEntry(db,{table:'dk_price_rules',id:'extra:alcantara',version:2,changes:{amount_eur:210},...owner,now:T(4)});
   hash=await pruefsumme(db);
   assert.equal((await publishRelease(db,{...owner,expectedRevision:1,expectedHash:hash,now:T(5)})).revision,2,'+5 % ohne Häkchen');
   // B-2 (Lars 22.12.2026): Preise nur Lars, auch als Entwurf.
@@ -245,11 +245,11 @@ test('H3 Veröffentlichen: starke Extra-Änderung nur mit Häkchen, kleine ohne;
 test('H4 Umsortieren ändert die Reihenfolge auf der Webseite: neue Prüfsumme, alte Prüfsumme → 409 (gewollt)',async t=>{
   const db=await fixture(t);
   const before=await loadReleaseCheck(db);
-  assert.deepEqual(Object.keys(before.stand.priceModel.packages),['classic','signature','ceramic','leasing']);
+  assert.deepEqual(Object.keys(before.stand.priceModel.packages),['classic','signature','ceramic','high_end']);
   const versions=Object.fromEntries(db.sql.prepare('SELECT id,version FROM dk_packages').all().map(item=>[item.id,item.version]));
-  await reorderEntries(db,{table:'dk_packages',order:['signature','classic','ceramic','leasing'].map(id=>({id,version:versions[id]})),...owner,now:T(2)});
+  await reorderEntries(db,{table:'dk_packages',order:['signature','classic','ceramic','high_end'].map(id=>({id,version:versions[id]})),...owner,now:T(2)});
   const after=await loadReleaseCheck(db);
-  assert.deepEqual(Object.keys(after.stand.priceModel.packages),['signature','classic','ceramic','leasing'],'Reihenfolge = Anzeige-Reihenfolge');
+  assert.deepEqual(Object.keys(after.stand.priceModel.packages),['signature','classic','ceramic','high_end'],'Reihenfolge = Anzeige-Reihenfolge');
   assert.notEqual(after.pruefsumme,before.pruefsumme);
   await assert.rejects(publishRelease(db,{...owner,expectedRevision:0,expectedHash:before.pruefsumme,now:T(3)}),status(409,/seit dem Öffnen geändert/));
   assert.equal(count(db,'dk_releases'),0);
@@ -347,11 +347,11 @@ test('H6 Neue Startwerte in einer späteren Fassung kollidieren mit einem eigene
 test('Webseite braucht feste Pakete, Klassen und Stufen: Entfernen wird beim Speichern mit klarem Grund abgelehnt',async t=>{
   const db=await fixture(t);
   const fixed=[
-    ['dk_packages','leasing',/Die Webseite braucht: Paket „Leasing[^“]*“\./],
+    ['dk_packages','high_end',/Die Webseite braucht: Paket „Ceramic High End“\./],
     ['dk_vehicle_classes','kleinwagen',/Fahrzeugklasse „Kleinwagen[^“]*“/],
     ['dk_vehicle_classes','oldtimer',/Fahrzeugklasse „Oldtimer[^“]*“/],
     ['dk_price_rules','extra:geruch:stark',/„Geruch[^“]*“ Stufe stark/],
-    ['dk_price_rules','extra:dachhimmel:leicht',/„Dachhimmel[^“]*“ Stufe leicht/]
+    ['dk_price_rules','extra:dachhimmel:standard',/„Dachhimmel[^“]*“ Stufe standard/]
   ];
   let hour=2;
   for(const [table,id,reason] of fixed){
@@ -364,7 +364,7 @@ test('Webseite braucht feste Pakete, Klassen und Stufen: Entfernen wird beim Spe
   await assert.rejects(createEntry(db,{table:'dk_price_rules',values:extra('extra:kindersitz:leicht','leicht'),...owner,now:T(hour)}),status(422,/Neues Extra „Kindersitz“ braucht einen festen Preis/),'neues Extra mit Stufen');
   await createEntry(db,{table:'dk_price_rules',values:extra('extra:kindersitz',''),...owner,now:T(hour)});
   // Preis ändern geht, Extras ohne feste Frage dürfen weg, neue Pakete dürfen dazu.
-  await updateEntry(db,{table:'dk_packages',id:'leasing',version:1,changes:{base_price_eur:359},...owner,now:T(++hour)});
+  await updateEntry(db,{table:'dk_packages',id:'high_end',version:1,changes:{base_price_eur:1249},...owner,now:T(++hour)});
   await moveToTrash(db,{table:'dk_price_rules',id:'extra:felgen_ceramic',version:1,...owner,now:T(++hour)});
   const {revision}=await publish(db,T(++hour));
   assert.equal(revision,1);
@@ -374,13 +374,13 @@ test('Eine Freigabe ohne festes Paket gilt nie: nicht live, kein Rückgängig do
   const db=await fixture(t);
   await publish(db,T(2));
   const old=JSON.parse(db.sql.prepare('SELECT payload_json FROM dk_releases WHERE revision=1').get().payload_json);
-  delete old.priceModel.packages.leasing;
+  delete old.priceModel.packages.signature;
   const text=JSON.stringify(old),hash=createHash('sha256').update(text).digest('hex');
   const columns=db.sql.prepare('PRAGMA table_info(dk_releases)').all().map(item=>item.name);
   const base={...db.sql.prepare('SELECT * FROM dk_releases WHERE revision=1').get(),revision:2,payload_json:text,payload_hash:hash,published_at:T(3),based_on_log_id:db.sql.prepare('SELECT max(id) AS n FROM dk_change_log').get().n};
   db.sql.prepare(`INSERT INTO dk_releases(${columns.join(',')}) VALUES(${columns.map(()=>'?').join(',')})`).run(...columns.map(name=>base[name]));
-  await assert.rejects(loadLiveRelease(db),status(500,/Freigabe 2 ist ungültig: Die Webseite braucht: Paket „Leasing/));
-  await assert.rejects(rollbackRelease(db,{...owner,toRevision:2,expectedRevision:2,expectedHash:hash,now:T(4)}),status(422,/Paket „Leasing/));
+  await assert.rejects(loadLiveRelease(db),status(500,/Freigabe 2 ist ungültig: .*Paket „signature/i));
+  await assert.rejects(rollbackRelease(db,{...owner,toRevision:2,expectedRevision:2,expectedHash:hash,now:T(4)}),status(422,/Paket „signature/i));
   const check=await loadReleaseCheck(db,{toRevision:1});
   await rollbackRelease(db,{...owner,toRevision:1,expectedRevision:2,expectedHash:check.pruefsumme,confirmed:check.abweichungen.map(item=>item.code),now:T(5)});
   assert.equal((await loadLiveRelease(db)).revision,3,'gültiger Stand wieder live');

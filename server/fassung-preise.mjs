@@ -7,16 +7,15 @@ import {catalogIdFor,konfiguratorName,vehicleClasses} from '../src/catalog.mjs';
 import {readServicePrices} from '../src/worker.mjs';
 
 // Im Panel hat jedes Extra einen Ab-Preis. Bei Stufen ist es dieselbe Stufe wie auf der Webseite (src/data/prices.ts).
-const STAGE={tierhaare:'leicht',geruch:'deutlich',dachhimmel:'flecken'};
+const STAGE={tierhaare:'leicht',geruch:'deutlich',dachhimmel:'leicht',glas:'front'};
 // Größenfaktor je Katalogklasse. Kleinwagen und Kompakt sind im Katalog eine Klasse.
 const CLASS={kompakt:'kompakt',suv:'mittelklasse',transporter:'van_transporter'};
 // Pakete und Extras, die im Panel einen eigenen Preis haben. Fehlt eines in der Fassung, gilt der eingebaute.
-const EXPECTED={packages:['classic','signature','ceramic'],extras:['tierhaare','geruch','dachhimmel','lederpflege','alcantara','felgen_ceramic']};
-const BAUSTEIN_IM_KATALOG=['motorraum','glas','lederreparatur','textilreparatur'];
+const EXPECTED={packages:['classic','signature','ceramic','high_end'],extras:['tierhaare','geruch','dachhimmel','lederpflege','lederfarbe','alcantara','kunststoffpflege','felgen_ceramic','glas','motorraum','cabrio_reinigung','cabrio_impraegnierung','lederreparatur','textilreparatur']};
 
 /** Preise, Größenfaktoren und Abholorte einer Freigabe, dazu Hinweise auf alles, was der Katalog nicht abbildet. @param {any} release */
 export function publishedCatalog(release){
-  const {packages,extras,vehicleClasses:classes,maxAmountGroups}=release.priceModel;
+  const {packages,extras,vehicleClasses:classes,maxAmountGroups,bundles=[]}=release.priceModel;
   /** @type {Record<string,number>} */ const prices={};
   /** @type {Record<string,number>} */ const factors={};
   /** @type {string[]} */ const notes=[];
@@ -24,10 +23,12 @@ export function publishedCatalog(release){
   const price=(kind,id,euro)=>{const catalogId=catalogIdFor(kind,id);if(catalogId&&Number.isSafeInteger(euro))prices[catalogId]=Number(euro)*100;};
   for(const [id,item] of Object.entries(packages))price('packages',id,item.basePriceEur);
   for(const [id,item] of Object.entries(extras))price('extras',id,item.stages?item.stages[STAGE[id]]:item.priceEur);
-  // Vier Bausteine sind zugleich eigene Leistungen im Panel. Ihr veröffentlichter Preis gilt dort mit; Reparaturen bleiben ein Ab-Preis.
-  for(const item of release.bausteine??[])if(BAUSTEIN_IM_KATALOG.includes(item.id))price('extras',item.id,item.preisEur);
-  /** @type {Record<string,{label:string,offen:boolean}>} */
-  const namen=Object.fromEntries((release.bausteine??[]).map((/** @type {any} */item)=>[item.id,{label:item.label,offen:['reparatur','partner'].includes(item.bereich)}]));
+  // In welchen Paketen ein Extra schon enthalten ist: gleich der Webseite, damit das Panel nichts doppelt berechnet.
+  /** @type {Record<string,string[]>} */ const included={};
+  for(const [id,item] of Object.entries(extras)){
+    const catalogId=catalogIdFor('extras',id);
+    if(catalogId)included[catalogId]=(item.includedIn??[]).map((/** @type {string} */pack)=>catalogIdFor('packages',pack)).filter(Boolean);
+  }
   const missing=[...EXPECTED.packages.filter(id=>!packages[id]).map(id=>konfiguratorName('packages',id)),...EXPECTED.extras.filter(id=>!extras[id]).map(id=>konfiguratorName('extras',id))];
   if(missing.length)notes.push('Nicht in der veröffentlichten Fassung: '+missing.join(', ')+'. Dafür gilt im Panel der eingebaute Preis.');
 
@@ -43,11 +44,13 @@ export function publishedCatalog(release){
   // Feste Paketregeln im Panel-Katalog (src/catalog.mjs). Ändert die Fassung sie, sagt das Panel es, statt still anders zu rechnen.
   const sameArea=maxAmountGroups.length===1&&[...maxAmountGroups[0]].sort().join()==='alcantara,dachhimmel';
   if(!sameArea)notes.push('Die Höchstbetrag-Regel der Fassung weicht ab. Im Panel zählt bei Alcantara und Dachhimmel weiter nur der höhere Betrag.');
-  if(extras.lederpflege&&(extras.lederpflege.includedIn??[]).join()!=='ceramic')
-    notes.push('Die Regel „enthalten in“ für Lederpflege weicht in der Fassung ab. Im Panel ist sie weiter nur in Ceramic enthalten.');
+  // Der Höchstbetrag hängt an den genauen Stufen vom Fahrzeug. Das Panel kennt nur Ab-Preise und nennt ihn deshalb als Hinweis.
+  for(const bundle of bundles)notes.push('Höchstbetrag '+bundle.maxEur+' € für '+bundle.label+': Trägst du im Angebot höhere Stufen ein, bitte zusammen höchstens diesen Betrag.');
 
   const places=release.pickup.places.map((/** @type {any} */place)=>({slug:place.id,name:place.name,free:place.pickupMode==='kostenlos'}));
-  return {prices,rules:{factors,places,minInteriorEur:release.pickup.minInteriorOrderEur},notes,revision:release.revision,...(release.bausteine?{namen}:{})};
+  // Freigaben vor dem 24.12.2026 haben kein Angebot, dann gilt die eingebaute Regel (ab Signature).
+  const holBring=release.angebot?.holBring.pakete.map((/** @type {string} */id)=>catalogIdFor('packages',id)).filter(Boolean);
+  return {prices,rules:{factors,included,roundTotalToNine:release.priceModel.roundTotalToNine===true,...(holBring?{holBring}:{}),places,minInteriorEur:release.pickup.minInteriorOrderEur},notes,revision:release.revision};
 }
 
 /** @param {string} event @param {unknown} error */

@@ -28,10 +28,11 @@ const CONTROL=[
   [{package:'classic',vehicleClass:'kompakt'},169],
   [{package:'classic',vehicleClass:'kompakt',innen:'mittel'},229],
   [{package:'classic',vehicleClass:'kompakt',aussen:'mittel'},199],
-  [{package:'signature',vehicleClass:'mittelklasse',innen:'mittel',aussen:'mittel',lack:'mittel'},649],
-  [{package:'ceramic',vehicleClass:'kompakt'},899],
+  [{package:'signature',vehicleClass:'mittelklasse',innen:'mittel',aussen:'mittel',lack:'mittel'},469],
+  [{package:'ceramic',vehicleClass:'kompakt'},599],
+  [{package:'high_end',vehicleClass:'kompakt'},1199],
   [{package:'ceramic',vehicleClass:'van_transporter',lack:'stark'},null],
-  [{package:'leasing',vehicleClass:'kompakt',innen:'mittel',aussen:'mittel'},439],
+  [{package:'high_end',vehicleClass:'van_transporter',lack:'stark'},null],
   [{package:'classic',vehicleClass:'luxus'},null],
   [{package:'classic',vehicleClass:'oldtimer'},null]
 ];
@@ -101,7 +102,7 @@ test('KI und Mitarbeiter nur Entwürfe: 403 in Code und Trigger, nie Freigabe',a
     await assert.rejects(createEntry(db,{table:'dk_packages',values:{id:'gold',label:'Gold',base_price_eur:1,lack_surcharge:false,status:'aktiv'},...actor}),status(403));
   }
   assert.equal(await price(db,'classic'),169,'Classic bleibt 169 €');
-  assert.equal((await draftModel(db)).noPriceRules.length,1,'Kein-Preis-Regel bleibt wirksam');
+  assert.equal((await draftModel(db)).noPriceRules.length,2,'Kein-Preis-Regel bleibt wirksam');
   // B-2 (Lars 22.12.2026): Preise nur Lars, auch als Entwurf. Ein Entwurf des Betreibers wirkt trotzdem nie ohne Freigabe.
   await assert.rejects(createEntry(db,{table:'dk_packages',values:{id:'gold',label:'Gold',base_price_eur:499,lack_surcharge:true},...ki,now:T(2)}),status(403,/nur Lars/));
   await assert.rejects(updateEntry(db,{table:'dk_packages',id:'classic',version:1,changes:{base_price_eur:479},...ki,now:T(3)}),status(403,/nur Lars/));
@@ -159,9 +160,9 @@ test('Anlegen, Status, Reihenfolge und Rückgängig je Eintrag mit Version und P
   assert.equal(await updateEntry(db,{table:'dk_packages',id:'gold',version:1,changes:{status:'aktiv',sort_order:5},...owner,now:T(3)}),2);
   assert.equal((await loadDraftRelease(db,{scope:'freigabe'})).priceModel.packages.gold.basePriceEur,499);
   assert.deepEqual((await listChanges(db,{entity:'dk_packages',entityId:'gold'})).map(entry=>[entry.action,entry.entity_version]),[['anlegen',1],['aendern',2]]);
-  const versions=await reorderEntries(db,{table:'dk_packages',order:[{id:'leasing',version:1},{id:'classic',version:1}],...owner,now:T(4)});
-  assert.deepEqual(versions,{leasing:2,classic:2});
-  assert.deepEqual((await db.prepare(`SELECT id,sort_order FROM dk_packages WHERE id IN ('leasing','classic') ORDER BY sort_order`).all()).results.map(row=>[row.id,row.sort_order]),[['leasing',10],['classic',20]]);
+  const versions=await reorderEntries(db,{table:'dk_packages',order:[{id:'high_end',version:1},{id:'classic',version:1}],...owner,now:T(4)});
+  assert.deepEqual(versions,{high_end:2,classic:2});
+  assert.deepEqual((await db.prepare(`SELECT id,sort_order FROM dk_packages WHERE id IN ('high_end','classic') ORDER BY sort_order`).all()).results.map(row=>[row.id,row.sort_order]),[['high_end',10],['classic',20]]);
   await assert.rejects(reorderEntries(db,{table:'dk_packages',order:[{id:'signature',version:1},{id:'classic',version:1}],...owner,now:T(5)}),status(409));
   assert.equal((await first(db,`SELECT version FROM dk_packages WHERE id='signature'`)).version,1,'nichts halb geändert');
   await updateEntry(db,{table:'dk_packages',id:'classic',version:2,changes:{base_price_eur:199},...owner,now:T(6)});
@@ -180,7 +181,7 @@ test('Geschützte Kein-Preis-Regel: erst Schutz aufheben (eigener Schritt), dann
   await assert.rejects(db.prepare(`UPDATE dk_no_price_rules SET deleted_at=?,deleted_by='x',version=2,updated_at=?,updated_by='x',updated_by_kind='betreiber' WHERE id=?`).bind(T(3),T(3),id).run(),/Geschützte/,'auch per Direkt-SQL');
   await updateEntry(db,{table:'dk_no_price_rules',id,version:1,changes:{protected:false},...owner,now:T(4)});
   await moveToTrash(db,{table:'dk_no_price_rules',id,version:2,...owner,now:T(5)});
-  assert.equal((await draftModel(db)).noPriceRules.length,0);
+  assert.equal((await draftModel(db)).noPriceRules.length,1);
   assert.deepEqual((await listChanges(db,{entity:'dk_no_price_rules',entityId:id})).map(entry=>entry.action),['anlegen','aendern','papierkorb']);
 });
 
@@ -219,13 +220,12 @@ test('Abhol-Erkennung: PLZ, Schreibweisen und Teilorte, im Zweifel nach Prüfung
   await assert.rejects(updateEntry(db,{table:'dk_places',id:'lossburg',version:1,changes:{postal_codes:['7229']},...owner}),status(422));
 });
 
-test('Leasing ist ein eigener Datensatz und bleibt „ab“-Preis',async t=>{
+test('Leasingrückgabe hat kein eigenes Paket: Es gilt Signature, auch nach einer Preisänderung (Lars, 24.12.2026)',async t=>{
   const db=await fixture(t);
   await updateEntry(db,{table:'dk_packages',id:'signature',version:1,changes:{base_price_eur:399},...owner});
   const model=await draftModel(db);
   assert.equal(quoteV10({package:'signature',vehicleClass:'kompakt'},model).totalEur,399);
-  const leasing=quoteV10({package:'leasing',vehicleClass:'kompakt',innen:'mittel',aussen:'mittel'},model);
-  assert.equal(leasing.totalEur,439);assert.equal(leasing.fromPrice,true,'listedAsFrom wird gelesen');
+  assert.equal(model.packages.leasing,undefined);
   await seedDatenkern(db);
   assert.equal(await price(db,'signature'),399,'Startwerte überschreiben keine Panel-Änderung');
 });

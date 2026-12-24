@@ -16,7 +16,7 @@ import {createEntry} from '../src/datenkern.mjs';
 const origin='https://panel.example.invalid',owner='owner@example.invalid',customer='kunde@example.invalid';
 const FLAG='PANEL_DATENKERN_ENABLED';
 /** Aktuelle Fassung des Datenkern-Schemas im Panel (2E-1: 1, 2E-3: 2). Steigt mit jeder Schema-Änderung. */
-const VERSION=4;
+const VERSION=5;
 const ALTSTAND=JSON.parse(readFileSync(new URL('./fixtures/datenkern-altstand-2d.json',import.meta.url),'utf8'));
 const ALTSTAND_HASH='e67a2e81b0edab5450055947db22216c91a78d47111b074929ae23a62fcf8513';
 
@@ -103,7 +103,7 @@ test('T1.2 an, wenn die Zeile fehlt oder genau "true" ist; jeder andere Wert ist
 test('T1.3 mit Schalter: Tabellen, Startwerte, Version; zweiter Start ändert nichts',async t=>{
   const {env}=await start(t,{flag:'true'});
   const tables=dkObjects(env).filter(item=>item.type==='table').map(item=>item.name);
-  for(const table of ['dk_packages','dk_vehicle_classes','dk_price_rules','dk_places','dk_opening_hours','dk_services','dk_faq','dk_media','dk_bausteine','dk_releases','dk_change_log','dk_schema_version'])
+  for(const table of ['dk_packages','dk_vehicle_classes','dk_price_rules','dk_places','dk_opening_hours','dk_services','dk_faq','dk_media','dk_express','dk_partner','dk_empfehlungen','dk_releases','dk_change_log','dk_schema_version'])
     assert.ok(tables.includes(table),table);
   assert.ok(count(env,'dk_packages')>0&&count(env,'dk_places')>0,'Startwerte angelegt');
   assert.equal(count(env,'dk_releases'),0,'nichts veröffentlicht');
@@ -126,7 +126,7 @@ test('T1.4 Betreiber liest live: 200, ohne Freigabe live null (die eingebauten V
   assert.equal(live.status,200);
   const body=await json(live);
   assert.equal(body.live,null,'nichts veröffentlicht');assert.equal(body.gate.open,true);
-  assert.match(body.gate.reason,/169 €.*379 €.*899 €/);assert.doesNotMatch(body.gate.reason,/149|Signature 349/);
+  assert.match(body.gate.reason,/169 €.*379 €.*599 €.*1\.199 €/);assert.doesNotMatch(body.gate.reason,/149|349|899/);
   const check=await json(await call(app,'/api/datenkern/freigabe-pruefung',{cookie:owner}));
   assert.ok(Array.isArray(check.abweichungen));
   const confirmed=check.abweichungen.map(item=>item.code);

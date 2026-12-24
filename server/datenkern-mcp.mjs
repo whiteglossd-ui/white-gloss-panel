@@ -3,15 +3,16 @@
 // Kein Veröffentlichen, Rückgängig, Papierkorb, Zurücksetzen, Reihenfolge, Protokoll oder Bild-Upload.
 // Ausgaben ohne Bearbeiter-Kennungen und ohne Kundendaten. Schreiben nur mit eigenem Scope (DATENKERN_MCP_SCOPE).
 import {DATENKERN_TABLES,createEntry,updateEntry,loadDraftRelease,loadLiveRelease} from '../src/datenkern.mjs';
-import {textProblems} from '../src/datenkern-inhalte.mjs';
+import {gepflegteAngaben,textProblems} from '../src/datenkern-inhalte.mjs';
 import {zeileLesbar} from '../src/preismarken.mjs';
 import {DATENKERN_MCP_SCOPE,datenkernActor,datenkernAllowed,deniedMessage} from './datenkern-rechte.mjs';
 
-const TABLES=Object.keys(DATENKERN_TABLES);
+// dk_bausteine wirkt seit 24.12.2026 nicht mehr (Pakete sind zurück) und taucht deshalb hier nicht auf.
+const TABLES=Object.keys(DATENKERN_TABLES).filter(table=>table!=='dk_bausteine');
 // Bilder entstehen nur über den Upload des Betreibers (Metadaten entfernen ist Pflicht), nie als KI-Eintrag.
 // Ändern ebenso nur Lars (Korrektur 7, QA Muse): KI bekommt dk_media weder zum Anlegen noch zum Ändern angeboten.
-// Bausteine sind Preise und Rechenregeln (Lars, 23.12.2026): KI liest sie, Entwürfe dafür macht nur Lars.
-const DRAFT_TABLES=TABLES.filter(table=>!['dk_media','dk_bausteine'].includes(table));
+// Dasselbe gilt für Bausteine, Express, Partner und Empfehlungen. Preise und Einstellungen lehnt die Engine mit Begründung ab.
+const DRAFT_TABLES=TABLES.filter(table=>!['dk_media','dk_bausteine','dk_express','dk_partner','dk_empfehlungen'].includes(table));
 const RESULT_MAX=60000;
 const TEXT_MAX=20000;
 
@@ -63,8 +64,8 @@ const RUN={
     const rows=(await db.prepare(`SELECT * FROM ${args.tabelle} WHERE deleted_at IS NULL AND (?1 IS NULL OR id=?1) ORDER BY sort_order,id`).bind(args.kennung??null).all()).results;
     return {tabelle:args.tabelle,eintraege:rows.map(zeileLesbar).map(({updated_by:_by,deleted_by:_deletedBy,deleted_at:_at,...rest})=>rest)};
   },
-  async datenkern_text_pruefen(_db,args){
-    const problems=textProblems(args.text);
+  async datenkern_text_pruefen(db,args){
+    const problems=textProblems(args.text,gepflegteAngaben((await loadDraftRelease(db,{scope:'freigabe'}).catch(()=>null))?.angebot));
     return {problems,ok:problems.length===0};
   },
   async datenkern_entwurf_anlegen(db,args,who,now){

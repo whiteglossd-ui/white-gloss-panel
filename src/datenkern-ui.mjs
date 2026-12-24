@@ -14,9 +14,11 @@ export const DATENKERN_UI_SECTIONS=Object.freeze([
   // B-2 (Antigravity, Lars 22.12.2026): Editor strikt nur Betreiber. Der Server lehnt Preise, Foto-Zuordnung und Editor-Bausteine
   // von Mitarbeitern und KI ohnehin ab (Engine); die Oberfläche bietet den Bereich deshalb gar nicht erst an.
   {id:'bearbeiten',label:'Preise',owner:true},
-  // Lars, 23.12.2026: Konfigurator wie ein Gutachter. Bausteine mit eigenem Preis, dazu Fragen, Stufen und Ziele.
+  // Vorschau mit echten Preisen, Texte, Ziele, Empfehlungen und Regeln des Konfigurators. Preise und Pakete stehen unter „Preise“.
   {id:'konfigurator',label:'Konfigurator',owner:true},
-  {id:'preise',label:'Preisregeln',more:true,tables:['dk_packages','dk_vehicle_classes','dk_price_rules','dk_no_price_rules','dk_bausteine','dk_settings']},
+  {id:'preise',label:'Preisregeln',more:true,tables:['dk_packages','dk_vehicle_classes','dk_price_rules','dk_no_price_rules','dk_settings']},
+  // Express, Partnerleistungen und Empfehlungsregeln anlegen und entfernen. Ändern geht auch unter „Preise“ und „Konfigurator“.
+  {id:'angebot',label:'Express & Regeln',owner:true,more:true,tables:['dk_express','dk_partner','dk_empfehlungen']},
   {id:'leistungen',label:'Leistungen',tables:['dk_services']},
   {id:'faq',label:'Fragen',tables:['dk_faq']},
   {id:'oeffnungszeiten',label:'Zeiten',tables:['dk_opening_hours']},
@@ -28,26 +30,19 @@ export const DATENKERN_UI_SECTIONS=Object.freeze([
 ].map(section=>Object.freeze(section)));
 
 const SCHEMA_TYPES=[['WebPage','Seite (WebPage)'],['Service','Leistung (Service)'],['FAQPage','FAQ-Seite (FAQPage)'],['AutomotiveBusiness','Betrieb (AutomotiveBusiness, nur „/“)']];
-/** Gleich BEREICHE, ZIELE und PAKETE in src/konfigurator-bausteine.mjs (Test vergleicht beide). */
-export const BAUSTEIN_BEREICHE=[['innen','Innenraum'],['aussen','Außen'],['lack','Lack'],['schutz','Schutz'],['extra','Extras'],['reparatur','Reparaturen'],['partner','Partnerleistungen']];
-export const BAUSTEIN_ZIELE=[['alltag','Sauber für den Alltag'],['wie_neu','Wie neu'],['lackglanz','Lack zum Glänzen bringen'],['schutz','Lack schützen'],['leasing','Leasingauto zurückgeben'],['verkauf','Verkauf vorbereiten']];
-/** Gleich ANGABEN in src/konfigurator-bausteine.mjs (Test vergleicht). @type {[string,string,[string,string][]][]} */
-export const BAUSTEIN_ANGABEN=Object.entries({innen:['Innenraum',{leicht:'leicht',mittel:'mittel',stark:'stark'}],sitze:['Sitzflecken',{leicht:'keine',mittel:'einzelne',stark:'stark'}],
-  material:['Sitze aus',{stoff:'Stoff',leder:'Leder',alcantara:'Alcantara'}],tierhaare:['Tierhaare',{keine:'keine',leicht:'wenig',mittel:'viel',stark:'extrem'}],
-  geruch:['Geruch',{keine:'keiner',deutlich:'leicht',stark:'stark'}],dachhimmel:['Dachhimmel',{keine:'sauber',leicht:'leicht',flecken:'Flecken',stark:'stark'}],
-  aussen:['Außen',{leicht:'leicht',mittel:'mittel',stark:'stark'}],felgen:['Felgen',{leicht:'leicht',mittel:'mittel',stark:'stark'}],
-  lack:['Lack',{leicht:'gut erhalten',mittel:'Waschspuren',stark:'stark beansprucht',unsicher:'unsicher'}],versiegelung:['Schutz bisher',{unbekannt:'weiß nicht',keine:'keiner',wachs:'Wachs',keramik:'Keramik'}],
-  leasing:['Leasingrückgabe',{nein:'nein',ja:'ja'}],
-  sitzart:['Sitze im Zusammenspiel',{stoff_mittel:'Stoff, einzelne Flecken',stoff_stark:'Stoff, stark',leder_mittel:'Leder, leicht abgegriffen',leder_stark:'Leder, stark',alcantara_mittel:'Alcantara, einzelne Flecken',alcantara_stark:'Alcantara, stark'}]}).map(([key,[label,stufen]])=>/** @type {[string,string,[string,string][]]} */([key,/** @type {string} */(label),Object.entries(stufen)]));
-const EMPFEHLUNGEN_MAX=6;
-/** Gleich PFLICHT: hängen an den Pflichtfragen, der Server lehnt den Papierkorb ab. */
-export const BAUSTEIN_PFLICHT=['innenreinigung','aussenwaesche','tierhaare','geruch','dachhimmel'];
-export const BAUSTEIN_PAKETE=[['classic','Classic'],['signature','Signature'],['ceramic','Ceramic'],['leasing','Leasing']];
-const BAUSTEIN_MATERIAL=[['stoff','Stoff'],['leder','Leder'],['alcantara','Alcantara']];
-/** Abhängigkeiten eines Bausteins: eigener Klappbereich im Editor. */
-const BAUSTEIN_ABHAENGIG=['braucht','enthalten_in','ausschluss'];
-const ABHAENGIG_TEXT={braucht:'Braucht dazu',enthalten_in:'Ist schon enthalten in (kostet dann nichts extra)',ausschluss:'Geht nicht zusammen mit'};
 const STAGES=[['mittel','mittel'],['stark','stark']];
+/** Bedingungen einer Empfehlung: Feld, Beschriftung, Antworten. Gleich ANGEBOT_FELDER in konfigurator-angebot.mjs (Test). @type {readonly [string,string,[string,string][]][]} */
+export const BEDINGUNGEN=Object.freeze(/** @type {[string,string,[string,string][]][]} */([
+  ['ziel','Ziel',[['alltag','Alltag'],['lackglanz','Mehr Glanz'],['schutz','Keramik-Schutz'],['wie_neu','Rundum wie neu'],['verkauf','Verkauf'],['leasing','Leasingrückgabe']]],
+  ['innen','Innenraum oder Sitze',[['leicht','leicht'],['mittel','mittel'],['stark','stark']]],
+  ['aussen','Außen',[['leicht','leicht'],['mittel','mittel'],['stark','stark']]],
+  ['lack','Lack',[['leicht','gut erhalten'],['mittel','Waschspuren'],['stark','stark beansprucht'],['unsicher','unsicher']]],
+  ['tierhaare','Tierhaare',[['keine','keine'],['leicht','wenig'],['mittel','viel'],['stark','extrem']]],
+  ['geruch','Geruch',[['keine','keiner'],['deutlich','leicht'],['stark','stark']]],
+  ['dachhimmel','Dachhimmel',[['keine','sauber'],['leicht','leicht'],['flecken','Flecken'],['stark','stark']]]
+]));
+/** @param {any} wenn */
+const bedingungText=wenn=>BEDINGUNGEN.filter(([feld])=>wenn?.[feld]?.length).map(([feld,label,werte])=>label+': '+werte.filter(([wert])=>wenn[feld].includes(wert)).map(([,name])=>name).join(' oder ')).join(' und ')||'gilt immer';
 /** @param {string} label @param {string} kind @param {Record<string,any>} [extra] */
 const F=(label,kind,extra={})=>Object.freeze({label,kind,...extra});
 const T=extra=>({public:true,...extra});
@@ -60,31 +55,29 @@ const seo=optional=>{const q=optional?'?':'';return {
   schema_type:F('Schema-Typ','select'+q,{options:SCHEMA_TYPES}),focus_keyword:F('Fokus-Suchbegriff','text'+q),llms_summary:F('Kurzfassung für KI-Suche (optional, ≤ 300)','textarea?',T())};};
 
 /**
- * Felder je Tabelle. kind: text, textarea, select, time, int, euro, bool, list (Kommaliste), zeilen (Liste, eine Zeile je Punkt), auswahl (Häkchen), empfehlungen (Regeln des Ratgebers),
- * json, value; „?“ = optional. `verborgen`: nicht im Formular.
+ * Felder je Tabelle. kind: text, textarea, select, time, int, euro, bool, list (Kommaliste), zeilen (Liste, eine Zeile je Punkt), auswahl (Häkchen), aufschlaege (sechs Beträge
+ * eines Pakets), bedingungen (Häkchen je Frage), json, value; „?“ = optional. `verborgen`: nicht im Formular.
  * `public`: öffentlicher Text, den der Faktenwächter prüft. `labelColumn`: Spalte für die Anzeige. Test gleicht mit DATENKERN_TABLES ab.
  */
 export const DATENKERN_UI_FIELDS=Object.freeze({
   dk_packages:{title:'Pakete',labelColumn:'label',fixed:{},columns:{label:F('Name','text'),base_price_eur:F('Grundpreis (€)','euro'),
-    lack_surcharge:F('Lack-Aufschlag möglich','bool'),listed_as_from:F('Als „ab“-Preis zeigen','bool'),durations:F('Zeitangabe (seit 23.12.2026 nicht mehr gezeigt)','json?',{verborgen:true})}},
+    lack_surcharge:F('Lack-Aufschlag möglich','bool'),listed_as_from:F('Als „ab“-Preis zeigen','bool'),im_konfigurator:F('Im Konfigurator zeigen','bool'),aufschlaege:F('Aufschläge nach Zustand (€). Leer: es gelten die allgemeinen. 0: ist im Paket enthalten.','aufschlaege?'),durations:F('Zeitangabe (seit 23.12.2026 nicht mehr gezeigt)','json?',{verborgen:true}),
+    enthalten:F('Was ist enthalten? (eine Zeile je Punkt)','zeilen'),standzeit:F('Standzeit (leer = keine Angabe)','text?'),garantie:F('Garantie mit allen Bedingungen (leer = keine)','textarea?')}},
   dk_vehicle_classes:{title:'Fahrzeugklassen',labelColumn:'label',fixed:{},columns:{label:F('Name','text'),factor_percent:F('Größenfaktor in % (leer bei „nur nach Prüfung“)','int?'),
     price_mode:F('Preisart','select',{options:[['price','Preis online'],['inspection','Nur nach Prüfung']]})}},
   dk_price_rules:{title:'Aufschläge & Extras',labelColumn:'label',
     fixed:{kind:F('Art','select',{options:[['extra','Extra'],['aufschlag','Zustands-Aufschlag']]}),rule_key:F('Schlüssel (z. B. innen, tierhaare)','text'),stage:F('Stufe (leer = ohne Stufe)','select',{options:[['','ohne Stufe'],['leicht','leicht'],...STAGES]})},
-    columns:{label:F('Name','text'),amount_eur:F('Betrag (€)','euro'),before_factor:F('Vor dem Größenfaktor','bool'),from_price:F('Als „ab“-Preis zeigen','bool'),
+    columns:{label:F('Name','text'),amount_eur:F('Betrag (€)','euro'),before_factor:F('Vor dem Größenfaktor (seit 24.12.2026 ohne Wirkung)','bool',{verborgen:true}),from_price:F('Als „ab“-Preis zeigen','bool'),
+      auf_anfrage:F('Preis nach Prüfung (Betrag 0, zählt nicht in der Summe)','bool'),
       guide_value:F('Nur Richtwert','bool'),only_for:F('Nur für Pakete (Komma, optional)','list?'),included_in:F('Enthalten in Paketen (Komma, optional)','list?'),
-      rule_kind:F('Regelart','select',{options:[['extra','Extra'],['aufschlag','Aufschlag'],['schutzwechsel','Schutzwechsel']]})}},
+      rule_kind:F('Regelart','select',{options:[['extra','Extra'],['aufschlag','Aufschlag'],['schutzwechsel','Schutzwechsel']]}),im_konfigurator:F('Im Konfigurator zeigen','bool')}},
   dk_no_price_rules:{title:'Kein Online-Preis',labelColumn:'id',fixed:{},columns:{vehicle_class_id:F('Fahrzeugklasse','text'),package_id:F('Paket','text'),
     condition_stage:F('Zustand','select',{options:STAGES}),protected:F('Geschützt (Faktenblatt)','bool'),note:F('Notiz (optional)','text?')}},
-  dk_bausteine:{title:'Bausteine des Konfigurators',labelColumn:'label',fixed:{},columns:{label:F('Name','text',T()),bereich:F('Bereich','select',{options:BAUSTEIN_BEREICHE}),
-    preis_art:F('Woher kommt der Preis?','select',{options:[['eigen','Eigener Preis'],['rest','Ergibt sich aus dem Paketpreis'],['extra','Preis des Extras aus den Preisregeln'],['partner','Ohne eigenen Preis (Partner oder inklusive)']]}),
-    preis_eur:F('Eigener Preis (€, sonst leer)','int?'),preis_quelle:F('Paket oder Extra, aus dem der Preis kommt (sonst leer)','text?'),faktor:F('Größenfaktor gilt','bool'),ab:F('Als „ab“-Preis zeigen','bool'),
-    richtwert:F('Nur Richtwert','bool'),zustand:F('Zustand bestimmt den Aufschlag','select?',{options:[['innen','Innenraum'],['aussen','Außen'],['lack','Lack']]}),grundlage:F('Gehört zum Grundpreis','bool'),
-    braucht:F('Braucht diese Bausteine (Komma)','list'),enthalten_in:F('Schon enthalten in (Komma)','list'),nur_material:F('Nur bei diesem Sitzbezug (kein Haken: immer)','auswahl',{options:BAUSTEIN_MATERIAL}),ausschluss:F('Geht nicht zusammen mit (Komma)','list'),gruppe:F('Gruppe, aus der nur einer geht (optional)','text?'),
-    regel_paket:F('Kein-Preis-Regeln von Paket (optional)','text?'),pakete:F('Gehört zum Paketpreis von (nur interner Abgleich)','auswahl',{options:BAUSTEIN_PAKETE}),empfehlungen:F('Ratgeber empfiehlt das','empfehlungen'),
-    bestaetigt:F('Preis bestätigt (sonst Vorschlag)','bool'),text:F('Kurzer Satz auf der Karte (10–160)','textarea',T()),tipp:F('Tipp (5–160)','textarea',T()),details:F('Details, eine Zeile je Punkt (höchstens 8)','zeilen',T()),
-    media_ids:F('Fotos (Kennungen, Komma)','list')}},
   dk_settings:{title:'Einstellungen',labelColumn:'label',fixed:{},columns:{label:F('Bezeichnung','text'),value:F('Wert (JSON)','value')}},
+  dk_express:{title:'Express',labelColumn:'label',fixed:{},columns:{label:F('Name','text',T()),preis_kompakt:F('Kompakt (€)','euro'),preis_suv:F('SUV / Limousine (€)','euro'),preis_transporter:F('Transporter (€)','euro')}},
+  dk_partner:{title:'Partnerleistungen',labelColumn:'label',fixed:{},columns:{label:F('Name','text',T()),preis_eur:F('Preis (€), leer = auf Anfrage','euro?')}},
+  dk_empfehlungen:{title:'Empfehlungen',labelColumn:'label',fixed:{},columns:{label:F('Überschrift auf der Karte','text',T()),paket:F('Paket (Kennung, z. B. signature)','text'),
+    bedingungen:F('Gilt, wenn (nichts angehakt = immer)','bedingungen'),text:F('Begründung','textarea',T())}},
   dk_services:{title:'Leistungen',labelColumn:'label',fixed:{},columns:{label:F('Name','text',T()),summary:F('Kurzbeschreibung (10–300)','textarea',T()),
     body:F('Text','textarea',T()),package_id:F('Paket (optional)','text?'),media_ids:F('Fotos (Kennungen, Komma)','list'),...seo(false)}},
   dk_contents:{title:'Seiten & Bausteine',labelColumn:'title',fixed:{kind:F('Art','select',{options:[['baustein','Baustein'],['seite','Seite']]})},
@@ -121,12 +114,16 @@ const short=(text,max=90)=>{const value=String(text??'');return value.length>max
 /** Kennung der Bausteine (dk_contents, Art „baustein“) mit Erklärung und Foto zu einem Preis. Das Preismodell bleibt streng: keine Texte, keine Fotos. */
 export const EDITOR_TEXT_PREFIX='preistext:';
 /** Tabellen, die der Editor lädt: alle Preise und alle Foto-Plätze der Webseite. */
-export const EDITOR_TABLES=Object.freeze(['dk_packages','dk_vehicle_classes','dk_price_rules','dk_bausteine','dk_services','dk_location_pages','dk_contents','dk_media']);
+export const EDITOR_TABLES=Object.freeze(['dk_packages','dk_vehicle_classes','dk_price_rules','dk_settings','dk_express','dk_partner','dk_empfehlungen','dk_services','dk_location_pages','dk_contents','dk_media']);
 /** Kennungen der Fragen, Stufen und Ziele des Konfigurators (dk_contents). */
-const FRAGE_ID=/^konfigurator:(?:frage|option):/,ZIEL_ID=/^konfigurator:ziel:/;
+const FRAGE_ID=/^konfigurator:(?:frage|option):/,ZIEL_ID=/^konfigurator:ziel:/,ABSCHNITT_ID=/^konfigurator:(?:seite|abschnitt):/;
 /** Bereiche mit dem Karten-Editor. */
 const EDITOR_SECTIONS=['bearbeiten','konfigurator'];
 const ZONE_NAMES={innen:'Innenraum',aussen:'Außen',lack:'Lack'};
+/** Einstellung mit den Höchstbeträgen für mehrere Extras zusammen (bundles im Preismodell). */
+export const BUENDEL_ID='extra_buendel';
+/** Einstellung: Endet auch die Summe mit Extras auf 9? (roundTotalToNine im Preismodell) */
+const SUMME_ID='summe_auf_neun';
 const flag=value=>value===1||value===true;
 const capital=text=>String(text).charAt(0).toUpperCase()+String(text).slice(1);
 /** @returns {string[]} */
@@ -134,27 +131,29 @@ const mediaIdsOf=value=>{
   if(Array.isArray(value))return value.filter(item=>typeof item==='string');
   try{const list=JSON.parse(String(value??'[]'));return Array.isArray(list)?list.filter(item=>typeof item==='string'):[];}catch{return [];}
 };
+/** Tausenderpunkt wie in den Kundentexten: 1.199. Unfertige Eingaben bleiben, wie sie sind. */
+const euro=value=>/^\d{4,}$/.test(String(value))?Number(value).toLocaleString('de-DE'):value;
 /** Preis lesbar wie auf der Webseite: „ab 349 €“, „mittel +60 €“, „stark Richtwert 99 €“, „125 %“. Ganze Euro, keine Cent. */
 export function editorPricePart(price,value){
+  if(price.leer&&String(value??'').trim()==='')return price.leer;
+  if(price.anfrage&&!(Number(value)>0))return 'Preis nach Prüfung';
   if(price.stage&&!price.plus&&Number(value)===0&&String(value).trim()!=='')return price.stage+' inklusive';
-  return price.unit==='%'?`${value} %`:`${price.stage?price.stage+' ':''}${price.guide?'Richtwert ':''}${price.from?'ab ':''}${price.plus?'+':''}${value} €`;
+  return price.unit==='%'?`${value} %`:`${price.hoechstens?'höchstens ':''}${price.stage?price.stage+' ':''}${price.guide?'Richtwert ':''}${price.from?'ab ':''}${price.plus?'+':''}${euro(value)} €`;
 }
-/** @typedef {{key:string,area:string,label:string,priceText:string,emptyPrice:string,name:any,prices:any[],text:any,photo:any,members:any[],status:string,felder?:any[],vorschlag?:boolean}} EditorEntry */
+/** @typedef {{key:string,area:string,label:string,priceText:string,emptyPrice:string,name:any,prices:any[],text:any,photo:any,members:any[],status:string,felder?:any[],priceHint?:string,ohneText?:boolean}} EditorEntry */
 /**
  * Bereiche des Editors. Jeder Eintrag nennt seine Zeilen (members): Preise, Bausteine, Inhalte, Fotos. Geändert wird nur über die
  * normalen Datenkern-Wege (Entwurf, Version, Protokoll); veröffentlicht wird nur über „Veröffentlichen“.
  * @param {Record<string,any[]>} rows Zeilen je Tabelle ohne Papierkorb (GET /eintraege/:table)
  * @param {any} published letzte Freigabe (GET /freigabe) oder null; liefert das Originalbild
- * @param {Record<string,number>} [betraege] Beträge der Bausteine, die sich aus einem Paketpreis ergeben (GET /vorschau)
- * @returns {{id:string,section:string,label:string,hint:string,entries:EditorEntry[]}[]}
+ * @returns {{id:string,section:string,label:string,hint:string,ordnung?:string,neu?:string,entries:EditorEntry[]}[]}
  */
-export function buildEditorAreas(rows,published=null,betraege={}){
+export function buildEditorAreas(rows,published=null){
   const get=table=>rows?.[table]??[];
   const blocks=new Map(get('dk_contents').filter(row=>row.id.startsWith(EDITOR_TEXT_PREFIX)).map(row=>[row.id,row]));
   /** Foto der veröffentlichten Fassung je Eintrag. Fehlt der Eintrag in der Fassung: kein Originalbild (undefined). */
   const live=new Map();
-  for(const [table,list] of [['dk_services',published?.content?.services],['dk_contents',published?.content?.contents],['dk_location_pages',published?.content?.locationPages],
-    ['dk_bausteine',published?.bausteine?.map(item=>({id:item.id,mediaIds:item.foto?[item.foto.id]:[]}))]])
+  for(const [table,list] of [['dk_services',published?.content?.services],['dk_contents',published?.content?.contents],['dk_location_pages',published?.content?.locationPages]])
     for(const item of list??[])live.set(table+':'+item.id,mediaIdsOf(item.mediaIds)[0]??null);
   const member=(table,row)=>({table,id:row.id,version:row.version,status:row.status});
   const statusOf=list=>list.some(item=>item.status==='entwurf')?'entwurf':list.every(item=>item.status==='aktiv')?'aktiv':list[0]?.status??'entwurf';
@@ -168,6 +167,12 @@ export function buildEditorAreas(rows,published=null,betraege={}){
   };
   const packages=get('dk_packages').map(row=>priced('pakete','dk_packages:'+row.id,row.label,[row],{table:'dk_packages',nameColumn:'label',blockId:EDITOR_TEXT_PREFIX+'paket:'+row.id,
     prices:[{table:'dk_packages',id:row.id,column:'base_price_eur',label:flag(row.listed_as_from)?'Ab-Preis (€)':'Grundpreis (€)',value:row.base_price_eur,unit:'€',from:flag(row.listed_as_from)}]}));
+  const paketNamen=get('dk_packages').map(row=>[row.id,row.label]);
+  for(const entry of packages){
+    const row=get('dk_packages').find(item=>'dk_packages:'+item.id===entry.key);
+    entry.felder=[{column:'aufschlaege',field:DATENKERN_UI_FIELDS.dk_packages.columns.aufschlaege,value:row.aufschlaege??null,rows:[member('dk_packages',row)]},
+      ...['enthalten','standzeit','garantie','im_konfigurator'].map(column=>({column,field:DATENKERN_UI_FIELDS.dk_packages.columns[column],value:row[column]??null,rows:[member('dk_packages',row)]}))];
+  }
   const classes=get('dk_vehicle_classes').map(row=>priced('fahrzeuge','dk_vehicle_classes:'+row.id,row.label,[row],{table:'dk_vehicle_classes',nameColumn:'label',blockId:EDITOR_TEXT_PREFIX+'klasse:'+row.id,
     prices:row.factor_percent===null?[]:[{table:'dk_vehicle_classes',id:row.id,column:'factor_percent',label:'Größenfaktor (%)',value:row.factor_percent,unit:'%'}],
     emptyPrice:row.factor_percent===null?'Preis nach Prüfung':''}));
@@ -178,64 +183,87 @@ export function buildEditorAreas(rows,published=null,betraege={}){
       const zone=kind==='aufschlag';
       return priced(zone?'zustand':'extras',`regel:${kind}:${ruleKey}`,zone?(ZONE_NAMES[ruleKey]??ruleKey):list[0].label,list,{table:'dk_price_rules',nameColumn:zone?null:'label',
         blockId:`${EDITOR_TEXT_PREFIX}${kind}:${ruleKey}`,
-        prices:list.map(row=>({table:'dk_price_rules',id:row.id,column:'amount_eur',value:row.amount_eur,unit:'€',stage:row.stage,plus:zone,from:flag(row.from_price),guide:flag(row.guide_value),
-          label:(row.stage?capital(row.stage)+': ':'')+(zone?'Aufschlag (€)':flag(row.from_price)?'ab (€)':flag(row.guide_value)?'Richtwert (€)':'Preis (€)')}))});
+        prices:list.map(row=>({table:'dk_price_rules',id:row.id,column:'amount_eur',value:row.amount_eur,unit:'€',stage:row.stage,plus:zone,from:flag(row.from_price),guide:flag(row.guide_value),...(flag(row.auf_anfrage)?{anfrage:true}:{}),
+          label:flag(row.auf_anfrage)?'Preis (€), 0 = nach Prüfung':(row.stage?capital(row.stage)+': ':'')+(zone?'Aufschlag (€)':flag(row.from_price)?'ab (€)':flag(row.guide_value)?'Richtwert (€)':'Preis (€)')}))});
     });
   };
+  // „Enthalten in“ gilt für alle Stufen eines Extras zusammen: Diese Pakete berechnen es nie extra.
+  const extraEntries=groups('extra').map(entry=>{
+    const list=get('dk_price_rules').filter(row=>row.kind==='extra'&&'regel:extra:'+row.rule_key===entry.key);
+    return {...entry,felder:[{column:'included_in',field:F('Enthalten in (kostet dort nichts extra)','auswahl?',{options:paketNamen}),value:list[0].included_in??null,rows:list.map(row=>member('dk_price_rules',row))},
+      {column:'im_konfigurator',field:DATENKERN_UI_FIELDS.dk_price_rules.columns.im_konfigurator,value:list[0].im_konfigurator,rows:list.map(row=>member('dk_price_rules',row))}]};
+  });
+  // Höchstbetrag für mehrere Extras zusammen (Lars, 24.12.2026: Tierhaare, Geruch und Dachhimmel höchstens 190 €).
+  const extraName=id=>get('dk_price_rules').find(row=>row.kind==='extra'&&row.rule_key===id)?.label??id;
+  const buendel=get('dk_settings').filter(row=>row.id===BUENDEL_ID).map(row=>{
+    const list=typeof row.value==='string'?JSON.parse(row.value):row.value;
+    const entry=priced('extras','dk_settings:'+row.id,row.label,[row],{table:'dk_settings',nameColumn:null,blockId:EDITOR_TEXT_PREFIX+'buendel',
+      prices:list.map((item,index)=>({table:'dk_settings',id:row.id,column:'value',label:`${item.extras.map(extraName).join(' + ')}: zusammen höchstens (€)`,value:item.maxEur,unit:'€',hoechstens:true,buendel:{index,list}}))});
+    return {...entry,priceHint:'Kosten diese Extras zusammen mehr, zählt nur der Höchstbetrag.'};
+  });
+  const summe=get('dk_settings').filter(row=>row.id===SUMME_ID).map(row=>{
+    const an=row.value===true||row.value==='true';
+    return {...priced('extras','dk_settings:'+row.id,row.label,[row],{table:'dk_settings',nameColumn:null,blockId:EDITOR_TEXT_PREFIX+'summe',prices:[],emptyPrice:an?'an':'aus'}),
+      priceHint:'Der Paketpreis endet immer auf 9. An: Auch die Summe wird auf die nächste 9 gebracht, ausgeglichen im Paketpreis. Aus: Extras kommen mit ihrem genauen Preis dazu.',
+      felder:[{column:'value',field:F('Auch die Summe auf 9 enden lassen','bool'),value:an,rows:[member('dk_settings',row)]}]};
+  });
+  /** Schalter „Im Konfigurator zeigen“ für Zeilen, die dafür ihren Status nutzen (aktiv oder inaktiv). */
+  const sichtbarkeit=(table,row)=>({column:'status',field:F('Im Konfigurator zeigen','bool'),value:row.status==='aktiv',status:true,rows:[member(table,row)]});
+  const express=get('dk_express').map(row=>({...priced('express','dk_express:'+row.id,row.label,[row],{table:'dk_express',nameColumn:'label',blockId:EDITOR_TEXT_PREFIX+'express:'+row.id,
+    prices:[['preis_kompakt','Kompakt'],['preis_suv','SUV'],['preis_transporter','Transporter']].map(([column,label])=>({table:'dk_express',id:row.id,column,label:label+' (€)',value:row[column],unit:'€',stage:label,plus:false}))}),
+    felder:[sichtbarkeit('dk_express',row)]}));
+  const partner=get('dk_partner').map(row=>({...priced('partner','dk_partner:'+row.id,row.label,[row],{table:'dk_partner',nameColumn:'label',blockId:EDITOR_TEXT_PREFIX+'partner:'+row.id,
+    prices:[{table:'dk_partner',id:row.id,column:'preis_eur',label:'Preis (€), leer = auf Anfrage nach Prüfung',value:row.preis_eur,unit:'€',leer:'auf Anfrage'}]}),
+    felder:[sichtbarkeit('dk_partner',row)]}));
+  const wert=row=>typeof row.value==='string'?JSON.parse(row.value):row.value;
+  /** @type {[string,any,string,(value:any)=>string][]} */ const regelFelder=[
+    ['hol_bring_pakete',F('Diese Pakete holen und bringen wir','auswahl',{options:paketNamen}),'Alle anderen Pakete und Express bringt der Kunde selbst.',value=>value.map(id=>paketNamen.find(([key])=>key===id)?.[1]??id).join(', ')||'keine'],
+    ['luxus_marken',F('Marken (Komma), Groß- und Kleinschreibung egal','list',{klein:true}),'Für diese Marken gibt es keinen Festpreis, sondern eine persönliche Begutachtung.',value=>value.length+' Marken'],
+    ['oldtimer_jahre',F('Alter in Jahren','int'),'Ab diesem Alter gibt es keinen Festpreis, sondern eine persönliche Begutachtung.',value=>'ab '+value+' Jahren'],
+    ['upgrade_bis_eur',F('Aufpreis bis (€), 0 = Hinweis aus','euro'),'Kostet das nächstgrößere Paket für dieses Auto höchstens so viel mehr, weist der Konfigurator darauf hin.',value=>value>0?'bis '+value+' €':'aus']];
+  const regeln=regelFelder.flatMap(([id,field,hint,kurz])=>get('dk_settings').filter(row=>row.id===id).map(row=>({
+    ...priced('regeln','dk_settings:'+row.id,row.label,[row],{table:'dk_settings',nameColumn:null,blockId:EDITOR_TEXT_PREFIX+'regel:'+id,prices:[]}),priceText:kurz(wert(row)),priceHint:hint,ohneText:true,
+    felder:[{column:'value',field,value:wert(row),rows:[member('dk_settings',row)]}]})));
   const content=(area,table,row,nameColumn,textColumn,textLabel)=>{
     const photos=mediaIdsOf(row.media_ids);
     return {key:table+':'+row.id,area,label:row[nameColumn],priceText:'',emptyPrice:'',name:{value:row[nameColumn],column:nameColumn,targets:[member(table,row)]},prices:[],
       text:{source:'spalte',label:textLabel,value:row[textColumn]??'',column:textColumn,row:member(table,row)},
       photo:{value:photos[0]??null,published:live.get(table+':'+row.id),rest:photos.slice(1),seite:table!=='dk_contents'||row.kind==='seite'},members:[member(table,row)],status:row.status};
   };
-  // Baustein des Konfigurators: Der Preis steht genau einmal. Eigener Preis hier, Extra bei seiner Preisregel, Rest im Paketpreis.
-  const packageName=id=>get('dk_packages').find(row=>row.id===id)?.label??id;
-  const bausteinRows=get('dk_bausteine'),bausteinName=id=>bausteinRows.find(row=>row.id===id)?.label??id;
-  /** Bausteine zum Ankreuzen. Ein Verweis auf einen Baustein im Papierkorb bleibt sichtbar, damit Speichern ihn nicht still entfernt. */
-  const andere=(row,value)=>[...new Set([...bausteinRows.filter(item=>item.id!==row.id&&item.bereich!=='partner').map(item=>item.id),...value])].map(id=>[id,bausteinName(id)]);
-  const gruppen=[...new Set(bausteinRows.map(row=>row.gruppe).filter(Boolean))].map(gruppe=>[gruppe,bausteinRows.filter(row=>row.gruppe===gruppe).map(row=>row.label).join(' / ')]);
-  const baustein=row=>{
-    const inklusive=row.preis_art==='partner'&&row.bereich!=='partner',ohneSumme=['reparatur','partner'].includes(row.bereich);
-    const rules=row.preis_art==='extra'?get('dk_price_rules').filter(rule=>rule.kind==='extra'&&rule.rule_key===row.preis_quelle):[];
-    const prices=row.preis_art==='eigen'?[{table:'dk_bausteine',id:row.id,column:'preis_eur',label:flag(row.ab)?'Ab-Preis (€)':'Preis (€)',value:row.preis_eur,unit:'€',from:flag(row.ab),guide:flag(row.richtwert)&&!flag(row.ab)}]
-      :rules.map(rule=>({table:'dk_price_rules',id:rule.id,column:'amount_eur',value:rule.amount_eur,unit:'€',stage:rule.stage,plus:false,from:flag(rule.from_price),guide:flag(rule.guide_value),label:(rule.stage?capital(rule.stage)+': ':'')+'Preis (€)'}));
-    const betrag=betraege[row.id],emptyPrice=row.preis_art==='rest'?(betrag===undefined?'':betrag+' €'):inklusive?'inklusive':row.preis_art==='partner'?'Preis vom Partner':'Extra ohne Preis';
-    const photos=mediaIdsOf(row.media_ids),spec=DATENKERN_UI_FIELDS.dk_bausteine.columns;
-    return {key:'dk_bausteine:'+row.id,area:'bs-'+row.bereich,label:row.label,priceText:prices.length?prices.map(price=>editorPricePart(price,price.value)).join(' · '):emptyPrice,emptyPrice,
-      priceHint:row.preis_art==='rest'?`Der Betrag ergibt sich aus dem Paketpreis von ${packageName(row.preis_quelle)} minus den übrigen Bausteinen. Ändern: Paketpreis unter „Preise“ oder einen der anderen Bausteine.`
-        :inklusive?`Kostet nie extra: steckt in ${pathsOf(row.braucht).map(id=>'„'+bausteinName(id)+'“').join(' und ')}. Mit dem Auto wächst dort auch dieser Anteil.`
-        :row.preis_art==='partner'?'Partnerleistungen stehen ohne Preis in der Liste und zählen nie in die Summe.':row.bereich==='reparatur'?'Reparaturen sind ein Richtwert nach Prüfung und zählen nie in die Summe.'
-        :flag(row.faktor)?'Betrag für Kompaktklasse. Größere Autos rechnet der Größenfaktor.':'',
-      name:{value:row.label,column:'label',targets:[member('dk_bausteine',row)]},prices,vorschlag:!flag(row.bestaetigt)&&row.preis_art!=='partner',papierkorb:BAUSTEIN_PFLICHT.includes(row.id)?null:member('dk_bausteine',row),
-      text:{source:'spalte',label:'Kurzer Satz auf der Karte (10–160 Zeichen)',value:row.text??'',column:'text',row:member('dk_bausteine',row)},
-      felder:[...['tipp','details',...(ohneSumme?[]:['empfehlungen']),...(['eigen','extra'].includes(row.preis_art)?['ab',...(ohneSumme?[]:['faktor'])]:[]),...(row.preis_art==='partner'?[]:['bestaetigt'])].map(column=>({column,field:spec[column]})),
-        ...(ohneSumme?[]:[...BAUSTEIN_ABHAENGIG.map(column=>({column,abhaengig:true,field:F(ABHAENGIG_TEXT[column],'auswahl',{options:andere(row,pathsOf(row[column]))})})),
-          {column:'nur_material',abhaengig:true,field:spec.nur_material},{column:'gruppe',abhaengig:true,field:F('Nur einer aus dieser Gruppe ist wählbar','select?',{options:gruppen})}])]
-        .map(item=>({...item,value:row[item.column],row:member('dk_bausteine',row)})),
-      photo:{value:photos[0]??null,published:live.get('dk_bausteine:'+row.id),rest:photos.slice(1)},members:[member('dk_bausteine',row),...rules.map(rule=>member('dk_price_rules',rule))],status:row.status};
-  };
-  const bausteine=get('dk_bausteine').map(baustein),imBaustein=new Set(get('dk_bausteine').filter(row=>row.preis_art==='extra').map(row=>row.preis_quelle));
   // Titel der Fragen und Stufen stehen fest auf der Webseite, weil die Rechnung daran hängt. Änderbar sind Satz und Foto.
+  // Bei den Texten nennt der Titel nur die Stelle.
   const frage=(area,row)=>{const entry=content(area,'dk_contents',row,'title','body','Erklärungssatz');entry.name.targets=[];return entry;};
+  const empfehlungen=get('dk_empfehlungen').map(row=>{
+    const wenn=typeof row.bedingungen==='string'?JSON.parse(row.bedingungen):row.bedingungen;
+    return {key:'dk_empfehlungen:'+row.id,area:'empfehlungen',label:row.label,priceText:(paketNamen.find(([id])=>id===row.paket)?.[1]??row.paket)+' · '+bedingungText(wenn),emptyPrice:'',
+      name:{value:row.label,column:'label',targets:[member('dk_empfehlungen',row)]},prices:[],
+      text:{source:'spalte',label:'Begründung',value:row.text,column:'text',row:member('dk_empfehlungen',row)},photo:{value:null,published:undefined,rest:[],ohne:true},members:[member('dk_empfehlungen',row)],status:row.status,
+      priceHint:'Von oben nach unten gewinnt die erste Regel, die passt. Je Zeile genügt eine Antwort, alle angehakten Zeilen müssen passen.',
+      felder:[{column:'paket',field:F('Empfohlenes Paket','select',{options:paketNamen}),value:row.paket,rows:[member('dk_empfehlungen',row)]},
+        {column:'bedingungen',field:DATENKERN_UI_FIELDS.dk_empfehlungen.columns.bedingungen,value:wenn,rows:[member('dk_empfehlungen',row)]}]};
+  });
   const media=get('dk_media').map(row=>({key:'dk_media:'+row.id,area:'fotos',label:row.file_name,priceText:'',emptyPrice:'',
     name:{value:row.file_name,column:'file_name',targets:[member('dk_media',row)]},prices:[],
     text:{source:'spalte',label:'Bildunterschrift (optional)',value:row.caption??'',column:'caption',row:member('dk_media',row),optional:true},
     photo:{value:row.id,published:undefined,rest:[],fixed:true},members:[member('dk_media',row)],status:row.status}));
-  /** @type {{id:string,section?:string,label:string,hint:string,entries:EditorEntry[]}[]} */
+  /** `ordnung`: Tabelle, deren Reihenfolge die Pfeile ändern. `neu`: Tabelle für „Neu anlegen“. @type {{id:string,section?:string,label:string,hint:string,ordnung?:string,neu?:string,entries:EditorEntry[]}[]} */
   const areas=[
-    {id:'pakete',label:'Pakete',hint:'Grundpreise inkl. 19 % MwSt. Erklärung und Foto gehören zur Paketkarte.',entries:packages},
+    {id:'pakete',label:'Pakete',hint:'Grundpreise inkl. 19 % MwSt. Erklärung, Foto, „Enthalten“, Standzeit und Garantie stehen auf der Paketkarte.',ordnung:'dk_packages',entries:packages},
     {id:'fahrzeuge',label:'Fahrzeugklassen',hint:'Größenfaktor in Prozent. Luxus und Oldtimer: Preis nach Prüfung.',entries:classes},
-    {id:'zustand',label:'Zustand & Aufschläge',hint:'Aufschläge je Zustand. Faktor und Rundung rechnet die Preis-Engine V10.',entries:groups('aufschlag')},
-    {id:'extras',label:'Extras',hint:'Zusatzleistungen, die kein Baustein im Konfigurator sind. Alle anderen stehen unter „Konfigurator“.',entries:groups('extra').filter(entry=>!imBaustein.has(entry.key.split(':').pop()))},
+    {id:'zustand',label:'Zustand & Aufschläge',hint:'Allgemeine Aufschläge je Zustand. Der Größenfaktor gilt nur für den Paketpreis. Eigene Werte je Paket stehen beim Paket.',entries:groups('aufschlag')},
+    {id:'extras',label:'Extras',hint:'Zusatzleistungen und in welchem Paket sie schon enthalten sind.',ordnung:'dk_price_rules',entries:[...extraEntries,...buendel,...summe]},
+    {id:'express',label:'Express',hint:'Nur bei normalem Zustand, spontan per WhatsApp, der Kunde bringt das Auto. Überschrift und Bedingungen stehen unter „Konfigurator“, „Texte“.',ordnung:'dk_express',neu:'dk_express',entries:express},
+    {id:'partner',label:'Partnerleistungen',hint:'Leistungen unserer Partnerbetriebe. Ohne Preis steht dort „auf Anfrage“.',ordnung:'dk_partner',neu:'dk_partner',entries:partner},
     {id:'leistungen',label:'Leistungen',hint:'Leistungsseiten der Webseite.',entries:get('dk_services').map(row=>content('leistungen','dk_services',row,'label','summary','Kurztext'))},
     {id:'orte',label:'Ortsseiten',hint:'Seiten je Ort.',entries:get('dk_location_pages').map(row=>content('orte','dk_location_pages',row,'name','intro','Einleitung'))},
     {id:'inhalte',label:'Seiten & Textbausteine',hint:'Seiten und Bausteine wie der Slogan.',
-      entries:get('dk_contents').filter(row=>!row.id.startsWith(EDITOR_TEXT_PREFIX)&&!FRAGE_ID.test(row.id)&&!ZIEL_ID.test(row.id)).map(row=>content('inhalte','dk_contents',row,'title','body','Text'))},
+      entries:get('dk_contents').filter(row=>!row.id.startsWith(EDITOR_TEXT_PREFIX)&&!FRAGE_ID.test(row.id)&&!ZIEL_ID.test(row.id)&&!ABSCHNITT_ID.test(row.id)).map(row=>content('inhalte','dk_contents',row,'title','body','Text'))},
     {id:'fotos',label:'Mediathek',hint:'Alle Fotos der Webseite. Neue Fotos lädt nur Lars hoch.',entries:media},
-    ...BAUSTEIN_BEREICHE.map(([id,label])=>({id:'bs-'+id,section:'konfigurator',label,hint:id==='partner'?'Ohne Preis, nie in der Summe.':id==='reparatur'?'Richtwerte nach Prüfung, nie in der Summe.':'Jede Zeile ist eine Karte im Konfigurator.',
-      entries:bausteine.filter(entry=>entry.area==='bs-'+id)})),
-    {id:'fragen',section:'konfigurator',label:'Fragen zum Auto',hint:'Erklärungssatz und Beispielfoto je Frage und Stufe.',entries:get('dk_contents').filter(row=>FRAGE_ID.test(row.id)).map(row=>frage('fragen',row))},
-    {id:'ziele',section:'konfigurator',label:'Ziele',hint:'Was möchte der Kunde erreichen? Was der Ratgeber dazu empfiehlt und warum, stellst du am Baustein ein.',entries:get('dk_contents').filter(row=>ZIEL_ID.test(row.id)).map(row=>frage('ziele',row))}
+    {id:'empfehlungen',section:'konfigurator',label:'Empfehlungen',hint:'Welches Paket wir wann empfehlen, zum Beispiel bei der Leasingrückgabe.',ordnung:'dk_empfehlungen',neu:'dk_empfehlungen',entries:empfehlungen},
+    {id:'regeln',section:'konfigurator',label:'Regeln',hint:'Hol- und Bringservice, persönliche Begutachtung und Hinweis auf das größere Paket.',entries:regeln},
+    {id:'ziele',section:'konfigurator',label:'Ziele',hint:'Was der Kunde erreichen möchte. Danach richtet sich die Empfehlung.',ordnung:'dk_contents',entries:get('dk_contents').filter(row=>ZIEL_ID.test(row.id)).map(row=>content('ziele','dk_contents',row,'title','body','Erklärungssatz'))},
+    {id:'abschnitte',section:'konfigurator',label:'Texte',hint:'Überschriften und Erklärungen: Paketauswahl, Express, Hol- und Bringservice, Preisrechner und die einzelnen Schritte.',entries:get('dk_contents').filter(row=>ABSCHNITT_ID.test(row.id)).map(row=>frage('abschnitte',row))},
+    {id:'fragen',section:'konfigurator',label:'Fragen zum Auto',hint:'Erklärungssatz und Beispielfoto je Frage und Stufe.',entries:get('dk_contents').filter(row=>FRAGE_ID.test(row.id)).map(row=>frage('fragen',row))}
   ];
   return areas.map(area=>Object.freeze({section:'bearbeiten',...area}));
 }
@@ -271,8 +299,11 @@ export function createDatenkernClient(fetchImpl,{base='/api/datenkern'}={}){
 /** @type {[string,(p:any)=>any,boolean][]} */
 const DIFF_PARTS=[
   ['Pakete',p=>p?.priceModel?.packages&&Object.fromEntries(Object.entries(p.priceModel.packages).map(([key,{durations:_ohne,...item}])=>[key,item])),true],['Fahrzeugklassen',p=>p?.priceModel?.vehicleClasses,true],['Aufschläge',p=>p?.priceModel?.surcharges,true],
-  ['Extras',p=>p?.priceModel?.extras,true],['Bausteine',p=>p?.bausteine,true],['Kein Online-Preis',p=>p?.priceModel?.noPriceRules,true],
-  ['Preis-Einstellungen',p=>p?.priceModel&&{version:p.priceModel.version,maxAmountGroups:p.priceModel.maxAmountGroups},true],
+  ['Extras',p=>p?.priceModel?.extras,true],['Kein Online-Preis',p=>p?.priceModel?.noPriceRules,true],
+  ['Preis-Einstellungen',p=>p?.priceModel&&{version:p.priceModel.version,maxAmountGroups:p.priceModel.maxAmountGroups,bundles:p.priceModel.bundles,roundTotalToNine:p.priceModel.roundTotalToNine},true],
+  ['Paketkarten',p=>p?.angebot?.pakete,true],['Express',p=>p?.angebot?.express,true],['Partnerleistungen',p=>p?.angebot?.partner,true],
+  ['Konfigurator-Regeln',p=>p?.angebot&&{holBring:p.angebot.holBring.pakete,luxusMarken:p.angebot.begutachtung.luxusMarken,oldtimerJahre:p.angebot.begutachtung.oldtimerJahre,upgradeBisEur:p.angebot.upgradeBisEur},true],
+  ['Empfehlungen',p=>p?.angebot?.empfehlungen,false],['Zusätze im Konfigurator',p=>p?.angebot?.extras,false],['Ziele im Konfigurator',p=>p?.angebot?.ziele,false],
   ['Orte',p=>p?.pickup?.places,true],['Abholregeln',p=>p?.pickup&&{minInteriorOrderEur:p.pickup.minInteriorOrderEur,otherwise:p.pickup.otherwise},true],
   ['Leistungen',p=>p?.content?.services,false],['Inhalte',p=>p?.content?.contents,false],['FAQ',p=>p?.content?.faq,false],
   ['Öffnungszeiten',p=>p?.content?.openingHours&&[...(p.content.openingHours.week??[]),...(p.content.openingHours.specialDays??[])],true],
@@ -283,12 +314,12 @@ const FIELD_LABELS={label:'Bezeichnung',name:'Name',basePriceEur:'Grundpreis (�
   priceEur:'Preis (€)',from:'Ab-Preis',onlyFor:'nur für',includedIn:'enthalten in',kind:'Art',vehicleClass:'Fahrzeugklasse',package:'Paket',conditionStage:'Zustand',
   version:'Version',maxAmountGroups:'Höchstbetrag-Gruppen',pickupMode:'Abholung',postalCodes:'PLZ',aliases:'Schreibweisen (kostenlos)',unconfirmedAliases:'Teilorte (nach Prüfung)',
   minInteriorOrderEur:'Mindestwert innen (€)',otherwise:'Alle anderen Orte',closed:'Geschlossen',opens:'Öffnet',closes:'Schließt',phoneReachable:'Telefonisch erreichbar',note:'Hinweis',
-  question:'Frage',answer:'Antwort',title:'Titel',body:'Text',summary:'Kurztext',altText:'Alt-Text',caption:'Bildunterschrift',
-  bereich:'Bereich',preisArt:'Preisart',preisEur:'Preis (€)',preisQuelle:'Preis aus',faktor:'Größenfaktor',ab:'Ab-Preis',richtwert:'Richtwert',zustand:'Zustand',grundlage:'Grundpreis',braucht:'braucht',enthaltenIn:'enthalten in',
-  ausschluss:'nicht zusammen mit',gruppe:'Gruppe',regelPaket:'Kein-Preis-Regel',pakete:'Paket-Abgleich',empfehlungen:'Empfehlungen',weil:'Begründung',status:'Preis-Stand',text:'Text',tipp:'Tipp',details:'Details',foto:'Foto'};
+  question:'Frage',answer:'Antwort',title:'Titel',body:'Text',summary:'Kurztext',altText:'Alt-Text',caption:'Bildunterschrift',bundles:'Höchstbetrag für mehrere Extras',roundTotalToNine:'Summe auf 9 runden',surcharges:'Eigene Aufschläge',innen:'Innen',aussen:'Außen',lack:'Lack',maxEur:'höchstens (€)',extras:'Extras',
+  titel:'Name',text:'Text',enthalten:'Enthalten',standzeit:'Standzeit',garantie:'Garantie',preise:'Preise (€)',preisEur:'Preis (€)',paket:'Paket',wenn:'Gilt, wenn',
+  holBring:'Hol- und Bringservice für',luxusMarken:'Luxusmarken ohne Festpreis',oldtimerJahre:'Oldtimer ab (Jahre)',upgradeBisEur:'Hinweis auf das größere Paket bis (€)'};
 const HIDDEN_FIELDS=new Set(['id','day','date']);
 const keyOf=item=>item?.id??item?.day??item?.date??(item?.vehicleClass?[item.vehicleClass,item.package,item.conditionStage].join(':'):JSON.stringify(item));
-const nameOf=(item,key)=>String(item?.label??item?.name??item?.question??item?.title??item?.fileName??(item?.vehicleClass?[item.vehicleClass,item.package,item.conditionStage].join(' · '):item!==null&&typeof item==='object'?key:FIELD_LABELS[key]??key));
+const nameOf=(item,key)=>String(item?.label??item?.name??item?.question??item?.title??item?.titel??item?.fileName??(item?.vehicleClass?[item.vehicleClass,item.package,item.conditionStage].join(' · '):item!==null&&typeof item==='object'?key:FIELD_LABELS[key]??key));
 /** Wert lesbar: ja/nein, — für leer, Listen mit Komma, Objekte als „Schlüssel: Wert“. @returns {string} */
 const show=value=>value===null||value===undefined?'—':value==='nach_pruefung'?ABHOLUNG_SONST:value===true?'ja':value===false?'nein':Array.isArray(value)?(value.length?value.map(show).join(', '):'—')
   :typeof value==='object'?(Object.entries(value).map(([key,item])=>key+': '+show(item)).join(', ')||'—'):short(value,120);
@@ -341,7 +372,7 @@ function fromRow(kind,value){
   if(value===null||value===undefined)return null;
   switch(baseKind(kind)){
     case 'bool':return value===1||value===true;
-    case 'list':case 'zeilen':case 'auswahl':case 'empfehlungen':case 'json':case 'value':return typeof value==='string'?JSON.parse(value):value;
+    case 'list':case 'zeilen':case 'auswahl':case 'aufschlaege':case 'bedingungen':case 'json':case 'value':return typeof value==='string'?JSON.parse(value):value;
     default:return value;
   }
 }
@@ -358,15 +389,17 @@ function toInput(kind,value){
 }
 /** Liest ein Feld aus dem Formular. Fehler = Meldung für den Nutzer. */
 function readField(form,name,field){
-  if(baseKind(field.kind)==='empfehlungen'){
-    // Leere Begründung = Regel entfernt. Der Server prüft Ziele, Zustände und Text noch einmal.
-    const an=name=>Boolean(form.elements.namedItem(name)?.checked);
-    return Array.from({length:EMPFEHLUNGEN_MAX},(_leer,index)=>{
-      const vor=name+'-'+index+'-',weil=form.elements.namedItem(vor+'weil');
-      return weil&&weil.value.trim()?{ziele:BAUSTEIN_ZIELE.map(([key])=>key).filter(key=>an(vor+'ziel-'+key)),zustand:BAUSTEIN_ANGABEN.flatMap(([key,,stufen])=>stufen.map(([stufe])=>key+':'+stufe)).filter(key=>an(vor+'zustand-'+key)),weil:weil.value.trim()}:null;
-    }).filter(Boolean);
+  if(baseKind(field.kind)==='aufschlaege'){
+    const werte=AUFSCHLAG_FELDER.map(([zone,stufe,label])=>({zone,stufe,label,raw:String(form.elements.namedItem(`${name}-${zone}-${stufe}`)?.value??'').trim()}));
+    if(werte.every(item=>item.raw===''))return null;
+    for(const item of werte)if(!/^\d{1,6}$/.test(item.raw))throw new Error(`Aufschlag ${item.label}: bitte ganze Euro ab 0. Entweder alle sechs Felder ausfüllen oder alle leer lassen.`);
+    return Object.fromEntries(['innen','aussen','lack'].map(zone=>[zone,Object.fromEntries(werte.filter(item=>item.zone===zone).map(item=>[item.stufe,Number(item.raw)]))]));
   }
-  if(baseKind(field.kind)==='auswahl')return field.options.map(([value])=>value).filter(value=>form.elements.namedItem(name+'-'+value)?.checked);
+  if(baseKind(field.kind)==='bedingungen')return Object.fromEntries(BEDINGUNGEN.map(([feld,,werte])=>[feld,werte.map(([wert])=>wert).filter(wert=>form.elements.namedItem(`${name}-${feld}-${wert}`)?.checked)]).filter(([,werte])=>werte.length));
+  if(baseKind(field.kind)==='auswahl'){
+    const gewaehlt=field.options.map(([value])=>value).filter(value=>form.elements.namedItem(name+'-'+value)?.checked);
+    return gewaehlt.length||!field.kind.endsWith('?')?gewaehlt:null;
+  }
   const element=form.elements.namedItem(name);
   const optional=field.kind.endsWith('?');
   const kind=baseKind(field.kind);
@@ -381,7 +414,7 @@ function readField(form,name,field){
       return number;
     }
     case 'zeilen':return raw.split('\n').map(item=>item.trim()).filter(Boolean);
-    case 'list':return raw.split(',').map(item=>item.trim()).filter(Boolean);
+    case 'list':return raw.split(',').map(item=>field.klein?item.trim().toLowerCase():item.trim()).filter(Boolean);
     case 'json':case 'value':
       try{return JSON.parse(raw);}catch{throw new Error('„'+field.label+'“: ungültiges JSON.');}
     case 'text':case 'textarea':case 'time':return element.value;
@@ -389,30 +422,17 @@ function readField(form,name,field){
   }
 }
 
-/** Regel in einem Satz, zum Beispiel „Ziel Wie neu oder Lackglanz, und Lack: stark“. */
-export function empfehlungText({ziele,zustand}){
-  const ziel=ziele.map(key=>BAUSTEIN_ZIELE.find(([id])=>id===key)?.[1]??key).join(' oder ');
-  const angaben=zustand.map(item=>{const [key,stufe]=item.split(':'),feld=BAUSTEIN_ANGABEN.find(([id])=>id===key);return feld?`${feld[1]} ${feld[2].find(([id])=>id===stufe)?.[1]??stufe}`:item;}).join(' oder ');
-  return [ziel?`Ziel ${ziel}`:'',angaben].filter(Boolean).join(', dazu ')||'Immer';
-}
-function empfehlungenHTML(name,field,regeln,disabled){
-  const haken=(id,label,an)=>`<label class="check dk-check-field"><input type="checkbox" name="${esc(id)}"${an?' checked':''}${disabled}> ${esc(label)}</label>`;
-  const block=(regel,index)=>{
-    const vor=`${name}-${index}-`,neu=!regel;
-    return `<details class="dk-regel"${neu?'':' data-regel'}><summary>${neu?'＋ Weitere Empfehlung':`<b>${esc(empfehlungText(regel))}</b><span>Empfohlen, weil ${esc(regel.weil)}.</span>`}</summary><div class="dk-regel-body">
-      <label class="dk-field"><span>Begründung: „Empfohlen, weil …“</span><input name="${esc(vor)}weil" value="${esc(regel?.weil??'')}" maxlength="160" placeholder="z. B. dein Lack Waschspuren zeigt"${disabled}></label>
-      <fieldset class="dk-auswahl"><legend>Bei welchem Ziel? Kein Haken heißt: bei jedem.</legend><div>${BAUSTEIN_ZIELE.map(([key,label])=>haken(`${vor}ziel-${key}`,label,regel?.ziele.includes(key))).join('')}</div></fieldset>
-      <fieldset class="dk-auswahl"><legend>Bei welchem Zustand? Ein Treffer genügt, kein Haken heißt: egal.</legend>${BAUSTEIN_ANGABEN.map(([key,label,stufen])=>`<div class="dk-angabe"><span>${esc(label)}</span><div>${stufen.map(([stufe,text])=>haken(`${vor}zustand-${key}:${stufe}`,text,regel?.zustand.includes(key+':'+stufe))).join('')}</div></div>`).join('')}</fieldset>
-      ${neu?'':'<p class="hint">Begründung leeren und speichern entfernt diese Empfehlung.</p>'}</div></details>`;
-  };
-  return `<div class="dk-regeln"><h4>${esc(field.label)}</h4>${regeln.length?'<p class="hint">Es gilt die erste Regel, die passt.</p>':'<p class="hint">Der Ratgeber empfiehlt diesen Baustein noch nicht. Der Kunde kann ihn trotzdem wählen.</p>'}${regeln.map(block).join('')}${disabled||regeln.length>=EMPFEHLUNGEN_MAX?'':block(null,regeln.length)}</div>`;
-}
+/** Aufschläge eines Pakets: Bereich, Stufe, Beschriftung. */
+const AUFSCHLAG_FELDER=/** @type {[string,string,string][]} */([['innen','mittel','Innen mittel'],['innen','stark','Innen stark'],['aussen','mittel','Außen mittel'],['aussen','stark','Außen stark'],['lack','mittel','Lack mittel'],['lack','stark','Lack stark']]);
 /** @param {string} name @param {any} field @param {any} value @param {{readonly?:boolean}} [options] */
 function fieldHTML(name,field,value,{readonly=false}={}){
   const kind=baseKind(field.kind),optional=field.kind.endsWith('?');
   const id='dk-field-'+name;
   const disabled=readonly?' disabled':'';
-  if(kind==='empfehlungen')return empfehlungenHTML(name,field,value??[],disabled);
+  if(kind==='aufschlaege')return `<fieldset class="dk-auswahl dk-aufschlaege"><legend>${esc(field.label)}</legend><div>${AUFSCHLAG_FELDER.map(([zone,stufe,label])=>
+    `<label class="dk-field"><span>${esc(label)}</span><input name="${esc(`${name}-${zone}-${stufe}`)}" value="${esc(value?.[zone]?.[stufe]??'')}" inputmode="numeric" autocomplete="off"${disabled}></label>`).join('')}</div></fieldset>`;
+  if(kind==='bedingungen')return `<fieldset class="dk-auswahl dk-bedingungen"><legend>${esc(field.label)}</legend>${BEDINGUNGEN.map(([feld,label,werte])=>`<div role="group" aria-label="${esc(label)}"><strong>${esc(label)}</strong>${werte.map(([v,l])=>
+    `<label class="check dk-check-field"><input type="checkbox" name="${esc(`${name}-${feld}-${v}`)}"${(value?.[feld]??[]).includes(v)?' checked':''}${disabled}> ${esc(l)}</label>`).join('')}</div>`).join('')}</fieldset>`;
   if(kind==='auswahl')return `<fieldset class="dk-auswahl"><legend>${esc(field.label)}</legend><div>${field.options.map(([v,l])=>`<label class="check dk-check-field"><input type="checkbox" name="${esc(name+'-'+v)}"${(value??[]).includes(v)?' checked':''}${disabled}> ${esc(l)}</label>`).join('')}</div></fieldset>`;
   if(kind==='bool'&&!optional)return `<label class="check dk-check-field"><input type="checkbox" name="${esc(name)}"${value?' checked':''}${disabled}> ${esc(field.label)}</label>`;
   let control;
@@ -428,9 +448,11 @@ function fieldHTML(name,field,value,{readonly=false}={}){
 }
 
 /** Was die Webseite aus einem Bereich übernimmt und was nicht. Ehrlich an der Stelle, an der Lars es wissen muss. */
-const PLATZHALTER_HINT='Preise schreibst du als {preis:classic}, {preis:signature}, {preis:ceramic} oder {preis:leasing}. Die Webseite setzt den aktuellen Preis ein.';
+const PLATZHALTER_HINT='Preise schreibst du als {preis:classic}, {preis:signature}, {preis:ceramic} oder {preis:high_end}. Die Webseite setzt den aktuellen Preis ein.';
 const FEST='Eine ganz neue Adresse muss erst auf der Webseite angelegt werden.';
 const TABLE_HINTS={dk_services:`Texte der Leistungsseiten. ${PLATZHALTER_HINT} ${FEST}`,dk_location_pages:`Texte der Ortsseiten. ${FEST}`,dk_contents:`Überschrift, Einleitung und Google-Texte der Seiten. ${PLATZHALTER_HINT} ${FEST}`,
+  dk_express:'Neu angelegt ist ein Eintrag zuerst ein Entwurf. Erklärung und Foto trägst du danach unter „Preise“, „Express“ ein. Die Preise enden auf 9.',dk_partner:'Erklärung und Foto trägst du danach unter „Preise“, „Partnerleistungen“ ein.',
+  dk_empfehlungen:'Die erste passende Regel gewinnt. Die Reihenfolge änderst du unter „Konfigurator“, „Empfehlungen“.',
   dk_faq:'Geänderte und neue Fragen erscheinen nach dem Veröffentlichen auf den angegebenen Seiten.'};
 /** Fest in die Webseite eingebaut: Der Papierkorb im Panel nimmt den Eintrag dort nicht weg. */
 const isBuiltIn=(table,id)=>['dk_services','dk_location_pages'].includes(table)||(table==='dk_contents'&&!/^(?:preistext:|konfigurator)/.test(id))||(table==='dk_faq'&&id.startsWith('web-'));
@@ -449,19 +471,21 @@ const rowLabel=(table,row)=>String(row[DATENKERN_UI_FIELDS[table].labelColumn]??
 /** Kurze Zusammenfassung je Eintrag (Liste). */
 /** @param {unknown} text @param {any[]} pakete */
 // In der Liste steht der heutige Preis statt des Platzhalters. Beim Bearbeiten bleibt der Platzhalter sichtbar.
-const mitPreisen=(text,pakete)=>String(text??'').replace(/\{preis:([a-z]+)\}/g,(marke,id)=>{
+const mitPreisen=(text,pakete)=>String(text??'').replace(/\{preis:([a-z_]+)\}/g,(marke,id)=>{
   const paket=pakete.find(row=>row.id===id);
-  return paket?`${paket.base_price_eur} €`:marke;
+  return paket?`${euro(paket.base_price_eur)} €`:marke;
 });
 function rowSummary(table,row,pakete=[]){
   const json=value=>{try{return JSON.parse(value);}catch{return null;}};
   switch(table){
-    case 'dk_packages':return `${row.base_price_eur} €${row.listed_as_from?' (ab)':''}`;
+    case 'dk_packages':return `${euro(row.base_price_eur)} €${row.listed_as_from?' (ab)':''}`;
     case 'dk_vehicle_classes':return row.price_mode==='inspection'?'nur nach Prüfung':`Faktor ${row.factor_percent} %`;
-    case 'dk_price_rules':return `${row.kind==='aufschlag'?'Aufschlag':'Extra'} · ${row.rule_key}${row.stage?' · '+row.stage:''} · ${row.amount_eur} €${row.guide_value?' (Richtwert)':''}`;
-    case 'dk_bausteine':return `${BAUSTEIN_BEREICHE.find(([id])=>id===row.bereich)?.[1]??row.bereich} · ${row.preis_art==='eigen'?(row.ab?'ab ':'')+row.preis_eur+' €':row.preis_art==='partner'?(row.bereich==='partner'?'Partner':'inklusive'):'Preis aus '+row.preis_quelle}${row.bestaetigt||row.preis_art==='partner'?'':' · Vorschlag'}`;
+    case 'dk_price_rules':return `${row.kind==='aufschlag'?'Aufschlag':'Extra'} · ${row.rule_key}${row.stage?' · '+row.stage:''} · ${row.auf_anfrage?'nach Prüfung':row.amount_eur+' €'}${row.guide_value?' (Richtwert)':''}`;
     case 'dk_no_price_rules':return `${row.vehicle_class_id} · ${row.package_id} · ${row.condition_stage}${row.protected?' · geschützt':''}`;
     case 'dk_settings':return json(row.value)==='nach_pruefung'?ABHOLUNG_SONST:short(row.value,60);
+    case 'dk_express':return `${row.preis_kompakt} / ${row.preis_suv} / ${row.preis_transporter} €`;
+    case 'dk_partner':return row.preis_eur===null?'auf Anfrage':row.preis_eur+' €';
+    case 'dk_empfehlungen':return `${row.paket} · ${bedingungText(json(row.bedingungen)??row.bedingungen)}`;
     case 'dk_places':return `${row.pickup_mode==='kostenlos'?'kostenlos':ABHOLUNG_SONST} · ${(json(row.postal_codes)??[]).join(', ')}`;
     case 'dk_opening_hours':return row.closed?`geschlossen${row.phone_reachable===1?' · telefonisch erreichbar':''}`:`${row.opens}–${row.closes}${row.phone_reachable===1?' · telefonisch erreichbar':''}`;
     case 'dk_faq':return short(mitPreisen(row.answer,pakete));
@@ -482,7 +506,8 @@ export function mountDatenkernUi(root,{client,role}){
   const sections=DATENKERN_UI_SECTIONS.filter(section=>owner||!section.owner);
   /** @type {Set<Promise<any>>} */ const pending=new Set();
   const state={section:'uebersicht',more:false,previewOpen:false,gate:null,release:null,releases:[],deviations:[],ready:null,draft:null,preview:'vorschau',rows:{},creating:null,editing:null,history:null,trash:[],log:[],dialog:null,status:'',destroyed:false,
-    betraege:{},editor:{open:new Set(),neu:false,entry:null,foto:undefined,values:null,picker:false,verlauf:null,error:''},suche:{},gruppen:new Set()};
+    editor:{open:new Set(),entry:null,foto:undefined,values:null,picker:false,verlauf:null,error:''},suche:{},gruppen:new Set(),
+    auto:{klasse:'kompakt',ziel:'alltag',innen:'leicht',aussen:'leicht',lack:'leicht',tierhaare:'keine',geruch:'keine',dachhimmel:'keine',stand:'vorschau'},karten:null};
   root.innerHTML=`<section class="dk-ui" data-role="${owner?'betreiber':'mitarbeiter'}" aria-labelledby="dk-title">
     <header class="dk-head"><h2 id="dk-title">Webseite &amp; Preise</h2>
       <p class="hint">Ändern, ansehen, veröffentlichen. Vorher sieht niemand etwas davon.${owner?'':' Nur ansehen: Ändern, Veröffentlichen und Rückgängig macht nur Lars.'}</p></header>
@@ -552,8 +577,8 @@ export function mountDatenkernUi(root,{client,role}){
     const pages=(content.contents??[]).filter(item=>!item.id.startsWith(EDITOR_TEXT_PREFIX)&&!FRAGE_ID.test(item.id)&&!ZIEL_ID.test(item.id));
     const same=open.length>0&&open.every(day=>day.opens===open[0].opens&&day.closes===open[0].closes);
     /** @type {[string,string,string,string][]} */ const tiles=[
-      ['bearbeiten','pakete','Preise & Pakete',packages.map(item=>`${item.label} ${item.basePriceEur} €`).join(' · ')],
-      ['konfigurator','','Konfigurator',data.bausteine?`${data.bausteine.length} Bausteine, Fragen und Ziele`:'Bausteine, Fragen und Ziele'],
+      ['bearbeiten','pakete','Preise & Pakete',packages.map(item=>`${item.label} ${euro(item.basePriceEur)} €`).join(' · ')],
+      ['konfigurator','','Konfigurator','Vorschau, Empfehlungen, Regeln und Texte'],
       ['','','Fotos','Jedes Bild der Webseite tauschen'],
       ['leistungen','','Leistungen',count(content.services,'Leistung','Leistungen')],
       ['faq','','Fragen & Antworten',count(content.faq,'Frage','Fragen')],
@@ -564,30 +589,20 @@ export function mountDatenkernUi(root,{client,role}){
       const text=`<strong>${esc(label)}</strong><span>${esc(hint)}</span>`;
       return id?`<button type="button" class="dk-kachel" data-action="bereich" data-id="${id}"${area?` data-area-id="${area}"`:''}>${text}</button>`:`<a class="dk-kachel" href="/#website">${text}</a>`;}).join('')}</div></section>`;
   }
-  /** Preis eines Bausteins in der Vorschau (Kompaktklasse, guter Zustand). */
-  function bausteinPreisText(item,data){
-    if(item.preisArt==='partner')return 'Preis vom Partner';
-    if(item.preisArt==='inklusive')return 'inklusive';
-    const extra=item.preisArt==='extra'?data.priceModel.extras[item.preisQuelle]:null;
-    const eur=extra?extra.priceEur??Math.min(...Object.values(extra.stages).filter(value=>value>0)):data.bausteinBetraege?.[item.id]??item.preisEur;
-    return `${item.ab||extra?.from||extra?.stages?'ab ':''}${eur??'–'} €${item.richtwert?' (Richtwert)':''}`;
-  }
   function previewHTML(){
     const data=state.preview==='freigabe'?state.ready:state.draft;
     if(!data)return '';
-    const packages=Object.values(data.priceModel?.packages??{}).map(item=>`<li><span>${esc(item.label)}</span><strong>${item.listedAsFrom?'ab ':''}${esc(item.basePriceEur)} €</strong></li>`).join('');
+    const packages=Object.values(data.priceModel?.packages??{}).map(item=>`<li><span>${esc(item.label)}</span><strong>${item.listedAsFrom?'ab ':''}${esc(euro(item.basePriceEur))} €</strong></li>`).join('');
     const hours=(data.content?.openingHours?.week??[]).map(day=>`<li><span>${esc(day.label)}</span><strong>${day.closed?'geschlossen':esc(day.opens+'–'+day.closes)}</strong></li>`).join('');
     const faq=(data.content?.faq??[]).map(item=>`<li class="dk-faq"><strong>${esc(item.question)}</strong><span>${esc(item.answer)}</span></li>`).join('');
     const pages=[...(data.content?.services??[]).map(item=>[item.label,item.seo?.path]),...(data.content?.locationPages??[]).map(item=>[item.name,item.seo?.path])]
       .map(([name,path])=>`<li><span>${esc(name)}</span><strong>${esc(path)}</strong></li>`).join('');
     const blocks=(data.content?.contents??[]).filter(item=>item.kind==='baustein'&&!FRAGE_ID.test(item.id)&&!ZIEL_ID.test(item.id)).map(item=>`<li><span>${esc(item.title)}</span><strong>${esc(item.body)}</strong></li>`).join('');
-    const bausteine=(data.bausteine??[]).map(item=>`<li><span>${esc(item.label)}${item.status==='vorschlag'?' <em>(Preis-Vorschlag)</em>':''}</span><strong>${esc(bausteinPreisText(item,data))}</strong></li>`).join('');
     return `<details class="card dk-card dk-klapp dk-preview" data-preview${state.previewOpen?' open':''}><summary>Vorschau</summary><div class="dk-klapp-kopf">
       <div class="dk-toggle" role="group" aria-label="Stand der Vorschau"><button type="button" class="smallbtn${state.preview==='vorschau'?' active':''}" data-action="vorschau" data-stand="vorschau" aria-pressed="${state.preview==='vorschau'}">mit Entwürfen</button><button type="button" class="smallbtn${state.preview==='freigabe'?' active':''}" data-action="vorschau" data-stand="freigabe" aria-pressed="${state.preview==='freigabe'}">nur Aktives</button></div></div>
       <p class="hint">Vorschau des Arbeitsstands. Wirkt nicht live.</p>
       <div class="dk-preview-grid"><div><h4>Pakete</h4><ul class="dk-pairs">${packages||'<li>–</li>'}</ul></div><div><h4>Öffnungszeiten</h4><ul class="dk-pairs">${hours||'<li>–</li>'}</ul></div>
-      <div><h4>Seiten</h4><ul class="dk-pairs">${pages||'<li>Noch keine Leistungs- oder Ortsseiten.</li>'}</ul></div><div><h4>Bausteine im Konfigurator</h4><ul class="dk-pairs">${bausteine||'<li>Die eingebauten Bausteine der Webseite.</li>'}</ul></div>
-      <div><h4>Texte</h4><ul class="dk-pairs">${blocks||'<li>–</li>'}</ul></div></div>
+      <div><h4>Seiten</h4><ul class="dk-pairs">${pages||'<li>Noch keine Leistungs- oder Ortsseiten.</li>'}</ul></div><div><h4>Texte</h4><ul class="dk-pairs">${blocks||'<li>–</li>'}</ul></div></div>
       <div><h4>FAQ</h4><ul class="dk-faqs">${faq||'<li>Noch keine FAQ.</li>'}</ul></div></details>`;
   }
 
@@ -680,7 +695,7 @@ export function mountDatenkernUi(root,{client,role}){
   // ---------- Preise, Texte & Fotos (Etappe 6) ----------
   // Übernehmen speichert in den Arbeitsstand: neue Bausteine als Entwurf, Änderungen mit Version und Protokoll.
   // Live wirkt erst „Veröffentlichen“ (nur Lars, Prüfsumme) bei offenem V10-Gate. Rechte prüft immer der Server.
-  const alleBereiche=()=>buildEditorAreas(state.rows,state.release,state.betraege);
+  const alleBereiche=()=>buildEditorAreas(state.rows,state.release);
   const editorAreas=()=>alleBereiche().filter(area=>area.section===state.section);
   const editorEntry=key=>alleBereiche().flatMap(area=>area.entries).find(entry=>entry.key===key)??null;
   const editableMember=member=>{const row=findRow(member.table,member.id);return Boolean(row)&&canEdit(row,member.table);};
@@ -689,7 +704,7 @@ export function mountDatenkernUi(root,{client,role}){
   const photoEditable=entry=>!entry.photo.fixed&&!entry.photo.seite&&textEditable(entry);
   const currentFoto=entry=>state.editor.foto===undefined?entry.photo.value:state.editor.foto;
   const mediaSrc=id=>typeof client.mediaUrl==='function'?client.mediaUrl(id):'';
-  const EDITOR_JOB_LABELS={dk_packages:'Paket',dk_vehicle_classes:'Fahrzeugklasse',dk_price_rules:'Preis',dk_bausteine:'Baustein',dk_contents:'Text',dk_services:'Leistung',dk_location_pages:'Ortsseite',dk_media:'Foto-Angaben'};
+  const EDITOR_JOB_LABELS={dk_packages:'Paket',dk_vehicle_classes:'Fahrzeugklasse',dk_price_rules:'Preis',dk_settings:'Preisregel',dk_contents:'Text',dk_services:'Leistung',dk_location_pages:'Ortsseite',dk_media:'Foto-Angaben',dk_express:'Express',dk_partner:'Partnerleistung',dk_empfehlungen:'Empfehlung'};
   const thumbHTML=(id,alt='')=>id?`<img src="${esc(mediaSrc(id))}" alt="${esc(alt)}" loading="lazy" decoding="async">`:'<span class="dk-ed-nophoto" aria-hidden="true"></span>';
   /** Werte der offenen Eintragsansicht. */
   function readEditor(form,entry){
@@ -711,12 +726,52 @@ export function mountDatenkernUi(root,{client,role}){
       <div class="dk-ed-card-body"><h4 data-ed-card-name>${esc(name)}</h4><p class="dk-ed-card-price" data-ed-card-price${priceText?'':' hidden'}>${esc(priceText)}</p>
       <p class="dk-ed-card-text" data-ed-card-text>${esc(text)}</p></div></article>`;
   }
-  function itemHTML(entry){
+  /** Pfeile für die Reihenfolge, nur für Einträge der Tabelle, deren Reihenfolge der Bereich ändert. */
+  function pfeileHTML(area,entry){
+    if(!owner||!area.ordnung)return '';
+    const liste=area.entries.filter(item=>item.members[0]?.table===area.ordnung),stelle=liste.findIndex(item=>item.key===entry.key);
+    if(stelle<0||liste.length<2)return '';
+    return `<span class="dk-ed-pfeile">${[[-1,'↑','nach oben',stelle===0],[1,'↓','nach unten',stelle===liste.length-1]].map(([um,zeichen,wort,aus])=>`<button type="button" class="smallbtn" data-action="editor-schieben" data-area-id="${area.id}" data-entry="${esc(entry.key)}" data-um="${um}" aria-label="${esc(entry.label)} ${wort}"${aus?' disabled':''}>${zeichen}</button>`).join('')}</span>`;
+  }
+  /** Verschiebt einen Eintrag um eine Stelle. Gespeichert wird die ganze Reihenfolge des Bereichs mit den Versionen aller Zeilen. */
+  async function schieben(areaId,key,um){
+    const area=editorAreas().find(item=>item.id===areaId);
+    if(!area?.ordnung)return;
+    const liste=area.entries.filter(item=>item.members[0]?.table===area.ordnung),stelle=liste.findIndex(item=>item.key===key),ziel=stelle+um;
+    if(stelle<0||ziel<0||ziel>=liste.length)return;
+    [liste[stelle],liste[ziel]]=[liste[ziel],liste[stelle]];
+    const order=liste.flatMap(item=>item.members.filter(row=>row.table===area.ordnung).map(row=>({id:row.id,version:row.version})));
+    await client.send('POST','/reihenfolge/'+area.ordnung,{order});
+    setStatus('Reihenfolge gespeichert. Live erst nach Veröffentlichen.');
+    await reload();
+  }
+  /** Vorschau des Konfigurators: Auto und Zustand wählen, Karten mit den Preisen des Arbeitsstands sehen. Gerechnet wird auf dem Server. */
+  function autoHTML(){
+    const wahl=(name,label,options)=>`<label class="dk-field"><span>${esc(label)}</span><select data-auto="${name}">${options.map(([v,l])=>`<option value="${esc(v)}"${state.auto[name]===v?' selected':''}>${esc(l)}</option>`).join('')}</select></label>`;
+    const klassen=(state.rows.dk_vehicle_classes??[]).map(row=>[row.id,row.label]),katastrophal=['innen','aussen','lack'];
+    const daten=state.karten;
+    const karten=daten?.fehler?`<p class="error" role="alert">${esc(daten.fehler)}</p>`:!daten?'<p class="hint">Wird berechnet …</p>':`<h4>${esc(daten.ueberschrift??'')}</h4><p class="hint">${esc(daten.erklaerung??'')}</p>
+      <ul class="dk-auto-karten">${daten.pakete.map(paket=>`<li${paket.empfohlen?' class="dk-empfohlen"':''}>${paket.empfohlen?`<p class="dk-auto-tipp"><strong>${esc(paket.empfohlen.titel)}</strong> ${esc(paket.empfohlen.text)}</p>`:''}<h5>${esc(paket.titel)}</h5>
+        <p class="dk-auto-preis">${paket.preisEur===null?'Preis nach Begutachtung':esc(euro(paket.preisEur))+' €'}</p>${paket.richtwert?'<p class="dk-meta">Richtwert, Endpreis nach der Prüfung</p>':''}
+        ${paket.zeilen.length>1?`<ul class="dk-pairs">${paket.zeilen.map(zeile=>`<li><span>${esc(zeile.label)}</span><strong>${zeile.enthalten?'enthalten':zeile.anfrage?'nach Prüfung':esc(euro(zeile.eur))+' €'}</strong></li>`).join('')}</ul>`:''}
+        ${paket.enthalten.length?`<details class="dk-klapp"><summary>Was ist enthalten?</summary><ul>${paket.enthalten.map(punkt=>`<li>${esc(punkt)}</li>`).join('')}</ul></details>`:''}
+        ${paket.standzeit?`<p class="dk-meta">${esc(paket.standzeit)}</p>`:''}${paket.garantie?`<p class="dk-meta">${esc(paket.garantie)}</p>`:''}<p class="dk-meta">${paket.holBring?'Mit Hol- und Bringservice':'Kunde bringt das Auto'}</p></li>`).join('')}</ul>
+      <h4>${esc(daten.express.titel??'Express')}</h4><p class="hint">${esc(daten.express.text??'')}</p>${daten.express.moeglich?`<ul class="dk-pairs">${daten.express.karten.map(item=>`<li><span>${esc(item.label)}</span><strong>${esc(item.preisEur)} €</strong></li>`).join('')}</ul><p class="hint">${esc(daten.express.bedingungen??'')}</p>`:''}`;
+    return `<section class="card dk-card dk-auto" data-auto-karte aria-labelledby="dk-auto-titel"><div class="card-title"><h3 id="dk-auto-titel">Vorschau: Was sieht der Kunde?</h3></div>
+      <p class="hint">Rechnet mit deinem Arbeitsstand. Live ist davon erst etwas nach dem Veröffentlichen.</p>
+      <div class="dk-fields dk-auto-felder">${wahl('klasse','Fahrzeug',klassen)}${BEDINGUNGEN.map(([feld,label,werte])=>wahl(feld,label,katastrophal.includes(feld)?[...werte,['katastrophal','katastrophal']]:werte)).join('')}${wahl('stand','Stand',[['vorschau','mit Entwürfen'],['freigabe','nur Aktives']])}</div>
+      <div data-auto-ergebnis aria-live="polite">${karten}</div></section>`;
+  }
+  async function ladeKarten(){
+    try{state.karten=await client.get('/konfigurator-vorschau?'+new URLSearchParams(state.auto));}
+    catch(error){state.karten={fehler:'Vorschau nicht möglich: '+error.message};}
+  }
+  function itemHTML(entry,area){
     const [statusText,tone]=STATUS[entry.status]??[entry.status,''];
-    return `<li><button type="button" class="dk-ed-item" data-action="editor-oeffnen" data-entry="${esc(entry.key)}">
+    return `<li class="dk-ed-zeile"><button type="button" class="dk-ed-item" data-action="editor-oeffnen" data-entry="${esc(entry.key)}">
       <span class="dk-ed-thumb">${thumbHTML(entry.photo.value)}</span>
       <span class="dk-ed-item-main"><strong>${esc(entry.label)}</strong><span class="dk-meta">${esc(short(entry.text.value,90)||'Noch kein Text.')}</span></span>
-      ${entry.priceText?`<span class="dk-ed-price">${esc(entry.priceText)}</span>`:''}${entry.vorschlag?'<span class="badge warn">Preis-Vorschlag</span>':entry.felder&&entry.status==='aktiv'?'':`<span class="badge ${tone}">${esc(statusText)}</span>`}<span class="dk-ed-pen" aria-hidden="true">✎</span></button></li>`;
+      ${entry.priceText?`<span class="dk-ed-price">${esc(entry.priceText)}</span>`:''}<span class="badge ${tone}">${esc(statusText)}</span><span class="dk-ed-pen" aria-hidden="true">✎</span></button>${pfeileHTML(area,entry)}</li>`;
   }
   function pickerHTML(foto){
     const list=state.rows.dk_media??[];
@@ -726,12 +781,8 @@ export function mountDatenkernUi(root,{client,role}){
         <span class="dk-ed-pick-name">${esc(row.file_name)}</span><span class="badge ${tone}">${esc(statusText)}</span></button></li>`;}).join('')}
       <li><button type="button" class="dk-ed-pick dk-ed-pick-none" data-action="editor-foto" data-media="" aria-pressed="${!foto}"><span class="dk-ed-thumb">${thumbHTML(null)}</span><span class="dk-ed-pick-name">Kein Foto</span></button></li></ul></div>`;
   }
-  /** Weitere Felder eines Bausteins. Abhängigkeiten liegen zugeklappt darunter, weil man sie selten braucht. */
-  function felderHTML(entry,values){
-    const feld=item=>fieldHTML('feld-'+item.column,item.field,values?.felder?values.felder[item.column]:fromRow(item.field.kind,item.value),{readonly:!editableMember(item.row)});
-    const felder=entry.felder??[],abhaengig=felder.filter(item=>item.abhaengig);
-    return felder.filter(item=>!item.abhaengig).map(feld).join('')+(abhaengig.length?`<details class="dk-regel dk-abhaengig" data-abhaengigkeiten><summary><b>Abhängigkeiten</b><span>Was dazugehört, was schon enthalten ist und was sich ausschließt.</span></summary><div class="dk-regel-body">${abhaengig.map(feld).join('')}</div></details>`:'');
-  }
+  /** Weitere Felder eines Eintrags: eigene Aufschläge eines Pakets, „enthalten in“ bei Extras. */
+  const felderHTML=(entry,values)=>(entry.felder??[]).map(item=>fieldHTML('feld-'+item.column,item.field,values?.felder?values.felder[item.column]:fromRow(item.field.kind,item.value),{readonly:!item.rows.every(editableMember)})).join('');
   function entryHTML(entry){
     const values=state.editor.values,foto=currentFoto(entry),media=foto?findRow('dk_media',foto):null;
     const name=values?.name??entry.name.value,text=values?.text??entry.text.value,alt=values?.alt?.[foto]??media?.alt_text??'';
@@ -741,13 +792,13 @@ export function mountDatenkernUi(root,{client,role}){
     const locked=!owner&&entry.members.some(item=>!editableMember(item));
     const original=entry.photo.published!==undefined&&entry.photo.published!==foto;
     const changedFoto=state.editor.foto!==undefined&&state.editor.foto!==entry.photo.value;
-    const photo=entry.photo.fixed?'':entry.photo.seite?'<p class="dk-note">Die Fotos dieser Seite tauschst du unter <a href="/#website">Fotos der Webseite</a>.</p>':`<div class="dk-ed-photo"><span class="dk-ed-thumb dk-ed-thumb-lg">${thumbHTML(foto,alt)}</span><div class="dk-ed-photo-actions">
+    const photo=entry.photo.fixed||entry.photo.ohne||entry.ohneText?'':entry.photo.seite?'<p class="dk-note">Die Fotos dieser Seite tauschst du unter <a href="/#website">Fotos der Webseite</a>.</p>':`<div class="dk-ed-photo"><span class="dk-ed-thumb dk-ed-thumb-lg">${thumbHTML(foto,alt)}</span><div class="dk-ed-photo-actions">
       <div class="actions"><button type="button" class="smallbtn" data-action="editor-foto-waehlen" aria-expanded="${state.editor.picker}"${photoEditable(entry)?'':' disabled'}>Foto wählen</button>
       <button type="button" class="smallbtn" data-action="editor-originalbild" title="Foto der veröffentlichten Fassung"${original&&photoEditable(entry)?'':' disabled'}>Originalbild</button></div>
       <p class="hint">${changedFoto?'Anderes Foto gewählt, noch nicht übernommen.':'Nur eigene Fotos (JPEG oder PNG). GPS- und Kameradaten werden beim Hochladen entfernt.'}</p></div></div>
       ${state.editor.picker&&photoEditable(entry)?pickerHTML(foto):''}`;
     return `<div class="dk-ed-entry" data-ed-entry="${esc(entry.key)}"><div class="dk-ed-bar"><button type="button" class="smallbtn" data-action="editor-zurueck">‹ Alle Bereiche</button>
-      ${owner?'<button type="button" class="smallbtn" data-action="editor-verlauf">Verlauf</button>':''}${owner&&entry.papierkorb?`<button type="button" class="smallbtn" data-action="papierkorb" data-table="${entry.papierkorb.table}" data-id="${esc(entry.papierkorb.id)}">In den Papierkorb</button>`:''}</div>
+      ${owner?'<button type="button" class="smallbtn" data-action="editor-verlauf">Verlauf</button>':''}</div>
       <div class="dk-ed-layout"><aside class="dk-ed-aside" aria-label="Vorschau-Karte"><p class="eyebrow">Vorschau-Karte</p>
         ${cardHTML({name,text,priceText:cardPrice(entry,prices),foto,alt})}<p class="hint">So sieht der Eintrag als Karte aus. Wirkt nicht live.</p></aside>
       <div class="dk-ed-main"><form class="card dk-card dk-form dk-ed-form" data-form="editor" data-entry="${esc(entry.key)}" novalidate>
@@ -757,18 +808,18 @@ export function mountDatenkernUi(root,{client,role}){
         ${entry.prices.map((price,index)=>`<label class="dk-field"><span>${esc(price.label)}</span><input name="preis-${index}" value="${esc(prices[index])}" inputmode="numeric" autocomplete="off"${editableMember(price)?'':' disabled'}></label>`).join('')}
         ${!entry.prices.length&&entry.emptyPrice?`<p class="dk-field dk-ed-static"><span>Preis</span><strong>${esc(entry.emptyPrice)}</strong></p>`:''}
         ${entry.priceHint?`<p class="hint dk-ed-wide">${esc(entry.priceHint)}</p>`:''}
-        <label class="dk-field dk-ed-wide"><span>${esc(entry.text.label)}</span><textarea name="text" rows="4"${textEditable(entry)?'':' disabled'}>${esc(text)}</textarea></label>
+        ${entry.ohneText?'':`<label class="dk-field dk-ed-wide"><span>${esc(entry.text.label)}</span><textarea name="text" rows="4"${textEditable(entry)?'':' disabled'}>${esc(text)}</textarea></label>`}
         ${felderHTML(entry,values)}</div>
         ${photo}
-        ${entry.photo.seite?'':`<label class="dk-field dk-ed-wide"><span>Alt-Text: was ist auf dem Foto zu sehen? (10–200 Zeichen)</span><textarea name="alt" rows="2" maxlength="200"${foto&&owner?'':' disabled'}>${esc(alt)}</textarea></label>`}
-        ${owner?`<label class="check dk-check-field"><input type="checkbox" name="live"${live?' checked':''}> Mit der nächsten Veröffentlichung live (Status „Aktiv“). Sonst bleibt es ein Entwurf.</label>`:''}
+        ${entry.photo.seite||entry.photo.ohne||entry.ohneText?'':`<label class="dk-field dk-ed-wide"><span>Alt-Text: was ist auf dem Foto zu sehen? (10–200 Zeichen)</span><textarea name="alt" rows="2" maxlength="200"${foto&&owner?'':' disabled'}>${esc(alt)}</textarea></label>`}
+        ${owner&&!entry.ohneText?`<label class="check dk-check-field"><input type="checkbox" name="live"${live?' checked':''}> Mit der nächsten Veröffentlichung live (Status „Aktiv“). Sonst bleibt es ein Entwurf.</label>`:''}
         <div class="dk-check" data-check aria-live="polite"></div><p class="error" role="alert" data-form-error>${esc(state.editor.error)}</p>
         <div class="actions dk-ed-actions"><button type="button" class="smallbtn" data-action="editor-verwerfen">Verwerfen</button>
         <button type="button" class="smallbtn" data-action="editor-text-pruefen">Texte prüfen</button><button type="submit" class="primary">Übernehmen</button></div></form>
         ${state.editor.picker&&owner&&photoEditable(entry)?uploadHTML():''}</div></div></div>`;
   }
-  const HISTORY_FIELDS={label:'Name',title:'Name',name:'Name',file_name:'Dateiname',base_price_eur:'Grundpreis (€)',factor_percent:'Größenfaktor (%)',amount_eur:'Betrag (€)',
-    body:'Text',text:'Text',tipp:'Tipp',details:'Details',empfehlungen:'Empfehlungen',preis_eur:'Preis (€)',ab:'Ab-Preis',faktor:'Größenfaktor',bestaetigt:'Preis bestätigt',braucht:'Braucht dazu',enthalten_in:'Enthalten in',ausschluss:'Geht nicht mit',nur_material:'Nur bei Sitzbezug',gruppe:'Gruppe',summary:'Kurztext',intro:'Einleitung',caption:'Bildunterschrift',alt_text:'Alt-Text',media_ids:'Foto',status:'Status'};
+  const HISTORY_FIELDS={enthalten:'Enthalten',standzeit:'Standzeit',garantie:'Garantie',im_konfigurator:'Im Konfigurator',preis_kompakt:'Kompakt (€)',preis_suv:'SUV (€)',preis_transporter:'Transporter (€)',preis_eur:'Preis (€)',paket:'Paket',bedingungen:'Gilt, wenn',text:'Text',sort_order:'Reihenfolge',label:'Name',title:'Name',name:'Name',file_name:'Dateiname',base_price_eur:'Grundpreis (€)',factor_percent:'Größenfaktor (%)',amount_eur:'Betrag (€)',auf_anfrage:'Preis nach Prüfung',
+    body:'Text',aufschlaege:'Eigene Aufschläge',value:'Wert',included_in:'Enthalten in',summary:'Kurztext',intro:'Einleitung',caption:'Bildunterschrift',alt_text:'Alt-Text',media_ids:'Foto',status:'Status'};
   const historyValue=(column,value)=>value===null||value===undefined?'—':column==='media_ids'?(mediaIdsOf(value).join(', ')||'kein Foto')
     :column==='status'?(STATUS[value]?.[0]??String(value)):short(value,60);
   function historyDiff(item){
@@ -797,43 +848,16 @@ export function mountDatenkernUi(root,{client,role}){
         :'<li class="dk-empty">Noch keine Fassung veröffentlicht.</li>'}</ol>
       <p class="hint">Wiederherstellen legt eine neue Version an, nichts geht verloren. Eine Fassung wirkt live erst bei offenem V10-Gate.</p></section>`;
   }
-  /** Neuer Baustein mit den fünf Angaben, die zählen. Alles Weitere stellt Lars danach am Eintrag ein. */
-  function neuerBausteinHTML(){
-    return `<form class="card dk-card dk-form" data-form="baustein" novalidate><div class="card-title"><h3>Neuer Baustein</h3></div>
-      <div class="dk-fields"><label class="dk-field"><span>Name</span><input name="label" maxlength="60" autocomplete="off" required></label>
-      <label class="dk-field"><span>Bereich</span><select name="bereich">${BAUSTEIN_BEREICHE.map(([id,label])=>`<option value="${id}">${esc(label)}</option>`).join('')}</select></label>
-      <label class="dk-field"><span>Preis (€, bei Partnerleistungen leer)</span><input name="preis" inputmode="numeric" autocomplete="off"></label>
-      <fieldset class="dk-auswahl"><legend>Preis-Art</legend><div><label class="check dk-check-field"><input type="checkbox" name="ab"> Als „ab“-Preis zeigen</label><label class="check dk-check-field"><input type="checkbox" name="faktor"> Größere Autos kosten mehr (Größenfaktor)</label></div></fieldset>
-      <label class="dk-field dk-ed-wide"><span>Kurzer Satz auf der Karte (10–160 Zeichen)</span><textarea name="text" rows="2" maxlength="160"></textarea></label>
-      <label class="dk-field dk-ed-wide"><span>Tipp (5–160 Zeichen)</span><textarea name="tipp" rows="2" maxlength="160"></textarea></label></div>
-      <p class="hint">Startet als Entwurf. Foto, Details und Empfehlungen ergänzt du danach.</p><p class="error" role="alert" data-form-error></p>
-      <div class="actions"><button type="submit" class="primary">Als Entwurf speichern</button><button type="button" class="smallbtn" data-action="baustein-abbrechen">Abbrechen</button></div></form>`;
-  }
-  async function bausteinAnlegen(form){
-    const feld=name=>String(form.elements.namedItem(name).value).trim(),an=name=>form.elements.namedItem(name).checked,error=form.querySelector('[data-form-error]');error.textContent='';
-    const label=feld('label'),bereich=feld('bereich'),preis=feld('preis'),partner=bereich==='partner';
-    const id=label.toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40);
-    if(!id){error.textContent='Bitte einen Namen eintragen.';return;}
-    if(partner?preis!=='':!/^[1-9]\d{0,5}$/.test(preis)){error.textContent=partner?'Partnerleistungen haben hier keinen Preis. Bitte das Feld leer lassen.':'Preis: ganze Euro ab 1.';return;}
-    try{
-      await client.send('POST','/eintraege/dk_bausteine',{values:{id,label,bereich,preis_art:partner?'partner':'eigen',preis_eur:partner?null:Number(preis),ab:!partner&&an('ab'),faktor:!partner&&bereich!=='reparatur'&&an('faktor'),
-        richtwert:bereich==='reparatur',bestaetigt:true,text:feld('text'),tipp:feld('tipp'),sort_order:Math.max(0,...(state.rows.dk_bausteine??[]).map(row=>row.sort_order))+10}});
-    }catch(failure){error.textContent=failure.message;return;}
-    state.editor.neu=false;state.editor.entry='dk_bausteine:'+id;
-    setStatus(`„${label}“ als Entwurf angelegt. Live erst, wenn du ihn unten auf „live“ stellst und veröffentlichst.`);
-    await reload();
-  }
   function editorHTML(){
     const entry=state.editor.entry?editorEntry(state.editor.entry):null;
     if(state.editor.verlauf)return verlaufHTML(entry);
     if(entry)return entryHTML(entry);
     const konfigurator=state.section==='konfigurator';
-    if(konfigurator&&state.editor.neu)return neuerBausteinHTML();
-    return `<section class="card dk-card dk-ed" data-editor><div class="card-title"><h3>${konfigurator?'Konfigurator':'Preise, Texte &amp; Fotos'}</h3>${konfigurator&&owner?'<button type="button" class="smallbtn" data-action="baustein-neu">Neuer Baustein</button>':''}</div>
-      <p class="hint">${konfigurator?'Der Ratgeber fragt erst nach dem Zustand, dann nach dem Ziel, und empfiehlt daraus Bausteine. ':''}Eintrag antippen, ändern, übernehmen. Übernommen wird in den Arbeitsstand. Live erst nach Veröffentlichen${owner?'':' durch Lars'}.</p>
+    return `${konfigurator?autoHTML():''}<section class="card dk-card dk-ed" data-editor><div class="card-title"><h3>${konfigurator?'Konfigurator':'Preise, Texte &amp; Fotos'}</h3></div>
+      <p class="hint">${konfigurator?'Der Konfigurator fragt nach Auto, Zustand und Ziel und empfiehlt daraus ein Paket. ':''}Eintrag antippen, ändern, übernehmen. Übernommen wird in den Arbeitsstand. Live erst nach Veröffentlichen${owner?'':' durch Lars'}.</p>
       <div class="dk-ed-groups">${editorAreas().map(area=>`<details class="dk-ed-group" data-area="${area.id}"${state.editor.open.has(area.id)?' open':''}>
         <summary data-action="editor-bereich" data-area-id="${area.id}"><span class="dk-ed-group-title">${esc(area.label)}</span><span class="dk-count">${area.entries.length}</span></summary>
-        <p class="hint">${esc(area.hint)}</p><ul class="dk-ed-items">${area.entries.length?area.entries.map(itemHTML).join(''):'<li class="dk-empty">Noch keine Einträge.</li>'}</ul></details>`).join('')}</div>
+        <p class="hint">${esc(area.hint)}</p><ul class="dk-ed-items">${area.entries.length?area.entries.map(entry=>itemHTML(entry,area)).join(''):'<li class="dk-empty">Noch keine Einträge.</li>'}</ul>${owner&&area.neu?`<div class="actions"><button type="button" class="smallbtn" data-action="editor-neu" data-table="${area.neu}">Neu anlegen</button></div>`:''}</details>`).join('')}</div>
       ${owner?'<div class="actions"><button type="button" class="smallbtn" data-action="editor-verlauf">Verlauf &amp; Fassungen</button></div>':''}</section>`;
   }
   async function loadEditorHistory(){
@@ -861,19 +885,20 @@ export function mountDatenkernUi(root,{client,role}){
     for(const [index,price] of entry.prices.entries()){
       if(!editableMember(price))continue;
       const raw=view.prices[index].trim();
+      if(price.leer&&raw===''){if(price.value!==null)change(price,price.column,null);continue;}
       if(!/^\d{1,6}$/.test(raw))return problem(price.unit==='%'?`${price.label}: nur ganze Prozent.`:`${price.label}: nur ganze Euro ab 0 (keine Centpreise).`);
-      if(Number(raw)!==price.value)change(price,price.column,Number(raw));
+      if(Number(raw)===price.value)continue;
+      if(!price.buendel){change(price,price.column,Number(raw));if(price.anfrage)change(price,'auf_anfrage',false);continue;}
+      const bisher=patches.get(price.table+':'+price.id)?.changes.value??price.buendel.list;
+      change(price,price.column,bisher.map((item,stelle)=>stelle===price.buendel.index?{...item,maxEur:Number(raw)}:item));
     }
     for(const item of entry.felder??[]){
-      if(!editableMember(item.row))continue;
-      const value=view.felder[item.column],vergleich=liste=>JSON.stringify(item.field.kind==='auswahl'&&Array.isArray(liste)?[...liste].sort():liste);
-      if(vergleich(value)!==vergleich(fromRow(item.field.kind,item.value)))change(item.row,item.column,value);
+      if(!item.rows.every(editableMember))continue;
+      const value=view.felder[item.column],vergleich=liste=>JSON.stringify(baseKind(item.field.kind)==='auswahl'&&Array.isArray(liste)?[...liste].sort():baseKind(item.field.kind)==='bedingungen'?BEDINGUNGEN.map(([feld])=>[...(liste?.[feld]??[])].sort()):liste);
+      if(vergleich(value)!==vergleich(fromRow(item.field.kind,item.value)))for(const row of item.rows)change(row,item.column,item.status?(value?'aktiv':'inaktiv'):value);
     }
-    // Ändert Lars einen Vorschlagspreis selbst, ist er damit bestätigt.
-    const preisNeu=entry.prices.some(price=>patches.get(price.table+':'+price.id)?.changes[price.column]!==undefined);
-    if(preisNeu&&entry.vorschlag&&entry.key.startsWith('dk_bausteine:'))change({table:'dk_bausteine',id:entry.key.slice('dk_bausteine:'.length)},'bestaetigt',true);
     const text=view.text.trim(),live=owner?view.live:null;
-    const photoChanged=!entry.photo.fixed&&foto!==entry.photo.value;
+    const photoChanged=!entry.photo.fixed&&!entry.photo.ohne&&foto!==entry.photo.value;
     const photos=foto?[foto,...entry.photo.rest.filter(id=>id!==foto)]:[...entry.photo.rest];
     /** @type {{method:string,path:string,body:any,label:string}[]} */ const posts=[];
     const statusChange=row=>{if(live!==null&&live!==(row.status==='aktiv'))change(row,'status',live?'aktiv':'entwurf');};
@@ -904,7 +929,12 @@ export function mountDatenkernUi(root,{client,role}){
       const picture=findRow('dk_media',foto),alt=view.alt.trim();
       if(picture&&alt!==picture.alt_text){if(alt.length<10||alt.length>200)return problem('Alt-Text: 10–200 Zeichen, beschreibt, was zu sehen ist.');change({table:'dk_media',id:foto},'alt_text',alt);}
     }
-    const jobs=[...[...patches.values()].map(item=>({method:'PATCH',path:`/eintraege/${item.table}/${item.id}`,body:{version:findRow(item.table,item.id)?.version,changes:item.changes},
+    // Ein neues Foto ist nach dem Hochladen ein Entwurf. Geht der Eintrag mit der nächsten Veröffentlichung live, muss das Foto mitgehen.
+    const geheLive=live??entry.text.row?.status==='aktiv';
+    if(owner&&photoChanged&&foto&&geheLive&&findRow('dk_media',foto)?.status!=='aktiv')change({table:'dk_media',id:foto},'status','aktiv');
+    // Fotos zuerst: Der Eintrag darf nur auf ein Foto zeigen, das im selben Stand schon gilt.
+    const reihe=[...patches.values()].sort((a,b)=>Number(b.table==='dk_media')-Number(a.table==='dk_media'));
+    const jobs=[...reihe.map(item=>({method:'PATCH',path:`/eintraege/${item.table}/${item.id}`,body:{version:findRow(item.table,item.id)?.version,changes:item.changes},
       label:EDITOR_JOB_LABELS[item.table]??item.table})),...posts];
     if(!jobs.length)return problem('Keine Änderung.');
     const done=[];
@@ -920,7 +950,7 @@ export function mountDatenkernUi(root,{client,role}){
   }
   async function editorCheck(form){
     const box=form.querySelector('[data-check]'),lines=[];
-    for(const [label,name] of [['Name','name'],['Text','text'],['Tipp','feld-tipp'],['Details','feld-details']]){
+    for(const [label,name] of [['Name','name'],['Text','text']]){
       const value=String(form.elements.namedItem(name)?.value??'').trim();
       if(!value)continue;
       const result=await client.send('POST','/text-pruefen',{text:value});
@@ -964,8 +994,9 @@ export function mountDatenkernUi(root,{client,role}){
     }else if(section.id==='papierkorb')state.trash=await client.get('/papierkorb');
     else if(section.id==='protokoll')state.log=await client.get('/protokoll');
     else if(EDITOR_SECTIONS.includes(section.id)){
-      const [release,vorschau,...lists]=await Promise.all([client.get('/freigabe'),section.id==='konfigurator'?client.get('/vorschau?stand=vorschau'):Promise.resolve(null),...EDITOR_TABLES.map(table=>client.get('/eintraege/'+table))]);
-      state.release=release;state.betraege=vorschau?.bausteinBetraege??state.betraege;EDITOR_TABLES.forEach((table,index)=>{state.rows[table]=lists[index];});
+      const [release,...lists]=await Promise.all([client.get('/freigabe'),...EDITOR_TABLES.map(table=>client.get('/eintraege/'+table))]);
+      state.release=release;EDITOR_TABLES.forEach((table,index)=>{state.rows[table]=lists[index];});
+      if(section.id==='konfigurator')await ladeKarten();
       if(owner&&state.editor.verlauf)await loadEditorHistory();
     }
     else for(const table of section.tables)state.rows[table]=await client.get('/eintraege/'+table);
@@ -1044,7 +1075,7 @@ export function mountDatenkernUi(root,{client,role}){
   let trigger=null,returnFocus=null;
   function openDialog(content){returnFocus=trigger;state.dialog={error:'',...content};renderDialog();}
   function closeDialog(){state.dialog=null;renderDialog();if(returnFocus?.isConnected)returnFocus.focus();returnFocus=null;}
-  function selectSection(id){Object.assign(state.editor,{entry:null,foto:undefined,values:null,picker:false,verlauf:null,neu:false});state.section=id;state.creating=null;state.editing=null;state.history=null;state.dialog=null;setStatus('');track(reload());}
+  function selectSection(id){Object.assign(state.editor,{entry:null,foto:undefined,values:null,picker:false,verlauf:null});state.section=id;state.creating=null;state.editing=null;state.history=null;state.dialog=null;setStatus('');track(reload());}
   /** Kennungen der angehakten Abweichungen im offenen Dialog. @returns {string[]} */
   function confirmedCodes(){return [...root.querySelectorAll('[data-dialog] input[name="bestaetigung"]:checked')].map(box=>/** @type {HTMLInputElement} */(box).value);}
   /** Bestätigen erst, wenn jede Abweichung angehakt ist (und es überhaupt eine Änderung gibt). */
@@ -1070,17 +1101,6 @@ export function mountDatenkernUi(root,{client,role}){
   const noteField='<label class="dk-field"><span>Notiz (optional)</span><textarea name="note" rows="2" maxlength="500"></textarea></label>';
   // Ehrlich sagen, wo Preise gelten: Seit dem V10-Livegang rechnen alle Seiten der Webseite mit der veröffentlichten Fassung.
   const priceText='<p class="dk-note">Preise gelten danach auf der ganzen Webseite, im Preis-Konfigurator und für neue Angebote und Aufträge im Panel. Die Webseite übernimmt sie normalerweise innerhalb weniger Minuten. Bestehende Aufträge bleiben unverändert.</p>';
-  /** Preise, die noch ein Vorschlag sind, gehen nie unbemerkt online. */
-  const vorschlagHTML=stand=>{
-    const offen=(stand?.bausteine??[]).filter(item=>item.status==='vorschlag');
-    return offen.length?`<details class="dk-note" data-vorschlaege><summary>${offen.length} Preise sind noch Vorschläge und gehen mit online</summary><ul>${offen.map(item=>`<li>${esc(item.label)}: ${esc(bausteinPreisText(item,{priceModel:stand.priceModel,bausteinBetraege:state.betraege}))}</li>`).join('')}</ul><p>Bestätigen oder ändern: unter „Konfigurator“ am Baustein.</p></details>`:'';
-  };
-  /** Diese Preise zeigen auch die Leistungsseiten. Dort gehen sie über „Weitere Preise auf der Webseite“ online (public/webseite-live.js). */
-  const einzelpreisHTML=(alt,neu)=>{
-    const vorher=new Map((alt?.bausteine??[]).map(item=>[item.id,item.preisEur]));
-    const namen=(neu?.bausteine??[]).filter(item=>['motorraum','glas','lederreparatur','textilreparatur'].includes(item.id)&&vorher.has(item.id)&&vorher.get(item.id)!==item.preisEur).map(item=>item.label);
-    return namen.length?`<p class="dk-note" data-einzelpreise>${esc(namen.join(', '))}: Der neue Preis gilt sofort im Konfigurator und im Panel. Für die Leistungsseiten danach noch unter „Dienstleistungen“ bei „Weitere Preise auf der Webseite“ veröffentlichen.</p>`:'';
-  };
   /**
    * Veröffentlichen-Dialog nur aus GET /freigabe-pruefung (nie aus dem Stand vom letzten Laden der Übersicht).
    * Alt = neueste Freigabe, Neu = geprüfter Stand. Gesendet wird genau dessen Prüfsumme.
@@ -1091,7 +1111,7 @@ export function mountDatenkernUi(root,{client,role}){
     return {title:'Veröffentlichen',confirm:'veroeffentlichen',confirmLabel:'Jetzt veröffentlichen',blocked:changes.length===0,disabled:changes.length===0||check.abweichungen.length>0,
       payload:{expectedRevision:current,pruefsumme:check.pruefsumme},
       html:`<p>Neue Freigabe ${current+1} aus allen aktiven Einträgen. Bitte alte und neue Werte prüfen.</p><ul class="dk-diff">${changes.length?diffHTML(changes):`<li>Keine Änderung seit Freigabe ${current}.</li>`}</ul>
-          ${deviationsHTML(check.abweichungen,{confirm:true})}${vorschlagHTML(check.stand)}${priceText}${einzelpreisHTML(check.basisStand,check.stand)}${gateText()}${noteField}`};
+          ${deviationsHTML(check.abweichungen,{confirm:true})}${priceText}${gateText()}${noteField}`};
   }
   /**
    * Rückgängig-Dialog: Alt = neueste Freigabe, Neu = Inhalt der Ziel-Freigabe. Gesendet wird deren Prüfsumme.
@@ -1164,12 +1184,12 @@ export function mountDatenkernUi(root,{client,role}){
           async()=>rollbackDialog(await client.get('/freigabe-pruefung?freigabe='+toRevision),toRevision));break;
       }
       case 'dialog-schliessen':closeDialog();break;
-      case 'baustein-neu':state.editor.neu=true;setStatus('');render();break;
-      case 'baustein-abbrechen':state.editor.neu=false;render();break;
       case 'editor-bereich':{const area=String(data.areaId);if(state.editor.open.has(area))state.editor.open.delete(area);else state.editor.open.add(area);render();break;}
       case 'editor-oeffnen':Object.assign(state.editor,{entry:data.entry,foto:undefined,values:null,picker:false,verlauf:null,error:''});setStatus('');render();break;
       case 'editor-zurueck':Object.assign(state.editor,{entry:null,foto:undefined,values:null,picker:false,verlauf:null,error:''});render();break;
       case 'editor-verwerfen':Object.assign(state.editor,{foto:undefined,values:null,picker:false,error:''});render();setStatus('Änderungen verworfen. Nichts gespeichert.');break;
+      case 'editor-schieben':await schieben(String(data.areaId),String(data.entry),Number(data.um));break;
+      case 'editor-neu':selectSection('angebot');state.creating=table;break;
       case 'editor-foto-waehlen':captureEditor();state.editor.picker=!state.editor.picker;render();break;
       case 'editor-foto':captureEditor();state.editor.foto=data.media||null;state.editor.picker=false;render();break;
       case 'editor-originalbild':{captureEditor();const entry=editorEntry(state.editor.entry);if(entry&&entry.photo.published!==undefined)state.editor.foto=entry.photo.published;render();break;}
@@ -1195,9 +1215,17 @@ export function mountDatenkernUi(root,{client,role}){
     const form=/** @type {HTMLFormElement} */(event.target);
     if(!form.dataset?.form)return;
     event.preventDefault();
-    track(form.dataset.form==='upload'?upload(form):form.dataset.form==='editor'?editorSave(form):form.dataset.form==='baustein'?bausteinAnlegen(form):save(form));
+    track(form.dataset.form==='upload'?upload(form):form.dataset.form==='editor'?editorSave(form):save(form));
   };
-  const onChange=event=>{if(/** @type {HTMLInputElement} */(event.target).name==='bestaetigung')updateConfirmButton();};
+  const onChange=event=>{
+    const auswahl=/** @type {HTMLSelectElement} */(event.target);
+    if(auswahl.dataset?.auto){
+      state.auto[auswahl.dataset.auto]=auswahl.value;
+      track(ladeKarten().then(()=>{const karte=root.querySelector('[data-auto-karte]');if(karte){const neu=document.createElement('div');neu.innerHTML=autoHTML();karte.querySelector('[data-auto-ergebnis]').innerHTML=neu.querySelector('[data-auto-ergebnis]').innerHTML;}}));
+      return;
+    }
+    if(/** @type {HTMLInputElement} */(event.target).name==='bestaetigung')updateConfirmButton();
+  };
   /** Vorschau-Karte folgt der Eingabe sofort (ohne neu zu zeichnen). */
   const onInput=event=>{
     const suche=/** @type {HTMLInputElement} */(event.target);

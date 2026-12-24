@@ -3,6 +3,7 @@
 // Faktenwächter: Freitext behauptet keine Preise, Garantien, Bewertungszahlen, Entfernungen oder Termine außerhalb der
 // Öffnungszeiten. Slogan nur exakt (Faktenblatt 1). Build-Falle: nicht in src/schema.mjs importieren.
 import {MEDIA_MAX_BYTES,MEDIA_MAX_SIDE,MEDIA_TYPES,TEXT_LIMITS,WEEKDAYS} from './datenkern-inhalte-schema.mjs';
+import {GARANTIE_HIGH_END} from './catalog.mjs';
 import {markenKurz,markenLang} from './preismarken.mjs';
 import {WEBSEITE_STARTBESTAND,WEITERE_WEBSEITEN_PFADE} from './webseite-startbestand.mjs';
 
@@ -28,9 +29,14 @@ const DISTANCE=new RegExp('(?:\\d+(?:[,.]\\d+)?|'+NUMBER_WORD+')\\s*-?\\s*(?:km|
 const RATING=new RegExp('(?:\\d+|'+NUMBER_WORD+'|\\bein)\\s*-?\\s*(?:google[- ]?)?(?:sternen?|bewertungen|rezensionen)\\b','i');
 const GUARANTEE=/garantie|garantier|zusicher|zugesichert/gi;
 const DURATION=new RegExp('(?:\\d+|'+NUMBER_WORD+')\\s*-?\\s*(?:jahre?n?|monate?n?)\\b','i');
-// Lars, 23.12.2026, 20:51 Uhr: Bei Keramik nennt er die Standzeit, aber nur als „bis zu“ mit genau diesen Werten und mit „Keine Garantie“.
-const KERAMIK_STANDZEIT=/\bstandzeit bis zu (?:1 jahr|4 jahren?|3 bis 4 jahren?)\b/gi;
-const ohneKeramikStandzeit=text=>/keramik/i.test(text)&&/\b(?:keine|ohne) garantie\b/i.test(text)?text.replace(KERAMIK_STANDZEIT,' '):text;
+// Lars, 24.12.2026, 02:00 Uhr: Bei Keramik gelten genau diese Standzeiten (Ceramic bis zu 1 Jahr, High End 3 bis 4 Jahre) und für
+// High End genau diese Garantie mit allen Bedingungen (GARANTIE_HIGH_END). Jede andere Zahl oder gekürzte Garantie bleibt ein Verstoß.
+const KERAMIK_STANDZEIT=/\bstandzeit (?:bis zu 1 jahr|3 bis 4 jahre)(?![a-zäöüß])/gi;
+// Die Garantie und die Standzeiten, die Lars selbst beim Paket eingetragen hat (`erlaubt`), gelten wörtlich ebenso.
+const ohneFreigegebenes=(text,erlaubt=[])=>{
+  const rest=[...(/high end/i.test(text)?[GARANTIE_HIGH_END]:[]),...erlaubt].reduce((value,angabe)=>value.split(angabe).join(' '),text);
+  return /keramik|ceramic/i.test(text)?rest.replace(KERAMIK_STANDZEIT,' '):rest;
+};
 const DURABLE=/haltbar|\bhält\b|\bhalten\b|schutz|schützt|standzeit|lebensdauer/i;
 // Wochentage: Abkürzungen und „täglich“ werden vor dem Prüfen ausgeschrieben („Sa & So“, „Mo–Sa“, „7 Tage“).
 /** @type {[RegExp,string][]} */
@@ -51,11 +57,11 @@ const OFFER=/termin|geöffnet|geoeffnet|\boffen\b|möglich|moeglich|abhol|abspra
  * Korrektur-Etappe (QA Muse): Schreibweisen ohne Ziffern (Zahlwörter, „169,-“, „EUR169“), Synonyme
  * („zugesichert“, Haltbarkeit in Jahren), Abkürzungen („Sa & So“, „täglich“) und Verneinung nur im selben Teilsatz.
  */
-/** @type {[string,(text:string)=>boolean,string][]} */
+/** @type {[string,(text:string,erlaubt?:string[])=>boolean,string][]} */
 const RULES=[
   ['preis',text=>PRICE.test(text)||PRICE_WORD.test(text),'Preise nicht im Freitext. Preise kommen nur aus dem Preis-Datenkern (live gelten bis zum V10-Gesamtlivegang die bisherigen Preise).'],
-  ['garantie',text=>[...text.matchAll(GUARANTEE)].some(match=>!/(?:keine|kein|nicht|ohne)\s+$/i.test(text.slice(0,match.index)))||
-    sentences(ohneKeramikStandzeit(text)).some(sentence=>clauses(sentence).some(clause=>DURATION.test(clause)&&DURABLE.test(clause)&&!negated(clause))),
+  ['garantie',(value,erlaubt)=>{const text=ohneFreigegebenes(value,erlaubt);return [...text.matchAll(GUARANTEE)].some(match=>!/(?:keine|kein|nicht|ohne)\s+$/i.test(text.slice(0,match.index)))||
+    sentences(text).some(sentence=>clauses(sentence).some(clause=>DURATION.test(clause)&&DURABLE.test(clause)&&!negated(clause)));},
     'Keine Garantien oder Garantiezeiten behaupten (Faktenblatt 2.7).'],
   ['nachzahlung',text=>sentences(text).some(sentence=>/nachzahlung|nachforderung|nachberechnung/i.test(sentence)&&
     /\bohne\b|\bkein(?:e[nmrs]?)?\b|\bnull\b|\bnichts\b|\b0\s*(?:€|euro|eur)|ausgeschlossen|garantiert/i.test(sentence)&&
@@ -71,11 +77,20 @@ const RULES=[
 ];
 export const PUBLIC_TEXT_RULES=Object.freeze(RULES.map(rule=>Object.freeze(rule)));
 
-/** Prüft öffentlichen Freitext. Ergebnis: Liste der Verstöße (leer = in Ordnung). @param {unknown} text @returns {string[]} */
-export function checkPublicText(text){
+/**
+ * Prüft öffentlichen Freitext. Ergebnis: Liste der Verstöße (leer = in Ordnung).
+ * @param {unknown} text @param {string[]} [erlaubt] Garantie und Standzeiten aus den Paketen (gepflegteAngaben) @returns {string[]}
+ */
+export function checkPublicText(text,erlaubt=[]){
   const value=String(text??'');
-  return PUBLIC_TEXT_RULES.filter(([,broken])=>broken(value)).map(([,,message])=>message);
+  return PUBLIC_TEXT_RULES.filter(([,broken])=>broken(value,erlaubt)).map(([,,message])=>message);
 }
+
+const EINHEIT='(?:minuten?|min\\.?|stunden?|std\\.?|h|tagen?|tage|tag|werktagen?|werktage|werktag|wochen?)';
+const ZEIT=new RegExp('\\b(?:\\d+(?:[.,]\\d+)?|eine?r?|zwei|drei|vier|fünf|sechs|sieben|acht|halbe[rn]?|halben)\\s*-?\\s*'+EINHEIT+'(?![a-zäöüß])','i');
+/** Lars, 23.12.2026: „Keine Zeiten anzeigen, nirgends im Konfigurator.“ @param {unknown} text */
+export const nenntDauer=text=>ZEIT.test(String(text??''));
+export const ZEIT_MELDUNG='Keine Zeitangaben im Konfigurator (deine Vorgabe vom 23.12.2026).';
 
 /** Texte, die heute genau so auf der Webseite stehen (z. B. mit der Sternezahl in der Google-Beschreibung). */
 const HEUTIGE_TEXTE=new Set();
@@ -83,9 +98,11 @@ const HEUTIGE_TEXTE=new Set();
 /**
  * Wie checkPublicText, lässt aber den unveränderten heutigen Webseitentext gelten: Sonst könnte Lars bei einer Seite nicht die
  * Einleitung ändern, weil ihre alte Google-Beschreibung eine Regel verletzt. Jede neue Fassung eines Texts wird voll geprüft.
- * @param {unknown} text @returns {string[]}
+ * @param {unknown} text @param {string[]} [erlaubt] @returns {string[]}
  */
-export const textProblems=text=>HEUTIGE_TEXTE.has(String(text??'').trim())?[]:checkPublicText(text);
+export const textProblems=(text,erlaubt=[])=>HEUTIGE_TEXTE.has(String(text??'').trim())?[]:checkPublicText(text,erlaubt);
+/** Garantie und Standzeiten, die Lars beim Paket pflegt. Nur dieser Wortlaut darf auch in anderen Texten stehen. @param {any} angebot @returns {string[]} */
+export const gepflegteAngaben=angebot=>(angebot?.pakete??[]).flatMap((/** @type {any} */item)=>[item.garantie,item.standzeit]).filter((/** @type {unknown} */value)=>typeof value==='string'&&value.trim().length>0);
 
 /** Öffnungszeiten laut Faktenblatt (Mo–Fr 09:00–17:00; Sa/So und Feiertage geschlossen). Änderung nur per Code-PR mit Faktenblatt. */
 export const WORKSHOP_HOURS=Object.freeze({openDays:Object.freeze(['mo','di','mi','do','fr']),opens:'09:00',closes:'17:00'});
@@ -118,13 +135,13 @@ export function openingHoursDeviations(openingHours){
 }
 
 /** Textfeld prüfen: Länge (ohne Leerzeichen am Rand) und Faktenwächter. */
-function field(where,name,value,key,{optional=false,marken=false}={}){
+function textField(where,name,value,key,{optional=false,marken=false,erlaubt=/** @type {string[]} */([])}={}){
   if(optional&&value===null)return;
   const [min,max]=TEXT_LIMITS[/** @type {keyof typeof TEXT_LIMITS} */(key)];
   // Google-Texte zählen mit eingesetztem Preis: {preis:classic} steht später als „169 €“ da.
   const length=typeof value==='string'?(marken?markenKurz(value):value).trim().length:-1;
   need(length>=min&&length<=max,`${where}, ${name}: ${min}–${max} Zeichen${marken?' (Platzhalter zählen als Preis)':''}.`);
-  const problems=textProblems(value);
+  const problems=textProblems(value,erlaubt);
   need(problems.length===0,`${where}, ${name}: ${problems[0]}`);
 }
 
@@ -191,7 +208,7 @@ const ids=(/** @type {string} */value)=>JSON.parse(value);
 /**
  * Baut aus den Zeilen eines Stands den Teil „content“ und prüft ihn vollständig.
  * @param {(table:string)=>any[]} take Zeilen einer Tabelle im gewählten Stand (ohne Papierkorb)
- * @param {{priceModel:any,pickup:any}} context Preismodell und Abholung desselben Stands (für Verweise)
+ * @param {{priceModel:any,pickup:any,angebot?:any}} context Preismodell und Abholung desselben Stands (für Verweise)
  */
 export function buildContent(take,context){
   const services=take('dk_services').map(row=>({id:row.id,label:row.label,summary:row.summary,body:row.body,packageId:row.package_id,mediaIds:ids(row.media_ids),seo:seoOf(row)}));
@@ -217,9 +234,11 @@ export function buildContent(take,context){
 
 /**
  * Prüft den Teil „content“ einer Freigabe: Texte, Faktenwächter, SEO, Verweise auf Pakete, Orte, Bilder und Seiten.
- * @param {any} content @param {{priceModel:any,pickup:any}} context
+ * @param {any} content @param {{priceModel:any,pickup:any,angebot?:any}} context
  */
-export function validateContent(content,{priceModel,pickup}){
+export function validateContent(content,{priceModel,pickup,angebot=null}){
+  const erlaubt=gepflegteAngaben(angebot);
+  const field=(/** @type {string} */where,/** @type {string} */name,/** @type {any} */value,/** @type {string} */key,/** @type {{optional?:boolean,marken?:boolean}} */options={})=>textField(where,name,value,key,{...options,erlaubt});
   need(content&&typeof content==='object'&&Object.keys(content).sort().join()==='contents,faq,locationPages,media,openingHours,services','Inhalte haben ein unbekanntes Format.');
   for(const list of ['services','contents','faq','locationPages','media'])need(Array.isArray(content[list]),'Inhalte: Liste „'+list+'“ fehlt.');
   const unique=(/** @type {any[]} */items,/** @type {string} */what)=>{const seen=new Set();for(const item of items){need(typeof item.id==='string'&&!seen.has(item.id),what+' „'+item.id+'“ ist doppelt.');seen.add(item.id);}};

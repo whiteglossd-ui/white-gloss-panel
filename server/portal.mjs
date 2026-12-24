@@ -97,15 +97,15 @@ function extrasBase(o,prices,rules){
   return {totalCents,areaCents:sameAreaCents(lines,bookedExtras(o),prices),unroundedCents:unrounded,otherCents:unrounded===null?0:totalCents-catalogCents};
 }
 // requested: Extras aus offenen oder übernommenen Kundenwünschen werden nicht erneut angeboten.
-export function availableExtras(o,requested=new Set(),prices=null){
+export function availableExtras(o,requested=new Set(),prices=null,rules=null){
   if(!EXTRA_STATES.includes(o.status))return [];
   const pack=packageOf(o),booked=bookedExtras(o);for(const id of requested)booked.add(id);
-  return extras.filter(e=>e.requestable&&!booked.has(e.id)&&!extraIncluded(pack,e.id)).map(e=>({id:e.id,name:e.name,hint:e.hint,group:e.group,inspect:e.inspect===true,priceCents:catalogPrice(e,prices)}));
+  return extras.filter(e=>e.requestable&&!booked.has(e.id)&&!extraIncluded(pack,e.id,rules)).map(e=>({id:e.id,name:e.name,hint:e.hint,group:e.group,inspect:e.inspect===true,priceCents:catalogPrice(e,prices)}));
 }
 // Auswahl und Schätzgrundlage gehören zusammen: Beide rechnen mit denselben geltenden Preisen.
 async function tenantExtras(env,o,requests,config){
   const requested=requestedExtras(requests),prefs=config.miraSkills??{},{prices,rules}=await readServicePrices(env);
-  if((prefs.profile??'automotive')==='automotive'&&!prefs.options?.length)return {extras:availableExtras(o,requested,prices),extrasBase:extrasBase(o,prices,rules)};
+  if((prefs.profile??'automotive')==='automotive'&&!prefs.options?.length)return {extras:availableExtras(o,requested,prices,rules),extrasBase:extrasBase(o,prices,rules)};
   if(!EXTRA_STATES.includes(o.status))return {extras:[],extrasBase:null};
   const booked=bookedExtras(o),offer=offerView(o);
   return {extras:(prefs.options??[]).filter(opt=>(!opt.service||opt.service===(o.source.bookingServiceId??o.source.packageId))&&!requested.has(opt.id)&&!booked.has(opt.id))
@@ -438,7 +438,7 @@ export async function handlePortalAdmin(env,request,isOwner){
       const before=pricingState(o.source??{},base.lines),all=[...base.lines,...added];
       const lines=followCatalog(before,{...before,lines:all},shown,rules).map((line,index)=>{
         const extra=line.amountCents===all[index].amountCents?undefined:extras.find(e=>line.kind==='extra'&&e.id===line.catalogId);
-        return extra?{...line,description:extraLineDescription(line.description??'',extra,before.packageId,line.amountCents,shown)}:{...line};
+        return extra?{...line,description:extraLineDescription(line.description??'',extra,before.packageId,line.amountCents,shown,rules)}:{...line};
       });
       const updated=transition(o,'price',{lines,condition:base.condition??'',pricesReviewed:false},at);
       // Ein offenes, noch nicht unterschriebenes Angebot bleibt unverändert, bis der Betreiber die

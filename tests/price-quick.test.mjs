@@ -11,14 +11,15 @@ test('quick price equals the audited catalog quote for every package and class',
     assert.equal(view.quote.totalCents,catalogQuote(input).totalCents);assert.equal(view.quote.packageCents,packageLineCents(pack,klass));assert.match(String(view.quote.totalCents),/900$/,'ganze Euro mit Endziffer 9');
   }
 });
-test('extras cost the same in every class and included extras cost nothing in the ceramic package',()=>{
+test('extras cost the same in every class and included extras cost nothing in the High End package',()=>{
   const extra=extras.find(item=>item.requestable),klass=vehicleClasses.at(-1),input={...base,classId:klass.id,extraIds:[extra.id]},view=quoteView(input);
   assert.equal(view.quote.extrasCents,extra.priceCents);
-  const ceramic=quoteView({...base,packageId:'keramik',extraIds:['glas','leder']});assert.equal(ceramic.quote.extrasCents,0);assert.match(ceramic.html,/Im Paket enthalten/);
+  const highend=quoteView({...base,packageId:'highend',extraIds:['glas','leder']});assert.equal(highend.quote.extrasCents,0);assert.match(highend.html,/Im Paket enthalten/);
 });
-test('pickup is free in the nine towns and shows "auf Anfrage" everywhere else',()=>{
+test('pickup is free in the nine towns from Signature upwards and shows "auf Anfrage" everywhere else',()=>{
   const free=cities.find(item=>item.freePickup&&item.km>0),other=cities.find(item=>!item.freePickup);
-  const view=quoteView({...base,delivery:'Abholung',citySlug:free.slug});assert.equal(view.quote.pickupCents,0);assert.match(view.html,/kostenlos/);assert.doesNotMatch(view.html,/auf Anfrage/);
+  const view=quoteView({...base,packageId:'premium',delivery:'Abholung',citySlug:free.slug});assert.equal(view.quote.pickupCents,0);assert.match(view.html,/kostenlos/);assert.doesNotMatch(view.html,/auf Anfrage/);
+  const classic=quoteView({...base,delivery:'Abholung',citySlug:free.slug});assert.equal(classic.quote.pickupCents,null);assert.match(classic.html,/auf Anfrage/);
   const priced=quoteView({...base,delivery:'Abholung',citySlug:other.slug});assert.equal(priced.quote.distanceKm,other.km);assert.equal(priced.quote.pickupCents,null);assert.match(priced.html,/auf Anfrage/);
   const near=quoteView({...base,delivery:'Abholung',pickupKm:'3'});assert.equal(near.quote.distanceKm,3);assert.equal(near.quote.pickupCents,null,'eine Kilometerzahl allein ist kein Preis');
 });

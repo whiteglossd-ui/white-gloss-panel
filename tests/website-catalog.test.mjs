@@ -107,6 +107,6 @@ test('catalog writes stay behind the owner session',async t=>{
   assert.match(html,/data-service-reset=/);
   assert.equal(html.includes('Zusätzliche Keramikschichten'),false);
   assert.match(html,/id="website-catalog"/);
-  assert.match(html,/Die übrigen Preise veröffentlichst du unten/);
+  assert.match(html,/Die Preise für Lederreparaturen, die nur auf der Webseite stehen, veröffentlichst du unten/);
   assert.match(html,/id="webseite-live"/);
 });
