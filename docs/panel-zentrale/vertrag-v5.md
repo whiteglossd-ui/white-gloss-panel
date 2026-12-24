@@ -1,5 +1,7 @@
 # Vertrag v5: Panel → Webseite, Pakete mit High End
 
+> Erweitert seit 24.12.2026 durch [Vertrag v6](vertrag-v6.md) (Fahrzeuge zuordnen, Klassenpreise). `?v=5` antwortet unverändert weiter.
+
 Stand 24.12.2026 (Lars, 01:54 bis 02:12 Uhr). Code: `server/website-fassung.mjs`, `src/konfigurator-angebot.mjs`, `src/price-engine-v10.mjs`.
 Ersetzt den Ratgeber ohne Pakete aus [v4](vertrag-v4.md). v2, v3 und v4 antworten weiter, damit eine ältere Webseite nichts verliert.
 

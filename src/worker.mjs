@@ -21,7 +21,9 @@ async function init(env){need(env.DB,'Dauerhafte Datenbank ist nicht gebunden.',
 async function readServicePrices(env){
   const row=await env.DB.prepare('SELECT * FROM service_prices WHERE id=1').first(),own=JSON.parse(row.prices);
   const current={version:row.version,prices:own,updatedAt:row.updated_at},published=await env.publishedPrices?.();
-  return published?{...current,prices:{...published.prices,...own},own,published:published.prices,rules:published.rules,notes:published.notes,revision:published.revision}:current;
+  // Ein eigener Paketpreis aus „Dienstleistungen“ geht vor, dann auch vor dem Klassenpreis der Fassung.
+  const rules=published?.rules?.classPrices?{...published.rules,classPrices:Object.fromEntries(Object.entries(published.rules.classPrices).filter(([id])=>!Object.hasOwn(own,id)))}:published?.rules;
+  return published?{...current,prices:{...published.prices,...own},own,published:published.prices,rules,notes:published.notes,revision:published.revision}:current;
 }
 // Neuer Auftrag aus einer Katalogauswahl. Bestehende Aufträge behalten ihre Preise.
 async function selectedSource(env,selection){

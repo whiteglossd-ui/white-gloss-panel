@@ -1,6 +1,7 @@
 // Konfigurator-Vorschau im Panel (Lars, 24.12.2026, 02:12 Uhr): dieselben Karten, Preise und Empfehlungen wie auf der Webseite, aber aus dem
 // Arbeitsstand. Gerechnet wird mit demselben Rechenmodul und denselben Regeln. Nur lesen, live wirkt hier nichts.
 import {ANGEBOT_FELDER,empfehle,expressMoeglich,expressPreis,holBringMoeglich} from '../src/konfigurator-angebot.mjs';
+import {VERGLEICH} from '../src/datenkern.mjs';
 import {EXTREME_STAGE,quoteV10} from '../src/price-engine-v10.mjs';
 
 const ZUSTAND=['innen','aussen','lack'],AUTOMATISCH=['tierhaare','geruch','dachhimmel'];
@@ -20,6 +21,17 @@ export function vorschauAngaben(query,priceModel){
 }
 
 /**
+ * Alle Paketpreise auf einen Blick: je Fahrzeugklasse und Zustand der Preis jedes gezeigten Pakets, null = persönliche Begutachtung.
+ * „stark“ rechnet mit Tierhaaren, Geruch und Dachhimmel. @param {{priceModel:any,angebot:any}} stand
+ */
+export function preisUebersicht({priceModel,angebot}){
+  const klassen=Object.entries(priceModel.vehicleClasses).filter(([,klasse])=>klasse.priceMode==='price');
+  return {pakete:angebot.pakete.map((/** @type {any} */paket)=>paket.titel),klassen:klassen.map(([id,klasse])=>({id,label:klasse.label,zeilen:VERGLEICH.map(({name,extras,...zustand})=>({zustand:name,
+    preise:angebot.pakete.map((/** @type {any} */paket)=>quoteV10({package:paket.id,vehicleClass:id,innen:zustand.innen,aussen:zustand.aussen,lack:priceModel.packages[paket.id].lackSurcharge?zustand.lack:'leicht',
+      extras:Object.fromEntries(Object.entries(extras).filter(([key,stufe])=>Object.hasOwn(priceModel.extras[key]?.stages??{},stufe)))},priceModel).totalEur)}))}))};
+}
+
+/**
  * Karten der Paketauswahl für ein Auto. @param {{priceModel:any,angebot:any,content:any}} stand @param {Record<string,string>} angaben
  */
 export function konfiguratorVorschau({priceModel,angebot,content},angaben){
@@ -35,5 +47,5 @@ export function konfiguratorVorschau({priceModel,angebot,content},angaben){
   const moeglich=expressMoeglich(angaben);
   const karten=angebot.express.map((/** @type {any} */item)=>({id:item.id,label:item.label,text:item.text,preisEur:expressPreis(item,angaben.klasse)})).filter((/** @type {any} */item)=>item.preisEur!==null);
   return {angaben,ueberschrift:text('paketwahl:titel'),erklaerung:text('paketwahl:text'),pakete,holBring:angebot.holBring.text,
-    express:{moeglich:moeglich&&karten.length>0,karten:moeglich?karten:[],titel:text('express:titel'),text:moeglich?text('express:text'):text('express:stark'),bedingungen:text('express:tipp')},partner:angebot.partner};
+    express:{moeglich:moeglich&&karten.length>0,karten:moeglich?karten:[],titel:text('express:titel'),text:moeglich?text('express:text'):text('express:stark'),bedingungen:text('express:tipp')},partner:angebot.partner,uebersicht:preisUebersicht({priceModel,angebot})};
 }

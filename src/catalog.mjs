@@ -61,7 +61,7 @@ const baseIncluded=Object.freeze({felgen:['highend'],ozon:['highend'],leder:['hi
 // Lars, 24.12.2026, 02:11 Uhr: Hol- und Bringservice ab Signature, in den genannten Orten kostenlos. Classic wird gebracht; holt Lars doch ab, trägt er den Preis selbst ein.
 const baseHolBring=Object.freeze(['premium','keramik','highend']);
 // Was gerade gilt. Der Server übergibt die Regeln der veröffentlichten Fassung (rules), im Browser setzt applyPriceState sie hier ein.
-const current={included:/** @type {Record<string,readonly string[]>} */(baseIncluded),roundTotalToNine:true,holBring:/** @type {readonly string[]} */(baseHolBring)};
+const current={included:/** @type {Record<string,readonly string[]>} */(baseIncluded),roundTotalToNine:true,holBring:/** @type {readonly string[]} */(baseHolBring),classPrices:/** @type {Record<string,Record<string,number>>} */({})};
 // Gibt es zu diesem Paket den Hol- und Bringservice?
 export function pickupForPackage(packageId,rules=null){return (rules?.holBring??current.holBring).includes(packageId);}
 export function extraIncluded(packageId,extraId,rules=null){
@@ -73,14 +73,17 @@ const totalToNine=rules=>rules?.roundTotalToNine??current.roundTotalToNine;
 // V10-Paketpreis: ganze Euro mit Endziffer 9, nächstgelegen, Gleichstand nach oben. Gleich roundToNine der Preis-Engine (tests/catalog.test.mjs).
 // Eigene Hilfsfunktion, weil diese Datei beim Bau ohne Importe in das Server-Bündel kopiert wird.
 function catalogNine(cents){return Math.max(9,Math.floor((cents-400)/1000)*10+9)*100;}
-// Preise und Regeln, die gelten: prices = {Kennung: Cent}, rules = {factors, included, roundTotalToNine, holBring, places, minInteriorEur} aus der veröffentlichten Fassung
+// Preise und Regeln, die gelten: prices = {Kennung: Cent}, rules = {factors, classPrices, included, roundTotalToNine, holBring, places, minInteriorEur} aus der veröffentlichten Fassung
 // (server/fassung-preise.mjs).
 // Ohne diese Angaben gelten die Werte dieser Datei. Im Browser stehen die geltenden Werte schon in den Objekten (applyPriceState).
 export function classFactor(klass,rules){return rules?.factors&&Object.hasOwn(rules.factors,klass.id)?rules.factors[klass.id]:klass.factorPercent;}
+// Paketpreis je Fahrzeugklasse auf 9: eigener Klassenpreis der Fassung (classPrices), sonst Grundpreis × Größenfaktor. Gleich quoteV10.
+export function ownClassPrice(pack,klass,rules=null){const own=(rules?rules.classPrices:current.classPrices)?.[pack.id];return own&&Object.hasOwn(own,klass.id)?own[klass.id]:null;}
+const packageBaseCents=(pack,klass,prices,rules)=>catalogNine(ownClassPrice(pack,klass,rules)??Math.round(catalogPrice(pack,prices)*classFactor(klass,rules)/100));
 // Betrag der Paketzeile: Grundpreis nach Fahrzeuggröße, auf 9 gerundet. Extras kommen genau dazu. Ist roundTotalToNine gesetzt, gleicht
 // diese Zeile aus, damit auch die Summe auf 9 endet.
 export function packageLineCents(pack,klass,extrasCents=0,prices=null,rules=null){
-  const cents=catalogNine(Math.round(catalogPrice(pack,prices)*classFactor(klass,rules)/100));
+  const cents=packageBaseCents(pack,klass,prices,rules);
   return totalToNine(rules)?catalogNine(cents+extrasCents)-extrasCents:cents;
 }
 // Extras kosten in jeder Fahrzeugklasse gleich viel. Alcantara und Dachhimmel können dieselbe Fläche betreffen: nur der höhere Betrag zählt.
@@ -108,7 +111,7 @@ const extrasTotal=state=>state.lines.reduce((sum,line)=>sum+(line.kind==='extra'
 function packageRaw(state,prices,rules){
   if(state.baseCents>0)return state.baseCents;
   const pack=packages.find(item=>item.id===state.packageId),klass=vehicleClasses.find(item=>item.id===state.classId);
-  return pack&&klass?catalogNine(Math.round(catalogPrice(pack,prices)*classFactor(klass,rules)/100)):undefined;
+  return pack&&klass?packageBaseCents(pack,klass,prices,rules):undefined;
 }
 function packageTarget(state,prices,rules){
   const raw=packageRaw(state,prices,rules),extrasCents=extrasTotal(state);
@@ -580,7 +583,7 @@ export function applyPriceState(state){
   const prices=state?.prices??{};
   for(const item of [...packages,...extras])item.priceCents=Object.hasOwn(prices,item.id)?prices[item.id]:websiteServicePrices[item.id];
   for(const klass of vehicleClasses)klass.factorPercent=classFactor({id:klass.id,factorPercent:baseFactors[klass.id]},state?.rules);
-  Object.assign(current,{included:{...baseIncluded,...state?.rules?.included},roundTotalToNine:state?.rules?.roundTotalToNine??true,holBring:state?.rules?.holBring??baseHolBring});
+  Object.assign(current,{included:{...baseIncluded,...state?.rules?.included},roundTotalToNine:state?.rules?.roundTotalToNine??true,holBring:state?.rules?.holBring??baseHolBring,classPrices:state?.rules?.classPrices??{}});
   /** @type {any[]} */(cities).splice(0,cities.length,...pickupCities(state?.rules));
   Object.assign(priceInfo,basePriceInfo,state?.revision?{stand:'Veröffentlichte Fassung '+state.revision}:{},state?.rules?{minInteriorEur:state.rules.minInteriorEur}:{});
 }

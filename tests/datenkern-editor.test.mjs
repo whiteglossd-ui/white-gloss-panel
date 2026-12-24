@@ -86,7 +86,7 @@ async function fixture(t,{role='betreiber',konfigurator=false}={}){
 }
 const rowsOf=async db=>{
   /** @type {Record<string,any[]>} */ const rows={};
-  for(const table of ['dk_packages','dk_vehicle_classes','dk_price_rules','dk_settings','dk_express','dk_partner','dk_empfehlungen','dk_services','dk_location_pages','dk_contents','dk_media'])
+  for(const table of ['dk_packages','dk_vehicle_classes','dk_price_rules','dk_settings','dk_express','dk_partner','dk_empfehlungen','dk_fahrzeuge','dk_no_price_rules','dk_services','dk_location_pages','dk_contents','dk_media'])
     rows[table]=(await db.prepare(`SELECT * FROM ${table} WHERE deleted_at IS NULL ORDER BY sort_order,id`).all()).results;
   return rows;
 };
@@ -96,14 +96,14 @@ test('Editor-Bereiche decken ALLE Preise und ALLE Foto-Plätze ab, V10-Werte aus
   await applyDatenkernSchema(db);await seedDatenkern(db,{now:SEED});
   const rows=await rowsOf(db);
   const areas=buildEditorAreas(rows,null);
-  assert.deepEqual(areas.filter(area=>area.section==='konfigurator').map(area=>area.id),['empfehlungen','regeln','ziele','abschnitte','fragen']);
+  assert.deepEqual(areas.filter(area=>area.section==='konfigurator').map(area=>area.id),['empfehlungen','regeln','modelle','ohnepreis','ziele','abschnitte','fragen']);
   assert.deepEqual(areas.filter(area=>area.section==='bearbeiten').map(area=>area.id),['pakete','fahrzeuge','zustand','extras','express','partner','leistungen','orte','inhalte','fotos']);
   const covered=new Map();
   for(const entry of areas.flatMap(area=>area.entries))for(const member of entry.members){
     const key=member.table+':'+member.id;
     assert.ok(!covered.has(key),key+' nur in einem Eintrag');covered.set(key,entry.key);
   }
-  for(const table of ['dk_packages','dk_vehicle_classes','dk_price_rules','dk_express','dk_partner','dk_empfehlungen','dk_services','dk_location_pages','dk_media'])
+  for(const table of ['dk_packages','dk_vehicle_classes','dk_price_rules','dk_express','dk_partner','dk_empfehlungen','dk_fahrzeuge','dk_no_price_rules','dk_services','dk_location_pages','dk_media'])
     for(const row of rows[table])assert.ok(covered.has(table+':'+row.id),'fehlt im Editor: '+table+':'+row.id);
   for(const row of rows.dk_contents.filter(row=>!row.id.startsWith(EDITOR_TEXT_PREFIX)))assert.ok(covered.has('dk_contents:'+row.id),'Inhalt fehlt: '+row.id);
   const price=key=>areas.flatMap(area=>area.entries).find(entry=>entry.key===key).priceText;
@@ -384,4 +384,57 @@ test('Neues Foto zu einem aktiven Paket: Foto und Erklärung werden zusammen üb
   assert.deepEqual(requests.filter(item=>item.method!=='GET').map(item=>item.method+' '+item.path),
     ['PATCH /api/datenkern/eintraege/dk_media/testbild-paket','PATCH /api/datenkern/eintraege/dk_contents/preistext:paket:signature'],'erst das Foto, dann der Eintrag');
   assert.equal((await listReleases(db)).length,0,'nichts veröffentlicht');
+});
+
+// Lars, 24.12.2026, 13:57 Uhr: alles im Panel anpassbar, auch Klassenpreise, Fahrzeuge und „Kein Festpreis“.
+test('Klassenpreis im Paket: eigener Betrag je Fahrzeugklasse, Übersicht rechnet mit, live erst nach Veröffentlichen',async t=>{
+  const f=await fixture(t,{konfigurator:true});await f.publish('Ausgangsstand');await f.openEditor();
+  const zelle=(klasse,zustand,paket)=>{
+    const tabelle=f.$$('[data-matrix] table').find(node=>node.querySelector('caption').textContent===klasse),spalte=[...tabelle.querySelectorAll('thead th')].findIndex(node=>node.textContent===paket);
+    return [...tabelle.querySelectorAll('tbody tr')].find(node=>node.children[0].textContent===zustand).children[spalte].textContent;
+  };
+  const name=async id=>(await lesen(f,'dk_vehicle_classes',id)).label,suv=await name('mittelklasse'),transporter=await name('van_transporter');
+  const zustaende=f.$$('[data-matrix] table')[0].querySelectorAll('tbody th'),[leicht,,stark]=[...zustaende].map(node=>node.textContent);
+  assert.deepEqual([zelle(suv,leicht,'Signature'),zelle(suv,stark,'Signature'),zelle(transporter,stark,'Ceramic')],['469 €','839 €','Begutachtung']);
+  await f.openEntry('pakete','dk_packages:signature');
+  assert.equal(f.$('form[data-form="editor"] [name="feld-klassenpreise-mittelklasse"]').getAttribute('placeholder'),'469','errechneter Preis als Hinweis');
+  assert.equal(f.$('form[data-form="editor"] [name="feld-klassenpreise-kompakt"]'),null,'Kompakt ist der Grundpreis selbst');
+  f.type('form[data-form="editor"] [name="feld-klassenpreise-mittelklasse"]','489');await f.submit('form[data-form="editor"]');
+  assert.deepEqual(JSON.parse((await lesen(f,'dk_packages','signature')).klassenpreise),{mittelklasse:489},f.$('[data-form-error]')?.textContent);
+  await f.click('[data-action="editor-zurueck"]');
+  assert.deepEqual([zelle(suv,leicht,'Signature'),zelle(suv,leicht,'Classic')],['489 €','209 €']);
+  assert.equal((await loadPublishedRelease(f.db)).priceModel.packages.signature.classPricesEur,undefined,'live unverändert');
+  await f.openEntry('pakete','dk_packages:signature');f.type('form[data-form="editor"] [name="feld-klassenpreise-mittelklasse"]','');await f.submit('form[data-form="editor"]');
+  assert.equal((await lesen(f,'dk_packages','signature')).klassenpreise,null,'leer heißt wieder errechnet');
+});
+
+test('Fahrzeug zuordnen: ohne Kennung anlegen, ändern und abschalten',async t=>{
+  const f=await fixture(t,{konfigurator:true});await f.publish('Ausgangsstand');await f.ui.open('konfigurator');await f.ui.idle();
+  await f.click('[data-area="modelle"] > summary');await f.click('[data-area="modelle"] [data-action="editor-neu"]');
+  const form='form[data-form="neu"]';assert.ok(f.$(form),f.$$('form').map(node=>node.dataset.form).join());
+  assert.equal(f.$(form+' [name="id"]'),null,'Lars tippt keine Kennung');
+  f.type(form+' [name="marke"]',' VW ');f.type(form+' [name="modell"]','Touran');f.type(form+' [name="aufbau"]','van');await f.submit(form);
+  const row=await lesen(f,'dk_fahrzeuge','vw-touran');assert.deepEqual([row?.marke,row?.modell,row?.aufbau,row?.status],['VW','Touran','van','aktiv'],f.$('[data-form-error]')?.textContent);
+  await f.ui.open('konfigurator');await f.ui.idle();await f.openEntry('modelle','dk_fahrzeuge:vw-touran');
+  f.type('form[data-form="editor"] [name="feld-aufbau"]','begutachtung');await f.submit('form[data-form="editor"]');
+  assert.equal((await lesen(f,'dk_fahrzeuge','vw-touran')).aufbau,'begutachtung',f.$('[data-form-error]')?.textContent);
+  assert.deepEqual((await loadPublishedRelease(f.db)).angebot.fahrzeuge,[],'live unverändert');
+  kasten(f,'feld-status',false);await f.submit('form[data-form="editor"]');assert.equal((await lesen(f,'dk_fahrzeuge','vw-touran')).status,'inaktiv',f.$('[data-form-error]')?.textContent);
+});
+
+test('Kein Festpreis: Kombination ergänzen, Übersicht zeigt Begutachtung, geschützte Regel erst nach dem Haken änderbar',async t=>{
+  const f=await fixture(t,{konfigurator:true});await f.ui.open('konfigurator');await f.ui.idle();
+  await f.click('[data-area="ohnepreis"] > summary');await f.click('[data-area="ohnepreis"] [data-action="editor-neu"]');
+  const form='form[data-form="neu"]';
+  f.type(form+' [name="vehicle_class_id"]','van_transporter');f.type(form+' [name="package_id"]','signature');f.type(form+' [name="condition_stage"]','stark');await f.submit(form);
+  assert.equal((await lesen(f,'dk_no_price_rules','van_transporter:signature:stark'))?.status,'aktiv',f.$('[data-form-error]')?.textContent);
+  const uebersicht=(await (await f.api('betreiber','/api/datenkern/konfigurator-vorschau')).json()).uebersicht;
+  assert.deepEqual(uebersicht.klassen.find(item=>item.id==='van_transporter').zeilen.at(-1).preise,[669,null,null,null]);
+  await f.ui.open('konfigurator');await f.ui.idle();
+  const geschuetzt=(await f.db.prepare('SELECT id FROM dk_no_price_rules WHERE protected=1 ORDER BY id').first())?.id;assert.ok(geschuetzt);
+  await f.openEntry('ohnepreis','dk_no_price_rules:'+geschuetzt);assert.match(f.text(),/Diese Regel ist geschützt/);
+  kasten(f,'feld-status',false);await f.submit('form[data-form="editor"]');assert.equal((await lesen(f,'dk_no_price_rules',geschuetzt)).status,'aktiv','geschützt bleibt aktiv');
+  await f.click('[data-action="editor-zurueck"]');await f.openEntry('ohnepreis','dk_no_price_rules:'+geschuetzt);
+  kasten(f,'feld-protected',false);await f.submit('form[data-form="editor"]');kasten(f,'feld-status',false);await f.submit('form[data-form="editor"]');
+  assert.deepEqual([(await lesen(f,'dk_no_price_rules',geschuetzt)).protected,(await lesen(f,'dk_no_price_rules',geschuetzt)).status],[0,'inaktiv'],f.$('[data-form-error]')?.textContent);
 });

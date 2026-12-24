@@ -11,8 +11,8 @@ import {DATENKERN_MCP_SCOPE,datenkernActor,datenkernAllowed,deniedMessage} from 
 const TABLES=Object.keys(DATENKERN_TABLES).filter(table=>table!=='dk_bausteine');
 // Bilder entstehen nur über den Upload des Betreibers (Metadaten entfernen ist Pflicht), nie als KI-Eintrag.
 // Ändern ebenso nur Lars (Korrektur 7, QA Muse): KI bekommt dk_media weder zum Anlegen noch zum Ändern angeboten.
-// Dasselbe gilt für Bausteine, Express, Partner und Empfehlungen. Preise und Einstellungen lehnt die Engine mit Begründung ab.
-const DRAFT_TABLES=TABLES.filter(table=>!['dk_media','dk_bausteine','dk_express','dk_partner','dk_empfehlungen'].includes(table));
+// Dasselbe gilt für Bausteine, Express, Partner, Empfehlungen und Fahrzeuge. Preise und Einstellungen lehnt die Engine mit Begründung ab.
+const DRAFT_TABLES=TABLES.filter(table=>!['dk_media','dk_bausteine','dk_express','dk_partner','dk_empfehlungen','dk_fahrzeuge'].includes(table));
 const RESULT_MAX=60000;
 const TEXT_MAX=20000;
 

@@ -7,7 +7,7 @@
 import {createHash,createHmac,timingSafeEqual} from 'node:crypto';
 import {configuration} from '../src/worker.mjs';
 import {FRAGEN_PATTERN} from '../src/konfigurator-fragen.mjs';
-import {KONFIGURATOR_PAGE_PATH,KONFIGURATOR_PREFIX,KONFIGURATOR_TEXT_PATTERN,NUR_V5} from '../src/konfigurator-texte-vorlage.mjs';
+import {KONFIGURATOR_PAGE_PATH,KONFIGURATOR_PREFIX,KONFIGURATOR_TEXT_PATTERN,NUR_V5,NUR_V6} from '../src/konfigurator-texte-vorlage.mjs';
 
 export const FASSUNG_PROTOCOL='white-gloss-fassung/v2';
 /** v3 (nur mit ?v=3): v2 plus „inhalte“ = Zeiten, Orte, Leistungen, Seiten, Bausteine, Ortsseiten, FAQ und Bearbeitungszeit. */
@@ -16,6 +16,8 @@ export const FASSUNG_PROTOCOL_V3='white-gloss-fassung/v3';
 export const FASSUNG_PROTOCOL_V4='white-gloss-fassung/v4';
 /** v5 (nur mit ?v=5, Lars 24.12.2026): wie v4, aber mit Paketen statt Bausteinen und dem ganzen Preismodell. Vertrag: docs/panel-zentrale/vertrag-v5.md. */
 export const FASSUNG_PROTOCOL_V5='white-gloss-fassung/v5';
+/** v6 (nur mit ?v=6, Lars 24.12.2026, 13:57 Uhr): v5 plus Fahrzeugzuordnung und Klassenpreise. Vertrag: docs/panel-zentrale/vertrag-v6.md. */
+export const FASSUNG_PROTOCOL_V6='white-gloss-fassung/v6';
 /** Kennung einer Karte: Bereich und V10-Schlüssel, wie im Editor (`preistext:<bereich>:<schlüssel>`). */
 export const FASSUNG_KARTE_PATTERN=/^(?:paket|klasse|aufschlag|extra):[a-z0-9_]{1,60}$/;
 /** v5 kennt dazu Karten zu Express und Partnerleistungen. */
@@ -50,12 +52,12 @@ export function fassungKarten(content,{angebot=false}={}){
 /**
  * Etappe 7T: Seiten-, SEO- und Abschnittstexte für /konfigurator (Bausteine `konfigurator:<schlüssel>`, feste Schlüssel).
  * Nur aktive Einträge (die Freigabe enthält keine Entwürfe). Preise stehen als Platzhalter {preis:<paket>} im Text.
- * v4 nimmt zusätzlich die Texte der Fragen, Stufen und Ziele mit, v5 dazu Paketauswahl, Express und „So funktioniert der Preisrechner“. Ältere kennen diese Schlüssel nicht.
- * @param {any} content @param {{fragen?:boolean,rechner?:boolean}} [options] @returns {{key:string,text:string}[]}
+ * v4 nimmt zusätzlich die Texte der Fragen, Stufen und Ziele mit, v5 dazu Paketauswahl, Express und „So funktioniert der Preisrechner“. v6 dazu die Erklärung der Aufpreise und neue Antworten. Ältere kennen diese Schlüssel nicht.
+ * @param {any} content @param {{fragen?:boolean,rechner?:boolean,v6?:boolean}} [options] @returns {{key:string,text:string}[]}
  */
-export function fassungTexte(content,{fragen=false,rechner=false}={}){
+export function fassungTexte(content,{fragen=false,rechner=false,v6=false}={}){
   const contents=Array.isArray(content?.contents)?content.contents:[];
-  const bekannt=(/** @type {string} */key)=>(KONFIGURATOR_TEXT_PATTERN.test(key)&&(rechner||!NUR_V5.test(key)))||(fragen&&FRAGEN_PATTERN.test(key));
+  const bekannt=(/** @type {string} */key)=>(v6||!NUR_V6.test(key))&&(KONFIGURATOR_TEXT_PATTERN.test(key)&&(rechner||!NUR_V5.test(key))||(fragen&&FRAGEN_PATTERN.test(key)));
   const texte=contents.filter((/** @type {any} */item)=>item?.kind==='baustein'&&typeof item.id==='string'&&item.id.startsWith(KONFIGURATOR_PREFIX)
     &&bekannt(item.id.slice(KONFIGURATOR_PREFIX.length))&&!item.id.startsWith(KONFIGURATOR_PREFIX+'seo:')
     &&typeof item.body==='string'&&item.body.trim())
@@ -94,7 +96,7 @@ const FRUEHERE_STUFEN={tierhaare:['leicht','mittel','stark'],geruch:['leicht','d
 export function frueheresPreismodell(model){
   const {bundles:_bundles,roundTotalToNine:_runden,...rest}=model,ohne=(/** @type {string[]} */list)=>list.filter(id=>id!=='high_end');
   /** @type {Record<string,any>} */ const packages={},extras={};
-  for(const [id,{surcharges:_eigene,...pkg}] of Object.entries(/** @type {Record<string,any>} */(model.packages)))if(id!=='high_end')packages[id]=pkg;
+  for(const [id,{surcharges:_eigene,classPricesEur:_klassen,...pkg}] of Object.entries(/** @type {Record<string,any>} */(model.packages)))if(id!=='high_end')packages[id]=pkg;
   for(const [id,extra] of Object.entries(/** @type {Record<string,any>} */(model.extras))){
     const next={...extra};
     if(extra.priceEur===null||(extra.stages&&!Object.hasOwn(FRUEHERE_STUFEN,id)))continue;
@@ -108,12 +110,29 @@ export function frueheresPreismodell(model){
   return {...rest,packages,extras,noPriceRules:model.noPriceRules.filter((/** @type {any} */rule)=>rule.package!=='high_end')};
 }
 
+/** v5: Preismodell ohne Klassenpreise. Eine Webseite vor v6 kennt das Feld nicht und lehnt sonst den ganzen Stand ab. @param {any} model */
+export const ohneKlassenpreise=model=>({...model,packages:Object.fromEntries(Object.entries(model.packages).map(([key,{classPricesEur:_klassen,...pkg}])=>[key,pkg]))});
+
+/**
+ * v5: Angebot ohne Fahrzeugzuordnung und ohne die Antwort „leicht“ beim Geruch. Eine Empfehlung, die nur dafür gilt, entfällt dort.
+ * @param {any} angebot
+ */
+export function angebotV5(angebot){
+  if(!angebot)return null;
+  const {fahrzeuge:_fahrzeuge,...rest}=angebot;
+  return {...rest,empfehlungen:angebot.empfehlungen.flatMap((/** @type {any} */regel)=>{
+    if(!regel.wenn.geruch?.includes('leicht'))return [regel];
+    const geruch=regel.wenn.geruch.filter((/** @type {string} */wert)=>wert!=='leicht');
+    return geruch.length?[{...regel,wenn:{...regel.wenn,geruch}}]:[];
+  })};
+}
+
 /** ab v4: Preismodell ohne Zeitangaben (Lars, 23.12.2026: keine Zeiten im Konfigurator). @param {any} model */
 export const ohneZeiten=model=>({...model,packages:Object.fromEntries(Object.entries(model.packages).map(([key,pkg])=>[key,{...pkg,durations:null}]))});
 
 /**
  * Baut den Text, den die Webseite prüft. Gate zu schlägt jede Freigabe.
- * @param {{release:any,gateOpen:boolean,issuedAt:string,inhalte?:any,version?:number}} input mit „inhalte“ = Vertrag v3, ab version 4 = Vertrag v4 bzw. v5
+ * @param {{release:any,gateOpen:boolean,issuedAt:string,inhalte?:any,version?:number}} input mit „inhalte“ = Vertrag v3, ab version 4 = Vertrag v4, v5 oder v6
  */
 export function fassungBody({release,gateOpen,issuedAt,inhalte=null,version=0}){
   if(version>=4)return fassungBodyV4({release,gateOpen,issuedAt,inhalte,version});
@@ -122,13 +141,16 @@ export function fassungBody({release,gateOpen,issuedAt,inhalte=null,version=0}){
   return JSON.stringify({protocol:inhalte?FASSUNG_PROTOCOL_V3:FASSUNG_PROTOCOL,issuedAt,gate:{open:gateOpen===true},live});
 }
 
-/** v4 meldet „bausteine: null“ (die Webseite nimmt dann ihre eingebauten), v5 kennt keine Bausteine mehr und bekommt das Angebot (Pakete, Express, Partner, Ziele, Empfehlungen) dazu. @param {{release:any,gateOpen:boolean,issuedAt:string,inhalte:any,version:number}} input */
+/** v6: Das Feld „fahrzeuge“ ist immer da, auch bei einer Freigabe von vor v6. @param {any} angebot */
+const angebotV6=angebot=>angebot?{...angebot,fahrzeuge:angebot.fahrzeuge??[]}:null;
+
+/** v4 meldet „bausteine: null“ (die Webseite nimmt dann ihre eingebauten), v5 kennt keine Bausteine mehr und bekommt das Angebot (Pakete, Express, Partner, Ziele, Empfehlungen) dazu, v6 zusätzlich Fahrzeuge und Klassenpreise. @param {{release:any,gateOpen:boolean,issuedAt:string,inhalte:any,version:number}} input */
 function fassungBodyV4({release,gateOpen,issuedAt,inhalte,version}){
-  const {dauer:_dauer,...ohneDauer}=inhalte??{},v5=version>=5,ohneZiele=(/** @type {{key:string}} */item)=>!v5||!item.key.startsWith('ziel:');
-  const live=gateOpen&&release?{revision:release.revision,payloadHash:release.payloadHash,publishedAt:release.publishedAt,priceModel:ohneZeiten(v5?release.priceModel:frueheresPreismodell(release.priceModel)),...(v5?{}:{bausteine:null}),
-    ...(v5?{angebot:release.angebot??null}:{}),
-    karten:fassungKarten(release.content,{angebot:v5}),texte:fassungTexte(release.content,{fragen:true,rechner:v5}).filter(ohneZiele),fotos:fassungFotos(release.content),faq:fassungFaq(release.content),inhalte:ohneDauer}:null;
-  return JSON.stringify({protocol:v5?FASSUNG_PROTOCOL_V5:FASSUNG_PROTOCOL_V4,issuedAt,gate:{open:gateOpen===true},live});
+  const {dauer:_dauer,...ohneDauer}=inhalte??{},v5=version>=5,v6=version>=6,ohneZiele=(/** @type {{key:string}} */item)=>!v5||!item.key.startsWith('ziel:');
+  const live=gateOpen&&release?{revision:release.revision,payloadHash:release.payloadHash,publishedAt:release.publishedAt,priceModel:ohneZeiten(v6?release.priceModel:v5?ohneKlassenpreise(release.priceModel):frueheresPreismodell(release.priceModel)),...(v5?{}:{bausteine:null}),
+    ...(v5?{angebot:v6?angebotV6(release.angebot):angebotV5(release.angebot)}:{}),
+    karten:fassungKarten(release.content,{angebot:v5}),texte:fassungTexte(release.content,{fragen:true,rechner:v5,v6}).filter(ohneZiele),fotos:fassungFotos(release.content),faq:fassungFaq(release.content),inhalte:ohneDauer}:null;
+  return JSON.stringify({protocol:v6?FASSUNG_PROTOCOL_V6:v5?FASSUNG_PROTOCOL_V5:FASSUNG_PROTOCOL_V4,issuedAt,gate:{open:gateOpen===true},live});
 }
 
 /** Alle Bilder, die eine Freigabe wirklich zeigt (Karten, Fragen, Seiten, Leistungen, Ortsseiten). @param {any} content @returns {any[]} */
@@ -168,7 +190,7 @@ export async function handleWebsiteFassung(env,request){
   const {expected}=access;
   const {V10_LIVE_GATE,loadLiveRelease}=await import('../src/datenkern.mjs');
   const release=await loadLiveRelease(env.DB);
-  const v=new URL(request.url).searchParams.get('v')??'',version=['3','4','5'].includes(v)?Number(v):0;
+  const v=new URL(request.url).searchParams.get('v')??'',version=['3','4','5','6'].includes(v)?Number(v):0;
   const inhalte=version?(await import('./website-inhalte.mjs')).fassungInhalte(release??{content:{},pickup:{},priceModel:{}}):null;
   const raw=fassungBody({release,gateOpen:V10_LIVE_GATE.open,issuedAt:new Date().toISOString(),inhalte,version});
   return new Response(raw,{status:200,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer',[FASSUNG_HEADER]:signFassung(raw,expected)}});

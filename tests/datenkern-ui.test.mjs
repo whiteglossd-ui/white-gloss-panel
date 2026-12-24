@@ -51,7 +51,7 @@ test('Bereiche und Felder decken den Datenkern vollständig ab',()=>{
   const covered=DATENKERN_UI_SECTIONS.flatMap(section=>section.tables??[]);
   assert.deepEqual([...covered].sort(),Object.keys(DATENKERN_TABLES).filter(table=>table!=='dk_bausteine').sort(),'jede Tabelle genau in einem Bereich');
   // dk_bausteine gehört zum Ratgeber vom 23.12.2026. Die Daten bleiben erhalten, wirken aber nicht mehr und haben keine Oberfläche.
-  const compatible={text:['text','textarea','select','time'],int:['int','euro'],bool:['bool'],json:['list','json','zeilen','auswahl','aufschlaege','bedingungen'],value:['value']};
+  const compatible={text:['text','textarea','select','time'],int:['int','euro'],bool:['bool'],json:['list','json','zeilen','auswahl','aufschlaege','klassenpreise','bedingungen'],value:['value']};
   for(const [table,spec] of Object.entries(DATENKERN_TABLES).filter(([name])=>name!=='dk_bausteine')){
     const fields=DATENKERN_UI_FIELDS[table];
     assert.ok(fields,table);

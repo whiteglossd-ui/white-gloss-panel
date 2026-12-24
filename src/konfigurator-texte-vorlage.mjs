@@ -9,9 +9,11 @@
 // FAQ „Gelten 169 €, 379 € und 899 € schon auf der Live-Seite?“ fehlt, weil sie nur bis zum Livegang gilt und Preise nennt.
 
 /** Schlüssel, die die Webseite kennt (`konfigurator:<schlüssel>`). */
-export const KONFIGURATOR_TEXT_PATTERN=/^(?:seite:(?:h1|intro)|seo:(?:titel|beschreibung)|abschnitt:(?:fahrzeug|innen|aussen|lack|leistungen|uebergabe|uebersicht|preisrechner|anfrage):(?:text|tipp)|abschnitt:paketwahl:(?:titel|text)|abschnitt:express:(?:titel|text|tipp|stark|whatsapp))$/;
+export const KONFIGURATOR_TEXT_PATTERN=/^(?:seite:(?:h1|intro)|seo:(?:titel|beschreibung)|abschnitt:(?:fahrzeug|innen|aussen|lack|leistungen|uebergabe|uebersicht|preisrechner|anfrage):(?:text|tipp)|abschnitt:(?:paketwahl|aufpreis):(?:titel|text)|abschnitt:express:(?:titel|text|tipp|stark|whatsapp))$/;
 /** Diese Abschnitte kennt die Webseite erst seit v5. */
 export const NUR_V5=/^abschnitt:(?:preisrechner|paketwahl|express):/;
+/** Diese Schlüssel kennt die Webseite erst seit v6. */
+export const NUR_V6=/^(?:abschnitt:aufpreis:|option:material:(?:gemischt|weiss_nicht)$|option:geruch:leicht$)/;
 export const KONFIGURATOR_PREFIX='konfigurator:';
 /** Seite /konfigurator im Datenkern (Art „seite“): trägt SEO-Titel und -Beschreibung; FAQ zeigt mit „shown_on“ darauf. */
 export const KONFIGURATOR_PAGE_PATH='/konfigurator';

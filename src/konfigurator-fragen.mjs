@@ -1,4 +1,4 @@
-// Texte und Fotos zu den Fragen und Stufen des Konfigurators (Vertrag v4 und v5).
+// Texte und Fotos zu den Fragen und Stufen des Konfigurators (Vertrag ab v4).
 // Die Titel der Fragen und Stufen stehen fest auf der Webseite, weil die Rechnung daran hängt. Lars ändert im Panel den Erklärungssatz
 // und das Foto. Ziele („ziel:…“) haben auch einen änderbaren Titel und gehen in v5 mit dem Angebot zur Webseite.
 import {ANGEBOT_V10} from './konfigurator-angebot.mjs';
@@ -29,6 +29,8 @@ export const FRAGEN=Object.freeze(/** @type {[string,string,string][]} */([
   ['option:material:stoff','Sitzbezug: Stoff','Stoff reinigen wir mit dem Innenraum.'],
   ['option:material:leder','Sitzbezug: Leder','Leder reinigen wir mit dem Innenraum. Pflege und Farbauffrischung kannst du dazu wählen.'],
   ['option:material:alcantara','Sitzbezug: Alcantara','Alcantara reinigen wir faserschonend. Du findest das bei den Leistungen.'],
+  ['option:material:gemischt','Sitzbezug: Gemischt','Zum Beispiel Leder mit Stoff oder Alcantara. Wir reinigen jedes Material passend.'],
+  ['option:material:weiss_nicht','Sitzbezug: Weiß nicht','Kein Problem, das sehen wir bei der Annahme.'],
   ['option:sitze:leicht','Sitzflecken: Keine','Gebrauchsspuren, aber keine Flecken auf den Sitzen.'],
   ['option:sitze:mittel','Sitzflecken: Einzelne Flecken','Einzelne Flecken, zum Beispiel Kaffee auf dem Beifahrersitz. Bei Leder: leicht abgegriffen.'],
   ['option:sitze:stark','Sitzflecken: Starke Flecken','Mehrere tief eingezogene Flecken, bei Leder auch abgeriebene Farbe. Richtwert: Den Endpreis nennen wir nach der Prüfung.'],
@@ -37,6 +39,7 @@ export const FRAGEN=Object.freeze(/** @type {[string,string,string][]} */([
   ['option:tierhaare:mittel','Tierhaare: Viel','Haare sitzen in Polstern und Teppichen.'],
   ['option:tierhaare:stark','Tierhaare: Extrem','Viele fest sitzende Haare im ganzen Auto. Richtwert: Den Endpreis nennen wir nach der Prüfung.'],
   ['option:geruch:keine','Geruch: Keiner','Im Auto riecht es neutral oder der Geruch verfliegt beim Lüften.'],
+  ['option:geruch:leicht','Geruch: Leicht','Ein leichter Geruch, der nach dem Lüften fast weg ist.'],
   ['option:geruch:deutlich','Geruch: Deutlich','Der Geruch kommt nach dem Lüften zurück.'],
   ['option:geruch:stark','Geruch: Stark','Starker Geruch, zum Beispiel nach Rauch. Richtwert: Den Endpreis nennen wir nach der Prüfung.'],
   ['option:dachhimmel:keine','Dachhimmel: Sauber','Normales Abwischen gehört zur Innenreinigung.'],
@@ -76,6 +79,8 @@ export const FRAGEN=Object.freeze(/** @type {[string,string,string][]} */([
 export const ABSCHNITTE=Object.freeze(/** @type {[string,string,string][]} */([
   ['konfigurator:abschnitt:paketwahl:titel','Paketauswahl: Überschrift','Deine Pakete werden anhand deines Zustandes berechnet'],
   ['konfigurator:abschnitt:paketwahl:text','Paketauswahl: Erklärung','Du hast deinen Zustand angegeben. Wir haben eingerechnet, was dein Auto braucht. Der Preis auf jeder Karte ist dein Preis für genau dieses Auto.'],
+  ['konfigurator:abschnitt:aufpreis:titel','Aufpreise: Überschrift','Warum kostet dein Zustand je Paket anders?'],
+  ['konfigurator:abschnitt:aufpreis:text','Aufpreise: Erklärung','Jedes Paket enthält schon einen Teil der Arbeit. Was dein Auto darüber hinaus braucht, kommt dazu. Deshalb ist der Aufpreis je Paket verschieden. Bei Ceramic High End ist dein Zustand im Preis enthalten.'],
   ['konfigurator:abschnitt:express:titel','Express: Überschrift','Express, wenn gerade etwas frei ist'],
   ['konfigurator:abschnitt:express:text','Express: Erklärung','Für Autos in normalem Zustand. Schreib uns kurz per WhatsApp. Ist gerade eine Lücke frei, machen wir eine Uhrzeit aus und du bringst das Auto zu uns.'],
   ['konfigurator:abschnitt:express:tipp','Express: Bedingungen','Nur spontan, einen festen Termin können wir nicht zusagen. Nicht dabei: Shampoonieren, Flecken, Tierhaare, Geruch, Politur, Versiegelung und Abholung.'],

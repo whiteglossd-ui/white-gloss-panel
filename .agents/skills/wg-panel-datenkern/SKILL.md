@@ -43,7 +43,7 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 - Preis-Platzhalter `{preis:classic}` in SEO-Feldern liegen kurz (`{p:c}`) in der Datenbank (`src/preismarken.mjs`), sonst überall in der langen Form.
 - Vertrag v3: `GET /api/website/fassung?v=3` liefert alle Inhalte. Neue Seiten, Leistungen oder Orte brauchen zusätzlich die Webseite.
 
-## Angebot des Konfigurators (Schema-Version 5, 24.12.2026)
+## Angebot des Konfigurators (Schema-Version 6, 24.12.2026)
 
 - Pakete mit Umfang, Standzeit, Garantie und Schalter „Im Konfigurator zeigen“ in `dk_packages`; Aufschläge und Regeln in `dk_price_rules`; dazu `dk_express`, `dk_partner`, `dk_empfehlungen`.
 - Startwerte `ANGEBOT_V10` und Prüfung `validateAngebot` in `src/konfigurator-angebot.mjs` (Byte für Byte gleich auf der Webseite). Nur Lars ändert, KI liest nur.
@@ -51,6 +51,7 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 - Texte und Fotos zu Fragen, Stufen und Zielen: `dk_contents` mit Kennung `konfigurator:frage:…`, `konfigurator:option:…`, `konfigurator:ziel:…`.
 - Zeitangaben lehnt der Server ab (`nenntDauer`). Pakete lassen sich ausblenden, nicht entfernen.
 - Vertrag v5: `GET /api/website/fassung?v=5`, `docs/panel-zentrale/vertrag-v5.md`. Oberfläche: Abschnitte „Preise ändern“ und „Konfigurator“.
+- Vertrag v6 (`?v=6`, `docs/panel-zentrale/vertrag-v6.md`): `dk_fahrzeuge` (Modell → Größe) und `dk_packages.klassenpreise` (Preis je Klasse). Neue Felder immer auch in `angebotV5` weglassen, sonst lehnt eine ältere Webseite die Fassung ab.
 - `dk_bausteine` (Ratgeber vom 23.12.2026) bleibt als Tabelle erhalten, ohne Oberfläche und ohne Wirkung.
 - Tests: `tests/konfigurator-panel.test.mjs`, `tests/datenkern-editor.test.mjs`, `tests/datenkern-ablage.test.mjs` (Umstellung alter Stände).
 
