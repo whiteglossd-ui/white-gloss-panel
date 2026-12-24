@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {pickupForPackage,GARANTIE_HIGH_END,catalogQuote,manualCatalogSource,packageLineCents,extraAmounts,followCatalog,extrasEstimate,unroundedCents,extraIncluded,catalogIdFor,pickupLabel,packages,extras,vehicleClasses,cities} from '../src/catalog.mjs';
+import {pickupForPackage,GARANTIE_HIGH_END,catalogQuote,manualCatalogSource,packageLineCents,extraAmounts,followCatalog,extrasEstimate,unroundedCents,extraIncluded,catalogIdFor,pickupLabel,packages,extras,vehicleClasses,findVehicleClass,cities} from '../src/catalog.mjs';
 import {roundToNine} from '../src/price-engine-v10.mjs';
 const selection=(data={})=>({packageId:'basis',classId:'kompakt',extraIds:[],delivery:'Kunde bringt',...data});
 const total=data=>catalogQuote(selection(data)).totalCents/100;
@@ -135,6 +135,12 @@ test('von Hand gesetzte Beträge überschreibt das Formular nie; Klasse und Pake
   assert.deepEqual(followCatalog(foreign,foreign),foreign.lines);
   const typing=state('basis','kompakt',169,[['dachhimmel',80]]);typing.lines[1].amountCents=null;
   assert.deepEqual(followCatalog(typing,typing).map(line=>line.amountCents),[16900,null]);
+});
+test('Klassennamen: genau „Kompakt“, „SUV-Limousine“ und „Van-Transporter“; Aufträge mit altem Namen finden ihre Klasse weiter',()=>{
+  assert.deepEqual(vehicleClasses.map(item=>item.label),['Kompakt','SUV-Limousine','Van-Transporter']);
+  const namen={kompakt:['kompakt','Kompakt','Kompaktklasse','Kleinwagen'],suv:['suv','SUV-Limousine','SUV / Limousine','Mittelklasse, Limousine, SUV, Cabrio'],transporter:['transporter','Van-Transporter','Transporter','Van, Transporter']};
+  for(const [id,liste] of Object.entries(namen))for(const name of liste)assert.equal(findVehicleClass(name)?.id,id,name);
+  for(const fremd of ['','Luxus','Oldtimer',undefined,null,1])assert.equal(findVehicleClass(fremd),undefined,String(fremd));
 });
 test('Kennungen des Konfigurators führen zu den Positionen dieses Katalogs',()=>{
   assert.deepEqual(['kleinwagen','kompakt','mittelklasse','van_transporter','suv','luxus','oldtimer',undefined].map(id=>catalogIdFor('classes',id)),['kompakt','kompakt','suv','transporter','suv',undefined,undefined,undefined]);

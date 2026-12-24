@@ -104,8 +104,12 @@ test('Editor-Bereiche decken ALLE Preise und ALLE Foto-Plätze ab, V10-Werte aus
     assert.ok(!covered.has(key),key+' nur in einem Eintrag');covered.set(key,entry.key);
   }
   for(const table of ['dk_packages','dk_vehicle_classes','dk_price_rules','dk_express','dk_partner','dk_empfehlungen','dk_fahrzeuge','dk_no_price_rules','dk_services','dk_location_pages','dk_media'])
-    for(const row of rows[table])assert.ok(covered.has(table+':'+row.id),'fehlt im Editor: '+table+':'+row.id);
-  for(const row of rows.dk_contents.filter(row=>!row.id.startsWith(EDITOR_TEXT_PREFIX)))assert.ok(covered.has('dk_contents:'+row.id),'Inhalt fehlt: '+row.id);
+    for(const row of rows[table].filter(row=>row.id!=='kleinwagen'))assert.ok(covered.has(table+':'+row.id),'fehlt im Editor: '+table+':'+row.id);
+  // Drei Preisklassen (Lars, 24.12.2026): Kleinwagen rechnen wie „Kompakt“. Die Webseite fragt nur noch nach diesen drei Größen.
+  assert.deepEqual(areas.find(area=>area.id==='fahrzeuge').entries.map(entry=>entry.label),['Kompakt','SUV-Limousine','Van-Transporter','Luxus','Oldtimer']);
+  const entfallen=['kleinwagen','mittelklasse','limousine','cabrio','oldtimer'].map(key=>'konfigurator:option:fahrzeug:'+key);
+  for(const id of ['dk_vehicle_classes:kleinwagen',...entfallen.map(id=>'dk_contents:'+id)])assert.equal(covered.has(id),false,id+' wirkt nirgends');
+  for(const row of rows.dk_contents.filter(row=>!row.id.startsWith(EDITOR_TEXT_PREFIX)&&!entfallen.includes(row.id)))assert.ok(covered.has('dk_contents:'+row.id),'Inhalt fehlt: '+row.id);
   const price=key=>areas.flatMap(area=>area.entries).find(entry=>entry.key===key).priceText;
   assert.equal(price('dk_packages:classic'),'169 €');
   assert.equal(price('dk_packages:signature'),'379 €');
@@ -413,14 +417,14 @@ test('Fahrzeug zuordnen: ohne Kennung anlegen, ändern und abschalten',async t=>
   await f.click('[data-area="modelle"] > summary');await f.click('[data-area="modelle"] [data-action="editor-neu"]');
   const form='form[data-form="neu"]';assert.ok(f.$(form),f.$$('form').map(node=>node.dataset.form).join());
   assert.equal(f.$(form+' [name="id"]'),null,'Lars tippt keine Kennung');
-  f.type(form+' [name="marke"]',' VW ');f.type(form+' [name="modell"]','Touran');f.type(form+' [name="aufbau"]','van');await f.submit(form);
-  const row=await lesen(f,'dk_fahrzeuge','vw-touran');assert.deepEqual([row?.marke,row?.modell,row?.aufbau,row?.status],['VW','Touran','van','aktiv'],f.$('[data-form-error]')?.textContent);
+  f.type(form+' [name="marke"]',' VW ');f.type(form+' [name="modell"]','Sharan');f.type(form+' [name="aufbau"]','van');await f.submit(form);
+  const row=await lesen(f,'dk_fahrzeuge','vw-sharan');assert.deepEqual([row?.marke,row?.modell,row?.aufbau,row?.status],['VW','Sharan','van','aktiv'],f.$('[data-form-error]')?.textContent);
   assert.ok(f.$('[data-area="modelle"][open]'),'Lars bleibt im Bereich');assert.equal(f.$(form),null);
-  await f.openEntry('modelle','dk_fahrzeuge:vw-touran');
+  await f.openEntry('modelle','dk_fahrzeuge:vw-sharan');
   f.type('form[data-form="editor"] [name="feld-aufbau"]','begutachtung');await f.submit('form[data-form="editor"]');
-  assert.equal((await lesen(f,'dk_fahrzeuge','vw-touran')).aufbau,'begutachtung',f.$('[data-form-error]')?.textContent);
-  assert.deepEqual((await loadPublishedRelease(f.db)).angebot.fahrzeuge,[],'live unverändert');
-  kasten(f,'feld-status',false);await f.submit('form[data-form="editor"]');assert.equal((await lesen(f,'dk_fahrzeuge','vw-touran')).status,'inaktiv',f.$('[data-form-error]')?.textContent);
+  assert.equal((await lesen(f,'dk_fahrzeuge','vw-sharan')).aufbau,'begutachtung',f.$('[data-form-error]')?.textContent);
+  assert.deepEqual((await loadPublishedRelease(f.db)).angebot.fahrzeuge.map(item=>item.id),['vw-caddy','vw-touran'],'live unverändert');
+  kasten(f,'feld-status',false);await f.submit('form[data-form="editor"]');assert.equal((await lesen(f,'dk_fahrzeuge','vw-sharan')).status,'inaktiv',f.$('[data-form-error]')?.textContent);
 });
 
 test('Kein Festpreis: Kombination ergänzen, Übersicht zeigt Begutachtung, geschützte Regel erst nach dem Haken änderbar',async t=>{

@@ -1,4 +1,4 @@
-import {catalogQuote, packages, findPackage, vehicleClasses, extras, catalogIdFor, pickupCity} from './catalog.mjs';
+import {catalogQuote, packages, findPackage, findVehicleClass, extras, catalogIdFor, pickupCity} from './catalog.mjs';
 
 function assessmentNeed(ok,message){if(!ok)throw Object.assign(new Error(message),{status:400});}
 function assessmentCents(value){assessmentNeed(Number.isSafeInteger(value)&&value>=0&&value<=100000000,'Jede Position benötigt einen ganzen, nicht negativen Centbetrag.');return value;}
@@ -37,7 +37,7 @@ export function normalizeAssessment(input){
 // Preisstand eines Auftrags für followCatalog: Paket, Fahrzeugklasse und beim Konfigurator dessen Gesamtpreis statt des Katalogpreises.
 export function pricingState(source,lines){
   const raw=source.raw??source,klass=source.classId??raw.class_id??source.catalogQuote?.classId;
-  return {packageId:lines.find(line=>line.kind==='package')?.catalogId,classId:catalogIdFor('classes',klass)??vehicleClasses.find(item=>item.label===source.vehicleClass)?.id,
+  return {packageId:lines.find(line=>line.kind==='package')?.catalogId,classId:catalogIdFor('classes',klass)??findVehicleClass(source.vehicleClass)?.id,
     ...(source.requestKind==='konfigurator'?{baseCents:(source.amountCents??0)-(source.pickupCents??0)}:{}),lines};
 }
 export function pickupSeedLine(description,cents,open){return {id:'pickup',kind:'pickup',title:'Abholung und Rückbringung',description,amountCents:assessmentCents(cents??0),...(open&&!cents?{priceOpen:true}:{})};}
@@ -58,7 +58,7 @@ export function assessmentSeed(source,prices=null,rules=null){
   if(source.requestKind==='konfigurator')return konfiguratorSeed(source);
   const raw=source.raw??source;
   const packageId=source.packageId??raw.package_id??findPackage(source.package)?.id;
-  const classId=source.classId??raw.class_id??vehicleClasses.find(c=>c.label===source.vehicleClass)?.id;
+  const classId=source.classId??raw.class_id??findVehicleClass(source.vehicleClass)?.id;
   const extraIds=source.extraIds??raw.extra_ids??(source.extras??[]).map(name=>extras.find(e=>e.id===name||e.name===name)?.id).filter(Boolean);
   const pickedUp=source.pickupCents>0||source.delivery==='Abholung'||raw.pickup_requested===true||source.pickupRequested===true;
   let quote=source.catalogQuote;

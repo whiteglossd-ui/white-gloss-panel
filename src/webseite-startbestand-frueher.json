@@ -7,6 +7,9 @@
    "seo.description": [
     "Keramikversiegelung für dein Auto in Horb und Loßburg ab {preis:ceramic}. Politur inklusive. Hol- und Bringservice in beiden Orten kostenlos.",
     "Keramikversiegelung für dein Auto in Horb, Loßburg und Freudenstadt ab {preis:ceramic}. Politur inklusive. Hol- und Bringservice in den drei Orten kostenlos."
+   ],
+   "summary": [
+    "Kompaktklasse ab {preis:ceramic} inkl. 19 % MwSt. Politur vor der Versiegelung inklusive. Auf Wunsch mit Hol- und Bringservice."
    ]
   },
   "leasingrueckgabe": {
@@ -15,6 +18,16 @@
    ],
    "seo.description": [
     "Leasingrückläufer vor Rückgabe prüfen und reinigen ab {preis:signature}. Keine Garantie auf null Nachzahlung. Hol- und Bringservice in 9 Orten kostenlos."
+   ]
+  },
+  "fahrzeugaufbereitung": {
+   "summary": [
+    "Autoaufbereitung in Horb ab {preis:classic} für die Kompaktklasse. Wir waschen dein Auto von Hand, reinigen den Innenraum und stimmen die Lackpflege auf den Zustand ab."
+   ]
+  },
+  "innenraumreinigung": {
+   "body": [
+    "Die Auto-Innenreinigung umfasst Fußräume und Teppiche, Sitze, Armaturen, Mittelkonsole und Verkleidungen sowie die Scheiben von innen. Dachhimmel, Alcantara- und Lederflächen sowie die Entfernung von Tierhaaren bieten wir als Zusatzleistungen an.\n\nZur textilen Tiefenreinigung im Paket White-Gloss Signature gehören Sitze und Teppiche. Für beide Pakete gilt der Einstiegspreis für die Kompaktklasse inklusive Mehrwertsteuer.\n\nBei Gerüchen behandeln wir zuerst die Ursache. Falls nötig, kann eine zusätzliche Ozonbehandlung geruchsbildende Moleküle abbauen."
    ]
   }
  },
@@ -29,7 +42,8 @@
     "Was kostet eine Fahrzeugaufbereitung in Horb?"
    ],
    "body": [
-    "Vergleiche die drei Pakete oder berechne den Preis für dein Auto. Die Einstiegspreise gelten für die Kompaktklasse inkl. 19 % MwSt."
+    "Vergleiche die drei Pakete oder berechne den Preis für dein Auto. Die Einstiegspreise gelten für die Kompaktklasse inkl. 19 % MwSt.",
+    "Vergleiche die Pakete oder berechne den Preis für dein Auto. Die Einstiegspreise gelten für die Kompaktklasse inkl. 19 % MwSt."
    ],
    "seo.description": [
     "Preise Fahrzeugaufbereitung: Classic ab {preis:classic}, Signature ab {preis:signature}, Ceramic ab {preis:ceramic} inkl. MwSt. 4,9 Sterne (22 Bewertungen), Hol- und Bringservice."
@@ -45,7 +59,35 @@
   },
   "pakete-classic": {
    "seo.description": [
-    "White-Gloss Classic ab {preis:classic} für die Kompaktklasse inkl. 19 % MwSt. Innen- und Außenreinigung. Zusatzleistungen wählen und anfragen."
+    "White-Gloss Classic ab {preis:classic} für die Kompaktklasse inkl. 19 % MwSt. Innen- und Außenreinigung. Zusatzleistungen wählen und anfragen.",
+    "White-Gloss Classic ab {preis:classic} inkl. MwSt. (Kompaktklasse). Innen- und Außenreinigung. Zusätze wählen und anfragen."
+   ],
+   "body": [
+    "Ab {preis:classic} für die Kompaktklasse inkl. 19 % MwSt."
+   ]
+  },
+  "pakete-signature": {
+   "body": [
+    "Ab {preis:signature} für die Kompaktklasse inkl. 19 % MwSt."
+   ],
+   "seo.description": [
+    "White-Gloss Signature ab {preis:signature} inkl. MwSt. (Kompaktklasse). Tiefenreinigung & Lackpolitur – ideal zur Leasingrückgabe. Zusätze wählen und anfragen."
+   ]
+  },
+  "pakete-ceramic": {
+   "body": [
+    "Ab {preis:ceramic} für die Kompaktklasse inkl. 19 % MwSt."
+   ],
+   "seo.description": [
+    "White-Gloss Ceramic ab {preis:ceramic} inkl. MwSt. (Kompaktklasse). Reinigung, mehrstufige Lackkorrektur & Keramikversiegelung. Zusätze wählen und anfragen."
+   ]
+  },
+  "pakete-high-end": {
+   "body": [
+    "Ab {preis:high_end} für die Kompaktklasse inkl. 19 % MwSt."
+   ],
+   "seo.description": [
+    "White-Gloss Ceramic High End ab {preis:high_end} inkl. MwSt. (Kompaktklasse). Keramik-Vollstufe für Lack, Felgen, Glas und Innenraum. Zusätze wählen und anfragen."
    ]
   }
  },
@@ -147,12 +189,14 @@
  "faq": {
   "web-was-kostet-eine-keramikversiegelung": {
    "antwort": [
-    "White-Gloss Ceramic ab {preis:ceramic} für die Kompaktklasse inkl. 19 % MwSt. Die mehrstufige Politur und Lackkorrektur vor der Versiegelung ist inklusive. Der Endpreis hängt von Fahrzeugklasse und Lackzustand ab."
+    "White-Gloss Ceramic ab {preis:ceramic} für die Kompaktklasse inkl. 19 % MwSt. Die mehrstufige Politur und Lackkorrektur vor der Versiegelung ist inklusive. Der Endpreis hängt von Fahrzeugklasse und Lackzustand ab.",
+    "White-Gloss Ceramic ab {preis:ceramic} für die Kompaktklasse inkl. 19 % MwSt. Die mehrstufige Politur und Lackkorrektur vor der Versiegelung ist inklusive, die Standzeit liegt bei bis zu 1 Jahr. Mit 3 bis 4 Jahren Standzeit gibt es Ceramic High End ab {preis:high_end}. Der Endpreis hängt von Fahrzeugklasse und Lackzustand ab."
    ]
   },
   "web-was-kostet-eine-autoaufbereitung": {
    "antwort": [
-    "Für die Kompaktklasse beginnt die Aufbereitung mit White-Gloss Classic ab {preis:classic}. White-Gloss Signature ab {preis:signature} enthält zusätzlich Politur und Tiefenreinigung, White-Gloss Ceramic ab {preis:ceramic} Lackkorrektur und Keramikversiegelung. Alle Preise inkl. MwSt.; für SUV / Limousine und Transporter ist der Paketpreis höher, Zusatzleistungen kosten gleich viel. Den verbindlichen Preis nennen wir nach der Prüfung des Fahrzeugs."
+    "Für die Kompaktklasse beginnt die Aufbereitung mit White-Gloss Classic ab {preis:classic}. White-Gloss Signature ab {preis:signature} enthält zusätzlich Politur und Tiefenreinigung, White-Gloss Ceramic ab {preis:ceramic} Lackkorrektur und Keramikversiegelung. Alle Preise inkl. MwSt.; für SUV / Limousine und Transporter ist der Paketpreis höher, Zusatzleistungen kosten gleich viel. Den verbindlichen Preis nennen wir nach der Prüfung des Fahrzeugs.",
+    "Für die Kompaktklasse beginnt die Aufbereitung mit White-Gloss Classic ab {preis:classic}. White-Gloss Signature ab {preis:signature} enthält zusätzlich Politur und Tiefenreinigung, White-Gloss Ceramic ab {preis:ceramic} Lackkorrektur und Keramikversiegelung. Die Keramik-Vollstufe ist White-Gloss Ceramic High End ab {preis:high_end}. Alle Preise inkl. MwSt.; für SUV / Limousine und Transporter ist der Paketpreis höher, Zusatzleistungen kosten gleich viel. Den verbindlichen Preis nennen wir nach der Prüfung des Fahrzeugs."
    ]
   },
   "web-wie-lange-haelt-die-keramikversiegelung": {
@@ -182,7 +226,8 @@
   },
   "web-was-kostet-die-leasingaufbereitung": {
    "antwort": [
-    "Die Leasingaufbereitung für die Kompaktklasse gibt es ab {preis:signature} inkl. 19 % MwSt. Der Endpreis hängt vom Fahrzeug und seinem Zustand ab. Wir besprechen ihn mit dir, bevor wir anfangen."
+    "Die Leasingaufbereitung für die Kompaktklasse gibt es ab {preis:signature} inkl. 19 % MwSt. Der Endpreis hängt vom Fahrzeug und seinem Zustand ab. Wir besprechen ihn mit dir, bevor wir anfangen.",
+    "Für die Leasingrückgabe empfehlen wir White-Gloss Signature ab {preis:signature} für die Kompaktklasse inkl. 19 % MwSt. Dazu gehören Tiefenreinigung, Politur und Wachs. Der Endpreis hängt vom Fahrzeug und seinem Zustand ab. Wir besprechen ihn mit dir, bevor wir anfangen."
    ]
   },
   "web-wo-kann-ich-mein-leasingauto-abgeben": {

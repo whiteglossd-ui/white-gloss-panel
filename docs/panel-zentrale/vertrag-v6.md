@@ -8,7 +8,7 @@ Baut auf [v5](vertrag-v5.md) auf. v2 bis v5 antworten weiter und enthalten nicht
 ## Neu gegenüber v5
 | Feld | Inhalt |
 | --- | --- |
-| `angebot.fahrzeuge` | Zuordnung von Lars: `{id, marke, modell, aufbau}`. Geht der eingebauten Erkennung der Webseite vor. Vergleich mit `fahrzeugSchluessel()`: Groß- und Kleinschreibung, Leerzeichen und Bindestriche zählen nicht. |
+| `angebot.fahrzeuge` | Zuordnung von Lars: `{id, marke, modell, aufbau}`. Geht der eingebauten Erkennung der Webseite vor. Vergleich mit `fahrzeugSchluessel()`: Groß- und Kleinschreibung, Leerzeichen und Bindestriche zählen nicht. Startwerte: VW Touran und VW Caddy = Van (Lars, 24.12.2026, 17:06 Uhr). |
 | `aufbau` | `kleinwagen`, `kompakt`, `mittelklasse`, `limousine`, `suv`, `cabrio`, `van` oder `begutachtung` (kein Festpreis). |
 | `priceModel.packages.<paket>.classPricesEur` | Optional: eigener Paketpreis je Fahrzeugklasse in ganzen Euro. Ersetzt Grundpreis × Größenfaktor. Aufschläge kommen wie sonst dazu. Rechnet nur `quoteV10`. |
 | Geruch `leicht` | Neue Stufe, kostet nichts. Auch als Bedingung in Empfehlungen. |

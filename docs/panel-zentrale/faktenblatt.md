@@ -37,7 +37,7 @@ Spalte „Status“:
 Alle Preise in Euro inkl. 19 % MwSt. **Freigabe Livegang: Lars, 22.12.2026** (Webseite und Panel gemeinsam).
 V10 ist der eingebaute Stand in Webseite und Panel. Eine veröffentlichte Freigabe aus dem Editor geht vor.
 
-### 2.1 Pakete (Kompaktklasse, Zustand leicht)
+### 2.1 Pakete (Kompakt, Zustand leicht)
 
 | Paket | Preis | Standzeit / Garantie |
 | --- | --- | --- |
@@ -69,9 +69,9 @@ Nur auf den Grundpreis des Pakets. Lars kann im Panel je Paket und Klasse einen 
 
 | Klasse | Faktor |
 | --- | --- |
-| Kleinwagen, Kompakt | 1,00 |
-| Mittelklasse, Limousine, SUV, Cabrio | 1,25 |
-| Van, Transporter | 1,55 |
+| Kompakt (auch Kleinwagen) | 1,00 |
+| SUV-Limousine (Mittelklasse, Kombi, Limousine, SUV, Cabrio) | 1,25 |
+| Van-Transporter (auch VW Touran und Caddy) | 1,55 |
 | Luxus, Oldtimer | kein Preis, nur persönliche Begutachtung |
 
 ### 2.4 Express
@@ -79,7 +79,7 @@ Nur auf den Grundpreis des Pakets. Lars kann im Panel je Paket und Klasse einen 
 Nur bei normalem Zustand, spontan bei freier Lücke, per WhatsApp, der Kunde bringt das Auto. Keine Termingarantie, kein Hol- und Bringservice.
 Ohne Shampoonieren, Flecken, Tierhaare, Geruch, Politur und Versiegelung.
 
-| Leistung | Kompakt | SUV | Transporter |
+| Leistung | Kompakt | SUV-Limousine | Van-Transporter |
 | --- | --- | --- | --- |
 | Außen waschen | 39 € | 49 € | 59 € |
 | Innen-Schnellreinigung | 49 € | 59 € | 69 € |
@@ -110,7 +110,7 @@ nächsten Stufe steht der Zusatz mit Grund da. Trägt Lars im Panel für die Stu
 
 Nur im Panel, nicht im Konfigurator: dreistufige Politur bei Ceramic (+250 €) und Polymer-Upgrade bei Classic und Signature (+30 €, Lars F8).
 
-Partnerleistungen (Dellen, Folierung, Lackierung, Smart Repair, Scheinwerfer) immer auf Anfrage, nie in der Summe.
+Partnerleistungen (Dellen, Hagelschaden, Folierung, Lackierung, Smart Repair, Scheinwerfer) immer auf Anfrage, nie in der Summe.
 Den Ratgeber mit einzelnen Bausteinen (23.12.2026) gibt es nicht mehr. Die alten Werte bleiben in der Datenbank, sie wirken nirgends.
 
 ### 2.6 Rundung und Anzeige
@@ -122,7 +122,9 @@ Den Ratgeber mit einzelnen Bausteinen (23.12.2026) gibt es nicht mehr. Die alten
 ### 2.7 Regeln
 
 - „Stark“ ist ein Richtwert, verbindlich nach der Prüfung. Der Preis gilt, wenn die Angaben zum Zustand stimmen.
-- Persönliche Begutachtung statt Preis: Oldtimer, Luxus, katastrophaler Zustand, Transporter mit Ceramic oder High End bei starkem Zustand.
+- Persönliche Begutachtung statt Preis: Oldtimer, Luxus, katastrophaler Zustand, Van-Transporter mit Ceramic oder High End nur bei starkem Zustand. Bei leicht und mittel gilt dort der Festpreis.
+- Sportwagen (Lars, 24.12.2026, 17:06 Uhr): Nur Luxus-Sportwagen gehen zur Begutachtung. Normale Sportwagen kosten den Preis ihrer Fahrzeugklasse.
+- VW Touran und VW Caddy zählen als Van (Lars, 24.12.2026, 17:06 Uhr).
 - Tiefe Kratzer lassen sich nicht wegpolieren. Zu dünner Lack begrenzt die Politur.
 - Lederpflege, Glas- und Felgenversiegelung sind in Ceramic **nicht** enthalten, nur in High End.
 - **Garantie nur bei High End:** 3 Jahre auf die Schutzleistung, mit jährlicher Kontrolle und Pflege bei White-Gloss. Sonst keine Garantieaussage.
@@ -140,12 +142,12 @@ Alle Bereiche auf derselben Stufe, ohne Zusätze. Geprüft in `tests/price-engin
 | Kompakt leicht | 169 € | 379 € | 599 € | 1.199 € |
 | Kompakt mittel | 259 € | 379 € | 659 € | 1.199 € |
 | Kompakt stark, mit Tierhaaren, Geruch und Dachhimmel | 579 € | 749 € | 999 € | 1.199 € |
-| SUV leicht | 209 € | 469 € | 749 € | 1.499 € |
-| SUV mittel | 299 € | 469 € | 809 € | 1.499 € |
-| SUV stark, mit Tierhaaren, Geruch und Dachhimmel | 619 € | 839 € | 1.149 € | 1.499 € |
-| Transporter leicht | 259 € | 589 € | 929 € | 1.859 € |
-| Transporter mittel | 349 € | 589 € | 989 € | 1.859 € |
-| Transporter stark, mit Tierhaaren, Geruch und Dachhimmel | 669 € | 959 € | Begutachtung | Begutachtung |
+| SUV-Limousine leicht | 209 € | 469 € | 749 € | 1.499 € |
+| SUV-Limousine mittel | 299 € | 469 € | 809 € | 1.499 € |
+| SUV-Limousine stark, mit Tierhaaren, Geruch und Dachhimmel | 619 € | 839 € | 1.149 € | 1.499 € |
+| Van-Transporter leicht | 259 € | 589 € | 929 € | 1.859 € |
+| Van-Transporter mittel | 349 € | 589 € | 989 € | 1.859 € |
+| Van-Transporter stark, mit Tierhaaren, Geruch und Dachhimmel | 669 € | 959 € | Begutachtung | Begutachtung |
 
 ---
 

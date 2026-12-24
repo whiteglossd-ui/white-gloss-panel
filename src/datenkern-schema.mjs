@@ -127,7 +127,7 @@ export const DATENKERN_TABLES=Object.freeze({
     defaults:{bedingungen:'{}'},
     sql:[`label TEXT NOT NULL CHECK(${label('label')})`,`paket TEXT NOT NULL CHECK(${idCheck('paket')})`,`bedingungen TEXT NOT NULL DEFAULT '{}' CHECK(${jsonOf('bedingungen','object')})`,`text TEXT NOT NULL CHECK(${text('text',1,600)})`]},
   // Schema-Version 6 (Lars, 24.12.2026, 13:57 Uhr): Der Konfigurator leitet die Größe aus Marke und Modell ab. Hier ordnet Lars einzelne
-  // Modelle selbst ein, zum Beispiel VW Touran als Van. „begutachtung“ = kein Festpreis. Geprüft mit validateAngebot.
+  // Modelle selbst ein, zum Beispiel VW Touran als Van (Startwert). „begutachtung“ = kein Festpreis. Geprüft mit validateAngebot.
   dk_fahrzeuge:{label:'modell',fixed:[],
     columns:{marke:'text',modell:'text',aufbau:'text'},
     defaults:{},

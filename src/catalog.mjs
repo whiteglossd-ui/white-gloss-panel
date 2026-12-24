@@ -17,22 +17,28 @@ export function findPackage(nameOrId){
   if(typeof nameOrId!=='string')return undefined;
   return packages.find(p=>p.id===nameOrId||p.name===nameOrId||packageLegacyNames[p.id]===nameOrId);
 }
+// Klassennamen seit 24.12.2026 einheitlich (Lars). Aufträge von davor tragen noch den alten Namen und finden damit weiter ihre Klasse.
+const classLegacyNames={kompakt:['Kompaktklasse','Kleinwagen'],suv:['SUV / Limousine','Mittelklasse, Limousine, SUV, Cabrio'],transporter:['Transporter','Van, Transporter']};
+export function findVehicleClass(nameOrId){
+  if(typeof nameOrId!=='string')return undefined;
+  return vehicleClasses.find(item=>item.id===nameOrId||item.label===nameOrId||classLegacyNames[item.id]?.includes(nameOrId));
+}
 // Preis-Konfigurator (V10) der Webseite: eigene Kennungen, keine Katalogpositionen. Hier nur Namen für die Anzeige, nie Preise.
-// Gleich den Bezeichnungen in src/price-engine-v10.mjs (tests/website-fassung.test.mjs, K5). Unbekannte Kennungen bleiben stehen.
+// Gleich den Bezeichnungen in src/price-engine-v10.mjs (tests/website-fassung.test.mjs, K5); Kleinwagen heißen nach außen „Kompakt“ und kosten dasselbe. Unbekannte Kennungen bleiben stehen.
 const konfiguratorNames={
   packages:{classic:'White-Gloss Classic',signature:'White-Gloss Signature',ceramic:'White-Gloss Ceramic',high_end:'White-Gloss Ceramic High End',leasing:'Leasingrückgabe',bausteine:'Eigene Zusammenstellung'},
-  classes:{kleinwagen:'Kleinwagen',kompakt:'Kompakt',mittelklasse:'Mittelklasse, Limousine, SUV, Cabrio',van_transporter:'Van, Transporter',luxus:'Luxus',oldtimer:'Oldtimer'},
+  classes:{kleinwagen:'Kompakt',kompakt:'Kompakt',mittelklasse:'SUV-Limousine',van_transporter:'Van-Transporter',luxus:'Luxus',oldtimer:'Oldtimer'},
   extras:{tierhaare:'Tierhaare',geruch:'Geruch',dachhimmel:'Dachhimmel',lederpflege:'Lederpflege',alcantara:'Alcantara',felgen_ceramic:'Räder abnehmen, Felgen reinigen und versiegeln',klavierlack:'Klavierlack innen polieren',cabrio_reinigung:'Cabrioverdeck reinigen',cabrio_impraegnierung:'Cabrioverdeck imprägnieren',politur_dreistufig:'Dreistufige Politur',polymer:'Polymer-Upgrade',
     // Bausteine des Ratgebers vom 23.12.2026. Es gibt sie nicht mehr, Anfragen aus dieser Zeit behalten damit lesbare Namen.
     innenreinigung:'Innenreinigung',innen_intensiv:'Innenraum intensiv reinigen',kunststoffpflege:'Kunststoffpflege',lederreinigung:'Leder-Reinigung nach Größe',lederfarbe:'Leder-Farbauffrischung',
     aussenwaesche:'Außen normal',aussen_intensiv:'Außen intensiv',kunststoff_aussen:'Kunststoff außen auffrischen',felgen_tief:'Felgen am Auto tief reinigen',
     motorraum:'Motorraumreinigung',glas:'Glasversiegelung',lackreinigung:'Lack tief reinigen',politur_einstufig:'Politur 1 Gang mit Versiegelung',
     politur_mehrstufig:'Lackkorrektur 2 Gänge mit Versiegelung',wachs:'Wachs',spruehversiegelung:'Sprühversiegelung',keramik_1:'Keramik bis zu 1 Jahr',keramik:'Keramik 3–4 Jahre',leasing:'Leasingrückgabe vorbereiten',
-    lederreparatur:'Lederreparatur',textilreparatur:'Textilreparatur',dellen:'Dellen entfernen',folierung:'Autofolierung',
+    lederreparatur:'Lederreparatur',textilreparatur:'Textilreparatur',dellen:'Dellen entfernen',hagel:'Hagelschaden',folierung:'Autofolierung',
     lackierung:'Lackierarbeiten',scheinwerfer:'Scheinwerfer prüfen','smart-repair':'Smart Repair'}
 };
 // Partnerleistungen stehen nie in der Summe des Konfigurators: Preis erst nach Prüfung.
-export const konfiguratorOhneSumme=Object.freeze(['dellen','folierung','lackierung','scheinwerfer','smart-repair']);
+export const konfiguratorOhneSumme=Object.freeze(['dellen','hagel','folierung','lackierung','scheinwerfer','smart-repair']);
 // Klavierlack hat keinen festen Preis, in High End ist er enthalten. Reparaturen zählen seit 24.12.2026 mit; nur in den Anfragen ohne Paket
 // („bausteine“, 23.12.2026) standen sie neben der Summe.
 export function konfiguratorOffen(id,packageId){
@@ -200,20 +206,20 @@ export function manualCatalogSource(selection,prices=null,rules=null){
 export const vehicleClasses = [
   {
     "id": "kompakt",
-    "label": "Kompaktklasse",
+    "label": "Kompakt",
     "hint": "Kleinwagen und Kompaktwagen bis 4,30 m",
     "factorPercent": 100
   },
   {
     "id": "suv",
-    "label": "SUV / Limousine",
-    "hint": "Mittelklasse, Kombi, SUV bis 5,00 m",
+    "label": "SUV-Limousine",
+    "hint": "Mittelklasse, Kombi, Cabrio und SUV bis 5,00 m",
     "factorPercent": 125
   },
   {
     "id": "transporter",
-    "label": "Transporter",
-    "hint": "Vans und Nutzfahrzeuge über 5,00 m; Grenzfälle klären wir vor Auftragsannahme",
+    "label": "Van-Transporter",
+    "hint": "Vans und Transporter, zum Beispiel VW Touran, Caddy und VW Bus; Grenzfälle klären wir vor Auftragsannahme",
     "factorPercent": 155
   }
 ];

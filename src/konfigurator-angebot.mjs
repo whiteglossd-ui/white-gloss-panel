@@ -67,6 +67,7 @@ export const ANGEBOT_V10={
   // Partnerleistungen: preisEur null = nur auf Anfrage nach der Prüfung.
   partner:[
     {id:'dellen',label:'Dellenentfernung',text:'Unser Partnerbetrieb prüft, ob sich die Delle ohne Lackieren drücken lässt.',preisEur:null},
+    {id:'hagel',label:'Hagelschaden',text:'Unser Partnerbetrieb prüft, ob sich die Hageldellen ohne Lackieren herausdrücken lassen.',preisEur:null},
     {id:'folierung',label:'Autofolierung',text:'Ein Partner-Folierer übernimmt die Arbeit. Farbe, Folie und Umfang stimmen wir vorher ab.',preisEur:null},
     {id:'lackierung',label:'Lackierarbeiten',text:'Ein Meisterbetrieb lackiert, wenn eine Politur nicht reicht.',preisEur:null},
     {id:'smart-repair',label:'Smart Repair',text:'Kleine Schäden punktuell ausbessern. Ob es geht, prüfen wir am Auto.',preisEur:null},
@@ -94,9 +95,12 @@ export const ANGEBOT_V10={
   holBring:{pakete:['signature','ceramic','high_end'],text:'Ab Signature holen wir dein Auto ab und bringen es zurück, in unseren neun Orten kostenlos. Weiter weg nennen wir den Preis nach Entfernung. Classic und Express bringst du zu uns.'},
   // Kein Festpreis: Diese Marken und Autos ab diesem Alter begutachten wir persönlich.
   begutachtung:{luxusMarken:['aston martin','bentley','bugatti','ferrari','koenigsegg','lamborghini','maserati','maybach','mclaren','pagani','rolls royce'],oldtimerJahre:30},
-  // Einzelne Modelle, die Lars selbst einordnet, zum Beispiel VW Touran als Van. Sie gehen der eingebauten Erkennung der Webseite vor.
-  // Ohne Eintrag fragt die Webseite bei unklaren Modellen einmal nach.
-  fahrzeuge:[],
+  // Einzelne Modelle, die Lars selbst einordnet: Touran und Caddy zählen als Van (Lars, 24.12.2026, 17:06 Uhr).
+  // Sie gehen der eingebauten Erkennung der Webseite vor. Ohne Eintrag fragt die Webseite bei unklaren Modellen einmal nach.
+  fahrzeuge:[
+    {id:'vw-caddy',marke:'VW',modell:'Caddy',aufbau:'van'},
+    {id:'vw-touran',marke:'VW',modell:'Touran',aufbau:'van'}
+  ],
   // Hinweis auf das größere Paket, wenn es für dieses Auto höchstens so viel mehr kostet.
   upgradeBisEur:100
 };

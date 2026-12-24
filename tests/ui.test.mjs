@@ -904,7 +904,7 @@ test('panel: Pakete und Zusatzleistungen haben einen Preis für alles; gespeiche
  const ui=await boot(t,{page:'index.html',script:'app.js',env:publishedEnvironment()});
  await ui.click('[data-view="services"]');
  const input=id=>ui.$(`[data-service-price="${id}"]`),row=id=>input(id).closest('.service-price-row');
- assert.match(ui.$('#services-form').textContent,/veröffentlichte Fassung 7/);assert.match(ui.$('#services-form').textContent,/SUV \/ Limousine 1,30/);
+ assert.match(ui.$('#services-form').textContent,/veröffentlichte Fassung 7/);assert.match(ui.$('#services-form').textContent,/SUV-Limousine 1,30/);
  // Pakete und Konfigurator-Extras: anzeigen und zur einen Stelle führen, kein zweites Eingabefeld.
  for(const id of ['basis','premium','keramik','highend','ozon','leder','motor','glas','cabrio'])assert.equal(input(id),null,id+': kein eigener Preis im Panel');
  const classic=[...ui.w.document.querySelectorAll('.service-shared')].find(node=>/Classic/.test(node.textContent));

@@ -55,6 +55,10 @@ const kopie=value=>JSON.parse(JSON.stringify(value));
 /** Stand vor der Umstellung. Die alte Freigabe kommt vor den Triggern dazu, Änderungen von Lars danach. */
 const istTabelle=sql=>/^(?:CREATE TABLE|INSERT)/.test(sql);
 const alter=({freigabe=false,danach=[]}={})=>({before:db=>{for(const sql of [...V4.statements.filter(istTabelle),...(freigabe?V4.freigabe:[]),...V4.statements.filter(sql=>!istTabelle(sql)),...danach])db.sql.exec(sql);}});
+/** Klassennamen von Lars, 24.12.2026, 17:11 Uhr. Sie stehen überall genau so. */
+const KLASSEN=['Kompakt','SUV-Limousine','Van-Transporter'];
+/** Antworten der Webseite, die den Klassennamen nennen. */
+const WEBSEITE_FAQ=['web-was-kostet-die-leasingaufbereitung','web-was-kostet-eine-autoaufbereitung','web-was-kostet-eine-keramikversiegelung'];
 const NORMAL={ziel:'alltag',innen:'leicht',aussen:'leicht',lack:'leicht',tierhaare:'keine',geruch:'keine',dachhimmel:'keine'};
 
 test('A1 Startwerte passen zum Preismodell, Oberfläche und Modul kennen dieselben Fragen und Antworten',()=>{
@@ -62,7 +66,9 @@ test('A1 Startwerte passen zum Preismodell, Oberfläche und Modul kennen dieselb
   assert.deepEqual(ui.BEDINGUNGEN.map(([feld,,werte])=>[feld,werte.map(([wert])=>wert)]),Object.entries(modul.ANGEBOT_FELDER).map(([feld,werte])=>[feld,[...werte]]));
   assert.deepEqual(ANGEBOT_V10.pakete.map(item=>item.id),['classic','signature','ceramic','high_end']);
   for(const extra of ANGEBOT_V10.extras)assert.equal(extra.titel,PRICE_MODEL_V10.extras[extra.id].label,'gleicher Name auf Karte und in der Preisbox');
-  assert.deepEqual(ANGEBOT_V10.partner.map(item=>item.preisEur),[null,null,null,null,null],'keine erfundenen Partnerpreise');
+  assert.deepEqual(ANGEBOT_V10.partner.map(item=>item.preisEur),ANGEBOT_V10.partner.map(()=>null),'keine erfundenen Partnerpreise');
+  assert.deepEqual(ANGEBOT_V10.partner.slice(0,2).map(item=>item.label),['Dellenentfernung','Hagelschaden']);
+  const klassen=PRICE_MODEL_V10.vehicleClasses;assert.deepEqual(['kompakt','mittelklasse','van_transporter'].map(id=>klassen[id].label),KLASSEN,'Namen von Lars, 24.12.2026, 17:11 Uhr');
   assert.match(ANGEBOT_V10.partner.find(item=>item.id==='scheinwerfer').text,/Meister|Partner/);
 });
 
@@ -109,7 +115,7 @@ test('B1 Umstellung von Version 4 (live am 24.12.2026): neues Paketmodell, Leasi
   assert.throws(()=>p.db.sql.exec("UPDATE dk_express SET preis_suv=1,version=version+1,updated_at='2027-01-01T00:00:00.000Z',updated_by_kind='ki' WHERE id='aussen'"),/Betreiber/);
   await p.publish();
   assert.deepEqual((await p.fassung(6)).angebot,kopie(ANGEBOT_V10),'genau die Startwerte');
-  const {fahrzeuge,...v5}=kopie(ANGEBOT_V10);assert.deepEqual(fahrzeuge,[]);assert.deepEqual((await p.fassung(5)).angebot,v5,'v5 kennt keine Fahrzeuge');
+  const {fahrzeuge,...v5}=kopie(ANGEBOT_V10);assert.deepEqual(fahrzeuge,VAN);assert.deepEqual((await p.fassung(5)).angebot,v5,'v5 kennt keine Fahrzeuge');
   assert.deepEqual((await p.fassung(5)).priceModel.packages,Object.fromEntries(Object.entries(kopie(PRICE_MODEL_V10.packages)).map(([id,item])=>[id,{...item,durations:null}])),'ohne Zeiten (Lars, 23.12.2026)');
   const vorher=count(p.db,'SELECT count(*) n FROM dk_change_log');
   await createApplication(p.env);
@@ -285,6 +291,8 @@ test('C2 Foto je Karte: Express-Foto erst nach dem Veröffentlichen abrufbar, mi
 // Lars, 24.12.2026, 13:57 Uhr: Größe aus dem Fahrzeug ableiten, Klassenpreise und alles andere im Panel pflegbar (Vertrag v6).
 const V5=JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/datenkern-v5-0151171.json.gz',import.meta.url))).toString('utf8'));
 /** Strenge Prüfung einer Webseite vor v6: unbekannte Felder und Antworten lehnt sie ab. */
+/** Touran und Caddy zählen als Van (Lars, 24.12.2026, 17:06 Uhr). */
+const VAN=[{id:'vw-caddy',marke:'VW',modell:'Caddy',aufbau:'van'},{id:'vw-touran',marke:'VW',modell:'Touran',aufbau:'van'}];
 const nurV5=live=>{
   assert.equal(Object.hasOwn(live.angebot,'fahrzeuge'),false);
   for(const pkg of Object.values(live.priceModel.packages))assert.equal(Object.hasOwn(pkg,'classPricesEur'),false);
@@ -305,17 +313,27 @@ test('D1 Umstellung von Version 5 (live seit 24.12.2026, 13:27 Uhr): Daten bleib
     assert.equal(p.env.datenkernStatus.state,'an',JSON.stringify(p.env.datenkernStatus));
     assert.equal(p.db.sql.prepare('SELECT version FROM dk_schema_version').get().version,6);
     assert.deepEqual(p.db.sql.prepare("SELECT id,base_price_eur e,klassenpreise k FROM dk_packages WHERE status='aktiv' ORDER BY sort_order").all().map(row=>[row.id,row.e,row.k]),[['classic',169,null],['signature',signature,null],['ceramic',599,null],['high_end',1199,null]]);
-    assert.equal(count(p.db,'SELECT count(*) n FROM dk_fahrzeuge'),0);
+    assert.deepEqual(p.db.sql.prepare('SELECT id,marke,modell,aufbau FROM dk_fahrzeuge ORDER BY sort_order').all().map(row=>({...row})),VAN);
     const alt=new PanelDatabase(':memory:');t.after(()=>alt.close());for(const sql of [...V5.statements,...danach])alt.sql.exec(sql);
-    for(const table of ['dk_price_rules','dk_places','dk_location_pages','dk_faq','dk_settings','dk_no_price_rules','dk_opening_hours','dk_express','dk_partner','dk_empfehlungen'])
+    for(const table of ['dk_price_rules','dk_places','dk_location_pages','dk_settings','dk_no_price_rules','dk_opening_hours','dk_express','dk_empfehlungen'])
       assert.deepEqual(p.db.sql.prepare(`SELECT * FROM ${table} ORDER BY id`).all(),alt.sql.prepare(`SELECT * FROM ${table} ORDER BY id`).all(),table+' unverändert');
-    // Zwei Google-Beschreibungen nennen seit PR 150 der Webseite „ab Signature“. Sonst bleibt jede Leistung, wie sie war.
+    // Klassennamen, Partner und Fragen: nur die Namen und der neue Hagelschaden, nie ein Preis oder Faktor.
+    const klassen=db=>db.sql.prepare('SELECT id,label,factor_percent f FROM dk_vehicle_classes ORDER BY sort_order').all().map(row=>[row.id,row.label,row.f]);
+    assert.deepEqual(klassen(p.db).filter(([id])=>['kompakt','mittelklasse','van_transporter'].includes(id)).map(([,label])=>label),KLASSEN);
+    assert.deepEqual(klassen(p.db).map(([id,,f])=>[id,f]),klassen(alt).map(([id,,f])=>[id,f]),'Faktoren unverändert');
+    assert.deepEqual(p.db.sql.prepare('SELECT id,preis_eur e FROM dk_partner ORDER BY sort_order').all().map(row=>[row.id,row.e]),ANGEBOT_V10.partner.map(item=>[item.id,null]));
+    const faq=db=>db.sql.prepare('SELECT * FROM dk_faq ORDER BY id').all(),faqAlt=faq(alt);
+    assert.deepEqual(faq(p.db).filter((row,i)=>row.answer!==faqAlt[i].answer).map(row=>row.id),['konfigurator-kein-festpreis','konfigurator-keramik',...WEBSEITE_FAQ]);
+    for(const [i,row] of faq(p.db).entries())assert.deepEqual({...row,answer:0,version:0,updated_at:0},{...faqAlt[i],answer:0,version:0,updated_at:0},row.id);
+    // Zwei Google-Beschreibungen nennen seit PR 150 der Webseite „ab Signature“, drei Texte den Klassennamen „Kompakt“. Sonst bleibt jede Leistung, wie sie war.
     const leistungen=db=>db.sql.prepare('SELECT * FROM dk_services ORDER BY id').all(),neu=leistungen(p.db),geaendert=[];
     for(const [i,frueher] of leistungen(alt).entries()){
       const felder=Object.keys(frueher).filter(key=>frueher[key]!==neu[i][key]);if(!felder.length)continue;
-      geaendert.push(frueher.id);assert.deepEqual(felder.sort(),['seo_description','updated_at','version'],frueher.id);assert.match(neu[i].seo_description,/ab Signature/);
+      geaendert.push(frueher.id);assert.ok(felder.every(feld=>['seo_description','summary','body','updated_at','version'].includes(feld)),frueher.id+': '+felder);
+      if(felder.includes('seo_description'))assert.match(neu[i].seo_description,/ab Signature/);
+      for(const feld of ['summary','body'].filter(feld=>felder.includes(feld)))assert.equal(neu[i][feld],frueher[feld].replaceAll('Kompaktklasse ab','Kompakt ab').replaceAll('die Kompaktklasse','die Klasse Kompakt'),frueher.id);
     }
-    assert.equal(neu.length,leistungen(alt).length);assert.deepEqual(geaendert,['keramikversiegelung','leasingrueckgabe']);
+    assert.equal(neu.length,leistungen(alt).length);assert.deepEqual(geaendert,['fahrzeugaufbereitung','innenraumreinigung','keramikversiegelung','leasingrueckgabe']);
     const vorher=count(p.db,'SELECT count(*) n FROM dk_change_log');
     await createApplication(p.env);assert.equal(count(p.db,'SELECT count(*) n FROM dk_change_log'),vorher);
   }
@@ -325,7 +343,7 @@ test('D2 Preisübersicht im Panel: alle Paketpreise genau wie freigegeben',async
   const p=await panel(t),uebersicht=await matrix(p);
   assert.deepEqual(uebersicht.pakete,ANGEBOT_V10.pakete.map(item=>item.titel));
   for(const [klasse,preise] of Object.entries(MATRIX))assert.deepEqual(uebersicht.klassen.find(item=>item.id===klasse).zeilen.map(zeile=>zeile.preise),preise,klasse);
-  assert.deepEqual(uebersicht.klassen.map(item=>item.id).filter(id=>['luxus','oldtimer'].includes(id)),[],'ohne Online-Preis keine Zeile');
+  assert.deepEqual(uebersicht.klassen.map(item=>item.label),KLASSEN,'genau drei Klassen, ohne Online-Preis keine Zeile');
 });
 
 test('D3 Klassenpreis: gilt nur für diese Klasse und dieses Paket, Entwurf nie live, danach v6 und neue Aufträge gleich, v5 bleibt lesbar',async t=>{
@@ -350,16 +368,29 @@ test('D3 Klassenpreis: gilt nur für diese Klasse und dieses Paket, Entwurf nie 
 test('D4 Fahrzeuge zuordnen: Entwurf nie live, doppelte und falsche Einträge abgelehnt, v5 ohne Fahrzeuge',async t=>{
   const p=await panel(t);await p.publish();
   const neu=(id,marke,modell,aufbau,status='aktiv')=>p.call('POST','/eintraege/dk_fahrzeuge',{values:{id,marke,modell,aufbau,status}});
-  assert.equal((await neu('vw-touran','VW','Touran','van')).status,201);assert.equal((await neu('vw-caddy','VW','Caddy','van','entwurf')).status,201);
-  assert.deepEqual((await p.fassung(6)).angebot.fahrzeuge,[],'nicht veröffentlicht');
+  assert.equal((await neu('vw-sharan','VW','Sharan','van')).status,201);assert.equal((await neu('opel-zafira','Opel','Zafira','van','entwurf')).status,201);
+  assert.deepEqual((await p.fassung(6)).angebot.fahrzeuge,VAN,'nicht veröffentlicht');
   for(const [id,marke,modell,aufbau] of [['a','vw','tou-ran','suv'],['b','VW','Golf','boot'],['c','','Golf','kompakt'],['d','VW','–','kompakt'],['e','V'.repeat(61),'Golf','kompakt']])
     assert.ok((await neu(id,marke,modell,aufbau)).status>=400,id);
   await p.publish();
-  assert.deepEqual((await p.fassung(6)).angebot.fahrzeuge,[{id:'vw-touran',marke:'VW',modell:'Touran',aufbau:'van'}],'der Entwurf fehlt');
+  assert.deepEqual((await p.fassung(6)).angebot.fahrzeuge,[VAN[0],{id:'vw-sharan',marke:'VW',modell:'Sharan',aufbau:'van'},VAN[1]],'der Entwurf fehlt');
   nurV5(await p.fassung(5));
   for(const actorKind of ['ki','mitarbeiter'])
     await assert.rejects(createEntry(p.db,{table:'dk_fahrzeuge',values:{id:'x',marke:'VW',modell:'Polo',aufbau:'kompakt'},actor:actorKind+':test',actorKind}),actorKind);
   for(const name of ['datenkern_entwurf_anlegen','datenkern_entwurf_aendern'])assert.ok(!DATENKERN_MCP_TOOLS.find(tool=>tool.name===name).inputSchema.properties.tabelle.enum.includes('dk_fahrzeuge'),name);
+});
+
+test('D4b Touran und Caddy als Van: auch in der bestehenden Datenbank, was Lars ändert oder abschaltet, bleibt nach dem Neustart',async t=>{
+  const liste=p=>p.db.sql.prepare("SELECT id,aufbau,status,deleted_at IS NULL da FROM dk_fahrzeuge ORDER BY id").all().map(row=>[row.id,row.aufbau,row.status,row.da]);
+  const p=await panel(t);
+  // Stand der Live-Datenbank vom 24.12.2026, 16:23 Uhr: Version 6 mit leerer Liste.
+  const sperren=p.db.sql.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name IN ('dk_fahrzeuge_no_delete','dk_change_log_no_delete')").all();assert.equal(sperren.length,2);
+  p.db.sql.exec([...sperren.map(item=>'DROP TRIGGER '+item.name),'DELETE FROM dk_fahrzeuge',"DELETE FROM dk_change_log WHERE entity='dk_fahrzeuge'",...sperren.map(item=>item.sql)].join(';'));assert.deepEqual(liste(p),[]);
+  await createApplication(p.env);
+  assert.deepEqual(liste(p),[['vw-caddy','van','aktiv',1],['vw-touran','van','aktiv',1]]);
+  assert.equal((await p.change('dk_fahrzeuge','vw-touran',{aufbau:'mittelklasse'})).status,200);
+  assert.equal((await p.change('dk_fahrzeuge','vw-caddy',{status:'inaktiv'})).status,200);
+  await createApplication(p.env);assert.deepEqual(liste(p),[['vw-caddy','van','inaktiv',1],['vw-touran','mittelklasse','aktiv',1]]);
 });
 
 test('D5 Geruch „leicht“ kostet nichts, kann empfohlen werden und bricht die Webseite vor v6 nicht',async t=>{
@@ -407,5 +438,5 @@ test('D9 Live-Stand von 13:27 Uhr zieht die neuen Texte nach, eigener Text von L
   assert.equal(texte['frage:lack'],'Mein eigener Satz zum Lack.');assert.equal(texte['option:aussen:mittel'],'Insekten, Baumharz oder festsitzender Schmutz, der nach der Wäsche bleibt.');
   const seiten=live.inhalte.seiten;
   assert.deepEqual(seiten.filter(item=>item.geaendert),[],'nichts gilt als bearbeitet');
-  for(const path of ['/pakete/classic','/pakete/signature','/pakete/ceramic','/pakete/high-end'])assert.match(seiten.find(item=>item.seo.path===path)?.seo.description??'',/inkl\. MwSt\. \(Kompaktklasse\)/,path);
+  for(const path of ['/pakete/classic','/pakete/signature','/pakete/ceramic','/pakete/high-end'])assert.match(seiten.find(item=>item.seo.path===path)?.seo.description??'',/inkl\. MwSt\. \(Kompakt\)/,path);
 });

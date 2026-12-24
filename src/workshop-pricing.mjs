@@ -1,5 +1,5 @@
 import {pickupNotedOpen} from './assessment.mjs';
-import {catalogCheckedAt, catalogPrice, catalogQuote, classFactor, extraIncluded, extras, findPackage, ownClassPrice, packageLineCents, packageMinutes, packages, pickupCities, pickupForPackage, vehicleClasses} from './catalog.mjs';
+import {catalogCheckedAt, catalogPrice, catalogQuote, classFactor, extraIncluded, extras, findPackage, findVehicleClass, ownClassPrice, packageLineCents, packageMinutes, packages, pickupCities, pickupForPackage, vehicleClasses} from './catalog.mjs';
 
 const key=value=>typeof value==='string'?value.trim().toLocaleLowerCase('de'):'';
 const planningMinutes=pack=>pack&&Object.hasOwn(packageMinutes,pack.id)&&Number.isSafeInteger(packageMinutes[pack.id])&&packageMinutes[pack.id]>0?packageMinutes[pack.id]:null;
@@ -38,7 +38,7 @@ export function workshopPriceProposal(source={},priceState={}){
   const raw=source.raw??{},snapshot=source.catalogQuote??{};
   const pack=findPackage(source.packageId??raw.package_id??snapshot.packageId??source.package);
   const knownClass=source.classId??raw.class_id??snapshot.classId??source.vehicleClass;
-  const vehicleClass=vehicleClasses.find(c=>c.id===knownClass||c.label===knownClass);
+  const vehicleClass=findVehicleClass(knownClass);
   const selectedExtras=list(source.extraIds,raw.extra_ids,source.extras,Array.isArray(snapshot.extras)?snapshot.extras.map(e=>e?.id):null);
   const requested=list(source.requestedServices,raw.requested_services);
   const pickedUp=source.pickupRequested===true||raw.pickup_requested===true||source.delivery==='Abholung'||snapshot.delivery==='Abholung'||source.pickupCents>0;

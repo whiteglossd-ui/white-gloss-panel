@@ -46,7 +46,7 @@ export function publishedCatalog(release){
   }
   const small=classes.kleinwagen;
   if(small?.priceMode==='price'&&factors.kompakt!==undefined&&small.factorPercent!==factors.kompakt)
-    notes.push('Kleinwagen haben in der Fassung '+small.factorPercent+' %. Das Panel kennt nur „Kompaktklasse“ und rechnet mit '+factors.kompakt+' %.');
+    notes.push('Kleinwagen haben in der Fassung '+small.factorPercent+' %. Das Panel kennt nur „Kompakt“ und rechnet mit '+factors.kompakt+' %.');
 
   // Feste Paketregeln im Panel-Katalog (src/catalog.mjs). Ändert die Fassung sie, sagt das Panel es, statt still anders zu rechnen.
   const sameArea=maxAmountGroups.length===1&&[...maxAmountGroups[0]].sort().join()==='alcantara,dachhimmel';

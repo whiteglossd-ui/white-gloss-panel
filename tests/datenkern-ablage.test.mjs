@@ -300,7 +300,7 @@ test('2E-3 Migration v1 → v6 (Stand 7f47edb): Tabelle neu, Trigger neu, Freiga
         if(neu.version!==alt.version){umgestellt.push(alt);assert.equal(neu.updated_by_kind,'system',table+' '+alt.id);continue;}
         assert.deepEqual(Object.fromEntries(Object.keys(alt).map(column=>[column,neu[column]])),{...alt},table+' '+key(alt)+' unverändert');
       }
-      assert.ok(umgestellt.length===0||['dk_packages','dk_price_rules'].includes(table),table+': nichts umgestellt');
+      assert.ok(umgestellt.length===0||['dk_packages','dk_price_rules','dk_vehicle_classes'].includes(table),table+': nichts umgestellt');
       assert.ok(umgestellt.every(row=>row.updated_by_kind==='system'),table+': Änderungen von Lars bleiben');
       for(const row of now.values())if(/^konfigurator/.test(String(row.id??''))&&'status' in row)assert.equal(row.status,aktiv.has(row.id)?'aktiv':'entwurf',table+' '+row.id+': nur Entwurf');
     }
