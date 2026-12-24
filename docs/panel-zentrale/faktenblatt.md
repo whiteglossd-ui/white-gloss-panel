@@ -122,7 +122,7 @@ erscheinen im Konfigurator nicht, ihre Preise dienen nur zum Abgleich. Werte fü
 | Sprühversiegelung | Schutz | 39 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
 | Polymer-Versiegelung | Schutz | 69 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
 | Keramik bis zu 1 Jahr | Schutz | ab 649 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
-| Keramik bis zu 4 Jahre | Schutz | ab 899 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
+| Keramik 3–4 Jahre | Schutz | ab 899 € | Von Lars freigegeben (23.12.2026, 21:15 Uhr), im Panel änderbar |
 | Scheiben versiegeln | Schutz | ab 99 € | bestätigt |
 | Motorraum reinigen | Extras | ab 99 € | bestätigt |
 | Leasingrückgabe vorbereiten | Extras | 171 € (ergibt sich aus dem Leasing-Preis 349 €) | bestätigt |

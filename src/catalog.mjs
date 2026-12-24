@@ -23,7 +23,7 @@ const konfiguratorNames={
     innenreinigung:'Innenreinigung',innen_intensiv:'Innenraum intensiv reinigen',kunststoffpflege:'Kunststoffpflege mit Farbauffrischung',lederreinigung:'Leder-Reinigung nach Größe',lederfarbe:'Leder-Farbauffrischung',
     aussenwaesche:'Außen normal',aussen_intensiv:'Außen intensiv',kunststoff_aussen:'Kunststoff außen auffrischen',felgen_tief:'Felgen am Auto tief reinigen',
     motorraum:'Motorraum reinigen',glas:'Scheiben versiegeln',lackreinigung:'Lack tief reinigen',politur_einstufig:'Politur 1 Gang mit Versiegelung',
-    politur_mehrstufig:'Lackkorrektur 2 Gänge mit Versiegelung',wachs:'Wachs',spruehversiegelung:'Sprühversiegelung',keramik_1:'Keramik bis zu 1 Jahr',keramik:'Keramik bis zu 4 Jahre',leasing:'Leasingrückgabe vorbereiten',
+    politur_mehrstufig:'Lackkorrektur 2 Gänge mit Versiegelung',wachs:'Wachs',spruehversiegelung:'Sprühversiegelung',keramik_1:'Keramik bis zu 1 Jahr',keramik:'Keramik 3–4 Jahre',leasing:'Leasingrückgabe vorbereiten',
     lederreparatur:'Leder reparieren',textilreparatur:'Textil reparieren',dellen:'Dellen entfernen',folierung:'Autofolierung',
     lackierung:'Lackierarbeiten',scheinwerfer:'Scheinwerfer prüfen','smart-repair':'Smart Repair'}
 };

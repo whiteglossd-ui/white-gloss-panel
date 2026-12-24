@@ -15,7 +15,7 @@ test('Eingebaute Bausteine sind gültig, Texte bestehen den Faktenwächter und n
     assert.deepEqual(checkPublicText(text),[],item.id+' '+key);
     assert.doesNotMatch(text,/\d\s*(?:std|stunden?|minuten?|min\b|tage?\b|wochen?)|\bdauert\b|haltbar|monate/i,item.id+' '+key);
     // Standzeit nur bei Keramik, nur so wie Lars sie nennt, nie als Zusage.
-    if(!item.id.startsWith('keramik'))assert.doesNotMatch(text.replace('Keramik bis zu 4 Jahre',''),/\d\s*jahr/i,item.id+' '+key);
+    if(!item.id.startsWith('keramik'))assert.doesNotMatch(text.replace('Keramik 3–4 Jahre',''),/\d\s*jahr/i,item.id+' '+key);
     else if(key==='text')assert.match(text,/Standzeit bis zu (?:1 Jahr|4 Jahre), je nach Pflege\. Keine Garantie\./);
   }
 });
@@ -64,6 +64,16 @@ test('Kontrollbeispiele von Hand: Keramik nach Größe, Lack und Außen (Lars, 2
   const stark=rechne('kompakt',ergaenze(['keramik_1']),{lack:'stark'});
   assert.equal(stark.richtwert,true);assert.equal(stark.grundpreis.zeilen.find(line=>line.key==='zustand:lack').label,'Zustand Lack, 3-Stufen-Politur');
   for(const id of ['keramik','keramik_1'])for(const zustand of [{lack:'stark'},{aussen:'stark'}])assert.equal(rechne('van_transporter',ergaenze([id]),zustand).status,'inspection');
+});
+test('Preisliste von Lars, 24.12.2026, 01:15 Uhr: jede Karte zeigt genau seinen Betrag',()=>{
+  const karte=(id,stufe=null)=>{const {eur,ab}=kartenPreis(id,{fahrzeug:'kompakt',stufe});return (ab?'ab ':'')+eur;};
+  assert.deepEqual(Object.fromEntries(['innenreinigung','innen_intensiv','lederpflege','lederfarbe','aussenwaesche','aussen_intensiv','politur_einstufig','keramik_1','keramik'].map(id=>[id,karte(id)])),
+    {innenreinigung:'89',innen_intensiv:'60',lederpflege:'ab 149',lederfarbe:'ab 99',aussenwaesche:'39',aussen_intensiv:'89',politur_einstufig:'129',keramik_1:'ab 649',keramik:'ab 899'});
+  assert.deepEqual(['leicht','deutlich','stark'].map(stufe=>karte('geruch',stufe)),['0','50','99']);
+  assert.deepEqual(['leicht','mittel','stark'].map(stufe=>karte('tierhaare',stufe)),['30','60','99']);
+  assert.deepEqual(['keramik_1','keramik'].map(id=>BAUSTEINE.find(item=>item.id===id).label),['Keramik bis zu 1 Jahr','Keramik 3–4 Jahre']);
+  // Leder-Pflege und Leder-Farbe sind bei Ledersitzen zwei eigene Karten, bei anderen Bezügen keine.
+  for(const id of ['lederpflege','lederfarbe'])assert.deepEqual(['stoff','leder','alcantara'].map(material=>passtZumMaterial(BAUSTEINE.find(item=>item.id===id),material)),[false,true,false]);
 });
 test('Kontrollbeispiele von Hand: Außen in Stufen, Politur auf Intensiv (Lars, 20:55 Uhr)',()=>{
   // 39 · 48,75 · 60,45 und 89 · 111,25 · 137,95

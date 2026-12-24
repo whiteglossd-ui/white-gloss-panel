@@ -11,7 +11,7 @@ Quellenhierarchie: Lars' Entscheidung > Faktenblatt > Live > Code > alte Dokumen
 ## Verboten
 
 - Erfundene Preise, Zeiten, Bewertungen, Garantien, Kundendaten, Rechtsangaben.
-- Garantiejahre bei Keramik. Erlaubt ist nur „Standzeit bis zu 1 Jahr“ und „bis zu 4 Jahre“ an den zwei Keramik-Bausteinen, immer mit „Keine Garantie“ (Lars, 23.12.2026). „Null Nachzahlung“ bei Leasing. Plural-Slogan.
+- Garantiejahre bei Keramik. Erlaubt sind nur die zwei Keramik-Bausteine „Keramik bis zu 1 Jahr“ und „Keramik 3–4 Jahre“ (Namen von Lars, 24.12.2026), im Text „Standzeit bis zu 1 Jahr“ und „bis zu 4 Jahre“, immer mit „Keine Garantie“. „Null Nachzahlung“ bei Leasing. Plural-Slogan.
 - Alte Fakten: 30/70 € Abholung, 60-km-Regel, Wochenendtermine, Centpreise.
 - Bewertungszahl fest eintragen. Nur aus Live-Quelle.
 - Externe Plattformen (Google-Profil, Ads, Verzeichnisse) als „geändert“ melden. Nur Änderungsbericht.
