@@ -415,7 +415,8 @@ test('Fahrzeug zuordnen: ohne Kennung anlegen, ändern und abschalten',async t=>
   assert.equal(f.$(form+' [name="id"]'),null,'Lars tippt keine Kennung');
   f.type(form+' [name="marke"]',' VW ');f.type(form+' [name="modell"]','Touran');f.type(form+' [name="aufbau"]','van');await f.submit(form);
   const row=await lesen(f,'dk_fahrzeuge','vw-touran');assert.deepEqual([row?.marke,row?.modell,row?.aufbau,row?.status],['VW','Touran','van','aktiv'],f.$('[data-form-error]')?.textContent);
-  await f.ui.open('konfigurator');await f.ui.idle();await f.openEntry('modelle','dk_fahrzeuge:vw-touran');
+  assert.ok(f.$('[data-area="modelle"][open]'),'Lars bleibt im Bereich');assert.equal(f.$(form),null);
+  await f.openEntry('modelle','dk_fahrzeuge:vw-touran');
   f.type('form[data-form="editor"] [name="feld-aufbau"]','begutachtung');await f.submit('form[data-form="editor"]');
   assert.equal((await lesen(f,'dk_fahrzeuge','vw-touran')).aufbau,'begutachtung',f.$('[data-form-error]')?.textContent);
   assert.deepEqual((await loadPublishedRelease(f.db)).angebot.fahrzeuge,[],'live unverändert');
@@ -430,7 +431,6 @@ test('Kein Festpreis: Kombination ergänzen, Übersicht zeigt Begutachtung, gesc
   assert.equal((await lesen(f,'dk_no_price_rules','van_transporter:signature:stark'))?.status,'aktiv',f.$('[data-form-error]')?.textContent);
   const uebersicht=(await (await f.api('betreiber','/api/datenkern/konfigurator-vorschau')).json()).uebersicht;
   assert.deepEqual(uebersicht.klassen.find(item=>item.id==='van_transporter').zeilen.at(-1).preise,[669,null,null,null]);
-  await f.ui.open('konfigurator');await f.ui.idle();
   const geschuetzt=(await f.db.prepare('SELECT id FROM dk_no_price_rules WHERE protected=1 ORDER BY id').first())?.id;assert.ok(geschuetzt);
   await f.openEntry('ohnepreis','dk_no_price_rules:'+geschuetzt);assert.match(f.text(),/Diese Regel ist geschützt/);
   kasten(f,'feld-status',false);await f.submit('form[data-form="editor"]');assert.equal((await lesen(f,'dk_no_price_rules',geschuetzt)).status,'aktiv','geschützt bleibt aktiv');

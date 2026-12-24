@@ -29,7 +29,7 @@ for(const scenario of scenarios.filter(item=>item.full))test(`Konfigurator: Vors
   await neu.locator('[name="marke"]').fill('VW');await neu.locator('[name="modell"]').fill('Touran');await neu.locator('[name="aufbau"]').selectOption('van');
   await fits('Neues Fahrzeug');await shot('fahrzeug-neu');await neu.locator('button[type="submit"]').click();await idle();
   assert.ok(seen.some(entry=>entry.method==='POST'&&entry.path==='/api/datenkern/eintraege/dk_fahrzeuge'));
-  await click('[data-section="konfigurator"]');await click('[data-area="modelle"] > summary');await page.locator('#datenkern [data-entry="dk_fahrzeuge:vw-touran"]').waitFor();await shot('fahrzeuge');
+  await page.locator('#datenkern [data-entry="dk_fahrzeuge:vw-touran"]').waitFor();await shot('fahrzeuge');
   await click('[data-area="ohnepreis"] > summary');await fits('Kein Festpreis');await shot('kein-festpreis');
   await click('[data-section="bearbeiten"]');await click('[data-matrix] > summary');
   assert.match((await page.locator('#datenkern [data-matrix]').innerText()).replace(/\s+/g,' '),/169 €.*379 €.*599 €.*1\.199 €/);await fits('Alle Paketpreise');await shot('preisuebersicht');

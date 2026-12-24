@@ -671,7 +671,7 @@ export function mountDatenkernUi(root,{client,role}){
       <div class="dk-fields">${id}${fixed}${columns}${status}</div>
       <div class="dk-check" data-check aria-live="polite"></div><p class="error" role="alert" data-form-error></p>
       <div class="actions"><button type="submit" class="primary">${mode==='neu'&&!Object.hasOwn(EIGENE_KENNUNG,table)?'Als Entwurf speichern':'Speichern'}</button>
-      <button type="button" class="smallbtn" data-action="text-pruefen">Texte prüfen</button><button type="button" class="smallbtn" data-action="abbrechen">Abbrechen</button></div></form>`;
+      ${Object.hasOwn(EIGENE_KENNUNG,table)?'':'<button type="button" class="smallbtn" data-action="text-pruefen">Texte prüfen</button>'}<button type="button" class="smallbtn" data-action="abbrechen">Abbrechen</button></div></form>`;
   }
   function historyHTML(table,row){
     const entries=state.history.entries;
@@ -902,7 +902,7 @@ export function mountDatenkernUi(root,{client,role}){
       <p class="hint">${konfigurator?'Der Konfigurator fragt nach Auto, Zustand und Ziel und empfiehlt daraus ein Paket. ':''}Eintrag antippen, ändern, übernehmen. Übernommen wird in den Arbeitsstand. Live erst nach Veröffentlichen${owner?'':' durch Lars'}.</p>
       <div class="dk-ed-groups">${editorAreas().map(area=>`<details class="dk-ed-group" data-area="${area.id}"${state.editor.open.has(area.id)?' open':''}>
         <summary data-action="editor-bereich" data-area-id="${area.id}"><span class="dk-ed-group-title">${esc(area.label)}</span><span class="dk-count">${area.entries.length}</span></summary>
-        <p class="hint">${esc(area.hint)}</p><ul class="dk-ed-items">${area.entries.length?area.entries.map(entry=>itemHTML(entry,area)).join(''):'<li class="dk-empty">Noch keine Einträge.</li>'}</ul>${owner&&area.neu?`<div class="actions"><button type="button" class="smallbtn" data-action="editor-neu" data-table="${area.neu}">Neu anlegen</button></div>`:''}</details>`).join('')}</div>
+        <p class="hint">${esc(area.hint)}</p><ul class="dk-ed-items">${area.entries.length?area.entries.map(entry=>itemHTML(entry,area)).join(''):'<li class="dk-empty">Noch keine Einträge.</li>'}</ul>${!owner||!area.neu?'':state.creating===area.neu?formHTML(area.neu,'neu'):`<div class="actions"><button type="button" class="smallbtn" data-action="editor-neu" data-table="${area.neu}">Neu anlegen</button></div>`}</details>`).join('')}</div>
       ${owner?'<div class="actions"><button type="button" class="smallbtn" data-action="editor-verlauf">Verlauf &amp; Fassungen</button></div>':''}</section>`;
   }
   async function loadEditorHistory(){
@@ -1236,7 +1236,10 @@ export function mountDatenkernUi(root,{client,role}){
       case 'editor-zurueck':Object.assign(state.editor,{entry:null,foto:undefined,values:null,picker:false,verlauf:null,error:''});render();break;
       case 'editor-verwerfen':Object.assign(state.editor,{foto:undefined,values:null,picker:false,error:''});render();setStatus('Änderungen verworfen. Nichts gespeichert.');break;
       case 'editor-schieben':await schieben(String(data.areaId),String(data.entry),Number(data.um));break;
-      case 'editor-neu':selectSection(DATENKERN_UI_SECTIONS.find(item=>item.tables?.includes(table))?.id??'angebot');state.creating=table;break;
+      case 'editor-neu':
+        // Kurze Einträge ohne Kennung und Text legt Lars direkt im Bereich an, alles andere in der Tabellenansicht.
+        if(Object.hasOwn(EIGENE_KENNUNG,table)){state.creating=table;render();break;}
+        selectSection(DATENKERN_UI_SECTIONS.find(item=>item.tables?.includes(table))?.id??'angebot');state.creating=table;break;
       case 'editor-foto-waehlen':captureEditor();state.editor.picker=!state.editor.picker;render();break;
       case 'editor-foto':captureEditor();state.editor.foto=data.media||null;state.editor.picker=false;render();break;
       case 'editor-originalbild':{captureEditor();const entry=editorEntry(state.editor.entry);if(entry&&entry.photo.published!==undefined)state.editor.foto=entry.photo.published;render();break;}
