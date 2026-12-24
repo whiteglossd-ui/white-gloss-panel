@@ -114,7 +114,7 @@ test('Editor-Bereiche decken ALLE Preise und ALLE Foto-Plätze ab, V10-Werte aus
   assert.equal(price('dk_vehicle_classes:mittelklasse'),'125 %');
   assert.equal(price('dk_vehicle_classes:luxus'),'Preis nach Prüfung');
   assert.equal(price('regel:aufschlag:innen'),'mittel +60 € · stark +140 €');
-  assert.equal(price('regel:extra:tierhaare'),'leicht 30 € · mittel 60 € · stark Richtwert 100 €');
+  assert.equal(price('regel:extra:tierhaare'),'leicht kein Zusatz · mittel 60 € · stark Richtwert 100 €');
   assert.equal(price('regel:extra:alcantara'),'ab 100 €');
   // Keine Sandbox-Elemente aus der Vorlage: keine Gutscheine, keine Rabatte, keine Cent-Preise.
   const all=JSON.stringify(areas);

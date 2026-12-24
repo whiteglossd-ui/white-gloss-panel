@@ -2,7 +2,8 @@ const el=id=>document.getElementById(id),form=el('booking'),sections=[...form.qu
 const requestId=crypto.randomUUID();
 let catalog,step=0,photos=[],loadingPhotos=false;
 const selected=()=>catalog.services.find(s=>s.id===el('service').value);
-const currency=new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'});
+// Ganze Euro ohne „,00“ (Lars, 24.12.2026: keine Cent in Kundenpreisen).
+const currency=new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR',trailingZeroDisplay:'stripIfInteger'});
 const berlinDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin'});
 function refreshMinimum(){
   const day=el('day');if(!day)return;

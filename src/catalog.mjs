@@ -329,7 +329,7 @@ export const extras = [
     "id": "dachhimmel",
     "name": "Dachhimmelreinigung",
     "hint": "Entfernung von Flecken und Grauschleiern, soweit der Materialzustand es zulässt",
-    "priceCents": 4000,
+    "priceCents": 8000,
     "group": "pflege",
     "inspect": true,
     "requestable": true
@@ -402,7 +402,7 @@ export const extras = [
     "id": "tierhaar",
     "name": "Tierhaarentfernung",
     "hint": "Zusätzliche Entfernung von Tierhaaren aus Polstern, Teppichen und Kofferraum",
-    "priceCents": 3000,
+    "priceCents": 6000,
     "group": "pflege",
     "inspect": false,
     "requestable": true

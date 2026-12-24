@@ -193,7 +193,8 @@ async function readJSON(request,max=8000){
   const raw=await request.text();need(raw.length<max,'Anfrage zu groß.',413);
   try{const value=JSON.parse(raw);need(value&&typeof value==='object','Ungültige Eingabe.');return value;}catch(error){if(error instanceof AppError)throw error;throw new AppError('Ungültige Eingabe.',400);}
 }
-const euro=cents=>(cents/100).toFixed(2).replace('.',',')+' €';
+// Ganze Euro ohne „,00“, wie im Kundenportal angezeigt.
+const euro=cents=>(cents/100).toLocaleString('de-DE',{minimumFractionDigits:cents%100?2:0,maximumFractionDigits:2})+' €';
 
 // Kundenseite: /api/portal/... – der Aufrufer ist angemeldet (Kunde oder Betreiber-Vorschau).
 export async function handlePortal(env,request,identity,isOwner){

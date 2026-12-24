@@ -87,11 +87,14 @@ Ohne Shampoonieren, Flecken, Tierhaare, Geruch, Politur und Versiegelung.
 
 ### 2.5 Zusätze (je Auto, ohne Faktor)
 
+Geringe Verschmutzung kostet nichts und erscheint nicht als Zusatz (Lars, 24.12.2026, 08:52 Uhr), in der Tabelle „–“. Erst ab der
+nächsten Stufe steht der Zusatz mit Grund da. Trägt Lars im Panel für die Stufe einen Betrag über 0 € ein, erscheint sie wieder.
+
 | Zusatz | Preis | Enthalten in |
 | --- | --- | --- |
-| Tierhaare leicht / mittel / stark | 30 / 60 / 100 € | High End |
-| Geruch leicht / deutlich / stark | 0 / 50 / 100 € | High End |
-| Dachhimmel Standard / leicht / Flecken / stark | 0 / 40 / 80 / ab 140 € | High End |
+| Tierhaare leicht / mittel / stark | – / 60 / 100 € | High End |
+| Geruch leicht / deutlich / stark | – / 50 / 100 € | High End |
+| Dachhimmel Standard / leicht / Flecken / stark | – / – / 80 / ab 140 € | High End |
 | Tierhaare, Geruch und Dachhimmel zusammen | höchstens 190 € | |
 | Lederpflege | ab 150 € | High End |
 | Leder-Farbauffrischung | ab 100 € | |

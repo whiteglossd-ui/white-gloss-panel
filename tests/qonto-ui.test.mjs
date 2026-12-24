@@ -323,14 +323,14 @@ function draftEditor(t, value, options) {
 const custom = { id: "eigene", kind: "custom", title: "Fleckbehandlung", description: "", amountCents: 5000 };
 const draftOrder = (lines, extra = {}) => ({ ...order(), source: { name: "Max Muster", classId: "kompakt" }, offer: { lines, totalCents: lines.reduce((sum, line) => sum + line.amountCents, 0) }, ...extra });
 
-test("V10: catalog package and extra in an invoice draft add up to the catalog quote (Classic + Dachhimmel = 209 €)", (t) => {
+test("V10: catalog package and extra in an invoice draft add up to the catalog quote (Classic + Dachhimmel = 249 €)", (t) => {
   const f = draftEditor(t, draftOrder([custom]));
   f.add("package:basis");
   assert.deepEqual(f.euros(), { Fleckbehandlung: 50, "White-Gloss Classic": 169 });
   f.add("extra:dachhimmel");
-  assert.deepEqual(f.euros(), { Fleckbehandlung: 50, "White-Gloss Classic": 169, Dachhimmelreinigung: 40 });
-  assert.equal(f.total(), 259, "50 + 209");
-  assert.match(f.form.querySelector("[data-invoice-draft-total]").textContent, /259,00/);
+  assert.deepEqual(f.euros(), { Fleckbehandlung: 50, "White-Gloss Classic": 169, Dachhimmelreinigung: 80 });
+  assert.equal(f.total(), 299, "50 + 249");
+  assert.match(f.form.querySelector("[data-invoice-draft-total]").textContent, /299,00/);
   f.add("extra:alcantara");
   assert.deepEqual(f.euros(), { Fleckbehandlung: 50, "White-Gloss Classic": 169, Dachhimmelreinigung: 0, Alcantarareinigung: 100 });
   assert.match(f.row("Dachhimmelreinigung").querySelector("[data-draft-description]").value, /nur einmal berechnet/);
@@ -341,7 +341,7 @@ test("V10: catalog package and extra in an invoice draft add up to the catalog q
   const g = draftEditor(t, draftOrder([custom]));
   g.add("extra:dachhimmel");
   g.add("package:basis");
-  assert.equal(g.total(), 259);
+  assert.equal(g.total(), 299);
 });
 
 test("invoice draft keeps following the catalog after saving, but never overwrites own amounts", (t) => {

@@ -73,9 +73,9 @@ test('Zusatzleistungen: Summe zählt Alcantara und Dachhimmel nur einmal und end
   await f.env.DB.prepare('UPDATE orders SET version=version+1,data=? WHERE id=?').bind(JSON.stringify(order),order.id).run();
   const ui=await boot(t,{app:f.app,path:'/kunde',cookie:f.customerCookie}),form=ui.$('[data-form="extras"]'),out=form.querySelector('[data-extras-total]'),shown=()=>out.textContent.replaceAll('\u00a0',' ');
   const choose=(id,checked=true)=>{const box=form.querySelector(`input[value="${id}"]`);box.checked=checked;box.dispatchEvent(new ui.w.Event('change',{bubbles:true}));};
-  choose('dachhimmel');assert.match(shown(),/\+ ab 40,00 €.*gesamt: ab 209,00 €/);
-  choose('alcantara');assert.match(shown(),/\+ ab 100,00 €.*gesamt: ab 269,00 €/);assert.match(shown(),/nur einmal berechnet/);
-  choose('dachhimmel',false);assert.match(shown(),/\+ ab 100,00 €.*gesamt: ab 269,00 €/);assert.doesNotMatch(shown(),/nur einmal berechnet/);
+  choose('dachhimmel');assert.match(shown(),/\+ ab 80 €.*gesamt: ab 249 €/);
+  choose('alcantara');assert.match(shown(),/\+ ab 100 €.*gesamt: ab 269 €/);assert.match(shown(),/nur einmal berechnet/);
+  choose('dachhimmel',false);assert.match(shown(),/\+ ab 100 €.*gesamt: ab 269 €/);assert.doesNotMatch(shown(),/nur einmal berechnet/);
   choose('alcantara',false);assert.equal(out.hidden,true);
   assert.deepEqual(ui.errors,[]);
 });
@@ -319,4 +319,12 @@ test('WhatsApp uses the verified website number and only the inquiry reference, 
  assert.match(ui.$('.portal-contact').textContent,/WhatsApp öffnet separat/);assert.match(ui.$('.portal-contact').textContent,/nicht automatisch.*Kundenbereich/);
  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) AS n FROM chat_messages').first()).n,0,'displaying the contact never sends a panel message');
  const preview=await boot(t,{app:f.app,path:'/kunde?vorschau='+f.order.id,cookie:f.ownerCookie});assert.equal(preview.$('a[data-customer-whatsapp]'),null);assert.equal(preview.$('[data-customer-whatsapp]').getAttribute('aria-disabled'),'true');
+});
+
+test('Preise zum Aussuchen stehen in ganzen Euro, Rechnungsbeträge mit Cent',()=>{
+  const book=readFileSync(new URL('../public/book.js',import.meta.url),'utf8'),kunde=readFileSync(new URL('../public/kunde.js',import.meta.url),'utf8');
+  assert.match(book,/trailingZeroDisplay:'stripIfInteger'/);assert.match(kunde,/ab \$\{preis\(e\.priceCents\)\}/);
+  assert.match(kunde,/\$\{money\(open\?inv\.openCents:inv\.totalCents\)\}/);
+  const format=new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR',trailingZeroDisplay:'stripIfInteger'});
+  assert.equal(format.format(1199).replace(/\s/g,' '),'1.199 €');assert.equal(format.format(12.5).replace(/\s/g,' '),'12,50 €');
 });

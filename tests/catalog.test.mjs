@@ -21,8 +21,8 @@ test('V10: Rundung im Katalog ist genau roundToNine der Preis-Engine',()=>{
 });
 test('V10: Extras ohne Größenfaktor, die Rundung liegt auf der Paketzeile',()=>{
   const q=catalogQuote(selection({classId:'suv',extraIds:['ozon','tierhaar'],packageId:'premium',delivery:'Abholung',citySlug:'freudenstadt'}));
-  assert.deepEqual(q.extras.map(e=>[e.id,e.amountCents]),[['ozon',5000],['tierhaar',3000]]);
-  assert.equal(q.extrasCents,8000);assert.equal(q.packageCents,46900);assert.equal(q.totalCents,54900);
+  assert.deepEqual(q.extras.map(e=>[e.id,e.amountCents]),[['ozon',5000],['tierhaar',6000]]);
+  assert.equal(q.extrasCents,11000);assert.equal(q.packageCents,46900);assert.equal(q.totalCents,57900);
   assert.equal(q.packageCents+q.extrasCents+q.pickupCents,q.totalCents);
   const signature=catalogQuote(selection({packageId:'premium',classId:'suv',extraIds:['glas']}));
   assert.equal(signature.packageCents,46900);assert.equal(signature.totalCents,52900,'469 + 60');
@@ -31,17 +31,17 @@ test('V10: Alcantara und Dachhimmel zählen nur einmal, der höhere Betrag gilt'
   const q=catalogQuote(selection({extraIds:['dachhimmel','alcantara']}));
   assert.deepEqual(q.extras.map(e=>[e.id,e.amountCents]),[['dachhimmel',0],['alcantara',10000]]);assert.equal(q.extrasCents,10000);
   assert.deepEqual([...extraAmounts(['alcantara','dachhimmel'],{dachhimmel:14000})],[['alcantara',0],['dachhimmel',14000]]);
-  assert.deepEqual([...extraAmounts(['dachhimmel'])],[['dachhimmel',4000]]);
+  assert.deepEqual([...extraAmounts(['dachhimmel'])],[['dachhimmel',8000]]);
 });
 test('Extras kosten so viel wie auf der Webseite',()=>{
-  assert.deepEqual(Object.fromEntries(extras.map(e=>[e.id,e.priceCents/100])),{felgen:120,ozon:50,motor:100,leder:150,alcantara:100,dachhimmel:40,kunststoff:40,'leder-farbe':100,scheinwerfer:99,glas:60,'keramik-ultra':699,cabrio:180,'cabrio-reinigung':100,tierhaar:30,'leder-repair':140,'stoff-loch':120});
+  assert.deepEqual(Object.fromEntries(extras.map(e=>[e.id,e.priceCents/100])),{felgen:120,ozon:50,motor:100,leder:150,alcantara:100,dachhimmel:80,kunststoff:40,'leder-farbe':100,scheinwerfer:99,glas:60,'keramik-ultra':699,cabrio:180,'cabrio-reinigung':100,tierhaar:60,'leder-repair':140,'stoff-loch':120});
 });
 test('Extras, die ein Paket schon enthält, werden nie doppelt berechnet',()=>{
   const ids=['glas','leder','ozon','ozon','tierhaar','dachhimmel'],data={extraIds:ids,delivery:'Abholung',citySlug:'lossburg'};
   const highend=catalogQuote(selection({packageId:'highend',...data}));
   assert.equal(highend.totalCents,119900);assert.equal(highend.pickupIncluded,true);assert.deepEqual(highend.extras,[]);
   // Lars, 24.12.2026: Glasversiegelung und Lederpflege sind bei Ceramic nicht enthalten.
-  assert.equal(catalogQuote(selection({packageId:'keramik',...data})).totalCents,(599+60+150+50+30+40)*100);
+  assert.equal(catalogQuote(selection({packageId:'keramik',...data})).totalCents,(599+60+150+50+60+80)*100);
   assert.equal(extraIncluded('premium','kunststoff'),true);
 });
 test('Hol- und Bringservice ab Signature: neun Orte kostenlos, alle anderen nach Entfernung; Classic wird gebracht',()=>{
@@ -90,13 +90,13 @@ const state=(packageId,classId,packageEur,extraLines=[])=>({packageId,classId,li
 const euros=lines=>lines.map(line=>line.amountCents/100);
 const sum=lines=>euros(lines).reduce((total,value)=>total+value,0);
 test('V10: Paketzeile folgt den Extras, damit Paket + Extras denselben Preis ergeben wie catalogQuote',()=>{
-  const before=state('basis','kompakt',169),after=state('basis','kompakt',169,[['dachhimmel',40]]);
+  const before=state('basis','kompakt',169),after=state('basis','kompakt',169,[['dachhimmel',80]]);
   const lines=followCatalog(before,after);
-  assert.deepEqual(euros(lines),[169,40]);assert.equal(sum(lines),209,'169 + 40');
+  assert.deepEqual(euros(lines),[169,80]);assert.equal(sum(lines),249,'169 + 80');
   // Trägt Lars einen Betrag ein, der kein runder Zehner ist, endet die Summe trotzdem auf 9.
   assert.deepEqual(euros(followCatalog(before,state('basis','kompakt',169,[['dachhimmel',0]]),{dachhimmel:3500})),[174,35]);
   // Hin und zurück: ohne das Extra gilt wieder der Paketpreis.
-  assert.deepEqual(euros(followCatalog(state('basis','kompakt',169,[['dachhimmel',40]]),state('basis','kompakt',169))),[169]);
+  assert.deepEqual(euros(followCatalog(state('basis','kompakt',169,[['dachhimmel',80]]),state('basis','kompakt',169))),[169]);
   // Jede Kombination einzeln hinzugefügt endet beim Betrag des Katalogs.
   for(const pack of packages)for(const klass of vehicleClasses){
     const ids=extras.filter(extra=>extra.requestable).map(extra=>extra.id);
@@ -109,10 +109,10 @@ test('V10: Paketzeile folgt den Extras, damit Paket + Extras denselben Preis erg
   }
 });
 test('V10: Alcantara und Dachhimmel im Formular: nur der höhere Betrag, der andere kommt beim Entfernen zurück',()=>{
-  const roof=state('basis','kompakt',169,[['dachhimmel',40]]);
-  const both=followCatalog(roof,state('basis','kompakt',169,[['dachhimmel',40],['alcantara',100]]));
+  const roof=state('basis','kompakt',169,[['dachhimmel',80]]);
+  const both=followCatalog(roof,state('basis','kompakt',169,[['dachhimmel',80],['alcantara',100]]));
   assert.deepEqual(euros(both),[169,0,100]);assert.equal(sum(both),269);
-  assert.deepEqual(euros(followCatalog({...roof,lines:both},{...roof,lines:both.filter(line=>line.catalogId!=='alcantara')})),[169,40]);
+  assert.deepEqual(euros(followCatalog({...roof,lines:both},{...roof,lines:both.filter(line=>line.catalogId!=='alcantara')})),[169,80]);
   // Ein von Hand gesetzter Betrag bleibt; das neue Extra zählt nur noch mit dem Unterschied zum höheren Betrag.
   const strong=state('basis','kompakt',169,[['dachhimmel',140]]);
   assert.deepEqual(euros(followCatalog(strong,state('basis','kompakt',169,[['dachhimmel',140],['alcantara',100]]))).slice(1),[140,0]);
@@ -120,10 +120,10 @@ test('V10: Alcantara und Dachhimmel im Formular: nur der höhere Betrag, der and
   assert.deepEqual(euros(followCatalog(light,state('basis','kompakt',169,[['dachhimmel',45],['alcantara',100]]))).slice(1),[45,55]);
 });
 test('von Hand gesetzte Beträge überschreibt das Formular nie; Klasse und Paket wirken nur auf Katalogpreise',()=>{
-  assert.deepEqual(euros(followCatalog(state('basis','kompakt',200),state('basis','kompakt',200,[['dachhimmel',40]]))),[200,40],'Paketpreis von Hand');
+  assert.deepEqual(euros(followCatalog(state('basis','kompakt',200),state('basis','kompakt',200,[['dachhimmel',80]]))),[200,80],'Paketpreis von Hand');
   // Extra von Hand auf 45 € geändert: Das Paket stand auf Katalogpreis und rundet neu, 169 + 45 = 214 → 219.
-  assert.deepEqual(euros(followCatalog(state('basis','kompakt',169,[['dachhimmel',40]]),state('basis','kompakt',169,[['dachhimmel',45]]))),[174,45]);
-  assert.deepEqual(euros(followCatalog(state('basis','kompakt',169,[['dachhimmel',40]]),state('basis','suv',169,[['dachhimmel',40]]))),[209,40]);
+  assert.deepEqual(euros(followCatalog(state('basis','kompakt',169,[['dachhimmel',80]]),state('basis','kompakt',169,[['dachhimmel',45]]))),[174,45]);
+  assert.deepEqual(euros(followCatalog(state('basis','kompakt',169,[['dachhimmel',80]]),state('basis','suv',169,[['dachhimmel',80]]))),[209,80]);
   assert.deepEqual(euros(followCatalog(state('basis','kompakt',200),state('basis','suv',200))),[200]);
   // High End enthält die Scheibenversiegelung: beim Wechsel 0 €, beim Wechsel zurück wieder der Katalogpreis.
   const signature=state('premium','kompakt',379,[['glas',60]]);
@@ -133,7 +133,7 @@ test('von Hand gesetzte Beträge überschreibt das Formular nie; Klasse und Pake
   // Positionen ohne Katalogkennung, eigene Leistungen, Abholung und gerade ungültige Eingaben bleiben unberührt.
   const foreign={packageId:undefined,classId:'suv',lines:[{id:'package',kind:'package',amountCents:30900},{id:'extra-0',kind:'extra',amountCents:0},{id:'c',kind:'custom',amountCents:1250},{id:'pickup',kind:'pickup',amountCents:4000}]};
   assert.deepEqual(followCatalog(foreign,foreign),foreign.lines);
-  const typing=state('basis','kompakt',169,[['dachhimmel',40]]);typing.lines[1].amountCents=null;
+  const typing=state('basis','kompakt',169,[['dachhimmel',80]]);typing.lines[1].amountCents=null;
   assert.deepEqual(followCatalog(typing,typing).map(line=>line.amountCents),[16900,null]);
 });
 test('Kennungen des Konfigurators führen zu den Positionen dieses Katalogs',()=>{
@@ -143,9 +143,9 @@ test('Kennungen des Konfigurators führen zu den Positionen dieses Katalogs',()=
 });
 test('Konfigurator-Gesamtpreis: Mit einem weiteren Extra endet auch dieser Preis auf 9; ohne Preis entsteht keiner',()=>{
   const order=(amount,extraLines=[],base=309)=>({...state('basis','suv',amount,extraLines),baseCents:base*100});
-  assert.deepEqual(euros(followCatalog(order(309),order(309,[['dachhimmel',40]]))),[309,40]);
-  assert.deepEqual(euros(followCatalog(order(309,[['dachhimmel',40]]),order(309))),[309]);
-  assert.deepEqual(euros(followCatalog(order(320),order(320,[['dachhimmel',40]]))),[320,40],'vom Betreiber geändert: bleibt');
+  assert.deepEqual(euros(followCatalog(order(309),order(309,[['dachhimmel',80]]))),[309,80]);
+  assert.deepEqual(euros(followCatalog(order(309,[['dachhimmel',80]]),order(309))),[309]);
+  assert.deepEqual(euros(followCatalog(order(320),order(320,[['dachhimmel',80]]))),[320,80],'vom Betreiber geändert: bleibt');
   assert.deepEqual(euros(followCatalog(order(309),{...order(309),classId:'transporter'})),[309],'Klasse ändert den Konfigurator-Preis nicht');
   assert.deepEqual(euros(followCatalog(order(0,[],0),order(0,[['ozon',50]],0))),[0,50],'„Preis nach Prüfung“ bleibt offen');
 });
@@ -153,7 +153,7 @@ test('Kundenportal: Schätzung ist genau der Preis, den das ergänzte Angebot im
   const offered=extras.filter(extra=>extra.requestable).map(({id,priceCents})=>({id,priceCents})),area=['alcantara','dachhimmel'];
   const wishes=[['alcantara','dachhimmel'],['alcantara'],['dachhimmel'],['ozon','tierhaar'],['dachhimmel','motor','alcantara','leder']];
   // Gebucht: nichts, Dachhimmel zum Katalogpreis, Dachhimmel von Hand; Paket auf Katalogpreis oder mit eigenem Betrag.
-  for(const pack of packages)for(const klass of vehicleClasses)for(const booked of [[],[['dachhimmel',40]],[['dachhimmel',140]],[['alcantara',100]]])for(const own of [false,true]){
+  for(const pack of packages)for(const klass of vehicleClasses)for(const booked of [[],[['dachhimmel',80]],[['dachhimmel',140]],[['alcantara',100]]])for(const own of [false,true]){
     const extrasCents=booked.reduce((sum,[,eur])=>sum+eur*100,0),packageCents=own?33333:packageLineCents(pack,klass,extrasCents);
     const before=state(pack.id,klass.id,packageCents/100,booked);before.lines.push({id:'pickup',kind:'pickup',amountCents:4000});
     const totalCents=before.lines.reduce((sum,line)=>sum+line.amountCents,0),unrounded=unroundedCents(before);
@@ -171,6 +171,6 @@ test('Kundenportal: Schätzung ist genau der Preis, den das ergänzte Angebot im
     }
   }
   // Noch kein Angebot: nur der Aufpreis, kein Gesamtpreis. Schon angefragter Dachhimmel zählt mit seinem Betrag.
-  assert.deepEqual(extrasEstimate([{id:'alcantara',priceCents:10000},{id:'dachhimmel',priceCents:4000}],{totalCents:null,areaCents:0,unroundedCents:null,otherCents:0}),{amounts:[10000,0],extraCents:10000,totalCents:null});
-  assert.equal(extrasEstimate([{id:'alcantara',priceCents:10000}],{totalCents:null,areaCents:4000,unroundedCents:null,otherCents:0}).extraCents,6000);
+  assert.deepEqual(extrasEstimate([{id:'alcantara',priceCents:10000},{id:'dachhimmel',priceCents:8000}],{totalCents:null,areaCents:0,unroundedCents:null,otherCents:0}),{amounts:[10000,0],extraCents:10000,totalCents:null});
+  assert.equal(extrasEstimate([{id:'alcantara',priceCents:10000}],{totalCents:null,areaCents:8000,unroundedCents:null,otherCents:0}).extraCents,2000);
 });

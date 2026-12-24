@@ -36,7 +36,7 @@ test('Alcantara and headliner count once: the lower one needs no inspection, onl
   const headliner=proposal.lines.find(line=>line.title==='Dachhimmelreinigung');
   assert.equal(headliner.amountCents,0);assert.match(headliner.reason,/höhere Betrag/);
   const alone=workshopPriceProposal({...regular,extraIds:['dachhimmel']}).lines.find(line=>line.title==='Dachhimmelreinigung');
-  assert.equal(alone.amountCents,null);assert.equal(alone.referenceCents,4000);
+  assert.equal(alone.amountCents,null);assert.equal(alone.referenceCents,8000);
 });
 
 test('pickup is free in the nine published towns from Signature upwards, priced by distance elsewhere, and ambiguous locations stay open',()=>{

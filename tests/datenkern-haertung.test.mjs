@@ -178,8 +178,8 @@ test('H3 Extras mit Einzelpreis: über 20 % oder auf 0 → Häkchen; kleine Änd
 test('H3 Extras mit Stufen: von 0 auf mehr als 0 und über 20 % → Häkchen je Stufe',()=>{
   assert.deepEqual(codes(model(m=>{m.extras.geruch.stages.leicht=10;})),['preis:extra:geruch:leicht'],'0 → 10 €');
   assert.deepEqual(codes(model(m=>{m.extras.geruch.stages.leicht=0;})),[],'0 bleibt 0');
-  assert.deepEqual(codes(model(m=>{m.extras.tierhaare.stages.leicht=33;})),[],'+10 %');
-  assert.deepEqual(codes(model(m=>{m.extras.tierhaare.stages.stark=129;m.extras.dachhimmel.stages.leicht=49;})),['preis:extra:dachhimmel:leicht','preis:extra:tierhaare:stark']);
+  assert.deepEqual(codes(model(m=>{m.extras.tierhaare.stages.mittel=66;})),[],'+10 %');
+  assert.deepEqual(codes(model(m=>{m.extras.tierhaare.stages.stark=129;m.extras.dachhimmel.stages.flecken=99;})),['preis:extra:dachhimmel:flecken','preis:extra:tierhaare:stark']);
   assert.match(priceDeviations(model(m=>{m.extras.geruch.stages.leicht=10;}))[0].text,/Geruch.*leicht.*0 € → 10 €/);
 });
 

@@ -55,7 +55,7 @@ test('Höchstbetrag: Tierhaare, Geruch und Dachhimmel kosten zusammen höchstens
   const all=quote({package:'classic',vehicleClass:'kompakt',extras:{tierhaare:'stark',geruch:'stark',dachhimmel:'stark'}});
   assert.equal(all.totalEur,359,'169 + 190');
   assert.deepEqual(all.customerLines.filter(line=>line.eur<0).map(line=>[line.label,line.eur]),[['Tierhaare, Geruch und Dachhimmel zusammen: höchstens 190 €',-150]]);
-  assert.equal(euro({package:'classic',vehicleClass:'kompakt',extras:{tierhaare:'leicht',geruch:'deutlich'}}),249,'30 + 50 bleibt unter dem Höchstbetrag');
+  assert.equal(euro({package:'classic',vehicleClass:'kompakt',extras:{tierhaare:'mittel',geruch:'deutlich'}}),279,'60 + 50 bleibt unter dem Höchstbetrag');
   const other=copy();other.bundles[0].maxEur=150;
   assert.equal(quote({package:'classic',vehicleClass:'kompakt',extras:{tierhaare:'stark',geruch:'stark'}},other).totalEur,319,'Betrag kommt aus den Daten');
 });
@@ -114,7 +114,7 @@ test('Extras: Stufenpreise, Inklusivleistungen und Ceramic-Zusätze',()=>{
   assert.equal(classic({geruch:'deutlich'}),219,'Geruch deutlich 50 €');
   assert.equal(classic({geruch:'stark'}),269,'Geruch stark 100 €');
   assert.equal(classic({dachhimmel:'standard'}),169,'Dachhimmel Standard 0 €, in der Innenreinigung dabei');
-  assert.equal(classic({dachhimmel:'leicht'}),209,'Dachhimmel leicht 40 €');
+  assert.equal(classic({dachhimmel:'leicht'}),169,'Dachhimmel leicht 0 €');
   assert.equal(classic({dachhimmel:'flecken'}),249,'Dachhimmel Flecken 80 €');
   assert.equal(classic({lederpflege:true}),319,'Lederpflege ab 150 €');
   assert.equal(classic({kunststoffpflege:true}),209);
@@ -230,4 +230,21 @@ test('Validierung: Verweise, Stufen, Regelarten, Faktor-Grenzen und unbekannte F
   ];
   for(const [change,pattern] of cases){const model=copy();change(model);assert.throws(()=>validatePriceModel(model),pattern,String(change));}
   assert.equal(FACTOR_PERCENT_RANGE[0],50);assert.equal(FACTOR_PERCENT_RANGE[1],300);
+});
+
+test('Geringe Verschmutzung ist kein Zusatz: keine Zeile, kein Betrag, kein Hinweis; ein Betrag über 0 € bringt sie zurück',()=>{
+  // Lars, 24.12.2026, 08:52 Uhr: „Wenig Tierhaare“ nicht auflisten, erst ab mittlerem Grad.
+  const wenig={tierhaare:'leicht',geruch:'leicht',dachhimmel:'leicht'};
+  for(const [name,total] of [['classic',169],['signature',379],['ceramic',599],['high_end',1199]]){
+    const result=quote({package:name,vehicleClass:'kompakt',extras:wenig});
+    assert.equal(result.totalEur,total,name);assert.deepEqual(result.customerLines.map(line=>line.key),['paket'],name+': auch nicht als „enthalten“');
+  }
+  const alcantara=quote({package:'classic',vehicleClass:'kompakt',extras:{alcantara:true,dachhimmel:'leicht'}});
+  assert.equal(alcantara.totalEur,269);assert.equal(alcantara.maxAmount,false,'kein Hinweis auf eine Regel für etwas, das nicht dasteht');
+  assert.deepEqual(quote({package:'classic',vehicleClass:'kompakt',extras:{tierhaare:'mittel'}}).customerLines.map(line=>[line.key,line.eur]),[['paket',169],['tierhaare',60]]);
+  const eigenes=copy();eigenes.extras.tierhaare.stages.leicht=30;
+  assert.deepEqual(quote({package:'classic',vehicleClass:'kompakt',extras:wenig},eigenes).customerLines.map(line=>[line.label,line.eur]),[['Classic',169],['Tierhaare leicht',30]],'im Panel einstellbar');
+  // Die Regel „stark = persönlich ansehen“ zählt weiter, auch wenn die Stufe selbst nichts kostet.
+  const frei=copy();frei.extras.tierhaare.stages.stark=0;
+  assert.equal(quote({package:'ceramic',vehicleClass:'van_transporter',extras:{tierhaare:'stark'}},frei).status,'inspection');
 });

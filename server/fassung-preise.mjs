@@ -6,8 +6,10 @@ import {applyCatalogPrices} from '../src/website-catalog.mjs';
 import {catalogIdFor,konfiguratorName,vehicleClasses} from '../src/catalog.mjs';
 import {readServicePrices} from '../src/worker.mjs';
 
-// Im Panel hat jedes Extra einen Ab-Preis. Bei Stufen ist es dieselbe Stufe wie auf der Webseite (src/data/prices.ts).
-const STAGE={tierhaare:'leicht',geruch:'deutlich',dachhimmel:'leicht',glas:'front'};
+// Im Panel hat jedes Extra einen Ab-Preis: die kleinste Stufe, die etwas kostet. Geringe Verschmutzung (0 €) ist kein Zusatz (Lars, 24.12.2026).
+const STUFEN={tierhaare:['leicht','mittel','stark'],geruch:['leicht','deutlich','stark'],dachhimmel:['leicht','flecken','stark'],glas:['front']};
+/** @param {Record<string,number>} stages @param {string[]} [reihe] */
+const abPreis=(stages,reihe=[])=>reihe.map(stufe=>stages[stufe]).find(betrag=>betrag>0)??stages[reihe[0]];
 // Größenfaktor je Katalogklasse. Kleinwagen und Kompakt sind im Katalog eine Klasse.
 const CLASS={kompakt:'kompakt',suv:'mittelklasse',transporter:'van_transporter'};
 // Pakete und Extras, die im Panel einen eigenen Preis haben. Fehlt eines in der Fassung, gilt der eingebaute.
@@ -22,7 +24,7 @@ export function publishedCatalog(release){
   /** @param {'packages'|'extras'} kind @param {string} id @param {unknown} euro */
   const price=(kind,id,euro)=>{const catalogId=catalogIdFor(kind,id);if(catalogId&&Number.isSafeInteger(euro))prices[catalogId]=Number(euro)*100;};
   for(const [id,item] of Object.entries(packages))price('packages',id,item.basePriceEur);
-  for(const [id,item] of Object.entries(extras))price('extras',id,item.stages?item.stages[STAGE[id]]:item.priceEur);
+  for(const [id,item] of Object.entries(extras))price('extras',id,item.stages?abPreis(item.stages,STUFEN[id]):item.priceEur);
   // In welchen Paketen ein Extra schon enthalten ist: gleich der Webseite, damit das Panel nichts doppelt berechnet.
   /** @type {Record<string,string[]>} */ const included={};
   for(const [id,item] of Object.entries(extras)){
