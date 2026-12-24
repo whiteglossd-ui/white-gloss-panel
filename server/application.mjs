@@ -1,3 +1,6 @@
+import {handleKiZentrale,handleN8nEingang,isKiZentralePath,isKiZentraleSeite,kiZentraleLauf,kiZentraleSchema,kiZentraleSeite,N8N_EINGANG} from './ki-zentrale.mjs';
+import {handleKundenpass} from './ki-zentrale-kunde.mjs';
+import {handleWebsiteKi,WEBSITE_KI_PFADE} from './website-ki.mjs';
 import {deliverInquiryNotifications,inquirySchema,inquiryRecipient} from './inquiry-notification.mjs';
 import {collectProposals,proactiveSchema} from './mira/skills/proactive.mjs';
 import {offerPresentation} from './portal-options.mjs';
@@ -97,6 +100,7 @@ export async function createApplication(env){
   env.readPortalAccess=id=>env.DB.prepare(`SELECT MAX(opened) AS opened,(SELECT MAX(updated_at) FROM jobs WHERE order_id=? AND kind LIKE 'portal-invite-%' AND state='sent') AS sent FROM portal_links WHERE order_id=?`).bind(id,id).first();
   env.websiteReceipt=order=>ensureWebsiteReceipt(env,order);
   await initializeWhatsAppReview(env);
+  await kiZentraleSchema(env);
   await prepareWebseiteLive(env);
   env.CUSTOMER_ACCESS_APPROVED='true';env.STANDALONE_AUTH='true';env.operations=Object.create(providerOperations);env.operations.ownerActivity=notifyOwner;
   // Datenkern (2E-1): an, außer PANEL_DATENKERN_ENABLED steht auf 'false' (Notschalter). Ein Fehler hier hält das Panel nicht an.
@@ -121,15 +125,23 @@ export async function createApplication(env){
       // Preise und Fotos, die der Betreiber für die Webseite veröffentlicht hat (server-zu-server, signiert).
       if(url.pathname==='/api/website/live')return await handleWebseiteAbruf(env,request);
       if(url.pathname.startsWith(WEBSEITE_FOTO_PATH))return await handleWebseiteFoto(env,request);
-      if(url.pathname==='/api/website/intake')return await handleWebsiteIntake(env,request);
+      if(url.pathname==='/api/website/intake'){
+        const saved=await handleWebsiteIntake(env,request);
+        // Schattenbewertung und n8n laufen danach im Hintergrund. Ein Fehler dort ändert nie die Antwort an den Kunden.
+        if(saved.status===200)env.kiZentraleLaeuft=kiZentraleLauf(env).catch(()=>null);
+        return saved;
+      }
       // Etappe 3: Fassung für die Webseite. Schalter aus → wie ein unbekannter Pfad (kein Hinweis auf die Funktion).
       if(url.pathname==='/api/website/fassung'&&datenkernMenuVisible(env))return await handleWebsiteFassung(env,request);
       // Etappe 7: Karten-Fotos der Live-Fassung für die Webseite (server-zu-server), gleiche Sperre.
       if(url.pathname.startsWith('/api/website/medien/')&&datenkernMenuVisible(env))return await handleWebsiteMedium(env,request,url.pathname.slice('/api/website/medien/'.length));
+      // KI-Zentrale: Hilfe auf der Webseite (server-zu-server, Website-Schlüssel) und Rückmeldungen aus n8n (signiert).
+      if(WEBSITE_KI_PFADE.includes(url.pathname))return await handleWebsiteKi(env,request);
+      if(url.pathname===N8N_EINGANG)return await handleN8nEingang(env,request);
       const mcp=await handleMcp(env,request,r=>sessionIdentity(env,r));if(mcp)return mcp;
       // Scripts, styles, the web app manifest and icons are public; customer data never is.
       // Ausnahme (2E-4): Die Dateien der Seite „Webseite & Preise“ laufen durch die Datenkern-Sperre weiter unten.
-      if(request.method==='GET'&&!isDatenkernPagePath(url.pathname)&&(url.pathname==='/pdf.worker.mjs'||/^\/[a-zA-Z0-9_-]+\.(css|js|mjs|webmanifest|png|svg|woff2)$/.test(url.pathname)))return env.ASSETS.fetch(request);
+      if(request.method==='GET'&&!isDatenkernPagePath(url.pathname)&&!isKiZentraleSeite(url.pathname)&&(url.pathname==='/pdf.worker.mjs'||/^\/[a-zA-Z0-9_-]+\.(css|js|mjs|webmanifest|png|svg|woff2)$/.test(url.pathname)))return env.ASSETS.fetch(request);
       if(request.method==='GET'&&['/auth/login','/auth/verify'].includes(url.pathname))return loginPage();
       if(request.method==='GET'&&url.pathname==='/auth/customer'){
         if(url.searchParams.has('returnTo')&&!url.searchParams.has('step')){
@@ -168,6 +180,8 @@ export async function createApplication(env){
         return response;
       }
       if(isDatenkernPagePath(url.pathname))return await datenkernPage(env,request,{isOwner});
+      if(isKiZentraleSeite(url.pathname))return await kiZentraleSeite(env,request,{isOwner});
+      if(isKiZentralePath(url.pathname))return await handleKiZentrale(env,request,{isOwner});
       if(['/auth/mailbox/start','/auth/mailbox/callback','/api/mailbox/oauth-redirect-uri','/api/mailbox/oauth-client'].includes(url.pathname))return await mailboxOAuth(env,request,isOwner);
       if(url.pathname==='/api/workflow-mail')return await workflowMailSettings(env,request,identity);
       if(isWebseiteLivePath(url.pathname))return await handleWebseiteLive(env,request,isOwner);
@@ -243,6 +257,7 @@ export async function createApplication(env){
       }
       if(url.pathname.startsWith('/api/portal/business/')){const business=await handleBusinessPortal(env,request,identity,isOwner);if(business)return business;}
       if(url.pathname.startsWith('/api/portal-admin/business/')){const business=await handleBusinessAdmin(env,request,isOwner);if(business)return business;}
+      if(url.pathname.startsWith('/api/portal/')){const pass=await handleKundenpass(env,request,identity,isOwner);if(pass)return pass;}
       if(url.pathname.startsWith('/api/portal/')){const portal=await handlePortal(env,request,identity,isOwner);if(portal)return portal;}
       if(url.pathname.startsWith('/api/portal-admin/')){const admin=await handlePortalAdmin(env,request,isOwner);if(admin)return admin;}
       if(url.pathname==='/api/mailbox'||url.pathname.startsWith('/api/mailbox/')){const mailbox=await handleMailbox(env,request,isOwner);if(mailbox)return mailbox;}
@@ -337,6 +352,7 @@ export async function maintenance(env,now=Date.now()){
     try{errors.push(...await chatBackground(env,now));}catch(error){errors.push('Kundenchat: '+error.message);}
     try{await retainRecentWhatsAppAttachments(env);}catch{errors.push('WhatsApp-Anhänge konnten nicht gesichert werden.');}
     try{await runMiraJob(env,'whatsappAudio');}catch{errors.push('WhatsApp-Sprachnotizen konnten nicht verarbeitet werden.');}
+    try{await kiZentraleSchema(env);await kiZentraleLauf(env,now);}catch(error){errors.push('KI-Zentrale: '+error.message);}
     try{await collectProposals(env,now);}catch(error){errors.push('Mira-Vorschläge: '+error.message);}
     let result;try{result=await background(env);if(result.deliveryError)errors.push(result.deliveryError);}catch(error){errors.push('Fälligkeitsprüfung: '+error.message);result={ok:false};}
     try{await runMiraJob(env,'documents');}catch{errors.push('Automatische Dokumentzuordnung konnte nicht abgeschlossen werden.');}

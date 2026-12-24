@@ -295,3 +295,9 @@
 [data-portal-install] [hidden]{display:none}
 .portal-review [data-rating][aria-pressed=true],.portal-review [data-rating]:has(~ [aria-pressed=true]){color:var(--google-gold)}
 .portal-review [data-rating]:is(:hover,:focus-visible),.portal-review [data-rating]:has(~ [data-rating]:hover){color:var(--google-gold-hover)}
+/* Fahrzeugpass */
+#kundenpass h3{margin:14px 0 6px;font-size:14px;font-weight:600;color:var(--fg)}
+.portal-pass-list{display:grid;gap:10px;margin:0;padding:0;list-style:none;font-size:14px;line-height:1.6;overflow-wrap:anywhere}
+.portal-pass-list button{margin-top:6px}
+.portal-pass-actions{display:flex;flex-wrap:wrap;gap:10px}
+#kundenpass .portal-secondary-action{display:inline-flex;align-items:center;justify-content:center;width:auto;min-height:44px}

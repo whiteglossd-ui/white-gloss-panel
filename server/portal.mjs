@@ -62,7 +62,7 @@ export async function portalSchema(env){
 }
 
 // Aufträge, die zu einer Kunden-E-Mail gehören (ohne Testdaten und ohne Papierkorb).
-async function ordersFor(env,email,synthetic=false){
+export async function customerOrders(env,email,synthetic=false){
   const rows=(await env.DB.prepare("SELECT id,wg,status,data,version FROM orders WHERE synthetic=? AND lower(trim(json_extract(data,'$.source.email')))=? ORDER BY updated_at DESC").bind(synthetic?1:0,String(email).trim().toLowerCase()).all()).results;
   // Match getOrder's canonical SQL metadata: the initial JSON does not contain wg,
   // and stale JSON identity must never select another inquiry's related records.
@@ -206,9 +206,9 @@ export async function handlePortal(env,request,identity,isOwner){
     if(isOwner){
       const id=url.searchParams.get('vorschau')??'';need(UUID.test(id),'Betreibervorschau: Bitte im Auftrag „Kundenportal-Vorschau“ öffnen.',400);
       const o=await getOrder(env,id);need(!isTrashedOrder(o),'Auftrag liegt im Papierkorb.',404);customerEmail=normal(o.source?.email);preview=true;
-      orders=customerEmail?await ordersFor(env,customerEmail,o.synthetic):[{...o}];
+      orders=customerEmail?await customerOrders(env,customerEmail,o.synthetic):[{...o}];
       if(!orders.some(x=>x.id===o.id))orders.unshift(o);
-    }else orders=await ordersFor(env,email);
+    }else orders=await customerOrders(env,email);
     const config=await settings(env);
     const views=[];for(const o of orders)views.push(await portalOrder(env,o,config,preview));
     const name=orders.find(o=>o.source?.name)?.source.name??'';

@@ -2,7 +2,7 @@ import {dilutionCalculatorHTML,mountDilutionCalculator} from './dilution.js';
 import {mountWorkshop,workshopShortcuts} from './workshop.js';
 const workshopGrant='workshop.operate';
 const escape=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-const profiles={werkstatt:[workshopGrant,'orders.read','orders.note','appointments.read'],buero:['orders.read','customers.read','appointments.read'],partner:['appointments.read']};
+const profiles={werkstatt:[workshopGrant,'orders.read','orders.note','appointments.read'],buero:['orders.read','customers.read','appointments.read'],partner:['partner.auftrag']};
 async function api(path,body){
   const r=await fetch(path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,cache:'no-store'});
   const data=await r.json();if(!r.ok)throw Object.assign(new Error(data.error||'Anfrage fehlgeschlagen.'),{status:r.status});return data;
@@ -35,7 +35,7 @@ export async function mountAccessSettings(root,endpoint='/api/team'){
 const work=document.querySelector('#team-work');
 if(work){
   const status=document.querySelector('#team-status'),modules={orders:'Aufträge',appointments:'Termine',customers:'Kundenkontakte'};
-  const special={team:['team.manage','Mitarbeiterverwaltung'],bank:['bank.assign','Bankkonto'],datenkern:['datenkern.ansehen','Webseite & Preise']};
+  const special={team:['team.manage','Mitarbeiterverwaltung'],bank:['bank.assign','Bankkonto'],datenkern:['datenkern.ansehen','Webseite & Preise'],partner:['partner.auftrag','Partneraufträge']};
   const isWorkshop=()=>who?.permissions.includes(workshopGrant);
   const openWorkshop=async(id,pane)=>{
     const seq=++sequence,container=work.querySelector('[data-list]');if(!container)return;
@@ -55,6 +55,11 @@ if(work){
     if(seq!==sequence||!panel.isConnected)return;
     const client=createDatenkernClient(window.fetch.bind(window),{base:'/api/team-work/datenkern'});
     datenkern=mountDatenkernUi(panel,{client,role:rolle==='betreiber'?'betreiber':'mitarbeiter'});
+  }
+  // Partnerbetrieb: nur Auto, Leistung und Hinweis. Kundendaten schickt der Server hier nie mit.
+  function zeigePartner(container,items){
+    const stand={offen:'Neu',angenommen:'Angenommen',fertig:'Fertig'};
+    container.innerHTML=items.map(row=>'<article class="card"><h3>'+escape(row.leistung)+'</h3><p>'+escape([row.fahrzeug,stand[row.status]??row.status].join(' · '))+'</p>'+(row.hinweis?'<p>'+escape(row.hinweis)+'</p>':'')+'<form data-partner="'+escape(row.id)+'" data-version="'+row.version+'"><label>Rückmeldung<textarea name="rueckmeldung" maxlength="600">'+escape(row.rueckmeldung)+'</textarea></label><button value="angenommen">Annehmen</button> <button value="fertig">Fertig melden</button></form></article>').join('')||'Keine Partneraufträge.';
   }
   if(token)history.replaceState(null,'',location.pathname);
   function login(){
@@ -82,6 +87,10 @@ if(work){
       const panel=document.createElement('section');container.append(panel);
       work.querySelectorAll('[data-module]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.module===module)));
       await mountAccessSettings(panel,'/api/team-work/team');if(panel.isConnected)panel.querySelector('details')?.setAttribute('open','');return;
+    }
+    if(module==='partner'){
+      const {items}=await api('/api/team-work/partner');if(seq!==sequence)return;zeigePartner(container,items);
+      work.querySelectorAll('[data-module]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.module===module)));return;
     }
     if(module==='datenkern'){
       const panel=document.createElement('section');panel.id='datenkern';container.append(panel);
@@ -121,6 +130,9 @@ if(work){
     try{if(form.hasAttribute('data-bank-classify')){
         await api('/api/team-work/bank/classify',{revisionId:Number(form.dataset.bankClassify),version:Number(form.dataset.version),category:data.category,documentId:data.documentId||null,note:data.note});
         if(active==='bank')await show('bank');status.textContent='Zuordnung gespeichert.';
+      }else if(form.dataset.partner){
+        const {items}=await api('/api/team-work/partner',{id:form.dataset.partner,version:Number(form.dataset.version),status:e.submitter?.value||'angenommen',rueckmeldung:data.rueckmeldung});
+        zeigePartner(work.querySelector('[data-list]'),items);status.textContent='Gespeichert.';
       }else if(form.dataset.order){await api('/api/team-work/orders/note',{id:form.dataset.order,version:Number(form.dataset.version),note:data.note});await show('orders');status.textContent='Notiz gespeichert.';}
       else{await api(token?'/api/team-activate':'/api/team-login',{...data,token});token=null;status.textContent='';await session();}
     }catch(error){failed(error);}
