@@ -125,7 +125,7 @@ export function validatePriceModel(model){
   for(const [key,pkg] of Object.entries(model.packages)){
     const name='Paket '+key;
     need(KEY.test(key)&&isObject(pkg),name+': Kennung oder Angaben ungültig.');
-    onlyKeys(pkg,['label','basePriceEur','lackSurcharge','listedAsFrom','durations','surcharges'],name);
+    onlyKeys(pkg,['label','basePriceEur','classPricesEur','lackSurcharge','listedAsFrom','durations','surcharges'],name);
     label(pkg.label,name);wholeEuro(pkg.basePriceEur,'Grundpreis '+key);
     need(pkg.basePriceEur>=PACKAGE_MIN_PRICE_EUR,'Grundpreis '+key+': mindestens '+PACKAGE_MIN_PRICE_EUR+' € (Schutz gegen Tippfehler).');
     flag(pkg.lackSurcharge,'Lackaufschlag '+key);flag(pkg.listedAsFrom,'Ab-Preis '+key);
@@ -145,6 +145,17 @@ export function validatePriceModel(model){
     need(['price','inspection'].includes(vehicle.priceMode),'Preismodus '+key+' ist unbekannt.');
     if(vehicle.priceMode==='price')need(Number.isInteger(vehicle.factorPercent)&&vehicle.factorPercent>=minFactor&&vehicle.factorPercent<=maxFactor,'Faktor '+key+' muss eine ganze Prozentzahl von '+minFactor+' bis '+maxFactor+' sein.');
     else need(vehicle.factorPercent===null,'Fahrzeugklasse '+key+': Bei „nach Prüfung“ gibt es keinen Faktor.');
+  }
+  for(const [key,pkg] of Object.entries(model.packages)){
+    if(pkg.classPricesEur===undefined)continue;
+    need(isObject(pkg.classPricesEur),'Klassenpreise '+key+': Angaben ungültig.');
+    for(const [id,value] of Object.entries(pkg.classPricesEur)){
+      const vehicle=Object.hasOwn(model.vehicleClasses,id)?model.vehicleClasses[id]:null,name='Klassenpreis '+pkg.label+' „'+(vehicle?.label??id)+'“';
+      need(vehicle,name+': Diese Fahrzeugklasse gibt es nicht.');
+      need(vehicle.priceMode==='price',name+': Diese Klasse hat keinen Online-Preis.');
+      need(vehicle.factorPercent!==100,name+': Hier gilt der Grundpreis.');
+      wholeEuro(value,name);need(value>=PACKAGE_MIN_PRICE_EUR,name+': mindestens '+PACKAGE_MIN_PRICE_EUR+' € (Schutz gegen Tippfehler).');
+    }
   }
   need(isObject(model.extras),'Extras fehlen.');
   for(const [key,extra] of Object.entries(model.extras)){
@@ -194,7 +205,7 @@ export function validatePriceModel(model){
  * - Pakete: neu (kein Vergleichswert), entfernt (immer) oder Grundpreis über 20 % geändert.
  * - Extras (Einzelpreis und jede Stufe), Aufschläge und Größenfaktoren (2E-2K): über 20 % geändert, von 0 bzw. ohne Preis
  *   auf mehr als 0, auf 0 bzw. entfernt, oder Wechsel zwischen Preis und „nach Prüfung“. Kleine Änderungen brauchen kein Häkchen.
- * Kennungen: preis:<paket>, preis:extra:<extra>[:<stufe>], preis:aufschlag:<bereich>:<stufe>, preis:aufschlag:<paket>:<bereich>:<stufe>, preis:hoechstbetrag:<nummer>, preis:faktor:<klasse>.
+ * Kennungen: preis:<paket>, preis:klasse:<paket>:<klasse>, preis:extra:<extra>[:<stufe>], preis:aufschlag:<bereich>:<stufe>, preis:aufschlag:<paket>:<bereich>:<stufe>, preis:hoechstbetrag:<nummer>, preis:faktor:<klasse>.
  * @param {any} model @param {any} [reference]
  * @returns {{code:string,area:'preise',text:string}[]}
  */
@@ -248,6 +259,8 @@ function pricePoints(model){
     if(extra.stages)for(const [stage,amount] of Object.entries(extra.stages))points.set('preis:extra:'+key+':'+stage,{name:'Extra „'+extra.label+'“ '+stage,unit:'€',value:amount});
     else points.set('preis:extra:'+key,{name:'Extra „'+extra.label+'“',unit:'€',value:extra.priceEur});
   }
+  for(const [key,pkg] of Object.entries(model?.packages??{}))
+    for(const [id,amount] of Object.entries(pkg.classPricesEur??{}))points.set('preis:klasse:'+key+':'+id,{name:'Klassenpreis '+pkg.label+' „'+(model?.vehicleClasses?.[id]?.label??id)+'“',unit:'€',value:amount});
   for(const [area,stages] of Object.entries(model?.surcharges??{}))
     for(const [stage,amount] of Object.entries(stages??{}))points.set('preis:aufschlag:'+area+':'+stage,{name:'Aufschlag '+area+' '+stage,unit:'€',value:amount});
   for(const [key,pkg] of Object.entries(model?.packages??{}))
@@ -276,6 +289,12 @@ export function roundToNine(cents){
   return best.euro;
 }
 
+/**
+ * Paketpreis für eine Fahrzeugklasse in Cent, vor der Rundung: der eigene Klassenpreis des Pakets, sonst Grundpreis × Größenfaktor.
+ * @param {any} pkg @param {string} vehicleClass @param {any} model
+ */
+const classCents=(pkg,vehicleClass,model)=>pkg.classPricesEur&&Object.hasOwn(pkg.classPricesEur,vehicleClass)?pkg.classPricesEur[vehicleClass]*100:pkg.basePriceEur*model.vehicleClasses[vehicleClass].factorPercent;
+
 const stageRank=stage=>stage===EXTREME_STAGE?STAGES.length:STAGES.indexOf(stage);
 function conditionStage(value,label){
   if(value===undefined||value===null)return 'leicht';
@@ -285,7 +304,7 @@ function conditionStage(value,label){
 
 /**
  * Berechnet einen V10-Preis. Formel: Grundpreis × Größenfaktor + Aufschläge für den Zustand + Zusätze (Lars, 24.12.2026: Der
- * Faktor gilt nur für den Grundpreis). Aufschläge stehen je Paket im Modell, sonst gelten die allgemeinen.
+ * Faktor gilt nur für den Grundpreis). Steht am Paket ein eigener Klassenpreis (classPricesEur), ersetzt er Grundpreis × Faktor. Aufschläge stehen je Paket im Modell, sonst gelten die allgemeinen.
  * Der Paketpreis nach Größe endet auf 9, Aufschläge und Zusätze kommen mit ihrem genauen Betrag dazu, bei runden Zehnern endet auch die Summe auf 9. `customerLines` sind die
  * Zeilen für den Kunden, ihre Summe ist genau `totalEur`. `rawCents` ist die Summe vor jeder Rundung.
  * @param {{package:string,vehicleClass:string,innen?:string,aussen?:string,lack?:string,sitzflecken?:string,extras?:Record<string,string|boolean>}} input
@@ -336,7 +355,8 @@ export function quoteV10(input,model=PRICE_MODEL_V10){
   /** @type {{key:string,label:string,amountCents:number,withFactor:boolean,included?:boolean,onRequest?:boolean,kind?:string,maxAmount?:boolean}[]} */
   const lines=[];
   const table=pkg.surcharges||model.surcharges;
-  lines.push({key:'paket',label:pkg.label,amountCents:pkg.basePriceEur*vehicle.factorPercent,withFactor:true});
+  const paketCents=classCents(pkg,input.vehicleClass,model);
+  lines.push({key:'paket',label:pkg.label,amountCents:paketCents,withFactor:true});
   let flat=0;
   for(const [key,name,stage] of [['innen','Innen',innen],['aussen','Außen',aussen],['lack','Lack',lack]]){
     if(stage==='leicht')continue;
@@ -383,8 +403,8 @@ export function quoteV10(input,model=PRICE_MODEL_V10){
     lines.push({key,label,amountCents:-over*100,withFactor:false,kind:'hoechstbetrag'});
     customerLines.push({key,label,eur:-over,included:false,maxAmount:false,guide:false,from:false,onRequest:false});
   });
-  const rawCents=pkg.basePriceEur*vehicle.factorPercent+flat*100;
-  const exactEur=roundToNine(pkg.basePriceEur*vehicle.factorPercent)+flat;
+  const rawCents=paketCents+flat*100;
+  const exactEur=roundToNine(paketCents)+flat;
   const totalEur=model.roundTotalToNine===true?roundToNine(exactEur*100):exactEur;
   customerLines.unshift({key:'paket',label:pkg.label,eur:totalEur-flat,included:false,maxAmount:false,guide:false,from:pkg.listedAsFrom===true,onRequest:false});
   const notes=[];

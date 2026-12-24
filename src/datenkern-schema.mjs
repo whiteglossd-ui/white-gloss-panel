@@ -5,6 +5,7 @@
 // Noch nie auf eine Live-Datenbank angewendet: Änderungen am Schema brauchen deshalb keine Migration.
 // Ab 2E-1 versioniert: Jede Schemaänderung erhöht DATENKERN_SCHEMA_VERSION und braucht einen Schritt in src/datenkern-migration.mjs.
 import {FACTOR_PERCENT_RANGE,MAX_AMOUNT_EUR} from './price-engine-v10.mjs';
+import {FAHRZEUG_AUFBAUTEN} from './konfigurator-angebot.mjs';
 import {TIME_GLOB,bool,idCheck,int,jsonOf,label,list,note,optional,text} from './datenkern-sql.mjs';
 import {CONTENT_INDEXES,CONTENT_TABLES,MEDIA_MAX_BYTES} from './datenkern-inhalte-schema.mjs';
 
@@ -40,10 +41,12 @@ export const DATENKERN_TABLES=Object.freeze({
   // Schema-Version 5 (Lars, 24.12.2026): eigene Zustands-Aufschläge je Paket {innen,aussen,lack:{mittel,stark}} (leer = allgemeine Aufschläge),
   // dazu „Was ist enthalten“, Standzeit, Garantie und ob das Paket im Konfigurator steht.
   dk_packages:{label:'label',fixed:[],
-    columns:{label:'text',base_price_eur:'int',lack_surcharge:'bool',listed_as_from:'bool',durations:'json?',aufschlaege:'json?',enthalten:'json',standzeit:'text?',garantie:'text?',im_konfigurator:'bool'},
-    defaults:{listed_as_from:0,durations:null,aufschlaege:null,enthalten:'[]',standzeit:null,garantie:null,im_konfigurator:1},
+    columns:{label:'text',base_price_eur:'int',lack_surcharge:'bool',listed_as_from:'bool',durations:'json?',aufschlaege:'json?',enthalten:'json',standzeit:'text?',garantie:'text?',im_konfigurator:'bool',klassenpreise:'json?'},
+    defaults:{listed_as_from:0,durations:null,aufschlaege:null,enthalten:'[]',standzeit:null,garantie:null,im_konfigurator:1,klassenpreise:null},
     nachgeruestet:[`aufschlaege TEXT CHECK(${optional('aufschlaege',jsonOf('aufschlaege','object'))})`,`enthalten TEXT NOT NULL DEFAULT '[]' CHECK(${jsonOf('enthalten','array')})`,
-      `standzeit TEXT CHECK(${optional('standzeit',text('standzeit',1,600))})`,`garantie TEXT CHECK(${optional('garantie',text('garantie',1,600))})`,`im_konfigurator INTEGER NOT NULL DEFAULT 1 CHECK(${bool('im_konfigurator')})`],
+      `standzeit TEXT CHECK(${optional('standzeit',text('standzeit',1,600))})`,`garantie TEXT CHECK(${optional('garantie',text('garantie',1,600))})`,`im_konfigurator INTEGER NOT NULL DEFAULT 1 CHECK(${bool('im_konfigurator')})`,
+      // Schema-Version 6: eigener Paketpreis je Fahrzeugklasse {klasse: Euro}. Leer = Grundpreis × Größenfaktor.
+      `klassenpreise TEXT CHECK(${optional('klassenpreise',jsonOf('klassenpreise','object'))})`],
     sql:[`label TEXT NOT NULL CHECK(${label('label')})`,`base_price_eur INTEGER NOT NULL CHECK(${int('base_price_eur',0,MAX_AMOUNT_EUR)})`,
       `lack_surcharge INTEGER NOT NULL CHECK(${bool('lack_surcharge')})`,`listed_as_from INTEGER NOT NULL DEFAULT 0 CHECK(${bool('listed_as_from')})`,
       `durations TEXT CHECK(${optional('durations',jsonOf('durations','object'))})`]},
@@ -123,6 +126,12 @@ export const DATENKERN_TABLES=Object.freeze({
     columns:{label:'text',paket:'text',bedingungen:'json',text:'text'},
     defaults:{bedingungen:'{}'},
     sql:[`label TEXT NOT NULL CHECK(${label('label')})`,`paket TEXT NOT NULL CHECK(${idCheck('paket')})`,`bedingungen TEXT NOT NULL DEFAULT '{}' CHECK(${jsonOf('bedingungen','object')})`,`text TEXT NOT NULL CHECK(${text('text',1,600)})`]},
+  // Schema-Version 6 (Lars, 24.12.2026, 13:57 Uhr): Der Konfigurator leitet die Größe aus Marke und Modell ab. Hier ordnet Lars einzelne
+  // Modelle selbst ein, zum Beispiel VW Touran als Van. „begutachtung“ = kein Festpreis. Geprüft mit validateAngebot.
+  dk_fahrzeuge:{label:'modell',fixed:[],
+    columns:{marke:'text',modell:'text',aufbau:'text'},
+    defaults:{},
+    sql:[`marke TEXT NOT NULL CHECK(${text('marke',1,60)})`,`modell TEXT NOT NULL CHECK(${text('modell',1,60)})`,`aufbau TEXT NOT NULL CHECK(aufbau IN (${list(FAHRZEUG_AUFBAUTEN)}))`]},
   ...CONTENT_TABLES
 });
 

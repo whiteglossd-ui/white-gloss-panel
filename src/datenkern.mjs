@@ -65,7 +65,7 @@ function paketAngebot(id){
 export function datenkernSeedRows(model=PRICE_MODEL_V10){
   const rows=[];
   const push=(table,values)=>rows.push({table,values});
-  Object.entries(model.packages).forEach(([id,pkg],index)=>push('dk_packages',{id,label:pkg.label,base_price_eur:pkg.basePriceEur,lack_surcharge:bit(pkg.lackSurcharge),listed_as_from:bit(pkg.listedAsFrom),durations:json(pkg.durations),aufschlaege:json(pkg.surcharges),...paketAngebot(id),sort_order:index*10}));
+  Object.entries(model.packages).forEach(([id,pkg],index)=>push('dk_packages',{id,label:pkg.label,base_price_eur:pkg.basePriceEur,lack_surcharge:bit(pkg.lackSurcharge),listed_as_from:bit(pkg.listedAsFrom),durations:json(pkg.durations),aufschlaege:json(pkg.surcharges),klassenpreise:json(pkg.classPricesEur),...paketAngebot(id),sort_order:index*10}));
   Object.entries(model.vehicleClasses).forEach(([id,vehicle],index)=>push('dk_vehicle_classes',{id,label:vehicle.label,factor_percent:vehicle.factorPercent,price_mode:vehicle.priceMode,sort_order:index*10}));
   let order=0;
   for(const [area,stages] of Object.entries(model.surcharges))for(const [stage,amount] of Object.entries(stages))
@@ -91,6 +91,7 @@ export function datenkernSeedRows(model=PRICE_MODEL_V10){
   ANGEBOT_V10.express.forEach((item,index)=>push('dk_express',{id:item.id,label:item.label,preis_kompakt:item.preise.kompakt,preis_suv:item.preise.suv,preis_transporter:item.preise.transporter,sort_order:index*10}));
   ANGEBOT_V10.partner.forEach((item,index)=>push('dk_partner',{id:item.id,label:item.label,preis_eur:item.preisEur,sort_order:index*10}));
   ANGEBOT_V10.empfehlungen.forEach((item,index)=>push('dk_empfehlungen',{id:item.id,label:item.titel,paket:item.paket,bedingungen:json(item.wenn),text:item.text,sort_order:index*10}));
+  ANGEBOT_V10.fahrzeuge.forEach((item,index)=>push('dk_fahrzeuge',{...item,sort_order:index*10}));
   return rows;
 }
 
@@ -123,7 +124,7 @@ const ownerOnly=(actorKind,what)=>need(actorKind==='betreiber',what+' darf nur d
  * „Preise, Texte & Fotos“ (Bausteine „preistext:…“) nur der Betreiber. KI und Mitarbeiter legen dafür auch keine Entwürfe an.
  * Gilt in der Engine, also für API, Mitarbeiterweg, KI über MCP und KI-Assistent gleich.
  */
-const OWNER_ONLY_TABLES=Object.freeze(['dk_packages','dk_vehicle_classes','dk_price_rules','dk_no_price_rules','dk_settings','dk_bausteine','dk_express','dk_partner','dk_empfehlungen','dk_media']);
+const OWNER_ONLY_TABLES=Object.freeze(['dk_packages','dk_vehicle_classes','dk_price_rules','dk_no_price_rules','dk_settings','dk_bausteine','dk_express','dk_partner','dk_empfehlungen','dk_fahrzeuge','dk_media']);
 const EDITOR_PREFIX='preistext:';
 function ownerOnlyDraft(actorKind,table,id,values){
   if(actorKind==='betreiber')return;
@@ -409,14 +410,16 @@ export function rundungDeviations(model,angebot){
   for(const item of angebot?.partner??[])if(item.preisEur!==null&&item.preisEur%10!==9)melde('endziffer:partner:'+item.id,'Partner „'+item.label+'“: '+item.preisEur+' € endet nicht auf 9.');
   const zehner=(/** @type {string} */code,/** @type {string} */name,/** @type {(number|null)[]} */betraege)=>{const falsch=betraege.filter(betrag=>betrag!==null&&betrag%10!==0);if(falsch.length)melde('zehner:'+code,name+': '+falsch.join(' €, ')+' € ist kein runder Zehner. Der Endpreis wird dann im Paketpreis auf 9 ausgeglichen.');};
   for(const [key,extra] of Object.entries(model?.extras??{}))zehner('extra:'+key,'Zusatz „'+extra.label+'“',extra.stages?Object.values(extra.stages):[extra.priceEur]);
+  for(const [key,pkg] of Object.entries(model?.packages??{}))for(const [klasse,preis] of Object.entries(pkg.classPricesEur??{}))
+    if(preis%10!==9)melde('endziffer:klasse:'+key+':'+klasse,'Klassenpreis „'+pkg.label+'“ '+(model.vehicleClasses[klasse]?.label??klasse)+': '+preis+' € endet nicht auf 9. Der Konfigurator rundet auf '+roundToNine(preis*100)+' €.');
   for(const [zone,stufen] of Object.entries(model?.surcharges??{}))zehner('aufschlag:'+zone,'Aufschlag '+zone,Object.values(stufen));
   for(const [key,pkg] of Object.entries(model?.packages??{}))if(pkg.surcharges)zehner('paket:'+key,'Aufschläge „'+pkg.label+'“',Object.values(pkg.surcharges).flatMap(stufen=>Object.values(stufen)));
   for(const [index,bundle] of (model?.bundles??[]).entries())zehner('buendel:'+(index+1),'Höchstbetrag „'+bundle.label+'“',[bundle.maxEur]);
   return result;
 }
 
-/** Zustände für den Vergleich der Pakete: alles leicht, alles mittel, alles stark mit Tierhaaren, Geruch und Dachhimmel. */
-const VERGLEICH=Object.freeze([
+/** Zustände für den Vergleich der Pakete und die Preisübersicht im Panel: alles leicht, alles mittel, alles stark mit Tierhaaren, Geruch und Dachhimmel. */
+export const VERGLEICH=Object.freeze([
   {name:'leicht',innen:'leicht',aussen:'leicht',lack:'leicht',extras:{}},
   {name:'mittel',innen:'mittel',aussen:'mittel',lack:'mittel',extras:{}},
   {name:'stark',innen:'stark',aussen:'stark',lack:'stark',extras:{tierhaare:'stark',geruch:'stark',dachhimmel:'stark'}}
@@ -513,6 +516,12 @@ function validateWebsiteModel(model){
   return model;
 }
 
+/** Eigene Klassenpreise eines Pakets für das Preismodell, ohne leere Angabe. @param {any} row */
+function klassenpreise(row){
+  const preise=parseJson(row.klassenpreise);
+  return preise===null||Object.keys(preise).length===0?{}:{classPricesEur:preise};
+}
+
 /**
  * Baut aus dem Arbeitsstand eine Freigabe (Preismodell, Abholung, Inhalte) und prüft sie vollständig.
  * scope „freigabe“: nur Status aktiv (das, was Veröffentlichen übernimmt). „vorschau“: aktiv und entwurf.
@@ -525,7 +534,7 @@ function buildRelease(rows,scope){
   /** @type {Record<string,any>} */ const extras={};
   /** @type {Record<string,Record<string,number>>} */ const surcharges={innen:{},aussen:{},lack:{}};
   /** @type {Record<string,string>} */ const shape={};
-  for(const row of take('dk_packages'))packages[row.id]={label:row.label,basePriceEur:row.base_price_eur,lackSurcharge:row.lack_surcharge===1,listedAsFrom:row.listed_as_from===1,durations:parseJson(row.durations),...(row.aufschlaege===null?{}:{surcharges:parseJson(row.aufschlaege)})};
+  for(const row of take('dk_packages'))packages[row.id]={label:row.label,basePriceEur:row.base_price_eur,lackSurcharge:row.lack_surcharge===1,listedAsFrom:row.listed_as_from===1,durations:parseJson(row.durations),...(row.aufschlaege===null?{}:{surcharges:parseJson(row.aufschlaege)}),...klassenpreise(row)};
   for(const row of take('dk_vehicle_classes'))vehicleClasses[row.id]={label:row.label,factorPercent:row.factor_percent,priceMode:row.price_mode};
   for(const row of take('dk_price_rules')){
     if(row.kind==='aufschlag'){
@@ -565,7 +574,7 @@ function buildRelease(rows,scope){
   return checkZeiten({priceModel,pickup,content,angebot});
 }
 
-/** Angebot des Konfigurators aus dem gewählten Stand (Vertrag v5, live.angebot). Nur Sichtbares, in Anzeigereihenfolge. */
+/** Angebot des Konfigurators aus dem gewählten Stand (Vertrag v6, live.angebot). Nur Sichtbares, in Anzeigereihenfolge. */
 function buildAngebot(take,priceModel,settings){
   const bausteine=new Map(take('dk_contents').filter(row=>row.kind==='baustein').map(row=>[row.id,row]));
   const text=id=>bausteine.get(id)?.body.trim()||null;
@@ -580,7 +589,8 @@ function buildAngebot(take,priceModel,settings){
     // Eine Regel für ein ausgeblendetes Paket ruht, statt das Ausblenden zu verhindern.
     empfehlungen:take('dk_empfehlungen').filter(row=>sichtbar.has(row.paket)||!Object.hasOwn(priceModel.packages,row.paket)).map(row=>({id:row.id,paket:row.paket,wenn:parseJson(row.bedingungen),titel:row.label,text:row.text})),
     holBring:{pakete:settings.hol_bring_pakete,text:text('konfigurator:abschnitt:holbring:text')},
-    begutachtung:{luxusMarken:settings.luxus_marken,oldtimerJahre:settings.oldtimer_jahre},upgradeBisEur:settings.upgrade_bis_eur},priceModel);
+    begutachtung:{luxusMarken:settings.luxus_marken,oldtimerJahre:settings.oldtimer_jahre},
+    fahrzeuge:take('dk_fahrzeuge').map(row=>({id:row.id,marke:row.marke,modell:row.modell,aufbau:row.aufbau})),upgradeBisEur:settings.upgrade_bis_eur},priceModel);
   // Standzeit und Garantie pflegt nur Lars, sie stehen in eigenen Feldern. Alle anderen Texte prüft der Faktenwächter.
   const erlaubt=gepflegteAngaben(angebot);
   const pruefen=(/** @type {string} */wo,/** @type {(string|null)[]} */texte)=>{for(const value of texte){

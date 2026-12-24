@@ -8,11 +8,12 @@
 // Version 4 (23.12.2026) bringt dk_bausteine.nur_material (Baustein nur bei passendem Sitzbezug). Schritt 3→4: Spalte dazu, Trigger neu.
 // Version 5 (24.12.2026) bringt die Tabellen dk_express, dk_partner und dk_empfehlungen und neue Spalten in dk_packages (Aufschläge,
 // Enthalten, Standzeit, Garantie, sichtbar) und dk_price_rules (Preis nach Prüfung, sichtbar). Schritt 4→5: Tabellen und Spalten dazu, Trigger neu.
+// Version 6 (24.12.2026) bringt die Tabelle dk_fahrzeuge (Modell → Größe) und dk_packages.klassenpreise. Schritt 5→6 läuft gleich.
 // Geladen wird dieses Modul nur, wenn der Bereich an ist (server/datenkern-schalter.mjs).
 import {DATENKERN_SCHEMA,DATENKERN_TABLES} from './datenkern-schema.mjs';
 
 /** Aktuelle Fassung des Datenkern-Schemas. Steigt mit jeder Schema-Änderung; jeder Schritt v→v+1 legt seine Trigger neu an. */
-export const DATENKERN_SCHEMA_VERSION=5;
+export const DATENKERN_SCHEMA_VERSION=6;
 
 /** Genau eine Zeile. Sie wird nie gelöscht und geht nie zurück (älterer Code schreibt nie in ein neueres Schema). */
 export const DATENKERN_VERSION_SCHEMA=Object.freeze([
@@ -67,7 +68,7 @@ function incompatibleTables(objects){
 /** Legt die Version an oder hebt sie an (nie zurück: Trigger dk_schema_version_no_downgrade). */
 const VERSION_ROW=`INSERT INTO dk_schema_version(id,version,updated_at) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET version=excluded.version,updated_at=excluded.updated_at WHERE dk_schema_version.version<excluded.version`;
 /** Versionen mit einem Schritt auf DATENKERN_SCHEMA_VERSION. null = Altstand ohne Version (vor 2E-1). */
-const STEPS=new Set([null,1,2,3,4]);
+const STEPS=new Set([null,1,2,3,4,5]);
 const KIND={table:'Tabelle',trigger:'Trigger',view:'Sicht',index:'Index'};
 
 /** @param {any} db */
@@ -106,7 +107,7 @@ function versionError(version){
  * - dk_-Objekte ohne Version (Altstand, z. B. aus einer früheren Prüfung): bekannte Trigger, Sichten, Indizes neu; fehlende Spalten
  *   nachrüsten. Ein unbekanntes dk_-Objekt: Fehler DATENKERN_UNBEKANNT, nichts wird gelöscht oder geschrieben.
  *   Eine eigene Tabelle mit anderem Aufbau: Fehler DATENKERN_TABELLE, nichts wird geschrieben (auch keine Version)
- * - Version 1 (2E-1 bis 2E-2K) bis 4: wie beim Altstand, neue Tabellen kommen über CREATE TABLE IF NOT EXISTS dazu, Version wird 5
+ * - Version 1 (2E-1 bis 2E-2K) bis 5: wie beim Altstand, neue Tabellen kommen über CREATE TABLE IF NOT EXISTS dazu, Version wird 6
  * - neuere Version: Fehler, nichts wird geschrieben
  * Startet ein zweiter Prozess gleichzeitig (Panel und Wartungsdienst), gewinnt einer; der andere sieht danach die aktuelle Version.
  * @param {any} db @param {{now?:string}} [options]

@@ -1,5 +1,5 @@
 import {pickupNotedOpen} from './assessment.mjs';
-import {catalogCheckedAt, catalogPrice, catalogQuote, classFactor, extraIncluded, extras, findPackage, packageLineCents, packageMinutes, packages, pickupCities, pickupForPackage, vehicleClasses} from './catalog.mjs';
+import {catalogCheckedAt, catalogPrice, catalogQuote, classFactor, extraIncluded, extras, findPackage, ownClassPrice, packageLineCents, packageMinutes, packages, pickupCities, pickupForPackage, vehicleClasses} from './catalog.mjs';
 
 const key=value=>typeof value==='string'?value.trim().toLocaleLowerCase('de'):'';
 const planningMinutes=pack=>pack&&Object.hasOwn(packageMinutes,pack.id)&&Number.isSafeInteger(packageMinutes[pack.id])&&packageMinutes[pack.id]>0?packageMinutes[pack.id]:null;
@@ -79,7 +79,7 @@ export function workshopPriceProposal(source={},priceState={}){
     const sameArea=line=>line.amountCents===0&&['alcantara','dachhimmel'].includes(line.id)&&['alcantara','dachhimmel'].every(id=>knownExtras.includes(id));
     // Extras, die erst geprüft werden, zählen nicht zum bekannten Teil. Die 9er-Rundung liegt deshalb auf Paket + festen Extras.
     const fixedCents=quote.extras.filter(line=>!line.inspect||sameArea(line)).reduce((sum,line)=>sum+line.amountCents,0);
-    lines.unshift({title:pack.name,amountCents:packageLineCents(pack,vehicleClass,fixedCents,priceState.prices,priceState.rules),reason:sourceFor(pack.id)+' · '+vehicleClass.label+' ('+classFactor(vehicleClass,priceState.rules)+' %), gerundet auf Endziffer 9'});
+    lines.unshift({title:pack.name,amountCents:packageLineCents(pack,vehicleClass,fixedCents,priceState.prices,priceState.rules),reason:sourceFor(pack.id)+' · '+vehicleClass.label+' ('+(ownClassPrice(pack,vehicleClass,priceState.rules)===null?classFactor(vehicleClass,priceState.rules)+' %':'eigener Klassenpreis')+'), gerundet auf Endziffer 9'});
     for(const line of quote.extras){
       lines.push(sameArea(line)?{title:line.name,amountCents:0,reason:'Gleiche Fläche möglich: Von Alcantara und Dachhimmel zählt nur der höhere Betrag.'}
         :line.inspect?{...unknown(line.name,'Material oder Aufwand vor Preisfreigabe prüfen.'),referenceCents:line.amountCents}

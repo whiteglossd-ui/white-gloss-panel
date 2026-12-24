@@ -65,7 +65,7 @@ Fester Betrag, ohne Größenfaktor. „Im Paket“ = kostet nichts extra. Innen 
 
 ### 2.3 Größenfaktoren
 
-Nur auf den Grundpreis des Pakets.
+Nur auf den Grundpreis des Pakets. Lars kann im Panel je Paket und Klasse einen eigenen Preis eintragen, der dann statt des Faktors gilt. Heute ist keiner eingetragen.
 
 | Klasse | Faktor |
 | --- | --- |

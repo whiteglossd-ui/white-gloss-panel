@@ -1,4 +1,4 @@
-// Angebot des Konfigurators: Pakete mit Umfang, Zusätze, Express, Partner, Ziele, Empfehlungen und Hol- und Bringservice (Vertrag v5, live.angebot).
+// Angebot des Konfigurators: Pakete mit Umfang, Zusätze, Express, Partner, Ziele, Empfehlungen, Fahrzeuge und Hol- und Bringservice (Vertrag v6, live.angebot).
 // Byte-gleich in white-gloss-panel und glanz-buchung-meister. Keine Importe, damit die Datei überall läuft.
 // Preise der Pakete und Zusätze stehen nicht hier, sondern nur im Preismodell (price-engine-v10.mjs). Hier stehen die Texte, die Regeln
 // und die beiden Listen mit eigenen Preisen: Express und Partner.
@@ -13,11 +13,14 @@ export const ANGEBOT_FELDER=Object.freeze({
   aussen:Object.freeze(['leicht','mittel','stark']),
   lack:Object.freeze(['leicht','mittel','stark','unsicher']),
   tierhaare:Object.freeze(['keine','leicht','mittel','stark']),
-  geruch:Object.freeze(['keine','deutlich','stark']),
+  geruch:Object.freeze(['keine','leicht','deutlich','stark']),
   dachhimmel:Object.freeze(['keine','leicht','flecken','stark'])
 });
 /** Fahrzeugklassen des Preismodells je Express-Preis. Luxus und Oldtimer bekommen keinen Express-Preis. */
 export const EXPRESS_KLASSEN=Object.freeze({kleinwagen:'kompakt',kompakt:'kompakt',mittelklasse:'suv',van_transporter:'transporter'});
+/** Aufbau eines Fahrzeugs in `angebot.fahrzeuge`. „begutachtung“: kein Festpreis, persönliche Begutachtung. */
+export const FAHRZEUG_AUFBAUTEN=Object.freeze(['kleinwagen','kompakt','mittelklasse','limousine','suv','cabrio','van','begutachtung']);
+const MAX_FAHRZEUGE=300;
 const GROESSEN=['kompakt','suv','transporter'];
 const MAX_EUR=100000;
 
@@ -91,6 +94,9 @@ export const ANGEBOT_V10={
   holBring:{pakete:['signature','ceramic','high_end'],text:'Ab Signature holen wir dein Auto ab und bringen es zurück, in unseren neun Orten kostenlos. Weiter weg nennen wir den Preis nach Entfernung. Classic und Express bringst du zu uns.'},
   // Kein Festpreis: Diese Marken und Autos ab diesem Alter begutachten wir persönlich.
   begutachtung:{luxusMarken:['aston martin','bentley','bugatti','ferrari','koenigsegg','lamborghini','maserati','maybach','mclaren','pagani','rolls royce'],oldtimerJahre:30},
+  // Einzelne Modelle, die Lars selbst einordnet, zum Beispiel VW Touran als Van. Sie gehen der eingebauten Erkennung der Webseite vor.
+  // Ohne Eintrag fragt die Webseite bei unklaren Modellen einmal nach.
+  fahrzeuge:[],
   // Hinweis auf das größere Paket, wenn es für dieses Auto höchstens so viel mehr kostet.
   upgradeBisEur:100
 };
@@ -100,19 +106,23 @@ const isObject=value=>value!==null&&typeof value==='object'&&!Array.isArray(valu
 const isText=(value,max=600)=>typeof value==='string'&&value.trim().length>0&&value.length<=max;
 const euro=value=>Number.isInteger(value)&&value>0&&value<=MAX_EUR;
 function keys(value,list,what){need(isObject(value)&&Object.keys(value).sort().join()===[...list].sort().join(),what+' hat unbekannte oder fehlende Angaben.');}
-function liste(value,what){
-  need(Array.isArray(value)&&value.length<=60,what+': Liste fehlt oder ist zu lang.');
+function liste(value,what,max=60){
+  need(Array.isArray(value)&&value.length<=max,what+': Liste fehlt oder ist zu lang.');
   const ids=new Set();
   for(const item of value){need(isObject(item)&&typeof item.id==='string'&&/^[a-z0-9][a-z0-9_-]{0,59}$/.test(item.id)&&!ids.has(item.id),what+': Kennung fehlt, ist ungültig oder doppelt.');ids.add(item.id);}
   return ids;
 }
+
+/** Schreibweise für den Vergleich von Marke und Modell: klein, ohne Akzente, nur Buchstaben und Ziffern. @param {unknown} value */
+export const fahrzeugSchluessel=value=>String(value??'').toLowerCase().replace(/ß/g,'ss').normalize('NFD').replace(/[^a-z0-9]/g,'');
 
 /**
  * Prüft ein Angebot vollständig. Mit Preismodell auch, ob es alle genannten Pakete und Zusätze dort gibt.
  * @param {any} angebot @param {any} [model] Preismodell desselben Stands
  */
 export function validateAngebot(angebot,model=null){
-  keys(angebot,['pakete','extras','express','partner','ziele','empfehlungen','holBring','begutachtung','upgradeBisEur'],'Der Stand');
+  // Freigaben von vor v6 kennen „fahrzeuge“ noch nicht. Sie bleiben gültig, die Liste gilt dann als leer.
+  keys(angebot,['pakete','extras','express','partner','ziele','empfehlungen','holBring','begutachtung','upgradeBisEur',...(isObject(angebot)&&Object.hasOwn(angebot,'fahrzeuge')?['fahrzeuge']:[])],'Der Stand');
   const pakete=liste(angebot.pakete,'Pakete');
   need(pakete.size>0,'Mindestens ein Paket muss sichtbar sein.');
   for(const item of angebot.pakete){
@@ -157,6 +167,16 @@ export function validateAngebot(angebot,model=null){
   keys(angebot.begutachtung,['luxusMarken','oldtimerJahre'],'Begutachtung');
   need(Array.isArray(angebot.begutachtung.luxusMarken)&&angebot.begutachtung.luxusMarken.length<=100&&angebot.begutachtung.luxusMarken.every(marke=>isText(marke,60)&&marke===marke.trim().toLowerCase()),'Luxusmarken bitte klein geschrieben, je höchstens 60 Zeichen.');
   need(Number.isInteger(angebot.begutachtung.oldtimerJahre)&&angebot.begutachtung.oldtimerJahre>=10&&angebot.begutachtung.oldtimerJahre<=100,'Oldtimer: Alter bitte zwischen 10 und 100 Jahren.');
+  const modelle=new Set();
+  liste(angebot.fahrzeuge??[],'Fahrzeuge',MAX_FAHRZEUGE);
+  for(const item of angebot.fahrzeuge??[]){
+    keys(item,['id','marke','modell','aufbau'],'Fahrzeug „'+item.id+'“');
+    const schluessel=fahrzeugSchluessel(item.marke)+' '+fahrzeugSchluessel(item.modell);
+    need(isText(item.marke,60)&&isText(item.modell,60)&&/^\S+ \S+$/.test(schluessel),'Fahrzeug „'+item.id+'“: Marke oder Modell fehlt oder ist zu lang.');
+    need(FAHRZEUG_AUFBAUTEN.includes(item.aufbau),'Fahrzeug „'+item.marke+' '+item.modell+'“: Diese Größe gibt es nicht.');
+    need(!modelle.has(schluessel),'Fahrzeug „'+item.marke+' '+item.modell+'“ steht doppelt in der Liste.');
+    modelle.add(schluessel);
+  }
   need(Number.isInteger(angebot.upgradeBisEur)&&angebot.upgradeBisEur>=0&&angebot.upgradeBisEur<=MAX_EUR,'Hinweis auf das größere Paket: bitte ganze Euro ab 0.');
   return angebot;
 }

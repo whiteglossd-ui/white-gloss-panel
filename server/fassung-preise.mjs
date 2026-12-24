@@ -20,6 +20,7 @@ export function publishedCatalog(release){
   const {packages,extras,vehicleClasses:classes,maxAmountGroups,bundles=[]}=release.priceModel;
   /** @type {Record<string,number>} */ const prices={};
   /** @type {Record<string,number>} */ const factors={};
+  /** Eigene Klassenpreise der Pakete in Cent. @type {Record<string,Record<string,number>>} */ const classPrices={};
   /** @type {string[]} */ const notes=[];
   /** @param {'packages'|'extras'} kind @param {string} id @param {unknown} euro */
   const price=(kind,id,euro)=>{const catalogId=catalogIdFor(kind,id);if(catalogId&&Number.isSafeInteger(euro))prices[catalogId]=Number(euro)*100;};
@@ -39,6 +40,10 @@ export function publishedCatalog(release){
     if(published?.priceMode==='price')factors[klass.id]=published.factorPercent;
     else notes.push(klass.label+' hat in der Fassung keinen Größenfaktor (Preis nach Prüfung). Das Panel rechnet weiter mit '+klass.factorPercent+' %.');
   }
+  for(const [id,item] of Object.entries(packages)){
+    const catalogId=catalogIdFor('packages',id),own=vehicleClasses.filter(klass=>Object.hasOwn(item.classPricesEur??{},CLASS[klass.id]));
+    if(catalogId&&own.length)classPrices[catalogId]=Object.fromEntries(own.map(klass=>[klass.id,item.classPricesEur[CLASS[klass.id]]*100]));
+  }
   const small=classes.kleinwagen;
   if(small?.priceMode==='price'&&factors.kompakt!==undefined&&small.factorPercent!==factors.kompakt)
     notes.push('Kleinwagen haben in der Fassung '+small.factorPercent+' %. Das Panel kennt nur „Kompaktklasse“ und rechnet mit '+factors.kompakt+' %.');
@@ -52,7 +57,7 @@ export function publishedCatalog(release){
   const places=release.pickup.places.map((/** @type {any} */place)=>({slug:place.id,name:place.name,free:place.pickupMode==='kostenlos'}));
   // Freigaben vor dem 24.12.2026 haben kein Angebot, dann gilt die eingebaute Regel (ab Signature).
   const holBring=release.angebot?.holBring.pakete.map((/** @type {string} */id)=>catalogIdFor('packages',id)).filter(Boolean);
-  return {prices,rules:{factors,included,roundTotalToNine:release.priceModel.roundTotalToNine===true,...(holBring?{holBring}:{}),places,minInteriorEur:release.pickup.minInteriorOrderEur},notes,revision:release.revision};
+  return {prices,rules:{factors,...(Object.keys(classPrices).length?{classPrices}:{}),included,roundTotalToNine:release.priceModel.roundTotalToNine===true,...(holBring?{holBring}:{}),places,minInteriorEur:release.pickup.minInteriorOrderEur},notes,revision:release.revision};
 }
 
 /** @param {string} event @param {unknown} error */
