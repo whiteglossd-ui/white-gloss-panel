@@ -29,13 +29,13 @@ function editor(t,order){
 }
 const classic=(classId='kompakt',extraIds=[])=>({source:manualCatalogSource({packageId:'basis',classId,extraIds,delivery:'Kunde bringt'})});
 
-test('V10: Classic + Dachhimmel ergibt im Preisformular 209 € und nach dem Entfernen wieder 169 €',t=>{
+test('V10: Classic + Dachhimmel ergibt im Preisformular 249 € und nach dem Entfernen wieder 169 €',t=>{
   const f=editor(t,classic());assert.equal(f.total(),169);
-  f.add('dachhimmel');assert.deepEqual(f.amounts(),{basis:169,dachhimmel:40});assert.equal(f.total(),209);
-  assert.match(f.form.querySelector('[data-price-total]').textContent,/209,00/);
+  f.add('dachhimmel');assert.deepEqual(f.amounts(),{basis:169,dachhimmel:80});assert.equal(f.total(),249);
+  assert.match(f.form.querySelector('[data-price-total]').textContent,/249,00/);
   f.remove('dachhimmel');assert.deepEqual(f.amounts(),{basis:169});
-  // Klasse gewechselt: 209 + 40 = 249, ohne Extra 209.
-  f.add('dachhimmel');f.change(f.form.querySelector('[data-price-class]'),'suv');assert.equal(f.total(),249);
+  // Klasse gewechselt: 209 + 80 = 289, ohne Extra 209.
+  f.add('dachhimmel');f.change(f.form.querySelector('[data-price-class]'),'suv');assert.equal(f.total(),289);
   f.remove('dachhimmel');assert.equal(f.total(),209);
 });
 
@@ -43,13 +43,13 @@ test('V10: Alcantara und Dachhimmel zählen im Preisformular nur einmal, mit Beg
   const f=editor(t,classic());f.add('dachhimmel');f.add('alcantara');
   assert.deepEqual(f.amounts(),{basis:169,dachhimmel:0,alcantara:100});assert.equal(f.total(),269);
   assert.match(f.row('dachhimmel').querySelector('[data-line-description]').value,/nur einmal berechnet/);
-  f.remove('alcantara');assert.deepEqual(f.amounts(),{basis:169,dachhimmel:40});
+  f.remove('alcantara');assert.deepEqual(f.amounts(),{basis:169,dachhimmel:80});
   assert.doesNotMatch(f.row('dachhimmel').querySelector('[data-line-description]').value,/nur einmal berechnet/);
 });
 
 test('eigene Beträge bleiben im Preisformular stehen, auch nach Extras und Klassenwechsel',t=>{
   const f=editor(t,classic());f.change(f.price('basis'),'200,00');f.add('dachhimmel');f.change(f.form.querySelector('[data-price-class]'),'transporter');
-  assert.deepEqual(f.amounts(),{basis:200,dachhimmel:40});
+  assert.deepEqual(f.amounts(),{basis:200,dachhimmel:80});
   // Extra von Hand geändert: 169 + 45 = 214 → 219. Der eigene Extrapreis bleibt danach stehen.
   const g=editor(t,classic());g.add('dachhimmel');g.change(g.price('dachhimmel'),'45,00');assert.deepEqual(g.amounts(),{basis:174,dachhimmel:45});
   g.add('ozon');assert.deepEqual(g.amounts(),{basis:174,dachhimmel:45,ozon:50},'169 + 45 + 50 = 264 → 269, Gleichstand nach oben');
@@ -65,7 +65,7 @@ test('Öffnen allein ändert keinen gespeicherten Preis',t=>{
 test('Anfrage aus dem Konfigurator: Fahrzeugklasse ist vorgewählt, der Gesamtpreis bleibt; Portal-Extras nicht doppelt',t=>{
   const source={requestKind:'konfigurator',package:'White-Gloss Classic',vehicleClass:'Mittelklasse, Limousine, SUV, Cabrio',extras:[],amountCents:30900,raw:{class_id:'mittelklasse',package_id:'classic'}};
   const f=editor(t,{source});assert.equal(f.form.querySelector('[data-price-class]').value,'suv');assert.equal(f.total(),309);
-  f.add('dachhimmel');assert.equal(f.total(),349,'309 + 40');f.change(f.form.querySelector('[data-price-class]'),'transporter');assert.equal(f.total(),349);f.remove('dachhimmel');assert.equal(f.total(),309);
+  f.add('dachhimmel');assert.equal(f.total(),389,'309 + 80');f.change(f.form.querySelector('[data-price-class]'),'transporter');assert.equal(f.total(),389);f.remove('dachhimmel');assert.equal(f.total(),309);
   // Ausdrücklich ein Paket gewählt: Ab dann gilt der Katalogpreis der eingestellten Klasse (379 × 1,55 = 587,45 → 589).
   f.change(f.form.querySelector('[data-price-package]'),'premium');assert.equal(f.total(),589);
   const portal=editor(t,{...classic(),assessment:{lines:[{id:'package',kind:'package',catalogId:'basis',title:'White-Gloss Classic',description:'',amountCents:16900},{id:'portal-ozon-ab12cd34',kind:'extra',catalogId:'ozon',title:'Geruchsbehandlung mit Ozon',description:'Vom Kunden im Portal gewünscht',amountCents:5000}],condition:'',discountCents:0,totalCents:21900,pickupCents:0,pricesReviewed:false}});

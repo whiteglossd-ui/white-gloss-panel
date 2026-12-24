@@ -99,6 +99,8 @@ test('B1 Umstellung von Version 4 (live am 24.12.2026): neues Paketmodell, Leasi
   assert.equal(p.db.sql.prepare('SELECT version FROM dk_schema_version').get().version,5);
   assert.deepEqual(p.db.sql.prepare("SELECT id,base_price_eur e,status FROM dk_packages ORDER BY sort_order,id").all().filter(row=>row.status==='aktiv').map(row=>[row.id,row.e]),[['classic',169],['signature',379],['ceramic',599],['high_end',1199]]);
   assert.equal(p.db.sql.prepare("SELECT status FROM dk_packages WHERE id='leasing'").get().status,'inaktiv','bleibt erhalten, ist aber nicht mehr aktiv');
+  // Geringe Verschmutzung kostet nach dem Start nichts mehr (Lars, 24.12.2026, 08:52 Uhr), vorher 30 und 39 €.
+  assert.deepEqual(['extra:tierhaare:leicht','extra:dachhimmel:leicht','extra:tierhaare:mittel','extra:dachhimmel:flecken'].map(id=>p.db.sql.prepare('SELECT amount_eur e FROM dk_price_rules WHERE id=?').get(id).e),[0,0,60,80]);
   for(const table of ['dk_services','dk_contents','dk_faq','dk_location_pages'])for(const row of p.db.sql.prepare('SELECT * FROM '+table).all())
     assert.doesNotMatch(JSON.stringify(row),/\{preis:leasing\}|\{p:l\}|"package_id":"leasing"/,table+' '+row.id);
   // Die früheren Bausteine bleiben als Daten liegen, nichts wird gelöscht.
@@ -248,6 +250,12 @@ test('C1 Konfigurator-Vorschau: Karten, Preise und Empfehlung aus dem Arbeitssta
   assert.deepEqual((await sehen({...stark,klasse:'van_transporter'})).pakete.map(item=>item.preisEur),[669,959,null,null]);
   for(const query of [{klasse:'oldtimer'},{klasse:'luxus'},{innen:'katastrophal'},{lack:'katastrophal'}])assert.ok((await sehen(query)).pakete.every(item=>item.preisEur===null),JSON.stringify(query));
   assert.deepEqual((await sehen({lack:'unsicher'})).pakete.map(item=>item.preisEur),[169,379,599,1199],'„unsicher“ kostet nichts extra');
+  // Geringe Verschmutzung steht auf keiner Karte, ab dem mittleren Grad mit Betrag. Im Panel einstellbar.
+  const zeilen=async query=>(await sehen(query)).pakete.map(item=>item.zeilen.slice(1).map(zeile=>zeile.label+' '+zeile.eur));
+  assert.deepEqual(await zeilen({tierhaare:'leicht',dachhimmel:'leicht'}),[[],[],[],[]]);
+  assert.deepEqual((await zeilen({tierhaare:'mittel'}))[0],['Tierhaare mittel 60']);
+  assert.equal((await p.change('dk_price_rules','extra:tierhaare:leicht',{amount_eur:30})).status,200);
+  assert.deepEqual((await zeilen({tierhaare:'leicht'}))[0],['Tierhaare leicht 30']);
   await p.change('dk_packages','classic',{base_price_eur:179});
   assert.equal((await sehen({})).pakete[0].preisEur,179);assert.equal((await p.fassung(5)),null,'nichts veröffentlicht');
   assert.equal((await p.call('GET','/konfigurator-vorschau?innen=quatsch')).status,400);assert.equal((await p.call('GET','/konfigurator-vorschau?klasse=bus')).status,400);assert.equal((await p.call('GET','/konfigurator-vorschau?stand=live')).status,400);

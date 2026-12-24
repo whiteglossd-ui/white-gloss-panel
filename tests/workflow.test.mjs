@@ -66,8 +66,8 @@ test('manual catalogue choices persist with verified prices and an atomic audit'
   assert.equal(r.status,200);const order=await r.json();assert.equal(order.status,'Preise prüfen');
   assert.equal(order.source.package,'White-Gloss Signature');assert.equal(order.source.vehicleClass,'SUV / Limousine');
   assert.deepEqual(order.source.extras,['Tierhaarentfernung']);assert.equal(order.source.city,'Calw');
-  assert.equal(order.source.pickupCents,7000);assert.equal(order.source.amountCents,56900,'473,75 + 30 = 503,75 → 499, dazu 70 € Abholung');assert.equal(order.source.delivery,'Abholung');
-  const stored=await(await req(e,'state')).json();assert.equal(stored.orders[0].source.catalogQuote.totalCents,56900);
+  assert.equal(order.source.pickupCents,7000);assert.equal(order.source.amountCents,59900,'469 + 60 = 529, dazu 70 € Abholung');assert.equal(order.source.delivery,'Abholung');
+  const stored=await(await req(e,'state')).json();assert.equal(stored.orders[0].source.catalogQuote.totalCents,59900);
   assert.equal((await(await req(e,'audit')).json()).length,1);
   assert.equal((await req(e,'create',{source:{name:'Test',vehicle:'Test'},synthetic:true,selection:{...selection,extraIds:['scheinwerfer']}})).status,400);
   assert.equal((await(await req(e,'state')).json()).orders.length,1);

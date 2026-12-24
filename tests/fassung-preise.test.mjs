@@ -38,10 +38,10 @@ test('Gleicher Preis wie die Preis-Engine: jedes Paket, jede Klasse, jede Kombin
   const changed=release(model=>{
     model.packages.classic.basePriceEur=187;model.packages.signature.basePriceEur=401;model.packages.ceramic.basePriceEur=653;model.packages.high_end.basePriceEur=1231;
     model.vehicleClasses.kompakt.factorPercent=104;model.vehicleClasses.mittelklasse.factorPercent=133;model.vehicleClasses.van_transporter.factorPercent=161;
-    model.extras.dachhimmel.stages.leicht=52;model.extras.geruch.stages.deutlich=57;model.extras.tierhaare.stages.leicht=33;
+    model.extras.dachhimmel.stages.flecken=72;model.extras.geruch.stages.deutlich=57;model.extras.tierhaare.stages.mittel=53;
     model.extras.lederpflege.priceEur=141;model.extras.alcantara.priceEur=103;model.extras.felgen_ceramic.priceEur=127;
   });
-  const stage={tierhaare:'leicht',geruch:'deutlich',dachhimmel:'leicht'};
+  const stage={tierhaare:'mittel',geruch:'deutlich',dachhimmel:'flecken'};
   let checked=0;
   for(const [name,current] of Object.entries({start:release(),geaendert:changed})){
     const {prices,rules}=publishedCatalog(current);

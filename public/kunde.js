@@ -40,6 +40,8 @@ function passwordCard(){
 const loginUrl='/auth/customer';
 const moneyFormat=new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'});
 const money=cents=>cents===null||cents===undefined?'—':moneyFormat.format(cents/100);
+// Preise zum Aussuchen in ganzen Euro ohne „,00“ (Lars, 24.12.2026). Angebote und Rechnungen bleiben mit Cent.
+const preisFormat=new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR',trailingZeroDisplay:'stripIfInteger'}),preis=cents=>preisFormat.format(cents/100);
 const dateTime=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',weekday:'long',day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'});
 const dateShort=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',day:'2-digit',month:'2-digit',year:'numeric'});
 const when=iso=>iso?dateTime.format(new Date(iso))+' Uhr':'';
@@ -245,7 +247,7 @@ function services(o){
 function extrasView(o){
   const requests=o.requests.filter(r=>r.kind==='extras');
   if(!o.extras.length&&!requests.length)return '';
-  const list=o.extras.length?`<details class="portal-more portal-extrasbox"><summary>${requests.length?'Weitere Zusatzleistungen ansehen':o.extras.length+' Zusatzleistungen ansehen'}</summary><form data-form="extras" class="portal-extras"><fieldset><legend class="sr-only">Zusatzleistungen auswählen</legend>${o.extras.map(e=>`<label class="portal-extra"><input type="checkbox" name="extra" value="${esc(e.id)}"><span><strong>${esc(e.name)}</strong><small>${esc(e.hint)}</small></span><span class="portal-price">ab ${money(e.priceCents)}</span></label>`).join('')}</fieldset><p class="portal-extras-total" data-extras-total aria-live="polite" hidden></p><label>Hinweis (optional)<textarea name="note" rows="2" maxlength="500"></textarea></label><button class="primary" type="submit"${data.preview?' disabled':''}>Unverbindlich anfragen</button><p class="hint">Die Anfrage ist noch keine Buchung. Wir prüfen sie und schicken dir ein ergänztes Angebot, das du hier unterschreibst.</p><p class="error" role="alert"></p></form></details>`:'';
+  const list=o.extras.length?`<details class="portal-more portal-extrasbox"><summary>${requests.length?'Weitere Zusatzleistungen ansehen':o.extras.length+' Zusatzleistungen ansehen'}</summary><form data-form="extras" class="portal-extras"><fieldset><legend class="sr-only">Zusatzleistungen auswählen</legend>${o.extras.map(e=>`<label class="portal-extra"><input type="checkbox" name="extra" value="${esc(e.id)}"><span><strong>${esc(e.name)}</strong><small>${esc(e.hint)}</small></span><span class="portal-price">ab ${preis(e.priceCents)}</span></label>`).join('')}</fieldset><p class="portal-extras-total" data-extras-total aria-live="polite" hidden></p><label>Hinweis (optional)<textarea name="note" rows="2" maxlength="500"></textarea></label><button class="primary" type="submit"${data.preview?' disabled':''}>Unverbindlich anfragen</button><p class="hint">Die Anfrage ist noch keine Buchung. Wir prüfen sie und schicken dir ein ergänztes Angebot, das du hier unterschreibst.</p><p class="error" role="alert"></p></form></details>`:'';
   return `<section class="portal-card"><h2>Zusatzleistungen</h2>${requests.length?`<ul class="portal-requests">${requests.map(r=>`<li><span>${esc((r.extras??[]).map(e=>e.name).join(', '))}</span><span class="portal-state">${esc(REQUEST_STATUS[r.status]??r.status)}</span></li>`).join('')}</ul>`:''}${list}</section>`;
 }
 function messages(o){
@@ -413,8 +415,8 @@ document.addEventListener('change',event=>{
       const ids=new Set([...form.querySelectorAll('input[name="extra"]:checked')].map(el=>el.value)),chosen=o.extras.filter(e=>ids.has(e.id));
       const {amounts,extraCents,totalCents}=extrasEstimate(chosen,o.extrasBase),reduced=chosen.some((e,index)=>amounts[index]<e.priceCents);
       out.hidden=!chosen.length;
-      out.textContent=!chosen.length?'':(totalCents===null?`Ausgewählte Extras (${chosen.length}): ab ${money(extraCents)}`
-        :`Ausgewählte Extras: + ab ${money(extraCents)} · Voraussichtlich gesamt: ab ${money(totalCents)}`+(totalCents-o.extrasBase.totalCents===extraCents?'':' (gerundet auf Endziffer 9)'))
+      out.textContent=!chosen.length?'':(totalCents===null?`Ausgewählte Extras (${chosen.length}): ab ${preis(extraCents)}`
+        :`Ausgewählte Extras: + ab ${preis(extraCents)} · Voraussichtlich gesamt: ab ${preis(totalCents)}`+(totalCents-o.extrasBase.totalCents===extraCents?'':' (gerundet auf Endziffer 9)'))
         +(reduced?' · '+sameAreaNote:'');
     }
   }

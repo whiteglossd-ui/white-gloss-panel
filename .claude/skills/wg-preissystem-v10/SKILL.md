@@ -22,6 +22,7 @@ description: Preissystem V10 von White-Gloss (Pakete, Zustand, Größenfaktor, E
 - Classic 169 €, Signature 379 €, Ceramic 599 €, Ceramic High End 1.199 €. Kleineres Paket nie teurer als das nächstgrößere.
 - Kein Leasing-Paket. Leasingrückgabe = Empfehlung für Signature. Alte Preise 149, 349, 649 und 899 € nie als aktueller Paketpreis.
 - Aufschläge je Paket (`surcharges` im Paket). High End enthält jeden Zustand. Enthaltenes kostet nie extra (`includedIn`).
+- Geringe Verschmutzung (Tierhaare, Geruch, Dachhimmel „leicht“) kostet nichts und erscheint nirgends als Zusatz. Eine Stufe mit 0 € ergibt keine Zeile.
 - Tierhaare, Geruch und Dachhimmel zusammen höchstens 190 € (`bundles`).
 - Express 39/49/59, 49/59/69, 79/99/119 €: nur normaler Zustand, per WhatsApp, ohne Hol- und Bringservice.
 - Hol- und Bringservice erst ab Signature. Partnerleistungen und Reparaturen nie in der Summe.

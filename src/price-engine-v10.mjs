@@ -46,10 +46,10 @@ export const PRICE_MODEL_V10=deepFreeze({
   },
   // Zusätze sind runde Zehner. Weil Paketpreise auf 9 enden, endet auch jede Summe auf 9.
   extras:{
-    tierhaare:{label:'Tierhaare',stages:{leicht:30,mittel:60,stark:100},guideStages:['stark'],includedIn:['high_end']},
+    tierhaare:{label:'Tierhaare',stages:{leicht:0,mittel:60,stark:100},guideStages:['stark'],includedIn:['high_end']},
     geruch:{label:'Geruch',stages:{leicht:0,deutlich:50,stark:100},guideStages:['stark'],includedIn:['high_end']},
     // „standard“ ist das normale Abwischen in der Innenreinigung.
-    dachhimmel:{label:'Dachhimmel',stages:{standard:0,leicht:40,flecken:80,stark:140},guideStages:['stark'],fromStages:['stark'],includedIn:['high_end']},
+    dachhimmel:{label:'Dachhimmel',stages:{standard:0,leicht:0,flecken:80,stark:140},guideStages:['stark'],fromStages:['stark'],includedIn:['high_end']},
     lederpflege:{label:'Lederpflege',priceEur:150,from:true,includedIn:['high_end']},
     lederfarbe:{label:'Leder-Farbauffrischung',priceEur:100,from:true},
     alcantara:{label:'Alcantara',priceEur:100,from:true,includedIn:['high_end']},
@@ -307,7 +307,7 @@ export function quoteV10(input,model=PRICE_MODEL_V10){
   need(pkg.lackSurcharge||lack==='leicht'||lack===EXTREME_STAGE,'Lackaufschlag gibt es bei '+pkg.label+' nicht.');
 
   const extras=input.extras||{};
-  const selected=[];
+  const angaben=[];
   for(const [key,choice] of Object.entries(extras)){
     if(choice===false||choice===undefined||choice===null)continue;
     const extra=model.extras[key];
@@ -320,13 +320,16 @@ export function quoteV10(input,model=PRICE_MODEL_V10){
       stage=String(choice);
       need(Object.hasOwn(extra.stages,stage),'Unbekannte Stufe „'+stage+'“ bei '+extra.label+'.');
     }else need(choice===true,'Extra '+extra.label+' ist nur an oder aus.');
-    selected.push({key,extra,stage});
+    angaben.push({key,extra,stage});
   }
+  // Eine Stufe mit 0 € ist kein Zusatz: keine Zeile, kein Betrag, auch nicht als „enthalten“ (Lars, 24.12.2026, 08:52 Uhr: geringe
+  // Verschmutzung nicht auflisten). Steht im Modell ein Betrag über 0 €, erscheint sie wieder.
+  const selected=angaben.filter(({extra,stage})=>!(stage&&extra.stages[stage]===0));
 
   const conditions=[innen,aussen,lack];
   const guideValue=conditions.includes('stark')||selected.some(item=>item.stage&&(item.extra.guideStages||[]).includes(item.stage));
   // Gegenprüfung Grok 22.12.2026: Ein Extra auf „stark“ (Tierhaare, Geruch, Dachhimmel) zählt für die Regel wie starke Verschmutzung.
-  const stages=[...conditions,...selected.flatMap(item=>item.stage?[item.stage]:[])];
+  const stages=[...conditions,...angaben.flatMap(item=>item.stage?[item.stage]:[])];
   const noPrice=vehicle.priceMode==='inspection'||conditions.includes(EXTREME_STAGE)||(model.noPriceRules||[]).some(rule=>rule.vehicleClass===input.vehicleClass&&rule.package===input.package&&stages.includes(rule.conditionStage));
   if(noPrice)return {status:'inspection',totalEur:null,rawCents:null,lines:[],customerLines:[],guideValue:false,fromPrice:false,maxAmount:false,notes:[INSPECTION_NOTE]};
 

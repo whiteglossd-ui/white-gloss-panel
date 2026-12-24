@@ -37,7 +37,7 @@ export const FRAGEN=Object.freeze(/** @type {[string,string,string][]} */([
   ['option:tierhaare:mittel','Tierhaare: Viel','Haare sitzen in Polstern und Teppichen.'],
   ['option:tierhaare:stark','Tierhaare: Extrem','Viele fest sitzende Haare im ganzen Auto. Richtwert: Den Endpreis nennen wir nach der Prüfung.'],
   ['option:geruch:keine','Geruch: Keiner','Im Auto riecht es neutral oder der Geruch verfliegt beim Lüften.'],
-  ['option:geruch:deutlich','Geruch: Leicht','Der Geruch kommt nach dem Lüften zurück.'],
+  ['option:geruch:deutlich','Geruch: Deutlich','Der Geruch kommt nach dem Lüften zurück.'],
   ['option:geruch:stark','Geruch: Stark','Starker Geruch, zum Beispiel nach Rauch. Richtwert: Den Endpreis nennen wir nach der Prüfung.'],
   ['option:dachhimmel:keine','Dachhimmel: Sauber','Normales Abwischen gehört zur Innenreinigung.'],
   ['option:dachhimmel:leicht','Dachhimmel: Leicht','Leichte Verschmutzung, die mehr braucht als Abwischen.'],

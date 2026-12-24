@@ -38,7 +38,7 @@ export const BEDINGUNGEN=Object.freeze(/** @type {[string,string,[string,string]
   ['aussen','Außen',[['leicht','leicht'],['mittel','mittel'],['stark','stark']]],
   ['lack','Lack',[['leicht','gut erhalten'],['mittel','Waschspuren'],['stark','stark beansprucht'],['unsicher','unsicher']]],
   ['tierhaare','Tierhaare',[['keine','keine'],['leicht','wenig'],['mittel','viel'],['stark','extrem']]],
-  ['geruch','Geruch',[['keine','keiner'],['deutlich','leicht'],['stark','stark']]],
+  ['geruch','Geruch',[['keine','keiner'],['deutlich','deutlich'],['stark','stark']]],
   ['dachhimmel','Dachhimmel',[['keine','sauber'],['leicht','leicht'],['flecken','Flecken'],['stark','stark']]]
 ]));
 /** @param {any} wenn */
@@ -137,7 +137,7 @@ const euro=value=>/^\d{4,}$/.test(String(value))?Number(value).toLocaleString('d
 export function editorPricePart(price,value){
   if(price.leer&&String(value??'').trim()==='')return price.leer;
   if(price.anfrage&&!(Number(value)>0))return 'Preis nach Prüfung';
-  if(price.stage&&!price.plus&&Number(value)===0&&String(value).trim()!=='')return price.stage+' inklusive';
+  if(price.stage&&!price.plus&&Number(value)===0&&String(value).trim()!=='')return price.stage+' kein Zusatz';
   return price.unit==='%'?`${value} %`:`${price.hoechstens?'höchstens ':''}${price.stage?price.stage+' ':''}${price.guide?'Richtwert ':''}${price.from?'ab ':''}${price.plus?'+':''}${euro(value)} €`;
 }
 /** @typedef {{key:string,area:string,label:string,priceText:string,emptyPrice:string,name:any,prices:any[],text:any,photo:any,members:any[],status:string,felder?:any[],priceHint?:string,ohneText?:boolean}} EditorEntry */
@@ -190,7 +190,7 @@ export function buildEditorAreas(rows,published=null){
   // „Enthalten in“ gilt für alle Stufen eines Extras zusammen: Diese Pakete berechnen es nie extra.
   const extraEntries=groups('extra').map(entry=>{
     const list=get('dk_price_rules').filter(row=>row.kind==='extra'&&'regel:extra:'+row.rule_key===entry.key);
-    return {...entry,felder:[{column:'included_in',field:F('Enthalten in (kostet dort nichts extra)','auswahl?',{options:paketNamen}),value:list[0].included_in??null,rows:list.map(row=>member('dk_price_rules',row))},
+    return {...entry,...(list.some(row=>row.stage)?{priceHint:'0 € heißt: Diese Stufe kostet nichts und erscheint nicht als Zusatz. Ab 1 € erscheint sie wieder.'}:{}),felder:[{column:'included_in',field:F('Enthalten in (kostet dort nichts extra)','auswahl?',{options:paketNamen}),value:list[0].included_in??null,rows:list.map(row=>member('dk_price_rules',row))},
       {column:'im_konfigurator',field:DATENKERN_UI_FIELDS.dk_price_rules.columns.im_konfigurator,value:list[0].im_konfigurator,rows:list.map(row=>member('dk_price_rules',row))}]};
   });
   // Höchstbetrag für mehrere Extras zusammen (Lars, 24.12.2026: Tierhaare, Geruch und Dachhimmel höchstens 190 €).
