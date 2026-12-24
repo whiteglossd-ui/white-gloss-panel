@@ -5,7 +5,7 @@
 import {MEDIA_MAX_BYTES,MEDIA_MAX_SIDE,MEDIA_TYPES,TEXT_LIMITS,WEEKDAYS} from './datenkern-inhalte-schema.mjs';
 import {GARANTIE_HIGH_END} from './catalog.mjs';
 import {markenKurz,markenLang} from './preismarken.mjs';
-import {WEBSEITE_STARTBESTAND,WEITERE_WEBSEITEN_PFADE} from './webseite-startbestand.mjs';
+import {WEBSEITE_FRUEHER,WEBSEITE_STARTBESTAND,WEITERE_WEBSEITEN_PFADE} from './webseite-startbestand.mjs';
 
 export const SITE_ORIGIN='https://white-gloss.de';
 export const SLOGAN='No Compromise. Only Results.';
@@ -92,9 +92,9 @@ const ZEIT=new RegExp('\\b(?:\\d+(?:[.,]\\d+)?|eine?r?|zwei|drei|vier|fünf|sech
 export const nenntDauer=text=>ZEIT.test(String(text??''));
 export const ZEIT_MELDUNG='Keine Zeitangaben im Konfigurator (deine Vorgabe vom 23.12.2026).';
 
-/** Texte, die heute genau so auf der Webseite stehen (z. B. mit der Sternezahl in der Google-Beschreibung). */
+/** Texte, die genau so auf der Webseite stehen oder bis zum letzten Abgleich standen (z. B. mit der Sternezahl in der Google-Beschreibung). */
 const HEUTIGE_TEXTE=new Set();
-{const sammeln=(/** @type {any} */value)=>{if(typeof value==='string')HEUTIGE_TEXTE.add(value.trim());else if(value&&typeof value==='object')Object.values(value).forEach(sammeln);};sammeln(WEBSEITE_STARTBESTAND);}
+{const sammeln=(/** @type {any} */value)=>{if(typeof value==='string')HEUTIGE_TEXTE.add(value.trim());else if(value&&typeof value==='object')Object.values(value).forEach(sammeln);};sammeln(WEBSEITE_STARTBESTAND);sammeln(WEBSEITE_FRUEHER);}
 /**
  * Wie checkPublicText, lässt aber den unveränderten heutigen Webseitentext gelten: Sonst könnte Lars bei einer Seite nicht die
  * Einleitung ändern, weil ihre alte Google-Beschreibung eine Regel verletzt. Jede neue Fassung eines Texts wird voll geprüft.

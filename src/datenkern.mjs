@@ -244,18 +244,20 @@ export async function seedKonfigurator(db,{now=nowIso()}={}){
 const NACHZIEHEN=['dk_packages','dk_price_rules','dk_no_price_rules','dk_settings','dk_express','dk_partner','dk_empfehlungen'];
 /** Entfallen: Das Leasing-Paket geht in Signature auf (Lars, 24.12.2026, 02:12 Uhr). Die Zeile bleibt und steht auf „inaktiv“. */
 const ENTFALLEN=Object.freeze({dk_packages:['leasing']});
-const OHNE_LEASING=['dk_services','dk_contents','dk_faq','dk_location_pages'];
+/** Tabellen mit Texten der Webseite. */
+const TEXTTABELLEN=['dk_services','dk_contents','dk_faq','dk_location_pages'];
 
 /**
- * Zieht den eingebauten Stand in der Datenbank nach (Preismodell, Texte der Fragen), zum Beispiel Ceramic 599 € und High End vom
+ * Zieht den eingebauten Stand in der Datenbank nach (Preismodell, Texte der Fragen, heutige Texte der Webseite), zum Beispiel Ceramic 599 € und High End vom
  * 24.12.2026. Läuft bei jedem Start und ändert nur Spalten, die laut Protokoll zuletzt das System gesetzt hat. Alles, was Lars selbst
  * geändert hat, bleibt. Passt das Ergebnis nicht zu Lars' Stand, wird nichts geändert und der Grund gemeldet.
  * Freigaben ändern sich nie: Live wirkt der neue Stand erst, wenn Lars veröffentlicht.
  */
 export async function aktualisiereKonfigurator(db,{now=nowIso()}={}){
   const rows=await loadRows(db);
-  const {fragenSeedRows}=await import('./konfigurator-fragen.mjs');
-  const log=(await db.prepare(`SELECT entity,entity_id,actor,before_json,after_json FROM dk_change_log WHERE entity IN (${[...NACHZIEHEN,'dk_contents'].map(()=>'?').join(',')}) ORDER BY id`).bind(...NACHZIEHEN,'dk_contents').all()).results;
+  const {fragenSeedRows}=await import('./konfigurator-fragen.mjs'),{webseiteStartzeilen}=await import('./webseite-startbestand.mjs');
+  const tabellen=[...NACHZIEHEN,...TEXTTABELLEN];
+  const log=(await db.prepare(`SELECT entity,entity_id,actor,before_json,after_json FROM dk_change_log WHERE entity IN (${tabellen.map(()=>'?').join(',')}) ORDER BY id`).bind(...tabellen).all()).results;
   /** Vom System angelegte Einträge, je Eintrag die Spalten, die zuletzt jemand anderes geändert hat. @type {Map<string,Set<string>>} */
   const start=new Map();
   for(const item of log){
@@ -275,6 +277,15 @@ export async function aktualisiereKonfigurator(db,{now=nowIso()}={}){
     const changes=Object.fromEntries(Object.entries(soll).filter(([column,value])=>value!==row[column]&&!alt.has(column)));
     if(Object.keys(changes).length>0)updates.push({table,row,changes});
   }
+  // Texte der Webseite: nur Vorhandenes nachziehen. Neue Einträge legt seedWebseite an, dort gewinnen Lars' eigene Seiten.
+  for(const {table,values} of webseiteStartzeilen()){
+    const row=rows[table].find(item=>item.id===values.id),alt=start.get(table+':'+values.id);
+    if(!row||!alt||row.deleted_at!==null)continue;
+    const soll=/** @type {Record<string,any>} */({...values});
+    for(const column of MARKEN_SPALTEN)if(soll[column])soll[column]=markenKurz(soll[column]);
+    const changes=Object.fromEntries(Object.entries(soll).filter(([column,value])=>value!==row[column]&&!alt.has(column)));
+    if(Object.keys(changes).length>0)updates.push({table,row,changes});
+  }
   const aendern=(/** @type {string} */table,/** @type {any} */row,/** @type {Record<string,any>} */changes)=>{
     if(Object.keys(changes).length===0)return;
     const vorhanden=updates.find(item=>item.table===table&&item.row.id===row.id);
@@ -284,7 +295,7 @@ export async function aktualisiereKonfigurator(db,{now=nowIso()}={}){
     if(ids.includes(row.id)&&row.status==='aktiv'&&row.deleted_at===null&&start.has(table+':'+row.id)&&!start.get(table+':'+row.id)?.has('status'))aendern(table,row,{status:'inaktiv'});
   // Texte und Verweise auf das frühere Leasing-Paket zeigen auf Signature, auch in Einträgen, die Lars bearbeitet hat: Der alte Preis entfällt überall.
   if(updates.some(item=>item.table==='dk_packages'&&item.row.id==='leasing')||!rows.dk_packages.some(row=>row.id==='leasing'&&row.status==='aktiv'&&row.deleted_at===null))
-    for(const table of OHNE_LEASING)for(const row of rows[table]){
+    for(const table of TEXTTABELLEN)for(const row of rows[table]){
       if(row.deleted_at!==null)continue;
       const aktuell={...row,...updates.find(item=>item.table===table&&item.row.id===row.id)?.changes};
       aendern(table,row,{...Object.fromEntries(Object.keys(DATENKERN_TABLES[table].columns).filter(column=>ohneLeasingMarke(aktuell[column])!==aktuell[column]).map(column=>[column,ohneLeasingMarke(aktuell[column])])),
