@@ -1,5 +1,5 @@
 import {pickupNotedOpen} from './assessment.mjs';
-import {catalogCheckedAt, catalogPrice, catalogQuote, classFactor, extraIncluded, extras, findPackage, packageLineCents, packageMinutes, packages, pickupCities, vehicleClasses} from './catalog.mjs';
+import {catalogCheckedAt, catalogPrice, catalogQuote, classFactor, extraIncluded, extras, findPackage, packageLineCents, packageMinutes, packages, pickupCities, pickupForPackage, vehicleClasses} from './catalog.mjs';
 
 const key=value=>typeof value==='string'?value.trim().toLocaleLowerCase('de'):'';
 const planningMinutes=pack=>pack&&Object.hasOwn(packageMinutes,pack.id)&&Number.isSafeInteger(packageMinutes[pack.id])&&packageMinutes[pack.id]>0?packageMinutes[pack.id]:null;
@@ -72,7 +72,7 @@ export function workshopPriceProposal(source={},priceState={}){
     // Treat that evidence only as a blocker, never as an authorization or price.
     const needsManualPickup=source.pickupOnRequest===true||snapshot.pickupOnRequest===true||
       pickupNotedOpen(note);
-    const reviewPickup=pickedUp&&(needsManualPickup||!knownCity||Boolean(workshop)&&!['horb','horb-am-neckar','horb am neckar'].includes(key(workshop)));
+    const reviewPickup=pickedUp&&(needsManualPickup||!knownCity||!pickupForPackage(pack.id,priceState.rules)||Boolean(workshop)&&!['horb','horb-am-neckar','horb am neckar'].includes(key(workshop)));
     quote=catalogQuote({packageId:pack.id,classId:vehicleClass.id,extraIds:knownExtras,...(pickedUp&&!reviewPickup?{delivery:'Abholung',citySlug:knownCity.slug}:{delivery:'Kunde bringt'})},priceState.prices,priceState.rules);
     const sourceFor=item=>ORIGIN_LABEL[book[item===pack.id?'packages':'extras'].find(x=>x.id===item)?.origin??'baseline'];
     // Alcantara und Dachhimmel: Der niedrigere Betrag entfällt, dafür ist keine Prüfung nötig.
@@ -85,8 +85,8 @@ export function workshopPriceProposal(source={},priceState={}){
         :line.inspect?{...unknown(line.name,'Material oder Aufwand vor Preisfreigabe prüfen.'),referenceCents:line.amountCents}
         :{title:line.name,amountCents:line.amountCents,reason:sourceFor(line.id)+' · in jeder Fahrzeugklasse gleich'});
     }
-    for(const extra of extrasById.values())if(extraIncluded(pack.id,extra.id))lines.push({title:extra.name,amountCents:0,reason:'Im Paket enthalten, kein Zuschlag.'});
-    if(pickedUp)lines.push(reviewPickup?unknown('Hol- und Bringservice','Abholort, Werkstatt und Preis prüfen.')
+    for(const extra of extrasById.values())if(extraIncluded(pack.id,extra.id,priceState.rules))lines.push({title:extra.name,amountCents:0,reason:'Im Paket enthalten, kein Zuschlag.'});
+    if(pickedUp)lines.push(reviewPickup?unknown('Hol- und Bringservice',pickupForPackage(pack.id,priceState.rules)?'Abholort, Werkstatt und Preis prüfen.':'Im Paket nicht enthalten. Kunde bringt das Auto oder Preis für die Abholung festlegen.')
       :quote.pickupIncluded?{title:'Hol- und Bringservice',amountCents:0,reason:'Kostenlos in '+knownCity.name+'.'}
       :unknown('Hol- und Bringservice','Preis nach Entfernung ab Horb am Neckar festlegen.'));
   }else{
@@ -100,7 +100,7 @@ export function workshopPriceProposal(source={},priceState={}){
   // Never reuse client-submitted duration or infer timing for partner services.
   const baseMinutes=planningMinutes(pack),planning={baseMinutes,source:baseMinutes===null?null:'package-catalog',
     additionalWorkTimeUnconfirmed:requested.some(name=>!(name==='Fahrzeugaufbereitung'&&pack))||
-      selectedExtras.some(name=>{const extra=extras.find(item=>item.id===name||item.name===name);return !pack||!extra||!extraIncluded(pack.id,extra.id);}),
+      selectedExtras.some(name=>{const extra=extras.find(item=>item.id===name||item.name===name);return !pack||!extra||!extraIncluded(pack.id,extra.id,priceState.rules);}),
     pickupTimeUnconfirmed:pickedUp||!hasDelivery};
   return {lines,knownSubtotalCents,totalCents:ready?knownSubtotalCents:null,planning};
 }

@@ -86,7 +86,7 @@ async function fixture(t,{role='betreiber',konfigurator=false}={}){
 }
 const rowsOf=async db=>{
   /** @type {Record<string,any[]>} */ const rows={};
-  for(const table of ['dk_packages','dk_vehicle_classes','dk_price_rules','dk_bausteine','dk_services','dk_location_pages','dk_contents','dk_media'])
+  for(const table of ['dk_packages','dk_vehicle_classes','dk_price_rules','dk_settings','dk_express','dk_partner','dk_empfehlungen','dk_services','dk_location_pages','dk_contents','dk_media'])
     rows[table]=(await db.prepare(`SELECT * FROM ${table} WHERE deleted_at IS NULL ORDER BY sort_order,id`).all()).results;
   return rows;
 };
@@ -96,26 +96,26 @@ test('Editor-Bereiche decken ALLE Preise und ALLE Foto-Plätze ab, V10-Werte aus
   await applyDatenkernSchema(db);await seedDatenkern(db,{now:SEED});
   const rows=await rowsOf(db);
   const areas=buildEditorAreas(rows,null);
-  assert.deepEqual(areas.filter(area=>area.section==='konfigurator').map(area=>area.id),['bs-innen','bs-aussen','bs-lack','bs-schutz','bs-extra','bs-reparatur','bs-partner','fragen','ziele']);
-  assert.deepEqual(areas.filter(area=>area.section==='bearbeiten').map(area=>area.id),['pakete','fahrzeuge','zustand','extras','leistungen','orte','inhalte','fotos']);
+  assert.deepEqual(areas.filter(area=>area.section==='konfigurator').map(area=>area.id),['empfehlungen','regeln','ziele','abschnitte','fragen']);
+  assert.deepEqual(areas.filter(area=>area.section==='bearbeiten').map(area=>area.id),['pakete','fahrzeuge','zustand','extras','express','partner','leistungen','orte','inhalte','fotos']);
   const covered=new Map();
   for(const entry of areas.flatMap(area=>area.entries))for(const member of entry.members){
     const key=member.table+':'+member.id;
     assert.ok(!covered.has(key),key+' nur in einem Eintrag');covered.set(key,entry.key);
   }
-  for(const table of ['dk_packages','dk_vehicle_classes','dk_price_rules','dk_services','dk_location_pages','dk_media'])
+  for(const table of ['dk_packages','dk_vehicle_classes','dk_price_rules','dk_express','dk_partner','dk_empfehlungen','dk_services','dk_location_pages','dk_media'])
     for(const row of rows[table])assert.ok(covered.has(table+':'+row.id),'fehlt im Editor: '+table+':'+row.id);
   for(const row of rows.dk_contents.filter(row=>!row.id.startsWith(EDITOR_TEXT_PREFIX)))assert.ok(covered.has('dk_contents:'+row.id),'Inhalt fehlt: '+row.id);
   const price=key=>areas.flatMap(area=>area.entries).find(entry=>entry.key===key).priceText;
   assert.equal(price('dk_packages:classic'),'169 €');
   assert.equal(price('dk_packages:signature'),'379 €');
-  assert.equal(price('dk_packages:ceramic'),'899 €');
-  assert.equal(price('dk_packages:leasing'),'ab 349 €');
+  assert.equal(price('dk_packages:ceramic'),'599 €');
+  assert.equal(price('dk_packages:high_end'),'1.199 €');
   assert.equal(price('dk_vehicle_classes:mittelklasse'),'125 %');
   assert.equal(price('dk_vehicle_classes:luxus'),'Preis nach Prüfung');
   assert.equal(price('regel:aufschlag:innen'),'mittel +60 € · stark +140 €');
-  assert.equal(price('regel:extra:tierhaare'),'leicht 30 € · mittel 60 € · stark Richtwert 99 €');
-  assert.equal(price('regel:extra:alcantara'),'ab 99 €');
+  assert.equal(price('regel:extra:tierhaare'),'leicht 30 € · mittel 60 € · stark Richtwert 100 €');
+  assert.equal(price('regel:extra:alcantara'),'ab 100 €');
   // Keine Sandbox-Elemente aus der Vorlage: keine Gutscheine, keine Rabatte, keine Cent-Preise.
   const all=JSON.stringify(areas);
   assert.doesNotMatch(all,/Gutschein|Rabatt|Sandbox|\d,\d\d €/);
@@ -126,7 +126,7 @@ test('Akkordeon, Eintrag öffnen, alle Felder der Vorlage, Vorschau-Karte folgt 
   await f.openEditor();
   assert.ok(DATENKERN_UI_SECTIONS.some(section=>section.id==='bearbeiten'&&section.label==='Preise'));
   const groups=f.$$('details[data-area]');
-  assert.equal(groups.length,8);
+  assert.equal(groups.length,10);
   assert.ok(groups.every(group=>!group.hasAttribute('open')),'Bereiche starten zugeklappt');
   assert.match(f.$('[data-area="pakete"] > summary').textContent,/Pakete\s*4/);
   await f.click('[data-area="pakete"] > summary');
@@ -316,98 +316,59 @@ test('Aufschläge mit Stufen: Kennung mit „:“ geht roh in den Pfad (früher 
   assert.equal((await listReleases(f.db)).length,0);
 });
 
-// Lars, 23.12.2026: Bausteine des Konfigurators mit Preis, Text, Tipp, Details, Foto und Empfehlungen im Panel pflegen.
+// Lars, 24.12.2026: Pakete, Express, Partner, Empfehlungen und Regeln im Panel pflegen, live erst nach dem Veröffentlichen.
 const kasten=(f,name,an)=>{const node=f.$(`form[data-form="editor"] [name="${name}"]`);assert.ok(node,'Haken fehlt: '+name);node.checked=an;node.dispatchEvent(new f.dom.window.Event('input',{bubbles:true}));};
-test('Konfigurator: Vorschlagspreis ändern gilt als bestätigt, Tipp und „Empfohlen, weil …“ ändern, alles nur als Entwurf',async t=>{
-  const f=await fixture(t,{konfigurator:true});await f.patch('dk_bausteine','polymer',{bestaetigt:false});await f.publish('Ausgangsstand');
-  const vorher=(await loadPublishedRelease(f.db)).bausteine;
+const lesen=(f,table,id)=>f.db.prepare(`SELECT * FROM ${table} WHERE id=?`).bind(id).first();
+test('Paket: enthaltene Punkte, Standzeit, Garantie und „Im Konfigurator zeigen“ ändern, live bleibt der alte Stand',async t=>{
+  const f=await fixture(t,{konfigurator:true});await f.publish('Ausgangsstand');
+  const vorher=await loadPublishedRelease(f.db);
+  await f.openEditor();await f.openEntry('pakete','dk_packages:high_end');
+  await f.submit('form[data-form="editor"]');
+  assert.match(f.$('[data-form-error]').textContent,/Keine Änderung/);assert.equal((await lesen(f,'dk_packages','high_end')).version,1);
+  f.type('form[data-form="editor"] [name="feld-enthalten"]','Keramik auf Lack, Felgen und Glas\nInnenraum intensiv');
+  kasten(f,'feld-im_konfigurator',false);await f.submit('form[data-form="editor"]');
+  const row=await lesen(f,'dk_packages','high_end');
+  assert.deepEqual([JSON.parse(row.enthalten),row.im_konfigurator,row.version],[['Keramik auf Lack, Felgen und Glas','Innenraum intensiv'],0,2],f.$('[data-form-error]')?.textContent);
+  assert.deepEqual((await loadPublishedRelease(f.db)).angebot,vorher.angebot,'live unverändert');
+});
+
+test('Express: Preise je Größe und Schalter im Editor, ein neuer Eintrag startet als Entwurf',async t=>{
+  const f=await fixture(t,{konfigurator:true});await f.publish('Ausgangsstand');
+  await f.openEditor();await f.openEntry('express','dk_express:komplett');
+  assert.deepEqual([0,1,2].map(index=>f.$(`form[data-form="editor"] [name="preis-${index}"]`).value),['79','99','119']);
+  f.type('form[data-form="editor"] [name="preis-1"]','109');await f.submit('form[data-form="editor"]');
+  assert.deepEqual([(await lesen(f,'dk_express','komplett')).preis_suv,(await loadPublishedRelease(f.db)).angebot.express.find(item=>item.id==='komplett').preise.suv],[109,99],f.$('[data-form-error]')?.textContent);
+  await f.click('[data-action="editor-zurueck"]');await f.openEntry('express','dk_express:aussen');
+  kasten(f,'feld-status',false);await f.submit('form[data-form="editor"]');
+  assert.equal((await lesen(f,'dk_express','aussen')).status,'inaktiv',f.$('[data-form-error]')?.textContent);
+});
+
+test('Empfehlungen und Regeln: Leasing-Empfehlung, Begründung und Hol- und Bringservice stehen nicht fest im Code',async t=>{
+  const f=await fixture(t,{konfigurator:true});await f.publish('Ausgangsstand');
   await f.ui.open('konfigurator');await f.ui.idle();
   assert.doesNotMatch(f.text(),/\d+\s*(?:Std|Stunden|Minuten|Tage)\b/,'keine Zeiten');
-  await f.openEntry('bs-schutz','dk_bausteine:polymer');
-  assert.equal(f.$('form[data-form="editor"] [name="preis-0"]').value,'69');
-  f.type('form[data-form="editor"] [name="preis-0"]','79');
-  f.type('form[data-form="editor"] [name="feld-tipp"]','Gut für Autos, die draußen stehen.');
-  const regel=f.$('form[data-form="editor"] [data-regel] input[name$="-weil"]');assert.ok(regel,'Begründung ist ein Feld');
-  f.type(`form[data-form="editor"] [name="${regel.name}"]`,'dein Auto viel draußen steht');
+  await f.openEntry('empfehlungen','dk_empfehlungen:leasing');
+  const paket=f.$('form[data-form="editor"] [name="feld-paket"]');assert.equal(paket.value,'signature');
+  assert.equal(f.$('form[data-form="editor"] [name="feld-bedingungen-ziel-leasing"]').checked,true);
+  f.type('form[data-form="editor"] [name="feld-paket"]','ceramic');kasten(f,'feld-bedingungen-lack-stark',true);
   await f.submit('form[data-form="editor"]');
-  const row=await f.db.prepare("SELECT * FROM dk_bausteine WHERE id='polymer'").first();
-  assert.deepEqual([row.preis_eur,row.bestaetigt,row.tipp,JSON.parse(row.empfehlungen)[0].weil],[79,1,'Gut für Autos, die draußen stehen.','dein Auto viel draußen steht'],f.$('[data-form-error]')?.textContent);
-  assert.deepEqual((await loadPublishedRelease(f.db)).bausteine,vorher,'live unverändert');
-  // Eine neue Empfehlung dazu, danach wieder entfernen (Begründung leeren).
-  const neu=[...f.root.querySelectorAll('form[data-form="editor"] input[name$="-weil"]')].at(-1),vor=neu.name.slice(0,-4);
-  assert.equal(neu.value,'');f.type(`form[data-form="editor"] [name="${neu.name}"]`,'der Lack im Winter leidet');kasten(f,vor+'zustand-lack:mittel',true);
-  await f.submit('form[data-form="editor"]');
-  const regeln=async()=>JSON.parse((await f.db.prepare("SELECT empfehlungen FROM dk_bausteine WHERE id='polymer'").first()).empfehlungen);
-  assert.deepEqual((await regeln()).at(-1),{ziele:[],zustand:['lack:mittel'],weil:'der Lack im Winter leidet'});
-  const anzahl=(await regeln()).length;
-  const letzte=[...f.root.querySelectorAll('form[data-form="editor"] [data-regel] input[name$="-weil"]')].at(-1);
-  f.type(`form[data-form="editor"] [name="${letzte.name}"]`,'');await f.submit('form[data-form="editor"]');
-  assert.equal((await regeln()).length,anzahl-1);
-});
-
-test('Konfigurator: Abhängigkeiten, Sitzbezug und Extra-Preise sind im Editor pflegbar, unverändertes Speichern ändert nichts',async t=>{
-  const f=await fixture(t,{konfigurator:true});await f.patch('dk_bausteine','dachhimmel',{bestaetigt:false});
-  const lesen=async id=>f.db.prepare('SELECT * FROM dk_bausteine WHERE id=?').bind(id).first();
-  await f.ui.open('konfigurator');await f.ui.idle();
-  // Leder-Pflege: braucht die Leder-Reinigung, steckt in keiner Keramik, nur bei Ledersitzen.
-  await f.openEntry('bs-innen','dk_bausteine:lederpflege');
-  const an=name=>f.$(`form[data-form="editor"] [name="${name}"]`)?.checked;
-  assert.ok(f.$('form[data-form="editor"] details[data-abhaengigkeiten]'));
-  assert.deepEqual([an('feld-braucht-lederreinigung'),an('feld-enthalten_in-keramik'),an('feld-nur_material-leder'),an('feld-nur_material-stoff')],[true,false,true,false]);
-  await f.submit('form[data-form="editor"]');
-  assert.match(f.$('[data-form-error]').textContent,/Keine Änderung/);assert.equal((await lesen('lederpflege')).version,1);
-  kasten(f,'feld-enthalten_in-keramik',true);kasten(f,'feld-nur_material-alcantara',true);kasten(f,'feld-ausschluss-kunststoffpflege',true);
-  await f.submit('form[data-form="editor"]');
-  const pflege=await lesen('lederpflege');
-  assert.deepEqual([JSON.parse(pflege.enthalten_in),JSON.parse(pflege.nur_material),JSON.parse(pflege.ausschluss)],[['keramik'],['leder','alcantara'],['kunststoffpflege']],f.$('[data-form-error]')?.textContent);
-  // Dachhimmel: Vorschlag aus den Preisregeln. Lars ändert die Stufe, damit ist der Preis bestätigt.
-  await f.click('[data-action="editor-zurueck"]');await f.openEntry('bs-innen','dk_bausteine:dachhimmel');
-  assert.match(f.text(),/leicht inklusive/);assert.equal((await lesen('dachhimmel')).bestaetigt,0);
-  const felder=[...f.root.querySelectorAll('form[data-form="editor"] [name^="preis-"]')],mittel=felder.find(node=>node.value==='39');
-  f.type(`form[data-form="editor"] [name="${mittel.name}"]`,'45');await f.submit('form[data-form="editor"]');
-  assert.equal((await f.db.prepare("SELECT amount_eur FROM dk_price_rules WHERE id='extra:dachhimmel:flecken'").first()).amount_eur,45);
-  assert.equal((await lesen('dachhimmel')).bestaetigt,1);
-  // Inklusive heißt nicht Partner, und ohne Betrag gibt es nichts zu bestätigen.
-  await f.click('[data-action="editor-zurueck"]');await f.openEntry('bs-innen','dk_bausteine:lederreinigung');
-  assert.match(f.text(),/Kostet nie extra: steckt in „Innenreinigung“/);assert.doesNotMatch(f.$('form[data-form="editor"]').textContent,/Partner/);
-  assert.equal(f.$('form[data-form="editor"] [name="feld-bestaetigt"]'),null);
-});
-
-test('Konfigurator: neuer Baustein startet als Entwurf, Pflichtbausteine haben keinen Papierkorb, Vorschläge stehen vor dem Veröffentlichen da',async t=>{
-  const f=await fixture(t,{konfigurator:true});
-  await f.ui.open('konfigurator');await f.ui.idle();
-  await f.click('[data-action="baustein-neu"]');
-  const feld=(name,value)=>f.type(`form[data-form="baustein"] [name="${name}"]`,value);
-  feld('label','Sitzgurte reinigen');feld('bereich','innen');feld('preis','19,50');feld('text','Reinigt alle Gurte im Auto.');feld('tipp','Passt gut zur Innenreinigung.');
-  await f.submit('form[data-form="baustein"]');
-  assert.match(f.$('[data-form-error]').textContent,/ganze Euro/);
-  feld('preis','19');await f.submit('form[data-form="baustein"]');
-  const row=await f.db.prepare("SELECT status,preis_eur,bereich FROM dk_bausteine WHERE id='sitzgurte-reinigen'").first();
-  assert.deepEqual({...row},{status:'entwurf',preis_eur:19,bereich:'innen'});
-  const areas=buildEditorAreas(await rowsOf(f.db),null).flatMap(area=>area.entries);
-  for(const id of ['innenreinigung','aussenwaesche','tierhaare','geruch','dachhimmel'])assert.equal(areas.find(entry=>entry.key==='dk_bausteine:'+id).papierkorb,null,id);
-  assert.ok(areas.find(entry=>entry.key==='dk_bausteine:polymer').papierkorb);
-  await f.ui.open('uebersicht');await f.ui.idle();
-  await f.click('[data-action="veroeffentlichen-vorbereiten"]');
-  // Lars hat alle Startpreise freigegeben (23.12.2026): Der Hinweis erscheint nur bei einem Preis, der wieder als Vorschlag gilt.
-  assert.equal(f.$('[data-vorschlaege]'),null);
-  await f.patch('dk_bausteine','polymer',{bestaetigt:false});await f.patch('dk_bausteine','kunststoffpflege',{bestaetigt:false});
-  await f.ui.open('uebersicht');await f.ui.refresh?.();await f.ui.idle();
-  await f.click('[data-action="veroeffentlichen-vorbereiten"]');
-  assert.match(f.$('[data-vorschlaege]').textContent,/2 Preise sind noch Vorschläge/);assert.match(f.$('[data-vorschlaege]').textContent,/Polymer-Versiegelung: 69 €/);
-  assert.doesNotMatch(f.$('[data-vorschlaege]').textContent,/Sitzgurte/,'Entwurf geht nicht online');
-  // Motorraum, Scheiben und Reparaturen stehen auch auf Leistungsseiten: Dort wirkt ihr Preis erst nach dem zweiten Schritt.
-  assert.equal(f.$('[data-einzelpreise]'),null);
-  await f.publish('Ausgangsstand');await f.patch('dk_bausteine','motorraum',{preis_eur:109});
-  await f.ui.open('uebersicht');await f.ui.refresh?.();await f.ui.idle();
-  await f.click('[data-action="veroeffentlichen-vorbereiten"]');
-  assert.match(f.$('[data-einzelpreise]').textContent,/Motorraum reinigen/);
+  const row=await lesen(f,'dk_empfehlungen','leasing');
+  assert.deepEqual([row.paket,JSON.parse(row.bedingungen)],['ceramic',{ziel:['leasing'],lack:['stark']}],f.$('[data-form-error]')?.textContent);
+  await f.click('[data-action="editor-zurueck"]');await f.openEntry('regeln','dk_settings:hol_bring_pakete');
+  const an=id=>f.$(`form[data-form="editor"] [name="feld-value-${id}"]`).checked;
+  assert.deepEqual(['classic','signature','ceramic','high_end'].map(an),[false,true,true,true],'ab Signature');
+  kasten(f,'feld-value-signature',false);await f.submit('form[data-form="editor"]');
+  assert.deepEqual(JSON.parse((await lesen(f,'dk_settings','hol_bring_pakete')).value).sort(),['ceramic','high_end'],f.$('[data-form-error]')?.textContent);
+  const {angebot}=await loadPublishedRelease(f.db);
+  assert.deepEqual([angebot.holBring.pakete,angebot.empfehlungen.find(item=>item.id==='leasing').paket],[['signature','ceramic','high_end'],'signature'],'live unverändert');
 });
 
 test('Konfigurator: Mitarbeiter sehen und ändern ihn nicht',async t=>{
   const f=await fixture(t,{role:'mitarbeiter',konfigurator:true});
   assert.equal(f.$('[data-section="konfigurator"]'),null);
-  const row=await f.db.prepare("SELECT version FROM dk_bausteine WHERE id='polymer'").first();
-  const response=await f.api('mitarbeiter','/api/datenkern/eintraege/dk_bausteine/polymer',{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({version:row.version,changes:{preis_eur:1}})});
-  assert.equal(response.status,403);
+  for(const [table,id,changes] of [['dk_express','komplett',{preis_suv:1}],['dk_empfehlungen','leasing',{paket:'classic'}],['dk_partner','dellen',{preis_eur:1}]]){
+    const {version}=await lesen(f,table,id);
+    const response=await f.api('mitarbeiter',`/api/datenkern/eintraege/${table}/${id}`,{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({version,changes})});
+    assert.equal(response.status,403,table);
+  }
 });

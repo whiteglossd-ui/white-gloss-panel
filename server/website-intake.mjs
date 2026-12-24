@@ -1,7 +1,7 @@
 import {createHash,randomUUID,timingSafeEqual} from 'node:crypto';
 import {AppError,need} from '../src/domain.mjs';
 import {configuration,createOrder,getOrder} from '../src/worker.mjs';
-import {applyBausteinNames,inspectWebsiteSource,websiteInboxSnapshot} from '../src/website-intake.mjs';
+import {inspectWebsiteSource,websiteInboxSnapshot} from '../src/website-intake.mjs';
 import {ensureWebsiteReceipt,deliverWebsiteReceipts,receiptStatus} from './website-receipts.mjs';
 
 const SERVICES=['Fahrzeugaufbereitung','Dellenentfernung','Smart Repair','Lackierarbeiten','Felgenreparatur','Brandlochreparatur','Beratung / noch unsicher'];
@@ -68,7 +68,7 @@ export async function handleWebsiteIntake(env,request){
  need(Number(request.headers.get('content-length')??0)<=16000,'Anfrage zu groß.',413);
  const raw=await request.text();need(raw.length<=16000,'Anfrage zu groß.',413);
  let input;try{input=JSON.parse(raw);}catch{throw new AppError('Ungültige Eingabe.');}
- const entry=applyBausteinNames(checkedInquiry(input?.inquiry),(await env.publishedPrices?.())?.namen),source=entry.source,snapshot=websiteInboxSnapshot(source),fingerprint=digest(JSON.stringify(snapshot)).toString('hex');
+ const entry=checkedInquiry(input?.inquiry),source=entry.source,snapshot=websiteInboxSnapshot(source),fingerprint=digest(JSON.stringify(snapshot)).toString('hex');
  if(input.inquiry.test===true)return await handleTestIntake(env,source);
  let row=await env.DB.prepare('SELECT id,data FROM orders WHERE website_id=?').bind(source.id).first(),created=false;
  const previous=await env.DB.prepare('SELECT fingerprint FROM website_intakes WHERE website_id=?').bind(source.id).first();

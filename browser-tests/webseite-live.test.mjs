@@ -9,9 +9,9 @@ for(const [browserName,width,height] of [['webkit',390,844],['chromium',390,844]
  await page.goto(origin+'/#services');const box=page.locator('#webseite-live');
  await box.getByText('Webseite und Panel haben dieselben Preise.',{exact:false}).waitFor();
  const publish=box.getByRole('button',{name:'Auf der Webseite veröffentlichen'});assert.equal(await publish.isDisabled(),true);
- await page.locator('[data-service-price="motor"]').fill('109,00');await page.locator('#services-form [type="submit"]').click();
- await box.getByText('1 Preis wird auf der Webseite geändert').waitFor();
  await box.getByText('Preise der Lederreparatur, die nur').click();await box.getByLabel('Riss oder offene Naht in €').fill('169');await box.getByLabel('Riss oder offene Naht in €').press('Tab');
+ await box.getByText('1 Preis wird auf der Webseite geändert').waitFor();
+ await box.getByLabel('Lenkrad-Leder in €').fill('189');await box.getByLabel('Lenkrad-Leder in €').press('Tab');
  await box.getByText('2 Preise werden auf der Webseite geändert').waitFor();
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no horizontal overflow');
  await shot(box,name+'-vorher');

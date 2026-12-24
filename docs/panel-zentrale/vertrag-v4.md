@@ -1,5 +1,7 @@
 # Vertrag v4: Panel → Webseite, Bausteine des Konfigurators
 
+> **Überholt seit 24.12.2026 durch [Vertrag v5](vertrag-v5.md).** Das Panel antwortet auf `?v=4` weiter, mit `bausteine: null`. Die Dateien `konfigurator-bausteine.*` gibt es im Panel nicht mehr.
+
 Stand 23.12.2026. Code: `server/website-fassung.mjs`, `src/konfigurator-bausteine.mjs`. v2 und v3 bleiben unverändert.
 
 `GET /api/website/fassung?v=4`, Protokoll `white-gloss-fassung/v4`, Signatur wie v3.

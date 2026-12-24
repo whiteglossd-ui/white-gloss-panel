@@ -43,14 +43,16 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 - Preis-Platzhalter `{preis:classic}` in SEO-Feldern liegen kurz (`{p:c}`) in der Datenbank (`src/preismarken.mjs`), sonst überall in der langen Form.
 - Vertrag v3: `GET /api/website/fassung?v=3` liefert alle Inhalte. Neue Seiten, Leistungen oder Orte brauchen zusätzlich die Webseite.
 
-## Bausteine des Konfigurators (23.12.2026)
+## Angebot des Konfigurators (Schema-Version 5, 24.12.2026)
 
-- `dk_bausteine` (Schema-Version 4: `nur_material`). „Inklusive“ liegt dort als `preis_art` „partner“ in einem anderen Bereich. `aktualisiereKonfigurator` stellt den Startbestand einmalig um, eigene Änderungen bleiben. Startwerte aus `BAUSTEINE`, Prüfung `validateBausteine` (`src/datenkern-bausteine.mjs`). Nur Lars ändert, KI liest nur.
+- Pakete mit Umfang, Standzeit, Garantie und Schalter „Im Konfigurator zeigen“ in `dk_packages`; Aufschläge und Regeln in `dk_price_rules`; dazu `dk_express`, `dk_partner`, `dk_empfehlungen`.
+- Startwerte `ANGEBOT_V10` und Prüfung `validateAngebot` in `src/konfigurator-angebot.mjs` (Byte für Byte gleich auf der Webseite). Nur Lars ändert, KI liest nur.
+- Vorschau: `server/konfigurator-vorschau.mjs` rechnet mit `quoteV10` aus dem Arbeitsstand. Nie live.
 - Texte und Fotos zu Fragen, Stufen und Zielen: `dk_contents` mit Kennung `konfigurator:frage:…`, `konfigurator:option:…`, `konfigurator:ziel:…`.
-- Zeitangaben lehnt der Server ab (`nenntDauer`). Pflichtbausteine (`PFLICHT`) können nicht in den Papierkorb.
-- Vertrag v4: `GET /api/website/fassung?v=4`, `docs/panel-zentrale/vertrag-v4.md`. Oberfläche: Abschnitt „Konfigurator“.
-- Die Konstanten `BAUSTEIN_*` in `src/datenkern-ui.mjs` müssen dem Rechenmodul gleichen (Test B1).
-- Tests: `tests/konfigurator-panel.test.mjs`, `tests/konfigurator-bausteine.test.mjs`, `tests/datenkern-editor.test.mjs`.
+- Zeitangaben lehnt der Server ab (`nenntDauer`). Pakete lassen sich ausblenden, nicht entfernen.
+- Vertrag v5: `GET /api/website/fassung?v=5`, `docs/panel-zentrale/vertrag-v5.md`. Oberfläche: Abschnitte „Preise ändern“ und „Konfigurator“.
+- `dk_bausteine` (Ratgeber vom 23.12.2026) bleibt als Tabelle erhalten, ohne Oberfläche und ohne Wirkung.
+- Tests: `tests/konfigurator-panel.test.mjs`, `tests/datenkern-editor.test.mjs`, `tests/datenkern-ablage.test.mjs` (Umstellung alter Stände).
 
 ## Rechte, API, KI-Werkzeuge (Etappe 2C)
 
@@ -88,7 +90,7 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 - Route `/api/datenkern/*` nur Betreiber (`isOwner` → `ownerAuth()`), nach der Anmeldung, vor der Kunden-Sperre.
 - Start: `applyDatenkernMigrations` (`src/datenkern-migration.mjs`), Selbstkontrolle gegen frische Referenz, dann Startwerte.
   Neuere Version, Abweichung oder Fehler → nur Datenkern 503, Panel läuft weiter.
-- Schema-Änderung = `DATENKERN_SCHEMA_VERSION` +1 mit Nachrüst-Schritt und Test (Fixtures `tests/fixtures/datenkern-altstand-2d.json`, `datenkern-v1-2e2k.json`, `datenkern-v2-e6127f1.json`).
+- Schema-Änderung = `DATENKERN_SCHEMA_VERSION` +1 mit Nachrüst-Schritt und Test (Fixtures `tests/fixtures/datenkern-altstand-2d.json`, `datenkern-v1-2e2k.json`, `datenkern-v2-e6127f1.json`, `datenkern-v4-2a4bcbe.json`).
 - Rückweg: Schalter auf `false` + Dienstneustart. Tabellen bleiben, nie löschen.
 - Nachrüsten löscht nur Trigger, Sichten, Indizes aus dem eigenen Schema. Fremdes `dk_`-Objekt → 503, nichts geändert (2E-2K).
 - Startwerte: `ON CONFLICT DO NOTHING`, zweimal = einmal. Startmeldung sagt „nichts geändert“ nur vor bzw. in der Migration.
@@ -99,7 +101,7 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
   Dazu `pruefsumme` (sha256), `basisFreigabe`, `basisStand` (Alt), `abweichungen`. `?freigabe=N` prüft das Rückgängig-Ziel.
 - `POST /veroeffentlichen` und `/rueckgaengig` nur mit `pruefsumme` (64 Zeichen 0–9, a–f, sonst 422). Stand geändert → 409, nichts gespeichert.
 - Dialog holt beim Öffnen frisch und zeigt Alt → Neu aus derselben Antwort. Bei 409: neu laden, Häkchen leer.
-- `expectedHash` ist in Engine und API Pflicht (2E-2K). V10-Gate ist offen (Lars, 22.12.2026): Die neueste Freigabe wirkt live, ohne Freigabe gelten die eingebauten Preise 169/379/899 €.
+- `expectedHash` ist in Engine und API Pflicht (2E-2K). V10-Gate ist offen (Lars, 22.12.2026): Die neueste Freigabe wirkt live, ohne Freigabe gelten die eingebauten Preise 169/379/599/1.199 €.
 - Freigabe-Prüfung liest stabil: Protokoll-Nummer vor und nach dem Lesen gleich, sonst einmal neu, dann 409 (2E-2K).
 - Umsortieren ändert die Anzeige-Reihenfolge, also auch die Prüfsumme. Nie kanonisch sortieren.
 
@@ -142,7 +144,7 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 - Reihenfolge: eigener Preis unter „Dienstleistungen“, dann Freigabe, dann eingebaut. Nur `readServicePrices` fügt zusammen: `prices` (gültig), `own`, `published`, `rules` (Größenfaktoren, Orte, Mindestwert), `notes`, `revision`.
 - Neue Preisstelle im Server: immer `prices` **und** `rules` weitergeben (`catalogQuote`, `assessmentSeed`, `pickupCities`, `packageLineCents`). Im Browser nur `applyPriceState(state.servicePrices)`.
 - Bestehende Aufträge, Angebote und Rechnungen ändern sich nie. Eigene Preise löscht das Panel nie von selbst.
-- Fest im Katalog, nicht aus der Freigabe: Höchstbetrag Alcantara/Dachhimmel, Lederpflege nur in Ceramic, eine Klasse für Kleinwagen und Kompakt. Weicht eine Freigabe ab, steht ein Hinweis unter „Dienstleistungen“.
+- Fest im Katalog, nicht aus der Freigabe: Höchstbetrag Alcantara/Dachhimmel, eine Klasse für Kleinwagen und Kompakt. Weicht eine Freigabe ab, steht ein Hinweis unter „Dienstleistungen“.
 - Freigabe nicht lesbar: eingebaute und eigene Preise plus Hinweis, das Panel läuft weiter. Notschalter aus: nie geladen (`import()` erst beim Aufruf).
 - Alter Leistungskatalog: Preise folgen beim Start und nach jeder Veröffentlichung (`syncCatalogPrices`). Texte dort ändern nie Preise.
 - Test: `tests/fassung-preise.test.mjs` (jede Kombination gleich wie `quoteV10`).

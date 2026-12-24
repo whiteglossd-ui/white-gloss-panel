@@ -59,7 +59,7 @@ test('Veröffentlichen zeigt nur echte Änderungen, nicht die 152 unveränderten
 
 test('Google-Texte zählen mit eingesetztem Preis, gespeichert und angezeigt wird sauber umgewandelt',async t=>{
   const {db,row}=await bestand(t);
-  assert.equal(markenKurz('ab {preis:ceramic}').length,'ab 899 €'.length);assert.equal(markenLang(markenKurz('{preis:classic} {preis:signature} {preis:ceramic} {preis:leasing}')),'{preis:classic} {preis:signature} {preis:ceramic} {preis:leasing}');
+  assert.equal(markenKurz('ab {preis:ceramic}').length,'ab 599 €'.length);assert.equal(markenLang(markenKurz('{preis:classic} {preis:signature} {preis:ceramic} {preis:high_end}')),'{preis:classic} {preis:signature} {preis:ceramic} {preis:high_end}');assert.equal(markenLang(markenKurz('{preis:leasing}')),'{preis:signature}','das Leasing-Paket ist seit 24.12.2026 Signature');
   const lang='Fahrzeugaufbereitung Horb am Neckar ab {preis:classic} mit Abholung';
   assert.ok(lang.length>65&&markenKurz(lang).length<=65);
   await updateEntry(db,{table:'dk_services',id:'innenraumreinigung',version:1,changes:{seo_title:lang},...LARS});

@@ -13,8 +13,6 @@ export const WEBSEITE_SIGNATURE_HEADER='x-white-gloss-signatur';
 export const WEBSEITE_REVISION_HEADER='x-white-gloss-revision';
 const root='/api/webseite-live',fotoRoot=root+'/foto',HISTORY=12,SEEN_MS=5*60_000;
 
-/** Schlüssel der Webseite (`src/data/prices.ts` dort), wo er von der Kennung im Panel abweicht. */
-const WEBSITE_KEYS={'leder-repair':'lederRepair','stoff-loch':'stoffLoch'};
 /** Preise, die nur auf der Webseite stehen (Tabelle Lederreparatur). Ausgangswert = heutiger Stand der Webseite in Euro. */
 export const NUR_WEBSEITE=Object.freeze([
   {key:'naht',name:'Riss oder offene Naht',euro:159},
@@ -22,7 +20,7 @@ export const NUR_WEBSEITE=Object.freeze([
   {key:'farbe',name:'Farbauffrischung Sitzfläche',euro:189}
 ]);
 // Nicht buchbare und ausgelaufene Leistungen haben im Panel keinen änderbaren Preis; dort gilt der eingebaute Wert der Webseite.
-const KATALOG=extras.filter(item=>item.requestable!==false&&!item.retired&&!fassungPriceIds.includes(item.id)).map(item=>({key:WEBSITE_KEYS[item.id]??item.id,item}));
+const KATALOG=extras.filter(item=>item.requestable!==false&&!item.retired&&!fassungPriceIds.includes(item.id)).map(item=>({key:item.id,item}));
 
 export const webseiteLiveSchema=[
   `CREATE TABLE IF NOT EXISTS webseite_fassungen(revision INTEGER PRIMARY KEY CHECK(revision>0),inhalt TEXT NOT NULL,published_at TEXT NOT NULL,aus_revision INTEGER)`,
@@ -159,8 +157,9 @@ export async function handleWebseiteAbruf(env,request){
   if(Number.isSafeInteger(reported)&&reported>=0)
     await env.DB.prepare('INSERT INTO webseite_abruf(id,revision,seen_at) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,seen_at=excluded.seen_at WHERE revision<>excluded.revision OR seen_at<?')
       .bind(reported,now.toISOString(),new Date(now.getTime()-SEEN_MS).toISOString()).run();
-  const current=await latest(env);
-  const live=current?{revision:current.revision,publishedAt:current.publishedAt,preise:Object.fromEntries(Object.entries(current.preise).map(([key,cents])=>[key,cents/100])),fotos:current.fotos}:null;
+  // Ältere Fassungen nennen noch Preise, die inzwischen aus „Webseite & Preise“ kommen. Die gibt es hier nicht mehr, sonst gälten zwei Quellen.
+  const current=await latest(env),erlaubt=eingebautePreise();
+  const live=current?{revision:current.revision,publishedAt:current.publishedAt,preise:Object.fromEntries(Object.entries(current.preise).filter(([key])=>Object.hasOwn(erlaubt,key)).map(([key,cents])=>[key,cents/100])),fotos:current.fotos}:null;
   const raw=JSON.stringify({protocol:WEBSEITE_PROTOCOL,issuedAt:now.toISOString(),live});
   return new Response(raw,{status:200,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer',[WEBSEITE_SIGNATURE_HEADER]:signFassung(raw,access.expected)}});
 }

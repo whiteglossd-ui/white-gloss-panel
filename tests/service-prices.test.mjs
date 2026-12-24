@@ -30,7 +30,7 @@ test('price writes require owner session and same origin; invalid values never s
 });
 test('custom defaults respect vehicle factors, included extras and customer portal estimates',()=>{
  assert.equal(catalogQuote(selection,{basis:19900,ozon:8900}).totalCents,33900);
- const q=catalogQuote({...selection,packageId:'keramik',extraIds:['glas','leder']},{glas:50000,leder:50000});assert.equal(q.extrasCents,0);
+ const q=catalogQuote({...selection,packageId:'highend',extraIds:['glas','leder']},{glas:50000,leder:50000});assert.equal(q.extrasCents,0);
  const list=availableExtras({status:'Preise prüfen',source:{classId:'suv',packageId:'basis'}},new Set(),{ozon:8900});
  // Use a status supported for customer extras (see portal's own state policy).
  const active=availableExtras({status:'Termin verbindlich',source:{classId:'suv',packageId:'basis'}},new Set(),{ozon:8900});assert.equal(active.find(e=>e.id==='ozon')?.priceCents,8900,'Extras ohne Größenfaktor');

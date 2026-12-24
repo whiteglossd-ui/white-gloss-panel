@@ -264,9 +264,9 @@ test('T3.8 Ablage schlägt fehl: Fehlerantwort ohne Details, kein dk_media-Eintr
 
 // Migration v2 (D66): versioniert, Trigger werden neu angelegt, unbekannte Version → Datenkern 503, Panel läuft.
 
-test('2E-3 Migration frisch: Version 4, dk_media_files mit Schutz (nie ändern, nie löschen)',async t=>{
+test('2E-3 Migration frisch: Version 5, dk_media_files mit Schutz (nie ändern, nie löschen)',async t=>{
   const p=await panel(t);
-  assert.equal(p.db.sql.prepare('SELECT version FROM dk_schema_version').get().version,4);
+  assert.equal(p.db.sql.prepare('SELECT version FROM dk_schema_version').get().version,5);
   assert.equal(p.env.datenkernStatus.state,'an');
   assert.equal((await p.upload()).status,201);
   const row=p.db.sql.prepare('SELECT sha256 FROM dk_media_files').get();
@@ -277,33 +277,35 @@ test('2E-3 Migration frisch: Version 4, dk_media_files mit Schutz (nie ändern, 
   assert.throws(()=>p.db.sql.prepare('INSERT INTO dk_media_files(sha256,file_id,mime,byte_size,created_at) VALUES(?,?,?,?,?)').run('b'.repeat(64),'b'.repeat(64),'image/jpeg',1,new Date().toISOString()),/CHECK/,'Datei-ID muss eine UUID sein');
 });
 
-test('2E-3 Migration v1 → v4 (Stand 7f47edb): Tabelle neu, Trigger neu, Freigabe und Daten unverändert, Selbstkontrolle grün',async t=>{
+test('2E-3 Migration v1 → v5 (Stand 7f47edb): Tabelle neu, Trigger neu, Freigabe und Daten unverändert, Selbstkontrolle grün',async t=>{
   const p=await panel(t,{before:db=>{for(const sql of V1.statements)db.sql.exec(sql);}});
   assert.equal(p.env.datenkernStatus.state,'an',JSON.stringify(p.env.datenkernStatus));
-  assert.equal(p.db.sql.prepare('SELECT version FROM dk_schema_version').get().version,4);
+  assert.equal(p.db.sql.prepare('SELECT version FROM dk_schema_version').get().version,5);
   // Vergleich mit dem unveränderten Stand v1 (gleiche Fixture, ohne Migration): jede alte Tabelle Zeile für Zeile gleich.
   const original=new PanelDatabase(':memory:');
   try{
     for(const sql of V1.statements)original.sql.exec(sql);
     const tables=original.sql.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name GLOB 'dk_*' AND name<>'dk_schema_version' ORDER BY name").all().map(row=>row.name);
     assert.ok(tables.includes('dk_releases')&&tables.length>=14);
-    // Etappe 7T: Der Start legt zusätzlich die Konfigurator-Texte (Textpaket #125) als Entwürfe an. Alte Zeilen bleiben gleich.
-    // Seit dem Startbestand der Webseite kommen auch deren heutige Texte dazu (aktiv, weil sie so schon live stehen).
-    const {webseiteStartzeilen}=await import('../src/webseite-startbestand.mjs');
-    const webseite=new Set(webseiteStartzeilen().map(item=>item.table+':'+item.values.id));
-    const vorlage=row=>/^konfigurator/.test(String(row.id??''))||/^konfigurator/.test(String(row.entity_id??''));
-    // Version 3: Bausteine und Fragen des Konfigurators, aktiv, weil die Webseite sie so eingebaut zeigt.
+    // Der Start ergänzt neue Zeilen (Texte der Webseite, Konfigurator, Paketmodell vom 24.12.2026) und stellt Startwerte um, die Lars nie
+    // geändert hat. Alles andere bleibt Zeile für Zeile gleich, und das alte Protokoll steht unverändert vorn.
     const {fragenSeedRows}=await import('../src/konfigurator-fragen.mjs');
-    const fragen=new Set(fragenSeedRows().map(item=>item.values.id));
-    const added=(row,table)=>vorlage(row)||(row.entity??table)==='dk_bausteine'||webseite.has((row.entity??table)+':'+(row.entity_id??row.id));
-    // Einzige Ausnahme: die Dachhimmel-Stufen vom 23.12.2026 (0/39/79), Lars hatte sie hier nie geändert. Unten eigens geprüft.
-    const himmel=(row,table)=>table==='dk_price_rules'&&row.rule_key==='dachhimmel',himmelLog=(row,table)=>table==='dk_change_log'&&row.entity==='dk_price_rules'&&/^extra:dachhimmel:/.test(row.entity_id)&&row.entity_version===2;
+    const {webseiteStartzeilen}=await import('../src/webseite-startbestand.mjs');
+    const aktiv=new Set([...fragenSeedRows(),...webseiteStartzeilen()].map(item=>item.values.id));
+    const key=row=>row.id??row.revision;
     for(const table of tables){
-      const now=p.db.sql.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all().map(row=>({...row}));
-      assert.deepEqual(now.filter(row=>!added(row,table)&&!himmel(row,table)&&!himmelLog(row,table)),original.sql.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all().map(row=>({...row})).filter(row=>!himmel(row,table)),table+' unverändert');
-      if(table==='dk_price_rules')assert.deepEqual(now.filter(row=>himmel(row,table)).map(row=>[row.stage,row.amount_eur,row.updated_by_kind]).sort((a,b)=>a[1]-b[1]),[['leicht',0,'system'],['flecken',39,'system'],['stark',79,'system']]);
-      for(const row of now.filter(vorlage))if('status' in row)assert.equal(row.status,fragen.has(row.id)?'aktiv':'entwurf',table+' '+row.id+': nur Entwurf');
+      const now=new Map(p.db.sql.prepare(`SELECT * FROM ${table}`).all().map(row=>[key(row),row])),umgestellt=[];
+      for(const alt of original.sql.prepare(`SELECT * FROM ${table}`).all()){
+        const neu=now.get(key(alt));assert.ok(neu,table+' '+key(alt)+' ist noch da');
+        if(neu.version!==alt.version){umgestellt.push(alt);assert.equal(neu.updated_by_kind,'system',table+' '+alt.id);continue;}
+        assert.deepEqual(Object.fromEntries(Object.keys(alt).map(column=>[column,neu[column]])),{...alt},table+' '+key(alt)+' unverändert');
+      }
+      assert.ok(umgestellt.length===0||['dk_packages','dk_price_rules'].includes(table),table+': nichts umgestellt');
+      assert.ok(umgestellt.every(row=>row.updated_by_kind==='system'),table+': Änderungen von Lars bleiben');
+      for(const row of now.values())if(/^konfigurator/.test(String(row.id??''))&&'status' in row)assert.equal(row.status,aktiv.has(row.id)?'aktiv':'entwurf',table+' '+row.id+': nur Entwurf');
     }
+    const {loadDraftRelease}=await import('../src/datenkern.mjs'),{PRICE_MODEL_V10}=await import('../src/price-engine-v10.mjs');
+    assert.deepEqual((await loadDraftRelease(p.db)).priceModel,structuredClone(PRICE_MODEL_V10),'Arbeitsstand ergibt danach das Paketmodell vom 24.12.2026');
   }finally{original.close();}
   assert.equal(p.count('dk_media_files'),0);
   const {checkDatenkernSchema,applyDatenkernMigrations}=await import('../src/datenkern-migration.mjs');
@@ -324,7 +326,7 @@ test('2E-3 Migration v1 mit fremdem dk_-Trigger: nichts gelöscht, nichts geänd
   assert.equal((await p.app.fetch(new Request(origin+'/healthz'))).status,200,'Panel läuft weiter');
 });
 
-test('2E-3 Gleichzeitiger Start auf Stand v1 (Panel und Wartungsdienst): beide ohne Fehler, Version 4, Schema wie frisch',async t=>{
+test('2E-3 Gleichzeitiger Start auf Stand v1 (Panel und Wartungsdienst): beide ohne Fehler, Version 5, Schema wie frisch',async t=>{
   const {applyDatenkernMigrations,checkDatenkernSchema}=await import('../src/datenkern-migration.mjs');
   const {data}=await tempData(t);
   const file=resolve(data,'panel.sqlite');
@@ -333,7 +335,7 @@ test('2E-3 Gleichzeitiger Start auf Stand v1 (Panel und Wartungsdienst): beide o
   t.after(()=>{first.close();second.close();reference.close();});
   const results=await Promise.allSettled([applyDatenkernMigrations(first),applyDatenkernMigrations(second)]);
   assert.deepEqual(results.map(result=>result.status),['fulfilled','fulfilled'],results.map(result=>result.reason?.message).join(' | '));
-  assert.equal(first.sql.prepare('SELECT version FROM dk_schema_version').get().version,4);
+  assert.equal(first.sql.prepare('SELECT version FROM dk_schema_version').get().version,5);
   await applyDatenkernMigrations(reference);
   assert.deepEqual(await checkDatenkernSchema(first,reference),[]);
 });

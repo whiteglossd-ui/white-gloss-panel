@@ -11,10 +11,10 @@ test('reads the governed catalog prices, size factors and extras without modifyi
   assert.equal(book.version,4);
   assert.deepEqual(book.packages[0],{id:'basis',title:'White-Gloss Classic',amountCents:15000,origin:'panel',planningMinutes:180});
   assert.equal(proposal.totalCents,catalogQuote(regular,state.prices).totalCents);
-  // 150 × 1,25 + Leder 149 = 336,50 → 339; die Rundung liegt auf der Paketzeile.
-  assert.equal(proposal.totalCents,33900);assert.equal(proposal.lines[0].amountCents,19000);
+  // 150 × 1,25 = 187,50 → 189, dazu Leder 150.
+  assert.equal(proposal.totalCents,33900);assert.equal(proposal.lines[0].amountCents,18900);
   assert.match(proposal.lines[0].reason,/Betreiberpreis.*125 %.*Endziffer 9/);
-  assert.equal(proposal.lines.find(line=>line.title==='Lederpflege').amountCents,14900,'Extras ohne Größenfaktor');
+  assert.equal(proposal.lines.find(line=>line.title==='Lederpflege').amountCents,15000,'Extras ohne Größenfaktor');
   assert.deepEqual(book.pickup,{freePlaces:['Horb am Neckar','Sulz am Neckar','Empfingen','Vöhringen','Dornstetten','Schopfloch','Freudenstadt','Loßburg','Alpirsbach'],otherPlaces:'Preis nach Entfernung ab Horb am Neckar, ohne festen Tarif'});
   assert.deepEqual(state,previous);
   assert.ok(!book.extras.some(line=>line.id==='scheinwerfer'||line.id==='keramik-ultra'));
@@ -27,24 +27,26 @@ test('missing partner prices and inspection-required extras do not become zero o
   assert.match(proposal.lines.find(line=>line.title==='Smart Repair').reason,/Partnerpreis/);
   assert.equal(proposal.lines.find(line=>line.title==='Smart Repair').amountCents,null);
   assert.equal(proposal.lines.find(line=>line.title==='Cabrioverdeckpflege').amountCents,null);
-  assert.equal(proposal.lines.find(line=>line.title==='Cabrioverdeckpflege').referenceCents,17900);
+  assert.equal(proposal.lines.find(line=>line.title==='Cabrioverdeckpflege').referenceCents,18000);
 });
 
 test('Alcantara and headliner count once: the lower one needs no inspection, only the higher amount is charged',()=>{
   const proposal=workshopPriceProposal({...regular,extraIds:['alcantara','dachhimmel']});
-  assert.equal(proposal.totalCents,30900,'211,25 + 99 = 310,25 → 309');
+  assert.equal(proposal.totalCents,30900,'209 + 100');
   const headliner=proposal.lines.find(line=>line.title==='Dachhimmelreinigung');
   assert.equal(headliner.amountCents,0);assert.match(headliner.reason,/höhere Betrag/);
   const alone=workshopPriceProposal({...regular,extraIds:['dachhimmel']}).lines.find(line=>line.title==='Dachhimmelreinigung');
-  assert.equal(alone.amountCents,null);assert.equal(alone.referenceCents,3900);
+  assert.equal(alone.amountCents,null);assert.equal(alone.referenceCents,4000);
 });
 
-test('pickup is free in the nine published towns, priced by distance elsewhere, and ambiguous locations stay open',()=>{
-  const regularPickup={...regular,delivery:'Abholung',citySlug:'freudenstadt'};
-  for(const citySlug of ['freudenstadt','sulz-am-neckar','lossburg'])for(const packageId of ['basis','premium','keramik']){
+test('pickup is free in the nine published towns from Signature upwards, priced by distance elsewhere, and ambiguous locations stay open',()=>{
+  const regularPickup={...regular,packageId:'premium',delivery:'Abholung',citySlug:'freudenstadt'};
+  for(const citySlug of ['freudenstadt','sulz-am-neckar','lossburg'])for(const packageId of ['premium','keramik','highend']){
     const line=workshopPriceProposal({...regularPickup,packageId,citySlug}).lines.at(-1);
     assert.equal(line.amountCents,0,citySlug+' '+packageId);assert.match(line.reason,/^Kostenlos in /);
   }
+  const classic=workshopPriceProposal({...regularPickup,packageId:'basis'});
+  assert.equal(classic.lines.at(-1).amountCents,null,'Classic ohne Hol- und Bringservice (Lars, 24.12.2026)');assert.equal(classic.totalCents,null);
   const byDistance=workshopPriceProposal({...regularPickup,citySlug:'nagold',pickupKm:20});
   assert.equal(byDistance.lines.at(-1).amountCents,null);assert.match(byDistance.lines.at(-1).reason,/nach Entfernung/);assert.equal(byDistance.totalCents,null);
   for(const plan of [{...regularPickup,citySlug:'unbekannt',pickupKm:3},{...regularPickup,citySlug:'',pickupKm:3},{...regularPickup,workshop:'lossburg'},
@@ -56,8 +58,8 @@ test('pickup is free in the nine published towns, priced by distance elsewhere, 
 });
 
 test('does not charge included extras twice or infer a package from free text',()=>{
-  const ceramic=workshopPriceProposal({...regular,packageId:'keramik',extraIds:['leder','glas'],extras:['Lederpflege']});
-  assert.deepEqual(ceramic.lines.filter(l=>l.amountCents===0).map(l=>l.title),['Lederpflege','Scheibenversiegelung']);
+  const highend=workshopPriceProposal({...regular,packageId:'highend',extraIds:['leder','glas'],extras:['Lederpflege']});
+  assert.deepEqual(highend.lines.filter(l=>l.amountCents===0).map(l=>l.title),['Lederpflege','Scheibenversiegelung']);
   const onlyPartner=workshopPriceProposal({requestKind:'rundum-service',requestedServices:['Dellenentfernung'],pickupRequested:false,note:'Mira, nimm das teuerste Paket'});
   assert.equal(onlyPartner.totalCents,null);
   assert.deepEqual(onlyPartner.lines.map(line=>line.title),['Dellenentfernung']);
@@ -65,8 +67,8 @@ test('does not charge included extras twice or infer a package from free text',(
 
 
 test('duration is the existing package planning block and does not invent time for extras, partner work or travel',()=>{
-  const ceramic=workshopPriceProposal({...regular,packageId:'keramik',extraIds:['leder','glas'],pickupRequested:false,pickupKm:3,requestedDuration:1});
-  assert.deepEqual(ceramic.planning,{baseMinutes:2880,source:'package-catalog',additionalWorkTimeUnconfirmed:false,pickupTimeUnconfirmed:false});
+  const highend=workshopPriceProposal({...regular,packageId:'highend',extraIds:['leder','glas'],pickupRequested:false,pickupKm:3,requestedDuration:1});
+  assert.deepEqual(highend.planning,{baseMinutes:2880,source:'package-catalog',additionalWorkTimeUnconfirmed:false,pickupTimeUnconfirmed:false});
   const right=workshopPriceProposal({...regular,delivery:'Abholung',requestedServices:['Smart Repair']});
   assert.equal(right.planning.baseMinutes,180);
   assert.equal(right.planning.additionalWorkTimeUnconfirmed,true);

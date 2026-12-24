@@ -5,15 +5,15 @@
 // Probe-Laden vor jedem Schreiben, KI und Mitarbeiter nur Entwürfe.
 // Eine Freigabe enthält Preismodell, Abholung und Inhalte (src/datenkern-inhalte.mjs) als einen geprüften Stand.
 // Noch NICHT in src/schema.mjs eingebunden (Build-Falle, siehe src/datenkern-schema.mjs).
-import {PRICE_MODEL_V10,MAX_AMOUNT_EUR,validatePriceModel,priceDeviations,roundToNine} from './price-engine-v10.mjs';
+import {PRICE_MODEL_V10,MAX_AMOUNT_EUR,validatePriceModel,priceDeviations,quoteV10,roundToNine} from './price-engine-v10.mjs';
 import {ACTOR_KINDS,DATENKERN_SCHEMA,DATENKERN_TABLES,ENTRY_STATUSES,ID_PATTERN,ISO_TIME} from './datenkern-schema.mjs';
-import {MARKEN_SPALTEN,markenKurz} from './preismarken.mjs';
-import {ZEIT_MELDUNG,bausteinDeviations,bausteinSeedRows,bausteineAus,nenntDauer,validateBausteine} from './datenkern-bausteine.mjs';
-import {buildContent,contentSeedRows,validateContent,openingHoursDeviations} from './datenkern-inhalte.mjs';
+import {ANGEBOT_FELDER,ANGEBOT_V10,validateAngebot} from './konfigurator-angebot.mjs';
+import {MARKEN_SPALTEN,markenKurz,ohneLeasingMarke} from './preismarken.mjs';
+import {ZEIT_MELDUNG,buildContent,contentSeedRows,nenntDauer,textProblems,validateContent,openingHoursDeviations,gepflegteAngaben} from './datenkern-inhalte.mjs';
 export {DATENKERN_SCHEMA,DATENKERN_TABLES} from './datenkern-schema.mjs';
 
 /** V10-Gate: Solange geschlossen, liefert loadLiveRelease nichts, auch nach einer Freigabe. Geöffnet per eigenem PR nach Lars' Freigabe (22.12.2026). */
-export const V10_LIVE_GATE=Object.freeze({open:true,reason:'V10 freigegeben (Lars, 22.12.2026). Live wirkt nur eine Freigabe aus dem Editor. Ohne Freigabe gelten die eingebauten Preise: Classic 169 €, Signature 379 €, Ceramic 899 €, Leasing ab 349 €.'});
+export const V10_LIVE_GATE=Object.freeze({open:true,reason:'V10 freigegeben (Lars, 22.12.2026). Live wirkt nur eine Freigabe aus dem Editor. Ohne Freigabe gelten die eingebauten Preise: Classic 169 €, Signature 379 €, Ceramic 599 €, High End 1.199 €.'});
 
 /**
  * Orte mit kostenlosem Hol- und Bringservice (Faktenblatt 3).
@@ -40,35 +40,57 @@ export const FREE_PICKUP_PLACES=Object.freeze(PICKUP_PLACES.map(place=>[place.id
 const SETTINGS=Object.freeze({
   preismodell_version:value=>typeof value==='string'&&value.trim().length>0,
   hoechstbetrag_gruppen:value=>Array.isArray(value),
+  extra_buendel:value=>Array.isArray(value),
+  summe_auf_neun:value=>typeof value==='boolean',
   abholung_mindestwert_innen_eur:value=>Number.isInteger(value)&&value>=0&&value<=MAX_AMOUNT_EUR,
-  abholung_sonst:value=>value==='nach_pruefung'
+  abholung_sonst:value=>value==='nach_pruefung',
+  // Angebot des Konfigurators. Die genaue Prüfung macht validateAngebot.
+  hol_bring_pakete:value=>Array.isArray(value),
+  luxus_marken:value=>Array.isArray(value),
+  oldtimer_jahre:value=>Number.isInteger(value),
+  upgrade_bis_eur:value=>Number.isInteger(value)
 });
 
 const SEED_ACTOR='system:faktenblatt-v10';
 const bit=value=>value?1:0;
 const json=value=>value===undefined||value===null?null:JSON.stringify(value);
 
+/** Umfang, Standzeit und Garantie eines Pakets als Startwert. @param {string} id */
+function paketAngebot(id){
+  const item=ANGEBOT_V10.pakete.find(paket=>paket.id===id);
+  return {enthalten:json(item?.enthalten??[]),standzeit:item?.standzeit??null,garantie:item?.garantie??null,im_konfigurator:bit(item)};
+}
+
 /** Startwerte aus dem Faktenblatt V10 für den Arbeitsstand. Live wirkt davon nichts ohne Freigabe. */
 export function datenkernSeedRows(model=PRICE_MODEL_V10){
   const rows=[];
   const push=(table,values)=>rows.push({table,values});
-  Object.entries(model.packages).forEach(([id,pkg],index)=>push('dk_packages',{id,label:pkg.label,base_price_eur:pkg.basePriceEur,lack_surcharge:bit(pkg.lackSurcharge),listed_as_from:bit(pkg.listedAsFrom),durations:json(pkg.durations),sort_order:index*10}));
+  Object.entries(model.packages).forEach(([id,pkg],index)=>push('dk_packages',{id,label:pkg.label,base_price_eur:pkg.basePriceEur,lack_surcharge:bit(pkg.lackSurcharge),listed_as_from:bit(pkg.listedAsFrom),durations:json(pkg.durations),aufschlaege:json(pkg.surcharges),...paketAngebot(id),sort_order:index*10}));
   Object.entries(model.vehicleClasses).forEach(([id,vehicle],index)=>push('dk_vehicle_classes',{id,label:vehicle.label,factor_percent:vehicle.factorPercent,price_mode:vehicle.priceMode,sort_order:index*10}));
   let order=0;
   for(const [area,stages] of Object.entries(model.surcharges))for(const [stage,amount] of Object.entries(stages))
     push('dk_price_rules',{id:`aufschlag:${area}:${stage}`,kind:'aufschlag',rule_key:area,stage,label:`Aufschlag ${area} ${stage}`,amount_eur:amount,before_factor:bit(area==='innen'),rule_kind:'aufschlag',sort_order:(order++)*10});
   for(const [key,extra] of Object.entries(model.extras)){
-    const base={kind:'extra',rule_key:key,only_for:json(extra.onlyFor),included_in:json(extra.includedIn),rule_kind:extra.kind||'extra'};
+    const base={kind:'extra',rule_key:key,only_for:json(extra.onlyFor),included_in:json(extra.includedIn),rule_kind:extra.kind||'extra',im_konfigurator:bit(ANGEBOT_V10.extras.some(item=>item.id===key))};
     if(extra.stages)for(const [stage,amount] of Object.entries(extra.stages))
       push('dk_price_rules',{...base,id:`extra:${key}:${stage}`,stage,label:extra.label,amount_eur:amount,from_price:bit((extra.fromStages||[]).includes(stage)),guide_value:bit((extra.guideStages||[]).includes(stage)),sort_order:(order++)*10});
-    else push('dk_price_rules',{...base,id:`extra:${key}`,stage:'',label:extra.label,amount_eur:extra.priceEur,from_price:bit(extra.from),sort_order:(order++)*10});
+    else push('dk_price_rules',{...base,id:`extra:${key}`,stage:'',label:extra.label,amount_eur:extra.priceEur??0,auf_anfrage:bit(extra.priceEur===null),from_price:bit(extra.from),sort_order:(order++)*10});
   }
   for(const rule of model.noPriceRules)push('dk_no_price_rules',{id:`${rule.vehicleClass}:${rule.package}:${rule.conditionStage}`,vehicle_class_id:rule.vehicleClass,package_id:rule.package,condition_stage:rule.conditionStage,protected:1,note:'Kein Online-Preis (Faktenblatt 2.7)'});
   PICKUP_PLACES.forEach((place,index)=>push('dk_places',{id:place.id,name:place.name,pickup_mode:'kostenlos',postal_codes:json(place.postalCodes),aliases:json(place.aliases),unconfirmed_aliases:json(place.unconfirmedAliases),note:null,sort_order:index*10}));
   push('dk_settings',{id:'preismodell_version',label:'Preismodell',value:json(model.version)});
   push('dk_settings',{id:'hoechstbetrag_gruppen',label:'Extras mit Höchstbetrag bei gemeinsamer Wahl',value:json(model.maxAmountGroups)});
+  push('dk_settings',{id:'extra_buendel',label:'Höchstbetrag für mehrere Extras zusammen',value:json(model.bundles)});
+  push('dk_settings',{id:'summe_auf_neun',label:'Auch die Summe mit Extras auf 9 enden lassen',value:json(model.roundTotalToNine)});
   push('dk_settings',{id:'abholung_mindestwert_innen_eur',label:'Mindestauftragswert für kostenlose Abholung bei reinen Innenarbeiten',value:json(200)});
   push('dk_settings',{id:'abholung_sonst',label:'Abholung außerhalb der kostenlosen Orte',value:json('nach_pruefung')});
+  push('dk_settings',{id:'hol_bring_pakete',label:'Hol- und Bringservice für diese Pakete',value:json(ANGEBOT_V10.holBring.pakete)});
+  push('dk_settings',{id:'luxus_marken',label:'Luxusmarken ohne Festpreis',value:json(ANGEBOT_V10.begutachtung.luxusMarken)});
+  push('dk_settings',{id:'oldtimer_jahre',label:'Oldtimer ab diesem Alter (Jahre)',value:json(ANGEBOT_V10.begutachtung.oldtimerJahre)});
+  push('dk_settings',{id:'upgrade_bis_eur',label:'Hinweis auf das größere Paket bis zu diesem Aufpreis (€)',value:json(ANGEBOT_V10.upgradeBisEur)});
+  ANGEBOT_V10.express.forEach((item,index)=>push('dk_express',{id:item.id,label:item.label,preis_kompakt:item.preise.kompakt,preis_suv:item.preise.suv,preis_transporter:item.preise.transporter,sort_order:index*10}));
+  ANGEBOT_V10.partner.forEach((item,index)=>push('dk_partner',{id:item.id,label:item.label,preis_eur:item.preisEur,sort_order:index*10}));
+  ANGEBOT_V10.empfehlungen.forEach((item,index)=>push('dk_empfehlungen',{id:item.id,label:item.titel,paket:item.paket,bedingungen:json(item.wenn),text:item.text,sort_order:index*10}));
   return rows;
 }
 
@@ -101,7 +123,7 @@ const ownerOnly=(actorKind,what)=>need(actorKind==='betreiber',what+' darf nur d
  * „Preise, Texte & Fotos“ (Bausteine „preistext:…“) nur der Betreiber. KI und Mitarbeiter legen dafür auch keine Entwürfe an.
  * Gilt in der Engine, also für API, Mitarbeiterweg, KI über MCP und KI-Assistent gleich.
  */
-const OWNER_ONLY_TABLES=Object.freeze(['dk_packages','dk_vehicle_classes','dk_price_rules','dk_no_price_rules','dk_settings','dk_bausteine','dk_media']);
+const OWNER_ONLY_TABLES=Object.freeze(['dk_packages','dk_vehicle_classes','dk_price_rules','dk_no_price_rules','dk_settings','dk_bausteine','dk_express','dk_partner','dk_empfehlungen','dk_media']);
 const EDITOR_PREFIX='preistext:';
 function ownerOnlyDraft(actorKind,table,id,values){
   if(actorKind==='betreiber')return;
@@ -119,7 +141,7 @@ function toDb(type,value,column){
   const optional=type.endsWith('?');
   if(optional&&value===null)return null;
   switch(type.replace('?','')){
-    case 'text':if(typeof value!=='string')bad('Text erwartet.');return MARKEN_SPALTEN.includes(column)?markenKurz(value):value;
+    case 'text':if(typeof value!=='string')bad('Text erwartet.');return MARKEN_SPALTEN.includes(column)?markenKurz(value):ohneLeasingMarke(value);
     case 'int':if(!Number.isInteger(value))bad('nur ganze Zahl.');return value;
     case 'bool':if(value===true||value===1)return 1;if(value===false||value===0)return 0;return bad('nur ja oder nein.');
     case 'json':if(!value||typeof value!=='object')bad('Liste oder Objekt erwartet.');return JSON.stringify(value);
@@ -157,11 +179,11 @@ export async function seedKonfiguratorTexte(db,{now=nowIso()}={}){
     const columns=Object.keys(row);
     return db.prepare(`INSERT INTO ${table}(${columns.join(',')}) VALUES(${columns.map(()=>'?').join(',')}) ON CONFLICT DO NOTHING`).bind(...columns.map(column=>row[column]));
   });
-  // Überholte Startentwürfe (nannten Pakete) austauschen, nur wenn sie noch nie jemand angefasst hat.
+  // Überholte Startentwürfe austauschen, nur wenn zuletzt das System sie geschrieben hat (Lars, Mitarbeiter oder KI: bleibt).
   for(const [table,id,alt] of KONFIGURATOR_TEXTE_FRUEHER){
     const column=table==='dk_faq'?'answer':'body',neu=vorlage.find(row=>row.table===table&&row.values.id===id).values[column];
-    statements.push(db.prepare(`UPDATE ${table} SET ${column}=?,version=version+1,updated_at=?,updated_by=?,updated_by_kind='system' WHERE id=? AND status='entwurf' AND version=1 AND deleted_at IS NULL AND ${column}=? AND updated_at<?`)
-      .bind(neu,now,SEED_ACTOR,id,alt,now));
+    statements.push(db.prepare(`UPDATE ${table} SET ${column}=?,version=version+1,updated_at=?,updated_by=?,updated_by_kind='system' WHERE id=? AND status='entwurf' AND updated_by=? AND deleted_at IS NULL AND ${column}=? AND updated_at<?`)
+      .bind(neu,now,SEED_ACTOR,id,SEED_ACTOR,alt,now));
   }
   await db.batch(statements);
 }
@@ -200,16 +222,13 @@ export async function seedWebseite(db,{now=nowIso()}={}){
 }
 
 /**
- * Bausteine des Konfigurators sowie Texte seiner Fragen, Stufen und Ziele: heutiger Stand der Webseite, deshalb aktiv.
- * Vorhandenes gewinnt immer, auch im Papierkorb. Passt der Startbestand nicht zu Lars' Preisen, wird nichts angelegt: Dann nennt das
- * Dienstprotokoll den Grund, und die Webseite nutzt ihre eingebauten Bausteine.
+ * Texte zu den Fragen, Stufen und Zielen des Konfigurators: heutiger Stand der Webseite, deshalb aktiv. Vorhandenes gewinnt immer,
+ * auch im Papierkorb. Würde ein Stand dadurch ungültig, wird nichts angelegt, und das Dienstprotokoll nennt den Grund.
  */
 export async function seedKonfigurator(db,{now=nowIso()}={}){
   const {fragenSeedRows}=await import('./konfigurator-fragen.mjs');
-  const rows=await loadRows(db),ids=new Set(Object.entries(rows).flatMap(([table,list])=>list.map(row=>table+':'+row.id)));
-  const fertig=(table,values)=>({...DATENKERN_TABLES[table].defaults,...values,status:'aktiv',version:1,updated_at:now,updated_by:SEED_ACTOR,updated_by_kind:'system'});
-  // Bausteine nur beim ersten Mal, alle zusammen: Einzeln nachgelegt könnten sie Lars' Zusammenstellung durcheinanderbringen.
-  const neu=[...(rows.dk_bausteine.length?[]:bausteinSeedRows()),...fragenSeedRows()].filter(({table,values})=>!ids.has(table+':'+values.id)).map(({table,values})=>({table,row:fertig(table,values)}));
+  const rows=await loadRows(db),ids=new Set(rows.dk_contents.map(row=>row.id));
+  const neu=fragenSeedRows().filter(({values})=>!ids.has(values.id)).map(({table,values})=>({table,row:{...DATENKERN_TABLES[table].defaults,...values,status:'aktiv',version:1,updated_at:now,updated_by:SEED_ACTOR,updated_by_kind:'system'}}));
   if(neu.length===0)return {angelegt:0};
   const probe=structuredClone(rows);
   for(const {table,row} of neu)probe[table].push({...row,deleted_at:null,deleted_by:null});
@@ -221,20 +240,22 @@ export async function seedKonfigurator(db,{now=nowIso()}={}){
   return {angelegt:neu.length};
 }
 
-/** Preisangaben eines Bausteins gehören zusammen: Hat Lars eine davon geändert, bleiben alle so, wie sie sind. */
-const PREISANGABEN=['preis_art','preis_eur','preis_quelle','faktor','ab','richtwert','bestaetigt'];
+/** Startwerte, die einem neuen eingebauten Stand folgen: Preismodell (Pakete, Aufschläge, Extras, Kein-Preis-Regeln, Höchstbeträge). */
+const NACHZIEHEN=['dk_packages','dk_price_rules','dk_no_price_rules','dk_settings','dk_express','dk_partner','dk_empfehlungen'];
+/** Entfallen: Das Leasing-Paket geht in Signature auf (Lars, 24.12.2026, 02:12 Uhr). Die Zeile bleibt und steht auf „inaktiv“. */
+const ENTFALLEN=Object.freeze({dk_packages:['leasing']});
+const OHNE_LEASING=['dk_services','dk_contents','dk_faq','dk_location_pages'];
 
 /**
- * Zieht den eingebauten Konfigurator-Stand in der Datenbank nach (Bausteine, Fragen, Ziele, Dachhimmel). Läuft bei jedem Start und
- * ändert nur Spalten, die laut Protokoll zuletzt das System gesetzt hat. Alles, was Lars selbst geändert hat, bleibt. Weggefallene
- * Bausteine liegen danach im Papierkorb. Passt das Ergebnis nicht zu Lars' Stand, wird nichts geändert und der Grund gemeldet.
+ * Zieht den eingebauten Stand in der Datenbank nach (Preismodell, Texte der Fragen), zum Beispiel Ceramic 599 € und High End vom
+ * 24.12.2026. Läuft bei jedem Start und ändert nur Spalten, die laut Protokoll zuletzt das System gesetzt hat. Alles, was Lars selbst
+ * geändert hat, bleibt. Passt das Ergebnis nicht zu Lars' Stand, wird nichts geändert und der Grund gemeldet.
  * Freigaben ändern sich nie: Live wirkt der neue Stand erst, wenn Lars veröffentlicht.
  */
 export async function aktualisiereKonfigurator(db,{now=nowIso()}={}){
   const rows=await loadRows(db);
-  if(rows.dk_bausteine.length===0)return {geaendert:0};
   const {fragenSeedRows}=await import('./konfigurator-fragen.mjs');
-  const log=(await db.prepare(`SELECT entity,entity_id,actor,before_json,after_json FROM dk_change_log WHERE entity IN ('dk_bausteine','dk_price_rules','dk_contents') ORDER BY id`).all()).results;
+  const log=(await db.prepare(`SELECT entity,entity_id,actor,before_json,after_json FROM dk_change_log WHERE entity IN (${[...NACHZIEHEN,'dk_contents'].map(()=>'?').join(',')}) ORDER BY id`).bind(...NACHZIEHEN,'dk_contents').all()).results;
   /** Vom System angelegte Einträge, je Eintrag die Spalten, die zuletzt jemand anderes geändert hat. @type {Map<string,Set<string>>} */
   const start=new Map();
   for(const item of log){
@@ -244,20 +265,31 @@ export async function aktualisiereKonfigurator(db,{now=nowIso()}={}){
     const before=JSON.parse(item.before_json),after=JSON.parse(item.after_json);
     for(const column of Object.keys(after))if(before[column]!==after[column])eigene[item.actor===SEED_ACTOR?'delete':'add'](column);
   }
-  const bausteine=bausteinSeedRows(),neueIds=new Set(bausteine.map(item=>item.values.id));
-  const ziel=[...bausteine,...fragenSeedRows(),...datenkernSeedRows().filter(({table,values})=>table==='dk_price_rules'&&values.rule_key==='dachhimmel')];
+  const ziel=[...datenkernSeedRows().filter(({table})=>NACHZIEHEN.includes(table)),...fragenSeedRows()];
   /** @type {{table:string,row:Record<string,any>}[]} */ const neu=[];
   /** @type {{table:string,row:any,changes:Record<string,any>}[]} */ const updates=[];
   for(const {table,values} of ziel){
     const soll={...DATENKERN_TABLES[table].defaults,...values},row=rows[table].find(item=>item.id===values.id),alt=start.get(table+':'+values.id);
     if(!row){neu.push({table,row:{...soll,status:'aktiv',version:1,updated_at:now,updated_by:SEED_ACTOR,updated_by_kind:'system'}});continue;}
     if(!alt||row.deleted_at!==null)continue;
-    const eigen=column=>alt.has(column);
-    const preisBleibt=table==='dk_bausteine'&&PREISANGABEN.some(eigen);
-    const changes=Object.fromEntries(Object.entries(soll).filter(([column,value])=>value!==row[column]&&!eigen(column)&&!(preisBleibt&&PREISANGABEN.includes(column))));
+    const changes=Object.fromEntries(Object.entries(soll).filter(([column,value])=>value!==row[column]&&!alt.has(column)));
     if(Object.keys(changes).length>0)updates.push({table,row,changes});
   }
-  for(const row of rows.dk_bausteine)if(row.deleted_at===null&&!neueIds.has(row.id)&&start.get('dk_bausteine:'+row.id)?.has('deleted_at')===false)updates.push({table:'dk_bausteine',row,changes:{deleted_at:now,deleted_by:SEED_ACTOR}});
+  const aendern=(/** @type {string} */table,/** @type {any} */row,/** @type {Record<string,any>} */changes)=>{
+    if(Object.keys(changes).length===0)return;
+    const vorhanden=updates.find(item=>item.table===table&&item.row.id===row.id);
+    if(vorhanden)Object.assign(vorhanden.changes,changes);else updates.push({table,row,changes});
+  };
+  for(const [table,ids] of Object.entries(ENTFALLEN))for(const row of rows[table])
+    if(ids.includes(row.id)&&row.status==='aktiv'&&row.deleted_at===null&&start.has(table+':'+row.id)&&!start.get(table+':'+row.id)?.has('status'))aendern(table,row,{status:'inaktiv'});
+  // Texte und Verweise auf das frühere Leasing-Paket zeigen auf Signature, auch in Einträgen, die Lars bearbeitet hat: Der alte Preis entfällt überall.
+  if(updates.some(item=>item.table==='dk_packages'&&item.row.id==='leasing')||!rows.dk_packages.some(row=>row.id==='leasing'&&row.status==='aktiv'&&row.deleted_at===null))
+    for(const table of OHNE_LEASING)for(const row of rows[table]){
+      if(row.deleted_at!==null)continue;
+      const aktuell={...row,...updates.find(item=>item.table===table&&item.row.id===row.id)?.changes};
+      aendern(table,row,{...Object.fromEntries(Object.keys(DATENKERN_TABLES[table].columns).filter(column=>ohneLeasingMarke(aktuell[column])!==aktuell[column]).map(column=>[column,ohneLeasingMarke(aktuell[column])])),
+        ...(aktuell.package_id==='leasing'?{package_id:'signature'}:{})});
+    }
   if(neu.length+updates.length===0)return {geaendert:0};
   const probe=structuredClone(rows);
   for(const {table,row} of neu)probe[table].push({...row,deleted_at:null,deleted_by:null});
@@ -358,13 +390,56 @@ export function endziffernDeviations(model){
   });
 }
 
+/** Express- und Partnerpreise, die nicht auf 9 enden, und Zusätze, die keine runden Zehner sind (Lars, 24.12.2026, 02:11 Uhr). @param {any} model @param {any} angebot @returns {{code:string,area:'preise',text:string}[]} */
+export function rundungDeviations(model,angebot){
+  /** @type {{code:string,area:'preise',text:string}[]} */ const result=[];
+  const melde=(/** @type {string} */code,/** @type {string} */text)=>result.push({code,area:'preise',text});
+  for(const item of angebot?.express??[]){const falsch=Object.values(item.preise).filter(preis=>preis%10!==9);if(falsch.length)melde('endziffer:express:'+item.id,'Express „'+item.label+'“: '+falsch.join(' €, ')+' € endet nicht auf 9.');}
+  for(const item of angebot?.partner??[])if(item.preisEur!==null&&item.preisEur%10!==9)melde('endziffer:partner:'+item.id,'Partner „'+item.label+'“: '+item.preisEur+' € endet nicht auf 9.');
+  const zehner=(/** @type {string} */code,/** @type {string} */name,/** @type {(number|null)[]} */betraege)=>{const falsch=betraege.filter(betrag=>betrag!==null&&betrag%10!==0);if(falsch.length)melde('zehner:'+code,name+': '+falsch.join(' €, ')+' € ist kein runder Zehner. Der Endpreis wird dann im Paketpreis auf 9 ausgeglichen.');};
+  for(const [key,extra] of Object.entries(model?.extras??{}))zehner('extra:'+key,'Zusatz „'+extra.label+'“',extra.stages?Object.values(extra.stages):[extra.priceEur]);
+  for(const [zone,stufen] of Object.entries(model?.surcharges??{}))zehner('aufschlag:'+zone,'Aufschlag '+zone,Object.values(stufen));
+  for(const [key,pkg] of Object.entries(model?.packages??{}))if(pkg.surcharges)zehner('paket:'+key,'Aufschläge „'+pkg.label+'“',Object.values(pkg.surcharges).flatMap(stufen=>Object.values(stufen)));
+  for(const [index,bundle] of (model?.bundles??[]).entries())zehner('buendel:'+(index+1),'Höchstbetrag „'+bundle.label+'“',[bundle.maxEur]);
+  return result;
+}
+
+/** Zustände für den Vergleich der Pakete: alles leicht, alles mittel, alles stark mit Tierhaaren, Geruch und Dachhimmel. */
+const VERGLEICH=Object.freeze([
+  {name:'leicht',innen:'leicht',aussen:'leicht',lack:'leicht',extras:{}},
+  {name:'mittel',innen:'mittel',aussen:'mittel',lack:'mittel',extras:{}},
+  {name:'stark',innen:'stark',aussen:'stark',lack:'stark',extras:{tierhaare:'stark',geruch:'stark',dachhimmel:'stark'}}
+]);
+/**
+ * Warnung, wenn ein kleineres Paket bei gleichem Auto und Zustand so viel oder mehr kostet als das nächstgrößere. Die Reihenfolge der
+ * Pakete ist die Anzeigereihenfolge. Ohne Preis (Prüfung) kein Vergleich.
+ * @param {any} model @param {any} angebot @returns {{code:string,area:'preise',text:string}[]}
+ */
+export function reihenfolgeDeviations(model,angebot){
+  /** @type {{code:string,area:'preise',text:string}[]} */ const result=[];
+  const ids=(angebot?.pakete??[]).map((/** @type {any} */item)=>item.id).filter((/** @type {string} */id)=>Object.hasOwn(model.packages,id));
+  for(let index=1;index<ids.length;index++){
+    const [klein,gross]=[ids[index-1],ids[index]],stellen=[];
+    for(const [klasse,vehicle] of Object.entries(model.vehicleClasses)){
+      if(vehicle.priceMode!=='price')continue;
+      for(const {name,...zustand} of VERGLEICH){
+        const extras=Object.fromEntries(Object.entries(zustand.extras).filter(([key,stufe])=>Object.hasOwn(model.extras[key]?.stages??{},stufe)));
+        const [a,b]=[klein,gross].map(id=>quoteV10({package:id,vehicleClass:klasse,innen:zustand.innen,aussen:zustand.aussen,lack:model.packages[id].lackSurcharge?zustand.lack:'leicht',extras},model).totalEur);
+        if(a!==null&&b!==null&&a>=b)stellen.push(vehicle.label+' '+name+' ('+a+' € statt unter '+b+' €)');
+      }
+    }
+    if(stellen.length)result.push({code:'reihenfolge:'+klein+':'+gross,area:'preise',text:'„'+model.packages[klein].label+'“ ist nicht günstiger als „'+model.packages[gross].label+'“: '+stellen.slice(0,3).join(', ')+(stellen.length>3?' und '+(stellen.length-3)+' weitere':'')+'.'});
+  }
+  return result;
+}
+
 /**
  * Alle Abweichungen einer Freigabe, die Lars ausdrücklich bestätigen muss (nie still, KI/Mitarbeiter nie).
  * Öffnungszeiten und Abholung: Vergleich mit dem Faktenblatt. Preise: mit der Vergleichs-Freigabe, sonst den V10-Werten.
- * @param {{priceModel:any,pickup:any,content:any,bausteine?:any}} payload @param {any} [reference]
+ * @param {{priceModel:any,pickup:any,content:any,angebot?:any}} payload @param {any} [reference]
  */
 export function releaseDeviations(payload,reference=null){
-  return [...openingHoursDeviations(payload.content?.openingHours),...priceDeviations(payload.priceModel,reference?.priceModel??PRICE_MODEL_V10),...endziffernDeviations(payload.priceModel),...bausteinDeviations(payload.bausteine,payload.priceModel,reference?.bausteine),...pickupDeviations(payload.pickup)];
+  return [...openingHoursDeviations(payload.content?.openingHours),...priceDeviations(payload.priceModel,reference?.priceModel??PRICE_MODEL_V10),...endziffernDeviations(payload.priceModel),...rundungDeviations(payload.priceModel,payload.angebot),...reihenfolgeDeviations(payload.priceModel,payload.angebot),...pickupDeviations(payload.pickup)];
 }
 
 /** Bestätigung muss genau zu den Abweichungen passen: keine fehlende, keine pauschale oder veraltete. */
@@ -414,9 +489,11 @@ export function matchPickupPlace(pickup,{ort,plz}={}){
  * (`fehltImKonfigurator` in `src/lib/konfigurator.model.ts`).
  */
 function validateWebsiteModel(model){
+  // Pakete zuerst: Sonst meldet die Preisprüfung nur einen unklaren Verweis („Extra … enthalten in: unbekannter Verweis“).
+  const pakete=Object.entries(PRICE_MODEL_V10.packages).filter(([key])=>!Object.hasOwn(model?.packages??{},key)).map(([,pkg])=>'Paket „'+pkg.label+'“');
+  need(pakete.length===0,'Die Webseite braucht: '+pakete.join(', ')+'. Entfernen geht nicht. Zum Ausblenden im Paket „Im Konfigurator zeigen“ ausschalten.');
   validatePriceModel(model);
   const missing=[];
-  for(const [key,pkg] of Object.entries(PRICE_MODEL_V10.packages))if(!Object.hasOwn(model.packages,key))missing.push('Paket „'+pkg.label+'“');
   for(const [key,vehicle] of Object.entries(PRICE_MODEL_V10.vehicleClasses))if(!Object.hasOwn(model.vehicleClasses,key))missing.push('Fahrzeugklasse „'+vehicle.label+'“');
   for(const [key,extra] of Object.entries(PRICE_MODEL_V10.extras))for(const stage of Object.keys(/** @type {{stages?:object}} */(extra).stages??{}))
     if(!Object.hasOwn(model.extras[key]?.stages??{},stage))missing.push('„'+extra.label+'“ Stufe '+stage);
@@ -437,7 +514,7 @@ function buildRelease(rows,scope){
   /** @type {Record<string,any>} */ const extras={};
   /** @type {Record<string,Record<string,number>>} */ const surcharges={innen:{},aussen:{},lack:{}};
   /** @type {Record<string,string>} */ const shape={};
-  for(const row of take('dk_packages'))packages[row.id]={label:row.label,basePriceEur:row.base_price_eur,lackSurcharge:row.lack_surcharge===1,listedAsFrom:row.listed_as_from===1,durations:parseJson(row.durations)};
+  for(const row of take('dk_packages'))packages[row.id]={label:row.label,basePriceEur:row.base_price_eur,lackSurcharge:row.lack_surcharge===1,listedAsFrom:row.listed_as_from===1,durations:parseJson(row.durations),...(row.aufschlaege===null?{}:{surcharges:parseJson(row.aufschlaege)})};
   for(const row of take('dk_vehicle_classes'))vehicleClasses[row.id]={label:row.label,factorPercent:row.factor_percent,priceMode:row.price_mode};
   for(const row of take('dk_price_rules')){
     if(row.kind==='aufschlag'){
@@ -453,9 +530,10 @@ function buildRelease(rows,scope){
     if(onlyFor)extra.onlyFor=onlyFor;
     if(includedIn)extra.includedIn=includedIn;
     if(row.rule_kind==='schutzwechsel')extra.kind='schutzwechsel';
+    need(row.auf_anfrage===0||(row.stage===''&&row.amount_eur===0&&row.from_price===0),'Extra „'+row.rule_key+'“: „Preis nach Prüfung“ geht nur ohne Stufen und ohne Betrag.');
     if(row.stage===''){
       need(row.guide_value===0,'Extra „'+row.rule_key+'“: Richtwert gibt es nur bei Stufen.');
-      extra.priceEur=row.amount_eur;if(row.from_price)extra.from=true;continue;
+      extra.priceEur=row.auf_anfrage===1?null:row.amount_eur;if(row.from_price)extra.from=true;continue;
     }
     (extra.stages??={})[row.stage]=row.amount_eur;
     if(row.guide_value)(extra.guideStages??=[]).push(row.stage);
@@ -468,14 +546,43 @@ function buildRelease(rows,scope){
     settings[row.id]=JSON.parse(row.value);
   }
   for(const [id,valid] of Object.entries(SETTINGS)){need(Object.hasOwn(settings,id),'Einstellung „'+id+'“ fehlt.');need(valid(settings[id]),'Einstellung „'+id+'“ ist ungültig.');}
-  const priceModel=validateWebsiteModel({version:settings.preismodell_version,packages,surcharges,vehicleClasses,extras,noPriceRules,maxAmountGroups:settings.hoechstbetrag_gruppen});
+  const priceModel=validateWebsiteModel({version:settings.preismodell_version,packages,surcharges,vehicleClasses,extras,noPriceRules,maxAmountGroups:settings.hoechstbetrag_gruppen,bundles:settings.extra_buendel,roundTotalToNine:settings.summe_auf_neun});
   const places=take('dk_places').map(row=>({id:row.id,name:row.name,pickupMode:row.pickup_mode,postalCodes:parseJson(row.postal_codes),aliases:parseJson(row.aliases),unconfirmedAliases:parseJson(row.unconfirmed_aliases)}));
   const pickup=validatePickup({places,minInteriorOrderEur:settings.abholung_mindestwert_innen_eur,otherwise:settings.abholung_sonst});
-  const content=buildContent(take,{priceModel,pickup});
-  const bausteine=bausteineAus(take('dk_bausteine'),priceModel);
-  if(!bausteine)return checkZeiten({priceModel,pickup,content});
-  validateBausteine(bausteine,{priceModel,content});
-  return checkZeiten({priceModel,pickup,content,bausteine});
+  const angebot=buildAngebot(take,priceModel,settings);
+  const content=buildContent(take,{priceModel,pickup,angebot});
+  return checkZeiten({priceModel,pickup,content,angebot});
+}
+
+/** Angebot des Konfigurators aus dem gewählten Stand (Vertrag v5, live.angebot). Nur Sichtbares, in Anzeigereihenfolge. */
+function buildAngebot(take,priceModel,settings){
+  const bausteine=new Map(take('dk_contents').filter(row=>row.kind==='baustein').map(row=>[row.id,row]));
+  const text=id=>bausteine.get(id)?.body.trim()||null;
+  const pakete=take('dk_packages').filter(row=>row.im_konfigurator===1).map(row=>({id:row.id,titel:row.label,text:text(EDITOR_PREFIX+'paket:'+row.id),enthalten:parseJson(row.enthalten),standzeit:row.standzeit,garantie:row.garantie}));
+  /** @type {Map<string,{id:string,titel:string,text:string|null}>} */ const extras=new Map();
+  for(const row of take('dk_price_rules'))if(row.kind==='extra'&&row.im_konfigurator===1&&!extras.has(row.rule_key))extras.set(row.rule_key,{id:row.rule_key,titel:row.label,text:text(EDITOR_PREFIX+'extra:'+row.rule_key)});
+  const sichtbar=new Set(pakete.map(item=>item.id));
+  const angebot=validateAngebot({pakete,extras:[...extras.values()],
+    express:take('dk_express').map(row=>({id:row.id,label:row.label,preise:{kompakt:row.preis_kompakt,suv:row.preis_suv,transporter:row.preis_transporter},text:text(EDITOR_PREFIX+'express:'+row.id)})),
+    partner:take('dk_partner').map(row=>({id:row.id,label:row.label,text:text(EDITOR_PREFIX+'partner:'+row.id),preisEur:row.preis_eur})),
+    ziele:[...bausteine.values()].filter(row=>row.id.startsWith('konfigurator:ziel:')&&ANGEBOT_FELDER.ziel.includes(row.id.slice('konfigurator:ziel:'.length))).map(row=>({id:row.id.slice('konfigurator:ziel:'.length),titel:row.title,text:row.body})),
+    // Eine Regel für ein ausgeblendetes Paket ruht, statt das Ausblenden zu verhindern.
+    empfehlungen:take('dk_empfehlungen').filter(row=>sichtbar.has(row.paket)||!Object.hasOwn(priceModel.packages,row.paket)).map(row=>({id:row.id,paket:row.paket,wenn:parseJson(row.bedingungen),titel:row.label,text:row.text})),
+    holBring:{pakete:settings.hol_bring_pakete,text:text('konfigurator:abschnitt:holbring:text')},
+    begutachtung:{luxusMarken:settings.luxus_marken,oldtimerJahre:settings.oldtimer_jahre},upgradeBisEur:settings.upgrade_bis_eur},priceModel);
+  // Standzeit und Garantie pflegt nur Lars, sie stehen in eigenen Feldern. Alle anderen Texte prüft der Faktenwächter.
+  const erlaubt=gepflegteAngaben(angebot);
+  const pruefen=(/** @type {string} */wo,/** @type {(string|null)[]} */texte)=>{for(const value of texte){
+    if(value===null)continue;
+    const [problem]=textProblems(value,erlaubt);need(!problem,wo+': '+problem,422);need(!nenntDauer(value),wo+': '+ZEIT_MELDUNG,422);
+    need(!value.includes('{'),wo+': Platzhalter wie {preis:signature} gehen hier nicht. Den Preis zeigt die Karte selbst.',422);
+  }};
+  for(const item of angebot.pakete)pruefen('Paket „'+item.titel+'“',[item.text,...item.enthalten]);
+  for(const item of [...angebot.extras,...angebot.ziele])pruefen('„'+item.titel+'“',[item.titel,item.text]);
+  pruefen('Hol- und Bringservice',[angebot.holBring.text]);
+  for(const item of [...angebot.express,...angebot.partner])pruefen('„'+item.label+'“',[item.label,item.text]);
+  for(const item of angebot.empfehlungen)pruefen('Empfehlung „'+item.titel+'“',[item.titel,item.text]);
+  return angebot;
 }
 
 /** Fragen, Stufen und Ziele des Konfigurators nennen keine Dauer (Lars, 23.12.2026). */
@@ -485,11 +592,15 @@ function checkZeiten(payload){
   return payload;
 }
 
-function validateRelease(payload){
-  // Freigaben bis zum 23.12.2026 haben noch keine Bausteine und bleiben gültig.
-  need(payload&&typeof payload==='object'&&['content,pickup,priceModel','bausteine,content,pickup,priceModel'].includes(Object.keys(payload).sort().join()),'Freigabe hat ein unbekanntes Format.');
-  validateWebsiteModel(payload.priceModel);validatePickup(payload.pickup);validateContent(payload.content,payload);
-  if(payload.bausteine!==undefined)validateBausteine(payload.bausteine,payload);
+/**
+ * Gespeicherte Freigabe prüfen. Freigaben vom 23.12.2026 können noch „bausteine“ enthalten (eigene Zusammenstellung ohne Pakete): Sie
+ * bleiben lesbar, der Teil wirkt nicht mehr. Eine ältere Freigabe ohne High End darf weiter gelten, aber nicht neu veröffentlicht werden.
+ */
+function validateRelease(payload,{neu=false}={}){
+  need(payload&&typeof payload==='object'&&['angebot,content,pickup,priceModel','content,pickup,priceModel','bausteine,content,pickup,priceModel'].includes(Object.keys(payload).sort().join()),'Freigabe hat ein unbekanntes Format.');
+  need(!neu||payload.angebot,'Diese Freigabe stammt aus der Zeit vor den Paketen mit Express und Empfehlungen (24.12.2026).');
+  if(payload.angebot)validateAngebot(payload.angebot,payload.priceModel);
+  (neu?validateWebsiteModel:validatePriceModel)(payload.priceModel);validatePickup(payload.pickup);validateContent(payload.content,payload);
   return payload;
 }
 
@@ -737,7 +848,7 @@ export async function rollbackRelease(db,{toRevision,actor,actorKind,expectedRev
   // 2E-2/2E-2K: Die Ziel-Freigabe muss genau die sein, die der Dialog gezeigt hat. Pflicht, auch beim Direktaufruf.
   need(target.payloadHash===expectedHash,'Die Ziel-Freigabe passt nicht zur geprüften Prüfsumme. Bitte neu prüfen.',409);
   let payload;
-  try{payload=validateRelease(target.payload);}catch(error){fail('Freigabe '+toRevision+' ist nach heutigen Regeln ungültig: '+error.message,422);}
+  try{payload=validateRelease(target.payload,{neu:true});}catch(error){fail('Freigabe '+toRevision+' ist nach heutigen Regeln ungültig: '+error.message,422);}
   const deviations=checkConfirmed(releaseDeviations(payload,(await readRelease(db))?.payload??null),confirmed);
   return insertRelease(db,{payload,actor,actorKind,expectedRevision,note,now,logId,revertsTo:toRevision,confirmed:deviations});
 }
@@ -804,7 +915,7 @@ export async function loadPublishedRelease(db){
   if(!release)return null;
   try{validateRelease(release.payload);}catch(error){fail('Freigabe '+release.revision+' ist ungültig: '+error.message,500);}
   const {payload,...meta}=release;
-  return {...meta,priceModel:payload.priceModel,pickup:payload.pickup,content:payload.content,...(payload.bausteine?{bausteine:payload.bausteine}:{})};
+  return {...meta,priceModel:payload.priceModel,pickup:payload.pickup,content:payload.content,angebot:payload.angebot??null};
 }
 
 /** Stand für Webseite und Kunden. Solange das V10-Gate zu ist: immer null (es gelten die Live-Preise). */

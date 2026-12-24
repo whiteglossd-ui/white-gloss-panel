@@ -30,37 +30,36 @@ async function fixture(t){
   return {env,app,login,post,read,pull,live};
 }
 
-test('ohne Veröffentlichung bekommt die Webseite nichts, auch wenn im Panel Preise geändert sind',async t=>{
+test('ohne Veröffentlichung bekommt die Webseite nichts; Preise aus dem Preismodell stehen hier nicht doppelt',async t=>{
   const f=await fixture(t);
   assert.equal((await f.post('/api/service-prices',{version:0,prices:{motor:15900}})).status,200);
   assert.deepEqual({...await f.live(),issuedAt:null},{protocol:'white-gloss-webseite/v1',issuedAt:null,live:null});
-  const state=await f.read(),motor=state.preise.find(row=>row.key==='motor');
-  assert.deepEqual([motor.online,motor.panel],[9900,15900],'Webseite zeigt weiter 99 €, das Panel 159 €');
+  const state=await f.read();
+  assert.equal(state.preise.some(row=>row.key==='motor'),false,'Motorraum kommt seit 24.12.2026 aus „Pakete & Texte“');
   assert.equal(state.revision,0);
 });
 
 test('Ausgangsstand: heutige Panel-Preise gleichen den Preisen der Webseite',async t=>{
   const state=await (await fixture(t)).read();
   assert.deepEqual(state.preise.filter(row=>!row.nurWebseite&&row.online!==row.panel),[]);
-  const soll={motor:99,glas:99,cabrio:179,lederRepair:139,stoffLoch:119,naht:159,lenkrad:179,farbe:189};
+  const soll={naht:159,lenkrad:179,farbe:189};
   assert.deepEqual(Object.fromEntries(state.preise.map(row=>[row.key,row.online/100])),soll);
 });
 
 test('Veröffentlichen, Rückmeldung der Webseite und frühere Preise wiederherstellen',async t=>{
   const f=await fixture(t);
-  await f.post('/api/service-prices',{version:0,prices:{motor:15900,'leder-repair':14500}});
-  const first=await f.post('/api/webseite-live',{action:'publish',revision:0,preisVersion:1,nurWebseite:{...LEDER,naht:16500}});
+  const first=await f.post('/api/webseite-live',{action:'publish',revision:0,preisVersion:0,nurWebseite:{...LEDER,naht:16500}});
   assert.equal(first.status,200);assert.equal((await first.json()).revision,1);
   const answer=(await f.live({'x-white-gloss-revision':'0'})).live;
-  assert.equal(answer.revision,1);assert.deepEqual([answer.preise.motor,answer.preise.lederRepair,answer.preise.naht,answer.preise.basis],[159,145,165,undefined]);
+  assert.equal(answer.revision,1);assert.deepEqual(answer.preise,{naht:165,lenkrad:179,farbe:189});
   assert.equal((await f.read()).webseite.revision,0);
   await f.live({'x-white-gloss-revision':'1'});
   assert.equal((await f.read()).webseite.revision,1,'das Panel weiß, was die Webseite zeigt');
-  await f.post('/api/service-prices',{version:1,prices:{motor:17900}});
-  assert.equal((await f.post('/api/webseite-live',{action:'publish',revision:1,preisVersion:2,nurWebseite:LEDER})).status,200);
+  assert.equal((await f.post('/api/webseite-live',{action:'publish',revision:1,preisVersion:0,nurWebseite:LEDER})).status,200);
+  assert.equal((await f.live()).live.preise.naht,159);
   const back=await f.post('/api/webseite-live',{action:'restore',revision:2,aus:1});assert.equal(back.status,200);
   const state=await back.json();assert.deepEqual([state.revision,state.verlauf[0].ausRevision,state.verlauf.length],[3,1,3]);
-  assert.equal((await f.live()).live.preise.motor,159);
+  assert.equal((await f.live()).live.preise.naht,165);
   await assert.rejects(f.env.DB.prepare('DELETE FROM webseite_fassungen').run(),/nicht gelöscht/);
   await assert.rejects(f.env.DB.prepare("UPDATE webseite_fassungen SET inhalt='{}'").run(),/unveränderlich/);
 });
@@ -70,11 +69,11 @@ test('veraltete Ansicht, krumme Beträge und leere Änderung werden abgelehnt',a
   assert.equal((await f.post('/api/webseite-live',body)).status,409,'nichts geändert');
   await f.post('/api/service-prices',{version:0,prices:{motor:15950}});
   assert.equal((await f.post('/api/webseite-live',body)).status,409,'Preise seit dem Anzeigen geändert');
-  const krumm=await f.post('/api/webseite-live',{...body,preisVersion:1});assert.equal(krumm.status,400);assert.match((await krumm.json()).error,/Motorraum.*ganze Euro/);
+  const krumm=await f.post('/api/webseite-live',{...body,preisVersion:1,nurWebseite:{...LEDER,naht:15950}});assert.equal(krumm.status,400);assert.match((await krumm.json()).error,/Naht.*ganze Euro/);
   await f.post('/api/service-prices',{version:1,prices:{motor:15900}});
   for(const nurWebseite of [undefined,{},{...LEDER,fremd:100},{...LEDER,naht:'15900'},{...LEDER,naht:0},{...LEDER,naht:-100}])
     assert.equal((await f.post('/api/webseite-live',{...body,preisVersion:2,nurWebseite})).status,400);
-  assert.equal((await f.post('/api/webseite-live',{...body,preisVersion:2})).status,200);
+  assert.equal((await f.post('/api/webseite-live',{...body,preisVersion:2,nurWebseite:{...LEDER,naht:16500}})).status,200);
   assert.equal((await f.post('/api/webseite-live',{...body,preisVersion:2,nurWebseite:{...LEDER,naht:16900}})).status,409,'anderes Gerät war schneller');
   assert.equal((await f.post('/api/webseite-live',{action:'restore',revision:1,aus:1})).status,400);
   assert.equal((await f.post('/api/webseite-live',{action:'loeschen',revision:1})).status,400);
@@ -85,7 +84,7 @@ test('Preise, die während des Veröffentlichens gespeichert werden, gehen nicht
   const f=await fixture(t);await f.post('/api/service-prices',{version:0,prices:{motor:15900}});
   const prepare=f.env.DB.prepare.bind(f.env.DB);
   f.env.DB.prepare=sql=>{if(sql.startsWith('INSERT INTO webseite_fassungen'))f.env.DB.sql.exec('UPDATE service_prices SET version=version+1 WHERE id=1');return prepare(sql);};
-  assert.equal((await f.post('/api/webseite-live',{action:'publish',revision:0,preisVersion:1,nurWebseite:LEDER})).status,409);
+  assert.equal((await f.post('/api/webseite-live',{action:'publish',revision:0,preisVersion:1,nurWebseite:{...LEDER,naht:16500}})).status,409);
   assert.equal((await f.live()).live,null);
 });
 

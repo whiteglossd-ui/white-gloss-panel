@@ -8,12 +8,12 @@ test('server sums reviewed package, extras and pickup exactly in cents',()=>{con
 test('forged totals, duplicate identifiers, double pickup and missing review fail',()=>{for(const bad of [{totalCents:1},{pickupCents:0},{lines:[...input().lines,input().lines[0]]},{lines:[...input().lines,{id:'pickup2',kind:'pickup',title:'Zweite Abholung',amountCents:1}]},{lines:[{id:'x',kind:'custom',title:'x'.repeat(181),amountCents:100}]},{lines:[{id:'x',kind:'extra',title:'Extra',amountCents:1.1}]},{lines:[{id:'x',kind:'extra',title:'Extra',amountCents:100000000},{id:'y',kind:'custom',title:'Extra',amountCents:1}]}])assert.throws(()=>normalizeAssessment({...input(),...bad}));});
 test('manual source prices seed the same full price breakdown',()=>{const source=manualCatalogSource({packageId:'premium',classId:'suv',extraIds:['tierhaar'],delivery:'Abholung',citySlug:'calw'});const seed=assessmentSeed(source);assert.equal(seed.reconciliationRequired,false);const checked=normalizeAssessment({...seed,pricesReviewed:true});assert.equal(checked.totalCents,source.amountCents);assert.equal(checked.pickupCents,source.pickupCents);});
 test('website bookings keep package and extra prices apart, also when the pickup is still priced by distance',()=>{
-  const booking={id:2,package_id:'premium',class_id:'suv',extra_ids:['glas','tierhaar'],amount_cents:59900,pickup_cost_cents:0,pickup_requested:true};
+  const booking={id:2,package_id:'premium',class_id:'suv',extra_ids:['glas','tierhaar'],amount_cents:55900,pickup_cost_cents:0,pickup_requested:true};
   for(const [city_slug,pickup] of [['nagold',true],['baiersbronn',true],['lossburg',true],['','']]){
     const seed=assessmentSeed(normalizeSource({...booking,city_slug,pickup_requested:Boolean(pickup)}));
     assert.equal(seed.reconciliationRequired,false,city_slug);
-    assert.deepEqual(seed.lines.filter(line=>line.kind!=='pickup').map(line=>[line.catalogId,line.amountCents]),[['premium',47000],['glas',9900],['tierhaar',3000]],city_slug);
-    assert.equal(seed.lines.reduce((sum,line)=>sum+line.amountCents,0),59900);
+    assert.deepEqual(seed.lines.filter(line=>line.kind!=='pickup').map(line=>[line.catalogId,line.amountCents]),[['premium',46900],['glas',6000],['tierhaar',3000]],city_slug);
+    assert.equal(seed.lines.reduce((sum,line)=>sum+line.amountCents,0),55900);
   }
 });
 test('historical total is preserved when catalogue prices differ',()=>{const raw={id:1,package_id:'basis',class_id:'suv',extra_ids:['ozon'],amount_cents:43000,pickup_cost_cents:5000,city_slug:'nagold'};const source=normalizeSource(raw),copy=structuredClone(source);const seed=assessmentSeed(source);assert.equal(seed.reconciliationRequired,true);assert.equal(seed.lines.reduce((sum,line)=>sum+line.amountCents,0),43000);assert.deepEqual(source,copy);});
@@ -23,7 +23,7 @@ test('empty price lists and unchecked review are saved without required fields',
 // Codex-Befund: 0 € ist bei Abholung nach Entfernung nur ein Platzhalter. Erst der Betrieb legt den Preis fest oder erlässt ihn.
 const pickupOf=seed=>seed.lines.find(line=>line.kind==='pickup');
 test('Abholung nach Entfernung steht als „Preis offen“ im Entwurf, in den kostenlosen Orten nicht',()=>{
-  const booking={id:2,package_id:'premium',class_id:'suv',extra_ids:['glas','tierhaar'],amount_cents:59900,pickup_cost_cents:0,pickup_requested:true};
+  const booking={id:2,package_id:'premium',class_id:'suv',extra_ids:['glas','tierhaar'],amount_cents:55900,pickup_cost_cents:0,pickup_requested:true};
   const seed=changes=>assessmentSeed(normalizeSource({...booking,...changes}));
   for(const city_slug of ['nagold','baiersbronn','calw','','unbekannt'])assert.equal(pickupPriceOpen(seed({city_slug})),true,city_slug);
   for(const city_slug of ['lossburg','horb-am-neckar','alpirsbach'])assert.equal(pickupPriceOpen(seed({city_slug})),false,city_slug);
@@ -77,8 +77,8 @@ test('Entfernte Abholzeile: Angebot bleibt gesperrt, bis Preis, Verzicht oder �
   const appointment=manualDelivery=>transition(draft(far),'appointment',{start:'2026-12-28T09:00:00.000Z',delivery:'Kunde bringt',...(manualDelivery?{manualDelivery}:{})},now);
   assert.equal(transition(appointment(true),'confirm',{},now).status,'Angebot offen');blocked(()=>transition(appointment(false),'confirm',{},now));
   // Kostenloser Ort oder keine Abholung gewünscht: nichts offen.
-  for(const selection of [{delivery:'Abholung',citySlug:'sulz-am-neckar'},{delivery:'Kunde bringt'}])
-    assert.equal(transition(draft(manualCatalogSource({packageId:'basis',classId:'kompakt',extraIds:[],...selection})),'confirm',{},now).status,'Angebot offen');
+  for(const selection of [{packageId:'premium',delivery:'Abholung',citySlug:'sulz-am-neckar'},{packageId:'basis',delivery:'Kunde bringt'}])
+    assert.equal(transition(draft(manualCatalogSource({classId:'kompakt',extraIds:[],...selection})),'confirm',{},now).status,'Angebot offen');
   // Angebot ohne Abholzeile liegt dem Kunden schon vor: weiter änderbar (auch Extras im Kundenportal).
   const sent={status:'Angebot offen',source:far,offer:{lines:[line],totalCents:16900,pickupCents:0,createdAt:now,expiresAt:now}};
   assert.equal(transition(sent,'price',{lines:[{...line,amountCents:17900}]},now).offer.totalCents,17900);

@@ -778,11 +778,11 @@ test('Vor-Ort app: pickup outside the tariff and a custom service keep one exact
 test('Vor-Ort app: Abholung in einem kostenlosen Ort wird mit Ort gespeichert, nicht als „Preis offen“',async t=>{
   const ui=await boot(t,{page:'vor-ort.html',script:'vor-ort.js',storage:{'wg-vo-test':'1'}});
   await ui.go('#buchung');ui.fill(ui.$('#c-new'),{name:'TEST · Abholung',address:'TEST · Musterweg 1'});await ui.submit('#c-new');await ui.settle();await ui.submit('#v-new');await ui.settle();
-  const form=ui.$('#s-form');ui.fill(form,{delivery:'Abholung',citySlug:'sulz-am-neckar'});form.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
+  const form=ui.$('#s-form');ui.fill(form,{packageId:'premium',delivery:'Abholung',citySlug:'sulz-am-neckar'});form.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
   assert.equal(form.elements.pickupPrice.disabled,true);assert.match(ui.$('#s-total').textContent,/Kostenlos in Sulz am Neckar/);await ui.submit(form);await ui.settle();
   ui.draw(ui.$('#a-sign'));ui.fill(ui.$('#a-form'),{paymentObligation:true});await ui.submit('#a-form');await ui.settle();
   const row=await ui.env.DB.prepare('SELECT id FROM orders').first(),o=await getOrder(ui.env,row.id);
-  assert.equal(o.source.citySlug,'sulz-am-neckar');assert.equal(o.source.pickupOnRequest,false);assert.equal(o.offer.totalCents,16900);assert.deepEqual(ui.errors,[]);
+  assert.equal(o.source.citySlug,'sulz-am-neckar');assert.equal(o.source.pickupOnRequest,false);assert.equal(o.offer.totalCents,37900);assert.deepEqual(ui.errors,[]);
 });
 
 
@@ -900,22 +900,28 @@ test('panel: früher gesetzter eigener Paketpreis bleibt sichtbar und lässt sic
  const html=servicesHTML({version:2,revision:7,published:{basis:18900},own:{basis:19900},prices:{basis:19900}});
  assert.match(html,/data-service-price="basis"[^>]*value="199,00"/);assert.match(html,/Eigener Preis: gilt nur im Panel/);assert.match(html,/Zurück auf 189,00/);
 });
-test('panel: Pakete haben einen Preis für alles; übrige Leistungen speichern nur die Abweichung',async t=>{
+test('panel: Pakete und Zusatzleistungen haben einen Preis für alles; gespeichert wird nur eine Abweichung',async t=>{
  const ui=await boot(t,{page:'index.html',script:'app.js',env:publishedEnvironment()});
  await ui.click('[data-view="services"]');
  const input=id=>ui.$(`[data-service-price="${id}"]`),row=id=>input(id).closest('.service-price-row');
  assert.match(ui.$('#services-form').textContent,/veröffentlichte Fassung 7/);assert.match(ui.$('#services-form').textContent,/SUV \/ Limousine 1,30/);
  // Pakete und Konfigurator-Extras: anzeigen und zur einen Stelle führen, kein zweites Eingabefeld.
- for(const id of ['basis','premium','keramik','ozon','leder'])assert.equal(input(id),null,id+': kein eigener Preis im Panel');
+ for(const id of ['basis','premium','keramik','highend','ozon','leder','motor','glas','cabrio'])assert.equal(input(id),null,id+': kein eigener Preis im Panel');
  const classic=[...ui.w.document.querySelectorAll('.service-shared')].find(node=>/Classic/.test(node.textContent));
  assert.match(classic.textContent,/189,00/);assert.equal(classic.querySelector('a').getAttribute('href'),'/webseite-preise');
- assert.equal(input('motor').value,'99,00');assert.match(row('motor').textContent,/Website-Basis: ab 99,00/);
+ assert.equal(ui.$('#services-form [type="submit"]'),null,'ohne Eingabefeld kein Speichern-Knopf');assert.deepEqual(ui.errors,[]);
+});
+test('panel: vor der ersten Veröffentlichung speichern eigene Preise nur die Abweichung',async t=>{
+ const ui=await boot(t,{page:'index.html',script:'app.js'});
+ await ui.click('[data-view="services"]');
+ const input=id=>ui.$(`[data-service-price="${id}"]`),row=id=>input(id).closest('.service-price-row');
+ assert.equal(input('motor').value,'100,00');assert.match(row('motor').textContent,/Website-Basis: ab 100,00/);
  assert.doesNotMatch(row('motor').textContent,/Eigener Preis/);
  input('motor').value='109,00';await ui.submit('#services-form');
  const stored=()=>JSON.parse(ui.env.DB.sql.prepare('SELECT prices FROM service_prices').get().prices);
  assert.deepEqual(stored(),{motor:10900},'veröffentlichte Preise werden nicht als eigene gespeichert');
  assert.match(row('motor').textContent,/Eigener Preis/);
- await ui.click('[data-service-reset="motor"]');assert.equal(input('motor').value,'99,00');await ui.submit('#services-form');
+ await ui.click('[data-service-reset="motor"]');assert.equal(input('motor').value,'100,00');await ui.submit('#services-form');
  assert.deepEqual(stored(),{});assert.doesNotMatch(row('motor').textContent,/Eigener Preis/);assert.deepEqual(ui.errors,[]);
 });
 test('panel: Preisrechner und neue Anfrage rechnen mit veröffentlichten Preisen, Faktoren und Abholorten',async t=>{
@@ -923,21 +929,21 @@ test('panel: Preisrechner und neue Anfrage rechnen mit veröffentlichten Preisen
  await ui.click('.sidebar [data-view="prices"]');const calculator=ui.$('#price-quick');assert.ok(calculator);
  calculator.querySelector('[name="classId"][value="suv"]').checked=true;calculator.querySelector('[name="extra"][value="ozon"]').checked=true;
  calculator.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
- assert.match(calculator.querySelector('.pq-total').textContent,/309,00/,'189 × 1,30 + 59 = 304,70 → 309');
+ assert.match(calculator.querySelector('.pq-total').textContent,/309,00/,'249 + 59 = 308 → 309');
  assert.match(calculator.textContent,/Veröffentlichte Fassung 7/);assert.doesNotMatch(calculator.textContent,/Katalogstand/);
  await ui.click('.sidebar [data-view="overview"]');await ui.click('[data-click="test"]');await ui.click('[data-click="create"]');const form=ui.$('#createform');
- ui.fill(form,{classId:'suv',delivery:'Abholung',citySlug:'nagold'});form.dispatchEvent(new ui.w.Event('change',{bubbles:true}));
- assert.match(ui.$('#manual-quote').textContent,/249,00.*Abholung kostenlos/,'189 × 1,30 = 245,70 → 249');
- const hint=ui.$('#manual-pickup .hint').textContent;assert.match(hint,/Kostenlos in Nagold\./);assert.match(hint,/ab 250 €/);
+ ui.fill(form,{packageId:'premium',classId:'suv',delivery:'Abholung',citySlug:'nagold'});form.dispatchEvent(new ui.w.Event('change',{bubbles:true}));
+ assert.match(ui.$('#manual-quote').textContent,/489,00.*Abholung kostenlos/,'379 × 1,30 = 492,70 → 489');
+ const hint=ui.$('#manual-pickup .hint').textContent;assert.match(hint,/Kostenlos bei White-Gloss Signature, .* in Nagold\./);assert.match(hint,/ab 250 €/);
  ui.fill(form,{citySlug:'alpirsbach'});form.dispatchEvent(new ui.w.Event('change',{bubbles:true}));assert.match(ui.$('#manual-quote').textContent,/Preis auf Anfrage/);
  assert.deepEqual(ui.errors,[]);
 });
 test('Vor-Ort app: Festpreis aus veröffentlichten Preisen, Server und Anzeige gleich',async t=>{
  const ui=await boot(t,{page:'vor-ort.html',script:'vor-ort.js',storage:{'wg-vo-test':'1'},env:publishedEnvironment()});
  await ui.go('#buchung');ui.fill(ui.$('#c-new'),{name:'TEST · Fassung'});await ui.submit('#c-new');ui.fill(ui.$('#v-new'),{classId:'suv'});await ui.submit('#v-new');
- const form=ui.$('#s-form');ui.fill(form,{delivery:'Abholung',citySlug:'nagold'});form.querySelector('[name="extraIds"][value="ozon"]').checked=true;form.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
- assert.match(ui.$('#s-total').textContent,/309,00/);assert.match(ui.$('#s-total').textContent,/Kostenlos in Nagold/);
+ const form=ui.$('#s-form');ui.fill(form,{packageId:'premium',delivery:'Abholung',citySlug:'nagold'});form.querySelector('[name="extraIds"][value="ozon"]').checked=true;form.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
+ assert.match(ui.$('#s-total').textContent,/549,00/,'489 + 59 = 548 → 549');assert.match(ui.$('#s-total').textContent,/Kostenlos in Nagold/);
  await ui.submit(form);ui.draw(ui.$('#a-sign'));ui.fill(ui.$('#a-form'),{paymentObligation:true});await ui.submit('#a-form');
  const row=await ui.env.DB.prepare('SELECT id FROM orders').first(),o=await getOrder(ui.env,row.id);
- assert.equal(o.offer.totalCents,30900);assert.equal(o.source.amountCents,30900);assert.equal(o.source.pickupOnRequest,false);assert.deepEqual(ui.errors,[]);
+ assert.equal(o.offer.totalCents,54900);assert.equal(o.source.amountCents,54900);assert.equal(o.source.pickupOnRequest,false);assert.deepEqual(ui.errors,[]);
 });

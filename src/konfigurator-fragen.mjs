@@ -1,5 +1,7 @@
-// Texte und Fotos zu den Fragen, Stufen und Zielen des Konfigurators (Vertrag v4). Die Titel stehen fest auf der Webseite, weil die
-// Rechnung an den Stufen hängt. Lars ändert im Panel den Erklärungssatz und das Foto.
+// Texte und Fotos zu den Fragen und Stufen des Konfigurators (Vertrag v4 und v5).
+// Die Titel der Fragen und Stufen stehen fest auf der Webseite, weil die Rechnung daran hängt. Lars ändert im Panel den Erklärungssatz
+// und das Foto. Ziele („ziel:…“) haben auch einen änderbaren Titel und gehen in v5 mit dem Angebot zur Webseite.
+import {ANGEBOT_V10} from './konfigurator-angebot.mjs';
 import {KONFIGURATOR_PREFIX} from './konfigurator-texte-vorlage.mjs';
 
 /** Zeilen der Begutachtung in Anzeigereihenfolge. */
@@ -22,6 +24,7 @@ export const FRAGEN=Object.freeze(/** @type {[string,string,string][]} */([
   ['option:innen:leicht','Innenraum: Leicht','Alltagsspuren, etwas Staub und Krümel.'],
   ['option:innen:mittel','Innenraum: Mittel','Sichtbare Flecken, Sand in Teppichen, deutliche Gebrauchsspuren.'],
   ['option:innen:stark','Innenraum: Stark','Starke Verschmutzung, viele Flecken, lange nicht gereinigt. Richtwert: Den Endpreis nennen wir nach der Prüfung.'],
+  ['option:innen:katastrophal','Innenraum: Katastrophal','So stark verschmutzt, dass wir das Auto persönlich ansehen. Einen Neuwagen darfst du danach nicht erwarten.'],
   ['frage:material','Sitzbezug','Woraus sind deine Sitze? Danach richtet sich die Pflege.'],
   ['option:material:stoff','Sitzbezug: Stoff','Stoff reinigen wir mit dem Innenraum.'],
   ['option:material:leder','Sitzbezug: Leder','Leder reinigen wir mit dem Innenraum. Pflege und Farbauffrischung kannst du dazu wählen.'],
@@ -36,14 +39,15 @@ export const FRAGEN=Object.freeze(/** @type {[string,string,string][]} */([
   ['option:geruch:keine','Geruch: Keiner','Im Auto riecht es neutral oder der Geruch verfliegt beim Lüften.'],
   ['option:geruch:deutlich','Geruch: Leicht','Der Geruch kommt nach dem Lüften zurück.'],
   ['option:geruch:stark','Geruch: Stark','Starker Geruch, zum Beispiel nach Rauch. Richtwert: Den Endpreis nennen wir nach der Prüfung.'],
-  ['option:dachhimmel:keine','Dachhimmel: Sauber','Der Dachhimmel braucht keine eigene Reinigung.'],
-  ['option:dachhimmel:leicht','Dachhimmel: Leicht','Leichte Verschmutzung. Das ist in der Innenreinigung inklusive.'],
+  ['option:dachhimmel:keine','Dachhimmel: Sauber','Normales Abwischen gehört zur Innenreinigung.'],
+  ['option:dachhimmel:leicht','Dachhimmel: Leicht','Leichte Verschmutzung, die mehr braucht als Abwischen.'],
   ['option:dachhimmel:flecken','Dachhimmel: Flecken','Einzelne Flecken am Dachhimmel.'],
   ['option:dachhimmel:stark','Dachhimmel: Stark','Die ganze Fläche ist verschmutzt. Wir sehen sie uns vor Ort an.'],
   ['frage:aussen','Außen','Schau auf die Türen und den Bereich hinter den Rädern.'],
   ['option:aussen:leicht','Außen: Leicht','Normaler Straßenschmutz.'],
   ['option:aussen:mittel','Außen: Mittel','Insekten, Baumharz oder hartnäckiger Schmutz.'],
   ['option:aussen:stark','Außen: Stark','Starke Ablagerungen wie Teer oder Flugrost. Richtwert: Den Endpreis nennen wir nach der Prüfung.'],
+  ['option:aussen:katastrophal','Außen: Katastrophal','So stark verschmutzt, dass wir das Auto persönlich ansehen und den Preis danach nennen.'],
   ['frage:felgen','Felgen','Wie fest sitzt der Bremsstaub?'],
   ['option:felgen:leicht','Felgen: Leicht','Leichter Staub auf den Felgen.'],
   ['option:felgen:mittel','Felgen: Mittel','Sichtbarer Bremsstaub an den Speichen.'],
@@ -51,7 +55,8 @@ export const FRAGEN=Object.freeze(/** @type {[string,string,string][]} */([
   ['frage:lack','Lack','Achte in der Sonne auf Glanz, Kratzer und Schleier (Hologramme).'],
   ['option:lack:leicht','Lack: Gut erhalten','Der Lack glänzt, kaum Kratzer.'],
   ['option:lack:mittel','Lack: Waschspuren','Matter Lack, feine Kratzer oder Hologramme, also Schleier im Gegenlicht.'],
-  ['option:lack:stark','Lack: Stark beansprucht','Deutliche Kratzer, verwitterter Lack. Richtwert: Wie viel Korrektur möglich ist, sehen wir vor Ort.'],
+  ['option:lack:stark','Lack: Stark beansprucht','Deutliche Kratzer, verwitterter Lack. Tiefe Kratzer lassen sich nicht wegpolieren. Richtwert: Wie viel Korrektur möglich ist, sehen wir vor Ort.'],
+  ['option:lack:katastrophal','Lack: Katastrophal','Schäden im ganzen Lack. Bei zu dünner Lackschicht ist eine Politur nur begrenzt möglich, deshalb begutachten wir ihn persönlich.'],
   ['option:lack:unsicher','Lack: Unsicher','Wir sehen uns den Lack mit dir an und klären den Aufwand vorab.'],
   ['option:versiegelung:unbekannt','Vorhandener Schutz: Weiß nicht','Kein Problem, das sehen wir bei der Prüfung.'],
   ['option:versiegelung:keine','Vorhandener Schutz: Keiner','Der Lack ist ungeschützt.'],
@@ -60,15 +65,33 @@ export const FRAGEN=Object.freeze(/** @type {[string,string,string][]} */([
   ['frage:leasing','Leasingrückgabe','Gibst du das Auto bald an den Leasinggeber zurück?'],
   ['option:leasing:nein','Leasingrückgabe: Nein','Das Auto bleibt bei dir oder du verkaufst es.'],
   ['option:leasing:ja','Leasingrückgabe: Ja','Wir prüfen es vor der Rückgabe und schlagen dir die passenden Arbeiten vor.'],
-  ['ziel:alltag','Sauber für den Alltag','Innen und außen gründlich sauber.'],
-  ['ziel:wie_neu','Wie neu','Tiefenreinigung innen, Politur mit Versiegelung außen.'],
-  ['ziel:lackglanz','Mehr Lackglanz','Lack gründlich reinigen, polieren und versiegeln.'],
-  ['ziel:schutz','Lack schützen','Versiegelung für den Lack, auf Wunsch Keramik.'],
-  ['ziel:leasing','Leasingrückgabe','Vorbereiten, damit möglichst wenig nachzuzahlen ist. Auch nach der Aufbereitung kann bei der Leasingrückgabe eine Nachzahlung anfallen.'],
-  ['ziel:verkauf','Verkauf vorbereiten','Innen tief gereinigt, Lack ohne Ablagerungen.']
+  ...ANGEBOT_V10.ziele.map(item=>/** @type {[string,string,string]} */(['ziel:'+item.id,item.titel,item.text]))
+]).map(row=>Object.freeze(row)));
+
+/**
+ * Texte der Paketauswahl (Wortlaut Lars, 24.12.2026, 02:11 Uhr), zu Express, Hol- und Bringservice und zum Preisrechner, dazu die Erklärung
+ * je Paket, Zusatz, Express-Leistung und Partner. [Kennung, Titel im Panel, Text]. Aktiv, weil die Webseite genau diese Texte eingebaut hat.
+ * @type {readonly (readonly [string,string,string])[]}
+ */
+export const ABSCHNITTE=Object.freeze(/** @type {[string,string,string][]} */([
+  ['konfigurator:abschnitt:paketwahl:titel','Paketauswahl: Überschrift','Deine Pakete werden anhand deines Zustandes berechnet'],
+  ['konfigurator:abschnitt:paketwahl:text','Paketauswahl: Erklärung','Du hast deinen Zustand angegeben. Wir haben eingerechnet, was dein Auto braucht. Der Preis auf jeder Karte ist dein Preis für genau dieses Auto.'],
+  ['konfigurator:abschnitt:express:titel','Express: Überschrift','Express, wenn gerade etwas frei ist'],
+  ['konfigurator:abschnitt:express:text','Express: Erklärung','Für Autos in normalem Zustand. Schreib uns kurz per WhatsApp. Ist gerade eine Lücke frei, machen wir eine Uhrzeit aus und du bringst das Auto zu uns.'],
+  ['konfigurator:abschnitt:express:tipp','Express: Bedingungen','Nur spontan, einen festen Termin können wir nicht zusagen. Nicht dabei: Shampoonieren, Flecken, Tierhaare, Geruch, Politur, Versiegelung und Abholung.'],
+  ['konfigurator:abschnitt:express:stark','Express: bei zu starkem Zustand','Express passt nur bei normalem Zustand. Für dein Auto empfehlen wir Classic oder Signature.'],
+  ['konfigurator:abschnitt:express:whatsapp','Express: vorbereitete WhatsApp-Nachricht','Hallo White-Gloss, habt ihr gerade eine Lücke für Express frei?'],
+  ['konfigurator:abschnitt:holbring:text','Hol- und Bringservice: Erklärung',ANGEBOT_V10.holBring.text],
+  ['konfigurator:abschnitt:preisrechner:text','So funktioniert der Preisrechner','Du beschreibst Auto und Zustand, wir empfehlen ein Paket. Der Gesamtpreis besteht aus dem Paketpreis nach Fahrzeuggröße, den Zusätzen für den Zustand und deinen Sonderleistungen.'],
+  ['konfigurator:abschnitt:preisrechner:tipp','Preisrechner: Grenzen','Der Preis gilt nur, wenn deine Angaben stimmen. Tiefe Kratzer lassen sich nicht wegpolieren, bei zu dünner Lackschicht ist eine Politur nur begrenzt möglich. Bei sehr schlechtem Zustand darfst du keinen Neuwagen erwarten.'],
+  ...ANGEBOT_V10.pakete.map(item=>['preistext:paket:'+item.id,item.titel,item.text]),
+  ...ANGEBOT_V10.extras.map(item=>['preistext:extra:'+item.id,item.titel,item.text]),
+  ...ANGEBOT_V10.express.map(item=>['preistext:express:'+item.id,item.label,item.text]),
+  ...ANGEBOT_V10.partner.map(item=>['preistext:partner:'+item.id,item.label,item.text])
 ]).map(row=>Object.freeze(row)));
 
 /** Startwerte für dk_contents. @returns {{table:string,values:Record<string,any>}[]} */
 export function fragenSeedRows(){
-  return FRAGEN.map(([key,title,body],index)=>({table:'dk_contents',values:{id:KONFIGURATOR_PREFIX+key,kind:'baustein',title,body,media_ids:'[]',sort_order:800+index*10}}));
+  return [...FRAGEN.map(([key,title,body])=>[KONFIGURATOR_PREFIX+key,title,body]),...ABSCHNITTE]
+    .map(([id,title,body],index)=>({table:'dk_contents',values:{id,kind:'baustein',title,body,media_ids:'[]',sort_order:800+index*10}}));
 }

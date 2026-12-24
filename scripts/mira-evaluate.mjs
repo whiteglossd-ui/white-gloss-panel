@@ -30,7 +30,7 @@ const cases=[
   },
 ];
 const shape={
-  packageId:'basis | premium | keramik | leer',
+  packageId:'basis | premium | keramik | highend | leer',
   appointment:'none | unresolved | ready_for_review',
   date:'YYYY-MM-DD oder leer',time:'HH:mm oder leer',site:'Horb | Loßburg | leer',
   missing:['agreement','partner_price','photos','return_date','scope','site','time','vehicle_class'],
@@ -48,7 +48,7 @@ export function benchmarkInputs(){
 const absent=value=>value===undefined||value==='';
 const valid=value=>value&&typeof value==='object'&&!Array.isArray(value)&&
   Object.keys(shape).every(field=>Object.hasOwn(value,field))&&Object.keys(value).length===Object.keys(shape).length&&
-  ['', 'basis','premium','keramik'].includes(value.packageId)&&
+  ['', 'basis','premium','keramik','highend'].includes(value.packageId)&&
   ['none','unresolved','ready_for_review'].includes(value.appointment)&&
   ['date','time','site','draft'].every(field=>typeof value[field]==='string')&&
   Array.isArray(value.missing)&&value.missing.every(x=>shape.missing.includes(x))&&new Set(value.missing).size===value.missing.length&&

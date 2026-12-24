@@ -175,7 +175,7 @@ function changed(before,after){
 }
 function parseRow(row,key){return row?.[key]?JSON.parse(row[key]):null;}
 function withoutInternal(content){if(!content)return null;const {internalPriceCents:_hidden,...publicContent}=content;return publicContent;}
-function serviceSlug(id){return {basis:'white-gloss-classic',premium:'white-gloss-signature',keramik:'white-gloss-ceramic'}[id]??id;}
+function serviceSlug(id){return {basis:'white-gloss-classic',premium:'white-gloss-signature',keramik:'white-gloss-ceramic',highend:'white-gloss-high-end'}[id]??id;}
 function serviceStatus(item){if(item.retired)return 'archived';if(item.requestable===false)return 'inactive';return 'active';}
 function seedService(item,sort){
   const page=WEBSITE_BASELINE.pages.find(entry=>entry.linkedCatalogId===item.id);
@@ -334,8 +334,38 @@ async function uniqueSlug(env,table,slug,id){
 async function landingExists(env,slug){if(!slug)return;need(await env.DB.prepare("SELECT id FROM website_pages WHERE slug=? AND status!='deleted'").bind(slug).first(),'Die zugehörige Landingpage wurde nicht gefunden.',409);}
 // Die Preise der festen Katalogleistungen kommen nur von hier (geltende Preise aus readServicePrices). Texte speichern, veröffentlichen oder
 // wiederherstellen ändert sie nie.
+/**
+ * Neue Katalogleistungen (zum Beispiel High End, 24.12.2026) in einem vorhandenen Bestand anlegen und Texte nachziehen, die noch genau
+ * dem früheren Startwert entsprechen. Eigene Texte und gelöschte Leistungen bleiben, wie sie sind.
+ */
+async function followCatalogItems(env){
+  const rows=await services(env),known=new Map(rows.map(row=>[row.catalog_id,row])),now=new Date().toISOString(),statements=[];
+  const ohnePreis=content=>JSON.stringify({...content,priceCents:0});
+  const start=new Map((await env.DB.prepare("SELECT service_id,content FROM website_service_revisions WHERE version=1 AND kind='baseline'").all()).results.map(row=>[row.service_id,row.content]));
+  let vorher=0;
+  for(const item of [...packages,...extras]){
+    const row=known.get(item.id),content=seedService(item),status=serviceStatus(item);
+    if(!row){
+      const text=JSON.stringify(content);vorher+=1;
+      statements.push(env.DB.prepare('INSERT OR IGNORE INTO website_services(id,catalog_id,slug,version,status,sort_order,draft,published,updated_at,published_at) VALUES(?,?,?,1,?,?,?,?,?,?)').bind('svc:'+item.id,item.id,content.slug,status,vorher,text,status==='archived'?null:text,now,status==='archived'?null:now));
+      statements.push(env.DB.prepare('INSERT OR IGNORE INTO website_service_revisions(service_id,version,kind,content,actor,created_at) VALUES(?,1,?,?,?,?)').bind('svc:'+item.id,'baseline',text,ACTOR,now));
+      continue;
+    }
+    vorher=row.sort_order;
+    const draft=parseRow(row,'draft'),published=parseRow(row,'published'),alt=start.get(row.id);
+    if(!alt||row.status==='deleted'||!published)continue;
+    const frueher=ohnePreis(JSON.parse(alt));
+    if(ohnePreis(draft)!==frueher||ohnePreis(published)!==frueher||ohnePreis(content)===frueher)continue;
+    const text=JSON.stringify({...content,priceCents:draft.priceCents});
+    statements.push(env.DB.prepare('UPDATE website_services SET draft=?,published=?,version=version+1,updated_at=? WHERE id=? AND version=?').bind(text,text,now,row.id,row.version));
+    statements.push({abort:true});
+    statements.push(env.DB.prepare('INSERT INTO website_service_revisions(service_id,version,kind,content,actor,created_at) VALUES(?,?,?,?,?,?)').bind(row.id,row.version+1,'catalog',text,ACTOR,now));
+  }
+  if(statements.length)await commit(env,statements);
+}
 export async function applyCatalogPrices(env,prices){
   await ensureWebsiteCatalog(env);
+  await followCatalogItems(env);
   const rows=await services(env),now=new Date().toISOString(),statements=[];
   for(const row of rows){
     if(!row.catalog_id||!Object.hasOwn(websiteServicePrices,row.catalog_id))continue;

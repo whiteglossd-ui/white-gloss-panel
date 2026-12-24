@@ -3,8 +3,7 @@
 // geaendert=true nur, wenn Lars den Eintrag gegenüber dem Startbestand wirklich bearbeitet hat. Die Webseite übernimmt nur
 // solche Einträge. Alles andere behält dort Zeichen für Zeichen seinen eingebauten Text.
 import {contentSeedRows} from '../src/datenkern-inhalte.mjs';
-import {wieEingebaut} from '../src/datenkern-bausteine.mjs';
-import {FRAGEN} from '../src/konfigurator-fragen.mjs';
+import {ABSCHNITTE,FRAGEN} from '../src/konfigurator-fragen.mjs';
 import {FREE_PICKUP_PLACES} from '../src/datenkern.mjs';
 import {KONFIGURATOR_PREFIX} from '../src/konfigurator-texte-vorlage.mjs';
 import {WEBSEITE_STARTBESTAND} from '../src/webseite-startbestand.mjs';
@@ -56,13 +55,11 @@ export function wieAufDerWebseite(stand,basis=null){
   const releases=[stand,basis].filter(Boolean),staende=releases.map(gleich);
   /** @type {Record<string,string[]>} */ const result=Object.fromEntries(BEREICHE.map(([label,teil])=>[label,WEBSEITE_STARTBESTAND[teil].map(item=>item.id)
     .filter(id=>staende.every(map=>{const teilstand=map.get(label);return !teilstand?.alle.has(id)||teilstand.gleich.has(id);}))]));
-  // Konfigurator: Bausteine, Fragen und Ziele, die genau dem eingebauten Stand der Webseite entsprechen.
-  const start=new Map(FRAGEN.map(([key,,text])=>[KONFIGURATOR_PREFIX+key,text]));
-  const anders=(/** @type {any} */release)=>new Set([...list(release.bausteine).filter(item=>!wieEingebaut(item)).map(item=>item.id),
-    ...list(release.content?.contents).filter(item=>start.has(item.id)&&(item.body!==start.get(item.id)||list(item.mediaIds).length>0)).map(item=>item.id)]);
-  const geaendert=releases.map(anders),unveraendert=(/** @type {string[]} */ids)=>ids.filter(id=>!geaendert.some(set=>set.has(id)));
-  result.Bausteine=unveraendert([...new Set(releases.flatMap(release=>list(release.bausteine).map(item=>item.id)))]);
-  result.Inhalte.push(...unveraendert([...start.keys()]));
+  // Konfigurator: Texte und Fotos der Fragen, die genau dem eingebauten Stand der Webseite entsprechen.
+  const start=new Map([...FRAGEN.map(([key,,text])=>/** @type {[string,string]} */([KONFIGURATOR_PREFIX+key,text])),...ABSCHNITTE.map(([id,,text])=>/** @type {[string,string]} */([id,text]))]);
+  const anders=(/** @type {any} */release)=>new Set(list(release.content?.contents).filter(item=>start.has(item.id)&&(item.body!==start.get(item.id)||list(item.mediaIds).length>0)).map(item=>item.id));
+  const geaendert=releases.map(anders);
+  result.Inhalte.push(...[...start.keys()].filter(id=>!geaendert.some(set=>set.has(id))));
   return result;
 }
 

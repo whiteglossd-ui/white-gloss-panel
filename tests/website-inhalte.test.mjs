@@ -33,7 +33,7 @@ test('I1 Startbestand: nichts gilt als geändert, Zeiten kommen aus dem Preismod
   assert.deepEqual(inhalte.bausteine.map(item=>[item.id,item.geaendert]),[['slogan',false]]);
   assert.deepEqual([...inhalte.seiten,...inhalte.faq],[],'Konfigurator-Vorlage ist nur Entwurf');
   assert.deepEqual(inhalte.dauer,{classic:{leicht:'ca. 3 Std.',mittel:'ca. 4 Std.',stark:'ca. 5 Std.'},signature:{leicht:'ca. 6 Std.',mittel:'ca. 7–8 Std.',stark:null},
-    ceramic:{leicht:'ca. 2 Tage',mittel:'ca. 2–3 Tage',stark:null},leasing:{leicht:null,mittel:null,stark:null}});
+    ceramic:{leicht:null,mittel:null,stark:null},leasing:{leicht:null,mittel:null,stark:null}});
 });
 
 test('I2 Entwurf wirkt nie: erst aktiv und veröffentlicht erscheint die Leistung, Rückgängig nimmt sie wieder weg',async t=>{

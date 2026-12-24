@@ -105,13 +105,11 @@ for(const scenario of scenarios)test(`T4.4 Webseite & Preise über /webseite-pre
   assert.equal(await classic.locator('xpath=ancestor::li[contains(@class,"dk-critical")]').count(),1,'Preisänderung hervorgehoben');
   assert.match((await dialog.locator('[data-diff-item="FAQ:beispiel-aktiv"]').textContent()).replace(/\s+/g,' '),/→ Geänderte Beispiel-Antwort/);
   const boxes=dialog.locator('input[name="bestaetigung"]');
-  assert.deepEqual(await boxes.evaluateAll(nodes=>nodes.map(node=>node.value)),['preis:classic','preis:voreinstellung:classic'],'Abweichung einzeln bestätigen, auch dass die Bausteine nicht mehr zum Paketpreis passen');
+  assert.deepEqual(await boxes.evaluateAll(nodes=>nodes.map(node=>node.value)),['preis:classic'],'Abweichung einzeln bestätigen');
   const publish=dialog.locator('[data-action="veroeffentlichen"]');
   assert.equal(await publish.isDisabled(),true,'erst nach dem Häkchen');
   await fits('Wertediff');await shot('wertediff-'+scenario.name,{fullPage:false});
   await boxes.first().check();await idle();
-  assert.equal(await publish.isDisabled(),true,'erst nach allen Häkchen');
-  await boxes.last().check();await idle();
   assert.equal(await publish.isDisabled(),false,'Häkchen gesetzt: Veröffentlichen möglich');
   await dialog.locator('.dk-confirm').first().scrollIntoViewIfNeeded();
   await shot('haekchen-'+scenario.name,{fullPage:false});
@@ -325,10 +323,10 @@ for(const scenario of scenarios.filter(item=>item.full))test(`Etappe 6 Editor Pr
   assert.equal(uploaded,201,'Testbild über die echte Upload-Route');
   await click('[data-section="bearbeiten"]');
   const groups=page.locator('#datenkern details[data-area]');
-  assert.equal(await groups.count(),8,'acht Bereiche als Akkordeon');
+  assert.equal(await groups.count(),10,'zehn Bereiche als Akkordeon');
   await fits('Editor Bereiche');await shot('bereiche');
   await click('[data-area="pakete"] > summary');
-  assert.match(await page.locator('#datenkern [data-area="pakete"]').textContent(),/Classic.*169 €.*Signature.*379 €.*Ceramic.*899 €.*Leasing.*ab 349 €/s);
+  assert.match(await page.locator('#datenkern [data-area="pakete"]').textContent(),/Classic.*169 €.*Signature.*379 €.*Ceramic.*599 €.*Ceramic High End.*1\.199 €/s);
   await fits('Editor Pakete');await shot('pakete');
   await click('[data-entry="dk_packages:signature"]');
   const form=page.locator('#datenkern form[data-form="editor"]');await form.waitFor();
@@ -354,26 +352,34 @@ for(const scenario of scenarios.filter(item=>item.full))test(`Etappe 6 Editor Pr
   await clean();
 });
 
-// Lars, 23.12.2026: Bausteine des Konfigurators im echten Browser pflegen. Übernehmen veröffentlicht nie.
-for(const scenario of scenarios.filter(item=>item.full))test(`Konfigurator: Bausteine und Empfehlungen · Betreiber · ${scenario.name}`,async t=>{
+// Lars, 24.12.2026: Pakete, Express, Empfehlungen, Regeln und gespiegelte Vorschau im echten Browser. Übernehmen veröffentlicht nie.
+for(const scenario of scenarios.filter(item=>item.full))test(`Konfigurator: Vorschau, Empfehlungen, Express · Betreiber · ${scenario.name}`,async t=>{
   const {f,page,idle,click,fits,clean,seen}=await openPage(t,scenario);
   const shot=async(name,options)=>f.screenshot(`datenkern-konfigurator-${name}-${scenario.name}`,options);
   await click('[data-section="konfigurator"]');
-  assert.equal(await page.locator('#datenkern details[data-area]').count(),9,'sieben Baustein-Bereiche, Fragen und Ziele');
-  await fits('Konfigurator Bereiche');await shot('bereiche');
-  await click('[data-area="bs-schutz"] > summary');await fits('Konfigurator Schutz');await shot('schutz');
+  assert.deepEqual(await page.locator('#datenkern details[data-area]').evaluateAll(nodes=>nodes.map(node=>node.dataset.area)),['empfehlungen','regeln','ziele','abschnitte','fragen']);
+  const ergebnis=page.locator('#datenkern [data-auto-ergebnis]'),waehlen=async(name,value)=>{await page.locator(`#datenkern [data-auto="${name}"]`).selectOption(value);await idle();};
+  // Kontrollpreise aus der Matrix: Kompakt leicht, danach SUV stark.
+  assert.match((await ergebnis.innerText()).replace(/\s+/g,' '),/Classic.*169 €.*Signature.*379 €.*Ceramic.*599 €.*High End.*1\.199 €/);
+  assert.match(await ergebnis.innerText(),/Deine Pakete werden anhand deines Zustandes berechnet/);
+  await fits('Konfigurator Vorschau');await shot('vorschau');
+  await waehlen('klasse','mittelklasse');for(const feld of ['innen','aussen','lack','tierhaare','geruch','dachhimmel'])await waehlen(feld,'stark');
+  assert.match((await ergebnis.innerText()).replace(/\s+/g,' '),/Classic.*619 €.*Signature.*839 €.*Ceramic.*1\.149 €.*High End.*1\.499 €/);
+  await fits('Konfigurator Vorschau SUV stark');await shot('vorschau-suv-stark');
   assert.doesNotMatch(await page.locator('#datenkern').innerText(),/\d+\s*(?:Std|Stunden|Minuten|Tage)\b/,'keine Zeiten');
-  await click('[data-entry="dk_bausteine:polymer"]');
+  await click('[data-area="empfehlungen"] > summary');await fits('Empfehlungen');await shot('empfehlungen');
+  await click('[data-entry="dk_empfehlungen:leasing"]');
   const form=page.locator('#datenkern form[data-form="editor"]');await form.waitFor();
-  await form.locator('[data-regel] > summary').first().click();
-  await fits('Konfigurator Baustein');await shot('baustein');
-  await form.locator('[data-abhaengigkeiten] > summary').click();
-  await form.locator('[name="feld-braucht-aussenwaesche"]').waitFor();await fits('Konfigurator Abhängigkeiten');await shot('abhaengigkeiten');
-  await form.locator('[name="preis-0"]').fill('79');await form.locator('button[type="submit"]').click();await idle();
+  assert.equal(await form.locator('[name="feld-paket"]').inputValue(),'signature');
+  await fits('Leasing-Empfehlung');await shot('leasing-empfehlung');
+  await click('[data-action="editor-zurueck"]');
+  await click('[data-section="bearbeiten"]');await click('[data-area="express"] > summary');await fits('Express');await shot('express');
+  await click('[data-entry="dk_express:komplett"]');await form.waitFor();await fits('Express komplett');await shot('express-komplett');
+  await form.locator('[name="preis-0"]').fill('89');await form.locator('button[type="submit"]').click();await idle();
   await page.locator('#datenkern [data-status]').filter({hasText:'Live erst nach Veröffentlichen'}).waitFor();
-  assert.ok(seen.some(entry=>entry.method==='PATCH'&&entry.path==='/api/datenkern/eintraege/dk_bausteine/polymer'));
+  assert.ok(seen.some(entry=>entry.method==='PATCH'&&entry.path==='/api/datenkern/eintraege/dk_express/komplett'));
   assert.ok(!seen.some(entry=>entry.path==='/api/datenkern/veroeffentlichen'),'Übernehmen veröffentlicht nicht');
-  await click('[data-action="editor-zurueck"]');await click('[data-action="baustein-neu"]');
-  await fits('Konfigurator Neuer Baustein');await shot('neu');
+  await click('[data-action="editor-zurueck"]');await click('[data-area="pakete"] > summary');await click('[data-entry="dk_packages:high_end"]');
+  await form.waitFor();await fits('Paket High End');await shot('paket-high-end');
   await clean();
 });

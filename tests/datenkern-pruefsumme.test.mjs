@@ -162,7 +162,7 @@ test('2E-2 Gate offen und Webseite: Freigabe wirkt live nur über den Abruf der 
   const p=await panel(t);
   // V10-Gate offen (Lars 22.12.2026). Der Text nennt die eingebauten V10-Preise, die ohne Freigabe gelten.
   assert.equal(V10_LIVE_GATE.open,true);
-  for(const price of ['Classic 169 €','Signature 379 €','Ceramic 899 €','Leasing ab 349 €'])assert.ok(V10_LIVE_GATE.reason.includes(price),'Gate-Text nennt ohne Freigabe '+price);
+  for(const price of ['Classic 169 €','Signature 379 €','Ceramic 599 €','High End 1.199 €'])assert.ok(V10_LIVE_GATE.reason.includes(price),'Gate-Text nennt ohne Freigabe '+price);
   const calls=[];
   t.mock.method(globalThis,'fetch',async(...args)=>{calls.push(String(args[0]));throw Error('kein Netz im Test');});
   const websiteBefore=p.count('website_publications');
