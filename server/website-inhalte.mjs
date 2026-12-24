@@ -6,7 +6,7 @@ import {contentSeedRows} from '../src/datenkern-inhalte.mjs';
 import {ABSCHNITTE,FRAGEN} from '../src/konfigurator-fragen.mjs';
 import {FREE_PICKUP_PLACES} from '../src/datenkern.mjs';
 import {KONFIGURATOR_PREFIX} from '../src/konfigurator-texte-vorlage.mjs';
-import {WEBSEITE_STARTBESTAND} from '../src/webseite-startbestand.mjs';
+import {WEBSEITE_STARTBESTAND,aufHeutigenStand} from '../src/webseite-startbestand.mjs';
 
 const EDITOR_PREFIX='preistext:';
 const SHA256=/^[a-f0-9]{64}$/;
@@ -72,8 +72,12 @@ export function fassungInhalte(release,start=WEBSEITE_STARTBESTAND){
   const content=release?.content??{},media=new Map(list(content.media).map(item=>[item.id,item]));
   const bilder=(/** @type {any} */ids)=>list(ids).map(id=>media.get(id)).filter(item=>item&&SHA256.test(item.sha256))
     .map(item=>({sha256:item.sha256,mime:item.mime,width:item.width,height:item.height,alt:item.altText}));
-  /** Vergleicht mit dem Startbestand. Ein Bild gehört nie zum Startbestand, zählt also als Änderung. */
-  const mark=(/** @type {any} */entry,/** @type {readonly any[]} */known)=>{
+  /**
+   * Vergleicht mit dem Startbestand. Ein Bild gehört nie zum Startbestand, zählt also als Änderung. Felder einer älteren Freigabe,
+   * die noch einen früheren eingebauten Text tragen, gelten als unbearbeitet und gehen mit dem heutigen Text hinaus.
+   */
+  const mark=(/** @type {'leistungen'|'seiten'|'bausteine'|'ortsseiten'|'faq'} */teil,/** @type {any} */eintrag)=>{
+    const known=/** @type {readonly any[]} */(start[teil]),entry=aufHeutigenStand(teil,eintrag,known);
     const {bilder:photos,...own}=entry,before=known.find(item=>item.id===entry.id);
     return {...entry,geaendert:!before||(photos?.length??0)>0||stable(own)!==stable({...before,...(own.seo!==undefined?{seo:seoOf(before.seo)}:{})})};
   };
@@ -84,13 +88,13 @@ export function fassungInhalte(release,start=WEBSEITE_STARTBESTAND){
   return {
     oeffnungszeiten:{geaendert:stable(hours)!==stable(seedHours()),...hours},
     abholorte:{geaendert:freeOrder(abholorte)!==freeOrder(FREE_PICKUP_PLACES.map(([id,label])=>({id,label}))),orte:abholorte},
-    leistungen:list(content.services).map(item=>mark({id:item.id,label:item.label,summary:item.summary,body:item.body,packageId:item.packageId??null,bilder:bilder(item.mediaIds),seo:seoOf(item.seo)},start.leistungen)),
-    seiten:contents.filter(item=>item.kind==='seite').map(item=>mark({id:item.id,title:item.title,body:item.body,bilder:bilder(item.mediaIds),seo:seoOf(item.seo)},start.seiten)),
+    leistungen:list(content.services).map(item=>mark('leistungen',{id:item.id,label:item.label,summary:item.summary,body:item.body,packageId:item.packageId??null,bilder:bilder(item.mediaIds),seo:seoOf(item.seo)})),
+    seiten:contents.filter(item=>item.kind==='seite').map(item=>mark('seiten',{id:item.id,title:item.title,body:item.body,bilder:bilder(item.mediaIds),seo:seoOf(item.seo)})),
     // Karten- und Konfigurator-Texte gehen schon über „karten“ und „texte“. Der Slogan ist fest.
     bausteine:contents.filter(item=>item.kind==='baustein'&&!item.id.startsWith(EDITOR_PREFIX)&&!item.id.startsWith(KONFIGURATOR_PREFIX))
-      .map(item=>item.id==='slogan'?{id:item.id,title:item.title,body:item.body,geaendert:false}:mark({id:item.id,title:item.title,body:item.body},start.bausteine)),
-    ortsseiten:list(content.locationPages).map(item=>mark({id:item.id,placeId:item.placeId??null,name:item.name,intro:item.intro,body:item.body,bilder:bilder(item.mediaIds),seo:seoOf(item.seo)},start.ortsseiten)),
-    faq:list(content.faq).map(item=>mark({id:item.id,frage:item.question,antwort:item.answer,seiten:list(item.shownOn)},start.faq)),
+      .map(item=>item.id==='slogan'?{id:item.id,title:item.title,body:item.body,geaendert:false}:mark('bausteine',{id:item.id,title:item.title,body:item.body})),
+    ortsseiten:list(content.locationPages).map(item=>mark('ortsseiten',{id:item.id,placeId:item.placeId??null,name:item.name,intro:item.intro,body:item.body,bilder:bilder(item.mediaIds),seo:seoOf(item.seo)})),
+    faq:list(content.faq).map(item=>mark('faq',{id:item.id,frage:item.question,antwort:item.answer,seiten:list(item.shownOn)})),
     dauer:fassungDauer(release?.priceModel)
   };
 }

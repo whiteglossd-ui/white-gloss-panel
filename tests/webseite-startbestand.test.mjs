@@ -5,10 +5,10 @@ import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
 import {cities} from '../src/catalog.mjs';
 import {PanelDatabase} from '../server/storage.mjs';
-import {applyDatenkernSchema,seedDatenkern,seedKonfiguratorTexte,seedWebseite,createEntry,updateEntry,moveToTrash,revertEntry,publishRelease,loadDraftRelease,loadReleaseCheck,loadPublishedRelease} from '../src/datenkern.mjs';
+import {DATENKERN_TABLES,aktualisiereKonfigurator,applyDatenkernSchema,seedDatenkern,seedKonfigurator,seedKonfiguratorTexte,seedWebseite,createEntry,updateEntry,moveToTrash,revertEntry,publishRelease,loadDraftRelease,loadReleaseCheck,loadPublishedRelease} from '../src/datenkern.mjs';
 import {checkPublicText,textProblems} from '../src/datenkern-inhalte.mjs';
-import {markenKurz,markenLang} from '../src/preismarken.mjs';
-import {WEBSEITE_STARTBESTAND,webseiteStartzeilen} from '../src/webseite-startbestand.mjs';
+import {MARKEN_SPALTEN,markenKurz,markenLang} from '../src/preismarken.mjs';
+import {WEBSEITE_FRUEHER,WEBSEITE_STARTBESTAND,webseiteStartzeilen} from '../src/webseite-startbestand.mjs';
 import {fassungInhalte,wieAufDerWebseite} from '../server/website-inhalte.mjs';
 import {handleDatenkernApi} from '../server/datenkern-api.mjs';
 import {ownerAuth} from '../server/datenkern-rechte.mjs';
@@ -121,7 +121,7 @@ test('Hol- und Bringservice (Lars, 23.12.2026): 9 Orte kostenlos, sonst Preis na
   }
   const seiten=WEBSEITE_STARTBESTAND.ortsseiten;
   for(const ort of seiten.filter(item=>!neun.includes(item.id)))assert.match(ort.seo.description,/Preis nach Entfernung ab Horb am Neckar, kein Festpreis/,ort.id);
-  for(const ort of seiten.filter(item=>neun.includes(item.id)))assert.match(ort.seo.description,/Hol- und Bringservice: kostenlos/,ort.id);
+  for(const ort of seiten.filter(item=>neun.includes(item.id)))assert.match(ort.seo.description,/Hol- und Bringservice: ab Signature kostenlos/,ort.id);
   // Ein fester Aufschlag lässt sich auch nicht eintragen: weder als Regel noch als Text.
   await assert.rejects(updateEntry(db,{table:'dk_settings',id:'abholung_sonst',version:1,changes:{value:'ab_20_km_20_eur'},...LARS}));
   await assert.rejects(updateEntry(db,{table:'dk_contents',id:'abholservice',version:1,changes:{body:'Wir holen dein Auto ab. Ab 20 km zzgl. 20 €.'},...LARS}),error=>error.status===422);
@@ -129,4 +129,72 @@ test('Hol- und Bringservice (Lars, 23.12.2026): 9 Orte kostenlos, sonst Preis na
   const regeln=releaseDiff(null,{pickup}).find(teil=>teil.label==='Abholregeln');
   assert.match(JSON.stringify(regeln),/Alle anderen Orte.*Preis nach Entfernung ab Horb, kein Festpreis/);
   assert.doesNotMatch(JSON.stringify(regeln),/nach_pruefung/);
+});
+
+test('Abholung (Lars, 24.12.2026): kein vorbelegter Text verspricht sie ohne „ab Signature“ kostenlos',()=>{
+  const saetze=[];
+  const sammeln=(value,wo)=>{if(typeof value==='string')saetze.push([wo,value]);else if(value&&typeof value==='object')for(const [key,item] of Object.entries(value))sammeln(item,wo+'/'+(item?.id??key));};
+  for(const teil of ['leistungen','seiten','ortsseiten','faq'])sammeln(WEBSEITE_STARTBESTAND[teil],teil);
+  // Keramik und Leasingrückgabe gehören zu Ceramic und Signature, dort ist die Abholung dabei.
+  const paketKlar=/keramik|leasing/;let gefunden=0;
+  for(const [wo,text] of saetze){
+    assert.doesNotMatch(text,/gratis|Abholung inklusive/i,wo);
+    if(!/kostenlos/.test(text)||!/abhol|holen|bringservice/i.test(text))continue;
+    gefunden+=1;if(!paketKlar.test(wo))assert.match(text,/Signature/,wo+': '+text);
+  }
+  assert.ok(gefunden>25,String(gefunden));
+});
+
+/** Texte im Panel vor dem Abgleich: vom System angelegt, wie sie seit dem 23.12.2026 in der Datenbank stehen. */
+const SPALTE={'leistungen':{table:'dk_services'},'seiten':{table:'dk_contents'},'ortsseiten':{table:'dk_location_pages'},'faq':{table:'dk_faq',antwort:'answer',frage:'question'}};
+const SEO={'seo.title':'seo_title','seo.description':'seo_description'};
+async function altbestand(t){
+  const alt=new Map();
+  for(const [teil,eintraege] of Object.entries(WEBSEITE_FRUEHER))for(const [id,felder] of Object.entries(eintraege))for(const [feld,texte] of Object.entries(felder)){
+    const key=SPALTE[teil].table+':'+id;alt.set(key,{...alt.get(key),[SEO[feld]??SPALTE[teil][feld]??feld]:texte.at(-1)});
+  }
+  const basis=await bestand(t,{vorher:async db=>{
+    for(const {table,values} of webseiteStartzeilen()){
+      const row={...DATENKERN_TABLES[table].defaults,...values,...alt.get(table+':'+values.id),status:'aktiv',version:1,updated_at:NOW,updated_by:'system:faktenblatt-v10',updated_by_kind:'system'};
+      for(const column of MARKEN_SPALTEN)if(row[column])row[column]=markenKurz(row[column]);
+      const columns=Object.keys(row);
+      db.sql.prepare(`INSERT INTO ${table}(${columns.join(',')}) VALUES(${columns.map(()=>'?').join(',')})`).run(...columns.map(column=>row[column]));
+    }
+  }});
+  assert.equal(basis.ergebnis.angelegt,0);await seedKonfigurator(basis.db,{now:NOW});
+  return {...basis,anzahl:alt.size};
+}
+
+test('Beim Start ziehen unberührte Texte auf den heutigen Stand der Webseite nach, Texte von Lars bleiben',async t=>{
+  const {db,row,anzahl}=await altbestand(t),eigener='Wir holen dein Auto in Freudenstadt nach Absprache ab.';
+  assert.match(row('dk_location_pages','empfingen').seo_title,/Abholung kostenlos/);
+  await updateEntry(db,{table:'dk_location_pages',id:'freudenstadt',version:1,changes:{intro:eigener},...LARS});
+  assert.equal((await aktualisiereKonfigurator(db,{now:'2026-12-24T13:00:00.000Z'})).geaendert,anzahl);
+  assert.equal(row('dk_location_pages','freudenstadt').intro,eigener);
+  assert.match(row('dk_location_pages','freudenstadt').seo_description,/ab Signature kostenlos/);
+  for(const {table,values} of webseiteStartzeilen())for(const [column,value] of Object.entries(values)){
+    if(values.id==='freudenstadt'&&column==='intro')continue;
+    assert.equal(row(table,values.id)[column],MARKEN_SPALTEN.includes(column)?markenKurz(value):value,table+' '+values.id+' '+column);
+  }
+  assert.deepEqual(await aktualisiereKonfigurator(db,{now:'2026-12-24T14:00:00.000Z'}),{geaendert:0},'zweiter Start ändert nichts');
+  await publish(db);assert.deepEqual(geaendert(await loadPublishedRelease(db)),['ortsseiten:freudenstadt']);
+});
+
+test('Eine Freigabe von vor dem Abgleich bringt den alten Text nie auf die Webseite zurück',async t=>{
+  const {db}=await altbestand(t);
+  await publish(db);assert.deepEqual(geaendert(await loadPublishedRelease(db)),[],'unbearbeitet bleibt unbearbeitet');
+  await updateEntry(db,{table:'dk_location_pages',id:'freudenstadt',version:1,changes:{intro:'Meine Einleitung für Freudenstadt.'},...LARS});
+  await publish(db);
+  const release=await loadPublishedRelease(db),ort=fassungInhalte(release).ortsseiten.find(item=>item.id==='freudenstadt');
+  assert.deepEqual(geaendert(release),['ortsseiten:freudenstadt']);
+  assert.equal(ort.intro,'Meine Einleitung für Freudenstadt.');
+  const heute=WEBSEITE_STARTBESTAND.ortsseiten.find(item=>item.id==='freudenstadt');
+  assert.equal(ort.body,heute.body);assert.equal(ort.seo.description,heute.seo.description);
+});
+
+test('Frühere Fassungen: kein heutiger Text steht dort, jede Kennung gibt es noch',()=>{
+  for(const [teil,eintraege] of Object.entries(WEBSEITE_FRUEHER))for(const [id,felder] of Object.entries(eintraege)){
+    const heute=WEBSEITE_STARTBESTAND[teil].find(item=>item.id===id);assert.ok(heute,teil+'/'+id);
+    for(const [feld,texte] of Object.entries(felder))assert.ok(!texte.includes(feld.startsWith('seo.')?heute.seo[feld.slice(4)]:heute[feld]),teil+'/'+id+'/'+feld);
+  }
 });

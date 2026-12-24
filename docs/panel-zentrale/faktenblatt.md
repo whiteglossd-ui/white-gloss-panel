@@ -154,6 +154,7 @@ Alle Bereiche auf derselben Stufe, ohne Zusätze. Geprüft in `tests/price-engin
 | Fakt | Wert | Status |
 | --- | --- | --- |
 | Ab welchem Paket | Signature, Ceramic und High End. Classic und Express bringt der Kunde. | Entscheidung Lars, 24.12.2026, 02:11 Uhr. Im Panel änderbar. |
+| Texte zur Abholung | „kostenlos“ nur zusammen mit „ab Signature“, nicht neben „ab 169 €“ | Lars, 24.12.2026, 12:03 Uhr. Webseite PR #149, vorbelegte Panel-Texte angeglichen, Test `tests/webseite-startbestand.test.mjs`. |
 | Kostenlos in | Horb am Neckar, Vöhringen, Sulz am Neckar, Schopfloch, Dornstetten, Empfingen, Freudenstadt, Loßburg, Alpirsbach | Entscheidung; Live und Webseiten-Code identisch (`site.ts:496–499`) |
 | Weiter weg | Preis nach Entfernung ab Horb, kein Festpreis, kein „ab 20 km“-Aufschlag | Entscheidung Lars, 23.12.2026 |
 | PLZ der 9 Orte | Horb 72160, Vöhringen 72189, Sulz 72172, Schopfloch 72296, Dornstetten 72280, Empfingen 72186, Freudenstadt 72250, Loßburg 72290, Alpirsbach 72275 | Öffentliche PLZ-Verzeichnisse (dastelefonbuch.de, suche-postleitzahl.org, statistikportal.de), geprüft 21.12.2026. **PLZ allein reicht nicht:** 72250 gilt laut Verzeichnis auch für Zuflucht (Bad Peterstal-Griesbach), 72160 laut meinestadt.de auch für einen Teil von Eutingen im Gäu. Der Ortsname muss passen. |

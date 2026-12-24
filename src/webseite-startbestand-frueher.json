@@ -1,0 +1,197 @@
+{
+ "leistungen": {
+  "keramikversiegelung": {
+   "body": [
+    "Bei White-Gloss Ceramic messen wir zuerst die Lackdicke. Dann polieren und korrigieren wir den Lack in mehreren Schritten. Diese Arbeiten sind im Preis enthalten.\n\nErst danach tragen wir die Keramikversiegelung auf. Sie ersetzt das Wachs aus Signature. Auch Glas und Felgen werden versiegelt."
+   ],
+   "seo.description": [
+    "Keramikversiegelung für dein Auto in Horb und Loßburg ab {preis:ceramic}. Politur inklusive. Hol- und Bringservice in beiden Orten kostenlos."
+   ]
+  },
+  "leasingrueckgabe": {
+   "summary": [
+    "Du gibst dein privates Leasingauto zurück? Wir prüfen es vor der Rückgabe mit dir. Wir zeigen dir, welche Arbeiten sich lohnen, damit du unnötige Nachzahlungen vermeiden kannst. Leasingaufbereitung ab {preis:signature}, auf Wunsch mit Hol- und Bringservice."
+   ]
+  }
+ },
+ "seiten": {
+  "freudenstadt-lossburg": {
+   "body": [
+    "Frag deinen Wunschtermin vorab an. In Loßburg und Freudenstadt holen wir dein Auto kostenlos ab und bringen es dir zurück."
+   ]
+  },
+  "preise": {
+   "title": [
+    "Was kostet eine Fahrzeugaufbereitung in Horb?"
+   ],
+   "body": [
+    "Vergleiche die drei Pakete oder berechne den Preis für dein Auto. Die Einstiegspreise gelten für die Kompaktklasse inkl. 19 % MwSt."
+   ]
+  },
+  "abholservice": {
+   "seo.title": [
+    "Hol- und Bringservice in 9 Orten kostenlos"
+   ],
+   "seo.description": [
+    "Hol- und Bringservice für deine Fahrzeugaufbereitung in Horb und Loßburg. In neun Orten kostenlos, sonst Preis nach Entfernung ab Horb. Alle 22 Orte."
+   ]
+  }
+ },
+ "ortsseiten": {
+  "horb-am-neckar": {
+   "body": [
+    "In Horb ist der Hol- und Bringservice kostenlos. Sag uns, wo du den Schlüssel übergeben möchtest und wann du dein Auto wieder brauchst."
+   ],
+   "seo.description": [
+    "Fahrzeugaufbereitung Horb am Neckar ab {preis:classic}. Hol- und Bringservice: kostenlos. Keramikversiegelung ab {preis:ceramic}."
+   ]
+  },
+  "sulz-am-neckar": {
+   "body": [
+    "Bitte gib Straße, Hausnummer und Teilort an, etwa Fischingen, Glatt oder Holzhausen. Wir holen dein Auto in Sulz kostenlos ab und vereinbaren vorab die Uhrzeit für die Rückgabe."
+   ],
+   "seo.description": [
+    "Fahrzeugaufbereitung Sulz am Neckar ab {preis:classic}. Hol- und Bringservice: kostenlos. Keramikversiegelung ab {preis:ceramic}."
+   ]
+  },
+  "empfingen": {
+   "intro": [
+    "In Empfingen holen wir dein Auto kostenlos ab und bringen es nach der Aufbereitung zum vereinbarten Zeitpunkt zurück."
+   ],
+   "seo.title": [
+    "Fahrzeugaufbereitung Empfingen ab {preis:classic}, Abholung kostenlos"
+   ],
+   "seo.description": [
+    "Fahrzeugaufbereitung Empfingen ab {preis:classic}. Hol- und Bringservice: kostenlos. Keramikversiegelung ab {preis:ceramic}."
+   ]
+  },
+  "voehringen": {
+   "intro": [
+    "Wir holen dein Fahrzeug in Vöhringen im Landkreis Rottweil kostenlos ab und bringen es nach der Aufbereitung zu dir zurück."
+   ],
+   "seo.title": [
+    "Fahrzeugaufbereitung Vöhringen ab {preis:classic}, Abholung kostenlos"
+   ],
+   "seo.description": [
+    "Fahrzeugaufbereitung Vöhringen ab {preis:classic}. Hol- und Bringservice: kostenlos. Keramikversiegelung ab {preis:ceramic}."
+   ]
+  },
+  "dornstetten": {
+   "intro": [
+    "Du kannst dein Auto nach Termin in Horb abgeben oder es in Dornstetten, Aach oder Hallwangen kostenlos abholen lassen."
+   ],
+   "seo.description": [
+    "Fahrzeugaufbereitung Dornstetten ab {preis:classic}. Hol- und Bringservice: kostenlos. Keramikversiegelung ab {preis:ceramic}."
+   ]
+  },
+  "schopfloch": {
+   "intro": [
+    "Wir holen dein Auto in Schopfloch im Landkreis Freudenstadt kostenlos ab und bringen es nach der Aufbereitung wieder zu dir."
+   ],
+   "seo.title": [
+    "Fahrzeugaufbereitung Schopfloch ab {preis:classic}, Abholung kostenlos"
+   ],
+   "seo.description": [
+    "Fahrzeugaufbereitung Schopfloch ab {preis:classic}. Hol- und Bringservice: kostenlos. Keramikversiegelung ab {preis:ceramic}."
+   ]
+  },
+  "freudenstadt": {
+   "intro": [
+    "Autoaufbereitung, Innenraumreinigung, Lackpolitur und Keramikversiegelung für Freudenstadt: Wir holen dein Auto kostenlos ab und bringen es zurück. Ab 1. Januar 2027 ist unsere Werkstatt in Loßburg, die Annahme in Horb bleibt möglich."
+   ],
+   "body": [
+    "Für die Fahrt von Horb bis zur Ortsmitte von Freudenstadt planen wir etwa 35 Minuten ein. Abholung und Rückgabe sind kostenlos, auch bei einem Termin zur Leasingaufbereitung."
+   ],
+   "seo.description": [
+    "Fahrzeugaufbereitung Freudenstadt ab {preis:classic}. Hol- und Bringservice: kostenlos. Keramikversiegelung ab {preis:ceramic}."
+   ]
+  },
+  "lossburg": {
+   "intro": [
+    "In Loßburg holen wir dein Auto kostenlos ab. Ab 1. Januar 2027 kannst du es nach bestätigtem Termin auch selbst in der Tiefgarage unter dem Kasino abgeben. Die Annahme in Horb bleibt bestehen."
+   ],
+   "body": [
+    "In Loßburg holen wir dein Auto kostenlos ab. Nenne uns Straße und Ortsteil. Möchtest du den Schlüssel am Arbeitsplatz übergeben, vereinbaren wir dort einen Treffpunkt."
+   ],
+   "seo.title": [
+    "Fahrzeugaufbereitung Loßburg ab {preis:classic}, Abholung kostenlos"
+   ],
+   "seo.description": [
+    "Fahrzeugaufbereitung Loßburg ab {preis:classic}. Hol- und Bringservice: kostenlos. Keramikversiegelung ab {preis:ceramic}."
+   ]
+  },
+  "alpirsbach": {
+   "intro": [
+    "Autoaufbereitung, Innenraumreinigung, Lackpolitur und Keramikversiegelung für Alpirsbach: Wir holen dein Auto kostenlos ab und bringen es nach der Aufbereitung zurück."
+   ],
+   "seo.title": [
+    "Fahrzeugaufbereitung Alpirsbach ab {preis:classic}, Abholung kostenlos"
+   ],
+   "seo.description": [
+    "Fahrzeugaufbereitung Alpirsbach ab {preis:classic}. Hol- und Bringservice: kostenlos. Keramikversiegelung ab {preis:ceramic}."
+   ]
+  }
+ },
+ "faq": {
+  "web-was-kostet-eine-keramikversiegelung": {
+   "antwort": [
+    "White-Gloss Ceramic ab {preis:ceramic} für die Kompaktklasse inkl. 19 % MwSt. Die mehrstufige Politur und Lackkorrektur vor der Versiegelung ist inklusive. Der Endpreis hängt von Fahrzeugklasse und Lackzustand ab."
+   ]
+  },
+  "web-was-kostet-eine-autoaufbereitung": {
+   "antwort": [
+    "Für die Kompaktklasse beginnt die Aufbereitung mit White-Gloss Classic ab {preis:classic}. White-Gloss Signature ab {preis:signature} enthält zusätzlich Politur und Tiefenreinigung, White-Gloss Ceramic ab {preis:ceramic} Lackkorrektur und Keramikversiegelung. Alle Preise inkl. MwSt.; für SUV / Limousine und Transporter ist der Paketpreis höher, Zusatzleistungen kosten gleich viel. Den verbindlichen Preis nennen wir nach der Prüfung des Fahrzeugs."
+   ]
+  },
+  "web-wie-lange-haelt-die-keramikversiegelung": {
+   "antwort": [
+    "Die Standzeit hängt vom Lackzustand, der Beschichtung und davon ab, wie du dein Auto nutzt und pflegst. Eine pauschale Garantiezeit versprechen wir nicht."
+   ]
+  },
+  "web-holt-ihr-mein-fahrzeug-ab": {
+   "antwort": [
+    "Ja. Wir holen dein Auto nach Absprache ab und bringen es nach der Aufbereitung zurück. Kostenlos in Horb am Neckar, Vöhringen, Sulz am Neckar, Schopfloch, Dornstetten, Empfingen, Freudenstadt, Loßburg und Alpirsbach. Für alle anderen Orte gilt der Preis nach Entfernung ab Horb am Neckar, ohne festen Tarif. Wir starten morgens in Horb am Neckar und klären den Preis für deine Adresse vor der Zusage. Auch bei White-Gloss Ceramic gelten dieselben Abholbedingungen."
+   ]
+  },
+  "web-bietet-white-gloss-detailing-fahrzeugaufbereitung-und-hol-un": {
+   "antwort": [
+    "Ja. In Freudenstadt, Loßburg und Dornstetten holen wir dein Auto kostenlos ab und bringen es zurück. Ab 1. Januar 2027 findest du unsere Werkstatt in der Hauptstraße 45, 72290 Loßburg. Dort ist die Annahme nach bestätigtem Termin in der Tiefgarage unter dem Kasino möglich. Büro und Fahrzeugannahme bleiben in Horb (Arnistal 27, 72160 Horb am Neckar)."
+   ]
+  },
+  "web-sind-extras-und-abholung-im-paketpreis-enthalten": {
+   "antwort": [
+    "Bei allen drei Paketen holen wir dein Auto in neun Orten kostenlos ab. Für andere Adressen klären wir den Preis nach Entfernung ab Horb vor deiner Zusage. Die Entfernung von Tierhaaren ist eine Zusatzleistung. Wir klären den Gesamtpreis mit dir, bevor wir anfangen."
+   ]
+  },
+  "web-ist-die-politur-vor-der-keramikversiegelung-inklusive": {
+   "antwort": [
+    "Ja, mehrstufige Politur und Lackkorrektur nach Lackdickenmessung sind im Ceramic-Paket ab {preis:ceramic} enthalten."
+   ]
+  },
+  "web-was-kostet-die-leasingaufbereitung": {
+   "antwort": [
+    "Die Leasingaufbereitung für die Kompaktklasse gibt es ab {preis:signature} inkl. 19 % MwSt. Der Endpreis hängt vom Fahrzeug und seinem Zustand ab. Wir besprechen ihn mit dir, bevor wir anfangen."
+   ]
+  },
+  "web-wo-kann-ich-mein-leasingauto-abgeben": {
+   "antwort": [
+    "Du kannst dein Auto bei uns in Horb abgeben (Arnistal 27, 72160 Horb am Neckar). Ab dem 1. Januar 2027 geht das auch an der Werkstatt in Loßburg (Hauptstraße 45, 72290 Loßburg). Dort treffen wir uns nach bestätigtem Termin in der Tiefgarage unter dem Kasino. In Horb, Loßburg und Freudenstadt holen wir dein Auto auf Wunsch kostenlos ab und bringen es zurück."
+   ]
+  },
+  "web-wo-und-wann-koennen-wir-dein-fahrzeug-abholen": {
+   "antwort": [
+    "Kostenlos in Horb am Neckar, Vöhringen, Sulz am Neckar, Schopfloch, Dornstetten, Empfingen, Freudenstadt, Loßburg und Alpirsbach. Für alle anderen Orte gilt der Preis nach Entfernung ab Horb am Neckar, ohne festen Tarif. Wir starten morgens in Horb am Neckar und klären den Preis für deine Adresse vor der Zusage. Termine und Abholungen sind nur nach vorheriger Absprache innerhalb der Öffnungszeiten Montag bis Freitag von 09:00 bis 17:00 Uhr möglich."
+   ]
+  },
+  "web-wie-laeuft-eine-aufbereitung-vor-dem-1-januar-2027-ab": {
+   "antwort": [
+    "In Loßburg und Freudenstadt ist die Abholung kostenlos. Sag uns, wo dein Auto steht und wann du es wieder brauchst. Alternativ kannst du es nach Termin bei unserer Fahrzeugannahme in Horb am Neckar abgeben."
+   ]
+  },
+  "web-holt-ihr-mein-auto-fuer-die-keramikversiegelung-auch-in-freu": {
+   "antwort": [
+    "Ja, der Hol- und Bringservice ist in Freudenstadt für alle Pakete kostenlos. Die Rückfahrt planen wir erst nach der Versiegelung und der letzten Kontrolle ein. Ab 1. Januar 2027 kannst du dein Auto nach Termin auch an der Werkstatt in Loßburg abgeben."
+   ]
+  }
+ }
+}
