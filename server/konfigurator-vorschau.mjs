@@ -22,10 +22,11 @@ export function vorschauAngaben(query,priceModel){
 
 /**
  * Alle Paketpreise auf einen Blick: je Fahrzeugklasse und Zustand der Preis jedes gezeigten Pakets, null = persönliche Begutachtung.
+ * Kleinwagen rechnen wie „Kompakt“ und stehen nicht extra da.
  * „stark“ rechnet mit Tierhaaren, Geruch und Dachhimmel. @param {{priceModel:any,angebot:any}} stand
  */
 export function preisUebersicht({priceModel,angebot}){
-  const klassen=Object.entries(priceModel.vehicleClasses).filter(([,klasse])=>klasse.priceMode==='price');
+  const klassen=Object.entries(priceModel.vehicleClasses).filter(([id,klasse])=>klasse.priceMode==='price'&&id!=='kleinwagen');
   return {pakete:angebot.pakete.map((/** @type {any} */paket)=>paket.titel),klassen:klassen.map(([id,klasse])=>({id,label:klasse.label,zeilen:VERGLEICH.map(({name,extras,...zustand})=>({zustand:name,
     preise:angebot.pakete.map((/** @type {any} */paket)=>quoteV10({package:paket.id,vehicleClass:id,innen:zustand.innen,aussen:zustand.aussen,lack:priceModel.packages[paket.id].lackSurcharge?zustand.lack:'leicht',
       extras:Object.fromEntries(Object.entries(extras).filter(([key,stufe])=>Object.hasOwn(priceModel.extras[key]?.stages??{},stufe)))},priceModel).totalEur)}))}))};

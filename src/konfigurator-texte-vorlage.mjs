@@ -27,7 +27,7 @@ const TEXTE=[
   ['seite:h1','Seite: Überschrift','Fahrzeugaufbereitung in Horb und Loßburg konfigurieren'],
   ['seite:intro','Seite: Einleitung',`Sag uns zuerst, welches Auto du fährst und in welchem Zustand es ist. Danach empfehlen wir dir ein Paket und zeigen dir den Gesamtpreis. Ab dem Paket Signature holen wir dein Auto kostenlos ab in ${ORTE}. Die Anfrage ist unverbindlich.`],
   ['abschnitt:fahrzeug:text','Fahrzeug: Erklärung','Wähl dein Fahrzeug. Die Größe bestimmt, wie viel Fläche wir bearbeiten, und damit den Paketpreis.'],
-  ['abschnitt:fahrzeug:tipp','Fahrzeug: Tipp','Oldtimer und Luxusfahrzeuge bekommen hier keinen Festpreis. Wir begutachten sie persönlich und nennen den Preis danach.'],
+  ['abschnitt:fahrzeug:tipp','Fahrzeug: Tipp','Oldtimer, Luxusautos und Luxus-Sportwagen bekommen hier keinen Festpreis. Wir begutachten sie persönlich und nennen den Preis danach.'],
   ['abschnitt:innen:text','Innenraum: Erklärung','Wähl den Innenraum so, wie er ist. Davon hängt ab, wie viel Arbeit in Sitzen, Böden und Geruch steckt.'],
   ['abschnitt:innen:tipp','Innenraum: Tipp','„Stark“ ist ein Richtwert, kein Festpreis. Im Zweifel die ehrlichere Stufe.'],
   ['abschnitt:aussen:text','Außen: Erklärung','Hier zählt, wie das Auto von außen genutzt ist: Schmutz, Flugrost, Felgen, der ganz normale Alltag.'],
@@ -46,13 +46,13 @@ const TEXTE=[
 /** @type {readonly (readonly [string,string,string])[]} Kennung, Frage, Antwort */
 const FAQ=[
   ['konfigurator-preise','Was kostet die Fahrzeugaufbereitung im Konfigurator?','Classic ab {preis:classic}, Signature ab {preis:signature}, Ceramic ab {preis:ceramic}, Ceramic High End ab {preis:high_end}. Für die Leasingrückgabe empfehlen wir Signature. Größe, Zustand und gewählte Zusätze kommen dazu. Den verbindlichen Preis bestätigen wir vor Beginn.'],
-  ['konfigurator-keramik','Was kostet die Keramikversiegelung?','White-Gloss Ceramic beginnt ab {preis:ceramic}, Ceramic High End ab {preis:high_end}. Die 2-Stufen-Politur gehört bei beiden dazu. Bei einem Transporter in starkem Zustand nennen wir den Preis nach der Prüfung.'],
+  ['konfigurator-keramik','Was kostet die Keramikversiegelung?','White-Gloss Ceramic beginnt ab {preis:ceramic}, Ceramic High End ab {preis:high_end}. Die 2-Stufen-Politur gehört bei beiden dazu. In der Klasse Van-Transporter gilt bei leichtem und mittlerem Zustand ein Festpreis. Nur bei starkem Zustand nennen wir den Preis nach der Prüfung.'],
   ['konfigurator-leasing','Was kostet die Aufbereitung zur Leasingrückgabe?',`Für die Leasingrückgabe empfehlen wir das Paket Signature ab {preis:signature}, mit Tiefenreinigung, Politur und Wachs. Wir prüfen, welche Arbeit sich vor der Rückgabe lohnt. ${LEASING_GRENZE} Was der Leasinggeber berechnet, entscheiden wir nicht.`],
   ['konfigurator-abholung','Wo ist der Hol- und Bringservice kostenlos?',`Ab dem Paket Signature in ${ORTE}. Außerhalb dieser Orte nennen wir den Preis nach deiner Adresse, bevor du zusagst. Classic und Express bringst du zu uns.`],
   ['konfigurator-annahme','Wo nehmt ihr das Auto an?','Büro und Annahme bleiben in Horb, Arnistal 27, 72160 Horb am Neckar. Die Werkstatt ist ab dem 1. Januar 2027 in der Hauptstraße 45, 72290 Loßburg. Dort nimmst du das Auto nach bestätigtem Termin in der Tiefgarage unter dem Kasino an.'],
   ['konfigurator-termine','Welche Termine sind möglich?','Montag bis Freitag. Keine Wochenendtermine. Was du im Konfigurator angibst, ist ein Wunsch. Den Termin bestätigen wir persönlich.'],
   ['konfigurator-festpreis','Ist die Summe im Konfigurator ein Festpreis?','Der Preis gilt, wenn deine Angaben zum Zustand stimmen. Steht eine Auswahl auf „stark“, ist er ein Richtwert. Den verbindlichen Preis bestätigen wir nach der Prüfung, vor Beginn der Arbeit.'],
-  ['konfigurator-kein-festpreis','Wann gibt es keinen Festpreis?','Bei Oldtimern und Luxusfahrzeugen, bei katastrophalem Zustand und beim Transporter mit Ceramic oder Ceramic High End in starkem Zustand. Dann begutachten wir das Auto persönlich und nennen dir den Preis.'],
+  ['konfigurator-kein-festpreis','Wann gibt es keinen Festpreis?','Bei Oldtimern, Luxusautos und Luxus-Sportwagen, bei katastrophalem Zustand und in der Klasse Van-Transporter mit Ceramic oder Ceramic High End in starkem Zustand. Dann begutachten wir das Auto persönlich und nennen dir den Preis.'],
   ['konfigurator-konto','Muss ich ein Kundenkonto haben, bevor ich anfrage?','Nein. Die Anfrage geht ohne Login raus. Die E-Mail-Bestätigung kommt vor dem Kundenlogin. Neue Kunden bekommen den Zugang zur Passwortvergabe mit dieser Mail, nicht davor.'],
 ];
 
@@ -85,6 +85,10 @@ export const KONFIGURATOR_TEXTE_FRUEHER=[
   ['dk_faq','konfigurator-leasing',`Der Einstieg liegt bei {preis:leasing}. Wir prüfen, welche Arbeit sich vor der Rückgabe lohnt. ${LEASING_GRENZE} Was der Leasinggeber berechnet, entscheiden wir nicht.`],
   ['dk_faq','konfigurator-festpreis','Nur wenn weder Luxus noch die Kombination Transporter, Ceramic und stark vorliegt und keine Auswahl auf „stark“ steht. „Stark“ zeigen wir als Richtwert. Den verbindlichen Preis bestätigen wir nach der Prüfung, vor Beginn der Arbeit.'],
   ['dk_faq','konfigurator-kein-festpreis','Bei Luxus- und Sammlerfahrzeugen. Außerdem bei Transporter zusammen mit Ceramic und starkem Zustand. Dann nennen wir dir den Preis nach der Prüfung.'],
+  // Bis 24.12.2026, vor den einheitlichen Klassennamen „Kompakt“, „SUV-Limousine“ und „Van-Transporter“ (Lars, 17:11 Uhr).
+  ['dk_contents',KONFIGURATOR_PREFIX+'abschnitt:fahrzeug:tipp','Oldtimer und Luxusfahrzeuge bekommen hier keinen Festpreis. Wir begutachten sie persönlich und nennen den Preis danach.'],
+  ['dk_faq','konfigurator-keramik','White-Gloss Ceramic beginnt ab {preis:ceramic}, Ceramic High End ab {preis:high_end}. Die 2-Stufen-Politur gehört bei beiden dazu. Bei einem Transporter in starkem Zustand nennen wir den Preis nach der Prüfung.'],
+  ['dk_faq','konfigurator-kein-festpreis','Bei Oldtimern und Luxusfahrzeugen, bei katastrophalem Zustand und beim Transporter mit Ceramic oder Ceramic High End in starkem Zustand. Dann begutachten wir das Auto persönlich und nennen dir den Preis.'],
 ];
 
 /** Startwerte als Entwurf. Nie aktiv, nie veröffentlicht ohne Lars. */

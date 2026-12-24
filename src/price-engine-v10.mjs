@@ -39,8 +39,8 @@ export const PRICE_MODEL_V10=deepFreeze({
   vehicleClasses:{
     kleinwagen:{label:'Kleinwagen',factorPercent:100,priceMode:'price'},
     kompakt:{label:'Kompakt',factorPercent:100,priceMode:'price'},
-    mittelklasse:{label:'Mittelklasse, Limousine, SUV, Cabrio',factorPercent:125,priceMode:'price'},
-    van_transporter:{label:'Van, Transporter',factorPercent:155,priceMode:'price'},
+    mittelklasse:{label:'SUV-Limousine',factorPercent:125,priceMode:'price'},
+    van_transporter:{label:'Van-Transporter',factorPercent:155,priceMode:'price'},
     luxus:{label:'Luxus',factorPercent:null,priceMode:'inspection'},
     oldtimer:{label:'Oldtimer',factorPercent:null,priceMode:'inspection'}
   },

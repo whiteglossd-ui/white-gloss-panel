@@ -210,7 +210,7 @@ test('H3 Größenfaktoren: über 20 %, Wechsel Preis ↔ nach Prüfung, neue und
   assert.deepEqual(codes(model(m=>{m.vehicleClasses.sonder={label:'Sonder',factorPercent:null,priceMode:'inspection'};})),[],'neu nach Prüfung: kein Preis');
   assert.deepEqual(codes(model(m=>{delete m.vehicleClasses.van_transporter;})),['preis:faktor:van_transporter']);
   assert.deepEqual(codes(model(m=>{delete m.vehicleClasses.oldtimer;})),[],'entfernt ohne Faktor');
-  assert.match(priceDeviations(model(m=>{m.vehicleClasses.mittelklasse.factorPercent=160;}))[0].text,/Mittelklasse.*125 % → 160 %/);
+  assert.match(priceDeviations(model(m=>{m.vehicleClasses.mittelklasse.factorPercent=160;}))[0].text,/SUV-Limousine.*125 % → 160 %/);
 });
 
 test('H3 Kennungen sind eindeutig und kurz genug für die Bestätigung',()=>{

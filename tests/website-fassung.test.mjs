@@ -157,12 +157,12 @@ test('K3 Echte Konfigurator-Anfrage: WG-Nummer, Postfach, Betreiber- und Kundenm
   const {source}=JSON.parse(rows[0].data);
   assert.equal(source.name,'Synthetische Anfrage');assert.equal(source.email,'test@example.invalid');assert.equal(source.phone,'07451 000000');
   assert.equal(source.requestKind,'konfigurator');assert.equal(source.amountCents,70900);assert.equal(source.pickupRequested,true);
-  assert.equal(source.package,'White-Gloss Signature');assert.equal(source.vehicleClass,'Mittelklasse, Limousine, SUV, Cabrio');assert.deepEqual(source.extras,['Tierhaare']);
+  assert.equal(source.package,'White-Gloss Signature');assert.equal(source.vehicleClass,'SUV-Limousine');assert.deepEqual(source.extras,['Tierhaare']);
   const inbox=(await env.DB.prepare('SELECT website_id,validation,order_id FROM website_inbox').all()).results;
   assert.deepEqual(inbox.map(row=>({...row})),[{website_id:'412',validation:'ready',order_id:rows[0].id}],'steht im Website-Postfach');
   const owner=mails.find(mail=>mail.to.includes('disposition@example.invalid')),customer=mails.find(mail=>mail.to.includes('test@example.invalid'));
   assert.ok(owner&&customer,'Betreiber und Kunde bekommen je eine Mail');
-  for(const part of ['White-Gloss Signature','Mittelklasse, Limousine, SUV, Cabrio','Tierhaare','07451 000000','709 €'])assert.ok(owner.text.includes(part),'Betreiber-Mail nennt '+part);
+  for(const part of ['White-Gloss Signature','SUV-Limousine','Tierhaare','07451 000000','709 €'])assert.ok(owner.text.includes(part),'Betreiber-Mail nennt '+part);
   assert.match(customer.text,/#setup=[a-f0-9]{64}/,'Kunde bekommt den 24-Stunden-Einladungslink');assert.doesNotMatch(customer.text,/Passwort: /);
   // Wiederholung der Webseite (verlorene Antwort): derselbe Auftrag, keine zweite Mail.
   const again=await (await intake(echt())).json();
@@ -200,8 +200,10 @@ test('K4 Echte Konfigurator-Anfrage lässt sich im Panel bepreisen: Gesamtpreis 
 });
 
 test('K5 Namen der V10-Kennungen im Panel gleich dem Preismodell (keine zweite Wahrheit)',async()=>{
-  const {konfiguratorName}=await import('../src/catalog.mjs');
+  const {konfiguratorName,konfiguratorOffen}=await import('../src/catalog.mjs');
   for(const [id,item] of Object.entries(PRICE_MODEL_V10.packages))assert.equal(konfiguratorName('packages',id).replace(/^White-Gloss /,''),item.label,id);
-  for(const [id,item] of Object.entries(PRICE_MODEL_V10.vehicleClasses))assert.equal(konfiguratorName('classes',id),item.label,id);
+  for(const [id,item] of Object.entries(PRICE_MODEL_V10.vehicleClasses))assert.equal(konfiguratorName('classes',id),id==='kleinwagen'?'Kompakt':item.label,id);
   for(const [id,item] of Object.entries(PRICE_MODEL_V10.extras))assert.equal(konfiguratorName('extras',id),item.label,id);
+  // Hagelschaden (Lars, 24.12.2026) kommt als Partnerleistung: lesbarer Name, nie in der Summe.
+  assert.equal(konfiguratorName('extras','hagel'),'Hagelschaden');assert.equal(konfiguratorOffen('hagel','classic'),true);
 });

@@ -26,7 +26,8 @@ description: Preissystem V10 von White-Gloss (Pakete, Zustand, Größenfaktor, E
 - Tierhaare, Geruch und Dachhimmel zusammen höchstens 190 € (`bundles`).
 - Express 39/49/59, 49/59/69, 79/99/119 €: nur normaler Zustand, per WhatsApp, ohne Hol- und Bringservice.
 - Hol- und Bringservice erst ab Signature. Partnerleistungen und Reparaturen nie in der Summe.
-- Kein Online-Preis: Luxus, Oldtimer, katastrophaler Zustand, Transporter + Ceramic/High End + stark.
+- Kein Online-Preis: Luxus, Oldtimer, katastrophaler Zustand, Van-Transporter + Ceramic/High End + stark (leicht und mittel: Festpreis). Sportwagen: nur Luxus-Sportwagen, normale nach ihrer Klasse. VW Touran und Caddy = Van-Transporter.
+- Klassennamen überall genau so: „Kompakt“ (auch Kleinwagen), „SUV-Limousine“, „Van-Transporter“ (Lars, 24.12.2026).
 - Garantie nur bei High End (3 Jahre, jährliche Kontrolle). Keine Null-Nachzahlung bei Leasing. Keine Zeiten im Konfigurator.
 - Neue Preise nur von Lars. Er pflegt sie im Panel.
 

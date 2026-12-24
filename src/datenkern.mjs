@@ -242,7 +242,7 @@ export async function seedKonfigurator(db,{now=nowIso()}={}){
 }
 
 /** Startwerte, die einem neuen eingebauten Stand folgen: Preismodell (Pakete, Aufschläge, Extras, Kein-Preis-Regeln, Höchstbeträge). */
-const NACHZIEHEN=['dk_packages','dk_price_rules','dk_no_price_rules','dk_settings','dk_express','dk_partner','dk_empfehlungen'];
+const NACHZIEHEN=['dk_packages','dk_price_rules','dk_no_price_rules','dk_settings','dk_express','dk_partner','dk_empfehlungen','dk_fahrzeuge','dk_vehicle_classes'];
 /** Entfallen: Das Leasing-Paket geht in Signature auf (Lars, 24.12.2026, 02:12 Uhr). Die Zeile bleibt und steht auf „inaktiv“. */
 const ENTFALLEN=Object.freeze({dk_packages:['leasing']});
 /** Tabellen mit Texten der Webseite. */
@@ -398,7 +398,7 @@ export function endziffernDeviations(model){
   if(!Number.isInteger(factor))return [];
   return Object.entries(model.packages??{}).flatMap(([key,pkg])=>{
     const kunde=roundToNine(pkg.basePriceEur*factor);
-    return kunde===pkg.basePriceEur?[]:[{code:'endziffer:'+key,area:/** @type {'preise'} */('preise'),text:'Paket „'+pkg.label+'“: Die Webseite nennt '+pkg.basePriceEur+' €, der Preis-Konfigurator rechnet für Kompaktwagen '+kunde+' €. Mit '+kunde+' € als Grundpreis sind beide gleich.'}];
+    return kunde===pkg.basePriceEur?[]:[{code:'endziffer:'+key,area:/** @type {'preise'} */('preise'),text:'Paket „'+pkg.label+'“: Die Webseite nennt '+pkg.basePriceEur+' €, der Preis-Konfigurator rechnet für die Klasse Kompakt '+kunde+' €. Mit '+kunde+' € als Grundpreis sind beide gleich.'}];
   });
 }
 
@@ -435,7 +435,7 @@ export function reihenfolgeDeviations(model,angebot){
   for(let index=1;index<ids.length;index++){
     const [klein,gross]=[ids[index-1],ids[index]],stellen=[];
     for(const [klasse,vehicle] of Object.entries(model.vehicleClasses)){
-      if(vehicle.priceMode!=='price')continue;
+      if(vehicle.priceMode!=='price'||klasse==='kleinwagen')continue;
       for(const {name,...zustand} of VERGLEICH){
         const extras=Object.fromEntries(Object.entries(zustand.extras).filter(([key,stufe])=>Object.hasOwn(model.extras[key]?.stages??{},stufe)));
         const [a,b]=[klein,gross].map(id=>quoteV10({package:id,vehicleClass:klasse,innen:zustand.innen,aussen:zustand.aussen,lack:model.packages[id].lackSurcharge?zustand.lack:'leicht',extras},model).totalEur);

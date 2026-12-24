@@ -42,8 +42,8 @@ export const BEDINGUNGEN=Object.freeze(/** @type {[string,string,[string,string]
   ['dachhimmel','Dachhimmel',[['keine','sauber'],['leicht','leicht'],['flecken','Flecken'],['stark','stark']]]
 ]));
 /** Größe eines Fahrzeugs in der Zuordnung. Gleich FAHRZEUG_AUFBAUTEN in konfigurator-angebot.mjs (Test). @type {readonly [string,string][]} */
-export const AUFBAUTEN=Object.freeze(/** @type {[string,string][]} */([['kleinwagen','Kleinwagen'],['kompakt','Kompaktklasse'],['mittelklasse','Mittelklasse'],['limousine','Limousine'],['suv','SUV / Geländewagen'],['cabrio','Cabrio'],
-  ['van','Van / Transporter'],['begutachtung','Kein Festpreis, persönliche Begutachtung']]));
+export const AUFBAUTEN=Object.freeze(/** @type {[string,string][]} */([['kleinwagen','Kompakt: Kleinwagen'],['kompakt','Kompakt'],['mittelklasse','SUV-Limousine: Mittelklasse, Kombi'],['limousine','SUV-Limousine: Limousine'],['suv','SUV-Limousine: SUV'],['cabrio','SUV-Limousine: Cabrio'],
+  ['van','Van-Transporter'],['begutachtung','Kein Festpreis, persönliche Begutachtung']]));
 const aufbauName=value=>AUFBAUTEN.find(([id])=>id===value)?.[1]??String(value);
 /** @param {any} wenn */
 const bedingungText=wenn=>BEDINGUNGEN.filter(([feld])=>wenn?.[feld]?.length).map(([feld,label,werte])=>label+': '+werte.filter(([wert])=>wenn[feld].includes(wert)).map(([,name])=>name).join(' oder ')).join(' und ')||'gilt immer';
@@ -80,7 +80,7 @@ export const DATENKERN_UI_FIELDS=Object.freeze({
   dk_no_price_rules:{title:'Kein Online-Preis',labelColumn:'id',fixed:{},columns:{vehicle_class_id:F('Fahrzeugklasse','select',{options:[],aus:'dk_vehicle_classes'}),package_id:F('Paket','select',{options:[],aus:'dk_packages'}),
     condition_stage:F('Zustand','select',{options:STAGES}),protected:F('Geschützt (Faktenblatt)','bool'),note:F('Notiz (optional)','text?')}},
   dk_settings:{title:'Einstellungen',labelColumn:'label',fixed:{},columns:{label:F('Bezeichnung','text'),value:F('Wert (JSON)','value')}},
-  dk_express:{title:'Express',labelColumn:'label',fixed:{},columns:{label:F('Name','text',T()),preis_kompakt:F('Kompakt (€)','euro'),preis_suv:F('SUV / Limousine (€)','euro'),preis_transporter:F('Transporter (€)','euro')}},
+  dk_express:{title:'Express',labelColumn:'label',fixed:{},columns:{label:F('Name','text',T()),preis_kompakt:F('Kompakt (€)','euro'),preis_suv:F('SUV-Limousine (€)','euro'),preis_transporter:F('Van-Transporter (€)','euro')}},
   dk_partner:{title:'Partnerleistungen',labelColumn:'label',fixed:{},columns:{label:F('Name','text',T()),preis_eur:F('Preis (€), leer = auf Anfrage','euro?')}},
   dk_empfehlungen:{title:'Empfehlungen',labelColumn:'label',fixed:{},columns:{label:F('Überschrift auf der Karte','text',T()),paket:F('Paket (Kennung, z. B. signature)','text'),
     bedingungen:F('Gilt, wenn (nichts angehakt = immer)','bedingungen'),text:F('Begründung','textarea',T())}},
@@ -122,6 +122,10 @@ const short=(text,max=90)=>{const value=String(text??'');return value.length>max
 export const EDITOR_TEXT_PREFIX='preistext:';
 /** Tabellen, die der Editor lädt: alle Preise und alle Foto-Plätze der Webseite. */
 export const EDITOR_TABLES=Object.freeze(['dk_packages','dk_vehicle_classes','dk_price_rules','dk_settings','dk_express','dk_partner','dk_empfehlungen','dk_fahrzeuge','dk_no_price_rules','dk_services','dk_location_pages','dk_contents','dk_media']);
+/** Kleinwagen rechnen und heißen seit 24.12.2026 wie „Kompakt“. Die Zeile bleibt für alte Anfragen im Preismodell, im Editor stehen genau drei Preisklassen. */
+const sichtbareKlassen=rows=>rows.filter(row=>row.id!=='kleinwagen');
+/** Größen, nach denen die Webseite nicht mehr fragt: Es gibt nur noch die Karten kompakt, suv und van. */
+const GROESSE_ENTFALLEN=/^konfigurator:option:fahrzeug:(?!(?:kompakt|suv|van)$)/;
 /** Kennungen der Fragen, Stufen und Ziele des Konfigurators (dk_contents). */
 const FRAGE_ID=/^konfigurator:(?:frage|option):/,ZIEL_ID=/^konfigurator:ziel:/,ABSCHNITT_ID=/^konfigurator:(?:seite|abschnitt):/;
 /** Bereiche mit dem Karten-Editor. */
@@ -181,7 +185,7 @@ export function buildEditorAreas(rows,published=null){
       {column:'aufschlaege',field:DATENKERN_UI_FIELDS.dk_packages.columns.aufschlaege,value:row.aufschlaege??null,rows:[member('dk_packages',row)]},
       ...['enthalten','standzeit','garantie','im_konfigurator'].map(column=>({column,field:DATENKERN_UI_FIELDS.dk_packages.columns[column],value:row[column]??null,rows:[member('dk_packages',row)]}))];
   }
-  const classes=get('dk_vehicle_classes').map(row=>priced('fahrzeuge','dk_vehicle_classes:'+row.id,row.label,[row],{table:'dk_vehicle_classes',nameColumn:'label',blockId:EDITOR_TEXT_PREFIX+'klasse:'+row.id,
+  const classes=sichtbareKlassen(get('dk_vehicle_classes')).map(row=>priced('fahrzeuge','dk_vehicle_classes:'+row.id,row.label,[row],{table:'dk_vehicle_classes',nameColumn:'label',blockId:EDITOR_TEXT_PREFIX+'klasse:'+row.id,
     prices:row.factor_percent===null?[]:[{table:'dk_vehicle_classes',id:row.id,column:'factor_percent',label:'Größenfaktor (%)',value:row.factor_percent,unit:'%'}],
     emptyPrice:row.factor_percent===null?'Preis nach Prüfung':''}));
   const groups=kind=>{
@@ -218,7 +222,7 @@ export function buildEditorAreas(rows,published=null){
   /** Schalter „Im Konfigurator zeigen“ für Zeilen, die dafür ihren Status nutzen (aktiv oder inaktiv). */
   const sichtbarkeit=(table,row,label='Im Konfigurator zeigen')=>({column:'status',field:F(label,'bool'),value:row.status==='aktiv',status:true,rows:[member(table,row)]});
   const express=get('dk_express').map(row=>({...priced('express','dk_express:'+row.id,row.label,[row],{table:'dk_express',nameColumn:'label',blockId:EDITOR_TEXT_PREFIX+'express:'+row.id,
-    prices:[['preis_kompakt','Kompakt'],['preis_suv','SUV'],['preis_transporter','Transporter']].map(([column,label])=>({table:'dk_express',id:row.id,column,label:label+' (€)',value:row[column],unit:'€',stage:label,plus:false}))}),
+    prices:[['preis_kompakt','Kompakt'],['preis_suv','SUV-Limousine'],['preis_transporter','Van-Transporter']].map(([column,label])=>({table:'dk_express',id:row.id,column,label:label+' (€)',value:row[column],unit:'€',stage:label,plus:false}))}),
     felder:[sichtbarkeit('dk_express',row)]}));
   const partner=get('dk_partner').map(row=>({...priced('partner','dk_partner:'+row.id,row.label,[row],{table:'dk_partner',nameColumn:'label',blockId:EDITOR_TEXT_PREFIX+'partner:'+row.id,
     prices:[{table:'dk_partner',id:row.id,column:'preis_eur',label:'Preis (€), leer = auf Anfrage nach Prüfung',value:row.preis_eur,unit:'€',leer:'auf Anfrage'}]}),
@@ -250,7 +254,7 @@ export function buildEditorAreas(rows,published=null){
       felder:[{column:'paket',field:F('Empfohlenes Paket','select',{options:paketNamen}),value:row.paket,rows:[member('dk_empfehlungen',row)]},
         {column:'bedingungen',field:DATENKERN_UI_FIELDS.dk_empfehlungen.columns.bedingungen,value:wenn,rows:[member('dk_empfehlungen',row)]}]};
   });
-  const klassenNamen=get('dk_vehicle_classes').map(row=>[row.id,row.label]);
+  const klassenNamen=sichtbareKlassen(get('dk_vehicle_classes')).map(row=>[row.id,row.label]);
   const nameAus=(liste,id)=>liste.find(([key])=>key===id)?.[1]??id;
   // Schlichte Einträge ohne Text und Foto: Fahrzeugzuordnung und Kombinationen ohne Online-Preis.
   const schlicht=(area,table,row,label,priceText,felder,nameColumn=null)=>({...priced(area,table+':'+row.id,label,[row],{table,nameColumn,blockId:EDITOR_TEXT_PREFIX+area+':'+row.id,prices:[]}),priceText,ohneText:true,felder:[...felder,sichtbarkeit(table,row,'Eintrag gilt')]});
@@ -278,11 +282,11 @@ export function buildEditorAreas(rows,published=null){
     {id:'fotos',label:'Mediathek',hint:'Alle Fotos der Webseite. Neue Fotos lädt nur Lars hoch.',entries:media},
     {id:'empfehlungen',section:'konfigurator',label:'Empfehlungen',hint:'Welches Paket wir wann empfehlen, zum Beispiel bei der Leasingrückgabe.',ordnung:'dk_empfehlungen',neu:'dk_empfehlungen',entries:empfehlungen},
     {id:'regeln',section:'konfigurator',label:'Regeln',hint:'Hol- und Bringservice, persönliche Begutachtung und Hinweis auf das größere Paket.',entries:regeln},
-    {id:'modelle',section:'konfigurator',label:'Fahrzeuge zuordnen',hint:'Der Konfigurator leitet die Größe aus Marke und Modell ab. Hier ordnest du einzelne Modelle selbst ein, zum Beispiel VW Touran als Van. Dein Eintrag geht immer vor. Ohne Eintrag fragt der Konfigurator bei unklaren Autos einmal nach.',neu:'dk_fahrzeuge',entries:modelle},
+    {id:'modelle',section:'konfigurator',label:'Fahrzeuge zuordnen',hint:'Der Konfigurator leitet die Größe aus Marke und Modell ab. Hier ordnest du einzelne Modelle selbst ein. VW Touran und Caddy zählen als Van-Transporter. Soll ein Auto erst begutachtet werden, zum Beispiel ein Luxus-Sportwagen, wähle die Größe „Begutachtung“. Dein Eintrag geht immer vor. Ohne Eintrag fragt der Konfigurator bei unklaren Autos einmal nach.',neu:'dk_fahrzeuge',entries:modelle},
     {id:'ohnepreis',section:'konfigurator',label:'Kein Festpreis',hint:'Bei diesen Kombinationen nennt der Konfigurator keinen Preis, sondern bietet die persönliche Begutachtung an. Luxusmarken und Oldtimer stehen unter „Regeln“.',neu:'dk_no_price_rules',entries:ohnePreis},
     {id:'ziele',section:'konfigurator',label:'Ziele',hint:'Was der Kunde erreichen möchte. Danach richtet sich die Empfehlung.',ordnung:'dk_contents',entries:get('dk_contents').filter(row=>ZIEL_ID.test(row.id)).map(row=>content('ziele','dk_contents',row,'title','body','Erklärungssatz'))},
     {id:'abschnitte',section:'konfigurator',label:'Texte',hint:'Überschriften und Erklärungen: Paketauswahl, Express, Hol- und Bringservice, Preisrechner und die einzelnen Schritte.',entries:get('dk_contents').filter(row=>ABSCHNITT_ID.test(row.id)).map(row=>frage('abschnitte',row))},
-    {id:'fragen',section:'konfigurator',label:'Fragen zum Auto',hint:'Erklärungssatz und Beispielfoto je Frage und Stufe.',entries:get('dk_contents').filter(row=>FRAGE_ID.test(row.id)).map(row=>frage('fragen',row))}
+    {id:'fragen',section:'konfigurator',label:'Fragen zum Auto',hint:'Erklärungssatz und Beispielfoto je Frage und Stufe.',entries:get('dk_contents').filter(row=>FRAGE_ID.test(row.id)&&!GROESSE_ENTFALLEN.test(row.id)).map(row=>frage('fragen',row))}
   ];
   return areas.map(area=>Object.freeze({section:'bearbeiten',...area}));
 }
@@ -454,7 +458,7 @@ function readField(form,name,field){
 /** Aufschläge eines Pakets: Bereich, Stufe, Beschriftung. */
 const AUFSCHLAG_FELDER=/** @type {[string,string,string][]} */([['innen','mittel','Innen mittel'],['innen','stark','Innen stark'],['aussen','mittel','Außen mittel'],['aussen','stark','Außen stark'],['lack','mittel','Lack mittel'],['lack','stark','Lack stark']]);
 /** Fahrzeugklassen mit eigenem Paketpreis: alle mit Online-Preis, für die nicht der Grundpreis selbst gilt. [Kennung, Name, errechneter Preis] */
-const klassenOptionen=(rows,grundpreis=null)=>rows.filter(row=>row.price_mode==='price'&&row.factor_percent!==100).map(row=>[row.id,row.label,grundpreis===null?'':`${euro(Math.max(9,Math.floor((grundpreis*row.factor_percent-400)/1000)*10+9))}`]);
+const klassenOptionen=(rows,grundpreis=null)=>sichtbareKlassen(rows).filter(row=>row.price_mode==='price'&&row.factor_percent!==100).map(row=>[row.id,row.label,grundpreis===null?'':`${euro(Math.max(9,Math.floor((grundpreis*row.factor_percent-400)/1000)*10+9))}`]);
 /** Auswahl eines Felds aus den Einträgen einer Tabelle füllen (`aus`). @param {any} field @param {Record<string,any[]>} rows @param {any} [row] */
 const mitOptionen=(field,rows,row=null)=>!field.aus?field:{...field,options:baseKind(field.kind)==='klassenpreise'?klassenOptionen(rows[field.aus]??[],row?.base_price_eur??null):(rows[field.aus]??[]).map(item=>[item.id,item.label])};
 /** @param {string} name @param {any} field @param {any} value @param {{readonly?:boolean}} [options] */
@@ -785,7 +789,7 @@ export function mountDatenkernUi(root,{client,role}){
   /** Vorschau des Konfigurators: Auto und Zustand wählen, Karten mit den Preisen des Arbeitsstands sehen. Gerechnet wird auf dem Server. */
   function autoHTML(){
     const wahl=(name,label,options)=>`<label class="dk-field"><span>${esc(label)}</span><select data-auto="${name}">${options.map(([v,l])=>`<option value="${esc(v)}"${state.auto[name]===v?' selected':''}>${esc(l)}</option>`).join('')}</select></label>`;
-    const klassen=(state.rows.dk_vehicle_classes??[]).map(row=>[row.id,row.label]),katastrophal=['innen','aussen','lack'];
+    const klassen=sichtbareKlassen(state.rows.dk_vehicle_classes??[]).map(row=>[row.id,row.label]),katastrophal=['innen','aussen','lack'];
     const daten=state.karten;
     const karten=daten?.fehler?`<p class="error" role="alert">${esc(daten.fehler)}</p>`:!daten?'<p class="hint">Wird berechnet …</p>':`<h4>${esc(daten.ueberschrift??'')}</h4><p class="hint">${esc(daten.erklaerung??'')}</p>
       <ul class="dk-auto-karten">${daten.pakete.map(paket=>`<li${paket.empfohlen?' class="dk-empfohlen"':''}>${paket.empfohlen?`<p class="dk-auto-tipp"><strong>${esc(paket.empfohlen.titel)}</strong> ${esc(paket.empfohlen.text)}</p>`:''}<h5>${esc(paket.titel)}</h5>
@@ -863,7 +867,7 @@ export function mountDatenkernUi(root,{client,role}){
         <button type="button" class="smallbtn" data-action="editor-text-pruefen">Texte prüfen</button><button type="submit" class="primary">Übernehmen</button></div></form>
         ${state.editor.picker&&owner&&photoEditable(entry)?uploadHTML():''}</div></div></div>`;
   }
-  const HISTORY_FIELDS={klassenpreise:'Klassenpreise',marke:'Marke',modell:'Modell',aufbau:'Größe',vehicle_class_id:'Fahrzeugklasse',package_id:'Paket',condition_stage:'Zustand',protected:'Geschützt',enthalten:'Enthalten',standzeit:'Standzeit',garantie:'Garantie',im_konfigurator:'Im Konfigurator',preis_kompakt:'Kompakt (€)',preis_suv:'SUV (€)',preis_transporter:'Transporter (€)',preis_eur:'Preis (€)',paket:'Paket',bedingungen:'Gilt, wenn',text:'Text',sort_order:'Reihenfolge',label:'Name',title:'Name',name:'Name',file_name:'Dateiname',base_price_eur:'Grundpreis (€)',factor_percent:'Größenfaktor (%)',amount_eur:'Betrag (€)',auf_anfrage:'Preis nach Prüfung',
+  const HISTORY_FIELDS={klassenpreise:'Klassenpreise',marke:'Marke',modell:'Modell',aufbau:'Größe',vehicle_class_id:'Fahrzeugklasse',package_id:'Paket',condition_stage:'Zustand',protected:'Geschützt',enthalten:'Enthalten',standzeit:'Standzeit',garantie:'Garantie',im_konfigurator:'Im Konfigurator',preis_kompakt:'Kompakt (€)',preis_suv:'SUV-Limousine (€)',preis_transporter:'Van-Transporter (€)',preis_eur:'Preis (€)',paket:'Paket',bedingungen:'Gilt, wenn',text:'Text',sort_order:'Reihenfolge',label:'Name',title:'Name',name:'Name',file_name:'Dateiname',base_price_eur:'Grundpreis (€)',factor_percent:'Größenfaktor (%)',amount_eur:'Betrag (€)',auf_anfrage:'Preis nach Prüfung',
     body:'Text',aufschlaege:'Eigene Aufschläge',value:'Wert',included_in:'Enthalten in',summary:'Kurztext',intro:'Einleitung',caption:'Bildunterschrift',alt_text:'Alt-Text',media_ids:'Foto',status:'Status'};
   const historyValue=(column,value)=>value===null||value===undefined?'—':column==='media_ids'?(mediaIdsOf(value).join(', ')||'kein Foto')
     :column==='status'?(STATUS[value]?.[0]??String(value)):short(value,60);
