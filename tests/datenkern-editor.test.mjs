@@ -215,9 +215,9 @@ test('Foto wählen aus der Mediathek, Alt-Text, Originalbild = Foto der veröffe
   f.type('form[data-form="editor"] [name="alt"]','Schwarzer Kombi glänzt nach der Aufbereitung vor der Werkstatt');
   await f.submit('form[data-form="editor"]');
   const saved=f.requests.filter(request=>request.method!=='GET');
-  assert.deepEqual(saved.map(request=>request.method+' '+request.path),['PATCH /api/datenkern/eintraege/dk_contents/werkstatt','PATCH /api/datenkern/eintraege/dk_media/werkstatt-01']);
-  assert.deepEqual(JSON.parse(saved[0].body).changes,{media_ids:['werkstatt-01']});
-  assert.deepEqual(JSON.parse(saved[1].body).changes,{alt_text:'Schwarzer Kombi glänzt nach der Aufbereitung vor der Werkstatt'});
+  assert.deepEqual(saved.map(request=>request.method+' '+request.path),['PATCH /api/datenkern/eintraege/dk_media/werkstatt-01','PATCH /api/datenkern/eintraege/dk_contents/werkstatt']);
+  assert.deepEqual(JSON.parse(saved[1].body).changes,{media_ids:['werkstatt-01']});
+  assert.deepEqual(JSON.parse(saved[0].body).changes,{alt_text:'Schwarzer Kombi glänzt nach der Aufbereitung vor der Werkstatt'});
   assert.equal((await listReleases(f.db)).length,1,'Übernehmen veröffentlicht nicht');
 });
 
@@ -371,4 +371,17 @@ test('Konfigurator: Mitarbeiter sehen und ändern ihn nicht',async t=>{
     const response=await f.api('mitarbeiter',`/api/datenkern/eintraege/${table}/${id}`,{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({version,changes})});
     assert.equal(response.status,403,table);
   }
+});
+
+test('Neues Foto zu einem aktiven Paket: Foto und Erklärung werden zusammen übernommen, live erst nach Veröffentlichen',async t=>{
+  const {db,$,type,submit,click,openEditor,openEntry,uploadPhoto,requests}=await fixture(t,{konfigurator:true});
+  await uploadPhoto('testbild-paket','Erzeugtes Testbild für das Paket Signature');
+  await openEditor();await openEntry('pakete','dk_packages:signature');
+  type('form[data-form="editor"] [name="text"]','Innen und außen gründlich, mit Lackpflege.');
+  await click('[data-action="editor-foto-waehlen"]');await click('[data-action="editor-foto"][data-media="testbild-paket"]');
+  requests.length=0;await submit('form[data-form="editor"]');
+  assert.match($('[data-status]').textContent,/übernommen.*Live erst nach Veröffentlichen/);
+  assert.deepEqual(requests.filter(item=>item.method!=='GET').map(item=>item.method+' '+item.path),
+    ['PATCH /api/datenkern/eintraege/dk_media/testbild-paket','PATCH /api/datenkern/eintraege/dk_contents/preistext:paket:signature'],'erst das Foto, dann der Eintrag');
+  assert.equal((await listReleases(db)).length,0,'nichts veröffentlicht');
 });

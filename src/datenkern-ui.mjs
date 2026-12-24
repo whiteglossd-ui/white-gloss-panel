@@ -61,8 +61,8 @@ const seo=optional=>{const q=optional?'?':'';return {
  */
 export const DATENKERN_UI_FIELDS=Object.freeze({
   dk_packages:{title:'Pakete',labelColumn:'label',fixed:{},columns:{label:F('Name','text'),base_price_eur:F('Grundpreis (€)','euro'),
-    lack_surcharge:F('Lack-Aufschlag möglich','bool'),aufschlaege:F('Aufschläge nach Zustand (€). Leer: es gelten die allgemeinen. 0: ist im Paket enthalten.','aufschlaege?'),listed_as_from:F('Als „ab“-Preis zeigen','bool'),durations:F('Zeitangabe (seit 23.12.2026 nicht mehr gezeigt)','json?',{verborgen:true}),
-    enthalten:F('Was ist enthalten? (eine Zeile je Punkt)','zeilen'),standzeit:F('Standzeit (leer = keine Angabe)','text?'),garantie:F('Garantie mit allen Bedingungen (leer = keine)','textarea?'),im_konfigurator:F('Im Konfigurator zeigen','bool')}},
+    lack_surcharge:F('Lack-Aufschlag möglich','bool'),listed_as_from:F('Als „ab“-Preis zeigen','bool'),im_konfigurator:F('Im Konfigurator zeigen','bool'),aufschlaege:F('Aufschläge nach Zustand (€). Leer: es gelten die allgemeinen. 0: ist im Paket enthalten.','aufschlaege?'),durations:F('Zeitangabe (seit 23.12.2026 nicht mehr gezeigt)','json?',{verborgen:true}),
+    enthalten:F('Was ist enthalten? (eine Zeile je Punkt)','zeilen'),standzeit:F('Standzeit (leer = keine Angabe)','text?'),garantie:F('Garantie mit allen Bedingungen (leer = keine)','textarea?')}},
   dk_vehicle_classes:{title:'Fahrzeugklassen',labelColumn:'label',fixed:{},columns:{label:F('Name','text'),factor_percent:F('Größenfaktor in % (leer bei „nur nach Prüfung“)','int?'),
     price_mode:F('Preisart','select',{options:[['price','Preis online'],['inspection','Nur nach Prüfung']]})}},
   dk_price_rules:{title:'Aufschläge & Extras',labelColumn:'label',
@@ -929,7 +929,12 @@ export function mountDatenkernUi(root,{client,role}){
       const picture=findRow('dk_media',foto),alt=view.alt.trim();
       if(picture&&alt!==picture.alt_text){if(alt.length<10||alt.length>200)return problem('Alt-Text: 10–200 Zeichen, beschreibt, was zu sehen ist.');change({table:'dk_media',id:foto},'alt_text',alt);}
     }
-    const jobs=[...[...patches.values()].map(item=>({method:'PATCH',path:`/eintraege/${item.table}/${item.id}`,body:{version:findRow(item.table,item.id)?.version,changes:item.changes},
+    // Ein neues Foto ist nach dem Hochladen ein Entwurf. Geht der Eintrag mit der nächsten Veröffentlichung live, muss das Foto mitgehen.
+    const geheLive=live??entry.text.row?.status==='aktiv';
+    if(owner&&photoChanged&&foto&&geheLive&&findRow('dk_media',foto)?.status!=='aktiv')change({table:'dk_media',id:foto},'status','aktiv');
+    // Fotos zuerst: Der Eintrag darf nur auf ein Foto zeigen, das im selben Stand schon gilt.
+    const reihe=[...patches.values()].sort((a,b)=>Number(b.table==='dk_media')-Number(a.table==='dk_media'));
+    const jobs=[...reihe.map(item=>({method:'PATCH',path:`/eintraege/${item.table}/${item.id}`,body:{version:findRow(item.table,item.id)?.version,changes:item.changes},
       label:EDITOR_JOB_LABELS[item.table]??item.table})),...posts];
     if(!jobs.length)return problem('Keine Änderung.');
     const done=[];
