@@ -50,7 +50,7 @@ Datei: `deploy/ki-router/compose.yaml`, Projekt `white-gloss-ki-router`. Erst da
 - Panel → n8n: `copilot.auftrag` mit `{auftrag}` an `/webhook/ki-copilot`, signiert wie bisher. Fehlt dieser Workflow, läuft die White-Gloss Automatik trotzdem weiter.
 - n8n → Panel: Aufgabe `auftrag_schritt` mit `{auftrag, github?}`. Kennung je Runde, wirkt einmal.
 - Antwort: `{"tun":"weiter"|"warten"|"github"|"merge"|"ende", sekunden, repo, kennung, pr, sha}`.
-- `github`: Offenen oder letzten Pull Request suchen, dessen Titel mit `[KI-<nr>]` beginnt, und melden: `{nr,url,sha,titel,eigen,zusammengefuehrt,geschlossen,pruefungen:"gruen"|"rot"|"laeuft"}`. `gruen` nur, wenn mindestens eine Prüfung lief und alle fertig und erfolgreich sind.
+- `github`: Offenen oder letzten Pull Request suchen, dessen Titel mit `[KI-<nr>]` beginnt, und melden: `{nr,url,sha,titel,eigen,erstellt,zusammengefuehrt,geschlossen,pruefungen:"gruen"|"rot"|"laeuft"}`. `gruen` nur, wenn mindestens eine Prüfung lief und alle fertig und erfolgreich sind.
 - `merge`: genau diesen `sha` zusammenführen.
 
 ## Rückweg je Stufe

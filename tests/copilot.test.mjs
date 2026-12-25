@@ -156,7 +156,8 @@ test('Claude Code: Auftrag hin, Pull Request beobachten, rote Prüfungen stoppen
   assert.ok(!JSON.stringify(s).includes(TOKEN));assert.ok(!JSON.stringify(f.env.DB.sql.prepare('SELECT * FROM cp_projekte').all()).includes(TOKEN));
   await f.ok(await f.post('/api/copilot/freigabe',f.owner,{id:start,ja:true}));
   assert.equal((await takt(f,a.id,1)).tun,'github');assert.equal(gesendet.length,1);assert.equal(gesendet[0].headers.Authorization,'Bearer '+TOKEN);assert.match(JSON.parse(gesendet[0].text).text,/\[KI-1\][\s\S]*nicht zusammen/);
-  const pr={nr:7,url:'https://github.com/'+repo+'/pull/7',sha:SHA,titel:'[KI-1] Knopf größer',eigen:true,pruefungen:'laeuft'};
+  const pr={nr:7,url:'https://github.com/'+repo+'/pull/7',sha:SHA,titel:'[KI-1] Knopf größer',eigen:true,erstellt:new Date().toISOString(),pruefungen:'laeuft'};
+  assert.equal((await takt(f,a.id,'alt',{...pr,pruefungen:'gruen',erstellt:'2026-01-01T00:00:00Z'})).tun,'github','alter Pull Request zählt nicht');
   assert.equal((await takt(f,a.id,2,{...pr,pruefungen:'gruen',eigen:false})).tun,'github','fremder Fork zählt nicht');
   assert.equal((await takt(f,a.id,3,{...pr,titel:'Etwas anderes'})).tun,'github');assert.equal((await takt(f,a.id,4,pr)).tun,'github');assert.equal((await stand(f)).freigaben.length,0);
   assert.equal((await takt(f,a.id,5,{...pr,pruefungen:'rot'})).tun,'ende');s=await stand(f);assert.equal(s.auftraege[0].status,'fehler');assert.match(s.auftraege[0].hinweis,/rot/);
@@ -166,6 +167,8 @@ test('Claude Code: Auftrag hin, Pull Request beobachten, rote Prüfungen stoppen
   const anders='b'.repeat(40);assert.equal((await takt(f,a.id,7,{...pr,sha:anders,pruefungen:'gruen'})).tun,'ende','neuer Stand braucht neue Freigabe');
   s=await stand(f);await f.ok(await f.post('/api/copilot/freigabe',f.owner,{id:s.freigaben[0].id,ja:true}));
   assert.deepEqual(await takt(f,a.id,8,{...pr,sha:anders,pruefungen:'gruen'}),{tun:'merge',repo,pr:7,sha:anders,kennung:'KI-1',sekunden:20});
+  for(const runde of ['8b','8c','8d','8e'])assert.equal((await takt(f,a.id,runde,{...pr,sha:anders,pruefungen:'gruen'})).tun,'merge');
+  assert.equal((await takt(f,a.id,'8f',{...pr,sha:anders,pruefungen:'gruen'})).tun,'ende','nach fünf Versuchen stoppt es mit Grund');assert.match((await stand(f)).auftraege[0].hinweis,/führt den Pull Request nicht zusammen/);await f.ok(await f.post('/api/copilot/auftrag/weiter',f.owner,{id:a.id}));
   assert.equal((await takt(f,a.id,9,{...pr,sha:anders,zusammengefuehrt:true})).tun,'weiter');assert.equal((await takt(f,a.id,10)).tun,'ende');assert.equal((await stand(f)).auftraege[0].status,'fertig');
   assert.equal((await f.post('/api/copilot/auftrag/claude',f.owner,{...auftrag,repo:'fremd/repo'})).status,409);
   assert.ok(!claudeText({regeln:''},{nr:1,ziel:'z'},{repo,anweisung:'x'}).includes('sk-'));

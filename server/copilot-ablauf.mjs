@@ -118,11 +118,13 @@ const PR_URL=/^https:\/\/github\.com\/[A-Za-z0-9-]+\/[A-Za-z0-9._-]+\/pull\/\d+$
 function leseGithub(g,s,nr){
   if(!g||typeof g!=='object'||g.eigen!==true||!Number.isInteger(g.nr)||!PR_URL.test(g.url??'')||!g.url.startsWith('https://github.com/'+s.repo+'/pull/')||!SHA.test(g.sha??''))return null;
   if(!String(g.titel??'').startsWith('['+kennung(nr)+']'))return null;
+  // Ein älterer Pull Request mit gleicher Nummer (zum Beispiel nach einer Rücksicherung) zählt nicht.
+  if(!(Date.parse(g.erstellt)>=Date.parse(s.begonnen)-60_000))return null;
   return {nr:g.nr,url:g.url,sha:g.sha,repo:s.repo,zusammengefuehrt:g.zusammengefuehrt===true,geschlossen:g.geschlossen===true,pruefungen:['gruen','rot','laeuft'].includes(g.pruefungen)?g.pruefungen:'laeuft'};
 }
 async function claudeSchritt(env,p,a,s,github){
   if(s.status==='offen'){
-    const url=await starteClaude(env,p,a,s);Object.assign(s,{status:'laeuft',sitzung:url,seit:jetzt()});
+    const url=await starteClaude(env,p,a,s);Object.assign(s,{status:'laeuft',sitzung:url,begonnen:jetzt(),seit:jetzt()});
     await speichere(env,a,{schritte:a.schritte,hinweis:'Claude arbeitet.'});return {tun:'github',repo:s.repo,kennung:kennung(a.nr),sekunden:GITHUB_PAUSE};
   }
   const pr=leseGithub(github,s,a.nr),warte={tun:'github',repo:s.repo,kennung:kennung(a.nr),sekunden:GITHUB_PAUSE};
@@ -139,7 +141,10 @@ async function claudeSchritt(env,p,a,s,github){
   if(pr.pruefungen==='laeuft'){await speichere(env,a,{pr,hinweis:'Pull Request ist da, Prüfungen laufen.'});return warte;}
   // Grün: Lars entscheidet. Die Freigabe gilt nur für genau diesen Stand (SHA).
   const frei=await env.DB.prepare("SELECT status FROM cp_freigaben WHERE auftrag=? AND art='veroeffentlichen' AND bezug=?").bind(a.id,pr.sha).first();
-  if(frei?.status==='ja'){await speichere(env,a,{pr,hinweis:'Freigegeben, wird zusammengeführt.'});return {tun:'merge',repo:s.repo,pr:pr.nr,sha:pr.sha,kennung:kennung(a.nr),sekunden:20};}
+  if(frei?.status==='ja'){
+    s.versuche=(s.versuche??0)+1;if(s.versuche>5){s.versuche=0;throw new AppError('GitHub führt den Pull Request nicht zusammen. Bitte dort ansehen, meist fehlt eine Prüfung oder es gibt einen Konflikt.',409);}
+    await speichere(env,a,{schritte:a.schritte,pr,hinweis:'Freigegeben, wird zusammengeführt.'});return {tun:'merge',repo:s.repo,pr:pr.nr,sha:pr.sha,kennung:kennung(a.nr),sekunden:20};
+  }
   if(await erbitte(env,a,'veroeffentlichen',pr.sha,'Veröffentlichen: '+a.titel,'Alle Prüfungen auf GitHub sind grün.\n'+pr.url)){await notifyOwner(env,'kiFreigabe');}
   await speichere(env,a,{pr,status:'wartet',hinweis:'Alle Prüfungen sind grün. Wartet auf deine Freigabe.'});return {tun:'ende'};
 }
