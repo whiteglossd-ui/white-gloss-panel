@@ -1,0 +1,64 @@
+# Copilot, KI-Router und Claude Code
+
+Stand: 25.12.2026. Seite `/copilot`, nur für Lars. Alles gehört zu einem Projekt. White-Gloss ist das erste.
+
+## Wer macht was
+
+| Teil | Aufgabe |
+|---|---|
+| Panel | Einzige Stelle mit Schlüsseln, Modellen, Budgets, Freigaben und Verlauf |
+| Koordinator (Modell) | Plant, verteilt, antwortet. Darf nur Aufträge vorschlagen |
+| Helfer / starkes Modell | Texte und schwere Teilaufgaben |
+| Prüfer (Modell) | Sagt ja oder nein zum Ergebnis |
+| Claude Code | Programmiert, testet, öffnet einen Pull Request. Führt nichts zusammen |
+| n8n „KI-Copilot Ablauf“ | Gibt den Takt, liest GitHub, führt nur den freigegebenen Stand zusammen |
+| KI-Router (Bifrost) | Modellwechsel, Reserve, hartes Budget. Nur `127.0.0.1:3190` |
+
+Feste Knöpfe („Was ist offen?“, „Webseite prüfen“, „Kosten zeigen“) brauchen keine KI und gehen auch bei Ausfall des Routers.
+
+## Sicherheit
+
+- Start und Veröffentlichung brauchen je einen Tipp von Lars. Die Freigabe gilt nur für genau einen Commit.
+- Vorschläge für das Gedächtnis gelten erst nach „Merken“.
+- E-Mail, Telefon, Kennzeichen und Fahrgestellnummer werden vor dem Modell entfernt. Namen erkennt der Filter nicht sicher, deshalb der Hinweis am Eingabefeld.
+- Rolle „Kundendaten“ lässt nur EU-Anbieter zu. Sie ist vorbereitet, aber mit nichts verbunden, bis Lars den Datenschutz freigibt.
+- Budgets doppelt: Projektbudget im Panel, Bereichsbudget im Router. Bei 80 % kommt ein Hinweis in die Prüfliste. Ein laufender Aufruf wird nicht abgebrochen, der Stopp gilt ab dem nächsten.
+- Der Router speichert keine Texte, nur Zahlen (`disable_content_logging`).
+
+## Router-Vergleich (25.12.2026, nachgebauter Anbieter)
+
+| | Bifrost 2.9.2 | LiteLLM 1.108.35 |
+|---|---|---|
+| Speicher | rund 200 MB, keine Datenbank | rund 840 MB mit Postgres |
+| Antwortzeit (Anbieter 20 ms) | 24 ms | 46 ms |
+| 50 gleichzeitig | 99 ms, 50 ok | 972 ms, 49 ok |
+| Ausfall 500 / 429 / hängt | Reserve antwortet | Reserve antwortet |
+| Budget 0,05 $ | stoppt nach 5 Aufrufen | stoppt nach 5 Aufrufen |
+| Falscher Schlüssel / fremdes Modell | 401 / 403 | 401 / 403 |
+| Prompt-Texte gespeichert | nein | nein |
+
+Gewählt: Bifrost. Gleiche Schutzwirkung im Test, schneller, kleiner, keine zweite Datenbank. Der Vergleich mit echten Modellen (Qualität, Autofotos, echte Kosten) ist noch offen.
+
+Lehren: `keep_alive_timeout_in_seconds` muss kleiner sein als beim Anbieter, sonst 502 nach Pausen. Bifrost hängt `/v1/chat/completions` selbst an die Adresse.
+
+## Router auf dem Server
+
+Datei: `deploy/ki-router/compose.yaml`, Projekt `white-gloss-ki-router`. Erst das Panel veröffentlichen (es legt `ki-router/config.json` an), dann den Router starten. Er übernimmt Änderungen selbst innerhalb weniger Sekunden.
+
+## Vertrag Panel und n8n
+
+- Panel → n8n: `copilot.auftrag` mit `{auftrag}` an `/webhook/ki-copilot`, signiert wie bisher. Fehlt dieser Workflow, läuft die White-Gloss Automatik trotzdem weiter.
+- n8n → Panel: Aufgabe `auftrag_schritt` mit `{auftrag, github?}`. Kennung je Runde, wirkt einmal.
+- Antwort: `{"tun":"weiter"|"warten"|"github"|"merge"|"ende", sekunden, repo, kennung, pr, sha}`.
+- `github`: Offenen oder letzten Pull Request suchen, dessen Titel mit `[KI-<nr>]` beginnt, und melden: `{nr,url,sha,titel,eigen,erstellt,zusammengefuehrt,geschlossen,pruefungen:"gruen"|"rot"|"laeuft"}`. `gruen` nur, wenn mindestens eine Prüfung lief und alle fertig und erfolgreich sind.
+- `merge`: genau diesen `sha` zusammenführen.
+
+## Rückweg je Stufe
+
+| Stufe | Rückweg |
+|---|---|
+| Copilot stört | Unter „Modelle & Kosten“ Anbieter-Schlüssel entfernen: Kein Modell antwortet mehr |
+| Router | Docker-Projekt `white-gloss-ki-router` stoppen. Panel, Webseite und Konfigurator laufen weiter |
+| n8n | Workflow „KI-Copilot Ablauf“ ausschalten. Aufträge gehen von Hand mit „Ohne n8n weiter“ |
+| Claude Code | Unter „Projekt“ auf „Trennen“ tippen |
+| Panel-Fassung | Pull Request auf GitHub zurücknehmen (Revert) und zusammenführen. Die Tabellen `cp_*` stören die alte Fassung nicht |

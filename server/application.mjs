@@ -1,4 +1,5 @@
 import {handleKiZentrale,handleN8nEingang,isKiZentralePath,isKiZentraleSeite,kiZentraleLauf,kiZentraleSchema,kiZentraleSeite,N8N_EINGANG} from './ki-zentrale.mjs';
+import {copilotSchema,copilotSeite,copilotStart,handleCopilot,isCopilotPath,isCopilotSeite} from './copilot.mjs';
 import {handleKundenpass} from './ki-zentrale-kunde.mjs';
 import {handleWebsiteKi,WEBSITE_KI_PFADE} from './website-ki.mjs';
 import {deliverInquiryNotifications,inquirySchema,inquiryRecipient} from './inquiry-notification.mjs';
@@ -102,7 +103,7 @@ export async function createApplication(env){
   env.readPortalAccess=id=>env.DB.prepare(`SELECT MAX(opened) AS opened,(SELECT MAX(updated_at) FROM jobs WHERE order_id=? AND kind LIKE 'portal-invite-%' AND state='sent') AS sent FROM portal_links WHERE order_id=?`).bind(id,id).first();
   env.websiteReceipt=order=>ensureWebsiteReceipt(env,order);
   await initializeWhatsAppReview(env);
-  await kiZentraleSchema(env);
+  await kiZentraleSchema(env);await copilotSchema(env);await copilotStart(env);
   await prepareWebseiteLive(env);
   env.CUSTOMER_ACCESS_APPROVED='true';env.STANDALONE_AUTH='true';env.operations=Object.create(providerOperations);env.operations.ownerActivity=notifyOwner;
   // Datenkern (2E-1): an, außer PANEL_DATENKERN_ENABLED steht auf 'false' (Notschalter). Ein Fehler hier hält das Panel nicht an.
@@ -143,7 +144,7 @@ export async function createApplication(env){
       const mcp=await handleMcp(env,request,r=>sessionIdentity(env,r));if(mcp)return mcp;
       // Scripts, styles, the web app manifest and icons are public; customer data never is.
       // Ausnahme (2E-4): Die Dateien der Seite „Webseite & Preise“ laufen durch die Datenkern-Sperre weiter unten.
-      if(request.method==='GET'&&!isDatenkernPagePath(url.pathname)&&!isKiZentraleSeite(url.pathname)&&(url.pathname==='/pdf.worker.mjs'||url.pathname==='/wg-logo-auto.webp'||/^\/[a-zA-Z0-9_-]+\.(css|js|mjs|webmanifest|png|svg|woff2)$/.test(url.pathname)))return env.ASSETS.fetch(request);
+      if(request.method==='GET'&&!isDatenkernPagePath(url.pathname)&&!isKiZentraleSeite(url.pathname)&&!isCopilotSeite(url.pathname)&&(url.pathname==='/pdf.worker.mjs'||url.pathname==='/wg-logo-auto.webp'||/^\/[a-zA-Z0-9_-]+\.(css|js|mjs|webmanifest|png|svg|woff2)$/.test(url.pathname)))return env.ASSETS.fetch(request);
       if(request.method==='GET'&&['/auth/login','/auth/verify'].includes(url.pathname))return loginPage();
       if(request.method==='GET'&&url.pathname==='/auth/customer'){
         if(url.searchParams.has('returnTo')&&!url.searchParams.has('step')){
@@ -184,6 +185,8 @@ export async function createApplication(env){
       if(isDatenkernPagePath(url.pathname))return await datenkernPage(env,request,{isOwner});
       if(isKiZentraleSeite(url.pathname))return await kiZentraleSeite(env,request,{isOwner});
       if(isKiZentralePath(url.pathname))return await handleKiZentrale(env,request,{isOwner});
+      if(isCopilotSeite(url.pathname))return await copilotSeite(env,request,{isOwner});
+      if(isCopilotPath(url.pathname))return await handleCopilot(env,request,{isOwner});
       if(['/auth/mailbox/start','/auth/mailbox/callback','/api/mailbox/oauth-redirect-uri','/api/mailbox/oauth-client'].includes(url.pathname))return await mailboxOAuth(env,request,isOwner);
       if(url.pathname==='/api/workflow-mail')return await workflowMailSettings(env,request,identity);
       if(isWebseiteLivePath(url.pathname))return await handleWebseiteLive(env,request,isOwner);
@@ -294,8 +297,8 @@ export async function createApplication(env){
     const sandboxed=/^sandbox[\s;]/.test(secured.headers.get('content-security-policy')??''),frameable=sandboxed&&secured.headers.get('x-frame-options')==='SAMEORIGIN';
     // Preserve consent policies for a verifiable Origin and the registered OAuth callback.
     const consentPage=request.method==='GET'&&new URL(request.url).pathname==='/auth/mcp/authorize'&&result.status===200&&result.headers.get('content-type')?.startsWith('text/html')&&result.headers.get('referrer-policy')==='origin';
-    // Only the operator panel itself may ask for the microphone (KI-Assistent). Customer pages keep it blocked.
-    const operatorPage=request.method==='GET'&&url.pathname==='/'&&result.status===200&&result.headers.get('content-type')?.startsWith('text/html');
+    // Only the operator panel itself may ask for the microphone (KI-Assistent, Copilot). Customer pages keep it blocked.
+    const operatorPage=request.method==='GET'&&['/','/copilot'].includes(url.pathname)&&result.status===200&&result.headers.get('content-type')?.startsWith('text/html');
     for(const [key,value] of Object.entries(lockedHeaders))if(!(sandboxed&&key==='Content-Security-Policy')&&!(frameable&&key==='X-Frame-Options')&&!(consentPage&&['Referrer-Policy','Content-Security-Policy'].includes(key)))secured.headers.set(key,value);
     if(request.method==='GET'&&result.status===200&&RUHENDE_DATEI.test(url.pathname))secured.headers.set('Cache-Control','private, max-age=86400');
     if(request.method==='GET'&&url.pathname==='/kunde'&&result.status===200){

@@ -16,6 +16,8 @@ const MESSAGES=Object.freeze({
   ,month:{body:'Der Monatsabschluss ist zur Prüfung bereit.',url:'/buchhaltung'},
   kiTechnik:{body:'Ein Ablauf braucht deinen Blick.',url:'/ki-zentrale#n8n'},
   kiBericht:{body:'Der Wochenbericht ist fertig.',url:'/ki-zentrale#berichte'},
+  kiFreigabe:{body:'Eine Freigabe wartet auf dich.',url:'/copilot#freigaben'},
+  kiFertig:{body:'Ein Copilot-Auftrag ist fertig.',url:'/copilot#auftraege'},
   kiDaten:{body:'Ein Kunde hat eine Datenanfrage gestellt.',url:'/ki-zentrale'}
 });
 const appointmentStages={d3:'Termin in 3 Tagen',d2:'Termin in 2 Tagen',d1:'Termin morgen',morning:'Termin heute'};

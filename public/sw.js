@@ -16,7 +16,7 @@ self.addEventListener('fetch',event=>{
 const messageLink=/^\/#(chat|whatsapp-message|mail)=([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i;
 self.addEventListener('push',event=>{
   let data={};try{data=event.data?.json()??{};}catch{return;}
-  const allowed={'/#requests':'Neue Website-Anfrage im Panel.','/#chat':'Neue Kundennachricht im Panel.','/#whatsapp':'Neue WhatsApp-Nachricht im Panel.','/#mailbox':'Neue E-Mail im Panel.','/#tasks':'Eine Aufgabe ist fällig.','/buchhaltung':'Der Monatsabschluss ist zur Prüfung bereit.','/ki-zentrale#n8n':'Ein Ablauf braucht deinen Blick.','/ki-zentrale#berichte':'Der Wochenbericht ist fertig.','/ki-zentrale':'Ein Kunde hat eine Datenanfrage gestellt.'};
+  const allowed={'/#requests':'Neue Website-Anfrage im Panel.','/#chat':'Neue Kundennachricht im Panel.','/#whatsapp':'Neue WhatsApp-Nachricht im Panel.','/#mailbox':'Neue E-Mail im Panel.','/#tasks':'Eine Aufgabe ist fällig.','/buchhaltung':'Der Monatsabschluss ist zur Prüfung bereit.','/ki-zentrale#n8n':'Ein Ablauf braucht deinen Blick.','/ki-zentrale#berichte':'Der Wochenbericht ist fertig.','/ki-zentrale':'Ein Kunde hat eine Datenanfrage gestellt.','/copilot#freigaben':'Eine Freigabe wartet auf dich.','/copilot#auftraege':'Ein Copilot-Auftrag ist fertig.'};
   const link=messageLink.exec(data.threadUrl);
   const chat=link?.[1]==='chat'&&data.kind==='chat'&&data.url==='/#chat'&&data.tag==='wg-chat-'+link[2]&&data.body===allowed['/#chat'];
   const whatsapp=link?.[1]==='whatsapp-message'&&data.kind==='whatsapp'&&data.url==='/#whatsapp'&&/^wg-whatsapp-[a-f0-9]{32}$/.test(data.tag)&&data.body===allowed['/#whatsapp'];
@@ -48,7 +48,7 @@ self.addEventListener('push',event=>{
 });
 self.addEventListener('notificationclick',event=>{
   event.notification.close();const path=event.notification.data?.url;
-  if(!['/#business','/#requests','/#chat','/#whatsapp','/#mailbox','/#tasks','/buchhaltung','/#finance-receipts','/ki-zentrale','/ki-zentrale#n8n','/ki-zentrale#berichte'].includes(path)&&!/^\/ki-zentrale#pass=[a-f0-9-]{36}$/i.test(path??'')&&!/^\/#auftrag=[a-f0-9-]{36}$/i.test(path??'')&&!messageLink.test(path))return;
+  if(!['/#business','/#requests','/#chat','/#whatsapp','/#mailbox','/#tasks','/buchhaltung','/#finance-receipts','/ki-zentrale','/ki-zentrale#n8n','/ki-zentrale#berichte','/copilot#freigaben','/copilot#auftraege'].includes(path)&&!/^\/ki-zentrale#pass=[a-f0-9-]{36}$/i.test(path??'')&&!/^\/#auftrag=[a-f0-9-]{36}$/i.test(path??'')&&!messageLink.test(path))return;
   const target=new URL(path,self.location.origin).href;
   event.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(async clients=>{
     const exact=clients.find(client=>client.url===target);

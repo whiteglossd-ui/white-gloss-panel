@@ -11,6 +11,7 @@ import * as arbeit from './ki-zentrale-arbeit.mjs';
 import {qualitaetswache} from './ki-zentrale-qualitaet.mjs';
 import * as n8n from './ki-zentrale-n8n.mjs';
 import {n8nWorkflow} from './ki-zentrale-workflow.mjs';
+import {fuehreSchritt} from './copilot-ablauf.mjs';
 import {bestaetigeGarantie,erledigeDatenanfrage} from './ki-zentrale-kunde.mjs';
 import {legePartnerauftragAn,partnerStand,zieheZurueck} from './ki-zentrale-partner.mjs';
 
@@ -143,6 +144,8 @@ export async function fuehreAufgabe(env,aufgabe,daten){
     await zurPruefliste(env,{schluessel:'n8n-fehler:'+berlinTag()+':'+schritt,art:'technik',titel:'Fehler im n8n-Ablauf',grund:'Schritt „'+schritt+'“ ist fehlgeschlagen. Bitte in n8n unter „Executions“ ansehen.'});
     await notifyOwner(env,'kiTechnik');return 'Fehler steht in der Prüfliste';
   }
+  // Ein Schritt eines Copilot-Auftrags, den Lars gestartet hat. Zurück geht nur, was n8n als Nächstes tun soll.
+  if(aufgabe==='auftrag_schritt')return JSON.stringify(await fuehreSchritt(env,String(daten.auftrag??''),{github:daten.github??null}));
   throw new AppError('Diese Aufgabe ist nicht erlaubt.',403);
 }
 export const handleN8nEingang=(env,request)=>n8n.empfangeN8n(env,request,(aufgabe,daten)=>fuehreAufgabe(env,aufgabe,daten));
