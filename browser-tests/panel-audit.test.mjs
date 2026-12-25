@@ -100,7 +100,7 @@ for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
     assert.deepEqual(saved,{subject:'account-1',calendarId:'team'});
     await audit('Terminkalender');
   });
-  test('Kundenportal und Wunschtag '+viewport.width,async t=>{
+  test('Kundenportal '+viewport.width,async t=>{
     const f=await auditFixture(t,{viewport,identity:customer}),{page,audit}=f;
     const order=await f.seedOrder();
     await page.goto(origin+'/kunde#'+order.id);
@@ -122,10 +122,5 @@ for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
       await page.locator('[data-portal-tab="'+key+'"]').click();
       await audit('Portal '+key);
     }
-    await page.goto(origin+'/book');
-    await page.locator('#service').selectOption('svc:basis');
-    assert.equal(await page.locator('input[type=time]').count(),0);
-    assert.equal(await page.locator('#day').getAttribute('min'),new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin'}).format(new Date()));
-    await audit('Buchung');
   });
 }

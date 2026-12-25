@@ -5,7 +5,7 @@ import {need,berlin} from '../../../src/domain.mjs';
 import {recordOperationIssue} from '../../../src/record-compat.mjs';
 import {communications} from './communications.mjs';
 import {sales} from './sales_leads.mjs';
-import {bookingCatalog} from '../../public-booking.mjs';
+import {bookingCatalog,KONFIGURATOR} from '../../public-booking.mjs';
 import {communicationPreferences} from '../../communication-preferences.mjs';
 import {compressGeminiPhoto} from '../../ai/image-compression.mjs';
 import {assistantCredentials,completeAssistant} from '../../assistant.mjs';
@@ -48,7 +48,8 @@ async function configOf(env,scope){
   const {preferences}=await import('./index.mjs');return preferences(env,scope);
 }
 function proposalLink(env,o,kind){
-  return new URL(kind==='retention'?'/book?folgeauftrag='+encodeURIComponent(o.id):'/auth/customer?returnTo='+encodeURIComponent('/kunde#'+o.id),env.PANEL_ORIGIN).href;
+  if(kind==='retention')return KONFIGURATOR;
+  return new URL('/auth/customer?returnTo='+encodeURIComponent('/kunde#'+o.id),env.PANEL_ORIGIN).href;
 }
 export async function collectProposals(env,now=Date.now(),scope=false){
   const prefs=await configOf(env,scope),cfg=prefs.automation;
@@ -155,8 +156,8 @@ export async function decideProposal(env,scope,input,now=Date.now()){
       delivery=await sendMiraWhatsApp(env,{sourceMessageId:p.source,conversationKey:p.thread,requestId:p.id,body,confirmed:true},false);
     }else{
       let outbound=body;
-      if(['review','reminder','retention'].includes(p.kind)&&body.includes(proposalLink(env,order,p.kind))){
-        const link=await issuePortalLink(env,order);outbound=body.replace(proposalLink(env,order,p.kind),link.url+(p.kind==='retention'?'?ziel=folgetermin':''));
+      if(['review','reminder'].includes(p.kind)&&body.includes(proposalLink(env,order,p.kind))){
+        const link=await issuePortalLink(env,order);outbound=body.replace(proposalLink(env,order,p.kind),link.url);
       }
       delivery=await sendMail(env,{requestId:p.id,orderId:p.order_id,replyTo:p.kind==='email'?p.source:null,to:p.recipient,subject:p.title,text:outbound,confirmed:true},null,{expectedOrderVersion:order?.version??null});
     }

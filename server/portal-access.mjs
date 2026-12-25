@@ -4,6 +4,7 @@ import {assertRecordOperation} from '../src/record-compat.mjs';
 import {getOrder} from '../src/worker.mjs';
 import {eligible} from './customer-auth.mjs';
 import {digest,sessionCookie} from './auth.mjs';
+import {KONFIGURATOR} from './public-booking.mjs';
 
 export async function issuePortalLink(env,order){
   assertRecordOperation(order,'send');
@@ -61,5 +62,5 @@ export async function openPortalLink(env,request){
     env.DB.prepare('INSERT INTO auth_customer_sessions SELECT ?,revision FROM auth_customer_credentials WHERE email=? AND EXISTS(SELECT 1 FROM auth_sessions WHERE hash=?)').bind(session,link.email,session)
   ]);
   need(created.meta.changes===1,'Portal-Link nicht mehr gültig.',410);
-  return sessionCookie(new Response(null,{status:303,headers:{Location:new URL(request.url).searchParams.get('ziel')==='folgetermin'?'/book?folgeauftrag='+order.id:'/kunde#'+order.id,'Cache-Control':'no-store'}}),raw,false,request);
+  return sessionCookie(new Response(null,{status:303,headers:{Location:new URL(request.url).searchParams.get('ziel')==='folgetermin'?KONFIGURATOR:'/kunde#'+order.id,'Cache-Control':'no-store'}}),raw,false,request);
 }

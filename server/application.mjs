@@ -8,7 +8,7 @@ import {openPortalLink} from './portal-access.mjs';
 import {MEDIA_BYTES} from './media-upload.mjs';
 // 2E-3: /api/datenkern/medien genau 26 MB (25 MB Bild plus Formular-Rahmen), alle anderen Datenkern-Pfade 16 MB.
 export const requestBodyLimit=path=>isDatenkernUploadPath(path)?DATENKERN_UPLOAD_BYTES:/^\/api\/(?:accounting\/document|(?:order-media|upload|cloud\/upload)\/[\w-]+|(?:chats\/t|kundenchat)\/[\w-]+\/file)(?:\?|$)/.test(path)?MEDIA_BYTES:16*1024*1024;
-import {publicBooking} from './public-booking.mjs';
+import {formerBooking} from './public-booking.mjs';
 import {runMiraJob} from './ai/jobs.mjs';
 import {handleQontoSupplierIntake,qontoSupplierIntakeSchema} from './qonto-supplier-intake.mjs';
 import {deliverWorkflowMail,workflowMailSettings,workflowMailSchema} from './workflow-mail.mjs';
@@ -119,7 +119,7 @@ export async function createApplication(env){
       const url=new URL(request.url);if(url.origin!==env.PANEL_ORIGIN)return errorResponse('Ungültiger Host.',400);
       if(url.pathname==='/healthz')return new Response('ok',{headers:{'Content-Type':'text/plain',...(releaseCommit?{'X-Panel-Commit':releaseCommit}:{}),...(env.agentSchemaError?{'X-Agent-Schema':env.agentSchemaError}:{})}});
       if(url.pathname.startsWith('/android/')){const release=await androidRelease(request,url,env.ASSETS);if(release)return release;}
-      if(['/book','/api/book','/api/book/catalog','/api/book/slots'].includes(url.pathname))return await publicBooking(env,request);
+      if(['/book','/api/book','/api/book/catalog','/api/book/slots'].includes(url.pathname))return formerBooking(request);
       if(['GET','HEAD'].includes(request.method)&&url.pathname==='/kunde.html')return Response.redirect(new URL('/kunde'+url.search,env.PANEL_ORIGIN),303);
       if(['GET','HEAD'].includes(request.method)&&url.pathname==='/auth/customer/link')return request.method==='HEAD'?new Response(null,{headers:customerAuthPage().headers}):customerAuthPage();
       if(request.method==='HEAD'&&url.pathname==='/auth/customer')return new Response(null,{headers:customerAuthPage().headers});
@@ -298,11 +298,7 @@ export async function createApplication(env){
     const operatorPage=request.method==='GET'&&url.pathname==='/'&&result.status===200&&result.headers.get('content-type')?.startsWith('text/html');
     for(const [key,value] of Object.entries(lockedHeaders))if(!(sandboxed&&key==='Content-Security-Policy')&&!(frameable&&key==='X-Frame-Options')&&!(consentPage&&['Referrer-Policy','Content-Security-Policy'].includes(key)))secured.headers.set(key,value);
     if(request.method==='GET'&&result.status===200&&RUHENDE_DATEI.test(url.pathname))secured.headers.set('Cache-Control','private, max-age=86400');
-    if(url.pathname==='/book'&&request.method==='GET'&&result.status===200){
-      secured.headers.delete('X-Frame-Options');
-      secured.headers.set('Content-Security-Policy',lockedHeaders['Content-Security-Policy'].replace("frame-ancestors 'none'","frame-ancestors 'self' https:"));
-    }
-    if(request.method==='GET'&&['/book','/kunde'].includes(url.pathname)&&result.status===200){
+    if(request.method==='GET'&&url.pathname==='/kunde'&&result.status===200){
       const {customerBrand}=await import('./customer-brand.mjs'),brand=await customerBrand(env);
       if(brand.logo)secured.headers.set('Content-Security-Policy',secured.headers.get('Content-Security-Policy').replace("img-src 'self' data:","img-src 'self' data: "+new URL(brand.logo).origin));
     }

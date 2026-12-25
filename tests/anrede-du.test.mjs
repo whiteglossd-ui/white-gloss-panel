@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 // Lars, 23.12.2026: Das Kundenportal spricht Kunden mit „du“ an. Dazu gehören die Seiten, die Meldungen
 // und die automatischen E-Mails mit Zugang zum Portal. Wer hier „Sie“ einbaut, mischt die Anrede.
 const DATEIEN=['public/kunde.js','public/kunde.html','public/kunde-chat.js','public/chat.html','public/chat-ui.js','public/customer-auth.js','public/auth.js',
-  'public/offer.js','public/document.js','public/book.js','public/vor-ort.js','public/invoice-page.js','public/chat-inbox.js',
+  'public/offer.js','public/document.js','public/vor-ort.js','public/invoice-page.js','public/chat-inbox.js',
   'server/portal.mjs','server/portal-access.mjs','server/customer-auth.mjs','server/auth.mjs','server/website-receipts.mjs','server/business-portal.mjs',
   'server/chat.mjs','server/withdrawal.mjs','server/providers.mjs','server/protocol-mail.mjs','server/review-mail.mjs','server/qonto-billing.mjs',
   'server/ai/customer-notices.mjs','server/mira/skills/booking.mjs','server/mira/skills/proactive.mjs'];
