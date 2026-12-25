@@ -339,6 +339,19 @@ test('Tastatur: Pfeiltasten wechseln Bereiche, Escape schließt die Bestätigung
   assert.equal(f.requests.filter(entry=>entry.method!=='GET').length,0,'Escape und Abbrechen senden nichts');
 });
 
+test('Begutachtungsgrenze: Der Dialog zeigt „100.000 €“ mit Einheit am Wert, nirgends eine nackte Zahl oder Kilometer (Lars, 25.12.2026)',()=>{
+  const regeln=abEur=>({angebot:{holBring:{pakete:['signature']},begutachtung:{luxusMarken:['ferrari'],oldtimerJahre:30,...(abEur?{abEur}:{})},upgradeBisEur:100}});
+  const zeile=(before,after)=>releaseDiff(before,after).find(item=>item.label==='Konfigurator-Regeln').items.map(({name,kind,fields})=>[name,kind,...fields.map(field=>[field.before,field.after])]);
+  // Genau dieser Schritt stand bei Freigabe 2 im Dialog: Die Regel kam neu dazu.
+  assert.deepEqual(zeile(regeln(),regeln(100000)),[['Begutachtung ab diesem Neupreis (€)','neu',['—','100.000 €']]]);
+  assert.deepEqual(zeile(regeln(100000),regeln(120000)),[['Begutachtung ab diesem Neupreis (€)','geändert',['100.000 €','120.000 €']]]);
+  assert.deepEqual(zeile(regeln(100000),regeln()),[['Begutachtung ab diesem Neupreis (€)','entfernt',['100.000 €','—']]]);
+  // Jahre bleiben Jahre.
+  const alt=regeln(100000);alt.angebot.begutachtung.oldtimerJahre=25;
+  assert.deepEqual(zeile(alt,regeln(100000)),[['Oldtimer ab (Jahre)','geändert',['25','30']]]);
+  assert.doesNotMatch(JSON.stringify(releaseDiff(null,regeln(100000))),/\bkm\b|kilometer/i);
+});
+
 test('releaseDiff zählt neu, geändert und entfernt je Bereich',()=>{
   const base={priceModel:{packages:{classic:{basePriceEur:149}}},pickup:{places:[{id:'horb'}]},content:{faq:[{id:'a',answer:'x'}],services:[]}};
   const next={priceModel:{packages:{classic:{basePriceEur:169},signature:{basePriceEur:379}}},pickup:{places:[]},content:{faq:[{id:'a',answer:'y'},{id:'b'}],services:[]}};
@@ -351,7 +364,7 @@ test('releaseDiff zählt neu, geändert und entfernt je Bereich',()=>{
   // Korrektur 5 (QA Muse): je Eintrag alte und neue Werte, Preise/Zeiten/Orte als kritisch markiert.
   const packages=releaseDiff(base,next).find(item=>item.label==='Pakete');
   assert.equal(packages.critical,true);
-  assert.deepEqual(packages.items.find(item=>item.key==='classic'),{key:'classic',name:'classic',kind:'geändert',fields:[{field:'basePriceEur',label:'Grundpreis (€)',before:'149',after:'169'}]});
+  assert.deepEqual(packages.items.find(item=>item.key==='classic'),{key:'classic',name:'classic',kind:'geändert',fields:[{field:'basePriceEur',label:'Grundpreis (€)',before:'149 €',after:'169 €'}]});
   assert.equal(packages.items.find(item=>item.key==='signature').kind,'neu');
   assert.equal(releaseDiff(base,next).find(item=>item.label==='Orte').critical,true);
   assert.equal(releaseDiff(base,next).find(item=>item.label==='FAQ').critical,false);
@@ -378,7 +391,7 @@ test('Korrektur 5: Veröffentlichen zeigt Alt und Neu je Eintrag, Kritisches her
   const dialog=f.$('[data-dialog]');
   const classic=dialog.querySelector('[data-diff-item="Pakete:classic"]');
   assert.ok(classic,'Eintrag mit Werten statt nur Zähler');
-  assert.match(classic.textContent.replace(/\s+/g,' '),/Grundpreis \(€\): 169 → 99/);
+  assert.match(classic.textContent.replace(/\s+/g,' '),/Grundpreis \(€\): 169 € → 99 €/);
   assert.ok(classic.closest('.dk-critical'),'Preisänderung hervorgehoben');
   const saturday=dialog.querySelector('[data-diff-item="Öffnungszeiten:sa"]');
   assert.match(saturday.textContent.replace(/\s+/g,' '),/Geschlossen: ja → nein/);

@@ -55,23 +55,25 @@ test('Regelprüfung lehnt Unsinn ab',()=>{
 });
 
 test('Wertdienst: aus, eigener Eintrag, Speicher, Zeitgrenze, falsches Format, Kostenbremse, Pause',async t=>{
+  // Feste Uhrzeit: Budget und Kosten zählen je Kalendertag. Mit der echten Uhr lag „eine Stunde später“ ab 22:58 Uhr schon im nächsten Tag.
+  const mittag=Date.parse(new Date().toISOString().slice(0,10)+'T11:00:00.000Z'),hole=(fahrzeug,r,now=mittag)=>holeWert(env,fahrzeug,r,{now});
   const f=await fixture(t),{env}=f;let aufrufe=0,antwort=()=>wert(14000,18000);const gesehen=[];
   env.WERT_ADAPTER={id:'test',centJeAufruf:10,timeoutMs:30,lookup:async eingabe=>{aufrufe++;gesehen.push(eingabe);return antwort();}};
   const golf=auto('VW','Golf');
-  assert.equal((await holeWert(env,golf,regel())).status,'aus');assert.equal(aufrufe,0,'Schalter aus = kein Abruf');
+  assert.equal((await hole(golf,regel())).status,'aus');assert.equal(aufrufe,0,'Schalter aus = kein Abruf');
   await setzeSchalter(env,'wertdienst',true);
-  assert.equal((await holeWert(env,golf,regel())).status,'dienst');assert.equal((await holeWert(env,golf,regel())).status,'speicher');assert.equal(aufrufe,1);
+  assert.equal((await hole(golf,regel())).status,'dienst');assert.equal((await hole(golf,regel())).status,'speicher');assert.equal(aufrufe,1);
   assert.deepEqual(gesehen[0],golf,'nur Marke, Modell und Baujahr gehen hinaus');
   const eigen=regel();eigen.sonderfahrzeuge=[{id:'golf',marke:'VW',modell:'Golf',baujahrVon:null,baujahrBis:null,wertVonEur:90000,wertBisEur:95000,sicherheit:'hoch',stand:'2026-12-01',quelle:'Lars',begutachtung:false,notiz:''}];
-  assert.equal((await holeWert(env,golf,eigen)).status,'eigen');
-  antwort=()=>({preis:1});assert.equal((await holeWert(env,auto('VW','Polo'),regel())).status,'unbekannt');
+  assert.equal((await hole(golf,eigen)).status,'eigen');
+  antwort=()=>({preis:1});assert.equal((await hole(auto('VW','Polo'),regel())).status,'unbekannt');
   antwort=()=>new Promise(()=>{});
-  for(const modell of ['A','B','C'])assert.equal((await holeWert(env,auto('X',modell),regel())).status,'ausfall');
-  const vorher=aufrufe;assert.equal((await holeWert(env,auto('X','D'),regel())).status,'pause');assert.equal(aufrufe,vorher,'nach drei Ausfällen kein weiterer Abruf');
+  for(const modell of ['A','B','C'])assert.equal((await hole(auto('X',modell),regel())).status,'ausfall');
+  const vorher=aufrufe;assert.equal((await hole(auto('X','D'),regel())).status,'pause');assert.equal(aufrufe,vorher,'nach drei Ausfällen kein weiterer Abruf');
   const kosten=await env.DB.prepare("SELECT aufrufe,fehler,cent FROM kz_kosten WHERE dienst='test'").first();assert.deepEqual({...kosten},{aufrufe:5,fehler:3,cent:50});
   await f.ok(await f.post('/api/ki-zentrale/budget',f.owner,{aufrufeTag:5,centMonat:2000}));
-  antwort=()=>wert(1,2);assert.equal((await holeWert(env,auto('Y','E'),regel(),{now:Date.now()+3700_000})).status,'budget');
-  env.WERT_ADAPTER=undefined;assert.equal((await holeWert(env,auto('Y','F'),regel())).status,'kein_dienst');
+  antwort=()=>wert(1,2);assert.equal((await hole(auto('Y','E'),regel(),mittag+3700_000)).status,'budget');
+  env.WERT_ADAPTER=undefined;assert.equal((await hole(auto('Y','F'),regel())).status,'kein_dienst');
 });
 
 test('Regel: Entwurf wirkt nie, Veröffentlichen nur mit gesehener Prüfsumme, Rückgängig und Papierkorb',async t=>{

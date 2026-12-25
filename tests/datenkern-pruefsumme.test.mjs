@@ -225,7 +225,7 @@ test('T2.7 Dialog lädt beim Öffnen frisch, zeigt Alt→Neu daraus und sendet g
   assert.equal(dialog.hidden,false);
   const classic=dialog.querySelector('[data-diff-item="Pakete:classic"]');
   assert.ok(classic,'Änderung des zweiten Geräts ist im Dialog sichtbar');
-  assert.match(f.flat(classic),/Grundpreis \(€\): 169 → 159/);
+  assert.match(f.flat(classic),/Grundpreis \(€\): 169 € → 159 €/);
   const expected=(await f.check()).pruefsumme;
   await f.click(dialog.querySelector('[data-action="veroeffentlichen"]'));
   const sent=f.requests.filter(request=>request.path==='/api/datenkern/veroeffentlichen').at(-1);
@@ -273,7 +273,7 @@ test('2E-2 Rückgängig-Dialog: Alt→Neu je Eintrag, sendet die Prüfsumme der 
   await f.click('[data-action="rueckgaengig-vorbereiten"][data-revision="1"]');
   const dialog=f.$('[data-dialog]');
   assert.ok(f.requests.some(request=>request.path==='/api/datenkern/freigabe-pruefung?freigabe=1'),'frischer Abruf der Ziel-Freigabe');
-  assert.match(f.flat(dialog.querySelector('[data-diff-item="Pakete:classic"]')),/Grundpreis \(€\): 159 → 169/);
+  assert.match(f.flat(dialog.querySelector('[data-diff-item="Pakete:classic"]')),/Grundpreis \(€\): 159 € → 169 €/);
   await f.click(dialog.querySelector('[data-action="rueckgaengig"]'));
   const sent=f.requests.filter(request=>request.path==='/api/datenkern/rueckgaengig').at(-1);
   assert.equal(sent.body.pruefsumme,f.db.sql.prepare('SELECT payload_hash FROM dk_releases WHERE revision=1').get().payload_hash);
