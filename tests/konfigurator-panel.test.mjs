@@ -482,3 +482,31 @@ test('D9 Live-Stand von 13:27 Uhr zieht die neuen Texte nach, eigener Text von L
   assert.deepEqual(seiten.filter(item=>item.geaendert),[],'nichts gilt als bearbeitet');
   for(const path of ['/pakete/classic','/pakete/signature','/pakete/ceramic','/pakete/high-end'])assert.match(seiten.find(item=>item.seo.path===path)?.seo.description??'',/inkl\. MwSt\. \(Kompakt\)/,path);
 });
+
+test('D10 Zielkarten: Wortlaut von Lars, sofort auch in einer älteren Freigabe, eigene Sätze bleiben und alles ist im Panel pflegbar',async t=>{
+  const {ZIELE_FRUEHER,zieleAufHeutigenStand}=await import('../server/website-fassung.mjs');
+  const wortlaut={
+    alltag:'Ein gepflegtes Auto, in dem du dich wieder wohlfühlst. Innen und außen gründlich gereinigt.',
+    lackglanz:'Tiefer Glanz, spürbar glatter Lack und ein Innenraum wie frisch übergeben. Politur und Wachsschutz für den besonderen Auftritt.',
+    schutz:'Glanz, der bleibt. Lack poliert, versiegelt und vor Alltag, Wetter und Schmutz geschützt.',
+    wie_neu:'Unser Rundum-Erlebnis: Keramik, Innenraum, Räder und Glas in Perfektion. Für alle, die keine Kompromisse wollen.',
+    verkauf:'Zeig dein Auto von seiner besten Seite. Gepflegt, glänzend und bereit, Käufer zu überzeugen.'
+  };
+  const text=Object.fromEntries(ANGEBOT_V10.ziele.map(item=>[item.id,item.text]));
+  for(const [id,satz] of Object.entries(wortlaut)){assert.equal(text[id],satz);assert.deepEqual(checkPublicText(satz),[],id);}
+  assert.doesNotMatch(text.leasing,/garantier|keine Nachzahlung|null Nachzahlung/i);
+  // Freigabe von vor dem 26.12.2026: unveränderte Sätze gelten sofort neu, ein eigener Satz von Lars bleibt.
+  const alt=kopie(ANGEBOT_V10);
+  for(const item of alt.ziele)if(ZIELE_FRUEHER[item.id])item.text=ZIELE_FRUEHER[item.id][0];
+  alt.ziele.find(item=>item.id==='verkauf').text='Mein eigener Satz.';
+  const neu=Object.fromEntries(zieleAufHeutigenStand(alt).ziele.map(item=>[item.id,item.text]));
+  assert.deepEqual(neu,{...text,verkauf:'Mein eigener Satz.'});assert.equal(zieleAufHeutigenStand(null),null);
+  // Bestehendes Panel: Der Arbeitsstand zieht nach, Lars ändert Titel und Satz im Panel, live erst nach dem Veröffentlichen.
+  const p=await panel(t,{before:db=>{for(const sql of V5.statements)db.sql.exec(sql);}});
+  assert.equal(p.db.sql.prepare("SELECT body FROM dk_contents WHERE id='konfigurator:ziel:wie_neu'").get().body,wortlaut.wie_neu);
+  await p.publish();
+  assert.equal((await p.change('dk_contents','konfigurator:ziel:lackglanz',{title:'Traumglanz',body:'Glanz, den man fühlt.'})).status,200);
+  const ziel=async()=>(await p.fassung(7)).angebot.ziele.find(item=>item.id==='lackglanz');
+  assert.deepEqual(await ziel(),{id:'lackglanz',titel:'Mehr Glanz',text:wortlaut.lackglanz});
+  await p.publish();assert.deepEqual(await ziel(),{id:'lackglanz',titel:'Traumglanz',text:'Glanz, den man fühlt.'});
+});

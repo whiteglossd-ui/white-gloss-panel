@@ -76,12 +76,13 @@ export const ANGEBOT_V10={
     {id:'smart-repair',label:'Smart Repair',text:'Kleine Schäden punktuell ausbessern. Ob es geht, prüfen wir am Auto.',preisEur:null},
     {id:'scheinwerfer',label:'Scheinwerfer prüfen und austauschen',text:'Ein Meisterbetrieb prüft matte Scheinwerfer und tauscht sie bei Bedarf aus.',preisEur:null}
   ],
+  // Wortlaut von Lars (Gesamtauftrag vom 26.12.2026). Die Leasingrückgabe bleibt vorerst sachlich, ohne Zusage zur Nachzahlung.
   ziele:[
-    {id:'alltag',titel:'Sauber für den Alltag',text:'Innen und außen gründlich sauber.'},
-    {id:'lackglanz',titel:'Mehr Glanz',text:'Innen tief gereinigt, Lack poliert und mit Wachs geschützt.'},
-    {id:'schutz',titel:'Lack mit Keramik schützen',text:'Lack polieren und danach versiegeln.'},
-    {id:'wie_neu',titel:'Rundum wie neu',text:'Alles in einem: Keramik, Innenraum, Räder und Glas.'},
-    {id:'verkauf',titel:'Verkauf vorbereiten',text:'Ein gepflegter Eindruck für den Käufer.'},
+    {id:'alltag',titel:'Sauber für den Alltag',text:'Ein gepflegtes Auto, in dem du dich wieder wohlfühlst. Innen und außen gründlich gereinigt.'},
+    {id:'lackglanz',titel:'Mehr Glanz',text:'Tiefer Glanz, spürbar glatter Lack und ein Innenraum wie frisch übergeben. Politur und Wachsschutz für den besonderen Auftritt.'},
+    {id:'schutz',titel:'Lack mit Keramik schützen',text:'Glanz, der bleibt. Lack poliert, versiegelt und vor Alltag, Wetter und Schmutz geschützt.'},
+    {id:'wie_neu',titel:'Rundum wie neu',text:'Unser Rundum-Erlebnis: Keramik, Innenraum, Räder und Glas in Perfektion. Für alle, die keine Kompromisse wollen.'},
+    {id:'verkauf',titel:'Verkauf vorbereiten',text:'Zeig dein Auto von seiner besten Seite. Gepflegt, glänzend und bereit, Käufer zu überzeugen.'},
     {id:'leasing',titel:'Leasingrückgabe',text:'Wir prüfen dein Auto vor der Rückgabe. '+LEASING_GRENZE}
   ],
   // Die erste passende Regel gewinnt. Alle Felder einer Regel müssen passen, eine Regel ohne Bedingung passt immer.
