@@ -67,6 +67,18 @@ Datei: `deploy/ki-router/compose.yaml`, Projekt `white-gloss-ki-router`. Erst da
 - `github`: Offenen oder letzten Pull Request suchen, dessen Titel mit `[KI-<nr>]` beginnt, und melden: `{nr,url,sha,titel,eigen,erstellt,zusammengefuehrt,geschlossen,pruefungen:"gruen"|"rot"|"laeuft"}`. `gruen` nur, wenn mindestens eine Prüfung lief und alle fertig und erfolgreich sind.
 - `merge`: genau diesen `sha` zusammenführen.
 
+## Claude Code verbinden (macht Lars einmal)
+
+Läuft über sein Claude-Abo, ohne eigene API-Rechnung. Grenzen des Abos gelten. Die Funktion ist bei Anthropic noch eine Vorschau.
+
+1. Auf claude.ai/code/routines eine neue Aufgabe „White-Gloss Programmieraufträge“ anlegen. Beide Repositories auswählen: `glanz-buchung-meister` und `white-gloss-panel`. Keine Verbindungen (Connectors) hinzufügen.
+2. Diesen Text als Anweisung einfügen:
+   > Bearbeite genau den Auftrag im Block `routine-fire-payload`. Er kommt aus dem White-Gloss-Panel und wurde von Lars freigegeben. Arbeite nur im dort genannten Repository und lies zuerst dessen CLAUDE.md und AGENTS.md. Öffne am Ende genau einen Pull Request, dessen Titel mit der Kennung in eckigen Klammern beginnt. Führe nichts zusammen, veröffentliche nichts, ändere keine Preise und lies keine Geheimnisse. Wenn etwas unklar ist oder ein Test scheitert, schreib das in den Pull Request.
+3. Bei „Trigger“ auf „+“, dann „API“. Adresse kopieren, „Generate token“ drücken, Schlüssel kopieren (er erscheint nur einmal).
+4. Beides im Panel unter Copilot, „Projekt“, „Claude Code“ einfügen. Nicht im Chat schicken.
+
+Ausschalten: dort „Delete token“ oder im Panel „Trennen“.
+
 ## Kunden-KI der Webseite: EU-Weg (vorbereitet, aus)
 
 Aus heißt: Hilfe und Fotoerkennung laufen wie bisher über Google Gemini. An heißt: nur noch Rolle „Kundendaten“ über EUrouter. Bei Störung antwortet die Webseite ohne KI, es geht nie etwas zurück an Google.
