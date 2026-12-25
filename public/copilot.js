@@ -107,7 +107,7 @@ async function sprich(text){
   if(beschaeftigt)return;beschaeftigt=true;const senden=$('cp-senden');senden.disabled=true;
   d.verlauf.push({wer:'lars',text,daten:{},zeit:new Date().toISOString()});zeichne();melde('Copilot arbeitet …');
   try{uebernimm(await api('sprechen',{projekt:d.projekt.id,text}),'');nachricht.value='';}
-  catch(error){d.verlauf.pop();await lade();melde(error.message,'fehler');}finally{beschaeftigt=false;senden.disabled=false;}
+  catch(error){d.verlauf.pop();await lade();melde(error.message,'fehler');status.scrollIntoView({block:'center'});}finally{beschaeftigt=false;senden.disabled=false;}
 }
 const cent=wert=>Math.round(Number(wert)*100);
 const projektDaten=form=>{const f=new FormData(form);return {name:f.get('name'),beschreibung:f.get('beschreibung'),repos:f.get('repos'),regeln:f.get('regeln')??'',werkzeuge:f.getAll('werkzeug'),budgetCent:cent(f.get('budget'))};};
