@@ -169,13 +169,19 @@ export async function seedDatenkern(db,{now=nowIso()}={}){
   // Lars hat ein Modell schon selbst eingetragen: Sein Eintrag gilt, der aus der Startliste kommt nicht dazu.
   const eigene=new Set((await db.prepare(`SELECT marke,modell FROM dk_fahrzeuge f WHERE deleted_at IS NULL AND EXISTS(SELECT 1 FROM dk_change_log l
     WHERE l.entity='dk_fahrzeuge' AND l.entity_id=f.id AND l.before_json IS NULL AND l.actor_kind<>'system')`).all()).results.map(modellSchluessel));
-  const statements=[...datenkernSeedRows().filter(({table,values})=>table!=='dk_fahrzeuge'||!eigene.has(modellSchluessel(values))),...contentSeedRows()].map(({table,values})=>{
-    const row={...values,status:'aktiv',updated_at:now,updated_by:SEED_ACTOR,updated_by_kind:'system'};
-    const columns=Object.keys(row);
-    // 2E-2K: DO NOTHING für jede Eindeutigkeit (nicht nur id): Belegt ein eigener Eintrag schon den Schlüssel eines später
-    // hinzugekommenen Startwerts, gewinnt der eigene Eintrag und der Start bricht nicht ab.
-    return db.prepare(`INSERT INTO ${table}(${columns.join(',')}) VALUES(${columns.map(()=>'?').join(',')}) ON CONFLICT DO NOTHING`).bind(...columns.map(column=>row[column]));
-  });
+  const rows=[...datenkernSeedRows().filter(({table,values})=>table!=='dk_fahrzeuge'||!eigene.has(modellSchluessel(values))),...contentSeedRows()]
+    .map(({table,values})=>({table,row:{...values,status:'aktiv',updated_at:now,updated_by:SEED_ACTOR,updated_by_kind:'system'}}));
+  // Aufeinanderfolgende Zeilen mit denselben Spalten gehen in einem Befehl in die Datenbank. Reihenfolge, Sperren und Protokoll
+  // bleiben gleich. Einzeln kostete die Fahrzeugliste (über 1.100 Autos) bei jedem Start mehr als eine halbe Sekunde.
+  /** @type {{table:string,columns:string[],rows:any[]}[]} */ const gruppen=[];
+  for(const {table,row} of rows){
+    const columns=Object.keys(row),letzte=gruppen.at(-1);
+    if(letzte?.table===table&&letzte.columns.join()===columns.join())letzte.rows.push(row);else gruppen.push({table,columns,rows:[row]});
+  }
+  // 2E-2K: DO NOTHING für jede Eindeutigkeit (nicht nur id): Belegt ein eigener Eintrag schon den Schlüssel eines später
+  // hinzugekommenen Startwerts, gewinnt der eigene Eintrag und der Start bricht nicht ab. („WHERE true“ verlangt SQLite vor ON CONFLICT.)
+  const statements=gruppen.map(({table,columns,rows})=>db.prepare(`INSERT INTO ${table}(${columns.join(',')})
+    SELECT ${columns.map(column=>`json_extract(value,'$.${column}')`).join(',')} FROM json_each(?) WHERE true ORDER BY key ON CONFLICT DO NOTHING`).bind(json(rows)));
   await db.batch(statements);
 }
 
