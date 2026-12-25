@@ -9,10 +9,12 @@ import {pruefeAdresse,sendeHttps} from './ki-zentrale-transport.mjs';
 
 export const EREIGNISSE=Object.freeze({
   verbindungstest:'Verbindungstest','anfrage.neu':'Neue Anfrage','fahrzeug.pruefen':'Fahrzeug prüfen','auftrag.termin':'Termin steht',
-  'auftrag.fertig':'Auftrag fertig','woche.bericht':'Wochenbericht','alarm.fehler':'Fehleralarm'
+  'auftrag.fertig':'Auftrag fertig','woche.bericht':'Wochenbericht','alarm.fehler':'Fehleralarm','copilot.auftrag':'Copilot-Auftrag'
 });
 /** Einzige Aufgaben, die n8n im Panel anstoßen darf. */
-export const AUFGABEN=Object.freeze(['verbindungstest','anfrage_zusammenfassen','lars_melden','checkliste_vorbereiten','nachsorge_entwerfen','wochenbericht_erstellen','fehler_melden']);
+export const AUFGABEN=Object.freeze(['verbindungstest','anfrage_zusammenfassen','lars_melden','checkliste_vorbereiten','nachsorge_entwerfen','wochenbericht_erstellen','fehler_melden','auftrag_schritt']);
+/** Aufträge des Copiloten laufen in einem eigenen Workflow. So kann ein Fehler dort die White-Gloss Automatik nie aufhalten. */
+const COPILOT_PFAD='ki-copilot';
 export const ZEITFENSTER=5*60_000;
 const MAX_VERSUCHE=8,WARTEN=[60_000,5*60_000,15*60_000,60*60_000,3*3600_000,6*3600_000,12*3600_000];
 const HEX=/^[a-f0-9]{64}$/;
@@ -116,12 +118,13 @@ async function abarbeiten(env,now){
   for(const row of rows){
     // Not-Aus wirkt auch mitten im Lauf.
     if((await leseSchalter(env)).n8nNotAus)break;
-    const ergebnis=await uebertrage(env,daten,geheimnis,brief(row.id,row.typ,row.daten)),versuche=row.versuche+1;
+    const copilot=row.typ.startsWith('copilot.');
+    const ergebnis=await uebertrage(env,copilot?{...daten,webhook:new URL(COPILOT_PFAD,daten.webhook).href}:daten,geheimnis,brief(row.id,row.typ,row.daten)),versuche=row.versuche+1;
     if(ergebnis.ok){gesendet++;await env.DB.prepare("UPDATE kz_n8n_ausgang SET status='gesendet',versuche=?,letzter_fehler=NULL,gesendet_am=? WHERE id=?").bind(versuche,jetzt(),row.id).run();continue;}
     fehler++;
     await env.DB.prepare('UPDATE kz_n8n_ausgang SET status=?,versuche=?,letzter_fehler=?,naechster=? WHERE id=?').bind(versuche>=MAX_VERSUCHE?'fehler':'wartet',versuche,ergebnis.fehler,now+WARTEN[Math.min(versuche-1,WARTEN.length-1)],row.id).run();
-    // n8n ist gerade weg: Den Rest nicht einzeln scheitern lassen.
-    break;
+    // n8n ist gerade weg: Den Rest nicht einzeln scheitern lassen. Beim Copiloten kann auch nur sein eigener Workflow fehlen.
+    if(!copilot)break;
   }
   return {gesendet,fehler};
 }

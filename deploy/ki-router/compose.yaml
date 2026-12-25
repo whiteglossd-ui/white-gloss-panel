@@ -1,0 +1,37 @@
+services:
+  # Eigener KI-Router des Panels (Bifrost). Nur auf diesem Server erreichbar, nie aus dem Internet.
+  # Alle Schlüssel und Modelle schreibt das Panel in den Ordner unter "source". Hier steht kein Geheimnis.
+  ki-router:
+    image: maximhq/bifrost:v2.9.2@sha256:1d0a243bf1d1c3e52c4673e0b8a0fca937774c3172e46023d1b5865cde76352e
+    init: true
+    user: "1000:0"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        Q=/zugang/config.json
+        while :; do
+          until [ -s $$Q ]; do echo "Warte auf Konfiguration vom Panel"; sleep 5; done
+          S=$$(cksum <$$Q); cp $$Q /app/data/config.json
+          /app/docker-entrypoint.sh /app/main & P=$$!
+          trap 'kill $$P; wait $$P; exit 0' TERM INT
+          while kill -0 $$P 2>/dev/null; do
+            sleep 5
+            if [ "$$(cksum <$$Q)" != "$$S" ]; then echo "Neue Konfiguration, Neustart"; kill $$P; break; fi
+          done
+          wait $$P; sleep 2
+        done
+    ports: ["127.0.0.1:3190:8080"]
+    volumes:
+      - router-daten:/app/data
+      - type: bind
+        source: /var/lib/white-gloss-panel/data/ki-router
+        target: /zugang
+        read_only: true
+        bind: {create_host_path: false}
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 768m
+    pids_limit: 200
+    restart: unless-stopped
+    logging: {driver: json-file, options: {max-size: "5m", max-file: "3"}}
+volumes: {router-daten: {}}

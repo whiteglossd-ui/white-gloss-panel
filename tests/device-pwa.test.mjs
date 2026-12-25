@@ -89,7 +89,7 @@ test('every notification the server can send is shown by the service worker and 
   // Vertrag Server <-> Service Worker: sonst verwirft das Handy den Hinweis stumm (so war es bei „Neue E-Mail“).
   const serverSource=readFileSync(new URL('../server/push.mjs',import.meta.url),'utf8');
   const messages=[...serverSource.matchAll(/(\w+):\{body:'([^']+)',url:'([^']+)'\}/g)].map(m=>({kind:m[1],body:m[2],url:m[3]}));
-  assert.deepEqual(messages.map(m=>m.kind).sort(),['chat','kiBericht','kiDaten','kiTechnik','mail','month','task','website','whatsapp']);
+  assert.deepEqual(messages.map(m=>m.kind).sort(),['chat','kiBericht','kiDaten','kiFertig','kiFreigabe','kiTechnik','mail','month','task','website','whatsapp']);
   const id='00000000-0000-4000-8000-000000000001';
   messages.push({kind:'inquiry',body:'Neue Auftragsanfrage eingegangen.',url:'/#auftrag='+id,tag:'wg-inquiry-'+id},{kind:'fleetInquiry',body:'Neue Fahrzeuganfrage eingegangen.',url:'/#business',tag:'wg-fleet-'+id},{kind:'kiPruefen',body:'Ein Auto braucht deine Prüfung.',url:'/ki-zentrale#pass='+id,tag:'wg-pruefen-'+id});
   for(const message of messages){

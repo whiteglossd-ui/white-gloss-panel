@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {fixture,auftrag,json,hubKey} from './ki-zentrale-hilfe.mjs';
 import {BEISPIELE,STARTREGEL,bewerteFahrzeug,mitAufschlag,paketPreise,pruefeRegel,simuliere} from '../server/ki-zentrale-regeln.mjs';
-import {holeWert} from '../server/ki-zentrale-wert.mjs';
+import {berlinTag,holeWert} from '../server/ki-zentrale-wert.mjs';
 import {setzeSchalter,leseSchalter,kiZentraleSchema} from '../server/ki-zentrale-speicher.mjs';
 import {entwurfText,fotoVorschlaege,kiTextErlaubt,ohnePersonendaten,widersprueche,wocheVon} from '../server/ki-zentrale-arbeit.mjs';
 import {PRICE_MODEL_V10} from '../src/price-engine-v10.mjs';
@@ -70,7 +70,9 @@ test('Wertdienst: aus, eigener Eintrag, Speicher, Zeitgrenze, falsches Format, K
   const vorher=aufrufe;assert.equal((await holeWert(env,auto('X','D'),regel())).status,'pause');assert.equal(aufrufe,vorher,'nach drei Ausfällen kein weiterer Abruf');
   const kosten=await env.DB.prepare("SELECT aufrufe,fehler,cent FROM kz_kosten WHERE dienst='test'").first();assert.deepEqual({...kosten},{aufrufe:5,fehler:3,cent:50});
   await f.ok(await f.post('/api/ki-zentrale/budget',f.owner,{aufrufeTag:5,centMonat:2000}));
-  antwort=()=>wert(1,2);assert.equal((await holeWert(env,auto('Y','E'),regel(),{now:Date.now()+3700_000})).status,'budget');
+  // Nach der Pause kann schon der nächste Tag sein (Lauf nach 23 Uhr). Die Abrufe zählen hier für den Tag der Prüfung.
+  const spaeter=Date.now()+3700_000;await env.DB.prepare('UPDATE kz_kosten SET tag=?').bind(berlinTag(spaeter)).run();
+  antwort=()=>wert(1,2);assert.equal((await holeWert(env,auto('Y','E'),regel(),{now:spaeter})).status,'budget');
   env.WERT_ADAPTER=undefined;assert.equal((await holeWert(env,auto('Y','F'),regel())).status,'kein_dienst');
 });
 
