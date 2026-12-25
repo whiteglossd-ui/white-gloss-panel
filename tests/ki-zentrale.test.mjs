@@ -179,7 +179,8 @@ test('Partner sieht nur zugeteilte Aufträge ohne Kundendaten',async t=>{
   const neu=daten=>f.post('/api/ki-zentrale/partner/anlegen',f.owner,{auftrag:o.id,partner:partner.id,leistung:'Delle Tür links',hinweis:'Bitte bis Freitag',...daten});
   assert.equal((await neu({hinweis:'Kunde: 0170 1234567'})).status,400);assert.equal((await neu({partner:randomUUID()})).status,400);await f.ok(await neu({}));
   const antwort=await f.get('/api/team-work/partner',partner.cookie),text=await antwort.clone().text(),{items:[item]}=await json(antwort);
-  assert.equal(item.fahrzeug,'VW Golf');for(const wort of ['Erika','kundin@','0170','379','WG-'])assert.ok(!text.includes(wort),wort);
+  assert.equal(item.fahrzeug,'VW Golf');// Die zufällige Kennung kann selbst „379“ oder „0170“ enthalten, sie zählt nicht als Inhalt.
+  const inhalt=text.replaceAll(item.id,'');for(const wort of ['Erika','kundin@','0170','379','WG-'])assert.ok(!inhalt.includes(wort),wort);
   assert.equal((await json(await f.get('/api/team-work/partner',anderer.cookie))).items.length,0);
   assert.equal((await f.post('/api/team-work/partner',anderer.cookie,{id:item.id,version:1,status:'fertig',rueckmeldung:''})).status,409);
   await f.ok(await f.post('/api/team-work/partner',partner.cookie,{id:item.id,version:1,status:'angenommen',rueckmeldung:'Mache ich'}));
