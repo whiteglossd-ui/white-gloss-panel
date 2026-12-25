@@ -247,6 +247,16 @@ test('Verlauf mit Fassungen: Versionen je Eintrag mit Unterschied, Zurücksetzen
   assert.equal((await listReleases(f.db)).length,1);
 });
 
+test('Begutachtungsgrenze im Verlauf: „100.000 € → 150.000 €“ statt nackter Zahlen (Lars, 25.12.2026)',async t=>{
+  const f=await fixture(t,{konfigurator:true});
+  await f.patch('dk_settings','begutachtung_ab_eur',{value:150000});
+  await f.ui.open('konfigurator');await f.ui.idle();await f.openEntry('regeln','dk_settings:begutachtung_ab_eur');
+  await f.click('[data-action="editor-verlauf"]');
+  const text=f.$('[data-ed-verlauf]').textContent;
+  assert.match(text,/100\.000 € → 150\.000 €/,text);
+  assert.doesNotMatch(f.$('[data-ed-verlauf]').textContent,/\b(100000|150000)\b|000 km/);
+});
+
 // B-2 (Antigravity, Lars 22.12.2026): Editor strikt nur Betreiber. Preise, Foto-Zuordnung und Editor-Bausteine lehnt die Engine ab.
 test('B-2 Mitarbeiter: Editor „Preise, Texte & Fotos“ nur Lars – nicht angeboten, Server lehnt Erklärung, Preis und Foto-Zuordnung ab',async t=>{
   const f=await fixture(t,{role:'mitarbeiter'});
