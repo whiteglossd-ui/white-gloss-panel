@@ -412,19 +412,26 @@ test('Klassenpreis im Paket: eigener Betrag je Fahrzeugklasse, Übersicht rechne
   assert.equal((await lesen(f,'dk_packages','signature')).klassenpreise,null,'leer heißt wieder errechnet');
 });
 
-test('Fahrzeug zuordnen: ohne Kennung anlegen, ändern und abschalten',async t=>{
+test('Fahrzeugliste: suchen, ohne Kennung anlegen, ändern und abschalten',async t=>{
   const f=await fixture(t,{konfigurator:true});await f.publish('Ausgangsstand');await f.ui.open('konfigurator');await f.ui.idle();
-  await f.click('[data-area="modelle"] > summary');await f.click('[data-area="modelle"] [data-action="editor-neu"]');
+  await f.click('[data-area="modelle"] > summary');
+  const zeilen=()=>f.$$('[data-ed-liste="modelle"] [data-entry]').map(node=>node.dataset.entry.replace('dk_fahrzeuge:','')),filter=(feld,value)=>f.type(`[data-ed-${feld}="modelle"]`,value);
+  assert.deepEqual(zeilen(),[],'erst Marke wählen oder suchen');assert.match(f.$('[data-ed-liste="modelle"]').textContent,/1\d{3} Fahrzeuge/);
+  filter('suche','golf gti');assert.deepEqual(zeilen(),['volkswagen-golf']);filter('suche','vw touran');assert.deepEqual(zeilen(),['vw-touran']);
+  filter('suche','');filter('gruppe','Porsche');assert.ok(zeilen().length>5&&zeilen().every(id=>id.startsWith('porsche-')));filter('gruppe','');
+  filter('suche','a');assert.equal(zeilen().length,60,'lange Trefferliste gekürzt');filter('suche','gibt es nicht');assert.match(f.$('[data-ed-liste="modelle"]').textContent,/Nichts gefunden/);
+  await f.click('[data-area="modelle"] [data-action="editor-neu"]');
   const form='form[data-form="neu"]';assert.ok(f.$(form),f.$$('form').map(node=>node.dataset.form).join());
   assert.equal(f.$(form+' [name="id"]'),null,'Lars tippt keine Kennung');
-  f.type(form+' [name="marke"]',' VW ');f.type(form+' [name="modell"]','Sharan');f.type(form+' [name="aufbau"]','van');await f.submit(form);
-  const row=await lesen(f,'dk_fahrzeuge','vw-sharan');assert.deepEqual([row?.marke,row?.modell,row?.aufbau,row?.status],['VW','Sharan','van','aktiv'],f.$('[data-form-error]')?.textContent);
+  f.type(form+' [name="marke"]',' VW ');f.type(form+' [name="modell"]','Testbus');f.type(form+' [name="baujahr_von"]','2021');f.type(form+' [name="weitere_namen"]','Testbus Lang, Testbus R');f.type(form+' [name="aufbau"]','van');await f.submit(form);
+  const row=await lesen(f,'dk_fahrzeuge','vw-testbus-ab-2021');assert.deepEqual([row?.marke,row?.modell,row?.aufbau,row?.status],['VW','Testbus','van','aktiv'],f.$('[data-form-error]')?.textContent);
   assert.ok(f.$('[data-area="modelle"][open]'),'Lars bleibt im Bereich');assert.equal(f.$(form),null);
-  await f.openEntry('modelle','dk_fahrzeuge:vw-sharan');
+  assert.deepEqual([row.baujahr_von,row.baujahr_bis,row.wert_eur,JSON.parse(row.weitere_namen)],[2021,null,null,['Testbus Lang','Testbus R']]);
+  filter('suche','testbus lang');await f.click('[data-entry="dk_fahrzeuge:vw-testbus-ab-2021"]');
   f.type('form[data-form="editor"] [name="feld-aufbau"]','begutachtung');await f.submit('form[data-form="editor"]');
-  assert.equal((await lesen(f,'dk_fahrzeuge','vw-sharan')).aufbau,'begutachtung',f.$('[data-form-error]')?.textContent);
-  assert.deepEqual((await loadPublishedRelease(f.db)).angebot.fahrzeuge.map(item=>item.id),['vw-caddy','vw-touran'],'live unverändert');
-  kasten(f,'feld-status',false);await f.submit('form[data-form="editor"]');assert.equal((await lesen(f,'dk_fahrzeuge','vw-sharan')).status,'inaktiv',f.$('[data-form-error]')?.textContent);
+  assert.equal((await lesen(f,'dk_fahrzeuge','vw-testbus-ab-2021')).aufbau,'begutachtung',f.$('[data-form-error]')?.textContent);
+  assert.deepEqual((await loadPublishedRelease(f.db)).angebot.fahrzeuge.some(item=>item.modell==='Testbus'),false,'live unverändert');
+  kasten(f,'feld-status',false);await f.submit('form[data-form="editor"]');assert.equal((await lesen(f,'dk_fahrzeuge','vw-testbus-ab-2021')).status,'inaktiv',f.$('[data-form-error]')?.textContent);
 });
 
 test('Kein Festpreis: Kombination ergänzen, Übersicht zeigt Begutachtung, geschützte Regel erst nach dem Haken änderbar',async t=>{

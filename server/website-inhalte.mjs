@@ -2,6 +2,7 @@
 // Quelle ist allein der Teil „content“/„pickup“/„priceModel“ einer Freigabe. Entwürfe stehen dort nie drin.
 // geaendert=true nur, wenn Lars den Eintrag gegenüber dem Startbestand wirklich bearbeitet hat. Die Webseite übernimmt nur
 // solche Einträge. Alles andere behält dort Zeichen für Zeichen seinen eingebauten Text.
+import {fahrzeugliste} from '../src/fahrzeugliste.mjs';
 import {contentSeedRows} from '../src/datenkern-inhalte.mjs';
 import {ABSCHNITTE,FRAGEN} from '../src/konfigurator-fragen.mjs';
 import {FREE_PICKUP_PLACES} from '../src/datenkern.mjs';
@@ -59,6 +60,9 @@ export function wieAufDerWebseite(stand,basis=null){
   const start=new Map([...FRAGEN.map(([key,,text])=>/** @type {[string,string]} */([KONFIGURATOR_PREFIX+key,text])),...ABSCHNITTE.map(([id,,text])=>/** @type {[string,string]} */([id,text]))]);
   const anders=(/** @type {any} */release)=>new Set(list(release.content?.contents).filter(item=>start.has(item.id)&&(item.body!==start.get(item.id)||list(item.mediaIds).length>0)).map(item=>item.id));
   const geaendert=releases.map(anders);
+  // Fahrzeuge, die genau der eingebauten Liste der Webseite entsprechen. Sonst stünden beim ersten Veröffentlichen über tausend Autos im Dialog.
+  const fahrzeuge=releases.map(release=>new Map(list(release.angebot?.fahrzeuge).map(item=>[item.id,JSON.stringify(item)])));
+  result.Fahrzeuge=fahrzeugliste().filter(item=>fahrzeuge.every(map=>!map.has(item.id)||map.get(item.id)===JSON.stringify(item))).map(item=>item.id);
   result.Inhalte.push(...[...start.keys()].filter(id=>!geaendert.some(set=>set.has(id))));
   return result;
 }

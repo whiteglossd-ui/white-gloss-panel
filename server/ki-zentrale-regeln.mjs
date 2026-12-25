@@ -20,7 +20,7 @@ export const STARTREGEL=Object.freeze({
     {id:'normal',label:'Normales Fahrzeug',abEur:0,wirkung:'normal',paket:null,aufschlagEur:ohneAufschlag()},
     {id:'hochwertig',label:'Hochwertiges Fahrzeug',abEur:50000,wirkung:'empfehlung',paket:'ceramic',aufschlagEur:ohneAufschlag()},
     {id:'sehr-hochwertig',label:'Sehr hochwertiges Fahrzeug',abEur:80000,wirkung:'empfehlung',paket:'high_end',aufschlagEur:ohneAufschlag()},
-    {id:'luxus',label:'Luxusfahrzeug',abEur:120000,wirkung:'begutachtung',paket:null,aufschlagEur:ohneAufschlag()}
+    {id:'luxus',label:'Luxusfahrzeug',abEur:100000,wirkung:'begutachtung',paket:null,aufschlagEur:ohneAufschlag()}
   ],
   sicherheitMin:'mittel',
   grenzfall:'begutachtung',
@@ -131,7 +131,7 @@ export const BEISPIELE=Object.freeze([
   {name:'VW Golf GTI',fahrzeug:{marke:'VW',modell:'Golf GTI',baujahr:2022},klasse:'kompakt',wert:[27000,33000,'hoch']},
   {name:'VW Touran',fahrzeug:{marke:'VW',modell:'Touran',baujahr:2020},klasse:'van_transporter',wert:[21000,26000,'hoch']},
   {name:'VW Caddy',fahrzeug:{marke:'VW',modell:'Caddy',baujahr:2021},klasse:'van_transporter',wert:[23000,29000,'hoch']},
-  {name:'Mazda MX-5',fahrzeug:{marke:'Mazda',modell:'MX-5',baujahr:2021},klasse:'mittelklasse',wert:[22000,27000,'hoch']},
+  {name:'Mazda MX-5',fahrzeug:{marke:'Mazda',modell:'MX-5',baujahr:2021},klasse:'kompakt',wert:[22000,27000,'hoch']},
   {name:'Grenzfall',fahrzeug:{marke:'BMW',modell:'X5',baujahr:2021},klasse:'mittelklasse',wert:[46000,54000,'hoch']},
   {name:'Unsicherer Wert',fahrzeug:{marke:'Audi',modell:'A6',baujahr:2020},klasse:'mittelklasse',wert:[30000,38000,'niedrig']},
   {name:'Sehr hochwertig',fahrzeug:{marke:'BMW',modell:'M5',baujahr:2023},klasse:'mittelklasse',wert:[86000,98000,'hoch']},

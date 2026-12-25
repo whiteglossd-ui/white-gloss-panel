@@ -123,7 +123,9 @@ Den Ratgeber mit einzelnen Bausteinen (23.12.2026) gibt es nicht mehr. Die alten
 
 - „Stark“ ist ein Richtwert, verbindlich nach der Prüfung. Der Preis gilt, wenn die Angaben zum Zustand stimmen.
 - Persönliche Begutachtung statt Preis: Oldtimer, Luxus, katastrophaler Zustand, Van-Transporter mit Ceramic oder High End nur bei starkem Zustand. Bei leicht und mittel gilt dort der Festpreis.
-- Sportwagen (Lars, 24.12.2026, 17:06 Uhr): Nur Luxus-Sportwagen gehen zur Begutachtung. Normale Sportwagen kosten den Preis ihrer Fahrzeugklasse.
+- Begutachtung ab rund 100.000 € Neupreis (Lars, 25.12.2026, 19:24 Uhr), im Panel einstellbar. Darunter gilt der Preis der Fahrzeugklasse, auch für Sportwagen. Ausnahmen: Oldtimer, Luxusmarken und Modelle, die Lars im Panel auf „Begutachtung“ stellt (zum Beispiel Porsche 911).
+- Größe und Klasse ergeben sich aus Marke, Modell und Baujahr. Es gibt keine Klassenfrage. Nur bei einem Auto, das nicht in der Liste steht, fragt der Konfigurator einmal nach der Fahrzeugart.
+- Cabrio ist keine eigene Preisklasse. Es zählt die Größe des Autos (Mazda MX-5 = Kompakt), das Verdeck ist ein eigener Zusatz.
 - VW Touran und VW Caddy zählen als Van (Lars, 24.12.2026, 17:06 Uhr).
 - Tiefe Kratzer lassen sich nicht wegpolieren. Zu dünner Lack begrenzt die Politur.
 - Lederpflege, Glas- und Felgenversiegelung sind in Ceramic **nicht** enthalten, nur in High End.

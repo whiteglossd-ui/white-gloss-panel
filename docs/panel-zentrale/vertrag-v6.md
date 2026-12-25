@@ -1,5 +1,7 @@
 # Vertrag v6: Panel → Webseite, Größe aus dem Fahrzeug und Klassenpreise
 
+> Erweitert seit 25.12.2026 durch [Vertrag v7](vertrag-v7.md) (ganze Fahrzeugliste, Preisgrenze). `?v=6` antwortet weiter.
+
 Stand 24.12.2026 (Lars, 13:57 Uhr: „keine Klassenfrage“, „alles anpassbar im Panel“). Code: `server/website-fassung.mjs`, `src/konfigurator-angebot.mjs`, `src/price-engine-v10.mjs`.
 Baut auf [v5](vertrag-v5.md) auf. v2 bis v5 antworten weiter und enthalten nichts, was eine ältere Webseite ablehnt.
 

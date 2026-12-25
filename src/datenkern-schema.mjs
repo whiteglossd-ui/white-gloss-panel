@@ -5,7 +5,7 @@
 // Noch nie auf eine Live-Datenbank angewendet: Änderungen am Schema brauchen deshalb keine Migration.
 // Ab 2E-1 versioniert: Jede Schemaänderung erhöht DATENKERN_SCHEMA_VERSION und braucht einen Schritt in src/datenkern-migration.mjs.
 import {FACTOR_PERCENT_RANGE,MAX_AMOUNT_EUR} from './price-engine-v10.mjs';
-import {FAHRZEUG_AUFBAUTEN} from './konfigurator-angebot.mjs';
+import {FAHRZEUG_AUFBAUTEN,MAX_WERT_EUR} from './konfigurator-angebot.mjs';
 import {TIME_GLOB,bool,idCheck,int,jsonOf,label,list,note,optional,text} from './datenkern-sql.mjs';
 import {CONTENT_INDEXES,CONTENT_TABLES,MEDIA_MAX_BYTES} from './datenkern-inhalte-schema.mjs';
 
@@ -128,9 +128,13 @@ export const DATENKERN_TABLES=Object.freeze({
     sql:[`label TEXT NOT NULL CHECK(${label('label')})`,`paket TEXT NOT NULL CHECK(${idCheck('paket')})`,`bedingungen TEXT NOT NULL DEFAULT '{}' CHECK(${jsonOf('bedingungen','object')})`,`text TEXT NOT NULL CHECK(${text('text',1,600)})`]},
   // Schema-Version 6 (Lars, 24.12.2026, 13:57 Uhr): Der Konfigurator leitet die Größe aus Marke und Modell ab. Hier ordnet Lars einzelne
   // Modelle selbst ein, zum Beispiel VW Touran als Van (Startwert). „begutachtung“ = kein Festpreis. Geprüft mit validateAngebot.
+  // Schema-Version 7 (Lars, 25.12.2026): ganze Fahrzeugliste mit Baujahren, weiteren Namen, Verdeck, „oben zeigen“ und Neupreis. Ab der
+  // Einstellung begutachtung_ab_eur gibt es keinen Festpreis. „begutachtung“ als Größe gilt immer, egal was der Neupreis sagt.
   dk_fahrzeuge:{label:'modell',fixed:[],
-    columns:{marke:'text',modell:'text',aufbau:'text'},
-    defaults:{},
+    columns:{marke:'text',modell:'text',aufbau:'text',baujahr_von:'int?',baujahr_bis:'int?',weitere_namen:'json',verdeck:'bool',oben:'bool',wert_eur:'int?'},
+    defaults:{baujahr_von:null,baujahr_bis:null,weitere_namen:'[]',verdeck:0,oben:0,wert_eur:null},
+    nachgeruestet:[...['baujahr_von','baujahr_bis'].map(column=>`${column} INTEGER CHECK(${optional(column,int(column,1900,2100))})`),`weitere_namen TEXT NOT NULL DEFAULT '[]' CHECK(${jsonOf('weitere_namen','array')})`,
+      ...['verdeck','oben'].map(column=>`${column} INTEGER NOT NULL DEFAULT 0 CHECK(${bool(column)})`),`wert_eur INTEGER CHECK(${optional('wert_eur',int('wert_eur',1,MAX_WERT_EUR))})`],
     sql:[`marke TEXT NOT NULL CHECK(${text('marke',1,60)})`,`modell TEXT NOT NULL CHECK(${text('modell',1,60)})`,`aufbau TEXT NOT NULL CHECK(aufbau IN (${list(FAHRZEUG_AUFBAUTEN)}))`]},
   ...CONTENT_TABLES
 });

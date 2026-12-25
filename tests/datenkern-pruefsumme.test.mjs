@@ -124,7 +124,7 @@ test('T2.4 KI legt nach dem Abruf einen Entwurf an: Veröffentlichen klappt, Ent
   const result=await p.call('POST','/veroeffentlichen',{expectedRevision:0,pruefsumme:c.pruefsumme,note:null,bestaetigt:c.abweichungen.map(item=>item.code)});
   assert.equal(result.status,201,JSON.stringify(result.data));
   const payload=p.db.sql.prepare('SELECT payload_json FROM dk_releases').get().payload_json;
-  assert.ok(!payload.includes('Wird dieser Entwurf')&&!payload.includes('Entwurfspaket')&&!payload.includes('999'),'Entwürfe nicht in der Freigabe');
+  assert.ok(!payload.includes('Wird dieser Entwurf')&&!payload.includes('Entwurfspaket')&&!payload.includes(':999,'),'Entwürfe nicht in der Freigabe');
 });
 
 test('T2.5 Prüfsumme fehlt oder ist kein 64-stelliger Hex-Wert: 422, nichts gespeichert',async t=>{

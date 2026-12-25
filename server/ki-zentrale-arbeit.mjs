@@ -6,6 +6,8 @@ import {getOrder,settings} from '../src/worker.mjs';
 import {findPackage} from '../src/catalog.mjs';
 import {PRICE_MODEL_V10} from '../src/price-engine-v10.mjs';
 import {ANGEBOT_V10,fahrzeugSchluessel} from '../src/konfigurator-angebot.mjs';
+import {mitFahrzeugliste} from '../src/fahrzeugliste.mjs';
+import {erkenneFahrzeug} from '../src/fahrzeugerkennung.mjs';
 import {recordOperationIssue} from '../src/record-compat.mjs';
 import {localRequestReview} from './request-review.mjs';
 import {assistantCredentials,completeAssistant} from './assistant.mjs';
@@ -24,9 +26,9 @@ const uhrzeit=value=>new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',h
 export async function geltendesAngebot(env){
   try{
     const {loadLiveRelease}=await import('../src/datenkern.mjs'),live=await loadLiveRelease(env.DB);
-    if(live)return {nr:live.revision,model:live.priceModel,angebot:live.angebot??ANGEBOT_V10};
+    if(live)return {nr:live.revision,model:live.priceModel,angebot:mitFahrzeugliste(live.angebot??ANGEBOT_V10)};
   }catch{/* Datenkern aus oder nicht lesbar: eingebaute Preise gelten weiter */}
-  return {nr:0,model:PRICE_MODEL_V10,angebot:ANGEBOT_V10};
+  return {nr:0,model:PRICE_MODEL_V10,angebot:mitFahrzeugliste(ANGEBOT_V10)};
 }
 /** Auftrag laden, der bearbeitet werden darf: kein Testauftrag, nicht im Papierkorb, nicht gesperrt. */
 export async function ladeAuftrag(env,id){
@@ -49,6 +51,7 @@ const preisVon=order=>{const cent=(order.offer??order.assessment)?.totalCents||o
 function ohneFestpreis(order,fahrzeug,angebot){
   if(['Luxus','Oldtimer'].includes(order.source?.vehicleClass))return true;
   if(angebot.begutachtung.luxusMarken.some(marke=>fahrzeugSchluessel(marke)===fahrzeugSchluessel(fahrzeug.marke)))return true;
+  if(erkenneFahrzeug(angebot.fahrzeuge,fahrzeug.marke,fahrzeug.modell,{baujahr:fahrzeug.baujahr,abEur:angebot.begutachtung.abEur}).art==='begutachtung')return true;
   return fahrzeug.baujahr!==null&&new Date().getFullYear()-fahrzeug.baujahr>=angebot.begutachtung.oldtimerJahre;
 }
 /** Angaben, die nicht zusammenpassen. Nur feste Prüfungen, keine Vermutungen. */

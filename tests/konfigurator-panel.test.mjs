@@ -16,6 +16,8 @@ import {createEntry,updateEntry,loadPublishedRelease} from '../src/datenkern.mjs
 import {checkPublicText,nenntDauer} from '../src/datenkern-inhalte.mjs';
 import {PRICE_MODEL_V10} from '../src/price-engine-v10.mjs';
 import * as modul from '../src/konfigurator-angebot.mjs';
+import {fahrzeugliste,mitFahrzeugliste} from '../src/fahrzeugliste.mjs';
+import {erkenneFahrzeug} from '../src/fahrzeugerkennung.mjs';
 import * as ui from '../src/datenkern-ui.mjs';
 
 const {ANGEBOT_V10,empfehle,expressMoeglich,expressPreis,holBringMoeglich,validateAngebot}=modul;
@@ -103,7 +105,7 @@ test('A5 Prüfung des Angebots lehnt Unbekanntes und Cent-Beträge ab',()=>{
 test('B1 Umstellung von Version 4 (live am 24.12.2026): neues Paketmodell, Leasing inaktiv, Verweise auf Signature, zweiter Start ändert nichts',async t=>{
   const p=await panel(t,alter());
   assert.equal(p.env.datenkernStatus.state,'an',JSON.stringify(p.env.datenkernStatus));
-  assert.equal(p.db.sql.prepare('SELECT version FROM dk_schema_version').get().version,6);
+  assert.equal(p.db.sql.prepare('SELECT version FROM dk_schema_version').get().version,7);
   assert.deepEqual(p.db.sql.prepare("SELECT id,base_price_eur e,status FROM dk_packages ORDER BY sort_order,id").all().filter(row=>row.status==='aktiv').map(row=>[row.id,row.e]),[['classic',169],['signature',379],['ceramic',599],['high_end',1199]]);
   assert.equal(p.db.sql.prepare("SELECT status FROM dk_packages WHERE id='leasing'").get().status,'inaktiv','bleibt erhalten, ist aber nicht mehr aktiv');
   // Geringe Verschmutzung kostet nach dem Start nichts mehr (Lars, 24.12.2026, 08:52 Uhr), vorher 30 und 39 €.
@@ -114,8 +116,9 @@ test('B1 Umstellung von Version 4 (live am 24.12.2026): neues Paketmodell, Leasi
   assert.ok(count(p.db,'SELECT count(*) n FROM dk_bausteine')>0);
   assert.throws(()=>p.db.sql.exec("UPDATE dk_express SET preis_suv=1,version=version+1,updated_at='2027-01-01T00:00:00.000Z',updated_by_kind='ki' WHERE id='aussen'"),/Betreiber/);
   await p.publish();
-  assert.deepEqual((await p.fassung(6)).angebot,kopie(ANGEBOT_V10),'genau die Startwerte');
-  const {fahrzeuge,...v5}=kopie(ANGEBOT_V10);assert.deepEqual(fahrzeuge,VAN);assert.deepEqual((await p.fassung(5)).angebot,v5,'v5 kennt keine Fahrzeuge');
+  assert.deepEqual((await p.fassung(7)).angebot,kopie(mitFahrzeugliste(ANGEBOT_V10)),'genau die Startwerte');
+  const {fahrzeuge:_liste,...v5}=kopie(ANGEBOT_V10);delete v5.begutachtung.abEur;
+  assert.deepEqual((await p.fassung(6)).angebot,{...v5,fahrzeuge:VAN},'v6 kennt keine Baujahre und keine Preisgrenze');assert.deepEqual((await p.fassung(5)).angebot,v5,'v5 kennt keine Fahrzeuge');
   assert.deepEqual((await p.fassung(5)).priceModel.packages,Object.fromEntries(Object.entries(kopie(PRICE_MODEL_V10.packages)).map(([id,item])=>[id,{...item,durations:null}])),'ohne Zeiten (Lars, 23.12.2026)');
   const vorher=count(p.db,'SELECT count(*) n FROM dk_change_log');
   await createApplication(p.env);
@@ -290,9 +293,10 @@ test('C2 Foto je Karte: Express-Foto erst nach dem Veröffentlichen abrufbar, mi
 
 // Lars, 24.12.2026, 13:57 Uhr: Größe aus dem Fahrzeug ableiten, Klassenpreise und alles andere im Panel pflegbar (Vertrag v6).
 const V5=JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/datenkern-v5-0151171.json.gz',import.meta.url))).toString('utf8'));
+const V6=JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/datenkern-v6-952c2cc.json.gz',import.meta.url))).toString('utf8'));
 /** Strenge Prüfung einer Webseite vor v6: unbekannte Felder und Antworten lehnt sie ab. */
 /** Touran und Caddy zählen als Van (Lars, 24.12.2026, 17:06 Uhr). */
-const VAN=[{id:'vw-caddy',marke:'VW',modell:'Caddy',aufbau:'van'},{id:'vw-touran',marke:'VW',modell:'Touran',aufbau:'van'}];
+const VAN=[{id:'vw-caddy',marke:'Volkswagen',modell:'Caddy',aufbau:'van'},{id:'vw-touran',marke:'Volkswagen',modell:'Touran',aufbau:'van'}];
 const nurV5=live=>{
   assert.equal(Object.hasOwn(live.angebot,'fahrzeuge'),false);
   for(const pkg of Object.values(live.priceModel.packages))assert.equal(Object.hasOwn(pkg,'classPricesEur'),false);
@@ -311,11 +315,12 @@ test('D1 Umstellung von Version 5 (live seit 24.12.2026, 13:27 Uhr): Daten bleib
   for(const [danach,signature] of [[[],379],[lars,399]]){
     const p=await panel(t,{before:db=>{for(const sql of [...V5.statements,...danach])db.sql.exec(sql);}});
     assert.equal(p.env.datenkernStatus.state,'an',JSON.stringify(p.env.datenkernStatus));
-    assert.equal(p.db.sql.prepare('SELECT version FROM dk_schema_version').get().version,6);
+    assert.equal(p.db.sql.prepare('SELECT version FROM dk_schema_version').get().version,7);
     assert.deepEqual(p.db.sql.prepare("SELECT id,base_price_eur e,klassenpreise k FROM dk_packages WHERE status='aktiv' ORDER BY sort_order").all().map(row=>[row.id,row.e,row.k]),[['classic',169,null],['signature',signature,null],['ceramic',599,null],['high_end',1199,null]]);
-    assert.deepEqual(p.db.sql.prepare('SELECT id,marke,modell,aufbau FROM dk_fahrzeuge ORDER BY sort_order').all().map(row=>({...row})),VAN);
+    assert.deepEqual(p.db.sql.prepare('SELECT id,marke,modell,aufbau FROM dk_fahrzeuge ORDER BY sort_order').all().map(row=>({...row})),fahrzeugliste().map(({id,marke,modell,aufbau})=>({id,marke,modell,aufbau})));
     const alt=new PanelDatabase(':memory:');t.after(()=>alt.close());for(const sql of [...V5.statements,...danach])alt.sql.exec(sql);
-    for(const table of ['dk_price_rules','dk_places','dk_location_pages','dk_settings','dk_no_price_rules','dk_opening_hours','dk_express','dk_empfehlungen'])
+    assert.deepEqual(p.db.sql.prepare("SELECT * FROM dk_settings WHERE id<>'begutachtung_ab_eur' ORDER BY id").all(),alt.sql.prepare('SELECT * FROM dk_settings ORDER BY id').all(),'neu ist nur die Preisgrenze');
+    for(const table of ['dk_price_rules','dk_places','dk_location_pages','dk_no_price_rules','dk_opening_hours','dk_express','dk_empfehlungen'])
       assert.deepEqual(p.db.sql.prepare(`SELECT * FROM ${table} ORDER BY id`).all(),alt.sql.prepare(`SELECT * FROM ${table} ORDER BY id`).all(),table+' unverändert');
     // Klassennamen, Partner und Fragen: nur die Namen und der neue Hagelschaden, nie ein Preis oder Faktor.
     const klassen=db=>db.sql.prepare('SELECT id,label,factor_percent f FROM dk_vehicle_classes ORDER BY sort_order').all().map(row=>[row.id,row.label,row.f]);
@@ -365,32 +370,69 @@ test('D3 Klassenpreis: gilt nur für diese Klasse und dieses Paket, Entwurf nie 
   assert.equal(Object.hasOwn((await p.fassung(6)).priceModel.packages.signature,'classPricesEur'),false,'leer: wieder Grundpreis mal Größenfaktor');
 });
 
-test('D4 Fahrzeuge zuordnen: Entwurf nie live, doppelte und falsche Einträge abgelehnt, v5 ohne Fahrzeuge',async t=>{
+test('D4 Fahrzeugliste: Entwurf nie live, doppelte und falsche Einträge abgelehnt, v7 ganz, v6 nur Abweichungen, v5 ohne Fahrzeuge',async t=>{
   const p=await panel(t);await p.publish();
-  const neu=(id,marke,modell,aufbau,status='aktiv')=>p.call('POST','/eintraege/dk_fahrzeuge',{values:{id,marke,modell,aufbau,status}});
-  assert.equal((await neu('vw-sharan','VW','Sharan','van')).status,201);assert.equal((await neu('opel-zafira','Opel','Zafira','van','entwurf')).status,201);
+  const neu=(id,marke,modell,aufbau,mehr={},status='aktiv')=>p.call('POST','/eintraege/dk_fahrzeuge',{values:{id,marke,modell,aufbau,status,...mehr}});
+  assert.deepEqual((await p.fassung(7)).angebot.fahrzeuge,kopie(fahrzeugliste()),'genau die Startliste');
+  assert.equal((await neu('vw-testbus','VW','Testbus','van')).status,201);assert.equal((await neu('opel-testauto','Opel','Testauto','van',{},'entwurf')).status,201);
   assert.deepEqual((await p.fassung(6)).angebot.fahrzeuge,VAN,'nicht veröffentlicht');
-  for(const [id,marke,modell,aufbau] of [['a','vw','tou-ran','suv'],['b','VW','Golf','boot'],['c','','Golf','kompakt'],['d','VW','–','kompakt'],['e','V'.repeat(61),'Golf','kompakt']])
-    assert.ok((await neu(id,marke,modell,aufbau)).status>=400,id);
+  // Den Golf gibt es schon. Ein zweiter Eintrag geht nur für andere Baujahre, sonst wäre die Größe nicht eindeutig.
+  for(const [id,marke,modell,aufbau,mehr] of [['a','vw','tou-ran','suv'],['b','VW','Neuwagen','boot'],['c','','Golf','kompakt'],['d','VW','–','kompakt'],['e','V'.repeat(61),'Golf','kompakt'],['f','VW','Golf','suv'],
+    ['g','VW','Neuwagen','suv',{baujahr_von:2020,baujahr_bis:2010}],['h','VW','Neuwagen','suv',{wert_eur:-1}],['i','VW','Neuwagen','suv',{baujahr_von:20}],['j','VW','Neuwagen','suv',{weitere_namen:['']}]])
+    assert.ok((await neu(id,marke,modell,aufbau,mehr)).status>=400,id);
   await p.publish();
-  assert.deepEqual((await p.fassung(6)).angebot.fahrzeuge,[VAN[0],{id:'vw-sharan',marke:'VW',modell:'Sharan',aufbau:'van'},VAN[1]],'der Entwurf fehlt');
+  assert.deepEqual((await p.fassung(6)).angebot.fahrzeuge.sort((a,b)=>a.id<b.id?-1:1),[VAN[0],{id:'vw-testbus',marke:'Volkswagen',modell:'Testbus',aufbau:'van'},VAN[1]],'der Entwurf fehlt');
+  assert.equal((await p.fassung(7)).angebot.fahrzeuge.length,fahrzeugliste().length+1);
   nurV5(await p.fassung(5));
   for(const actorKind of ['ki','mitarbeiter'])
-    await assert.rejects(createEntry(p.db,{table:'dk_fahrzeuge',values:{id:'x',marke:'VW',modell:'Polo',aufbau:'kompakt'},actor:actorKind+':test',actorKind}),actorKind);
+    await assert.rejects(createEntry(p.db,{table:'dk_fahrzeuge',values:{id:'x',marke:'VW',modell:'Neuwagen',aufbau:'kompakt'},actor:actorKind+':test',actorKind}),actorKind);
   for(const name of ['datenkern_entwurf_anlegen','datenkern_entwurf_aendern'])assert.ok(!DATENKERN_MCP_TOOLS.find(tool=>tool.name===name).inputSchema.properties.tabelle.enum.includes('dk_fahrzeuge'),name);
 });
 
-test('D4b Touran und Caddy als Van: auch in der bestehenden Datenbank, was Lars ändert oder abschaltet, bleibt nach dem Neustart',async t=>{
-  const liste=p=>p.db.sql.prepare("SELECT id,aufbau,status,deleted_at IS NULL da FROM dk_fahrzeuge ORDER BY id").all().map(row=>[row.id,row.aufbau,row.status,row.da]);
-  const p=await panel(t);
-  // Stand der Live-Datenbank vom 24.12.2026, 16:23 Uhr: Version 6 mit leerer Liste.
-  const sperren=p.db.sql.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name IN ('dk_fahrzeuge_no_delete','dk_change_log_no_delete')").all();assert.equal(sperren.length,2);
-  p.db.sql.exec([...sperren.map(item=>'DROP TRIGGER '+item.name),'DELETE FROM dk_fahrzeuge',"DELETE FROM dk_change_log WHERE entity='dk_fahrzeuge'",...sperren.map(item=>item.sql)].join(';'));assert.deepEqual(liste(p),[]);
-  await createApplication(p.env);
-  assert.deepEqual(liste(p),[['vw-caddy','van','aktiv',1],['vw-touran','van','aktiv',1]]);
-  assert.equal((await p.change('dk_fahrzeuge','vw-touran',{aufbau:'mittelklasse'})).status,200);
-  assert.equal((await p.change('dk_fahrzeuge','vw-caddy',{status:'inaktiv'})).status,200);
-  await createApplication(p.env);assert.deepEqual(liste(p),[['vw-caddy','van','inaktiv',1],['vw-touran','mittelklasse','aktiv',1]]);
+test('D4a Preisgrenze: Neupreis und Grenze stellt Lars ein, Baujahre trennen Modelle, eine Webseite vor v7 bekommt „Begutachtung“',async t=>{
+  const p=await panel(t),liste=async v=>(await p.fassung(v)).angebot;
+  const auto=async(marke,modell,baujahr)=>{const angebot=await liste(7);return erkenneFahrzeug(angebot.fahrzeuge,marke,modell,{baujahr,abEur:angebot.begutachtung.abEur});};
+  await p.publish();
+  assert.equal((await liste(7)).begutachtung.abEur,100000,'Lars, 25.12.2026, 19:24 Uhr');assert.equal(Object.hasOwn((await liste(6)).begutachtung,'abEur'),false);
+  assert.deepEqual([(await auto('Volkswagen','Golf GTI',2021)).aufbau,(await auto('Porsche','911',2021)).art,(await auto('Porsche','718 Cayman',2021)).art,(await auto('Audi','RS6',2021)).art],['kompakt','begutachtung','erkannt','begutachtung']);
+  // Neupreis am Golf über der Grenze: Begutachtung. Grenze höher: wieder normaler Preis.
+  assert.equal((await p.change('dk_fahrzeuge','volkswagen-golf',{wert_eur:120000})).status,200);assert.equal((await auto('VW','Golf',2021)).art,'erkannt','nicht veröffentlicht');
+  await p.publish();assert.equal((await auto('VW','Golf',2021)).art,'begutachtung');
+  assert.equal((await liste(6)).fahrzeuge.find(item=>item.id==='volkswagen-golf').aufbau,'begutachtung');
+  assert.equal((await p.change('dk_settings','begutachtung_ab_eur',{value:150000})).status,200);await p.publish();
+  assert.equal((await auto('VW','Golf',2021)).aufbau,'kompakt');assert.equal((await auto('Porsche','911',2021)).art,'begutachtung','feste Vorgabe hängt nicht an der Grenze');
+  assert.equal((await liste(6)).fahrzeuge.find(item=>item.id==='volkswagen-golf').aufbau,'kompakt');
+  for(const value of [0,99.5,'viel',null])assert.ok((await p.change('dk_settings','begutachtung_ab_eur',{value})).status>=400,String(value));
+  // Eine Webseite mit Vertrag v6 prüft streng: nur alte Felder, höchstens 300 Autos.
+  const alt=await liste(6);assert.ok(alt.fahrzeuge.length<=300);for(const item of alt.fahrzeuge)assert.deepEqual(Object.keys(item),['id','marke','modell','aufbau']);
+  validateAngebot(await liste(7),PRICE_MODEL_V10);validateAngebot(alt,PRICE_MODEL_V10);
+});
+
+test('D4b Umstellung von Version 6 (live seit 24.12.2026): ganze Liste dazu, was Lars ändert, abschaltet oder selbst angelegt hat, bleibt',async t=>{
+  const lars="',version=version+1,updated_at='2027-01-01T00:00:00.000Z',updated_by='betreiber',updated_by_kind='betreiber' WHERE id=";
+  const eigene=["UPDATE dk_fahrzeuge SET aufbau='mittelklasse"+lars+"'vw-touran'","UPDATE dk_fahrzeuge SET status='inaktiv"+lars+"'vw-caddy'",
+    "INSERT INTO dk_fahrzeuge(id,marke,modell,aufbau,status,sort_order,version,updated_at,updated_by,updated_by_kind) VALUES('opel-corsa-von-lars','opel','corsa','mittelklasse','aktiv',90,1,'2027-01-01T00:00:00.000Z','betreiber','betreiber')"];
+  for(const danach of [[],eigene]){
+    const p=await panel(t,{before:db=>{for(const sql of [...V6.statements,...danach])db.sql.exec(sql);}});
+    assert.equal(p.env.datenkernStatus.state,'an',JSON.stringify(p.env.datenkernStatus));assert.equal(p.db.sql.prepare('SELECT version FROM dk_schema_version').get().version,7);
+    const zeile=id=>p.db.sql.prepare('SELECT marke,aufbau,status,baujahr_von von FROM dk_fahrzeuge WHERE id=?').get(id);
+    const anzahl=count(p.db,'SELECT count(*) n FROM dk_fahrzeuge');
+    if(danach.length){
+      assert.deepEqual([zeile('vw-touran').aufbau,zeile('vw-caddy').status,zeile('opel-corsa')],['mittelklasse','inaktiv',undefined]);assert.equal(anzahl,fahrzeugliste().length,'sein Corsa statt unserem');
+    }else{assert.deepEqual({...zeile('vw-touran')},{marke:'Volkswagen',aufbau:'van',status:'aktiv',von:2003});assert.equal(anzahl,fahrzeugliste().length);}
+    const alt=new PanelDatabase(':memory:');t.after(()=>alt.close());for(const sql of [...V6.statements,...danach])alt.sql.exec(sql);
+    for(const table of ['dk_packages','dk_price_rules','dk_places','dk_location_pages','dk_vehicle_classes','dk_no_price_rules','dk_opening_hours','dk_express','dk_empfehlungen','dk_partner','dk_services'])
+      assert.deepEqual(p.db.sql.prepare(`SELECT * FROM ${table} ORDER BY id`).all(),alt.sql.prepare(`SELECT * FROM ${table} ORDER BY id`).all(),table+' unverändert');
+    const vorher=count(p.db,'SELECT count(*) n FROM dk_change_log');await createApplication(p.env);assert.equal(count(p.db,'SELECT count(*) n FROM dk_change_log'),vorher,'zweiter Start ändert nichts');
+    await p.publish();validateAngebot((await p.fassung(7)).angebot,PRICE_MODEL_V10);
+  }
+});
+
+test('D4c Veröffentlichen zeigt nur echte Änderungen und nicht über tausend neue Autos',async t=>{
+  const p=await panel(t),pruefung=async()=>{const {data}=await p.call('GET','/freigabe-pruefung');return ui.releaseDiff(data.basisStand,data.stand,data.wieWebseite).filter(item=>/Fahrzeug/.test(JSON.stringify(item)));};
+  const texte=value=>JSON.stringify(value);
+  assert.doesNotMatch(texte(await pruefung()),/Golf|Corsa/);
+  await p.change('dk_fahrzeuge','volkswagen-golf',{aufbau:'van'});assert.match(texte(await pruefung()),/Golf/);assert.doesNotMatch(texte(await pruefung()),/Corsa/);
 });
 
 test('D5 Geruch „leicht“ kostet nichts, kann empfohlen werden und bricht die Webseite vor v6 nicht',async t=>{
@@ -408,9 +450,9 @@ test('D5 Geruch „leicht“ kostet nichts, kann empfohlen werden und bricht die
 
 test('D6 Freigabe von vor v6 bleibt gültig und trägt eine leere Fahrzeugliste',async t=>{
   const {angebotV5,fassungBody}=await import('../server/website-fassung.mjs'),{fahrzeuge:_ohne,...alt}=kopie(ANGEBOT_V10);
-  assert.equal(validateAngebot(alt,PRICE_MODEL_V10),alt);assert.deepEqual(angebotV5(alt),alt);
+  delete alt.begutachtung.abEur;assert.equal(validateAngebot(alt,PRICE_MODEL_V10),alt);assert.deepEqual(angebotV5(alt),alt);
   const release={revision:1,payloadHash:'0'.repeat(64),publishedAt:'2026-12-24T12:00:00.000Z',priceModel:kopie(PRICE_MODEL_V10),angebot:alt,content:{contents:[],media:[],faq:[]}};
-  assert.deepEqual(JSON.parse(fassungBody({release,gateOpen:true,issuedAt:'',inhalte:{},version:6})).live.angebot.fahrzeuge,[]);
+  for(const version of [6,7])assert.deepEqual(JSON.parse(fassungBody({release,gateOpen:true,issuedAt:'',inhalte:{},version})).live.angebot.fahrzeuge,[]);
 });
 
 test('D7 Oberfläche kennt dieselben Größen wie das Rechenmodul',()=>{
