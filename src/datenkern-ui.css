@@ -16,10 +16,10 @@
 
 /* Bereiche: waagerecht wischbar statt umbrechen, aktive Lasche mit Unterstrich wie im Panel. */
 .dk-tabs{display:flex;gap:4px;margin:0;padding:0;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;border-bottom:1px solid var(--line);-webkit-overflow-scrolling:touch}
-.dk-tabs button{flex:none;min-height:44px;padding:10px 12px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted);font:inherit;font-size:14px;font-weight:500;white-space:nowrap;cursor:pointer}
+.dk-tabs button{flex:none;min-height:44px;padding:10px 12px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted);font:inherit;font-size:16px;font-weight:500;white-space:nowrap;cursor:pointer}
 .dk-tabs button[aria-selected="true"]{color:var(--fg);border-bottom-color:var(--fg)}
 .dk-tabs button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-.dk-status{margin:0;min-height:1.5em;color:var(--muted);font-size:14px}
+.dk-status{margin:0;min-height:1.5em;color:var(--muted);font-size:16px}
 .dk-status:empty{min-height:0}
 .dk-body{display:grid;gap:16px;min-width:0}
 
@@ -27,7 +27,7 @@
 .dk-ui .dk-card{margin:0;padding:0;min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-m);overflow:hidden}
 .dk-ui .dk-card>.card-title{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;min-height:0;padding:14px 16px;border-bottom:1px solid var(--line)}
 .dk-ui .dk-card>.card-title h3{font-size:16px;font-weight:600}
-.dk-ui .dk-card>.card-title .dk-count{margin-right:auto;color:var(--muted);font-size:13px}
+.dk-ui .dk-card>.card-title .dk-count{margin-right:auto;color:var(--muted);font-size:15px}
 .dk-ui .dk-card>:not(.card-title):not(.dk-list):not(.dk-form){margin:14px 16px}
 .dk-grid{display:grid;gap:16px;min-width:0;align-items:start}
 .dk-list{list-style:none;margin:0;padding:0}
@@ -35,7 +35,7 @@
 .dk-list>.dk-row:first-child{border-top:0}
 .dk-row-main{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 10px;min-width:0}
 .dk-row-main strong{overflow-wrap:anywhere}
-.dk-meta{display:block;flex-basis:100%;color:var(--muted);font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.dk-meta{display:block;flex-basis:100%;color:var(--muted);font-size:15px;line-height:1.5;overflow-wrap:anywhere}
 .dk-row-actions{display:flex;flex-wrap:wrap;gap:8px}
 /* Formular und Verlauf in einer Zeile nutzen die volle Kartenbreite, auch im zweispaltigen Desktop-Raster. */
 .dk-row>.dk-form,.dk-row>.dk-history{grid-column:1/-1}
@@ -57,13 +57,13 @@
 .dk-deviations{padding:12px;border:1px solid var(--warn);border-radius:var(--radius-m);background:var(--warn-bg)}
 .dk-deviations p{margin:0}
 .dk-deviations ul{margin:6px 0 0;padding-left:0;list-style:none}
-.dk-ui .dk-confirm{display:flex;align-items:flex-start;gap:10px;min-height:44px;margin:0;padding:6px 0;color:var(--fg);font-size:14px;font-weight:400;line-height:1.45}
+.dk-ui .dk-confirm{display:flex;align-items:flex-start;gap:10px;min-height:44px;margin:0;padding:6px 0;color:var(--fg);font-size:16px;font-weight:400;line-height:1.45}
 .dk-confirm input{flex:none;width:22px;height:22px;margin:1px 0 0}
 .dk-confirm input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 
 /* Knöpfe: Panel-Klassen behalten, aber Tippfläche 44 px. */
-.dk-ui button,.dk-ui .smallbtn,.dk-ui .primary{min-height:44px;touch-action:manipulation}
-.dk-ui .smallbtn{padding:9px 14px;font-size:13px}
+.dk-ui button,.dk-ui .smallbtn,.dk-ui .primary{min-height:48px;touch-action:manipulation}
+.dk-ui .smallbtn{padding:10px 18px;font-size:15px;letter-spacing:.01em}
 /* Hervorhebung: public/theme.js füllt je sichtbarer Fläche nur die erste .primary-Aktion. Deshalb ist „Neuer Entwurf“ ein Nebenknopf. */
 .dk-ui button:disabled{opacity:.5;cursor:not-allowed}
 .dk-ui .smallbtn.active,.dk-ui .smallbtn[aria-pressed="true"]{border-color:var(--fg);color:var(--fg);font-weight:600}
@@ -74,7 +74,7 @@
 /* Vorschau */
 .dk-toggle{display:flex;flex-wrap:wrap;gap:8px}
 .dk-preview-grid{display:grid;gap:16px}
-.dk-preview-grid h4{margin-bottom:6px;font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.dk-preview-grid h4{margin-bottom:6px;font-size:15px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
 .dk-pairs{list-style:none;margin:0;padding:0;display:grid;gap:4px;line-height:1.5}
 .dk-pairs li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;min-width:0;overflow-wrap:break-word}
 .dk-pairs li>*{min-width:0;max-width:100%}
@@ -86,15 +86,15 @@
 .dk-form{display:grid;gap:14px;padding:14px 16px;border-top:1px solid var(--line);background:var(--bg)}
 .dk-fields{display:grid;gap:12px;min-width:0}
 .dk-field{display:grid;gap:6px;min-width:0}
-.dk-field>span{color:var(--muted);font-size:13px;line-height:1.4}
+.dk-field>span{color:var(--muted);font-size:15px;line-height:1.4}
 .dk-field input,.dk-field select,.dk-field textarea{width:100%;min-width:0;min-height:44px;padding:10px 12px;border:1px solid var(--line-strong);border-radius:var(--radius-s);background:var(--input-obsidian,var(--surface));color:var(--fg);font:inherit;font-size:16px}
 .dk-field textarea{min-height:88px;resize:vertical;line-height:1.5}
 .dk-field input:disabled,.dk-field select:disabled{color:var(--muted);background:transparent;opacity:1}
 .dk-field input[type="file"]{padding:8px}
 .dk-field :focus-visible,.dk-check-field input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-.dk-ui .dk-check-field{display:flex;align-items:center;gap:10px;min-height:44px;color:var(--fg);font-size:14px;font-weight:400;line-height:1.45}
+.dk-ui .dk-check-field{display:flex;align-items:center;gap:10px;min-height:44px;color:var(--fg);font-size:16px;font-weight:400;line-height:1.45}
 .dk-check-field input{flex:none;width:22px;height:22px;margin:0}
-.dk-check{margin:0;font-size:14px;line-height:1.5}
+.dk-check{margin:0;font-size:16px;line-height:1.5}
 .dk-check:empty{display:none}
 .dk-ui .error{margin:0;color:var(--danger);line-height:1.5}
 .dk-ui .error:empty{display:none}
@@ -126,9 +126,7 @@
 }
 
 /* Etappe 2E-4: eigene Seite /webseite-preise. Ohne Panel-Menü und ohne Handy-Leiste, Abstände wie im Panel-Inhalt. */
-.dk-page{max-width:1228px;margin:0 auto;padding:max(16px,env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(32px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));color:var(--fg)}
-.dk-page-nav{display:flex;margin:0 0 16px}
-.dk-page-nav a{display:inline-flex;align-items:center;min-height:44px;padding:10px 16px;font-size:14px}
+.dk-page{max-width:1228px;margin:0 auto;padding:24px max(16px,env(safe-area-inset-right,0px)) calc(32px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));color:var(--fg)}
 .dk-page-status{margin:0 0 16px;color:var(--muted)}
 @media (min-width:761px){.dk-page{padding-top:32px;padding-inline:32px}}
 /* 2E-5: Auf der Mitarbeiterseite (/mitarbeiter, .advisor-shell) gelten eigene Regeln für label, nav und nav button.
@@ -147,28 +145,29 @@
 .dk-ed-group>summary::after{flex:none;margin-left:4px;color:var(--muted)}
 .dk-ed-group>summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .dk-ed-group-title{margin-right:auto;overflow-wrap:anywhere}
-.dk-ed-group>summary .dk-count{min-width:28px;padding:2px 8px;border:1px solid var(--line-strong);border-radius:999px;color:var(--muted);font-size:13px;font-weight:500;text-align:center}
-.dk-ed-group>.hint{margin:0;padding:0 16px 10px;color:var(--muted);font-size:13px;line-height:1.5}
+.dk-ed-group>summary .dk-count{min-width:28px;padding:2px 8px;border:1px solid var(--line-strong);border-radius:999px;color:var(--muted);font-size:15px;font-weight:500;text-align:center}
+.dk-ed-group>.hint{margin:0;padding:0 16px 10px;color:var(--muted);font-size:15px;line-height:1.5}
 .dk-ed-items{list-style:none;margin:0;padding:0 0 8px}
 .dk-ed-item{display:grid;grid-template-columns:52px minmax(0,1fr) auto;align-items:center;gap:4px 12px;width:100%;min-height:64px;padding:10px 16px;border:0;border-top:1px solid var(--line);background:none;color:var(--fg);font:inherit;text-align:left;cursor:pointer}
 .dk-ed-item:hover{background:var(--elevated)}
 .dk-ed-item:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .dk-ed-item-main{display:grid;gap:2px;min-width:0}
-.dk-ed-item-main .dk-meta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:13px}
-.dk-ed-price{grid-column:2;color:var(--fg);font-size:13px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.dk-ed-item-main .dk-meta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:15px}
+.dk-ed-price{grid-column:2;color:var(--fg);font-size:15px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .dk-ed-item>.badge{grid-column:3;grid-row:1}
 .dk-ed-pen{display:none}
 .dk-ed-thumb{display:block;grid-row:1/span 2;width:52px;height:52px;overflow:hidden;border:1px solid var(--line);border-radius:var(--radius-s);background:var(--elevated)}
 .dk-ed-thumb img{display:block;width:100%;height:100%;object-fit:cover}
-.dk-ed-nophoto{display:block;width:100%;height:100%;background:repeating-linear-gradient(135deg,transparent 0 6px,var(--line) 6px 7px)}
+/* Ohne eigenes Foto steht das Fahrzeug aus dem Logo da, kein leeres Muster. */
+.dk-ed-nophoto{display:block;width:100%;height:100%;background:var(--logo-ground) url("/wg-logo-mark.png") center/cover no-repeat;opacity:.75}
 .dk-ed-thumb-lg{width:88px;height:88px}
 .dk-ed-bar{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;margin-bottom:12px}
 .dk-ed-layout{display:grid;gap:16px;min-width:0;align-items:start}
 .dk-ed-aside{display:grid;gap:8px;min-width:0}
-.dk-ed-aside .eyebrow,.dk-ed-aside .hint{margin:0;color:var(--muted);font-size:13px}
+.dk-ed-aside .eyebrow,.dk-ed-aside .hint{margin:0;color:var(--muted);font-size:15px}
 .dk-ed-main{display:grid;gap:16px;min-width:0}
 .dk-ed-card{overflow:hidden;border:1px solid var(--line);border-radius:var(--radius-l);background:var(--surface)}
-.dk-ed-card-media{display:grid;place-items:center;aspect-ratio:4/3;background:var(--elevated);color:var(--muted);font-size:14px}
+.dk-ed-card-media{display:grid;place-items:center;aspect-ratio:4/3;background:var(--elevated);color:var(--muted);font-size:16px}
 .dk-ed-card-media img{display:block;width:100%;height:100%;object-fit:cover}
 .dk-ed-card-body{display:grid;gap:6px;padding:14px 16px 16px}
 .dk-ed-card-body h4{font-family:var(--font-display);font-weight:400;font-size:22px;line-height:1.2}
@@ -178,13 +177,13 @@
 .dk-ed-photo{display:flex;align-items:flex-start;gap:14px}
 .dk-ed-photo-actions{display:grid;gap:6px;min-width:0}
 .dk-ed-photo-actions .actions{display:flex;flex-wrap:wrap;gap:8px}
-.dk-ed-photo-actions .hint{margin:0;color:var(--muted);font-size:13px;line-height:1.45}
+.dk-ed-photo-actions .hint{margin:0;color:var(--muted);font-size:15px;line-height:1.45}
 .dk-ed-static{margin:0}
 .dk-ed-static strong{display:flex;align-items:center;min-height:44px}
 .dk-ed-picker{display:grid;gap:8px}
-.dk-ed-picker .hint{margin:0;color:var(--muted);font-size:13px}
+.dk-ed-picker .hint{margin:0;color:var(--muted);font-size:15px}
 .dk-ed-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;margin:0;padding:0;list-style:none}
-.dk-ed-pick{display:grid;gap:6px;justify-items:start;width:100%;min-height:44px;padding:6px;border:1px solid var(--line);border-radius:var(--radius-m);background:none;color:var(--fg);font:inherit;font-size:12px;text-align:left;cursor:pointer}
+.dk-ed-pick{display:grid;gap:6px;justify-items:start;width:100%;min-height:44px;padding:6px;border:1px solid var(--line);border-radius:var(--radius-m);background:none;color:var(--fg);font:inherit;font-size:14px;text-align:left;cursor:pointer}
 .dk-ed-pick .dk-ed-thumb{width:100%;height:auto;aspect-ratio:1}
 .dk-ed-pick[aria-pressed="true"]{border-color:var(--fg);box-shadow:0 0 0 1px var(--fg)}
 .dk-ed-pick:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
@@ -192,7 +191,7 @@
 /* Nicht klebend: eine klebende Leiste verdeckt Foto und Alt-Text (Bildbeleg #120, 1366 px). */
 .dk-ed-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin:0!important;padding:12px 16px;border-top:1px solid var(--line);background:var(--surface)}
 .dk-ed-actions .primary{min-width:140px}
-.dk-ed-verlauf h4{margin:14px 16px 6px!important;font-size:14px}
+.dk-ed-verlauf h4{margin:14px 16px 6px!important;font-size:16px}
 @media (min-width:700px){
   .dk-ed-item{grid-template-columns:52px minmax(0,1fr) auto auto 20px}
   .dk-ed-thumb{grid-row:auto}
@@ -212,13 +211,13 @@
 .dk-nav{display:flex;align-items:flex-end;min-width:0;border-bottom:1px solid var(--line)}
 .dk-ui .dk-nav .dk-tabs{flex:0 1 auto;flex-wrap:nowrap;min-width:0;overflow-x:auto;border-bottom:0;scrollbar-width:none}
 .dk-ui .dk-nav .dk-tabs::-webkit-scrollbar{display:none}
-.dk-ui .dk-mehr{flex:none;min-height:44px;margin:0;padding:10px 12px;border:0;border-left:1px solid var(--line);border-radius:0;background:none;box-shadow:none;color:var(--muted);font-size:14px;font-weight:500}
-.dk-ui .dk-gate{display:flex;padding:0;border:0;background:none;font-size:14px}
+.dk-ui .dk-mehr{flex:none;min-height:44px;margin:0;padding:10px 12px;border:0;border-left:1px solid var(--line);border-radius:0;background:none;box-shadow:none;color:var(--muted);font-size:16px;font-weight:500}
+.dk-ui .dk-gate{display:flex;padding:0;border:0;background:none;font-size:16px}
 .dk-gate>div{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px}
 .dk-gate>div::before{content:"";align-self:center;width:8px;height:8px;border-radius:50%;background:var(--good)}
 .dk-gate p{margin:0;color:var(--muted)}
 .dk-start [data-diff]{display:flex;flex-wrap:wrap;gap:6px;padding:0;list-style:none;line-height:1.4}
-.dk-start [data-diff] li{padding:5px 9px;border:1px solid var(--line);border-radius:var(--radius-s);background:var(--elevated);font-size:14px}
+.dk-start [data-diff] li{padding:5px 9px;border:1px solid var(--line);border-radius:var(--radius-s);background:var(--elevated);font-size:16px}
 .dk-row-more{position:relative}
 .dk-row-more>summary{display:grid;place-items:center;width:44px;height:44px;border:1px solid var(--line);border-radius:var(--radius-s);cursor:pointer;list-style:none;font-size:18px;line-height:1}
 .dk-row-more>summary::-webkit-details-marker{display:none}
@@ -244,7 +243,7 @@
 .dk-klapp[open]>summary{border-bottom:1px solid var(--line)}
 .dk-klapp>summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .dk-ui .dk-auswahl{grid-column:1/-1;display:grid;gap:8px;min-width:0;margin:0;padding:0;border:0}
-.dk-auswahl legend{padding:0;color:var(--fg);font-size:14px;font-weight:600}
+.dk-auswahl legend{padding:0;color:var(--fg);font-size:16px;font-weight:600}
 .dk-auswahl>div{display:flex;flex-wrap:wrap;gap:0 18px}
 .dk-auswahl.dk-aufschlaege>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}
 
@@ -254,7 +253,7 @@
 .dk-gruppe{border-top:1px solid var(--line)}
 .dk-gruppe:last-child{border-bottom:1px solid var(--line)}
 .dk-gruppe>summary{gap:12px;padding-inline:4px}
-.dk-gruppe>summary .dk-count{margin-left:auto;color:var(--muted);font-size:14px;font-weight:500}
+.dk-gruppe>summary .dk-count{margin-left:auto;color:var(--muted);font-size:16px;font-weight:500}
 
 /* Reihenfolge mit Pfeilen: Eintrag links, Pfeile rechts daneben */
 .dk-ed-zeile{display:flex;align-items:stretch;border-top:1px solid var(--line)}
@@ -265,7 +264,7 @@
 
 /* Bedingungen einer Empfehlung: je Frage eine Zeile mit Häkchen */
 .dk-auswahl.dk-bedingungen>div{padding-top:8px;border-top:1px solid var(--line)}
-.dk-bedingungen strong{flex:1 0 100%;font-size:14px}
+.dk-bedingungen strong{flex:1 0 100%;font-size:16px}
 
 /* Vorschau des Konfigurators */
 .dk-auto-felder{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:12px}
@@ -278,7 +277,7 @@
 .dk-auto-karten .dk-pairs strong{flex:none}
 .dk-auto-karten p{margin:0}
 .dk-auto-preis{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
-.dk-auto-karten .dk-klapp>summary{min-height:44px;padding:8px 0;font-size:14px}
+.dk-auto-karten .dk-klapp>summary{min-height:44px;padding:8px 0;font-size:16px}
 .dk-auto-karten .dk-klapp ul{margin:8px 0;padding-left:18px}
 /* „Neu anlegen“ steht unter der Liste, bündig mit den Einträgen. */
 .dk-ui details[data-area]>.actions{padding:12px 16px 16px}
@@ -286,14 +285,14 @@
 .dk-matrix-rahmen{display:grid;gap:18px;overflow-x:auto;-webkit-overflow-scrolling:touch}
 .dk-matrix table{width:100%;min-width:460px;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .dk-matrix caption{padding:0 0 6px;text-align:left;font-weight:650}
-.dk-matrix th,.dk-matrix td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:right;font-size:14px;white-space:nowrap}
+.dk-matrix th,.dk-matrix td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:right;font-size:16px;white-space:nowrap}
 .dk-matrix th:first-child{text-align:left}
 .dk-matrix thead th{color:var(--muted);font-weight:500;white-space:normal}
 /* Handy: alle vier Pakete ohne seitliches Wischen. */
 @media (max-width:599px){
   .dk-matrix table{min-width:0;table-layout:fixed}
-  .dk-ui .dk-matrix th,.dk-ui .dk-matrix td{padding:9px 3px;font-size:13px;letter-spacing:0;text-transform:none;white-space:normal}
-  .dk-ui .dk-matrix thead th{font-size:12px;vertical-align:bottom}
+  .dk-ui .dk-matrix th,.dk-ui .dk-matrix td{padding:9px 3px;font-size:15px;letter-spacing:0;text-transform:none;white-space:normal}
+  .dk-ui .dk-matrix thead th{font-size:14px;vertical-align:bottom}
 }
 /* Einträge ohne Text und Foto: Fahrzeuge, Kein Festpreis, Regeln. */
 .dk-ed-item.dk-ed-ohnebild{grid-template-columns:minmax(0,1fr) auto}

@@ -508,6 +508,16 @@ const pageName=pfad=>CONTENT_GROUPS.includes(pfad)?pfad:PAGE_NAMES[pfad]??capita
 /** Felder, die im Formular stehen. */
 const sichtbar=spec=>Object.entries(spec.columns).filter(([,field])=>!field.verborgen);
 const rowLabel=(table,row)=>String(row[DATENKERN_UI_FIELDS[table].labelColumn]??row.id);
+/** Name eines Eintrags im Verlauf und Protokoll: der lesbare Titel, nie die technische Kennung. Gelöschte Einträge nennt ihr letzter Stand. */
+const protokollName=(entry,row)=>{
+  const feld=DATENKERN_UI_FIELDS[entry.entity]?.labelColumn;
+  if(row&&feld&&row[feld])return String(row[feld]);
+  for(const stand of [entry.after_json,entry.before_json]){
+    let wert=null;try{wert=JSON.parse(stand??'null');}catch{wert=null;}
+    if(wert&&feld&&wert[feld])return String(wert[feld]);
+  }
+  return 'Eintrag ohne Namen';
+};
 /** Kurze Zusammenfassung je Eintrag (Liste). */
 /** @param {unknown} text @param {any[]} pakete */
 // In der Liste steht der heutige Preis statt des Platzhalters. Beim Bearbeiten bleibt der Platzhalter sichtbar.
@@ -729,8 +739,8 @@ export function mountDatenkernUi(root,{client,role}){
   function logHTML(){
     const entries=state.log.slice(-200).reverse();
     return `<section class="card dk-card"><div class="card-title"><h3>Protokoll</h3><span class="dk-count">${entries.length===200?'die letzten 200':entries.length+' Einträge'}</span></div>
-      <ol class="dk-list" data-log>${entries.map(entry=>`<li class="dk-row"><div class="dk-row-main"><strong>${esc(tableTitle(entry.entity))} · ${esc(entry.entity_id)}</strong>
-      <span class="dk-meta">${esc(when(entry.at))} · ${esc(who(entry.actor,entry.actor_kind))} · ${esc(ACTIONS[entry.action]??entry.action)} · Version ${entry.entity_version}</span></div></li>`).join('')}</ol></section>`;
+      <ol class="dk-list" data-log>${entries.map(entry=>`<li class="dk-row"><div class="dk-row-main"><strong>${esc(protokollName(entry,findRow(entry.entity,entry.entity_id)))}</strong>
+      <span class="dk-meta">${esc(tableTitle(entry.entity))} · ${esc(when(entry.at))} · ${esc(who(entry.actor,entry.actor_kind))} · ${esc(ACTIONS[entry.action]??entry.action)} · Version ${entry.entity_version}</span></div></li>`).join('')}</ol></section>`;
   }
 
   // ---------- Preise, Texte & Fotos (Etappe 6) ----------
@@ -886,7 +896,7 @@ export function mountDatenkernUi(root,{client,role}){
         const row=findRow(item.entity,item.entity_id),diff=historyDiff(item);
         let after=null;try{after=JSON.parse(item.after_json??'null');}catch{after=null;}
         const back=owner&&row&&item.entity_version<row.version&&after&&after.deleted_at===null;
-        return `<li class="dk-row"><div class="dk-row-main"><strong>${esc(tableTitle(item.entity))} · ${esc(item.entity_id)} · Version ${item.entity_version}</strong>
+        return `<li class="dk-row"><div class="dk-row-main"><strong>${esc(protokollName(item,row))} · Version ${item.entity_version}</strong>
           <span class="dk-meta">${esc(when(item.at))} · ${esc(who(item.actor,item.actor_kind))} · ${esc(ACTIONS[item.action]??item.action)}</span>
           ${diff.length?`<ul class="dk-diff-fields">${diff.map(line=>`<li>${esc(line)}</li>`).join('')}</ul>`:''}</div>
           ${back?`<div class="dk-row-actions"><button type="button" class="smallbtn" data-action="zuruecksetzen" data-table="${esc(item.entity)}" data-id="${esc(item.entity_id)}" data-to="${item.entity_version}">Diese Version wiederherstellen …</button></div>`:''}</li>`;}).join('')
@@ -895,7 +905,7 @@ export function mountDatenkernUi(root,{client,role}){
         <span class="dk-meta">${esc(when(item.published_at))}${item.reverts_to?` · stellt Fassung ${item.reverts_to} wieder her`:''}${item.note?' · '+esc(short(item.note,80)):''}</span></div>
         ${item.revision!==latest?`<div class="dk-row-actions"><button type="button" class="smallbtn" data-action="rueckgaengig-vorbereiten" data-revision="${item.revision}">Diese Fassung wiederherstellen …</button></div>`:'<span class="badge good">aktuelle Fassung</span>'}</li>`).join('')
         :'<li class="dk-empty">Noch keine Fassung veröffentlicht.</li>'}</ol>
-      <p class="hint">Wiederherstellen legt eine neue Version an, nichts geht verloren. Eine Fassung wirkt live erst bei offenem V10-Gate.</p></section>`;
+      <p class="hint">Wiederherstellen legt eine neue Version an, nichts geht verloren. Auf der Webseite gilt immer die neueste Fassung.</p></section>`;
   }
   function editorHTML(){
     const entry=state.editor.entry?editorEntry(state.editor.entry):null;

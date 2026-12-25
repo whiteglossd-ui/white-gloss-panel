@@ -42,10 +42,11 @@ test('light mode overrides the colour tokens', () => {
     assert.ok(name in light, `light --${name}`);
 });
 
+// Lars, 25.12.2026: Das Panel übernimmt Weiß, Silbergrau, Rundungen und Chrome-Knöpfe der Webseite (white-gloss.de).
 test('spec values are used verbatim', () => {
   const dark = parseTokens(css, 'dark'), light = parseTokens(css, 'light');
   const spec = {
-    dark: {bg: '#090a0e', surface: '#101114', elevated: '#17181c', fg: '#f3f0e8', muted: '#a6a198', accent: '#f3f0e8', gold: '#bcb8b0', good: '#6fc3a0', warn: '#e0b45c', danger: '#ef8a84', 'on-accent': '#080808'},
+    dark: {bg: '#090a0e', surface: '#101114', elevated: '#17181c', fg: '#f2f1ee', muted: '#a9acb2', accent: '#f2f1ee', gold: '#cfd2d8', good: '#6fc3a0', warn: '#e0b45c', danger: '#ef8a84', 'on-accent': '#0a0b0d'},
     light: {bg: '#f2f3f5', surface: '#ffffff', elevated: '#e8ebef', fg: '#14171b', muted: '#4b5563', accent: '#242931', gold: '#4d5664', good: '#2f6b53', warn: '#7d5a12', danger: '#a63d38', 'on-accent': '#f6f7f9'}
   };
   for (const [name, value] of Object.entries(spec.dark)) assert.equal(dark[name].toLowerCase(), value, `dark --${name}`);

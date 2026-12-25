@@ -88,7 +88,7 @@ function render(preserveChat=false){
   if(/^#[a-f0-9]{6}$/i.test(data.company.color??''))document.documentElement.style.setProperty('--gold',data.company.color);
   const first=(data.customer.name||businessData.accounts[0]?.name||'').split(/\s+/)[0];
   app.innerHTML=`<div class="portal">
-  <header class="portal-top"><a class="portal-brand" href="/kunde">${data.company.logo?`<img class="portal-brand-logo" src="${esc(data.company.logo)}" alt="">`:''}<span><strong>${esc(data.company.name)}</strong><small>Mein Kundenportal</small></span></a><button class="portal-logout" data-act="logout"${data.preview?' disabled':''}>Abmelden</button></header>
+  <header class="portal-top"><a class="portal-brand" href="/kunde">${data.company.logo?`<img class="portal-brand-logo" src="${esc(data.company.logo)}" alt="">`:'<img class="portal-brand-logo portal-brand-wg" src="/wg-logo-auto.webp" width="520" height="248" alt="">'}<span><strong>${esc(data.company.name)}</strong><small>Mein Kundenportal</small></span></a><button class="portal-logout" data-act="logout"${data.preview?' disabled':''}>Abmelden</button></header>
   ${data.preview?'<p class="portal-preview" role="status">Betreibervorschau: So sieht der Kunde sein Portal. Aktionen sind hier gesperrt.</p>':''}
   <main class="portal-main">
     <div class="portal-heading"><h1 class="portal-hello">${first?'Hallo '+esc(first):'Willkommen'}</h1></div>

@@ -56,6 +56,9 @@ save(on_ground(180, master, 0.92), "public/apple-touch-icon.png")
 car = master.crop((230, 0, 2040, 610))
 save(on_ground(192, car, 0.92), "public/wg-logo-mark.png")
 
+# Dasselbe volle Logo als WebP mit Transparenz: rund siebenmal kleiner, damit Anmeldung und Ladebild sofort stehen.
+master.resize((520, round(H * 520 / W)), Image.LANCZOS).save(ROOT / "public/wg-logo-auto.webp", quality=82, alpha_quality=80, method=6)
+
 # PDF-Kopf: flach auf die Bandfarbe, weil der Kopf nicht transparent sein muss. Farbe bleibt (die Schrift hat einen leichten Blaustich).
 flat = Image.new("RGB", master.size, PDF_BAND)
 flat.paste(master, mask=master.getchannel("A"))

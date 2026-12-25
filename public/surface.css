@@ -35,11 +35,8 @@ input:not([type=checkbox]):not([type=radio]),select,textarea{
 }
 input::placeholder,textarea::placeholder{color:var(--muted);opacity:1}
 button.primary,a.button.primary,.chat-gate a.button.primary,.portal-page a.button.primary,.vo-intro a.button.primary{
-  background:var(--primary-fill);color:var(--primary-text);border:1px solid #c8c8ce;border-radius:var(--radius-m);
-  transition:background-color 140ms,border-color 140ms
+  background:var(--primary-fill);color:var(--primary-text);border:1px solid var(--chrome-edge);border-radius:var(--radius-btn)
 }
-@media (hover:hover){button.primary:hover,a.button.primary:hover{background:#e8e8ed;color:var(--primary-text)}}
-button.primary:active,a.button.primary:active{background:#dcdce2}
 .card,.portal-card,.signaturebox,.protocolreview,.offer-document,.offer-appointment,.portal-confirm{
   border-radius:var(--radius-m);background-color:var(--surface);background-image:var(--card-sheen);border-color:var(--line);box-shadow:var(--shadow-1)
 }
@@ -1218,19 +1215,19 @@ h1,h2,h3,.heading h1,.card-title h2,.formsection h2,.detail-header h2,.modalhead
 .card-title h2,.formsection h2{font-size:clamp(20px,2vw,24px);line-height:1.15}
 .detail-header h2{font-size:clamp(24px,3vw,32px)}
 .eyebrow,.navgroup,.stat .top,.sectiontitle,.operations-summary span{
-  font-family:var(--font-ui);font-size:11px;font-weight:500;letter-spacing:var(--label-track);text-transform:uppercase;color:var(--muted)
+  font-family:var(--font-ui);font-size:12px;font-weight:500;letter-spacing:var(--label-track);text-transform:uppercase;color:var(--muted)
 }
 .stat .value,.operations-summary strong{font-family:var(--font-display);font-weight:400;letter-spacing:-.02em}
 .stat .value{font-size:clamp(30px,3vw,40px)}
 
-/* Schaltflächen: eckig, Haarlinie, Füllung wechselt weich (wie .btn der Website) */
-button,a.button{border-radius:var(--radius-s);border-color:var(--line-strong);background:transparent;color:var(--fg);font-weight:500;letter-spacing:.01em;transition:background-color .45s var(--ease),color .45s var(--ease),border-color .45s var(--ease),transform 100ms ease-out}
+/* Schaltflächen wie auf white-gloss.de: Haarlinie, runde Ecken, Chrome-Verlauf nur auf der Hauptaktion (Lars, 25.12.2026) */
+button,a.button{border-radius:var(--radius-btn);border-color:var(--line-strong);background:transparent;color:var(--fg);font-weight:500;letter-spacing:.01em;transition:background-color .45s var(--ease),color .45s var(--ease),border-color .45s var(--ease),transform 100ms ease-out}
 @media (hover:hover){button:hover,a.button:hover{background:var(--elevated);border-color:var(--fg)}}
 button.primary,a.button.primary,.chat-gate a.button.primary,.portal-page a.button.primary,.vo-intro a.button.primary{
-  background:var(--accent);color:var(--on-accent);border:1px solid var(--accent);border-radius:var(--radius-s);box-shadow:none
+  background:var(--primary-fill);color:var(--primary-text);border:1px solid var(--chrome-edge);border-radius:var(--radius-btn);box-shadow:inset 0 1px 0 rgba(255,255,255,.6)
 }
-@media (hover:hover){button.primary:hover,a.button.primary:hover{background:transparent;color:var(--fg);border-color:var(--fg)}}
-button.primary:active,a.button.primary:active{background:var(--elevated)}
+@media (hover:hover){button.primary:not([data-secondary-action]):hover,a.button.primary:not([data-secondary-action]):hover{background:var(--primary-fill);color:var(--primary-text);border-color:var(--chrome-edge);filter:brightness(1.06)}}
+button.primary:active,a.button.primary:active{filter:brightness(.94)}
 button[data-secondary-action].primary{background:transparent;color:var(--fg);border-color:var(--line-strong)}
 @media (hover:hover){button[data-secondary-action].primary:hover{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}}
 button.danger,.danger{border-color:color-mix(in srgb,var(--danger) 55%,transparent)}
@@ -1252,7 +1249,7 @@ label{letter-spacing:.04em}
 @media (hover:hover){a.card:hover,button.card:hover,.card[data-order]:hover,.cockpit-kpi:hover,.agenda-item:hover,.action-item:hover{border-color:var(--line-strong)}}
 .card-title{border-bottom-color:var(--line)}
 .notice{border-radius:var(--radius-m);border-color:var(--line)}
-.badge{border-radius:var(--radius-s);font-size:10px;font-weight:500;letter-spacing:.12em;text-transform:uppercase;padding:5px 8px}
+.badge{border-radius:var(--radius-s);font-size:12px;font-weight:500;letter-spacing:.04em;text-transform:uppercase;padding:5px 8px}
 tbody tr{transition:background-color .35s var(--ease)}
 @media (hover:hover){tbody tr:hover{background:var(--elevated)}}
 html[data-area="operator"] .action-center,html[data-area="operator"] .operations-panel{background:var(--surface)}
@@ -1348,9 +1345,9 @@ html[data-area="operator"] .workspace .topbar :is(.mobile-task,.panel-tools>summ
    Das Markup bleibt (Text „WG“ für Screenreader), die Schrift wird ausgeblendet. */
 .brandmark{font-size:0;line-height:0;color:transparent;overflow:hidden;background:var(--canvas-obsidian) url("/wg-logo-mark.png") center/cover no-repeat;border:1px solid var(--line-strong);border-radius:var(--radius-s)}
 .sidebar .brand{margin:0 8px 28px}
-.sidebar .brand .brandmark{flex:none;display:block;width:100%;max-width:190px;height:91px;padding:6px;background:var(--logo-ground) url("/wg-logo-auto.png") center/contain no-repeat;background-origin:content-box;border:0;border-radius:var(--radius-s)} /* Das gelieferte Logo ist transparent und für dunklen Grund gemacht (weiße Schrift); der Grund kommt aus dem Token, in beiden Modi gleich. */
+.sidebar .brand .brandmark{flex:none;display:block;width:100%;max-width:190px;height:91px;padding:6px;background:var(--logo-ground) url("/wg-logo-auto.png") center/contain no-repeat;background-image:image-set(url("/wg-logo-auto.webp") type("image/webp"),url("/wg-logo-auto.png") type("image/png"));background-origin:content-box;border:0;border-radius:var(--radius-s)} /* Das gelieferte Logo ist transparent und für dunklen Grund gemacht (weiße Schrift); der Grund kommt aus dem Token, in beiden Modi gleich. */
 /* Anmelde-, Fehler- und Chat-Seiten: das volle Logo, wenn die Marke direktes Kind der Karte ist. In Kopfzeilen und Dokumenten bleibt die kleine Marke. */
-.appoff>.brandmark{display:block;width:240px;max-width:100%;height:123px;margin:0 0 20px;padding:8px;background:var(--logo-ground) url("/wg-logo-auto.png") center/contain no-repeat;background-origin:content-box;border:0;border-radius:var(--radius-s);box-shadow:none}
+.appoff>.brandmark{display:block;width:240px;max-width:100%;height:123px;margin:0 0 20px;padding:8px;background:var(--logo-ground) url("/wg-logo-auto.png") center/contain no-repeat;background-image:image-set(url("/wg-logo-auto.webp") type("image/webp"),url("/wg-logo-auto.png") type("image/png"));background-origin:content-box;border:0;border-radius:var(--radius-s);box-shadow:none}
 .sidebar .brand>div{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .vo-quicklinks .button{text-wrap:balance;text-align:center;justify-content:center}
 
@@ -1447,7 +1444,7 @@ html[data-area="operator"] .content .unified-inbox .unified-inbox-head strong{fo
 html[data-area="operator"] .content .unified-inbox .unified-inbox-head time{font-size:12px;font-variant-numeric:tabular-nums}
 html[data-area="operator"] .content .unified-inbox .unified-inbox-description{font-size:12px}
 html[data-area="operator"] .content .unified-inbox .unified-inbox-preview{font-size:14px}
-html[data-area="operator"] .content .unified-inbox .unified-inbox-unread{display:grid;place-items:center;min-width:24px;height:24px;padding:0 7px;border-radius:var(--radius-l);background:var(--primary-fill);color:var(--primary-text);font-size:12px;font-weight:600}
+html[data-area="operator"] .content .unified-inbox .unified-inbox-unread{display:grid;place-items:center;min-width:24px;height:24px;padding:0 7px;border-radius:var(--radius-l);background:var(--accent);color:var(--on-accent);font-size:12px;font-weight:600}
 @media (min-width:761px){
   html[data-area="operator"] .content .unified-inbox .messages-workspace.has-detail{grid-template-columns:minmax(320px,34%) minmax(0,1fr);gap:16px}
   html[data-area="operator"] .content .unified-inbox .messages-workspace.has-detail .unified-inbox-controls{grid-template-columns:minmax(0,1fr)}
@@ -1895,3 +1892,37 @@ html[data-area="operator"] .content .unified-inbox .unified-inbox-controls input
 #auth-remember-label{display:grid;grid-template-columns:auto 1fr;column-gap:12px;align-items:start}
 #auth-remember-label input{margin:3px 0 0}
 #auth-remember-label small{grid-column:2}
+
+/* ===== Ladebild und Kopfbild wie auf der Webseite (Lars, 25.12.2026) =====
+   Das Ladebild zeigt das echte Logo und eine ruhige Linie statt eines leeren Kastens. */
+.loading{min-height:100dvh;height:auto;gap:18px;padding:24px;background:var(--logo-ground);color:#a9acb2;font-size:16px;text-align:center}
+.loading>.brandmark{width:min(260px,70vw);height:125px;border:0;background:var(--logo-ground) url("/wg-logo-auto.png") center/contain no-repeat;background-image:image-set(url("/wg-logo-auto.webp") type("image/webp"),url("/wg-logo-auto.png") type("image/png"))}
+.loading>p{margin:0}
+.loading::after,.dk-page-status::after{content:"";display:block;width:min(220px,60vw);height:2px;border-radius:999px;background:linear-gradient(90deg,transparent,#cfd2d8,transparent) 0 0/50% 100% no-repeat,rgba(255,255,255,.12)}
+.dk-page-status::after{margin-top:12px;background-color:var(--line)}
+@media (prefers-reduced-motion:no-preference){
+  .loading::after,.dk-page-status::after{animation:wg-laden 1.4s var(--ease) infinite alternate}
+  @keyframes wg-laden{from{background-position:0 0,0 0}to{background-position:100% 0,0 0}}
+}
+/* Kundenportal: das echte Logo, solange in den Firmendaten keines hinterlegt ist. */
+.portal-brand-logo.portal-brand-wg{width:104px;max-width:104px;height:auto;max-height:none;padding:4px;border-radius:var(--radius-s);background:var(--logo-ground)}
+/* Eigene Seiten (KI-Zentrale, Pakete & Texte): Foto der Webseite, Logo und Rückweg. Der Grund ist in beiden Anzeigen dunkel. */
+.wg-kopf{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:112px;padding:max(14px,env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) 14px max(16px,env(safe-area-inset-left,0px));background:#08090d url("/panel-kopf.webp") right 38%/cover no-repeat;border-bottom:1px solid rgba(255,255,255,.12)}
+.wg-kopf-logo{display:block;flex:none;border-radius:var(--radius-s)}
+.wg-kopf-logo img{display:block;width:150px;height:auto}
+.wg-kopf-logo:focus-visible{outline:2px solid #f2f1ee;outline-offset:4px}
+.wg-kopf .dk-page-nav{margin:0}
+.wg-kopf .dk-page-nav a.smallbtn{display:inline-flex;align-items:center;min-height:48px;padding:10px 18px;border:1px solid rgba(255,255,255,.3);border-radius:var(--radius-btn);background:#0d0f12;color:#f2f1ee;font-size:15px;font-weight:500;text-decoration:none;white-space:nowrap}
+@media (hover:hover){.wg-kopf .dk-page-nav a.smallbtn:hover{border-color:#f2f1ee}}
+@media (min-width:761px){.wg-kopf{min-height:180px;padding-inline:max(32px,calc((100vw - 1164px)/2))}.wg-kopf-logo img{width:232px}}
+/* Untere Leiste dieser Seiten: nur auf dem Handy, dieselben Ziele wie im Panel. */
+.dk-leiste{display:none}
+@media (max-width:760px){
+  .dk-leiste{position:fixed;inset:auto 0 0;z-index:40;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);margin:0;padding:4px max(4px,env(safe-area-inset-right,0px)) calc(4px + env(safe-area-inset-bottom,0px)) max(4px,env(safe-area-inset-left,0px));background:var(--bg);border-top:1px solid var(--line)}
+  .dk-leiste a{display:grid;justify-items:center;align-content:center;gap:3px;min-height:52px;color:var(--muted);font-size:12px;font-weight:500;line-height:1.1;text-decoration:none}
+  .dk-leiste a[aria-current="page"]{color:var(--fg);font-weight:600}
+  .dk-leiste a:focus-visible{outline:2px solid var(--fg);outline-offset:-3px}
+  .dk-leiste .icon{width:24px;height:24px}
+  body:has(.dk-leiste) .dk-page{padding-bottom:calc(92px + env(safe-area-inset-bottom,0px))}
+}
+@media print{.wg-kopf,.dk-leiste{display:none}}
