@@ -65,10 +65,11 @@ for (const scheme of ['dark', 'light']) for (const viewport of viewports) for (c
       const {dashboard} = result;
       assert.match(dashboard.headingFont, /^['"]?WG Display['"]?,/);
       assert.ok(typography.loaded.includes('WG Display'), 'the local display face loads for the dashboard heading');
-      assert.deepEqual([dashboard.cardRadius, dashboard.buttonRadius], ['6px', '4px']);
-      assert.equal(dashboard.buttonInk, scheme === 'dark' ? 'rgb(8, 8, 8)' : 'rgb(246, 247, 249)');
-      assert.equal(dashboard.fill, scheme === 'dark' ? 'rgb(243, 240, 232)' : 'rgb(20, 23, 27)');assert.equal(dashboard.image,'none');
-      assert.ok(dashboard.contrast>=4.5,'the matte primary action remains readable');
+      assert.deepEqual([dashboard.cardRadius, dashboard.buttonRadius], ['14px', '14px']);
+      // Lars, 25.12.2026: Hauptknöpfe wie auf der Webseite, Chrome-Verlauf mit dunkler Schrift in beiden Anzeigen.
+      assert.equal(dashboard.buttonInk, 'rgb(10, 11, 13)');
+      assert.equal(dashboard.fill, 'rgb(223, 225, 229)');assert.match(dashboard.image,/^linear-gradient\((?:180deg, )?rgb\(251, 251, 252\)/);
+      assert.ok(dashboard.contrast>=4.5,'the chrome primary action remains readable');
     }
     await f.screenshot(`design-${spec.name}-${scheme}-${viewport.width}`);
     assert.deepEqual(f.errors, []);

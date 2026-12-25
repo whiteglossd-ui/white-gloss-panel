@@ -173,5 +173,7 @@ test('T4.5 → 2E-6 Startseite, Service Worker, Manifeste ohne Verweis; app.js n
   }
   const page=readFileSync('public/webseite-preise.html','utf8');
   assert.ok(!page.includes('/app.js'),'die eigene Seite lädt nicht das Panel-Menü');
-  assert.ok(!page.includes('mobile-dock'),'keine eigene Handy-Leiste');
+  // Lars, 25.12.2026: mobil steht die Navigation unten, auch auf den eigenen Seiten. Es sind einfache Verweise, keine Panel-Logik.
+  assert.ok(!page.includes('mobile-dock'),'nicht die Leiste des Panels');
+  assert.match(page,/<nav class="dk-leiste"/);
 });

@@ -75,6 +75,8 @@ import {syncMailDeliveries,acknowledgeMailProblem} from './mail-delivery-sync.mj
 import {androidRelease} from './android-release.mjs';
 import {publishedPrices,syncCatalogPrices} from './fassung-preise.mjs';
 import {startDatenkern,datenkernEnabled,isDatenkernPath,isDatenkernPagePath,datenkernRoute,datenkernPage,isDatenkernUploadPath,DATENKERN_UPLOAD_BYTES,datenkernMenuVisible} from './datenkern-schalter.mjs';
+/** Schriften, Logo und die Bilder, die auch auf der Webseite stehen: keine Kundendaten. Der Browser darf sie einen Tag behalten, damit das Panel ohne Warten erscheint. */
+const RUHENDE_DATEI=/^\/(?:(?:barlow-latin(?:-medium|-semibold)?|wg-display-(?:light|regular))\.woff2|(?:wg-logo-auto|wg-logo-mark|icon-192|icon-512|icon-maskable-512|apple-touch-icon)\.(?:png|webp)|(?:panel-kopf|webseite-foto-[a-z0-9-]+)\.webp)$/;
 const lockedHeaders={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Strict-Transport-Security':'max-age=31536000','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com"};
 function errorResponse(message,status=500){return new Response(JSON.stringify({error:message}),{status,headers:{'Content-Type':'application/json'}});}
 // A role change on a shared device revokes only the other sessions presented by that browser.
@@ -141,7 +143,7 @@ export async function createApplication(env){
       const mcp=await handleMcp(env,request,r=>sessionIdentity(env,r));if(mcp)return mcp;
       // Scripts, styles, the web app manifest and icons are public; customer data never is.
       // Ausnahme (2E-4): Die Dateien der Seite „Webseite & Preise“ laufen durch die Datenkern-Sperre weiter unten.
-      if(request.method==='GET'&&!isDatenkernPagePath(url.pathname)&&!isKiZentraleSeite(url.pathname)&&(url.pathname==='/pdf.worker.mjs'||/^\/[a-zA-Z0-9_-]+\.(css|js|mjs|webmanifest|png|svg|woff2)$/.test(url.pathname)))return env.ASSETS.fetch(request);
+      if(request.method==='GET'&&!isDatenkernPagePath(url.pathname)&&!isKiZentraleSeite(url.pathname)&&(url.pathname==='/pdf.worker.mjs'||url.pathname==='/wg-logo-auto.webp'||/^\/[a-zA-Z0-9_-]+\.(css|js|mjs|webmanifest|png|svg|woff2)$/.test(url.pathname)))return env.ASSETS.fetch(request);
       if(request.method==='GET'&&['/auth/login','/auth/verify'].includes(url.pathname))return loginPage();
       if(request.method==='GET'&&url.pathname==='/auth/customer'){
         if(url.searchParams.has('returnTo')&&!url.searchParams.has('step')){
@@ -295,6 +297,7 @@ export async function createApplication(env){
     // Only the operator panel itself may ask for the microphone (KI-Assistent). Customer pages keep it blocked.
     const operatorPage=request.method==='GET'&&url.pathname==='/'&&result.status===200&&result.headers.get('content-type')?.startsWith('text/html');
     for(const [key,value] of Object.entries(lockedHeaders))if(!(sandboxed&&key==='Content-Security-Policy')&&!(frameable&&key==='X-Frame-Options')&&!(consentPage&&['Referrer-Policy','Content-Security-Policy'].includes(key)))secured.headers.set(key,value);
+    if(request.method==='GET'&&result.status===200&&RUHENDE_DATEI.test(url.pathname))secured.headers.set('Cache-Control','private, max-age=86400');
     if(url.pathname==='/book'&&request.method==='GET'&&result.status===200){
       secured.headers.delete('X-Frame-Options');
       secured.headers.set('Content-Security-Policy',lockedHeaders['Content-Security-Policy'].replace("frame-ancestors 'none'","frame-ancestors 'self' https:"));
