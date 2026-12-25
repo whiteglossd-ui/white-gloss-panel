@@ -7,6 +7,8 @@ import {assistantCredentials,completeAssistant} from './assistant.mjs';
 import {stripCustomerPhoto} from './kundenfoto-metadaten.mjs';
 import {leseSchalter} from './ki-zentrale-speicher.mjs';
 import {MESSWERTE,ohnePersonendaten,zaehle} from './ki-zentrale-arbeit.mjs';
+import {frageKunde,kundenWeg} from './copilot-router.mjs';
+import {leseJson} from './copilot-ablauf.mjs';
 import {budgetFrei,zaehleKosten} from './ki-zentrale-wert.mjs';
 
 export const WEBSITE_KI_PFADE=['/api/website/ki','/api/website/messung'];
@@ -16,11 +18,13 @@ const kurz=(value,max)=>typeof value==='string'&&value.trim().length>0&&value.le
 /** Freigegebene KI-Verbindung oder null. Jeder Zweifel heißt: ohne KI weiter. */
 async function verbindung(env){
   if(!(await leseSchalter(env)).externeKi)return null;
-  try{const {row,config}=await assistantCredentials(env);return row.data_approved===1&&row.verified_at&&await budgetFrei(env,'webseite')?config:null;}catch{return null;}
+  // Steht der EU-Weg auf an, geht nichts mehr zu Google, auch nicht bei einer Störung.
+  try{if((await kundenWeg(env)).an)return await budgetFrei(env,'webseite')?{eu:true}:null;const {row,config}=await assistantCredentials(env);return row.data_approved===1&&row.verified_at&&await budgetFrei(env,'webseite')?config:null;}catch{return null;}
 }
 async function frage(env,config,anweisung,content,schema){
   let fehler=1;
   try{
+    if(config.eu){const wahl=leseJson(await frageKunde(env,{anweisung,content,schema}));fehler=wahl?0:1;return wahl;}
     const response=await completeAssistant(env,config,{model:config.model,store:false,instructions:anweisung,input:[{role:'user',content}],text:{format:{type:'json_schema',name:'auswahl',strict:true,schema}},max_output_tokens:200},{timeoutMs:8000});
     fehler=0;return JSON.parse(response?.output?.flatMap(item=>item.content??[]).find(part=>part.type==='output_text')?.text??'null');
   }catch{return null;}finally{await zaehleKosten(env,'webseite',{fehler});}

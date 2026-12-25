@@ -43,7 +43,7 @@ export const AUFGABEN_VORLAGEN=Object.freeze([
   {id:'funktion',titel:'Neue Funktion',text:'Baue diese Funktion:\n\nZiel: \nWer nutzt sie: \nFertig ist sie, wenn: '},
   {id:'text',titel:'Text entwerfen',text:'Schreibe einen Entwurf für:\n\nThema: \nFür wen: \nLänge: '}
 ]);
-export const START_PROJEKT=Object.freeze({id:'white-gloss',name:'White-Gloss',beschreibung:'Webseite, Konfigurator und Panel',repos:['whiteglossd-ui/glanz-buchung-meister','whiteglossd-ui/white-gloss-panel'],
+export const START_PROJEKT=Object.freeze({id:'white-gloss',name:'White-Gloss',beschreibung:'Fahrzeugaufbereitung in Horb am Neckar (Innenreinigung, Politur, Keramik). Webseite mit Konfigurator und Panel.',repos:['whiteglossd-ui/glanz-buchung-meister','whiteglossd-ui/white-gloss-panel'],
   werkzeuge:['panel_stand','webseite_pruefen','claude'],budgetCent:1000,
   regeln:'Deutsch, du-Ansprache, kurz und einfach.\nPreise, Pakete, Adressen und Texte der Webseite nicht ohne Freigabe von Lars ändern.\nDunkles Studio-Design behalten, Chrome nur auf Knöpfen.\nNichts erfinden. Unbekanntes als „vorher prüfen“ kennzeichnen.\nKeine Namen, Telefonnummern oder Kennzeichen von Kunden verwenden.'});
 
@@ -51,6 +51,8 @@ export async function copilotSchema(env){
   await env.DB.batch(CP_SCHEMA.map(sql=>env.DB.prepare(sql)));
   const p=START_PROJEKT,at=jetzt();
   await env.DB.prepare('INSERT INTO cp_projekte(id,name,beschreibung,repos,regeln,werkzeuge,budget_cent,erstellt_am,geaendert_am) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING').bind(p.id,p.name,p.beschreibung,JSON.stringify(p.repos),p.regeln,JSON.stringify(p.werkzeuge),p.budgetCent,at,at).run();
+  // Die erste Fassung nannte die Branche nicht, Modelle rieten dann falsch (Teppich, Büro). Eigene Texte von Lars bleiben.
+  await env.DB.prepare('UPDATE cp_projekte SET beschreibung=? WHERE id=? AND version=1 AND beschreibung=?').bind(p.beschreibung,p.id,'Webseite, Konfigurator und Panel').run();
 }
 export async function leseCp(env,schluessel,start=null){
   const row=await env.DB.prepare('SELECT wert FROM cp_einstellungen WHERE schluessel=?').bind(schluessel).first();

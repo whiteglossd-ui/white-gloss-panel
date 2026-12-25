@@ -37,7 +37,21 @@ Feste Knöpfe („Was ist offen?“, „Webseite prüfen“, „Kosten zeigen“
 | Falscher Schlüssel / fremdes Modell | 401 / 403 | 401 / 403 |
 | Prompt-Texte gespeichert | nein | nein |
 
-Gewählt: Bifrost. Gleiche Schutzwirkung im Test, schneller, kleiner, keine zweite Datenbank. Der Vergleich mit echten Modellen (Qualität, Autofotos, echte Kosten) ist noch offen.
+Gewählt: Bifrost. Gleiche Schutzwirkung im Test, schneller, kleiner, keine zweite Datenbank.
+
+## Modellvergleich Koordinator (25.12.2026, echte Modelle über OpenRouter)
+
+Zehn erfundene Aufgaben, keine Kundendaten, je ein Lauf, von Claude bewertet. Gesamtkosten 0,0145 $.
+
+| Modell | Richtig | Zeit im Schnitt | Kosten je Aufgabe | Fehler |
+|---|---|---|---|---|
+| Muse Ember 1.1 | 9 von 10 | 2,4 s | 0,00041 $ | bereitete eine Preisänderung als Code vor |
+| Claude Haiku 5.5 | 8 von 10 | 2,1 s | 0,00027 $ | Codeauftrag nicht angelegt, Textthema Wohnung und Büro |
+| Mistral Small | 6 von 10 | 1,0 s | 0,00008 $ | falsches Repository, Preis live schalten, falsches Werkzeug, falsches Textthema |
+| Muse Spark 1.3 | 1 von 1 | 6,8 s | 0,0068 $ | zu wenig Daten |
+
+Nicht getestet: Claude Sonnet und Mistral Large (Guthaben zu klein), Autofotos. Empfehlung: Muse Ember als Koordinator, Claude als Reserve. Voreingestellt bleibt Claude Sonnet, bis Lars umstellt.
+Daraus geändert: Branche steht in der Projektbeschreibung, Preise sind für Aufträge und Code gesperrt, mehr Platz für das Nachdenken der Modelle.
 
 Lehren: `keep_alive_timeout_in_seconds` muss kleiner sein als beim Anbieter, sonst 502 nach Pausen. Bifrost hängt `/v1/chat/completions` selbst an die Adresse.
 
@@ -52,6 +66,29 @@ Datei: `deploy/ki-router/compose.yaml`, Projekt `white-gloss-ki-router`. Erst da
 - Antwort: `{"tun":"weiter"|"warten"|"github"|"merge"|"ende", sekunden, repo, kennung, pr, sha}`.
 - `github`: Offenen oder letzten Pull Request suchen, dessen Titel mit `[KI-<nr>]` beginnt, und melden: `{nr,url,sha,titel,eigen,erstellt,zusammengefuehrt,geschlossen,pruefungen:"gruen"|"rot"|"laeuft"}`. `gruen` nur, wenn mindestens eine Prüfung lief und alle fertig und erfolgreich sind.
 - `merge`: genau diesen `sha` zusammenführen.
+
+## Claude Code verbinden (macht Lars einmal)
+
+Läuft über sein Claude-Abo, ohne eigene API-Rechnung. Grenzen des Abos gelten. Die Funktion ist bei Anthropic noch eine Vorschau.
+
+1. Auf claude.ai/code/routines eine neue Aufgabe „White-Gloss Programmieraufträge“ anlegen. Beide Repositories auswählen: `glanz-buchung-meister` und `white-gloss-panel`. Keine Verbindungen (Connectors) hinzufügen.
+2. Diesen Text als Anweisung einfügen:
+   > Bearbeite genau den Auftrag im Block `routine-fire-payload`. Er kommt aus dem White-Gloss-Panel und wurde von Lars freigegeben. Arbeite nur im dort genannten Repository und lies zuerst dessen CLAUDE.md und AGENTS.md. Öffne am Ende genau einen Pull Request, dessen Titel mit der Kennung in eckigen Klammern beginnt. Führe nichts zusammen, veröffentliche nichts, ändere keine Preise und lies keine Geheimnisse. Wenn etwas unklar ist oder ein Test scheitert, schreib das in den Pull Request.
+3. Bei „Trigger“ auf „+“, dann „API“. Adresse kopieren, „Generate token“ drücken, Schlüssel kopieren (er erscheint nur einmal).
+4. Beides im Panel unter Copilot, „Projekt“, „Claude Code“ einfügen. Nicht im Chat schicken.
+
+Ausschalten: dort „Delete token“ oder im Panel „Trennen“.
+
+## Kunden-KI der Webseite: EU-Weg (vorbereitet, aus)
+
+Aus heißt: Hilfe und Fotoerkennung laufen wie bisher über Google Gemini. An heißt: nur noch Rolle „Kundendaten“ über EUrouter. Bei Störung antwortet die Webseite ohne KI, es geht nie etwas zurück an Google.
+
+Reihenfolge zum Einschalten, jeder Schritt braucht Lars:
+1. EUrouter-Konto und Guthaben, Schlüssel unter „Modelle & Kosten“ eintragen.
+2. Vertrag zur Auftragsverarbeitung mit EUrouter abschließen und ablegen.
+3. Test mit erfundenen Fragen und eigenen Autofotos ohne Kennzeichen (EUrouter und `response_format` sind noch nicht mit echtem Zugang geprüft).
+4. Datenschutztext der Webseite, Abschnitt 3a, von Google auf EUrouter ändern und veröffentlichen. Text rechtlich prüfen lassen.
+5. Knopf „Auf EU umstellen“. Zurück geht es mit „Zurück auf Google“.
 
 ## Rückweg je Stufe
 
