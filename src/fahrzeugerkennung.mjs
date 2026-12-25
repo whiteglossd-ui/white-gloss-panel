@@ -104,7 +104,7 @@ function findeName(marke,text,jahr){
 const CABRIO=/\b(cabrio|cabriolet|convertible|roadster|spider|spyder|twintop|twin top|targa)\b/;
 /** Steht im Modell, dass es ein Cabrio ist? Auch bei Autos, die nicht in der Liste stehen: Das Verdeck braucht eigene Zusätze. @param {string} modell */
 export const nenntCabrio=modell=>CABRIO.test(normal(modell));
-const KOMBI=/\b(variant|kombi|combi|avant|allroad|alltrack|touring|sports? ?tourer|sporttourer|sportswagon|sportswagen|sportwagon|t modell|estate|caravan|turnier|grandtour|shooting ?brake|station ?wagon|wagon|break|scout|sw|cw)\b/;
+const KOMBI=/\b(variant|kombi|combi|avant|allroad|alltrack|touring|sports? ?tourer|sporttourer|sportswagon|sportswagen|sportwagon|t modell|estate|caravan|turnier|grandtour|shooting ?brake|station ?wagon|wagon|break|scout|sw|cw|sportcombi|sportbrake|weekend|multiwagon|mcv|vario)\b|^tourer\b/;
 /** „ST“ ist nur bei Seat und Cupra ein Kombi. @param {string} marke @param {string} rest */
 const istKombi=(marke,rest)=>KOMBI.test(rest)||(/^(?:Seat|Cupra)$/.test(marke)&&/\b(?:st|sportstourer)\b/.test(rest));
 
@@ -143,30 +143,106 @@ function vorschlagFuer(liste,marke,modell){
 }
 
 /**
- * Das Auto zu diesen Angaben. „erkannt“: Größe steht fest. „begutachtung“: kein Festpreis. „unbekannt“: Die Seite fragt einmal nach der Fahrzeugart.
- * Das Baujahr entscheidet nur zwischen mehreren Einträgen mit gleichem Namen. Es macht ein bekanntes Auto nie unbekannt.
- * @param {readonly any[]} liste @param {string} marke @param {string} modell @param {{baujahr?:string|number|null,abEur?:number}} [optionen]
+ * Marke, Name und Eintrag zu diesen Angaben. Steht die Bauform erst hinter der Ausführung („Golf 7 Variant“) und ist sie ein eigenes Modell,
+ * gilt dieser Eintrag. @param {readonly any[]} liste @param {string} marke @param {string} modell @param {number|null} jahr
  */
-export function erkenneFahrzeug(liste,marke,modell,{baujahr=null,abEur}={}){
-  const m=markeVon(liste,marke),jahr=jahrVon(baujahr);
+function findeAuto(liste,marke,modell,jahr){
+  const m=markeVon(liste,marke);
   let text=normal(modell);
-  if(!text||!normal(marke))return {art:'unbekannt',vorschlag:null};
+  if(!m||!text)return null;
   // „VW Golf“ im Feld Modell: Die Marke zählt nicht mit, außer sie gehört zum Namen („Range Rover Sport“).
-  const ohneMarke=m?.suche.map(name=>restNach(text,name)).find(rest=>rest);
-  if(m&&ohneMarke&&(findeName(m,ohneMarke,jahr)||!findeName(m,text,jahr)))text=ohneMarke;
-  const treffer=m&&findeName(m,text,jahr);
-  if(!m||!treffer)return {art:'unbekannt',vorschlag:vorschlagFuer(liste,marke,modell)};
-  let {eintrag}=treffer.name,{aufbau,verdeck}=eintrag;
+  const ohneMarke=m.suche.map(name=>restNach(text,name)).find(rest=>rest);
+  if(ohneMarke&&(findeName(m,ohneMarke,jahr)||!findeName(m,text,jahr)))text=ohneMarke;
+  const treffer=findeName(m,text,jahr);
+  if(!treffer)return null;
+  const {name,rest}=treffer;
+  let {eintrag}=name,{aufbau,verdeck}=eintrag;
   // „Golf 7 Variant“ und „A4 2.0 Cabrio“: Bauform hinter der Ausführung. Steht sie als eigenes Modell in der Liste, gilt dieser Eintrag.
-  const cabrio=!verdeck&&(CABRIO.test(treffer.rest)||(/\bcc\b/.test(treffer.rest)&&['Peugeot','Renault','Ford'].includes(m.name))),kombi=!cabrio&&istKombi(m.name,treffer.rest);
+  const cabrio=!verdeck&&(CABRIO.test(rest)||(/\bcc\b/.test(rest)&&['Peugeot','Renault','Ford'].includes(m.name))),kombi=!cabrio&&istKombi(m.name,rest);
   if((cabrio||kombi)&&aufbau!=='begutachtung'){
     const kopf=normal(eintrag.modell)+' ',eigene=[...new Set(m.modelle.map(x=>x.eintrag))].filter(x=>normal(x.modell).startsWith(kopf)&&(cabrio?x.verdeck:!x.verdeck&&istKombi(m.name,normal(x.modell).slice(kopf.length))));
     if(eigene.length){eintrag=nachJahr(eigene,jahr,x=>x);({aufbau,verdeck}=eintrag);}
     else if(cabrio)verdeck=true;
     else if(aufbau==='kleinwagen'||aufbau==='kompakt')aufbau='mittelklasse';
   }
+  return {m,name,rest,eintrag,aufbau,verdeck,cabrio,kombi};
+}
+
+/**
+ * Das Auto zu diesen Angaben. „erkannt“: Größe steht fest. „begutachtung“: kein Festpreis. „unbekannt“: Die Seite fragt einmal nach der Fahrzeugart.
+ * Das Baujahr entscheidet nur zwischen mehreren Einträgen mit gleichem Namen. Es macht ein bekanntes Auto nie unbekannt.
+ * @param {readonly any[]} liste @param {string} marke @param {string} modell @param {{baujahr?:string|number|null,abEur?:number}} [optionen]
+ */
+export function erkenneFahrzeug(liste,marke,modell,{baujahr=null,abEur}={}){
+  if(!normal(modell)||!normal(marke))return {art:'unbekannt',vorschlag:null};
+  const auto=findeAuto(liste,marke,modell,jahrVon(baujahr));
+  if(!auto)return {art:'unbekannt',vorschlag:vorschlagFuer(liste,marke,modell)};
+  const {m,eintrag,aufbau,verdeck}=auto;
   if(nurBegutachtung(eintrag,abEur))return {art:'begutachtung',name:eintrag.modell,marke:m.name,verdeck};
   return aufbau==='cabrio'?{art:'erkannt',aufbau:'mittelklasse',verdeck:true,name:eintrag.modell,marke:m.name}:{art:'erkannt',aufbau,verdeck,name:eintrag.modell,marke:m.name};
+}
+
+/** Bauformen, die zum Grundmodell gehören: „Astra Limousine“ ist der Astra ohne Kombi und ohne Verdeck. */
+const GRUNDFORM=/\b(schragheck|fliessheck|stufenheck|limousine|sportback|coupe|liftback|fastback|hatchback|[345] ?turer|spaceback)\b/;
+const grundform=(/** @type {string} */text)=>GRUNDFORM.test(text.replace(/ß/g,'ss'));
+const PKW=['kleinwagen','kompakt','mittelklasse','limousine'];
+/** Was der Preis unterscheidet: Preisklasse, Verdeck und persönliche Begutachtung. @param {any} eintrag @param {number} [abEur] */
+const preisArt=(eintrag,abEur)=>nurBegutachtung(eintrag,abEur)?'begutachtung':(({kleinwagen:'kompakt',kompakt:'kompakt',van:'van'})[/** @type {'van'} */(eintrag.aufbau)]??'mittel')+(eintrag.verdeck||eintrag.aufbau==='cabrio'?'+verdeck':'');
+/**
+ * Ausführungen, wenn ein Modellname allein nicht reicht (Lars, 25.12.2026, 23:19 Uhr): Den Astra gibt es als Schrägheck und als Kombi, und beide
+ * haben eine andere Größe. Die Antworten kommen nur aus der Liste: Modelle, deren Name mit dem Grundmodell beginnt („Astra Sports Tourer“),
+ * und Kombi-Namen am Grundmodell selbst („Passat Variant“). Trägt Lars im Panel ein solches Modell ein, erscheint die Frage von allein.
+ * Leer heißt: Es gibt nichts zu fragen. `gewaehlt` steht erst, wenn die Ausführung aus der Eingabe hervorgeht.
+ * @param {readonly any[]} liste @param {string} marke @param {string} modell @param {{baujahr?:string|number|null,abEur?:number}} [optionen]
+ * @returns {{modell:string,wahl:{modell:string,hinweis:string}[],gewaehlt:string|null}|null}
+ */
+export function ausfuehrungen(liste,marke,modell,{baujahr=null,abEur}={}){
+  const jahr=jahrVon(baujahr),auto=findeAuto(liste,marke,modell,jahr);
+  if(!auto)return null;
+  const {m}=auto,eintraege=[...new Set(m.modelle.map(x=>x.eintrag))];
+  /** Name des Eintrags, der mit diesem Grundmodell beginnt. @param {any} x @param {string} grund */
+  const unterName=(x,grund)=>normal(x.modell)===grund?null:[x.modell,...x.namen].find(name=>normal(name).startsWith(grund+' '))??null;
+  /** @param {any} eintrag */
+  const familie=eintrag=>{
+    const grund=normal(eintrag.modell);
+    // „Range Rover Evoque Cabrio“ gehört zum Evoque und nicht noch einmal zum Range Rover.
+    const kinder=eintraege.flatMap(x=>{const titel=unterName(x,grund);return titel===null?[]:[{titel,x}];});
+    const direkt=kinder.filter(k=>!kinder.some(o=>o.x!==k.x&&normal(k.titel).startsWith(normal(o.titel)+' ')));
+    /** @type {Map<string,{titel:string,x:any}[]>} */ const nachTitel=new Map();
+    for(const k of direkt)nachTitel.set(normal(k.titel),[...nachTitel.get(normal(k.titel))??[],k]);
+    const andere=[...nachTitel.values()].map(gleiche=>nachJahr(gleiche,jahr,k=>k.x)).filter(k=>k.x===auto.eintrag||jahr===null||passtJahr(k.x,jahr));
+    // Der Kombi steht nur als weiterer Name am Grundmodell. Mehrere Schreibweisen („Passat Kombi“) sind dieselbe Antwort.
+    const kombiName=!PKW.includes(eintrag.aufbau)||eintrag.verdeck?undefined:eintrag.namen.find((/** @type {string} */name)=>normal(name).startsWith(grund+' ')&&istKombi(m.name,normal(name).slice(grund.length+1)));
+    return {eintrag,grund,andere,kombiName:andere.some(k=>istKombi(m.name,normal(k.titel).slice(grund.length+1)))?undefined:kombiName};
+  };
+  let f=familie(auto.eintrag);
+  if(!f.andere.length&&!f.kombiName){
+    // Die Eingabe nennt schon die Ausführung („Golf Variant“): Ihr Grundmodell liefert die übrigen Antworten.
+    const eltern=eintraege.filter(x=>unterName(auto.eintrag,normal(x.modell))!==null).sort((x,y)=>normal(y.modell).length-normal(x.modell).length);
+    if(!eltern.length)return null;
+    f=familie(nachJahr(eltern.filter(x=>normal(x.modell)===normal(eltern[0].modell)),jahr,x=>x));
+  }
+  const {eintrag,grund,andere,kombiName}=f,arten=new Set([eintrag,...andere.map(k=>k.x)].map(x=>preisArt(x,abEur)));
+  if(arten.size===1&&(!kombiName||arten.has('begutachtung')))return null;
+  /** @param {string} titel */ const kombi=titel=>istKombi(m.name,normal(titel).slice(grund.length+1));
+  const formen=eintrag.namen.filter((/** @type {string} */name)=>normal(name).startsWith(grund+' ')&&grundform(normal(name).slice(grund.length+1))).map((/** @type {string} */name)=>name.slice(eintrag.modell.length).trim());
+  // Der Hinweis darf keinen Kombi ausschließen, den es in der Auswahl nicht gibt.
+  const klein=eintrag.aufbau==='kleinwagen'||eintrag.aufbau==='kompakt',mitKombi=Boolean(kombiName)||andere.some(k=>kombi(k.titel));
+  const grundHinweis=!PKW.includes(eintrag.aufbau)||eintrag.verdeck?'':formen.length>1?formen.join(', '):klein?'Schrägheck, Limousine oder Coupé':mitKombi?'Limousine oder Coupé':'Jede andere Ausführung';
+  const wahl=[{modell:eintrag.modell,hinweis:grundHinweis},
+    ...(kombiName?[{modell:kombiName,hinweis:'Kombi'}]:[]),
+    ...andere.map(({titel,x})=>({modell:titel,hinweis:x.verdeck?'Cabrio':kombi(titel)?'Kombi':''}))];
+  let gewaehlt=null;
+  if(auto.eintrag!==eintrag)gewaehlt=andere.find(k=>k.x===auto.eintrag)?.titel??null;
+  else{
+    const name=normal(auto.name.titel),ende=(/** @type {string} */text)=>text.startsWith(grund+' ')?text.slice(grund.length+1):'';
+    // „Golf 8 GTI“: Die Ausführung steht erst nach der Baureihe.
+    const sonder=name!==grund?name:eintrag.namen.map((/** @type {string} */x)=>normal(x)).find((/** @type {string} */x)=>ende(x)&&(' '+auto.rest+' ').includes(' '+ende(x)+' '));
+    if(kombiName&&(auto.kombi||istKombi(m.name,ende(sonder??''))))gewaehlt=kombiName;
+    // Den Golf GTI gibt es nur als Schrägheck, den Golf R auch als „Golf R Variant“: Dann bleibt die Frage offen.
+    else if(auto.cabrio||auto.kombi||grundform(auto.rest)||(sonder&&!andere.some(k=>[k.x.modell,...k.x.namen].some(x=>normal(x).startsWith(sonder+' ')))))gewaehlt=eintrag.modell;
+  }
+  return {modell:eintrag.modell,wahl,gewaehlt};
 }
 
 /** @param {string} text @param {string} name */
