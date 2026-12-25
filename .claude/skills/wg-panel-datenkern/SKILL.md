@@ -43,7 +43,7 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 - Preis-Platzhalter `{preis:classic}` in SEO-Feldern liegen kurz (`{p:c}`) in der Datenbank (`src/preismarken.mjs`), sonst überall in der langen Form.
 - Vertrag v3: `GET /api/website/fassung?v=3` liefert alle Inhalte. Neue Seiten, Leistungen oder Orte brauchen zusätzlich die Webseite.
 
-## Angebot des Konfigurators (Schema-Version 6, 24.12.2026)
+## Angebot des Konfigurators (Schema-Version 7, 25.12.2026)
 
 - Pakete mit Umfang, Standzeit, Garantie und Schalter „Im Konfigurator zeigen“ in `dk_packages`; Aufschläge und Regeln in `dk_price_rules`; dazu `dk_express`, `dk_partner`, `dk_empfehlungen`.
 - Startwerte `ANGEBOT_V10` und Prüfung `validateAngebot` in `src/konfigurator-angebot.mjs` (Byte für Byte gleich auf der Webseite). Nur Lars ändert, KI liest nur.
@@ -52,6 +52,8 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 - Zeitangaben lehnt der Server ab (`nenntDauer`). Pakete lassen sich ausblenden, nicht entfernen.
 - Vertrag v5: `GET /api/website/fassung?v=5`, `docs/panel-zentrale/vertrag-v5.md`. Oberfläche: Abschnitte „Preise ändern“ und „Konfigurator“.
 - Vertrag v6 (`?v=6`, `docs/panel-zentrale/vertrag-v6.md`): `dk_fahrzeuge` (Modell → Größe) und `dk_packages.klassenpreise` (Preis je Klasse). Neue Felder immer auch in `angebotV5` weglassen, sonst lehnt eine ältere Webseite die Fassung ab.
+- Vertrag v7 (`?v=7`, `docs/panel-zentrale/vertrag-v7.md`): ganze Fahrzeugliste mit Baujahren und Neupreis, `begutachtung_ab_eur` (Startwert 100.000 €). Startwerte `src/fahrzeugliste.mjs`, Erkennung `src/fahrzeugerkennung.mjs`, beide Byte für Byte gleich auf der Webseite. Neue Felder auch in `angebotV6` weglassen.
+- Eigene Autos von Lars gewinnen: `seedDatenkern` legt ein Modell nicht an, das er schon selbst eingetragen hat. Über 1.000 Einträge: im Editor nur mit Marke oder Suche, über MCP nur mit `suche` oder `kennung`.
 - `dk_bausteine` (Ratgeber vom 23.12.2026) bleibt als Tabelle erhalten, ohne Oberfläche und ohne Wirkung.
 - Tests: `tests/konfigurator-panel.test.mjs`, `tests/datenkern-editor.test.mjs`, `tests/datenkern-ablage.test.mjs` (Umstellung alter Stände).
 
@@ -91,7 +93,7 @@ description: Panel-Datenkern (dk_*): Preise, Orte, Inhalte, FAQ, Zeiten, Fotos, 
 - Route `/api/datenkern/*` nur Betreiber (`isOwner` → `ownerAuth()`), nach der Anmeldung, vor der Kunden-Sperre.
 - Start: `applyDatenkernMigrations` (`src/datenkern-migration.mjs`), Selbstkontrolle gegen frische Referenz, dann Startwerte.
   Neuere Version, Abweichung oder Fehler → nur Datenkern 503, Panel läuft weiter.
-- Schema-Änderung = `DATENKERN_SCHEMA_VERSION` +1 mit Nachrüst-Schritt und Test (Fixtures `tests/fixtures/datenkern-altstand-2d.json`, `datenkern-v1-2e2k.json`, `datenkern-v2-e6127f1.json`, `datenkern-v4-2a4bcbe.json`).
+- Schema-Änderung = `DATENKERN_SCHEMA_VERSION` +1 mit Nachrüst-Schritt und Test (Fixtures `tests/fixtures/datenkern-altstand-2d.json`, `datenkern-v1-2e2k.json`, `datenkern-v2-e6127f1.json`, `datenkern-v4-2a4bcbe.json`, `datenkern-v5-0151171.json.gz`, `datenkern-v6-952c2cc.json.gz`).
 - Rückweg: Schalter auf `false` + Dienstneustart. Tabellen bleiben, nie löschen.
 - Nachrüsten löscht nur Trigger, Sichten, Indizes aus dem eigenen Schema. Fremdes `dk_`-Objekt → 503, nichts geändert (2E-2K).
 - Startwerte: `ON CONFLICT DO NOTHING`, zweimal = einmal. Startmeldung sagt „nichts geändert“ nur vor bzw. in der Migration.

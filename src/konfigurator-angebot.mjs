@@ -1,4 +1,4 @@
-// Angebot des Konfigurators: Pakete mit Umfang, Zusätze, Express, Partner, Ziele, Empfehlungen, Fahrzeuge und Hol- und Bringservice (Vertrag v6, live.angebot).
+// Angebot des Konfigurators: Pakete mit Umfang, Zusätze, Express, Partner, Ziele, Empfehlungen, Fahrzeuge und Hol- und Bringservice (Vertrag v7, live.angebot).
 // Byte-gleich in white-gloss-panel und glanz-buchung-meister. Keine Importe, damit die Datei überall läuft.
 // Preise der Pakete und Zusätze stehen nicht hier, sondern nur im Preismodell (price-engine-v10.mjs). Hier stehen die Texte, die Regeln
 // und die beiden Listen mit eigenen Preisen: Express und Partner.
@@ -20,9 +20,12 @@ export const ANGEBOT_FELDER=Object.freeze({
 export const EXPRESS_KLASSEN=Object.freeze({kleinwagen:'kompakt',kompakt:'kompakt',mittelklasse:'suv',van_transporter:'transporter'});
 /** Aufbau eines Fahrzeugs in `angebot.fahrzeuge`. „begutachtung“: kein Festpreis, persönliche Begutachtung. */
 export const FAHRZEUG_AUFBAUTEN=Object.freeze(['kleinwagen','kompakt','mittelklasse','limousine','suv','cabrio','van','begutachtung']);
-const MAX_FAHRZEUGE=300;
+const MAX_FAHRZEUGE=2000;
+const FAHRZEUG_FELDER=['id','marke','modell','aufbau'],FAHRZEUG_FELDER_V7=[...FAHRZEUG_FELDER,'von','bis','namen','verdeck','oben','wertEur'];
 const GROESSEN=['kompakt','suv','transporter'];
 const MAX_EUR=100000;
+/** Höchster Neupreis eines Fahrzeugs in Euro. */
+export const MAX_WERT_EUR=10000000;
 
 /** Startwerte nach den Vorgaben von Lars vom 24.12.2026 (01:54 bis 02:12 Uhr). */
 export const ANGEBOT_V10={
@@ -93,14 +96,11 @@ export const ANGEBOT_V10={
   ],
   // Hol- und Bringservice erst ab Signature, in den kostenlosen Orten ohne Aufpreis (Lars, 02:11 Uhr).
   holBring:{pakete:['signature','ceramic','high_end'],text:'Ab Signature holen wir dein Auto ab und bringen es zurück, in unseren neun Orten kostenlos. Weiter weg nennen wir den Preis nach Entfernung. Classic und Express bringst du zu uns.'},
-  // Kein Festpreis: Diese Marken und Autos ab diesem Alter begutachten wir persönlich.
-  begutachtung:{luxusMarken:['aston martin','bentley','bugatti','ferrari','koenigsegg','lamborghini','maserati','maybach','mclaren','pagani','rolls royce'],oldtimerJahre:30},
-  // Einzelne Modelle, die Lars selbst einordnet: Touran und Caddy zählen als Van (Lars, 24.12.2026, 17:06 Uhr).
-  // Sie gehen der eingebauten Erkennung der Webseite vor. Ohne Eintrag fragt die Webseite bei unklaren Modellen einmal nach.
-  fahrzeuge:[
-    {id:'vw-caddy',marke:'VW',modell:'Caddy',aufbau:'van'},
-    {id:'vw-touran',marke:'VW',modell:'Touran',aufbau:'van'}
-  ],
+  // Kein Festpreis: Diese Marken, Autos ab diesem Alter und Modelle ab diesem Neupreis begutachten wir persönlich.
+  // Grenze 100.000 € statt einer festen Regel für alle Sportwagen (Lars, 25.12.2026, 19:24 Uhr).
+  begutachtung:{luxusMarken:['aston martin','bentley','bugatti','ferrari','koenigsegg','lamborghini','maserati','maybach','mclaren','pagani','rolls royce'],oldtimerJahre:30,abEur:100000},
+  // Marke, Modell, Baujahre und Größe. Leer heißt: Es gilt die eingebaute Liste (fahrzeugliste.mjs). Das Panel liefert immer seine ganze Liste.
+  fahrzeuge:[],
   // Hinweis auf das größere Paket, wenn es für dieses Auto höchstens so viel mehr kostet.
   upgradeBisEur:100
 };
@@ -168,18 +168,31 @@ export function validateAngebot(angebot,model=null){
   keys(angebot.holBring,['pakete','text'],'Hol- und Bringservice');
   need(Array.isArray(angebot.holBring.pakete)&&new Set(angebot.holBring.pakete).size===angebot.holBring.pakete.length&&angebot.holBring.pakete.every(id=>typeof id==='string'&&(!model||Object.hasOwn(model.packages,id))),'Hol- und Bringservice: Ein Paket ist unbekannt oder doppelt.');
   need(angebot.holBring.text===null||isText(angebot.holBring.text),'Hol- und Bringservice: Text ist leer oder zu lang.');
-  keys(angebot.begutachtung,['luxusMarken','oldtimerJahre'],'Begutachtung');
+  // Freigaben von vor v7 kennen weder die Preisgrenze noch Baujahre und Neupreise je Fahrzeug. Auch sie bleiben gültig.
+  const mitGrenze=isObject(angebot.begutachtung)&&Object.hasOwn(angebot.begutachtung,'abEur');
+  keys(angebot.begutachtung,['luxusMarken','oldtimerJahre',...(mitGrenze?['abEur']:[])],'Begutachtung');
+  need(!mitGrenze||(Number.isInteger(angebot.begutachtung.abEur)&&angebot.begutachtung.abEur>=10000&&angebot.begutachtung.abEur<=MAX_WERT_EUR),'Begutachtung ab Neupreis: bitte ganze Euro zwischen 10.000 und 10.000.000.');
   need(Array.isArray(angebot.begutachtung.luxusMarken)&&angebot.begutachtung.luxusMarken.length<=100&&angebot.begutachtung.luxusMarken.every(marke=>isText(marke,60)&&marke===marke.trim().toLowerCase()),'Luxusmarken bitte klein geschrieben, je höchstens 60 Zeichen.');
   need(Number.isInteger(angebot.begutachtung.oldtimerJahre)&&angebot.begutachtung.oldtimerJahre>=10&&angebot.begutachtung.oldtimerJahre<=100,'Oldtimer: Alter bitte zwischen 10 und 100 Jahren.');
-  const modelle=new Set();
+  /** @type {Map<string,any[]>} */ const modelle=new Map();
   liste(angebot.fahrzeuge??[],'Fahrzeuge',MAX_FAHRZEUGE);
   for(const item of angebot.fahrzeuge??[]){
-    keys(item,['id','marke','modell','aufbau'],'Fahrzeug „'+item.id+'“');
+    const v7=isObject(item)&&Object.hasOwn(item,'von'),name='Fahrzeug „'+item.marke+' '+item.modell+'“';
+    keys(item,v7?FAHRZEUG_FELDER_V7:FAHRZEUG_FELDER,'Fahrzeug „'+item.id+'“');
     const schluessel=fahrzeugSchluessel(item.marke)+' '+fahrzeugSchluessel(item.modell);
     need(isText(item.marke,60)&&isText(item.modell,60)&&/^\S+ \S+$/.test(schluessel),'Fahrzeug „'+item.id+'“: Marke oder Modell fehlt oder ist zu lang.');
-    need(FAHRZEUG_AUFBAUTEN.includes(item.aufbau),'Fahrzeug „'+item.marke+' '+item.modell+'“: Diese Größe gibt es nicht.');
-    need(!modelle.has(schluessel),'Fahrzeug „'+item.marke+' '+item.modell+'“ steht doppelt in der Liste.');
-    modelle.add(schluessel);
+    need(FAHRZEUG_AUFBAUTEN.includes(item.aufbau),name+': Diese Größe gibt es nicht.');
+    if(v7){
+      need([item.von,item.bis].every(jahr=>jahr===null||(Number.isInteger(jahr)&&jahr>=1900&&jahr<=2100)),name+': Baujahre bitte vierstellig zwischen 1900 und 2100, leer = offen.');
+      need(item.von===null||item.bis===null||item.von<=item.bis,name+': „Gebaut ab“ liegt nach „Gebaut bis“.');
+      need(Array.isArray(item.namen)&&item.namen.length<=30&&item.namen.every((/** @type {unknown} */weiterer)=>isText(weiterer,60)&&fahrzeugSchluessel(weiterer)!==''),name+': höchstens 30 weitere Namen mit je 60 Zeichen.');
+      need(typeof item.verdeck==='boolean'&&typeof item.oben==='boolean',name+': Verdeck und „oben zeigen“ brauchen Ja oder Nein.');
+      need(item.wertEur===null||(Number.isInteger(item.wertEur)&&item.wertEur>=1&&item.wertEur<=MAX_WERT_EUR),name+': Neupreis bitte in ganzen Euro, leer = normaler Preis.');
+    }
+    // Dasselbe Modell darf mehrmals vorkommen, wenn sich die Baujahre nicht überschneiden (Ford Puma: früher Kleinwagen, heute SUV).
+    const gleiche=modelle.get(schluessel)??[];
+    need(!gleiche.some(anderes=>(anderes.von??0)<=(item.bis??9999)&&(item.von??0)<=(anderes.bis??9999)),name+' steht für dieselben Baujahre doppelt in der Liste.');
+    modelle.set(schluessel,[...gleiche,item]);
   }
   need(Number.isInteger(angebot.upgradeBisEur)&&angebot.upgradeBisEur>=0&&angebot.upgradeBisEur<=MAX_EUR,'Hinweis auf das größere Paket: bitte ganze Euro ab 0.');
   return angebot;
@@ -204,3 +217,5 @@ export function expressPreis(eintrag,klasse){
 }
 /** Gibt es Hol- und Bringservice für dieses Paket? @param {any} angebot @param {string} paket */
 export const holBringMoeglich=(angebot,paket)=>angebot.holBring.pakete.includes(paket);
+/** Braucht dieses Fahrzeug eine persönliche Begutachtung? Fest eingestellt oder Neupreis ab der Grenze. @param {any} eintrag @param {number|undefined} abEur */
+export const nurBegutachtung=(eintrag,abEur)=>eintrag.aufbau==='begutachtung'||(eintrag.wertEur!=null&&abEur!=null&&eintrag.wertEur>=abEur);

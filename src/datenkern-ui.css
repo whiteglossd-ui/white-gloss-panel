@@ -147,6 +147,7 @@
 .dk-ed-group-title{margin-right:auto;overflow-wrap:anywhere}
 .dk-ed-group>summary .dk-count{min-width:28px;padding:2px 8px;border:1px solid var(--line-strong);border-radius:999px;color:var(--muted);font-size:15px;font-weight:500;text-align:center}
 .dk-ed-group>.hint{margin:0;padding:0 16px 10px;color:var(--muted);font-size:15px;line-height:1.5}
+.dk-ed-filter{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 14px;padding:0 16px 14px}
 .dk-ed-items{list-style:none;margin:0;padding:0 0 8px}
 .dk-ed-item{display:grid;grid-template-columns:52px minmax(0,1fr) auto;align-items:center;gap:4px 12px;width:100%;min-height:64px;padding:10px 16px;border:0;border-top:1px solid var(--line);background:none;color:var(--fg);font:inherit;text-align:left;cursor:pointer}
 .dk-ed-item:hover{background:var(--elevated)}

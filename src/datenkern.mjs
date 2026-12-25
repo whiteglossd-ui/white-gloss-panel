@@ -7,7 +7,9 @@
 // Noch NICHT in src/schema.mjs eingebunden (Build-Falle, siehe src/datenkern-schema.mjs).
 import {PRICE_MODEL_V10,MAX_AMOUNT_EUR,validatePriceModel,priceDeviations,quoteV10,roundToNine} from './price-engine-v10.mjs';
 import {ACTOR_KINDS,DATENKERN_SCHEMA,DATENKERN_TABLES,ENTRY_STATUSES,ID_PATTERN,ISO_TIME} from './datenkern-schema.mjs';
-import {ANGEBOT_FELDER,ANGEBOT_V10,validateAngebot} from './konfigurator-angebot.mjs';
+import {ANGEBOT_FELDER,ANGEBOT_V10,fahrzeugSchluessel,validateAngebot} from './konfigurator-angebot.mjs';
+import {markeOffiziell} from './fahrzeugerkennung.mjs';
+import {fahrzeugliste} from './fahrzeugliste.mjs';
 import {MARKEN_SPALTEN,markenKurz,ohneLeasingMarke} from './preismarken.mjs';
 import {ZEIT_MELDUNG,buildContent,contentSeedRows,nenntDauer,textProblems,validateContent,openingHoursDeviations,gepflegteAngaben} from './datenkern-inhalte.mjs';
 export {DATENKERN_SCHEMA,DATENKERN_TABLES} from './datenkern-schema.mjs';
@@ -48,6 +50,7 @@ const SETTINGS=Object.freeze({
   hol_bring_pakete:value=>Array.isArray(value),
   luxus_marken:value=>Array.isArray(value),
   oldtimer_jahre:value=>Number.isInteger(value),
+  begutachtung_ab_eur:value=>Number.isInteger(value),
   upgrade_bis_eur:value=>Number.isInteger(value)
 });
 
@@ -87,13 +90,18 @@ export function datenkernSeedRows(model=PRICE_MODEL_V10){
   push('dk_settings',{id:'hol_bring_pakete',label:'Hol- und Bringservice für diese Pakete',value:json(ANGEBOT_V10.holBring.pakete)});
   push('dk_settings',{id:'luxus_marken',label:'Luxusmarken ohne Festpreis',value:json(ANGEBOT_V10.begutachtung.luxusMarken)});
   push('dk_settings',{id:'oldtimer_jahre',label:'Oldtimer ab diesem Alter (Jahre)',value:json(ANGEBOT_V10.begutachtung.oldtimerJahre)});
+  push('dk_settings',{id:'begutachtung_ab_eur',label:'Begutachtung ab diesem Neupreis (€)',value:json(ANGEBOT_V10.begutachtung.abEur)});
   push('dk_settings',{id:'upgrade_bis_eur',label:'Hinweis auf das größere Paket bis zu diesem Aufpreis (€)',value:json(ANGEBOT_V10.upgradeBisEur)});
   ANGEBOT_V10.express.forEach((item,index)=>push('dk_express',{id:item.id,label:item.label,preis_kompakt:item.preise.kompakt,preis_suv:item.preise.suv,preis_transporter:item.preise.transporter,sort_order:index*10}));
   ANGEBOT_V10.partner.forEach((item,index)=>push('dk_partner',{id:item.id,label:item.label,preis_eur:item.preisEur,sort_order:index*10}));
   ANGEBOT_V10.empfehlungen.forEach((item,index)=>push('dk_empfehlungen',{id:item.id,label:item.titel,paket:item.paket,bedingungen:json(item.wenn),text:item.text,sort_order:index*10}));
-  ANGEBOT_V10.fahrzeuge.forEach((item,index)=>push('dk_fahrzeuge',{...item,sort_order:index*10}));
+  fahrzeugliste().forEach((item,index)=>push('dk_fahrzeuge',{id:item.id,marke:item.marke,modell:item.modell,aufbau:item.aufbau,baujahr_von:item.von,baujahr_bis:item.bis,weitere_namen:json(item.namen),
+    verdeck:bit(item.verdeck),oben:bit(item.oben),wert_eur:item.wertEur,sort_order:index*10}));
   return rows;
 }
+
+/** Marke und Modell ohne Schreibweise: „VW Golf“ und „Volkswagen golf“ sind dasselbe. @param {{marke:string,modell:string}} item */
+const modellSchluessel=item=>fahrzeugSchluessel(markeOffiziell(item.marke))+' '+fahrzeugSchluessel(item.modell);
 
 function fail(message,status){throw Object.assign(new Error(message),{status});}
 function need(ok,message,status=400){if(!ok)fail(message,status);}
@@ -158,7 +166,10 @@ export async function applyDatenkernSchema(db){
 
 /** Schreibt die Startwerte (Preise, Orte, Öffnungszeiten, Slogan) in den Arbeitsstand. Vorhandenes bleibt unverändert. Live wirkt nichts. */
 export async function seedDatenkern(db,{now=nowIso()}={}){
-  const statements=[...datenkernSeedRows(),...contentSeedRows()].map(({table,values})=>{
+  // Lars hat ein Modell schon selbst eingetragen: Sein Eintrag gilt, der aus der Startliste kommt nicht dazu.
+  const eigene=new Set((await db.prepare(`SELECT marke,modell FROM dk_fahrzeuge f WHERE deleted_at IS NULL AND EXISTS(SELECT 1 FROM dk_change_log l
+    WHERE l.entity='dk_fahrzeuge' AND l.entity_id=f.id AND l.before_json IS NULL AND l.actor_kind<>'system')`).all()).results.map(modellSchluessel));
+  const statements=[...datenkernSeedRows().filter(({table,values})=>table!=='dk_fahrzeuge'||!eigene.has(modellSchluessel(values))),...contentSeedRows()].map(({table,values})=>{
     const row={...values,status:'aktiv',updated_at:now,updated_by:SEED_ACTOR,updated_by_kind:'system'};
     const columns=Object.keys(row);
     // 2E-2K: DO NOTHING für jede Eindeutigkeit (nicht nur id): Belegt ein eigener Eintrag schon den Schlüssel eines später
@@ -273,6 +284,8 @@ export async function aktualisiereKonfigurator(db,{now=nowIso()}={}){
   /** @type {{table:string,row:any,changes:Record<string,any>}[]} */ const updates=[];
   for(const {table,values} of ziel){
     const soll={...DATENKERN_TABLES[table].defaults,...values},row=rows[table].find(item=>item.id===values.id),alt=start.get(table+':'+values.id);
+    // Fahrzeuge legt schon seedDatenkern an. Was dort fehlt, hat Lars selbst eingetragen.
+    if(!row&&table==='dk_fahrzeuge')continue;
     if(!row){neu.push({table,row:{...soll,status:'aktiv',version:1,updated_at:now,updated_by:SEED_ACTOR,updated_by_kind:'system'}});continue;}
     if(!alt||row.deleted_at!==null)continue;
     const changes=Object.fromEntries(Object.entries(soll).filter(([column,value])=>value!==row[column]&&!alt.has(column)));
@@ -565,6 +578,8 @@ function buildRelease(rows,scope){
     need(Object.hasOwn(SETTINGS,row.id),'Unbekannte Einstellung „'+row.id+'“.');
     settings[row.id]=JSON.parse(row.value);
   }
+  // Ein Stand von vor Version 7 kennt die Preisgrenze noch nicht.
+  if(!Object.hasOwn(settings,'begutachtung_ab_eur'))settings.begutachtung_ab_eur=ANGEBOT_V10.begutachtung.abEur;
   for(const [id,valid] of Object.entries(SETTINGS)){need(Object.hasOwn(settings,id),'Einstellung „'+id+'“ fehlt.');need(valid(settings[id]),'Einstellung „'+id+'“ ist ungültig.');}
   const priceModel=validateWebsiteModel({version:settings.preismodell_version,packages,surcharges,vehicleClasses,extras,noPriceRules,maxAmountGroups:settings.hoechstbetrag_gruppen,bundles:settings.extra_buendel,roundTotalToNine:settings.summe_auf_neun});
   const places=take('dk_places').map(row=>({id:row.id,name:row.name,pickupMode:row.pickup_mode,postalCodes:parseJson(row.postal_codes),aliases:parseJson(row.aliases),unconfirmedAliases:parseJson(row.unconfirmed_aliases)}));
@@ -574,7 +589,7 @@ function buildRelease(rows,scope){
   return checkZeiten({priceModel,pickup,content,angebot});
 }
 
-/** Angebot des Konfigurators aus dem gewählten Stand (Vertrag v6, live.angebot). Nur Sichtbares, in Anzeigereihenfolge. */
+/** Angebot des Konfigurators aus dem gewählten Stand (Vertrag v7, live.angebot). Nur Sichtbares, in Anzeigereihenfolge. */
 function buildAngebot(take,priceModel,settings){
   const bausteine=new Map(take('dk_contents').filter(row=>row.kind==='baustein').map(row=>[row.id,row]));
   const text=id=>bausteine.get(id)?.body.trim()||null;
@@ -589,8 +604,8 @@ function buildAngebot(take,priceModel,settings){
     // Eine Regel für ein ausgeblendetes Paket ruht, statt das Ausblenden zu verhindern.
     empfehlungen:take('dk_empfehlungen').filter(row=>sichtbar.has(row.paket)||!Object.hasOwn(priceModel.packages,row.paket)).map(row=>({id:row.id,paket:row.paket,wenn:parseJson(row.bedingungen),titel:row.label,text:row.text})),
     holBring:{pakete:settings.hol_bring_pakete,text:text('konfigurator:abschnitt:holbring:text')},
-    begutachtung:{luxusMarken:settings.luxus_marken,oldtimerJahre:settings.oldtimer_jahre},
-    fahrzeuge:take('dk_fahrzeuge').map(row=>({id:row.id,marke:row.marke,modell:row.modell,aufbau:row.aufbau})),upgradeBisEur:settings.upgrade_bis_eur},priceModel);
+    begutachtung:{luxusMarken:settings.luxus_marken,oldtimerJahre:settings.oldtimer_jahre,abEur:settings.begutachtung_ab_eur},
+    fahrzeuge:take('dk_fahrzeuge').map(row=>({id:row.id,marke:markeOffiziell(row.marke),modell:row.modell,aufbau:row.aufbau,von:row.baujahr_von,bis:row.baujahr_bis,namen:parseJson(row.weitere_namen),verdeck:row.verdeck===1,oben:row.oben===1,wertEur:row.wert_eur})),upgradeBisEur:settings.upgrade_bis_eur},priceModel);
   // Standzeit und Garantie pflegt nur Lars, sie stehen in eigenen Feldern. Alle anderen Texte prüft der Faktenwächter.
   const erlaubt=gepflegteAngaben(angebot);
   const pruefen=(/** @type {string} */wo,/** @type {(string|null)[]} */texte)=>{for(const value of texte){

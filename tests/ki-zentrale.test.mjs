@@ -19,9 +19,9 @@ const live={model:PRICE_MODEL_V10,angebot:ANGEBOT_V10};
 test('Wertregel: unter, auf, über und quer zur Grenze, nie ein Aufschlag',()=>{
   const faelle=[
     [wert(1000,5000),'normal'],[wert(14000,18000),'normal'],[wert(49000,49999),'normal'],
-    [wert(50000,50000),'empfehlung'],[wert(50000,79999),'empfehlung'],[wert(80000,119999),'empfehlung'],
-    [wert(120000,120000),'begutachtung'],[wert(120000,900000),'begutachtung'],
-    [wert(49999,50000),'begutachtung'],[wert(46000,54000),'begutachtung'],[wert(79999,80000),'begutachtung'],[wert(119999,120000),'begutachtung'],[wert(1000,500000),'begutachtung'],
+    [wert(50000,50000),'empfehlung'],[wert(50000,79999),'empfehlung'],[wert(80000,99999),'empfehlung'],
+    [wert(100000,100000),'begutachtung'],[wert(100000,900000),'begutachtung'],
+    [wert(49999,50000),'begutachtung'],[wert(46000,54000),'begutachtung'],[wert(79999,80000),'begutachtung'],[wert(99999,100000),'begutachtung'],[wert(1000,500000),'begutachtung'],
     [wert(14000,18000,'niedrig'),'begutachtung'],[wert(14000,18000,'mittel'),'normal'],[wert(55000,60000,'niedrig'),'begutachtung'],
     [wert(14000,18000,'hoch','2025-01-01'),'begutachtung'],
     [null,'ohne_wert'],[wert(18000,14000),'ohne_wert'],[wert(0,0),'ohne_wert'],[{...wert(1,2),quelle:''},'ohne_wert'],[{...wert(1,2),sicherheit:'ganz sicher'},'ohne_wert'],[{vonEur:'1',bisEur:2},'ohne_wert'],['gratis','ohne_wert']
@@ -40,7 +40,7 @@ test('Testliste aus Schritt 0: Golf bis Oldtimer',()=>{
   for(const name of ['VW Golf','VW Golf GTI','VW Touran','VW Caddy','Mazda MX-5'])assert.equal(nach[name].ergebnis,'normal',name);
   for(const name of ['Porsche 911','Bentley','Oldtimer','Grenzfall','Unsicherer Wert'])assert.equal(nach[name].ergebnis,'begutachtung',name);
   assert.deepEqual(nach['VW Golf'].preise.map(item=>item.heute),[169,379,599,1199]);assert.deepEqual(nach['VW Touran'].preise.map(item=>item.heute),[259,589,929,1859]);
-  assert.deepEqual(nach['Mazda MX-5'].preise.map(item=>item.heute),[209,469,749,1499]);assert.ok(nach['Porsche 911'].preise.every(item=>item.heute===null));
+  assert.deepEqual(nach['Mazda MX-5'].preise.map(item=>item.heute),[169,379,599,1199]);assert.ok(nach['Porsche 911'].preise.every(item=>item.heute===null));
   for(const item of beispiele)for(const preis of item.preise)assert.equal(preis.probe,preis.heute,'ohne Aufschlag bleibt jeder Preis gleich');
   assert.deepEqual(paketPreise(PRICE_MODEL_V10,'kompakt').map(zeile=>zeile.preise.high_end),[1199,1199,1199]);
 });

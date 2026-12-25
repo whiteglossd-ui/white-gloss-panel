@@ -6,6 +6,8 @@
 // Ohne veröffentlichte Freigabe (oder bei geschlossenem V10-Gate) ist „live“ null: Die Webseite nutzt ihre eingebauten V10-Preise.
 import {createHash,createHmac,timingSafeEqual} from 'node:crypto';
 import {configuration} from '../src/worker.mjs';
+import {fahrzeugliste} from '../src/fahrzeugliste.mjs';
+import {fahrzeugSchluessel,nurBegutachtung} from '../src/konfigurator-angebot.mjs';
 import {FRAGEN_PATTERN} from '../src/konfigurator-fragen.mjs';
 import {KONFIGURATOR_PAGE_PATH,KONFIGURATOR_PREFIX,KONFIGURATOR_TEXT_PATTERN,NUR_V5,NUR_V6} from '../src/konfigurator-texte-vorlage.mjs';
 
@@ -18,6 +20,8 @@ export const FASSUNG_PROTOCOL_V4='white-gloss-fassung/v4';
 export const FASSUNG_PROTOCOL_V5='white-gloss-fassung/v5';
 /** v6 (nur mit ?v=6, Lars 24.12.2026, 13:57 Uhr): v5 plus Fahrzeugzuordnung und Klassenpreise. Vertrag: docs/panel-zentrale/vertrag-v6.md. */
 export const FASSUNG_PROTOCOL_V6='white-gloss-fassung/v6';
+/** v7 (nur mit ?v=7, Lars 25.12.2026): v6 plus ganze Fahrzeugliste mit Baujahren und die Grenze „Begutachtung ab Neupreis“. Vertrag: docs/panel-zentrale/vertrag-v7.md. */
+export const FASSUNG_PROTOCOL_V7='white-gloss-fassung/v7';
 /** Kennung einer Karte: Bereich und V10-Schlüssel, wie im Editor (`preistext:<bereich>:<schlüssel>`). */
 export const FASSUNG_KARTE_PATTERN=/^(?:paket|klasse|aufschlag|extra):[a-z0-9_]{1,60}$/;
 /** v5 kennt dazu Karten zu Express und Partnerleistungen. */
@@ -119,8 +123,8 @@ export const ohneKlassenpreise=model=>({...model,packages:Object.fromEntries(Obj
  */
 export function angebotV5(angebot){
   if(!angebot)return null;
-  const {fahrzeuge:_fahrzeuge,...rest}=angebot;
-  return {...rest,empfehlungen:angebot.empfehlungen.flatMap((/** @type {any} */regel)=>{
+  const {fahrzeuge:_fahrzeuge,...rest}=angebot,{abEur:_abEur,...begutachtung}=angebot.begutachtung;
+  return {...rest,begutachtung,empfehlungen:angebot.empfehlungen.flatMap((/** @type {any} */regel)=>{
     if(!regel.wenn.geruch?.includes('leicht'))return [regel];
     const geruch=regel.wenn.geruch.filter((/** @type {string} */wert)=>wert!=='leicht');
     return geruch.length?[{...regel,wenn:{...regel.wenn,geruch}}]:[];
@@ -132,7 +136,7 @@ export const ohneZeiten=model=>({...model,packages:Object.fromEntries(Object.ent
 
 /**
  * Baut den Text, den die Webseite prüft. Gate zu schlägt jede Freigabe.
- * @param {{release:any,gateOpen:boolean,issuedAt:string,inhalte?:any,version?:number}} input mit „inhalte“ = Vertrag v3, ab version 4 = Vertrag v4, v5 oder v6
+ * @param {{release:any,gateOpen:boolean,issuedAt:string,inhalte?:any,version?:number}} input mit „inhalte“ = Vertrag v3, ab version 4 = Vertrag v4 bis v7
  */
 export function fassungBody({release,gateOpen,issuedAt,inhalte=null,version=0}){
   if(version>=4)return fassungBodyV4({release,gateOpen,issuedAt,inhalte,version});
@@ -141,16 +145,35 @@ export function fassungBody({release,gateOpen,issuedAt,inhalte=null,version=0}){
   return JSON.stringify({protocol:inhalte?FASSUNG_PROTOCOL_V3:FASSUNG_PROTOCOL,issuedAt,gate:{open:gateOpen===true},live});
 }
 
-/** v6: Das Feld „fahrzeuge“ ist immer da, auch bei einer Freigabe von vor v6. @param {any} angebot */
-const angebotV6=angebot=>angebot?{...angebot,fahrzeuge:angebot.fahrzeuge??[]}:null;
+/** So viele Fahrzeuge nimmt eine Webseite mit Vertrag v6 höchstens an. */
+const V6_FAHRZEUGE=300;
+/**
+ * v6: Eine Webseite vor v7 kennt weder Baujahre noch die Preisgrenze und lehnt beides ab. Sie bekommt deshalb nur, was von der eingebauten Liste
+ * abweicht, in der alten Form (Marke, Modell, Größe). Autos über der Preisgrenze stehen dort als „Begutachtung“. Touran und Caddy sind immer dabei.
+ * @param {any} angebot
+ */
+export function angebotV6(angebot){
+  if(!angebot)return null;
+  const {abEur:_abEur,...begutachtung}=angebot.begutachtung,start=new Map(fahrzeugliste().map(item=>[item.id,JSON.stringify(item)]));
+  /** @type {Map<string,{id:string,marke:string,modell:string,aufbau:string}>} */ const autos=new Map();
+  // Die jüngste Bauzeit steht hinten und gewinnt, wenn ein Modell mehrmals vorkommt.
+  const liste=[...(angebot.fahrzeuge??[])].sort((a,b)=>(a.von??0)-(b.von??0));
+  for(const item of liste){
+    if(Object.hasOwn(item,'namen')&&start.get(item.id)===JSON.stringify(item)&&!['Touran','Caddy'].includes(item.modell))continue;
+    autos.set(fahrzeugSchluessel(item.marke)+'|'+fahrzeugSchluessel(item.modell),{id:item.id,marke:item.marke,modell:item.modell,aufbau:nurBegutachtung(item,angebot.begutachtung.abEur)?'begutachtung':item.aufbau});
+  }
+  return {...angebot,begutachtung,fahrzeuge:[...autos.values()].slice(0,V6_FAHRZEUGE)};
+}
+/** v7: Das Feld „fahrzeuge“ ist immer da, auch bei einer Freigabe von vor v6. @param {any} angebot */
+const angebotV7=angebot=>angebot?{...angebot,fahrzeuge:angebot.fahrzeuge??[]}:null;
 
 /** v4 meldet „bausteine: null“ (die Webseite nimmt dann ihre eingebauten), v5 kennt keine Bausteine mehr und bekommt das Angebot (Pakete, Express, Partner, Ziele, Empfehlungen) dazu, v6 zusätzlich Fahrzeuge und Klassenpreise. @param {{release:any,gateOpen:boolean,issuedAt:string,inhalte:any,version:number}} input */
 function fassungBodyV4({release,gateOpen,issuedAt,inhalte,version}){
   const {dauer:_dauer,...ohneDauer}=inhalte??{},v5=version>=5,v6=version>=6,ohneZiele=(/** @type {{key:string}} */item)=>!v5||!item.key.startsWith('ziel:');
   const live=gateOpen&&release?{revision:release.revision,payloadHash:release.payloadHash,publishedAt:release.publishedAt,priceModel:ohneZeiten(v6?release.priceModel:v5?ohneKlassenpreise(release.priceModel):frueheresPreismodell(release.priceModel)),...(v5?{}:{bausteine:null}),
-    ...(v5?{angebot:v6?angebotV6(release.angebot):angebotV5(release.angebot)}:{}),
+    ...(v5?{angebot:version>=7?angebotV7(release.angebot):v6?angebotV6(release.angebot):angebotV5(release.angebot)}:{}),
     karten:fassungKarten(release.content,{angebot:v5}),texte:fassungTexte(release.content,{fragen:true,rechner:v5,v6}).filter(ohneZiele),fotos:fassungFotos(release.content),faq:fassungFaq(release.content),inhalte:ohneDauer}:null;
-  return JSON.stringify({protocol:v6?FASSUNG_PROTOCOL_V6:v5?FASSUNG_PROTOCOL_V5:FASSUNG_PROTOCOL_V4,issuedAt,gate:{open:gateOpen===true},live});
+  return JSON.stringify({protocol:version>=7?FASSUNG_PROTOCOL_V7:v6?FASSUNG_PROTOCOL_V6:v5?FASSUNG_PROTOCOL_V5:FASSUNG_PROTOCOL_V4,issuedAt,gate:{open:gateOpen===true},live});
 }
 
 /** Alle Bilder, die eine Freigabe wirklich zeigt (Karten, Fragen, Seiten, Leistungen, Ortsseiten). @param {any} content @returns {any[]} */
@@ -190,7 +213,7 @@ export async function handleWebsiteFassung(env,request){
   const {expected}=access;
   const {V10_LIVE_GATE,loadLiveRelease}=await import('../src/datenkern.mjs');
   const release=await loadLiveRelease(env.DB);
-  const v=new URL(request.url).searchParams.get('v')??'',version=['3','4','5','6'].includes(v)?Number(v):0;
+  const v=new URL(request.url).searchParams.get('v')??'',version=['3','4','5','6','7'].includes(v)?Number(v):0;
   const inhalte=version?(await import('./website-inhalte.mjs')).fassungInhalte(release??{content:{},pickup:{},priceModel:{}}):null;
   const raw=fassungBody({release,gateOpen:V10_LIVE_GATE.open,issuedAt:new Date().toISOString(),inhalte,version});
   return new Response(raw,{status:200,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer',[FASSUNG_HEADER]:signFassung(raw,expected)}});
