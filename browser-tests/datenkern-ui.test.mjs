@@ -51,7 +51,7 @@ for(const scenario of scenarios)test(`T4.4 Webseite & Preise über /webseite-pre
   await click('[data-action="veroeffentlichen-vorbereiten"]');
   const dialog=page.locator('#datenkern [data-dialog]');await dialog.locator('.dk-sheet').waitFor();
   const classic=dialog.locator('[data-diff-item="Pakete:classic"]');
-  assert.match((await classic.textContent()).replace(/\s+/g,' '),/Grundpreis \(€\): 169 → 219/,'alter und neuer Wert');
+  assert.match((await classic.textContent()).replace(/\s+/g,' '),/Grundpreis \(€\): 169 € → 219 €/,'alter und neuer Wert');
   assert.equal(await classic.locator('xpath=ancestor::li[contains(@class,"dk-critical")]').count(),1,'Preisänderung hervorgehoben');
   assert.match((await dialog.locator('[data-diff-item="FAQ:beispiel-aktiv"]').textContent()).replace(/\s+/g,' '),/→ Geänderte Beispiel-Antwort/);
   const boxes=dialog.locator('input[name="bestaetigung"]');

@@ -202,8 +202,11 @@ test('T3.6 Grenze genau 26 MB nur für /api/datenkern/medien; darüber 413, bevo
   assert.deepEqual(await p.files(),[]);assert.equal(p.count('dk_media'),0);
 });
 
+/** Die Grenze zählt je voller Stunde. Der Test dauert länger als eine halbe Minute: Ohne feste Uhr fängt sie um :00 mittendrin neu an. */
+const uhrAnhalten=t=>t.mock.timers.enable({apis:['Date'],now:Math.floor(Date.now()/3600000)*3600000+60000});
+
 test('T3.7 Betreiber: höchstens 600 Änderungen je Stunde, dann 429 ohne Speichern; Lesen bleibt frei; nächste Stunde wieder frei',async t=>{
-  const p=await panel(t);
+  uhrAnhalten(t);const p=await panel(t);
   const faq=i=>({values:{id:'grenze-'+i,question:'Wie lange dauert Termin '+i+'?',answer:'Das hängt vom Zustand ab.',shown_on:[]}});
   for(let i=1;i<=600;i++){const r=await p.call('POST','/eintraege/dk_faq',{body:faq(i)});assert.equal(r.status,201,i+': '+JSON.stringify(r.data));}
   const before=p.count('dk_faq'),log=p.count('dk_change_log');
@@ -219,7 +222,7 @@ test('T3.7 Betreiber: höchstens 600 Änderungen je Stunde, dann 429 ohne Speich
 });
 
 test('T3.7 Bild-Upload: höchstens 60 je Stunde, Texte prüfen höchstens 300 je Stunde; jeweils 429 ohne Speichern',async t=>{
-  const p=await panel(t);
+  uhrAnhalten(t);const p=await panel(t);
   for(let i=1;i<=60;i++){const r=await p.upload({kennung:'bild-'+i},jpeg({seed:100+i}));assert.equal(r.status,201,i+': '+JSON.stringify(r.data));}
   const filesBefore=(await p.files()).length;
   const blocked=await p.upload({kennung:'bild-61'},jpeg({seed:161}));

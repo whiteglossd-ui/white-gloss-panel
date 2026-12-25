@@ -244,7 +244,7 @@ export function buildEditorAreas(rows,published=null){
     ['hol_bring_pakete',F('Diese Pakete holen und bringen wir','auswahl',{options:paketNamen}),'Alle anderen Pakete und Express bringt der Kunde selbst.',value=>value.map(id=>paketNamen.find(([key])=>key===id)?.[1]??id).join(', ')||'keine'],
     ['luxus_marken',F('Marken (Komma), Groß- und Kleinschreibung egal','list',{klein:true}),'Für diese Marken gibt es keinen Festpreis, sondern eine persönliche Begutachtung.',value=>value.length+' Marken'],
     ['oldtimer_jahre',F('Alter in Jahren','int'),'Ab diesem Alter gibt es keinen Festpreis, sondern eine persönliche Begutachtung.',value=>'ab '+value+' Jahren'],
-    ['begutachtung_ab_eur',F('Neupreis ab (€)','int'),'Ab diesem Neupreis gibt es keinen Festpreis, sondern eine persönliche Begutachtung. Den Neupreis trägst du je Modell unter „Fahrzeugliste“ ein. Ohne Neupreis gilt der normale Preis.',value=>'ab '+tausend(value)+' €'],
+    ['begutachtung_ab_eur',F('Neupreis ab (€)','int'),'Ab diesem Neupreis gibt es keinen Festpreis, sondern eine persönliche Begutachtung. Den Neupreis trägst du je Modell unter „Fahrzeugliste“ ein. Ohne Neupreis gilt der normale Preis. Der Kilometerstand spielt keine Rolle.',value=>'ab '+tausend(value)+' € Neupreis'],
     ['upgrade_bis_eur',F('Aufpreis bis (€), 0 = Hinweis aus','euro'),'Kostet das nächstgrößere Paket für dieses Auto höchstens so viel mehr, weist der Konfigurator darauf hin.',value=>value>0?'bis '+value+' €':'aus']];
   const regeln=regelFelder.flatMap(([id,field,hint,kurz])=>get('dk_settings').filter(row=>row.id===id).map(row=>({
     ...priced('regeln','dk_settings:'+row.id,row.label,[row],{table:'dk_settings',nameColumn:null,blockId:EDITOR_TEXT_PREFIX+'regel:'+id,prices:[]}),priceText:kurz(wert(row)),priceHint:hint,ohneText:true,
@@ -355,13 +355,18 @@ const FIELD_LABELS={label:'Bezeichnung',name:'Name',basePriceEur:'Grundpreis (�
   minInteriorOrderEur:'Mindestwert innen (€)',otherwise:'Alle anderen Orte',closed:'Geschlossen',opens:'Öffnet',closes:'Schließt',phoneReachable:'Telefonisch erreichbar',note:'Hinweis',
   question:'Frage',answer:'Antwort',title:'Titel',body:'Text',summary:'Kurztext',altText:'Alt-Text',caption:'Bildunterschrift',bundles:'Höchstbetrag für mehrere Extras',roundTotalToNine:'Summe auf 9 runden',surcharges:'Eigene Aufschläge',innen:'Innen',aussen:'Außen',lack:'Lack',maxEur:'höchstens (€)',extras:'Extras',
   titel:'Name',text:'Text',enthalten:'Enthalten',standzeit:'Standzeit',garantie:'Garantie',preise:'Preise (€)',preisEur:'Preis (€)',paket:'Paket',wenn:'Gilt, wenn',
-  holBring:'Hol- und Bringservice für',luxusMarken:'Luxusmarken ohne Festpreis',oldtimerJahre:'Oldtimer ab (Jahre)',abEur:'Begutachtung ab Neupreis (€)',von:'Gebaut ab',bis:'Gebaut bis',namen:'Weitere Namen',verdeck:'Verdeck',oben:'Oben in der Auswahl',wertEur:'Neupreis (€)',upgradeBisEur:'Hinweis auf das größere Paket bis (€)'};
+  holBring:'Hol- und Bringservice für',luxusMarken:'Luxusmarken ohne Festpreis',oldtimerJahre:'Oldtimer ab (Jahre)',abEur:'Begutachtung ab diesem Neupreis (€)',von:'Gebaut ab',bis:'Gebaut bis',namen:'Weitere Namen',verdeck:'Verdeck',oben:'Oben in der Auswahl',wertEur:'Neupreis (€)',upgradeBisEur:'Hinweis auf das größere Paket bis (€)'};
 const HIDDEN_FIELDS=new Set(['id','day','date']);
 const keyOf=item=>item?.id??item?.day??item?.date??(item?.vehicleClass?[item.vehicleClass,item.package,item.conditionStage].join(':'):JSON.stringify(item));
 const nameOf=(item,key)=>String(item?.label??item?.name??item?.question??item?.title??item?.titel??(item?.modell?item.marke+' '+item.modell:undefined)??item?.fileName??(item?.vehicleClass?[item.vehicleClass,item.package,item.conditionStage].join(' · '):item!==null&&typeof item==='object'?key:FIELD_LABELS[key]??key));
 /** Wert lesbar: ja/nein, — für leer, Listen mit Komma, Objekte als „Schlüssel: Wert“. @returns {string} */
 const show=value=>value===null||value===undefined?'—':value==='nach_pruefung'?ABHOLUNG_SONST:value===true?'ja':value===false?'nein':Array.isArray(value)?(value.length?value.map(show).join(', '):'—')
   :typeof value==='object'?(Object.entries(value).map(([key,item])=>key+': '+show(item)).join(', ')||'—'):short(value,120);
+/**
+ * Geldbeträge mit der Einheit am Wert („100.000 €“), nicht als nackte Zahl neben einem Feldnamen mit „(€)“. Die Zahl allein ließ
+ * offen, was sie misst (Lars, 25.12.2026, 22:10 Uhr). Alles andere bleibt, wie es ist. @param {string} name @param {any} value
+ */
+const mitEinheit=(name,value)=>/\(€\)$/.test(name)&&Number.isFinite(value)?tausend(value)+' €':null;
 /** @returns {Map<string,any>} */
 function entries(value){
   if(Array.isArray(value))return new Map(value.map(item=>[String(keyOf(item)),item]));
@@ -369,13 +374,13 @@ function entries(value){
   return new Map();
 }
 /** Feldweise alt → neu. all=true: auch unveränderte Felder (bei neuen/entfernten kritischen Einträgen). */
-function fieldChanges(before,after,all=false){
+function fieldChanges(before,after,all=false,name=''){
   const isRecord=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
-  if(!isRecord(before)&&!isRecord(after))return [{field:'wert',label:'Wert',before:show(before),after:show(after)}].filter(change=>all||change.before!==change.after);
+  if(!isRecord(before)&&!isRecord(after))return [{field:'wert',label:'Wert',before:mitEinheit(name,before)??show(before),after:mitEinheit(name,after)??show(after)}].filter(change=>all||change.before!==change.after);
   const a=isRecord(before)?before:{},b=isRecord(after)?after:{};
   const keys=[...new Set([...Object.keys(b),...Object.keys(a)])].filter(key=>!HIDDEN_FIELDS.has(key));
   return keys.filter(key=>all?(a[key]!==undefined||b[key]!==undefined):JSON.stringify(a[key])!==JSON.stringify(b[key]))
-    .map(key=>({field:key,label:FIELD_LABELS[key]??key,before:show(a[key]),after:show(b[key])}));
+    .map(key=>{const label=FIELD_LABELS[key]??key;return {field:key,label,before:mitEinheit(label,a[key])??show(a[key]),after:mitEinheit(label,b[key])??show(b[key])};});
 }
 /**
  * Unterschied je Bereich. before null = noch keine Freigabe (alles neu).
@@ -391,10 +396,10 @@ export function releaseDiff(before,after,wieWebseite={}){
     for(const key of wieWebseite?.[label]??[])if(a.has(key)!==b.has(key)){a.delete(key);b.delete(key);}
     const items=[];
     for(const [key,value] of b){
-      if(!a.has(key))items.push({key,name:nameOf(value,key),kind:'neu',fields:critical?fieldChanges(null,value,true).map(change=>({...change,before:'—'})):[]});
-      else if(JSON.stringify(a.get(key))!==JSON.stringify(value))items.push({key,name:nameOf(value,key),kind:'geändert',fields:fieldChanges(a.get(key),value)});
+      if(!a.has(key))items.push({key,name:nameOf(value,key),kind:'neu',fields:critical?fieldChanges(null,value,true,nameOf(value,key)).map(change=>({...change,before:'—'})):[]});
+      else if(JSON.stringify(a.get(key))!==JSON.stringify(value))items.push({key,name:nameOf(value,key),kind:'geändert',fields:fieldChanges(a.get(key),value,false,nameOf(value,key))});
     }
-    for(const [key,value] of a)if(!b.has(key))items.push({key,name:nameOf(value,key),kind:'entfernt',fields:critical?fieldChanges(value,null,true).map(change=>({...change,after:'—'})):[]});
+    for(const [key,value] of a)if(!b.has(key))items.push({key,name:nameOf(value,key),kind:'entfernt',fields:critical?fieldChanges(value,null,true,nameOf(value,key)).map(change=>({...change,after:'—'})):[]});
     const count=kind=>items.filter(item=>item.kind===kind).length;
     const added=count('neu'),changed=count('geändert'),removed=count('entfernt');
     if(items.length===0)continue;
@@ -534,6 +539,8 @@ const protokollName=(entry,row)=>{
   }
   return 'Eintrag ohne Namen';
 };
+/** Einstellungen, deren Wert ein Geldbetrag ist (Kennung endet auf „_eur“). */
+const EURO_EINSTELLUNG=/_eur$/;
 /** Kurze Zusammenfassung je Eintrag (Liste). */
 /** @param {unknown} text @param {any[]} pakete */
 // In der Liste steht der heutige Preis statt des Platzhalters. Beim Bearbeiten bleibt der Platzhalter sichtbar.
@@ -548,7 +555,7 @@ function rowSummary(table,row,pakete=[]){
     case 'dk_vehicle_classes':return row.price_mode==='inspection'?'nur nach Prüfung':`Faktor ${row.factor_percent} %`;
     case 'dk_price_rules':return `${row.kind==='aufschlag'?'Aufschlag':'Extra'} · ${row.rule_key}${row.stage?' · '+row.stage:''} · ${row.auf_anfrage?'nach Prüfung':row.amount_eur+' €'}${row.guide_value?' (Richtwert)':''}`;
     case 'dk_no_price_rules':return `${row.vehicle_class_id} · ${row.package_id} · ${row.condition_stage}${row.protected?' · geschützt':''}`;
-    case 'dk_settings':return json(row.value)==='nach_pruefung'?ABHOLUNG_SONST:short(row.value,60);
+    case 'dk_settings':return json(row.value)==='nach_pruefung'?ABHOLUNG_SONST:mitEinheit(EURO_EINSTELLUNG.test(row.id)?'(€)':'',json(row.value))??short(row.value,60);
     case 'dk_express':return `${row.preis_kompakt} / ${row.preis_suv} / ${row.preis_transporter} €`;
     case 'dk_partner':return row.preis_eur===null?'auf Anfrage':row.preis_eur+' €';
     case 'dk_fahrzeuge':return `${row.marke} · ${fahrzeugText(row,null)}`;
@@ -902,7 +909,10 @@ export function mountDatenkernUi(root,{client,role}){
     try{before=JSON.parse(item.before_json??'null');after=JSON.parse(item.after_json??'null');}catch{return [];}
     if(!before||!after)return [];
     return Object.entries(HISTORY_FIELDS).filter(([column])=>column in after&&JSON.stringify(before[column])!==JSON.stringify(after[column]))
-      .map(([column,label])=>`${label}: ${historyValue(column,before[column])} → ${historyValue(column,after[column])}`);
+      .map(([column,label])=>{
+        const betrag=column==='value'&&EURO_EINSTELLUNG.test(item.entity_id),name=betrag?'(€)':label;
+        const wert=row=>{let value=row[column];if(betrag)try{value=JSON.parse(value);}catch{/* bleibt Text */}return mitEinheit(name,value)??historyValue(column,row[column]);};
+        return `${label}: ${wert(before)} → ${wert(after)}`;});
   }
   function verlaufHTML(entry){
     const {releases,changes}=state.editor.verlauf,latest=releases[0]?.revision;
