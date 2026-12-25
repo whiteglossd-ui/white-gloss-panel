@@ -13,6 +13,7 @@ import {catalogIdFor,catalogQuote,websiteServicePrices} from '../src/catalog.mjs
 import {workshopBook,workshopPriceProposal} from '../src/workshop-pricing.mjs';
 import {datenkernSeedRows} from '../src/datenkern.mjs';
 import {PRICE_MODEL_V10,quoteV10} from '../src/price-engine-v10.mjs';
+import {bookingCatalog} from '../server/public-booking.mjs';
 
 const origin='https://panel.example.invalid',owner='owner@example.invalid';
 const NINE=['alpirsbach','dornstetten','empfingen','freudenstadt','horb-am-neckar','lossburg','schopfloch','sulz-am-neckar','voehringen'];
@@ -196,8 +197,8 @@ test('Bestand mit alten Preisen: Beim Start folgen die Katalogzeilen den geltend
   assert.equal(price('basis'),16900);assert.equal(price('ozon'),8900);
 });
 
-test('Öffentliche Buchung zeigt geltende Preise, auch wenn eine alte Katalogfassung eingefroren ist',async t=>{
-  const p=await panel(t),catalog=async()=>Object.fromEntries((await p.ok('/api/book/catalog',undefined,{signedIn:false})).services.map(item=>[item.id,item.price]));
+test('Leistungsliste zeigt geltende Preise, auch wenn eine alte Katalogfassung eingefroren ist',async t=>{
+  const p=await panel(t),catalog=async()=>Object.fromEntries((await bookingCatalog(p.env)).services.map(item=>[item.id,item.price]));
   await p.ok('/api/website-catalog',{action:'create',content:{name:'Sonderpflege',priceCents:15000,slug:'sonderpflege'}});
   const custom=(await p.ok('/api/website-catalog')).services.find(item=>item.slug==='sonderpflege');
   await p.ok('/api/website-catalog',{action:'publish',id:custom.id,version:custom.version,status:'active',content:custom.draft});
@@ -208,18 +209,6 @@ test('Öffentliche Buchung zeigt geltende Preise, auch wenn eine alte Katalogfas
   const shown=await catalog();
   assert.equal(shown['svc:basis'],18900);assert.equal(shown['svc:ozon'],5900);assert.equal(shown['svc:motor'],10000);
   assert.equal(shown[custom.id],15000,'eigene Leistung ohne Katalogpreis behält ihren Preis');
-  await setting(p.env,'numberAudit',true);
-  const day=new Date(Date.now()+4*86400000).toISOString().slice(0,10);
-  const booking={requestId:crypto.randomUUID(),service:'svc:basis',day,name:'Test Person',email:'booking@example.invalid',object:'Testobjekt',address:'Teststraße 1, 72108 Rottenburg',privacy:true,addons:[],photos:[],pickup:true};
-  const made=await p.call('/api/book',booking,{signedIn:false});assert.equal(made.status,201,JSON.stringify(made.body));
-  const order=JSON.parse(p.env.DB.sql.prepare('SELECT data FROM orders').get().data);
-  assert.equal(order.source.amountCents,18900);
-  // Abholung gewünscht: Der Preis hängt vom Ort ab und bleibt offen, bis der Betrieb ihn einträgt.
-  const line=order.assessment.lines.find(item=>item.kind==='pickup');
-  assert.equal(line?.priceOpen,true);assert.equal(line.amountCents,0);assert.match(line.description,/Rottenburg/);
-  const without=await p.call('/api/book',{...booking,requestId:crypto.randomUUID(),pickup:false},{signedIn:false});assert.equal(without.status,201);
-  const second=p.env.DB.sql.prepare('SELECT data FROM orders').all().map(row=>JSON.parse(row.data)).find(item=>item.source.pickupRequested!==true);
-  assert.equal(second.assessment.lines.some(item=>item.kind==='pickup'),false);
 });
 
 test('Beschädigte Fassung: Panel läuft mit eingebauten und eigenen Preisen weiter und sagt es',async t=>{

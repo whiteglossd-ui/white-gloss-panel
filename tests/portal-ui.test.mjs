@@ -322,8 +322,8 @@ test('WhatsApp uses the verified website number and only the inquiry reference, 
 });
 
 test('Preise zum Aussuchen stehen in ganzen Euro, Rechnungsbeträge mit Cent',()=>{
-  const book=readFileSync(new URL('../public/book.js',import.meta.url),'utf8'),kunde=readFileSync(new URL('../public/kunde.js',import.meta.url),'utf8');
-  assert.match(book,/trailingZeroDisplay:'stripIfInteger'/);assert.match(kunde,/ab \$\{preis\(e\.priceCents\)\}/);
+  const kunde=readFileSync(new URL('../public/kunde.js',import.meta.url),'utf8');
+  assert.match(kunde,/ab \$\{preis\(e\.priceCents\)\}/);
   assert.match(kunde,/\$\{money\(open\?inv\.openCents:inv\.totalCents\)\}/);
   const format=new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR',trailingZeroDisplay:'stripIfInteger'});
   assert.equal(format.format(1199).replace(/\s/g,' '),'1.199 €');assert.equal(format.format(12.5).replace(/\s/g,' '),'12,50 €');

@@ -227,7 +227,6 @@ export async function handlePortal(env,request,identity,isOwner){
       // B-5: Befundfotos ohne Standort- und Kameradaten an Kunden.
       return new Response(new Uint8Array(stripCustomerPhoto(file.body,asset.mime)),{headers:{...headers,'Content-Type':asset.mime}});
     }
-    if(op==='folgetermin')return json({name:o.source.name,email:o.source.email,phone:o.source.phone,object:o.source.vehicle,address:o.source.address});
     if(op==='termin.ics'){
       need(o.appointment&&!CLOSED.includes(o.status),'Kein aktueller Termin vorhanden.',404);
       const {appointmentCalendar}=await import('../src/calendar.mjs');

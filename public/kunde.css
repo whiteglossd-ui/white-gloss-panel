@@ -90,7 +90,7 @@
 .portal-amount strong{font-size:24px;letter-spacing:-.5px;color:var(--lacquer)}
 .portal-row{display:flex;flex-wrap:wrap;gap:8px}
 .portal-page a.button{min-height:44px}
-.portal-page a.button.primary{background:var(--lacquer);color:var(--on-accent);border-color:var(--lacquer)}
+.portal-page a.button.primary{background:var(--primary-fill);color:var(--primary-text);border-color:var(--chrome-edge)}
 .portal-page a.button .portal-icon{width:18px;height:18px}
 .portal-review{background:linear-gradient(160deg,var(--surface),var(--bg))}
 .portal-review .portal-icon{color:var(--warn)}

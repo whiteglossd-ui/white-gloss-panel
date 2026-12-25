@@ -46,3 +46,19 @@ test('Logo, Schriften und Fotos darf der Browser einen Tag behalten, alles ander
   assert.equal((await get('/wg-logo-auto.webp')).headers.get('content-type'),'image/webp');
   for(const path of ['/surface.css','/app.js','/auth/login','/webseite-foto-keramik.webp','/panel-kopf.webp'])assert.equal((await get(path)).headers.get('cache-control'),'no-store',path);
 });
+
+test('Kein zweiter Buchungsweg: /book führt zum Konfigurator, die alte Schnittstelle ist zu',async t=>{
+  const env={PANEL_ORIGIN:'https://panel.example.invalid',OWNER_EMAIL_SHA256:digest('owner@example.invalid'),CONFIG_KEY:Buffer.alloc(32,8).toString('base64'),DB:new PanelDatabase(':memory:'),ASSETS:new StaticAssets(resolve('public'))};
+  t.after(()=>env.DB.close());const app=await createApplication(env),ask=(path,method='GET')=>app.fetch(new Request(env.PANEL_ORIGIN+path,{method,headers:method==='POST'?{origin:env.PANEL_ORIGIN,'content-type':'application/json'}:{},body:method==='POST'?'{}':undefined}));
+  for(const path of ['/book','/book?folgeauftrag=alt']){const r=await ask(path);assert.equal(r.status,302);assert.equal(r.headers.get('location'),'https://white-gloss.de/konfigurator');}
+  for(const [path,method] of [['/api/book','POST'],['/api/book/catalog','GET'],['/api/book/slots?service=svc:basis','GET']])assert.equal((await ask(path,method)).status,410,path);
+  assert.equal(env.DB.sql.prepare('SELECT count(*) n FROM orders').get().n,0);
+  assert.match(read('public/kunde.js'),/href="https:\/\/white-gloss\.de\/konfigurator">Nächsten Termin anfragen/);
+  assert.ok(!read('public/kunde.js').includes('"/book'));
+});
+
+test('Hauptknöpfe in Anmeldung, Angebot und Kundenportal sind derselbe Chrome-Knopf',()=>{
+  for(const [file,selector] of [['public/brand.css','button.primary,a.button.primary'],['public/kunde.css','.portal-page a.button.primary']]){
+    const css=read(file),rule=css.slice(css.indexOf(selector));assert.match(rule.slice(0,rule.indexOf('}')),/background:var\(--primary-fill\)/,file);
+  }
+});

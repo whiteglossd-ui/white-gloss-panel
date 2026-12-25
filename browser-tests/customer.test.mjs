@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {browserFixture,origin,customer} from './harness.mjs';
 import {digest} from '../server/auth.mjs';
-import {getOrder} from '../src/worker.mjs';
+import {getOrder,protect,setting} from '../src/worker.mjs';
 import {COMPANY} from '../src/company.mjs';
 
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6ypcAAAAASUVORK5CYII=','base64');
@@ -71,25 +71,13 @@ for(const viewport of [{width:390,height:844},{width:1440,height:900}])test('Kun
 });
 
 for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
-  test('Online-Buchung bis zur unterschriebenen Freigabe '+viewport.width,async t=>{
-    const f=await browserFixture(t,{viewport,identity:customer}),{page}=f;
-    await f.env.DB.prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('numberAudit','true')").run();
-    await page.goto(origin+'/book');await page.locator('#service').selectOption('svc:basis');
-    await page.getByText('Weiter',{exact:true}).click();
-    await page.locator('#object').fill('Prüfobjekt');
-    assert.ok(await page.locator('#self-delivery').isChecked());
-    if(viewport.width===390)await page.locator('#pickup').check();
-    assert.equal(await page.locator('input[type=time]').count(),0);
-    const photo=await page.evaluate(()=>{const canvas=document.createElement('canvas');canvas.width=canvas.height=64;return canvas.toDataURL('image/png').split(',')[1];});
-    await page.locator('#photos').setInputFiles({name:'objekt.png',mimeType:'image/png',buffer:Buffer.from(photo,'base64')});
-    await page.getByText('1 / 3 Fotos').waitFor();
-    await page.getByText('Weiter',{exact:true}).click();await page.locator('#day').fill(new Date(Date.now()+4*86400000).toISOString().slice(0,10));
-    assert.equal(await page.locator('#slot,input[type=time]').count(),0);
-    assert.equal(await page.locator('#day').getAttribute('min'),new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin'}).format(new Date()));
-    await page.locator('#name').fill('Test Buchung');await page.locator('#email').fill(customer);await page.locator('#privacy').check();
-    await noOverflow(page);await page.getByText('Unverbindlich anfragen',{exact:true}).click();await page.getByRole('heading',{name:'Anfrage eingegangen'}).waitFor();
+  test('Konfigurator-Anfrage bis zur unterschriebenen Freigabe '+viewport.width,async t=>{
+    const f=await browserFixture(t,{viewport,identity:customer}),{page}=f,secret='synthetic-hub-secret-with-at-least-32-characters';
+    await setting(f.env,'numberAudit',true);await setting(f.env,'hubKey',await protect(f.env,secret));await setting(f.env,'hubVerified',true);await setting(f.env,'websiteBaseline',{maxId:0});
+    const inquiry={id:92,intake_version:1,customer_name:'Test Buchung',phone:'',email:customer,vehicle_make:'VW',vehicle_model:'Golf',package_id:'premium',class_id:'kompakt',extra_ids:[],city_slug:'',note:'Testanfrage aus dem Konfigurator',total_cents:37900,pickup_cents:0,preferred_date:new Date(Date.now()+4*86400000).toISOString().slice(0,10),preferred_slot:'',address:'',review_email_consent:false,request_kind:'konfigurator',requested_services:[],pickup_requested:viewport.width===390};
+    const sent=await f.app.fetch(new Request(origin+'/api/website/intake',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+secret},body:JSON.stringify({inquiry})}));
+    assert.equal(sent.status,200,await sent.clone().text());
     const row=await f.env.DB.prepare('SELECT id,data FROM orders').first(),order=JSON.parse(row.data),token='b'.repeat(64),expiresAt=new Date(Date.now()+86400000).toISOString();
-    assert.equal((await f.env.DB.prepare("SELECT count(*) n FROM assets WHERE kind='booking' AND order_id=?").bind(row.id).first()).n,1);
     assert.ok(!order.appointment);assert.equal(order.source.timeWindow,'');
     // Persönlich abgestimmter Vorschlag vor der Angebotsfreigabe.
     order.appointment={start:order.source.desiredDate+'T08:00:00.000Z',end:order.source.desiredDate+'T09:00:00.000Z',duration:60,delivery:'Kunde bringt',location:''};
@@ -127,6 +115,5 @@ for(const viewport of [{width:390,height:844},{width:1440,height:900}])test('Por
   await tabs.nth(1).click();const slider=page.getByRole('slider',{name:'Anteil des Vorher-Fotos'});await slider.focus();await slider.press('End');await slider.press('ArrowLeft');
   const bounds=await slider.evaluate(e=>{const r=e.getBoundingClientRect(),card=e.closest('section').getBoundingClientRect();return r.left>=card.left&&r.right<=card.right+1;});assert.ok(bounds);
   assert.match(await page.locator('[data-before]').evaluate(e=>e.style.clipPath),/1%/);
-  await tabs.first().click();await page.getByRole('link',{name:'Nächsten Termin anfragen'}).click();await page.waitForFunction(()=>document.querySelector('#name')?.value==='Erika Muster');
-  assert.equal(await page.locator('#object').inputValue(),o.source.vehicle);
+  await tabs.first().click();assert.equal(await page.getByRole('link',{name:'Nächsten Termin anfragen'}).getAttribute('href'),'https://white-gloss.de/konfigurator');
 });

@@ -13,7 +13,7 @@ async function fixture(t){
   t.after(()=>env.DB.close());const app=await createApplication(env),raw='a'.repeat(64),db=env.DB.sql;
   db.prepare('INSERT INTO auth_sessions VALUES(?,?,?,?)').run(digest(raw),owner,Date.now()+3600000,Date.now());
   const call=(path,body,cookie='__Host-wg-session='+raw)=>app.fetch(new Request(origin+path,{method:body?'POST':'GET',headers:{origin,cookie,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined}));
-  return {env,call,db,owner};
+  return {env:Object.assign(env,{app}),call,db,owner};
 }
 test('real status changes enqueue one frozen owner email and retry with the identical provider key',async t=>{
   const {env,call,db,owner}=await fixture(t),now=Date.now(),deliveries=[];
@@ -191,26 +191,22 @@ test('the shared Google client is encrypted and each existing Gmail grant stays 
   assert.equal((await oauthCredentials(env,db.prepare('SELECT * FROM mailbox_accounts').get())).accessToken,'access');
 });
 
-test('Wunschtag lässt alle Uhrzeiten frei, stellt den Portalzugang bereit und schützt Mira-Aktionen',async t=>{
+test('Anfrage aus dem Konfigurator: Wunschtag reserviert nichts, stellt den Portalzugang bereit und schützt Mira-Aktionen',async t=>{
   const {env,call,db}=await fixture(t);await setting(env,'numberAudit',true);
   const operatorMails=[];for(const [k,v] of Object.entries({emailVerified:true,sendApproved:true,resendKey:await protect(env,'test-key'),sender:'verified@example.invalid',inquiryRecipient:'anfrage@white-gloss.de'}))await setting(env,k,v);
   t.mock.method(globalThis,'fetch',async(url,params)=>{assert.equal(url,'https://api.resend.com/emails');operatorMails.push(JSON.parse(params.body));return Response.json({id:'synthetic-mail'});});
-  const day=new Date(Date.now()+4*86400000).toISOString().slice(0,10),service='svc:basis';
-  const catalog=await (await call('/api/book/catalog',undefined,'')).json();
-  assert.ok(catalog.services.some(s=>s.id===service));assert.ok(!JSON.stringify(catalog).includes('internalPriceCents'));
-  const slots=()=>call('/api/book/slots?service='+service+'&day='+day,undefined,'').then(r=>r.json()).then(r=>r.slots);
-  const [start]=await slots(),input={requestId:crypto.randomUUID(),service,day,name:'Test Person',email:'booking@example.invalid',object:'Testobjekt',privacy:true,addons:[],photos:[]};
-  for(const pickup of [true,false]){
-    const rejected=await call('/api/book',{...input,pickup,day:'2020-01-01'},'');
-    assert.equal(rejected.status,400);assert.equal((await rejected.json()).error,'Bitte wähle einen Wunschtag ab heute.');
-  }
-  assert.equal((await call('/api/book',input,'')).status,201);
-  assert.equal((await call('/api/book',input,'')).status,200);
-  assert.ok((await slots()).includes(start));assert.equal(db.prepare('SELECT count(*) n FROM appointments').get().n,0);
+  const secret='synthetic-hub-secret-with-at-least-32-characters';await setting(env,'hubKey',await protect(env,secret));await setting(env,'hubVerified',true);await setting(env,'websiteBaseline',{maxId:0});
+  const day=new Date(Date.now()+4*86400000).toISOString().slice(0,10),start=day+'T08:00:00.000Z';
+  const inquiry={id:91,intake_version:1,customer_name:'Test Person',phone:'',email:'booking@example.invalid',vehicle_make:'VW',vehicle_model:'Golf',package_id:'premium',class_id:'kompakt',extra_ids:[],city_slug:'',note:'Testobjekt',total_cents:37900,pickup_cents:0,preferred_date:day,preferred_slot:'',address:'',review_email_consent:false,request_kind:'konfigurator',requested_services:[],pickup_requested:false};
+  const send=data=>env.app.fetch(new Request(env.PANEL_ORIGIN+'/api/website/intake',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+secret},body:JSON.stringify({inquiry:data})}));
+  const rejected=await send({...inquiry,preferred_date:'2020-01-01'});
+  assert.equal(rejected.status,400);assert.equal((await rejected.json()).error,'Bitte wähle einen Wunschtag ab heute.');
+  assert.equal((await send(inquiry)).status,200);assert.equal((await send(inquiry)).status,200);
+  assert.equal(db.prepare('SELECT count(*) n FROM appointments').get().n,0);
   assert.equal(db.prepare('SELECT count(*) n FROM customer_orders').get().n,1);
   assert.equal(db.prepare('SELECT count(*) n FROM website_receipts').get().n,1);
   const id=db.prepare('SELECT id FROM orders').get().id;
-  assert.equal(operatorMails.length,1);assert.deepEqual(operatorMails[0].to,['anfrage@white-gloss.de']);assert.ok(operatorMails[0].text.includes('/#auftrag='+id));
+  const anBetrieb=operatorMails.filter(mail=>mail.to.includes('anfrage@white-gloss.de'));assert.equal(operatorMails.length,2,'eine Meldung an den Betrieb, eine Eingangsbestätigung');assert.equal(anBetrieb.length,1);assert.ok(anBetrieb[0].text.includes('/#auftrag='+id));
   const {runSteps}=await import('../server/mira/skills/index.mjs');
   const run=name=>runSteps(env,false,'d'.repeat(64),[{name,input:name.startsWith('summarize')?{}:{orderId:id}}]);
   assert.equal((await run('summarize_online_booking_requests')).results[0].value.count,1);
