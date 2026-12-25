@@ -26,3 +26,14 @@ for(const {name,...scenario} of [{name:'390-dunkel',viewport:{width:390,height:8
   await status.filter({hasText:'Projekt angelegt'}).waitFor();assert.equal(await page.locator('#cp-projekt').inputValue(),'zweites-projekt');
   await page.locator('#cp-projekt').selectOption('white-gloss');await page.waitForFunction(()=>/** @type {any} */(document.querySelector('#cp-projektform [name=name]'))?.value==='White-Gloss');assert.deepEqual(f.errors,[]);
 });
+test('Copilot ohne Internet: Text bleibt stehen, klare Meldung, danach geht es weiter',async t=>{
+  const f=await browserFixture(t,{viewport:{width:390,height:844},mobile:true,colorScheme:'dark'}),{page,context}=f,status=page.locator('#cp-status'),text=page.locator('#cp-text');
+  await page.goto(f.origin+'/copilot');await page.getByRole('button',{name:'Was ist offen?'}).click();await page.getByText('0 neue Anfragen').waitFor();
+  const aus=route=>route.abort('internetdisconnected');await context.setOffline(true);await page.route('**/api/copilot/**',aus);
+  await text.fill('Kosten zeigen');await page.locator('#cp-senden').click();await status.filter({hasText:'Keine Verbindung'}).waitFor();
+  assert.equal(await text.inputValue(),'Kosten zeigen');assert.ok(await text.isVisible());assert.ok(await page.getByText('0 neue Anfragen').isVisible());
+  assert.equal(await page.locator('.cp-nachricht[data-wer=lars]').count(),1,'nicht gesendeter Text steht nicht im Verlauf');await f.screenshot('copilot-ohne-internet');
+  await page.getByRole('button',{name:'Claude Auftrag geben'}).click();await page.locator('#cp-dialog [name=titel]').fill('Test');await page.locator('#cp-dialog [name=text]').fill('Langer Text');await page.locator('#cp-dialog button[value=ja]').click();
+  await page.locator('#cp-dialog [role=alert]').filter({hasText:'Keine Verbindung'}).waitFor();assert.equal(await page.locator('#cp-dialog [name=text]').inputValue(),'Langer Text');await page.locator('#cp-dialog button[value=nein]').click();
+  await context.setOffline(false);await page.unroute('**/api/copilot/**',aus);await page.locator('#cp-senden').click();await page.getByText('KI-Kosten in diesem Monat').waitFor();assert.equal(await text.inputValue(),'');assert.deepEqual(f.errors,[]);
+});

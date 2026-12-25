@@ -10,8 +10,11 @@ const BEREICHE=[['gespraech','Gespräch'],['auftraege','Aufträge'],['freigaben'
 const WER={helfer:'Helfer',stark:'Starkes Modell',claude:'Claude Code',pruefung:'Prüfer'},STAND={vorschlag:'Wartet auf dein Starten',laeuft:'Läuft',wartet:'Wartet',fertig:'Fertig',fehler:'Gestoppt',abgelehnt:'Abgelehnt',offen:'Offen'};
 let d=null,e=null,ladeNr=0,beschaeftigt=false,geaendert=false;
 
+const KEIN_NETZ='Keine Verbindung zum Panel. Bitte gleich noch einmal versuchen.';
 async function api(pfad,daten){
-  const antwort=await fetch('/api/copilot/'+pfad,{method:daten?'POST':'GET',headers:daten?{'Content-Type':'application/json'}:{},body:daten?JSON.stringify(daten):undefined,cache:'no-store',credentials:'same-origin'});
+  let antwort;
+  try{antwort=await fetch('/api/copilot/'+pfad,{method:daten?'POST':'GET',headers:daten?{'Content-Type':'application/json'}:{},body:daten?JSON.stringify(daten):undefined,cache:'no-store',credentials:'same-origin'});}
+  catch{throw Error(KEIN_NETZ);}
   const wert=await antwort.json().catch(()=>({error:'Die Antwort war nicht lesbar. Bitte neu laden.'}));
   if(antwort.status===401){location.assign('/');throw Error('Bitte neu anmelden.');}
   if(!antwort.ok)throw Error(wert.error??'Das hat nicht geklappt.');return wert;
@@ -34,6 +37,9 @@ function frage(titel,inhalt,ja,felder=''){
   return new Promise(resolve=>{
     dialog.innerHTML=`<form method="dialog"><h3 id="cp-dialog-titel">${esc(titel)}</h3>${inhalt}${felder}<div class="actions"><button type="submit" class="smallbtn" value="nein" formnovalidate autofocus>Abbrechen</button><button type="submit" class="primary" value="ja">${esc(ja)}</button></div></form>`;
     dialog.onclose=()=>{const daten=Object.fromEntries(new FormData(dialog.querySelector('form')));dialog.onclose=null;resolve(dialog.returnValue==='ja'?daten:null);};
+    // Ohne Netz bleibt die Eingabe offen, sonst wäre der getippte Text weg.
+    const form=dialog.querySelector('form');
+    form.onsubmit=event=>{if(event.submitter?.value==='ja'&&navigator.onLine===false){event.preventDefault();const hinweis=form.querySelector('[role=alert]')??form.querySelector('.actions').insertAdjacentElement('beforebegin',document.createElement('p'));hinweis.setAttribute('role','alert');hinweis.className='dk-note';hinweis.textContent=KEIN_NETZ;}};
     dialog.returnValue='';dialog.showModal();
   });
 }
@@ -84,11 +90,15 @@ function zeichne(){
 }
 const merkeProjekt=id=>{try{localStorage.setItem('wg-copilot-projekt',id);}catch{/* privat */}};
 const gemerkt=()=>{try{return localStorage.getItem('wg-copilot-projekt')??'';}catch{return '';}};
-async function lade(meldung=''){
+async function lade(meldung='',projekt=d?.projekt.id??gemerkt()){
   const nr=++ladeNr;if(!meldung)melde('Wird geladen …');
   try{
-    const neu=await api('stand?projekt='+encodeURIComponent(d?.projekt.id??gemerkt())),stand=bereich()==='modelle'?await api('einstellungen'):e;if(nr!==ladeNr)return;d=neu;e=stand;zeichne();melde(meldung);
-  }catch(error){if(nr!==ladeNr)return;eingabe.hidden=true;body.innerHTML=`<div class="actions">${knopf('Neu laden','neu')}</div>`;melde(error.message,'fehler');}
+    const neu=await api('stand?projekt='+encodeURIComponent(projekt)),stand=bereich()==='modelle'?await api('einstellungen'):e;if(nr!==ladeNr)return;d=neu;e=stand;merkeProjekt(d.projekt.id);zeichne();melde(meldung);
+  }catch(error){
+    if(nr!==ladeNr)return;
+    // Was schon da ist, bleibt stehen, auch das Eingabefeld mit deinem Text.
+    if(d&&(e||bereich()!=='modelle')){zeichne();melde(error.message,'fehler');return;}
+    eingabe.hidden=true;body.innerHTML=`<div class="actions">${knopf('Neu laden','neu')}</div>`;melde(error.message,'fehler');}
 }
 /** Stand übernehmen, den der Server nach einer Änderung zurückgibt. */
 const uebernimm=(neu,text)=>{ladeNr++;d=neu;merkeProjekt(d.projekt.id);zeichne();melde(text);};
@@ -97,7 +107,7 @@ async function sprich(text){
   if(beschaeftigt)return;beschaeftigt=true;const senden=$('cp-senden');senden.disabled=true;
   d.verlauf.push({wer:'lars',text,daten:{},zeit:new Date().toISOString()});zeichne();melde('Copilot arbeitet …');
   try{uebernimm(await api('sprechen',{projekt:d.projekt.id,text}),'');nachricht.value='';}
-  catch(error){await lade();melde(error.message,'fehler');}finally{beschaeftigt=false;senden.disabled=false;}
+  catch(error){d.verlauf.pop();await lade();melde(error.message,'fehler');}finally{beschaeftigt=false;senden.disabled=false;}
 }
 const cent=wert=>Math.round(Number(wert)*100);
 const projektDaten=form=>{const f=new FormData(form);return {name:f.get('name'),beschreibung:f.get('beschreibung'),repos:f.get('repos'),regeln:f.get('regeln')??'',werkzeuge:f.getAll('werkzeug'),budgetCent:cent(f.get('budget'))};};
@@ -150,7 +160,7 @@ body.addEventListener('input',event=>{if(event.target.closest('form'))geaendert=
 body.addEventListener('submit',event=>{event.preventDefault();const form=event.target,sender=event.submitter??form.querySelector('[type=submit]');if(sender&&Object.hasOwn(FORM,form.id))mitSperre(sender,()=>FORM[form.id](form));});
 eingabe.addEventListener('submit',event=>{event.preventDefault();const text=nachricht.value.trim();if(text)sprich(text);});
 nachricht.addEventListener('keydown',event=>{if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();eingabe.requestSubmit();}});
-auswahl.addEventListener('change',()=>{merkeProjekt(auswahl.value);d={...d,projekt:{...d.projekt,id:auswahl.value}};lade();});
+auswahl.addEventListener('change',()=>lade('',auswahl.value));
 window.addEventListener('hashchange',()=>lade());
 window.addEventListener('beforeunload',event=>{if(geaendert)event.preventDefault();});
 $('cp-mikro').innerHTML=voiceButton;mountChatVoice($('cp-mikro').querySelector('button'),nachricht,{report:(text,fehler)=>melde(text,fehler?'fehler':'')});
