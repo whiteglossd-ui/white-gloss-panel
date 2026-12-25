@@ -8,7 +8,7 @@ import {AppError,need} from '../src/domain.mjs';
 import {protect,unprotect} from '../src/worker.mjs';
 import {jetzt,protokoll,zurPruefliste} from './ki-zentrale-speicher.mjs';
 import {berlinTag} from './ki-zentrale-wert.mjs';
-import {leseCp,projekte,setzeCp,text} from './copilot-speicher.mjs';
+import {leseCp,projekt,projekte,setzeCp,text} from './copilot-speicher.mjs';
 
 /** Der Router hängt /v1/chat/completions selbst an die Adresse. `eu`: Daten bleiben laut Anbieter in der EU und werden nicht gespeichert. Nur solche Anbieter dürfen Kundendaten bekommen. */
 export const ANBIETER=Object.freeze({
@@ -99,6 +99,22 @@ export async function speichereGrenzen(env,input){
   await env.DB.batch([setzeCp(env,'grenzen',neu),protokoll(env,'betreiber','Router-Budgets geändert','router',neu)]);return gleicheRouterAb(env);
 }
 
+// ---------- Kunden-KI der Webseite ----------
+/** Aus = wie bisher Google. An = nur noch EU-Weg, ohne Rückfall auf Google. Umschalten darf nur Lars, nach Vertrag und Datenschutztext. */
+export async function kundenWeg(env){const w=await leseCp(env,'kundenweg',null);return {an:w?.an===true,projekt:String(w?.projekt??'')};}
+const euBereit=async env=>{const da=await leseCp(env,'anbieter',{});return (await rollen(env)).kunde.some(id=>ANBIETER[anbieterVon(id)].eu&&Boolean(da[anbieterVon(id)]));};
+export async function setzeKundenWeg(env,{an,projekt:id,bestaetigt}){
+  need(typeof an==='boolean','Bitte an oder aus wählen.');
+  if(an){need(await euBereit(env),'Bitte zuerst den Schlüssel von EUrouter eintragen.',409);need(bestaetigt===true,'Bitte erst bestätigen, dass Vertrag und Datenschutztext fertig sind.',409);await projekt(env,id);}
+  await env.DB.batch([setzeCp(env,'kundenweg',{an,projekt:an?id:''}),protokoll(env,'betreiber',an?'Kunden-KI auf EU-Weg umgestellt':'Kunden-KI zurück auf Google gestellt','kundenweg')]);
+}
+/** Eine Kundenfrage über den EU-Weg. Fehler gehen nach oben, der Aufrufer macht dann ohne KI weiter. */
+export async function frageKunde(env,{anweisung,content,schema}){
+  const w=await kundenWeg(env);need(w.an,'Der EU-Weg ist aus.',409);
+  const teile=content.map(t=>t.type==='input_image'?{type:'image_url',image_url:{url:t.image_url}}:{type:'text',text:t.text});
+  return (await frage(env,await projekt(env,w.projekt),'kunde',[{role:'system',content:anweisung+' Antworte nur mit JSON nach diesem Schema: '+JSON.stringify(schema)},{role:'user',content:teile}],{maxTokens:400,timeoutMs:8000,schema})).text;
+}
+
 // ---------- Konfiguration für den Router ----------
 /** Reine Funktion: aus dem Panel-Stand wird die vollständige Router-Konfiguration. Was hier fehlt, sperrt der Router. */
 export function routerKonfig({geheim,anbieter,rollen:plan,modelle:liste,projekte:alle,grenzen:grenze}){
@@ -159,7 +175,7 @@ function fehlertext(status){
  * @returns {Promise<{text:string,modell:string,dollar:number}>}
  */
 // maxTokens zählt auch das Nachdenken des Modells. Muse Ember brauchte im Test bis zu 2.431 Tokens, zu knapp heißt leere Antwort.
-export async function frage(env,p,rolle,nachrichten,{maxTokens=1500,timeoutMs=130000,now=Date.now()}={}){
+export async function frage(env,p,rolle,nachrichten,{maxTokens=1500,timeoutMs=130000,schema=null,now=Date.now()}={}){
   need(Object.hasOwn(ROLLEN,rolle),'Unbekannte Rolle.');
   const liste=new Map((await modelle(env)).map(m=>[m.id,m])),[haupt,...reserve]=(await rollen(env))[rolle];
   need(!ROLLEN[rolle].eu||[haupt,...reserve].every(id=>ANBIETER[anbieterVon(id)].eu),'Kundendaten dürfen nur an EU-Anbieter gehen.',409);
@@ -167,7 +183,7 @@ export async function frage(env,p,rolle,nachrichten,{maxTokens=1500,timeoutMs=13
   const schluessel=routerSchluessel(await geheimnisse(env),p.id,ROLLEN[rolle].bereich);
   let antwort,wert;
   try{
-    antwort=await (env.KI_ROUTER_ADAPTER??fetch)(ROUTER+'/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+schluessel},body:JSON.stringify({model:haupt,...(reserve.length?{fallbacks:reserve}:{}),messages:nachrichten,max_tokens:maxTokens}),signal:AbortSignal.timeout(timeoutMs)});
+    antwort=await (env.KI_ROUTER_ADAPTER??fetch)(ROUTER+'/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+schluessel},body:JSON.stringify({model:haupt,...(reserve.length?{fallbacks:reserve}:{}),messages:nachrichten,max_tokens:maxTokens,...(schema?{response_format:{type:'json_schema',json_schema:{name:'auswahl',strict:true,schema}}}:{})}),signal:AbortSignal.timeout(timeoutMs)});
     wert=await antwort.json().catch(()=>null);
   }catch{await zaehle(env,p.id,rolle,haupt,{fehler:1},now);throw new AppError('Der KI-Router ist nicht erreichbar. Panel, Webseite und Konfigurator laufen weiter.',503);}
   const inhalt=wert?.choices?.[0]?.message?.content;
@@ -182,7 +198,7 @@ export async function frage(env,p,rolle,nachrichten,{maxTokens=1500,timeoutMs=13
 export async function routerStand(env){
   const anbieter=await leseCp(env,'anbieter',{}),plan=await rollen(env);let laeuft=false;
   try{laeuft=(await (env.KI_ROUTER_ADAPTER??fetch)(ROUTER+'/health',{signal:AbortSignal.timeout(2500)})).ok;}catch{/* aus */}
-  return {laeuft,anbieter:Object.entries(ANBIETER).map(([id,a])=>({id,name:a.name,eu:a.eu,hinweis:a.hinweis,hinterlegt:Boolean(anbieter[id])})),
+  return {laeuft,kundenWeg:{...await kundenWeg(env),bereit:await euBereit(env)},anbieter:Object.entries(ANBIETER).map(([id,a])=>({id,name:a.name,eu:a.eu,hinweis:a.hinweis,hinterlegt:Boolean(anbieter[id])})),
     rollen:Object.entries(ROLLEN).map(([id,r])=>({id,name:r.name,hinweis:r.hinweis,modelle:plan[id],bereit:plan[id].some(m=>anbieter[anbieterVon(m)])})),
     modelle:(await modelle(env)).map(m=>({...m,eu:ANBIETER[anbieterVon(m.id)].eu})),grenzen:Object.entries(await grenzen(env)).map(([id,cent])=>({id,name:BEREICHE[id].name,cent}))};
 }

@@ -67,6 +67,17 @@ Datei: `deploy/ki-router/compose.yaml`, Projekt `white-gloss-ki-router`. Erst da
 - `github`: Offenen oder letzten Pull Request suchen, dessen Titel mit `[KI-<nr>]` beginnt, und melden: `{nr,url,sha,titel,eigen,erstellt,zusammengefuehrt,geschlossen,pruefungen:"gruen"|"rot"|"laeuft"}`. `gruen` nur, wenn mindestens eine Prüfung lief und alle fertig und erfolgreich sind.
 - `merge`: genau diesen `sha` zusammenführen.
 
+## Kunden-KI der Webseite: EU-Weg (vorbereitet, aus)
+
+Aus heißt: Hilfe und Fotoerkennung laufen wie bisher über Google Gemini. An heißt: nur noch Rolle „Kundendaten“ über EUrouter. Bei Störung antwortet die Webseite ohne KI, es geht nie etwas zurück an Google.
+
+Reihenfolge zum Einschalten, jeder Schritt braucht Lars:
+1. EUrouter-Konto und Guthaben, Schlüssel unter „Modelle & Kosten“ eintragen.
+2. Vertrag zur Auftragsverarbeitung mit EUrouter abschließen und ablegen.
+3. Test mit erfundenen Fragen und eigenen Autofotos ohne Kennzeichen (EUrouter und `response_format` sind noch nicht mit echtem Zugang geprüft).
+4. Datenschutztext der Webseite, Abschnitt 3a, von Google auf EUrouter ändern und veröffentlichen. Text rechtlich prüfen lassen.
+5. Knopf „Auf EU umstellen“. Zurück geht es mit „Zurück auf Google“.
+
 ## Rückweg je Stufe
 
 | Stufe | Rückweg |

@@ -6,6 +6,8 @@ import {mkdtempSync,readFileSync,rmSync,statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fixture} from './ki-zentrale-hilfe.mjs';
+import {setting} from '../src/worker.mjs';
+import {setzeSchalter} from '../server/ki-zentrale-speicher.mjs';
 import {signiere} from '../server/ki-zentrale-n8n.mjs';
 import {ANBIETER,frage,gleicheRouterAb,routerKonfig,START_MODELLE,START_ROLLEN} from '../server/copilot-router.mjs';
 import {copilotSchema,projekt} from '../server/copilot-speicher.mjs';
@@ -205,4 +207,22 @@ test('Projektbeschreibung nennt die Branche, alte Startzeile wird ergänzt, eige
   assert.match(await lies(),/Fahrzeugaufbereitung/);
   await setze('Webseite, Konfigurator und Panel',1);await copilotSchema(f.env);assert.match(await lies(),/Fahrzeugaufbereitung/);
   await setze('Webseite, Konfigurator und Panel',2);await copilotSchema(f.env);assert.equal(await lies(),'Webseite, Konfigurator und Panel');
+});
+
+test('Kunden-KI: EU-Weg ist aus, braucht Schlüssel und Bestätigung, fällt nie auf Google zurück',async t=>{
+  const f=await fixture(t),hub='h'.repeat(40);await setting(f.env,'hubKey',await f.protect(hub));
+  const web=daten=>f.app.fetch(new Request(f.origin+'/api/website/ki',{method:'POST',headers:{authorization:'Bearer '+hub,'Content-Type':'application/json'},body:JSON.stringify(daten)})),fragen=async frage=>(await (await web({art:'frage',frage,liste:[{id:'a',frage:'Was kostet Classic?'},{id:'b',frage:'Holt ihr mein Auto ab?'}]})).json()).id;
+  let google=0;f.env.ASSISTANT_ADAPTERS={analyze:async()=>{google++;return {output:[{content:[{type:'output_text',text:'{"id":"a"}'}]}]};}};
+  await f.ok(await f.post('/api/assistant/settings',f.owner,{apiKey:'test-schluessel-ohne-wert',model:'test',dataApproved:true}));await f.env.DB.prepare("UPDATE assistant_settings SET verified_at='2026-12-24',data_approved=1").run();await setzeSchalter(f.env,'externeKi',true);
+  const r=router([{id:'b'},500]);f.env.KI_ROUTER_ADAPTER=r.adapter;
+  assert.equal(await fragen('Preis?'),'a');assert.equal(google,1,'ohne Umstellung bleibt alles wie bisher');assert.equal(r.rufe.length,0);
+  const um=(daten,wer=f.owner)=>f.post('/api/copilot/kundenweg',wer,daten),an={an:true,projekt:'white-gloss',bestaetigt:true};
+  assert.equal((await um(an,f.customer)).status,403);assert.equal((await um(an)).status,409,'ohne EUrouter-Schlüssel');
+  await f.ok(await f.post('/api/copilot/anbieter',f.owner,{anbieter:'openrouter',schluessel:OR}));assert.equal((await um(an)).status,409,'OpenRouter zählt nicht');
+  await f.ok(await f.post('/api/copilot/anbieter',f.owner,{anbieter:'eurouter',schluessel:'eu-testschluessel-0123456789'}));assert.equal((await um({...an,bestaetigt:false})).status,409,'ohne Bestätigung');
+  const e=await f.ok(await um(an));assert.deepEqual(e.kundenWeg,{an:true,projekt:'white-gloss',bereit:true});
+  assert.equal(await fragen('Holt ihr ab? Mail a@b.de'),'b');const [ruf]=r.rufe;
+  assert.ok([ruf.body.model,...ruf.body.fallbacks].every(m=>m.startsWith('eurouter/')));assert.ok(!JSON.stringify(ruf.body).includes('a@b.de'));assert.equal(ruf.body.response_format.type,'json_schema');
+  assert.equal(await fragen('Router antwortet mit Fehler'),null);assert.equal(await fragen('Router ist weg'),null);assert.equal(google,1,'bei Störung geht nichts zu Google');
+  await f.ok(await um({an:false}));assert.equal(await fragen('Preis?'),'a');assert.equal(google,2);
 });
