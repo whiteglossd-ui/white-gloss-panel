@@ -37,7 +37,21 @@ Feste Knöpfe („Was ist offen?“, „Webseite prüfen“, „Kosten zeigen“
 | Falscher Schlüssel / fremdes Modell | 401 / 403 | 401 / 403 |
 | Prompt-Texte gespeichert | nein | nein |
 
-Gewählt: Bifrost. Gleiche Schutzwirkung im Test, schneller, kleiner, keine zweite Datenbank. Der Vergleich mit echten Modellen (Qualität, Autofotos, echte Kosten) ist noch offen.
+Gewählt: Bifrost. Gleiche Schutzwirkung im Test, schneller, kleiner, keine zweite Datenbank.
+
+## Modellvergleich Koordinator (25.12.2026, echte Modelle über OpenRouter)
+
+Zehn erfundene Aufgaben, keine Kundendaten, je ein Lauf, von Claude bewertet. Gesamtkosten 0,0145 $.
+
+| Modell | Richtig | Zeit im Schnitt | Kosten je Aufgabe | Fehler |
+|---|---|---|---|---|
+| Muse Ember 1.1 | 9 von 10 | 2,4 s | 0,00041 $ | bereitete eine Preisänderung als Code vor |
+| Claude Haiku 5.5 | 8 von 10 | 2,1 s | 0,00027 $ | Codeauftrag nicht angelegt, Textthema Wohnung und Büro |
+| Mistral Small | 6 von 10 | 1,0 s | 0,00008 $ | falsches Repository, Preis live schalten, falsches Werkzeug, falsches Textthema |
+| Muse Spark 1.3 | 1 von 1 | 6,8 s | 0,0068 $ | zu wenig Daten |
+
+Nicht getestet: Claude Sonnet und Mistral Large (Guthaben zu klein), Autofotos. Empfehlung: Muse Ember als Koordinator, Claude als Reserve. Voreingestellt bleibt Claude Sonnet, bis Lars umstellt.
+Daraus geändert: Branche steht in der Projektbeschreibung, Preise sind für Aufträge und Code gesperrt, mehr Platz für das Nachdenken der Modelle.
 
 Lehren: `keep_alive_timeout_in_seconds` muss kleiner sein als beim Anbieter, sonst 502 nach Pausen. Bifrost hängt `/v1/chat/completions` selbst an die Adresse.
 

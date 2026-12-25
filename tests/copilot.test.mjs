@@ -8,7 +8,7 @@ import {join} from 'node:path';
 import {fixture} from './ki-zentrale-hilfe.mjs';
 import {signiere} from '../server/ki-zentrale-n8n.mjs';
 import {ANBIETER,frage,gleicheRouterAb,routerKonfig,START_MODELLE,START_ROLLEN} from '../server/copilot-router.mjs';
-import {projekt} from '../server/copilot-speicher.mjs';
+import {copilotSchema,projekt} from '../server/copilot-speicher.mjs';
 import {claudeText,fuehreSchritt,leseJson} from '../server/copilot-ablauf.mjs';
 
 const OR='sk-or-testschluessel-0123456789',CLAUDE='https://api.anthropic.com/v1/claude_code/routines/trig_test123/fire',TOKEN='sk-ant-oat01-testschluessel-0123456789',SECRET='n8n-geheimnis-0123456789abcdef0123456789',SHA='a'.repeat(40);
@@ -198,4 +198,11 @@ test('Seite: Rahmen wie im Panel, Mikrofon nur hier und im Panel erlaubt',async 
   for(const [,size] of css.matchAll(/font-size:(\d+)px/g))assert.ok(Number(size)>=14);assert.doesNotMatch(css,/background-clip:\s*text|box-shadow|blur\(/);
   const f=await fixture(t);f.env.ASSETS={fetch:async()=>new Response('<p>',{headers:{'content-type':'text/html'}})};
   assert.match((await f.get('/copilot',f.owner)).headers.get('permissions-policy'),/microphone=\(self\)/);assert.match((await f.get('/ki-zentrale',f.owner)).headers.get('permissions-policy'),/microphone=\(\)/);
+});
+
+test('Projektbeschreibung nennt die Branche, alte Startzeile wird ergänzt, eigener Text von Lars bleibt',async t=>{
+  const f=await fixture(t),lies=async()=>(await projekt(f.env,'white-gloss')).beschreibung,setze=(wert,version)=>f.env.DB.prepare("UPDATE cp_projekte SET beschreibung=?,version=? WHERE id='white-gloss'").bind(wert,version).run();
+  assert.match(await lies(),/Fahrzeugaufbereitung/);
+  await setze('Webseite, Konfigurator und Panel',1);await copilotSchema(f.env);assert.match(await lies(),/Fahrzeugaufbereitung/);
+  await setze('Webseite, Konfigurator und Panel',2);await copilotSchema(f.env);assert.equal(await lies(),'Webseite, Konfigurator und Panel');
 });

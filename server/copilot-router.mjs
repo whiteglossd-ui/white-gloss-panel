@@ -158,6 +158,7 @@ function fehlertext(status){
  * Ein Modell über seine Rolle fragen. Die Rolle bestimmt Modell, Reserve, Schlüssel und Budget. Nichts davon kommt vom Aufrufer.
  * @returns {Promise<{text:string,modell:string,dollar:number}>}
  */
+// maxTokens zählt auch das Nachdenken des Modells. Muse Ember brauchte im Test bis zu 2.431 Tokens, zu knapp heißt leere Antwort.
 export async function frage(env,p,rolle,nachrichten,{maxTokens=1500,timeoutMs=130000,now=Date.now()}={}){
   need(Object.hasOwn(ROLLEN,rolle),'Unbekannte Rolle.');
   const liste=new Map((await modelle(env)).map(m=>[m.id,m])),[haupt,...reserve]=(await rollen(env))[rolle];
