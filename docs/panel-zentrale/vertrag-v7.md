@@ -19,6 +19,14 @@ Baut auf [v6](vertrag-v6.md) auf. v2 bis v6 antworten weiter und enthalten nicht
 
 Rechnung: `nurBegutachtung(eintrag, abEur)`. `aufbau: begutachtung` gilt immer, unabhängig vom Neupreis.
 
+## Ausführung bei mehrdeutigen Modellen (Lars, 25.12.2026, 23:19 Uhr)
+„Opel Astra 2023“ kann ein Schrägheck (Kompakt) oder ein Kombi (SUV-Limousine) sein. Die Webseite fragt dann „Welche Ausführung ist es?“ und leitet die Klasse daraus ab. Der Kunde wählt nie eine Klasse.
+- Code: `ausfuehrungen(liste, marke, modell, {baujahr, abEur})` in `src/fahrzeugerkennung.mjs`. Es gibt kein neues Feld und keine Änderung am Vertrag.
+- Die Antworten kommen nur aus der Liste: alle Modelle, deren Name mit dem Grundmodell beginnt („Astra“, „Astra Sports Tourer“, „Astra Cabrio“), passend zum Baujahr.
+- Gefragt wird, wenn sich Klasse, Verdeck oder Begutachtung unterscheiden oder das Modell einen Kombi als weiteren Namen hat („Passat Variant“, „A4 Avant“).
+- Nicht gefragt wird, wer die Ausführung schon nennt („Golf Variant“, „Golf GTI“, „Astra Schrägheck“), und bei eindeutigen Autos (Touran, Caddy, MX-5, 911).
+- Neue Ausführung: im Panel ein eigenes Fahrzeug anlegen, zum Beispiel „ID.3 Kombi“ neben „ID.3“, und veröffentlichen. Die Frage erscheint ohne Codeänderung.
+
 ## Woher die Liste kommt
 - Einmalig gefüllt, danach pflegt Lars sie. Kein Anbieter, kein Abo, keine Anfrage an Dritte, weder beim Bauen noch beim Kunden.
 - Quellen und Lizenzhinweis stehen im Kopf von `src/fahrzeugliste.mjs`.
