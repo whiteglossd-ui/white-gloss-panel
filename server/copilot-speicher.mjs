@@ -163,6 +163,33 @@ export async function speichereVorlage(env,{projekt:id,titel,text:inhalt}){await
 export async function entferneVorlage(env,{projekt:id,vorlage}){const r=await env.DB.prepare("UPDATE cp_vorlagen SET status='entfernt' WHERE id=? AND projekt=? AND status='gilt'").bind(String(vorlage),id).run();need(r.meta.changes===1,'Vorlage nicht gefunden.',404);}
 
 // ---------- Verlauf ----------
-export async function schreibe(env,id,wer,inhalt,daten={}){await env.DB.prepare('INSERT INTO cp_verlauf(projekt,wer,text,daten,zeit) VALUES(?,?,?,?,?)').bind(id,wer,String(inhalt).slice(0,8000),JSON.stringify(daten),jetzt()).run();}
-export async function verlauf(env,id,limit=60){return (await env.DB.prepare('SELECT id,wer,text,daten,zeit FROM cp_verlauf WHERE projekt=? ORDER BY id DESC LIMIT ?').bind(id,limit).all()).results.reverse().map(row=>({...row,daten:JSON.parse(row.daten)}));}
+// Der Hauptchat hat keine Kennung. Ein Unterchat ist ein eigenes Gespräch im selben Projekt: gleiches Gedächtnis, eigener Verlauf.
+export async function schreibe(env,id,wer,inhalt,daten={},chat=''){await env.DB.prepare('INSERT INTO cp_verlauf(projekt,wer,text,daten,zeit) VALUES(?,?,?,?,?)').bind(id,wer,String(inhalt).slice(0,8000),JSON.stringify(chat?{...daten,chat}:daten),jetzt()).run();}
+export async function verlauf(env,id,limit=60,chat=''){return (await env.DB.prepare("SELECT id,wer,text,daten,zeit FROM cp_verlauf WHERE projekt=? AND COALESCE(json_extract(daten,'$.chat'),'')=? ORDER BY id DESC LIMIT ?").bind(id,chat,limit).all()).results.reverse().map(row=>({...row,daten:JSON.parse(row.daten)}));}
+
+export const UNTERCHATS_MAX=12;
+const unterchatListe=id=>'unterchats:'+id;
+export const unterchats=async(env,id)=>await leseCp(env,unterchatListe(id),[]);
+/** '' ist der Hauptchat. Unbekannte oder geschlossene Unterchats werden abgelehnt. */
+export async function pruefeChat(env,id,chat){
+  const kennung=String(chat??'');if(!kennung)return '';
+  need((await unterchats(env,id)).some(c=>c.id===kennung&&c.status==='offen'),'Unterchat nicht gefunden.',404);return kennung;
+}
+export async function legeUnterchatAn(env,id,titel){
+  const liste=await unterchats(env,id);need(liste.filter(c=>c.status==='offen').length<UNTERCHATS_MAX,'Es sind schon '+UNTERCHATS_MAX+' Unterchats offen. Bitte zuerst einen schließen.',409);
+  const neu={id:randomUUID().slice(0,8),titel:text(titel,60,'Titel'),status:'offen',erstellt_am:jetzt()};
+  await setzeCp(env,unterchatListe(id),[...liste,neu]).run();return neu;
+}
+/** Schließen blendet nur aus. Der Verlauf bleibt gespeichert. */
+export async function schliesseUnterchat(env,id,chat){
+  const kennung=await pruefeChat(env,id,chat);need(kennung,'Der Hauptchat bleibt offen.',409);
+  await setzeCp(env,unterchatListe(id),(await unterchats(env,id)).map(c=>c.id===kennung?{...c,status:'zu'}:c)).run();
+}
+/** Das letzte Ergebnis eines Unterchats in den Hauptchat legen, ohne weiteren KI-Aufruf. */
+export async function uebergibUnterchat(env,id,chat){
+  const kennung=await pruefeChat(env,id,chat);need(kennung,'Bitte einen Unterchat wählen.',409);
+  const thema=(await unterchats(env,id)).find(c=>c.id===kennung).titel,letzte=(await verlauf(env,id,20,kennung)).findLast(v=>v.wer==='copilot'&&!v.daten.fehler);
+  need(letzte,'In diesem Unterchat gibt es noch keine Antwort.',409);
+  await schreibe(env,id,'copilot','Ergebnis aus dem Unterchat „'+thema+'“:\n\n'+letzte.text.slice(0,7000),{ohneKi:true,aus:kennung});
+}
 export {AppError};

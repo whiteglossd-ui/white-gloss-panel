@@ -26,6 +26,13 @@ Feste Knöpfe („Was ist offen?“, „Webseite prüfen“, „Kosten zeigen“
 5. Jeder Schritt steht in `cp_laeufe` mit Modell, Status, Kosten und Ergebnis. Die Seite zeigt ihn live (`GET /api/copilot/lauf`) und danach unter der Antwort. Nach einem Neustart steht „abgebrochen“.
 6. Dauert es länger als 8 Sekunden, arbeitet das Panel im Hintergrund weiter. Eine zweite Nachricht im selben Projekt wird bis dahin abgelehnt.
 
+## Unterchats von Hand
+
+- Oben im Chat: „Hauptchat“, offene Unterchats, „+ Unterchat“ (höchstens 12 offen). Jeder Unterchat hat eigenen Verlauf, aber Regeln, Gedächtnis, Werkzeuge und Kosten des Projekts.
+- „Ergebnis in den Hauptchat“ legt die letzte Antwort des Unterchats in den Hauptchat, ohne KI-Aufruf.
+- „Unterchat schließen“ blendet ihn aus. Der Verlauf bleibt in `cp_verlauf` (Feld `daten.chat`), die Liste in `cp_einstellungen` (`unterchats:<Projekt>`).
+- Davon unabhängig startet das Hauptmodell selbst Unterchats (Agenten) für Teilaufgaben, siehe oben.
+
 ## Werkzeuge (nur lesen)
 
 Jedes Werkzeug braucht das Recht im Projekt. Geprüft wird im Panel, nicht im Modell. Jede Nutzung steht im Protokoll, ohne Inhalte.

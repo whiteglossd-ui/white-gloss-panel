@@ -8,7 +8,7 @@ const zeitForm=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',day:'2-
 const dollar=n=>Number(n).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:n>0&&n<0.01?4:2})+' $';
 const BEREICHE=[['gespraech','Gespräch'],['auftraege','Aufträge'],['freigaben','Freigaben'],['projekt','Projekt'],['modelle','Modelle & Kosten']];
 const WER={helfer:'Helfer',analyst:'Analyst',recherche:'Recherche',stark:'Starkes Modell',claude:'Claude Code',pruefung:'Prüfer'},ART={werkzeug:'Werkzeug',agent:'Unterchat',pruefung:'Prüfung',modell:'Hauptmodell'},STAND={vorschlag:'Wartet auf dein Starten',laeuft:'Läuft',wartet:'Wartet',fertig:'Fertig',fehler:'Gestoppt',abgelehnt:'Abgelehnt',offen:'Offen'};
-let d=null,e=null,ladeNr=0,beschaeftigt=false,geaendert=false,suche='',anhaenge=[],verfolgung=0;
+let d=null,e=null,ladeNr=0,beschaeftigt=false,geaendert=false,suche='',anhaenge=[],verfolgung=0,chat='';
 
 const KEIN_NETZ='Keine Verbindung zum Panel. Bitte gleich noch einmal versuchen.';
 async function api(pfad,daten){
@@ -56,7 +56,9 @@ const vorleseKnopf=v=>v.wer==='copilot'&&'speechSynthesis' in window?knopf('Vorl
 const nachrichtHtml=v=>`<li class="cp-nachricht" data-wer="${v.wer}"${v.daten.fehler?' data-fehler':''}><p>${esc(v.text)}</p>${schritteHtml(v.daten.schritte)}<span class="dk-meta">${esc(fuss(v))}</span>${vorleseKnopf(v)}</li>`;
 function gespraechHtml(){
   const vorschlaege=d.gedaechtnis.filter(g=>g.status==='offen').length,abgebrochen=d.lauf?.status==='abgebrochen'&&d.verlauf.at(-1)?.wer==='lars';
-  return `${d.verlauf.length?`<ol class="cp-verlauf">${d.verlauf.map(nachrichtHtml).join('')}</ol>`:leer('Schreib oder sprich, was du brauchst. Ich plane, verteile die Arbeit und frage dich vor jedem Start.')}
+  const chats=`<nav class="cp-chats" aria-label="Chats">${[{id:'',titel:'Hauptchat'},...d.unterchats].map(c=>`<button type="button" class="smallbtn" data-aktion="chat" data-chat="${esc(c.id)}"${c.id===d.chat?' aria-current="page"':''}>${esc(c.titel)}</button>`).join('')}${knopf('+ Unterchat','unterchat-neu')}</nav>
+  ${d.chat?`<div class="actions cp-unterchat-aktionen">${knopf('Ergebnis in den Hauptchat','unterchat-uebergeben')}${knopf('Unterchat schließen','unterchat-schliessen')}</div>`:''}`;
+  return `${chats}${d.verlauf.length?`<ol class="cp-verlauf">${d.verlauf.map(nachrichtHtml).join('')}</ol>`:leer(d.chat?'Neuer Unterchat. Schreib, was hier erledigt werden soll.':'Schreib oder sprich, was du brauchst. Ich plane, verteile die Arbeit und frage dich vor jedem Start.')}
   ${d.freigaben.map(freigabeKarte).join('')}
   ${abgebrochen?'<p class="dk-note">Die letzte Antwort wurde durch einen Neustart abgebrochen. Bitte noch einmal senden.</p>':''}
   ${vorschlaege?`<p class="dk-note"><a href="#projekt">${vorschlaege===1?'1 Merk-Vorschlag wartet':vorschlaege+' Merk-Vorschläge warten'} auf dein Ja</a></p>`:''}
@@ -107,6 +109,8 @@ const SEITE={gespraech:gespraechHtml,auftraege:auftraegeHtml,freigaben:freigaben
 
 function zeichne(){
   const b=bereich();geaendert=false;
+  const thema=d.unterchats.find(c=>c.id===d.chat)?.titel;
+  $('cp-ziel').textContent=(thema?'Nachricht im Unterchat „'+thema+'“':'Deine Nachricht')+' (bitte keine Kundennamen)';
   tabs.innerHTML=BEREICHE.map(([id,name])=>`<a href="#${id}"${id===b?' aria-current="page"':''}>${name}${id==='freigaben'&&d.freigaben.length?' ('+d.freigaben.length+')':''}</a>`).join('');
   auswahl.innerHTML=d.projekte.filter(p=>p.status==='aktiv').map(p=>`<option value="${esc(p.id)}"${p.id===d.projekt.id?' selected':''}>${esc(p.name)}</option>`).join('');
   body.innerHTML=SEITE[b]();eingabe.hidden=b!=='gespraech';
@@ -140,7 +144,7 @@ const gemerkt=()=>{try{return localStorage.getItem('wg-copilot-projekt')??'';}ca
 async function lade(meldung='',projekt=d?.projekt.id??gemerkt()){
   const nr=++ladeNr;if(!meldung)melde('Wird geladen …');
   try{
-    const neu=await api('stand?projekt='+encodeURIComponent(projekt)),stand=bereich()==='modelle'?await api('einstellungen'):e;if(nr!==ladeNr)return;d=neu;e=stand;merkeProjekt(d.projekt.id);zeichne();melde(meldung);
+    const neu=await api('stand?projekt='+encodeURIComponent(projekt)+(chat?'&chat='+encodeURIComponent(chat):'')),stand=bereich()==='modelle'?await api('einstellungen'):e;if(nr!==ladeNr)return;d=neu;e=stand;chat=d.chat;merkeProjekt(d.projekt.id);zeichne();melde(meldung);
     if(d.arbeitet){melde('Copilot arbeitet …');zeigeLauf(d.lauf);verfolge(d.projekt.id);}
   }catch(error){
     if(nr!==ladeNr)return;
@@ -149,7 +153,7 @@ async function lade(meldung='',projekt=d?.projekt.id??gemerkt()){
     eingabe.hidden=true;body.innerHTML=`<div class="actions">${knopf('Neu laden','neu')}</div>`;melde(error.message,'fehler');}
 }
 /** Stand übernehmen, den der Server nach einer Änderung zurückgibt. */
-const uebernimm=(neu,text)=>{ladeNr++;d=neu;merkeProjekt(d.projekt.id);zeichne();melde(text);};
+const uebernimm=(neu,text)=>{ladeNr++;d=neu;chat=d.chat;merkeProjekt(d.projekt.id);zeichne();melde(text);};
 const uebernimmE=(neu,text)=>{ladeNr++;e=neu;zeichne();melde(text);};
 // ---------- Anhänge ----------
 const BILD_PLATZ=250_000,VIDEO_BILDER=4;
@@ -201,7 +205,7 @@ async function sprich(text,dateien=[]){
     melde(dateien.length?'Anhang wird vorbereitet …':'Copilot arbeitet …');const paket=dateien.length?await packeAnhaenge(dateien):undefined;
     d.verlauf.push({id:'neu',wer:'lars',text,daten:dateien.length?{anhaenge:dateien.map(f=>f.name)}:{},zeit:new Date().toISOString()});zeichne();melde('Copilot arbeitet …');
     verfolge(projekt,()=>laeuftNoch);
-    const neu=await api('sprechen',{projekt,text,...(paket?{anhaenge:paket}:{})});laeuftNoch=false;
+    const neu=await api('sprechen',{projekt,text,...(chat?{chat}:{}),...(paket?{anhaenge:paket}:{})});laeuftNoch=false;
     if(d.projekt.id!==projekt)return;
     stoppeVerfolgung();nachricht.value='';anhaenge=[];$('cp-datei').value='';zeichneAnhaenge();uebernimm(neu,neu.arbeitet?'Copilot arbeitet noch …':'');
     if(neu.arbeitet){zeigeLauf(neu.lauf);verfolge(projekt);}
@@ -216,6 +220,14 @@ const projektDaten=form=>{const f=new FormData(form);return {name:f.get('name'),
 
 const AKTION={
   neu:()=>lade(),
+  async chat(el){chat=el.dataset.chat??'';await lade(' ');nachUnten();},
+  async 'unterchat-neu'(){
+    const daten=await frage('Neuer Unterchat','<p>Eigenes Gespräch zu einem Thema. Das Gedächtnis des Projekts gilt auch hier.</p>','Anlegen',feld('titel','Thema','','required maxlength="60"')+textfeld('text','Erste Aufgabe (optional)','',4000,3));if(!daten)return;
+    uebernimm(await api('unterchat/anlegen',{projekt:d.projekt.id,titel:daten.titel,text:daten.text}),'Unterchat angelegt.');
+    if(d.arbeitet){melde('Copilot arbeitet …');zeigeLauf(d.lauf);verfolge(d.projekt.id);}
+  },
+  async 'unterchat-uebergeben'(){uebernimm(await api('unterchat/uebergeben',{projekt:d.projekt.id,chat:d.chat}),'Das Ergebnis steht jetzt im Hauptchat.');},
+  async 'unterchat-schliessen'(){if(await frage('Unterchat schließen?','<p>Er verschwindet aus der Liste. Der Verlauf bleibt gespeichert.</p>','Schließen'))uebernimm(await api('unterchat/schliessen',{projekt:d.projekt.id,chat:d.chat}),'Unterchat geschlossen.');},
   vorlesen(el){
     const sprache=window.speechSynthesis,v=d.verlauf.find(x=>String(x.id)===el.dataset.id),liest=el.dataset.liest==='1';sprache.cancel();
     body.querySelectorAll('[data-liest]').forEach(k=>{k.textContent='Vorlesen';delete k.dataset.liest;});if(liest||!v)return;
@@ -274,7 +286,7 @@ $('cp-leeren').addEventListener('click',()=>leere());
 $('cp-datei').addEventListener('change',event=>{anhaenge=[...anhaenge,...event.target.files].slice(0,8);event.target.value='';zeichneAnhaenge();});
 $('cp-anhaenge').addEventListener('click',event=>{const el=event.target.closest('[data-anhang-weg]');if(el){anhaenge.splice(Number(el.dataset.anhangWeg),1);zeichneAnhaenge();}});
 nachricht.addEventListener('keydown',event=>{if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();eingabe.requestSubmit();}});
-auswahl.addEventListener('change',()=>lade('',auswahl.value));
+auswahl.addEventListener('change',()=>{chat='';lade('',auswahl.value);});
 window.addEventListener('hashchange',()=>lade());
 window.addEventListener('beforeunload',event=>{if(geaendert)event.preventDefault();});
 $('cp-mikro').innerHTML=voiceButton;mountChatVoice($('cp-mikro').querySelector('button'),nachricht,{report:(text,fehler)=>melde(text,fehler?'fehler':'')});

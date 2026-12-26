@@ -41,3 +41,10 @@
 .cp-haken label{display:flex;align-items:center;gap:10px;min-height:44px;font-size:16px}
 .cp-haken input{flex:none;width:22px;height:22px}
 @media (max-width:760px){.cp-eingabe{bottom:calc(64px + env(safe-area-inset-bottom))}}
+
+/* Unterchats: eine Zeile zum Umschalten, seitlich wischbar ohne Seitenrollen. */
+.cp-chats{display:flex;gap:8px;overflow-x:auto;padding:2px 0 6px;scrollbar-width:none}
+.cp-chats::-webkit-scrollbar{display:none}
+.cp-chats button{flex:0 0 auto;white-space:nowrap;min-height:44px}
+.cp-chats button[aria-current="page"]{border-color:var(--fg);font-weight:700}
+.cp-unterchat-aktionen{margin:0 0 8px}
