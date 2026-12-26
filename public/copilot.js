@@ -8,7 +8,7 @@ const zeitForm=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',day:'2-
 const dollar=n=>Number(n).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:n>0&&n<0.01?4:2})+' $';
 const BEREICHE=[['gespraech','Gespräch'],['auftraege','Aufträge'],['freigaben','Freigaben'],['projekt','Projekt'],['modelle','Modelle & Kosten']];
 const WER={helfer:'Helfer',analyst:'Analyst',recherche:'Recherche',stark:'Starkes Modell',claude:'Claude Code',pruefung:'Prüfer'},ART={werkzeug:'Werkzeug',agent:'Unterchat',pruefung:'Prüfung',modell:'Hauptmodell'},STAND={vorschlag:'Wartet auf dein Starten',laeuft:'Läuft',wartet:'Wartet',fertig:'Fertig',fehler:'Gestoppt',abgelehnt:'Abgelehnt',offen:'Offen'};
-let d=null,e=null,ladeNr=0,beschaeftigt=false,geaendert=false,suche='',anhaenge=[],verfolgt=false;
+let d=null,e=null,ladeNr=0,beschaeftigt=false,geaendert=false,suche='',anhaenge=[],verfolgung=0;
 
 const KEIN_NETZ='Keine Verbindung zum Panel. Bitte gleich noch einmal versuchen.';
 async function api(pfad,daten){
@@ -123,17 +123,17 @@ function zeigeLauf(lauf){
   if(unten)nachUnten();
 }
 const warte=ms=>new Promise(r=>setTimeout(r,ms));
-/** Fragt den Lauf ab, bis er fertig ist, und lädt dann den Verlauf. */
+/** Beendet die laufende Abfrage und blendet die Anzeige aus. */
+const stoppeVerfolgung=()=>{verfolgung++;zeigeLauf(null);};
+/** Fragt den Lauf ab, bis er fertig ist, und lädt dann den Verlauf. Es läuft immer nur die neueste Abfrage. */
 async function verfolge(projekt,solange=()=>false){
-  if(verfolgt)return;verfolgt=true;let fehler=0;
-  try{
-    for(;;){
-      await warte(1200);if(d?.projekt.id!==projekt)return;
-      try{const r=await api('lauf?projekt='+encodeURIComponent(projekt));fehler=0;zeigeLauf(r.arbeitet?r.lauf:null);if(!r.arbeitet&&!solange())break;}
-      catch{if(++fehler>8)break;}
-    }
-  }finally{verfolgt=false;zeigeLauf(null);}
-  if(d?.projekt.id===projekt&&!solange())await lade(' ');
+  const nr=++verfolgung;let fehler=0;
+  for(;;){
+    await warte(1200);if(nr!==verfolgung)return;if(d?.projekt.id!==projekt)break;
+    try{const r=await api('lauf?projekt='+encodeURIComponent(projekt));if(nr!==verfolgung)return;fehler=0;zeigeLauf(r.arbeitet?r.lauf:null);if(!r.arbeitet&&!solange())break;}
+    catch{if(++fehler>8)break;}
+  }
+  zeigeLauf(null);if(d?.projekt.id===projekt&&!solange())await lade(' ');
 }
 const merkeProjekt=id=>{try{localStorage.setItem('wg-copilot-projekt',id);}catch{/* privat */}};
 const gemerkt=()=>{try{return localStorage.getItem('wg-copilot-projekt')??'';}catch{return '';}};
@@ -203,10 +203,13 @@ async function sprich(text,dateien=[]){
     verfolge(projekt,()=>laeuftNoch);
     const neu=await api('sprechen',{projekt,text,...(paket?{anhaenge:paket}:{})});laeuftNoch=false;
     if(d.projekt.id!==projekt)return;
-    nachricht.value='';anhaenge=[];$('cp-datei').value='';zeichneAnhaenge();uebernimm(neu,neu.arbeitet?'Copilot arbeitet noch …':'');
+    stoppeVerfolgung();nachricht.value='';anhaenge=[];$('cp-datei').value='';zeichneAnhaenge();uebernimm(neu,neu.arbeitet?'Copilot arbeitet noch …':'');
     if(neu.arbeitet){zeigeLauf(neu.lauf);verfolge(projekt);}
   }
-  catch(error){laeuftNoch=false;await lade();melde(error.message,'fehler');status.scrollIntoView({block:'center'});}finally{laeuftNoch=false;beschaeftigt=false;senden.disabled=false;}
+  catch(error){
+    // Nicht Gesendetes steht nicht im Verlauf. Der Text bleibt im Feld.
+    laeuftNoch=false;stoppeVerfolgung();if(d.projekt.id===projekt)d.verlauf=d.verlauf.filter(v=>v.id!=='neu');await lade();melde(error.message,'fehler');status.scrollIntoView({block:'center'});
+  }finally{laeuftNoch=false;beschaeftigt=false;senden.disabled=false;}
 }
 const cent=wert=>Math.round(Number(wert)*100);
 const projektDaten=form=>{const f=new FormData(form);return {name:f.get('name'),beschreibung:f.get('beschreibung'),repos:f.get('repos'),regeln:f.get('regeln')??'',werkzeuge:f.getAll('werkzeug'),budgetCent:cent(f.get('budget'))};};
