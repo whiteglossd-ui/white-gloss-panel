@@ -8,7 +8,7 @@ import {protokoll} from './ki-zentrale-speicher.mjs';
 
 export {copilotSchema} from './copilot-speicher.mjs';
 const PREFIX='/api/copilot';
-const SEITEN=new Map([['/copilot','/copilot.html'],['/copilot.html','/copilot.html'],['/copilot.js','/copilot.js'],['/copilot.css','/copilot.css']]);
+const SEITEN=new Map([['/copilot','/copilot.html'],['/copilot.html','/copilot.html'],['/copilot.js','/copilot.js'],['/copilot-rahmen.js','/copilot-rahmen.js'],['/copilot.css','/copilot.css']]);
 export const isCopilotPath=path=>path===PREFIX||path.startsWith(PREFIX+'/');
 export const isCopilotSeite=path=>SEITEN.has(path);
 const json=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});

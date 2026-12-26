@@ -9,7 +9,7 @@ export const customerPath=value=>/^\/(?:angebot|dokument|rechnung|chat)\/[a-f0-9
 // A destination selects a view; it never grants access to the referenced inquiry.
 // Keep customerPath limited to token routes because its callers query token tables.
 export const customerReturn=value=>typeof value==='string'&&(value==='/kunde'||/^\/kunde#[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value)||customerPath(value))?value:'/kunde';
-export const safeReturn=value=>['/auth/password','/vor-ort','/kunde'].includes(value)||customerPath(value)?value:'/';
+export const safeReturn=value=>['/auth/password','/vor-ort','/kunde','/copilot'].includes(value)||customerPath(value)?value:'/';
 // Customer business emails use the permanent account; document references still require
 // the authenticated owner's email. Existing PIN links remain redeemable separately.
 export function customerAccountAccess(env,returnTo='/kunde'){

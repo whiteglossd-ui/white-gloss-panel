@@ -44,7 +44,7 @@ const auftragVon=(f,schritte,titel='Text schreiben')=>router([{aktion:'auftrag',
 
 test('Nur Lars: Seite, Skript und Schnittstelle sind für alle anderen zu',async t=>{
   const f=await fixture(t);
-  for(const path of ['/copilot','/copilot.js','/copilot.css','/copilot.html']){
+  for(const path of ['/copilot','/copilot.js','/copilot-rahmen.js','/copilot.css','/copilot.html']){
     assert.equal((await f.get(path,f.owner)).status,200,path);assert.equal((await f.get(path,f.customer)).status,404,path);assert.notEqual((await f.get(path)).status,200,path);
   }
   assert.equal((await f.get('/api/copilot/stand')).status,401);assert.equal((await f.get('/api/copilot/stand',f.customer)).status,403);
@@ -203,13 +203,26 @@ test('Zwei Takte gleichzeitig führen einen Schritt nur einmal aus',async t=>{
   assert.equal(eins.tun,'weiter');assert.equal(zwei.tun,'warten');assert.equal(r.rufe.length,1);
 });
 
-test('Seite: Rahmen wie im Panel, Mikrofon nur hier und im Panel erlaubt',async t=>{
+test('Seite: Open WebUI im Panel-Rahmen, nur diese Origin darf gerahmt werden',async t=>{
   const html=readFileSync(new URL('../public/copilot.html',import.meta.url),'utf8'),css=readFileSync(new URL('../public/copilot.css',import.meta.url),'utf8');
   assert.match(html,/<header class="wg-kopf">.*Zurück zum Panel.*<\/header>/s);const leiste=html.slice(html.indexOf('<nav class="dk-leiste"'));
   assert.deepEqual([...leiste.matchAll(/href="([^"]+)"/g)].map(m=>m[1]),['/','/#calendar','/#orders','/#mailbox','/copilot']);assert.doesNotMatch(html,/style="|<script>/);
+  assert.match(html,/<iframe[^>]+src="https:\/\/copilot\.white-gloss\.de\/"[^>]+allow="microphone; clipboard-write; fullscreen"/);
+  assert.match(html,/href="https:\/\/copilot\.white-gloss\.de\/"[^>]+target="_blank"[^>]+rel="noopener noreferrer">Vollbild öffnen/);
+  assert.match(html,/id="cp-status"[^>]*>Copilot wird geladen/);assert.match(html,/id="cp-hinweis" hidden/);
   for(const [,size] of css.matchAll(/font-size:(\d+)px/g))assert.ok(Number(size)>=14);assert.doesNotMatch(css,/background-clip:\s*text|box-shadow|blur\(/);
   const f=await fixture(t);f.env.ASSETS={fetch:async()=>new Response('<p>',{headers:{'content-type':'text/html'}})};
-  assert.match((await f.get('/copilot',f.owner)).headers.get('permissions-policy'),/microphone=\(self\)/);assert.match((await f.get('/ki-zentrale',f.owner)).headers.get('permissions-policy'),/microphone=\(\)/);
+  for(const path of ['/copilot','/copilot.html']){
+    const r=await f.get(path,f.owner);
+    assert.match(r.headers.get('content-security-policy'),/frame-src https:\/\/copilot\.white-gloss\.de/);
+    assert.match(r.headers.get('content-security-policy'),/frame-ancestors 'none'/);
+    assert.match(r.headers.get('permissions-policy'),/microphone=\(self "https:\/\/copilot\.white-gloss\.de"\)/);
+    assert.match(r.headers.get('permissions-policy'),/clipboard-write=\(self "https:\/\/copilot\.white-gloss\.de"\)/);
+    assert.equal(r.headers.get('x-frame-options'),'DENY');
+  }
+  assert.doesNotMatch((await f.get('/',f.owner)).headers.get('content-security-policy'),/copilot\.white-gloss\.de/);
+  assert.match((await f.get('/ki-zentrale',f.owner)).headers.get('permissions-policy'),/microphone=\(\)/);
+  const login=await f.get('/copilot');assert.equal(login.status,303);assert.match(login.headers.get('location'),/returnTo=%2Fcopilot/);
 });
 
 test('Projektbeschreibung nennt die Branche, alte Startzeile wird ergänzt, eigener Text von Lars bleibt',async t=>{
