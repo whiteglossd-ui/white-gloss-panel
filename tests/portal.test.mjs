@@ -396,3 +396,12 @@ test('Kundenportal: ohne Angebot gibt es nur den Aufpreis; eigene Beträge des B
   const other=(await f.ok(await f.get('/api/portal/me',f.customer))).orders.find(item=>item.id===own.id);
   assert.deepEqual(other.extrasBase,{totalCents:20000,areaCents:0,unroundedCents:null,otherCents:0});
 });
+
+test('Kunden sehen bei null Euro im Angebot ein Wort statt einer Zahl',async t=>{
+  const f=await fixture(t);
+  const offer={lines:[{id:'package',kind:'package',title:'Reinigung & Politur',description:'',amountCents:43625},{id:'pickup',kind:'pickup',title:'Hol- und Bringservice',description:'',amountCents:0},
+    {id:'dent',kind:'custom',title:'Dellenentfernung',description:'Preis nach Prüfung',amountCents:0}],totalCents:43625,services:'Reinigung & Politur'};
+  await order(f.env,{extra:{offer}});
+  const view=(await f.ok(await f.get('/api/portal/me',f.customer))).orders[0];
+  assert.deepEqual(view.offer.lines.map(line=>line.priceLabel),[undefined,'Kostenlos','Nach Prüfung']);
+});

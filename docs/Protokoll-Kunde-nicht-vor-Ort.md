@@ -2,7 +2,7 @@
 
 Der bestehende Vor-Ort-Ablauf bleibt erhalten. Eine fehlende Kundenunterschrift aktiviert keinen Fernablauf.
 
-1. Im Annahme- oder Rückgabeprotokoll ausdrücklich **Kunde nicht vor Ort · selbst unterschreiben** wählen. Das funktioniert auch in der Vor-Ort-App.
+1. Im Annahme- oder Rückgabeprotokoll bei **Ist der Kunde dabei?** die Antwort **Nein, kontaktlose Übergabe** wählen. Dann **Kunde nicht vor Ort · selbst unterschreiben**. Das funktioniert auch in der Vor-Ort-App.
 2. Die angezeigte Fassung prüfen, die Abwesenheit bestätigen und als Betrieb unterschreiben. Bis zu diesem Schritt wird keine Unterschriftsanfrage gespeichert. Danach bleibt die Fassung zunächst für den Kunden gesperrt.
 3. **Im Kundenpanel bereitstellen & Link erstellen** wählen oder **Per E-Mail mit PIN senden** ausdrücklich bestätigen. Erst dies gibt die Fassung frei. Es wird durch das bloße Speichern der Betriebsunterschrift keine E-Mail versendet.
 4. Der zugeordnete Kunde öffnet seinen persönlichen Zugang, sieht Protokoll, Fotos und Betriebsunterschrift und unterschreibt selbst. Bis dahin lautet der Zustand **Vom Betrieb unterschrieben – Kundenunterschrift ausstehend**.
@@ -21,6 +21,12 @@ Im Kundenportal unter **Übergabe & Schlüssel** legt der Kunde vor dem Termin f
 Im Annahmeprotokoll („Kunde nicht vor Ort“) sieht der Betrieb diese Vorab-Unterschrift samt Bestätigung. Fehlt sie, erscheint ein
 deutlicher Hinweis, sie vor dem Termin einzuholen. Die Bestätigung steht auch im Protokoll-PDF. Der Hinweis blockiert das
 Speichern nicht, damit ein telefonisch geklärter Fall nicht scheitert.
+
+## Fahrzeugdaten, Bestätigungspunkte und Vorab-Unterschrift
+
+- Der Kunde kann im Kundenzugang Kennzeichen, Kilometer, Schlüssel, Tank- oder Ladestand, Hinweise und bekannte Schäden vorab eintragen. Die Angaben stehen im Annahmeprotokoll und werden dort geprüft.
+- Die Bestätigungspunkte vor der Unterschrift stehen unter **Einstellungen → Rechtliches → Vertragstexte**. Sie sind ein Entwurf: Kunden sehen sie erst nach der Freigabe, und jede Textänderung macht sie wieder zum Entwurf. Kein Punkt darf gesetzliche Rechte des Kunden ausschließen.
+- Liegt eine gültige Vorab-Unterschrift für kontaktlose Übergabe vor, unterschreibt nur der Betrieb. Das Protokoll ist dann sofort abgeschlossen. Ändert sich Termin oder Punktetext, ist eine neue Unterschrift nötig.
 
 ## Fassungen und Nachweise
 
