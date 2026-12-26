@@ -30,6 +30,7 @@ async function speichere(env,a,aenderung){
   await env.DB.prepare('UPDATE cp_auftraege SET schritte=?,status=?,hinweis=?,pr=?,geaendert_am=? WHERE id=?').bind(JSON.stringify(neu.schritte),neu.status,String(neu.hinweis??'').slice(0,600),neu.pr?JSON.stringify(neu.pr):null,at,a.id).run();
   return {...neu,geaendert:at};
 }
+const laeuftNoch=async(env,id)=>(await env.DB.prepare('SELECT status FROM cp_auftraege WHERE id=?').bind(id).first())?.status==='laeuft';
 async function erbitte(env,a,art,bezug,titel,inhalt){
   const r=await env.DB.prepare('INSERT INTO cp_freigaben(id,projekt,auftrag,art,bezug,titel,text,erstellt_am) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(auftrag,art,bezug) DO NOTHING').bind(randomUUID(),a.projekt,a.id,art,bezug,titel.slice(0,160),inhalt.slice(0,2000),jetzt()).run();
   return r.meta.changes===1;
@@ -83,6 +84,13 @@ export async function weiter(env,{id,ohneN8n=false}){
   if(ohneN8n===true){const naechster=await fuehreSchritt(env,a.id);if(['github','merge'].includes(naechster.tun))await speichere(env,await auftrag(env,a.id),{status:'wartet',hinweis:'Claude Code braucht n8n, um GitHub zu lesen. Bitte n8n prüfen oder den Pull Request auf GitHub ansehen.'});}
   else await gibTakt(env,neu,randomUUID());
   return auftrag(env,a.id);
+}
+
+/** Not-Aus für einen Auftrag. n8n bekommt beim nächsten Takt „ende“. Was Claude schon auf GitHub abgelegt hat, bleibt dort liegen. */
+export async function beende(env,{id}){
+  const a=await auftrag(env,id);need(['vorschlag','laeuft','wartet','fehler'].includes(a.status),'Dieser Auftrag ist schon zu Ende.',409);
+  await env.DB.batch([env.DB.prepare("UPDATE cp_freigaben SET status='nein',entschieden_am=? WHERE auftrag=? AND status='offen'").bind(jetzt(),a.id),protokoll(env,'betreiber','Auftrag beendet',kennung(a.nr))]);
+  return speichere(env,a,{status:'abgelehnt',hinweis:'Von dir beendet.'+(a.schritte.some(s=>s.sitzung)?' Was Claude schon auf GitHub abgelegt hat, bleibt dort liegen.':'')});
 }
 
 // ---------- Ein Schritt ----------
@@ -151,9 +159,10 @@ async function claudeSchritt(env,p,a,s,github){
 async function modellSchritt(env,p,a,s){
   const bisher=a.schritte.filter(x=>x.nr<s.nr&&x.ergebnis).map(x=>'Schritt '+x.nr+' ('+x.titel+'):\n'+x.ergebnis).join('\n\n').slice(0,12000),kopf=await rahmen(env,p);
   if(s.wer==='pruefung'){
-    const r=await frage(env,p,'pruefer',[{role:'system',content:'Du prüfst Ergebnisse streng gegen Ziel und Regeln.\n\n'+kopf+'\n\n'+GRENZEN+'\n\nAntworte nur mit JSON: {"ok":true|false,"urteil":"höchstens drei kurze Sätze"}'},{role:'user',content:sauber('Ziel: '+a.ziel+'\n\nPrüfauftrag: '+s.anweisung+'\n\nErgebnisse:\n'+(bisher||'keine'))}],{maxTokens:3000});
+    const r=await frage(env,p,'pruefer',[{role:'system',content:'Du prüfst Ergebnisse streng gegen Ziel und Regeln.\n\n'+kopf+'\n\n'+GRENZEN+'\n\nPrüfe Tatsachen im Netz, wenn du suchen kannst. Erfinde keine Quelle: Was du nicht belegen kannst, nennst du „vorher prüfen“.\n\nAntworte nur mit JSON: {"ok":true|false,"urteil":"höchstens drei kurze Sätze"}'},{role:'user',content:sauber('Ziel: '+a.ziel+'\n\nPrüfauftrag: '+s.anweisung+'\n\nErgebnisse:\n'+(bisher||'keine'))}],{maxTokens:3000});
     const j=leseJson(r.text);need(j&&typeof j.ok==='boolean','Der Prüfer hat unklar geantwortet.',502);
-    const urteil=sauber(String(j.urteil??'')).slice(0,800)||(j.ok?'In Ordnung.':'Nicht in Ordnung.');Object.assign(s,{ergebnis:urteil,modell:r.modell});if(!j.ok)throw new AppError('Prüfung nicht bestanden: '+urteil,409);return;
+    // Die Nummern der Websuche passen nicht zu unserer kurzen Quellenliste.
+    const urteil=sauber(String(j.urteil??'').replace(/(\[\d{1,2}\])+/g,'')).slice(0,800)||(j.ok?'In Ordnung.':'Nicht in Ordnung.');Object.assign(s,{ergebnis:urteil+(r.quellen.length?'\nQuellen: '+r.quellen.join(' '):''),modell:r.modell});if(!j.ok)throw new AppError('Prüfung nicht bestanden: '+urteil,409);return;
   }
   const r=await frage(env,p,s.wer==='stark'?'stark':'helfer',[{role:'system',content:'Du erledigst genau eine Teilaufgabe und lieferst nur das Ergebnis.\n\n'+kopf+'\n\n'+GRENZEN},{role:'user',content:sauber('Ziel: '+a.ziel+'\n\nTeilaufgabe: '+s.anweisung+(bisher?'\n\nBisherige Ergebnisse:\n'+bisher:''))}],{maxTokens:5000});
   Object.assign(s,{ergebnis:sauber(r.text).slice(0,8000),modell:r.modell});
@@ -171,8 +180,12 @@ async function einSchritt(env,id,github){
   try{
     if(s.wer==='claude')return await claudeSchritt(env,p,a,s,github);
     s.status='laeuft';await speichere(env,a,{schritte:a.schritte,hinweis:AUSFUEHRENDE[s.wer]+' arbeitet: '+s.titel});
-    await modellSchritt(env,p,a,s);s.status='fertig';await speichere(env,a,{schritte:a.schritte,hinweis:''});return {tun:'weiter'};
+    await modellSchritt(env,p,a,s);
+    // Lars kann einen Auftrag beenden, während das Modell noch schreibt. Dann bleibt er beendet.
+    if(!await laeuftNoch(env,a.id))return {tun:'ende'};
+    s.status='fertig';await speichere(env,a,{schritte:a.schritte,hinweis:''});return {tun:'weiter'};
   }catch(error){
+    if(!await laeuftNoch(env,a.id))return {tun:'ende'};
     const grund=error instanceof AppError?error.message:'Unerwarteter Fehler im Schritt.';s.status='fehler';if(!s.ergebnis)s.ergebnis=grund;
     await speichere(env,a,{schritte:a.schritte,status:'fehler',hinweis:grund});
     await schreibe(env,p.id,'copilot','Auftrag '+a.kennung+' ist gestoppt.\nGrund: '+grund,{auftrag:a.id});
@@ -204,10 +217,12 @@ async function webseiteText(env,p){
 async function kostenText(env,p){
   const k=await kosten(env,p);return 'KI-Kosten in diesem Monat: '+dollar(k.dollar)+' von '+dollar(k.budgetDollar)+(k.warnung?'. Achtung, über 80 % verbraucht.':'.')+(k.zeilen.length?'\n'+k.zeilen.map(z=>'- '+z.rolle+': '+z.aufrufe+' Aufrufe, '+dollar(z.dollar)+(z.fehler?', '+z.fehler+' Fehler':'')).join('\n'):'\nBisher kein Aufruf.');
 }
+/** Lars' Regeln für das Hauptmodell (n8n, 26.12.2026). */
+const VERSTEHEN='Lars schreibt kurz, oft mit Tippfehlern oder per Spracheingabe. Erkenne, was er meint, und bestätige es in einem einfachen Satz. Arbeite selbstständig: Bei Unklarem nimm das Naheliegende und nenne deine Annahme. Frag nur bei Geld, Löschen, Kundendaten oder einer rechtlichen Freigabe nach. Sag offen, was du nicht kannst. Marktpreise, Steuer und Recht nur mit Quelle und Datum, das ersetzt keine Beratung. Für Bilder, Videos, Flyer und Werbegeschenke lieferst du Texte und Bildbeschreibungen. Zum Erzeugen fehlt ein verbundenes Werkzeug, sag das dazu.';
 const BEFEHL_TEXT={offen:offenText,webseite:webseiteText,kosten:kostenText};
 async function koordiniere(env,p,eingabe){
   const werkzeuge=['offen: offene Punkte und Aufträge','kosten: KI-Kosten dieses Monats',...(p.werkzeuge.includes('webseite_pruefen')?['webseite: Webseite prüfen']:[])];
-  const system=['Du bist der Koordinator im Copiloten von Lars. Du antwortest kurz, auf Deutsch, per du. Du planst, verteilst Aufgaben und prüfst Ergebnisse.',await rahmen(env,p),GRENZEN,
+  const system=['Du bist der Koordinator im Copiloten von Lars. Du antwortest kurz, auf Deutsch, per du. Du planst, verteilst Aufgaben und prüfst Ergebnisse.',VERSTEHEN,await rahmen(env,p),GRENZEN,
     'Antworte immer nur mit einem JSON-Objekt, ohne weiteren Text:','{"aktion":"antwort","text":"…","merken":"optional ein dauerhafter Merksatz"}','oder {"aktion":"werkzeug","name":"…"} mit einem dieser Werkzeuge:\n'+werkzeuge.map(w=>'- '+w).join('\n'),
     'oder {"aktion":"auftrag","text":"kurze Erklärung für Lars","titel":"…","ziel":"…","schritte":[{"wer":"helfer|stark'+(p.werkzeuge.includes('claude')?'|claude':'')+'|pruefung","titel":"…","anweisung":"…"'+(p.werkzeuge.includes('claude')&&p.repos.length?',"repo":"nur bei claude: '+p.repos.join(' oder ')+'"':'')+'}]}',
     'Regeln für Aufträge: höchstens '+MAX_SCHRITTE+' Schritte. helfer ist günstig und schreibt Texte. stark nur bei schweren Aufgaben. claude ändert Code und öffnet einen Pull Request, höchstens einmal je Auftrag. pruefung kommt nach Texten zum Schluss. Lars muss jeden Auftrag erst starten. Behaupte nie, etwas sei schon erledigt.'].join('\n\n');
