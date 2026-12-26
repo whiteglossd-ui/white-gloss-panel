@@ -69,8 +69,8 @@ for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
       await page.locator('#order-tab-'+key).click();
       await page.locator('#order-panel-'+key).waitFor();
       if(key==='intake'){
-        const groups=page.locator('.protocol-form:visible > details > summary');
-        assert.equal(await groups.count(),5);
+        const groups=page.locator('.protocol-form:visible > details:not([hidden]) > summary');
+        assert.equal(await groups.count(),6);
         for(const group of await groups.all()){await group.click();await group.click();}
       }
       await audit('Auftrag '+key);

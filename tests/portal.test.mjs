@@ -217,7 +217,7 @@ test('status-based offer release appears as an unsigned order confirmation in th
   assert.equal(released.acceptance.mode,'ohne Unterschrift freigegeben');assert.equal(released.acceptance.signature,null);
   const view=(await f.ok(await f.get('/api/portal/me',f.customer))).orders[0];
   assert.equal(view.appointment.confirmed,true);assert.equal(view.offer.signed,true);assert.equal(view.documents[0].signed,false);
-  assert.equal(view.documents[0].label,'Auftragsbestätigung ohne Kundenunterschrift');assert.equal(view.todo.length,0);
+  assert.equal(view.documents[0].label,'Auftragsbestätigung ohne Kundenunterschrift');assert.deepEqual(view.todo.map(task=>[task.kind,task.optional]),[['vehicle-data',true]],'only the optional vehicle data are left');
   assert.equal((await f.get(view.documents[0].url,f.customer)).status,200);
 });
 
@@ -395,4 +395,13 @@ test('Kundenportal: ohne Angebot gibt es nur den Aufpreis; eigene Beträge des B
   const own=await order(f.env,{extra:catalogOrder(200)});
   const other=(await f.ok(await f.get('/api/portal/me',f.customer))).orders.find(item=>item.id===own.id);
   assert.deepEqual(other.extrasBase,{totalCents:20000,areaCents:0,unroundedCents:null,otherCents:0});
+});
+
+test('Kunden sehen bei null Euro im Angebot ein Wort statt einer Zahl',async t=>{
+  const f=await fixture(t);
+  const offer={lines:[{id:'package',kind:'package',title:'Reinigung & Politur',description:'',amountCents:43625},{id:'pickup',kind:'pickup',title:'Hol- und Bringservice',description:'',amountCents:0},
+    {id:'dent',kind:'custom',title:'Dellenentfernung',description:'Preis nach Prüfung',amountCents:0}],totalCents:43625,services:'Reinigung & Politur'};
+  await order(f.env,{extra:{offer}});
+  const view=(await f.ok(await f.get('/api/portal/me',f.customer))).orders[0];
+  assert.deepEqual(view.offer.lines.map(line=>line.priceLabel),[undefined,'Kostenlos','Nach Prüfung']);
 });

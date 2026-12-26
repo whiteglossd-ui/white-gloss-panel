@@ -1,6 +1,7 @@
 import {normalizeAssessment,needsPickup,orderPickupOpen,pickupOpenNote} from './assessment.mjs';
 import {immediateStartNotice,priceNote,konfiguratorName,konfiguratorOffen} from './catalog.mjs';
-import {REMOTE_HANDOVER_VERSION,remoteHandoverText} from './handover.mjs';
+import {REMOTE_HANDOVER_VERSION,remoteHandoverText,PRIOR_HANDOVER_VERSION,priorHandoverText} from './handover.mjs';
+import {leistungsArten,vorabUnterschrift} from './protokoll.mjs';
 import {billedTotalCents,paidCents,activeInvoices,invoiceBalance,orderBalance} from './order-billing.mjs';
 export {billedTotalCents,paidCents};
 export const STATES = ['Preise prüfen','Angebot offen','Angenommen','Termin verbindlich','In Arbeit','Erledigt','Bezahlt','Abgelehnt','Storniert','Abgelaufen'];
@@ -43,7 +44,9 @@ export const offerAccepted=o=>Boolean(o.acceptance)&&['Angenommen','Termin verbi
 // Wiederholte Online-Annahme gilt nur als erledigt, wenn bereits eine Online-Unterschrift des Kunden gespeichert ist.
 // Ältere Online-Annahmen haben noch kein mode-Feld; sie gelten wie bisher als online.
 export const customerSignedOnline=o=>offerAccepted(o)&&Boolean(o.acceptance.signature)&&(o.acceptance.mode==='online'||!o.acceptance.mode);
-export const PROTOCOL_CHECKS=['valuablesRemoved','warningLights','damageKnown','waterAvailable','powerAvailable'];
+export const PROTOCOL_CHECKS=['valuablesRemoved','warningLights','damageKnown'];
+// Fragt das Formular nicht mehr ab. Ein schon gespeicherter Haken bleibt erhalten.
+const RETIRED_PROTOCOL_CHECKS=['waterAvailable','powerAvailable'];
 // Every protocol field is optional. Values are bounded and every referenced file must belong to this order.
 export function protocolValid(p,kind,assetIds) {
   need(p&&typeof p==='object'&&!Array.isArray(p),'Protokoll fehlt.');
@@ -55,20 +58,29 @@ export function protocolValid(p,kind,assetIds) {
     out.handoverOperatorOnly=p.handoverOperatorOnly===true;
     out.authorizationVersion=field(p.authorizationVersion,40,'Dokumentversion');
     out.authorizationText=field(p.authorizationText,2000,'Übergabeerklärung');
-    need(out.recipientName,'Bitte die zur Fahrzeugübergabe berechtigte Person vollständig benennen.');
-    need(out.authorizationVersion===REMOTE_HANDOVER_VERSION&&out.authorizationText===remoteHandoverText(kind),'Die Übergabeerklärung ist unvollständig oder veraltet. Bitte das Dokument neu erstellen.',409);
+    // Vorab im Kundenzugang unterschrieben: Der Server trägt Zeitpunkt und Nachweis ein (protocolContent), der Betrieb unterschreibt nur noch selbst.
+    if(p.vorab){need(typeof p.vorab==='object','Vorab-Unterschrift ist ungültig.');out.vorab={at:optionalTime(p.vorab.at),hash:field(p.vorab.hash,128,'Nachweis der Vorab-Unterschrift')};need(out.vorab.at&&out.vorab.hash&&out.handoverOperatorOnly,'Die Vorab-Unterschrift des Kunden ist unvollständig.',409);}
+    else need(out.recipientName,'Bitte die zur Fahrzeugübergabe berechtigte Person vollständig benennen.');
+    need(out.authorizationVersion===(out.vorab?PRIOR_HANDOVER_VERSION:REMOTE_HANDOVER_VERSION)&&out.authorizationText===(out.vorab?priorHandoverText(kind):remoteHandoverText(kind)),'Die Übergabeerklärung ist unvollständig oder veraltet. Bitte das Dokument neu erstellen.',409);
   }
+  if(p.leistungen!==undefined&&p.leistungen!==null){
+    need(Array.isArray(p.leistungen)&&p.leistungen.length<=60,'Höchstens 60 Leistungen pro Protokoll.');
+    out.leistungen=p.leistungen.map(l=>{need(l&&typeof l==='object'&&Object.hasOwn(leistungsArten,l.art),'Leistung ist ungültig.');need(l.umfang===undefined||Array.isArray(l.umfang)&&l.umfang.length<=60,'Leistungsumfang ist ungültig.');return {id:field(l.id,80,'Leistungskennung'),name:field(l.name,180,'Leistung'),art:l.art,...(l.umfang?{umfang:l.umfang.map(item=>field(item,300,'Leistungsumfang'))}:{}),...(typeof l.erledigt==='boolean'?{erledigt:l.erledigt}:{})};});
+    if(p.leistungenOffen===true)out.leistungenOffen=true;
+  }
+  if(p.bestaetigung){const {version,punkte}=p.bestaetigung;need(Number.isSafeInteger(version)&&version>0&&Array.isArray(punkte)&&punkte.length>0&&punkte.length<=12,'Bestätigungspunkte sind ungültig.');out.bestaetigung={version,punkte:punkte.map(punkt=>field(punkt,600,'Bestätigungspunkt'))};}
   out.at=optionalTime(p.at);
   out.mileage=count(p.mileage,0,9999999,'Kilometerstand');out.keys=count(p.keys,0,20,'Schlüsselanzahl');out.fuel=count(p.fuel,0,100,'Tank- bzw. Ladestand');
-  out.soilingInside=count(p.soilingInside,1,4,'Verschmutzungsgrad innen');out.soilingOutside=count(p.soilingOutside,1,4,'Verschmutzungsgrad außen');
+  // Das Formular fragt die Verschmutzung nicht mehr ab. Ältere Entwürfe behalten ihren Wert.
+  for(const [key,label] of [['soilingInside','Verschmutzungsgrad innen'],['soilingOutside','Verschmutzungsgrad außen']]){const grad=count(p[key],1,4,label);if(grad!==null)out[key]=grad;}
   out.delivery=field(p.delivery,40,'Übergabeart');need(['','Abholung','Kunde bringt'].includes(out.delivery),'Übergabeart ist ungültig.');
-  const checks=p.checklist&&typeof p.checklist==='object'?p.checklist:{};out.checklist=Object.fromEntries(PROTOCOL_CHECKS.map(key=>[key,checks[key]===true]));
+  const checks=p.checklist&&typeof p.checklist==='object'?p.checklist:{};out.checklist=Object.fromEntries([...PROTOCOL_CHECKS.map(key=>[key,checks[key]===true]),...RETIRED_PROTOCOL_CHECKS.filter(key=>checks[key]===true).map(key=>[key,true])]);
   const photos=p.photos??[];need(Array.isArray(photos)&&photos.length<=40,'Höchstens 40 Zustandsfotos pro Protokoll.');out.photos=[...new Set(photos.map(own))];
   if(p.photoPreviews!==undefined&&p.photoPreviews!==null){need(typeof p.photoPreviews==='object'&&!Array.isArray(p.photoPreviews),'Foto-Vorschauen sind ungültig.');out.photoPreviews={};for(const [original,preview] of Object.entries(p.photoPreviews)){need(out.photos.includes(original),'PDF-Vorschau gehört nicht zu diesem Protokoll.');out.photoPreviews[original]=own(preview);}}
   const damages=p.damages??[];need(Array.isArray(damages)&&damages.length<=60,'Höchstens 60 Schäden pro Protokoll.');
   out.damages=damages.map(d=>{need(d&&typeof d==='object','Schadensangabe ist ungültig.');return {area:field(d.area,80,'Schadensposition'),kind:field(d.kind,80,'Schadensart'),size:field(d.size,60,'Schadensgröße'),note:field(d.note,1000,'Schadensbeschreibung'),photo:d.photo?own(d.photo):''};}).filter(d=>d.area||d.kind||d.size||d.note||d.photo);
   const paint=p.paint&&typeof p.paint==='object'?p.paint:{};const readings=paint.readings??[];need(Array.isArray(readings)&&readings.length<=40,'Höchstens 40 Lackmesspunkte.');
-  out.paint={device:field(paint.device,120,'Messgerät'),notes:field(paint.notes,2000,'Lackhinweise'),readings:readings.map(r=>{need(r&&typeof r==='object','Lackmessung ist ungültig.');const values=r.values??[];need(Array.isArray(values)&&values.length<=5,'Höchstens 5 Messwerte pro Bauteil.');return {panel:field(r.panel,80,'Bauteil'),values:values.map(v=>count(v,0,5000,'Lackschichtdicke')).filter(v=>v!==null)};}).filter(r=>r.panel||r.values.length)};
+  out.paint={device:field(paint.device,120,'Messgerät'),notes:field(paint.notes,2000,'Lackhinweise'),readings:readings.map(r=>{need(r&&typeof r==='object','Lackmessung ist ungültig.');const values=r.values??[];need(Array.isArray(values)&&values.length<=5,'Höchstens 5 Messwerte pro Bauteil.');const option=field(r.option,160,'Vereinbarung zur Lackdicke'),note=field(r.note,500,'Notiz zur Lackdicke');return {panel:field(r.panel,80,'Bauteil'),values:values.map(v=>count(v,0,5000,'Lackschichtdicke')).filter(v=>v!==null),...(option?{option}:{}),...(note?{note}:{})};}).filter(r=>r.panel||r.values.length)};
   for(const key of ['customerSignature','operatorSignature'])out[key]=p[key]?own(p[key]):null;
   need(!out.customerSignature||out.customerSignature!==out.operatorSignature,'Zwei getrennte Unterschriften sind erforderlich.');
   out.signaturesConfirmed=p.signaturesConfirmed===true;
@@ -92,6 +104,13 @@ function applyDocument(o,kind,content,acceptance,now){
 export const documentBaseSnapshot=(o,kind)=>JSON.stringify(kind==='offer'?{offer:o.offer??null,acceptance:o.acceptance??null}:{document:o[kind]??null});
 export function assertPendingDocument(o,kind){need(['offer','intake','return'].includes(kind),'Unbekanntes Dokument.');const pending=o.pending?.[kind];need(pending,'Kein offenes Dokument zur Unterschrift.',404);need(!pending.baseSnapshot||pending.baseSnapshot===documentBaseSnapshot(o,kind),'Das Ausgangsdokument wurde verändert. Bitte einen neuen Entwurf zur Unterschrift erstellen.',409);return pending;}
 function clearPendingDocument(o,kind,now){if(!o.pending?.[kind])return;history(o,'pendingHistory',{kind,...o.pending[kind],discardedAt:now});const {[kind]:_removed,...rest}=o.pending;o.pending=rest;}
+// Ein fertiges Annahme- oder Rückgabeprotokoll bringt den Auftrag weiter, sobald Angebot und Termin bestätigt sind.
+function advanceByProtocol(o,kind,status,now){
+  const ready=BEFORE_WORK.includes(status)&&workAuthorized(o);
+  if(kind==='intake'){if(ready)o.status='In Arbeit';return;}
+  if(ready||status==='In Arbeit')o.status='Erledigt';
+  if(['Erledigt','Bezahlt'].includes(o.status)){o.completedAt??=now;settle(o);}
+}
 // Freigabe ohne Kundenunterschrift: nur durch den Betreiber, mit Grund, dauerhaft protokolliert.
 function ownerRelease(input,now,what){need(input.release===true,what+' braucht die Unterschrift des Kunden – oder deine ausdrückliche Freigabe ohne Unterschrift.',409);const reason=text(input.releaseReason,300);need(reason.length>=3,'Bitte einen Grund für die Freigabe ohne Unterschrift angeben.');return {by:'owner',at:now,reason};}
 // Ein Termin ist verbindlich, sobald der Kunde ihn bestätigt (Unterschrift) oder der Betreiber ihn freigibt.
@@ -171,8 +190,7 @@ export function transition(order,action,input,now=new Date().toISOString(),role=
     if(isSigned(current))content.replaces={at:current.at??null,signedAt:current.signedAt??current.savedAt??null,snapshotHash:current.snapshotHash??null};
     if(input.customerSignature)content.signedAt=now;
     applyDocument(o,action,content,null,now);
-    if(action==='intake'&&BEFORE_WORK.includes(status)&&workAuthorized(o))o.status='In Arbeit';
-    if(action==='return'){if((BEFORE_WORK.includes(status)&&workAuthorized(o))||status==='In Arbeit')o.status='Erledigt';if(['Erledigt','Bezahlt'].includes(o.status)){o.completedAt??=now;settle(o);}}
+    advanceByProtocol(o,action,status,now);
   }
   else if(action==='amendOffer'){
     need(role==='owner'&&o.offer&&o.acceptance,'Ein angenommener Auftrag ist erforderlich.',409);
@@ -198,7 +216,14 @@ export function transition(order,action,input,now=new Date().toISOString(),role=
     clearPendingDocument(o,kind,now);
     if(remote){need(input.customerAbsent===true&&content.customerAbsent===true,'Bitte ausdrücklich „Kunde nicht vor Ort“ auswählen.',409);need(content.operatorSignature&&content.snapshotHash&&content.signaturesConfirmed===true&&!content.customerSignature,'Zuerst muss der Betrieb das angezeigte Protokoll persönlich unterschreiben.',409);content.operatorSignedAt=now;delete content.signedAt;}
     else if(kind!=='offer'){content.customerSignature=null;content.operatorSignature=null;content.signaturesConfirmed=false;delete content.signedAt;delete content.operatorSignedAt;delete content.customerSnapshotHash;delete content.customerAbsent;delete content.snapshotHash;delete content.replaces;}
-    o.pending={...(o.pending??{}),[kind]:{content,createdAt:now,requestId:crypto.randomUUID(),baseSnapshot:documentBaseSnapshot(o,kind),replaces:replacing?{at:current?.at??current?.createdAt??null,signedAt:kind==='offer'?o.acceptance.at:(current.signedAt??current.savedAt??null),snapshotHash:kind==='offer'?(o.acceptance.snapshotHash??null):(current.snapshotHash??null)}:null}};
+    if(remote&&content.vorab){
+      // Der Kunde hat die kontaktlose Übergabe vorab unterschrieben. Mit der Unterschrift des Betriebs ist das Protokoll fertig.
+      const plan=vorabUnterschrift(o,kind);need(!replacing&&plan&&plan.at===content.vorab.at&&plan.snapshotHash===content.vorab.hash,'Die Vorab-Unterschrift des Kunden gilt nicht mehr. Bitte das Protokoll neu anzeigen.',409);
+      need(plan.signature!==content.operatorSignature,'Zwei getrennte Unterschriften sind erforderlich.');
+      applyDocument(o,kind,{...content,customerSignature:plan.signature,signedAt:now,savedAt:now,replaces:null},null,now);
+      advanceByProtocol(o,kind,status,now);
+    }
+    else o.pending={...(o.pending??{}),[kind]:{content,createdAt:now,requestId:crypto.randomUUID(),baseSnapshot:documentBaseSnapshot(o,kind),replaces:replacing?{at:current?.at??current?.createdAt??null,signedAt:kind==='offer'?o.acceptance.at:(current.signedAt??current.savedAt??null),snapshotHash:kind==='offer'?(o.acceptance.snapshotHash??null):(current.snapshotHash??null)}:null}};
   }
   else if(action==='discardReplacement') { need(o.pending?.[input.kind],'Kein offenes Ersatzdokument.',409); history(o,'pendingHistory',{kind:input.kind,...o.pending[input.kind],discardedAt:now}); const {[input.kind]:_removed,...rest}=o.pending; o.pending=rest; }
   else if(action==='signReplacement') {
@@ -206,7 +231,7 @@ export function transition(order,action,input,now=new Date().toISOString(),role=
     need(role==='customer'||input.inPerson===true,'Nur der Kunde unterschreibt das Ersatzdokument.',403);
     const kind=input.kind,pending=assertPendingDocument(o,kind);need(text(input.signature,100),'Unterschrift des Kunden fehlt.');need(input.snapshotHash,'Angezeigtes Dokument fehlt.',409);
     if(kind==='offer'){applyDocument(o,'offer',{...pending.content,createdAt:pending.createdAt,expiresAt:now,replaces:pending.replaces},{mode:role==='customer'?'online':'vor Ort',at:now,signature:text(input.signature,250000),...consents(input),snapshotHash:input.snapshotHash,replaces:pending.replaces},now);if(BEFORE_ACCEPT.includes(status))o.status='Angenommen';}
-    else {const absent=pending.content.customerAbsent===true;need(!absent||(pending.content.operatorSignature&&pending.content.snapshotHash&&pending.content.operatorSignedAt),'Die Unterschrift des Betriebs fehlt. Bitte eine neue Fassung erstellen.',409);need(input.signature!==pending.content.operatorSignature,'Zwei getrennte Unterschriften sind erforderlich.');applyDocument(o,kind,{...pending.content,customerSignature:text(input.signature,100),operatorSignature:absent?pending.content.operatorSignature:null,signaturesConfirmed:true,signedAt:now,savedAt:now,snapshotHash:absent?pending.content.snapshotHash:input.snapshotHash,...(absent?{customerSnapshotHash:input.snapshotHash}:{}),replaces:pending.replaces??null,signedRemotely:role==='customer'},null,now);if(!pending.replaces){if(kind==='intake'&&BEFORE_WORK.includes(status)&&workAuthorized(o))o.status='In Arbeit';if(kind==='return'){if((BEFORE_WORK.includes(status)&&workAuthorized(o))||status==='In Arbeit')o.status='Erledigt';if(['Erledigt','Bezahlt'].includes(o.status)){o.completedAt??=now;settle(o);}}}}
+    else {const absent=pending.content.customerAbsent===true;need(!absent||(pending.content.operatorSignature&&pending.content.snapshotHash&&pending.content.operatorSignedAt),'Die Unterschrift des Betriebs fehlt. Bitte eine neue Fassung erstellen.',409);need(input.signature!==pending.content.operatorSignature,'Zwei getrennte Unterschriften sind erforderlich.');applyDocument(o,kind,{...pending.content,customerSignature:text(input.signature,100),operatorSignature:absent?pending.content.operatorSignature:null,signaturesConfirmed:true,signedAt:now,savedAt:now,snapshotHash:absent?pending.content.snapshotHash:input.snapshotHash,...(absent?{customerSnapshotHash:input.snapshotHash}:{}),replaces:pending.replaces??null,signedRemotely:role==='customer'},null,now);if(!pending.replaces)advanceByProtocol(o,kind,status,now);}
     const {[kind]:_done,...rest}=o.pending;o.pending=rest;
   }
   else if(action==='workflowStep') {

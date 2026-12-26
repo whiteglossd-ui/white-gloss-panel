@@ -3,6 +3,7 @@ import {digest} from './auth.mjs';
 import {need,berlin} from '../src/domain.mjs';
 import {COMPANY} from '../src/company.mjs';
 import {priceNote} from '../src/catalog.mjs';
+import {linePriceLabel} from '../src/assessment.mjs';
 import {protocolAsset} from './protocol-document.mjs';
 import {pdfLayout,embedLogo} from './pdf-layout.mjs';
 // Order confirmation on a durable medium: contract content, consents, signature and the withdrawal information shown.
@@ -31,7 +32,7 @@ export async function acceptanceDocument(env,order){
     for(const [label,value] of [['Kunde',[source.name,source.company].filter(Boolean).join(' · ')],['Anschrift',[source.address,source.city].filter(Boolean).join(', ')],['Kontakt',[source.phone,source.email].filter(Boolean).join(' · ')],[object,[source.vehicle,source.plate].filter(Boolean).join(' · ')],['Auftrag',order.wg]])field(label,value);
     heading('Vereinbarte Leistungen');
     pdf.tableHead('Leistung','Betrag');
-    const lines=offer.lines??[{title:offer.services||'Vereinbarte Leistung',amountCents:offer.totalCents}];for(const line of lines)pdf.amountRow(line.title||'Leistung',euro(line.amountCents),line.description);
+    const lines=offer.lines??[{title:offer.services||'Vereinbarte Leistung',amountCents:offer.totalCents}];for(const line of lines)pdf.amountRow(line.title||'Leistung',linePriceLabel(line,euro),line.description);
     if(offer.discountCents)pdf.amountRow('Rabatt',euro(-offer.discountCents));pdf.totalRow('Gesamtfestpreis inklusive Umsatzsteuer',euro(offer.totalCents));paragraph(a.snapshot?.priceNote??priceNote,9,grey);
     const appointment=a.snapshot?.appointment;
     if(appointment){heading('Gemeinsam vereinbarter Termin');field('Beginn',berlin(appointment.start));field('Voraussichtlich fertig',berlin(appointment.end));field('Übergabe',appointment.delivery);if(appointment.location)field('Ort',appointment.location);paragraph(a.signature?'Angebot und dieser Termin wurden gemeinsam mit einer Kundenunterschrift bestätigt.':'Angebot und dieser Termin wurden gemeinsam vom Betreiber freigegeben.',9,grey);}
@@ -65,7 +66,7 @@ export async function offerDownload(order,brand){
   pdf.newPage();pdf.title('Angebot',[brand.name,order.wg,order.source.name]);
   if(offer.expiresAt)pdf.field('Gültig bis',berlin(offer.expiresAt));
   pdf.tableHead('Leistung','Betrag');
-  for(const line of offer.lines??[{title:offer.services||'Leistung',amountCents:offer.totalCents}])pdf.amountRow(line.title,euro(line.amountCents),line.description);
+  for(const line of offer.lines??[{title:offer.services||'Leistung',amountCents:offer.totalCents}])pdf.amountRow(line.title,linePriceLabel(line,euro),line.description);
   if(offer.discountCents)pdf.amountRow('Rabatt',euro(-offer.discountCents));
   pdf.totalRow('Gesamtpreis',euro(offer.totalCents));pdf.finish();
   return new Response(await doc.save(),{headers:{'Content-Type':'application/pdf','Content-Disposition':'attachment; filename="'+order.wg.replace(/[^A-Za-z0-9_-]/g,'_')+'-Angebot.pdf"'}});

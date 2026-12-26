@@ -61,7 +61,9 @@ export function catalogIdFor(kind,id){
 export const vehiclePanels=['Motorhaube','Dach','Heckklappe / Kofferraum','Kotflügel vorne links','Kotflügel vorne rechts','Tür vorne links','Tür vorne rechts','Tür hinten links','Tür hinten rechts','Seitenteil hinten links','Seitenteil hinten rechts','Stoßfänger vorne','Stoßfänger hinten','Schweller links','Schweller rechts','A-Säule links','A-Säule rechts','Außenspiegel links','Außenspiegel rechts','Felgen','Scheiben','Innenraum'];
 export const damageKinds=['Kratzer','Delle','Steinschlag','Lackabplatzer','Riss','Swirls / Hologramme','Ätzung / Vogelkot','Wasserflecken','Rost','Fleck / Verschmutzung','Brandloch','Sonstiges'];
 export const soilingLevels=['','1 · Leicht','2 · Normal','3 · Stark','4 · Extrem'];
-export const intakeChecks=[['valuablesRemoved','Wertsachen entnommen bzw. mit Kunde geklärt'],['warningLights','Warnleuchten im Kombiinstrument aktiv'],['damageKnown','Vorschäden mit dem Kunden besprochen'],['waterAvailable','Wasser vor Ort verfügbar'],['powerAvailable','Strom vor Ort verfügbar']];
+// Wasser, Strom und Verschmutzung fragt das Protokoll seit dem 26.12.2026 nicht mehr ab (Lars). Gespeicherte und unterschriebene Protokolle bleiben lesbar.
+export const intakeChecks=[['valuablesRemoved','Wertsachen entnommen bzw. mit Kunde geklärt'],['warningLights','Warnleuchten im Kombiinstrument aktiv'],['damageKnown','Vorschäden mit dem Kunden besprochen']];
+export const retiredIntakeChecks=[['waterAvailable','Wasser vor Ort verfügbar'],['powerAvailable','Strom vor Ort verfügbar']];
 // Lars, Preis-Matrix vom 24.12.2026: In welchen Paketen ein Extra schon enthalten ist. Gleich „includedIn“ im Preismodell.
 const baseIncluded=Object.freeze({felgen:['highend'],ozon:['highend'],leder:['highend'],alcantara:['highend'],dachhimmel:['highend'],glas:['highend'],tierhaar:['highend'],motor:['highend'],'cabrio-reinigung':['highend'],kunststoff:['premium','highend']});
 // Lars, 24.12.2026, 02:11 Uhr: Hol- und Bringservice ab Signature, in den genannten Orten kostenlos. Classic wird gebracht; holt Lars doch ab, trägt er den Preis selbst ein.
