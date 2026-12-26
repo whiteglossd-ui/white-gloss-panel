@@ -44,6 +44,18 @@ export const offerAccepted=o=>Boolean(o.acceptance)&&['Angenommen','Termin verbi
 // Wiederholte Online-Annahme gilt nur als erledigt, wenn bereits eine Online-Unterschrift des Kunden gespeichert ist.
 // Ältere Online-Annahmen haben noch kein mode-Feld; sie gelten wie bisher als online.
 export const customerSignedOnline=o=>offerAccepted(o)&&Boolean(o.acceptance.signature)&&(o.acceptance.mode==='online'||!o.acceptance.mode);
+export const amendmentReasons={werkstatt:'Befund beim Werkstatt-Check',uebergabe:'Befund bei der Übergabe',angaben:'Angaben korrigiert',wunsch:'Zusatzwunsch des Kunden'};
+/** Alle Nachträge eines Auftrags, neuester zuerst: offen, unterschrieben, ohne Unterschrift übernommen oder verworfen. */
+export function amendmentHistory(order){
+  const rows=[],seen=new Set();
+  const add=(amendment,state,stateAt)=>{if(!amendment||seen.has(amendment.at))return;seen.add(amendment.at);rows.push({...amendment,state,stateAt:stateAt??null});};
+  const accepted=acceptance=>acceptance?.signature?'unterschrieben':'uebernommen';
+  add(order?.pending?.offer?.content?.amendment,'offen');
+  add(order?.offer?.amendment,accepted(order?.acceptance),order?.acceptance?.at);
+  for(const entry of [...(order?.offerHistory??[])].reverse())add(entry.offer?.amendment,accepted(entry.acceptance),entry.acceptance?.at);
+  for(const entry of order?.pendingHistory??[])if(entry.kind==='offer')add(entry.content?.amendment,'verworfen',entry.discardedAt);
+  return rows.sort((a,b)=>String(b.at).localeCompare(String(a.at)));
+}
 export const PROTOCOL_CHECKS=['valuablesRemoved','warningLights','damageKnown'];
 // Fragt das Formular nicht mehr ab. Ein schon gespeicherter Haken bleibt erhalten.
 const RETIRED_PROTOCOL_CHECKS=['waterAvailable','powerAvailable'];
@@ -194,11 +206,14 @@ export function transition(order,action,input,now=new Date().toISOString(),role=
   }
   else if(action==='amendOffer'){
     need(role==='owner'&&o.offer&&o.acceptance,'Ein angenommener Auftrag ist erforderlich.',409);
-    const description=text(input.description,1200),photos=input.photos;
-    need(description&&Array.isArray(photos)&&photos.length>=1&&photos.length<=4&&new Set(photos).size===photos.length&&photos.every(id=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id)),'Befund und ein bis vier Fotos angeben.');
-    need(['owner','portal'].includes(input.approval),'Freigabeweg auswählen.');
+    const category=input.category??'werkstatt';need(Object.hasOwn(amendmentReasons,category),'Bitte den Grund des Nachtrags wählen.');
+    const description=text(input.description,1200),photos=input.photos??[],needsPhoto=category==='werkstatt'||category==='uebergabe';
+    need(description&&Array.isArray(photos)&&photos.length<=4&&(!needsPhoto||photos.length>=1)&&new Set(photos).size===photos.length&&photos.every(id=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id)),needsPhoto?'Befund und ein bis vier Fotos angeben.':'Beschreibung angeben, höchstens vier Fotos.');
+    need(['owner','onsite','portal'].includes(input.approval),'Freigabeweg auswählen.');
     const content=normalizeAssessment(input.quote);needPickupPrice(content,o);
-    content.amendment={description,photos,previousTotal:o.offer.totalCents,deltaCents:content.totalCents-o.offer.totalCents,at:now};
+    const deltaCents=content.totalCents-o.offer.totalCents;
+    need(input.approval!=='owner'||deltaCents<=0,'Mehrkosten gelten erst mit der schriftlichen Bestätigung des Kunden: vor Ort unterschreiben lassen oder in den Kundenzugang senden.',409);
+    content.amendment={category,description,photos,previousTotal:o.offer.totalCents,deltaCents,at:now};
     clearPendingDocument(o,'offer',now);
     if(input.approval==='owner'){
       applyDocument(o,'offer',{...content,createdAt:now},{at:now,mode:'vor Ort / telefonisch freigegeben',release:{by:'owner',at:now,reason:description},signature:null},now);

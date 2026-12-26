@@ -149,9 +149,10 @@ test('403 trennt Mailversand vom Auftrag und Nachträge behalten ihre jeweilige 
   const photo=crypto.randomUUID();
   await f.env.DB.prepare('INSERT INTO assets VALUES(?,?,?,?,?,?,?)').bind(photo,f.id,'photo','image/png',digest(png),png.length,at).run();
   const quote={lines:[{id:'p',kind:'custom',title:'Mehrarbeit',amountCents:17000}],discountCents:1000};
-  const input={quote,description:'Befund am Objekt',photos:[photo],approval:'owner'};
+  const input={quote,description:'Befund am Objekt',photos:[photo],approval:'onsite'};
   const before=await getOrder(f.env,f.id);before.invoiceDraft={terms:{paymentTermDays:30},lines:[{title:'Mehrarbeit',amountCents:10000,vatBasisPoints:700}],totalCents:10000};await f.env.DB.prepare('UPDATE orders SET data=?,version=version+1 WHERE id=?').bind(JSON.stringify(before),f.id).run();
-  const direct=await f.action('amendOffer',input);assert.equal(direct.invoiceDraft.terms.paymentTermDays,30);assert.equal(direct.invoiceDraft.lines[0].vatBasisPoints,700);assert.equal(direct.status,'In Arbeit');assert.equal(direct.offer.totalCents,16000);
+  const waiting=await f.action('amendOffer',input);assert.equal(waiting.offer.totalCents,12500);assert.equal(waiting.pending.offer.content.amendment.deltaCents,3500);
+  const direct=await f.action('signReplacement',{kind:'offer',inPerson:true,signature,paymentObligation:true});assert.equal(direct.invoiceDraft.terms.paymentTermDays,30);assert.equal(direct.invoiceDraft.lines[0].vatBasisPoints,700);assert.equal(direct.status,'In Arbeit');assert.equal(direct.offer.totalCents,16000);
   assert.equal(direct.offer.amendment.deltaCents,3500);assert.ok(direct.offerHistory.at(-1).acceptance.signature);
   assert.equal(invoiceLines(direct).reduce((sum,line)=>sum+line.amountCents,0),16000);
   f.env.operations=providerOperations;

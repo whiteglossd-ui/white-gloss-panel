@@ -81,7 +81,9 @@ for(const viewport of [{width:390,height:844},{width:1440,height:900}])test('Man
   await form.locator('input[type=file]').setInputFiles({name:'befund.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6ypcAAAAASUVORK5CYII=','base64')});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth));
   for(const button of await form.locator('button').all())assert.ok(await button.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().right<=el.parentElement.getBoundingClientRect().right+1));
-  await form.locator('[value=owner]').click();await form.waitFor({state:'hidden'});
+  // Mehrkosten: kein Weg ohne schriftliche Bestätigung des Kunden.
+  assert.equal(await form.locator('[value=owner]').count(),0);
+  await form.locator('[value=portal]').click();await form.waitFor({state:'hidden'});
   const data=JSON.parse((await f.env.DB.prepare('SELECT data FROM orders WHERE id=?').bind(order.id).first()).data);
-  assert.equal(data.status,'In Arbeit');assert.equal(data.offer.totalCents,50000);assert.equal(data.offer.amendment.photos.length,1);
+  assert.equal(data.status,'In Arbeit');assert.notEqual(data.offer.totalCents,50000);assert.equal(data.pending.offer.content.totalCents,50000);assert.equal(data.pending.offer.content.amendment.photos.length,1);
 });
