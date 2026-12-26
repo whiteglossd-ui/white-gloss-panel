@@ -166,3 +166,31 @@ test('Gedächtnis: Suche findet Umlaute, nur Bestätigtes geht an die KI, Art bl
   const e=await f.ok(await f.post('/api/copilot/rolle',f.owner,{rolle:'helfer',liste:[START_ROLLEN.stark[0]]}));assert.equal(e.eigeneRollen,true);
   const zurueck=await f.ok(await f.post('/api/copilot/rollen/standard',f.owner,{}));assert.equal(zurueck.eigeneRollen,false);assert.deepEqual(zurueck.rollen.find(r=>r.id==='helfer').modelle,START_ROLLEN.helfer);
 });
+
+test('Unterchats: eigener Verlauf, gleiches Gedächtnis, Ergebnis in den Hauptchat, Schließen löscht nichts',async t=>{
+  const f=await fixture(t);
+  const rufe=modell(f,(system,body)=>{
+    if(istPruefung(system))return {ok:true,urteil:'Gut.'};
+    const frage=body.messages.findLast(m=>m.role==='user').content;
+    return {aktion:'antwort',text:system.includes('im Unterchat „Winterflyer“')?'Antwort im Unterchat auf: '+frage:'Antwort im Hauptchat auf: '+frage};
+  });
+  const post=async(name,body)=>f.ok(await f.post('/api/copilot/'+name,f.owner,{projekt:'white-gloss',...body}));
+  await sprich(f,'Nur im Hauptchat');
+  const neu=await post('unterchat/anlegen',{titel:'Winterflyer',text:'Drei Ideen bitte'});
+  const chat=neu.chat;
+  assert.ok(chat);assert.deepEqual(neu.unterchats,[{id:chat,titel:'Winterflyer'}]);
+  assert.deepEqual(neu.verlauf.map(v=>v.text),['Drei Ideen bitte','Antwort im Unterchat auf: Drei Ideen bitte']);
+  const zweite=await sprich(f,'Und eine vierte',{chat});
+  assert.equal(zweite.verlauf.length,4);
+  assert.ok(!JSON.stringify(rufe.at(-1).messages).includes('Nur im Hauptchat'),'der Unterchat kennt den Hauptverlauf nicht');
+  const haupt=await f.ok(await f.get('/api/copilot/stand?projekt=white-gloss',f.owner));
+  assert.equal(haupt.chat,'');assert.deepEqual(haupt.verlauf.map(v=>v.text),['Nur im Hauptchat','Antwort im Hauptchat auf: Nur im Hauptchat']);
+  const vorUebergabe=rufe.length,danach=await post('unterchat/uebergeben',{chat});
+  assert.equal(rufe.length,vorUebergabe,'Übergabe kostet keinen KI-Aufruf');
+  assert.equal(danach.chat,'');assert.ok(letzte(danach).text.startsWith('Ergebnis aus dem Unterchat „Winterflyer“:'));assert.ok(letzte(danach).text.includes('Und eine vierte'));
+  const zu=await post('unterchat/schliessen',{chat});
+  assert.deepEqual(zu.unterchats,[]);
+  assert.equal((await f.post('/api/copilot/sprechen',f.owner,{projekt:'white-gloss',chat,text:'noch da?'})).status,404);
+  assert.equal((await f.post('/api/copilot/sprechen',f.owner,{projekt:'white-gloss',chat:'fremd',text:'x'})).status,404);
+  assert.equal((await f.env.DB.prepare("SELECT count(*) n FROM cp_verlauf WHERE json_extract(daten,'$.chat')=?").bind(chat).first()).n,4,'Schließen löscht den Verlauf nicht');
+});

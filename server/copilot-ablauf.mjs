@@ -10,7 +10,7 @@ import {heute,ohnePersonendaten} from './ki-zentrale-arbeit.mjs';
 import {qualitaetswache} from './ki-zentrale-qualitaet.mjs';
 import {reiheEin,sendeWarteschlange} from './ki-zentrale-n8n.mjs';
 import {sendeHttps} from './ki-zentrale-transport.mjs';
-import {claudeZugang,gedaechtnis,gedaechtnisAuswahl,leseCp,merke,projekt,projekte,schreibe,setzeCp,text,verlauf} from './copilot-speicher.mjs';
+import {claudeZugang,gedaechtnis,gedaechtnisAuswahl,leseCp,merke,projekt,projekte,schreibe,setzeCp,text,verlauf,pruefeChat,unterchats} from './copilot-speicher.mjs';
 import {aufgabeCent,frage,kosten,modelle,rollen} from './copilot-router.mjs';
 import {erlaubteWerkzeuge,nutzeWerkzeug,WERKZEUG_LISTE} from './copilot-werkzeuge.mjs';
 import {leseAnhaenge,mitAnhaengen,ohneSchluessel} from './copilot-dateien.mjs';
@@ -273,9 +273,10 @@ function hauptAnweisung(p,kopf){
 }
 /** Kurzfassung der Schritte für den Verlauf. */
 const schritteKurz=liste=>liste.filter(s=>s.art!=='modell').map(({art,titel,modell,status,dollar:d,ergebnis})=>({art,titel,modell,status,dollar:d,ergebnis}));
-async function koordiniere(env,p,eingabe,anhang,lauf,{nurTest=false}={}){
-  const grenze=await aufgabeCent(env)*1e4,system=hauptAnweisung(p,await rahmen(env,p,eingabe));
-  const bisher=nurTest?[]:(await verlauf(env,p.id,9)).slice(0,-1).map(v=>({role:v.wer==='lars'?'user':'assistant',content:v.wer==='lars'?v.text.slice(0,1500):JSON.stringify({aktion:'antwort',text:v.text.slice(0,1500)})}));
+async function koordiniere(env,p,eingabe,anhang,lauf,{nurTest=false,chat=''}={}){
+  const grenze=await aufgabeCent(env)*1e4,thema=chat?(await unterchats(env,p.id)).find(c=>c.id===chat)?.titel:'';
+  const system=hauptAnweisung(p,await rahmen(env,p,eingabe))+(thema?'\n\nDu bist gerade im Unterchat „'+sauber(thema)+'“. Bleib bei diesem Thema.':'');
+  const bisher=nurTest?[]:(await verlauf(env,p.id,9,chat)).slice(0,-1).map(v=>({role:v.wer==='lars'?'user':'assistant',content:v.wer==='lars'?v.text.slice(0,1500):JSON.stringify({aktion:'antwort',text:v.text.slice(0,1500)})}));
   const nachrichten=[{role:'system',content:system},...bisher,{role:'user',content:mitAnhaengen(eingabe,anhang)}],ergebnisse=[];
   let agentenZahl=0,pruefung=null,modell='';
   const fuss=()=>({modell,dollar:lauf.mikro/1e6,lauf:lauf.id,schritte:schritteKurz(lauf.schritte),...(pruefung?{pruefung}:{})});
@@ -315,20 +316,20 @@ async function koordiniere(env,p,eingabe,anhang,lauf,{nurTest=false}={}){
   }
   return {text:'Ich komme hier nicht weiter. Bitte formuliere es anders.',daten:fuss()};
 }
-async function bearbeite(env,p,eingabe,anhang){
+async function bearbeite(env,p,eingabe,anhang,chat){
   const befehl=!anhang.namen.length&&BEFEHLE.find(b=>b.muster.test(eingabe));
   if(befehl){
-    try{await schreibe(env,p.id,'copilot',await BEFEHL_TEXT[befehl.id](env,p),{ohneKi:true});}
-    catch(error){if(!(error instanceof AppError))throw error;await schreibe(env,p.id,'copilot',error.message,{fehler:true});}
+    try{await schreibe(env,p.id,'copilot',await BEFEHL_TEXT[befehl.id](env,p),{ohneKi:true},chat);}
+    catch(error){if(!(error instanceof AppError))throw error;await schreibe(env,p.id,'copilot',error.message,{fehler:true},chat);}
     return;
   }
   const lauf=await starteLauf(env,p.id);
   try{
-    const r=await koordiniere(env,p,eingabe,anhang,lauf);
+    const r=await koordiniere(env,p,eingabe,anhang,lauf,{chat});
     // Erst die Antwort speichern, dann den Lauf schließen: Die Seite lädt, sobald er zu ist.
-    await schreibe(env,p.id,'copilot',r.text,r.daten);await lauf.schliesse('fertig');
+    await schreibe(env,p.id,'copilot',r.text,r.daten,chat);await lauf.schliesse('fertig');
   }catch(error){
-    await schreibe(env,p.id,'copilot',error instanceof AppError?error.message:'Unerwarteter Fehler. Bitte noch einmal versuchen.',{fehler:true,lauf:lauf.id,dollar:lauf.mikro/1e6,schritte:schritteKurz(lauf.schritte)});await lauf.schliesse('fehler');
+    await schreibe(env,p.id,'copilot',error instanceof AppError?error.message:'Unerwarteter Fehler. Bitte noch einmal versuchen.',{fehler:true,lauf:lauf.id,dollar:lauf.mikro/1e6,schritte:schritteKurz(lauf.schritte)},chat);await lauf.schliesse('fehler');
     if(!(error instanceof AppError))throw error;
   }
 }
@@ -358,12 +359,12 @@ export const arbeitetGerade=id=>spricht.has(id);
  * Eine Nachricht von Lars. Feste Befehle zuerst, sonst das Hauptmodell. Dauert es länger, läuft die Arbeit im
  * Hintergrund weiter und die Seite fragt den Stand ab. Fehler stehen im Verlauf, nie als Erfolg.
  */
-export async function sprich(env,{projekt:id,text:roh,anhaenge},{warteMs=8000}={}){
-  const p=await projekt(env,id),eingabe=sauber(text(roh,4000,'Nachricht'));need(!spricht.has(p.id),'Der Copilot antwortet gerade noch.',409);spricht.set(p.id,null);
+export async function sprich(env,{projekt:id,text:roh,anhaenge,chat:rohChat},{warteMs=8000}={}){
+  const p=await projekt(env,id),eingabe=sauber(text(roh,4000,'Nachricht')),chat=await pruefeChat(env,p.id,rohChat);need(!spricht.has(p.id),'Der Copilot antwortet gerade noch.',409);spricht.set(p.id,null);
   let arbeit;
   try{
-    const anhang=await leseAnhaenge(env,anhaenge);await schreibe(env,p.id,'lars',eingabe,anhang.namen.length?{anhaenge:anhang.namen}:{});
-    arbeit=bearbeite(env,p,eingabe,anhang).finally(()=>spricht.delete(p.id));
+    const anhang=await leseAnhaenge(env,anhaenge);await schreibe(env,p.id,'lars',eingabe,anhang.namen.length?{anhaenge:anhang.namen}:{},chat);
+    arbeit=bearbeite(env,p,eingabe,anhang,chat).finally(()=>spricht.delete(p.id));
   }catch(error){spricht.delete(p.id);throw error;}
   spricht.set(p.id,arbeit);arbeit.catch(error=>console.error('Copilot: Lauf fehlgeschlagen ('+(error?.name??'Fehler')+').'));
   let uhr;await Promise.race([arbeit,new Promise(fertig=>{uhr=setTimeout(fertig,env.COPILOT_WARTE_MS??warteMs);})]).finally(()=>clearTimeout(uhr));
