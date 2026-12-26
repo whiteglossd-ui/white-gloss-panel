@@ -12,7 +12,7 @@ import {recordOperationIssue} from '../src/record-compat.mjs';
 import {localRequestReview} from './request-review.mjs';
 import {assistantCredentials,completeAssistant} from './assistant.mjs';
 import {PAKETE,bewerteFahrzeug,paketPreise,pruefeFahrzeug} from './ki-zentrale-regeln.mjs';
-import {geltendeRegel,jetzt,leseEinstellung,leseSchalter,protokoll,regelVorschlag,zurPruefliste} from './ki-zentrale-speicher.mjs';
+import {geltendeRegel,jetzt,leseEinstellung,leseSchalter,letzteBewertung,protokoll,regelVorschlag,zurPruefliste} from './ki-zentrale-speicher.mjs';
 import {berlinTag,budgetFrei,holeWert,zaehleKosten} from './ki-zentrale-wert.mjs';
 
 export const UUID=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -83,10 +83,7 @@ export async function bewerteAuftrag(env,order,{now=Date.now()}={}){
   if(falsch.length)await zurPruefliste(env,{schluessel:'widerspruch:'+order.id,art:'widerspruch',orderId:order.id,titel:order.wg+' · Angaben passen nicht zusammen',grund:falsch.join(' ')});
   return letzteBewertung(env,order.id);
 }
-export async function letzteBewertung(env,orderId){
-  const row=await env.DB.prepare('SELECT * FROM kz_bewertungen WHERE order_id=? ORDER BY erstellt_am DESC,rowid DESC LIMIT 1').bind(orderId).first();
-  return row&&{id:row.id,fahrzeug:JSON.parse(row.fahrzeug),wert:row.wert?JSON.parse(row.wert):null,...JSON.parse(row.ergebnis),regelNr:row.regel_nr,korrektur:row.korrektur?JSON.parse(row.korrektur):null,zeit:row.erstellt_am};
-}
+export {letzteBewertung};
 /** Korrektur von Lars. Sie wird gemerkt und als Regelvorschlag vorgelegt, ändert aber keine Regel. */
 export async function korrigiereBewertung(env,{id,ergebnis,notiz=''}){
   need(['normal','empfehlung','begutachtung'].includes(ergebnis),'Bitte ein Ergebnis wählen.');

@@ -17,7 +17,7 @@ for(const f of readdirSync('public'))copyFileSync('public/'+f,'dist/client/'+f);
 writeFileSync('dist/client/cockpit-brand.mjs','export const cockpitBrand=Object.freeze('+JSON.stringify({name:COMPANY.name})+');');
 copyFileSync('node_modules/pdfjs-dist/build/pdf.mjs','dist/client/pdf.mjs');
 copyFileSync('node_modules/pdfjs-dist/build/pdf.worker.mjs','dist/client/pdf.worker.mjs');
-copyFileSync('src/catalog.mjs','dist/client/catalog.mjs');copyFileSync('src/domain.mjs','dist/client/domain.mjs');copyFileSync('src/assessment.mjs','dist/client/assessment.mjs');copyFileSync('src/handover.mjs','dist/client/handover.mjs');
+copyFileSync('src/catalog.mjs','dist/client/catalog.mjs');copyFileSync('src/domain.mjs','dist/client/domain.mjs');copyFileSync('src/assessment.mjs','dist/client/assessment.mjs');copyFileSync('src/handover.mjs','dist/client/handover.mjs');copyFileSync('src/anfrage-angaben.mjs','dist/client/anfrage-angaben.mjs');
 copyFileSync('src/order-billing.mjs','dist/client/order-billing.mjs');
 // Etappe 2E-4: Oberfläche „Webseite & Preise“ nur für den Browser (Seite /webseite-preise). Das Server-Bündel bleibt ohne Datenkern.
 copyFileSync('src/datenkern-ui.mjs','dist/client/datenkern-ui.mjs');

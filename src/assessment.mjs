@@ -40,22 +40,32 @@ export function pricingState(source,lines){
   return {packageId:lines.find(line=>line.kind==='package')?.catalogId,classId:catalogIdFor('classes',klass)??findVehicleClass(source.vehicleClass)?.id,
     ...(source.requestKind==='konfigurator'?{baseCents:(source.amountCents??0)-(source.pickupCents??0)}:{}),lines};
 }
+/** Leistung ohne eigenen Preis, weil sie im Gesamtpreis steckt. „Nicht enthalten“ und „Nicht in der Summe“ zählen nicht. */
+export const lineIncluded=line=>line.kind==='extra'&&line.amountCents===0&&/enthalten/i.test(line.description??'')&&!/nicht (?:enthalten|in der summe)/i.test(line.description??'');
+/** Preis einer Zeile für die Anzeige. Null Euro steht nie nackt da, sondern als „Enthalten“, „Kostenlos“, „Preis offen“ oder „Nach Prüfung“. */
+export function linePriceLabel(line,format){
+  if(line.amountCents)return format(line.amountCents);
+  if(line.priceOpen===true)return 'Preis offen';
+  if(line.kind==='pickup')return 'Kostenlos';
+  if(/nicht in der summe|preis nach prüfung/i.test(line.description??''))return 'Nach Prüfung';
+  return lineIncluded({...line,amountCents:0})?'Enthalten':format(0);
+}
 export function pickupSeedLine(description,cents,open){return {id:'pickup',kind:'pickup',title:'Abholung und Rückbringung',description,amountCents:assessmentCents(cents??0),...(open&&!cents?{priceOpen:true}:{})};}
 // Preis-Konfigurator (V10): Der Server der Webseite hat den Gesamtpreis gerechnet (Zustand, Größe, Extras). Er steht in der Paketzeile;
 // die Extras stehen mit 0 € daneben, damit nichts doppelt zählt.
 // Reparaturen und Partnerleistungen (offeneExtras) sind nicht in der Summe und stehen ausdrücklich so da. Alles bleibt im Preisformular änderbar.
-function konfiguratorSeed(source){
+function konfiguratorSeed(source,rules){
   const packageId=findPackage(source.package)?.id,extraNames=Array.isArray(source.extras)?source.extras:[],offen=source.offeneExtras??[];
   const lines=[{id:'package',kind:'package',...(packageId?{catalogId:packageId}:{}),title:source.package||'Fahrzeugaufbereitung',
     description:source.amountCents>0?'Gesamtpreis laut Konfigurator'+(source.vehicleClass?' · '+source.vehicleClass:''):'Preis nach Prüfung des Fahrzeugs',amountCents:assessmentCents(source.amountCents??0)}];
   extraNames.forEach((name,index)=>lines.push({id:'extra-'+index,kind:'extra',title:String(name),description:offen.includes(name)?'Nicht in der Summe · Preis nach Prüfung':source.amountCents>0?'Im Gesamtpreis laut Konfigurator enthalten':'Preis nach Prüfung des Fahrzeugs',amountCents:0}));
   // Der Konfigurator schickt nur einen Ort mit, wenn die Abholung dort kostenlos ist.
-  if(source.pickupRequested)lines.push(pickupSeedLine(source.address||source.city||'',source.pickupCents,!source.city));
+  if(source.pickupRequested)lines.push(pickupSeedLine(source.address||pickupCity(source,rules)?.name||source.city||'',source.pickupCents,!source.city));
   return {lines,condition:'',pricesReviewed:false,reconciliationRequired:false};
 }
 // prices und rules: geltende Preise und Regeln (readServicePrices). Im Browser stehen sie schon im Katalog.
 export function assessmentSeed(source,prices=null,rules=null){
-  if(source.requestKind==='konfigurator')return konfiguratorSeed(source);
+  if(source.requestKind==='konfigurator')return konfiguratorSeed(source,rules);
   const raw=source.raw??source;
   const packageId=source.packageId??raw.package_id??findPackage(source.package)?.id;
   const classId=source.classId??raw.class_id??findVehicleClass(source.vehicleClass)?.id;

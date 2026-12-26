@@ -5,6 +5,7 @@ import {recordOperationIssue} from '../src/record-compat.mjs';
 import {extras as catalogExtras,findPackage,packages} from '../src/catalog.mjs';
 import {assistantCredentials,assistantProviderChoices,completeAssistant} from './assistant.mjs';
 import {requestPhotoDetail,requestPhotoLimits} from './request-review-images.mjs';
+import {vorpruefung} from './ki-zentrale-speicher.mjs';
 
 const root='/api/request-review', uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const reply=value=>Response.json(value,{headers:{'Cache-Control':'no-store'}});
@@ -130,7 +131,8 @@ export async function handleRequestReview(env,request,isOwner){
     const settings=await env.DB.prepare('SELECT provider,base_url,data_approved,verified_at,updated_at FROM assistant_settings WHERE id=1').first();
     const provider=assistantProviderChoices().find(item=>item.id===settings?.provider);
     const freshReview=saved&&saved.version===order.version&&!photos.some(photo=>String(photo.created_at??'')>String(saved.created_at??''));
-    return reply({checklist,catalog,provider:provider?{id:provider.id,label:provider.id==='compatible'&&settings.base_url?provider.label+' ('+settings.base_url+')':provider.label,revision:settings.updated_at,ready:settings.data_approved===1&&Boolean(settings.verified_at),photoLimits:requestPhotoLimits(provider.id)}:null,photos:photos.slice(0,8).map(photo=>photo.id),review:freshReview?{...JSON.parse(saved.result),createdAt:saved.created_at}:null});
+    // Die Zusammenfassung ist Beiwerk: Ohne KI-Zentrale bleibt die Prüfliste nutzbar.
+    return reply({checklist,catalog,vorpruefung:await vorpruefung(env,id).catch(()=>null),provider:provider?{id:provider.id,label:provider.id==='compatible'&&settings.base_url?provider.label+' ('+settings.base_url+')':provider.label,revision:settings.updated_at,ready:settings.data_approved===1&&Boolean(settings.verified_at),photoLimits:requestPhotoLimits(provider.id)}:null,photos:photos.slice(0,8).map(photo=>photo.id),review:freshReview?{...JSON.parse(saved.result),createdAt:saved.created_at}:null});
   }
   need(!synthetic,'Im Testbereich werden keine Anfrageinhalte übertragen.',409);
   need(request.headers.get('origin')===url.origin&&request.headers.get('content-type')?.startsWith('application/json'),'Ungültiger Ursprung.',403);

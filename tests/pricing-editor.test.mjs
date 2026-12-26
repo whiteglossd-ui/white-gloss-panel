@@ -84,7 +84,7 @@ test('Abholung nach Entfernung: „Preis offen“ im Preisformular, bis ein Betr
   f.change(pickup(f.form).querySelector('[data-line-price]'),'');assert.equal(note.hidden,false);assert.equal(state(f).priceOpen,true);
   const g=away();g.form.elements.pricesReviewed.checked=true;g.form.querySelector('[data-pickup-free]').click();
   assert.equal(g.form.querySelector('[data-pickup-open]').hidden,true);assert.equal(state(g).priceOpen,undefined);assert.equal(state(g).amountCents,0);
-  assert.match(pickup(g.form).querySelector('[data-price-value]').textContent,/0,00/);assert.equal(g.form.dataset.dirty,'true');assert.equal(g.form.elements.pricesReviewed.checked,false);
+  assert.equal(pickup(g.form).querySelector('[data-price-value]').textContent,'Kostenlos');assert.equal(g.form.querySelector('[data-price-pickup]').textContent,'Kostenlos');assert.equal(g.form.dataset.dirty,'true');assert.equal(g.form.elements.pricesReviewed.checked,false);
   // Gespeicherter Entwurf zeigt den offenen Preis wieder an.
   const lines=[{id:'pickup',kind:'pickup',title:'Abholung und Rückbringung',description:'',amountCents:0,priceOpen:true}];
   const h=editor(t,{source:{},assessment:{lines,condition:'',discountCents:0,totalCents:0,pickupCents:0,pricesReviewed:false}});assert.equal(h.form.querySelector('[data-pickup-open]').hidden,false);

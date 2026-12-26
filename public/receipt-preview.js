@@ -168,6 +168,21 @@ export function openReceiptPreview({url,mime,name='Dokument',opener=document.act
   if(event.key==='ArrowLeft'&&current>0){event.preventDefault();showItem(current-1);}
   else if(event.key==='ArrowRight'&&current<list.length-1){event.preventDefault();showItem(current+1);}
  };
+ // Wischen blättert durch Bilder. Vergrößerte Bilder und zwei Finger bleiben dem Verschieben und Zoomen vorbehalten.
+ let swipe=null;
+ content.addEventListener('touchstart',event=>{
+  const stage=event.target.closest?.('.receipt-image-stage'),touch=event.touches[0];
+  swipe=stage&&!stage.classList.contains('is-zoomed')&&event.touches.length===1&&(window.visualViewport?.scale??1)<1.05?{x:touch.clientX,y:touch.clientY}:null;
+ },{passive:true});
+ content.addEventListener('touchcancel',()=>{swipe=null;});
+ content.addEventListener('touchend',event=>{
+  const start=swipe,end=event.changedTouches[0];swipe=null;
+  if(!start||!end||event.touches.length)return;
+  const dx=end.clientX-start.x,dy=end.clientY-start.y;
+  if(Math.abs(dx)<50||Math.abs(dx)<Math.abs(dy)*1.5)return;
+  const target=current+(dx<0?1:-1);
+  if(target>=0&&target<list.length)showItem(target);
+ });
  prevBtn.addEventListener('click',()=>{if(current>0)showItem(current-1);});
  nextBtn.addEventListener('click',()=>{if(current<list.length-1)showItem(current+1);});
  orderBtn.addEventListener('click',()=>close());

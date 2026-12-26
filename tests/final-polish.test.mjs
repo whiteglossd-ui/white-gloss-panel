@@ -102,8 +102,8 @@ test('unified inbox filters WhatsApp and Kundenportal channels cleanly',()=>{
   assert.doesNotMatch(portalOnly,/WA Kunde/);
 });
 
-test('request review Zero-Click triggers automatically when provider is ready and no manual checkbox gate is present',async t=>{
-  const dom=new JSDOM('<section id="r"><div data-review-output></div><form hidden><p data-review-provider></p><button type="submit">Erneut prüfen</button></form><p role="status"></p></section>');
+test('Anfrage öffnen schickt nichts an eine KI; erst der Klick startet die Prüfung (Gesamtauftrag vom 26.12.2026)',async t=>{
+  const dom=new JSDOM('<section id="r"><div data-review-output></div><details data-review-ki hidden><summary>KI</summary><form hidden><p data-review-provider></p><button type="submit">Jetzt an die KI geben und prüfen</button></form></details><p role="status"></p></section>');
   t.after(()=>dom.window.close());
   const root=dom.window.document.getElementById('r'),calls=[];
   await mountRequestReview(root,{order:{id:'ord-1'},synthetic:false,api:async(path,payload)=>{
@@ -111,6 +111,9 @@ test('request review Zero-Click triggers automatically when provider is ready an
     if(!payload)return {checklist:{missing:[],photoCount:2},photos:['a/1'],catalog:[],provider:{id:'gemini',revision:'v2',label:'Google / Gemini',ready:true,photoLimits:{maxPhotos:4,maxBytesPerPhoto:1000000,maxTotalBytes:4000000}}};
     return {review:{photosAnalyzed:2,reason:'Kurz und knapp auf Deutsch.',draft:'Hallo, wir haben alles erhalten.',createdAt:'2026-12-05T09:00:00Z'}};
   }});
+  assert.equal(calls.length,1,'beim Öffnen wird nur gelesen');assert.equal(calls[0].payload,undefined);
+  assert.equal(root.querySelector('[data-review-ki]').hidden,false,'die Prüfung wird angeboten');
+  root.querySelector('form').dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));await new Promise(resolve=>setImmediate(resolve));
   assert.equal(calls.length,2);
   assert.deepEqual(calls[1].payload,{confirmed:true,provider:'gemini',revision:'v2'});
   assert.match(root.querySelector('[data-review-output]').textContent,/Kurz und knapp auf Deutsch/);
