@@ -1,8 +1,9 @@
 // Copilot: Einstieg für das Panel. Schnittstelle /api/copilot (nur Lars) und eigene Seite /copilot.
 import {need} from '../src/domain.mjs';
-import {PROJEKT_VORLAGEN,WERKZEUGE,archiviereProjekt,entferneVorlage,gedaechtnis,legeProjektAn,leseCp,merke,projekt,projekte,schreibe,setzeCp,setzeGedaechtnis,speichereClaude,speichereProjekt,speichereVorlage,text,verlauf,vorlagen} from './copilot-speicher.mjs';
-import {erneuereSchluessel,gleicheRouterAb,kosten,neuesModell,routerStand,setzeKundenWeg,speichereAnbieter,speichereGrenzen,speichereRolle,testeWeg} from './copilot-router.mjs';
-import {auftraege,beende,entscheideFreigabe,freigaben,legeAuftragAn,sprich,weiter} from './copilot-ablauf.mjs';
+import {GEDAECHTNIS_ARTEN,PROJEKT_VORLAGEN,WERKZEUGE,archiviereProjekt,entferneVorlage,gedaechtnis,legeProjektAn,leseCp,merke,projekt,projekte,schreibe,setzeCp,setzeGedaechtnis,speichereClaude,speichereProjekt,speichereVorlage,text,verlauf,vorlagen} from './copilot-speicher.mjs';
+import {erneuereSchluessel,gleicheRouterAb,kosten,neuesModell,routerStand,setzeKundenWeg,speichereAnbieter,speichereAufgabe,speichereGrenzen,speichereRolle,standardRollen,testeWeg} from './copilot-router.mjs';
+import {arbeitetGerade,auftraege,beende,entscheideFreigabe,freigaben,legeAuftragAn,sprich,weiter} from './copilot-ablauf.mjs';
+import {brecheLaeufeAb,letzterLauf} from './copilot-lauf.mjs';
 import {protokoll} from './ki-zentrale-speicher.mjs';
 
 export {copilotSchema} from './copilot-speicher.mjs';
@@ -20,8 +21,8 @@ export async function copilotSeite(env,request,{isOwner}){
 /** Alles, was die Seite für ein Projekt braucht, in einem Abruf. */
 async function stand(env,id){
   const alle=await projekte(env),p=alle.find(x=>x.id===id&&x.status==='aktiv')??alle.find(x=>x.status==='aktiv');need(p,'Es gibt kein aktives Projekt.',409);
-  const [merkt,muster,gespraech,liste,offen,geld]=await Promise.all([gedaechtnis(env,p.id),vorlagen(env,p.id),verlauf(env,p.id),auftraege(env,p.id),freigaben(env,p.id),kosten(env,p)]);
-  return {projekte:alle.map(({id:kennung,name,status})=>({id:kennung,name,status})),projekt:p,gedaechtnis:merkt,vorlagen:muster,verlauf:gespraech,auftraege:liste,freigaben:offen,kosten:geld,werkzeuge:WERKZEUGE,projektVorlagen:PROJEKT_VORLAGEN};
+  const [merkt,muster,gespraech,liste,offen,geld,lauf]=await Promise.all([gedaechtnis(env,p.id),vorlagen(env,p.id),verlauf(env,p.id),auftraege(env,p.id),freigaben(env,p.id),kosten(env,p),letzterLauf(env,p.id)]);
+  return {projekte:alle.map(({id:kennung,name,status})=>({id:kennung,name,status})),projekt:p,gedaechtnis:merkt,arten:GEDAECHTNIS_ARTEN,vorlagen:muster,verlauf:gespraech,auftraege:liste,freigaben:offen,kosten:geld,werkzeuge:WERKZEUGE,projektVorlagen:PROJEKT_VORLAGEN,arbeitet:arbeitetGerade(p.id),lauf};
 }
 const einstellungen=async env=>({...await routerStand(env),anweisung:await leseCp(env,'anweisung','')});
 /** @type {Record<string,(env:any,input:any)=>Promise<any>>} */
@@ -38,14 +39,15 @@ const SCHREIBEN={
   'projekt/speichern':async(env,i)=>{const p=await speichereProjekt(env,i);await gleicheRouterAb(env);return stand(env,p.id);},
   'projekt/archiv':async(env,i)=>{await archiviereProjekt(env,i);await gleicheRouterAb(env);return stand(env,null);},
   'projekt/claude':async(env,i)=>{const p=await speichereClaude(env,i);return stand(env,p.id);},
-  'gedaechtnis/merken':async(env,i)=>{const p=await projekt(env,i.projekt);await merke(env,{projekt:p.id,text:i.text});return stand(env,p.id);},
+  'gedaechtnis/merken':async(env,i)=>{const p=await projekt(env,i.projekt);await merke(env,{projekt:p.id,text:i.text,art:i.art});return stand(env,p.id);},
   'gedaechtnis/entscheiden':async(env,i)=>{const p=await projekt(env,i.projekt);await setzeGedaechtnis(env,{...i,projekt:p.id});return stand(env,p.id);},
   'vorlage/speichern':async(env,i)=>{const p=await projekt(env,i.projekt);await speichereVorlage(env,{...i,projekt:p.id});return stand(env,p.id);},
   'vorlage/entfernen':async(env,i)=>{const p=await projekt(env,i.projekt);await entferneVorlage(env,{...i,projekt:p.id});return stand(env,p.id);},
   anbieter:async(env,i)=>{await speichereAnbieter(env,i);return einstellungen(env);},
   rolle:async(env,i)=>{await speichereRolle(env,i);return einstellungen(env);},
   modell:async(env,i)=>{await neuesModell(env,i);return einstellungen(env);},
-  grenzen:async(env,i)=>{await speichereGrenzen(env,i.grenzen??{});return einstellungen(env);},
+  grenzen:async(env,i)=>{await speichereGrenzen(env,i.grenzen??{});if(i.aufgabeCent!==undefined)await speichereAufgabe(env,i.aufgabeCent);return einstellungen(env);},
+  'rollen/standard':async env=>{await standardRollen(env);return einstellungen(env);},
   kundenweg:async(env,i)=>{await setzeKundenWeg(env,i);return einstellungen(env);},
   anweisung:async(env,i)=>{await env.DB.batch([setzeCp(env,'anweisung',text(i.text,2000,'Anweisung',{leer:true})),protokoll(env,'betreiber','Koordinator-Anweisung geändert','copilot')]);return einstellungen(env);},
   'router/schluessel':async env=>{await erneuereSchluessel(env);return einstellungen(env);},
@@ -56,12 +58,15 @@ export async function handleCopilot(env,request,{isOwner}){
   need(isOwner,'Nur für den Betreiber.',403);const url=new URL(request.url),name=url.pathname.slice(PREFIX.length+1);
   if(request.method==='GET'){
     if(name==='stand')return json(await stand(env,url.searchParams.get('projekt')));
+    // Der Live-Stand: welche KI gerade arbeitet. Klein und schnell, die Seite fragt ihn oft ab.
+    if(name==='lauf'){const p=await projekt(env,url.searchParams.get('projekt'));return json({arbeitet:arbeitetGerade(p.id),lauf:await letzterLauf(env,p.id)});}
     need(name==='einstellungen','Funktion nicht gefunden.',404);return json(await einstellungen(env));
   }
   need(request.method==='POST','Nur GET oder POST erlaubt.',405);need(Object.hasOwn(SCHREIBEN,name),'Funktion nicht gefunden.',404);
   need(request.headers.get('origin')===env.PANEL_ORIGIN,'Ungültiger Ursprung.',403);need(request.headers.get('content-type')?.startsWith('application/json'),'JSON erforderlich.',415);
-  const roh=await request.text();need(roh.length<=40000,'Anfrage zu groß.',413);let input;try{input=JSON.parse(roh);}catch{input=null;}
+  // Nur eine Nachricht mit Anhang darf groß sein.
+  const roh=await request.text();need(roh.length<=(name==='sprechen'?12_000_000:40000),'Anfrage zu groß.',413);let input;try{input=JSON.parse(roh);}catch{input=null;}
   need(input&&typeof input==='object'&&!Array.isArray(input),'Ungültige Eingabe.');return json(await SCHREIBEN[name](env,input));
 }
 /** Beim Start: Der Router bekommt den aktuellen Stand. Ein Fehler hier hält das Panel nie auf. */
-export async function copilotStart(env){try{await gleicheRouterAb(env);}catch(error){console.warn('Copilot: Router-Konfiguration nicht geschrieben ('+(error?.code??error?.name??'Fehler')+').');}}
+export async function copilotStart(env){await brecheLaeufeAb(env).catch(()=>null);try{await gleicheRouterAb(env);}catch(error){console.warn('Copilot: Router-Konfiguration nicht geschrieben ('+(error?.code??error?.name??'Fehler')+').');}}

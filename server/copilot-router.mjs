@@ -20,8 +20,10 @@ export const ANBIETER=Object.freeze({
 /** Jeder Bereich hat je Projekt einen eigenen, begrenzten Router-Schlüssel. */
 export const BEREICHE=Object.freeze({copilot:{name:'Copilot',startCent:500},berichte:{name:'Texte und Berichte',startCent:200},programmierung:{name:'Schwere Aufgaben',startCent:300},foto:{name:'Fotoerkennung',startCent:200},kunde:{name:'Kundenhilfe',startCent:500}});
 export const ROLLEN=Object.freeze({
-  koordinator:{name:'Koordinator',bereich:'copilot',hinweis:'Plant, verteilt Aufgaben und antwortet dir.'},
-  pruefer:{name:'Prüfer',bereich:'copilot',hinweis:'Prüft Ergebnisse mit Quellen, bevor ein Auftrag fertig ist.'},
+  koordinator:{name:'Koordinator',bereich:'copilot',hinweis:'Das Hauptmodell: plant, startet Unterchats und antwortet dir.'},
+  pruefer:{name:'Prüfer',bereich:'copilot',hinweis:'Kontrolliert die Ergebnisse, bevor du sie bekommst.'},
+  recherche:{name:'Recherche',bereich:'copilot',hinweis:'Sucht im Netz und nennt Quellen.'},
+  analyst:{name:'Analyst',bereich:'berichte',hinweis:'Günstig, für lange Texte, Tabellen und Dokumente.'},
   helfer:{name:'Helfer',bereich:'berichte',hinweis:'Günstig, für Texte und Zusammenfassungen.'},
   stark:{name:'Schwere Aufgaben',bereich:'programmierung',hinweis:'Teurer, nur wenn der Helfer nicht reicht.'},
   foto:{name:'Fotos',bereich:'foto',hinweis:'Erkennt Autos auf Bildern.',bild:true},
@@ -30,6 +32,7 @@ export const ROLLEN=Object.freeze({
 /** Startliste. Preise in US-Dollar je 1 Mio. Tokens, abgelesen am 25. und 26.12.2026 bei OpenRouter und EUrouter. */
 export const START_MODELLE=Object.freeze([
   {id:'openrouter/mistralai/mistral-5-flash',name:'Mistral 5 Flash',ein:0.084,aus:0.24,bild:true},
+  {id:'openrouter/moonshotai/kimi-k3.2-flash',name:'Kimi K3.2 Flash',ein:0.3,aus:1.2,bild:true},
   {id:'openrouter/openai/gpt-6.1-terra',name:'GPT-6.1 Terra',ein:1,aus:5,bild:true},
   {id:'openrouter/openai/gpt-6.2-sol',name:'GPT-6.2 Sol',ein:2,aus:10,bild:true},
   {id:'openrouter/deepseek/deepseek-v4.1-flash-1214',name:'DeepSeek V4.1 Flash',ein:0.02,aus:0.1,bild:true},
@@ -45,15 +48,22 @@ export const START_MODELLE=Object.freeze([
   {id:'eurouter/mistral-small-4',name:'Mistral Small 4 (EU)',ein:0.165,aus:0.66,bild:true},
   {id:'eurouter/ministral-3-14b',name:'Ministral 14B (EU)',ein:0.22,aus:0.22,bild:true}
 ]);
-/** Lars' Aufteilung in n8n vom 26.12.2026, 01:33 Uhr: günstig planen und schreiben, mit Websuche prüfen, Opus nur für Schweres. Die Reserven übernehmen von selbst. */
+/**
+ * Aufteilung nach Lars' Vorgabe vom 26.12.2026, 04:56 Uhr: Mistral, DeepSeek und Kimi für günstige Arbeit,
+ * GPT als Reserve fürs Hauptmodell, Claude für Schweres und als Qualitätsprüfung. Die Reserven übernehmen von selbst.
+ */
 export const START_ROLLEN=Object.freeze({
-  koordinator:['openrouter/mistralai/mistral-5-flash','openrouter/deepseek/deepseek-v4.1-flash-1214'],
-  pruefer:['openrouter/perplexity/sonar','openrouter/openai/gpt-6.1-terra'],
-  helfer:['openrouter/deepseek/deepseek-v4.1-flash-1214','openrouter/tencent/hy4.1-flash'],
+  koordinator:['openrouter/mistralai/mistral-5-flash','openrouter/deepseek/deepseek-v4.1-flash-1214','openrouter/openai/gpt-6.1-terra'],
+  pruefer:['openrouter/anthropic/claude-sonnet-5.6','openrouter/anthropic/claude-haiku-5.5','openrouter/openai/gpt-6.1-terra'],
+  recherche:['openrouter/perplexity/sonar','openrouter/openai/gpt-6.1-terra'],
+  analyst:['openrouter/moonshotai/kimi-k3.2-flash','openrouter/mistralai/mistral-5-flash'],
+  helfer:['openrouter/deepseek/deepseek-v4.1-flash-1214','openrouter/moonshotai/kimi-k3.2-flash','openrouter/tencent/hy4.1-flash'],
   stark:['openrouter/anthropic/claude-opus-5.6','openrouter/openai/gpt-6.2-sol'],
   foto:['openrouter/mistralai/mistral-5-flash','openrouter/anthropic/claude-haiku-5.5'],
   kunde:['eurouter/mistral-small-4','eurouter/ministral-3-14b']
 });
+/** Obergrenze je Nachricht von Lars (alle Schritte zusammen), in Cent. */
+export const AUFGABE_CENT=15;
 const MODELL_ID=/^(openrouter|eurouter)\/[A-Za-z0-9][A-Za-z0-9._:/-]{1,120}$/;
 const ROUTER='http://127.0.0.1:3190';
 const anbieterVon=id=>id.slice(0,id.indexOf('/')),nameBei=id=>id.slice(id.indexOf('/')+1);
@@ -103,6 +113,11 @@ export async function neuesModell(env,input){
   const eigene=await leseCp(env,'modelle',[]);need(eigene.length<40,'Höchstens 40 eigene Modelle.');
   await env.DB.batch([setzeCp(env,'modelle',[...eigene,{id,name:text(input.name,60,'Name'),ein:input.ein,aus:input.aus,bild:input.bild===true}]),protokoll(env,'betreiber','Modell hinzugefügt',id)]);
 }
+/** Grenze je Aufgabe. Ist sie erreicht, startet im selben Lauf kein weiterer Schritt. */
+export async function aufgabeCent(env){const c=await leseCp(env,'aufgabe_cent',AUFGABE_CENT);return Number.isInteger(c)?c:AUFGABE_CENT;}
+export async function speichereAufgabe(env,cent){need(Number.isInteger(cent)&&cent>=1&&cent<=10000,'Bitte je Aufgabe zwischen 0,01 $ und 100 $ eintragen.');await env.DB.batch([setzeCp(env,'aufgabe_cent',cent),protokoll(env,'betreiber','Grenze je Aufgabe geändert','router',{cent})]);}
+/** Zurück zur empfohlenen Aufteilung. Nur Lars, mit Rückfrage auf der Seite. */
+export async function standardRollen(env){await env.DB.batch([setzeCp(env,'rollen',{}),protokoll(env,'betreiber','Empfohlene Modelle übernommen','rollen')]);return gleicheRouterAb(env);}
 export async function speichereGrenzen(env,input){
   const neu={};for(const b of Object.keys(BEREICHE)){need(Number.isInteger(input[b])&&input[b]>=0&&input[b]<=100000,'Bitte Beträge zwischen 0 und 1.000 $ eintragen.');neu[b]=input[b];}
   await env.DB.batch([setzeCp(env,'grenzen',neu),protokoll(env,'betreiber','Router-Budgets geändert','router',neu)]);return gleicheRouterAb(env);
@@ -193,7 +208,7 @@ function fehlertextN8n(status){
   return fehlertext(status);
 }
 /** Wie lange ein Modell nachdenken soll. Schreiben und Erkennen braucht wenig, Planen und Prüfen mehr. */
-const DENKEN=Object.freeze({helfer:'low',foto:'low'});
+const DENKEN=Object.freeze({helfer:'low',analyst:'low',recherche:'low',foto:'low'});
 /** Kurzer Weg nur für OpenRouter und nie für Kundendaten: Die bleiben auf dem eigenen Router mit EU-Anbietern. */
 const darfUeberN8n=(rolle,ids)=>!ROLLEN[rolle].eu&&ids.every(id=>anbieterVon(id)==='openrouter');
 /** Welches Modell der Liste geantwortet hat. OpenRouter hängt manchmal ein Datum an. */
@@ -278,5 +293,6 @@ export async function routerStand(env){
   try{laeuft=(await (env.KI_ROUTER_ADAPTER??fetch)(ROUTER+'/health',{signal:AbortSignal.timeout(2500)})).ok;}catch{/* aus */}
   return {laeuft,weg:{...weg,test:await leseCp(env,'wegtest',null)},kundenWeg:{...await kundenWeg(env),bereit:await euBereit(env)},anbieter:Object.entries(ANBIETER).map(([id,a])=>({id,name:a.name,eu:a.eu,hinweis:a.hinweis,hinterlegt:Boolean(anbieter[id]),ueberN8n:id==='openrouter'&&weg.bereit})),
     rollen:Object.entries(ROLLEN).map(([id,r])=>({id,name:r.name,hinweis:r.hinweis,modelle:plan[id],bereit:weg.bereit&&darfUeberN8n(id,plan[id])||plan[id].some(m=>anbieter[anbieterVon(m)])})),
-    modelle:(await modelle(env)).map(m=>({...m,eu:ANBIETER[anbieterVon(m.id)].eu})),grenzen:Object.entries(await grenzen(env)).map(([id,cent])=>({id,name:BEREICHE[id].name,cent}))};
+    modelle:(await modelle(env)).map(m=>({...m,eu:ANBIETER[anbieterVon(m.id)].eu})),grenzen:Object.entries(await grenzen(env)).map(([id,cent])=>({id,name:BEREICHE[id].name,cent})),aufgabeCent:await aufgabeCent(env),
+    eigeneRollen:Object.keys(await leseCp(env,'rollen',{})).length>0};
 }

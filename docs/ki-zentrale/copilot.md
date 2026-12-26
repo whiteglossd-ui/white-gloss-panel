@@ -8,14 +8,55 @@ Stand: 26.12.2026. Seite `/copilot`, nur für Lars. Alles gehört zu einem Proje
 |---|---|
 | Panel | Modelle, Budgets, Freigaben und Verlauf. Bestimmt für jede Anfrage, welche Modelle in welcher Reihenfolge antworten |
 | n8n „Copilot OpenRouter Route“ | Kurzer Weg zu OpenRouter. Hält den Schlüssel, nimmt nur unterschriebene Anfragen vom Panel an |
-| Koordinator (Modell) | Plant, verteilt, antwortet. Darf nur Aufträge vorschlagen |
-| Helfer / starkes Modell | Texte und schwere Teilaufgaben |
-| Prüfer (Modell) | Sagt ja oder nein zum Ergebnis |
+| Koordinator (Hauptmodell) | Plant, nutzt Lese-Werkzeuge, startet Unterchats, fasst zusammen. Am Code darf er nur Aufträge vorschlagen |
+| Unterchats: Helfer, Analyst, Recherche, starkes Modell | Erledigen je eine Teilaufgabe, parallel |
+| Prüfer (Claude) | Kontrolliert die Antwort, wenn Unterchats beteiligt waren, und jedes Auftragsergebnis |
 | Claude Code | Programmiert, testet, öffnet einen Pull Request. Führt nichts zusammen |
 | n8n „KI-Copilot Ablauf“ | Gibt den Takt, liest GitHub, führt nur den freigegebenen Stand zusammen |
 | KI-Router (Bifrost) | Ersatz mit eigenem Schlüssel und Weg für EU-Anbieter. Nur `127.0.0.1:3190` |
 
 Feste Knöpfe („Was ist offen?“, „Webseite prüfen“, „Kosten zeigen“) brauchen keine KI und gehen auch bei Ausfall der Modelle.
+
+## Pipeline je Nachricht (26.12.2026)
+
+1. Das Hauptmodell antwortet immer als JSON: direkt, mit Werkzeug, mit Unterchats oder mit einem Auftrag.
+2. Höchstens 5 Runden, 5 Unterchats, davon 3 gleichzeitig. Jeder Unterchat sieht nur seinen Auftrag, Anhänge nur mit `dateien: true`.
+3. Waren Unterchats beteiligt, prüft Claude Sonnet die Antwort. Bei „nein“ geht die Kritik einmal zurück.
+4. Grenze je Aufgabe (Voreinstellung 0,15 $, unter „Modelle & Kosten“ änderbar): Danach startet nichts Neues, Lars sieht warum. Monats- und Projektbudget gelten zusätzlich.
+5. Jeder Schritt steht in `cp_laeufe` mit Modell, Status, Kosten und Ergebnis. Die Seite zeigt ihn live (`GET /api/copilot/lauf`) und danach unter der Antwort. Nach einem Neustart steht „abgebrochen“.
+6. Dauert es länger als 8 Sekunden, arbeitet das Panel im Hintergrund weiter. Eine zweite Nachricht im selben Projekt wird bis dahin abgelehnt.
+
+## Werkzeuge (nur lesen)
+
+Jedes Werkzeug braucht das Recht im Projekt. Geprüft wird im Panel, nicht im Modell. Jede Nutzung steht im Protokoll, ohne Inhalte.
+
+| Werkzeug | Recht | Liefert |
+|---|---|---|
+| offen | Panel-Stand | Zahlen zu Anfragen, Angeboten, Terminen, Aufträgen |
+| kosten | immer | KI-Kosten des Monats |
+| gedaechtnis | immer | Suche im bestätigten Gedächtnis |
+| webseite | Webseite prüfen | Seiten und Preise |
+| seite | Seiten lesen | Text einer Seite: white-gloss.de oder eine Adresse aus Lars' Nachricht |
+| github | GitHub lesen | Offene Pull Requests, letzte Änderungen, Prüfungen der Projekt-Repositories |
+| stand | Stand prüfen | Live-Fassung, Vergleich mit GitHub, n8n-Weg |
+| kalender | Kalender | Panel-Termine der nächsten 14 Tage ohne Namen, kein privater Google-Kalender |
+| post | Post zählen | Anzahl ungelesener Mails, keine Inhalte |
+
+Abrufe gehen nur über https an öffentliche Adressen, auch nach Weiterleitungen (`holeHttps`).
+
+Noch nicht angebunden: Browser mit Klicken und Anmelden, Verwalten von Hostinger und n8n (bräuchte eigene Zugänge von Lars), Mail-Inhalte.
+
+## Anhänge
+
+- Bilder, Videos, PDF, Word und Textdateien, höchstens 8 Teile. Die Art wird am Inhalt geprüft.
+- Fotos verkleinert das Gerät selbst (ohne EXIF und Standort), aus Videos nimmt es 4 Standbilder ohne Ton.
+- Nichts wird gespeichert, im Verlauf stehen nur die Namen. Vor dem Senden fragt die Seite nach, weil Bilder nicht gefiltert werden.
+- Texte aus Dateien werden von Schlüsseln und Personendaten befreit.
+- Bilder zusammen höchstens 260.000 Zeichen, damit die Anfrage unter der n8n-Grenze von 400.000 bleibt.
+
+## Gedächtnis
+
+Arten: Projekt, Entscheidung, Vorliebe, Stand. Suche im Panel und als Werkzeug. Vorschläge des Modells gelten erst nach „Merken“. Fertige Aufträge schreiben ihren Stand selbst.
 
 ## Kurzer Weg: Panel, n8n, OpenRouter (26.12.2026)
 
@@ -31,13 +72,16 @@ Auftrag von Lars: ein Schlüssel, der schon in n8n liegt, kein zweiter im Panel,
 
 | Rolle | Modell | Reserve |
 |---|---|---|
-| Koordinator | Mistral 5 Flash | DeepSeek V4.1 Flash |
-| Helfer | DeepSeek V4.1 Flash | Tencent Hy4.1 Flash |
-| Prüfer (mit Websuche) | Perplexity Sonar | GPT-6.1 Terra |
+| Koordinator | Mistral 5 Flash | DeepSeek V4.1 Flash, GPT-6.1 Terra |
+| Prüfer | Claude Sonnet 5.6 | Claude Haiku 5.5, GPT-6.1 Terra |
+| Recherche (mit Websuche) | Perplexity Sonar | GPT-6.1 Terra |
+| Analyst | Kimi K3.2 Flash | Mistral 5 Flash |
+| Helfer | DeepSeek V4.1 Flash | Kimi K3.2 Flash, Tencent Hy4.1 Flash |
 | Schwere Aufgaben | Claude Opus 5.6 | GPT-6.2 Sol |
 | Fotos | Mistral 5 Flash | Claude Haiku 5.5 |
 
-- Der Prüfer nennt Quellen. Sie kommen aus der Websuche des Modells (`quellen`), nicht aus seinem Text.
+- Hat Lars eigene Modelle gewählt, bleiben sie. „Empfohlene Modelle übernehmen“ setzt diese Tabelle.
+- Die Recherche nennt Quellen. Sie kommen aus der Websuche des Modells (`quellen`), nicht aus seinem Text.
 - Seine Regeln für das Hauptmodell stehen als `VERSTEHEN` in `server/copilot-ablauf.mjs`.
 - Die Rolle „Kundendaten“ und EU-Modelle gehen nie über diesen Weg.
 - `provider.data_collection: deny` schließt Anbieter aus, die mit den Texten trainieren. Speichern dürfen sie trotzdem, deshalb keine Kundendaten.
@@ -91,7 +135,7 @@ Datei: `deploy/ki-router/compose.yaml`, Projekt `white-gloss-ki-router`. Erst da
 ## Vertrag Panel und n8n
 
 - Panel → n8n: `copilot.frage` mit `{modelle:[1 bis 3],nachrichten,maxTokens,sekunden,denken}` an `/webhook/copilot-openrouter`. Antwort `{ok,id,status,grund,modell,text,ende,ein,aus,kosten,quellen}`, `status` ist der von OpenRouter, 0 heißt keine Antwort.
-- n8n → Panel: Aufgabe `copilot_test` prüft den ganzen Weg mit dem festen Satz und meldet Modell, Weg, Dauer und Kosten.
+- n8n → Panel: Aufgabe `copilot_test` prüft den ganzen Weg mit dem festen Satz und meldet Modell, Weg, Dauer und Kosten. Mit `{"pipeline":true}` läuft die ganze Kette mit zwei Unterchats und Prüfung, ohne Gespräch und Gedächtnis zu ändern.
 - Panel → n8n: `copilot.auftrag` mit `{auftrag}` an `/webhook/ki-copilot`, signiert wie bisher. Fehlt dieser Workflow, läuft die White-Gloss Automatik trotzdem weiter.
 - n8n → Panel: Aufgabe `auftrag_schritt` mit `{auftrag, github?}`. Kennung je Runde, wirkt einmal.
 - Antwort: `{"tun":"weiter"|"warten"|"github"|"merge"|"ende", sekunden, repo, kennung, pr, sha}`.
@@ -130,4 +174,5 @@ Reihenfolge zum Einschalten, jeder Schritt braucht Lars:
 | Router | Docker-Projekt `white-gloss-ki-router` stoppen. Panel, Webseite und Konfigurator laufen weiter |
 | n8n | Workflow „KI-Copilot Ablauf“ ausschalten. Aufträge gehen von Hand mit „Ohne n8n weiter“ |
 | Claude Code | Unter „Projekt“ auf „Trennen“ tippen |
-| Panel-Fassung | Pull Request auf GitHub zurücknehmen (Revert) und zusammenführen. Die Tabellen `cp_*` stören die alte Fassung nicht |
+| Modellwahl | „Empfohlene Modelle übernehmen“ oder je Rolle „Modell wechseln“ |
+| Panel-Fassung | Pull Request auf GitHub zurücknehmen (Revert) und zusammenführen. Die Tabellen `cp_*` und die Spalte `art` stören die alte Fassung nicht |

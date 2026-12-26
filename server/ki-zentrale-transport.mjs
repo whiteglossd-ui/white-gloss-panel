@@ -1,4 +1,4 @@
-// Ausgehende Verbindung zu n8n: nur HTTPS, keine Weiterleitung, keine Adressen im eigenen Netz, kleine Antworten.
+// Ausgehende Verbindungen: nur HTTPS, keine Adressen im eigenen Netz, kleine Antworten. Zu n8n ohne Weiterleitung.
 // Die geprüfte IP-Adresse ist dieselbe, mit der verbunden wird (kein zweiter DNS-Abruf dazwischen).
 import {request} from 'node:https';
 import {lookup} from 'node:dns';
@@ -42,4 +42,28 @@ export function sendeHttps(adresse,{text,headers={},timeoutMs=10000}){
     });
     anfrage.on('error',reject);anfrage.end(text);
   });
+}
+
+/**
+ * Lesender Abruf (GET) für den Copiloten: gleiche Prüfung wie oben, auch nach jeder Weiterleitung.
+ * Die Antwort wird bei `maxBytes` abgeschnitten, nichts wird ausgeführt.
+ * @returns {Promise<{status:number,typ:string,text:string,adresse:string,abgeschnitten:boolean}>}
+ */
+export async function holeHttps(adresse,{headers={},timeoutMs=10000,maxBytes=512*1024,weiterleitungen=3}={}){
+  const url=new URL(pruefeAdresse(adresse,'Adresse'));
+  const antwort=await new Promise((resolve,reject)=>{
+    const anfrage=request(url,{method:'GET',lookup:geprueft,headers:{'User-Agent':'White-Gloss-Panel','Accept-Encoding':'identity',...headers},signal:AbortSignal.timeout(timeoutMs)},a=>{
+      const teile=[];let groesse=0,abgeschnitten=false;
+      const fertig=()=>resolve({status:a.statusCode??0,typ:String(a.headers['content-type']??''),ort:String(a.headers.location??''),text:Buffer.concat(teile).toString('utf8'),abgeschnitten});
+      a.on('data',teil=>{if(abgeschnitten)return;groesse+=teil.length;if(groesse>maxBytes){abgeschnitten=true;teile.push(teil.subarray(0,teil.length-(groesse-maxBytes)));fertig();a.destroy();}else teile.push(teil);});
+      a.on('error',error=>{if(!abgeschnitten)reject(error);});
+      a.on('end',()=>{if(!abgeschnitten)fertig();});
+    });
+    anfrage.on('error',reject);anfrage.end();
+  });
+  if([301,302,303,307,308].includes(antwort.status)&&antwort.ort){
+    need(weiterleitungen>0,'Zu viele Weiterleitungen.',502);
+    return holeHttps(new URL(antwort.ort,url).href,{headers,timeoutMs,maxBytes,weiterleitungen:weiterleitungen-1});
+  }
+  return {status:antwort.status,typ:antwort.typ,text:antwort.text,adresse:url.href,abgeschnitten:antwort.abgeschnitten};
 }

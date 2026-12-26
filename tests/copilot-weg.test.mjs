@@ -91,7 +91,8 @@ test('n8n weg oder Geheimnis falsch: klare Meldung, mit eigenem Schlüssel sprin
 
 test('Voreinstellung: Lars\' Aufteilung, jede Rolle mit Reserve, Kundendaten nur in der EU',()=>{
   const namen=rolle=>START_ROLLEN[rolle].map(id=>START_MODELLE.find(m=>m.id===id).name);
-  assert.deepEqual(Object.fromEntries(Object.keys(START_ROLLEN).map(r=>[r,namen(r)])),{koordinator:['Mistral 5 Flash','DeepSeek V4.1 Flash'],pruefer:['Perplexity Sonar','GPT-6.1 Terra'],helfer:['DeepSeek V4.1 Flash','Tencent Hy4.1 Flash'],stark:['Claude Opus 5.6','GPT-6.2 Sol'],foto:['Mistral 5 Flash','Claude Haiku 5.5'],kunde:['Mistral Small 4 (EU)','Ministral 14B (EU)']});
+  assert.deepEqual(Object.fromEntries(Object.keys(START_ROLLEN).map(r=>[r,namen(r)])),{koordinator:['Mistral 5 Flash','DeepSeek V4.1 Flash','GPT-6.1 Terra'],pruefer:['Claude Sonnet 5.6','Claude Haiku 5.5','GPT-6.1 Terra'],recherche:['Perplexity Sonar','GPT-6.1 Terra'],analyst:['Kimi K3.2 Flash','Mistral 5 Flash'],helfer:['DeepSeek V4.1 Flash','Kimi K3.2 Flash','Tencent Hy4.1 Flash'],stark:['Claude Opus 5.6','GPT-6.2 Sol'],foto:['Mistral 5 Flash','Claude Haiku 5.5'],kunde:['Mistral Small 4 (EU)','Ministral 14B (EU)']});
+  assert.ok(Object.values(START_ROLLEN).every(liste=>liste.length<=3),'n8n nimmt höchstens drei Modelle');
   assert.ok(START_ROLLEN.foto.every(id=>START_MODELLE.find(m=>m.id===id).bild));
 });
 

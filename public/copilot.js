@@ -7,8 +7,8 @@ const esc=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt
 const zeitForm=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}),zeit=value=>value?zeitForm.format(new Date(value)):'';
 const dollar=n=>Number(n).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:n>0&&n<0.01?4:2})+' $';
 const BEREICHE=[['gespraech','Gespräch'],['auftraege','Aufträge'],['freigaben','Freigaben'],['projekt','Projekt'],['modelle','Modelle & Kosten']];
-const WER={helfer:'Helfer',stark:'Starkes Modell',claude:'Claude Code',pruefung:'Prüfer'},STAND={vorschlag:'Wartet auf dein Starten',laeuft:'Läuft',wartet:'Wartet',fertig:'Fertig',fehler:'Gestoppt',abgelehnt:'Abgelehnt',offen:'Offen'};
-let d=null,e=null,ladeNr=0,beschaeftigt=false,geaendert=false;
+const WER={helfer:'Helfer',analyst:'Analyst',recherche:'Recherche',stark:'Starkes Modell',claude:'Claude Code',pruefung:'Prüfer'},ART={werkzeug:'Werkzeug',agent:'Unterchat',pruefung:'Prüfung',modell:'Hauptmodell'},STAND={vorschlag:'Wartet auf dein Starten',laeuft:'Läuft',wartet:'Wartet',fertig:'Fertig',fehler:'Gestoppt',abgelehnt:'Abgelehnt',offen:'Offen'};
+let d=null,e=null,ladeNr=0,beschaeftigt=false,geaendert=false,suche='',anhaenge=[],verfolgung=0;
 
 const KEIN_NETZ='Keine Verbindung zum Panel. Bitte gleich noch einmal versuchen.';
 async function api(pfad,daten){
@@ -46,11 +46,20 @@ function frage(titel,inhalt,ja,felder=''){
 
 // ---------- Seiten ----------
 const freigabeKarte=f=>karte(f.titel,`<p class="kz-text">${esc(f.text)}</p><div class="actions">${knopf(f.art==='starten'?'Starten':'Veröffentlichen','freigabe',{id:f.id,ja:1,art:f.art},'primary')}${knopf('Ablehnen','freigabe',{id:f.id,art:f.art})}</div>`);
-const fuss=v=>[zeit(v.zeit),v.daten.modell,v.daten.dollar?dollar(v.daten.dollar):'',v.daten.ohneKi?'ohne KI, kostenlos':''].filter(Boolean).join(' · ');
-const nachrichtHtml=v=>`<li class="cp-nachricht" data-wer="${v.wer}"${v.daten.fehler?' data-fehler':''}><p>${esc(v.text)}</p><span class="dk-meta">${esc(fuss(v))}</span></li>`;
+const geprueft=p=>!p?'':p.ok===true?'geprüft von '+p.modell:p.ok===false?(p.nachgebessert?'nach Prüfung überarbeitet':'Prüfung nicht bestanden'):'ungeprüft';
+/** Videos kommen als Standbilder an, angezeigt wird die Datei mit ihrer Anzahl. */
+const anhangText=namen=>{const zahl=new Map();for(const n of namen){const basis=n.replace(/ Bild \d+$/,'');zahl.set(basis,(zahl.get(basis)??0)+1);}return [...zahl].map(([n,z])=>z>1?n+' ('+z+' Bilder)':n).join(', ');};
+const fuss=v=>[zeit(v.zeit),v.daten.modell,v.daten.dollar?dollar(v.daten.dollar):'',geprueft(v.daten.pruefung),v.daten.anhaenge?'Anhang: '+anhangText(v.daten.anhaenge):'',v.daten.ohneKi?'ohne KI, kostenlos':''].filter(Boolean).join(' · ');
+const schrittZeile=s=>`<li data-status="${esc(s.status)}"><strong>${esc(ART[s.art]??'Schritt')}: ${esc(s.titel)}</strong><span class="dk-meta">${esc([s.modell,s.status==='laeuft'?'läuft':s.status==='fehler'?'gescheitert':'fertig',s.dollar?dollar(s.dollar):''].filter(Boolean).join(' · '))}</span>${s.ergebnis?`<p>${esc(s.ergebnis)}</p>`:''}</li>`;
+const schritteHtml=liste=>liste?.length?`<details class="cp-unterchats"><summary>Unterchats und Werkzeuge (${liste.length})</summary><ol>${liste.map(schrittZeile).join('')}</ol></details>`:'';
+const vorleseKnopf=v=>v.wer==='copilot'&&'speechSynthesis' in window?knopf('Vorlesen','vorlesen',{id:v.id},'cp-vorlesen'):'';
+const nachrichtHtml=v=>`<li class="cp-nachricht" data-wer="${v.wer}"${v.daten.fehler?' data-fehler':''}><p>${esc(v.text)}</p>${schritteHtml(v.daten.schritte)}<span class="dk-meta">${esc(fuss(v))}</span>${vorleseKnopf(v)}</li>`;
 function gespraechHtml(){
+  const vorschlaege=d.gedaechtnis.filter(g=>g.status==='offen').length,abgebrochen=d.lauf?.status==='abgebrochen'&&d.verlauf.at(-1)?.wer==='lars';
   return `${d.verlauf.length?`<ol class="cp-verlauf">${d.verlauf.map(nachrichtHtml).join('')}</ol>`:leer('Schreib oder sprich, was du brauchst. Ich plane, verteile die Arbeit und frage dich vor jedem Start.')}
   ${d.freigaben.map(freigabeKarte).join('')}
+  ${abgebrochen?'<p class="dk-note">Die letzte Antwort wurde durch einen Neustart abgebrochen. Bitte noch einmal senden.</p>':''}
+  ${vorschlaege?`<p class="dk-note"><a href="#projekt">${vorschlaege===1?'1 Merk-Vorschlag wartet':vorschlaege+' Merk-Vorschläge warten'} auf dein Ja</a></p>`:''}
   <div class="cp-schnell">${knopf('Was ist offen?','schnell',{text:'Was ist offen?'})}${d.projekt.werkzeuge.includes('webseite_pruefen')?knopf('Webseite prüfen','schnell',{text:'Webseite prüfen'}):''}${d.projekt.werkzeuge.includes('claude')?knopf('Claude Auftrag geben','claude'):''}${knopf('Kosten zeigen','schnell',{text:'Kosten zeigen'})}${knopf('Vorlage nehmen','vorlage')}</div>`;
 }
 const standText=a=>a.status==='abgelehnt'&&a.hinweis.startsWith('Von dir beendet')?'Beendet':STAND[a.status];
@@ -63,10 +72,17 @@ const auftraegeHtml=()=>`<div class="actions">${knopf('Neu laden','neu')}${d.pro
 const freigabenHtml=()=>d.freigaben.length?d.freigaben.map(freigabeKarte).join(''):leer('Keine Freigabe offen.');
 const projektFelder=p=>`<div class="dk-fields">${feld('name','Name',p.name,'maxlength="60" required')}${feld('beschreibung','Worum geht es','beschreibung' in p?p.beschreibung:'','maxlength="200"')}${textfeld('repos','GitHub-Repositories (je Zeile besitzer/name)',(p.repos??[]).join('\n'),1200,3)}${feld('budget','KI-Budget im Monat ($)',(p.budgetCent??500)/100,betrag)}</div>`;
 const werkzeugFelder=an=>`<fieldset class="cp-haken"><legend>Erlaubte Werkzeuge</legend>${Object.entries(d.werkzeuge).map(([id,text])=>`<label><input type="checkbox" name="werkzeug" value="${id}"${an.includes(id)?' checked':''}> ${esc(text)}</label>`).join('')}</fieldset>`;
+const gedaechtnisZeile=g=>zeile(esc(g.text),esc([d.arten[g.art]??'Projekt',g.status==='offen'?'Vorschlag des Copiloten, gilt noch nicht':'Gilt',zeit(g.zeit)].join(' · ')),(g.status==='offen'?knopf('Merken','gedaechtnis',{id:g.id,status:'gilt'}):'')+knopf('Entfernen','gedaechtnis',{id:g.id,status:'entfernt'}));
+const einfach=t=>String(t).toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss');
+function gedaechtnisTreffer(){
+  const woerter=einfach(suche).split(/\s+/).filter(Boolean),gefunden=d.gedaechtnis.filter(g=>woerter.every(w=>einfach(g.text+' '+(d.arten[g.art]??'')).includes(w)));
+  return gefunden.length?liste(gefunden.slice(0,40).map(gedaechtnisZeile))+(gefunden.length>40?leer('Weitere Einträge findest du über die Suche.'):''):leer(suche?'Nichts gefunden.':'Noch nichts gemerkt.');
+}
+const gedaechtnisHtml=()=>`<label class="dk-field"><span>Suchen</span><input type="search" id="cp-suche" value="${esc(suche)}" placeholder="z. B. Keramik, Preise, Stil" autocomplete="off"></label><div id="cp-treffer">${gedaechtnisTreffer()}</div><form class="dk-form" id="cp-merken">${wahl('art','Art',Object.entries(d.arten),'vorliebe')}${feld('text','Neuer Merksatz','','maxlength="400" required')}<div class="actions"><button type="submit" class="smallbtn">Merken</button></div></form>`;
 function projektHtml(){
   const p=d.projekt;
   return `${karte('Projekt',`<form class="dk-form" id="cp-projektform">${projektFelder(p)}${textfeld('regeln','Regeln für dieses Projekt',p.regeln,4000,7)}${werkzeugFelder(p.werkzeuge)}<div class="actions"><button type="submit" class="primary">Speichern</button>${d.projekte.filter(x=>x.status==='aktiv').length>1?knopf('Ins Archiv','archiv'):''}</div></form>`)}
-  ${karte('Gedächtnis',(d.gedaechtnis.length?liste(d.gedaechtnis.map(g=>zeile(esc(g.text),g.status==='offen'?'Vorschlag des Copiloten, gilt noch nicht':'Gilt',(g.status==='offen'?knopf('Merken','gedaechtnis',{id:g.id,status:'gilt'}):'')+knopf('Entfernen','gedaechtnis',{id:g.id,status:'entfernt'})))):leer('Noch nichts gemerkt.'))+`<form class="dk-form" id="cp-merken">${feld('text','Neuer Merksatz','','maxlength="400" required')}<div class="actions"><button type="submit" class="smallbtn">Merken</button></div></form>`,d.gedaechtnis.length)}
+  ${karte('Gedächtnis',gedaechtnisHtml(),d.gedaechtnis.length)}
   ${karte('Eigene Vorlagen',(d.vorlagen.some(v=>v.eigen)?liste(d.vorlagen.filter(v=>v.eigen).map(v=>zeile(esc(v.titel),esc(v.text.slice(0,120)),knopf('Entfernen','vorlage-weg',{id:v.id})))):leer('Noch keine eigene Vorlage.'))+`<div class="actions">${knopf('Vorlage anlegen','vorlage-neu')}</div>`)}
   ${p.werkzeuge.includes('claude')?karte('Claude Code',`<form class="dk-form" id="cp-claude"><p class="dk-note">${p.claudeBereit?'Verbunden. Der Schlüssel ist gespeichert und wird nie angezeigt.':'Noch nicht verbunden. Lege auf claude.ai/code/routines eine Aufgabe mit API-Auslöser an und trage hier beides ein.'}</p>${feld('adresse','Adresse der Aufgabe',p.claudeAdresse,'type="url" inputmode="url" autocomplete="off" required')}${feld('token','Schlüssel'+(p.claudeBereit?' (leer lassen = behalten)':''),'','type="password" autocomplete="new-password" maxlength="400"')}<div class="actions"><button type="submit" class="smallbtn">Speichern</button>${p.claudeBereit?knopf('Trennen','claude-weg'):''}</div></form>`):''}
   ${karte('Weitere Projekte',`<div class="actions">${knopf('Neues Projekt anlegen','projekt-neu')}</div>${d.projekte.some(x=>x.status==='archiv')?leer('Im Archiv: '+d.projekte.filter(x=>x.status==='archiv').map(x=>x.name).join(', ')):''}`)}`;
@@ -80,12 +96,12 @@ function modelleHtml(){
   const k=d.kosten,namen=new Map(e.modelle.map(m=>[m.id,m.name])),fehlt=!e.weg.bereit&&e.anbieter.every(a=>!a.hinterlegt);
   const anbieterZeile=a=>a.ueberN8n?zeile(esc(a.name)+' · Zugang über n8n',esc(a.hinweis+' Du brauchst hier keinen zweiten Schlüssel.'),a.hinterlegt?knopf('Eigenen Schlüssel entfernen','anbieter-weg',{id:a.id}):''):zeile(esc(a.name)+(a.hinterlegt?' · Schlüssel gespeichert':' · kein Schlüssel'),esc(a.hinweis),knopf(a.hinterlegt?'Schlüssel ändern':'Schlüssel eintragen','anbieter',{id:a.id})+(a.hinterlegt?knopf('Entfernen','anbieter-weg',{id:a.id}):''));
   return `${karte('Verbindung',wegHtml(e.weg))}
-  ${karte('Kosten im Projekt',`<dl class="kz-facts"><div><dt>Diesen Monat</dt><dd>${dollar(k.dollar)} von ${dollar(k.budgetDollar)}${k.warnung?' (über 80 %)':''}</dd></div><div><dt>Eigener Router (Ersatz)</dt><dd>${e.laeuft?'Läuft':'Nicht erreichbar'}</dd></div></dl>${k.zeilen.length?liste(k.zeilen.map(z=>zeile(esc(z.rolle),esc((namen.get(z.modell)??z.modell)+' · '+z.aufrufe+' Aufrufe · '+dollar(z.dollar)+(z.fehler?' · '+z.fehler+' Fehler':''))))):''}`)}
+  ${karte('Kosten im Projekt',`<dl class="kz-facts"><div><dt>Diesen Monat</dt><dd>${dollar(k.dollar)} von ${dollar(k.budgetDollar)}${k.warnung?' (über 80 %)':''}</dd></div><div><dt>Eigener Router (Ersatz)</dt><dd>${e.laeuft?'Läuft':'Nicht erreichbar'}</dd></div></dl>${k.zeilen.length?liste(k.zeilen.map(z=>zeile(esc(z.rolle),esc((namen.get(z.modell)??z.modell)+' · '+z.aufrufe+(z.aufrufe===1?' Aufruf · ':' Aufrufe · ')+dollar(z.dollar)+(z.fehler?' · '+z.fehler+' Fehler':''))))):''}`)}
   ${karte('Anbieter',(fehlt?leer('Ohne Schlüssel antwortet keine KI. Die festen Knöpfe gehen trotzdem.'):'')+liste(e.anbieter.map(anbieterZeile)))}
-  ${karte('Wer macht was',liste(e.rollen.map(r=>zeile(esc(r.name)+(r.bereit?'':' · noch nicht bereit'),esc(r.hinweis+' '+r.modelle.map((id,i)=>(i?'Reserve: ':'Modell: ')+(namen.get(id)??id)).join(', ')),knopf('Modell wechseln','rolle',{id:r.id}))))+`<div class="actions">${knopf('Modell hinzufügen','modell-neu')}</div>`)}
+  ${karte('Wer macht was',liste(e.rollen.map(r=>zeile(esc(r.name)+(r.bereit?'':' · noch nicht bereit'),esc(r.hinweis+' '+r.modelle.map((id,i)=>(i?'Reserve: ':'Modell: ')+(namen.get(id)??id)).join(', ')),knopf('Modell wechseln','rolle',{id:r.id}))))+`<div class="actions">${knopf('Modell hinzufügen','modell-neu')}${e.eigeneRollen?knopf('Empfohlene Modelle übernehmen','rollen-standard'):''}</div>`)}
   ${karte('Kunden-KI auf der Webseite',liste([zeile(e.kundenWeg.an?'EUrouter (EU)':'Google Gemini wie bisher',e.kundenWeg.an?'Fragen und Fotos gehen nur an Anbieter in der EU. Fällt der Weg aus, antwortet die Webseite ohne KI.':e.kundenWeg.bereit?'Der EU-Weg ist bereit. Umstellen erst nach Vertrag und Datenschutztext.':'Für den EU-Weg fehlt der Schlüssel von EUrouter.',e.kundenWeg.an?knopf('Zurück auf Google','kundenweg-aus'):e.kundenWeg.bereit?knopf('Auf EU umstellen','kundenweg-an'):'')]))}
   ${karte('Anweisung an den Koordinator',`<form class="dk-form" id="cp-anweisung">${textfeld('text','Gilt für alle Projekte',e.anweisung,2000,5)}<div class="actions"><button type="submit" class="smallbtn">Speichern</button></div></form>`)}
-  ${karte('Grenzen je Bereich',`<form class="dk-form" id="cp-grenzen"><p class="dk-note">Das Panel stoppt jeden Bereich beim Betrag, zusätzlich zum Projektbudget.</p><div class="dk-fields">${e.grenzen.map(g=>feld(g.id,g.name+' ($ im Monat)',g.cent/100,betrag)).join('')}</div><div class="actions"><button type="submit" class="smallbtn">Speichern</button>${knopf('Router-Schlüssel erneuern','schluessel')}</div></form>`)}`;
+  ${karte('Grenzen je Bereich',`<form class="dk-form" id="cp-grenzen"><p class="dk-note">Das Panel stoppt jeden Bereich beim Betrag, zusätzlich zum Projektbudget. „Je Aufgabe“ gilt für eine Nachricht mit allen Unterchats.</p><div class="dk-fields">${feld('aufgabe','Je Aufgabe ($)',e.aufgabeCent/100,'type="number" min="0.01" max="100" step="0.01" inputmode="decimal" required')}${e.grenzen.map(g=>feld(g.id,g.name+' ($ im Monat)',g.cent/100,betrag)).join('')}</div><div class="actions"><button type="submit" class="smallbtn">Speichern</button>${knopf('Router-Schlüssel erneuern','schluessel')}</div></form>`)}`;
 }
 const SEITE={gespraech:gespraechHtml,auftraege:auftraegeHtml,freigaben:freigabenHtml,projekt:projektHtml,modelle:modelleHtml};
 
@@ -94,7 +110,30 @@ function zeichne(){
   tabs.innerHTML=BEREICHE.map(([id,name])=>`<a href="#${id}"${id===b?' aria-current="page"':''}>${name}${id==='freigaben'&&d.freigaben.length?' ('+d.freigaben.length+')':''}</a>`).join('');
   auswahl.innerHTML=d.projekte.filter(p=>p.status==='aktiv').map(p=>`<option value="${esc(p.id)}"${p.id===d.projekt.id?' selected':''}>${esc(p.name)}</option>`).join('');
   body.innerHTML=SEITE[b]();eingabe.hidden=b!=='gespraech';
-  if(b==='gespraech')body.querySelector('.cp-schnell')?.scrollIntoView({block:'end'});
+  if(b==='gespraech')nachUnten();
+}
+// Die Eingabe klebt unten. Am Seitenende verdeckt sie nichts.
+const nachUnten=()=>window.scrollTo(0,document.documentElement.scrollHeight);
+const istUnten=()=>window.innerHeight+window.scrollY>=document.documentElement.scrollHeight-120;
+/** Welche KI gerade arbeitet: die letzten Schritte des laufenden Laufs. */
+function zeigeLauf(lauf){
+  const box=$('cp-lauf'),unten=istUnten();box.hidden=!lauf;if(!lauf){box.replaceChildren();return;}
+  const zeilen=lauf.schritte.slice(-4).map(s=>`<span data-status="${esc(s.status)}">${s.status==='laeuft'?'● ':s.status==='fehler'?'✕ ':'✓ '}${esc(ART[s.art]??'Schritt')}: ${esc(s.titel)}${s.modell?' · '+esc(s.modell):''}${s.dollar?' · '+dollar(s.dollar):''}</span>`).join('');
+  box.innerHTML=`<strong>Copilot arbeitet · ${lauf.schritte.length} Schritt${lauf.schritte.length===1?'':'e'} · bisher ${dollar(lauf.dollar)}</strong>${zeilen}`;
+  if(unten)nachUnten();
+}
+const warte=ms=>new Promise(r=>setTimeout(r,ms));
+/** Beendet die laufende Abfrage und blendet die Anzeige aus. */
+const stoppeVerfolgung=()=>{verfolgung++;zeigeLauf(null);};
+/** Fragt den Lauf ab, bis er fertig ist, und lädt dann den Verlauf. Es läuft immer nur die neueste Abfrage. */
+async function verfolge(projekt,solange=()=>false){
+  const nr=++verfolgung;let fehler=0;
+  for(;;){
+    await warte(1200);if(nr!==verfolgung)return;if(d?.projekt.id!==projekt)break;
+    try{const r=await api('lauf?projekt='+encodeURIComponent(projekt));if(nr!==verfolgung)return;fehler=0;zeigeLauf(r.arbeitet?r.lauf:null);if(!r.arbeitet&&!solange())break;}
+    catch{if(++fehler>8)break;}
+  }
+  zeigeLauf(null);if(d?.projekt.id===projekt&&!solange())await lade(' ');
 }
 const merkeProjekt=id=>{try{localStorage.setItem('wg-copilot-projekt',id);}catch{/* privat */}};
 const gemerkt=()=>{try{return localStorage.getItem('wg-copilot-projekt')??'';}catch{return '';}};
@@ -102,6 +141,7 @@ async function lade(meldung='',projekt=d?.projekt.id??gemerkt()){
   const nr=++ladeNr;if(!meldung)melde('Wird geladen …');
   try{
     const neu=await api('stand?projekt='+encodeURIComponent(projekt)),stand=bereich()==='modelle'?await api('einstellungen'):e;if(nr!==ladeNr)return;d=neu;e=stand;merkeProjekt(d.projekt.id);zeichne();melde(meldung);
+    if(d.arbeitet){melde('Copilot arbeitet …');zeigeLauf(d.lauf);verfolge(d.projekt.id);}
   }catch(error){
     if(nr!==ladeNr)return;
     // Was schon da ist, bleibt stehen, auch das Eingabefeld mit deinem Text.
@@ -111,17 +151,77 @@ async function lade(meldung='',projekt=d?.projekt.id??gemerkt()){
 /** Stand übernehmen, den der Server nach einer Änderung zurückgibt. */
 const uebernimm=(neu,text)=>{ladeNr++;d=neu;merkeProjekt(d.projekt.id);zeichne();melde(text);};
 const uebernimmE=(neu,text)=>{ladeNr++;e=neu;zeichne();melde(text);};
-async function sprich(text){
-  if(beschaeftigt)return;beschaeftigt=true;const senden=$('cp-senden');senden.disabled=true;
-  d.verlauf.push({wer:'lars',text,daten:{},zeit:new Date().toISOString()});zeichne();melde('Copilot arbeitet …');
-  try{uebernimm(await api('sprechen',{projekt:d.projekt.id,text}),'');nachricht.value='';}
-  catch(error){d.verlauf.pop();await lade();melde(error.message,'fehler');status.scrollIntoView({block:'center'});}finally{beschaeftigt=false;senden.disabled=false;}
+// ---------- Anhänge ----------
+const BILD_PLATZ=250_000,VIDEO_BILDER=4;
+const istBild=f=>f.type.startsWith('image/'),istVideo=f=>f.type.startsWith('video/');
+const base64=datei=>new Promise((ja,nein)=>{const r=new window.FileReader();r.onload=()=>ja(String(r.result).split(',')[1]??'');r.onerror=()=>nein(Error('„'+datei.name+'“ lässt sich nicht lesen.'));r.readAsDataURL(datei);});
+/** Verkleinert auf JPEG, ohne EXIF und Standort, bis das Bild in seinen Platz passt. */
+function alsJpeg(quelle,breite,hoehe,platz){
+  let kante=1280,guete=0.8;
+  for(let versuch=0;versuch<10;versuch++){
+    const f=Math.min(1,kante/Math.max(breite,hoehe)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(breite*f));c.height=Math.max(1,Math.round(hoehe*f));
+    c.getContext('2d').drawImage(quelle,0,0,c.width,c.height);const daten=c.toDataURL('image/jpeg',guete).split(',')[1];
+    if(daten.length<=platz)return daten;kante*=0.8;guete=Math.max(0.45,guete-0.07);
+  }
+  throw Error('Ein Bild ist zu groß. Bitte einzeln senden.');
+}
+const ereignis=(ziel,name,ms=15000)=>new Promise((ja,nein)=>{const uhr=setTimeout(()=>nein(Error('Das Video lässt sich nicht lesen.')),ms);ziel.addEventListener(name,()=>{clearTimeout(uhr);ja();},{once:true});ziel.addEventListener('error',()=>{clearTimeout(uhr);nein(Error('Dieses Videoformat kann dein Gerät nicht lesen.'));},{once:true});});
+async function standbilder(datei,platz){
+  const video=document.createElement('video'),adresse=URL.createObjectURL(datei);video.muted=true;video.playsInline=true;video.preload='auto';
+  try{
+    const geladen=ereignis(video,'loadeddata');video.src=adresse;video.load();video.play().then(()=>video.pause()).catch(()=>{});await geladen;
+    const dauer=Number.isFinite(video.duration)&&video.duration>0?video.duration:1,bilder=[];
+    for(let i=0;i<VIDEO_BILDER;i++){const gesprungen=ereignis(video,'seeked');video.currentTime=Math.min(Math.max(0,dauer-0.05),dauer*(i+0.5)/VIDEO_BILDER);await gesprungen;bilder.push({name:datei.name+' Bild '+(i+1),daten:alsJpeg(video,video.videoWidth,video.videoHeight,platz)});}
+    return bilder;
+  }finally{URL.revokeObjectURL(adresse);video.removeAttribute('src');video.load();}
+}
+async function packeAnhaenge(dateien){
+  const bilder=dateien.filter(istBild).length+dateien.filter(istVideo).length*VIDEO_BILDER,anzahl=bilder+dateien.filter(f=>!istBild(f)&&!istVideo(f)).length;
+  if(anzahl>8)throw Error('Höchstens 8 Teile auf einmal (ein Video zählt 4).');
+  const platz=Math.floor(BILD_PLATZ/Math.max(1,bilder)),out=[];
+  for(const datei of dateien){
+    if(istVideo(datei))out.push(...await standbilder(datei,platz));
+    else if(istBild(datei)){const bild=await createImageBitmap(datei).catch(()=>{throw Error('„'+datei.name+'“ kann dein Gerät nicht öffnen. Bitte als JPG senden.');});try{out.push({name:datei.name,daten:alsJpeg(bild,bild.width,bild.height,platz)});}finally{bild.close();}}
+    else{if(datei.size>6*1024*1024)throw Error('„'+datei.name+'“ ist größer als 6 MB.');out.push({name:datei.name,daten:await base64(datei)});}
+  }
+  return out;
+}
+function zeichneAnhaenge(){
+  const box=$('cp-anhaenge');box.hidden=!anhaenge.length;
+  box.innerHTML=anhaenge.map((f,i)=>`<li><span>${esc(f.name)}${istVideo(f)?' (4 Standbilder, ohne Ton)':''}</span><button type="button" class="smallbtn" data-anhang-weg="${i}" aria-label="${esc(f.name)} entfernen">✕</button></li>`).join('');
+}
+function leere(){nachricht.value='';anhaenge=[];$('cp-datei').value='';zeichneAnhaenge();nachricht.focus();}
+
+// ---------- Senden ----------
+async function sprich(text,dateien=[]){
+  if(beschaeftigt)return;const projekt=d.projekt.id;
+  if(dateien.length&&!await frage('Anhang an die KI senden?','<p>Nur ohne Kunden: keine Gesichter, Kennzeichen, Namen oder Kundendokumente. Text wird gefiltert, Bilder nicht.</p>','Ja, senden'))return;
+  beschaeftigt=true;const senden=$('cp-senden');senden.disabled=true;let laeuftNoch=true;
+  try{
+    melde(dateien.length?'Anhang wird vorbereitet …':'Copilot arbeitet …');const paket=dateien.length?await packeAnhaenge(dateien):undefined;
+    d.verlauf.push({id:'neu',wer:'lars',text,daten:dateien.length?{anhaenge:dateien.map(f=>f.name)}:{},zeit:new Date().toISOString()});zeichne();melde('Copilot arbeitet …');
+    verfolge(projekt,()=>laeuftNoch);
+    const neu=await api('sprechen',{projekt,text,...(paket?{anhaenge:paket}:{})});laeuftNoch=false;
+    if(d.projekt.id!==projekt)return;
+    stoppeVerfolgung();nachricht.value='';anhaenge=[];$('cp-datei').value='';zeichneAnhaenge();uebernimm(neu,neu.arbeitet?'Copilot arbeitet noch …':'');
+    if(neu.arbeitet){zeigeLauf(neu.lauf);verfolge(projekt);}
+  }
+  catch(error){
+    // Nicht Gesendetes steht nicht im Verlauf. Der Text bleibt im Feld.
+    laeuftNoch=false;stoppeVerfolgung();if(d.projekt.id===projekt)d.verlauf=d.verlauf.filter(v=>v.id!=='neu');await lade();melde(error.message,'fehler');status.scrollIntoView({block:'center'});
+  }finally{laeuftNoch=false;beschaeftigt=false;senden.disabled=false;}
 }
 const cent=wert=>Math.round(Number(wert)*100);
 const projektDaten=form=>{const f=new FormData(form);return {name:f.get('name'),beschreibung:f.get('beschreibung'),repos:f.get('repos'),regeln:f.get('regeln')??'',werkzeuge:f.getAll('werkzeug'),budgetCent:cent(f.get('budget'))};};
 
 const AKTION={
   neu:()=>lade(),
+  vorlesen(el){
+    const sprache=window.speechSynthesis,v=d.verlauf.find(x=>String(x.id)===el.dataset.id),liest=el.dataset.liest==='1';sprache.cancel();
+    body.querySelectorAll('[data-liest]').forEach(k=>{k.textContent='Vorlesen';delete k.dataset.liest;});if(liest||!v)return;
+    const text=new window.SpeechSynthesisUtterance(v.text);text.lang='de-DE';text.onend=text.onerror=()=>{el.textContent='Vorlesen';delete el.dataset.liest;};el.textContent='Stopp';el.dataset.liest='1';sprache.speak(text);
+  },
+  async 'rollen-standard'(){if(await frage('Empfohlene Modelle übernehmen?','<p>Deine eigene Modellwahl wird durch die empfohlene Aufteilung ersetzt. Du kannst jede Rolle danach wieder ändern.</p>','Übernehmen'))uebernimmE(await api('rollen/standard',{}),'Übernommen.');},
   schnell:el=>sprich(el.dataset.text),
   async freigabe(el){
     const ja=Boolean(el.dataset.ja),live=el.dataset.art==='veroeffentlichen';
@@ -159,16 +259,20 @@ const AKTION={
 };
 const FORM={
   'cp-projektform':async form=>uebernimm(await api('projekt/speichern',{id:d.projekt.id,version:d.projekt.version,...projektDaten(form)}),'Gespeichert.'),
-  'cp-merken':async form=>uebernimm(await api('gedaechtnis/merken',{projekt:d.projekt.id,text:form.elements.text.value}),'Gemerkt.'),
+  'cp-merken':async form=>uebernimm(await api('gedaechtnis/merken',{projekt:d.projekt.id,text:form.elements.text.value,art:form.elements.art.value}),'Gemerkt.'),
   'cp-claude':async form=>uebernimm(await api('projekt/claude',{projekt:d.projekt.id,adresse:form.elements.adresse.value,token:form.elements.token.value}),'Gespeichert.'),
   'cp-anweisung':async form=>uebernimmE(await api('anweisung',{text:form.elements.text.value}),'Gespeichert.'),
-  'cp-grenzen':async form=>uebernimmE(await api('grenzen',{grenzen:Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,cent(v)]))}),'Grenzen gespeichert.')
+  'cp-grenzen':async form=>{const {aufgabe,...rest}=Object.fromEntries(new FormData(form));uebernimmE(await api('grenzen',{grenzen:Object.fromEntries(Object.entries(rest).map(([k,v])=>[k,cent(v)])),aufgabeCent:cent(aufgabe)}),'Grenzen gespeichert.');}
 };
 async function mitSperre(el,tun){if(el.disabled)return;el.disabled=true;try{await tun();}catch(error){melde(error.message,'fehler');status.scrollIntoView({block:'center'});}finally{el.disabled=false;}}
 body.addEventListener('click',event=>{const el=event.target.closest('[data-aktion]');if(el&&Object.hasOwn(AKTION,el.dataset.aktion))mitSperre(el,()=>AKTION[el.dataset.aktion](el));});
-body.addEventListener('input',event=>{if(event.target.closest('form'))geaendert=true;});
+body.addEventListener('input',event=>{if(event.target.id==='cp-suche'){suche=event.target.value;$('cp-treffer').innerHTML=gedaechtnisTreffer();return;}if(event.target.closest('form'))geaendert=true;});
 body.addEventListener('submit',event=>{event.preventDefault();const form=event.target,sender=event.submitter??form.querySelector('[type=submit]');if(sender&&Object.hasOwn(FORM,form.id))mitSperre(sender,()=>FORM[form.id](form));});
-eingabe.addEventListener('submit',event=>{event.preventDefault();const text=nachricht.value.trim();if(text)sprich(text);});
+eingabe.addEventListener('submit',event=>{event.preventDefault();const text=nachricht.value.trim();if(text||anhaenge.length)sprich(text||'Sieh dir den Anhang an und sag mir das Wichtigste.',[...anhaenge]);});
+$('cp-anhang').addEventListener('click',()=>$('cp-datei').click());
+$('cp-leeren').addEventListener('click',()=>leere());
+$('cp-datei').addEventListener('change',event=>{anhaenge=[...anhaenge,...event.target.files].slice(0,8);event.target.value='';zeichneAnhaenge();});
+$('cp-anhaenge').addEventListener('click',event=>{const el=event.target.closest('[data-anhang-weg]');if(el){anhaenge.splice(Number(el.dataset.anhangWeg),1);zeichneAnhaenge();}});
 nachricht.addEventListener('keydown',event=>{if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();eingabe.requestSubmit();}});
 auswahl.addEventListener('change',()=>lade('',auswahl.value));
 window.addEventListener('hashchange',()=>lade());
