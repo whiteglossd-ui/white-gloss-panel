@@ -135,9 +135,13 @@
 .portal-check{display:flex;gap:10px;align-items:flex-start;font-size:14px;margin:10px 0}
 .portal-check input{width:20px;height:20px;flex:none;margin:1px 0 0}
 .portal-handover{padding:18px 0;border-top:1px solid var(--line)}.portal-handover:first-of-type{border-top:0;padding-top:4px}.portal-handover h3{margin:0 0 10px;font-size:15px;color:var(--lacquer)}
-.portal-handover select,.portal-handover input:not([type=checkbox]){width:100%;min-height:44px;padding:10px;border:1px solid var(--line);border-radius:var(--radius-s);background:var(--surface);font:inherit}
-.portal-handover label{display:grid;gap:6px;margin:10px 0}.portal-handover .portal-check{display:flex}.portal-handover [hidden]{display:none!important}
+:is(.portal-handover,.portal-vehicle) :is(select,input:not([type=checkbox])){width:100%;min-height:44px;padding:10px;border:1px solid var(--line);border-radius:var(--radius-s);background:var(--surface);font:inherit}
+:is(.portal-handover,.portal-vehicle) label{display:grid;gap:6px;margin:10px 0}.portal-handover .portal-check{display:flex}.portal-handover [hidden]{display:none!important}
 .portal-handover .signaturebox{margin:10px 0}.portal-handover canvas.signature{width:100%;max-width:100%;touch-action:none;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-s)}
+.portal-damages{min-width:0;margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:var(--radius-s)}.portal-damages legend{padding:0 6px;font-weight:600}
+.portal-damage{display:grid;gap:0 12px;margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid var(--line)}@media(min-width:640px){.portal-damage{grid-template-columns:1fr 1fr}.portal-damage>label:nth-of-type(3){grid-column:1/-1}}
+.portal-damages button{min-height:44px}.portal-damage button{justify-self:start}
+.portal-points{margin:12px 0;font-size:14px}.portal-points p{margin:0 0 6px}.portal-points ul{margin:0;padding-left:20px;display:grid;gap:6px}
 .portal-form-grid{display:grid;gap:12px}@media(min-width:640px){.portal-form-grid{grid-template-columns:1fr 1fr}}
 
 /* Der Auftrag steht im Mittelpunkt: echte Daten, eine klare Aufgabe und kurze Wege.
@@ -175,7 +179,8 @@
 @media (hover:hover){.portal-secondary-action:hover{background:var(--bg);border-color:var(--line)}}
 .portal-next .portal-note{margin:0;background:transparent;padding:2px 0 6px;color:var(--wg-copy);line-height:1.6}
 .portal-next-clear{background:var(--wg-paper);border-color:var(--wg-rule)}
-.portal-next-clear>p:not(.eyebrow){margin:0 0 4px;color:var(--wg-copy);font-size:13px;line-height:1.65}
+.portal-next-clear>p:not(.eyebrow),.portal-next-optional>p{margin:0 0 4px;color:var(--wg-copy);font-size:13px;line-height:1.65}
+.portal-next-optional{margin-top:14px;padding-top:12px;border-top:1px solid var(--line);display:grid;gap:8px}
 .portal-text-action{display:inline-flex;align-items:center;gap:8px;min-height:42px;margin:10px 0 -7px;padding:8px 0;border:0;background:transparent;color:var(--wg-copy);font-size:12px;font-weight:600;text-align:left}
 @media (hover:hover){.portal-text-action:hover{background:transparent;color:var(--fg);text-decoration:underline;text-underline-offset:4px}}
 .portal-section,.portal-inquiry,.portal-chatcard,.portal-card[id^="dokumente-"],.portal-card[id^="uebergabe-"]{scroll-margin-top:var(--portal-scroll-offset,122px)}

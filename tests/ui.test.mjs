@@ -72,9 +72,13 @@ test('panel: create, edit every step, sign on site, protocol with paint thicknes
   // Intake without required fields including a paint reading and a damage from the sketch.
   await ui.click('[data-tab="intake"]');const form=ui.$('#protocolform');assert.ok(form.querySelector('[data-zone="Motorhaube"]'));
   await ui.click(form.querySelector('[data-zone="Motorhaube"]'));form.querySelector('[data-damage-kind]').value='Kratzer';
-  await ui.click(form.querySelector('[data-paint-add]'));const row=form.querySelector('[data-paint-row]');row.querySelector('[data-paint-panel]').value='Dach';row.querySelectorAll('[data-paint-value]')[0].value='110';row.querySelectorAll('[data-paint-value]')[1].value='260';
+  // Je Bauteil genau ein Durchschnittswert. Das Feld für die Besprechung öffnet sich nur bei zu wenig oder zu viel.
+  assert.deepEqual([...form.querySelectorAll('[data-paint-row]')].map(row=>row.dataset.panel),['Front','Seite rechts','Seite links','Heck','Dach','Motorhaube']);
+  const measure=(panel,value)=>{const row=form.querySelector('[data-paint-row][data-panel="'+panel+'"]'),field=row.querySelector('[data-paint-value]');assert.equal(row.querySelectorAll('[data-paint-value]').length,1);field.value=value;field.dispatchEvent(new ui.w.Event('input',{bubbles:true}));return row;};
+  assert.equal(measure('Front','110').querySelector('[data-paint-detail]').hidden,true);const row=measure('Dach','72');assert.equal(row.querySelector('[data-paint-detail]').hidden,false);
+  row.querySelector('[data-paint-option]').selectedIndex=1;const option=row.querySelector('[data-paint-option]').value;row.querySelector('[data-paint-note]').value='Kunde möchte vorsichtig polieren';
   ui.fill(form,{mileage:'45000'});await ui.submit(form,'[data-submit="save"]');
-  current=await getOrder(ui.env,o.id);assert.equal(current.status,'In Arbeit');assert.deepEqual(current.intake.paint.readings,[{panel:'Dach',values:[110,260]}]);assert.equal(current.intake.damages[0].area,'Motorhaube');assert.equal(current.intake.mileage,45000);
+  current=await getOrder(ui.env,o.id);assert.equal(current.status,'In Arbeit');assert.deepEqual(current.intake.paint.readings,[{panel:'Front',values:[110]},{panel:'Dach',values:[72],option,note:'Kunde möchte vorsichtig polieren'}]);assert.equal(current.intake.damages[0].area,'Motorhaube');assert.equal(current.intake.mileage,45000);
   // After work started the appointment changes only with a release; removal is gone.
   await ui.click('[data-tab="price"]');assert.ok(!ui.$('[data-click="removeAppointment"]'));
   ui.fill(ui.$('#appointmentform'),{start:'2030-01-04T10:00'});await ui.submit('#appointmentform');assert.match(ui.$('#appointmentform .error').textContent,/Freigabe/);
@@ -131,7 +135,7 @@ test('Vor-Ort app: on-site booking from new customer to protocol and payment',as
   const row=await ui.env.DB.prepare('SELECT id FROM orders').first();let o=await getOrder(ui.env,row.id);
   assert.equal(o.status,'Termin verbindlich');assert.equal(o.offer.totalCents,55400);assert.equal(o.acceptance.mode,'vor Ort');assert.equal(o.appointment.duration,360);assert.equal(o.source.plate,'TÜ-MX 9');
   assert.ok(ui.$('#p-form'),'Annahmeprotokoll wird direkt angezeigt');
-  const paint=ui.$('#p-form');await ui.click(paint.querySelector('[data-paint-standard]'));const first=paint.querySelector('[data-paint-row]');first.querySelector('[data-paint-value]').value='95';
+  const paint=ui.$('#p-form'),first=paint.querySelector('[data-paint-row]');first.querySelector('[data-paint-value]').value='95';
   await ui.submit(paint,'[data-submit="save"]');await ui.settle();o=await getOrder(ui.env,row.id);assert.equal(o.status,'In Arbeit');assert.equal(o.intake.paint.readings[0].values[0],95);
   await ui.go('#auftrag='+row.id+'/zahlung');ui.fill(ui.$('#pay-form'),{amount:'554,00'});await ui.submit('#pay-form');await ui.settle();
   o=await getOrder(ui.env,row.id);assert.equal(o.payments[0].amountCents,55400);assert.equal(o.payments[0].method,'Bar');

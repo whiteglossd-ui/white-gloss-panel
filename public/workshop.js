@@ -32,7 +32,7 @@ export async function mountWorkshop(root,id,initial,{api,back,active}){
       const kind=pane==='checklist'?'intake':pane;
       if(data.locked[kind]){content.textContent='Dieses Protokoll wurde bereits unterschrieben. Es bleibt unverändert.';return;}
       content.innerHTML='<p class="hint">Interner Entwurf für den Betrieb. Es wird nichts unterschrieben oder versendet.</p>'+
-        protocolFormHTML({kind,protocol:data[kind]??{},order:{source:{plate:data.plate}},signLabel:'',staffDraft:true,assetUrl,submitLabel:'Internen Entwurf speichern'});
+        protocolFormHTML({kind,protocol:data[kind]??{},order:{source:{plate:data.plate}},leistungen:data.leistungen??[],signLabel:'',staffDraft:true,assetUrl,submitLabel:'Internen Entwurf speichern'});
       const form=content.querySelector('form');mountProtocolForm(form);
       if(pane==='checklist')form.querySelector('.quick-checklist')?.scrollIntoView?.({block:'nearest'});
       form.addEventListener('submit',async e=>{

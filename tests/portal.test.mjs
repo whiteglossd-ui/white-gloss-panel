@@ -217,7 +217,7 @@ test('status-based offer release appears as an unsigned order confirmation in th
   assert.equal(released.acceptance.mode,'ohne Unterschrift freigegeben');assert.equal(released.acceptance.signature,null);
   const view=(await f.ok(await f.get('/api/portal/me',f.customer))).orders[0];
   assert.equal(view.appointment.confirmed,true);assert.equal(view.offer.signed,true);assert.equal(view.documents[0].signed,false);
-  assert.equal(view.documents[0].label,'Auftragsbestätigung ohne Kundenunterschrift');assert.equal(view.todo.length,0);
+  assert.equal(view.documents[0].label,'Auftragsbestätigung ohne Kundenunterschrift');assert.deepEqual(view.todo.map(task=>[task.kind,task.optional]),[['vehicle-data',true]],'only the optional vehicle data are left');
   assert.equal((await f.get(view.documents[0].url,f.customer)).status,200);
 });
 

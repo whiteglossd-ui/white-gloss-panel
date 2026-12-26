@@ -7,10 +7,11 @@ import {orderBalance} from '../src/order-billing.mjs';
 // übernimmt sie, gebucht wird über ein Ersatzangebot, das der Kunde selbst unterschreibt.
 // Es werden keine Kundendaten gelöscht und keine E-Mails automatisch an Kunden versendet.
 import {randomUUID} from 'node:crypto';
-import {AppError,need,transition,text,appointmentSnapshot} from '../src/domain.mjs';
+import {AppError,need,transition,text,appointmentSnapshot,protocolValid} from '../src/domain.mjs';
 import {getOrder,saveOrder,settings,readServicePrices,documentLinkUpdate,storeDataSignature} from '../src/worker.mjs';
 import {packages,findPackage,extras,catalogPrice,vehicleClasses,extraIncluded,catalogIdFor,followCatalog,unroundedCents,extrasEstimate,sameAreaCents,sameAreaNote,extraLineDescription} from '../src/catalog.mjs';
-import {pricingState} from '../src/assessment.mjs';
+import {pricingState,needsPickup,linePriceLabel} from '../src/assessment.mjs';
+import {schluesselWege,vorabUnterschrift,freigegebenePunkte,partnerleistungGewuenscht,tankHinweis} from '../src/protokoll.mjs';
 import {customerBrand} from './customer-brand.mjs';
 import {digest,limited} from './auth.mjs';
 import {recordOperationIssue,assertRecordOperation} from '../src/record-compat.mjs';
@@ -119,16 +120,15 @@ async function requestsOf(env,orderId){
 }
 function offerView(o){
   const doc=['Preise prüfen'].includes(o.status)?null:o.offer;if(!doc)return null;
-  return {lines:(doc.lines??[]).map(l=>({title:l.title,description:l.description??'',amountCents:l.amountCents})),services:doc.lines?.length?'':doc.services??'',totalCents:doc.totalCents??null,signed:Boolean(o.acceptance)};
+  return {lines:(doc.lines??[]).map(l=>({title:l.title,description:l.description??'',amountCents:l.amountCents,...(l.amountCents?{}:{priceLabel:linePriceLabel(l,()=>'0 €')})})),services:doc.lines?.length?'':doc.services??'',totalCents:doc.totalCents??null,signed:Boolean(o.acceptance)};
 }
 const RESCHEDULE=['Preise prüfen','Angebot offen','Angenommen','Termin verbindlich'];
 // Nur noch nicht verbindliche Termine werden vom Kunden bestätigt; ältere verbindliche Termine bleiben es.
 const CONFIRMABLE=['Preise prüfen','Angebot offen','Angenommen'];
-const HANDOVER_METHODS={person:'Übergabe an eine benannte Person',deposit:'Schlüssel an einem vereinbarten Ort hinterlegen',vehicle:'Schlüssel im verschlossenen Fahrzeug belassen'};
 function handoverPlan(input){
   const mode=input?.mode==='contactless'?'contactless':'present',plan={mode,keyMethod:'',keyLocation:'',recipientName:'',recipientContact:text(input?.recipientContact,180),handoverNote:text(input?.handoverNote,1000),operatorOnlyProtocol:mode==='contactless'&&input?.operatorOnlyProtocol===true};
   if(mode==='contactless'){
-    plan.keyMethod=String(input?.keyMethod??'');need(Object.hasOwn(HANDOVER_METHODS,plan.keyMethod),'Bitte die Art der Schlüsselübergabe auswählen.');
+    plan.keyMethod=String(input?.keyMethod??'');need(Object.hasOwn(schluesselWege,plan.keyMethod),'Bitte die Art der Schlüsselübergabe auswählen.');
     plan.keyLocation=text(input?.keyLocation,600);need(plan.keyLocation.length>=3,'Bitte den Ort der Schlüsselübergabe oder Schlüsselablage genau angeben.');
     plan.recipientName=text(input?.recipientName,180);if(plan.keyMethod==='person')need(plan.recipientName.length>=3,'Bitte die Person für die Schlüsselübergabe benennen.');
   }
@@ -136,7 +136,16 @@ function handoverPlan(input){
 }
 const handoverSnapshot=(o,kind)=>({wg:o.wg,kind,appointment:appointmentSnapshot(o)});
 const handoverHash=(o,kind)=>digest(JSON.stringify(handoverSnapshot(o,kind)));
-function handoverView(o,kind){const plan=o.handover?.[kind];return {kind,...handoverPlan(plan),signed:Boolean(plan?.signature),signedAt:plan?.at??null,snapshotHash:handoverHash(o,kind),locked:Boolean(o[kind]?.customerSignature||o[kind]?.operatorSignature||o.pending?.[kind]?.content?.operatorSignature)};}
+const protokollFertig=(o,kind)=>Boolean(o[kind]?.customerSignature||o[kind]?.operatorSignature||o.pending?.[kind]?.content?.operatorSignature);
+// `punkte` sind die von Lars freigegebenen Bestätigungspunkte für die kontaktlose Übergabe, sonst null.
+function handoverView(o,kind,punkte){const plan=o.handover?.[kind];return {kind,...handoverPlan(plan),signed:Boolean(plan?.signature),signedAt:plan?.at??null,ready:Boolean(vorabUnterschrift(o,kind)),snapshotHash:handoverHash(o,kind),punkte:punkte??null,locked:protokollFertig(o,kind)};}
+// Fahrzeugdaten und bekannte Schäden, die der Kunde vor der Abgabe selbst einträgt. Offen, bis das Annahmeprotokoll unterschrieben ist.
+const VORAB_STATES=['Preise prüfen','Angebot offen','Angenommen','Termin verbindlich'];
+function vorabView(o){
+  const v=o.vorab,offen=VORAB_STATES.includes(o.status)&&!protokollFertig(o,'intake'),holen=needsPickup(o)||o.appointment?.delivery==='Abholung';
+  if(!v&&!offen)return null;
+  return {offen,at:v?.at??null,plate:v?.plate??o.source?.plate??'',mileage:v?.mileage??null,keys:v?.keys??null,fuel:v?.fuel??null,damages:v?.damages??[],note:v?.note??'',tank:holen||partnerleistungGewuenscht(o)?tankHinweis(partnerleistungGewuenscht(o)):''};
+}
 // Only public inquiry fields cross into the customer projection; never the raw source.
 function rundumInquiry(source){
   if(source?.requestKind!=='rundum-service')return {};
@@ -152,12 +161,13 @@ async function portalOrder(env,o,config,preview){
   const documents=[];const pdf=kind=>'/api/portal/o/'+o.id+'/pdf/'+kind;
   if(o.acceptance)documents.push({kind:'acceptance',label:o.acceptance.signature?DOCUMENT_LABEL.acceptance:'Auftragsbestätigung ohne Kundenunterschrift',at:o.acceptance.at??null,signed:Boolean(o.acceptance.signature),url:pdf('acceptance')});
   for(const kind of ['intake','return'])if(o[kind])documents.push({kind,label:DOCUMENT_LABEL[kind],at:o[kind].signedAt??o[kind].at??o[kind].savedAt??null,signed:Boolean(o[kind].customerSignature),url:pdf(kind)});
-  const todo=[],openOffer=o.status==='Angebot offen'&&!o.acceptance&&await validLink(env,'offer_tokens',o.offerToken,o.id),handover={intake:handoverView(o,'intake'),return:handoverView(o,'return')};
+  const todo=[],openOffer=o.status==='Angebot offen'&&!o.acceptance&&await validLink(env,'offer_tokens',o.offerToken,o.id),punkte=freigegebenePunkte(config.protocolPoints,'kontaktlos'),handover={intake:handoverView(o,'intake',punkte),return:handoverView(o,'return',punkte)},vorab=vorabView(o);
   {
     if(openOffer||o.acceptance&&o.offer)documents.push({kind:'offer',label:'Angebot',at:o.offer.createdAt??null,signed:null,url:pdf('offer')});
     if(openOffer)todo.push({kind:'offer-open',label:o.appointment?'Angebot & Termin prüfen und unterschreiben':'Angebot prüfen und annehmen',url:'/angebot/'+o.offerToken});
     else if(o.status==='Angebot offen'&&!o.acceptance)todo.push({kind:'offer-expired',label:'Dein Angebotslink ist abgelaufen. Bitte schreibe uns – wir senden dir einen neuen.',url:null});
     if(!openOffer&&o.appointment&&!o.appointment.confirmation&&CONFIRMABLE.includes(o.status))todo.push({kind:'confirm-appointment',label:'Termin bestätigen und unterschreiben',anchor:'termin-'+o.id});
+    if(vorab?.offen&&!vorab.at&&['Angenommen','Termin verbindlich'].includes(o.status))todo.push({kind:'vehicle-data',optional:true,label:'Fahrzeugdaten und bekannte Schäden eintragen',anchor:'fahrzeugdaten-'+o.id});
     if(o.appointment?.delivery==='Abholung'&&!handover.intake.signed&&!handover.intake.locked&&!CLOSED.includes(o.status))todo.push({kind:'handover-intake',label:'Übergabe und Schlüssel für die Abholung festlegen',anchor:'uebergabe-'+o.id});
     if(o.status==='In Arbeit'&&!handover.return.signed&&!handover.return.locked)todo.push({kind:'handover-return',label:'Rückgabe und Schlüsselübergabe festlegen',anchor:'uebergabe-'+o.id});
     for(const kind of ['offer','intake','return']){const pending=o.pending?.[kind];if(pending&&(pending.content?.customerAbsent!==true||pending.releasedAt))todo.push({kind:'sign-'+kind,document:kind,label:pending.content?.amendment?'Nachtrag freigeben':SIGN_LABEL[kind],action:'/api/portal/o/'+o.id+'/sign/'+kind});}
@@ -181,7 +191,7 @@ async function portalOrder(env,o,config,preview){
   return {
     id:o.id,wg:o.wg,status:o.status,statusText:o.status==='Angenommen'&&o.appointment&&!o.appointment.confirmation?'Dein Termin ist vorgeschlagen. Bitte bestätige ihn mit deiner Unterschrift.':o.status==='Preise prüfen'&&rundum.requestKind?'Deine Rundum-Service-Anfrage ist eingegangen. Nach Begutachtung und Abstimmung mit unseren Partnerbetrieben erhältst du ein individuelles Angebot.':STATUS_TEXT[o.status]??o.status,step:STEP_OF[o.status]??null,steps:STEPS,closed:CLOSED.includes(o.status),restricted:false,canReschedule:Boolean(a)&&RESCHEDULE.includes(o.status),
     createdAt:o.createdAt??null,vehicle:o.source?.vehicle??'',plate:o.source?.plate??'',package:o.source?.requestKind==='rundum-service'?'Rundum-Service':packages.find(p=>p.id===packageOf(o))?.name??o.source?.package??'',vehicleClass:classOf(o)?.label??o.source?.vehicleClass??'',
-    desiredDate:o.source?.desiredDate??'',delivery:o.source?.delivery??'',appointment:a,amendment:o.pending?.offer?.content?.amendment??o.offer?.amendment??null,amendmentPending:Boolean(o.pending?.offer?.content?.amendment),offer:offerView(o),todo,documents,invoice,supplementaryInvoices,billing,handover,
+    desiredDate:o.source?.desiredDate??'',delivery:o.source?.delivery??'',appointment:a,amendment:o.pending?.offer?.content?.amendment??o.offer?.amendment??null,amendmentPending:Boolean(o.pending?.offer?.content?.amendment),offer:offerView(o),todo,documents,invoice,supplementaryInvoices,billing,handover,vorab,
     inquiry:{...rundum,name:o.source?.name??'',phone:o.source?.phone??'',vehicle:o.source?.vehicle??'',plate:o.source?.plate??'',vehicleClass:classOf(o)?.label??o.source?.vehicleClass??'',package:o.source?.requestKind==='rundum-service'?'Rundum-Service':packages.find(p=>p.id===packageOf(o))?.name??o.source?.package??'',desiredDate:o.source?.desiredDate??'',timeWindow:o.source?.timeWindow??'',delivery:o.source?.delivery??'',address:[o.source?.address,o.source?.city].filter(Boolean).join(', '),note:o.source?.note??''},
     ...await (async()=>{const requests=await requestsOf(env,o.id);return {...await tenantExtras(env,o,requests,config),requests};})(),
     review:done&&/^https:\/\//.test(config.reviewUrl??'')?config.reviewUrl:null
@@ -260,7 +270,7 @@ export async function handlePortal(env,request,identity,isOwner){
   need(!isOwner,'Betreibervorschau: Aktionen führt nur der Kunde selbst aus.',403);
   assertRecordOperation(o,'customer-document');
   // Eine Unterschrift als PNG braucht mehr Platz als die übrigen Formulare.
-  const input=await readJSON(request,['termin-bestaetigen','uebergabe'].includes(op)?450000:8000);
+  const input=await readJSON(request,['termin-bestaetigen','uebergabe'].includes(op)?450000:op==='fahrzeugangaben'?60000:8000);
   if(op==='chat'){
     const chat=await portalChat(env,o.id,now);
     return json(chat);
@@ -276,7 +286,7 @@ export async function handlePortal(env,request,identity,isOwner){
   }
   if(op==='uebergabe-widerruf'){
     const kind=input.kind;need(['intake','return'].includes(kind),'Unbekannte Übergabe.',404);
-    need(!CLOSED.includes(o.status)&&!o[kind]?.customerSignature&&!o[kind]?.operatorSignature&&!o.pending?.[kind]?.content?.operatorSignature,'Diese Übergabe ist bereits dokumentiert.',409);
+    need(!CLOSED.includes(o.status)&&!protokollFertig(o,kind),'Diese Übergabe ist bereits dokumentiert.',409);
     const previous=o.handover?.[kind];need(previous?.signature&&input.signedAt===previous.at,'Die Übergabeangaben wurden geändert. Bitte neu laden.',409);
     const updated=structuredClone(o);updated.handoverHistory=[...(updated.handoverHistory??[]),{...previous,kind,revokedAt:new Date(now).toISOString()}];delete updated.handover[kind];
     await saveOrder(env,updated,o.version,'Kunde hat die Vorab-Übergabeerlaubnis widerrufen','customer');
@@ -287,19 +297,39 @@ export async function handlePortal(env,request,identity,isOwner){
     const kind=input.kind,plan=handoverPlan(input);need(['intake','return'].includes(kind),'Unbekannte Übergabe.',404);
     // Ohne persönlichen Kontakt gilt die Regelung nur mit der ausdrücklichen Bestätigung, dass allein der Betrieb das Protokoll ausfüllt.
     if(plan.mode==='contactless')need(plan.operatorOnlyProtocol,'Bitte bestätige, dass der Schlüssel bereitliegt und nur White Gloss das Übergabeprotokoll ausfüllt.');
-    need(!CLOSED.includes(o.status)&&!o[kind]?.customerSignature&&!o[kind]?.operatorSignature&&!o.pending?.[kind]?.content?.operatorSignature,'Diese Übergabe ist bereits dokumentiert und kann hier nicht mehr geändert werden.',409);
+    need(!CLOSED.includes(o.status)&&!protokollFertig(o,kind),'Diese Übergabe ist bereits dokumentiert und kann hier nicht mehr geändert werden.',409);
     need(input.confirmed===true,'Bitte bestätige die angezeigten Übergabeangaben.');
+    const punkte=plan.mode==='contactless'?freigegebenePunkte((await settings(env)).protocolPoints,'kontaktlos'):null;
+    need((punkte?.version??0)===(Number(input.punkteVersion)||0),'Die Bestätigungspunkte wurden geändert. Bitte die Seite neu laden.',409);
     const snapshotHash=handoverHash(o,kind);need(input.snapshotHash===snapshotHash,'Termin oder Übergabeangaben wurden geändert. Bitte die Seite neu laden.',409);
-    if(o.handover?.[kind]?.signature&&JSON.stringify(handoverPlan(o.handover[kind]))===JSON.stringify(plan))return json({ok:true,message:'Diese Übergabe ist bereits unterschrieben.'});
+    if(o.handover?.[kind]?.signature&&(o.handover[kind].bestaetigung?.version??0)===(punkte?.version??0)&&JSON.stringify(handoverPlan(o.handover[kind]))===JSON.stringify(plan))return json({ok:true,message:'Diese Übergabe ist bereits unterschrieben.'});
     const operationId=randomUUID(),guard={sql:"EXISTS(SELECT 1 FROM orders WHERE id=? AND version=? AND json_extract(data,'$.operationId')=?)",params:[o.id,o.version+1,operationId]};
     const signature=await storeDataSignature(env,o.id,input.signature,'signature',guard);
     try{
       const updated=structuredClone(o),previous=updated.handover?.[kind];if(previous)updated.handoverHistory=[...(updated.handoverHistory??[]),{...previous,kind,replacedAt:new Date(now).toISOString()}];
-      updated.handover={...(updated.handover??{}),[kind]:{...plan,customerName:text(input.customerName,180),signature:signature.id,snapshotHash,at:new Date(now).toISOString()}};updated.operationId=operationId;
+      updated.handover={...(updated.handover??{}),[kind]:{...plan,customerName:text(input.customerName,180),signature:signature.id,snapshotHash,at:new Date(now).toISOString(),...(punkte?{bestaetigung:punkte}:{})}};updated.operationId=operationId;
       await saveOrder(env,updated,o.version,'Kunde hat '+(kind==='intake'?'Abholung':'Rückgabe')+' und Schlüsselübergabe unterschrieben','customer',[signature.statement]);
     }catch(error){const bound=await env.DB.prepare('SELECT id FROM assets WHERE id=?').bind(signature.id).first();if(!bound)await env.BUCKET.delete(signature.id);throw error;}
     await portalNotice(env,o.id,(kind==='intake'?'Abholung':'Rückgabe')+' unterschrieben: '+(plan.mode==='contactless'?'Kontaktlos – Einzelheiten ausschließlich im geschützten Auftrag':'Persönliche Übergabe'),now).catch(()=>null);
     return json({ok:true,message:'Vielen Dank! Deine Übergabeangaben sind unterschrieben gespeichert.'});
+  }
+  if(op==='fahrzeugangaben'){
+    need(VORAB_STATES.includes(o.status)&&!protokollFertig(o,'intake'),'Das Annahmeprotokoll ist schon ausgefüllt. Schreib uns bitte eine Nachricht, wenn etwas fehlt.',409);
+    // Gleiche Prüfung wie im Protokoll. Fotos lädt der Kunde unter „Dokumente & Fotos“ hoch.
+    const damages=Array.isArray(input.damages)?input.damages.slice(0,60).map(d=>({area:d?.area,kind:d?.kind,size:d?.size,note:d?.note})):[];
+    const valid=protocolValid({plate:input.plate,mileage:input.mileage,keys:input.keys,fuel:input.fuel,condition:input.note,damages},'intake',new Set());
+    const angaben={plate:valid.plate,mileage:valid.mileage,keys:valid.keys,fuel:valid.fuel,damages:valid.damages,note:valid.condition};
+    need(angaben.plate||angaben.mileage!==null||angaben.keys!==null||angaben.fuel!==null||angaben.damages.length||angaben.note,'Bitte trage mindestens eine Angabe ein.');
+    const at=new Date(now).toISOString(),updated=structuredClone(o),{at:_at,...bisher}=o.vorab??{};
+    if(o.vorab&&JSON.stringify(bisher)===JSON.stringify(angaben))return json({ok:true,message:'Deine Angaben sind bereits gespeichert.'});
+    if(o.vorab)updated.vorabHistory=[...(o.vorabHistory??[]),{...o.vorab,replacedAt:at}].slice(-20);
+    updated.vorab={...angaben,at};
+    // Fehlt das Kennzeichen im Auftrag, gilt die Angabe des Kunden. Ein vorhandenes ändert nur der Betrieb.
+    if(angaben.plate&&!text(o.source?.plate)){updated.sourceHistory=[...(o.sourceHistory??[]),{at,by:'Kunde',before:{plate:o.source?.plate??null}}];updated.source={...o.source,plate:angaben.plate};}
+    updated.updatedAt=at;
+    await saveOrder(env,updated,o.version,'Kunde hat Fahrzeugdaten und bekannte Schäden eingetragen','customer');
+    await portalNotice(env,o.id,'Fahrzeugdaten vorab ausgefüllt'+(angaben.damages.length?' · '+angaben.damages.length+(angaben.damages.length===1?' bekannter Schaden':' bekannte Schäden'):' · keine Schäden eingetragen')+'. Sie stehen im Annahmeprotokoll bereit.',now).catch(()=>null);
+    return json({ok:true,message:'Danke! Deine Angaben sind gespeichert. Du kannst sie bis zur Übergabe ändern.'});
   }
   if(op==='teilnahme'){
     const snapshot=digest(JSON.stringify(appointmentSnapshot(o)));

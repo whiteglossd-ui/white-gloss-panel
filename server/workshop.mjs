@@ -1,5 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {AppError,need,protocolValid} from '../src/domain.mjs';
+import {protokollLeistungen,leistungenAbhaken} from '../src/protokoll.mjs';
 import {assertRecordOperation} from '../src/record-compat.mjs';
 import {authResponse,limited} from './auth.mjs';
 import {inputFor} from './password-auth.mjs';
@@ -35,7 +36,7 @@ function photosOf(env,id){
 function workshopView(env,o){
   const w=o.workshop??{};
   return {id:o.id,title:o.wg,version:o.version,vehicle:o.source?.vehicle??'',plate:o.source?.plate??'',status:w.status??null,
-    intake:w.intake??null,return:w.return??null,photos:photosOf(env,o.id),
+    intake:w.intake??null,return:w.return??null,leistungen:protokollLeistungen(o),photos:photosOf(env,o.id),
     locked:Object.fromEntries(['intake','return'].map(kind=>[kind,Boolean(o[kind]?.customerSignature||o[kind]?.operatorSignature||o.pending?.[kind]?.content?.operatorSignature)]))};
 }
 export async function administerWorkshop(env,request,isOwner){
@@ -111,8 +112,8 @@ export async function handleWorkshop(env,request,identity,match){
     need(!current?.customerSignature&&!current?.operatorSignature&&!pending?.operatorSignature,'Das unterschriebene Protokoll bleibt unverändert.',409);
     const p=input.protocol;
     need(p&&typeof p==='object'&&!Array.isArray(p),'Protokoll fehlt.');
-    const {plate,at,mileage,keys,fuel,condition,checklist,checklistNote,notes,damages,paint,photos,photoPreviews,soilingInside,soilingOutside,services,openPoints,workComplete}=p;
-    const valid=protocolValid({plate,at,mileage,keys,fuel,condition,checklist,checklistNote,notes,damages,paint,photos,photoPreviews,soilingInside,soilingOutside,services,openPoints,workComplete},kind,new Set(photosOf(env,id).map(photo=>photo.id)));
+    const {plate,at,mileage,keys,fuel,condition,checklist,checklistNote,notes,damages,paint,photos,photoPreviews,services,openPoints,workComplete,leistungenErledigt}=p,leistungen=protokollLeistungen(order);
+    const valid=protocolValid({plate,at,mileage,keys,fuel,condition,checklist,checklistNote,notes,damages,paint,photos,photoPreviews,services,openPoints,workComplete,leistungen:kind==='return'?leistungenAbhaken(leistungen,leistungenErledigt):leistungen},kind,new Set(photosOf(env,id).map(photo=>photo.id)));
     order.workshop[kind]={...valid,savedAt:new Date().toISOString()};
   }else throw new AppError('Werkstattaktion nicht gefunden.',404);
   writeOrder(env,order,order.version,'staff:'+member.id,'Werkstatt: '+(kind==='status'?input.status:kind==='intake'?'Annahmeentwurf':'Rückgabeentwurf'));
