@@ -7,7 +7,7 @@
 import {createHash,createHmac,timingSafeEqual} from 'node:crypto';
 import {configuration} from '../src/worker.mjs';
 import {fahrzeugliste} from '../src/fahrzeugliste.mjs';
-import {fahrzeugSchluessel,nurBegutachtung} from '../src/konfigurator-angebot.mjs';
+import {ANGEBOT_V10,fahrzeugSchluessel,nurBegutachtung} from '../src/konfigurator-angebot.mjs';
 import {FRAGEN_PATTERN} from '../src/konfigurator-fragen.mjs';
 import {KONFIGURATOR_PAGE_PATH,KONFIGURATOR_PREFIX,KONFIGURATOR_TEXT_PATTERN,NUR_V5,NUR_V6} from '../src/konfigurator-texte-vorlage.mjs';
 
@@ -167,11 +167,31 @@ export function angebotV6(angebot){
 /** v7: Das Feld „fahrzeuge“ ist immer da, auch bei einer Freigabe von vor v6. @param {any} angebot */
 const angebotV7=angebot=>angebot?{...angebot,fahrzeuge:angebot.fahrzeuge??[]}:null;
 
+/**
+ * Eingebaute Sätze der Ziele bis zum 26.12.2026. Steht in einer Freigabe noch einer davon, hat Lars ihn nie geändert. Dann gilt sofort der
+ * heutige Wortlaut, wie bei den Texten der Seiten (webseite-startbestand-frueher.json). Eigene Sätze von Lars bleiben.
+ * @type {Record<string,string[]>}
+ */
+export const ZIELE_FRUEHER={
+  alltag:['Innen und außen gründlich sauber.'],
+  lackglanz:['Innen tief gereinigt, Lack poliert und mit Wachs geschützt.'],
+  schutz:['Lack polieren und danach versiegeln.'],
+  wie_neu:['Alles in einem: Keramik, Innenraum, Räder und Glas.'],
+  verkauf:['Ein gepflegter Eindruck für den Käufer.']
+};
+/** @param {any} angebot */
+export function zieleAufHeutigenStand(angebot){
+  if(!angebot)return angebot;
+  const heute=new Map(ANGEBOT_V10.ziele.map((/** @type {any} */item)=>[item.id,item.text]));
+  return {...angebot,ziele:angebot.ziele.map((/** @type {any} */item)=>ZIELE_FRUEHER[item.id]?.includes(item.text)?{...item,text:heute.get(item.id)}:item)};
+}
+
 /** v4 meldet „bausteine: null“ (die Webseite nimmt dann ihre eingebauten), v5 kennt keine Bausteine mehr und bekommt das Angebot (Pakete, Express, Partner, Ziele, Empfehlungen) dazu, v6 zusätzlich Fahrzeuge und Klassenpreise. @param {{release:any,gateOpen:boolean,issuedAt:string,inhalte:any,version:number}} input */
 function fassungBodyV4({release,gateOpen,issuedAt,inhalte,version}){
+  const angebot=zieleAufHeutigenStand(release?.angebot);
   const {dauer:_dauer,...ohneDauer}=inhalte??{},v5=version>=5,v6=version>=6,ohneZiele=(/** @type {{key:string}} */item)=>!v5||!item.key.startsWith('ziel:');
   const live=gateOpen&&release?{revision:release.revision,payloadHash:release.payloadHash,publishedAt:release.publishedAt,priceModel:ohneZeiten(v6?release.priceModel:v5?ohneKlassenpreise(release.priceModel):frueheresPreismodell(release.priceModel)),...(v5?{}:{bausteine:null}),
-    ...(v5?{angebot:version>=7?angebotV7(release.angebot):v6?angebotV6(release.angebot):angebotV5(release.angebot)}:{}),
+    ...(v5?{angebot:version>=7?angebotV7(angebot):v6?angebotV6(angebot):angebotV5(angebot)}:{}),
     karten:fassungKarten(release.content,{angebot:v5}),texte:fassungTexte(release.content,{fragen:true,rechner:v5,v6}).filter(ohneZiele),fotos:fassungFotos(release.content),faq:fassungFaq(release.content),inhalte:ohneDauer}:null;
   return JSON.stringify({protocol:version>=7?FASSUNG_PROTOCOL_V7:v6?FASSUNG_PROTOCOL_V6:v5?FASSUNG_PROTOCOL_V5:FASSUNG_PROTOCOL_V4,issuedAt,gate:{open:gateOpen===true},live});
 }
