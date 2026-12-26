@@ -170,3 +170,43 @@ sie werden nicht nachträglich als vollständiger TDD-Nachweis bezeichnet.
 Keine OpenAI-API-Abrechnung wird durch diesen Code eingeführt. ChatGPT-Abonnement
 und vorhandener VPS-Betrieb bleiben eigenständige Voraussetzungen.
 
+
+## Zweite Verbindung: Copilot (Open WebUI), nur lesen
+
+Stand: 26.12.2026. Der Copilot (Open WebUI, `copilot.white-gloss.de`, Preset
+`white-gloss-copilot`) bekommt dieselbe `/mcp`-Schnittstelle als zweite,
+vorregistrierte Verbindung. Die ChatGPT-Verbindung bleibt unverändert.
+
+- Zusätzlich außerhalb des Repositorys setzen: `PANEL_MCP_CLIENT_ID_2`
+  (frei wählbare Kennung, kein Geheimnis), `PANEL_MCP_REDIRECT_URI_2` und
+  optional `PANEL_MCP_CLIENT_NAME_2` (Anzeigename auf der Freigabeseite,
+  Voreinstellung „Copilot“). Fehlt oder widerspricht ein Wert, antworten die
+  MCP-Routen wie bisher mit 404 (fail closed) — dann zuerst die Werte prüfen.
+- Diese Verbindung darf nur `panel:read`. Entwürfe (`panel:datenkern.entwurf`)
+  kann sie nicht anfragen; Schreiben bleibt damit Lars' Freigabe im Panel.
+- Sichtbare Werkzeuge in der Grundstellung (Kundendaten gesperrt):
+  `panel_profile`, `panel_connections`, die Übergabe-Werkzeuge mit ablaufender
+  Referenz sowie lesend `datenkern_vorschau`, `datenkern_eintraege`,
+  `datenkern_text_pruefen` (Webseite: Preise, Texte, Zeiten, Orte).
+  Aufträge, Kunden, Termine, Nachrichten und Finanzen erscheinen erst, wenn
+  Lars Kundendaten im Panel freigibt — das gilt dann für beide Verbindungen.
+- In Open WebUI (nur Admin): Einstellungen → Integrationen → Werkzeuge →
+  Connectors → + → MCP (Streamable HTTP), URL `https://panel.white-gloss.de/mcp`,
+  Auth „OAuth 2.1 (Static)“, Client-ID wie `PANEL_MCP_CLIENT_ID_2`,
+  Verbindungs-ID z. B. `panel`. Die Redirect-URI lautet dann
+  `https://copilot.white-gloss.de/oauth/clients/mcp:panel/callback` und muss
+  exakt als `PANEL_MCP_REDIRECT_URI_2` eingetragen sein. „Register Client“,
+  dann speichern; im Chat unter + → Werkzeuge einschalten und die
+  Panel-Freigabe als Betreiber bestätigen. Danach das Werkzeug im Preset
+  `white-gloss-copilot` fest zuordnen, damit es nicht bei 0 Werkzeugen bleibt.
+- Der Server verlangt kein Client-Secret (`token_endpoint_auth_methods_supported:
+  ["none"]`, PKCE S256 plus Lars' Freigabe). Verlangt Open WebUI ein Secret-Feld,
+  dort einen beliebigen Wert nur in Open WebUI eintragen; er wird serverseitig
+  nicht geprüft und gehört in kein Repository. Ob Open WebUI den Ablauf ohne
+  Secret vollständig durchläuft, ist erst am Live-Test belegt.
+- Skills in Open WebUI (Arbeitsbereich) sind eigene Prompt-Vorlagen in dessen
+  Datenbank; die `.agents/skills/` dieses Repositorys sind Anleitungen für
+  Programmier-Agenten und werden nicht automatisch übernommen. Erst Werkzeuge
+  verbinden und prüfen, danach wenige Skills von Hand anlegen (z. B.
+  „Panel-Stand lesen“, „Webseite und Preise prüfen“, „Text vor Entwurf prüfen“).
+- Prüfung: `node --test tests/mcp-copilot-client.test.mjs` (erfundene Daten).
