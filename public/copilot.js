@@ -200,14 +200,17 @@ function leere(){nachricht.value='';anhaenge=[];$('cp-datei').value='';zeichneAn
 async function sprich(text,dateien=[]){
   if(beschaeftigt)return;const projekt=d.projekt.id;
   if(dateien.length&&!await frage('Anhang an die KI senden?','<p>Nur ohne Kunden: keine Gesichter, Kennzeichen, Namen oder Kundendokumente. Text wird gefiltert, Bilder nicht.</p>','Ja, senden'))return;
-  beschaeftigt=true;const senden=$('cp-senden');senden.disabled=true;let laeuftNoch=true;
+  beschaeftigt=true;const senden=$('cp-senden'),gesendetIn=chat;senden.disabled=true;let laeuftNoch=true;
   try{
     melde(dateien.length?'Anhang wird vorbereitet …':'Copilot arbeitet …');const paket=dateien.length?await packeAnhaenge(dateien):undefined;
     d.verlauf.push({id:'neu',wer:'lars',text,daten:dateien.length?{anhaenge:dateien.map(f=>f.name)}:{},zeit:new Date().toISOString()});zeichne();melde('Copilot arbeitet …');
     verfolge(projekt,()=>laeuftNoch);
     const neu=await api('sprechen',{projekt,text,...(chat?{chat}:{}),...(paket?{anhaenge:paket}:{})});laeuftNoch=false;
     if(d.projekt.id!==projekt)return;
-    stoppeVerfolgung();nachricht.value='';anhaenge=[];$('cp-datei').value='';zeichneAnhaenge();uebernimm(neu,neu.arbeitet?'Copilot arbeitet noch …':'');
+    stoppeVerfolgung();nachricht.value='';anhaenge=[];$('cp-datei').value='';zeichneAnhaenge();
+    // Wer inzwischen den Chat gewechselt hat, bleibt dort. Die Antwort steht im anderen Verlauf.
+    if(chat!==gesendetIn){if(neu.arbeitet){zeigeLauf(neu.lauf);verfolge(projekt);}else melde(' ');return;}
+    uebernimm(neu,neu.arbeitet?'Copilot arbeitet noch …':'');
     if(neu.arbeitet){zeigeLauf(neu.lauf);verfolge(projekt);}
   }
   catch(error){
@@ -223,8 +226,11 @@ const AKTION={
   async chat(el){chat=el.dataset.chat??'';await lade(' ');nachUnten();},
   async 'unterchat-neu'(){
     const daten=await frage('Neuer Unterchat','<p>Eigenes Gespräch zu einem Thema. Das Gedächtnis des Projekts gilt auch hier.</p>','Anlegen',feld('titel','Thema','','required maxlength="60"')+textfeld('text','Erste Aufgabe (optional)','',4000,3));if(!daten)return;
-    uebernimm(await api('unterchat/anlegen',{projekt:d.projekt.id,titel:daten.titel,text:daten.text}),'Unterchat angelegt.');
-    if(d.arbeitet){melde('Copilot arbeitet …');zeigeLauf(d.lauf);verfolge(d.projekt.id);}
+    const projekt=d.projekt.id;let laeuftNoch=Boolean(daten.text.trim());if(laeuftNoch){melde('Copilot arbeitet …');verfolge(projekt,()=>laeuftNoch);}
+    try{
+      const neu=await api('unterchat/anlegen',{projekt,titel:daten.titel,text:daten.text});laeuftNoch=false;stoppeVerfolgung();uebernimm(neu,neu.arbeitet?'Copilot arbeitet noch …':'Unterchat angelegt.');
+      if(neu.arbeitet){zeigeLauf(neu.lauf);verfolge(projekt);}
+    }catch(error){laeuftNoch=false;stoppeVerfolgung();throw error;}
   },
   async 'unterchat-uebergeben'(){uebernimm(await api('unterchat/uebergeben',{projekt:d.projekt.id,chat:d.chat}),'Das Ergebnis steht jetzt im Hauptchat.');},
   async 'unterchat-schliessen'(){if(await frage('Unterchat schließen?','<p>Er verschwindet aus der Liste. Der Verlauf bleibt gespeichert.</p>','Schließen'))uebernimm(await api('unterchat/schliessen',{projekt:d.projekt.id,chat:d.chat}),'Unterchat geschlossen.');},
