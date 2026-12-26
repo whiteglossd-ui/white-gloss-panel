@@ -175,7 +175,7 @@ export async function createApplication(env){
       if(request.method==='GET'&&url.pathname==='/vor-ort'&&(!identity||digest(identity)!==env.OWNER_EMAIL_SHA256)&&hasWorkshopSession(env,request))
         return Response.redirect(new URL('/mitarbeiter',env.PANEL_ORIGIN),303);
       if(!identity&&['GET','HEAD'].includes(request.method)&&(url.pathname===PORTAL_PATH||/^\/(?:angebot|dokument|rechnung|chat)\/[a-f0-9]{64}$/.test(url.pathname))){const login=new URL('/auth/customer',env.PANEL_ORIGIN);if(url.pathname!==PORTAL_PATH)login.searchParams.set('returnTo',url.pathname);return Response.redirect(login,303);}
-      if(!identity){if(request.method==='GET'&&!url.pathname.startsWith('/api/')){const login=new URL('/auth/login',env.PANEL_ORIGIN);if(/^\/(?:angebot|dokument|rechnung|chat)\/[a-f0-9]{64}$/.test(url.pathname)||url.pathname==='/vor-ort'||url.pathname===PORTAL_PATH)login.searchParams.set('returnTo',url.pathname);if(url.pathname==='/auth/password')login.searchParams.set('setup','1');return Response.redirect(login,303);}return errorResponse('Bitte persönlich anmelden.',401);}
+      if(!identity){if(request.method==='GET'&&!url.pathname.startsWith('/api/')){const login=new URL('/auth/login',env.PANEL_ORIGIN);if(/^\/(?:angebot|dokument|rechnung|chat)\/[a-f0-9]{64}$/.test(url.pathname)||url.pathname==='/vor-ort'||url.pathname==='/copilot'||url.pathname===PORTAL_PATH)login.searchParams.set('returnTo',url.pathname);if(url.pathname==='/auth/password')login.searchParams.set('setup','1');return Response.redirect(login,303);}return errorResponse('Bitte persönlich anmelden.',401);}
       const isOwner=digest(identity)===env.OWNER_EMAIL_SHA256;
       if(isDatenkernPath(url.pathname)){
         const response=await datenkernRoute(env,request,{isOwner});
@@ -298,7 +298,7 @@ export async function createApplication(env){
     // Preserve consent policies for a verifiable Origin and the registered OAuth callback.
     const consentPage=request.method==='GET'&&new URL(request.url).pathname==='/auth/mcp/authorize'&&result.status===200&&result.headers.get('content-type')?.startsWith('text/html')&&result.headers.get('referrer-policy')==='origin';
     // Only the operator panel itself may ask for the microphone (KI-Assistent, Copilot). Customer pages keep it blocked.
-    const operatorPage=request.method==='GET'&&['/','/copilot'].includes(url.pathname)&&result.status===200&&result.headers.get('content-type')?.startsWith('text/html');
+    const operatorPage=request.method==='GET'&&['/','/copilot','/copilot.html'].includes(url.pathname)&&result.status===200&&result.headers.get('content-type')?.startsWith('text/html');
     for(const [key,value] of Object.entries(lockedHeaders))if(!(sandboxed&&key==='Content-Security-Policy')&&!(frameable&&key==='X-Frame-Options')&&!(consentPage&&['Referrer-Policy','Content-Security-Policy'].includes(key)))secured.headers.set(key,value);
     if(request.method==='GET'&&result.status===200&&RUHENDE_DATEI.test(url.pathname))secured.headers.set('Cache-Control','private, max-age=86400');
     if(request.method==='GET'&&url.pathname==='/kunde'&&result.status===200){
@@ -306,10 +306,13 @@ export async function createApplication(env){
       if(brand.logo)secured.headers.set('Content-Security-Policy',secured.headers.get('Content-Security-Policy').replace("img-src 'self' data:","img-src 'self' data: "+new URL(brand.logo).origin));
     }
     if(operatorPage){
-      secured.headers.set('Permissions-Policy','camera=(), microphone=(self), geolocation=()');
-      // Der Copilot liest Standbilder aus Videos, die Lars selbst auswählt (blob: nur auf dieser Seite).
-      const csp=lockedHeaders['Content-Security-Policy'].replace("connect-src 'self'","connect-src 'self' wss://"+new URL(env.PANEL_ORIGIN).host)+"; frame-src 'self' https://drive.google.com";
-      secured.headers.set('Content-Security-Policy',url.pathname==='/copilot'?csp.replace("media-src 'self'","media-src 'self' blob:"):csp);
+      const copilotSeite=['/copilot','/copilot.html'].includes(url.pathname);
+      // Mikrofon und Zwischenablage nur im Panel selbst und im eigenen Copilot-iframe.
+      secured.headers.set('Permissions-Policy',copilotSeite?'camera=(), microphone=(self "https://copilot.white-gloss.de"), clipboard-write=(self "https://copilot.white-gloss.de"), geolocation=()':'camera=(), microphone=(self), geolocation=()');
+      const basis=lockedHeaders['Content-Security-Policy'].replace("connect-src 'self'","connect-src 'self' wss://"+new URL(env.PANEL_ORIGIN).host);
+      // Nur die eigene Copilot-Subdomain darf auf der Copilot-Seite gerahmt werden.
+      const csp=copilotSeite?basis.replace("media-src 'self'","media-src 'self' blob:")+"; frame-src https://copilot.white-gloss.de":basis+"; frame-src 'self' https://drive.google.com";
+      secured.headers.set('Content-Security-Policy',csp);
     }
     return secured;}};
 }
