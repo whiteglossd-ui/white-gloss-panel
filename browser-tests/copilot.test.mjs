@@ -17,12 +17,12 @@ for(const {name,...scenario} of [
   await page.goto(f.origin+'/copilot');
   const rahmen=page.locator('#cp-iframe');
   await rahmen.waitFor();
-  assert.equal(await rahmen.getAttribute('src'),'https://copilot.white-gloss.de/');
+  assert.equal(await rahmen.getAttribute('src'),'https://copilot.white-gloss.de/?model=white-gloss-copilot');
   assert.equal(await rahmen.getAttribute('allow'),'microphone; clipboard-write; fullscreen');
   await page.frameLocator('#cp-iframe').getByRole('heading',{name:'Test-Copilot'}).waitFor();
   await page.waitForFunction(()=>document.querySelector('#cp-status')?.hidden===true);
   assert.equal(await page.locator('#cp-hinweis').isHidden(),true);
-  assert.equal(await page.getByRole('link',{name:'Vollbild öffnen'}).getAttribute('href'),'https://copilot.white-gloss.de/');
+  assert.equal(await page.getByRole('link',{name:'Vollbild öffnen'}).getAttribute('href'),'https://copilot.white-gloss.de/?model=white-gloss-copilot');
   assert.ok(await page.locator('.wg-kopf').isVisible(),'Panel-Kopf bleibt');
   if(scenario.mobile)assert.ok(await page.locator('.dk-leiste').isVisible(),'Handy-Leiste bleibt');
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'kein waagerechtes Scrollen');
