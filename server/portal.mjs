@@ -7,10 +7,11 @@ import {orderBalance} from '../src/order-billing.mjs';
 // übernimmt sie, gebucht wird über ein Ersatzangebot, das der Kunde selbst unterschreibt.
 // Es werden keine Kundendaten gelöscht und keine E-Mails automatisch an Kunden versendet.
 import {randomUUID} from 'node:crypto';
-import {AppError,need,transition,text,appointmentSnapshot,protocolValid} from '../src/domain.mjs';
+import {AppError,need,transition,text,appointmentSnapshot,protocolValid,amendmentReasons} from '../src/domain.mjs';
 import {getOrder,saveOrder,settings,readServicePrices,documentLinkUpdate,storeDataSignature} from '../src/worker.mjs';
 import {packages,findPackage,extras,catalogPrice,vehicleClasses,extraIncluded,catalogIdFor,followCatalog,unroundedCents,extrasEstimate,sameAreaCents,sameAreaNote,extraLineDescription} from '../src/catalog.mjs';
 import {pricingState,needsPickup,linePriceLabel} from '../src/assessment.mjs';
+const mitGrund=amendment=>amendment&&{...amendment,reason:amendmentReasons[amendment.category]??''};
 import {schluesselWege,vorabUnterschrift,freigegebenePunkte,partnerleistungGewuenscht,tankHinweis} from '../src/protokoll.mjs';
 import {customerBrand} from './customer-brand.mjs';
 import {digest,limited} from './auth.mjs';
@@ -191,7 +192,7 @@ async function portalOrder(env,o,config,preview){
   return {
     id:o.id,wg:o.wg,status:o.status,statusText:o.status==='Angenommen'&&o.appointment&&!o.appointment.confirmation?'Dein Termin ist vorgeschlagen. Bitte bestätige ihn mit deiner Unterschrift.':o.status==='Preise prüfen'&&rundum.requestKind?'Deine Rundum-Service-Anfrage ist eingegangen. Nach Begutachtung und Abstimmung mit unseren Partnerbetrieben erhältst du ein individuelles Angebot.':STATUS_TEXT[o.status]??o.status,step:STEP_OF[o.status]??null,steps:STEPS,closed:CLOSED.includes(o.status),restricted:false,canReschedule:Boolean(a)&&RESCHEDULE.includes(o.status),
     createdAt:o.createdAt??null,vehicle:o.source?.vehicle??'',plate:o.source?.plate??'',package:o.source?.requestKind==='rundum-service'?'Rundum-Service':packages.find(p=>p.id===packageOf(o))?.name??o.source?.package??'',vehicleClass:classOf(o)?.label??o.source?.vehicleClass??'',
-    desiredDate:o.source?.desiredDate??'',delivery:o.source?.delivery??'',appointment:a,amendment:o.pending?.offer?.content?.amendment??o.offer?.amendment??null,amendmentPending:Boolean(o.pending?.offer?.content?.amendment),offer:offerView(o),todo,documents,invoice,supplementaryInvoices,billing,handover,vorab,
+    desiredDate:o.source?.desiredDate??'',delivery:o.source?.delivery??'',appointment:a,amendment:mitGrund(o.pending?.offer?.content?.amendment??o.offer?.amendment??null),amendmentPending:Boolean(o.pending?.offer?.content?.amendment),offer:offerView(o),todo,documents,invoice,supplementaryInvoices,billing,handover,vorab,
     inquiry:{...rundum,name:o.source?.name??'',phone:o.source?.phone??'',vehicle:o.source?.vehicle??'',plate:o.source?.plate??'',vehicleClass:classOf(o)?.label??o.source?.vehicleClass??'',package:o.source?.requestKind==='rundum-service'?'Rundum-Service':packages.find(p=>p.id===packageOf(o))?.name??o.source?.package??'',desiredDate:o.source?.desiredDate??'',timeWindow:o.source?.timeWindow??'',delivery:o.source?.delivery??'',address:[o.source?.address,o.source?.city].filter(Boolean).join(', '),note:o.source?.note??''},
     ...await (async()=>{const requests=await requestsOf(env,o.id);return {...await tenantExtras(env,o,requests,config),requests};})(),
     review:done&&/^https:\/\//.test(config.reviewUrl??'')?config.reviewUrl:null

@@ -63,7 +63,7 @@ test('Mit offenem Abholpreis geht kein Angebot an den Kunden, mit Betrag oder Ve
   // Unterschrieben: Entwurf bleibt speicherbar, Ersatzangebot und Nachtrag brauchen den Abholpreis.
   const signed={...free,status:'Angenommen',acceptance:{at:now,signature:'s'}},edited=transition(signed,'price',{lines:lines(0,true)},now);
   assert.equal(edited.offer.totalCents,16900);blocked(()=>transition(edited,'replacement',{kind:'offer'},now));
-  blocked(()=>transition(signed,'amendOffer',{description:'Mehr Aufwand',photos:['a'.repeat(8)+'-'+'b'.repeat(27)],approval:'owner',quote:{lines:lines(0,true)}},now));
+  blocked(()=>transition(signed,'amendOffer',{description:'Mehr Aufwand',photos:['a'.repeat(8)+'-'+'b'.repeat(27)],approval:'portal',quote:{lines:lines(0,true)}},now));
 });
 // Codex-Befund zu PR #125: Die Abholzeile zu entfernen klärt den gewünschten Abholpreis nicht.
 test('Entfernte Abholzeile: Angebot bleibt gesperrt, bis Preis, Verzicht oder „Kunde bringt“ feststeht',()=>{
@@ -85,7 +85,9 @@ test('Entfernte Abholzeile: Angebot bleibt gesperrt, bis Preis, Verzicht oder �
   blocked(()=>transition({...sent,offer:{...sent.offer,lines:[line,{...pickup,amountCents:4500}]}},'price',{lines:[line]},now));
   // Schon angenommenes Angebot ohne Abholzeile: Nachtrag bleibt möglich.
   const accepted={status:'Angenommen',source:far,offer:{lines:[line],totalCents:16900,pickupCents:0},acceptance:{at:now,signature:'s'}};
-  const amend=order=>transition(order,'amendOffer',{description:'Mehr Aufwand',photos:['a'.repeat(8)+'-'+'b'.repeat(27)],approval:'owner',quote:{lines:[{...line,amountCents:19900}]}},now);
-  assert.equal(amend(accepted).offer.totalCents,19900);
+  const amend=order=>transition(order,'amendOffer',{description:'Mehr Aufwand',photos:['a'.repeat(8)+'-'+'b'.repeat(27)],approval:'onsite',quote:{lines:[{...line,amountCents:19900}]}},now);
+  assert.equal(amend(accepted).pending.offer.content.totalCents,19900);
+  // Mehrkosten nie ohne schriftliche Bestätigung des Kunden.
+  assert.throws(()=>transition(accepted,'amendOffer',{description:'Mehr Aufwand',photos:['a'.repeat(8)+'-'+'b'.repeat(27)],approval:'owner',quote:{lines:[{...line,amountCents:19900}]}},now),/schriftlichen Bestätigung/);
   blocked(()=>amend({...accepted,offer:{lines:[line,{...pickup,amountCents:4500}],totalCents:21400,pickupCents:4500}}));
 });
