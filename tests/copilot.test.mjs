@@ -207,8 +207,8 @@ test('Seite: Open WebUI im Panel-Rahmen, nur diese Origin darf gerahmt werden',a
   const html=readFileSync(new URL('../public/copilot.html',import.meta.url),'utf8'),css=readFileSync(new URL('../public/copilot.css',import.meta.url),'utf8');
   assert.match(html,/<header class="wg-kopf">.*Zurück zum Panel.*<\/header>/s);const leiste=html.slice(html.indexOf('<nav class="dk-leiste"'));
   assert.deepEqual([...leiste.matchAll(/href="([^"]+)"/g)].map(m=>m[1]),['/','/#calendar','/#orders','/#mailbox','/copilot']);assert.doesNotMatch(html,/style="|<script>/);
-  assert.match(html,/<iframe[^>]+src="https:\/\/copilot\.white-gloss\.de\/"[^>]+allow="microphone; clipboard-write; fullscreen"/);
-  assert.match(html,/href="https:\/\/copilot\.white-gloss\.de\/"[^>]+target="_blank"[^>]+rel="noopener noreferrer">Vollbild öffnen/);
+  assert.match(html,/<iframe[^>]+src="https:\/\/copilot\.white-gloss\.de\/\?model=white-gloss-copilot"[^>]+allow="microphone; clipboard-write; fullscreen"/);
+  assert.match(html,/href="https:\/\/copilot\.white-gloss\.de\/\?model=white-gloss-copilot"[^>]+target="_blank"[^>]+rel="noopener noreferrer">Vollbild öffnen/);
   assert.match(html,/id="cp-status"[^>]*>Copilot wird geladen/);assert.match(html,/id="cp-hinweis" hidden/);
   for(const [,size] of css.matchAll(/font-size:(\d+)px/g))assert.ok(Number(size)>=14);assert.doesNotMatch(css,/background-clip:\s*text|box-shadow|blur\(/);
   const f=await fixture(t);f.env.ASSETS={fetch:async()=>new Response('<p>',{headers:{'content-type':'text/html'}})};
