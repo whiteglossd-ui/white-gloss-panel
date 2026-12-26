@@ -11,7 +11,8 @@ const requireValue=(ok,code='invalid_request',status=400)=>{if(!ok)throw new Mcp
 const validRedirect=value=>{try{const url=new URL(value);return url.protocol==='https:'&&!url.username&&!url.password&&!url.hash?url.href:null;}catch{return null;}};
 // Zwei vorregistrierte Verbindungen, nie mehr: ChatGPT (lesen oder Webseite-Entwürfe, Lars wählt bei der
 // Freigabe) und optional der eigene Copilot (Open WebUI, nur panel:read). Kein DCR, keine fremden Clients.
-// Kundendaten bleiben für beide gesperrt, bis Lars sie im Panel freigibt (server/mcp-rechte.mjs).
+// Kundendaten bleiben für die erste Verbindung gesperrt, bis Lars sie im Panel freigibt;
+// für den Copilot bleiben sie immer gesperrt (server/mcp-rechte.mjs).
 export function mcpConfig(env){
   if(env.PANEL_MCP_ENABLED!=='true')return null;
   try{
@@ -98,11 +99,11 @@ async function issueTokens(env,grant,claim,scope){
 }
 /** Lars sieht vor der Freigabe genau, was die Verbindung darf. Fragt sie beides an, wählt Lars eines davon. */
 const escapeHtml=value=>value.replace(/[&<>"']/g,sign=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[sign]));
-function consentPage(scopes,consent,name){
+function consentPage(scopes,consent,name,customerNever=false){
   const read=scopes.includes(MCP_READ_SCOPE),draft=scopes.includes(MCP_DRAFT_SCOPE),label=escapeHtml(name);
   const parts=[`<h1>White-Gloss Panel mit ${label} verbinden</h1>`];
   if(draft)parts.push(`<h2>Webseite: lesen und Entwürfe</h2><p>${label} liest Preise, Texte, Fragen, Zeiten und Orte der Webseite und legt Entwürfe an. Kundendaten sind für diese Verbindung immer gesperrt. Veröffentlichen und Löschen kannst nur du im Panel.</p>`);
-  if(read)parts.push(`<h2>Panel: nur lesen</h2><p>${label} liest den Verbindungsstatus ohne Zugangsdaten und die Webseite (Preise, Texte, Zeiten, Orte). Aufträge, Kunden, Fahrzeuge, bestätigte Termine, Nachrichten und Finanzdaten bleiben gesperrt, bis du Kundendaten im Panel freigibst. Keine Änderungen oder Nachrichtenversände.</p>`);
+  if(read)parts.push(`<h2>Panel: nur lesen</h2><p>${label} liest den Verbindungsstatus ohne Zugangsdaten und die Webseite (Preise, Texte, Zeiten, Orte). Aufträge, Kunden, Fahrzeuge, bestätigte Termine, Nachrichten und Finanzdaten bleiben für diese Verbindung ${customerNever?'immer gesperrt':'gesperrt, bis du Kundendaten im Panel freigibst'}. Keine Änderungen oder Nachrichtenversände.</p>`);
   parts.push(`<p>Nur freigeben, wenn du diese Verbindung selbst in ${label} gestartet hast.</p>`);
   const buttons=[...(draft?['<button name="decision" value="allow_draft">Webseite und Entwürfe erlauben</button>']:[]),...(read?['<button name="decision" value="allow">Lesezugriff erlauben</button>']:[]),'<button name="decision" value="deny">Ablehnen</button>'];
   return parts.join('')+'<form method="post" action="/auth/mcp/authorize"><input type="hidden" name="consent" value="'+consent+'">'+buttons.join(' ')+'</form>';
@@ -120,7 +121,7 @@ export async function handleMcpOAuth(env,request,config,resolveIdentity){
     if(!identity)return html(config,'<h1>Betreiberanmeldung erforderlich</h1><p><a href="/auth/login" target="_blank" rel="noopener noreferrer">Im Panel anmelden</a>. Anschließend diesen Tab neu laden. Kundenkonten können keine KI-Verbindung freigeben.</p>',entry);
     await mcpLimit(env,'consent:'+config.owner,60);
     const consent=signed(env,{params,session:mcpHash(request.headers.get('cookie')??''),expires:Date.now()+300000,nonce:random()});
-    return html(config,consentPage(scopes,consent,entry.name),entry);
+    return html(config,consentPage(scopes,consent,entry.name,entry!==config.clients[0]),entry);
   }
   if(!['/auth/mcp/authorize','/auth/mcp/token','/auth/mcp/revoke'].includes(path))return mcpJson({error:'not_found'},404);
   if(request.method!=='POST')return mcpJson({error:'method_not_allowed'},405,{Allow:'POST'});

@@ -188,8 +188,10 @@ vorregistrierte Verbindung. Die ChatGPT-Verbindung bleibt unverändert.
   `panel_profile`, `panel_connections`, die Übergabe-Werkzeuge mit ablaufender
   Referenz sowie lesend `datenkern_vorschau`, `datenkern_eintraege`,
   `datenkern_text_pruefen` (Webseite: Preise, Texte, Zeiten, Orte).
-  Aufträge, Kunden, Termine, Nachrichten und Finanzen erscheinen erst, wenn
-  Lars Kundendaten im Panel freigibt — das gilt dann für beide Verbindungen.
+  Aufträge, Kunden, Termine, Nachrichten und Finanzen erscheinen für den
+  Copilot nie. Die globale Kundendaten-Freigabe im Panel gilt nur für die
+  erste Verbindung (ChatGPT); der Copilot bleibt serverseitig gesperrt,
+  auch wenn diese Freigabe eingeschaltet ist.
 - In Open WebUI (nur Admin): Einstellungen → Integrationen → Werkzeuge →
   Connectors → + → MCP (Streamable HTTP), URL `https://panel.white-gloss.de/mcp`,
   Auth „OAuth 2.1 (Static)“, Client-ID wie `PANEL_MCP_CLIENT_ID_2`,

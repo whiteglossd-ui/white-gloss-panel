@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {PanelDatabase} from '../server/storage.mjs';
 import {handleMcp} from '../server/mcp.mjs';
+import {setCustomerDataAllowed} from '../server/mcp-rechte.mjs';
 import {origin,redirect,verifier,challenge} from './mcp-fixture.mjs';
 
 // Zweite Verbindung (Copilot/Open WebUI): nur panel:read, Kundendaten in Grundstellung gesperrt.
@@ -40,6 +41,7 @@ test('Copilot-Verbindung: Freigabeseite nennt Copilot und bietet keine Entwürfe
   assert.equal(status,200);
   assert.match(html,/mit Copilot verbinden/);
   assert.doesNotMatch(html,/allow_draft/);
+  assert.match(html,/Finanzdaten bleiben für diese Verbindung immer gesperrt/);
   // Entwurfs-Scope ist für diese Verbindung nicht zu haben, auch wenn der Datenkern an ist.
   assert.equal((await f.consent({scope:'panel:datenkern.entwurf'})).status,400);
   assert.equal((await f.consent({client_id:'fremd'})).status,400);
@@ -58,4 +60,14 @@ test('Copilot liest nur Neutrales und Webseite; Kundendaten bleiben gesperrt',as
   const blocked=await (await f.rpc(token.access_token,'tools/call',{name:'panel_customers',arguments:{}})).json();
   assert.equal(blocked.result.isError,true);
   assert.match(blocked.result.content[0].text,/Kundendaten sind für diese KI-Verbindung gesperrt/);
+  // Globale Kundendaten-Freigabe (für die erste Verbindung) darf den Copilot nie entsperren.
+  await setCustomerDataAllowed(f.env,true);
+  const listAfter=await (await f.rpc(token.access_token,'tools/list')).json();
+  const namesAfter=listAfter.result.tools.map(tool=>tool.name);
+  for(const name of ['panel_customers','panel_orders','panel_messages','panel_invoices','panel_dashboard','panel_bookings','panel_vehicles','panel_appointments','panel_documents','panel_media','panel_open_items','panel_dunning','panel_receipt_inbox','panel_accounting','panel_email_deliveries','panel_email_delivery_check'])assert.ok(!namesAfter.includes(name),name);
+  for(const name of ['panel_customers','panel_orders','panel_messages','panel_invoices']){
+    const call=await (await f.rpc(token.access_token,'tools/call',{name,arguments:{}})).json();
+    assert.equal(call.result.isError,true,name);
+    assert.match(call.result.content[0].text,/Kundendaten sind für diese KI-Verbindung gesperrt/,name);
+  }
 });
