@@ -44,6 +44,7 @@ return [{ json: {
   ein: Number(b.usage?.prompt_tokens) || 0,
   aus: Number(b.usage?.completion_tokens) || 0,
   kosten: Number.isFinite(b.usage?.cost) ? b.usage.cost : null,
+  quellen: [...new Set((wahl?.message?.annotations || []).map((a) => a?.url_citation?.url).filter((u) => typeof u === 'string'))].slice(0, 5),
 } }];` } } });
 const antwort = node({ type: 'n8n-nodes-base.respondToWebhook', version: 1.4, config: { name: 'Antwort an das Panel', position: [1320, 200], parameters: { respondWith: 'json', responseBody: expr('{{ JSON.stringify($json) }}'), options: { responseCode: 200 } } } });
 const abgelehnt = node({ type: 'n8n-nodes-base.respondToWebhook', version: 1.4, config: { name: 'Abgelehnt', position: [880, 420], parameters: { respondWith: 'json', responseBody: expr('{{ JSON.stringify({ ok: false }) }}'), options: { responseCode: 401 } } } });

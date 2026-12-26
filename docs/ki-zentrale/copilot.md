@@ -37,6 +37,7 @@ Auftrag von Lars: ein Schlüssel, der schon in n8n liegt, kein zweiter im Panel,
 | Schwere Aufgaben | Claude Opus 5.6 | GPT-6.2 Sol |
 | Fotos | Mistral 5 Flash | Claude Haiku 5.5 |
 
+- Der Prüfer nennt Quellen. Sie kommen aus der Websuche des Modells (`quellen`), nicht aus seinem Text.
 - Seine Regeln für das Hauptmodell stehen als `VERSTEHEN` in `server/copilot-ablauf.mjs`.
 - Die Rolle „Kundendaten“ und EU-Modelle gehen nie über diesen Weg.
 - `provider.data_collection: deny` schließt Anbieter aus, die mit den Texten trainieren. Speichern dürfen sie trotzdem, deshalb keine Kundendaten.
@@ -89,7 +90,7 @@ Datei: `deploy/ki-router/compose.yaml`, Projekt `white-gloss-ki-router`. Erst da
 
 ## Vertrag Panel und n8n
 
-- Panel → n8n: `copilot.frage` mit `{modelle:[1 bis 3],nachrichten,maxTokens,sekunden,denken}` an `/webhook/copilot-openrouter`. Antwort `{ok,id,status,grund,modell,text,ende,ein,aus,kosten}`, `status` ist der von OpenRouter, 0 heißt keine Antwort.
+- Panel → n8n: `copilot.frage` mit `{modelle:[1 bis 3],nachrichten,maxTokens,sekunden,denken}` an `/webhook/copilot-openrouter`. Antwort `{ok,id,status,grund,modell,text,ende,ein,aus,kosten,quellen}`, `status` ist der von OpenRouter, 0 heißt keine Antwort.
 - n8n → Panel: Aufgabe `copilot_test` prüft den ganzen Weg mit dem festen Satz und meldet Modell, Weg, Dauer und Kosten.
 - Panel → n8n: `copilot.auftrag` mit `{auftrag}` an `/webhook/ki-copilot`, signiert wie bisher. Fehlt dieser Workflow, läuft die White-Gloss Automatik trotzdem weiter.
 - n8n → Panel: Aufgabe `auftrag_schritt` mit `{auftrag, github?}`. Kennung je Runde, wirkt einmal.

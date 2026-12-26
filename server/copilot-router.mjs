@@ -212,7 +212,8 @@ async function frageKurz(env,ids,rolle,nachrichten,{maxTokens,ende},verbucht){
     if(!r.ok||!Number.isInteger(r.antwort.status))return {erreicht:false,grund:r.fehler??'Der Workflow in n8n antwortet anders als erwartet.'};
     const a=r.antwort,modell=gemeldetesModell(wahl,String(a.modell??'')),text=String(a.text??'').trim();status=a.status;
     const gut=status===200&&text!=='',dollar=await verbucht(modell,{fehler:gut?0:1,ein:Number(a.ein)||0,aus:Number(a.aus)||0,kosten:Number.isFinite(a.kosten)?a.kosten:null});
-    if(gut)return {erreicht:true,text,modell,dollar};
+    // Quellen kommen aus der Websuche des Modells, nicht aus seinem Text.
+    if(gut)return {erreicht:true,text,modell,dollar,quellen:(Array.isArray(a.quellen)?a.quellen:[]).filter(q=>typeof q==='string'&&/^https:\/\/[^\s"'<>]{4,300}$/.test(q)).slice(0,5)};
     // Ein falscher Schlüssel gilt für alle Modelle.
     if(status===401)break;
   }
@@ -232,7 +233,7 @@ async function frageRouter(env,p,ids,rolle,nachrichten,{maxTokens,ende,schema},v
 }
 /**
  * Ein Modell über seine Rolle fragen. Die Rolle bestimmt Modell, Reserve, Weg und Budget. Nichts davon kommt vom Aufrufer.
- * @returns {Promise<{text:string,modell:string,dollar:number,weg:string}>}
+ * @returns {Promise<{text:string,modell:string,dollar:number,weg:string,quellen:string[]}>}
  */
 // maxTokens zählt auch das Nachdenken des Modells. Muse Ember brauchte im Test bis zu 2.431 Tokens, zu knapp heißt leere Antwort.
 export async function frage(env,p,rolle,nachrichten,{maxTokens=1500,timeoutMs=130000,schema=null,now=Date.now()}={}){
@@ -259,7 +260,7 @@ export async function frage(env,p,rolle,nachrichten,{maxTokens=1500,timeoutMs=13
   if(kurz&&!kurz.bereit&&(r.status===401||r.status===403))r.fehler=kurz.grund+' Ohne n8n braucht der Copilot einen eigenen Schlüssel unter „Modelle & Kosten“.';
   if(r.fehler)throw new AppError(r.fehler,r.status===402||r.status===503?r.status:502);
   if(p.budgetCent>0&&await monatMikro(env,p.id,now)/1e4>=p.budgetCent*0.8)await zurPruefliste(env,{schluessel:'copilot-budget:'+p.id+':'+berlinTag(now).slice(0,7),art:'technik',titel:'KI-Budget fast erreicht: '+p.name,grund:'Über 80 % des Monatsbudgets sind verbraucht. Bei 100 % stoppt der Copilot von selbst.'});
-  return {text:r.text,modell:liste.get(r.modell).name,dollar:r.dollar,weg};
+  return {text:r.text,modell:liste.get(r.modell).name,dollar:r.dollar,weg,quellen:r.quellen??[]};
 }
 const TESTPAUSE=60_000;
 /** Prüft den ganzen Weg mit einem festen Satz ohne Daten. Höchstens einmal je Minute, kostet deutlich unter einem Cent. */

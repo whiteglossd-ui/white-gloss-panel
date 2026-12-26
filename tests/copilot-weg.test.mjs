@@ -52,12 +52,18 @@ test('Workflow: kein offener Eingang, kein Schlüssel im Text, nur OpenRouter al
 
 test('Kurzer Weg: richtige Modelle in Reihenfolge, echte Kosten, kein zweiter Schlüssel im Panel nötig',async t=>{
   const a=await aufbau(t,({models})=>antwort(models[0],' Bereit. ')),r=await frage(a.f.env,a.p,'koordinator',FRAGE,{maxTokens:4000,timeoutMs:70000});
-  assert.deepEqual(r,{text:'Bereit.',modell:'GPT-6.1 Terra',dollar:0.0003,weg:'n8n'});assert.equal(a.router.length,0);
+  assert.deepEqual(r,{text:'Bereit.',modell:'GPT-6.1 Terra',dollar:0.0003,weg:'n8n',quellen:[]});assert.equal(a.router.length,0);
   const [{anfrage,zeitlimit}]=a.anfragen;assert.deepEqual(anfrage,{models:[TERRA,SOL,FLASH],messages:FRAGE,max_tokens:4000,reasoning:{effort:'medium'},provider:{data_collection:'deny'}});assert.ok(zeitlimit<=49000&&zeitlimit>=45000,'Zeit für die Reserve bleibt übrig');
   await frage(a.f.env,a.p,'helfer',FRAGE);assert.deepEqual([a.anfragen[1].anfrage.models,a.anfragen[1].anfrage.reasoning.effort],[[FLASH,TERRA],'low']);
   assert.deepEqual(await a.zeilen(),[{rolle:'koordinator',modell:'openrouter/'+TERRA,aufrufe:1,fehler:0,mikro:300},{rolle:'helfer',modell:'openrouter/'+FLASH,aufrufe:1,fehler:0,mikro:300}]);
   const e=await a.f.ok(await a.f.get('/api/copilot/einstellungen',a.f.owner));assert.deepEqual(e.weg,{bereit:true,grund:'',test:null});assert.equal(e.anbieter.find(x=>x.id==='openrouter').ueberN8n,true);
   assert.deepEqual(e.rollen.filter(x=>!x.bereit).map(x=>x.id),['kunde'],'Kundendaten bleiben zu');assert.ok(!JSON.stringify(e).includes(SECRET));
+});
+
+test('Quellen: nur echte Fundstellen der Websuche, höchstens fünf, nie aus dem Text',async t=>{
+  const fund=url=>({type:'url_citation',url_citation:{url}}),a=await aufbau(t,()=>({statusCode:200,body:{model:'perplexity/sonar',choices:[{message:{content:'{"ok":true,"urteil":"Belegt."}',annotations:[fund('https://a.example/1'),fund('https://a.example/1'),fund('http://b.example/2'),fund('javascript:alert(1)'),fund(null),null,...Array.from({length:6},(_,i)=>fund('https://c.example/'+i))]}}],usage:{cost:0.006}}}));
+  assert.deepEqual((await frage(a.f.env,a.p,'pruefer',FRAGE)).quellen,['https://a.example/1','https://c.example/0','https://c.example/1']);
+  assert.deepEqual((await aufbau(t,()=>antwort('perplexity/sonar','x')).then(b=>frage(b.f.env,b.p,'pruefer',FRAGE))).quellen,[]);
 });
 
 test('Reserve: OpenRouter wechselt selbst, bei Fehler der ganzen Anfrage fragt das Panel die letzte Reserve',async t=>{
