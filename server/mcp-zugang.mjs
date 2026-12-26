@@ -10,11 +10,13 @@ const reply=(body,status=200)=>new Response(JSON.stringify(body),{status,headers
 async function overview(env){
   const config=mcpConfig(env);
   if(!config)return {eingerichtet:false,entwuerfe:datenkernToolsAvailable(env),kundendaten:false,verbindungen:[]};
-  const rows=(await env.DB.prepare('SELECT id,scope,expires FROM mcp_grants g WHERE revoked=0 AND expires>?1 AND owner=?2 AND client=?3 AND EXISTS(SELECT 1 FROM mcp_tokens t WHERE t.grant_id=g.id AND t.used=0 AND t.expires>?1) ORDER BY expires DESC LIMIT 50')
-    .bind(Date.now(),config.owner,config.client).all()).results??[];
+  const marks=config.clients.map((_,index)=>'?'+(index+3)).join(',');
+  const rows=(await env.DB.prepare(`SELECT id,client,scope,expires FROM mcp_grants g WHERE revoked=0 AND expires>?1 AND owner=?2 AND client IN (${marks}) AND EXISTS(SELECT 1 FROM mcp_tokens t WHERE t.grant_id=g.id AND t.used=0 AND t.expires>?1) ORDER BY expires DESC LIMIT 50`)
+    .bind(Date.now(),config.owner,...config.clients.map(entry=>entry.id)).all()).results??[];
+  const names=new Map(config.clients.map(entry=>[entry.id,entry.name]));
   // Nur eine Kurzkennung: Die volle Kennung der Verbindung bleibt auf dem Server.
   return {eingerichtet:true,adresse:config.resource,entwuerfe:datenkernToolsAvailable(env),kundendaten:await customerDataAllowed(env),
-    verbindungen:rows.map(row=>({id:row.id.slice(0,12),art:row.scope===MCP_DRAFT_SCOPE?'webseite':'panel',bis:new Date(row.expires).toISOString()}))};
+    verbindungen:rows.map(row=>({id:row.id.slice(0,12),name:names.get(row.client)??'KI-Verbindung',art:row.scope===MCP_DRAFT_SCOPE?'webseite':'panel',bis:new Date(row.expires).toISOString()}))};
 }
 /** @param {any} env @param {Request} request @param {boolean} isOwner */
 export async function handleMcpZugang(env,request,isOwner){

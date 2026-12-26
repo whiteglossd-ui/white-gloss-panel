@@ -102,7 +102,7 @@ function consentPage(scopes,consent,name){
   const read=scopes.includes(MCP_READ_SCOPE),draft=scopes.includes(MCP_DRAFT_SCOPE),label=escapeHtml(name);
   const parts=[`<h1>White-Gloss Panel mit ${label} verbinden</h1>`];
   if(draft)parts.push(`<h2>Webseite: lesen und Entwürfe</h2><p>${label} liest Preise, Texte, Fragen, Zeiten und Orte der Webseite und legt Entwürfe an. Kundendaten sind für diese Verbindung immer gesperrt. Veröffentlichen und Löschen kannst nur du im Panel.</p>`);
-  if(read)parts.push(`<h2>Panel: nur lesen</h2><p>${label} liest den Verbindungsstatus und die Webseite (Preise, Texte, Zeiten, Orte) ohne Zugangsdaten. Aufträge, Kunden, Fahrzeuge, bestätigte Termine, Nachrichten und Finanzdaten bleiben gesperrt, bis du Kundendaten im Panel freigibst. Keine Änderungen oder Nachrichtenversände.</p>`);
+  if(read)parts.push(`<h2>Panel: nur lesen</h2><p>${label} liest den Verbindungsstatus ohne Zugangsdaten und die Webseite (Preise, Texte, Zeiten, Orte). Aufträge, Kunden, Fahrzeuge, bestätigte Termine, Nachrichten und Finanzdaten bleiben gesperrt, bis du Kundendaten im Panel freigibst. Keine Änderungen oder Nachrichtenversände.</p>`);
   parts.push(`<p>Nur freigeben, wenn du diese Verbindung selbst in ${label} gestartet hast.</p>`);
   const buttons=[...(draft?['<button name="decision" value="allow_draft">Webseite und Entwürfe erlauben</button>']:[]),...(read?['<button name="decision" value="allow">Lesezugriff erlauben</button>']:[]),'<button name="decision" value="deny">Ablehnen</button>'];
   return parts.join('')+'<form method="post" action="/auth/mcp/authorize"><input type="hidden" name="consent" value="'+consent+'">'+buttons.join(' ')+'</form>';
