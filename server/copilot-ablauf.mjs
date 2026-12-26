@@ -161,7 +161,8 @@ async function modellSchritt(env,p,a,s){
   if(s.wer==='pruefung'){
     const r=await frage(env,p,'pruefer',[{role:'system',content:'Du prüfst Ergebnisse streng gegen Ziel und Regeln.\n\n'+kopf+'\n\n'+GRENZEN+'\n\nPrüfe Tatsachen im Netz, wenn du suchen kannst. Erfinde keine Quelle: Was du nicht belegen kannst, nennst du „vorher prüfen“.\n\nAntworte nur mit JSON: {"ok":true|false,"urteil":"höchstens drei kurze Sätze"}'},{role:'user',content:sauber('Ziel: '+a.ziel+'\n\nPrüfauftrag: '+s.anweisung+'\n\nErgebnisse:\n'+(bisher||'keine'))}],{maxTokens:3000});
     const j=leseJson(r.text);need(j&&typeof j.ok==='boolean','Der Prüfer hat unklar geantwortet.',502);
-    const urteil=sauber(String(j.urteil??'')).slice(0,800)||(j.ok?'In Ordnung.':'Nicht in Ordnung.');Object.assign(s,{ergebnis:urteil+(r.quellen.length?'\nQuellen: '+r.quellen.join(' '):''),modell:r.modell});if(!j.ok)throw new AppError('Prüfung nicht bestanden: '+urteil,409);return;
+    // Die Nummern der Websuche passen nicht zu unserer kurzen Quellenliste.
+    const urteil=sauber(String(j.urteil??'').replace(/(\[\d{1,2}\])+/g,'')).slice(0,800)||(j.ok?'In Ordnung.':'Nicht in Ordnung.');Object.assign(s,{ergebnis:urteil+(r.quellen.length?'\nQuellen: '+r.quellen.join(' '):''),modell:r.modell});if(!j.ok)throw new AppError('Prüfung nicht bestanden: '+urteil,409);return;
   }
   const r=await frage(env,p,s.wer==='stark'?'stark':'helfer',[{role:'system',content:'Du erledigst genau eine Teilaufgabe und lieferst nur das Ergebnis.\n\n'+kopf+'\n\n'+GRENZEN},{role:'user',content:sauber('Ziel: '+a.ziel+'\n\nTeilaufgabe: '+s.anweisung+(bisher?'\n\nBisherige Ergebnisse:\n'+bisher:''))}],{maxTokens:5000});
   Object.assign(s,{ergebnis:sauber(r.text).slice(0,8000),modell:r.modell});

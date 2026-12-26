@@ -121,3 +121,10 @@ test('Auftrag beenden: stoppt sofort, schließt Freigaben und lebt nicht wieder 
   frei();assert.deepEqual(await lauf,{tun:'ende'});assert.deepEqual(await fuehreSchritt(f.env,id),{tun:'ende'});
   s=await f.ok(await f.get('/api/copilot/stand?projekt=white-gloss',f.owner));assert.equal(s.auftraege[0].status,'abgelehnt');assert.equal((await f.post('/api/copilot/auftrag/beenden',f.owner,{id})).status,409);
 });
+
+test('Prüfer im Auftrag: Urteil ohne lose Suchnummern, echte Fundstellen darunter',async t=>{
+  const a=await aufbau(t,({models},nr)=>nr===1?antwort(models[0],JSON.stringify({aktion:'auftrag',text:'Geplant.',titel:'Fakt',ziel:'Fakt prüfen',schritte:[{wer:'pruefung',titel:'Prüfen',anweisung:'x'}]})):{statusCode:200,body:{model:'perplexity/sonar',choices:[{message:{content:'{"ok":true,"urteil":"Stimmt[1][12]. Belegt[3]."}',annotations:[{type:'url_citation',url_citation:{url:'https://quelle.example/lack'}}]}}],usage:{cost:0.006}}}),{f}=a;
+  let s=await f.ok(await f.post('/api/copilot/sprechen',f.owner,{projekt:'white-gloss',text:'Bitte prüfen'}));await f.ok(await f.post('/api/copilot/freigabe',f.owner,{id:s.freigaben[0].id,ja:true}));
+  await f.env.DB.prepare("UPDATE cp_auftraege SET status='laeuft'").run();while((await fuehreSchritt(f.env,s.auftraege[0].id)).tun==='weiter');
+  s=await f.ok(await f.get('/api/copilot/stand?projekt=white-gloss',f.owner));assert.match(JSON.stringify(s),/Stimmt\. Belegt\.\\nQuellen: https:\/\/quelle\.example\/lack/);
+});
