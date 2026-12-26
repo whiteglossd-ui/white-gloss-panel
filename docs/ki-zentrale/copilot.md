@@ -1,20 +1,48 @@
 # Copilot, KI-Router und Claude Code
 
-Stand: 25.12.2026. Seite `/copilot`, nur für Lars. Alles gehört zu einem Projekt. White-Gloss ist das erste.
+Stand: 26.12.2026. Seite `/copilot`, nur für Lars. Alles gehört zu einem Projekt. White-Gloss ist das erste.
 
 ## Wer macht was
 
 | Teil | Aufgabe |
 |---|---|
-| Panel | Einzige Stelle mit Schlüsseln, Modellen, Budgets, Freigaben und Verlauf |
+| Panel | Modelle, Budgets, Freigaben und Verlauf. Bestimmt für jede Anfrage, welche Modelle in welcher Reihenfolge antworten |
+| n8n „Copilot OpenRouter Route“ | Kurzer Weg zu OpenRouter. Hält den Schlüssel, nimmt nur unterschriebene Anfragen vom Panel an |
 | Koordinator (Modell) | Plant, verteilt, antwortet. Darf nur Aufträge vorschlagen |
 | Helfer / starkes Modell | Texte und schwere Teilaufgaben |
 | Prüfer (Modell) | Sagt ja oder nein zum Ergebnis |
 | Claude Code | Programmiert, testet, öffnet einen Pull Request. Führt nichts zusammen |
 | n8n „KI-Copilot Ablauf“ | Gibt den Takt, liest GitHub, führt nur den freigegebenen Stand zusammen |
-| KI-Router (Bifrost) | Modellwechsel, Reserve, hartes Budget. Nur `127.0.0.1:3190` |
+| KI-Router (Bifrost) | Ersatz mit eigenem Schlüssel und Weg für EU-Anbieter. Nur `127.0.0.1:3190` |
 
-Feste Knöpfe („Was ist offen?“, „Webseite prüfen“, „Kosten zeigen“) brauchen keine KI und gehen auch bei Ausfall des Routers.
+Feste Knöpfe („Was ist offen?“, „Webseite prüfen“, „Kosten zeigen“) brauchen keine KI und gehen auch bei Ausfall der Modelle.
+
+## Kurzer Weg: Panel, n8n, OpenRouter (26.12.2026)
+
+Auftrag von Lars: ein Schlüssel, der schon in n8n liegt, kein zweiter im Panel, kein offener Eingang.
+
+1. Das Panel schreibt einen Brief `copilot.frage` und unterschreibt ihn mit dem Geheimnis, das Panel und n8n schon teilen (Kopfzeile `x-wg-signatur`).
+2. n8n prüft Unterschrift und Uhrzeit (fünf Minuten). Passt etwas nicht, antwortet es mit 401 und fragt OpenRouter nie.
+3. n8n fragt OpenRouter mit der Modellliste aus dem Panel. Fällt das erste Modell aus, nimmt OpenRouter das nächste aus der Liste.
+4. Lehnt OpenRouter die ganze Anfrage ab (zum Beispiel, weil es ein Modell nicht mehr gibt), fragt das Panel einmal nur die letzte Reserve.
+5. Ist n8n weg, springt der eigene Router ein, aber nur mit einem eigenen Schlüssel im Panel. Sonst steht da, was fehlt.
+
+- Voreinstellung nach Lars' Aufteilung in n8n (26.12.2026, 01:33 Uhr), änderbar unter „Modelle & Kosten“:
+
+| Rolle | Modell | Reserve |
+|---|---|---|
+| Koordinator | Mistral 5 Flash | DeepSeek V4.1 Flash |
+| Helfer | DeepSeek V4.1 Flash | Tencent Hy4.1 Flash |
+| Prüfer (mit Websuche) | Perplexity Sonar | GPT-6.1 Terra |
+| Schwere Aufgaben | Claude Opus 5.6 | GPT-6.2 Sol |
+| Fotos | Mistral 5 Flash | Claude Haiku 5.5 |
+
+- Seine Regeln für das Hauptmodell stehen als `VERSTEHEN` in `server/copilot-ablauf.mjs`.
+- Die Rolle „Kundendaten“ und EU-Modelle gehen nie über diesen Weg.
+- `provider.data_collection: deny` schließt Anbieter aus, die mit den Texten trainieren. Speichern dürfen sie trotzdem, deshalb keine Kundendaten.
+- n8n speichert zu diesem Ablauf keine Ausführungsdaten.
+- „Verbindung testen“ schickt einen festen Satz ohne Daten, höchstens einmal je Minute.
+- Sicherung des Ablaufs: `n8n-copilot-openrouter.workflow.js`. `tests/copilot-weg.test.mjs` führt den Code daraus aus.
 
 ## Sicherheit
 
@@ -22,7 +50,7 @@ Feste Knöpfe („Was ist offen?“, „Webseite prüfen“, „Kosten zeigen“
 - Vorschläge für das Gedächtnis gelten erst nach „Merken“.
 - E-Mail, Telefon, Kennzeichen und Fahrgestellnummer werden vor dem Modell entfernt. Namen erkennt der Filter nicht sicher, deshalb der Hinweis am Eingabefeld.
 - Rolle „Kundendaten“ lässt nur EU-Anbieter zu. Sie ist vorbereitet, aber mit nichts verbunden, bis Lars den Datenschutz freigibt.
-- Budgets doppelt: Projektbudget im Panel, Bereichsbudget im Router. Bei 80 % kommt ein Hinweis in die Prüfliste. Ein laufender Aufruf wird nicht abgebrochen, der Stopp gilt ab dem nächsten.
+- Budgets doppelt: Projektbudget und Bereichsbudget, beide im Panel und für jeden Weg. Der Router hält das Bereichsbudget zusätzlich. Gerechnet wird mit den Kosten, die OpenRouter meldet. Bei 80 % kommt ein Hinweis in die Prüfliste. Ein laufender Aufruf wird nicht abgebrochen, der Stopp gilt ab dem nächsten.
 - Der Router speichert keine Texte, nur Zahlen (`disable_content_logging`).
 
 ## Router-Vergleich (25.12.2026, nachgebauter Anbieter)
@@ -50,7 +78,7 @@ Zehn erfundene Aufgaben, keine Kundendaten, je ein Lauf, von Claude bewertet. Ge
 | Mistral Small | 6 von 10 | 1,0 s | 0,00008 $ | falsches Repository, Preis live schalten, falsches Werkzeug, falsches Textthema |
 | Muse Spark 1.3 | 1 von 1 | 6,8 s | 0,0068 $ | zu wenig Daten |
 
-Nicht getestet: Claude Sonnet und Mistral Large (Guthaben zu klein), Autofotos. Empfehlung: Muse Ember als Koordinator, Claude als Reserve. Voreingestellt bleibt Claude Sonnet, bis Lars umstellt.
+Nicht getestet: Claude Sonnet und Mistral Large (Guthaben zu klein), Autofotos. Empfehlung: Muse Ember als Koordinator, Claude als Reserve. Am 26.12.2026 hat Lars die Aufteilung selbst festgelegt, siehe „Kurzer Weg“.
 Daraus geändert: Branche steht in der Projektbeschreibung, Preise sind für Aufträge und Code gesperrt, mehr Platz für das Nachdenken der Modelle.
 
 Lehren: `keep_alive_timeout_in_seconds` muss kleiner sein als beim Anbieter, sonst 502 nach Pausen. Bifrost hängt `/v1/chat/completions` selbst an die Adresse.
@@ -61,11 +89,14 @@ Datei: `deploy/ki-router/compose.yaml`, Projekt `white-gloss-ki-router`. Erst da
 
 ## Vertrag Panel und n8n
 
+- Panel → n8n: `copilot.frage` mit `{modelle:[1 bis 3],nachrichten,maxTokens,sekunden,denken}` an `/webhook/copilot-openrouter`. Antwort `{ok,id,status,grund,modell,text,ende,ein,aus,kosten}`, `status` ist der von OpenRouter, 0 heißt keine Antwort.
+- n8n → Panel: Aufgabe `copilot_test` prüft den ganzen Weg mit dem festen Satz und meldet Modell, Weg, Dauer und Kosten.
 - Panel → n8n: `copilot.auftrag` mit `{auftrag}` an `/webhook/ki-copilot`, signiert wie bisher. Fehlt dieser Workflow, läuft die White-Gloss Automatik trotzdem weiter.
 - n8n → Panel: Aufgabe `auftrag_schritt` mit `{auftrag, github?}`. Kennung je Runde, wirkt einmal.
 - Antwort: `{"tun":"weiter"|"warten"|"github"|"merge"|"ende", sekunden, repo, kennung, pr, sha}`.
 - `github`: Offenen oder letzten Pull Request suchen, dessen Titel mit `[KI-<nr>]` beginnt, und melden: `{nr,url,sha,titel,eigen,erstellt,zusammengefuehrt,geschlossen,pruefungen:"gruen"|"rot"|"laeuft"}`. `gruen` nur, wenn mindestens eine Prüfung lief und alle fertig und erfolgreich sind.
 - `merge`: genau diesen `sha` zusammenführen.
+- „Beenden“ am Auftrag stoppt sofort und schließt offene Freigaben. Eine schon laufende Sitzung bei Claude Code beendet Lars dort.
 
 ## Claude Code verbinden (macht Lars einmal)
 
@@ -94,7 +125,7 @@ Reihenfolge zum Einschalten, jeder Schritt braucht Lars:
 
 | Stufe | Rückweg |
 |---|---|
-| Copilot stört | Unter „Modelle & Kosten“ Anbieter-Schlüssel entfernen: Kein Modell antwortet mehr |
+| Kurzer Weg stört | Ablauf „Copilot OpenRouter Route“ in n8n ausschalten. Mit eigenem Schlüssel unter „Modelle & Kosten“ übernimmt der Router, ohne antwortet kein Modell |
 | Router | Docker-Projekt `white-gloss-ki-router` stoppen. Panel, Webseite und Konfigurator laufen weiter |
 | n8n | Workflow „KI-Copilot Ablauf“ ausschalten. Aufträge gehen von Hand mit „Ohne n8n weiter“ |
 | Claude Code | Unter „Projekt“ auf „Trennen“ tippen |

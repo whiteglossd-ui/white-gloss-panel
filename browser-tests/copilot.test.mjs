@@ -20,6 +20,7 @@ for(const {name,...scenario} of [{name:'390-dunkel',viewport:{width:390,height:8
   for(const bereich of ['auftraege','freigaben','projekt','modelle']){
     await page.goto(f.origin+'/copilot#'+bereich);await page.locator('#cp-tabs a[aria-current=page][href="#'+bereich+'"]').waitFor();await page.waitForLoadState('networkidle');await passt(page,bereich);await f.screenshot('copilot-'+bereich+'-'+name);
   }
+  await page.getByRole('button',{name:'Verbindung testen'}).click();await status.filter({hasText:'Verbindung steht. Mistral 5 Flash hat geantwortet.'}).waitFor();
   await page.locator('[data-aktion=anbieter]').first().click();await page.locator('#cp-dialog [name=schluessel]').fill('sk-or-testschluessel-0123456789');await page.locator('#cp-dialog button[value=ja]').click();await status.filter({hasText:'Gespeichert'}).waitFor();
   assert.ok(!(await page.content()).includes('sk-or-testschluessel')||!(await page.locator('#cp-dialog').isVisible()));assert.ok(!(await page.locator('#cp-body').innerHTML()).includes('sk-or-testschluessel'));
   await page.goto(f.origin+'/copilot#projekt');await page.locator('[data-aktion=projekt-neu]').click();await page.locator('#cp-dialog [name=name]').fill('Zweites Projekt');await page.locator('#cp-dialog [name=repos]').fill('firma/app');await page.locator('#cp-dialog button[value=ja]').click();

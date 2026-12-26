@@ -23,8 +23,14 @@ function router(antworten,{modell=null}={}){
     const [provider,...rest]=(modell??body.model).split('/');return Response.json({choices:[{message:{content:typeof next==='string'?next:JSON.stringify(next)}}],usage:{prompt_tokens:1000,completion_tokens:500},extra_fields:{routing_info:{provider,model:rest.join('/')}}});
   }};
 }
+/** Der kurze Weg in n8n fragt hier dasselbe nachgebaute Modell wie der eigene Router. Den echten Workflow-Code prüft copilot-weg.test.mjs. */
+async function kurzerWeg(f,brief){
+  const d=JSON.parse(brief.daten);let r=null,wert=null;
+  try{r=await f.env.KI_ROUTER_ADAPTER('kurz',{headers:{},body:JSON.stringify({model:'openrouter/'+d.modelle[0],messages:d.nachrichten})});wert=await r.json();}catch{/* Modell antwortet nicht */}
+  const gut=r?.status===200;return {status:200,text:JSON.stringify({ok:true,id:brief.id,status:r?.status??0,modell:gut?d.modelle[0]:'',text:gut?wert.choices[0].message.content:'',ein:gut?1000:0,aus:gut?500:0,kosten:null})};
+}
 async function mitN8n(f,adapter=async(_url,{text})=>({status:200,text:JSON.stringify({ok:true,id:JSON.parse(text).id})})){
-  const rufe=[];f.env.N8N_ADAPTER=async(url,o)=>{rufe.push({url,...JSON.parse(o.text)});return adapter(url,o);};
+  const rufe=[];f.env.N8N_ADAPTER=async(url,o)=>{const brief=JSON.parse(o.text);if(brief.art==='copilot.frage')return kurzerWeg(f,brief);rufe.push({url,...brief});return adapter(url,o);};
   await f.ok(await f.post('/api/ki-zentrale/n8n/speichern',f.owner,{adresse:'https://n8n.example.invalid',webhook:'https://n8n.example.invalid/webhook/white-gloss-panel',geheimnis:SECRET}));
   await f.env.DB.prepare("INSERT INTO kz_einstellungen(schluessel,wert,geaendert_am) VALUES('n8n-test',?,'') ON CONFLICT(schluessel) DO UPDATE SET wert=excluded.wert").bind(JSON.stringify({id:'x',hin:true,zurueck:true})).run();
   await f.ok(await f.post('/api/ki-zentrale/n8n/automatik',f.owner,{an:true}));return rufe;
@@ -116,13 +122,17 @@ test('Koordinator: Regeln und Gedächtnis gehen mit, Personendaten nicht, Merks�
 
 test('Budget: Bei 80 % kommt ein Hinweis, bei 100 % stoppt das Panel vor dem Router',async t=>{
   const f=await fixture(t),r=router(Array(5).fill('Antwort'));f.env.KI_ROUTER_ADAPTER=r.adapter;const p={...await projekt(f.env,'white-gloss'),budgetCent:1};
-  await frage(f.env,p,'koordinator',[{role:'user',content:'x'}]);// 1000 × 2 $ + 500 × 10 $ je Mio. = 0,7 Cent
+  await f.ok(await f.post('/api/copilot/rolle',f.owner,{rolle:'stark',liste:['openrouter/openai/gpt-6.2-sol']}));
+  await frage(f.env,p,'stark',[{role:'user',content:'x'}]);// 1000 × 2 $ + 500 × 10 $ je Mio. = 0,7 Cent
   assert.equal((await f.env.DB.prepare("SELECT COUNT(*) n FROM kz_pruefliste WHERE titel LIKE 'KI-Budget%'").first()).n,0);
-  await frage(f.env,p,'koordinator',[{role:'user',content:'x'}]);
+  await frage(f.env,p,'stark',[{role:'user',content:'x'}]);
   assert.equal((await f.env.DB.prepare("SELECT COUNT(*) n FROM kz_pruefliste WHERE titel LIKE 'KI-Budget%'").first()).n,1);
-  await assert.rejects(frage(f.env,p,'koordinator',[{role:'user',content:'x'}]),/Monatsbudget/);assert.equal(r.rufe.length,2);
+  await assert.rejects(frage(f.env,p,'stark',[{role:'user',content:'x'}]),/Monatsbudget für „White-Gloss“/);assert.equal(r.rufe.length,2);
+  // Die Grenze je Bereich hält das Panel selbst, sonst gälte sie auf dem Weg über n8n nicht.
+  await f.ok(await f.post('/api/copilot/grenzen',f.owner,{grenzen:{copilot:500,berichte:200,programmierung:1,foto:200,kunde:500}}));
+  await assert.rejects(frage(f.env,await projekt(f.env,'white-gloss'),'stark',[{role:'user',content:'x'}]),/Monatsbudget für „Schwere Aufgaben“/);assert.equal(r.rufe.length,2);
   f.env.KI_ROUTER_ADAPTER=router([402]).adapter;await assert.rejects(frage(f.env,await projekt(f.env,'white-gloss'),'helfer',[]),/Router hat gestoppt/);
-  f.env.KI_ROUTER_ADAPTER=router(['ok'],{modell:START_ROLLEN.helfer[1]}).adapter;assert.equal((await frage(f.env,await projekt(f.env,'white-gloss'),'helfer',[])).modell,'Claude Haiku 5.5','die Reserve wird richtig abgerechnet');
+  f.env.KI_ROUTER_ADAPTER=router(['ok'],{modell:START_ROLLEN.helfer[1]}).adapter;assert.equal((await frage(f.env,await projekt(f.env,'white-gloss'),'helfer',[])).modell,START_MODELLE.find(m=>m.id===START_ROLLEN.helfer[1]).name,'die Reserve wird richtig abgerechnet');
 });
 
 test('Auftrag: startet erst nach Freigabe, n8n gibt den Takt, jede Kennung wirkt einmal',async t=>{

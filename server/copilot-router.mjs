@@ -1,6 +1,7 @@
-// Copilot: Modell-Rollen und Verbindung zum eigenen KI-Router (Bifrost) auf demselben Server.
-// Das Panel ist die einzige Stelle mit Schlüsseln und Modellen. Es schreibt dem Router eine fertige Konfiguration,
-// der Router übernimmt sie von selbst. Fällt der Router aus, laufen Panel, Webseite und Konfigurator unverändert weiter.
+// Copilot: Modell-Rollen und die Wege zu den Modellen. Welches Modell welche Aufgabe macht, steht nur im Panel.
+// Kurzer Weg: Panel, n8n, OpenRouter. Den Schlüssel hält n8n, das Panel unterschreibt jede Anfrage.
+// Eigener Router (Bifrost) auf demselben Server: für Kundendaten nur über EU-Anbieter und als Ersatz, wenn n8n ausfällt.
+// Fällt beides aus, laufen Panel, Webseite und Konfigurator unverändert weiter.
 import {createHmac,randomBytes} from 'node:crypto';
 import {chmod,mkdir,readFile,rename,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
@@ -8,6 +9,7 @@ import {AppError,need} from '../src/domain.mjs';
 import {protect,unprotect} from '../src/worker.mjs';
 import {jetzt,protokoll,zurPruefliste} from './ki-zentrale-speicher.mjs';
 import {berlinTag} from './ki-zentrale-wert.mjs';
+import {frageUeberN8n,n8nWeg} from './ki-zentrale-n8n.mjs';
 import {leseCp,projekt,projekte,setzeCp,text} from './copilot-speicher.mjs';
 
 /** Der Router hängt /v1/chat/completions selbst an die Adresse. `eu`: Daten bleiben laut Anbieter in der EU und werden nicht gespeichert. Nur solche Anbieter dürfen Kundendaten bekommen. */
@@ -19,14 +21,20 @@ export const ANBIETER=Object.freeze({
 export const BEREICHE=Object.freeze({copilot:{name:'Copilot',startCent:500},berichte:{name:'Texte und Berichte',startCent:200},programmierung:{name:'Schwere Aufgaben',startCent:300},foto:{name:'Fotoerkennung',startCent:200},kunde:{name:'Kundenhilfe',startCent:500}});
 export const ROLLEN=Object.freeze({
   koordinator:{name:'Koordinator',bereich:'copilot',hinweis:'Plant, verteilt Aufgaben und antwortet dir.'},
-  pruefer:{name:'Prüfer',bereich:'copilot',hinweis:'Prüft Ergebnisse, bevor ein Auftrag fertig ist.'},
+  pruefer:{name:'Prüfer',bereich:'copilot',hinweis:'Prüft Ergebnisse mit Quellen, bevor ein Auftrag fertig ist.'},
   helfer:{name:'Helfer',bereich:'berichte',hinweis:'Günstig, für Texte und Zusammenfassungen.'},
   stark:{name:'Schwere Aufgaben',bereich:'programmierung',hinweis:'Teurer, nur wenn der Helfer nicht reicht.'},
   foto:{name:'Fotos',bereich:'foto',hinweis:'Erkennt Autos auf Bildern.',bild:true},
   kunde:{name:'Kundendaten',bereich:'kunde',hinweis:'Nur Anbieter mit EU-Verarbeitung.',eu:true}
 });
-/** Startliste. Preise in US-Dollar je 1 Mio. Tokens, abgelesen am 25.12.2026 bei OpenRouter und EUrouter. */
+/** Startliste. Preise in US-Dollar je 1 Mio. Tokens, abgelesen am 25. und 26.12.2026 bei OpenRouter und EUrouter. */
 export const START_MODELLE=Object.freeze([
+  {id:'openrouter/mistralai/mistral-5-flash',name:'Mistral 5 Flash',ein:0.084,aus:0.24,bild:true},
+  {id:'openrouter/openai/gpt-6.1-terra',name:'GPT-6.1 Terra',ein:1,aus:5,bild:true},
+  {id:'openrouter/openai/gpt-6.2-sol',name:'GPT-6.2 Sol',ein:2,aus:10,bild:true},
+  {id:'openrouter/deepseek/deepseek-v4.1-flash-1214',name:'DeepSeek V4.1 Flash',ein:0.02,aus:0.1,bild:true},
+  {id:'openrouter/tencent/hy4.1-flash',name:'Tencent Hy4.1 Flash',ein:0.035,aus:0.14,bild:true},
+  {id:'openrouter/perplexity/sonar',name:'Perplexity Sonar',ein:1,aus:1,bild:true},
   {id:'openrouter/mistralai/mistral-small-2603',name:'Mistral Small',ein:0.15,aus:0.6,bild:true},
   {id:'openrouter/mistralai/mistral-large-4-0',name:'Mistral Large 4',ein:0.7,aus:2.1,bild:true},
   {id:'openrouter/anthropic/claude-haiku-5.5',name:'Claude Haiku 5.5',ein:0.1,aus:0.5,bild:true},
@@ -37,12 +45,13 @@ export const START_MODELLE=Object.freeze([
   {id:'eurouter/mistral-small-4',name:'Mistral Small 4 (EU)',ein:0.165,aus:0.66,bild:true},
   {id:'eurouter/ministral-3-14b',name:'Ministral 14B (EU)',ein:0.22,aus:0.22,bild:true}
 ]);
+/** Lars' Aufteilung in n8n vom 26.12.2026, 01:33 Uhr: günstig planen und schreiben, mit Websuche prüfen, Opus nur für Schweres. Die Reserven übernehmen von selbst. */
 export const START_ROLLEN=Object.freeze({
-  koordinator:['openrouter/anthropic/claude-sonnet-5.6','openrouter/mistralai/mistral-large-4-0'],
-  pruefer:['openrouter/anthropic/claude-sonnet-5.6','openrouter/mistralai/mistral-large-4-0'],
-  helfer:['openrouter/mistralai/mistral-small-2603','openrouter/anthropic/claude-haiku-5.5'],
-  stark:['openrouter/anthropic/claude-opus-5.6','openrouter/anthropic/claude-sonnet-5.6'],
-  foto:['openrouter/mistralai/mistral-small-2603','openrouter/anthropic/claude-haiku-5.5'],
+  koordinator:['openrouter/mistralai/mistral-5-flash','openrouter/deepseek/deepseek-v4.1-flash-1214'],
+  pruefer:['openrouter/perplexity/sonar','openrouter/openai/gpt-6.1-terra'],
+  helfer:['openrouter/deepseek/deepseek-v4.1-flash-1214','openrouter/tencent/hy4.1-flash'],
+  stark:['openrouter/anthropic/claude-opus-5.6','openrouter/openai/gpt-6.2-sol'],
+  foto:['openrouter/mistralai/mistral-5-flash','openrouter/anthropic/claude-haiku-5.5'],
   kunde:['eurouter/mistral-small-4','eurouter/ministral-3-14b']
 });
 const MODELL_ID=/^(openrouter|eurouter)\/[A-Za-z0-9][A-Za-z0-9._:/-]{1,120}$/;
@@ -158,6 +167,10 @@ export async function gleicheRouterAb(env){
 // ---------- Kosten ----------
 const zaehle=(env,projekt,rolle,modell,{fehler=0,ein=0,aus=0,mikro=0},now)=>env.DB.prepare('INSERT INTO cp_kosten(tag,projekt,rolle,modell,aufrufe,fehler,eingabe,ausgabe,mikro) VALUES(?,?,?,?,1,?,?,?,?) ON CONFLICT(tag,projekt,rolle,modell) DO UPDATE SET aufrufe=aufrufe+1,fehler=fehler+excluded.fehler,eingabe=eingabe+excluded.eingabe,ausgabe=ausgabe+excluded.ausgabe,mikro=mikro+excluded.mikro').bind(berlinTag(now),projekt,rolle,modell,fehler,ein,aus,mikro).run();
 export async function monatMikro(env,projekt,now=Date.now()){return Number((await env.DB.prepare('SELECT COALESCE(SUM(mikro),0) n FROM cp_kosten WHERE projekt=? AND tag>=?').bind(projekt,berlinTag(now).slice(0,8)+'01').first()).n);}
+async function bereichMikro(env,projekt,bereich,now){
+  const teile=Object.keys(ROLLEN).filter(rolle=>ROLLEN[rolle].bereich===bereich);
+  return Number((await env.DB.prepare('SELECT COALESCE(SUM(mikro),0) n FROM cp_kosten WHERE projekt=? AND tag>=? AND rolle IN ('+teile.map(()=>'?').join(',')+')').bind(projekt,berlinTag(now).slice(0,8)+'01',...teile).first()).n);
+}
 export async function kosten(env,p,now=Date.now()){
   const zeilen=(await env.DB.prepare('SELECT rolle,modell,SUM(aufrufe) aufrufe,SUM(fehler) fehler,SUM(mikro) mikro FROM cp_kosten WHERE projekt=? AND tag>=? GROUP BY rolle,modell ORDER BY mikro DESC').bind(p.id,berlinTag(now).slice(0,8)+'01').all()).results,mikro=zeilen.reduce((n,z)=>n+Number(z.mikro),0);
   return {monat:berlinTag(now).slice(0,7),dollar:mikro/1e6,budgetDollar:p.budgetCent/100,warnung:p.budgetCent>0&&mikro/1e4>=p.budgetCent*0.8,zeilen:zeilen.map(z=>({rolle:ROLLEN[z.rolle]?.name??z.rolle,modell:z.modell,aufrufe:z.aufrufe,fehler:z.fehler,dollar:z.mikro/1e6}))};
@@ -166,39 +179,103 @@ export async function kosten(env,p,now=Date.now()){
 // ---------- Aufruf ----------
 function fehlertext(status){
   if(status===402)return 'Das Monatsbudget für diesen Bereich ist erreicht. Der Router hat gestoppt.';
-  if(status===401||status===403)return 'Der Router lehnt den Zugang ab. Meist fehlt der Schlüssel eines Anbieters unter „Einstellungen“.';
+  if(status===401||status===403)return 'Der Router lehnt den Zugang ab. Meist fehlt der Schlüssel eines Anbieters unter „Modelle & Kosten“.';
   if(status===429)return 'Alle Modelle sind gerade ausgelastet. Bitte in einer Minute noch einmal.';
   return 'Kein Modell hat geantwortet, auch nicht die Reserve (Fehler '+status+').';
 }
+const LEER='Das Modell hat leer geantwortet. Bitte noch einmal versuchen.';
+/** Was OpenRouter über n8n meldet, in klaren Worten. */
+function fehlertextN8n(status){
+  if(status===200)return LEER;
+  if(status===401)return 'OpenRouter lehnt den Schlüssel ab. Bitte in n8n den Zugang „OpenRouter account“ prüfen.';
+  if(status===402)return 'Das Guthaben bei OpenRouter reicht nicht. Aufladen unter openrouter.ai/settings/credits.';
+  if(status===0)return 'OpenRouter hat nicht rechtzeitig geantwortet. Bitte noch einmal versuchen.';
+  return fehlertext(status);
+}
+/** Wie lange ein Modell nachdenken soll. Schreiben und Erkennen braucht wenig, Planen und Prüfen mehr. */
+const DENKEN=Object.freeze({helfer:'low',foto:'low'});
+/** Kurzer Weg nur für OpenRouter und nie für Kundendaten: Die bleiben auf dem eigenen Router mit EU-Anbietern. */
+const darfUeberN8n=(rolle,ids)=>!ROLLEN[rolle].eu&&ids.every(id=>anbieterVon(id)==='openrouter');
+/** Welches Modell der Liste geantwortet hat. OpenRouter hängt manchmal ein Datum an. */
+const gemeldetesModell=(ids,name)=>ids.find(id=>nameBei(id)===name)??ids.find(id=>name.startsWith(nameBei(id)))??ids[0];
 /**
- * Ein Modell über seine Rolle fragen. Die Rolle bestimmt Modell, Reserve, Schlüssel und Budget. Nichts davon kommt vom Aufrufer.
- * @returns {Promise<{text:string,modell:string,dollar:number}>}
+ * Fragt über n8n. Fällt ein Modell aus, nimmt OpenRouter von selbst das nächste der Liste. Scheitert die ganze Anfrage
+ * (falsche Kennung, zu wenig Guthaben für das große Modell, leere Antwort), fragt das Panel noch einmal nur die letzte Reserve.
+ * `erreicht:false` heißt: n8n selbst war nicht da.
+ */
+async function frageKurz(env,ids,rolle,nachrichten,{maxTokens,ende},verbucht){
+  let status=0;
+  for(const wahl of ids.length>1?[ids,[ids.at(-1)]]:[ids]){
+    // Der erste Versuch lässt Zeit für die Reserve übrig.
+    const rest=ende-Date.now(),sekunden=Math.min(130,Math.floor(rest*(wahl.length>1?0.7:1)/1000));if(sekunden<5)break;
+    const r=await frageUeberN8n(env,{modelle:wahl.map(nameBei),nachrichten,maxTokens,sekunden,denken:DENKEN[rolle]??'medium'},(sekunden+5)*1000);
+    if(!r.ok||!Number.isInteger(r.antwort.status))return {erreicht:false,grund:r.fehler??'Der Workflow in n8n antwortet anders als erwartet.'};
+    const a=r.antwort,modell=gemeldetesModell(wahl,String(a.modell??'')),text=String(a.text??'').trim();status=a.status;
+    const gut=status===200&&text!=='',dollar=await verbucht(modell,{fehler:gut?0:1,ein:Number(a.ein)||0,aus:Number(a.aus)||0,kosten:Number.isFinite(a.kosten)?a.kosten:null});
+    if(gut)return {erreicht:true,text,modell,dollar};
+    // Ein falscher Schlüssel gilt für alle Modelle.
+    if(status===401)break;
+  }
+  return {erreicht:true,fehler:fehlertextN8n(status),status};
+}
+/** Fragt über den eigenen Router auf dem Server. */
+async function frageRouter(env,p,ids,rolle,nachrichten,{maxTokens,ende,schema},verbucht){
+  const schluessel=routerSchluessel(await geheimnisse(env),p.id,ROLLEN[rolle].bereich),[haupt,...reserve]=ids;let antwort,wert;
+  try{
+    antwort=await (env.KI_ROUTER_ADAPTER??fetch)(ROUTER+'/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+schluessel},body:JSON.stringify({model:haupt,...(reserve.length?{fallbacks:reserve}:{}),messages:nachrichten,max_tokens:maxTokens,...(schema?{response_format:{type:'json_schema',json_schema:{name:'auswahl',strict:true,schema}}}:{})}),signal:AbortSignal.timeout(Math.max(1000,ende-Date.now()))});
+    wert=await antwort.json().catch(()=>null);
+  }catch{await verbucht(haupt,{fehler:1});return {fehler:'Der KI-Router ist nicht erreichbar. Panel, Webseite und Konfigurator laufen weiter.',status:503};}
+  const inhalt=wert?.choices?.[0]?.message?.content;
+  if(!antwort.ok||typeof inhalt!=='string'||!inhalt.trim()){await verbucht(haupt,{fehler:1});return {fehler:antwort.ok?LEER:fehlertext(antwort.status),status:antwort.status};}
+  const weg=wert.extra_fields?.routing_info,gemeldet=weg?.provider&&weg?.model?weg.provider+'/'+weg.model:haupt,modell=ids.includes(gemeldet)?gemeldet:haupt;
+  return {text:inhalt.trim(),modell,dollar:await verbucht(modell,{ein:Number(wert.usage?.prompt_tokens)||0,aus:Number(wert.usage?.completion_tokens)||0})};
+}
+/**
+ * Ein Modell über seine Rolle fragen. Die Rolle bestimmt Modell, Reserve, Weg und Budget. Nichts davon kommt vom Aufrufer.
+ * @returns {Promise<{text:string,modell:string,dollar:number,weg:string}>}
  */
 // maxTokens zählt auch das Nachdenken des Modells. Muse Ember brauchte im Test bis zu 2.431 Tokens, zu knapp heißt leere Antwort.
 export async function frage(env,p,rolle,nachrichten,{maxTokens=1500,timeoutMs=130000,schema=null,now=Date.now()}={}){
   need(Object.hasOwn(ROLLEN,rolle),'Unbekannte Rolle.');
-  const liste=new Map((await modelle(env)).map(m=>[m.id,m])),[haupt,...reserve]=(await rollen(env))[rolle];
-  need(!ROLLEN[rolle].eu||[haupt,...reserve].every(id=>ANBIETER[anbieterVon(id)].eu),'Kundendaten dürfen nur an EU-Anbieter gehen.',409);
+  const liste=new Map((await modelle(env)).map(m=>[m.id,m])),ids=(await rollen(env))[rolle],bereich=ROLLEN[rolle].bereich;
+  need(!ROLLEN[rolle].eu||ids.every(id=>ANBIETER[anbieterVon(id)].eu),'Kundendaten dürfen nur an EU-Anbieter gehen.',409);
   if(await monatMikro(env,p.id,now)/1e4>=p.budgetCent)throw new AppError('Das Monatsbudget für „'+p.name+'“ ist erreicht. Unter „Projekt“ kannst du es ändern.',402);
-  const schluessel=routerSchluessel(await geheimnisse(env),p.id,ROLLEN[rolle].bereich);
-  let antwort,wert;
-  try{
-    antwort=await (env.KI_ROUTER_ADAPTER??fetch)(ROUTER+'/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+schluessel},body:JSON.stringify({model:haupt,...(reserve.length?{fallbacks:reserve}:{}),messages:nachrichten,max_tokens:maxTokens,...(schema?{response_format:{type:'json_schema',json_schema:{name:'auswahl',strict:true,schema}}}:{})}),signal:AbortSignal.timeout(timeoutMs)});
-    wert=await antwort.json().catch(()=>null);
-  }catch{await zaehle(env,p.id,rolle,haupt,{fehler:1},now);throw new AppError('Der KI-Router ist nicht erreichbar. Panel, Webseite und Konfigurator laufen weiter.',503);}
-  const inhalt=wert?.choices?.[0]?.message?.content;
-  if(!antwort.ok||typeof inhalt!=='string'||!inhalt.trim()){await zaehle(env,p.id,rolle,haupt,{fehler:1},now);throw new AppError(antwort.ok?'Das Modell hat leer geantwortet. Bitte noch einmal versuchen.':fehlertext(antwort.status),antwort.status===402?402:502);}
-  const weg=wert.extra_fields?.routing_info,gemeldet=weg?.provider&&weg?.model?weg.provider+'/'+weg.model:haupt,modell=liste.has(gemeldet)?gemeldet:haupt,m=liste.get(modell);
-  const ein=Number(wert.usage?.prompt_tokens)||0,aus=Number(wert.usage?.completion_tokens)||0,mikro=Math.ceil(ein*m.ein+aus*m.aus);
-  await zaehle(env,p.id,rolle,modell,{ein,aus,mikro},now);
+  if(await bereichMikro(env,p.id,bereich,now)/1e4>=(await grenzen(env))[bereich])throw new AppError('Das Monatsbudget für „'+BEREICHE[bereich].name+'“ ist erreicht. Unter „Modelle & Kosten“ kannst du es ändern.',402);
+  /** Zählt jeden Versuch. OpenRouter nennt die echten Kosten, sonst rechnet das Panel mit den Preisen der Liste. */
+  const verbucht=async(modell,{fehler=0,ein=0,aus=0,kosten:echt=null})=>{
+    const m=liste.get(modell),mikro=Math.max(0,Math.ceil(echt===null?ein*m.ein+aus*m.aus:echt*1e6-1e-6));
+    await zaehle(env,p.id,rolle,modell,{fehler,ein,aus,mikro},now);return mikro/1e6;
+  };
+  const ende=Date.now()+timeoutMs,optionen={maxTokens,ende,schema},kurz=!schema&&darfUeberN8n(rolle,ids)?await n8nWeg(env):null;let r=null,weg='router';
+  if(kurz?.bereit){
+    weg='n8n';r=await frageKurz(env,ids,rolle,nachrichten,optionen,verbucht);
+    if(!r.erreicht){
+      // n8n ist weg: Mit einem eigenen Schlüssel im Panel springt der Router ein. Sonst klar sagen, was fehlt.
+      if((await leseCp(env,'anbieter',{})).openrouter&&ende-Date.now()>5000){weg='router';r=null;}
+      else{await verbucht(ids[0],{fehler:1});r={fehler:r.grund+' Panel, Webseite und Konfigurator laufen weiter.',status:503};}
+    }
+  }
+  r??=await frageRouter(env,p,ids,rolle,nachrichten,optionen,verbucht);
+  if(kurz&&!kurz.bereit&&(r.status===401||r.status===403))r.fehler=kurz.grund+' Ohne n8n braucht der Copilot einen eigenen Schlüssel unter „Modelle & Kosten“.';
+  if(r.fehler)throw new AppError(r.fehler,r.status===402||r.status===503?r.status:502);
   if(p.budgetCent>0&&await monatMikro(env,p.id,now)/1e4>=p.budgetCent*0.8)await zurPruefliste(env,{schluessel:'copilot-budget:'+p.id+':'+berlinTag(now).slice(0,7),art:'technik',titel:'KI-Budget fast erreicht: '+p.name,grund:'Über 80 % des Monatsbudgets sind verbraucht. Bei 100 % stoppt der Copilot von selbst.'});
-  return {text:inhalt.trim(),modell:m.name,dollar:mikro/1e6};
+  return {text:r.text,modell:liste.get(r.modell).name,dollar:r.dollar,weg};
+}
+const TESTPAUSE=60_000;
+/** Prüft den ganzen Weg mit einem festen Satz ohne Daten. Höchstens einmal je Minute, kostet deutlich unter einem Cent. */
+export async function testeWeg(env){
+  const alt=await leseCp(env,'wegtest',null);if(alt&&Date.now()-Date.parse(alt.zeit)<TESTPAUSE)return alt;
+  const p=(await projekte(env)).find(x=>x.status==='aktiv');need(p,'Es gibt kein aktives Projekt.',409);
+  const start=Date.now();let e;
+  try{const r=await frage(env,p,'koordinator',[{role:'user',content:'Verbindungstest. Antworte nur mit dem Wort: Bereit.'}],{maxTokens:1200,timeoutMs:60000});e={ok:true,modell:r.modell,weg:r.weg,dollar:r.dollar,fehler:''};}
+  catch(error){e={ok:false,modell:'',weg:'',dollar:0,fehler:error instanceof AppError?error.message:'Der Test ist fehlgeschlagen.'};}
+  const ergebnis={zeit:jetzt(),sekunden:Math.round((Date.now()-start)/100)/10,...e};await setzeCp(env,'wegtest',ergebnis).run();return ergebnis;
 }
 /** Stand für die Einstellungen. Schlüssel stehen nie darin, nur ob sie hinterlegt sind. */
 export async function routerStand(env){
-  const anbieter=await leseCp(env,'anbieter',{}),plan=await rollen(env);let laeuft=false;
+  const anbieter=await leseCp(env,'anbieter',{}),plan=await rollen(env),weg=await n8nWeg(env);let laeuft=false;
   try{laeuft=(await (env.KI_ROUTER_ADAPTER??fetch)(ROUTER+'/health',{signal:AbortSignal.timeout(2500)})).ok;}catch{/* aus */}
-  return {laeuft,kundenWeg:{...await kundenWeg(env),bereit:await euBereit(env)},anbieter:Object.entries(ANBIETER).map(([id,a])=>({id,name:a.name,eu:a.eu,hinweis:a.hinweis,hinterlegt:Boolean(anbieter[id])})),
-    rollen:Object.entries(ROLLEN).map(([id,r])=>({id,name:r.name,hinweis:r.hinweis,modelle:plan[id],bereit:plan[id].some(m=>anbieter[anbieterVon(m)])})),
+  return {laeuft,weg:{...weg,test:await leseCp(env,'wegtest',null)},kundenWeg:{...await kundenWeg(env),bereit:await euBereit(env)},anbieter:Object.entries(ANBIETER).map(([id,a])=>({id,name:a.name,eu:a.eu,hinweis:a.hinweis,hinterlegt:Boolean(anbieter[id]),ueberN8n:id==='openrouter'&&weg.bereit})),
+    rollen:Object.entries(ROLLEN).map(([id,r])=>({id,name:r.name,hinweis:r.hinweis,modelle:plan[id],bereit:weg.bereit&&darfUeberN8n(id,plan[id])||plan[id].some(m=>anbieter[anbieterVon(m)])})),
     modelle:(await modelle(env)).map(m=>({...m,eu:ANBIETER[anbieterVon(m.id)].eu})),grenzen:Object.entries(await grenzen(env)).map(([id,cent])=>({id,name:BEREICHE[id].name,cent}))};
 }

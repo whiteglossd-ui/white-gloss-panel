@@ -12,9 +12,11 @@ export const EREIGNISSE=Object.freeze({
   'auftrag.fertig':'Auftrag fertig','woche.bericht':'Wochenbericht','alarm.fehler':'Fehleralarm','copilot.auftrag':'Copilot-Auftrag'
 });
 /** Einzige Aufgaben, die n8n im Panel anstoßen darf. */
-export const AUFGABEN=Object.freeze(['verbindungstest','anfrage_zusammenfassen','lars_melden','checkliste_vorbereiten','nachsorge_entwerfen','wochenbericht_erstellen','fehler_melden','auftrag_schritt']);
+export const AUFGABEN=Object.freeze(['verbindungstest','anfrage_zusammenfassen','lars_melden','checkliste_vorbereiten','nachsorge_entwerfen','wochenbericht_erstellen','fehler_melden','auftrag_schritt','copilot_test']);
 /** Aufträge des Copiloten laufen in einem eigenen Workflow. So kann ein Fehler dort die White-Gloss Automatik nie aufhalten. */
 const COPILOT_PFAD='ki-copilot';
+/** Kurzer Weg zu den Modellen: Workflow „Copilot OpenRouter Route“. Der Zugang zu OpenRouter liegt nur in n8n. */
+const MODELL_PFAD='copilot-openrouter';
 export const ZEITFENSTER=5*60_000;
 const MAX_VERSUCHE=8,WARTEN=[60_000,5*60_000,15*60_000,60*60_000,3*3600_000,6*3600_000,12*3600_000];
 const HEX=/^[a-f0-9]{64}$/;
@@ -84,7 +86,17 @@ async function uebertrage(env,daten,geheimnis,nachricht,timeoutMs=10000){
   let inhalt=null;try{inhalt=JSON.parse(antwort.text);}catch{/* unten geprüft */}
   // Eine beliebige Seite mit Status 200 ist kein Erfolg: Nur unser Workflow antwortet mit der Kennung.
   if(inhalt?.ok!==true||inhalt.id!==nachricht.id)return {ok:false,fehler:'Die Antwort kommt nicht vom White-Gloss-Workflow.'};
-  return {ok:true};
+  return {ok:true,antwort:inhalt};
+}
+/** Ob der Copilot n8n nutzen darf. Der Not-Aus gilt auch hier, die Automatik für Ereignisse muss dafür nicht an sein. */
+export async function n8nWeg(env){
+  const daten=await verbindung(env);if(!daten?.webhook||!daten?.geheimnis)return {bereit:false,grund:'n8n ist im Panel noch nicht eingerichtet.'};
+  return (await leseSchalter(env)).n8nNotAus?{bereit:false,grund:'Der Not-Aus für n8n ist an.'}:{bereit:true,grund:''};
+}
+/** Eine Modellfrage über n8n, signiert wie jedes Ereignis. `ok:false` heißt: n8n selbst hat nicht geantwortet. Was OpenRouter meldet, steht in `antwort`. */
+export async function frageUeberN8n(env,anfrage,timeoutMs){
+  const daten=await verbindung(env),geheimnis=await geheimnisVon(env,daten);if(!daten?.webhook||!geheimnis)return {ok:false,fehler:'n8n ist im Panel noch nicht eingerichtet.'};
+  return uebertrage(env,{...daten,webhook:new URL(MODELL_PFAD,daten.webhook).href},geheimnis,brief(randomUUID(),'copilot.frage',JSON.stringify(anfrage)),timeoutMs);
 }
 /** Testet beide Richtungen: Panel → n8n sofort, n8n → Panel über die Rückmeldung des Workflows. */
 export async function testeN8n(env){

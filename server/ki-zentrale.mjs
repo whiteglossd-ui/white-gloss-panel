@@ -12,6 +12,7 @@ import {qualitaetswache} from './ki-zentrale-qualitaet.mjs';
 import * as n8n from './ki-zentrale-n8n.mjs';
 import {n8nWorkflow} from './ki-zentrale-workflow.mjs';
 import {fuehreSchritt} from './copilot-ablauf.mjs';
+import {testeWeg} from './copilot-router.mjs';
 import {bestaetigeGarantie,erledigeDatenanfrage} from './ki-zentrale-kunde.mjs';
 import {legePartnerauftragAn,partnerStand,zieheZurueck} from './ki-zentrale-partner.mjs';
 
@@ -146,6 +147,8 @@ export async function fuehreAufgabe(env,aufgabe,daten){
   }
   // Ein Schritt eines Copilot-Auftrags, den Lars gestartet hat. Zurück geht nur, was n8n als Nächstes tun soll.
   if(aufgabe==='auftrag_schritt')return JSON.stringify(await fuehreSchritt(env,String(daten.auftrag??''),{github:daten.github??null}));
+  // Fester Testsatz über den ganzen Weg Panel, n8n, OpenRouter. Keine Daten von außen, höchstens einmal je Minute.
+  if(aufgabe==='copilot_test'){const t=await testeWeg(env);return JSON.stringify({ok:t.ok,modell:t.modell,weg:t.weg,sekunden:t.sekunden,dollar:t.dollar,fehler:t.fehler});}
   throw new AppError('Diese Aufgabe ist nicht erlaubt.',403);
 }
 export const handleN8nEingang=(env,request)=>n8n.empfangeN8n(env,request,(aufgabe,daten)=>fuehreAufgabe(env,aufgabe,daten));

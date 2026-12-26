@@ -1,8 +1,8 @@
 // Copilot: Einstieg für das Panel. Schnittstelle /api/copilot (nur Lars) und eigene Seite /copilot.
 import {need} from '../src/domain.mjs';
 import {PROJEKT_VORLAGEN,WERKZEUGE,archiviereProjekt,entferneVorlage,gedaechtnis,legeProjektAn,leseCp,merke,projekt,projekte,schreibe,setzeCp,setzeGedaechtnis,speichereClaude,speichereProjekt,speichereVorlage,text,verlauf,vorlagen} from './copilot-speicher.mjs';
-import {erneuereSchluessel,gleicheRouterAb,kosten,neuesModell,routerStand,setzeKundenWeg,speichereAnbieter,speichereGrenzen,speichereRolle} from './copilot-router.mjs';
-import {auftraege,entscheideFreigabe,freigaben,legeAuftragAn,sprich,weiter} from './copilot-ablauf.mjs';
+import {erneuereSchluessel,gleicheRouterAb,kosten,neuesModell,routerStand,setzeKundenWeg,speichereAnbieter,speichereGrenzen,speichereRolle,testeWeg} from './copilot-router.mjs';
+import {auftraege,beende,entscheideFreigabe,freigaben,legeAuftragAn,sprich,weiter} from './copilot-ablauf.mjs';
 import {protokoll} from './ki-zentrale-speicher.mjs';
 
 export {copilotSchema} from './copilot-speicher.mjs';
@@ -32,6 +32,7 @@ const SCHREIBEN={
     const p=await projekt(env,i.projekt),a=await legeAuftragAn(env,p,{titel:i.titel,ziel:i.titel,schritte:[{wer:'claude',titel:i.titel,anweisung:i.text,repo:i.repo}]});
     await schreibe(env,p.id,'copilot','Auftrag '+a.kennung+' ist vorbereitet. Er startet erst mit deiner Freigabe.',{auftrag:a.id,ohneKi:true});return stand(env,p.id);},
   'auftrag/weiter':async(env,i)=>{const a=await weiter(env,i);return stand(env,a.projekt);},
+  'auftrag/beenden':async(env,i)=>{const a=await beende(env,i);return stand(env,a.projekt);},
   freigabe:async(env,i)=>{const a=await entscheideFreigabe(env,i);return stand(env,a.projekt);},
   'projekt/anlegen':async(env,i)=>{const p=await legeProjektAn(env,i);await gleicheRouterAb(env);return stand(env,p.id);},
   'projekt/speichern':async(env,i)=>{const p=await speichereProjekt(env,i);await gleicheRouterAb(env);return stand(env,p.id);},
@@ -47,7 +48,8 @@ const SCHREIBEN={
   grenzen:async(env,i)=>{await speichereGrenzen(env,i.grenzen??{});return einstellungen(env);},
   kundenweg:async(env,i)=>{await setzeKundenWeg(env,i);return einstellungen(env);},
   anweisung:async(env,i)=>{await env.DB.batch([setzeCp(env,'anweisung',text(i.text,2000,'Anweisung',{leer:true})),protokoll(env,'betreiber','Koordinator-Anweisung geändert','copilot')]);return einstellungen(env);},
-  'router/schluessel':async env=>{await erneuereSchluessel(env);return einstellungen(env);}
+  'router/schluessel':async env=>{await erneuereSchluessel(env);return einstellungen(env);},
+  test:async env=>{await testeWeg(env);return einstellungen(env);}
 };
 /** @param {any} env @param {Request} request @param {{isOwner:boolean}} who */
 export async function handleCopilot(env,request,{isOwner}){
