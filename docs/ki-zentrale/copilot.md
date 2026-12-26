@@ -135,7 +135,7 @@ Datei: `deploy/ki-router/compose.yaml`, Projekt `white-gloss-ki-router`. Erst da
 ## Vertrag Panel und n8n
 
 - Panel → n8n: `copilot.frage` mit `{modelle:[1 bis 3],nachrichten,maxTokens,sekunden,denken}` an `/webhook/copilot-openrouter`. Antwort `{ok,id,status,grund,modell,text,ende,ein,aus,kosten,quellen}`, `status` ist der von OpenRouter, 0 heißt keine Antwort.
-- n8n → Panel: Aufgabe `copilot_test` prüft den ganzen Weg mit dem festen Satz und meldet Modell, Weg, Dauer und Kosten.
+- n8n → Panel: Aufgabe `copilot_test` prüft den ganzen Weg mit dem festen Satz und meldet Modell, Weg, Dauer und Kosten. Mit `{"pipeline":true}` läuft die ganze Kette mit zwei Unterchats und Prüfung, ohne Gespräch und Gedächtnis zu ändern.
 - Panel → n8n: `copilot.auftrag` mit `{auftrag}` an `/webhook/ki-copilot`, signiert wie bisher. Fehlt dieser Workflow, läuft die White-Gloss Automatik trotzdem weiter.
 - n8n → Panel: Aufgabe `auftrag_schritt` mit `{auftrag, github?}`. Kennung je Runde, wirkt einmal.
 - Antwort: `{"tun":"weiter"|"warten"|"github"|"merge"|"ende", sekunden, repo, kennung, pr, sha}`.

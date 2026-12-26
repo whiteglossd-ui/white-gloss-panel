@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import JSZip from 'jszip';
 import {fixture} from './ki-zentrale-hilfe.mjs';
 import {projekt,gedaechtnis,gedaechtnisAuswahl,merke} from '../server/copilot-speicher.mjs';
+import {selbstTest} from '../server/copilot-ablauf.mjs';
 import {START_MODELLE,START_ROLLEN} from '../server/copilot-router.mjs';
 import {darf,erlaubteAdresse,nutzeWerkzeug,seitenText} from '../server/copilot-werkzeuge.mjs';
 import {ANHANG_GRENZEN,leseAnhaenge,mitAnhaengen} from '../server/copilot-dateien.mjs';
@@ -65,6 +66,20 @@ test('Prüfung nicht bestanden: eine Nachbesserung, dann gilt die neue Antwort',
   assert.equal(letzte(s).text,'Zweiter Entwurf mit Quelle.');assert.equal(pruefungen,1);
   assert.equal(letzte(s).daten.pruefung.nachgebessert,true);
   assert.ok(JSON.stringify(rufe.at(-1).messages).includes('Die Quelle fehlt.'),'die Kritik geht an das Hauptmodell zurück');
+});
+
+test('Selbsttest der Kette: Unterchats und Prüfung, ohne Gespräch, Gedächtnis und Aufträge, höchstens alle 10 Minuten',async t=>{
+  const f=await fixture(t);let koordinator=0;
+  const rufe=modell(f,system=>{
+    if(istPruefung(system))return {ok:true,urteil:'Gut.'};
+    if(unterchatRolle(system))return 'Ergebnis';
+    return [{aktion:'auftrag',text:'x',titel:'x',ziel:'x',schritte:[{wer:'helfer',titel:'a',anweisung:'b'}]},PLAN,{aktion:'antwort',text:'Zwei Ergebnisse liegen vor.',merken:'Test nicht merken'}][koordinator++];
+  });
+  const e=await selbstTest(f.env);
+  assert.deepEqual([e.ok,e.pruefung,e.schritte.length,e.antwort],[true,true,3,'Zwei Ergebnisse liegen vor.']);
+  const s=await f.ok(await f.get('/api/copilot/stand?projekt=white-gloss',f.owner));
+  assert.deepEqual([s.verlauf.length,s.gedaechtnis.length,s.auftraege.length],[0,0,0]);
+  const anzahl=rufe.length;assert.equal((await selbstTest(f.env)).zeit,e.zeit);assert.equal(rufe.length,anzahl,'kein zweiter bezahlter Lauf');
 });
 
 test('Grenze je Aufgabe: Unterchats starten nicht mehr und Lars sieht warum',async t=>{
