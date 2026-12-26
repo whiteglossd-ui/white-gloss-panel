@@ -1,6 +1,7 @@
 // Was eine KI-Verbindung über /mcp darf. Die Rechte hängen an der Verbindung und an Lars' Freigabe, nie am Text der Anfrage.
 // Zwei Arten von Verbindung, nie gemischt:
-//   panel:read               Panel lesen. Kundendaten nur, wenn Lars sie im Panel freigegeben hat (Grundstellung: gesperrt).
+//   panel:read               Panel lesen. Kundendaten nur für die erste Verbindung und nur, wenn Lars sie im Panel freigegeben hat.
+//                            Die zweite Verbindung (Copilot/Open WebUI) bekommt Kundendaten nie, auch nicht bei globaler Freigabe.
 //   panel:datenkern.entwurf  Webseite lesen und Entwürfe anlegen. Kundendaten nie, auch nicht mit Freigabe.
 // Veröffentlichen, Löschen, Papierkorb, Wiederherstellen und Bild-Upload gibt es über /mcp nicht: kein Werkzeug, kein Weg.
 import {datenkernEnabled} from './datenkern-schalter.mjs';
@@ -36,7 +37,10 @@ export const grantScopeValid=scope=>scope===MCP_READ_SCOPE||scope===MCP_DRAFT_SC
 
 export const mcpSettingsSchema='CREATE TABLE IF NOT EXISTS mcp_settings(id INTEGER PRIMARY KEY CHECK(id=1),customer_data INTEGER NOT NULL DEFAULT 0 CHECK(customer_data IN (0,1)),updated_at TEXT NOT NULL)';
 /** Freigabe für Kundendaten. Fehlt die Zeile, ist gesperrt. @param {any} env */
-export async function customerDataAllowed(env){
+export async function customerDataAllowed(env,grant=null){
+  // Die globale Freigabe gilt nur für die erste Verbindung. Der Copilot (zweite Verbindung)
+  // läuft über fremde Modelle und darf Kundendaten nie sehen oder ausführen.
+  if(grant&&env.PANEL_MCP_CLIENT_ID_2&&grant.client===env.PANEL_MCP_CLIENT_ID_2)return false;
   const row=await env.DB.prepare('SELECT customer_data FROM mcp_settings WHERE id=1').first();
   return row?.customer_data===1;
 }
@@ -53,7 +57,7 @@ export async function panelToolAllowed(env,grant,name,args){
   if(HANDOFF.includes(name))return true;
   // Bestehende ChatGPT-Verbindungen lösen die Übergabe-Referenz über panel_orders ein. Nur genau diese Form, keine Suche.
   if(name==='panel_orders'&&Object.keys(args??{}).length===1&&typeof args.q==='string'&&HANDOFF_QUERY.test(args.q))return true;
-  return customerDataAllowed(env);
+  return customerDataAllowed(env,grant);
 }
 
 /** Datenkern-Werkzeuge für diese Verbindung (leer, wenn der Bereich aus ist). @param {any} env @param {any} grant */
@@ -66,7 +70,7 @@ async function datenkernTools(env,grant){
 }
 /** Nur Werkzeuge, die diese Verbindung auch wirklich benutzen darf. @param {any} env @param {any} grant */
 export async function toolsFor(env,grant){
-  const customers=grant?.scope===MCP_READ_SCOPE&&await customerDataAllowed(env);
+  const customers=grant?.scope===MCP_READ_SCOPE&&await customerDataAllowed(env,grant);
   const panel=MCP_TOOLS.filter(tool=>customers||NEUTRAL.includes(tool.name)||grant?.scope===MCP_READ_SCOPE&&HANDOFF.includes(tool.name))
     .map(tool=>grant?.scope===MCP_READ_SCOPE?tool:{...tool,securitySchemes:[{type:'oauth2',scopes:[grant.scope]}]});
   return [...panel,...await datenkernTools(env,grant)];
