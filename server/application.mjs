@@ -307,7 +307,9 @@ export async function createApplication(env){
     }
     if(operatorPage){
       secured.headers.set('Permissions-Policy','camera=(), microphone=(self), geolocation=()');
-      secured.headers.set('Content-Security-Policy',lockedHeaders['Content-Security-Policy'].replace("connect-src 'self'","connect-src 'self' wss://"+new URL(env.PANEL_ORIGIN).host)+"; frame-src 'self' https://drive.google.com");
+      // Der Copilot liest Standbilder aus Videos, die Lars selbst auswählt (blob: nur auf dieser Seite).
+      const csp=lockedHeaders['Content-Security-Policy'].replace("connect-src 'self'","connect-src 'self' wss://"+new URL(env.PANEL_ORIGIN).host)+"; frame-src 'self' https://drive.google.com";
+      secured.headers.set('Content-Security-Policy',url.pathname==='/copilot'?csp.replace("media-src 'self'","media-src 'self' blob:"):csp);
     }
     return secured;}};
 }
