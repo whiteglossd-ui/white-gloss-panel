@@ -328,7 +328,7 @@ export async function handlePortal(env,request,identity,isOwner){
     if(angaben.plate&&!text(o.source?.plate)){updated.sourceHistory=[...(o.sourceHistory??[]),{at,by:'Kunde',before:{plate:o.source?.plate??null}}];updated.source={...o.source,plate:angaben.plate};}
     updated.updatedAt=at;
     await saveOrder(env,updated,o.version,'Kunde hat Fahrzeugdaten und bekannte Schäden eingetragen','customer');
-    await portalNotice(env,o.id,'Fahrzeugdaten vorab ausgefüllt'+(angaben.damages.length?' · '+angaben.damages.length+(angaben.damages.length===1?' bekannter Schaden':' bekannte Schäden'):' · keine Schäden eingetragen')+'. Sie stehen im Annahmeprotokoll bereit.',now).catch(()=>null);
+    await portalNotice(env,o.id,'Fahrzeugdaten vorab ausgefüllt'+(angaben.damages.length?' · '+angaben.damages.length+(angaben.damages.length===1?' bekannter Schaden':' bekannte Schäden'):' · keine Schäden eingetragen')+'. Deine Angaben stehen im Annahmeprotokoll bereit.',now).catch(()=>null);
     return json({ok:true,message:'Danke! Deine Angaben sind gespeichert. Du kannst sie bis zur Übergabe ändern.'});
   }
   if(op==='teilnahme'){
