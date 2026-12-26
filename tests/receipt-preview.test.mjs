@@ -62,3 +62,19 @@ test('chat previews open full screen and pass the mode to the PDF renderer',asyn
  assert.equal(f.dialog().classList.contains('receipt-preview-full'),false,'other areas keep the compact dialog');assert.equal(calls[1].fullscreen,false);
  f.dialog().querySelector('[data-receipt-close]').click();
 });
+test('Fotos: Wischen, Pfeiltasten und Knöpfe blättern in der Seite, vergrößerte Bilder bleiben stehen',t=>{
+ const f=fixture(t),fotos=[1,2,3].map(nr=>({url:path.slice(0,-1)+nr,mime:'image/jpeg',name:`Foto ${nr}.jpg`}));
+ f.open({items:fotos,index:0,fullscreen:true});
+ const titel=()=>f.dialog().querySelector('h2').textContent,buehne=()=>f.dialog().querySelector('.receipt-image-stage');
+ const wische=(vonX,bisX,{vonY=200,bisY=200,finger=1}={})=>{
+  const punkt=(clientX,clientY)=>({clientX,clientY}),sende=(typ,touches,changedTouches)=>{const event=new f.w.Event(typ,{bubbles:true});Object.assign(event,{touches,changedTouches});buehne().dispatchEvent(event);};
+  sende('touchstart',Array.from({length:finger},()=>punkt(vonX,vonY)),[punkt(vonX,vonY)]);sende('touchend',[],[punkt(bisX,bisY)]);
+ };
+ wische(300,100);assert.equal(titel(),'Foto 2.jpg');wische(300,100);assert.equal(titel(),'Foto 3.jpg');
+ wische(300,100);assert.equal(titel(),'Foto 3.jpg','nach dem letzten Foto ist Schluss');
+ wische(100,300);assert.equal(titel(),'Foto 2.jpg');
+ wische(200,170);assert.equal(titel(),'Foto 2.jpg','zu kurz');wische(200,110,{vonY:100,bisY:400});assert.equal(titel(),'Foto 2.jpg','senkrecht gescrollt');wische(300,100,{finger:2});assert.equal(titel(),'Foto 2.jpg','zwei Finger zoomen');
+ f.dialog().querySelector('[aria-label="Vergrößern"]').click();wische(300,100);assert.equal(titel(),'Foto 2.jpg','vergrößert wird verschoben, nicht geblättert');
+ f.w.dispatchEvent(new f.w.KeyboardEvent('keydown',{key:'ArrowRight'}));assert.equal(titel(),'Foto 3.jpg');
+ f.dialog().querySelector('[data-receipt-prev]').click();assert.equal(titel(),'Foto 2.jpg');assert.equal(f.dialog().querySelector('[data-receipt-counter]').textContent,'2 / 3');
+});

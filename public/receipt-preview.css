@@ -44,6 +44,8 @@
 .receipt-preview-head-actions{display:flex;align-items:center;gap:6px;flex:none}
 .receipt-preview-head-actions [hidden],.receipt-preview-actions [hidden]{display:none}
 .receipt-image-stage{display:grid;place-items:center;overflow:auto;min-height:0;flex:1;padding:12px;background:var(--bg)}
+/* Seitliches Wischen gehört dem Blättern, bis das Bild vergrößert ist. */
+.receipt-image-stage{touch-action:pan-y pinch-zoom}.receipt-image-stage.is-zoomed{touch-action:auto}
 .receipt-image-stage img{transform-origin:center center;transition:transform 140ms ease-out;max-height:76dvh;max-width:100%;object-fit:contain}
 .receipt-image-stage.is-zoomed img{cursor:zoom-out}
 .receipt-preview-full .receipt-image-stage img{max-height:calc(100dvh - 180px)}

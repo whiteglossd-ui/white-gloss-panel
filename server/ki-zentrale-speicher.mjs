@@ -145,3 +145,23 @@ export async function regelVorschlag(env,{schluessel,titel,grund,daten={}}){
   const result=await env.DB.prepare('INSERT INTO kz_vorschlaege(id,schluessel,titel,grund,daten,erstellt_am) VALUES(?,?,?,?,?,?) ON CONFLICT(schluessel) DO NOTHING').bind(randomUUID(),schluessel,String(titel).slice(0,160),String(grund).slice(0,400),JSON.stringify(daten),jetzt()).run();
   return result.meta.changes===1;
 }
+
+export async function letzteBewertung(env,orderId){
+  const row=await env.DB.prepare('SELECT * FROM kz_bewertungen WHERE order_id=? ORDER BY erstellt_am DESC,rowid DESC LIMIT 1').bind(orderId).first();
+  return row&&{id:row.id,fahrzeug:JSON.parse(row.fahrzeug),wert:row.wert?JSON.parse(row.wert):null,...JSON.parse(row.ergebnis),regelNr:row.regel_nr,korrektur:row.korrektur?JSON.parse(row.korrektur):null,zeit:row.erstellt_am};
+}
+/**
+ * Was zu einer Anfrage schon vorbereitet ist: Einschätzung zum Auto und Antwort-Entwurf. Nur lesend, null = noch nichts.
+ * `quelle` ist nur dann „n8n“, wenn n8n die Aufgabe für genau diesen Auftrag erledigt hat (Protokollzeile), sonst „panel“.
+ */
+export async function vorpruefung(env,orderId){
+  const [lauf,entwurf,bewertung]=await Promise.all([
+    env.DB.prepare("SELECT zeit FROM kz_protokoll WHERE wer='n8n' AND was='anfrage_zusammenfassen' AND bezug=? ORDER BY id DESC LIMIT 1").bind(orderId).first(),
+    env.DB.prepare("SELECT text,quelle,status,geaendert_am FROM kz_entwuerfe WHERE order_id=? AND art='antwort' AND status!='verworfen'").bind(orderId).first(),
+    letzteBewertung(env,orderId)
+  ]);
+  if(!lauf&&!entwurf&&!bewertung)return null;
+  return {quelle:lauf?'n8n':'panel',zeit:lauf?.zeit??entwurf?.geaendert_am??bewertung?.zeit??null,
+    einschaetzung:bewertung?{ergebnis:bewertung.korrektur?.ergebnis??bewertung.ergebnis,grund:bewertung.korrektur?'':bewertung.grund??''}:null,
+    entwurf:entwurf?{text:entwurf.text,quelle:entwurf.quelle,status:entwurf.status}:null};
+}

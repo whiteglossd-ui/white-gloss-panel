@@ -1022,10 +1022,9 @@ html[data-area="operator"] .tabs.order-tabs button strong{font-size:clamp(11px,3
 html[data-area="operator"] .order-communication-actions>[data-order-communication-open]{font-size:13px;width:auto;max-width:100%;min-width:0;flex:0 1 auto;height:auto;white-space:normal;padding:6px 10px}
 .order-communication-actions [data-order-communication-open]::before{display:none}
 html[data-area="operator"] .order-overview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0}
-html[data-area="operator"] .order-overview>div+div{border-inline-start:1px solid var(--line);padding-inline-start:12px}
+html[data-area="operator"] .content .order-overview>div+div{border-inline-start:1px solid var(--line);border-radius:0;padding-inline-start:12px}
 .inquiry-card{padding:12px 0;border-block:1px solid var(--line);min-width:0}
-.inquiry-card h3,.inquiry-card p{margin:0}.inquiry-wish{padding-block:8px;white-space:pre-wrap;overflow-wrap:anywhere}
-.inquiry-card dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0}.inquiry-card dd{margin:0;overflow-wrap:anywhere}
+.inquiry-card h3,.inquiry-card p{margin:0}.inquiry-wish{white-space:pre-wrap;overflow-wrap:anywhere}
 .inquiry-photos{display:flex;gap:6px;max-width:100%;overflow-x:auto}.inquiry-photos figure{margin:0;flex:none}.inquiry-photos img{width:64px;height:52px;object-fit:cover}.inquiry-photos figcaption{font-size:.75rem}
 html[data-area="operator"] .price-line{display:block;min-width:0;padding:8px 0;border:0;border-bottom:1px solid var(--line)}
 .price-summary{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:6px;align-items:center}.price-summary small{display:block;color:var(--muted);overflow-wrap:anywhere}.price-summary b{font-variant-numeric:tabular-nums}
@@ -1078,7 +1077,7 @@ html[data-area="operator"] :is(.finance-workspace .fz-tabs,.tabs.order-tabs,.cc-
   background:var(--primary-fill,var(--surface));color:var(--primary-text,var(--fg));border-color:transparent;font-weight:600;box-shadow:var(--shadow-1)
 }
 html[data-area="operator"] .tabs.order-tabs>button:is([aria-selected="true"],.active) strong{color:var(--primary-text,var(--fg))}
-.ai-quick-suggest,.mira-approval-card,[data-request-review-box]{border-color:var(--luminous-border,var(--line));background-image:var(--luminous-glow)}
+.ai-quick-suggest,.mira-approval-card{border-color:var(--luminous-border,var(--line));background-image:var(--luminous-glow)}
 .ai-quick-suggest{color:var(--fg)}
 .ai-quick-suggest svg{color:var(--luminous-cobalt-bright,var(--accent))}
 
@@ -1757,9 +1756,82 @@ html[data-area="operator"] .content .order-next{display:flex;flex-direction:row;
 .order-next small{color:var(--muted);font-size:13px}
 html[data-area="operator"] .content .order-next strong{font-size:17px;font-weight:500;line-height:1.3}
 html[data-area="operator"] .content .order-next button{min-height:48px;padding-inline:18px}
-html[data-area="operator"] .content .inquiry-card{margin:0 0 20px;padding:0 0 16px;border-block:0;border-bottom:1px solid var(--line)}
-html[data-area="operator"] .content .inquiry-card h3{font-size:20px}
-.inquiry-card dt{color:var(--muted);font-size:13px}
+html[data-area="operator"] .content .inquiry-card{margin:0;padding:0;border-block:0}
+html[data-area="operator"] .content :is(.inquiry-card,.service-card) h3{margin:0;font-size:20px}
+/* Kundenanfrage und Leistungen als Tabellen (Gesamtauftrag 26.12.2026): links die Kategorie, rechts die Angabe, auf dem Handy untereinander. */
+.inquiry-grid{display:grid;gap:28px;margin-bottom:24px;min-width:0}
+.service-card{min-width:0}
+.inquiry-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;min-height:44px;margin-bottom:4px}
+.inquiry-head>small{color:var(--muted);font-size:14px}
+html[data-area="operator"] .content :is(.inquiry-table,.service-table){display:table;width:100%;margin:0;border:0;border-collapse:collapse;table-layout:fixed;font-size:15px;line-height:1.45}
+html[data-area="operator"] .content :is(.inquiry-table,.service-table) :is(th,td){padding:11px 0;border:0;border-top:1px solid var(--line);background:none;text-align:start;vertical-align:top;font-weight:400;letter-spacing:0;text-transform:none;white-space:normal;overflow-wrap:anywhere}
+html[data-area="operator"] .content .inquiry-table th{width:36%;padding-inline-end:16px;color:var(--muted);font-size:14px}
+html[data-area="operator"] .content .inquiry-table td{color:var(--fg)}
+.inquiry-table td>small,.service-table th>small{display:block;margin-top:2px;color:var(--muted);font-size:14px}
+html[data-area="operator"] .content .inquiry-table td.inquiry-wish{white-space:pre-wrap}
+.inquiry-contact>*{display:block}.inquiry-contact strong{font-weight:600}
+.inquiry-contact a{display:flex;align-items:center;min-height:32px;color:var(--fg);text-decoration:underline;text-decoration-color:var(--line-strong);text-underline-offset:4px;overflow-wrap:anywhere}
+.inquiry-state{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 16px;margin:0;padding:0;list-style:none}
+.inquiry-state span{color:var(--muted)}
+.inquiry-empty{color:var(--muted)}
+.inquiry-open{display:inline-flex;align-items:center;margin-inline-end:8px;padding:1px 9px;border:1px solid color-mix(in srgb,var(--warn) 55%,transparent);border-radius:999px;background:var(--warn-bg);color:var(--warn);font-size:13px;font-weight:600;line-height:1.6;white-space:nowrap}
+.inquiry-table [data-missing] th{color:var(--warn)}
+.order-missing{margin:4px 0 0;color:var(--fg);font-size:14px;line-height:1.6}.order-missing:empty{display:none}
+html[data-area="operator"] .content .service-table th{padding-inline-end:16px;color:var(--fg);font-size:16px}
+html[data-area="operator"] .content .service-table td{width:34%;color:var(--fg);font-size:16px;text-align:end;font-variant-numeric:tabular-nums}
+.service-kind{display:inline-block;margin-inline-start:8px;color:var(--muted);font-size:13px}
+.service-table [data-art="enthalten"] td{color:var(--muted)}.service-table [data-open] td{color:var(--warn)}
+html[data-area="operator"] .content .service-table tfoot :is(th,td){border-top:1px solid var(--line-strong);font-size:17px;font-weight:600}
+.service-scope>summary{display:flex;align-items:center;min-height:44px;color:var(--muted);font-size:14px}
+.service-scope ul{display:grid;gap:4px;margin:0 0 8px;padding-inline-start:18px;font-size:14px;line-height:1.45}
+.service-card>.hint{margin:6px 0 0}
+.inquiry-short{margin-bottom:16px}
+html[data-area="operator"] .content .inquiry-card.inquiry-short{margin-bottom:16px;border-bottom:1px solid var(--line)}
+.inquiry-short>summary{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 12px;min-height:44px;padding-block:10px}
+.inquiry-short>summary>:is(span,small){grid-column:1}.inquiry-short>summary::after{grid-column:2;grid-row:1/3}
+.inquiry-short>summary>span{font-weight:600}.inquiry-short>summary>small{min-width:0;color:var(--muted);font-size:14px;overflow-wrap:anywhere}
+@media (min-width:1080px){.inquiry-grid{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:40px;align-items:start}}
+@media (max-width:560px){
+  html[data-area="operator"] .content .inquiry-table :is(tbody,tr,th,td){display:block;width:auto}
+  html[data-area="operator"] .content .inquiry-table tr{padding:9px 0;border-top:1px solid var(--line)}
+  html[data-area="operator"] .content .inquiry-table :is(th,td){padding:0;border:0}
+  html[data-area="operator"] .content .inquiry-table th{font-size:13px}
+  html[data-area="operator"] .content .inquiry-table td{font-size:16px}
+  .inquiry-state{grid-template-columns:1fr 1fr;gap:2px 12px}
+  .service-kind{display:block;margin:0}
+}
+/* Reiter „Angebot“: drei Schritte, KI-Vorprüfung als kurzer Stand. Seltenes ist zugeklappt. */
+html[data-area="operator"] .workspace:not([data-screen="mailbox"]) .content .offer-step{display:flex;align-items:center;gap:12px;margin:0 0 10px;color:var(--fg);font-size:20px;font-weight:600;letter-spacing:0;text-transform:none}
+html[data-area="operator"] .content :is(#priceform,#appointmentform) .error:empty{display:none}
+html[data-area="operator"] .content .detail .hint{font-size:13px;line-height:1.5}
+.detail label>[data-hours-preview]{display:block;margin-top:6px;font-weight:400}
+.offer-step>span{display:grid;place-items:center;flex:none;width:30px;height:30px;border:1px solid var(--line-strong);border-radius:50%;color:var(--muted);font-size:15px;font-weight:600}
+html[data-area="operator"] .content :is(.booking-appointment,.booking-signature){margin-top:28px;padding-top:24px;border-top:1px solid var(--line)}
+.price-fold{border-top:1px solid var(--line)}.price-fold:last-of-type{border-bottom:1px solid var(--line);margin-bottom:12px}
+html[data-area="operator"] .content .price-fold>summary{display:flex;align-items:center;min-height:48px;font-size:16px}
+.price-fold[open]{padding-bottom:14px}
+.booking-savebar+.price-fold{margin-top:16px}.price-fold .actions+.actions{margin-top:8px}
+/* Ohne Abholung und Rabatt braucht der Gesamtpreis keine Trennlinie. */
+.catalog-total>[hidden]+[hidden]+.catalog-grand-total{border-top:0;margin-top:0;padding-top:5px!important}
+.price-tool{display:grid;place-items:center;width:44px;min-width:44px;height:44px;min-height:44px;margin:0;padding:0;border-color:transparent;background:transparent;color:var(--muted)}
+@media (hover:hover){.price-tool:hover{border-color:var(--line-strong);color:var(--fg)}}
+.price-tool:focus-visible{color:var(--fg)}
+html[data-area="operator"] .content .price-summary strong{font-size:16px;font-weight:500}
+html[data-area="operator"] .content .price-summary small{font-size:14px}
+html[data-area="operator"] .content .price-summary b{font-size:16px;font-weight:600}
+.review-card{margin:0 0 24px;padding:0 16px;border:1px solid var(--line);border-radius:var(--radius-m);background:var(--elevated)}
+.review-card[open]{padding-bottom:12px}
+html[data-area="operator"] .content .review-card>summary{display:flex;align-items:center;min-height:48px;font-size:16px;font-weight:600}
+.review-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px 24px;margin:0}
+.review-facts dt{color:var(--muted);font-size:13px}.review-facts dd{margin:2px 0 0;font-size:15px;line-height:1.4;overflow-wrap:anywhere}.review-facts small{display:block;color:var(--muted);font-size:13px}
+.review-link{display:flex;align-items:center;min-height:32px;color:var(--fg);font-size:14px;text-decoration:underline;text-decoration-color:var(--line-strong);text-underline-offset:4px}
+.review-photos{display:flex;gap:8px;margin-top:14px;overflow-x:auto}
+.review-photos a{flex:none;border-radius:var(--radius-s);overflow:hidden}.review-photos img{display:block;width:84px;height:64px;object-fit:cover}
+.review-points{display:flex;flex-wrap:wrap;gap:10px 28px;margin-top:12px;font-size:15px;line-height:1.45}.review-points:empty{display:none}
+.review-points strong{color:var(--muted);font-size:13px;font-weight:500}.review-points ul{margin:2px 0 0;padding-inline-start:18px}
+.review-draft,.review-ki{margin-top:10px;border-top:1px solid var(--line)}
+html[data-area="operator"] .content :is(.review-draft,.review-ki)>summary{display:flex;align-items:center;min-height:44px;font-size:15px}
+.review-card>[role=status]:empty{display:none}
 .workflow-control>summary{display:flex;align-items:center;min-height:44px;color:var(--muted);font-size:14px}
 html[data-area="operator"] .workflow-control .workflow-quick{margin-top:6px}
 html[data-area="operator"] .content .order-communication{margin:0 24px 24px;padding:14px 16px;border:1px solid var(--line);border-radius:var(--radius-l);background:var(--elevated)}
