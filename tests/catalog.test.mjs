@@ -44,9 +44,9 @@ test('Extras, die ein Paket schon enthält, werden nie doppelt berechnet',()=>{
   assert.equal(catalogQuote(selection({packageId:'keramik',...data})).totalCents,(599+60+150+50+60+80)*100);
   assert.equal(extraIncluded('premium','kunststoff'),true);
 });
-test('Hol- und Bringservice ab Signature: neun Orte kostenlos, alle anderen nach Entfernung; Classic wird gebracht',()=>{
-  assert.deepEqual(cities.filter(city=>city.freePickup).map(city=>city.slug).sort(),['alpirsbach','dornstetten','empfingen','freudenstadt','horb-am-neckar','lossburg','schopfloch','sulz-am-neckar','voehringen']);
-  assert.equal(cities.length,22);
+test('Hol- und Bringservice ab Signature: 18 Orte kostenlos, alle anderen nach Entfernung; Classic wird gebracht',()=>{
+  assert.deepEqual(cities.filter(city=>city.freePickup).map(city=>city.slug).sort(),['alpirsbach','bad-rippoldsau-schapbach','baiersbronn','dornstetten','empfingen','eutingen-im-gaeu','freudenstadt','glatten','groembach','horb-am-neckar','lossburg','pfalzgrafenweiler','schopfloch','seewald','sulz-am-neckar','voehringen','waldachtal','woernersberg']);
+  assert.equal(cities.length,30);
   assert.deepEqual(packages.filter(pack=>pickupForPackage(pack.id)).map(pack=>pack.id),['premium','keramik','highend']);
   assert.equal(pickupForPackage('basis',{holBring:['basis']}),true,'kommt aus der veröffentlichten Fassung');
   for(const pack of packages)for(const city of cities){
@@ -58,7 +58,7 @@ test('Hol- und Bringservice ab Signature: neun Orte kostenlos, alle anderen nach
   }
   assert.equal(pickupLabel(cities.find(city=>city.slug==='lossburg')),'Loßburg · kostenlos');
   assert.equal(pickupLabel(cities.find(city=>city.slug==='calw')),'Calw · Preis nach Entfernung (40 km)');
-  assert.equal(pickupLabel(cities.find(city=>city.slug==='baiersbronn')),'Baiersbronn · Preis nach Entfernung');
+  assert.equal(pickupLabel(cities.find(city=>city.slug==='baiersbronn')),'Baiersbronn · kostenlos');
 });
 test('Garantie High End: Wortlaut im Katalog gleich dem Startwert des Angebots',async()=>{
   const {ANGEBOT_V10}=await import('../src/konfigurator-angebot.mjs');

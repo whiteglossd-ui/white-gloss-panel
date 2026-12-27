@@ -7,6 +7,8 @@ await build({
   entryPoints:{live:'./scripts/runtime-live.mjs',mailbox:'./scripts/runtime-mailbox.mjs',push:'./scripts/runtime-push.mjs',exceljs:'./scripts/runtime-exceljs.mjs',xml:'./scripts/runtime-xml.mjs','ai-images':'./scripts/runtime-ai-images.mjs'},
   outdir:'dist/runtime',outExtension:{'.js':'.mjs'},tsconfigRaw:{},bundle:true,
   platform:'node',target:'node22',format:'esm',minify:true,legalComments:'linked',
+  // unzipper lädt den S3-Zugriff nur bei Bedarf. Das Panel nutzt ihn nicht.
+  external:['@aws-sdk/client-s3'],
   banner:{js:"import {createRequire as __wgCreateRequire} from 'node:module';const require=__wgCreateRequire(import.meta.url);"}
 });
 await build({entryPoints:['node_modules/jszip/dist/jszip.min.js'],outfile:'dist/client/preview-zip.js',platform:'browser',format:'esm',bundle:true,minify:true,legalComments:'inline'});

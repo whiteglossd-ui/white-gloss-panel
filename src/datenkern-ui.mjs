@@ -55,7 +55,7 @@ const bedingungText=wenn=>BEDINGUNGEN.filter(([feld])=>wenn?.[feld]?.length).map
 /** @param {string} label @param {string} kind @param {Record<string,any>} [extra] */
 const F=(label,kind,extra={})=>Object.freeze({label,kind,...extra});
 const T=extra=>({public:true,...extra});
-// Lars-Regel (23.12.2026): 9 Orte kostenlos, alle anderen nach Entfernung ab Horb. Gespeichert bleibt die Kennung „nach_pruefung“.
+// Lars-Regel (23.12.2026, 18 Orte seit 26.12.2026): feste Orte kostenlos, alle anderen nach Entfernung ab Horb. Gespeichert bleibt die Kennung „nach_pruefung“.
 const ABHOLUNG_SONST='Preis nach Entfernung ab Horb, kein Festpreis';
 /** SEO-Felder (Pflicht bei Leistungen/Ortsseiten, optional bei Inhalten). @param {boolean} optional */
 const seo=optional=>{const q=optional?'?':'';return {

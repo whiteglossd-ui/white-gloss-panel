@@ -60,7 +60,7 @@ const alter=({freigabe=false,danach=[]}={})=>({before:db=>{for(const sql of [...
 /** Klassennamen von Lars, 24.12.2026, 17:11 Uhr. Sie stehen überall genau so. */
 const KLASSEN=['Kompakt','SUV-Limousine','Van-Transporter'];
 /** Antworten der Webseite, die den Klassennamen nennen. */
-const WEBSEITE_FAQ=['web-was-kostet-die-leasingaufbereitung','web-was-kostet-eine-autoaufbereitung','web-was-kostet-eine-keramikversiegelung'];
+const WEBSEITE_FAQ=['web-sind-extras-und-abholung-im-paketpreis-enthalten','web-was-kostet-die-leasingaufbereitung','web-was-kostet-eine-autoaufbereitung','web-was-kostet-eine-keramikversiegelung'];
 const NORMAL={ziel:'alltag',innen:'leicht',aussen:'leicht',lack:'leicht',tierhaare:'keine',geruch:'keine',dachhimmel:'keine'};
 
 test('A1 Startwerte passen zum Preismodell, Oberfläche und Modul kennen dieselben Fragen und Antworten',()=>{
@@ -310,6 +310,9 @@ const MATRIX={
   van_transporter:[[259,589,929,1859],[349,589,989,1859],[669,959,null,null]]
 };
 
+/** Neun Orte und die Google-Beschreibung von Baiersbronn kamen am 28.12.2026 dazu (Lars, 26.12.2026), alles andere bleibt. */
+const NEUE_ORTE=new Set(['bad-rippoldsau-schapbach','baiersbronn','eutingen-im-gaeu','glatten','groembach','pfalzgrafenweiler','seewald','waldachtal','woernersberg']);
+const ohneNeueOrte=(db,table)=>db.sql.prepare(`SELECT * FROM ${table} ORDER BY id`).all().filter(row=>!['dk_places','dk_location_pages'].includes(table)||!NEUE_ORTE.has(row.id));
 test('D1 Umstellung von Version 5 (live seit 24.12.2026, 13:27 Uhr): Daten bleiben, Preise gleich, zweiter Start ändert nichts',async t=>{
   const lars=["UPDATE dk_packages SET base_price_eur=399,version=version+1,updated_at='2027-01-01T00:00:00.000Z',updated_by='betreiber',updated_by_kind='betreiber' WHERE id='signature'"];
   for(const [danach,signature] of [[[],379],[lars,399]]){
@@ -321,7 +324,7 @@ test('D1 Umstellung von Version 5 (live seit 24.12.2026, 13:27 Uhr): Daten bleib
     const alt=new PanelDatabase(':memory:');t.after(()=>alt.close());for(const sql of [...V5.statements,...danach])alt.sql.exec(sql);
     assert.deepEqual(p.db.sql.prepare("SELECT * FROM dk_settings WHERE id<>'begutachtung_ab_eur' ORDER BY id").all(),alt.sql.prepare('SELECT * FROM dk_settings ORDER BY id').all(),'neu ist nur die Preisgrenze');
     for(const table of ['dk_price_rules','dk_places','dk_location_pages','dk_no_price_rules','dk_opening_hours','dk_express','dk_empfehlungen'])
-      assert.deepEqual(p.db.sql.prepare(`SELECT * FROM ${table} ORDER BY id`).all(),alt.sql.prepare(`SELECT * FROM ${table} ORDER BY id`).all(),table+' unverändert');
+      assert.deepEqual(ohneNeueOrte(p.db,table),ohneNeueOrte(alt,table),table+' unverändert');
     // Klassennamen, Partner und Fragen: nur die Namen und der neue Hagelschaden, nie ein Preis oder Faktor.
     const klassen=db=>db.sql.prepare('SELECT id,label,factor_percent f FROM dk_vehicle_classes ORDER BY sort_order').all().map(row=>[row.id,row.label,row.f]);
     assert.deepEqual(klassen(p.db).filter(([id])=>['kompakt','mittelklasse','van_transporter'].includes(id)).map(([,label])=>label),KLASSEN);
@@ -421,8 +424,11 @@ test('D4b Umstellung von Version 6 (live seit 24.12.2026): ganze Liste dazu, was
       assert.deepEqual([zeile('vw-touran').aufbau,zeile('vw-caddy').status,zeile('opel-corsa')],['mittelklasse','inaktiv',undefined]);assert.equal(anzahl,fahrzeugliste().length,'sein Corsa statt unserem');
     }else{assert.deepEqual({...zeile('vw-touran')},{marke:'Volkswagen',aufbau:'van',status:'aktiv',von:2003});assert.equal(anzahl,fahrzeugliste().length);}
     const alt=new PanelDatabase(':memory:');t.after(()=>alt.close());for(const sql of [...V6.statements,...danach])alt.sql.exec(sql);
-    for(const table of ['dk_packages','dk_price_rules','dk_places','dk_location_pages','dk_vehicle_classes','dk_no_price_rules','dk_opening_hours','dk_express','dk_empfehlungen','dk_partner','dk_services'])
-      assert.deepEqual(p.db.sql.prepare(`SELECT * FROM ${table} ORDER BY id`).all(),alt.sql.prepare(`SELECT * FROM ${table} ORDER BY id`).all(),table+' unverändert');
+    for(const table of ['dk_packages','dk_price_rules','dk_places','dk_location_pages','dk_vehicle_classes','dk_no_price_rules','dk_opening_hours','dk_express','dk_empfehlungen','dk_partner'])
+      assert.deepEqual(ohneNeueOrte(p.db,table),ohneNeueOrte(alt,table),table+' unverändert');
+    // Seit dem 27.12.2026 holt White-Gloss in 18 statt neun Orten kostenlos ab. Sonst bleibt jede Leistung, wie sie war.
+    const leistungen=db=>db.sql.prepare('SELECT * FROM dk_services ORDER BY id').all().map(row=>({...row,seo_description:row.seo_description?.replace('in 9 Orten','in 18 Orten'),...(row.id==='leasingrueckgabe'?{version:0,updated_at:0}:{})}));
+    assert.deepEqual(leistungen(p.db),leistungen(alt),'dk_services unverändert');
     const vorher=count(p.db,'SELECT count(*) n FROM dk_change_log');await createApplication(p.env);assert.equal(count(p.db,'SELECT count(*) n FROM dk_change_log'),vorher,'zweiter Start ändert nichts');
     await p.publish();validateAngebot((await p.fassung(7)).angebot,PRICE_MODEL_V10);
   }

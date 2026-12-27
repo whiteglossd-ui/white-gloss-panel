@@ -1759,6 +1759,10 @@ html[data-area="operator"] .content .unified-inbox .unified-inbox-controls{grid-
   .messages-workspace:not(.has-detail) .messages-detail::before{content:"Tippe links auf ein Gespräch.";font-size:15px}
   .messages-workspace:not(.has-detail) .messages-detail>*{display:none}
 }
+@media (min-width:1024px){
+  /* Offenes Gespräch: Nur Liste und Verlauf rollen, die Seite selbst nicht. */
+  html[data-area="operator"] .workspace[data-screen="inbox"]:has(.messages-workspace.has-detail) .content{padding-bottom:0}
+}
 @media (max-width:760px){
   html[data-area="operator"] .content .unified-inbox{padding:0}
   html[data-area="operator"] .content .unified-inbox .unified-inbox-header{margin-bottom:8px}

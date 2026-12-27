@@ -7,7 +7,7 @@ import {fixture,auftrag,json,hubKey} from './ki-zentrale-hilfe.mjs';
 import {BEISPIELE,STARTREGEL,bewerteFahrzeug,mitAufschlag,paketPreise,pruefeRegel,simuliere} from '../server/ki-zentrale-regeln.mjs';
 import {holeWert} from '../server/ki-zentrale-wert.mjs';
 import {setzeSchalter,leseSchalter,kiZentraleSchema} from '../server/ki-zentrale-speicher.mjs';
-import {entwurfText,fotoVorschlaege,kiTextErlaubt,ohnePersonendaten,widersprueche,wocheVon} from '../server/ki-zentrale-arbeit.mjs';
+import {entwurfText,fotoVorschlaege,kiTextErlaubt,ohnePersonendaten,widersprueche,kennzahlen,wocheVon} from '../server/ki-zentrale-arbeit.mjs';
 import {PRICE_MODEL_V10} from '../src/price-engine-v10.mjs';
 import {ANGEBOT_V10} from '../src/konfigurator-angebot.mjs';
 import {setting} from '../src/worker.mjs';
@@ -212,6 +212,10 @@ test('Wochenbericht und Qualitätswache',async t=>{
   f.env.WEB_ADAPTER=async url=>url.endsWith('/kontakt')?{status:500,text:''}:{status:200,text:url.endsWith('llms.txt')?llms:seite};
   let q=await f.ok(await f.post('/api/ki-zentrale/qualitaet/pruefen',f.owner,{}));assert.deepEqual(q.befunde.filter(item=>!item.ok).map(item=>item.bereich),['Seite /kontakt','Pakete & Texte']);
   llms=alle.replace('379 €','349 €');q=await f.ok(await f.post('/api/ki-zentrale/qualitaet/pruefen',f.owner,{}));assert.match(q.befunde.find(item=>item.bereich==='Preis Signature').text,/fehlt 379 €/);
+});
+test('Wochengrenze ist Mitternacht in Berlin, nicht in UTC',async t=>{
+  const f=await fixture(t);await auftrag(f.env,{at:'2026-12-27T22:59:00.000Z'});await auftrag(f.env,{at:'2026-12-27T23:01:00.000Z'});await auftrag(f.env,{at:'2026-07-05T21:59:00.000Z'});await auftrag(f.env,{at:'2026-07-05T22:01:00.000Z'});
+  for(const woche of ['2026-12-21','2026-12-28','2026-06-29','2026-07-06'])assert.equal((await kennzahlen(f.env,woche)).anfragen,1,woche);
 });
 test('Schema läuft zweimal, Code hat keinen Weg zum Senden, Löschen oder Preise ändern',async t=>{
   const f=await fixture(t);await kiZentraleSchema(f.env);

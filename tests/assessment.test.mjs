@@ -25,8 +25,8 @@ const pickupOf=seed=>seed.lines.find(line=>line.kind==='pickup');
 test('Abholung nach Entfernung steht als „Preis offen“ im Entwurf, in den kostenlosen Orten nicht',()=>{
   const booking={id:2,package_id:'premium',class_id:'suv',extra_ids:['glas','tierhaar'],amount_cents:58900,pickup_cost_cents:0,pickup_requested:true};
   const seed=changes=>assessmentSeed(normalizeSource({...booking,...changes}));
-  for(const city_slug of ['nagold','baiersbronn','calw','','unbekannt'])assert.equal(pickupPriceOpen(seed({city_slug})),true,city_slug);
-  for(const city_slug of ['lossburg','horb-am-neckar','alpirsbach'])assert.equal(pickupPriceOpen(seed({city_slug})),false,city_slug);
+  for(const city_slug of ['nagold','calw','','unbekannt'])assert.equal(pickupPriceOpen(seed({city_slug})),true,city_slug);
+  for(const city_slug of ['lossburg','horb-am-neckar','alpirsbach','baiersbronn','glatten'])assert.equal(pickupPriceOpen(seed({city_slug})),false,city_slug);
   // Schon mit Preis angefragt oder gar keine Abholung: nichts offen.
   assert.equal(pickupPriceOpen(seed({city_slug:'nagold',amount_cents:63900,pickup_cost_cents:4000})),false);
   assert.equal(pickupOf(seed({city_slug:'',pickup_requested:false})),undefined);

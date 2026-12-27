@@ -1,6 +1,6 @@
 // Korrektur-Etappe (QA Muse zu PR #104–#107): jede Gegenprobe aus dem QA-Bericht als Test.
 // Grundsatz: Abweichungen vom Faktenblatt (Wochenende/Feiertage offen, Zeiten außerhalb 09:00–17:00, starke
-// Preisänderung, kostenloser Ort außerhalb der 9 Orte) legen KI und Mitarbeiter nie an. Lars kann sie speichern,
+// Preisänderung, kostenloser Ort außerhalb der 18 Orte) legen KI und Mitarbeiter nie an. Lars kann sie speichern,
 // veröffentlicht werden sie nur mit ausdrücklicher Bestätigung je Abweichung (nie still), festgehalten in der Freigabe.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -111,7 +111,7 @@ test('3 Paketpreis: Untergrenze statt 9-€-Kundenpreis; starke Änderung nur mi
   assert.equal((await rollbackRelease(db,{...owner,toRevision:1,expectedHash:await pruefsumme(db,1),expectedRevision:2,confirmed:['preis:classic'],now:T(6)})).revision,3);
 });
 
-// ---------- 4 (MITTEL, #104): kostenlose Abholung nur in den 9 Orten ----------
+// ---------- 4 (MITTEL, #104): kostenlose Abholung nur in den 18 Orten ----------
 test('4 Abholung: „Stuttgart, kostenlos“ nur mit Bestätigung; KI/Mitarbeiter nie; neue Teilorte und PLZ ebenso',async t=>{
   const db=await fixture(t);
   const stuttgart={id:'stuttgart',name:'Stuttgart',pickup_mode:'kostenlos',postal_codes:['70173'],aliases:[],unconfirmed_aliases:[],note:null};
@@ -119,7 +119,7 @@ test('4 Abholung: „Stuttgart, kostenlos“ nur mit Bestätigung; KI/Mitarbeite
   assert.equal(await createEntry(db,{table:'dk_places',values:{...stuttgart,pickup_mode:'nach_pruefung'},...ki,now:T(2)}),1,'nach Prüfung geht');
   await updateEntry(db,{table:'dk_places',id:'stuttgart',version:1,changes:{pickup_mode:'kostenlos',status:'aktiv'},...owner,now:T(3)});
   assert.deepEqual(codes(await loadDeviations(db)),['abholung:stuttgart']);
-  assert.match((await loadDeviations(db))[0].text,/Stuttgart.*kostenlos.*9/);
+  assert.match((await loadDeviations(db))[0].text,/Stuttgart.*kostenlos.*18/);
   await assert.rejects(publishRelease(db,{...owner,expectedHash:await pruefsumme(db),expectedRevision:0,now:T(4)}),status(409,/Bestätigung fehlt.*Stuttgart/));
   // Teilort ohne Zusage der Webseite (O9) als bestätigte Schreibweise, fremde PLZ: ebenfalls Abweichung.
   const horb=await row(db,'dk_places','horb-am-neckar');

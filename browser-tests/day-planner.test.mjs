@@ -69,3 +69,17 @@ for(const width of [390,1440])test(`overview opens the day planner and summarize
   await timeline.getByText('Bad Seven Planung',{exact:true}).waitFor();
   assert.deepEqual(errors,[]);
 });
+
+for(const viewport of [{width:390,height:844},{width:1024,height:768},{width:1536,height:674}])test(`the whole month fits on the screen at ${viewport.width}×${viewport.height}`,async t=>{
+  const {page,errors}=await browserFixture(t,{viewport});
+  await page.goto(origin+'/#calendar');
+  await page.locator('.schedule-cell').first().waitFor();
+  const last=await page.evaluate(()=>{
+    const cells=[...document.querySelectorAll('.schedule-cell')],dock=document.querySelector('.mobile-dock')?.getBoundingClientRect();
+    return {bottom:cells.at(-1).getBoundingClientRect().bottom,limit:dock?.height?dock.top:innerHeight};
+  });
+  await mkdir('test-results',{recursive:true});
+  await page.screenshot({path:`test-results/calendar-month-${viewport.width}.png`});
+  assert.ok(last.bottom<=last.limit+1,JSON.stringify(last));
+  assert.deepEqual(errors,[]);
+});

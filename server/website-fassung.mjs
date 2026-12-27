@@ -65,7 +65,7 @@ export function fassungTexte(content,{fragen=false,rechner=false,v6=false}={}){
   const texte=contents.filter((/** @type {any} */item)=>item?.kind==='baustein'&&typeof item.id==='string'&&item.id.startsWith(KONFIGURATOR_PREFIX)
     &&bekannt(item.id.slice(KONFIGURATOR_PREFIX.length))&&!item.id.startsWith(KONFIGURATOR_PREFIX+'seo:')
     &&typeof item.body==='string'&&item.body.trim())
-    .map((/** @type {any} */item)=>({key:item.id.slice(KONFIGURATOR_PREFIX.length),text:item.body.trim()}));
+    .map((/** @type {any} */item)=>({key:item.id.slice(KONFIGURATOR_PREFIX.length),text:holBringText(item.body.trim())}));
   // SEO kommt aus der Seite /konfigurator (Art „seite“), nicht aus Bausteinen.
   const seite=contents.find((/** @type {any} */item)=>item?.kind==='seite'&&item.seo?.path===KONFIGURATOR_PAGE_PATH);
   for(const [key,value] of [['seo:titel',seite?.seo?.title],['seo:beschreibung',seite?.seo?.description]])
@@ -179,11 +179,14 @@ export const ZIELE_FRUEHER={
   wie_neu:['Alles in einem: Keramik, Innenraum, Räder und Glas.'],
   verkauf:['Ein gepflegter Eindruck für den Käufer.']
 };
+/** Eingebauter Satz zum Hol- und Bringservice, solange es neun kostenlose Orte waren (bis 26.12.2026). */
+export const HOLBRING_FRUEHER=['Ab Signature holen wir dein Auto ab und bringen es zurück, in unseren neun Orten kostenlos. Weiter weg nennen wir den Preis nach Entfernung. Classic und Express bringst du zu uns.'];
+const holBringText=(/** @type {string} */text)=>HOLBRING_FRUEHER.includes(text)?ANGEBOT_V10.holBring.text:text;
 /** @param {any} angebot */
 export function zieleAufHeutigenStand(angebot){
   if(!angebot)return angebot;
   const heute=new Map(ANGEBOT_V10.ziele.map((/** @type {any} */item)=>[item.id,item.text]));
-  return {...angebot,ziele:angebot.ziele.map((/** @type {any} */item)=>ZIELE_FRUEHER[item.id]?.includes(item.text)?{...item,text:heute.get(item.id)}:item)};
+  return {...angebot,...(angebot.holBring?{holBring:{...angebot.holBring,text:holBringText(angebot.holBring.text)}}:{}),ziele:angebot.ziele.map((/** @type {any} */item)=>ZIELE_FRUEHER[item.id]?.includes(item.text)?{...item,text:heute.get(item.id)}:item)};
 }
 
 /** v4 meldet „bausteine: null“ (die Webseite nimmt dann ihre eingebauten), v5 kennt keine Bausteine mehr und bekommt das Angebot (Pakete, Express, Partner, Ziele, Empfehlungen) dazu, v6 zusätzlich Fahrzeuge und Klassenpreise. @param {{release:any,gateOpen:boolean,issuedAt:string,inhalte:any,version:number}} input */
