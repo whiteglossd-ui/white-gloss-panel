@@ -227,9 +227,12 @@ test("panel: connect Qonto in settings, then settle a completed order as invoice
   assert.equal(drafted.offer.totalCents, 24900);
   assert.equal(qonto.invoices.length, 0);
   assert.equal(qonto.mails.length, 0);
+  assert.match(w.document.body.textContent, /Abschluss-Check/);
+  assert.equal($('[data-click="invoice"]').closest("#modal"), null);
   await click('[data-click="invoice"]');
   const invoiceForm = $("#invoiceform");
   assert.ok(invoiceForm);
+  assert.match(invoiceForm.textContent, /Rückgabeprotokoll ohne Unterschrift/);
   invoiceForm.elements.billingStreet.value = "Teststraße 5";
   invoiceForm.elements.billingZip.value = "72160";
   invoiceForm.elements.billingCity.value = "Horb";
@@ -238,6 +241,10 @@ test("panel: connect Qonto in settings, then settle a completed order as invoice
   assert.match(invoiceForm.textContent, /299,00/);
   assert.match(invoiceForm.textContent, /Unerwartete Mehrarbeit/);
   invoiceForm.elements.reviewed.checked = true;
+  invoiceForm.requestSubmit();
+  await settle();
+  assert.equal(qonto.invoices.length, 0, "Ohne Bestätigung der offenen Punkte darf keine Rechnung entstehen");
+  invoiceForm.elements.offenBestaetigt.checked = true;
   invoiceForm.requestSubmit();
   await settle();
   const saved = await getOrder(env, order.id);
@@ -279,6 +286,7 @@ test("Mira stages an exact Qonto invoice and requires a separate voice turn befo
   const preview=await native.propose("Rechnung ausstellen: 19 Prozent, ohne E-Mail",context);
   assert.equal(preview.approval,true,JSON.stringify(preview));
   assert.match(preview.reply,/100,00/);
+  assert.match(preview.reply,/Abschluss-Check offen: Angebot noch nicht angenommen · Übergabeprotokoll fehlt · Rückgabeprotokoll fehlt/);
   assert.ok(notices.at(-1).details.includes("Teststraße 1"));
   assert.equal(qonto.invoices.length,0);
   assert.match((await native.transcript("Ja",context)).reply,/warte/);

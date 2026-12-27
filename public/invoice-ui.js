@@ -1,5 +1,5 @@
 // Abrechnung mit Qonto: Rechnung oder Quittung für bereits bezahlte Aufträge.
-import {invoiceLineGross,invoiceTaxBreakdown,invoiceDiscountLines,mainInvoicePaid} from "./order-billing.mjs";
+import {invoiceLineGross,invoiceTaxBreakdown,invoiceDiscountLines,mainInvoicePaid,abschlussOffen} from "./order-billing.mjs";
 import { packages, extras, findPackage, followCatalog, catalogIdFor, extraLineDescription } from "./catalog.mjs";
 const invoiceEsc = (value) =>
   String(value ?? "").replace(
@@ -320,6 +320,14 @@ export function invoiceReview(order, input, inventory) {
     )}</tbody></table></div>${order.invoiceDraft ? pair("Vereinbarter Angebotspreis", invoiceMoney(order.offer.totalCents)) + pair("Grund der Änderung", invoiceEsc(order.invoiceDraft.reason)) : ""}${(order.invoiceDraft?.discountCents??order.offer?.discountCents)?pair("Enthaltener Rabatt", "− "+invoiceMoney(order.invoiceDraft?.discountCents??order.offer.discountCents)):""}${!paid&&order.invoiceDraft?.terms?.paymentMethod?pair("Vereinbarte Zahlungsart",invoiceEsc(order.invoiceDraft.terms.paymentMethod)):""}${order.invoiceDraft?.terms?.note?pair("Rechnungshinweis",invoiceEsc(order.invoiceDraft.terms.note)):""}${pair("Netto", '<span class="money">' + invoiceMoney(totals.netCents) + "</span>")}${pair(invoiceLines(order,input.vatBasisPoints).some(line=>line.vatBasisPoints!=null)?"Umsatzsteuer laut Positionen":invoiceEsc(VAT[input.vatBasisPoints]), '<span class="money">' + invoiceMoney(totals.taxCents) + "</span>")}<div class="fieldpair"><strong>Gesamtbetrag</strong><strong class="money">${invoiceMoney(totals.grossCents)}</strong></div><p class="hint">${client.existing ? "Der vorhandene Qonto-Kunde wird verwendet." : "Der Rechnungskunde wird mit diesen Angaben in Qonto angelegt."} Qonto stellt die Rechnung mit der Nummer ${invoiceEsc(number)} aus – eine doppelte Rechnung ist ausgeschlossen.${order.invoice?.status === "canceled" ? " Sie ersetzt die in Qonto stornierte Rechnung " + invoiceEsc(order.invoice.number) + "." : ""}${paid ? " Die Rechnung wird in Qonto sofort als bezahlt markiert und die Zahlung im Auftrag erfasst." : " Ohne Zahlungseingang folgen Zahlungserinnerung und Mahnungen nach deiner Freigabe."}${input.sendMail ? " Die PDF-Rechnung geht per E-Mail an den Kunden, Kopie an dich." : " Es wird keine E-Mail versendet."}</p>`;
 }
 
+// Offene Punkte aus dem Abschluss-Check; ausgestellt wird dann nur mit eigener Bestätigung.
+function abschlussBestaetigung(order) {
+  const offen = abschlussOffen(order);
+  return offen.length
+    ? `<fieldset class="catalog-options"><legend>Abschluss-Check: noch offen</legend><ul>${offen.map((point) => `<li>${invoiceEsc(point.text)}</li>`).join("")}</ul><label class="check"><input type="checkbox" name="offenBestaetigt" required>Trotz offener Punkte abrechnen</label></fieldset>`
+    : "";
+}
+
 export function invoiceForm(order, inventory) {
   invoiceLines(order);
   const clients = inventory.clients ?? [],
@@ -335,7 +343,7 @@ export function invoiceForm(order, inventory) {
     : '<input type="hidden" name="clientId" value="">';
   const billingAddress=savedBillingAddress(order);
   const newClient = `<fieldset class="catalog-options" data-new-client ${clients.length && inventory.customerEmail ? "hidden" : ""}><legend>Rechnungsadresse</legend><label>Kundenart<select name="billingKind"><option value="individual">Privatkunde</option><option value="company"${order.source.company ? " selected" : ""}>Firmenkunde</option></select></label><div class="grid2">${field("Vorname", "billingFirstName", String(order.source.name ?? "").split(" ").slice(0, -1).join(" "), 'autocomplete="given-name" maxlength="60"')}${field("Nachname", "billingLastName", String(order.source.name ?? "").split(" ").slice(-1).join(""), 'autocomplete="family-name" maxlength="60"')}${field("Firma", "billingName", order.source.company ?? "", 'autocomplete="organization" maxlength="180"')}${field("Straße und Hausnummer", "billingStreet", billingAddress.street, 'autocomplete="street-address" maxlength="180"')}${field("Postleitzahl", "billingZip", billingAddress.zip, 'autocomplete="postal-code" inputmode="numeric" maxlength="20"')}${field("Ort", "billingCity", billingAddress.city, 'autocomplete="address-level2" maxlength="50"')}<input type="hidden" name="billingCountry" value="DE"></div><p class="hint">Die Adresse wird erst mit deiner Freigabe als Qonto-Kunde gespeichert.</p></fieldset>`;
-  return `<p>${invoiceEsc(order.wg)} · ${invoiceEsc(order.source.name)} · Angebot ${invoiceMoney(order.offer.totalCents)} brutto${order.invoiceDraft ? " · Rechnungsentwurf " + invoiceMoney(order.invoiceDraft.totalCents) + " brutto" : ""}</p><form id="invoiceform"><fieldset class="catalog-options"><legend>Wie rechnest du ab?</legend><label class="check"><input type="radio" name="mode" value="invoice" ${alreadyPaid ? "disabled" : "checked"}>Rechnung senden · zahlbar in ${days} Tagen bis ${invoiceGermanDay(due)}</label><label class="check"><input type="radio" name="mode" value="paid" ${alreadyPaid ? "checked" : ""}>Bereits bezahlt · Rechnung gilt als Quittung</label>${alreadyPaid ? '<p class="hint">Im Auftrag sind bereits ' + invoiceMoney(mainInvoicePaid(order)) + " als Zahlung erfasst. Abrechnung deshalb nur als Quittung" + (mainInvoicePaid(order) < (order.invoiceDraft?.totalCents ?? order.offer.totalCents) ? "; der Restbetrag wird mit der gewählten Zahlungsart als bezahlt erfasst." : ".") + "</p>" : ""}</fieldset><div class="grid2" data-paid-fields hidden><label>Zahlungsart<select name="paymentMethod">${order.invoiceDraft?.terms?draftPaymentOptions(order.invoiceDraft.terms.paymentMethod):"<option>Bar</option><option>Karte</option><option>Überweisung</option><option>PayPal</option>"}</select></label>${field("Bezahlt am", "paidAt", today, 'type="date" max="' + today + '"')}</div>${clientChoice}${newClient}<label>Umsatzsteuer für Positionen ohne eigenen Satz<select name="vatBasisPoints">${[1900,700,0].map(rate=>`<option value="${rate}" ${rate===draftRate(order.invoiceDraft?.lines??[])?"selected":""}>${VAT[rate]}</option>`).join("")}</select></label><label class="check"><input type="checkbox" name="sendMail" ${canMail ? "checked" : "disabled"}>PDF-Rechnung per E-Mail an ${invoiceEsc(inventory.customerEmail || "den Kunden")} senden (Kopie an dich)</label>${canMail ? "" : '<p class="hint">' + (inventory.customerEmail ? "E-Mail-Versand ist in den Einstellungen noch nicht geprüft und freigegeben." : "Keine Kunden-E-Mail hinterlegt. Das PDF kannst du nach dem Ausstellen herunterladen.") + "</p>"}<section class="sectiongap" data-invoice-review aria-live="polite"><p class="hint">Angaben vervollständigen, dann erscheint die Vorschau.</p></section><label class="check"><input type="checkbox" name="reviewed" required disabled>Ich habe Kunde, Adresse, Leistungen, Steuer und Betrag geprüft. Die Rechnung ${invoiceEsc(inventory.number ?? order.wg)} soll jetzt in Qonto ausgestellt werden.</label><button class="primary" type="submit" disabled>Rechnung ausstellen</button><div id="modal-error" class="error"></div></form>`;
+  return `<p>${invoiceEsc(order.wg)} · ${invoiceEsc(order.source.name)} · Angebot ${invoiceMoney(order.offer.totalCents)} brutto${order.invoiceDraft ? " · Rechnungsentwurf " + invoiceMoney(order.invoiceDraft.totalCents) + " brutto" : ""}</p><form id="invoiceform"><fieldset class="catalog-options"><legend>Wie rechnest du ab?</legend><label class="check"><input type="radio" name="mode" value="invoice" ${alreadyPaid ? "disabled" : "checked"}>Rechnung senden · zahlbar in ${days} Tagen bis ${invoiceGermanDay(due)}</label><label class="check"><input type="radio" name="mode" value="paid" ${alreadyPaid ? "checked" : ""}>Bereits bezahlt · Rechnung gilt als Quittung</label>${alreadyPaid ? '<p class="hint">Im Auftrag sind bereits ' + invoiceMoney(mainInvoicePaid(order)) + " als Zahlung erfasst. Abrechnung deshalb nur als Quittung" + (mainInvoicePaid(order) < (order.invoiceDraft?.totalCents ?? order.offer.totalCents) ? "; der Restbetrag wird mit der gewählten Zahlungsart als bezahlt erfasst." : ".") + "</p>" : ""}</fieldset><div class="grid2" data-paid-fields hidden><label>Zahlungsart<select name="paymentMethod">${order.invoiceDraft?.terms?draftPaymentOptions(order.invoiceDraft.terms.paymentMethod):"<option>Bar</option><option>Karte</option><option>Überweisung</option><option>PayPal</option>"}</select></label>${field("Bezahlt am", "paidAt", today, 'type="date" max="' + today + '"')}</div>${clientChoice}${newClient}<label>Umsatzsteuer für Positionen ohne eigenen Satz<select name="vatBasisPoints">${[1900,700,0].map(rate=>`<option value="${rate}" ${rate===draftRate(order.invoiceDraft?.lines??[])?"selected":""}>${VAT[rate]}</option>`).join("")}</select></label><label class="check"><input type="checkbox" name="sendMail" ${canMail ? "checked" : "disabled"}>PDF-Rechnung per E-Mail an ${invoiceEsc(inventory.customerEmail || "den Kunden")} senden (Kopie an dich)</label>${canMail ? "" : '<p class="hint">' + (inventory.customerEmail ? "E-Mail-Versand ist in den Einstellungen noch nicht geprüft und freigegeben." : "Keine Kunden-E-Mail hinterlegt. Das PDF kannst du nach dem Ausstellen herunterladen.") + "</p>"}<section class="sectiongap" data-invoice-review aria-live="polite"><p class="hint">Angaben vervollständigen, dann erscheint die Vorschau.</p></section>${abschlussBestaetigung(order)}<label class="check"><input type="checkbox" name="reviewed" required disabled>Ich habe Kunde, Adresse, Leistungen, Steuer und Betrag geprüft. Die Rechnung ${invoiceEsc(inventory.number ?? order.wg)} soll jetzt in Qonto ausgestellt werden.</label><button class="primary" type="submit" disabled>Rechnung ausstellen</button><div id="modal-error" class="error"></div></form>`;
 }
 
 export function mountInvoiceForm(form, order, inventory) {
@@ -369,10 +377,10 @@ export function mountInvoiceForm(form, order, inventory) {
     }
   };
   form.addEventListener("input", (event) => {
-    if (event.target.name !== "reviewed") update();
+    if (!["reviewed", "offenBestaetigt"].includes(event.target.name)) update();
   });
   form.addEventListener("change", (event) => {
-    if (event.target.name !== "reviewed") update();
+    if (!["reviewed", "offenBestaetigt"].includes(event.target.name)) update();
   });
   update();
 }
@@ -384,6 +392,9 @@ export function invoiceInput(form, currentOrder) {
   const input = readInvoiceFields(form, context.inventory);
   if (context.reviewedInput !== JSON.stringify(input) || form.elements.reviewed.checked !== true)
     throw Error("Bitte die aktuelle Vorschau prüfen und ausdrücklich bestätigen.");
+  const offen = abschlussOffen(context.order);
+  if (offen.length && form.elements.offenBestaetigt?.checked !== true)
+    throw Error("Bitte die offenen Punkte aus dem Abschluss-Check ausdrücklich bestätigen.");
   invoiceTotals(context.order, input.vatBasisPoints);
   const client = (context.inventory.clients ?? []).find((item) => item.id === input.clientId);
   if (client && !/^[a-f0-9]{64}$/i.test(client.reviewHash ?? ""))
@@ -391,6 +402,7 @@ export function invoiceInput(form, currentOrder) {
   const { billing, ...rest } = input;
   return {
     ...rest,
+    ...(offen.length ? { offenBestaetigt: offen.map((point) => point.id) } : {}),
     ...(input.clientId ? {} : { billing }),
     clientReviewHash: client?.reviewHash ?? null,
     draftReviewHash: context.inventory.draftReviewHash ?? null,

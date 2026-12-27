@@ -21,6 +21,9 @@ const order = () => ({
   version: 4,
   wg: "WG-000555",
   status: "Erledigt",
+  acceptance: { at: "2026-10-01T09:00:00.000Z" },
+  intake: { customerSignature: "synthetic" },
+  return: { customerSignature: "synthetic" },
   source: { name: "Max Muster", email: "max@example.invalid" },
   payments: [],
   offer: {

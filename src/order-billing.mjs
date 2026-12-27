@@ -1,6 +1,26 @@
 const validBillingAmount = value => Number.isSafeInteger(value) && value >= 0;
 const inactiveInvoiceStatuses = new Set(['canceled', 'cancelled', 'void', 'voided']);
 
+const emptyNote=/^(?:keine?|nichts|nein|[-–]+)\.?$/iu;
+// Abschluss-Check vor der Rechnung: nur Belege aus dem Auftrag. Liefert die fehlenden Punkte;
+// abgerechnet wird trotzdem, aber nur nach ausdrücklicher Bestätigung.
+export function abschlussOffen(order){
+  const offen=[],add=(id,text)=>offen.push({id,text});
+  if(!order.acceptance)add('annahme','Angebot noch nicht angenommen');
+  if(order.pending?.offer)add('nachtrag','Nachtrag oder Angebotsänderung wartet auf Unterschrift');
+  for(const [kind,name] of [['intake','Übergabeprotokoll'],['return','Rückgabeprotokoll']]){
+    const saved=order[kind];
+    if(order.pending?.[kind])add(kind,name+' wartet auf Unterschrift');
+    else if(!saved)add(kind,name+' fehlt');
+    else if(!saved.customerSignature&&!saved.operatorSignature)add(kind,name+' ohne Unterschrift');
+  }
+  if(order.return?.workComplete===false)add('arbeiten','Arbeiten laut Rückgabe nicht abgeschlossen');
+  const note=String(order.return?.openPoints??'').trim();
+  if(note&&!emptyNote.test(note))add('punkte','Offene Punkte laut Rückgabe: '+note.slice(0,160));
+  if(!['Erledigt','Bezahlt'].includes(order.status)&&!order.completedAt)add('status','Auftrag noch nicht als erledigt erfasst');
+  return offen;
+}
+
 export function activeInvoices(order){
   return [...new Map([order.invoice,...(order.supplementaryInvoices??[])].filter(invoice=>
     invoice&&!inactiveInvoiceStatuses.has(invoice.status)&&invoice.status!=='draft'&&validBillingAmount(invoice.totalCents))

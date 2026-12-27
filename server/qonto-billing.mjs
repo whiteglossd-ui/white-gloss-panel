@@ -1,7 +1,7 @@
 import {miraObjectLog,miraObjectSchema} from './ai/object-audit.mjs';
 import {invoiceDraftAudit} from './ai/audit-log.mjs';
 import {payablePayPalLink} from '../src/paypal-link.mjs';
-import {invoiceLineGross,invoiceTaxBreakdown,invoiceBalance,paymentsForInvoice,orderBalance,mainInvoicePaid} from '../src/order-billing.mjs';
+import {invoiceLineGross,invoiceTaxBreakdown,invoiceBalance,paymentsForInvoice,orderBalance,mainInvoicePaid,abschlussOffen} from '../src/order-billing.mjs';
 import { randomUUID, randomBytes } from "node:crypto";
 import { configuration, settings, getOrder, saveOrder, claimJob } from "../src/worker.mjs";
 import { AppError, need, transition, optionalTime } from "../src/domain.mjs";
@@ -198,6 +198,13 @@ async function archiveCanceledInvoice(env, order, number) {
 export async function qontoInvoice(env, order, input, {expectedIban=null}={}) {
   assertRecordOperation(order, "invoice");
   eligibleForInvoice(order, input);
+  const offen = abschlussOffen(order),
+    bestaetigt = Array.isArray(input.offenBestaetigt) ? input.offenBestaetigt : [];
+  need(
+    offen.every((point) => bestaetigt.includes(point.id)),
+    "Abschluss-Check: " + offen.map((point) => point.text).join(" · ") + ". Bitte im Abrechnungsdialog ausdrücklich bestätigen.",
+    409,
+  );
   need(!order.invoiceDraft || input.draftReviewHash === invoiceDraftReviewHash(order),
     "Der gespeicherte Rechnungsentwurf wurde seit der Vorschau geändert. Bitte den Dialog erneut öffnen und prüfen.", 409);
   const reissue = reissuable(order),

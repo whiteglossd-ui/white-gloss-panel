@@ -49,8 +49,9 @@ function completedOrder(extra = {}) {
     status: "Erledigt",
     synthetic: false,
     source: { name: "TEST Kunde", email: customerEmail, vehicle: "TEST Fahrzeug", plate: "FDS-T 1" },
-    intake: { at: "2026-10-01T08:00:00.000Z" },
-    return: { at: "2026-10-02T15:00:00.000Z" },
+    acceptance: { at: "2026-09-30T09:00:00.000Z" },
+    intake: { at: "2026-10-01T08:00:00.000Z", customerSignature: "synthetic-intake" },
+    return: { at: "2026-10-02T15:00:00.000Z", customerSignature: "synthetic-return" },
     completedAt: "2026-10-02T15:00:00.000Z",
     payments: [],
     offer: {
@@ -287,6 +288,16 @@ test("invoice draft records extra work without changing the signed offer or cont
   const changed = await saveInvoiceDraft(env, saved, { lines: order.offer.lines, reason: "Zusatzarbeit entfällt" });
   assert.equal(changed.invoiceDraft.totalCents, 34900);
   assert.equal(changed.invoiceDraftHistory[0].totalCents, 39900);
+});
+
+test("an invoice with open completion points needs an explicit confirmation", async (t) => {
+  const { env, order } = await fixture(t, completedOrder({ return: { at: "2026-10-02T15:00:00.000Z" } }));
+  const qonto = providers(t);
+  await assert.rejects(qontoInvoice(env, order, newClientInput({ sendMail: false })), /Abschluss-Check: Rückgabeprotokoll ohne Unterschrift/);
+  await assert.rejects(qontoInvoice(env, order, newClientInput({ sendMail: false, offenBestaetigt: ["intake"] })), /Abschluss-Check/);
+  assert.equal(qonto.calls.length, 0);
+  const created = await qontoInvoice(env, order, newClientInput({ sendMail: false, offenBestaetigt: ["return"] }));
+  assert.ok(created.order.invoice.number);
 });
 
 test("issuing uses the reviewed stored draft and its actual total for the invoice and portal", async (t) => {
