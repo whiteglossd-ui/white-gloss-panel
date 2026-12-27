@@ -92,6 +92,14 @@
    "seo.description": [
     "White-Gloss Ceramic High End ab {preis:high_end} inkl. MwSt. (Kompaktklasse). Keramik-Vollstufe für Lack, Felgen, Glas und Innenraum. Zusätze wählen und anfragen."
    ]
+  },
+  "b2b": {
+   "seo.title": [
+    "Fahrzeugaufbereitung für Firmen in Horb"
+   ],
+   "seo.description": [
+    "Wir planen die Aufbereitung deiner Firmenwagen, Leasingrückläufer oder Verkaufsfahrzeuge in Horb am Neckar. Mit Abholung und Rückgabe nach Absprache."
+   ]
   }
  },
  "ortsseiten": {
@@ -171,7 +179,8 @@
     "In Loßburg holen wir dein Auto kostenlos ab. Nenne uns Straße und Ortsteil. Möchtest du den Schlüssel am Arbeitsplatz übergeben, vereinbaren wir dort einen Treffpunkt."
    ],
    "seo.title": [
-    "Fahrzeugaufbereitung Loßburg ab {preis:classic}, Abholung kostenlos"
+    "Fahrzeugaufbereitung Loßburg ab {preis:classic}, Abholung kostenlos",
+    "Fahrzeugaufbereitung Loßburg ab {preis:classic}"
    ],
    "seo.description": [
     "Fahrzeugaufbereitung Loßburg ab {preis:classic}. Hol- und Bringservice: kostenlos. Keramikversiegelung ab {preis:ceramic}."
@@ -257,6 +266,11 @@
   "web-holt-ihr-mein-auto-fuer-die-keramikversiegelung-auch-in-freu": {
    "antwort": [
     "Ja, der Hol- und Bringservice ist in Freudenstadt für alle Pakete kostenlos. Die Rückfahrt planen wir erst nach der Versiegelung und der letzten Kontrolle ein. Ab 1. Januar 2027 kannst du dein Auto nach Termin auch an der Werkstatt in Loßburg abgeben."
+   ]
+  },
+  "web-kann-ich-meinen-preis-online-berechnen": {
+   "antwort": [
+    "Ja, im Preis-Konfigurator. Du wählst dein Auto und seinen Zustand, dann die gewünschten Leistungen. Du siehst sofort deinen Preis und bei den Paketen die voraussichtliche Zeit. Luxusfahrzeuge und Oldtimer schauen wir uns zuerst an."
    ]
   }
  }

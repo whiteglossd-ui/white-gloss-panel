@@ -60,7 +60,7 @@ const alter=({freigabe=false,danach=[]}={})=>({before:db=>{for(const sql of [...
 /** Klassennamen von Lars, 24.12.2026, 17:11 Uhr. Sie stehen überall genau so. */
 const KLASSEN=['Kompakt','SUV-Limousine','Van-Transporter'];
 /** Antworten der Webseite, die den Klassennamen nennen. */
-const WEBSEITE_FAQ=['web-sind-extras-und-abholung-im-paketpreis-enthalten','web-was-kostet-die-leasingaufbereitung','web-was-kostet-eine-autoaufbereitung','web-was-kostet-eine-keramikversiegelung'];
+const WEBSEITE_FAQ=['web-kann-ich-meinen-preis-online-berechnen','web-sind-extras-und-abholung-im-paketpreis-enthalten','web-was-kostet-die-leasingaufbereitung','web-was-kostet-eine-autoaufbereitung','web-was-kostet-eine-keramikversiegelung'];
 const NORMAL={ziel:'alltag',innen:'leicht',aussen:'leicht',lack:'leicht',tierhaare:'keine',geruch:'keine',dachhimmel:'keine'};
 
 test('A1 Startwerte passen zum Preismodell, Oberfläche und Modul kennen dieselben Fragen und Antworten',()=>{
@@ -312,7 +312,9 @@ const MATRIX={
 
 /** Neun Orte und die Google-Beschreibung von Baiersbronn kamen am 28.12.2026 dazu (Lars, 26.12.2026), alles andere bleibt. */
 const NEUE_ORTE=new Set(['bad-rippoldsau-schapbach','baiersbronn','eutingen-im-gaeu','glatten','groembach','pfalzgrafenweiler','seewald','waldachtal','woernersberg']);
-const ohneNeueOrte=(db,table)=>db.sql.prepare(`SELECT * FROM ${table} ORDER BY id`).all().filter(row=>!['dk_places','dk_location_pages'].includes(table)||!NEUE_ORTE.has(row.id));
+const ohneNeueOrte=(db,table)=>db.sql.prepare(`SELECT * FROM ${table} ORDER BY id`).all().filter(row=>!['dk_places','dk_location_pages'].includes(table)||!NEUE_ORTE.has(row.id))
+  // Loßburg bekam am 28.12.2026 einen eigenen Google-Titel, damit die Seite nicht mit der Werkstattseite konkurriert.
+  .map(row=>table==='dk_location_pages'&&row.id==='lossburg'?{...row,seo_title:row.seo_title.replace('Fahrzeugaufbereitung Loßburg ab {p:c}','Hol- und Bringservice Loßburg ab Signature kostenlos'),version:0,updated_at:0}:row);
 test('D1 Umstellung von Version 5 (live seit 24.12.2026, 13:27 Uhr): Daten bleiben, Preise gleich, zweiter Start ändert nichts',async t=>{
   const lars=["UPDATE dk_packages SET base_price_eur=399,version=version+1,updated_at='2027-01-01T00:00:00.000Z',updated_by='betreiber',updated_by_kind='betreiber' WHERE id='signature'"];
   for(const [danach,signature] of [[[],379],[lars,399]]){
