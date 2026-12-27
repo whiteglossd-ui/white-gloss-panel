@@ -15,7 +15,7 @@ test('reads the governed catalog prices, size factors and extras without modifyi
   assert.equal(proposal.totalCents,33900);assert.equal(proposal.lines[0].amountCents,18900);
   assert.match(proposal.lines[0].reason,/Betreiberpreis.*125 %.*Endziffer 9/);
   assert.equal(proposal.lines.find(line=>line.title==='Lederpflege').amountCents,15000,'Extras ohne Größenfaktor');
-  assert.deepEqual(book.pickup,{freePlaces:['Horb am Neckar','Sulz am Neckar','Empfingen','Vöhringen','Dornstetten','Schopfloch','Freudenstadt','Loßburg','Alpirsbach'],otherPlaces:'Preis nach Entfernung ab Horb am Neckar, ohne festen Tarif'});
+  assert.deepEqual(book.pickup,{freePlaces:['Horb am Neckar','Sulz am Neckar','Empfingen','Vöhringen','Dornstetten','Schopfloch','Freudenstadt','Loßburg','Alpirsbach','Baiersbronn','Bad Rippoldsau-Schapbach','Eutingen im Gäu','Glatten','Grömbach','Pfalzgrafenweiler','Seewald','Waldachtal','Wörnersberg'],otherPlaces:'Preis nach Entfernung ab Horb am Neckar, ohne festen Tarif'});
   assert.deepEqual(state,previous);
   assert.ok(!book.extras.some(line=>line.id==='scheinwerfer'||line.id==='keramik-ultra'));
 });

@@ -12,6 +12,14 @@
 @media(min-width:761px){
   .schedule-month{container:month / inline-size}
   .schedule-month .schedule-event{font-size:.75rem;grid-template-columns:max-content minmax(0,1fr);gap:4px}
+  /* Der ganze Monat passt auf den Bildschirm. Reicht die Höhe nicht für alle Einträge, zeigt die Zahl am Tag, wie viele es sind. */
+  .schedule-month .schedule-grid{height:calc(100dvh - 20.5rem);min-height:20rem;grid-auto-rows:minmax(0,1fr)}
+  .schedule-month .schedule-cell{container:tag / size;min-height:0;padding:4px 6px;overflow:hidden}
+  .schedule-month .schedule-events{margin-top:2px}
+  .schedule-month .schedule-more{display:none}
+  @container tag (max-height:7.1rem){.schedule-month .schedule-events>:nth-child(n+3){display:none}}
+  @container tag (max-height:5.3rem){.schedule-month .schedule-events>:nth-child(n+2){display:none}}
+  @container tag (min-height:9rem){.schedule-month .schedule-more{display:block}}
   @container month (max-width:48rem){
     .schedule-weekday-full{display:none}
     .schedule-weekday-short{display:inline}

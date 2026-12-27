@@ -6,8 +6,8 @@ import {PanelDatabase} from '../server/storage.mjs';
 import {createApplication} from '../server/application.mjs';
 import {digest} from '../server/auth.mjs';
 import {setting,protect} from '../src/worker.mjs';
-import {applyDatenkernSchema,seedDatenkern,seedKonfiguratorTexte,createEntry,updateEntry,publishRelease,rollbackRelease,loadReleaseCheck,loadPublishedRelease} from '../src/datenkern.mjs';
-import {FASSUNG_HEADER,fassungBody,signFassung,websiteMediumResponse} from '../server/website-fassung.mjs';
+import {applyDatenkernSchema,seedDatenkern,seedKonfiguratorTexte,createEntry,updateEntry,publishRelease,rollbackRelease,loadReleaseCheck,loadPublishedRelease,PICKUP_PLACES,orteAufHeutigenStand} from '../src/datenkern.mjs';
+import {FASSUNG_HEADER,HOLBRING_FRUEHER,zieleAufHeutigenStand,fassungBody,signFassung,websiteMediumResponse} from '../server/website-fassung.mjs';
 import {fassungDauer,fassungInhalte} from '../server/website-inhalte.mjs';
 
 const owner={actor:'betreiber@example.invalid',actorKind:'betreiber'};
@@ -29,7 +29,7 @@ test('I1 Startbestand: nichts gilt als geändert, Zeiten kommen aus dem Preismod
   assert.equal(inhalte.oeffnungszeiten.geaendert,false);
   assert.equal(inhalte.oeffnungszeiten.week.length,7);
   assert.equal(inhalte.abholorte.geaendert,false);
-  assert.equal(inhalte.abholorte.orte.length,9);
+  assert.equal(inhalte.abholorte.orte.length,18);
   assert.deepEqual(inhalte.bausteine.map(item=>[item.id,item.geaendert]),[['slogan',false]]);
   assert.deepEqual([...inhalte.seiten,...inhalte.faq],[],'Konfigurator-Vorlage ist nur Entwurf');
   assert.deepEqual(inhalte.dauer,{classic:{leicht:'ca. 3 Std.',mittel:'ca. 4 Std.',stark:'ca. 5 Std.'},signature:{leicht:'ca. 6 Std.',mittel:'ca. 7–8 Std.',stark:null},
@@ -105,7 +105,18 @@ test('I7 Route: ?v=3 liefert v3 signiert, ohne Angabe bleibt v2 ohne „inhalte�
   await publish(env.DB,new Date().toISOString());
   const v2=await get('/api/website/fassung'),v3=await get('/api/website/fassung?v=3');
   assert.equal(v2.protocol,'white-gloss-fassung/v2');assert.equal(Object.hasOwn(v2.live,'inhalte'),false);
-  const {inhalte,...rest}=v3.live;assert.deepEqual(rest,v2.live,'v3 enthält v2 unverändert');assert.equal(inhalte.abholorte.orte.length,9);
+  const {inhalte,...rest}=v3.live;assert.deepEqual(rest,v2.live,'v3 enthält v2 unverändert');assert.equal(inhalte.abholorte.orte.length,18);
   assert.doesNotMatch(JSON.stringify(v3),/betreiber@|updated_by|actorKind/);
   assert.equal(fassungBody({release:null,gateOpen:true,issuedAt:'x'}),'{"protocol":"white-gloss-fassung/v2","issuedAt":"x","gate":{"open":true},"live":null}');
+});
+
+test('I9 Ältere Freigabe mit den früheren neun Orten: sofort 18 Orte und neuer Satz, eigene Regeln von Lars bleiben',()=>{
+  const neun=PICKUP_PLACES.slice(0,9).map(place=>({...place,pickupMode:'kostenlos'}));
+  assert.deepEqual(orteAufHeutigenStand(neun).map(place=>place.id),PICKUP_PLACES.map(place=>place.id));
+  const inhalte=fassungInhalte({pickup:{places:neun},content:{}});assert.equal(inhalte.abholorte.geaendert,false);assert.equal(inhalte.abholorte.orte.length,18);
+  const eigene=[...neun,{...PICKUP_PLACES[9],pickupMode:'nach_pruefung'}];
+  assert.equal(orteAufHeutigenStand(eigene).find(place=>place.id===PICKUP_PLACES[9].id).pickupMode,'nach_pruefung','von Lars gesetzte Regel bleibt');
+  assert.deepEqual(orteAufHeutigenStand(neun.slice(1)),neun.slice(1),'weniger Orte sind eine Entscheidung von Lars');
+  const angebot=text=>zieleAufHeutigenStand({ziele:[],holBring:{pakete:['signature'],text}}).holBring.text;
+  assert.match(angebot(HOLBRING_FRUEHER[0]),/in unseren 18 Orten kostenlos/);assert.equal(angebot('Eigener Satz.'),'Eigener Satz.');
 });

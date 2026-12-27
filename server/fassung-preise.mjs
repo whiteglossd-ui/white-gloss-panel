@@ -4,6 +4,7 @@
 // Der Datenkern wird erst beim Aufruf geladen (Notschalter aus: nie, siehe createApplication).
 import {applyCatalogPrices} from '../src/website-catalog.mjs';
 import {catalogIdFor,konfiguratorName,vehicleClasses} from '../src/catalog.mjs';
+import {orteAufHeutigenStand} from '../src/datenkern.mjs';
 import {readServicePrices} from '../src/worker.mjs';
 
 // Im Panel hat jedes Extra einen Ab-Preis: die kleinste Stufe, die etwas kostet. Geringe Verschmutzung (0 €) ist kein Zusatz (Lars, 24.12.2026).
@@ -54,7 +55,7 @@ export function publishedCatalog(release){
   // Der Höchstbetrag hängt an den genauen Stufen vom Fahrzeug. Das Panel kennt nur Ab-Preise und nennt ihn deshalb als Hinweis.
   for(const bundle of bundles)notes.push('Höchstbetrag '+bundle.maxEur+' € für '+bundle.label+': Trägst du im Angebot höhere Stufen ein, bitte zusammen höchstens diesen Betrag.');
 
-  const places=release.pickup.places.map((/** @type {any} */place)=>({slug:place.id,name:place.name,free:place.pickupMode==='kostenlos'}));
+  const places=orteAufHeutigenStand(release.pickup.places).map((/** @type {any} */place)=>({slug:place.id,name:place.name,free:place.pickupMode==='kostenlos'}));
   // Freigaben vor dem 24.12.2026 haben kein Angebot, dann gilt die eingebaute Regel (ab Signature).
   const holBring=release.angebot?.holBring.pakete.map((/** @type {string} */id)=>catalogIdFor('packages',id)).filter(Boolean);
   return {prices,rules:{factors,...(Object.keys(classPrices).length?{classPrices}:{}),included,roundTotalToNine:release.priceModel.roundTotalToNine===true,...(holBring?{holBring}:{}),places,minInteriorEur:release.pickup.minInteriorOrderEur},notes,revision:release.revision};

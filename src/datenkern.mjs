@@ -34,9 +34,31 @@ export const PICKUP_PLACES=Object.freeze([
   {id:'freudenstadt',name:'Freudenstadt',postalCodes:['72250'],aliases:['Wittlensweiler','Musbach','Grüntal','Kniebis'],unconfirmedAliases:[]},
   {id:'lossburg',name:'Loßburg',postalCodes:['72290'],aliases:[],
     unconfirmedAliases:['Betzweiler','Wälde','Betzweiler-Wälde','Lombach','Schömberg','Sterneck','24-Höfe','Vierundzwanzig Höfe','Wittendorf']},
-  {id:'alpirsbach',name:'Alpirsbach',postalCodes:['72275'],aliases:['Peterzell','Reinerzau','Römlinsdorf'],unconfirmedAliases:[]}
+  {id:'alpirsbach',name:'Alpirsbach',postalCodes:['72275'],aliases:['Peterzell','Reinerzau','Römlinsdorf'],unconfirmedAliases:[]},
+  // Neun weitere Orte (Lars, 26.12.2026), auf der Webseite seit 27.12.2026 (PR #161).
+  {id:'bad-rippoldsau-schapbach',name:'Bad Rippoldsau-Schapbach',postalCodes:['77776'],aliases:[],unconfirmedAliases:[]},
+  {id:'baiersbronn',name:'Baiersbronn',postalCodes:['72270'],aliases:[],unconfirmedAliases:[]},
+  {id:'eutingen-im-gaeu',name:'Eutingen im Gäu',postalCodes:['72184'],aliases:[],unconfirmedAliases:[]},
+  {id:'glatten',name:'Glatten',postalCodes:['72293'],aliases:[],unconfirmedAliases:[]},
+  {id:'groembach',name:'Grömbach',postalCodes:['72294'],aliases:[],unconfirmedAliases:[]},
+  {id:'pfalzgrafenweiler',name:'Pfalzgrafenweiler',postalCodes:['72285'],aliases:[],unconfirmedAliases:[]},
+  {id:'seewald',name:'Seewald',postalCodes:['72297'],aliases:[],unconfirmedAliases:[]},
+  {id:'waldachtal',name:'Waldachtal',postalCodes:['72178'],aliases:[],unconfirmedAliases:[]},
+  {id:'woernersberg',name:'Wörnersberg',postalCodes:['72299'],aliases:[],unconfirmedAliases:[]}
 ].map(place=>Object.freeze(place)));
 export const FREE_PICKUP_PLACES=Object.freeze(PICKUP_PLACES.map(place=>[place.id,place.name]));
+/** Die neun kostenlosen Orte bis zum 26.12.2026. */
+const ORTE_FRUEHER=['horb-am-neckar','voehringen','sulz-am-neckar','schopfloch','dornstetten','empfingen','freudenstadt','lossburg','alpirsbach'];
+/**
+ * Eine Freigabe mit genau den früheren neun Orten hat Lars bei den Orten nie geändert. Dann gelten sofort die heutigen Orte, wie bei den
+ * Texten der Seiten (aufHeutigenStand). Orte, die in der Freigabe schon mit eigener Regel stehen, bleiben unverändert.
+ * @param {any[]} places @returns {any[]}
+ */
+export function orteAufHeutigenStand(places){
+  const frei=places.filter(place=>place.pickupMode==='kostenlos').map(place=>place.id);
+  if(frei.length!==ORTE_FRUEHER.length||!ORTE_FRUEHER.every(id=>frei.includes(id)))return places;
+  return [...places,...PICKUP_PLACES.filter(place=>!places.some(item=>item.id===place.id)).map(place=>({...place,pickupMode:'kostenlos'}))];
+}
 
 /** Einstellungen, die der Datenkern kennt. Andere Kennungen werden abgelehnt. */
 const SETTINGS=Object.freeze({
@@ -259,7 +281,7 @@ export async function seedKonfigurator(db,{now=nowIso()}={}){
 }
 
 /** Startwerte, die einem neuen eingebauten Stand folgen: Preismodell (Pakete, Aufschläge, Extras, Kein-Preis-Regeln, Höchstbeträge). */
-const NACHZIEHEN=['dk_packages','dk_price_rules','dk_no_price_rules','dk_settings','dk_express','dk_partner','dk_empfehlungen','dk_fahrzeuge','dk_vehicle_classes'];
+const NACHZIEHEN=['dk_packages','dk_price_rules','dk_no_price_rules','dk_settings','dk_express','dk_partner','dk_empfehlungen','dk_fahrzeuge','dk_vehicle_classes','dk_places'];
 /** Entfallen: Das Leasing-Paket geht in Signature auf (Lars, 24.12.2026, 02:12 Uhr). Die Zeile bleibt und steht auf „inaktiv“. */
 const ENTFALLEN=Object.freeze({dk_packages:['leasing']});
 /** Tabellen mit Texten der Webseite. */
@@ -385,8 +407,8 @@ export function validatePickup(pickup){
 }
 
 /**
- * Kostenlose Abholung außerhalb des Faktenblatts (Korrektur 4, QA Muse): Ort nicht unter den 9 kostenlosen Orten,
- * zusätzliche bestätigte Schreibweisen/Teilorte (O9) oder zusätzliche PLZ bei einem der 9 Orte.
+ * Kostenlose Abholung außerhalb des Faktenblatts (Korrektur 4, QA Muse): Ort nicht unter den kostenlosen Orten (PICKUP_PLACES),
+ * zusätzliche bestätigte Schreibweisen/Teilorte (O9) oder zusätzliche PLZ bei einem dieser Orte.
  * @param {{places:any[]}} pickup @returns {{code:string,area:'abholung',text:string}[]}
  */
 export function pickupDeviations(pickup){
@@ -396,7 +418,7 @@ export function pickupDeviations(pickup){
     if(place.pickupMode!=='kostenlos')continue;
     const reference=known.get(normalizePlaceName(place.name));
     if(!reference){
-      result.push({code:'abholung:'+place.id,area:'abholung',text:'„'+place.name+'“ steht auf kostenlos, gehört aber nicht zu den 9 kostenlosen Orten (Faktenblatt 3).'});continue;
+      result.push({code:'abholung:'+place.id,area:'abholung',text:'„'+place.name+'“ steht auf kostenlos, gehört aber nicht zu den '+PICKUP_PLACES.length+' kostenlosen Orten (Faktenblatt 3).'});continue;
     }
     const confirmed=new Set([reference.name,...reference.aliases].map(normalizePlaceName));
     const added=place.aliases.filter(name=>!confirmed.has(normalizePlaceName(name)));
@@ -649,7 +671,7 @@ function validateRelease(payload,{neu=false}={}){
 /**
  * Probe-Laden: Änderung erst im Speicher anwenden und beide Stände prüfen. Ungültig = nichts wird geschrieben.
  * KI und Mitarbeiter: Eine neue Abweichung bei Öffnungszeiten (Wochenende/Feiertag offen, außerhalb 09–17 Uhr) oder
- * Abholung (kostenlos außerhalb der 9 Orte) wird abgelehnt, auch als Entwurf. Preis-Abweichungen dürfen sie als Entwurf
+ * Abholung (kostenlos außerhalb der Orte aus PICKUP_PLACES) wird abgelehnt, auch als Entwurf. Preis-Abweichungen dürfen sie als Entwurf
  * vorschlagen. Lars darf alles speichern; veröffentlicht wird jede Abweichung nur mit seiner Bestätigung.
  */
 async function probe(db,mutate,actorKind='betreiber'){

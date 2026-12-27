@@ -206,17 +206,17 @@ test('Abhol-Erkennung: PLZ, Schreibweisen und Teilorte, im Zweifel nach Prüfung
   const match=(ort,plz)=>matchPickupPlace(pickup,{ort,plz});
   for(const [ort,plz,placeId] of [['Horb a. N.','72160','horb-am-neckar'],['horb am neckar',undefined,'horb-am-neckar'],['Sulz a.N.','72172','sulz-am-neckar'],
     ['Lossburg','72290','lossburg'],['LOSSBURG',undefined,'lossburg'],['Vohringen','72189','voehringen'],['Freudenstadt-Kniebis','72250','freudenstadt'],
-    ['Glatt','72172','sulz-am-neckar'],['Schopfloch Kr. Freudenstadt','72296','schopfloch'],['Alpirsbach','72275','alpirsbach']])
+    ['Glatt','72172','sulz-am-neckar'],['Schopfloch Kr. Freudenstadt','72296','schopfloch'],['Alpirsbach','72275','alpirsbach'],['Glatten','72293','glatten'],['Eutingen im Gäu','72184','eutingen-im-gaeu'],['Baiersbronn','72270','baiersbronn']])
     assert.deepEqual(match(ort,plz),{mode:'kostenlos',reason:'ort',placeId},ort);
   assert.deepEqual(match('Loßburg-Wittendorf','72290'),{mode:'nach_pruefung',reason:'teilort_offen',placeId:'lossburg'},'Teilort ohne Zusage (O9)');
   assert.deepEqual(match('Horb-Betra'),{mode:'nach_pruefung',reason:'teilort_offen',placeId:'horb-am-neckar'});
   assert.deepEqual(match('Freudenstadt Dietersweiler'),{mode:'nach_pruefung',reason:'teilort_unbekannt',placeId:'freudenstadt'});
   assert.deepEqual(match('Freudenstadt','77776'),{mode:'nach_pruefung',reason:'plz_passt_nicht',placeId:'freudenstadt'});
   assert.deepEqual(match('','72290'),{mode:'nach_pruefung',reason:'nur_plz',placeId:null},'PLZ allein reicht nie');
-  assert.deepEqual(match('Glatten','72293'),{mode:'nach_pruefung',reason:'unbekannt',placeId:null});
+  assert.deepEqual(match('Nagold','72202'),{mode:'nach_pruefung',reason:'unbekannt',placeId:null});
   assert.deepEqual(match('Zuflucht','72250'),{mode:'nach_pruefung',reason:'unbekannt',placeId:null});
   assert.throws(()=>match('Horb','7216'),/fünfstellig/);
-  await assert.rejects(createEntry(db,{table:'dk_places',values:{id:'eutingen',name:'Eutingen im Gäu',pickup_mode:'nach_pruefung',aliases:['Horb'],status:'aktiv'},...owner}),/gehört schon zu horb-am-neckar/);
+  await assert.rejects(createEntry(db,{table:'dk_places',values:{id:'nagold',name:'Nagold',pickup_mode:'nach_pruefung',aliases:['Horb'],status:'aktiv'},...owner}),/gehört schon zu horb-am-neckar/);
   await assert.rejects(updateEntry(db,{table:'dk_places',id:'lossburg',version:1,changes:{postal_codes:['7229']},...owner}),status(422));
 });
 

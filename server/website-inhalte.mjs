@@ -5,7 +5,7 @@
 import {fahrzeugliste} from '../src/fahrzeugliste.mjs';
 import {contentSeedRows} from '../src/datenkern-inhalte.mjs';
 import {ABSCHNITTE,FRAGEN} from '../src/konfigurator-fragen.mjs';
-import {FREE_PICKUP_PLACES} from '../src/datenkern.mjs';
+import {FREE_PICKUP_PLACES,orteAufHeutigenStand} from '../src/datenkern.mjs';
 import {KONFIGURATOR_PREFIX} from '../src/konfigurator-texte-vorlage.mjs';
 import {WEBSEITE_STARTBESTAND,aufHeutigenStand} from '../src/webseite-startbestand.mjs';
 
@@ -86,7 +86,7 @@ export function fassungInhalte(release,start=WEBSEITE_STARTBESTAND){
     return {...entry,geaendert:!before||(photos?.length??0)>0||stable(own)!==stable({...before,...(own.seo!==undefined?{seo:seoOf(before.seo)}:{})})};
   };
   const hours={week:list(content.openingHours?.week),specialDays:list(content.openingHours?.specialDays)};
-  const abholorte=list(release?.pickup?.places).filter(place=>place.pickupMode==='kostenlos').map(place=>({id:place.id,label:place.name}));
+  const abholorte=orteAufHeutigenStand(list(release?.pickup?.places)).filter(place=>place.pickupMode==='kostenlos').map(place=>({id:place.id,label:place.name}));
   const freeOrder=(/** @type {any[]} */items)=>stable([...items].sort((a,b)=>a.id<b.id?-1:1));
   const contents=list(content.contents);
   return {

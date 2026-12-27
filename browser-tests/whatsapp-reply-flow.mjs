@@ -72,6 +72,7 @@ export async function checkChatReply(t,viewport){
   const panelThread=inbox.locator('.unified-inbox-item[href^="#chat="]'),waThread=inbox.locator('.unified-inbox-item[href^="#whatsapp="]');
   await panelThread.waitFor();await waThread.waitFor();
   await panelThread.click();await inbox.locator('.chat-msg.theirs',{hasText:'Frage aus dem Kundenpanel'}).waitFor();
+  if(viewport.width>=1024)assert.ok(await page.locator('.workspace').evaluate(el=>el.scrollHeight<=el.clientHeight+1),'open conversation: only the list and the messages scroll');
   assert.equal(await inbox.locator('.chat-composer [data-ai-suggest]:visible').count(),1);
   if(await page.evaluate(()=>innerWidth>=1024))assert.equal(await inbox.getByRole('link',{name:'Zurück zu Nachrichten'}).count(),0);
   async function checkComposer(){

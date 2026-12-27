@@ -438,7 +438,7 @@ export const extras = [
   }
 ];
 
-// Gleiche Orte wie auf der Webseite. freePickup = Hol- und Bringservice kostenlos (Orte: Lars, 16.12.2026; seit 24.12.2026 ab Signature, siehe pickupForPackage).
+// Gleiche Orte wie auf der Webseite. freePickup = Hol- und Bringservice kostenlos (18 Orte: Lars, 26.12.2026; seit 24.12.2026 ab Signature, siehe pickupForPackage).
 // Die Kilometer gelten bis zur Ortsmitte und dienen nur der Orientierung; null = auf der Webseite nicht angegeben.
 export const cities = [
   {
@@ -513,7 +513,56 @@ export const cities = [
   {
     "slug": "baiersbronn",
     "name": "Baiersbronn",
-    "km": null
+    "km": null,
+    "freePickup": true
+  },
+  {
+    "slug": "bad-rippoldsau-schapbach",
+    "name": "Bad Rippoldsau-Schapbach",
+    "km": null,
+    "freePickup": true
+  },
+  {
+    "slug": "eutingen-im-gaeu",
+    "name": "Eutingen im Gäu",
+    "km": null,
+    "freePickup": true
+  },
+  {
+    "slug": "glatten",
+    "name": "Glatten",
+    "km": null,
+    "freePickup": true
+  },
+  {
+    "slug": "groembach",
+    "name": "Grömbach",
+    "km": null,
+    "freePickup": true
+  },
+  {
+    "slug": "pfalzgrafenweiler",
+    "name": "Pfalzgrafenweiler",
+    "km": null,
+    "freePickup": true
+  },
+  {
+    "slug": "seewald",
+    "name": "Seewald",
+    "km": null,
+    "freePickup": true
+  },
+  {
+    "slug": "waldachtal",
+    "name": "Waldachtal",
+    "km": null,
+    "freePickup": true
+  },
+  {
+    "slug": "woernersberg",
+    "name": "Wörnersberg",
+    "km": null,
+    "freePickup": true
   },
   {
     "slug": "oberndorf-am-neckar",

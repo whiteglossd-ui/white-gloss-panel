@@ -96,7 +96,7 @@ export const ANGEBOT_V10={
     {id:'standard',paket:'classic',wenn:{},titel:'Unsere Empfehlung',text:'Weil eine gründliche Reinigung innen und außen für dein Ziel reicht.'}
   ],
   // Hol- und Bringservice erst ab Signature, in den kostenlosen Orten ohne Aufpreis (Lars, 02:11 Uhr).
-  holBring:{pakete:['signature','ceramic','high_end'],text:'Ab Signature holen wir dein Auto ab und bringen es zurück, in unseren neun Orten kostenlos. Weiter weg nennen wir den Preis nach Entfernung. Classic und Express bringst du zu uns.'},
+  holBring:{pakete:['signature','ceramic','high_end'],text:'Ab Signature holen wir dein Auto ab und bringen es zurück, in unseren 18 Orten kostenlos. Weiter weg nennen wir den Preis nach Entfernung. Classic und Express bringst du zu uns.'},
   // Kein Festpreis: Diese Marken, Autos ab diesem Alter und Modelle ab diesem Neupreis begutachten wir persönlich.
   // Grenze 100.000 € statt einer festen Regel für alle Sportwagen (Lars, 25.12.2026, 19:24 Uhr).
   begutachtung:{luxusMarken:['aston martin','bentley','bugatti','ferrari','koenigsegg','lamborghini','maserati','maybach','mclaren','pagani','rolls royce'],oldtimerJahre:30,abEur:100000},

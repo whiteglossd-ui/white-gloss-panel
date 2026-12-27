@@ -16,7 +16,7 @@ import {PRICE_MODEL_V10,quoteV10} from '../src/price-engine-v10.mjs';
 import {bookingCatalog} from '../server/public-booking.mjs';
 
 const origin='https://panel.example.invalid',owner='owner@example.invalid';
-const NINE=['alpirsbach','dornstetten','empfingen','freudenstadt','horb-am-neckar','lossburg','schopfloch','sulz-am-neckar','voehringen'];
+const ORTE=['alpirsbach','bad-rippoldsau-schapbach','baiersbronn','dornstetten','empfingen','eutingen-im-gaeu','freudenstadt','glatten','groembach','horb-am-neckar','lossburg','pfalzgrafenweiler','schopfloch','seewald','sulz-am-neckar','voehringen','waldachtal','woernersberg'];
 const pickup={places:datenkernSeedRows().filter(row=>row.table==='dk_places').map(({values})=>({id:values.id,name:values.name,pickupMode:values.pickup_mode,postalCodes:[],aliases:[],unconfirmedAliases:[]})),
   minInteriorOrderEur:200,otherwise:'nach_pruefung'};
 const release=(change=()=>{},places=pickup)=>{const priceModel=structuredClone(PRICE_MODEL_V10);change(priceModel);return {revision:3,publishedAt:'2026-12-23T08:00:00.000Z',priceModel,pickup:places,content:{}};};
@@ -26,7 +26,7 @@ test('Übersetzung: Die V10-Startwerte ergeben genau den eingebauten Katalog',()
   assert.deepEqual(Object.keys(catalog.prices).sort(),['alcantara','basis','cabrio','cabrio-reinigung','dachhimmel','felgen','glas','highend','keramik','kunststoff','leder','leder-farbe','leder-repair','motor','ozon','premium','stoff-loch','tierhaar']);
   for(const [id,cents] of Object.entries(catalog.prices))assert.equal(cents,websiteServicePrices[id],id);
   assert.deepEqual(catalog.rules.factors,{kompakt:100,suv:125,transporter:155});
-  assert.deepEqual(catalog.rules.places.filter(place=>place.free).map(place=>place.slug).sort(),NINE);
+  assert.deepEqual(catalog.rules.places.filter(place=>place.free).map(place=>place.slug).sort(),ORTE);
   assert.equal(catalog.rules.minInteriorEur,200);
   assert.equal(catalog.revision,3);
   assert.equal(catalog.notes.length,1,'nur der Hinweis auf den gemeinsamen Höchstbetrag');assert.match(catalog.notes[0],/Höchstbetrag 190 €/);

@@ -31,3 +31,26 @@ for(const {name,...scenario} of [
   await f.screenshot('copilot-rahmen-'+name);
   assert.deepEqual(f.errors,[]);
 });
+
+const seite=body=>({status:200,contentType:'text/html; charset=utf-8',body:'<!doctype html><html lang="de"><body>'+body+'</body></html>'});
+test('Copilot: hängende Datei löst keine falsche Warnung aus',async t=>{
+  const f=await browserFixture(t,{viewport:{width:390,height:844},mobile:true}),{page}=f;
+  await page.route('https://copilot.white-gloss.de/**',route=>route.request().url().endsWith('/haengt.png')?undefined:route.fulfill(seite('<h1>Test-Copilot</h1><img src="/haengt.png" alt="">')));
+  await page.clock.install();
+  await page.goto(f.origin+'/copilot',{waitUntil:'domcontentloaded'});
+  await page.frameLocator('#cp-iframe').getByRole('heading',{name:'Test-Copilot'}).waitFor();
+  await page.clock.fastForward(12_500);
+  await page.waitForFunction(()=>document.querySelector('#cp-status')?.hidden===true);
+  assert.equal(await page.locator('#cp-hinweis').isHidden(),true);
+});
+
+test('Copilot: ohne Antwort bleibt die Warnung mit Hinweis',async t=>{
+  const f=await browserFixture(t,{viewport:{width:390,height:844},mobile:true}),{page}=f;
+  await page.route('https://copilot.white-gloss.de/**',()=>undefined);
+  await page.clock.install();
+  await page.goto(f.origin+'/copilot',{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>document.querySelector('#cp-status')?.textContent==='Copilot wird geladen …');
+  await page.clock.fastForward(12_500);
+  await page.getByText('Copilot lädt noch oder ist nicht erreichbar.').waitFor();
+  assert.equal(await page.locator('#cp-hinweis').isVisible(),true);
+});

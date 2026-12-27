@@ -238,14 +238,18 @@ export const MESSWERTE=Object.freeze(['besuch','konfigurator_start','konfigurato
 export const zaehle=(env,was,anzahl=1,now=Date.now())=>env.DB.prepare('INSERT INTO kz_messung(tag,was,anzahl) VALUES(?,?,?) ON CONFLICT(tag,was) DO UPDATE SET anzahl=anzahl+excluded.anzahl').bind(berlinTag(now),was,anzahl).run();
 /** Montag der Woche in Berlin, z. B. 2026-12-21. */
 export function wocheVon(now=Date.now()){const tag=new Date(berlinTag(now)+'T12:00:00Z');tag.setUTCDate(tag.getUTCDate()-(tag.getUTCDay()+6)%7);return tag.toISOString().slice(0,10);}
+/** Beginn eines Berliner Tages als UTC-Zeitpunkt (Sommer- und Winterzeit). */
+const tagesbeginn=tag=>{const mitternacht=Date.parse(tag+'T00:00:00Z');return new Date([mitternacht-7200_000,mitternacht-3600_000].find(zeit=>berlinTag(zeit)===tag)??mitternacht).toISOString();};
 const median=werte=>{if(!werte.length)return null;const s=[...werte].sort((a,b)=>a-b),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2;};
 /** Kennzahlen einer Woche (Montag bis Sonntag). Nur Summen, keine Personendaten. @returns {Promise<any>} */
 export async function kennzahlen(env,woche){
   need(/^\d{4}-\d{2}-\d{2}$/.test(woche)&&wocheVon(Date.parse(woche+'T12:00:00Z'))===woche,'Bitte einen Montag wählen.');
   const ende=new Date(Date.parse(woche+'T12:00:00Z')+7*86400000).toISOString().slice(0,10);
+  // Tageswerte tragen den Berliner Tag, alles andere einen UTC-Zeitpunkt.
+  const von=tagesbeginn(woche),bis=tagesbeginn(ende);
   /** @type {Record<string,number>} */ const messung=Object.fromEntries(MESSWERTE.map(was=>[was,0]));
   for(const row of (await env.DB.prepare('SELECT was,SUM(anzahl) n FROM kz_messung WHERE tag>=? AND tag<? GROUP BY was').bind(woche,ende).all()).results)if(Object.hasOwn(messung,row.was))messung[row.was]=row.n;
-  const neu=(await env.DB.prepare("SELECT o.id,o.status,o.data,a.at FROM orders o JOIN audit a ON a.order_id=o.id AND a.version=1 WHERE o.synthetic=0 AND a.at>=? AND a.at<?").bind(woche,ende+'T00:00:00').all()).results;
+  const neu=(await env.DB.prepare("SELECT o.id,o.status,o.data,a.at FROM orders o JOIN audit a ON a.order_id=o.id AND a.version=1 WHERE o.synthetic=0 AND a.at>=? AND a.at<?").bind(von,bis).all()).results;
   const pakete={},zeiten=[];let kunden=0;
   for(const row of neu){
     const order=JSON.parse(row.data),name=order.source?.package||'ohne Paket';pakete[name]=(pakete[name]??0)+1;
@@ -254,9 +258,9 @@ export async function kennzahlen(env,woche){
     if(antwort?.at)zeiten.push((Date.parse(antwort.at)-Date.parse(row.at))/3600_000);
   }
   const wieder=(await env.DB.prepare("SELECT COUNT(*) n FROM (SELECT lower(trim(json_extract(data,'$.source.email'))) mail FROM orders WHERE "+ECHT+" AND status IN ('Erledigt','Bezahlt') GROUP BY mail HAVING mail!='' AND COUNT(*)>1)").first()).n;
-  const sterne=await env.DB.prepare('SELECT COUNT(*) n,AVG(stars) mittel FROM portal_ratings WHERE at>=? AND at<?').bind(woche,ende).first();
-  const korrektur=(await env.DB.prepare('SELECT COUNT(*) n FROM kz_bewertungen WHERE korrigiert_am>=? AND korrigiert_am<?').bind(woche,ende).first()).n;
-  const bewertet=(await env.DB.prepare('SELECT COUNT(*) n FROM kz_bewertungen WHERE erstellt_am>=? AND erstellt_am<?').bind(woche,ende).first()).n;
+  const sterne=await env.DB.prepare('SELECT COUNT(*) n,AVG(stars) mittel FROM portal_ratings WHERE at>=? AND at<?').bind(von,bis).first();
+  const korrektur=(await env.DB.prepare('SELECT COUNT(*) n FROM kz_bewertungen WHERE korrigiert_am>=? AND korrigiert_am<?').bind(von,bis).first()).n;
+  const bewertet=(await env.DB.prepare('SELECT COUNT(*) n FROM kz_bewertungen WHERE erstellt_am>=? AND erstellt_am<?').bind(von,bis).first()).n;
   const kosten=await env.DB.prepare('SELECT COALESCE(SUM(aufrufe),0) aufrufe,COALESCE(SUM(fehler),0) fehler,COALESCE(SUM(cent),0) cent FROM kz_kosten WHERE tag>=? AND tag<?').bind(woche,ende).first();
   const stunden=median(zeiten);
   return {woche,...messung,anfragen:neu.length,kunden,antwortStunden:stunden===null?null:Math.round(stunden*10)/10,pakete,wiederkehrer:wieder,bewertungen:sterne.n,sterne:sterne.mittel===null?null:Math.round(sterne.mittel*10)/10,kiBewertet:bewertet,kiKorrigiert:korrektur,kosten};
