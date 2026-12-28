@@ -97,7 +97,7 @@ function remembered(synthetic){
 export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],markSaved=()=>{},openMessageId=null,initialDraft=null,openAction=false,openSettings=false,gmailAddress='',startSmart=false,resetOnOpen=false,layer=()=>{}}={}){
   if(!root)return;
   const ui=remembered(synthetic);
-  if((resetOnOpen||startSmart&&!ui.smartStarted)&&!root.dataset.openTasks&&(!root.dataset.openSection||root.dataset.openSection==='mail')){
+  if((resetOnOpen&&(!ui.section||ui.section==='mail')||startSmart&&!ui.smartStarted)&&!root.dataset.openTasks&&(!root.dataset.openSection||root.dataset.openSection==='mail')){
     ui.smartStarted=true;ui.section='mail';ui.smart=null;ui.folder='all';ui.category=null;ui.query='';ui.filter='all';ui.accountId=null;if(!openMessageId)ui.openId=null;
   }
   if(openMessageId){ui.accountId=null;ui.category=null;ui.smart=null;ui.section='mail';ui.folder='all';ui.query='';ui.filter='all';ui.openId=openMessageId;}
