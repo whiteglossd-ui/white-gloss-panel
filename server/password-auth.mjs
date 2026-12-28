@@ -1,6 +1,6 @@
 import {randomBytes,scrypt,timingSafeEqual} from 'node:crypto';
 import {AppError} from '../src/domain.mjs';
-import {authResponse,digest,limited,safeReturn,sessionHash,sessionCookie,sessionIdentity,REMEMBER_DEVICE_MS} from './auth.mjs';
+import {authResponse,digest,limited,safeReturn,sessionHash,sessionCookie,sessionIdentity,recordUserLogin,REMEMBER_DEVICE_MS} from './auth.mjs';
 
 // OWASP scrypt minimum: N=2^17, r=8, p=1. Salt and derived key only; no plaintext.
 const cost={N:131072,r:8,p:1,maxmem:256*1024*1024};
@@ -40,6 +40,7 @@ export async function passwordLogin(env,request,now=Date.now()){
     ...(remember?[env.DB.prepare('INSERT INTO auth_session_preferences SELECT ?,1 WHERE EXISTS(SELECT 1 FROM auth_sessions WHERE hash=?)').bind(hash,hash)]:[])
   ]);
   if(!results[0].meta.changes)return authResponse({error:'Bitte erneut anmelden.'},409);
+  await recordUserLogin(env,email,now);
   return sessionCookie(authResponse({returnTo:input.returnTo==='/vor-ort'?safeReturn(input.returnTo):'/'}),raw,remember);
 }
 export async function savePassword(env,request,now=Date.now()){

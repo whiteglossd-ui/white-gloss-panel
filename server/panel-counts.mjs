@@ -5,6 +5,7 @@ import {buildActionCenter} from '../src/action-center.mjs';
 import {setting} from '../src/worker.mjs';
 import {need,CLOSED_STATES} from '../src/domain.mjs';
 import {smartMailActionCount} from './mail-categories.mjs';
+import {folderCounts} from './mailbox-center.mjs';
 import {unreadCount} from './chat.mjs';
 import {whatsappUnreadCount} from './whatsapp.mjs';
 import {overviewWork} from './overview-work.mjs';
@@ -59,9 +60,9 @@ async function readMark(env){
 
 export async function panelCounts(env,{synthetic=false,now=new Date()}={}){
   const area=synthetic?1:0;
-  const [orders,requests,finance,mail,chat,whatsapp,config]=await Promise.all([
+  const [orders,requests,finance,mail,chat,whatsapp,config,mailFolders]=await Promise.all([
     areaOrders(env,synthetic),openRequests(env,synthetic),synthetic?null:overviewWork(env,now),
-    smartMailActionCount(env,area),unreadCount(env,synthetic),whatsappUnreadCount(env,synthetic),readMark(env)]);
+    smartMailActionCount(env,area),unreadCount(env,synthetic),whatsappUnreadCount(env,synthetic),readMark(env),folderCounts(env,area)]);
   const plan=buildActionCenter(orders,now,{synthetic,portalRequests:requests,finance});
   const planner=await plannerWork(env,{synthetic,today:plan.today,plan,orders});
   let steps=0,payments=0;
@@ -69,7 +70,7 @@ export async function panelCounts(env,{synthetic=false,now=new Date()}={}){
     if(item.level==='waiting')continue;
     if(PAYMENT_KINDS.has(item.kind))payments++;else steps++;
   }
-  return {orders:steps,mail,chat,whatsapp,payments,planner,total:steps+mail+chat+whatsapp+payments+planner,readAt:config};
+  return {orders:steps,mail,chat,whatsapp,payments,planner,total:steps+mail+chat+whatsapp+payments+planner,readAt:config,mailUnread:mailFolders.Unread.total};
 }
 
 // Gelesen-Status der Benachrichtigungen liegt auf dem Server, damit Handy und Rechner dasselbe zeigen.

@@ -65,7 +65,7 @@ for(const scenario of scenarios)test(`Glocke, Heute, Leistenabzeichen und Tab-Ti
   }
   if(scenario.viewport.width>=900){
     assert.ok(counts.mailBadges.length>0,'Mindestens ein E-Mail-Abzeichen sichtbar');
-    for(const badge of counts.mailBadges)assert.equal(number(badge),EXPECTED.mail,'E-Mail-Abzeichen = Heute-Gruppe E-Mail');
+    for(const badge of counts.mailBadges)assert.equal(number(badge),1,'E-Mail-Abzeichen = ungelesene E-Mails');
     assert.ok(counts.messageBadges.length>0,'Mindestens ein Nachrichten-Abzeichen sichtbar');
     for(const badge of counts.messageBadges)assert.equal(number(badge),EXPECTED.chat+EXPECTED.whatsapp,'Nachrichten-Abzeichen = Kundenchat + WhatsApp');
   }

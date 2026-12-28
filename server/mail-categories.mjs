@@ -71,6 +71,18 @@ export async function smartMailActionCount(env,synthetic){
   return Number(row?.n??0);
 }
 
+// Kundenmails über gespeicherte Adressen, dazu bestehende Kategorie- und Smart-Einordnung.
+// Werbung und Newsletter bleiben immer außen vor. Keine neuen externen Aufrufe.
+export const MAIL_CUSTOMER_SQL=`(
+  EXISTS(SELECT 1 FROM customers c WHERE c.synthetic=m.synthetic AND json_valid(c.data) AND json_extract(c.data,'$.emailKey')=lower(m.from_address))
+  OR EXISTS(SELECT 1 FROM orders o WHERE o.synthetic=m.synthetic AND json_valid(o.data) AND lower(json_extract(o.data,'$.source.email'))=lower(m.from_address) AND json_extract(o.data,'$.trash.deletedAt') IS NULL)
+)`;
+export const MAIL_IMPORTANT_SQL=`(${MAIL_CATEGORY_ELIGIBLE} AND NOT ${MAIL_MARKETING_SQL} AND (
+  (${MAIL_CATEGORY_SQL}) IN ('invoices','receipts','inquiries','appointments')
+  OR (${MAIL_SMART_SQL}) IN ('action','customers','finance')
+  OR ${MAIL_CUSTOMER_SQL}
+))`;
+
 export async function smartMailCounts(env,synthetic,accountId=null){
   const {results}=await env.DB.prepare(`SELECT ${MAIL_SMART_SQL} bucket,COUNT(*) n
     FROM mail_messages m LEFT JOIN mail_message_state s ON s.message_id=m.id

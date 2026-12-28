@@ -16,7 +16,7 @@ test('Heute-Gruppen, Glocke, Leistenabzeichen und Tab-Titel nennen dieselben Zah
   assert.equal(ui.$('.panel-notifications [data-notification-count]').textContent,String(total),'Glocke = Summe');
   assert.equal(ui.$('[data-today-total]').textContent,String(total),'Kennzahl „Heute offen“ = Summe');
   assert.ok(ui.w.document.title.startsWith('('+total+') '),'Tab-Titel = Summe: '+ui.w.document.title);
-  for(const badge of ui.$$('[data-mail-count]')){assert.equal(badge.hidden,false);assert.equal(badge.textContent,String(EXPECTED.mail));}
+  for(const badge of ui.$$('[data-mail-count]')){assert.equal(badge.hidden,false);assert.equal(badge.textContent,'1','E-Mail-Abzeichen zählt ungelesene Nachrichten');}
   for(const badge of ui.$$('[data-unified-count]')){assert.equal(badge.hidden,false);assert.equal(badge.textContent,String(EXPECTED.chat+EXPECTED.whatsapp),'Nachrichten = Kundenchat + WhatsApp');}
   const bell=Object.fromEntries(ui.$$('.panel-notifications [data-notification-group]').map(node=>[node.dataset.notificationGroup,node.querySelector('strong').textContent]));
   assert.deepEqual(bell,{orders:'1',mail:'1',chat:'2',whatsapp:'3',payments:'1',planner:'5'},'Glocke zeigt dieselben Gruppen wie Heute');
