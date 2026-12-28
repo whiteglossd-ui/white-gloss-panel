@@ -11,6 +11,13 @@ import {oeffentlicheIp,pruefeAdresse,sendeHttps} from '../server/ki-zentrale-tra
 import {leseEinstellung,setzeSchalter} from '../server/ki-zentrale-speicher.mjs';
 import {setting} from '../src/worker.mjs';
 
+// Montags ab 7 Uhr (Berlin) kommt der Wochenbericht als zusätzliches Ereignis dazu.
+// Damit die Zählungen an jedem Tag gleich sind, läuft diese Datei montags mit der Uhr vom Dienstag.
+if(new Intl.DateTimeFormat('en-US',{timeZone:'Europe/Berlin',weekday:'short'}).format(new Date())==='Mon'){
+  const Echt=Date,versatz=24*3600_000;
+  globalThis.Date=class extends Echt{constructor(...a){if(a.length)super(...a);else super(Echt.now()+versatz);}static now(){return Echt.now()+versatz;}};
+}
+
 const geheimnis='test-geheimnis-nur-fuer-die-pruefung-0123456789',maske={adresse:'https://n8n.example.com',webhook:'https://n8n.example.com/webhook/white-gloss-panel',geheimnis};
 const hmac=text=>createHmac('sha256',geheimnis).update(text).digest('hex');
 /** Nachgebautes n8n: gleiche Knoten, gleiche Reihenfolge wie im Workflow. Wartezeiten entfallen. */
