@@ -60,7 +60,7 @@ const alter=({freigabe=false,danach=[]}={})=>({before:db=>{for(const sql of [...
 /** Klassennamen von Lars, 24.12.2026, 17:11 Uhr. Sie stehen überall genau so. */
 const KLASSEN=['Kompakt','SUV-Limousine','Van-Transporter'];
 /** Antworten der Webseite, die den Klassennamen nennen. */
-const WEBSEITE_FAQ=['web-sind-extras-und-abholung-im-paketpreis-enthalten','web-was-kostet-die-leasingaufbereitung','web-was-kostet-eine-autoaufbereitung','web-was-kostet-eine-keramikversiegelung'];
+const WEBSEITE_FAQ=['web-kann-ich-meinen-preis-online-berechnen','web-sind-extras-und-abholung-im-paketpreis-enthalten','web-was-kostet-die-leasingaufbereitung','web-was-kostet-eine-autoaufbereitung','web-was-kostet-eine-keramikversiegelung'];
 const NORMAL={ziel:'alltag',innen:'leicht',aussen:'leicht',lack:'leicht',tierhaare:'keine',geruch:'keine',dachhimmel:'keine'};
 
 test('A1 Startwerte passen zum Preismodell, Oberfläche und Modul kennen dieselben Fragen und Antworten',()=>{

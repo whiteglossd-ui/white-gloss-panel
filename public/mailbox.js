@@ -322,7 +322,9 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
         quote.before(folded);folded.append(label,quote);
       }
       // Höhe zuerst auf 0 setzen: Stile wie „min-height:100vh“ messen dann die Inhaltshöhe, nicht die bisherige Rahmenhöhe.
-      const fit=()=>{if(!frame.isConnected)return;const before=frame.style.height;frame.style.height='0px';const height=Math.max(doc.documentElement.scrollHeight,doc.body?.scrollHeight??0),next=Math.min(Math.max(height+2,160),40000)+'px';frame.style.height=next===before?before:next;};
+      // Zu breite E-Mails (feste Breiten im Newsletter) werden verkleinert, statt rechts abgeschnitten zu werden.
+      const width=()=>{const body=doc.body;if(!body)return;body.style.zoom='';const room=doc.documentElement.clientWidth,need=Math.max(body.scrollWidth,doc.documentElement.scrollWidth);if(room&&need>room+1)body.style.zoom=String(Math.max(.4,room/need));};
+      const fit=()=>{if(!frame.isConnected)return;const before=frame.style.height;frame.style.height='0px';width();const height=Math.max(doc.documentElement.scrollHeight,doc.body?.scrollHeight??0),next=Math.min(Math.max(height+2,160),40000)+'px';frame.style.height=next===before?before:next;};
       fit();
       for(const image of doc.images)if(!image.complete){image.addEventListener('load',fit,{once:true});image.addEventListener('error',fit,{once:true});}
       if(typeof window.ResizeObserver==='function'&&doc.body){frameObserver=new window.ResizeObserver(fit);frameObserver.observe(doc.body);}
