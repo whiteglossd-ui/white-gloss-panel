@@ -14,6 +14,14 @@ self.addEventListener('fetch',event=>{
   event.respondWith(fetch(event.request).then(response=>{if(response.ok&&!response.redirected&&response.type==='basic'){const copy=response.clone();caches.open(CACHE).then(cache=>cache.put(url.pathname,copy));}return response;}).catch(async()=>(await caches.match(url.pathname))??new Response('<!doctype html><html lang="de" data-area="field"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline</title><link rel="stylesheet" href="/tokens.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/brand.css"><link rel="stylesheet" href="/surface.css"></head><body><main class="appoff card"><p>Keine Verbindung. Bitte später erneut öffnen.</p></main></body></html>',{headers:{'Content-Type':'text/html; charset=utf-8'}})));
 });
 const messageLink=/^\/#(chat|whatsapp-message|mail)=([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i;
+async function applyMailBadge(count){
+  let badge=Number.isSafeInteger(count)&&count>=0?count:null;
+  if(badge===null){
+    try{if(typeof fetch==='function'){const response=await fetch('/api/mailbox/summary',{credentials:'include'});if(response.ok){const body=await response.json();if(Number.isSafeInteger(body?.unread)&&body.unread>=0)badge=body.unread;}}}catch{/* Ohne Sitzung bleibt das bisherige Abzeichen. */}
+  }
+  if(badge===null)return;
+  try{if(badge>0&&self.navigator?.setAppBadge)await self.navigator.setAppBadge(badge);else if(self.navigator?.clearAppBadge)await self.navigator.clearAppBadge();}catch{/* Ohne Badging-API bleibt das App-Symbol unverändert. */}
+}
 self.addEventListener('push',event=>{
   let data={};try{data=event.data?.json()??{};}catch{return;}
   const allowed={'/#requests':'Neue Website-Anfrage im Panel.','/#chat':'Neue Kundennachricht im Panel.','/#whatsapp':'Neue WhatsApp-Nachricht im Panel.','/#mailbox':'Neue E-Mail im Panel.','/#tasks':'Eine Aufgabe ist fällig.','/buchhaltung':'Der Monatsabschluss ist zur Prüfung bereit.','/ki-zentrale#n8n':'Ein Ablauf braucht deinen Blick.','/ki-zentrale#berichte':'Der Wochenbericht ist fertig.','/ki-zentrale':'Ein Kunde hat eine Datenanfrage gestellt.','/copilot#freigaben':'Eine Freigabe wartet auf dich.','/copilot#auftraege':'Ein Copilot-Auftrag ist fertig.'};
@@ -43,6 +51,7 @@ self.addEventListener('push',event=>{
         if(url.origin===self.location.origin&&url.pathname==='/')client.postMessage({type:'wg-incoming-message'});
       }
     }
+    if(data.url==='/#mailbox')await applyMailBadge(data.badge);
     if(appointment&&alarm){const clients=await self.clients.matchAll({type:'window',includeUncontrolled:true});(clients.find(client=>client.focused)??clients[0])?.postMessage({type:'wg-appointment-alarm',tag:data.tag});}
   }));
 });

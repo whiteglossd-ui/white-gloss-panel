@@ -9,6 +9,7 @@ import {protect,unprotect} from '../src/worker.mjs';
 import {AppError,need,text} from '../src/domain.mjs';
 import {UPLOAD_MIMES,validUpload,SAVED_MAIL_UPLOADS,mailCenterSchema,centerData,changeState,createFolder,deleteFolder,saveNote,deleteNote,saveTask,setTaskDone,deleteTask,inlineReply,saveInlineReply,saveDraft,deleteDraft,crmLinks,threadMessages,suggestReply,listQuery,listMessages,folderCounts,crmHints,resolveAttachments,storeUpload,deleteUpload,pruneUploads,ATTACHMENT_LIMITS} from './mailbox-center.mjs';
 import {MAIL_INFORMATIONAL_SQL,MAIL_MARKETING_SQL,MAIL_CATEGORY_SQL,MAIL_CATEGORIES,MAIL_SMART_TABS,mailCategoryCounts,smartMailActionCount,smartMailCounts} from './mail-categories.mjs';
+import {previousUserLogin,sessionIdentity} from './auth.mjs';
 import {receiptTriageMailAttachment} from './mail-finance.mjs';
 import {gmailHistorySchema,gmailMessage,gmailProfile,isGmailLocator,syncGmailHistory} from './gmail-history.mjs';
 import {mailboxPolicySchema} from './mailbox-policy.mjs';
@@ -178,7 +179,7 @@ export async function ingestMessage(env,raw,locator,{synthetic=false,notify=true
     const duplicate=await existingMessage(env,key);for(const storedId of stored)await env.BUCKET.delete(storedId).catch(()=>{});
     if(duplicate)return {id:duplicate.id,duplicate:true};throw error;
   }
-  if(!synthetic&&notify)await notifyOwner(env,'mail').catch(()=>({sent:0,failed:0,removed:0}));
+  if(!synthetic&&notify)await notifyOwner(env,'mail',{badge:await unreadMailCount(env,0)}).catch(()=>({sent:0,failed:0,removed:0}));
   return {id,duplicate:false,attachments:attachments.filter(item=>item.documentId).length};
 }
 
@@ -226,7 +227,7 @@ export async function syncMailbox(env,options={}){
         return !(await ingestMessage(env,original.bytes,locator,{notify:false,accountId:row.id})).duplicate;
       }});
       await env.DB.prepare('UPDATE mailbox_accounts SET last_sync_at=?,last_sync_error=NULL WHERE id=? AND updated_at=?').bind(new Date().toISOString(),row.id,row.updated_at).run();
-      if(result.imported>0)await notifyOwner(env,'mail').catch(()=>({sent:0,failed:0,removed:0}));
+      if(result.imported>0)await notifyOwner(env,'mail',{badge:await unreadMailCount(env,0)}).catch(()=>({sent:0,failed:0,removed:0}));
       return {...result,message:result.imported+' neue Gmail-Nachrichten übernommen.'+(result.more?' Weitere Seiten folgen beim nächsten Abruf.':'')};
     }catch(error){
       await env.DB.prepare('UPDATE mailbox_accounts SET last_sync_error=? WHERE id=? AND updated_at=?').bind(error instanceof AppError?error.message:'Gmail-Abruf fehlgeschlagen.',row.id,row.updated_at).run();
@@ -259,7 +260,7 @@ export async function syncMailbox(env,options={}){
       if(mailbox.uidNext)ranges.set(row.id,range);
     }finally{lock.release();}
     const at=new Date().toISOString();if(!recentOnly||imported||row.last_sync_error||!row.last_sync_at)await env.DB.prepare('UPDATE mailbox_accounts SET last_sync_at=?,last_sync_error=NULL WHERE id=? AND updated_at=?').bind(at,row.id,row.updated_at).run();
-    if(imported>0)await notifyOwner(env,'mail').catch(()=>({sent:0,failed:0,removed:0}));
+    if(imported>0)await notifyOwner(env,'mail',{badge:await unreadMailCount(env,0)}).catch(()=>({sent:0,failed:0,removed:0}));
     return {checked,imported,skipped,message:`${imported} neue E-Mail${imported===1?'':'s'} übernommen; ${skipped} bereits vorhanden oder übersprungen.`};
   }catch(error){
     const detail=text(error?.code??error?.name??'Abruffehler',100);await env.DB.prepare('UPDATE mailbox_accounts SET last_sync_error=? WHERE id=? AND updated_at=?').bind(detail,row.id,row.updated_at).run();throw error instanceof AppError?error:connectionError('IMAP-Abruf',error);
@@ -365,7 +366,19 @@ async function mailboxView(env,synthetic,params){
   const totalUnread=(query.accountId===null?counts:await folderCounts(env,synthetic)).Unread.total;
   const smartCounts=await smartMailCounts(env,synthetic,query.accountId);
   const actionRequired=query.accountId===null?smartCounts.action:await smartMailActionCount(env,synthetic);
-  return {account,accounts,totalUnread,actionRequired,smartCounts,smartTabs:MAIL_SMART_TABS,messages:page.messages.map(row=>messageView(row,hints.get(partner(row)))),total:page.total,offset:page.offset,limit:page.limit,query:{folder:query.view,q:query.q,filter:query.filter,sort:query.sort,category:query.category,smart:query.smart},counts,categories:MAIL_CATEGORIES,categoryCounts,deliveries,limits:{attachmentBytes:ATTACHMENT_LIMITS.fileBytes,totalBytes:ATTACHMENT_LIMITS.totalBytes,files:ATTACHMENT_LIMITS.files},...await centerData(env,synthetic,query.accountId)};
+  const importantPage=await listMessages(env,synthetic,{view:'all',q:'',filter:'all',sort:'newest',offset:0,limit:12,accountId:query.accountId,important:true});
+  const importantHints=await crmHints(env,synthetic,importantPage.messages.map(partner));
+  const login=await loginMailSummary(env,synthetic,params.get('user')||null);
+  return {account,accounts,totalUnread,actionRequired,smartCounts,smartTabs:MAIL_SMART_TABS,messages:page.messages.map(row=>messageView(row,hints.get(partner(row)))),total:page.total,offset:page.offset,limit:page.limit,query:{folder:query.view,q:query.q,filter:query.filter,sort:query.sort,category:query.category,smart:query.smart},counts,categories:MAIL_CATEGORIES,categoryCounts,deliveries,limits:{attachmentBytes:ATTACHMENT_LIMITS.fileBytes,totalBytes:ATTACHMENT_LIMITS.totalBytes,files:ATTACHMENT_LIMITS.files},important:importantPage.messages.map(row=>messageView(row,importantHints.get(partner(row)))),importantTotal:importantPage.total,...login,...await centerData(env,synthetic,query.accountId)};
+}
+async function unreadMailCount(env,synthetic){return (await folderCounts(env,synthetic)).Unread.total;}
+async function loginMailSummary(env,synthetic,userKey){
+  const previousLoginAt=userKey?await previousUserLogin(env,userKey):null;
+  if(!previousLoginAt)return {previousLoginAt:null,newSinceLogin:0};
+  const since=new Date(previousLoginAt).toISOString();
+  const row=await env.DB.prepare(`SELECT COUNT(*) n FROM mail_messages m LEFT JOIN mail_message_state s ON s.message_id=m.id
+    WHERE m.synthetic=? AND m.direction='INBOUND' AND COALESCE(s.work_folder,m.folder) NOT IN ('Trash','Spam') AND m.folder NOT IN ('Trash','Spam') AND m.received_at>?`).bind(synthetic,since).first();
+  return {previousLoginAt,newSinceLogin:Number(row?.n??0)};
 }
 async function detailRow(env,id,synthetic){
   const row=await env.DB.prepare(`SELECT m.*,(CASE WHEN ${MAIL_INFORMATIONAL_SQL} OR ${MAIL_MARKETING_SQL} THEN NULL ELSE ${MAIL_CATEGORY_SQL} END) AS resolved_category,substr(m.text_body,1,600) text_preview,'' html_preview,s.read_at,s.flagged,s.work_folder,(SELECT COUNT(*) FROM mail_thread_links l WHERE l.message_id=m.id) reference_count FROM mail_messages m LEFT JOIN mail_message_state s ON s.message_id=m.id WHERE m.id=? AND m.synthetic=?`).bind(id,synthetic).first();
@@ -467,12 +480,13 @@ async function messageDocument(env,id,synthetic,images){
   return new Response(mailDocument(html,{images}).html,{headers:{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':mailDocumentPolicy(images),'X-Frame-Options':'SAMEORIGIN','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}});
 }
 // Schlanke Zahl ungelesener Nachrichten für Menü und mobile Leiste.
-async function mailboxSummary(env,synthetic){const counts=await folderCounts(env,synthetic);return {unread:counts.Unread.total,inboxUnread:counts.INBOX.unread,actionRequired:await smartMailActionCount(env,synthetic)};}
+async function mailboxSummary(env,synthetic,userKey=null){const counts=await folderCounts(env,synthetic);return {unread:counts.Unread.total,inboxUnread:counts.INBOX.unread,actionRequired:await smartMailActionCount(env,synthetic),...await loginMailSummary(env,synthetic,userKey)};}
 
 export async function handleMailbox(env,request,isOwner){
   const url=new URL(request.url),path=url.pathname;if(path!==ROOT&&!path.startsWith(ROOT+'/'))return null;need(isOwner,'Nur für den Betreiber vorgesehen.',403);const synthetic=url.searchParams.get('test')==='true'?1:0;
-  if(request.method==='GET'&&path===ROOT)return response(await mailboxView(env,synthetic,url.searchParams));
-  if(request.method==='GET'&&path===ROOT+'/summary')return response(await mailboxSummary(env,synthetic));
+  const userKey=await sessionIdentity(env,request,Date.now(),false);
+  if(request.method==='GET'&&path===ROOT){url.searchParams.set('user',userKey??'');return response(await mailboxView(env,synthetic,url.searchParams));}
+  if(request.method==='GET'&&path===ROOT+'/summary')return response(await mailboxSummary(env,synthetic,userKey));
   const view=/^\/api\/mailbox\/message\/([0-9a-f-]{36})\/view$/.exec(path);
   if(request.method==='GET'&&view){need(UUID.test(view[1]),'E-Mail nicht gefunden.',404);return messageDocument(env,view[1],synthetic,url.searchParams.get('images')==='1');}
   if(request.method==='GET'&&path.startsWith(ROOT+'/message/')){const id=path.slice((ROOT+'/message/').length);need(UUID.test(id),'E-Mail nicht gefunden.',404);return response(await messageDetail(env,id,synthetic));}

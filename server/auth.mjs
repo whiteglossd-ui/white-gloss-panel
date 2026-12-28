@@ -27,8 +27,19 @@ export async function authSchema(env){await init(env);await env.DB.batch([
   'CREATE TABLE IF NOT EXISTS auth_customer_pins(login_hash TEXT PRIMARY KEY,pin_digest TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0)',
   'CREATE TABLE IF NOT EXISTS auth_customer_credentials(email TEXT PRIMARY KEY,salt TEXT NOT NULL,derived TEXT NOT NULL,revision TEXT NOT NULL,changed_at INTEGER NOT NULL)',
   'CREATE TABLE IF NOT EXISTS auth_customer_sessions(session_hash TEXT PRIMARY KEY,revision TEXT NOT NULL)',
-  'CREATE TABLE IF NOT EXISTS auth_customer_remembered(session_hash TEXT PRIMARY KEY,revision TEXT NOT NULL)'
+  'CREATE TABLE IF NOT EXISTS auth_customer_remembered(session_hash TEXT PRIMARY KEY,revision TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS auth_user_logins(user_key TEXT PRIMARY KEY,previous_at INTEGER,current_at INTEGER NOT NULL)'
 ].map(query=>env.DB.prepare(query)));}
+export async function recordUserLogin(env,userKey,now=Date.now()){
+  if(typeof userKey!=='string'||!userKey)return;
+  await env.DB.prepare(`INSERT INTO auth_user_logins(user_key,previous_at,current_at) VALUES(?,NULL,?)
+    ON CONFLICT(user_key) DO UPDATE SET previous_at=auth_user_logins.current_at,current_at=excluded.current_at`).bind(userKey,now).run();
+}
+export async function previousUserLogin(env,userKey){
+  if(typeof userKey!=='string'||!userKey)return null;
+  const row=await env.DB.prepare('SELECT previous_at FROM auth_user_logins WHERE user_key=?').bind(userKey).first();
+  return Number.isSafeInteger(row?.previous_at)?row.previous_at:null;
+}
 export const REMEMBER_DEVICE_MS=30*86400000;
 export const isLoopbackHttp=request=>Boolean(request&&/^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(new URL(request.url).origin));
 const sessionName=request=>isLoopbackHttp(request)?'wg-test-session':'__Host-wg-session';
@@ -107,6 +118,7 @@ export async function redeemLogin(env,request,now=Date.now()){
     ...(customer?[env.DB.prepare('INSERT INTO auth_customer_sessions SELECT ?,revision FROM auth_customer_credentials WHERE email=? AND EXISTS(SELECT 1 FROM auth_sessions WHERE hash=?)').bind(sessionHash,loginRecord.email,sessionHash)]:[])
   ]);
   if(!results[0].meta.changes)return response({error:'Dieser Link ist abgelaufen oder bereits verwendet. Bitte einen neuen Link anfordern.'},409);
+  if(!customer)await recordUserLogin(env,loginRecord.email,now);
   const login=await env.DB.prepare('SELECT return_to FROM auth_tokens WHERE hash=?').bind(loginHash).first();
   return sessionCookie(response({returnTo:safeReturn(login.return_to)}),sessionToken,remember);
 }

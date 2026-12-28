@@ -62,7 +62,7 @@ test('photo attachments are listed for the gallery while embedded signature imag
   const byName=Object.fromEntries(detail.attachments.map(item=>[item.filename,item]));assert.equal(byName['logo.png'].inline,true);assert.equal(byName['Kotfluegel.jpg'].inline,false);assert.equal(byName['Kotfluegel.jpg'].archived,true);
   const photo=await f.call('/api/mailbox/attachment/'+byName['Kotfluegel.jpg'].id);assert.equal(photo.status,200);assert.equal(photo.headers.get('content-type'),'image/jpeg');
   assert.match(detail.message.htmlBody,/data:image\/png;base64,/,'embedded logo is shown inside the message');
-  const summary=await (await f.call('/api/mailbox/summary')).json();assert.deepEqual(summary,{unread:1,inboxUnread:1,actionRequired:0});
+  const summary=await (await f.call('/api/mailbox/summary')).json();assert.deepEqual(summary,{unread:1,inboxUnread:1,actionRequired:0,previousLoginAt:null,newSinceLogin:0});
 });
 
 test('only images that are really embedded count as inline; others stay downloadable',async t=>{
@@ -90,13 +90,14 @@ test('message channels and mail retain separate badges; reading an inquiry does 
   const ui=await boot(t,f);
   const first=ui.$('.sidebar [data-view]');assert.equal(first.dataset.view,'overview');assert.ok(ui.$('.sidebar [data-view="inbox"]').closest('[data-navigation-section="ZENTRALE"]'));
   assert.ok(ui.$('.sidebar .nav-primary [data-view="mailbox"]'));assert.ok(ui.$('.mobile-dock [data-view="mailbox"]'));assert.equal(ui.$('.mobile-dock [data-view="inbox"]'),null,'2E-6 (O13): Nachrichten unter „Mehr“');assert.ok(ui.requests.some(url=>url.includes('/api/panel/counts')));
-  for(const badge of ui.w.document.querySelectorAll('[data-mail-count]')){assert.equal(badge.hidden,false);assert.equal(badge.textContent,'1');}
+  for(const badge of ui.w.document.querySelectorAll('[data-mail-count]')){assert.equal(badge.hidden,false);assert.equal(badge.textContent,'2');}
   await ui.click('.mobile-dock [data-click="menu"]');await ui.click('.sidebar [data-view="inbox"]');assert.equal(ui.$('#unified-inbox-root h1').textContent,'Nachrichten');assert.equal(ui.$('.sidebar [data-view="inbox"]').getAttribute('aria-current'),'page');
   assert.equal(ui.$('.unified-inbox-item[href^="#mail="]'),null);assert.ok(ui.$('[data-unified-count]').hidden);
   ui.w.location.hash='#mail='+mail.id;await ui.settle();assert.match(ui.$('.cc-reader').textContent,/Herbstangebot/);
   await ui.click('.sidebar .nav-primary [data-view="mailbox"]');assert.equal(ui.$('[data-cc-title]').textContent,'Alle E-Mails');
   await ui.click('.cc-rail [data-mail-folder="INBOX"]');await ui.click('.cc-row[data-mail-open="'+request.id+'"]');
-  for(const badge of ui.w.document.querySelectorAll('[data-mail-count]'))assert.equal(badge.textContent,'1','reading does not close a real action case');
+  for(const badge of ui.w.document.querySelectorAll('[data-mail-count]'))assert.equal(badge.textContent,'0','gelesene neue E-Mails zählen nicht mehr');
+  assert.equal((await (await f.call('/api/mailbox/summary')).json()).actionRequired,1,'reading does not close a real action case');
   assert.deepEqual(ui.errors,[]);
 });
 

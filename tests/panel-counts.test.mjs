@@ -31,17 +31,17 @@ const mixed=f=>seedMixed(f.env,f.order);
 
 test('Zählerquelle liefert Aufträge, E-Mail, Kundenchat, WhatsApp und Zahlungen als eine Summe',async t=>{
   const f=await fixture(t);
-  assert.deepEqual(await f.counts(),{orders:0,mail:0,chat:0,whatsapp:0,payments:0,planner:0,total:0,readAt:0},'leeres Panel zählt überall 0, nicht fehlend');
+  assert.deepEqual(await f.counts(),{orders:0,mail:0,chat:0,whatsapp:0,payments:0,planner:0,total:0,readAt:0,mailUnread:0},'leeres Panel zählt überall 0, nicht fehlend');
   await mixed(f);
   const counts=await f.counts();
-  assert.deepEqual(counts,{orders:1,mail:1,chat:2,whatsapp:3,payments:1,planner:5,total:13,readAt:0});
+  assert.deepEqual(counts,{orders:1,mail:1,chat:2,whatsapp:3,payments:1,planner:5,total:13,readAt:0,mailUnread:1});
   assert.equal(counts.total,counts.orders+counts.mail+counts.chat+counts.whatsapp+counts.payments+counts.planner,'Summe ist exakt die Summe der Gruppen');
 });
 
 test('Zählerquelle enthält ausschließlich Zahlen, keine Kundendaten',async t=>{
   const f=await fixture(t);await mixed(f);
   const counts=await f.counts();
-  assert.deepEqual(Object.keys(counts).sort(),['chat','mail','orders','payments','planner','readAt','total','whatsapp']);
+  assert.deepEqual(Object.keys(counts).sort(),['chat','mail','mailUnread','orders','payments','planner','readAt','total','whatsapp']);
   for(const [key,value] of Object.entries(counts))assert.ok(Number.isSafeInteger(value)&&value>=0,key+' ist eine nichtnegative Ganzzahl');
   const text=JSON.stringify(counts);
   for(const secret of ['Erika','Muster','example.invalid','WG-','Politur'])assert.ok(!text.includes(secret),secret+' darf nicht in der Antwort stehen');
@@ -51,7 +51,7 @@ test('Testbereich und Echtbereich zählen getrennt',async t=>{
   const f=await fixture(t);await mixed(f);
   await f.order({status:'Preise prüfen'},true);await f.whatsapp(2,1);
   assert.equal((await f.counts()).total,13,'Testdaten verändern die Zahlen des Echtbereichs nicht');
-  assert.deepEqual(await f.counts('?test=true'),{orders:1,mail:0,chat:0,whatsapp:2,payments:0,planner:0,total:3,readAt:0});
+  assert.deepEqual(await f.counts('?test=true'),{orders:1,mail:0,chat:0,whatsapp:2,payments:0,planner:0,total:3,readAt:0,mailUnread:0});
 });
 
 test('Wartet nur der Kunde, ist das keine eigene Arbeit und zählt nicht',async t=>{
@@ -100,7 +100,7 @@ test('Gelesen-Status liegt auf dem Server und gilt für jedes Gerät',async t=>{
 test('Sechste Quelle: offene Aufgaben, Termine heute und Bank-Warnung zählen, alles andere nicht',async t=>{
   const f=await fixture(t);await seedPlanner(f.env);
   const counts=await f.counts();
-  assert.deepEqual(counts,{orders:0,mail:0,chat:0,whatsapp:0,payments:0,planner:5,total:5,readAt:0},
+  assert.deepEqual(counts,{orders:0,mail:0,chat:0,whatsapp:0,payments:0,planner:5,total:5,readAt:0,mailUnread:0},
     '2 Aufgaben (gestern, heute) + 2 Termine (heute, mehrtägig) + 1 Bank-Warnung; erledigte, künftige und undatierte Aufgaben, Notiz, Termin morgen und alte Ablehnung zählen nicht');
 });
 

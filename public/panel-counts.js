@@ -11,7 +11,7 @@ export const COUNT_GROUPS=Object.freeze([
 ]);
 const LOADING='…',UNKNOWN='—';
 // Zusammengesetzte Zähler: „messages“ = Kundenchat und WhatsApp, „post“ = alles im Postfach.
-export const combinedCount=(values,key)=>key==='messages'?values.chat+values.whatsapp:key==='post'?values.mail+values.chat+values.whatsapp:values[key];
+export const combinedCount=(values,key)=>key==='messages'?values.chat+values.whatsapp:key==='post'?values.mail+values.chat+values.whatsapp:key==='mailUnread'?values.mailUnread??values.mail:values[key];
 const number=value=>Number.isSafeInteger(value)&&value>=0?value:null;
 
 export function createPanelCounts({api,getArea=()=>false}){
@@ -27,7 +27,8 @@ export function createPanelCounts({api,getArea=()=>false}){
       if(current!==token||requestedArea!==getArea())return;
       const next={};
       for(const {id} of COUNT_GROUPS){const value=number(result?.[id]);if(value===null)throw Error('Zähler „'+id+'“ fehlt in der Antwort.');next[id]=value;}
-      values={...next,total:COUNT_GROUPS.reduce((sum,{id})=>sum+next[id],0)};
+      const mailUnread=number(result?.mailUnread);
+      values={...next,mailUnread:mailUnread===null?next.mail:mailUnread,total:COUNT_GROUPS.reduce((sum,{id})=>sum+next[id],0)};
       readAt=number(result?.readAt)??0;status='ready';failure='';
     }catch(error){
       if(current!==token||requestedArea!==getArea())return;

@@ -7,7 +7,7 @@ import {assistantCredentials,completeAssistant} from './assistant.mjs';
 import {communicationOrder,communicationPreferences} from './communication-preferences.mjs';
 import {phoneKey} from '../src/customers.mjs';
 import {sanitizeComposeHtml} from './mail-html.mjs';
-import {MAIL_CATEGORIES,MAIL_CATEGORY_SQL,MAIL_CATEGORY_ELIGIBLE,MAIL_UNANSWERED_SQL,MAIL_SMART_SQL,MAIL_SMART_TABS} from './mail-categories.mjs';
+import {MAIL_CATEGORIES,MAIL_CATEGORY_SQL,MAIL_CATEGORY_ELIGIBLE,MAIL_UNANSWERED_SQL,MAIL_SMART_SQL,MAIL_SMART_TABS,MAIL_IMPORTANT_SQL} from './mail-categories.mjs';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const SYSTEM_FOLDERS=new Set(['INBOX','Sent','Archive','Spam','Trash']);
@@ -108,10 +108,11 @@ export function listQuery(params){
   need(VIEWS.has(view)||view.length<=60,'Ordner ist ungültig.');need(['all','unread','flagged','attachments','crm','openRequests'].includes(filter),'Filter ist ungültig.');need(['newest','oldest','unread','sender'].includes(sort),'Sortierung ist ungültig.');
   return {view,q,filter,sort,offset,limit,category,smart};
 }
-export async function listMessages(env,synthetic,{view,q,filter,sort,offset,limit,accountId=null,category=null,smart=null,automation=false}){
+export async function listMessages(env,synthetic,{view,q,filter,sort,offset,limit,accountId=null,category=null,smart=null,automation=false,important=false}){
   if(!VIEWS.has(view))need(await env.DB.prepare('SELECT id FROM mail_folders WHERE name=?').bind(view).first(),'Ordner nicht gefunden.',404);
   const [folderSql,folderValues]=viewClause(view),where=['m.synthetic=?',folderSql],values=[synthetic,...folderValues];
   if(automation)where.push(permitsMailSort);
+  if(important)where.push(MAIL_IMPORTANT_SQL);
   if(smart){where.push(MAIL_CATEGORY_ELIGIBLE,`(${MAIL_SMART_SQL})=?`);values.push(smart);}
   if(category){where.push(MAIL_CATEGORY_ELIGIBLE,`(${MAIL_CATEGORY_SQL})=?`);values.push(category);}
   if(accountId!==null){where.push('m.account_id=?');values.push(accountId);}

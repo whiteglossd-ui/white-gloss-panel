@@ -50,6 +50,7 @@ function specificMessage(env,kind,details){
     return {body:'Freitagsmappe: '+n(details.invoices)+' Rechnungen, '+n(details.cash)+' Barbelege, '+n(details.review)+' zu prüfen.',url:'/#finance-receipts',tag:'wg-receipts-'+details.day,kind:'receipts',urgent:false};
   }
   if(kind==='month'&&/^20\d\d-(0[1-9]|1[0-2])$/.test(details.month??''))return {body:'Monatsabschluss '+details.month+': '+Math.max(0,Math.min(9999,Number(details.problems)||0))+' offene Prüfpunkte.',url:'/buchhaltung',tag:'wg-month-'+details.month,kind:'month',urgent:false};
+  if(kind==='mail'&&Number.isSafeInteger(details.badge)&&details.badge>=0)return {...MESSAGES.mail,badge:Math.min(details.badge,9999)};
   return null;
 }
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
