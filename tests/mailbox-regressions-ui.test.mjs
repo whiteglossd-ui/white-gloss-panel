@@ -110,10 +110,7 @@ test('operator can switch mailboxes and a reply selects the receiving account',a
   }});
   await ui.click('.cc-rail [data-mail-folder="INBOX"]');
   assert.equal(ui.$$('.cc-row[data-mail-open]').length,2);
-  const picker=ui.$('[data-mail-account]');
-  picker.value=String(accountId);
-  picker.dispatchEvent(new ui.w.Event('change',{bubbles:true}));
-  await ui.settle();
+  await ui.click('.cc-rail [data-mail-account="'+accountId+'"]');
   assert.equal(ui.$$('.cc-row[data-mail-open]').length,1);
   assert.match(ui.$('.cc-row[data-mail-open]').textContent,/Sammel 2/);
   await ui.click('.cc-row[data-mail-open]');

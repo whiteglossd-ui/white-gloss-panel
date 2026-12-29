@@ -1,4 +1,4 @@
-import {permitsMailSort} from './mailbox-policy.mjs';
+import {permitsMailSort,publicMailDocument,mailAccountIsPrivate} from './mailbox-policy.mjs';
 // Veränderliche Arbeitsmetadaten des Communication Centers. Originalnachweise
 // bleiben in mailbox.mjs unverändert; Ordner sind bewusst lokale CRM-Ordner.
 import {createHash,randomUUID} from 'node:crypto';
@@ -108,10 +108,11 @@ export function listQuery(params){
   need(VIEWS.has(view)||view.length<=60,'Ordner ist ungültig.');need(['all','unread','flagged','attachments','crm','openRequests'].includes(filter),'Filter ist ungültig.');need(['newest','oldest','unread','sender'].includes(sort),'Sortierung ist ungültig.');
   return {view,q,filter,sort,offset,limit,category,smart};
 }
-export async function listMessages(env,synthetic,{view,q,filter,sort,offset,limit,accountId=null,category=null,smart=null,automation=false,important=false}){
+export async function listMessages(env,synthetic,{view,q,filter,sort,offset,limit,accountId=null,category=null,smart=null,automation=false,important=false,hidePrivate=false}){
   if(!VIEWS.has(view))need(await env.DB.prepare('SELECT id FROM mail_folders WHERE name=?').bind(view).first(),'Ordner nicht gefunden.',404);
   const [folderSql,folderValues]=viewClause(view),where=['m.synthetic=?',folderSql],values=[synthetic,...folderValues];
   if(automation)where.push(permitsMailSort);
+  if(hidePrivate)where.push(publicMailDocument);
   if(important)where.push(MAIL_IMPORTANT_SQL);
   if(smart){where.push(MAIL_CATEGORY_ELIGIBLE,`(${MAIL_SMART_SQL})=?`);values.push(smart);}
   if(category){where.push(MAIL_CATEGORY_ELIGIBLE,`(${MAIL_CATEGORY_SQL})=?`);values.push(category);}
@@ -399,7 +400,7 @@ function outputJSON(data){
 export async function suggestReply(env,input,synthetic){
   need(input.confirmed===true,'Bitte die Übertragung des Nachrichtentexts ausdrücklich bestätigen.');need(UUID.test(input.messageId??''),'E-Mail nicht gefunden.',404);need(STYLES.has(input.style),'Antwortstil ist ungültig.');
   const message=await ownMessage(env,input.messageId,synthetic);need(message&&message.direction==='INBOUND','Nur auf empfangene E-Mails kann geantwortet werden.',404);
-  need(!await env.DB.prepare('SELECT 1 FROM mailbox_automation_policy WHERE account_id=? AND private_mode=1').bind(message.account_id).first(),'Dieses Postfach ist als privat geschützt.',403);
+  need(!await mailAccountIsPrivate(env,message.account_id),'Dieses Postfach ist als privat geschützt.',403);
   const {row,config}=await assistantCredentials(env);need(row.data_approved===1&&row.verified_at,'KI-Verbindung und Datenfreigabe zuerst in den KI-Einstellungen prüfen.',409);need(!synthetic||env.ASSISTANT_ADAPTERS?.analyze,'Im Testbereich wird kein echter Inhalt übertragen.',409);
   const instructions={short:'Kurz und sachlich.',friendly:'Freundlich und natürlich.',professional:'Professionell und verbindlich, ohne neue Zusagen.',appointment:'Nach passenden Terminwünschen fragen, keinen Termin erfinden.',question:'Nur die notwendige Rückfrage stellen.',detailed:'Ausführlich, aber ohne neue Fakten.'}[input.style];
   const preferences=await communicationPreferences(env);
@@ -415,6 +416,7 @@ export async function miraMailFolder(env,input,synthetic){
   if(await priorMiraObject(env,input.requestId,tool,id,synthetic,input))return {ok:true,actionId:input.requestId,alreadyApplied:true};
   const message=await ownMessage(env,id,scope);
   need(message?.direction==='INBOUND'&&!['Spam','Trash'].includes(message.folder),'E-Mail nicht verfügbar.',404);
+  need(!await mailAccountIsPrivate(env,message.account_id),'Dieses Postfach ist als privat geschützt.',403);
   const row=await env.DB.prepare('SELECT work_folder,updated_at FROM mail_message_state WHERE message_id=?').bind(id).first();
   need(!['Spam','Trash'].includes(row?.work_folder),'E-Mail liegt im Spam oder Papierkorb.',409);
   const target=input.folder===message.folder?null:input.folder;

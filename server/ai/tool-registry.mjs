@@ -91,7 +91,7 @@ addRead('mail.search',true,async(env,input,synthetic)=>{
   const {listMessages,listQuery}=await import('../mailbox-center.mjs');
   const params=new URLSearchParams({q:input.query,folder:'INBOX',limit:'8'});
   if(input.smart)params.set('smart',input.smart);
-  const {messages,total}=await listMessages(env,Number(synthetic),{...listQuery(params),accountId:input.accountId??null});
+  const {messages,total}=await listMessages(env,Number(synthetic),{...listQuery(params),accountId:input.accountId??null,hidePrivate:true});
   return {reply:total+' passende E-Mails im Posteingang.',items:messages.map(row=>({title:row.subject,link:'#mail='+row.id,writeTarget:row.id}))};
 });
 addRead('whatsapp.search',true,async(env,input,synthetic)=>{
@@ -251,6 +251,10 @@ for(const [name,schema] of Object.entries(messageSchemas)){
   tools.set(name,defineTool({risk:TOOL_RISK.confirmation,synthetic:false,validate(input){return validateSchema(schema,input);},
     async run(env,input,synthetic){
       if(name==='portal.send')return (await import('../chat.mjs')).sendMiraPortal(env,input);
+      if(name==='mail.send'){
+        const {mailAccountIsPrivate}=await import('../mailbox-policy.mjs');
+        need(!await mailAccountIsPrivate(env,input.accountId??1),'Private Postfächer werden nicht über die KI versendet.',403);
+      }
       const result=name==='mail.send'?await (await import('../mailbox.mjs')).sendMail(env,{...input,confirmed:true}):
         await (await import('../whatsapp.mjs')).sendMiraWhatsApp(env,{...input,confirmed:true},synthetic);
       need(result.ok===true,'Die Nachrichtenübergabe wurde nicht bestätigt. Bitte den Versandstatus prüfen.',409);

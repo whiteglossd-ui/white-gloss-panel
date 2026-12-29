@@ -413,7 +413,7 @@ async function inbox(env,synthetic,conversationKey='',detailOnly=false,focusId=n
   if(conversationKey&&!policy){
     const current=result.conversations.find(item=>item.conversationKey===conversationKey);
     const addresses=[...new Set((current?.matches??[]).map(item=>emailKey(item.email)).filter(Boolean))];
-    const mail=addresses.length===1?await env.DB.prepare("SELECT id FROM mail_messages WHERE synthetic=? AND direction='INBOUND' AND lower(from_address)=? ORDER BY received_at DESC LIMIT 1").bind(synthetic,addresses[0]).first():null;
+    const mail=addresses.length===1?await env.DB.prepare("SELECT m.id FROM mail_messages m WHERE m.synthetic=? AND m.direction='INBOUND' AND lower(m.from_address)=? AND COALESCE((SELECT private_mode=0 FROM mailbox_automation_policy WHERE account_id=m.account_id),1) ORDER BY m.received_at DESC LIMIT 1").bind(synthetic,addresses[0]).first():null;
     result.mailMessageId=mail?.id??null;
   }
   const transcriptRows=conversationKey&&!policy&&!synthetic?(await env.DB.prepare(`SELECT t.message_id,t.summary,t.order_id,t.transcript FROM mira_audio_transcripts t

@@ -33,13 +33,36 @@ async function input(request){
   let value;try{value=JSON.parse(raw);}catch{throw new AppError('Ungültige Eingabe.');}
   need(value&&typeof value==='object'&&!Array.isArray(value),'Ungültige Eingabe.');return value;
 }
+async function accountEmail(env,subject){
+  if(!subject)return '';
+  return (await env.DB.prepare('SELECT email FROM calendar_google_accounts WHERE subject=?').bind(subject).first())?.email??'';
+}
+async function rememberAccountAccess(env,subject,error){
+  if(!subject)return;
+  await env.DB.prepare('UPDATE calendar_google_accounts SET last_error=?,last_checked_at=? WHERE subject=?').bind(error,new Date().toISOString(),subject).run();
+}
+function permissionMessage(email){
+  return (email?email+': ':'')+'Google-Leserechte fehlen oder sind abgelaufen. Bitte dieses Google-Konto neu verbinden.';
+}
 async function google(env,path,params={},subject=null){
   const saved=await settings(env);need(subject||(saved.calendarOAuth&&saved.calendarReadApproved===true),'Google erneut verbinden und die Leserechte für zusätzliche Kalender freigeben.',409);
-  const token=await calendarAccessToken(env,Date.now(),{subject}),url=new URL('https://www.googleapis.com/calendar/v3/'+path);
+  const account=subject||saved.calendarSubject||null,email=await accountEmail(env,account);
+  let token;
+  try{token=await calendarAccessToken(env,Date.now(),{subject:account});}
+  catch(error){
+    const message=error instanceof AppError?error.message:permissionMessage(email);
+    await rememberAccountAccess(env,account,/Leserechte|Autorisierung|Freigabe|verbinden/i.test(message)?permissionMessage(email):message);
+    throw error instanceof AppError?error:new AppError(permissionMessage(email),409);
+  }
+  const url=new URL('https://www.googleapis.com/calendar/v3/'+path);
   for(const [key,value] of Object.entries(params))url.searchParams.set(key,String(value));
   const response=await fetch(url,{headers:{Authorization:'Bearer '+token},redirect:'manual',signal:AbortSignal.timeout(15000)});
   if(response.status===410){const error=new AppError('Der Kalenderabgleich muss neu aufgebaut werden.',409);error.name='CalendarSyncExpired';throw error;}
-  need(response.status!==401&&response.status!==403,'Google-Leserechte fehlen oder sind abgelaufen. Bitte den Kalenderzugang erneut verbinden.',409);
+  if(response.status===401||response.status===403){
+    const message=permissionMessage(email);
+    await rememberAccountAccess(env,account,message);
+    throw new AppError(message,409);
+  }
   need(response.status!==404,'Dieser Kalender ist nicht mehr freigegeben oder wurde entfernt.',409);
   need(response.ok,'Google-Kalender ist derzeit nicht erreichbar. Der bisherige Stand bleibt erhalten.',502);
   const raw=await response.text();need(raw.length<=4000000,'Google-Kalenderantwort ist zu groß.',502);
@@ -58,6 +81,7 @@ async function available(env,subject){
     for(const item of data.items){if(item.deleted||!['reader','writer','owner'].includes(item.accessRole))continue;items.push(calendarView(item));need(items.length<=500,'Zu viele Kalender für eine sichere Auswahl.',413);}
     pageToken=data.nextPageToken??'';need(typeof pageToken==='string'&&pageToken.length<10000,'Google-Paginierung ist ungültig.',502);
   }while(pageToken);
+  await rememberAccountAccess(env,subject,null);
   return {items};
 }
 function sourceView(row){return {id:row.id,subject:row.account_subject,account:row.account_email,providerId:row.google_id??row.provider_id,name:row.name,color:row.color,enabled:row.enabled===1,autoSync:row.auto_sync===1,lastAttemptAt:row.last_attempt_at,lastSuccessAt:row.last_success_at,error:row.last_error,syncing:Boolean(row.sync_lock),windowStart:row.window_start,windowEnd:row.window_end};}
@@ -68,7 +92,7 @@ async function snapshot(env,params){
   const fromInstant=berlinISO(from+'T00:00'),toInstant=berlinISO(to+'T00:00');
   const rows=(await env.DB.prepare('SELECT e.*,f.files,s.name source_name,s.color source_color FROM calendar_cached_events e LEFT JOIN calendar_event_files f USING(source_id,event_id) JOIN calendar_sources s ON s.id=e.source_id WHERE s.enabled=1 AND ((e.all_day=1 AND e.start<? AND e.end>?) OR (e.all_day=0 AND e.start<? AND e.end>?)) ORDER BY e.start,e.event_id LIMIT 1001').bind(to,from,toInstant,fromInstant).all()).results;
   const names=new Map(sources.map(s=>[s.id,s.account_email]));
-  return {sources:sources.map(sourceView),events:rows.slice(0,1000).map(row=>({id:row.source_id+':'+row.event_id,sourceId:row.source_id,sourceName:[names.get(row.source_id),row.source_name].filter(Boolean).join(' · '),color:row.source_color,title:row.title,start:row.start,end:row.end,allDay:row.all_day===1,timeZone:row.event_timezone,...(row.files&&row.files!=='[]'?{files:JSON.parse(row.files)}:{})})),hasMore:rows.length>1000,range:{from,to},connection:{accounts:(await env.DB.prepare('SELECT subject,email FROM calendar_google_accounts ORDER BY email').all()).results,activeSubject:saved.calendarSubject??null,activeCalendar:saved.calendarId??null,oauthConnected:saved.calendarOAuth===true,readApproved:saved.calendarReadApproved===true},timezone:'Europe/Berlin',cadenceMinutes:15,source:'stored-calendar-cache',retrievedAt:new Date().toISOString()};
+  return {sources:sources.map(sourceView),events:rows.slice(0,1000).map(row=>({id:row.source_id+':'+row.event_id,sourceId:row.source_id,sourceName:[names.get(row.source_id),row.source_name].filter(Boolean).join(' · '),color:row.source_color,title:row.title,start:row.start,end:row.end,allDay:row.all_day===1,timeZone:row.event_timezone,...(row.files&&row.files!=='[]'?{files:JSON.parse(row.files)}:{})})),hasMore:rows.length>1000,range:{from,to},connection:{accounts:(await env.DB.prepare('SELECT subject,email,last_error AS lastError FROM calendar_google_accounts ORDER BY email').all()).results.map(account=>({subject:account.subject,email:account.email,lastError:account.lastError||null,needsReconnect:Boolean(account.lastError)})),activeSubject:saved.calendarSubject??null,activeCalendar:saved.calendarId??null,oauthConnected:saved.calendarOAuth===true,readApproved:saved.calendarReadApproved===true},timezone:'Europe/Berlin',cadenceMinutes:15,source:'stored-calendar-cache',retrievedAt:new Date().toISOString()};
 }
 async function saveSource(env,value){
   need(COLORS.includes(value.color),'Bitte eine Kalenderfarbe auswählen.');
@@ -163,9 +187,13 @@ export async function handleCalendarSources(env,request,isOwner){
         try{
           const {items}=await available(env,account.subject);
           return {items:items.map(item=>({...item,subject:account.subject,account:account.email}))};
-        }catch{return {items:[],unavailable:account.email};}
+        }catch(error){
+          const message=error instanceof AppError?error.message:permissionMessage(account.email);
+          await rememberAccountAccess(env,account.subject,message);
+          return {items:[],unavailable:account.email,error:message,subject:account.subject};
+        }
       }));
-      return json({items:lists.flatMap(list=>list.items),unavailable:lists.map(list=>list.unavailable).filter(Boolean)});
+      return json({items:lists.flatMap(list=>list.items),unavailable:lists.map(list=>list.unavailable).filter(Boolean),accountErrors:lists.filter(list=>list.error).map(list=>({subject:list.subject,email:list.unavailable,error:list.error}))});
     }
     if(url.pathname===ROOT+'/available')return json(await available(env,value.subject));
     if(url.pathname===ROOT+'/disconnect'){

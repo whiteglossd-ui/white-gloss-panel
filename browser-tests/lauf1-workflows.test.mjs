@@ -118,7 +118,7 @@ test('settings connect a second Gmail inbox and reuse opted-in classification wi
   await f.env.DB.prepare("INSERT INTO settings(key,value) VALUES('calendarId',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify('synthetic-calendar')).run();
   const cookie=(await f.context.cookies(origin)).find(entry=>entry.name==='__Host-wg-session');
   await Promise.all([p.waitForURL(url=>url.origin==='https://accounts.google.com',{waitUntil:'load'}),
-    p.getByRole('button',{name:'Gmail-Konto verbinden',exact:true}).click()]);
+    p.getByRole('button',{name:'Privates Gmail-Konto verbinden',exact:true}).click()]);
   const target=await oauthStarted;assert.equal(target.searchParams.get('code_challenge_method'),'S256');
   assert.equal(target.searchParams.get('prompt'),'select_account consent');
   assert.equal(target.searchParams.get('access_type'),'offline');
@@ -132,15 +132,20 @@ test('settings connect a second Gmail inbox and reuse opted-in classification wi
   await p.goto(destination);
   const accounts=(await call('/api/mailbox')).accounts,g=accounts.find(a=>a.email===gmail);
   assert.equal(accounts.length,2);assert.equal(g.gmailHistory,true);assert.equal(g.privateMode,true);
-  await call('/api/mailbox/automation',{accountId:g.id,aiSort:true,receiptScan:true,privateMode:false});
+  const blocked=await p.evaluate(async accountId=>{
+    const response=await fetch('/api/mailbox/automation',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({accountId,aiSort:true,receiptScan:true,privateMode:false})});
+    return response.status;
+  },g.id);
+  assert.equal(blocked,409);
   await call('/api/mailbox/check',{accountId:g.id,kind:'imap'});
   assert.equal((await call('/api/mailbox/sync',{accountId:g.id})).imported,1);
   assert.equal((await call('/api/mailbox/sync',{accountId:g.id})).imported,0);
   await call('/api/assistant/settings',{apiKey:'synthetic-ai-key',model:'synthetic-text',dataApproved:true});
   await call('/api/assistant/check',{});
-  assert.equal((await classifyPendingMail(f.env)).done,2);
-  const mailView=await call('/api/mailbox?smart=finance&accountId='+g.id);
+  assert.equal((await classifyPendingMail(f.env)).done,1);
+  const mailView=await call('/api/mailbox?folder=all&accountId='+g.id);
   assert.deepEqual(mailView.messages.map(message=>message.subject),['Gmail Pruefmail 4711']);
+  assert.equal(mailView.accounts.find(account=>account.id===g.id).privateMode,true);
   assert.ok(calls.some(path=>path.endsWith('/history')));
   assert.equal((await f.env.DB.prepare("SELECT value FROM settings WHERE key='calendarId'").first()).value,JSON.stringify('synthetic-calendar'));
   assert.deepEqual(f.errors,[]);

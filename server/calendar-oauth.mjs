@@ -17,9 +17,13 @@ const accountTable='CREATE TABLE IF NOT EXISTS calendar_google_accounts(subject 
 export async function calendarOAuthSchema(env){
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS calendar_oauth_states(hash TEXT PRIMARY KEY,owner_hash TEXT NOT NULL,verifier TEXT NOT NULL,expires_at INTEGER NOT NULL)').run();
   await env.DB.prepare(accountTable).run();
+  if(!(await env.DB.prepare("SELECT name FROM pragma_table_info('calendar_google_accounts') WHERE name='last_error'").first()))
+    await env.DB.prepare('ALTER TABLE calendar_google_accounts ADD COLUMN last_error TEXT').run();
+  if(!(await env.DB.prepare("SELECT name FROM pragma_table_info('calendar_google_accounts') WHERE name='last_checked_at'").first()))
+    await env.DB.prepare('ALTER TABLE calendar_google_accounts ADD COLUMN last_checked_at TEXT').run();
   const old=await settings(env);
   if(old.calendarOAuth&&old.calendarSubject&&old.calendarRefreshToken&&old.calendarToken)
-    await env.DB.prepare('INSERT OR IGNORE INTO calendar_google_accounts VALUES(?,?,?,?,?,?)')
+    await env.DB.prepare('INSERT OR IGNORE INTO calendar_google_accounts(subject,email,token,refresh,expires,client) VALUES(?,?,?,?,?,?)')
       .bind(old.calendarSubject,old.calendarAccount,old.calendarToken,old.calendarRefreshToken,old.calendarExpiresAt||0,old.calendarGrantClient??null).run();
 }
 const writeSettings=(env,entries)=>entries.map(([key,value])=>env.DB.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').bind(key,JSON.stringify(value)));
@@ -27,9 +31,13 @@ const activeSettings=row=>[['calendarToken',row.token],['calendarRefreshToken',r
 export async function disconnectCalendarAccount(env,subject){
   const current=await settings(env);
   need(await env.DB.prepare('SELECT subject FROM calendar_google_accounts WHERE subject=?').bind(subject).first(),'Google-Konto fehlt.',404);
+  const next=current.calendarSubject===subject?await env.DB.prepare('SELECT * FROM calendar_google_accounts WHERE subject<>? ORDER BY email LIMIT 1').bind(subject).first():null;
   const changes=[env.DB.prepare('DELETE FROM calendar_google_accounts WHERE subject=?').bind(subject)];
   changes.push(env.DB.prepare('UPDATE calendar_sources SET enabled=0,auto_sync=0,revision=revision+1 WHERE account_subject=?').bind(subject));
-  if(current.calendarSubject===subject)changes.push(...writeSettings(env,[['calendarToken',null],['calendarRefreshToken',null],['calendarGrantClient',null],['calendarAccount',null],['calendarSubject',null],['calendarOAuth',false],['calendarVerified',false],['calendarReadApproved',false],['calendarSyncApproved',false]]));
+  if(current.calendarSubject===subject){
+    if(next)changes.push(...writeSettings(env,[...activeSettings(next),['calendarId',null],['calendarSyncApproved',false]]));
+    else changes.push(...writeSettings(env,[['calendarToken',null],['calendarRefreshToken',null],['calendarGrantClient',null],['calendarAccount',null],['calendarSubject',null],['calendarOAuth',false],['calendarVerified',false],['calendarReadApproved',false],['calendarSyncApproved',false],['calendarId',null]]));
+  }
   await env.DB.batch(changes);
 }
 export async function selectWorkCalendar(env,subject,calendarId){
@@ -46,7 +54,7 @@ export async function calendarAuthorize(env,email,now=Date.now()){
   for(const [key,value] of Object.entries({client_id:client.id,redirect_uri:calendarRedirectUri(env),response_type:'code',scope:calendarScopes.join(' '),access_type:'offline',prompt:'select_account consent',state,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256'}))url.searchParams.set(key,value);
   return Response.redirect(url,303);
 }
-async function exchange(env,params,pinned){const client=pinned??await googleWebClient(env,{legacy:true});const result=await fetch('https://oauth2.googleapis.com/token',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({...params,client_id:client.id,client_secret:client.secret})});if([401,403].includes(result.status))throw Object.assign(new AppError('Google-Kalender benötigt eine erneute Autorisierung (HTTP '+result.status+').',502),{providerStatus:result.status});const data=await result.json();
+async function exchange(env,params,pinned){const client=pinned??await googleWebClient(env,{legacy:true});const result=await fetch('https://oauth2.googleapis.com/token',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({...params,client_id:client.id,client_secret:client.secret})});if([401,403].includes(result.status))throw Object.assign(new AppError('Google-Kalender benötigt eine erneute Autorisierung (HTTP '+result.status+'). Google-Leserechte fehlen oder der Zugang wurde widerrufen.',502),{providerStatus:result.status});const data=await result.json();
   if(!result.ok&&data.error==='invalid_grant')throw new AppError('Google-Kalender: Freigabe abgelaufen oder widerrufen. Bitte das betroffene Konto erneut verbinden.',409);
   if(!result.ok&&['invalid_client','unauthorized_client'].includes(data.error))throw new AppError('Google-Kalender: OAuth-Webclient abgelehnt. Bitte Client-ID und Secret prüfen und erneut verbinden.',409);
   need(result.ok&&typeof data.access_token==='string'&&Number.isFinite(data.expires_in)&&data.expires_in>0,'Google hat keinen verwendbaren Kalenderzugang bestätigt.',502);return data;}
@@ -66,7 +74,7 @@ export async function calendarCallback(env,request,email,now=Date.now()){
   const refresh=data.refresh_token?await protect(env,data.refresh_token):sameClient?old.refresh:null;
   need(refresh,'Bitte den dauerhaften Kalenderzugriff für dieses Konto erneut freigeben.',409);
   const row={subject:identity.sub,email:identity.email.trim().toLowerCase(),token:await protect(env,data.access_token),refresh,expires:now+data.expires_in*1000,client:pinned};
-  const upsert=env.DB.prepare('INSERT INTO calendar_google_accounts VALUES(?,?,?,?,?,?) ON CONFLICT(subject) DO UPDATE SET email=excluded.email,token=excluded.token,refresh=excluded.refresh,expires=excluded.expires,client=excluded.client').bind(row.subject,row.email,row.token,row.refresh,row.expires,row.client);
+  const upsert=env.DB.prepare('INSERT INTO calendar_google_accounts(subject,email,token,refresh,expires,client,last_error,last_checked_at) VALUES(?,?,?,?,?,?,NULL,?) ON CONFLICT(subject) DO UPDATE SET email=excluded.email,token=excluded.token,refresh=excluded.refresh,expires=excluded.expires,client=excluded.client,last_error=NULL,last_checked_at=excluded.last_checked_at').bind(row.subject,row.email,row.token,row.refresh,row.expires,row.client,new Date(now).toISOString());
   await env.DB.batch([upsert,...(!config.calendarOAuth||config.calendarSubject===row.subject?writeSettings(env,activeSettings(row)):[])]);
   return Response.redirect(env.PANEL_ORIGIN+'/?kalenderkonto='+encodeURIComponent(row.subject)+'#settings-kalender',303);
 }

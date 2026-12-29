@@ -51,6 +51,8 @@
 .cc .cc-rail-backdrop{display:none}
 .cc-compose-btn{width:100%;min-height:42px;font-size:14px}
 .cc-nav{display:grid;gap:1px}
+.cc-mailboxes{padding-bottom:8px;border-bottom:1px solid var(--wg-rule)}
+.cc-mailboxes .cc-nav-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cc-nav-group{min-width:0;border-top:1px solid var(--wg-rule);padding-top:4px}
 .cc-nav-group>summary{display:flex;align-items:center;justify-content:space-between;min-height:32px;padding:5px 10px;cursor:pointer;list-style:none;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--wg-subtle)}
 .cc-nav-group>summary::-webkit-details-marker{display:none}

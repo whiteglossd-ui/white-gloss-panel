@@ -151,8 +151,8 @@ test('new Gmail account uses paginated History checkpoints, retries a failed pag
   const mailbox=await (await call('/api/mailbox?folder=all')).json();
   assert.equal(mailbox.accounts[0].privateMode,true);assert.equal(mailbox.accounts[0].gmailHistory,true);
   assert.equal((await call('/api/mailbox/automation?test=true',{accountId:account.id,aiSort:true,receiptScan:true,privateMode:false})).status,409);
-  assert.equal((await call('/api/mailbox/automation',{accountId:account.id,aiSort:true,receiptScan:true,privateMode:false})).status,200);
-  const enabled=await (await call('/api/mailbox')).json();assert.equal(enabled.accounts[0].receiptScan,true);
+  assert.equal((await call('/api/mailbox/automation',{accountId:account.id,aiSort:true,receiptScan:true,privateMode:false})).status,409);
+  const enabled=await (await call('/api/mailbox')).json();assert.equal(enabled.accounts[0].privateMode,true);assert.equal(enabled.accounts[0].receiptScan,false);
   expired=true;latest='500';
   db.prepare("UPDATE mailbox_gmail_history SET history_id='100'").run();
   assert.equal((await sync()).imported,0);assert.equal(state().history_id,'500');
