@@ -679,7 +679,7 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
     if(target.closest('[data-compose-delete-draft]')&&compose?.id)return run(async()=>{await api('/draft/delete',{id:compose.id});if(compose.threadReturn)quickReplies.delete(compose.threadReturn);compose=null;drawCompose();await load();drawRail();drawMain();message('Entwurf gelöscht.');});
     if(target.closest('[data-mail-close]')){closeDetail();return;}
     if(target.closest('[data-mail-retry]')&&ui.openId)return run(()=>openMessage(ui.openId));
-    const mailboxButton=target.closest('[data-mail-account]');if(mailboxButton){run(async()=>{ui.accountId=mailboxButton.getAttribute('data-mail-account')||null;ui.folder='all';ui.category=null;ui.smart=null;ui.query='';ui.filter='all';ui.openId=null;detail=null;selection.clear();railOpen=false;$('[data-cc]')?.classList.remove('cc-rail-open');await setSection('mail');});return;}
+    const mailboxButton=target.closest('[data-mail-account]');if(mailboxButton){run(async()=>{const next=mailboxButton.getAttribute('data-mail-account')||null;ui.accountId=next;if(next===null){ui.folder='all';ui.category=null;ui.smart=null;ui.query='';ui.filter='all';}ui.openId=null;detail=null;selection.clear();railOpen=false;$('[data-cc]')?.classList.remove('cc-rail-open');await setSection('mail');});return;}
     const folder=target.closest('[data-mail-folder]');if(folder){run(()=>openFolder(folder.dataset.mailFolder));return;}
     const smartButton=target.closest('[data-mail-smart]');if(smartButton){run(async()=>{
       const next=smartButton.dataset.mailSmart;ui.smart=next==='all'?null:next;ui.category=null;ui.folder='all';

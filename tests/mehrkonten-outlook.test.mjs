@@ -61,6 +61,7 @@ test('Kalenderfehler google_permissions entsteht bei fehlenden Google-Leserechte
   assert.match(doc.body.textContent,/Google-Konto verbinden/);
   assert.equal(doc.querySelector('[data-calendar-reconnect="sub-b"]')?.textContent.includes('verbinden'),true);
   assert.match(doc.body.textContent,/Google-Leserechte fehlen/);
+  assert.equal(doc.querySelector('[data-calendar-add="sub-a"] select[name=providerId]')?.getAttribute('aria-label'),'Google-Kalender a@example.invalid');
   dom.window.close();
 });
 

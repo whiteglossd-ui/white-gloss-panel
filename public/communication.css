@@ -319,7 +319,7 @@
   .cc-shell{grid-template-columns:minmax(0,1fr)}
   .cc-rail{position:fixed;top:0;bottom:0;left:0;z-index:42;width:min(300px,86vw);border-radius:0;padding:calc(16px + env(safe-area-inset-top,0px)) 12px calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-105%);visibility:hidden;transition:transform .2s ease,visibility 0s linear .2s;box-shadow:16px 0 50px color-mix(in srgb,var(--shadow-ink) 20%,transparent)}
   .cc-rail-open .cc-rail{transform:none;visibility:visible;transition:transform .2s ease}
-  .cc.cc-rail-open .cc-rail-backdrop{display:block;position:fixed;inset:0;z-index:41;width:100%;border:0;border-radius:0;background:var(--scrim)}
+  .cc.cc-rail-open .cc-rail-backdrop{display:block;position:fixed;top:0;right:0;bottom:0;left:min(300px,86vw);z-index:41;width:auto;border:0;border-radius:0;background:var(--scrim)}
   .cc-mail{grid-template-columns:minmax(280px,340px) minmax(0,1fr)}
   .cc-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
   .cc-reader-actions button span{display:none}.cc-reader-actions button{padding:6px 10px}
