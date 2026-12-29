@@ -720,10 +720,11 @@ export function mountMailbox(root,{synthetic=false,toast=()=>{},orders=()=>[],ma
       if(actionDone)return run(async()=>{
         const id=detail.message.id,done=actionDone.dataset.mailActionDone==='true';
         const result=await api('/action-done',{messageId:id,done});
-        if(data){data.actionRequired=result.actionRequired;if(data.smartCounts)data.smartCounts.action=ui.accountId===null?result.actionRequired:result.accountAction;announce();}
+        if(data){data.actionRequired=result.actionRequired;if(data.smartCounts)data.smartCounts.action=ui.accountId===null?result.actionRequired:result.accountAction;}
         if(ui.smart==='action'&&done){if(list.some(row=>row.id===id))total=Math.max(0,total-1);list=list.filter(row=>row.id!==id);drawList();}
         if(detail?.message.id===id){detail.message.actionDone=done;drawReader();}
         if(ui.smart==='action'&&!done){await load();drawList();}
+        announce();
       });
       if(target.closest('[data-mail-order-quick]')){
         const panel=$('.cc-crm form')?.closest('details')??$('.cc-mail-intake')??$('.cc-crm');

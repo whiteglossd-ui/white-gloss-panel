@@ -53,6 +53,7 @@ for(const width of [390,1440])test(`mail smart tabs and account badge at ${width
   assert.equal(await sender.inputValue(),String(accounts[0]));
   await p.getByRole('button',{name:'Erledigt',exact:true}).click();
   await p.waitForFunction(()=>[...document.querySelectorAll('[data-mail-count]')].every(node=>node.textContent==='3'));
+  await p.waitForFunction(()=>document.querySelectorAll('[data-region="items"] [data-mail-open]').length===0);
   assert.equal(await rows.count(),0,'completed message leaves action list without loading the page');
   if(width===390)await p.getByRole('button',{name:'Zurück zur Liste',exact:true}).click();
   await tabs.getByRole('button',{name:'Belege'}).click();await rows.filter({hasText:'Rechnung November'}).waitFor();
