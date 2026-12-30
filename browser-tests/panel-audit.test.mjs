@@ -85,10 +85,16 @@ for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
       return route.fulfill({json:{items:accounts.map(({subject,email})=>({account:email,subject,providerId:'team',name:'Team',writable:true}))}});
     });
     await page.goto(origin+'/#settings-kalender');
-    const list=page.locator('[data-calendar-add] select[name=providerId]');
-    await list.waitFor();
-    assert.deepEqual((await list.locator('option').allTextContents()).slice(1),accounts.map(a=>a.email+' · Team'));
-    await list.selectOption({index:2});
+    const lists=page.locator('[data-calendar-add] select[name=providerId]');
+    await lists.first().waitFor();
+    assert.equal(await lists.count(),accounts.length);
+    for(const [index,account] of accounts.entries()){
+      const list=page.locator(`[data-calendar-add="${account.subject}"] select[name=providerId]`);
+      assert.equal(await list.getAttribute('aria-label'),'Google-Kalender '+account.email);
+      assert.deepEqual((await list.locator('option').allTextContents()).slice(1),['Team']);
+      assert.equal(await lists.nth(index).getAttribute('aria-label'),'Google-Kalender '+account.email);
+    }
+    await page.locator('[data-calendar-add="account-1"] select[name=providerId]').selectOption({index:1});
     assert.ok(await page.locator('[data-calendar-work]').isEnabled());
     await audit('Kalenderkonten');
     let saved;

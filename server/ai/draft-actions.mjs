@@ -35,6 +35,7 @@ export async function previewDraftAction(env,command,synthetic){
   const message=await env.DB.prepare("SELECT id,account_id,subject,from_address,reply_to_json FROM mail_messages WHERE id=? AND synthetic=? AND direction='INBOUND' AND folder NOT IN ('Spam','Trash')")
     .bind((mail??cat)[1].toLowerCase(),Number(synthetic)).first();
   need(message,'Nachricht nicht gefunden.',404);
+  need(!await env.DB.prepare('SELECT 1 FROM mailbox_automation_policy WHERE account_id=? AND private_mode=1').bind(message.account_id).first(),'Dieses Postfach ist als privat geschützt.',403);
   if(mail){
     const sources=JSON.parse(message.reply_to_json??'[]');
     const to=sources.length===1?sources[0].address:sources.length===0?message.from_address:'';
@@ -75,6 +76,7 @@ export async function runDraftAction(env,tool,input,synthetic){
   const msg=await env.DB.prepare("SELECT id,account_id,subject,from_address,reply_to_json FROM mail_messages WHERE id=? AND synthetic=? AND direction='INBOUND' AND folder NOT IN ('Spam','Trash')")
     .bind(input.messageId,scope).first();
   need(msg,'Nachricht nicht gefunden.',404);
+  need(!await env.DB.prepare('SELECT 1 FROM mailbox_automation_policy WHERE account_id=? AND private_mode=1').bind(msg.account_id).first(),'Dieses Postfach ist als privat geschützt.',403);
   const id=tool===mailTool?input.requestId:msg.id;
   if(await priorMiraObject(env,input.requestId,tool,id,scope,input))return {ok:true,actionId:input.requestId,reply:'Aktion bereits verarbeitet.'};
   if(tool===mailTool){

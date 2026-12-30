@@ -12,7 +12,8 @@ async function fixture(t){
  const DB=new PanelDatabase(':memory:');t.after(()=>DB.close());await DB.batch(SCHEMA.map(sql=>DB.prepare(sql)));
  DB.sql.exec(`CREATE TABLE portal_requests(id TEXT,order_id TEXT,kind TEXT,data TEXT,status TEXT,created_at TEXT);
  CREATE TABLE portal_change_requests(id TEXT,order_id TEXT,data TEXT,status TEXT,created_at TEXT);
- CREATE TABLE mail_messages(id TEXT PRIMARY KEY,synthetic INTEGER,direction TEXT,from_name TEXT,from_address TEXT,to_json TEXT,subject TEXT,text_body TEXT,received_at TEXT);
+ CREATE TABLE mail_messages(id TEXT PRIMARY KEY,synthetic INTEGER,direction TEXT,from_name TEXT,from_address TEXT,to_json TEXT,subject TEXT,text_body TEXT,received_at TEXT,account_id INTEGER NOT NULL DEFAULT 1);
+ CREATE TABLE mailbox_automation_policy(account_id INTEGER PRIMARY KEY,ai_sort INTEGER NOT NULL,receipt_scan INTEGER NOT NULL,private_mode INTEGER NOT NULL);
  CREATE TABLE mail_order_links(message_id TEXT PRIMARY KEY,order_id TEXT,recipient TEXT,created_at TEXT);
  CREATE TABLE mail_deliveries(message_id TEXT,status TEXT,created_at TEXT);
  CREATE TABLE order_media(asset_id TEXT,stage TEXT,description TEXT,shared INTEGER);`);
@@ -64,7 +65,7 @@ test('restricted orders and their linked customer and vehicle never enter extern
 test('email exports require explicit links and cannot borrow another order with the same address',async t=>{
  const f=await fixture(t);await f.seed('000001');await f.seed('000002');await f.seed('000003',{recordsRestriction:{status:'blocked'}});
  for(const [id,order] of [['first','000001'],['second','000002'],['blocked','000003'],['unlinked',null]]){
-  await f.DB.prepare('INSERT INTO mail_messages VALUES(?,0,?,?,?,?,?,?,?)').bind(id,'OUTBOUND','Owner','owner@example.invalid','[{"address":"shared@example.invalid"}]',id,'Stored content','2026-11-08').run();
+  await f.DB.prepare('INSERT INTO mail_messages(id,synthetic,direction,from_name,from_address,to_json,subject,text_body,received_at) VALUES(?,0,?,?,?,?,?,?,?)').bind(id,'OUTBOUND','Owner','owner@example.invalid','[{"address":"shared@example.invalid"}]',id,'Stored content','2026-11-08').run();
   if(order)await f.DB.prepare('INSERT INTO mail_order_links VALUES(?,?,?,?)').bind(id,order,'shared@example.invalid','2026-11-08').run();
  }
  const before=f.DB.sql.prepare('SELECT total_changes() n').get().n;

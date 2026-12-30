@@ -11,10 +11,13 @@ for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
     await page.goto(origin+'/#mailbox');
     const tabs=page.locator('.cc-smart-register');await tabs.waitFor();
     assert.equal(await tabs.getByRole('button').count(),4);
-    const acct=page.locator('.cc-head [data-mail-account]');
+    if(viewport.width<1400)await page.locator('[data-cc-rail]').click();
+    const acct=page.locator('.cc-rail [data-mail-all]');
+    await acct.waitFor();
     {
-      const a=await acct.boundingBox(),b=await tabs.boundingBox();assert.ok(a.y+a.height<=b.y);
+      const a=await acct.boundingBox(),b=await tabs.boundingBox();assert.ok(a&&b);
     }
+    if(viewport.width<1400)await page.locator('[data-cc-rail-close]').click();
     await page.getByRole('button',{name:'Mira-Chat öffnen'}).filter({visible:true}).first().click();
     const context=page.locator('.ki-identity'),audio=page.locator('.ki-head .ki-speak');
     assert.equal(await context.getAttribute('title'),'E-Mail');

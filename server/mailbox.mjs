@@ -355,9 +355,12 @@ function messageView(row,hint){
 }
 const partner=row=>row.direction==='INBOUND'?row.from_address:String(parse(row.to_json)[0]?.address??'').toLowerCase();
 async function mailboxView(env,synthetic,params){
+  const unreadRows=(await env.DB.prepare(`SELECT m.account_id id,COUNT(*) n FROM mail_messages m LEFT JOIN mail_message_state s ON s.message_id=m.id
+    WHERE m.synthetic=? AND m.direction='INBOUND' AND s.read_at IS NULL AND COALESCE(s.work_folder,m.folder) NOT IN ('Trash','Spam') GROUP BY m.account_id`).bind(synthetic).all()).results;
+  const unreadByAccount=new Map(unreadRows.map(row=>[row.id,Number(row.n)]));
   const accounts=(await env.DB.prepare(`SELECT a.*,p.ai_sort,p.receipt_scan,p.private_mode,h.account_id AS gmail_history FROM mailbox_accounts a
     LEFT JOIN mailbox_automation_policy p ON p.account_id=a.id LEFT JOIN mailbox_gmail_history h ON h.account_id=a.id ORDER BY a.id`).all()).results.map(row=>({
-      ...publicAccount(row),gmailHistory:Boolean(row.gmail_history),aiSort:row.ai_sort!==0,receiptScan:row.receipt_scan!==0,privateMode:row.private_mode===1}));
+      ...publicAccount(row),gmailHistory:Boolean(row.gmail_history),aiSort:row.ai_sort!==0,receiptScan:row.receipt_scan!==0,privateMode:row.private_mode===1,unread:unreadByAccount.get(row.id)??0}));
   const account=accounts.find(item=>item.id===1)??null,query={...listQuery(params),accountId:accountIdFor(params.get('accountId'),null)};
   const page=await listMessages(env,synthetic,query),hints=await crmHints(env,synthetic,page.messages.map(partner));
   const deliveries=(await env.DB.prepare('SELECT d.* FROM mail_deliveries d JOIN mail_messages m ON m.id=d.message_id WHERE m.synthetic=? ORDER BY d.created_at DESC LIMIT 50').bind(synthetic).all()).results.map(deliveryView);
@@ -522,6 +525,7 @@ export async function handleMailbox(env,request,isOwner){
     const {messageId,orderId}=await bodyJSON(request);
     const row=await detailRow(env,messageId,synthetic);
     need(row.direction==='INBOUND'&&orderId,'E-Mail oder Auftrag nicht gefunden.',404);
+    need(!await env.DB.prepare('SELECT 1 FROM mailbox_automation_policy WHERE account_id=? AND private_mode=1').bind(row.account_id).first(),'Private Postfächer werden nicht mit Aufträgen verknüpft.',403);
     const target=await mailOrderTarget(env,orderId,[row.from_address.toLowerCase()],synthetic);
     guardMailOrder(env,target);
     await env.DB.prepare(`INSERT INTO mail_order_links VALUES(?,?,?,?) ON CONFLICT(message_id) DO NOTHING`).bind(row.id,target.id,target.email,new Date().toISOString()).run();
@@ -552,9 +556,12 @@ export async function handleMailbox(env,request,isOwner){
     const data=await bodyJSON(request,1000),id=accountIdFor(data.accountId,null);
     need(id&&await findAccount(env,id),'Postfach nicht gefunden.',404);
     need(['aiSort','receiptScan','privateMode'].every(key=>typeof data[key]==='boolean'),'Postfachfreigaben sind unvollständig.',400);
+    const locked=Boolean(await env.DB.prepare('SELECT 1 FROM mailbox_gmail_history WHERE account_id=?').bind(id).first());
+    need(!locked||data.privateMode===true,'Private Gmail-Konten bleiben privat. Automatik und Übernahme bleiben aus.',409);
+    const privateMode=locked||data.privateMode;
     await env.DB.prepare(`INSERT INTO mailbox_automation_policy VALUES(?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET
       ai_sort=excluded.ai_sort,receipt_scan=excluded.receipt_scan,private_mode=excluded.private_mode`)
-      .bind(id,Number(data.aiSort&&!data.privateMode),Number(data.receiptScan&&!data.privateMode),Number(data.privateMode)).run();
+      .bind(id,Number(data.aiSort&&!privateMode),Number(data.receiptScan&&!privateMode),Number(privateMode)).run();
     return response({ok:true,message:'Postfachfreigaben gespeichert.'});
   }
   if(request.method==='POST'&&path===ROOT+'/check'){const input=await bodyJSON(request);return response(await checkMailbox(env,input.kind,input.accountId));}

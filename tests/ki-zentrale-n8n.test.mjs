@@ -71,7 +71,9 @@ test('Ereignisse: nur Neues seit dem Einschalten, jedes einmal, ohne Personendat
   await kiZentraleLauf(f.env,frueh);await n8n.fertig();await kiZentraleLauf(f.env,frueh+300_000);await n8n.fertig();
   const arten=n8n.briefe.map(brief=>brief.art).sort();assert.deepEqual(arten,['alarm.fehler','anfrage.neu','anfrage.neu','auftrag.fertig','auftrag.termin','fahrzeug.pruefen','verbindungstest','woche.bericht']);
   assert.ok(n8n.rueck.every(item=>item.status===200),JSON.stringify(n8n.rueck));
-  const text=JSON.stringify(n8n.briefe);for(const wort of ['Erika','Muster','kundin@','0170','Golf'])assert.ok(!text.includes(wort),wort);
+  // Zufällige Auftragskennung und WG-Nummer können selbst „0170“ enthalten; sie zählen nicht als Personeninhalt.
+  const text=JSON.stringify(n8n.briefe).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi,'').replace(/WG-[0-9a-f]{6}/gi,'');
+  for(const wort of ['Erika','Muster','kundin@','0170','Golf'])assert.ok(!text.includes(wort),wort);
   assert.equal(JSON.stringify((await f.env.DB.prepare('SELECT * FROM orders ORDER BY id').all()).results),vorher,'kein Auftrag geändert');assert.equal((await f.env.DB.prepare('SELECT COUNT(*) n FROM jobs').first()).n,0,'nichts zum Senden');
   const entwuerfe=(await f.env.DB.prepare('SELECT order_id,art,status FROM kz_entwuerfe').all()).results,von=id=>entwuerfe.filter(item=>item.order_id===id).map(item=>item.art).sort();
   assert.deepEqual(von(neu.id),['antwort']);assert.deepEqual(von(termin.id),['checkliste','terminerinnerung']);assert.deepEqual(von(fertig.id),['bewertung','pflege']);assert.deepEqual(von(porsche.id),['antwort']);assert.ok(entwuerfe.every(item=>item.status==='entwurf'));

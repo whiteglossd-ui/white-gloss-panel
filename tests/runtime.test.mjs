@@ -78,7 +78,7 @@ test('Kalenderprüfung verwendet nach Erneuerung den aktiven Kontotoken',async t
   const old=await protect(e,'expired'),refresh=await protect(e,'refresh');
   for(const [key,value] of Object.entries({calendarOAuth:true,calendarProvider:'Google',calendarId:'work',calendarSubject:'sub',calendarToken:old,calendarRefreshToken:refresh}))await setting(e,key,value);
   e.GOOGLE_CLIENT_ID='fixture';e.GOOGLE_CLIENT_SECRET='fixture';
-  await e.DB.prepare('INSERT INTO calendar_google_accounts VALUES(?,?,?,?,?,NULL)').bind('sub','work@example.invalid',old,refresh,0).run();
+  await e.DB.prepare('INSERT INTO calendar_google_accounts(subject,email,token,refresh,expires,client) VALUES(?,?,?,?,?,NULL)').bind('sub','work@example.invalid',old,refresh,0).run();
   const calls=[];
   t.mock.method(globalThis,'fetch',async(url,options)=>{
     calls.push(String(url));

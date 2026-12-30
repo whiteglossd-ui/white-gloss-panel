@@ -40,7 +40,8 @@ for(const width of [390,1440])test(`mail smart tabs and account badge at ${width
   assert.match(await rows.filter({hasText:'Termin neu abstimmen'}).innerText(),/second/);
   const dock=p.locator(width===390?'.post-tabs [data-mail-count]':'.sidebar [data-mail-count]');
   assert.equal(await dock.textContent(),'4');
-  await p.getByRole('combobox',{name:'Postfach',exact:true}).selectOption(String(accounts[1]));
+  if(width<1400)await p.locator('[data-cc-rail]').click();
+  await p.locator('.cc-rail [data-mail-account="'+accounts[1]+'"]').click();
   await p.waitForFunction(()=>document.querySelectorAll('[data-region="items"] [data-mail-open]').length===1);
   assert.match(await rows.first().innerText(),/Termin neu abstimmen/);
   assert.equal(await dock.textContent(),'4','main navigation counts all accounts');
@@ -52,6 +53,7 @@ for(const width of [390,1440])test(`mail smart tabs and account badge at ${width
   assert.equal(await sender.inputValue(),String(accounts[0]));
   await p.getByRole('button',{name:'Erledigt',exact:true}).click();
   await p.waitForFunction(()=>[...document.querySelectorAll('[data-mail-count]')].every(node=>node.textContent==='3'));
+  await p.waitForFunction(()=>document.querySelectorAll('[data-region="items"] [data-mail-open]').length===0);
   assert.equal(await rows.count(),0,'completed message leaves action list without loading the page');
   if(width===390)await p.getByRole('button',{name:'Zurück zur Liste',exact:true}).click();
   await tabs.getByRole('button',{name:'Belege'}).click();await rows.filter({hasText:'Rechnung November'}).waitFor();

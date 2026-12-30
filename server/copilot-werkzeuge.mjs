@@ -99,7 +99,7 @@ async function kalenderText(env,now=Date.now()){
   return 'Heute ist der '+berlinTag(now)+'. '+(liste.length?liste.length+' Panel-Termine in 14 Tagen:\n- '+liste.join('\n- '):'Keine Panel-Termine in den nächsten 14 Tagen.')+'\nPrivate Google-Kalender sind hier bewusst nicht enthalten. Feiertage bitte selbst prüfen.';
 }
 async function postText(env){
-  let zeile;try{zeile=await env.DB.prepare("SELECT COUNT(*) n FROM mail_messages m LEFT JOIN mail_message_state s ON s.message_id=m.id WHERE m.synthetic=0 AND m.direction='INBOUND' AND s.read_at IS NULL").first();}
+  let zeile;try{zeile=await env.DB.prepare("SELECT COUNT(*) n FROM mail_messages m LEFT JOIN mail_message_state s ON s.message_id=m.id WHERE m.synthetic=0 AND m.direction='INBOUND' AND s.read_at IS NULL AND COALESCE((SELECT private_mode=0 FROM mailbox_automation_policy WHERE account_id=m.account_id),1)").first();}
   catch{return 'Das Postfach ist im Panel nicht eingerichtet.';}
   return Number(zeile?.n??0)+' ungelesene Mails im Panel-Postfach. Inhalte, Namen und Betreffs gebe ich nicht an eine KI.';
 }

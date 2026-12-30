@@ -24,6 +24,7 @@ async function existing(env,key){
 }
 export async function mailIntakeView(env,row,synthetic){
   if(row.direction!=='INBOUND'||!EMAIL.test(row.from_address)||row.from_address.length>180)return null;
+  if(await env.DB.prepare('SELECT 1 FROM mailbox_automation_policy WHERE account_id=? AND private_mode=1').bind(row.account_id).first())return null;
   const found=await existing(env,intakeKey(row,synthetic));
   if(found)return {orderId:found.archived?null:found.order_id,wg:found.wg,archived:found.archived};
   return {orderId:null,wg:null,archived:false};
@@ -40,6 +41,7 @@ export async function createMailIntake(env,input,synthetic){
   need(typeof input.messageId==='string'&&UUID.test(input.messageId),'E-Mail nicht gefunden.',404);
   const row=await env.DB.prepare("SELECT * FROM mail_messages WHERE id=? AND synthetic=? AND direction='INBOUND'").bind(input.messageId,synthetic).first();
   need(row&&EMAIL.test(row.from_address)&&row.from_address.length<=180,'Keine geeignete empfangene E-Mail gefunden.',404);
+  need(!await env.DB.prepare('SELECT 1 FROM mailbox_automation_policy WHERE account_id=? AND private_mode=1').bind(row.account_id).first(),'Private Postfächer werden nicht in Aufträge übernommen.',403);
   const k=intakeKey(row,synthetic),source={name:text(input.name,180),vehicle:text(input.vehicle,180),plate:text(input.plate,40),
     desiredDate:wishDate(input.desiredDate),timeWindow:text(input.timeWindow,100),note:text(input.note,2000),
     email:synthetic?'mira-mail+'+hash(emailKey(row.from_address)).slice(0,16)+'@example.invalid':emailKey(row.from_address),
