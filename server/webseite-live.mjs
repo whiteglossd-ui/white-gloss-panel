@@ -6,12 +6,12 @@
 import {catalogPrice,extras,fassungPriceIds,websiteServicePrices} from '../src/catalog.mjs';
 import {readServicePrices} from '../src/worker.mjs';
 import {signFassung,websiteAccess} from './website-fassung.mjs';
-import {FOTO_BYTES,FOTO_PLAETZE,checkFoto,fotoResponse,gleichesFoto,isPlatz,readEntwurf,saveEntwurf,storeFoto,webseiteFotoSchema} from './webseite-fotos.mjs';
+import {FOTO_BYTES,checkFoto,fotoPlaetze,fotoResponse,originalResponse,gleichesFoto,isPlatz,readEntwurf,saveEntwurf,storeFoto,webseiteFotoSchema} from './webseite-fotos.mjs';
 
 export const WEBSEITE_PROTOCOL='white-gloss-webseite/v1';
 export const WEBSEITE_SIGNATURE_HEADER='x-white-gloss-signatur';
 export const WEBSEITE_REVISION_HEADER='x-white-gloss-revision';
-const root='/api/webseite-live',fotoRoot=root+'/foto',HISTORY=12,SEEN_MS=5*60_000;
+const root='/api/webseite-live',fotoRoot=root+'/foto',originalRoot=root+'/original/',HISTORY=12,SEEN_MS=5*60_000;
 
 /** Preise, die nur auf der Webseite stehen (Tabelle Lederreparatur). Ausgangswert = heutiger Stand der Webseite in Euro. */
 export const NUR_WEBSEITE=Object.freeze([
@@ -44,10 +44,11 @@ const wholeEuro=cents=>Number.isSafeInteger(cents)&&cents%100===0&&cents>=100&&c
 
 /** Alles, was die Oberfläche braucht: Zeilen mit „jetzt auf der Webseite“ und „im Panel“, Verlauf, Rückmeldung der Webseite. */
 export async function readWebseiteLive(env){
-  const [current,servicePrices,rows,seen]=await Promise.all([
+  const [current,servicePrices,rows,seen,plaetze]=await Promise.all([
     latest(env),readServicePrices(env),
     env.DB.prepare('SELECT * FROM webseite_fassungen ORDER BY revision DESC LIMIT ?').bind(HISTORY).all(),
-    env.DB.prepare('SELECT revision,seen_at FROM webseite_abruf WHERE id=1').first()
+    env.DB.prepare('SELECT revision,seen_at FROM webseite_abruf WHERE id=1').first(),
+    fotoPlaetze(env)
   ]);
   const online={...eingebautePreise(),...current?.preise},verlauf=rows.results.map(parse);
   const fotosOnline=current?.fotos??{},entwurf=await readEntwurf(env,fotosOnline);
@@ -60,7 +61,7 @@ export async function readWebseiteLive(env){
     // Nur Fassungen mit anderen Preisen als die jeweils neuere: Reine Foto-Änderungen gehören nicht in die Preisliste.
     verlauf:verlauf.filter((item,index)=>index===0||JSON.stringify(item.preise)!==JSON.stringify(verlauf[index-1].preise)).map(({revision,publishedAt,ausRevision,preise})=>({revision,publishedAt,ausRevision,preise})),
     fotoVersion:entwurf.version,
-    fotos:FOTO_PLAETZE.map(platz=>{
+    fotos:plaetze.map(platz=>{
       const jetzt=fotosOnline[platz.key],neu=entwurf.fotos[platz.key];
       return {...platz,online:jetzt??null,entwurf:neu??null,geaendert:!gleichesFoto(jetzt,neu),vorher:verlauf.map(item=>item.fotos[platz.key]).find(foto=>foto&&!gleichesFoto(foto,neu)&&!gleichesFoto(foto,jetzt))??null};
     }),
@@ -101,7 +102,7 @@ async function contentOf(env,revision=null){
 
 /** Ein Platz im Entwurf: neues Foto, anderer Ausschnitt oder `null` für das eingebaute Bild. */
 async function draftFoto(env,input){
-  need(isPlatz(input.platz),'Dieser Fotoplatz ist nicht bekannt.');
+  need(await isPlatz(env,input.platz),'Dieser Fotoplatz ist nicht bekannt.');
   const online=(await latest(env))?.fotos??{},entwurf=await readEntwurf(env,online),fotos={...entwurf.fotos};
   if(input.foto===null)delete fotos[input.platz];
   else{const foto=await checkFoto(env,input.foto);if(typeof foto==='string')throw new LiveError(foto);fotos[input.platz]=foto;}
@@ -129,6 +130,7 @@ export async function handleWebseiteLive(env,request,isOwner){
   const path=new URL(request.url).pathname;
   try{
     if(path===fotoRoot&&request.method==='POST')return await upload(env,request);
+    if(path.startsWith(originalRoot)&&request.method==='GET')return await originalResponse(env,path.slice(originalRoot.length));
     if(path!==root){need(request.method==='GET'&&path.startsWith(fotoRoot+'/'),'Nicht gefunden.',404);return await fotoResponse(env,path.slice(fotoRoot.length+1),'private, max-age=86400');}
     if(request.method==='GET')return response(await readWebseiteLive(env));
     need(request.method==='POST','Methode nicht erlaubt.',405);
@@ -147,7 +149,7 @@ export async function handleWebseiteLive(env,request,isOwner){
     return response(await readWebseiteLive(env));
   }catch(error){if(error instanceof LiveError)return response({error:error.message},error.status);throw error;}
 }
-export const isWebseiteLivePath=path=>path===root||path===fotoRoot||path.startsWith(fotoRoot+'/');
+export const isWebseiteLivePath=path=>path===root||path===fotoRoot||path.startsWith(fotoRoot+'/')||path.startsWith(originalRoot);
 
 /** Abruf durch die Webseite: signierter Text der neuesten Fassung. Preise dort in ganzen Euro. */
 export async function handleWebseiteAbruf(env,request){

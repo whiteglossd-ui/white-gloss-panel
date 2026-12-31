@@ -1,7 +1,7 @@
 // „Fotos der Webseite“: Foto wählen, Ausschnitt verschieben, veröffentlichen. Bis dahin bleibt die Webseite unverändert.
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const MAX_EDGE=2400;
-const src=(platz,foto)=>foto?`/api/webseite-live/foto/${foto.sha256}`:`/webseite-foto-${platz.key}.webp`;
+const src=(platz,foto)=>foto?`/api/webseite-live/foto/${foto.sha256}`:platz.vorschau??`/webseite-foto-${platz.key}.webp`;
 
 function status({entwurf,geaendert}){
   if(geaendert)return entwurf?'Neu, noch nicht veröffentlicht':'Ursprüngliches Foto, noch nicht veröffentlicht';
