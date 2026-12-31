@@ -22,3 +22,11 @@ test('die Liste der Webseite ersetzt die mitgelieferte, neue Plätze bekommen ei
 test('ungültige Listen werden verworfen',()=>{
   for(const liste of [null,[],{},[neu,neu],[{...neu,key:'../x'}],[{...neu,bild:'https://fremd.example/x.webp'}],[{...neu,bild:'/media/../geheim.webp'}],[{...neu,breite:'1'}]])assert.equal(pruefePlaetze(liste),null);
 });
+test('ein langsam gescheiterter Abruf überschreibt keine neuere Liste',async()=>{
+  let scheitern;const env={websiteFetch:()=>new Promise((_,reject)=>{scheitern=reject;})};
+  const langsam=fotoPlaetze(env),abbrechen=scheitern;
+  env.websiteFetch=seite([neu]).websiteFetch;await fotoPlaetze(env);
+  abbrechen(Error('Zeitüberschreitung'));
+  assert.deepEqual((await langsam).map(p=>p.key),['neu-motiv']);
+  assert.deepEqual((await fotoPlaetze(env)).map(p=>p.key),['neu-motiv']);
+});

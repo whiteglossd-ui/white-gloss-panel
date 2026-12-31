@@ -114,7 +114,9 @@ async function publishFotos(env,input){
   need(geaendert.length>0,'Die Webseite zeigt diese Fotos schon.',409);
   const ohneText=geaendert.find(platz=>platz.entwurf&&!platz.entwurf.alt);
   need(!ohneText,`„${ohneText?.name}“: Bitte kurz beschreiben, was auf dem Foto zu sehen ist.`);
-  const fotos=Object.fromEntries(state.fotos.filter(platz=>platz.entwurf).map(platz=>[platz.key,platz.entwurf]));
+  // Plätze, die gerade nicht in der Liste stehen (z. B. Webseite nicht erreichbar), behalten ihr veröffentlichtes Foto.
+  const bekannt=new Set(state.fotos.map(platz=>platz.key)),uebrige=Object.entries((await latest(env))?.fotos??{}).filter(([key])=>!bekannt.has(key));
+  const fotos=Object.fromEntries([...uebrige,...state.fotos.filter(platz=>platz.entwurf).map(platz=>[platz.key,platz.entwurf])]);
   await publish(env,{preise:eingebautePreise(),...await contentOf(env),fotos},input.revision,{fotoVersion:state.fotoVersion});
 }
 async function upload(env,request){

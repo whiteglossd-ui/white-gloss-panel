@@ -46,6 +46,9 @@ async function ladePlaetze(env){
     if(!liste)throw Error('ungueltig');
     geladen.set(env,{until:Date.now()+PLAETZE_TTL,liste});return liste;
   }catch{
+    // Hat ein paralleler Abruf inzwischen eine Liste geholt, bleibt diese.
+    const jetzt=geladen.get(env);
+    if(jetzt&&jetzt!==alt)return jetzt.liste;
     const liste=alt?.liste??EINGEBAUT;
     geladen.set(env,{until:Date.now()+PLAETZE_RETRY,liste});return liste;
   }
