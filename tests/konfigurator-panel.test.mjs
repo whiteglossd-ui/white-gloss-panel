@@ -114,7 +114,7 @@ test('B1 Umstellung von Version 4 (live am 24.12.2026): neues Paketmodell, Leasi
     assert.doesNotMatch(JSON.stringify(row),/\{preis:leasing\}|\{p:l\}|"package_id":"leasing"/,table+' '+row.id);
   // Die früheren Bausteine bleiben als Daten liegen, nichts wird gelöscht.
   assert.ok(count(p.db,'SELECT count(*) n FROM dk_bausteine')>0);
-  assert.throws(()=>p.db.sql.exec("UPDATE dk_express SET preis_suv=1,version=version+1,updated_at='2027-01-01T00:00:00.000Z',updated_by_kind='ki' WHERE id='aussen'"),/Betreiber/);
+  assert.throws(()=>p.db.sql.exec("UPDATE dk_express SET preis_suv=1,version=version+1,updated_at='2099-01-01T00:00:00.000Z',updated_by_kind='ki' WHERE id='aussen'"),/Betreiber/);
   await p.publish();
   assert.deepEqual((await p.fassung(7)).angebot,kopie(mitFahrzeugliste(ANGEBOT_V10)),'genau die Startwerte');
   const {fahrzeuge:_liste,...v5}=kopie(ANGEBOT_V10);delete v5.begutachtung.abEur;
