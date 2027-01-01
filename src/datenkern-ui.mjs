@@ -591,6 +591,9 @@ export function mountDatenkernUi(root,{client,role}){
     <div class="dk-body" id="dk-panel" data-body role="tabpanel" aria-live="polite"></div>
     <div class="dk-dialog" data-dialog hidden role="dialog" aria-modal="true" aria-labelledby="dk-dialog-title"></div>
   </section>`;
+  // Sprung aus dem Panel: /webseite-preise#faq öffnet gleich diesen Bereich.
+  const ziel=root.ownerDocument.defaultView?.location.hash.slice(1);
+  if(sections.some(section=>section.id===ziel))state.section=ziel;
   const $=selector=>root.querySelector(selector);
   const body=$('[data-body]');
 

@@ -2032,3 +2032,10 @@ html[data-area="operator"] .content .unified-inbox .unified-inbox-controls input
   body:has(.dk-leiste) .dk-page{padding-bottom:calc(92px + env(safe-area-inset-bottom,0px))}
 }
 @media print{.wg-kopf,.dk-leiste{display:none}}
+
+/* Wegweiser im Bereich Webseite: große Tippflächen, auf dem Handy untereinander. */
+.webseite-wege-liste{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:10px;margin:14px 0}
+.workspace .webseite-wege-liste>:is(a,button){display:grid;gap:3px;align-content:center;justify-items:start;min-height:64px;margin:0;padding:12px 14px;border:1px solid var(--line);border-radius:var(--radius-m);background:var(--surface);color:var(--fg);text-align:left;text-decoration:none}
+.workspace .webseite-wege-liste>:is(a,button):hover{border-color:var(--accent)}
+.webseite-wege-liste strong{font-size:16px;font-weight:600}
+.webseite-wege-liste small{color:var(--muted);font-size:13.5px;line-height:1.4}

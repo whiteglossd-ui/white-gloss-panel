@@ -130,3 +130,15 @@ test('Oberfläche: Beschreibung wird sicher ausgegeben, Testbereich nur lesend',
   const html=webseiteFotosHTML({revision:1,webseite:{revision:1},fotos:[{...FOTO_PLAETZE[0],online:null,vorher:null,geaendert:true,entwurf:{sha256:'a'.repeat(64),fokus:[0,0],alt:'"><b>x'}}]},{synthetic:true});
   assert.doesNotMatch(html,/<b>x/);assert.match(html,/data-fotos-veroeffentlichen disabled/);assert.match(html,/data-waehlen[^>]*disabled/);
 });
+
+test('Fotos auf Plätzen, die gerade nicht in der Liste stehen, bleiben beim Veröffentlichen erhalten',async t=>{
+  const f=await fixture(t),{sha256}=await (await f.upload(foto(90))).json();
+  const save=async key=>{const {revision,fotoVersion}=await f.read();assert.equal((await f.post({action:'foto',revision,fotoVersion,platz:key,foto:{sha256,fokus:[50,50],alt:'Audi'}})).status,200);};
+  const publish=async()=>{const {revision,fotoVersion}=await f.read();assert.equal((await f.post({action:'fotos-veroeffentlichen',revision,fotoVersion})).status,200);};
+  const liste=key=>[{key,bereich:'Test',name:key,breite:1200,hoehe:800,hell:null,bild:'/media/test.webp'}];
+  const mit=key=>{f.env.websiteFetch=async()=>new Response(JSON.stringify(liste(key)));};
+  mit('nur-webseite');await save('nur-webseite');await publish();
+  // Neustart ohne erreichbare Webseite: nur die mitgelieferte Liste.
+  delete f.env.websiteFetch;await save('lack');await publish();
+  assert.deepEqual(Object.keys((await f.live()).fotos).sort(),['lack','nur-webseite']);
+});
